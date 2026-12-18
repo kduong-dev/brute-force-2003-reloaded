@@ -24,14 +24,17 @@
 //!    DEATHMATCH panels (game-options h_1854a812 and h_ec00d7fa: h_f4475e09 and h_0e51acdd; the
 //!    main menu's SQUAD DEATHMATCH, h_18653c47, is two lines for its two-line box), and the
 //!    descriptions the game's main menu gives the two entries (h_163f7c9d, h_1e9ff6eb), their line
-//!    breaks (made for the main menu's 270-unit box) made spaces so the 216-unit box wraps them;
+//!    breaks (made for the main menu's 270-unit box) made spaces so the 216-unit box wraps them,
+//!    in Reloaded's words for the Xbox ones, as the panels' (`reloaded_words`, the product owner's
+//!    call on #785 after D2): "on one PC" for "on one Xbox console", "over a network" for "over
+//!    System Link";
 //!  * no RESUME LAST, no System Link group: those are the mode panels' (below);
 //!  * no heading band: CAMPAIGN TYPE's SINGLE XBOX CONSOLE band (h_1cc9f852, at (70, 118) in
-//!    style h_e8b4c2d6) is dropped along with its SYSTEM LINK one: the product owner's choice.
-//!    The descriptions are the game's main-menu texts and they mention System Link ("... or up
-//!    to 8 players over System Link"), which a SINGLE XBOX CONSOLE band over them would
-//!    contradict. The buttons stay where CAMPAIGN TYPE's data puts them, (80, 152) and (80, 180),
-//!    not moved up into the band's place.
+//!    style h_e8b4c2d6) is dropped along with its SYSTEM LINK one: the product owner's choice
+//!    (#310), since the descriptions speak of both ways of playing ("... up to 4 players on one
+//!    Xbox console, or up to 8 players over System Link", the game's words), which a band over them
+//!    would contradict. The buttons stay where CAMPAIGN TYPE's data puts them, (80, 152) and (80,
+//!    180), not moved up into the band's place.
 //! Each entry goes on to the game's own panel for its mode (#785, below). Back from the panel
 //! returns here, on that mode; Back from here returns to the main menu on MULTIPLAYER. It opens on
 //! DEATHMATCH each time it is entered from the main menu (the product owner's choice; CAMPAIGN
@@ -67,9 +70,9 @@
 //!    selected row's between the spinner's arrows) and its description under them, and the legends.
 //!    The values are the game's (FUN_000efe40, FUN_000eff50: below); Left / Right step them and hold
 //!    at the ends, as the game's do. DEATHMATCH RULES has Reloaded's own third row, **BOT SQUADS:**
-//!    (NONE, 1 to 3; the product owner's D4), made from TIME LIMIT's items 40 lower, handed to
-//!    `Rules::bots`: the squads of bots play_bots.rs puts up against the player, so one player
-//!    with bots may start (the game needs two players).
+//!    (NONE, 1 to 3, 1 by default; the product owner's D4 and their call on #785), made from TIME
+//!    LIMIT's items 40 lower, handed to `Rules::bots`: the squads of bots play_bots.rs puts up
+//!    against the player, so one player with bots may start (the game needs two players).
 //!  * SELECT SQUAD and the join page are still Reloaded's own drawing of the game's pages (#420): the
 //!    game's words where the string table has them, drawn as the submenu is (CAMPAIGN TYPE's panel,
 //!    an outlined typed title, the menu's fonts and colours), each row's label left and its value
@@ -109,15 +112,19 @@ const S_DEATHMATCH: u32 = 0xF447_5E09;
 /// h_18653c47 is the same with a line break for its two-line box.
 const S_SQUAD_DEATHMATCH: u32 = 0x0E51_ACDD;
 /// DEATHMATCH's description: the one the game's main menu shows for it (h_163f7c9d, "Play
-/// head-to-head, up to 4 players on one Xbox console, or up to 8 players over System Link.").
+/// head-to-head, up to 4 players on one Xbox console, or up to 8 players over System Link."),
+/// shown in Reloaded's words (`reloaded_words`: "... on one PC, or up to 8 players over a
+/// network.").
 const S_DEATHMATCH_ABOUT: u32 = 0x163F_7C9D;
 /// SQUAD DEATHMATCH's description: the one the game's main menu shows for it (h_1e9ff6eb, "Fight
-/// against friends, each commanding different squads. ...").
+/// against friends, each commanding different squads.  Play up to 4 players on one Xbox console, or
+/// up to 8 players over System Link."), shown in Reloaded's words as DEATHMATCH's is.
 const S_SQUAD_DEATHMATCH_ABOUT: u32 = 0x1E9F_F6EB;
 /// The style of CAMPAIGN TYPE's two group headings (h_e8b4c2d6: a fill band under a right-aligned
 /// text): SINGLE XBOX CONSOLE (item h_1cc9f852, at (70, 118) in game-options h_f9728897) and SYSTEM
-/// LINK (h_0e49a355, at (70, 246)). The submenu has neither: the product owner dropped them, since
-/// the descriptions they would head mention System Link (the mode panels keep theirs).
+/// LINK (h_0e49a355, at (70, 246)). The submenu has neither: the product owner dropped them (#310),
+/// since the descriptions they would head speak of both ways of playing (the mode panels keep
+/// theirs).
 const STYLE_HEADING: u32 = 0xE8B4_C2D6;
 /// The style of CAMPAIGN TYPE's five descriptions (h_15405823), the static texts shown with a button.
 const STYLE_ABOUT: u32 = 0x1540_5823;
@@ -234,12 +241,12 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     campaign::pictures(commands, screen, cm, &menu, menu.at, &none, None);
     let hidden = campaign::buttons(commands, screen, cm, strings, &menu, pick, now);
     // the title is Reloaded's word; a description's line breaks (the main menu's box is wider)
-    // become spaces
+    // become spaces, and its Xbox words Reloaded's (`reloaded_words`, as the panels')
     let filled = |name: u32| -> Option<Option<String>> {
         let item = menu.items.iter().find(|i| i.name == name)?;
         match item.kind {
             ItemKind::Text(_) if item.style == campaign::STYLE_TYPED => Some(Some(MULTIPLAYER.text(strings))),
-            ItemKind::Text(id) if item.style == STYLE_ABOUT => Some(Some(super::paragraph(&campaign::string(strings, id)))),
+            ItemKind::Text(id) if item.style == STYLE_ABOUT => Some(Some(reloaded_words(&super::paragraph(&campaign::string(strings, id))))),
             _ => None,
         }
     };
@@ -304,21 +311,34 @@ const OWN_LOCAL: &str = "LOCAL PLAY";
 /// Reloaded's word for the second band (D2, in place of SYSTEM LINK).
 const OWN_NETWORK: &str = "NETWORK PLAY";
 /// The game's "System Link" in HOST SESSION's and JOIN SESSION's descriptions (h_e217041e,
-/// h_f14107c8, h_ea6ce8a4, h_f93aeb72: "... with 2 to 8 players over System Link."), and Reloaded's
+/// h_f14107c8, h_ea6ce8a4, h_f93aeb72: "... with 2 to 8 players over System Link.") and the
+/// submenu's (h_163f7c9d, h_1e9ff6eb: "... or up to 8 players over System Link."), and Reloaded's
 /// words for it (D2).
 const SYSTEM_LINK: (&str, &str) = ("System Link", "a network");
+/// The game's "one Xbox console" in the submenu's descriptions (h_163f7c9d, h_1e9ff6eb: "... up to 4
+/// players on one Xbox console, ..."), and Reloaded's words for it (the product owner's call on
+/// #785, after D2). The panels' texts have none (their local descriptions say "split-screen").
+const XBOX_CONSOLE: (&str, &str) = ("one Xbox console", "one PC");
+
+/// A game text with its Xbox words in Reloaded's (D2), the same on the submenu and the panels:
+/// "one PC" for "one Xbox console", "a network" for "System Link". The string table is English
+/// (bf::character reads string-table-en.xmb), so the game's words are found as they are.
+fn reloaded_words(text: &str) -> String {
+    text.replace(XBOX_CONSOLE.0, XBOX_CONSOLE.1).replace(SYSTEM_LINK.0, SYSTEM_LINK.1)
+}
 /// The message box's line for HOST SESSION, Reloaded's own until hosting lands (#788).
 const OWN_HOST_BOX: &str = "Hosting a network session isn't available yet.";
 /// The message box's line for JOIN SESSION, Reloaded's own until joining lands (#789).
 const OWN_JOIN_BOX: &str = "Joining a network session isn't available yet.";
 
 /// A text of the mode's panel in the words it shows: the game's, but for its Xbox words (D2): the
-/// bands LOCAL PLAY and NETWORK PLAY, and "a network" for "System Link" in a description.
+/// bands LOCAL PLAY and NETWORK PLAY, and a description's in `reloaded_words`' ("a network" for
+/// "System Link").
 fn panel_word(strings: &HashMap<u32, String>, id: u32) -> String {
     match id {
         S_BAND_LOCAL => OWN_LOCAL.to_string(),
         S_BAND_NETWORK => OWN_NETWORK.to_string(),
-        _ => campaign::string(strings, id).replace(SYSTEM_LINK.0, SYSTEM_LINK.1),
+        _ => reloaded_words(&campaign::string(strings, id)),
     }
 }
 
@@ -454,6 +474,9 @@ const TIMES: [u32; 12] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
 const SCORE_MOST: [u32; 2] = [50, 15];
 /// The most bot squads BOT SQUADS offers: as many as play_bots.rs can put up (one a bot team).
 const BOTS_MOST: usize = crate::play_bots::SQUADS_MAX;
+/// BOT SQUADS' value as the front end starts: one squad, so a deathmatch started from the front end
+/// has someone to fight unless the row is set to NONE (the product owner's call on #785).
+const BOTS_DEFAULT: usize = 1;
 
 /// SCORE LIMIT's values in `mode` (FUN_000efe40): NO LIMIT (0), then 5 to SCORE_MOST in fives.
 fn scores(mode: usize) -> Vec<u32> {
@@ -464,9 +487,10 @@ fn scores(mode: usize) -> Vec<u32> {
 /// row's value, as the game keeps them in the session's match rules (session+0x5a8, the session's
 /// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, which the spinners' change
 /// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value).
-/// `Default` is the game's: the session starts them at 0 (FUN_00079e70), which shows NO LIMIT and,
-/// 0 being no time value, the time spinner's first, 5:00; no bot squads.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+/// `Default` is the game's for the limits: the session starts them at 0 (FUN_00079e70), which shows
+/// NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOT SQUADS starts at
+/// BOTS_DEFAULT, one squad.
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Setup {
     /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOT SQUADS (deathmatch's)
     pub row: usize,
@@ -480,6 +504,14 @@ pub struct Setup {
     /// runs from then, or from when the page opened, whichever is later; a value's change doesn't
     /// start it again (the button stays selected)
     pub since: f32,
+}
+
+impl Default for Setup {
+    /// The page as the front end starts it (see `Setup`): the first row, NO LIMIT, 5:00, one bot
+    /// squad.
+    fn default() -> Self {
+        Setup { row: 0, score: 0, time: 0, bots: BOTS_DEFAULT, since: 0.0 }
+    }
 }
 
 impl Setup {
@@ -1126,8 +1158,8 @@ mod tests {
 
     /// The rules page's values are the game's (#785): SCORE LIMIT NO LIMIT then 5 to 50 in fives
     /// in deathmatch, to 15 in squad deathmatch (FUN_000efe40); TIME LIMIT 5:00 to 60:00 with no NO
-    /// LIMIT (FUN_000eff50); and the session's zeros show NO LIMIT and 5:00 and play so, with no bot
-    /// squads.
+    /// LIMIT (FUN_000eff50); and the session's zeros show NO LIMIT and 5:00 and play so, with one bot
+    /// squad (BOTS_DEFAULT, the product owner's call) unless BOT SQUADS is set to NONE.
     #[test]
     fn setup_choices_are_the_game_values() {
         assert_eq!(scores(0), [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]);
@@ -1136,9 +1168,11 @@ mod tests {
         let strings: HashMap<u32, String> = [(S_NO_LIMIT, "NO LIMIT".to_string())].into();
         let mut s = Setup::default();
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
-                   ("NO LIMIT".to_string(), "5:00".to_string(), "NONE".to_string()));
+                   ("NO LIMIT".to_string(), "5:00".to_string(), "1".to_string()));
         let r = s.rules(0);
-        assert_eq!((r.score_limit, r.time_limit, r.bots), (None, Some(300.0), 0));
+        assert_eq!((r.score_limit, r.time_limit, r.bots), (None, Some(300.0), 1));
+        s.bots = 0;
+        assert_eq!((s.value(0, 2, &strings), s.rules(0).bots), ("NONE".to_string(), 0), "NONE: no bots");
         s.score = 50;
         s.time = 60;
         s.bots = 2;
@@ -1156,7 +1190,7 @@ mod tests {
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
     /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOT
-    /// SQUADS is deathmatch's third row and goes to SQUADS_MAX.
+    /// SQUADS is deathmatch's third row, from NONE to SQUADS_MAX, starting at one.
     #[test]
     fn the_rules_spinners_step_and_hold_at_their_ends() {
         let mut s = Setup::default();
@@ -1170,15 +1204,19 @@ mod tests {
         s.time = 60;
         assert!(!s.step(0, 1), "60:00 is the last: RIGHT holds it");
         s.row = 2;
+        assert_eq!(s.bots, BOTS_DEFAULT);
+        assert!(s.step(0, -1));
+        assert_eq!(s.bots, 0, "LEFT from one: NONE");
+        assert!(!s.step(0, -1), "NONE is the first");
         for _ in 0..BOTS_MOST {
             assert!(s.step(0, 1));
         }
         assert_eq!(s.bots, BOTS_MOST);
         assert!(!s.step(0, 1), "BOT SQUADS holds at its most");
-        // (squad deathmatch has two rows: a row past them is TIME LIMIT's)
+        // (squad deathmatch has two rows: a row past them is TIME LIMIT's, BOT SQUADS left alone)
         let mut s = Setup { row: 2, score: 15, ..default() };
         assert!(s.step(1, 1));
-        assert_eq!((s.time, s.bots), (10, 0));
+        assert_eq!((s.time, s.bots), (10, BOTS_DEFAULT));
         s.row = 0;
         assert!(!s.step(1, 1), "15 is squad deathmatch's last score");
         assert_eq!((Setup::rows(0), Setup::rows(1)), (3, 2));
@@ -1198,6 +1236,19 @@ mod tests {
         assert_eq!(panel_word(&strings, S_BAND_NETWORK), "NETWORK PLAY");
         assert_eq!(panel_word(&strings, 0xE217_041E), "Setup a multiplayer Deathmatch game of 2 to 8 players over a network.");
         assert_eq!(panel_word(&strings, 0xEF4E_57F8), "A split-screen match with 2 to 4 players.");
+    }
+
+    /// The submenu's descriptions in the panels' words (the product owner's call on #785): the
+    /// game's main-menu texts (string-table-en.xml, their line breaks as the table has them) with
+    /// "one PC" and "a network" for the Xbox words.
+    #[test]
+    fn the_submenu_says_reloaded_words_for_the_xbox_ones() {
+        let dm = "Play head-to-head, up to 4 players \non one Xbox console, or up to 8 players \nover System Link.";
+        let sdm = "Fight against friends, each commanding different squads.  Play up to 4 players on one Xbox console, or up to 8 players over System Link.";
+        assert_eq!(reloaded_words(&super::super::paragraph(dm)),
+                   "Play head-to-head, up to 4 players on one PC, or up to 8 players over a network.");
+        assert_eq!(reloaded_words(&super::super::paragraph(sdm)),
+                   "Fight against friends, each commanding different squads.  Play up to 4 players on one PC, or up to 8 players over a network.");
     }
 
     /// DEATHMATCH RULES gains Reloaded's BOT SQUADS row (D4): TIME LIMIT's button and spinner a row

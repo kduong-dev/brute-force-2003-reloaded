@@ -1776,8 +1776,9 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     // (the main menu opens on its first entry, CAMPAIGN: take01 at 2 s)
     let mut menu = Menu { screen: Screen::Title, main: 0, kind: LEVEL_SQUAD_DEATHMATCH, pick: HashMap::new(), ..default() };
     if let Some(Return { map: Some(map), deathmatch, .. }) = ret.as_deref() {
-        // back from a map: its SELECT MISSION (Back from there goes to the MULTIPLAYER submenu on
-        // that map's mode, and from there to the main menu on MULTIPLAYER: #310). It's spent: a
+        // back from a map: its SELECT MISSION (Back from there goes to the mode's panel, #785, then
+        // the MULTIPLAYER submenu on that map's mode, then the main menu on MULTIPLAYER: #310). The
+        // match screens' choices start again from their defaults (a new `Menu`). It's spent: a
         // later way into the menu that leaves nothing (a campaign's last briefing, play_briefing.rs
         // `Then::Menu`) must open on the title, not on this map's list again
         commands.remove_resource::<Return>();
