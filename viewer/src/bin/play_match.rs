@@ -54,6 +54,11 @@ pub struct Rules {
     pub score_limit: Option<u32>,
     /// the squad slot the player controls (`CHARACTERS` index), None for `start_character`'s own
     pub character: Option<usize>,
+    /// the deathmatch character's own type: a game-options character's `archetype`, an `mp_*` type of
+    /// mp_common's deathmatch library `dm`, or a Reloaded class's type key (`Class::type_key`:
+    /// play.rs `load_match_squads` loads it, `seat_deathmatch_type` seats it), None for the squad
+    /// slot's campaign type (a squad deathmatch's member, a mission, a map started with BF_MAP)
+    pub character_type: Option<u32>,
     /// the bot squads the match puts up (play_bots.rs), 0 for none
     pub bots: usize,
     /// the two teams' squads: each a place in the front end's squad list (play_menu.rs
@@ -98,7 +103,7 @@ impl Rules {
         // Feral Hunting Pack's squad against the Shrike Raiders', "1,5,0,0,1" Brute Force's against
         // the Feral Hunting Pack's)
         let squads = [parts.next().and_then(|v| v.trim().parse().ok()), parts.next().and_then(|v| v.trim().parse().ok())];
-        Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, character: None, bots, squads }
+        Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, character: None, character_type: None, bots, squads }
     }
 
     /// The rules a start takes: `BF_MATCH`'s where it is set (a map started with `BF_MAP`), else

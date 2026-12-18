@@ -304,6 +304,14 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
 /// squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
 /// `character_class::FERAL_MEANCAST_PACK_TYPE`) its campaign archive, as a class's base does.
 /// Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// A deathmatch's picked character (`Rules::character_type`) is loaded too: a game-options
+/// character's `mp_*` archetype is that one type of mp_common's deathmatch library `dm` (its data,
+/// model, weapons, motion set, chatter and sounds); a Reloaded class's own type key
+/// (`Class::type_key`) has its base's archive or squad library loaded instead and `Game::add_classes`
+/// run, so the class is made with the rest of the match's classes (`base_target`, the class squads'
+/// way), its guns loaded from `GUN_ARCHIVES` where the map lacks one. The player then plays either as
+/// its own type (`begin_play` `seat_deathmatch_type`), listed under BF_COMBAT_LOG as `character type
+/// h_<key>: <label> (model)` for a class.
 /// What was loaded is listed under BF_COMBAT_LOG. A class's gun or a preset's loadout gun that the
 /// loaded data lacks (the L-Shot-75 is not in sdm_e01's data, the Jax-iP in no sdm map's, the
 /// Feral Cutter in no map's but mp_common's own) is loaded from an archive that defines it
@@ -330,7 +338,20 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
             loadouts.extend(m.guns.unwrap_or(&[]));
         }
     }
-    if archives.is_empty() && libraries.is_empty() {
+    let mut classes_wanted = false;
+    if let Some(kind) = rules.character_type {
+        if let Some(class) = bf_viewer::bf::character_class::class_of(kind) {
+            classes_wanted = true;
+            match base_target(class.base) {
+                Some(BaseTarget::Library(library)) => add_option_squad(game, library, &mut libraries, &mut types),
+                Some(BaseTarget::Archive(archive)) if !archives.contains(&archive) => archives.push(archive),
+                _ => {}
+            }
+        } else {
+            types.push(kind);
+        }
+    }
+    if archives.is_empty() && libraries.is_empty() && types.is_empty() && !classes_wanted {
         return;
     }
     for library in &libraries {
@@ -348,7 +369,7 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     if !archives.is_empty() {
         results.extend(game.load_type_assets(&data_dir(), &archives, "en", |_| true));
     }
-    let classes = if archives.is_empty() {
+    let classes = if archives.is_empty() && !classes_wanted {
         vec![]
     } else {
         let classes = game.add_classes();
@@ -384,6 +405,11 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         for &k in &types {
             let t = game.character_type(k);
             println!("squad type h_{k:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(k)),
+                     if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
+        }
+        if let Some(kind) = rules.character_type.filter(|&k| bf_viewer::bf::character_class::class_of(k).is_some()) {
+            let t = game.character_type(kind);
+            println!("character type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
                      if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
         }
         for (archive, r) in results {
@@ -906,6 +932,21 @@ fn take_team(game: &Game, members: &play_bots::TeamSquad, player: &mut Player, s
     }
 }
 
+/// Gives the deathmatch player its picked character's type (`Rules::character_type`: a
+/// game-options character's `mp_*` type from mp_common's deathmatch library `dm`, or a Reloaded
+/// class's own type key, both loaded by `load_match_squads`), whose data the player then uses as a
+/// type of its own (`Player::own_type`: model, hit points, weapons, skill, camera, portrait), and
+/// whose type's HUD slot (h_072ab4af, `squad_menu::SLOT_ORDER`) seats it in the place round the
+/// radar its type names (1 Tex's place 3, 2 Flint's 1, 3 Brutus's 0, 4 Hawk's 2: FUN_000c84e0). A
+/// type not loaded keeps the slot's own type and place.
+fn seat_deathmatch_type(game: &Game, player: &mut Player, kind: u32) {
+    let Some(t) = game.character_type(kind) else { return };
+    let place = usize::try_from(t.footstep_type).ok().filter(|s| (1..=SQUAD).contains(s))
+        .map_or(player.character, |s| squad_menu::SLOT_ORDER[s - 1]);
+    player.kind = kind;
+    player.character = place;
+}
+
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
@@ -955,6 +996,13 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     let spawns = level.as_ref().map(|l| triggers::squad_spawns(&game, l)).unwrap_or_default();
     let start = spawns.leader(start_character(rules.character));
     let mut player = player_at_start(start, &spawns);
+    // (a deathmatch's picked character plays its own type: its game-options character's `mp_*` type
+    // or a Reloaded class's; BF_CHARACTER still wins as a test hook, as start_character reads it)
+    if std::env::var("BF_CHARACTER").is_err() {
+        if let Some(kind) = rules.character_type {
+            seat_deathmatch_type(&game, &mut player, kind);
+        }
+    }
     let mut squad = squad_at_start(start, deathmatch, &spawns);
     // (the player's side's member numbers before the radar seats them below: a match's team points
     // go by them; None where the player is alone or a test hook or spawn-trigger put it:
@@ -11572,6 +11620,24 @@ mod tests {
         let end = Vec3::new(1.0, 2.0, 3.0 - 25.0);
         assert!(place.forward().as_vec3().distance((end - from).normalize()) < 1e-6);
         assert!((sp - 0.125).abs() < 1e-6);
+    }
+
+    /// A deathmatch character's own type (`Rules::character_type`): `seat_deathmatch_type` gives the
+    /// player its type and its type's HUD place (h_072ab4af: slot 2 is Flint's place, 1), and a type
+    /// not loaded keeps the slot's own.
+    #[test]
+    fn a_deathmatch_character_takes_its_own_type_and_hud_place() {
+        use bf_viewer::bf::character_type::CharacterType;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let kind = 0x055A_CB5F;
+        game.character_types.insert(kind, CharacterType { key: kind, footstep_type: 2, hitpoints: 80.0, ..default() });
+        let mut p = Player::new(3);
+        assert_eq!((p.kind, p.character, p.own_type()), (squad_type(3), 3, false));
+        seat_deathmatch_type(&game, &mut p, kind);
+        assert_eq!((p.kind, p.character, p.own_type()), (kind, 1, true), "its type, Flint's place");
+        let mut p = Player::new(3);
+        seat_deathmatch_type(&game, &mut p, 0xDEAD_BEEF);
+        assert_eq!((p.kind, p.character), (squad_type(3), 3), "a type not loaded: the slot's own");
     }
 
     /// The squad page's member order is not the radar's: each character stands at its type's HUD

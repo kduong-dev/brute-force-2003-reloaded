@@ -81,7 +81,7 @@ use bevy::{
 };
 
 use bf_viewer::bf::boot_screen::{self, Pulse};
-use bf_viewer::bf::character::{Game, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
+use bf_viewer::bf::character::{Game, GameCharacter, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
 // (the game's data folder and the files made from the disc, the movies: the lib's lookup, #762)
 use bf_viewer::game_dir::{self, converted, Trouble};
 
@@ -407,16 +407,22 @@ struct Menu {
 impl Menu {
     /// The rules a map started from the multiplayer screens plays by (play_match.rs): the limits
     /// the rules page set (and, in a local deathmatch, its bot squads: a host's page has no BOT
-    /// SQUADS row, #788), the member the player plays as, and, in squad deathmatch, the two teams'
-    /// squads (play_bots.rs reads them off the game's squad list when the map starts).
-    fn rules(&self) -> crate::match_rules::Rules {
+    /// SQUADS row, #788), the character the player plays as (`Rules::character`, and in deathmatch
+    /// its picked character's own type from `characters`: a game-options character's `mp_*` type or
+    /// a Reloaded class's type key, `Rules::character_type`), and,
+    /// in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
+    /// list when the map starts).
+    fn rules(&self, characters: &[GameCharacter]) -> crate::match_rules::Rules {
         let mut rules = self.setup.rules(multiplayer::mode_of(self.kind), self.host.mode.is_none());
         let t = &self.teams;
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
-        // (deathmatch picks one character and puts no squad up against the player; squad
-        // deathmatch gives the player's team's squad first, the other team's second, whichever
-        // team they joined on the join page)
+        // (deathmatch picks one character and puts no squad up against the player: its choice is a
+        // place in the character list: the four squad slots 0..3, game-options' place 4..19 (whose
+        // `<character>` archetype the match plays) or Reloaded's class 20..31 (its own type key);
+        // squad deathmatch gives the player's team's squad
+        // first, the other team's second, whichever team they joined on the join page)
         rules.squads = if self.kind == LEVEL_DEATHMATCH {
+            rules.character_type = multiplayer::deathmatch_character(t.member, characters);
             [None, None]
         } else {
             let (mine, other) = if t.team % 2 == 1 { (t.squads[1], t.squads[0]) } else { (t.squads[0], t.squads[1]) };
@@ -1537,7 +1543,8 @@ struct Pending {
 /// with the test map's data on top as `--test` loads it (play_testmap.rs `load_weapon_data`: every
 /// weapon, grenade and character type its tools offer), by no match's rules, and a deathmatch arena
 /// played alone, as `--edit` with BF_MAP plays one (play.rs `main`, play_testworld.rs `arena`).
-fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, editor: bool) {
+fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, editor: bool,
+                 cm: Option<&campaign::CampaignMenus>) {
     menu.screen = Screen::Loading;
     next.set(super::AppState::Loading);
     // (the match screens' rules, which this match plays by: play_match.rs; a start that didn't
@@ -1547,7 +1554,7 @@ fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<
     if editor {
         commands.insert_resource(crate::match_rules::Rules::default());
     } else {
-        commands.insert_resource(menu.rules());
+        commands.insert_resource(menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice())));
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let name = map.to_string();
@@ -1970,7 +1977,7 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 #[allow(clippy::too_many_arguments)]
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>,
-             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>) {
+             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>, cm: Option<Res<campaign::CampaignMenus>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
     let from_demos = from_demos.is_some();
     // (an editor menu's choice not made, its session not having started: play_editor_menu.rs `Then`)
@@ -2046,7 +2053,7 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         // a zone to load: LOADING at once (a match's restart keeps its rules: `start_loading`
         // puts the screen's, whose insert this one follows)
         commands.remove_resource::<LoadNext>();
-        start_loading(&mut commands, &mut menu, &mut next, map, *deathmatch, false);
+        start_loading(&mut commands, &mut menu, &mut next, map, *deathmatch, false, cm.as_deref());
         if let Some(rules) = rules {
             commands.insert_resource(*rules);
         }
@@ -2962,7 +2969,7 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
             match assets.maps.get(&menu.kind).and_then(|v| v.get(menu.pick.get(&menu.kind).copied().unwrap_or(0) % v.len().max(1))) {
                 Some(m) => {
                     let (file, solo) = (m.file.clone(), menu.kind == LEVEL_DEATHMATCH);
-                    start_loading(&mut commands, &mut menu, &mut next, &file, solo, false);
+                    start_loading(&mut commands, &mut menu, &mut next, &file, solo, false, cm.as_deref());
                 }
                 None => {
                     exit.write(AppExit::Success);
@@ -3338,6 +3345,45 @@ mod tests {
         assert!(MAIN_BOXES.windows(2).all(|w| w[1].0 - w[0].0 == 60.0));
         let (top, height) = MAIN_BOXES[MAIN_BOXES.len() - 1];
         assert!(top + height <= SCREEN.y - 100.0);
+    }
+
+    /// The deathmatch rules carry the picked character's own type (`character_type`): a game-options
+    /// character's is the `mp_*` type of its `<character>`'s `archetype` (the four squad slots 0..3
+    /// resolve to their `mp_<name>` types, a choice from 4 on to its game-options place), and a
+    /// choice from `CLASS_CHOICE_FIRST` on is Reloaded's class's own type key (`Class::type_key`); a
+    /// game-options character the data doesn't have, or a squad deathmatch, leaves the type none.
+    #[test]
+    fn the_deathmatch_rules_carry_the_picked_characters_type() {
+        use bf_viewer::bf::character_class::CLASSES;
+        use bf_viewer::bf::hash::h;
+        let c = |archetype: u32| bf_viewer::bf::character::GameCharacter { archetype, ..default() };
+        let characters = [c(h("mp_tex")), c(h("mp_flint")), c(h("mp_brutus")), c(h("mp_hawk")),
+                          c(0x048B_8580), c(0x055A_CB5F), c(0x1DC1_AA6D), c(0x1E04_E3D4)];
+        let mut menu = Menu::default();
+        menu.kind = LEVEL_DEATHMATCH;
+        for (member, want) in [(3, Some(h("mp_tex"))), (0, Some(h("mp_brutus"))), (1, Some(h("mp_flint"))), (2, Some(h("mp_hawk"))),
+                               (4, Some(0x048B_8580)), (7, Some(0x1E04_E3D4)), (8, None)] {
+            menu.teams.member = member;
+            let rules = menu.rules(&characters);
+            assert_eq!(rules.character_type, want, "deathmatch member {member}");
+            assert_eq!(rules.character, Some(member % 4));
+            assert_eq!(rules.squads, [None, None]);
+            assert_eq!(rules.bots, 1, "the rules page's default bot squads");
+        }
+        menu.teams.member = 7;
+        assert_eq!(menu.rules(&[]).character_type, None, "no data: the slot's campaign type");
+        for (k, class) in CLASSES.iter().enumerate() {
+            menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + k;
+            let rules = menu.rules(&characters);
+            assert_eq!(rules.character_type, Some(class.type_key()), "class {k}: {}", class.name);
+            assert_eq!(rules.squads, [None, None]);
+            assert_eq!(menu.rules(&[]).character_type, Some(class.type_key()), "class {k} with no character list");
+        }
+        menu.kind = LEVEL_SQUAD_DEATHMATCH;
+        menu.teams.member = 3;
+        let rules = menu.rules(&characters);
+        assert_eq!((rules.character, rules.character_type), (Some(3), None), "squad deathmatch: the member's place, no dm type");
+        assert_eq!(rules.squads, [Some(0), Some(1)]);
     }
 
     /// A map's `Return` is spent as the menu opens on it (#310 review): a later way into the menu
