@@ -1864,11 +1864,13 @@ struct Spawn {
 }
 
 /// The NPC menu's list in the map editor: the predefined squads first (play_testsquad.rs #339: the
-/// campaign squad, game-options' five squad deathmatch squads and the four deathmatch class
-/// squads), under "squads", as the squad menu lists them (its name, and to search by where its
-/// types are, its library, its aliases and its members) with the NPCs a click spawns and the squad
-/// icon; then the types (`type_rows`).
-pub(super) fn npc_rows(game: &Game, presets: &super::testsquad::Presets, types: &[(String, u32)]) -> Vec<super::editor_screen::ListRow> {
+/// campaign squad, game-options' five squad deathmatch squads and Reloaded's ten, #795), under
+/// "squads", as the squad menu lists them (its name, and to search by where its types are, its
+/// library, its aliases and its members) with the NPCs a click spawns and the squad's picture
+/// (`pictures`: play_testsquad.rs `SquadPictures`, the squad icon where the data has none); then the
+/// types (`type_rows`).
+pub(super) fn npc_rows(game: &Game, presets: &super::testsquad::Presets, pictures: &super::testsquad::SquadPictures,
+                       types: &[(String, u32)]) -> Vec<super::editor_screen::ListRow> {
     let squads = presets.0.iter().map(|p| {
         let members: Vec<String> = p.slots.iter().flatten().map(|&k| super::testsquad::short_name(k, game)).collect();
         super::editor_screen::ListRow {
@@ -1876,7 +1878,7 @@ pub(super) fn npc_rows(game: &Game, presets: &super::testsquad::Presets, types: 
             category: "squads".into(),
             detail: format!("{} NPCs", members.len()),
             keys: format!("{} {} {} {} {}", p.place, p.library, p.aliases.join(" "), members.join(" "), super::testsquad::gun_words(p, &game.weapons)),
-            thumb: super::thumbs::Thumb::Icon(super::thumbs::Icon::Squad),
+            thumb: pictures.thumb(p.picture),
         }
     });
     squads.chain(type_rows(game, types)).collect()
@@ -1923,11 +1925,12 @@ fn npc_buttons(tools: &Tools, gun: &str) -> Vec<super::editor_screen::ToolButton
 const NPC_OWN_GUN: &str = "its own";
 
 /// The NPC menu's lists: the character types (`NpcList`) and the predefined squads (`Presets`) the
-/// map editor's list puts before them.
+/// map editor's list puts before them, with their pictures (`SquadPictures`, #795).
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct NpcMenu<'w> {
     npcs: ResMut<'w, NpcList>,
     presets: ResMut<'w, super::testsquad::Presets>,
+    pictures: Res<'w, super::testsquad::SquadPictures>,
 }
 
 /// The NPC menu (N: its key is the tool registry's, `editor::open_tools`) and the NPC keys (J,
@@ -2316,7 +2319,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
         let tool = seam.of(Panel::Npcs);
         let squads = presets.0.len();
-        tool.rows_of("npcs", squads + types.len(), || npc_rows(&game.0, presets, types));
+        tool.rows_of("npcs", squads + types.len(), || npc_rows(&game.0, presets, &menu.pictures, types));
         tool.pick = tools.npc_row(squads, types.len());
         let at = aim_word(&tools);
         let gun = guns.npc.map_or(NPC_OWN_GUN.to_string(), |g| super::gun_choice::gun_label(&game.0.weapons, Some(g)));
@@ -3556,7 +3559,7 @@ mod tests {
         let names = ["Feral Hunting Pack", "Ferguson Platoon"];
         let squads: Vec<Preset> = (0..16).map(|i| Preset {
             name: names[i % 2].into(), place: "mp_common/sdm_feral".into(), library: "sdm_feral".into(), aliases: vec![],
-            slots: [Some(1), Some(1), Some(1), Some(1)], guns: [None; SQUAD],
+            slots: [Some(1), Some(1), Some(1), Some(1)], guns: [None; SQUAD], picture: 0,
         }).collect();
         // (the longest labels the test map's list can have: a name, its place, its HP and a key)
         let types: Vec<(String, u32)> = (0..128).map(|i| (format!("Shrike Soldier (mp_common/sdm_shrike, 50 hp) h_0571d3{i:02}"), i)).collect();

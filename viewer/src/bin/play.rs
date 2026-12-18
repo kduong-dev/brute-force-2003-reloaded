@@ -290,38 +290,43 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
     }
 }
 
-/// Loads what the match's squads are made of (play_bots.rs `team_types`), once the map is in. The
+/// Loads what the match's squads are made of (play_bots.rs `team_squad`), once the map is in. The
 /// game's own squads name the four types of their library in mp_common (game-options `<character
 /// h_fa8c572a>`), so those types are loaded with their models (`Game::load_type_assets` on
 /// mp_common, the four names its entries give) and their library's skills by name
-/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). The
-/// Reloaded squads are classes (`character_class.rs`): the three class squads' bases are campaign
-/// types the map hasn't (`Class::base`, e.g. "edward kingman@m03_c"), so the archives those types
-/// are in are loaded and the classes added (`Game::add_classes`); the V-Squad's Confed Marine's
-/// base is the Ferguson Platoon's deathmatch type ("confed marine@mp_common/sdm_ferg"), so that
-/// squad library and its four types load as for the Ferguson Platoon option squad. Whatever still
-/// isn't there keeps its slot's own type (`team_types`' filter). What was loaded is listed under
-/// BF_COMBAT_LOG. A class's gun that the loaded data lacks (the L-Shot-75 is not in sdm_e01's
-/// data, the Jax-iP in no sdm map's) is loaded from an archive that defines it
+/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). Reloaded's
+/// squads (`character_class::RELOADED_SQUADS`) load what each member is made of
+/// (`SquadMember::source`): a class's base, a campaign type the map hasn't (`Class::base`, e.g.
+/// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
+/// (`Game::add_classes`); a base or a preset's member that is a squad deathmatch type of mp_common
+/// (the V-Squad's Confed Marine, "confed marine@mp_common/sdm_ferg"; the McTavish Clan's McTavish,
+/// the Feral Colonist Pack's Brutus) loads that squad library and its four types as for its option
+/// squad; the Feral Outcast Pack's Feral Meancast ("feral meancast@e06") its campaign archive, as a
+/// class's base does. Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// What was loaded is listed under BF_COMBAT_LOG. A class's gun or a preset's loadout gun that the
+/// loaded data lacks (the L-Shot-75 is not in sdm_e01's data, the Jax-iP in no sdm map's, the
+/// Feral Cutter in no map's but mp_common's own) is loaded from an archive that defines it
 /// (`character_class::GUN_ARCHIVES`, `Game::load_weapon_assets`).
 pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     let mut archives: Vec<&str> = vec![];
     let mut libraries: Vec<String> = vec![];
     let mut types: Vec<u32> = vec![];
+    let mut loadouts: Vec<u32> = vec![];
     for place in rules.squads.into_iter().flatten() {
         if let Some(squad) = game.option_squads.get(place) {
             add_option_squad(game, &squad.library, &mut libraries, &mut types);
             continue;
         }
         let squad = place.checked_sub(game.option_squads.len())
-            .and_then(|i| bf_viewer::bf::character_class::SQUADS.get(i));
-        for seat in squad.into_iter().flat_map(|s| s.members.iter()) {
-            match base_target(seat.class.base) {
-                // (a base that is a squad deathmatch type of mp_common: the V-Squad's Confed Marine)
+            .and_then(|i| bf_viewer::bf::character_class::RELOADED_SQUADS.get(i));
+        for m in squad.into_iter().flat_map(|s| s.members()) {
+            match base_target(m.source) {
+                // (a squad deathmatch type of mp_common: the V-Squad's Confed Marine, a preset's McTavish)
                 Some(BaseTarget::Library(library)) => add_option_squad(game, library, &mut libraries, &mut types),
                 Some(BaseTarget::Archive(archive)) if !archives.contains(&archive) => archives.push(archive),
                 _ => {}
             }
+            loadouts.extend(m.guns.unwrap_or(&[]));
         }
     }
     if archives.is_empty() && libraries.is_empty() {
@@ -351,25 +356,28 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         classes
     };
     let made = classes.iter().filter(|r| r.1.is_ok()).count();
-    // the guns the classes carry: where the match's data lacks one (the L-Shot-75 is not in
-    // sdm_e01's data, the Jax-iP in no sdm map's), load it from an archive that defines it
-    let mut missing: Vec<u32> = classes.iter().filter_map(|r| r.1.as_ref().ok().copied())
-        .flat_map(|k| game.character_types[&k].weapons.clone()).filter(|w| !game.weapons.contains_key(w)).collect();
+    // the guns the classes carry and the presets' loadouts: where the match's data lacks one (the
+    // L-Shot-75 is not in sdm_e01's data, the Jax-iP in no sdm map's), load it from an archive that
+    // defines it
+    let mut missing: Vec<(u32, &str)> = classes.iter().filter_map(|r| r.1.as_ref().ok().copied())
+        .flat_map(|k| game.character_types[&k].weapons.clone()).map(|w| (w, "class"))
+        .chain(loadouts.iter().map(|&w| (w, "loadout")))
+        .filter(|&(w, _)| !game.weapons.contains_key(&w)).collect();
     missing.sort_unstable();
-    missing.dedup();
-    let mut loaded: Vec<(u32, Option<&str>)> = vec![];
-    for gun in missing {
+    missing.dedup_by_key(|m| m.0);
+    let mut loaded: Vec<(u32, &str, Option<&str>)> = vec![];
+    for (gun, of) in missing {
         let archive = bf_viewer::bf::character_class::GUN_ARCHIVES.iter().find(|&&(w, _)| w == gun).map(|&(_, a)| a);
         let left = archive.map_or(vec![gun], |a| game.load_weapon_assets(&data_dir(), &[a], &[gun]));
-        loaded.push((gun, if left.is_empty() { archive } else { None }));
+        loaded.push((gun, of, if left.is_empty() { archive } else { None }));
     }
     if std::env::var("BF_COMBAT_LOG").is_ok() {
         println!("squads: {} libraries ({}), {} types, {} archives ({made} classes made)", libraries.len(),
                  libraries.join(", "), types.len(), archives.len());
-        for &(gun, from) in &loaded {
+        for &(gun, of, from) in &loaded {
             match from {
-                Some(archive) => println!("squads: class gun h_{gun:08x} loaded from {archive}"),
-                None => println!("squads: class gun h_{gun:08x} not in the data"),
+                Some(archive) => println!("squads: {of} gun h_{gun:08x} loaded from {archive}"),
+                None => println!("squads: {of} gun h_{gun:08x} not in the data"),
             }
         }
         for &k in &types {
@@ -867,6 +875,36 @@ fn seat_squad(game: &Game, player: &mut Player, squad: &mut Squad) {
     }
 }
 
+/// Puts the squad page's squad on the player's side (`begin_play`, `members` its `team_squad`): each
+/// slot, numbered by the squad page's member order until it is seated (`Rules::character` picked the
+/// player's; `own_side` has read the numbers by now), plays that member's type and carries its
+/// loadout (`enemy.weapons`, which `spawn_unit` arms it with: `inventory_of`); a slot the map's data
+/// has no type for keeps its own. Then the four sit round the radar: a Reloaded squad's at its places
+/// (`TeamSquad::places`, `character_class::OWN_PLACES`, as the test map's squad menu seats a preset,
+/// the leader at Tex's place; a member of no type there is its place's own character), the game's
+/// squads by their types' HUD slots (`seat_squad`).
+fn take_team(game: &Game, members: &play_bots::TeamSquad, player: &mut Player, squad: &mut Squad) {
+    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut().filter(|m| m.in_squad())) {
+        let n = u.character;
+        if let Some(list) = members.guns.get(n).copied().flatten() {
+            u.enemy.weapons = Some(list.to_vec());
+        }
+        let to = members.places.and_then(|p| p.get(n).copied()).unwrap_or(n);
+        match members.types.get(n).copied().flatten() {
+            Some(k) => u.kind = k,
+            None if to != n => u.kind = squad_type(to),
+            None => {}
+        }
+        u.character = to;
+    }
+    // (the game's radar seats each character at its type's HUD slot (h_072ab4af, FUN_000c84e0), as
+    // the test map's predefined squads do: the squad page's member order is the roster's, so without
+    // this the four portraits would stand in that order)
+    if members.places.is_none() {
+        seat_squad(game, player, squad);
+    }
+}
+
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
@@ -888,17 +926,24 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
     let multiplayer = damage::multiplayer_map(&game, &map);
     let bot_squads = if multiplayer { rules.bots } else { 0 };
-    // (the squad page's two teams, from the game's own squad list, game-options' <squad> entries:
-    // play_bots.rs `team_types`; a mission's map plays the campaign squad, as it always did)
-    // (a demo squad's classes are campaign types the map hasn't: their archives load here, before
+    // (the squad page's two teams, from the squad list: game-options' <squad> entries, then
+    // Reloaded's own: play_bots.rs `team_squad`; a mission's map plays the campaign squad, as it
+    // always did)
+    // (a Reloaded squad's classes are campaign types the map hasn't: their archives load here, before
     // the types are picked)
     load_match_squads(&mut game, &rules);
-    let team = rules.squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_types(&game, p));
-    let enemy = rules.squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_types(&game, p));
+    let team = rules.squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
+    let enemy = rules.squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
     if std::env::var("BF_COMBAT_LOG").is_ok() {
-        for (n, types) in [("team 1", team), ("team 2", enemy)] {
-            if let Some(types) = types {
-                let names: Vec<String> = types.iter().map(|k| k.map_or_else(|| "its own type".into(), |k| game.type_label(k))).collect();
+        for (n, members) in [("team 1", team), ("team 2", enemy)] {
+            if let Some(m) = members {
+                let names: Vec<String> = m.types.iter().zip(&m.guns).map(|(k, guns)| {
+                    let name = k.map_or_else(|| "its own type".into(), |k| game.type_label(k));
+                    match guns {
+                        Some(list) => format!("{name} [{}]", list.iter().map(|&g| gun_choice::gun_label(&game.weapons, Some(g))).collect::<Vec<_>>().join(" ")),
+                        None => name,
+                    }
+                }).collect();
                 println!("squad {n}: {}", names.join(", "));
             }
         }
@@ -914,29 +959,16 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // go by them; None where the player is alone or a test hook or spawn-trigger put it:
     // play_bots.rs `own_side`, `start_match`)
     let side = play_bots::own_side(&player, &squad, deathmatch, spawns.of(start).is_some());
-    if let Some(types) = team {
-        // (the squad page's squad, in its member order: the player takes their member's type, the
-        // squad their own; a slot the map's data has no type for keeps its own)
-        if let Some(k) = types.get(player.character).copied().flatten() {
-            player.kind = k;
-        }
-        for m in squad.0.iter_mut().filter(|m| m.in_squad()) {
-            if let Some(k) = types.get(m.character).copied().flatten() {
-                m.kind = k;
-            }
-        }
-        // (the game's radar seats each character at its type's HUD slot (h_072ab4af,
-        // FUN_000c84e0), as the test map's predefined squads do: the squad page's member order is
-        // the roster's, so without this the four portraits would stand in that order)
-        seat_squad(&game, &mut player, &mut squad);
+    if let Some(members) = &team {
+        take_team(&game, members, &mut player, &mut squad);
     }
     damage::set_bot_match(bot_squads > 0 || enemy.is_some());
     // (the other team's squad and the bot squads, then where every squad starts: each together,
     // the squads apart, #792: play_bots.rs `start_match`; kept for a squad deathmatch's rounds,
     // play_match.rs `next_round`)
     let mut added = vec![];
-    if let Some(types) = enemy {
-        added.push(play_bots::spawn_enemy(&mut squad, &types, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE));
+    if let Some(members) = &enemy {
+        added.push(play_bots::spawn_enemy(&mut squad, members, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE));
     }
     added.extend(play_bots::spawn(&mut squad, bot_squads));
     let start = if added.is_empty() {
@@ -4115,13 +4147,15 @@ fn kind_name(kind: u32, game: &Game) -> String {
 
 /// `p`'s camera block (`CameraOffsets`: its follow camera's boom, play_camera.rs `boom_of`): a squad type's by its name
 /// (`Game::character_camera`, which a squad deathmatch map's library sets), a type of its own's
-/// its type's (`CharacterType::camera`: FUN_0012eca0 reads the type's; #302, a test map squad
-/// member may be any type). None without one.
-fn camera_offsets<'a>(game: &'a Game, p: &Player) -> Option<&'a bf_viewer::bf::character::CameraOffsets> {
+/// the player camera its type gets (`Game::player_camera`, #795: its own block where it is a
+/// player's, FUN_0012eca0 reading the type's; else a player type's of the same character or body,
+/// else Reloaded's own guess from its head's height; #302, a test map squad member may be any
+/// type). None without one.
+fn camera_offsets(game: &Game, p: &Player) -> Option<bf_viewer::bf::character::CameraOffsets> {
     if p.own_type() {
-        game.character_type(p.kind).and_then(|t| t.camera.as_ref())
+        Some(game.player_camera(p.kind, p.head_height).0)
     } else {
-        game.character_camera.get(p.data_name())
+        game.character_camera.get(p.data_name()).copied()
     }
 }
 
@@ -5937,6 +5971,11 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     if std::env::var("BF_CAMERA_LOG").is_ok() {
         println!("camera: {label}: head height {:.3} m (its idle's root-height {:?}), the model's bounding sphere {:?} (in its frame)",
                  p.head_height, clips.loco.idle.and_then(|c| model.anims.get(c)).and_then(|a| a.root_height), model.bounds);
+        // (the player camera a type of its own gets on this body, #795)
+        if p.own_type() {
+            let (c, _) = game.player_camera(p.kind, p.head_height);
+            println!("camera: {label}: a player's offset-walk {:?} ({})", c.walk, game.camera_fit_words(p.kind));
+        }
     }
     let (feet, foot_rest) = find_feet(&model, game, clips.loco.idle);
     let (footstep_type, jump_sound) = game.character_audio.get(name).copied()

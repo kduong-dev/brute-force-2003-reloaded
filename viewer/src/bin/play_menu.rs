@@ -405,7 +405,7 @@ pub(crate) struct Assets2 {
     buttons: Handle<Image>,
     button_rects: Vec<Rect>,
     logo: Option<Handle<Image>>,
-    /// the squad page's squads (#420: game-options' five, then Reloaded's four)
+    /// the squad page's squads (#420: game-options' five, then Reloaded's ten, #795)
     squads: Vec<multiplayer::SquadRow>,
     /// the panel's pieces: picture, place, size
     panel: Vec<(Handle<Image>, Vec2, Vec2)>,
@@ -501,8 +501,8 @@ pub struct MenuData {
     waves: HashMap<u32, (Vec<u8>, f32)>,
     music: Option<Vec<u8>>,
     frames: Vec<Vec<u8>>,
-    /// the squad page's squads (#420: the campaign's first, then game-options' `<squad>` list),
-    /// gathered with their portraits as textures (`install` makes them images)
+    /// the squad page's squads (#420: game-options' `<squad>` list, then Reloaded's ten, #795),
+    /// gathered with their pictures as textures (`install` makes them images)
     squads: Vec<multiplayer::SquadData>,
     /// the campaign path's menus and pictures (play_campaign_menus.rs)
     campaign: campaign::CampaignData,
@@ -558,56 +558,38 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     }
     // the squad page's squads (#420): game-options' squad deathmatch squads in the file's order
     // (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), each member
-    // named by the character its `<squad>` entry names and each with its portrait, the entry's
-    // `<squad image>` (a texture of common's); then Reloaded's four squads of classes
-    // (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad), each member the class
-    // of its seat, named as the loaded type's
+    // named by the character its `<squad>` entry names, with that character's picture, and each
+    // squad with its picture, the entry's `<squad image>` (a texture of common's); then Reloaded's ten
+    // (character_class::RELOADED_SQUADS, #795: the four squads of classes, Terrorist Cell, Kingman
+    // Posse, Mutant Horde and V-Squad, then the six presets), each member named by its class or its
+    // preset (`SquadMember::name`: the menu's data hasn't the campaign types the classes are made
+    // from, so their labels aren't there) with its select picture, and each squad with its picture
+    // (`ReloadedSquad::picture`: the Kingman Posse's the cut squad's group picture, the other nine
+    // Reloaded's own, which `Game::texture_rgba` makes from the select pictures of splash_screen,
+    // loaded here first: `Game::load_picture_sources`)
+    game.load_picture_sources(data_dir);
     let (option, option_squads) = (game.option_characters.clone(), game.option_squads.clone());
-    let name_of = |a: u32| option.iter().find(|c| c.archetype == a)
-        .map_or_else(String::new, |c| strings.get(&c.name).cloned().unwrap_or_default());
+    let character_of = |a: u32| option.iter().find(|c| c.archetype == a);
     let mut squads: Vec<multiplayer::SquadData> = option_squads.iter().map(|squad| {
         let name = strings.get(&squad.name).cloned().unwrap_or_default();
         let name = if name.is_empty() { format!("squad h_{:08x}", squad.name) } else { name };
-        let members = squad.members.iter().map(|&a| name_of(a)).collect();
-        multiplayer::SquadData { name, members, picture: rgba(game, squad.image) }
+        let members = squad.members.iter().map(|&a| character_of(a).map_or_else(String::new, |c| strings.get(&c.name).cloned().unwrap_or_default())).collect();
+        let portraits = squad.members.iter().map(|&a| character_of(a).map(|c| c.picture).filter(|&p| p != 0)).collect();
+        multiplayer::SquadData { name, members, portraits, picture: rgba(game, squad.image) }
     }).collect();
-    for s in bf_viewer::bf::character_class::SQUADS {
-        let name = s.name_id.and_then(|id| strings.get(&id).cloned()).unwrap_or_else(|| s.name.to_string());
-        // (the menu's data hasn't the campaign types the classes are made from, so their types'
-        // labels aren't there: the class's key names it, as character_class.rs names the cut cast)
-        let members: Vec<String> = s.members.iter().map(|m| demo_class_name(m.class.key)).collect();
-        // (the Kingman Posse's portrait is the cut squad's group picture h_19f9d1f0 of the front
-        // end's splash_screen library: a trooper with a rifle, mutant1, the supermutant and Kingman;
-        // the data has no picture for the other three Reloaded squads)
-        let picture = if s.library == "kingman_posse" { rgba(game, 0x19F9_D1F0) } else { None };
-        squads.push(multiplayer::SquadData { name, members, picture });
+    for s in &bf_viewer::bf::character_class::RELOADED_SQUADS {
+        let members = s.members();
+        squads.push(multiplayer::SquadData {
+            name: s.name(&strings),
+            members: members.iter().map(|m| m.name.to_string()).collect(),
+            portraits: members.iter().map(|m| Some(m.picture)).collect(),
+            picture: rgba(game, s.picture()),
+        });
     }
     let campaign = campaign::gather(game);
     let editor = editor_menu::gather(game);
     let demos = demos::gather();
     MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign, editor, demos }
-}
-
-/// A demo class's name on the squad page: its key's words as the demo's notes name the cut
-/// characters (`character_class.rs` `Class::key`). Their types' labels are the campaign types'
-/// and aren't in the menu's data, which hasn't the archives `Game::add_classes` makes them from
-/// (those load with the match: play.rs `load_match_squads`).
-fn demo_class_name(key: &str) -> String {
-    match key {
-        "mp_edward_kingman" => "Edward Kingman",
-        "mp_terrorist" => "Terrorist",
-        "mp_red_hand" => "Red Hand",
-        "mp_subversive_marine" => "Subversive",
-        "mp_supermutant" => "Supermutant",
-        "mp_mutant_molotov" => "Molotov Mutant",
-        "mp_mutant_ugly" => "Ugly Mutant",
-        "mp_mutant_filthy" => "Filthy Mutant",
-        "mp_vsquad_marine" => "Confed Marine",
-        "mp_sgt_gonzales" => "Sgt. Gonzales",
-        "mp_corporal_stout" => "Corporal Stout",
-        "mp_private_cogburn" => "Private Cogburn",
-        other => other,
-    }.to_string()
 }
 
 /// Put the front end's data in the world (its pictures and sounds as assets).
@@ -649,7 +631,7 @@ pub fn install(world: &mut World, data: MenuData) {
             let k = (multiplayer::SQUAD_PICTURE.x / w as f32).min(multiplayer::SQUAD_PICTURE.y / h as f32);
             Vec2::new(w as f32 * k, h as f32 * k)
         });
-        multiplayer::SquadRow { name: s.name, members: s.members, picture: s.picture.map(|p| image(&mut images, p)), picture_size: size }
+        multiplayer::SquadRow { name: s.name, members: s.members, portraits: s.portraits, picture: s.picture.map(|p| image(&mut images, p)), picture_size: size }
     }).collect();
     let assets = Assets2 {
         squads, maps, strings, font, body, buttons, button_rects,

@@ -56,14 +56,21 @@
 //!
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
-//! Platoon), each member the type its entry's character names in the squad's library, and the
-//! four after them (character_class::SQUADS: the Terrorist Cell, the Kingman Posse, the Mutant
-//! Horde and the V-Squad), each member the type of its seat (`team_types`).
+//! Platoon), each member the type its entry's character names in the squad's library, and
+//! Reloaded's own ten after them (`character_class::RELOADED_SQUADS`, #795): the four squads of
+//! classes (the Terrorist Cell, the Kingman Posse, the Mutant Horde and the V-Squad), each member
+//! the type of its seat, and the six presets the test map's squad menu offers too (the McTavish
+//! Clan, The Red Hand, the Ferguson Militias, Ghent's Crew, the Feral Outcast Pack and the Feral
+//! Colonist Pack), each member its type with its loadout in place of its type's guns
+//! (`team_squad`, `TeamSquad`). A Reloaded squad's members sit round the radar at
+//! `character_class::OWN_PLACES`, the leader at Tex's place (play.rs `begin_play`); the other
+//! team's keep their member numbers, as the game's squads' do.
 //!
 //! Test hooks: `BF_MATCH`'s third value (play_match.rs `Rules::parse`), `"0.5,10,2"` for two extra
-//! squads, and its fourth and fifth the two teams' squads (`team_types`, the squad page's rows from
+//! squads, and its fourth and fifth the two teams' squads (`team_squad`, the squad page's rows from
 //! 0: `"0.5,10,0,0,1"` with Brute Force's against the Feral Hunting Pack's, `"0.5,10,0,1,2"` the
-//! Feral Hunting Pack's against the Shrike Raiders'). `BF_START=<n>` starts the player's squad at
+//! Feral Hunting Pack's against the Shrike Raiders', `"0.5,10,0,9,14"` the McTavish Clan's against
+//! the Feral Colonist Pack's). `BF_START=<n>` starts the player's squad at
 //! point n, in formation round the player, and the other squads spread from there.
 //! `BF_BOTS_START=<n>` starts them as before #792, for the recipes written then that put the player
 //! beside the bots (`BF_BOTS_START=1` gives those starts back): the player's side as `BF_START`
@@ -118,7 +125,7 @@ const TOGETHER: f32 = 12.0;
 const ON_POINT: f32 = 1.5;
 
 /// A squad `spawn_enemy` or `spawn` put into the match, for `start_match`: where its characters
-/// are in `Squad` (in member order: member j plays `team_types`' type j) and the team whose
+/// are in `Squad` (in member order: member j plays `TeamSquad`'s type j) and the team whose
 /// points it starts on where the map has them (`TEAM_POINTS`): 1 for the other team's squad,
 /// None for a bot squad (the game's squad deathmatch has two teams).
 #[derive(Clone, Debug, PartialEq)]
@@ -135,30 +142,36 @@ pub struct Added {
 pub fn spawn(squad: &mut Squad, bots: usize) -> Vec<Added> {
     let mut added = vec![];
     for (s, &team) in damage::BOT_TEAMS.iter().enumerate().take(bots.min(SQUADS_MAX)) {
-        added.push(Added { at: add(squad, &[None; SQUAD_SIZE], team, 1 + s * SQUAD_SIZE), team: None });
+        added.push(Added { at: add(squad, &TeamSquad::default(), team, 1 + s * SQUAD_SIZE), team: None });
         println!("bots: squad {} of {bots}: {SQUAD_SIZE} characters on team {team}", s + 1);
     }
     added
 }
 
-/// Put the other team's squad into the match (`begin_play`): the SQUAD_SIZE types the squad page
-/// picked for it (`team_types`), on `team`, set to fight, their NPC numbers from `id` on (after the
-/// extra bot squads'). Its start is `start_match`'s, on team 1's points where the map has them.
-pub fn spawn_enemy(squad: &mut Squad, types: &[Option<u32>; SQUAD_SIZE], team: u8, id: usize) -> Added {
-    let at = add(squad, types, team, id);
+/// Put the other team's squad into the match (`begin_play`): the SQUAD_SIZE members the squad page
+/// picked for it (`team_squad`: their types, and a preset's loadouts), on `team`, set to fight, their
+/// NPC numbers from `id` on (after the extra bot squads'). Its start is `start_match`'s, on team 1's
+/// points where the map has them.
+pub fn spawn_enemy(squad: &mut Squad, members: &TeamSquad, team: u8, id: usize) -> Added {
+    let at = add(squad, members, team, id);
     println!("bots: the other team's squad: {SQUAD_SIZE} characters on team {team}");
     Added { at, team: Some(1) }
 }
 
-/// A squad of `types` on `team` (None: the slot's own type, as the campaign squad's), fighting,
-/// their NPC numbers from `id`, at the end of `squad`: where they are in it. Where they start is
-/// `start_match`'s.
-fn add(squad: &mut Squad, types: &[Option<u32>; SQUAD_SIZE], team: u8, id: usize) -> Range<usize> {
+/// A squad of `members` on `team` (a type None: the slot's own type, as the campaign squad's; a
+/// loadout on `enemy.weapons`, which `spawn_unit` arms it with: `inventory_of`), fighting, their NPC
+/// numbers from `id`, at the end of `squad`: where they are in it. Each keeps its member number as
+/// its slot (`TeamSquad::places` seats the player's side only: the other team's has no radar). Where
+/// they start is `start_match`'s.
+fn add(squad: &mut Squad, members: &TeamSquad, team: u8, id: usize) -> Range<usize> {
     let first = squad.0.len();
-    for (j, kind) in types.iter().enumerate() {
+    for (j, (kind, guns)) in members.types.iter().zip(&members.guns).enumerate() {
         let mut b = Player::new(j % SQUAD);
         if let Some(k) = *kind {
             b.kind = k;
+        }
+        if let Some(list) = guns {
+            b.enemy.weapons = Some(list.to_vec());
         }
         b.team = team;
         b.npc = Some(testtools::Npc { id: 1 + id as u32 + j as u32, fight: true, face: 0.0, follow: false });
@@ -168,28 +181,49 @@ fn add(squad: &mut Squad, types: &[Option<u32>; SQUAD_SIZE], team: u8, id: usize
     first..squad.0.len()
 }
 
-/// The four types the squad at `place` of the front end's squad list plays as (play_menu.rs
+/// A team's squad as a match plays it (#795, `team_squad`): each member's type and guns, in the
+/// squad page's member order (the order the join page's Select Character lists them in, which
+/// `Rules::character` and `own_side` go by), and where a Reloaded squad's members sit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TeamSquad {
+    /// each member's type; None: the slot's own (a type the map hasn't loaded with its model)
+    pub types: [Option<u32>; SQUAD_SIZE],
+    /// each member's guns in place of its type's own: a preset's loadout (`character_class::OwnSquad`,
+    /// the guns the test map's squad menu gives it too: play_testsquad.rs `Preset::guns`); None for its
+    /// type's own (the game's squads and the class squads, a member whose type isn't loaded, and a
+    /// loadout with a gun that can't be held: `gun_choice::gun_usable`)
+    pub guns: [Option<&'static [u32]>; SQUAD_SIZE],
+    /// the slot (a `CHARACTERS` index: its place round the radar) each member of the player's side
+    /// sits at: a Reloaded squad's `character_class::OWN_PLACES`, as the squad menu seats a preset,
+    /// the leader at Tex's place (play.rs `take_team`); None for the game's squads, which play.rs
+    /// `seat_squad` seats by their types' HUD slots
+    pub places: Option<[usize; SQUAD_SIZE]>,
+}
+
+/// The members the squad at `place` of the front end's squad list plays as (play_menu.rs
 /// `Assets2::squads`): game-options' squad deathmatch squads in the file's order
 /// (`Game::option_squads`: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
 /// Platoon), each member the type its `<squad>` entry's character names (`GameCharacter::squad_type`,
-/// the type of that name in the squad's library: #339), then Reloaded's four squads of classes
-/// (`character_class::SQUADS`: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad), each member
-/// the type of its seat (`Squad::type_key`). A type the map hasn't loaded with its model keeps its slot's
-/// own (the squad menu's rule: play_testsquad.rs `presets`).
-pub fn team_types(game: &Game, place: usize) -> Option<[Option<u32>; SQUAD_SIZE]> {
+/// the type of that name in the squad's library: #339), then Reloaded's ten
+/// (`character_class::RELOADED_SQUADS`, #795: the four squads of classes, each member the type of its
+/// seat, then the six presets, each member its type with its loadout), seated at
+/// `character_class::OWN_PLACES`. A type the map hasn't loaded with its model keeps its slot's own (the
+/// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it.
+pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     let loaded = |k: u32| game.character_type(k).is_some_and(|t| game.has_model(t));
     if let Some(s) = game.option_squads.get(place) {
-        let mut types = [None; SQUAD_SIZE];
-        for (c, kind) in types.iter_mut().enumerate() {
-            *kind = s.members.get(c)
-                .and_then(|a| game.option_characters.iter().find(|ch| ch.archetype == *a))
-                .map(|ch| ch.squad_type)
-                .filter(|&k| loaded(k));
-        }
-        return Some(types);
+        let types = std::array::from_fn(|c| s.members.get(c)
+            .and_then(|a| game.option_characters.iter().find(|ch| ch.archetype == *a))
+            .map(|ch| ch.squad_type)
+            .filter(|&k| loaded(k)));
+        return Some(TeamSquad { types, ..default() });
     }
-    let s = bf_viewer::bf::character_class::SQUADS.get(place.checked_sub(game.option_squads.len())?)?;
-    Some(std::array::from_fn(|c| s.members.get(c).map(|m| s.type_key(m)).filter(|&k| loaded(k))))
+    let s = bf_viewer::bf::character_class::RELOADED_SQUADS.get(place.checked_sub(game.option_squads.len())?)?;
+    let members = s.members();
+    let types: [Option<u32>; SQUAD_SIZE] = members.map(|m| game.member_type(&m).filter(|&k| loaded(k)));
+    let usable = |list: &[u32]| list.iter().all(|&g| gun_choice::gun_usable(game, g).is_ok());
+    let guns = std::array::from_fn(|j| members[j].guns.filter(|g| types[j].is_some() && !g.is_empty() && usable(g)));
+    Some(TeamSquad { types, guns, places: Some(bf_viewer::bf::character_class::OWN_PLACES) })
 }
 
 /// Puts `b` at the map's start point `n`, a start point a character as `player_at_start` puts the
@@ -355,7 +389,7 @@ pub fn plan(points: &[Point], taken: &[Vec3], groups: &[Group]) -> Vec<Vec<Spot>
 
 /// The player's side's member numbers, the player's then its squad's in their order in `Squad`:
 /// their slots before `seat_squad` moves them round the radar, the squad page's member order (the
-/// slot plays that member's type: `begin_play`, `team_types`), which `start_match` puts them on
+/// slot plays that member's type: `begin_play`, `team_squad`), which `start_match` puts them on
 /// their team's points by (member M on start_point0M; the game gives the player the member whose
 /// type it picked, FUN_00088610). That the squad page's member M is the mode's entry M, whose
 /// point FUN_000884b0 names, is an inference: what fills the mode's entries isn't traced. The side
@@ -759,12 +793,29 @@ mod tests {
     #[test]
     fn the_other_team_plays_the_types_it_is_given() {
         let mut squad = Squad::default();
-        let added = spawn_enemy(&mut squad, &[Some(7), Some(8), Some(9), Some(10)], damage::BOT_TEAMS[0], 1);
+        let added = spawn_enemy(&mut squad, &TeamSquad { types: [Some(7), Some(8), Some(9), Some(10)], ..default() }, damage::BOT_TEAMS[0], 1);
         assert_eq!(squad.0.len(), SQUAD_SIZE);
         assert_eq!(added, Added { at: 0..SQUAD_SIZE, team: Some(1) });
         assert_eq!(squad.0.iter().map(|b| b.kind).collect::<Vec<_>>(), [7, 8, 9, 10]);
+        assert!(squad.0.iter().all(|b| b.enemy.weapons.is_none()), "their types' own guns");
         assert!(squad.0.iter().all(|b| b.team == damage::BOT_TEAMS[0] && b.npc.is_some_and(|n| n.fight)));
         assert!(squad.0.iter().all(|b| !b.in_squad()), "none is a squad slot");
+    }
+
+    /// A preset on the other team (#795): each member its type and its loadout, in the squad page's
+    /// member order; a member of its type's own guns has none put on it. Its members keep their
+    /// member numbers as their slots (only the player's side is seated round the radar).
+    #[test]
+    fn the_other_team_carries_its_loadouts() {
+        const A: &[u32] = &[0xAAAA_0001];
+        const B: &[u32] = &[0xBBBB_0001, 0xBBBB_0002];
+        let members = TeamSquad { types: [Some(7), Some(8), Some(9), None], guns: [Some(A), None, Some(B), None], places: Some([3, 1, 0, 2]) };
+        let mut squad = Squad::default();
+        spawn_enemy(&mut squad, &members, damage::BOT_TEAMS[0], 1);
+        assert_eq!(squad.0.iter().map(|b| b.enemy.weapons.clone()).collect::<Vec<_>>(),
+                   [Some(A.to_vec()), None, Some(B.to_vec()), None]);
+        assert_eq!(squad.0.iter().map(|b| b.character).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert_eq!(squad.0[3].kind, Player::new(3).kind, "a type not loaded: the slot's own");
     }
 
     /// As many squads as asked, up to the three teams; past them it stops at three.
@@ -887,7 +938,7 @@ mod tests {
     /// The player (member 3) and its three on an sdm map, the other team's squad put in after them.
     fn sdm_match() -> (Player, Squad, Vec<Added>) {
         let mut squad = Squad(vec![Player::new(0), Player::new(1), Player::new(2)]);
-        let added = vec![spawn_enemy(&mut squad, &[None; SQUAD_SIZE], damage::BOT_TEAMS[0], 1)];
+        let added = vec![spawn_enemy(&mut squad, &TeamSquad::default(), damage::BOT_TEAMS[0], 1)];
         (Player::new(3), squad, added)
     }
 

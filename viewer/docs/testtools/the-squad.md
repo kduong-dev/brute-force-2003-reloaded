@@ -353,15 +353,17 @@
     * **On a squad deathmatch map** (`BF_MAP=sdm_e34`) the squad menu and `BF_TEST_SQUAD_PRESET` need
       `--test`: they are part of a test session, so `--test` with `BF_MAP=sdm_e34 BF_TEST_SQUAD_PRESET=...`.
 
-    **Reloaded's own six** (the product owner's request of 2026-12-18, `testsquad.rs` `OWN_SQUADS`)
-    follow the class squads, rows 10 to 15 of the menu's list, in the same four places. Each is a
+    **Reloaded's own six** (the product owner's request of 2026-12-18, `character_class::OWN_SQUADS`;
+    since #795 one list with the class squads, `character_class::RELOADED_SQUADS`, which the front
+    end's SELECT SQUAD and a match read too) follow the class squads, rows 10 to 15 of the menu's
+    list, in the same four places. Each is a
     preset of types the data has (the campaign's, sdm_ferg's, sdm_bf's, sdm_feral's and e06's Feral
     Meancast; the Terrorists, Subversives and Red Hands are the deathmatch classes of
     `character_class::SQUADS`), and each member carries the guns the request lists in its
     **loadout**: they take the place of its type's own guns (`enemy::State::weapons`, read by
     play.rs `inventory_of`). The request lists the members without places; they are seated in its
     order (a guess), the first at Tex's place (the leader, `LEADER_PLACE`) and the rest in the
-    HUD's slot order. As the product owner asked after the first pass, the McTavish Clan is
+    HUD's slot order (`character_class::OWN_PLACES`: Tex's, Flint's, Brutus's, Hawk's places). As the product owner asked after the first pass, the McTavish Clan is
     seated with the Terrorist at the right (Flint's place) and the Subversive with the Jax-iR at
     the left (Hawk's); the Feral Colonist Pack has Brutus at the bottom (Brutus's place) and a
     Feral Colonist at the top (Tex's place, the leader); and the Ferguson Militias' Bower 20
@@ -420,6 +422,21 @@
       squad's guns (`Preset::guns_in`, `npc_tool`'s `Spawn::loadout`; the editor's copies hold
       them); `BF_TOOLS_LOG` lists each member with its guns in brackets ("3 McTavish h_fac6fa93
       [Rail RVR]") and each spawn ("guns [Feral Cutter, Bower 20]").
+    * **Their pictures and a match** (#795): every squad's row in the map editor's squad and NPC
+      lists shows the squad's 128 x 128 picture (play_testsquad.rs `SquadPictures`: a `<squad image>`,
+      the campaign squad Brute Force's, or Reloaded's own group picture of its members' select
+      pictures, character-types.md "Reloaded's own squads"; the squad icon where the data has none),
+      made once before the lists are, as a list's small picture and a grid's big one
+      (`BF_EDITOR_TOOL=0.5,squad BF_EDITOR_GRID=1.0,on`, `BF_EDITOR_SEARCH=1.2,pack`). The front end
+      offers the six on SELECT SQUAD after the class squads ([menu.md](../menu.md)), and a squad
+      deathmatch plays them on either team with their loadouts (play_bots.rs `team_squad`,
+      `TeamSquad::guns`; the other team's members are given them as the player's side's are), the
+      player's side seated at the same places as here (play.rs `take_team`), each member its loadout
+      again in every round (play_match.rs `next_round`). `BF_COMBAT_LOG` lists each team's members
+      with their guns ("squad team 1: McTavish [Rail RVR], Terrorist [Confed LZR-23], Subversive
+      [MK-ASLT], Subversive [Jax-iR]") and a loadout gun the map's data lacks as loaded ("squads:
+      loadout gun h_08ae4782 loaded from m02_a", the A10 Bioreactive on sdm_e34; `GUN_ARCHIVES`).
+      The Feral Meancast played takes the dm Feral Colonist's camera ([camera.md](../camera.md)).
 
     **Choosing one** (Enter or a click on its
     row, `BF_TEST_SQUAD_PRESET`) puts its four members in their places one after the other in the

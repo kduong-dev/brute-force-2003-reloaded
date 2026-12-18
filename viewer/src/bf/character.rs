@@ -3616,11 +3616,30 @@ impl Game {
     /// `red_hand_face`), the three mutants' from the shared mutant face (#401, `mutant_face`) and
     /// the Feral Meancast's cut from the select picture `feral_meancast.tga` (`feral_meancast_face`):
     /// Reloaded's own images, each `face.size` x `face.size` texels (32 x 32, the portraits' box,
-    /// whatever the source's size).
+    /// whatever the source's size). And Reloaded's own derived pictures (#795,
+    /// `character_class::derived_picture`): the Red Hand's select picture from the cut Terrorist's
+    /// (`red_hand_picture`), and each of Reloaded's squads' pictures but the Kingman Posse's from its
+    /// members' select pictures (`group_picture`, 128 x 128; a member's picture the data lacks is
+    /// left out of it).
     pub fn texture_rgba(&mut self, name: u32) -> Option<(u32, u32, Vec<u8>)> {
         if let Some(face) = super::character_class::derived_face(name) {
             let (w, _, px) = self.texture_rgba(h(face.source))?;
             return Some((face.size, face.size, (face.make)(&px, w as usize)));
+        }
+        match super::character_class::derived_picture(name) {
+            Some(super::character_class::DerivedPicture::RedHand(source)) => {
+                let (w, hh, px) = self.texture_rgba(source)?;
+                return Some((w, hh, super::character_class::red_hand_picture(&px, w as usize)));
+            }
+            Some(super::character_class::DerivedPicture::Group(members)) => {
+                let pictures: Vec<_> = members.iter().map(|&m| self.texture_rgba(m)).collect();
+                if pictures.iter().all(Option::is_none) {
+                    return None;
+                }
+                let n = super::character_class::GROUP_SIZE as u32;
+                return Some((n, n, super::character_class::group_picture(&pictures)));
+            }
+            None => {}
         }
         let t = self.texture_entry(name)?;
         texture::decode(&t.info, &t.blob).map(|px| (t.info.w, t.info.h, px))

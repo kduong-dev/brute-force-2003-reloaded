@@ -129,6 +129,59 @@ pub const fn camera(boom: f32, elevation: f32, dead: f32) -> CameraOffsets {
 /// the demo doesn't use.
 pub const CAMERA_COMMON: CameraOffsets = camera(3.2, 1.0, 3.5);
 
+/// The walk boom over the head's height (the follow camera's pivot, play_camera.rs `head_height`:
+/// the "Bip01 Head" bone in the idle's first frame, char+0x48c, FUN_0012f440) that a body no player
+/// type shares gets (`guessed_camera`): the game's four's own ratio, Tex 3.9 / 1.985 = 1.96, Flint
+/// 3.2 / 1.645 = 1.95, Hawk 2.9 / 1.488 = 1.95 (their offset-walk over their head heights as
+/// `BF_CAMERA_LOG` measures them on sdm_e34; Brutus's 3.4 / 1.559 = 2.18 at 7 degrees is the one
+/// apart). A guess: Reloaded's own rule, the game puts no such type in a player's hands.
+pub const GUESS_BOOM_PER_HEAD: f32 = 1.95;
+/// The elevation (degrees) of `guessed_camera`'s boom: the common set's (Flint's 1; Tex's 0.9, Hawk's
+/// 1.5). A guess, as `GUESS_BOOM_PER_HEAD`.
+pub const GUESS_ELEVATION: f32 = 1.0;
+
+/// Where the camera a player gets on a type came from (`Game::player_camera`), for the logs and the
+/// type dump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraFit {
+    /// the type's own block, a player's camera already: its walk boom in `CAMERA_BOOM_BAND` (the
+    /// 40 deathmatch types', every class's, and the few player cameras of the campaign's types: the
+    /// militia allies' `3.2 1 0`, m01_a's Brutus copy's `3.2 3 0`)
+    Own,
+    /// the block of a player type of the same character, by display name (`CharacterType::label`): a
+    /// deathmatch type of mp_common's `dm` or `sdm_*` libraries, else a class (`CharacterType::is_class`);
+    /// the key of the type it came from
+    Character(u32),
+    /// the block of a player type of the same body, by motion set (`CharacterType::motion_set`: the
+    /// same skeleton and clips, so the same head height); the key of the type it came from
+    Body(u32),
+    /// no player type of the loaded data shares the character or the body: Reloaded's own guess from
+    /// the body's head height (`guessed_camera`)
+    Guess,
+}
+
+/// A player camera for a body whose head is `head_height` m over its feet that no player type
+/// shares (`CameraFit::Guess`): the walk boom `GUESS_BOOM_PER_HEAD` x the head's height, held to
+/// `CAMERA_BOOM_BAND`, at `GUESS_ELEVATION` degrees, so the body takes the same share of the picture
+/// as Tex's, Flint's and Hawk's take of theirs; the dead camera `3.5 5 0` and the snipe offset of the
+/// 39 deathmatch types that aren't the Hunter Lord (`camera`). A guess.
+pub fn guessed_camera(head_height: f32) -> CameraOffsets {
+    let boom = (GUESS_BOOM_PER_HEAD * head_height).clamp(CAMERA_BOOM_BAND.0, CAMERA_BOOM_BAND.1);
+    camera(boom, GUESS_ELEVATION, 3.5)
+}
+
+/// Whether `t` is one of the shipped deathmatch types: mp_common's `dm` library or its `sdm_*`
+/// squad deathmatch libraries (the 20 and 20 `rule_gaps` and `class_report` check).
+pub fn is_deathmatch(t: &CharacterType) -> bool {
+    t.archive == "mp_common" && (t.library == "dm" || t.library.starts_with("sdm_"))
+}
+
+/// Whether `t`'s own camera block is a player's: its walk boom in `CAMERA_BOOM_BAND`, the band of
+/// the 40 deathmatch types' (a campaign enemy's is 1.55 m, 137 of the data's 198 blocks).
+fn player_camera_of(t: &CharacterType) -> Option<CameraOffsets> {
+    t.camera.filter(|c| (CAMERA_BOOM_BAND.0..=CAMERA_BOOM_BAND.1).contains(&c.walk[0]))
+}
+
 /// The High ROF Ammo item (objecttypes `<inventory>` entry with function-type 14 and ammo-type
 /// h_e5f51266 = 2, name h_02735ad0, stack-limit 600): the reserve of the Kman Auto and the
 /// MK-ASLT, which the sdm Hawk (h_fbea9513, objecttypes-sdm_bf.xml line 163), McTavish
@@ -238,8 +291,13 @@ pub const FERAL_CUTTER: u32 = 0x1545_A4E4;
 /// Bower 20, Foley 356 Tact and MK-ASLT; the sdm maps have Jax-iR and (all but sdm_e01) L-Shot-75
 /// (`sdm_e40` is the first of them by name that has it); no sdm map has the Jax-iP, only campaign
 /// levels (e23, the mutants' base's level, among them); the Kman Auto is in m03_c, Kingman's base's
-/// level.
-pub const GUN_ARCHIVES: [(u32, &str); 8] = [
+/// level. And the guns of the presets' loadouts (`OWN_SQUADS`, which a match plays since #795): the
+/// Confed LZR-23 and the Feral Cutter are mp_common's (the sdm_ferg and sdm_feral types' own), the
+/// Rail RVR is in every sdm and mp map but none of mp_common's (`mp1` the first by name), the
+/// Sweeper V in the sdm maps and mp1, mp3, mp6 and mp8 (`sdm_e34`, which the test map loads too),
+/// and the A10 Bioreactive in no multiplayer archive (`m02_a`, the test map's source of it).
+/// Which archives define each: the extracted objecttypes files' `<base name>`s.
+pub const GUN_ARCHIVES: [(u32, &str); 13] = [
     (SARYL_45, "mp_common"),
     (BOWER_20, "mp_common"),
     (FOLEY_356, "mp_common"),
@@ -248,6 +306,11 @@ pub const GUN_ARCHIVES: [(u32, &str); 8] = [
     (L_SHOT_75, "sdm_e40"),
     (JAX_IR, "sdm_e40"),
     (KMAN_AUTO, "m03_c"),
+    (CONFED_LZR_23, "mp_common"),
+    (FERAL_CUTTER, "mp_common"),
+    (RAIL_RVR, "mp1"),
+    (SWEEPER_V, "sdm_e34"),
+    (A10_BIOREACTIVE, "m02_a"),
 ];
 
 /// Their ammo items, and what a class carries of each (guess: half the item's stack, about the
@@ -291,6 +354,17 @@ pub struct Class {
     /// own portrait where it has one (the V-Squad marines': their campaign types' h_f9d94425),
     /// else the "?" (0)
     pub face: Option<&'static str>,
+    /// its name where its type isn't loaded (#795: the front end's squad pages, SELECT SQUAD's
+    /// members and the join page's Select Character, whose data hasn't the campaign archives the
+    /// classes are made from): its base type's display name, the string its type's label gives
+    /// once loaded ("Edward Kingman"), the Confed Marine's the sdm_ferg type's
+    pub name: &'static str,
+    /// its select picture (#795): a 128 x 128 texture of the front end's `splash_screen` library,
+    /// which the join page's Select Character shows for it and Reloaded's own squad pictures are
+    /// made of (`group_picture`). The cut roster's own picture where the data keeps one
+    /// (`terrorist.tga` ...), else the game-options picture of the same model (`vsquad.tga`), else
+    /// Reloaded's own derived one (`RED_HAND_PICTURE`)
+    pub picture: u32,
     /// its speeds when they aren't the base's (crouch walk, walk, run, dash)
     pub speeds: Option<[f32; 4]>,
     /// the ammo item its gun uses and how many it carries, added to the base's items
@@ -357,6 +431,8 @@ pub const KINGMAN: Class = Class {
     hitpoints: 95.0,
     slot: 1,
     face: Some("face_kingman.tga"),
+    name: "Edward Kingman",
+    picture: h("kingmen.tga"),
     speeds: None,
     ammo: Some((HIGH_ROF_AMMO, 120)),
     extra_gun: Some(ExtraGun { weapon: KMAN_AUTO, ammo: None }),
@@ -372,6 +448,7 @@ pub const KINGMAN: Class = Class {
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types; no sdm type is of his model. The product owner chose it over the sdm Hunter Lord's 4 5 0 (h_0959b0fc, the boss of the nearest body: capsule r 0.45 x 2.1 against his 0.5 x 2.0)"),
         ("ammo", Origin::Guess, "High ROF Ammo for the Kman Auto (rule); 120 the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's count"),
         ("second gun", Origin::Guess, "a second Kman Auto h_eae7f2e3 in his second weapon slot (two of the same gun in the inventory), switched between as usual (no dual wield): demo-own, the product owner's request (#407). Against his data: his `<limit-weapon one=\"0 8\" two=\"8 8\">` (objecttypes-m03_c.xml line 71) has slot 1 take pistols (class 0) and slot 2 take nothing, so a second gun in slot 2 is the demo's, which `spawn_unit` allows as it doesn't check `slot_classes`; both draw on the one High ROF Ammo reserve (the `ammo` row). In berserk both are drawn, the second gun in the other hand (the left one at the mirror of the trigger hand's mount), with the arm without the gun in hand posed as the mirror of the other (the demo's own: only Tex's model has a SECOND_HAND and berserk clips; play.rs `build_weapon`, play_mirror_arm.rs). His model has no stow hardpoint either, so the demo gives him a holster on the side of each hip (#410: Flint's pistol holster h_f4ccf78c on the right, scaled to his thigh, set 0.10 m back and 0.12 m up onto his pelvis, and its mirror on the left; #409 had both guns on the left hip), each gun belonging to a side and its hand, the left one held and fired left-handed (his arms exchanged, play_mirror_arm.rs); the swap is a timed switch of the demo's (play_holster.rs, #409) that his hands do side to side, the hand in use holstering its gun and the other drawing from its own hip, and the berserk's second gun is fetched and put back by its own hand (play_reach.rs, #410); a pickup replaces the pistol in the hand in use (#410: his data's mode 0 sends every pickup to slot 1)"),
+        ("picture", Origin::Real, "kingmen.tga h_fb53f8eb: the cut roster's select picture of Kingman in his grey suit, in splash_screen"),
     ],
 };
 
@@ -392,6 +469,8 @@ pub const SUBVERSIVE: Class = Class {
     hitpoints: 70.0,
     slot: 4,
     face: Some("face_subversive.tga"),
+    name: "Subversive",
+    picture: h("subversive.tga"),
     speeds: Some(MILITIA_SPEEDS),
     ammo: Some((SHOTGUN_AMMO, 40)),
     extra_gun: None,
@@ -406,6 +485,7 @@ pub const SUBVERSIVE: Class = Class {
         ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Subversive has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
+        ("picture", Origin::Real, "subversive.tga h_e1a19b31: the cut roster's select picture, in splash_screen"),
     ],
 };
 
@@ -845,6 +925,8 @@ pub const RED_HAND: Class = Class {
     hitpoints: 55.0,
     slot: 3,
     face: Some(RED_HAND_FACE),
+    name: "Red Hand",
+    picture: h(RED_HAND_PICTURE),
     speeds: Some(MILITIA_SPEEDS),
     ammo: Some((PARTICLE_AMMO, 100)),
     extra_gun: None,
@@ -859,6 +941,7 @@ pub const RED_HAND: Class = Class {
         ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Red Hand has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
+        ("picture", Origin::Guess, "Reloaded's own `RED_HAND_PICTURE`, the cut Terrorist's select picture terrorist.tga with the armour below the helmet in the Red Hand's colours (`red_hand_picture`): the data has no picture of the Red Hand"),
     ],
 };
 
@@ -879,6 +962,8 @@ pub const TERRORIST: Class = Class {
     hitpoints: 50.0,
     slot: 2,
     face: Some("face_terrorist.tga"),
+    name: "Terrorist",
+    picture: h("terrorist.tga"),
     speeds: Some(MILITIA_SPEEDS),
     ammo: Some((HIGH_ROF_AMMO, 120)),
     extra_gun: None,
@@ -893,6 +978,7 @@ pub const TERRORIST: Class = Class {
         ("skill", Origin::Guess, "Gunthar Ghent's Cloak, CSKILL_CLOAK 8, cost 6, recovery 1.5, max-stamina 100, no sounds: demo-own, the product owner's request (#205), the dm Gunthar Ghent's skill. The game's Terrorist has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
+        ("picture", Origin::Real, "terrorist.tga h_e0e368d2: the cut roster's select picture, in splash_screen"),
     ],
 };
 
@@ -916,6 +1002,8 @@ pub const SUPERMUTANT: Class = Class {
     hitpoints: 95.0,
     slot: 2,
     face: Some("face_supermutant.tga"),
+    name: "Supermutant",
+    picture: h("supermutant.tga"),
     speeds: None,
     ammo: Some((BIO_AMMO, 60)),
     extra_gun: None,
@@ -930,6 +1018,7 @@ pub const SUPERMUTANT: Class = Class {
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept: the sdm bosses run 5 - 5.5 and dash 7 - 7.2"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types; no sdm type is of the mutants' model. The product owner chose it over the sdm Hunter Lord's 4 5 0 (h_0959b0fc, the boss of the nearest body: capsule r 0.45 x 2.1 against his 0.5 x 1.9)"),
         ("ammo", Origin::Guess, "Bio Ammo for the MNR-7 Bio (rule); 60, about the share of its stack the sdm types carry"),
+        ("picture", Origin::Real, "supermutant.tga h_f890957c: the cut roster's select picture, in splash_screen"),
     ],
 };
 
@@ -954,6 +1043,8 @@ pub const MOLOTOV: Class = Class {
     hitpoints: 55.0,
     slot: 1,
     face: Some(MUTANT_MOLOTOV_FACE),
+    name: "Molotov Mutant",
+    picture: h(MUTANT_PICTURE),
     speeds: None,
     ammo: None,
     extra_gun: None,
@@ -967,6 +1058,7 @@ pub const MOLOTOV: Class = Class {
         ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's, kept (built as the product owner's design for a player, #211: a lit bottle held in his left hand, put away by a press, a lunge, 500 FLAME to himself and a cloud within 5 m of a hostile; the game's version is AI-only). **The class's cloud is an instant kill**: demo-own, the product owner's request of 2026-12-17 (play_molotov_mutant.rs `lethal_blast`: play_effects.rs `area_damage` gives the cloud's ticks `enemies::lethal` in place of 78 FLAME a second; the campaign types keep the game's cloud)"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
+        ("picture", Origin::Real, "mutant2.tga h_ef8b9f92: the cut roster's picture of the bald mutant model h_18f5f8dc, which the Molotov and Filthy Mutants share"),
     ],
 };
 
@@ -990,6 +1082,8 @@ pub const UGLY: Class = Class {
     hitpoints: 75.0,
     slot: 3,
     face: Some(MUTANT_UGLY_FACE),
+    name: "Ugly Mutant",
+    picture: h("mutant1.tga"),
     speeds: None,
     ammo: Some((AMMO_11MM, 25)),
     extra_gun: None,
@@ -1004,6 +1098,7 @@ pub const UGLY: Class = Class {
         ("skill", Origin::Guess, "the corpse eater, CSKILL_CORPSE_EATER 16, cost 3, recovery 1.5, max-stamina 100: demo-own, the product owner's design (#210), given to this class too (2026-11-09), as he shares the mutants' motion set and so the eat clips. The cost and recovery are m03's Filthy Mutants' (objecttypes-m03_a.xml's h_1662a599); the class's own base type, e23's copy, has skill-set 0, and the game's eating is an AI set piece the level's script plays"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
+        ("picture", Origin::Real, "mutant1.tga h_e3730562: the cut roster's picture of the haired mutant model h_0544f25a (#667)"),
     ],
 };
 
@@ -1024,6 +1119,8 @@ pub const FILTHY: Class = Class {
     hitpoints: 70.0,
     slot: 4,
     face: Some(MUTANT_FILTHY_FACE),
+    name: "Filthy Mutant",
+    picture: h(MUTANT_PICTURE),
     speeds: None,
     ammo: Some((SONIC_AMMO, 100)),
     extra_gun: None,
@@ -1038,6 +1135,7 @@ pub const FILTHY: Class = Class {
         ("skill", Origin::Guess, "the corpse eater, CSKILL_CORPSE_EATER 16, cost 3, recovery 1.5, max-stamina 100: demo-own, the product owner's design (#210). The cost and recovery are m03's Filthy Mutants' (objecttypes-m03_a.xml's h_1662a599); the class's own base type, e23's copy, has skill-set 0, and the game's eating is an AI set piece the level's script plays"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
+        ("picture", Origin::Real, "mutant2.tga h_ef8b9f92: the cut roster's picture of the bald mutant model h_18f5f8dc, which the Filthy and Molotov Mutants share"),
     ],
 };
 
@@ -1065,6 +1163,8 @@ pub const GONZALES: Class = Class {
     hitpoints: 90.0,
     slot: 2,
     face: None,
+    name: "Sgt. Gonzales",
+    picture: h(MARINE_PICTURE),
     speeds: None,
     ammo: Some((AMMO_11MM, 25)),
     extra_gun: None,
@@ -1079,6 +1179,7 @@ pub const GONZALES: Class = Class {
         ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0: his campaign type's block kept (one beam a life, docs/skills/other-characters-skills.md)"),
         ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, his campaign type's kept: the Ferguson four's values on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four); not the campaign type's 1.55 m at 10"),
+        ("picture", Origin::Real, "vsquad.tga h_0a6b0f31: the game-options Confed Marine's select picture, of the marine model h_15cfea1e Sgt. Gonzales's e01 type wears too"),
     ],
 };
 
@@ -1104,6 +1205,8 @@ pub const STOUT: Class = Class {
     hitpoints: 90.0,
     slot: 3,
     face: None,
+    name: "Corporal Stout",
+    picture: h(MARINE_PICTURE),
     speeds: None,
     ammo: Some((HIGH_ROF_AMMO, 120)),
     extra_gun: None,
@@ -1118,6 +1221,7 @@ pub const STOUT: Class = Class {
         ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0: the campaign type's block kept (one beam a life, docs/skills/other-characters-skills.md)"),
         ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, the campaign type's kept: the Ferguson four's values on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four); not the campaign type's 1.55 m at 10"),
+        ("picture", Origin::Real, "vsquad.tga h_0a6b0f31: the game-options Confed Marine's select picture, of the marine model h_15cfea1e Corporal Stout's e05 type wears too"),
     ],
 };
 
@@ -1143,6 +1247,8 @@ pub const COGBURN: Class = Class {
     hitpoints: 90.0,
     slot: 4,
     face: None,
+    name: "Private Cogburn",
+    picture: h(MARINE_PICTURE),
     speeds: None,
     ammo: Some((SONIC_AMMO, 100)),
     extra_gun: None,
@@ -1157,6 +1263,7 @@ pub const COGBURN: Class = Class {
         ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0: his campaign type's block kept (one beam a life, docs/skills/other-characters-skills.md)"),
         ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, his campaign type's kept: the Ferguson four's values on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four); not the campaign type's 1.55 m at 10"),
+        ("picture", Origin::Real, "vsquad.tga h_0a6b0f31: the game-options Confed Marine's select picture, of the marine model h_15cfea1e Private Cogburn's e01 type wears too"),
     ],
 };
 
@@ -1184,6 +1291,8 @@ pub const CONFED_MARINE: Class = Class {
     hitpoints: 80.0,
     slot: 1,
     face: Some("face_marine.tga"),
+    name: "Confed Marine",
+    picture: h(MARINE_PICTURE),
     speeds: None,
     ammo: None,
     extra_gun: None,
@@ -1199,6 +1308,7 @@ pub const CONFED_MARINE: Class = Class {
         ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3: the sdm_ferg type's block kept (the deathmatch Confed Marine's)"),
         ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, the sdm_ferg type's kept (the Ferguson four's)"),
         ("camera", Origin::Real, "3.2 1 0 alive, dead 3.5 5 0: the sdm_ferg type's own block, the common set"),
+        ("picture", Origin::Real, "vsquad.tga h_0a6b0f31: the game-options Confed Marine's select picture (`<character>` mp_confed_marine's h_1b561f3f)"),
     ],
 };
 
@@ -1356,6 +1466,504 @@ pub fn member_of(type_key: u32) -> Option<(&'static Squad, &'static Seat)> {
 /// The class whose type has key `type_key`: its own key's, or one of its seats' in another squad.
 pub fn class_of(type_key: u32) -> Option<&'static Class> {
     CLASSES.iter().copied().find(|c| c.type_key() == type_key).or_else(|| member_of(type_key).map(|(_, m)| m.class))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reloaded's own squads, one list for every menu (#795)
+
+/// The places (play.rs `CHARACTERS` indices: Brutus 0, Flint 1, Hawk 2, Tex 3) of the HUD slots 1 -
+/// 4 in order: Tex's place at the top (1), Flint's at the right (2), Brutus's at the bottom (3) and
+/// Hawk's at the left (4), where the game's squad list puts a character by its type's h_072ab4af
+/// (FUN_000c84e0; play_squad_menu.rs `SLOT_ORDER` is the same table). Every Reloaded squad lists its
+/// members in this order, its leader first (`ReloadedSquad::members`): a class squad's seats are
+/// in their slots' order, a preset's members in its places'.
+pub const OWN_PLACES: [usize; 4] = [3, 1, 0, 2];
+
+/// Who a member of one of Reloaded's own presets is (`OwnMember`).
+#[derive(Clone, Copy, Debug)]
+pub enum Who {
+    /// a deathmatch class, its own key's type: the request's kinds of soldier (the Terrorist, the
+    /// Subversive, the Red Hand)
+    Class(&'static Class),
+    /// a type of the data, as `Game::find_character_type` names it ("mctavish@mp_common/sdm_ferg",
+    /// "feral meancast@e06"), with its name and select picture for the front end's squad pages,
+    /// where its type isn't loaded: the type's display name, and the game-options character's
+    /// picture of that name (`<character h_1b561f3f>`), or the cut roster's (`feral_meancast.tga`)
+    Type { kind: &'static str, name: &'static str, picture: u32 },
+}
+
+/// The member of one of Reloaded's own presets (`OWN_SQUADS`).
+#[derive(Clone, Copy, Debug)]
+pub struct OwnMember {
+    /// who it is: a class or a type of the data
+    pub who: Who,
+    /// the guns it carries in place of its type's own, in the inventory's order (the gun keys
+    /// above); None for its type's own guns (the Outcast Shaman's Feral Cutter and RVG50 Minigun)
+    pub guns: Option<&'static [u32]>,
+}
+
+impl OwnMember {
+    /// Its type as `Game::find_character_type` takes it: a class's key ("mp_terrorist") or the
+    /// data's type's name ("mctavish@mp_common/sdm_ferg").
+    pub fn kind(&self) -> &'static str {
+        match self.who {
+            Who::Class(c) => c.key,
+            Who::Type { kind, .. } => kind,
+        }
+    }
+
+    /// Its name on the front end's squad pages (`Class::name`, or the type's).
+    pub fn name(&self) -> &'static str {
+        match self.who {
+            Who::Class(c) => c.name,
+            Who::Type { name, .. } => name,
+        }
+    }
+
+    /// Its select picture's texture (`Class::picture`, or the type's).
+    pub fn picture(&self) -> u32 {
+        match self.who {
+            Who::Class(c) => c.picture,
+            Who::Type { picture, .. } => picture,
+        }
+    }
+
+    /// What a match loads it from, as play.rs `load_match_squads` reads a class's base: its class's
+    /// base ("terrorist@m03_c": the campaign type the class is made from, whose archive loads), else
+    /// its own kind ("mctavish@mp_common/sdm_ferg": the squad library, "feral meancast@e06": the
+    /// archive).
+    pub fn source(&self) -> &'static str {
+        match self.who {
+            Who::Class(c) => c.base,
+            Who::Type { kind, .. } => kind,
+        }
+    }
+}
+
+/// One of Reloaded's own presets: a squad of types the data has, each with the guns it carries (the
+/// product owner's request of 2026-12-18, the squad menu's alone until #795 put them on SELECT
+/// SQUAD too).
+#[derive(Clone, Copy, Debug)]
+pub struct OwnSquad {
+    /// its name as the request gives it (Reloaded's own: the data has no such squads)
+    pub name: &'static str,
+    /// the name a hook may call it by, in the library's place (the squad menu's `Preset::library`),
+    /// and the name of its picture (`ReloadedSquad::picture`)
+    pub library: &'static str,
+    /// other names a hook may call it by (the squad menu's `Preset::aliases`)
+    pub aliases: &'static [&'static str],
+    /// its four members in `OWN_PLACES`' order: Tex's place (the leader, the top of the radar),
+    /// Flint's (the right), Brutus's (the bottom) and Hawk's (the left). The request's order was
+    /// the first seating (a guess: the request lists the members without places); the McTavish
+    /// Clan, the Feral Colonist Pack and the Feral Outcast Pack are reseated as the product owner
+    /// asked (their bullets in `OWN_SQUADS`).
+    pub members: [OwnMember; 4],
+}
+
+/// The game-options McTavish's select picture (`<character>` mp_mctavish's h_1b561f3f, splash_screen).
+const MCTAVISH_PICTURE: u32 = 0x0A3F_B84C;
+/// The game-options Militia's select picture (mp_militia's h_1b561f3f).
+const MILITIA_PICTURE: u32 = 0x0109_73F3;
+/// The game-options Gunthar Ghent's select picture (h_1b561f3f).
+const GHENT_PICTURE: u32 = 0x1EF5_BFA4;
+/// The game-options Outcast Shaman's select picture (h_1b561f3f).
+const OUTCAST_SHAMAN_PICTURE: u32 = 0xEB50_1D6B;
+/// The game-options Feral Outcast's select picture (h_1b561f3f).
+const FERAL_OUTCAST_PICTURE: u32 = 0x0EDC_BC9A;
+/// The game-options Feral Colonist's select picture (h_1b561f3f).
+const FERAL_COLONIST_PICTURE: u32 = 0x17D9_93BD;
+/// The game-options Brutus's select picture (mp_brutus's h_1b561f3f).
+const BRUTUS_PICTURE: u32 = 0xF319_E17D;
+
+/// The McTavish Clan: McTavish (sdm_ferg's, 80 hp) with the Rail RVR; two Subversives, one with the
+/// Jax-iR and one with the MK-ASLT; a Terrorist with the Confed LZR-23. The request's Subversives
+/// and terrorists are the deathmatch classes `mp_subversive_marine` and `mp_terrorist`; the Rail
+/// RVR is the gun m08_b's McTavish carries. Its seats, as the product owner asked ("move the
+/// terrorist portrait to the right and move the subversive to the left"): the Terrorist at Flint's
+/// place (the right), the Subversive with the Jax-iR at Hawk's place (the left), the Subversive
+/// with the MK-ASLT at Brutus's place.
+pub const MCTAVISH_CLAN: OwnSquad = OwnSquad {
+    name: "McTavish Clan", library: "mctavish_clan", aliases: &["mctavish"],
+    members: [
+        OwnMember { who: Who::Type { kind: "mctavish@mp_common/sdm_ferg", name: "McTavish", picture: MCTAVISH_PICTURE }, guns: Some(&[RAIL_RVR]) },
+        OwnMember { who: Who::Class(&TERRORIST), guns: Some(&[CONFED_LZR_23]) },
+        OwnMember { who: Who::Class(&SUBVERSIVE), guns: Some(&[MK_ASLT]) },
+        OwnMember { who: Who::Class(&SUBVERSIVE), guns: Some(&[JAX_IR]) },
+    ],
+};
+
+/// The Red Hand: four Red Hands (`mp_red_hand`) with the Confed LZR-23, two MK-ASLTs and the
+/// Saryl-45, in the request's order.
+pub const RED_HAND_SQUAD: OwnSquad = OwnSquad {
+    name: "The Red Hand", library: "red_hand", aliases: &["red hand"],
+    members: [
+        OwnMember { who: Who::Class(&RED_HAND), guns: Some(&[CONFED_LZR_23]) },
+        OwnMember { who: Who::Class(&RED_HAND), guns: Some(&[MK_ASLT]) },
+        OwnMember { who: Who::Class(&RED_HAND), guns: Some(&[MK_ASLT]) },
+        OwnMember { who: Who::Class(&RED_HAND), guns: Some(&[SARYL_45]) },
+    ],
+};
+
+/// The game-options Militia's type in sdm_ferg, as the presets name it.
+const MILITIA: Who = Who::Type { kind: "militia@mp_common/sdm_ferg", name: "Militia", picture: MILITIA_PICTURE };
+
+/// Ferguson Militias: four Militias (sdm_ferg's, 80 hp) with the Confed LZR-23, two MK-ASLTs and the
+/// Saryl-45 (the Bower 20 at first: the product owner asked for the Saryl-45 in its place, the
+/// Militia at Hawk's place, the left).
+pub const FERGUSON_MILITIAS: OwnSquad = OwnSquad {
+    name: "Ferguson Militias", library: "ferguson_militias", aliases: &[],
+    members: [
+        OwnMember { who: MILITIA, guns: Some(&[CONFED_LZR_23]) },
+        OwnMember { who: MILITIA, guns: Some(&[MK_ASLT]) },
+        OwnMember { who: MILITIA, guns: Some(&[MK_ASLT]) },
+        OwnMember { who: MILITIA, guns: Some(&[SARYL_45]) },
+    ],
+};
+
+/// Ghent's Crew: Gunthar Ghent (sdm_ferg's, 80 hp) with the MK-ASLT and three Terrorists
+/// (`mp_terrorist`) with the MK-ASLT, the A10 Bioreactive and the Sweeper V. The request's "(He can
+/// only carry cannons)" goes with the Sweeper V: it is a cannon (weapon-type 2, `SWEEPER_V`), the
+/// only cannon in the request; the gun chosen is the one the member holds (play_gun_choice.rs: a
+/// member's type limits aren't checked).
+pub const GHENTS_CREW: OwnSquad = OwnSquad {
+    name: "Ghent's Crew", library: "ghents_crew", aliases: &["ghents crew", "ghent's crew"],
+    members: [
+        OwnMember { who: Who::Type { kind: "gunthar ghent@mp_common/sdm_ferg", name: "Gunthar Ghent", picture: GHENT_PICTURE }, guns: Some(&[MK_ASLT]) },
+        OwnMember { who: Who::Class(&TERRORIST), guns: Some(&[MK_ASLT]) },
+        OwnMember { who: Who::Class(&TERRORIST), guns: Some(&[A10_BIOREACTIVE]) },
+        OwnMember { who: Who::Class(&TERRORIST), guns: Some(&[SWEEPER_V]) },
+    ],
+};
+
+/// The sdm_feral Feral Outcast, as the presets name it.
+const FERAL_OUTCAST: Who = Who::Type { kind: "feral outcast@mp_common/sdm_feral", name: "Feral Outcast", picture: FERAL_OUTCAST_PICTURE };
+
+/// The Feral Outcast Pack: the Outcast Shaman (sdm_feral's, 70 hp) at Tex's place (the top, the
+/// leader) with its type's own guns (the request gives it no gun: its Feral Cutter and RVG50
+/// Minigun); a Feral Outcast (sdm_feral's, 75 hp) with the Bower 20 alone at Flint's place (the
+/// right: the product owner's request, one Feral Cutter swapped for a Bower 20) and a Feral Outcast
+/// with the Feral Cutter alone (no secondary) at Hawk's place (the left); the Feral Meancast with
+/// the Sweeper V alone at Brutus's place (the bottom: e06's h_19d569c9, 37 hp). The Feral
+/// Meancast's picture is the cut roster's `feral_meancast.tga` (its portrait is derived from it:
+/// `FERAL_MEANCAST_FACE`).
+pub const FERAL_OUTCAST_PACK: OwnSquad = OwnSquad {
+    name: "Feral Outcast Pack", library: "feral_outcast_pack", aliases: &["feral outcasts"],
+    members: [
+        OwnMember { who: Who::Type { kind: "outcast shaman@mp_common/sdm_feral", name: "Outcast Shaman", picture: OUTCAST_SHAMAN_PICTURE }, guns: None },
+        OwnMember { who: FERAL_OUTCAST, guns: Some(&[BOWER_20]) },
+        OwnMember { who: Who::Type { kind: "feral meancast@e06", name: "Feral Meancast", picture: h(FERAL_MEANCAST_FACE_SOURCE) }, guns: Some(&[SWEEPER_V]) },
+        OwnMember { who: FERAL_OUTCAST, guns: Some(&[FERAL_CUTTER]) },
+    ],
+};
+
+/// The sdm_feral Feral Colonist, as the presets name it.
+const FERAL_COLONIST: Who = Who::Type { kind: "feral colonist@mp_common/sdm_feral", name: "Feral Colonist", picture: FERAL_COLONIST_PICTURE };
+
+/// The Feral Colonist Pack: Brutus with the Feral Cutter in his hand and the Bower 20 on his back
+/// (the loadout's order: the first gun is the one the member holds, play.rs `inventory_of`; the
+/// deathmatch sdm_bf Brutus, 75 hp, as the Feral Hunting Pack's and Brute Force's own; the campaign
+/// Brutus is 105 hp); three Feral Colonists (sdm_feral's, 75 hp) with the Feral Cutter alone. Its
+/// seats, as the product owner asked: Brutus at Brutus's place (the bottom) and a Feral Colonist at
+/// Tex's place (the top, the leader), the other two Colonists at Flint's and Hawk's places (the
+/// first pass had Brutus at Tex's place).
+pub const FERAL_COLONIST_PACK: OwnSquad = OwnSquad {
+    name: "Feral Colonist Pack", library: "feral_colonist_pack", aliases: &["feral colonists"],
+    members: [
+        OwnMember { who: FERAL_COLONIST, guns: Some(&[FERAL_CUTTER]) },
+        OwnMember { who: FERAL_COLONIST, guns: Some(&[FERAL_CUTTER]) },
+        OwnMember { who: Who::Type { kind: "brutus@mp_common/sdm_bf", name: "Brutus", picture: BRUTUS_PICTURE }, guns: Some(&[FERAL_CUTTER, BOWER_20]) },
+        OwnMember { who: FERAL_COLONIST, guns: Some(&[FERAL_CUTTER]) },
+    ],
+};
+
+/// Reloaded's own six presets (the product owner's request of 2026-12-18, moved here from the test
+/// map's squad menu by #795, so SELECT SQUAD and a match read them too), by the request's member
+/// order (`OwnSquad`): a guess, the request giving no places, its order of members is the HUD's
+/// slots' order, its first the leader in Tex's place (the McTavish Clan and the Feral Colonist Pack
+/// seated otherwise, and two guns changed, as the product owner asked after the first pass; the
+/// Feral Outcast Pack's seating and one Feral Outcast's gun as they asked next: each squad's notes).
+/// Where the request leaves a member's type or gun open, the data's own.
+pub const OWN_SQUADS: [&OwnSquad; 6] = [&MCTAVISH_CLAN, &RED_HAND_SQUAD, &FERGUSON_MILITIAS, &GHENTS_CREW, &FERAL_OUTCAST_PACK, &FERAL_COLONIST_PACK];
+
+/// One of Reloaded's own squads as the menus offer them after game-options' five
+/// (`RELOADED_SQUADS`): a squad of deathmatch classes (`Squad`: each member its seat's type, #394)
+/// or a preset of types the data has, with the guns each carries (`OwnSquad`).
+#[derive(Clone, Copy, Debug)]
+pub enum ReloadedSquad {
+    Classes(&'static Squad),
+    Preset(&'static OwnSquad),
+}
+
+/// Reloaded's own squads, the one list every menu reads after game-options' five (#795): the front
+/// end's SELECT SQUAD (play_menu.rs `gather`), a match's teams (play_bots.rs `team_squad`, play.rs
+/// `load_match_squads`) and the test map's squad menu (play_testsquad.rs `presets`): the four squads
+/// of classes, then the six presets (the product owner's "include all presets", 2026-12-18: they
+/// were the squad menu's alone).
+pub const RELOADED_SQUADS: [ReloadedSquad; 10] = [
+    ReloadedSquad::Classes(&TERRORIST_CELL),
+    ReloadedSquad::Classes(&KINGMAN_POSSE),
+    ReloadedSquad::Classes(&MUTANT_HORDE),
+    ReloadedSquad::Classes(&V_SQUAD),
+    ReloadedSquad::Preset(&MCTAVISH_CLAN),
+    ReloadedSquad::Preset(&RED_HAND_SQUAD),
+    ReloadedSquad::Preset(&FERGUSON_MILITIAS),
+    ReloadedSquad::Preset(&GHENTS_CREW),
+    ReloadedSquad::Preset(&FERAL_OUTCAST_PACK),
+    ReloadedSquad::Preset(&FERAL_COLONIST_PACK),
+];
+
+/// The cut Kingman Posse's group picture (h_19f9d1f0, 128 x 128 in the front end's `splash_screen`
+/// library: a trooper with a rifle, mutant1, the Supermutant and Kingman; its name isn't known):
+/// the one Reloaded squad the data has a picture for (`KINGMAN_POSSE`).
+pub const KINGMAN_POSSE_PICTURE: u32 = 0x19F9_D1F0;
+
+/// How the type of a squad's member is named (`SquadMember::kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberKind {
+    /// a class's seat's type, by key (`Squad::type_key`)
+    Key(u32),
+    /// a type as `Game::find_character_type` takes it (`OwnMember::kind`)
+    Named(&'static str),
+}
+
+/// A member of one of Reloaded's own squads as the menus and a match read it
+/// (`ReloadedSquad::members`).
+#[derive(Clone, Copy, Debug)]
+pub struct SquadMember {
+    /// its type (`Game::member_type` finds it among the loaded)
+    pub kind: MemberKind,
+    /// its name on the front end's squad pages (`Class::name`, `OwnMember::name`)
+    pub name: &'static str,
+    /// its select picture's texture (`Class::picture`, `OwnMember::picture`)
+    pub picture: u32,
+    /// the guns it carries in place of its type's own (a preset's loadout), None for its own
+    pub guns: Option<&'static [u32]>,
+    /// what a match loads it from (`OwnMember::source`: a class's base, else its kind)
+    pub source: &'static str,
+}
+
+impl ReloadedSquad {
+    /// Its name in the menus: a class squad's the string table's where the data has one ("Kingman
+    /// Posse", h_0f3ad7a9), else Reloaded's own (`Squad::name`, `OwnSquad::name`).
+    pub fn name(&self, strings: &std::collections::HashMap<u32, String>) -> String {
+        match self {
+            ReloadedSquad::Classes(s) => s.name_id.and_then(|id| strings.get(&id).cloned()).unwrap_or_else(|| s.name.to_string()),
+            ReloadedSquad::Preset(s) => s.name.to_string(),
+        }
+    }
+
+    /// Its library (the name a hook may call it by; a class squad's types carry it).
+    pub fn library(&self) -> &'static str {
+        match self {
+            ReloadedSquad::Classes(s) => s.library,
+            ReloadedSquad::Preset(s) => s.library,
+        }
+    }
+
+    /// The other names a hook may call it by.
+    pub fn aliases(&self) -> &'static [&'static str] {
+        match self {
+            ReloadedSquad::Classes(s) => s.aliases,
+            ReloadedSquad::Preset(s) => s.aliases,
+        }
+    }
+
+    /// Its four members in `OWN_PLACES`' order, the leader (Tex's place) first: a class squad's
+    /// seats (in their slots' order, each its seat's type, no loadout), a preset's members.
+    pub fn members(&self) -> [SquadMember; 4] {
+        match self {
+            ReloadedSquad::Classes(s) => s.members.map(|seat| SquadMember {
+                kind: MemberKind::Key(s.type_key(&seat)), name: seat.class.name, picture: seat.class.picture, guns: None, source: seat.class.base,
+            }),
+            ReloadedSquad::Preset(s) => s.members.map(|m| SquadMember {
+                kind: MemberKind::Named(m.kind()), name: m.name(), picture: m.picture(), guns: m.guns, source: m.source(),
+            }),
+        }
+    }
+
+    /// Its picture's texture (128 x 128, SELECT SQUAD's box, as the game's `<squad image>`s are):
+    /// the cut Kingman Posse's group picture (`KINGMAN_POSSE_PICTURE`); for the other nine,
+    /// Reloaded's own group picture of its members' select pictures (`group_picture`, #795), named
+    /// `reloaded_squad_<library>.tga` (`squad_picture_name`), the data having none.
+    pub fn picture(&self) -> u32 {
+        match self {
+            ReloadedSquad::Classes(s) if s.library == KINGMAN_POSSE.library => KINGMAN_POSSE_PICTURE,
+            _ => h(&squad_picture_name(self.library())),
+        }
+    }
+}
+
+/// The name of Reloaded's own group picture of the squad of `library` (`ReloadedSquad::picture`):
+/// `reloaded_squad_<library>.tga`, a name of Reloaded's own, **not one of the data's** textures.
+pub fn squad_picture_name(library: &str) -> String {
+    format!("reloaded_squad_{library}.tga")
+}
+
+impl Game {
+    /// The loaded type of a squad's member (`SquadMember::kind`), if it is loaded.
+    pub fn member_type(&self, m: &SquadMember) -> Option<u32> {
+        match m.kind {
+            MemberKind::Key(k) => self.character_types.contains_key(&k).then_some(k),
+            MemberKind::Named(s) => self.find_character_type(s),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reloaded's own pictures (#795)
+
+/// The name of Reloaded's own select picture of the Red Hand (#795), **not one of the data's**:
+/// `Game::texture_rgba` makes it from `RED_HAND_PICTURE_SOURCE` (`red_hand_picture`), as the Red
+/// Hand's portrait is made from the Terrorist's face (`RED_HAND_FACE`). The name is Reloaded's own.
+pub const RED_HAND_PICTURE: &str = "reloaded_select_red_hand.tga";
+/// The cut Terrorist's select picture the Red Hand's is derived from (`terrorist.tga`, h_e0e368d2,
+/// 128 x 128 in splash_screen): the same armoured trooper (the Red Hand's model h_11ddb853 is the
+/// Terrorist's h_ee26d1bb shape in red armour), the data having no picture of the Red Hand.
+pub const RED_HAND_PICTURE_SOURCE: &str = "terrorist.tga";
+/// The cut roster's picture of the bald mutant model h_18f5f8dc (`mutant2.tga`, h_ef8b9f92, 128 x
+/// 128 in splash_screen), which the Molotov and the Filthy Mutant share (#667: the haired one is
+/// mutant1's, the Ugly's): both classes' select picture, as the data's own picture of their model.
+pub const MUTANT_PICTURE: &str = "mutant2.tga";
+/// The game-options Confed Marine's select picture (`vsquad.tga`, h_0a6b0f31, `<character>`
+/// mp_confed_marine's h_1b561f3f): the marine model h_15cfea1e, which the V-Squad's three marines'
+/// campaign types wear too (e01's Sgt. Gonzales and Private Cogburn, e05's Corporal Stout): the four
+/// V-Squad classes' select picture.
+pub const MARINE_PICTURE: &str = "vsquad.tga";
+
+/// The Red Hand's armour colours in his select picture by the value (the brightest channel, 0 - 1)
+/// of the Terrorist's texel they replace: (value, red, green, blue). Near-black and dark maroon for
+/// the under-suit and shadows, the model's maroon and red for the plates, a light tan for the
+/// highlights. The colours are those of the portrait's ramp (`RED_HAND_RAMP`: the Red Hand's skin
+/// texture h_e2aebd26's dark brown, maroon, strong red and light tan) darkened toward the model as
+/// the follow camera shows it (sdm_e34, BF_TEST_SQUAD_SLOT on mp_red_hand: dark maroon plates, a red
+/// helmet, black joints); the stops sit on the picture's own values (its texels' quartiles 0.09,
+/// 0.14 and 0.25), so most of it is maroon and red. A fit by eye.
+const RED_HAND_PICTURE_RAMP: [(f32, [f32; 3]); 6] = [
+    (0.00, [18.0, 13.0, 11.0]),
+    (0.15, [40.0, 20.0, 16.0]),
+    (0.28, [96.0, 28.0, 22.0]),
+    (0.42, [140.0, 42.0, 30.0]),
+    (0.62, [170.0, 90.0, 66.0]),
+    (0.85, [206.0, 169.0, 129.0]),
+];
+
+/// The rows (from the picture's top) and columns of the Terrorist's select picture that hold his
+/// gun, a silver rifle across his body, kept as it is where its texels are brighter than
+/// `RED_HAND_GUN_VALUE` (the armour's darker texels inside the box take the red). Read off the
+/// picture enlarged; a fit by eye.
+const RED_HAND_GUN_ROWS: std::ops::Range<usize> = 40..64;
+/// See `RED_HAND_GUN_ROWS`.
+const RED_HAND_GUN_COLUMNS: std::ops::Range<usize> = 44..82;
+/// See `RED_HAND_GUN_ROWS`: the value (0 - 1) over which a texel in the gun's box is the gun's.
+const RED_HAND_GUN_VALUE: f32 = 0.35;
+
+/// The Red Hand's select picture (#795): the cut Terrorist's (`RED_HAND_PICTURE_SOURCE`, RGBA8 as
+/// `Game::texture_rgba` gives it, `width` texels a row, the picture's bottom row first) with every
+/// opaque texel recoloured by its value through `RED_HAND_PICTURE_RAMP` (the shading the source's,
+/// the colours the Red Hand's maroon and red), but the gun (`RED_HAND_GUN_ROWS` x
+/// `RED_HAND_GUN_COLUMNS`), and every alpha kept. Reloaded's own derived image, not the data's.
+pub fn red_hand_picture(rgba: &[u8], width: usize) -> Vec<u8> {
+    let w = width.max(1);
+    let rows = rgba.len() / 4 / w;
+    rgba.chunks_exact(4).enumerate().flat_map(|(i, p)| {
+        let (x, from_top) = (i % w, rows - 1 - i / w);
+        let v = p[0].max(p[1]).max(p[2]) as f32 / 255.0;
+        let gun = RED_HAND_GUN_ROWS.contains(&from_top) && RED_HAND_GUN_COLUMNS.contains(&x) && v > RED_HAND_GUN_VALUE;
+        if p[3] == 0 || gun {
+            return [p[0], p[1], p[2], p[3]];
+        }
+        let c = ramp_colour(&RED_HAND_PICTURE_RAMP, v);
+        [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8, p[3]]
+    }).collect()
+}
+
+/// The side of Reloaded's own squad pictures (`group_picture`): 128 texels, as the game's `<squad
+/// image>` textures are and SELECT SQUAD's picture box (play_multiplayer_menu.rs `SQUAD_PICTURE`).
+pub const GROUP_SIZE: usize = 128;
+
+/// Where `group_picture` draws each member's select picture, in drawing order: (the member's place
+/// in `ReloadedSquad::members`, 0 the leader at Tex's place, 1 Flint's at the right, 2 Brutus's at
+/// the bottom, 3 Hawk's at the left; the centre of its picture across, in texels from the left; the
+/// row its picture's bottom edge (the feet) comes to, from the top; its scale). The two side places
+/// first, behind and higher, as the radar has them (Hawk's at the left, Flint's at the right), then
+/// the leader and Brutus's place in the middle, in front, the leader left of centre. The game's own
+/// group pictures (Brute Force's h_1ac9ea02, the Ferguson Platoon's h_1233a84c, the Kingman Posse's)
+/// stand four figures in a row, overlapping, about 100 - 120 texels tall in the 128; the select
+/// pictures' figures fill about 0.95 of theirs, so 0.78 and 0.88 give 95 and 107. A fit by eye.
+const GROUP_LAYOUT: [(usize, f32, f32, f32); 4] = [(3, 24.0, 120.0, 0.78), (1, 104.0, 120.0, 0.78), (0, 49.0, 128.0, 0.88), (2, 79.0, 128.0, 0.88)];
+
+/// A squad's picture (#795), Reloaded's own: its four members' select pictures (`pictures`, in
+/// `ReloadedSquad::members`' order, each (width, height, RGBA8 as `Game::texture_rgba` gives it, the
+/// bottom row first)) scaled and stood in a row by `GROUP_LAYOUT`, each drawn over those before it
+/// (bilinear on premultiplied colour, so their edges fade), on a clear `GROUP_SIZE` square, the
+/// bottom row first. A member with no picture is left out.
+pub fn group_picture(pictures: &[Option<(u32, u32, Vec<u8>)>]) -> Vec<u8> {
+    let n = GROUP_SIZE;
+    // (premultiplied colour and alpha, 0 - 1, the picture's rows from the top)
+    let mut out = vec![[0.0f32; 4]; n * n];
+    for &(place, centre, feet, scale) in &GROUP_LAYOUT {
+        let Some(Some((w, hh, px))) = pictures.get(place) else { continue };
+        let (w, hh) = (*w as usize, *hh as usize);
+        if w == 0 || hh == 0 || px.len() < w * hh * 4 {
+            continue;
+        }
+        // (a source texel, the picture's rows from the top, premultiplied; clear outside)
+        let at = |x: i64, y: i64| -> [f32; 4] {
+            if x < 0 || y < 0 || x >= w as i64 || y >= hh as i64 {
+                return [0.0; 4];
+            }
+            let i = ((hh - 1 - y as usize) * w + x as usize) * 4;
+            let a = px[i + 3] as f32 / 255.0;
+            [px[i] as f32 / 255.0 * a, px[i + 1] as f32 / 255.0 * a, px[i + 2] as f32 / 255.0 * a, a]
+        };
+        let (left, top) = (centre - w as f32 * scale * 0.5, feet - hh as f32 * scale);
+        for oy in 0..n {
+            for ox in 0..n {
+                // (where the texel's centre falls in the source, in texels)
+                let sx = (ox as f32 + 0.5 - left) / scale - 0.5;
+                let sy = (oy as f32 + 0.5 - top) / scale - 0.5;
+                if sx < -1.0 || sy < -1.0 || sx > w as f32 || sy > hh as f32 {
+                    continue;
+                }
+                let (x0, y0) = (sx.floor(), sy.floor());
+                let (fx, fy) = (sx - x0, sy - y0);
+                let (x0, y0) = (x0 as i64, y0 as i64);
+                let (a, b, c, d) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+                let s: [f32; 4] = std::array::from_fn(|j| (a[j] * (1.0 - fx) + b[j] * fx) * (1.0 - fy) + (c[j] * (1.0 - fx) + d[j] * fx) * fy);
+                let o = &mut out[oy * n + ox];
+                for j in 0..4 {
+                    o[j] = s[j] + o[j] * (1.0 - s[3]);
+                }
+            }
+        }
+    }
+    // (back to straight colour, the bottom row first)
+    (0..n).rev().flat_map(|y| (0..n).map(move |x| (x, y))).flat_map(|(x, y)| {
+        let p = out[y * n + x];
+        let a = p[3].clamp(0.0, 1.0);
+        let c = |v: f32| if a > 0.0 { (v / a * 255.0).round().clamp(0.0, 255.0) as u8 } else { 0 };
+        [c(p[0]), c(p[1]), c(p[2]), (a * 255.0).round() as u8]
+    }).collect()
+}
+
+/// How `Game::texture_rgba` makes one of Reloaded's own derived pictures (`derived_picture`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DerivedPicture {
+    /// the Red Hand's select picture, from this texture (`red_hand_picture`)
+    RedHand(u32),
+    /// a squad's picture, from its members' select pictures (`group_picture`)
+    Group([u32; 4]),
+}
+
+/// The derived picture whose texture has the id `id` (#795), if it is one: the Red Hand's select
+/// picture (`RED_HAND_PICTURE`) or the group picture of one of Reloaded's squads but the Kingman
+/// Posse (`ReloadedSquad::picture`).
+pub fn derived_picture(id: u32) -> Option<DerivedPicture> {
+    if id == h(RED_HAND_PICTURE) {
+        return Some(DerivedPicture::RedHand(h(RED_HAND_PICTURE_SOURCE)));
+    }
+    RELOADED_SQUADS.iter().find(|s| s.picture() == id && id != KINGMAN_POSSE_PICTURE)
+        .map(|s| DerivedPicture::Group(s.members().map(|m| m.picture)))
 }
 
 impl Class {
@@ -1536,6 +2144,66 @@ impl Game {
         gave
     }
 
+    /// The camera block a player controlling the type `key` gets, and where it came from. The game
+    /// reads the follow camera's boom from the controlled character's type (its offset-walk, which
+    /// the type loader turns into a distance and a direction, FUN_0012eca0 at 0x12f129-0x12f1c5,
+    /// read through the character's vtable +0x12c, 0x128280), and puts only the 40 deathmatch types
+    /// and the squad's four in a player's hands, all with player cameras of 2.9 - 4 m. Every other
+    /// type of the data carries the campaign enemies' `1.55 10 0` (137 of the 198 blocks), a block
+    /// no player ever looked through: at 1.55 m and 10 degrees the body fills the lower half of the
+    /// picture (the Feral Meancast's on sdm_e34). So, in this order (Reloaded's own rule, #795):
+    ///  - the type's own block where it is a player's already (`CameraFit::Own`);
+    ///  - else the block of a player type of the same character, the same display name (the
+    ///    campaign's Shrikes, hounds, priests, ferals and militia take their deathmatch twins', the
+    ///    terrorists, mutants and Kingman their classes');
+    ///  - else of a player type of the same body, the same motion set (the Feral Meancast takes the
+    ///    deathmatch ferals' `3.4 7 0`, the same ms_feral_colonist body and head height, 1.554 m);
+    ///  - else Reloaded's own guess from `head_height`, the body's head over its feet
+    ///    (`guessed_camera`).
+    ///
+    /// Of the data's 128 types (`BF_DUMP_TYPES=all`, the classes added) 48 have a player's block of
+    /// their own, 72 take one by character, 7 by body (the three Feral Meancasts, m02_a's Lesser
+    /// Priest, the Seer Slaves and m02_b's Seer Spy) and one the guess (m02_c's h_115268fc, the
+    /// Shadoon's head on ms_shadoon_head).
+    ///
+    /// A player type is a deathmatch type of mp_common (`is_deathmatch`) or a class, with a player's
+    /// block; the first of the load order that matches gives it (mp_common's twins agree: every
+    /// label and motion set of theirs has one camera).
+    pub fn player_camera(&self, key: u32, head_height: f32) -> (CameraOffsets, CameraFit) {
+        let Some(t) = self.character_types.get(&key) else { return (guessed_camera(head_height), CameraFit::Guess) };
+        if let Some(own) = player_camera_of(t) {
+            return (own, CameraFit::Own);
+        }
+        let donor = |same: &dyn Fn(&CharacterType) -> bool| self.character_type_order.iter().copied().find_map(|k| {
+            let d = &self.character_types[&k];
+            (k != key && (is_deathmatch(d) || d.is_class()) && same(d)).then(|| player_camera_of(d).map(|c| (c, k))).flatten()
+        });
+        if let Some((c, k)) = donor(&|d| t.label != 0 && d.label == t.label) {
+            return (c, CameraFit::Character(k));
+        }
+        if let Some((c, k)) = donor(&|d| t.motion_set != 0 && d.motion_set == t.motion_set) {
+            return (c, CameraFit::Body(k));
+        }
+        (guessed_camera(head_height), CameraFit::Guess)
+    }
+
+    /// The camera a player on the type `key` gets (`player_camera`), in words for the type dump
+    /// (`character_type_report`) and `BF_CAMERA_LOG`: its walk offset and where it came from; a
+    /// guess says its rule, the head's height being measured on the body at spawn.
+    pub fn camera_fit_words(&self, key: u32) -> String {
+        let (c, fit) = self.player_camera(key, 0.0);
+        let from = |k: u32, how: &str| {
+            let t = &self.character_types[&k];
+            format!("{:?}, {how} h_{k:08x} [{}] \"{}\"", c.walk, t.place(), self.type_label(k))
+        };
+        match fit {
+            CameraFit::Own => format!("{:?}, its own", c.walk),
+            CameraFit::Character(k) => from(k, "the same character's:"),
+            CameraFit::Body(k) => from(k, &format!("the same body's ({}):", self.character_types[&k].motion_archetype)),
+            CameraFit::Guess => format!("Reloaded's own guess, {GUESS_BOOM_PER_HEAD} x its head's height (2.9 - 4 m) at {GUESS_ELEVATION} degree"),
+        }
+    }
+
     /// Loads the textures of each derived face's source library (`DerivedFace::source_library`,
     /// through `Game::load_textures_for`) when its source isn't loaded yet, so `Game::texture_rgba`
     /// can make every derived face: common's textures come with `Game::load`, but the Feral
@@ -1546,6 +2214,15 @@ impl Game {
         for face in &DERIVED_FACES {
             self.load_textures_for(data_dir, face.source_library, h(face.source));
         }
+    }
+
+    /// Loads the front end's `splash_screen` textures, where the select pictures are, when they
+    /// aren't loaded yet (`Game::load_textures_for`), so `Game::texture_rgba` can make Reloaded's own
+    /// squad pictures and give the Kingman Posse's (#795): the front end has them, a map's data
+    /// hasn't. The test map's squad lists (play_testsquad.rs `SquadPictures`) call it before they
+    /// ask for a squad's picture.
+    pub fn load_picture_sources(&mut self, data_dir: &std::path::Path) {
+        self.load_textures_for(data_dir, "splash_screen", KINGMAN_POSSE_PICTURE);
     }
 
     /// `add_classes` with the test of a base type's model given (`Game::has_model`: its compound
@@ -1591,7 +2268,7 @@ impl Game {
         for &k in &self.character_type_order {
             let t = &self.character_types[&k];
             let class = class_of(k).filter(|_| t.is_class());
-            let deathmatch = t.archive == "mp_common" && (t.library == "dm" || t.library.starts_with("sdm_"));
+            let deathmatch = is_deathmatch(t);
             if class.is_none() && !deathmatch {
                 continue;
             }
@@ -2319,9 +2996,11 @@ mod tests {
 
     #[test]
     fn every_armed_classes_gun_names_an_archive() {
-        // each gun the classes carry (the armed classes' `guns` and Kingman's `extra_gun`) has an
-        // archive to load it from where a match's data lacks it (`load_match_squads`)
-        let mut guns: Vec<u32> = CLASSES.iter().flat_map(|c| c.guns.unwrap_or(&[]).iter().copied().chain(c.extra_gun.map(|g| g.weapon))).collect();
+        // each gun the classes carry (the armed classes' `guns` and Kingman's `extra_gun`) and the
+        // presets' loadouts (#795: a match plays them) has an archive to load it from where a match's
+        // data lacks it (`load_match_squads`)
+        let mut guns: Vec<u32> = CLASSES.iter().flat_map(|c| c.guns.unwrap_or(&[]).iter().copied().chain(c.extra_gun.map(|g| g.weapon)))
+            .chain(OWN_SQUADS.iter().flat_map(|s| s.members.iter().flat_map(|m| m.guns.unwrap_or(&[]).iter().copied()))).collect();
         guns.sort_unstable();
         let mut want = guns.clone();
         want.dedup();
@@ -2383,5 +3062,213 @@ mod tests {
         let terrorist = made.iter().find(|r| r.0 == "mp_terrorist").expect("listed");
         assert!(terrorist.1.as_ref().is_err_and(|e| e.contains("a type of the data is named")), "{:?}", terrorist.1);
         assert!(!game.character_type(h("mp_terrorist")).is_some_and(|t| t.is_class()));
+    }
+
+
+    /// The six presets' members sit at `OWN_PLACES`: Tex's place (the leader), then Flint's (1),
+    /// Brutus's (0) and Hawk's (2). The request's order was the first seating; the McTavish Clan (the
+    /// Terrorist at Flint's, the Subversive with the Jax-iR at Hawk's), the Feral Colonist Pack
+    /// (Brutus at Brutus's, a Feral Colonist at Tex's) and the Feral Outcast Pack (the Feral Meancast
+    /// at Brutus's, the Outcast Shaman at Tex's, the Feral Outcasts at Flint's and Hawk's) are
+    /// reseated as the product owner asked.
+    #[test]
+    fn the_own_six_squads_seat_their_members_by_their_places() {
+        let placed = |s: &OwnSquad| {
+            let mut slots = [None; 4];
+            for (m, &p) in s.members.iter().zip(&OWN_PLACES) {
+                slots[p] = Some(m.kind());
+            }
+            slots
+        };
+        assert_eq!(OWN_PLACES, [3, 1, 0, 2]);
+        assert_eq!(OWN_SQUADS.map(|s| s.name), ["McTavish Clan", "The Red Hand", "Ferguson Militias", "Ghent's Crew", "Feral Outcast Pack", "Feral Colonist Pack"]);
+        assert_eq!(OWN_SQUADS.map(|s| s.library), ["mctavish_clan", "red_hand", "ferguson_militias", "ghents_crew", "feral_outcast_pack", "feral_colonist_pack"]);
+        // (by place: Brutus's, Flint's, Hawk's, Tex's)
+        assert_eq!(placed(OWN_SQUADS[0]), [Some("mp_subversive_marine"), Some("mp_terrorist"), Some("mp_subversive_marine"), Some("mctavish@mp_common/sdm_ferg")]);
+        assert_eq!(placed(OWN_SQUADS[1]), [Some("mp_red_hand"); 4]);
+        assert_eq!(placed(OWN_SQUADS[2]), [Some("militia@mp_common/sdm_ferg"); 4]);
+        assert_eq!(placed(OWN_SQUADS[3]), [Some("mp_terrorist"), Some("mp_terrorist"), Some("mp_terrorist"), Some("gunthar ghent@mp_common/sdm_ferg")]);
+        assert_eq!(placed(OWN_SQUADS[4]), [Some("feral meancast@e06"), Some("feral outcast@mp_common/sdm_feral"), Some("feral outcast@mp_common/sdm_feral"), Some("outcast shaman@mp_common/sdm_feral")]);
+        assert_eq!(placed(OWN_SQUADS[5]), [Some("brutus@mp_common/sdm_bf"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral")]);
+        // (the guns, by place; the Outcast Shaman alone keeps its type's own)
+        let guns = |s: &OwnSquad| {
+            let mut out: [Option<&[u32]>; 4] = [None; 4];
+            for (m, &p) in s.members.iter().zip(&OWN_PLACES) {
+                out[p] = m.guns;
+            }
+            out
+        };
+        assert_eq!(guns(OWN_SQUADS[0]), [Some(&[MK_ASLT][..]), Some(&[CONFED_LZR_23][..]), Some(&[JAX_IR][..]), Some(&[RAIL_RVR][..])]);
+        assert_eq!(guns(OWN_SQUADS[1]), [Some(&[MK_ASLT][..]), Some(&[MK_ASLT][..]), Some(&[SARYL_45][..]), Some(&[CONFED_LZR_23][..])]);
+        assert_eq!(guns(OWN_SQUADS[2]), [Some(&[MK_ASLT][..]), Some(&[MK_ASLT][..]), Some(&[SARYL_45][..]), Some(&[CONFED_LZR_23][..])]);
+        assert_eq!(guns(OWN_SQUADS[3]), [Some(&[A10_BIOREACTIVE][..]), Some(&[MK_ASLT][..]), Some(&[SWEEPER_V][..]), Some(&[MK_ASLT][..])]);
+        assert_eq!(guns(OWN_SQUADS[4]), [Some(&[SWEEPER_V][..]), Some(&[BOWER_20][..]), Some(&[FERAL_CUTTER][..]), None]);
+        assert_eq!(guns(OWN_SQUADS[5]), [Some(&[FERAL_CUTTER, BOWER_20][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..])]);
+    }
+
+    /// The one list (#795): the four class squads, then the six presets, each member in the HUD
+    /// slots' order: a class squad's seats are in their slots' order 1 - 4, so its members' places
+    /// are `OWN_PLACES` as a preset's are; a member's name and picture are its class's.
+    #[test]
+    fn reloaded_squads_are_the_class_squads_then_the_presets() {
+        let names: Vec<String> = RELOADED_SQUADS.iter().map(|s| s.name(&std::collections::HashMap::new())).collect();
+        assert_eq!(names, ["Terrorist Cell", "Kingman Posse", "Mutant Horde", "V-Squad", "McTavish Clan", "The Red Hand", "Ferguson Militias", "Ghent's Crew",
+                           "Feral Outcast Pack", "Feral Colonist Pack"]);
+        // (the string table's name for the Posse where it has one)
+        let strings = std::collections::HashMap::from([(0x0F3A_D7A9, "KINGMAN POSSE".to_string())]);
+        assert_eq!(RELOADED_SQUADS[1].name(&strings), "KINGMAN POSSE");
+        for s in SQUADS {
+            assert_eq!(s.members.map(|m| m.slot), [1, 2, 3, 4], "{}", s.name);
+        }
+        let cell = RELOADED_SQUADS[0].members();
+        assert_eq!(cell.map(|m| m.kind), [MemberKind::Key(h("mp_edward_kingman")), MemberKind::Key(h("mp_terrorist")), MemberKind::Key(h("mp_red_hand")),
+                                          MemberKind::Key(h("mp_subversive_marine"))]);
+        assert_eq!(cell.map(|m| m.name), ["Edward Kingman", "Terrorist", "Red Hand", "Subversive"]);
+        assert_eq!(cell.map(|m| m.source), ["edward kingman@m03_c", "terrorist@m03_c", "red hand@e05", "subversive@m03_c"]);
+        assert!(cell.iter().all(|m| m.guns.is_none()));
+        // (a seat in another squad's library is its own type)
+        assert_eq!(RELOADED_SQUADS[1].members()[3].kind, MemberKind::Key(h("mp_subversive_marine@kingman_posse")));
+        let clan = RELOADED_SQUADS[4].members();
+        assert_eq!(clan.map(|m| m.kind), [MemberKind::Named("mctavish@mp_common/sdm_ferg"), MemberKind::Named("mp_terrorist"),
+                                          MemberKind::Named("mp_subversive_marine"), MemberKind::Named("mp_subversive_marine")]);
+        assert_eq!(clan.map(|m| m.name), ["McTavish", "Terrorist", "Subversive", "Subversive"]);
+        assert_eq!(clan.map(|m| m.source), ["mctavish@mp_common/sdm_ferg", "terrorist@m03_c", "subversive@m03_c", "subversive@m03_c"]);
+        assert_eq!(clan[0].guns, Some(&[RAIL_RVR][..]));
+        assert_eq!(clan[1].picture, TERRORIST.picture);
+    }
+
+    /// Each class's select picture: the cut roster's by name where the data keeps one (the names'
+    /// hashes are the splash_screen textures' ids), the Red Hand's Reloaded's own.
+    #[test]
+    fn each_class_has_a_select_picture() {
+        assert_eq!(KINGMAN.picture, 0xFB53_F8EB);
+        assert_eq!(SUBVERSIVE.picture, 0xE1A1_9B31);
+        assert_eq!(TERRORIST.picture, 0xE0E3_68D2);
+        assert_eq!(SUPERMUTANT.picture, 0xF890_957C);
+        assert_eq!(UGLY.picture, 0xE373_0562);
+        assert_eq!((MOLOTOV.picture, FILTHY.picture), (0xEF8B_9F92, 0xEF8B_9F92));
+        assert!([GONZALES, STOUT, COGBURN, CONFED_MARINE].iter().all(|c| c.picture == 0x0A6B_0F31));
+        assert_eq!(h(FERAL_MEANCAST_FACE_SOURCE), 0x10B1_E538);
+        assert_eq!(RED_HAND.picture, h(RED_HAND_PICTURE));
+        assert_eq!(derived_picture(RED_HAND.picture), Some(DerivedPicture::RedHand(0xE0E3_68D2)));
+        assert!(CLASSES.iter().all(|c| !c.name.is_empty() && c.picture != 0 && c.why.iter().any(|w| w.0 == "picture")));
+    }
+
+    /// Every Reloaded squad has a picture: the Kingman Posse the data's group picture, the other
+    /// nine Reloaded's own group pictures of their members' select pictures, each its own name.
+    #[test]
+    fn every_reloaded_squad_has_a_picture() {
+        let pictures: Vec<u32> = RELOADED_SQUADS.iter().map(|s| s.picture()).collect();
+        assert_eq!(pictures[1], KINGMAN_POSSE_PICTURE);
+        assert_eq!(derived_picture(KINGMAN_POSSE_PICTURE), None, "the data's own");
+        let mut unique = pictures.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), RELOADED_SQUADS.len());
+        for s in RELOADED_SQUADS.iter().filter(|s| s.picture() != KINGMAN_POSSE_PICTURE) {
+            assert_eq!(s.picture(), h(&format!("reloaded_squad_{}.tga", s.library())));
+            assert_eq!(derived_picture(s.picture()), Some(DerivedPicture::Group(s.members().map(|m| m.picture))), "{}", s.library());
+        }
+        // (the Feral Outcast Pack's: the Outcast Shaman, a Feral Outcast, the Feral Meancast, a Feral Outcast)
+        assert_eq!(derived_picture(RELOADED_SQUADS[8].picture()), Some(DerivedPicture::Group([0xEB50_1D6B, 0x0EDC_BC9A, 0x10B1_E538, 0x0EDC_BC9A])));
+    }
+
+    /// A 128 x 128 select picture of one colour, opaque in the box of columns `x` and picture rows
+    /// `y` (from the top), clear elsewhere, in library order (the bottom row first).
+    fn figure(colour: [u8; 3], x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> (u32, u32, Vec<u8>) {
+        let px = (0..128 * 128).flat_map(|i| {
+            let (col, from_top) = (i % 128, 127 - i / 128);
+            if x.contains(&col) && y.contains(&from_top) { [colour[0], colour[1], colour[2], 255] } else { [0; 4] }
+        }).collect();
+        (128, 128, px)
+    }
+
+    /// The group picture stands the four in a row: the left place's (Hawk's) figure at the left, the
+    /// right place's (Flint's) at the right, the leader and the bottom place's (Brutus's) in the middle
+    /// in front of them; the top corners stay clear, and the front pair's feet reach the bottom row.
+    #[test]
+    fn a_group_picture_stands_the_four_in_a_row() {
+        let body = |c: [u8; 3]| Some(figure(c, 44..84, 8..128));
+        let out = group_picture(&[body([255, 0, 0]), body([0, 255, 0]), body([0, 0, 255]), body([255, 255, 0])]);
+        assert_eq!(out.len(), 128 * 128 * 4);
+        // (a texel at column x, picture row y from the top)
+        let at = |x: usize, y: usize| { let i = ((127 - y) * 128 + x) * 4; [out[i], out[i + 1], out[i + 2], out[i + 3]] };
+        assert_eq!(at(10, 70), [255, 255, 0, 255], "the left place's, Hawk's");
+        assert_eq!(at(118, 70), [0, 255, 0, 255], "the right place's, Flint's");
+        assert_eq!(at(42, 80), [255, 0, 0, 255], "the leader, in front");
+        assert_eq!(at(86, 80), [0, 0, 255, 255], "the bottom place's, in front");
+        assert_eq!(at(0, 0)[3], 0);
+        assert_eq!(at(127, 0)[3], 0);
+        assert!((30..100).any(|x| at(x, 127)[3] > 0), "the feet on the bottom row");
+        // (a member with no picture is left out)
+        let out = group_picture(&[None, None, None, body([255, 255, 0])]);
+        assert!(out.chunks_exact(4).any(|p| p[3] > 0), "Hawk's place drawn");
+        let at = |x: usize, y: usize| { let i = ((127 - y) * 128 + x) * 4; out[i + 3] };
+        assert_eq!(at(86, 80), 0);
+    }
+
+    /// The Red Hand's picture keeps every alpha and the gun's bright texels, and recolours the rest
+    /// by value through its ramp (a mid-grey armour texel to the ramp's red).
+    #[test]
+    fn the_red_hand_picture_recolours_the_terrorists_armour() {
+        let mut src = figure([70, 70, 70], 30..100, 2..128).2;
+        // (a bright gun texel at column 60, picture row 50; a dark one beside it)
+        let texel = |x: usize, y: usize| ((127 - y) * 128 + x) * 4;
+        src[texel(60, 50)..texel(60, 50) + 3].copy_from_slice(&[200, 200, 210]);
+        let out = red_hand_picture(&src, 128);
+        assert_eq!(out.len(), src.len());
+        assert!(out.iter().skip(3).step_by(4).eq(src.iter().skip(3).step_by(4)), "alpha kept");
+        assert_eq!(&out[texel(60, 50)..texel(60, 50) + 3], &[200, 200, 210], "the gun kept");
+        let v = 70.0 / 255.0;
+        let want = ramp_colour(&RED_HAND_PICTURE_RAMP, v).map(|c| c.round() as u8);
+        assert_eq!(&out[texel(40, 100)..texel(40, 100) + 3], &want, "the armour recoloured");
+        assert!(want[0] > want[1] + 40, "red: {want:?}");
+    }
+
+    /// A deathmatch type of mp_common's `dm` library with a camera block, for the camera fit's tests.
+    fn player_type(key: u32, label: u32, motion_set: u32, camera: CameraOffsets) -> CharacterType {
+        CharacterType { key, archive: "mp_common".into(), library: "dm".into(), label, motion_set, camera: Some(camera), ..Default::default() }
+    }
+
+    /// A player on a type gets its own block where it is a player's (2.9 - 4 m), else a player type's
+    /// of the same character (label), else of the same body (motion set), else the guess from its
+    /// head's height; a campaign type is no donor, and a class is one.
+    #[test]
+    fn a_player_camera_comes_from_the_type_its_character_its_body_or_a_guess() {
+        let mut game = Game::empty(crate::bf::bxml::SchemaSet::default());
+        let campaign_type = |key: u32, label: u32, motion_set: u32| CharacterType {
+            key, archive: "e06".into(), library: "e06".into(), label, motion_set, camera: Some(campaign_camera()), ..Default::default()
+        };
+        // (a deathmatch Feral Colonist, ms 50, and a Shrike Soldier, label 60)
+        game.add_character_type(player_type(1, 40, 50, camera(3.4, 7.0, 3.5)));
+        game.add_character_type(player_type(2, 60, 70, CAMERA_COMMON));
+        // (the campaign: a Feral Meancast of the ferals' body, a Shrike Soldier, a body of its own and
+        // a campaign donor that isn't a player's)
+        game.add_character_type(campaign_type(10, 41, 50));
+        game.add_character_type(campaign_type(11, 60, 71));
+        game.add_character_type(campaign_type(12, 80, 90));
+        game.add_character_type(campaign_type(13, 81, 91));
+        game.add_character_type(campaign_type(14, 81, 91));
+        let walk = |game: &Game, k: u32, head: f32| { let (c, fit) = game.player_camera(k, head); (c.walk, fit) };
+        assert_eq!(walk(&game, 1, 1.5), ([3.4, 7.0, 0.0], CameraFit::Own));
+        assert_eq!(walk(&game, 10, 1.554), ([3.4, 7.0, 0.0], CameraFit::Body(1)), "the same motion set");
+        assert_eq!(walk(&game, 11, 1.72), ([3.2, 1.0, 0.0], CameraFit::Character(2)), "the same label");
+        // (no player type of its character or body: 1.95 x its head, at 1 degree; the band holds it)
+        assert_eq!(walk(&game, 12, 1.8).1, CameraFit::Guess);
+        assert!((walk(&game, 12, 1.8).0[0] - 3.51).abs() < 1e-4 && walk(&game, 12, 1.8).0[1] == 1.0);
+        assert_eq!(walk(&game, 12, 1.0).0[0], CAMERA_BOOM_BAND.0);
+        assert_eq!(walk(&game, 12, 2.6).0[0], CAMERA_BOOM_BAND.1);
+        assert_eq!(walk(&game, 13, 1.6).1, CameraFit::Guess, "a campaign type of its body is no donor");
+        assert_eq!(walk(&game, 99, 1.6).1, CameraFit::Guess, "a type not loaded");
+        // (a class of its character is a donor: its block, the common set)
+        let class = CharacterType { key: 20, archive: CLASS_ARCHIVE.into(), library: "terrorist_cell".into(), label: 80, motion_set: 92, camera: Some(CAMERA_COMMON),
+                                    ..Default::default() };
+        assert!(class.is_class());
+        game.add_character_type(class);
+        assert_eq!(walk(&game, 12, 1.8), ([3.2, 1.0, 0.0], CameraFit::Character(20)));
+        // (the guess keeps the dead and snipe offsets every deathmatch type has)
+        let g = guessed_camera(1.645);
+        assert!((g.walk[0] - 3.2).abs() < 0.01, "Flint's head gives Flint's boom: {:?}", g.walk);
+        assert_eq!((g.dead, g.snipe), ([3.5, 5.0, 0.0], [0.001, 0.0, 0.0]));
     }
 }

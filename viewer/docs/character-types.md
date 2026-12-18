@@ -515,6 +515,85 @@ match squads and `BF_DUMP_TYPES`, play_testmap.rs's `add_classes` wrapper), so t
 place on the radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`); its skull
 stays none, so a dead Feral Meancast's place is blank as before.
 
+## Reloaded's own squads: one list, their pictures and cameras (#795)
+
+**One list.** Reloaded's ten squads are `character_class::RELOADED_SQUADS`: the four squads of classes
+(`SQUADS`: the Terrorist Cell, the Kingman Posse, the Mutant Horde, the V-Squad) and the six presets
+(`OWN_SQUADS`: the McTavish Clan, The Red Hand, the Ferguson Militias, Ghent's Crew, the Feral Outcast
+Pack, the Feral Colonist Pack; [testtools/the-squad.md](testtools/the-squad.md)). The front end's SELECT
+SQUAD offers them after the game's five ([menu.md](menu.md)), a match plays them (play_bots.rs
+`team_squad`, each preset member with its loadout), and the test map's squad menu and NPC menu list them
+(play_testsquad.rs `presets`). Each squad lists its members in the HUD slots' order, the leader (Tex's
+place) first, then Flint's, Brutus's and Hawk's places (`OWN_PLACES`, `[3, 1, 0, 2]`, which is the squad
+menu's `SLOT_ORDER`): a class squad's seats are its slots 1 - 4 in that order, so a match seats every
+Reloaded squad at `OWN_PLACES` (play.rs `take_team`) where the game's own are seated by their types' HUD
+slots (`seat_squad`). A member (`SquadMember`) has its type (a class's seat, or a preset's type name), its
+name on the front end's pages, its select picture, its loadout and what a match loads it from.
+
+**Names and select pictures** (`Class::name`, `Class::picture`; a preset's own members theirs): the menu's
+data hasn't the campaign types the classes are made from, so a class names itself (the names #394 gave the
+cut characters, formerly play_menu.rs's `demo_class_name`). The pictures are the 128 x 128 select pictures
+of the front end's `splash_screen` library, the cut roster's by name where the data keeps one (the names
+hash to the textures' ids; the `why` of each class says which):
+
+| Member | Select picture | |
+|---|---|---|
+| Edward Kingman | `kingmen.tga` h_fb53f8eb | the data's |
+| Subversive | `subversive.tga` h_e1a19b31 | the data's |
+| Terrorist | `terrorist.tga` h_e0e368d2 | the data's |
+| Supermutant | `supermutant.tga` h_f890957c | the data's |
+| Ugly Mutant | `mutant1.tga` h_e3730562 | the data's: the haired mutant, the Ugly's mesh h_0544f25a (#667) |
+| Molotov Mutant, Filthy Mutant | `mutant2.tga` h_ef8b9f92 | the data's bald mutant, their shared mesh h_18f5f8dc: one picture for both |
+| Sgt. Gonzales, Corporal Stout, Private Cogburn, Confed Marine | `vsquad.tga` h_0a6b0f31 | the data's Confed Marine; the campaign's V-squad marines wear the same mesh (h_15cfea1e) |
+| Red Hand | `reloaded_select_red_hand.tga` | **Reloaded's own** (below) |
+| McTavish, Militia, Gunthar Ghent, Outcast Shaman, Feral Outcast, Feral Colonist, Brutus | game-options' `<character>` pictures h_0a3fb84c, h_010973f3, h_1ef5bfa4, h_eb501d6b, h_0edcbc9a, h_17d993bd, h_f319e17d | the data's |
+| Feral Meancast | `feral_meancast.tga` h_10b1e538 | the data's (the cut roster's) |
+
+The Red Hand has no picture in the data: Reloaded's own is the Terrorist's (`terrorist.tga`, the same
+armour) with every texel but the gun recoloured by its value through a dark red ramp (`red_hand_picture`,
+`RED_HAND_PICTURE_RAMP`: six stops from near black through maroon to a pale tan; the gun's bright texels,
+rows 40 - 63 and columns 44 - 81 of the picture above a value of 0.35, kept; alpha kept), made by
+`Game::texture_rgba` when asked for. The ramp is a fit by eye to the Red Hand's maroon armour in play.
+
+**Squad pictures.** The data has a `<squad image>` for its own five and the cut Kingman Posse's group
+picture (h_19f9d1f0, splash_screen's); the other nine Reloaded squads have none, and before #795 SELECT
+SQUAD drew nothing for the Terrorist Cell, the Mutant Horde and the V-Squad. Each now has **Reloaded's
+own** group picture, `reloaded_squad_<library>.tga` (`ReloadedSquad::picture`, `squad_picture_name`),
+which `Game::texture_rgba` makes when asked for (`derived_picture`, `group_picture`): its four members'
+select pictures scaled and stood in a row on a clear 128 x 128 square, as the game's group pictures stand
+theirs (Brute Force's h_1ac9ea02, the Ferguson Platoon's h_1233a84c, the Kingman Posse's): Hawk's place at
+the left and Flint's at the right, behind and higher (scale 0.78, their feet on row 120), the leader and
+Brutus's place in the middle in front (0.88, their feet on the bottom row), the leader left of centre
+(`GROUP_LAYOUT`, a fit by eye: the select pictures' figures fill about 0.95 of their picture, so 95 and 107
+texels tall). The front end loads splash_screen's textures for them first (`Game::load_picture_sources`),
+and so do the map editor's squad lists.
+
+**Skulls.** A dead member's place shows its type's skull: every class has its slot's, the presets' sdm
+types theirs; the Feral Meancast's types have none, so its place is blank when it dies (#342: the game's
+way with a type without one). Left so.
+
+**Cameras.** Every member of Reloaded's squads has a player's camera block but the Feral Meancast: the
+classes have the common `3.2 1 0` (above), the presets' sdm types their own (McTavish, the Militia and
+Gunthar Ghent 3.2 m at 1 degree, the Outcast Shaman, the Feral Outcast, the Feral Colonist and the sdm
+Brutus 3.4 m at 7). The Feral Meancast's e06 type has the campaign enemies' `1.55 10 0`, which played put
+its back across the lower half of the picture; it now takes the dm Feral Colonist's 3.4 m at 7 degrees, the
+same body's ([camera.md](camera.md), `Game::player_camera`). `BF_DUMP_TYPES` prints each type's walk offset
+and which camera a player of it gets (`camera: offset-walk [1.55, 10.0, 0.0] | a player's: [3.4, 7.0, 0.0],
+the same body's (ms_feral_colonist): ...`).
+
+What each member had and lacked (in SELECT SQUAD, the join page's Select Character, the HUD, the editor's
+lists and the follow camera), before #795 and after:
+
+| | Before | After |
+|---|---|---|
+| A squad's picture on SELECT SQUAD | the game's five and the Kingman Posse; none for the Terrorist Cell, the Mutant Horde, the V-Squad; the six presets not offered | all fifteen (Reloaded's own nine) |
+| A member's portrait on Select Character | the game's five's members; none for a class squad's but the Confed Marine (by name) | every member: a Reloaded member's select picture |
+| A squad's row in the map editor's squad and NPC lists | the squad icon | its picture (play_testsquad.rs `SquadPictures`) |
+| The HUD portrait | every member (the Red Hand's, the mutants' and the Feral Meancast's Reloaded's own: #400, #401, and fe80d574 for the Feral Meancast) | the same |
+| The skull | every member but the Feral Meancast | the same |
+| The figure in the editor's type lists (`Thumb::Character`) | every type | the same |
+| The follow camera | every member but the Feral Meancast | every member |
+
 ## The test map's other types (#180)
 
 The test map's levels (common, e01 for the first mission, mp_common, mp1-mp8, m02_a, m09_a,
@@ -570,7 +649,8 @@ the terrorists alone, some archives' or none.
   `BF_DUMP_TYPES_FAST=1` leaves the models unloaded. The demo's deathmatch classes (#394) whose base
   types are loaded follow the totals, with the columns of the sdm types' rule each class and
   squad deathmatch type doesn't satisfy ("Deathmatch classes (#394)" above); the totals line
-  counts the data's types alone.
+  counts the data's types alone. Each type's `camera:` line (#795) gives its walk offset and the
+  camera a player of it gets (its own, its character's, its body's or the guess: camera.md).
 * `BF_TEST_NPC=<s>,<character>,...` and the N menu take any loaded type (testtools.md): a squad
   name or 0-3, a display name (`shrike soldier`: the first loaded), `name@archive`
   (`shrike soldier@m09_a`) or `name@library` (mp_common's libraries: `shrike
@@ -584,6 +664,20 @@ the terrorists alone, some archives' or none.
 
 ## Verified
 
+* **#795** (Reloaded's own squads' pictures and cameras; BF_CAPTURE, `BF_MUTE=1 BF_BACKGROUND=1`,
+  this build against main f15043e and 99ee79d): SELECT SQUAD with each of the fifteen squads on Team 1
+  (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=<0-14> BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=240`):
+  every squad has its picture and every name fits between the spinner's arrows; the join page's Select
+  Character (`BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=<n> BF_MENU_PRESS="a@5;a@6"`) shows
+  the Terrorist Cell's, the McTavish Clan's and the Feral Outcast Pack's members' select pictures over
+  their squad's (none on main for the Cell); the HUD of a squad deathmatch as each of Reloaded's ten
+  (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,<5-14>,0`, 30 frames) has a portrait in all four places, no "?";
+  the camera checks are camera.md's. Matches of the game's squads and of the class squads
+  (`BF_MATCH=0.5,-,0,0,1`, `0,5,7`, `0,8,6`, 45 frames) are identical to main f15043e's frame for frame.
+  The library tests `each_class_has_a_select_picture`, `every_reloaded_squad_has_a_picture`,
+  `a_group_picture_stands_the_four_in_a_row`, `the_red_hand_picture_recolours_the_terrorists_armour`,
+  `reloaded_squads_are_the_class_squads_then_the_presets` and
+  `a_player_camera_comes_from_the_type_its_character_its_body_or_a_guess`.
 * **The changes of 2026-12-17** (the product owner's request; `--test`, logs only, the frames
   weren't looked at):
   * **The place prefix `reloaded`** (`CLASS_ARCHIVE`, in place of `demo`): `BF_DUMP_TYPES=1` on

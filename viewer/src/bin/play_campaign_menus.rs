@@ -565,9 +565,13 @@ pub fn gather(game: &mut Game) -> CampaignData {
     wanted.extend([MEDAL_DNA, MEDAL_DNA_DIM]);
     wanted.extend(game.campaign.iter().map(|l| l.preview));
     // the matches' join page (#786, play_multiplayer_menu.rs): the deathmatch teams' flags and every
-    // character's picture (a squad deathmatch squad's members are game-options characters)
+    // character's picture (a squad deathmatch squad's members are game-options characters), and
+    // Reloaded's squads' members' select pictures (#795, `SquadMember::picture`: splash_screen's, which
+    // play_menu.rs `gather` has loaded by now, `Game::load_picture_sources`; the Red Hand's Reloaded's
+    // own, which `Game::texture_rgba` makes)
     wanted.extend(game.team_colors.iter().map(|t| t.flag));
     wanted.extend(game.option_characters.iter().map(|c| c.picture));
+    wanted.extend(bf_viewer::bf::character_class::RELOADED_SQUADS.iter().flat_map(|s| s.members().map(|m| m.picture)));
     // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs; the
     // matches' panels and rules pages, play_multiplayer_menu.rs, #785, and their join page's quadrants,
     // #786; WAITING FOR PEERS and its rows, play_host_menu.rs, #788)
