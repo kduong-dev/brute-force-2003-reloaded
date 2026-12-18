@@ -36,7 +36,11 @@
 //! Reloaded's for the Xbox ones (the product owner's D2): "PC 1 (Host) / Your PC", "PC 2" to "PC 4"
 //! (play_multiplayer_menu.rs `reloaded_words`); the console picture is the data's (h_ecc13de0, an
 //! Xbox). Under the session's name, Reloaded's own place for its join code (#682's), empty until that
-//! ticket fills it (`BF_HOST_CODE` shows one there).
+//! ticket fills it (`BF_HOST_CODE` shows one there). JOIN SESSION's client page (#789,
+//! play_join_menu.rs) is the same record drawn here as FUN_000f3520 fills it on a client the host
+//! hasn't admitted (`draw_peers` with `Seat::Client`): the picture unselected, "Xbox 1 (Host)" alone
+//! (h_0f2e162a, "PC 1 (Host)" in D2's words), the joined session's name, the A legend disabled and the
+//! title typing in with no clicks (the menu's sounds off).
 //!
 //! The keys of WAITING FOR PEERS: A or START (the game's goes on to JOIN with the peers that joined)
 //! opens the message box (h_0ec41ef2) with Reloaded's "not available yet" line, A alone, whose A
@@ -102,6 +106,9 @@ const I_LEGEND_A: u32 = 0x0499_CE0B;
 const I_LEGEND_B: u32 = 0x0E82_04A4;
 /// The host's line (FUN_000f3240 with this console the host): "Xbox 1 (Host)\nYour Xbox Console".
 const S_HOST: u32 = 0xF8F5_F38A;
+/// The same line on a client's page (FUN_000f3240 with any other index: #789's JOIN SESSION):
+/// "Xbox 1 (Host)", h_0f2e162a.
+const S_HOST_OF: u32 = 0x0F2E_162A;
 /// A row's console name (FUN_000f32e0): "Xbox %d", the row's number from 2.
 const S_CONSOLE: u32 = 0x0AA8_2CEE;
 /// The session's name as the game makes it (FUN_000f50f0): "%s's Game " with the host profile's name.
@@ -116,6 +123,8 @@ const OWN_NAME_LINE: &str = "Enter a name for your session";
 /// A session name's longest, Reloaded's own: enough for the default of a profile's longest name (12,
 /// ENTER NAME's h_1ef5b830) with "'s Game" after it. The game's buffer holds 64 (FUN_000f50f0).
 const SESSION_MOST: usize = 19;
+/// What SESSION NAME takes (play_text_entry.rs `Rules`): SESSION_MOST characters the field draws.
+const NAME_RULES: Rules = Rules { longest: SESSION_MOST, accept: text_entry::field_char };
 /// WAITING FOR PEERS' A, Reloaded's own line in the message box until network play lands (#612).
 const OWN_PEERS_BOX: &str = "Network play isn't available yet: no one can join this session.";
 /// The join code's place on WAITING FOR PEERS (#682 fills it; Reloaded's own: the data has none):
@@ -159,12 +168,12 @@ impl Mode {
     }
 
     /// A match's mode (the panels'), not the campaign's.
-    fn is_match(self) -> bool {
+    pub(super) fn is_match(self) -> bool {
         self != Mode::Campaign
     }
 
     /// Its word in the log.
-    fn word(self) -> &'static str {
+    pub(super) fn word(self) -> &'static str {
         match self {
             Mode::Deathmatch => "deathmatch",
             Mode::SquadDeathmatch => "squad deathmatch",
@@ -208,6 +217,17 @@ pub struct Host {
     pub session: String,
     pub up: bool,
     pub code: Option<String>,
+}
+
+/// Whose WAITING FOR PEERS it is, as FUN_000f3520 tells by this console's index: the host's (0) or a
+/// client's the host hasn't admitted yet (-1: #789's JOIN SESSION, play_join_menu.rs), each with the
+/// session's name (FUN_000f31e0: the session parameters' +4, on a client the joined session's).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Seat<'a> {
+    /// this PC hosts, with its join code (#682's; `BF_HOST_CODE`)
+    Host { session: &'a str, code: Option<&'a str> },
+    /// this PC has asked to join the session
+    Client { session: &'a str },
 }
 
 /// BF_HOST_CODE: a join code shown in its place on WAITING FOR PEERS (none without it).
@@ -354,8 +374,7 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
               opts: &mut super::options::OptionsParams) {
     let Some(cm) = path.cm() else { return };
     let Some((_, kb)) = cm.menus.menus.get(&campaign::M_NAME).and_then(text_entry::keyboard_of) else { return };
-    let rules = Rules { longest: SESSION_MOST, accept: text_entry::field_char };
-    match menu.host.entry.input(commands, sfx, kb, asked, &assets.strings, &rules) {
+    match menu.host.entry.input(commands, sfx, kb, asked, &assets.strings, &NAME_RULES) {
         Entered::Nothing => {}
         Entered::Back => menu.screen = Screen::Campaign(Step::Profile),
         Entered::Done => {
@@ -467,7 +486,7 @@ fn legend_target(item: &MenuItem) -> Option<Target> {
 
 /// Build a host page (play_menu.rs `build` calls it when the menu changes; `opened`: it has just
 /// opened): SESSION NAME (`text_entry::build` with Reloaded's title and line), WAITING FOR PEERS
-/// (`build_peers`), or one of the message boxes alone over the background as the campaign path's are
+/// (`draw_peers`), or one of the message boxes alone over the background as the campaign path's are
 /// (`campaign::message_box_words`): the "not available yet" line with A alone, the leave question
 /// with A and B.
 #[allow(clippy::too_many_arguments)]
@@ -479,8 +498,9 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                 eprintln!("menu: game-options has no menu h_{:08x}", campaign::M_NAME);
                 return;
             };
-            let (keys, legends) = text_entry::build(commands, screen, cm, strings, sfx, menu, &host.entry, (OWN_NAME_TITLE, OWN_NAME_LINE), opened);
-            for (k, (at, size)) in keys.into_iter().enumerate() {
+            let (keys, legends) = text_entry::build(commands, screen, cm, strings, sfx, menu, &host.entry, &NAME_RULES, (OWN_NAME_TITLE, OWN_NAME_LINE),
+                                                    opened);
+            for (k, at, size) in keys {
                 target(commands, screen, at, size, Target::Key(k));
             }
             for item in &legends {
@@ -489,7 +509,14 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                 }
             }
         }
-        Page::Peers(_) => build_peers(commands, screen, cm, strings, host),
+        Page::Peers(_) => {
+            let seat = Seat::Host { session: &host.session, code: host.code.as_deref() };
+            for (item, lit) in draw_peers(commands, screen, cm, strings, seat) {
+                if let (true, Some(t)) = (lit, legend_target(&item)) {
+                    target(commands, screen, item.at, item.size, t);
+                }
+            }
+        }
         Page::Box(_) | Page::Leave(_) => {
             let Some(menu) = cm.menus.menus.get(&super::options::M_MESSAGE_BOX) else {
                 eprintln!("menu: game-options has no message box (h_{:08x})", super::options::M_MESSAGE_BOX);
@@ -504,19 +531,33 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     }
 }
 
-/// WAITING FOR PEERS as the host sees it (see the module notes), from its record: the pictures (the
-/// panel, the host's console, the ring), each row's sub-menu at its button's place (nobody joined:
-/// disabled), the typed title, the host's line and the session's name in their styles' normal colours
-/// (the code fills and enables them), the join code's place, and the A Select and B Back legends.
-fn build_peers(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, host: &Host) {
+/// WAITING FOR PEERS (see the module notes) from its record, as FUN_000f3520 fills it for `seat`: the
+/// pictures (the panel, the host's console, the ring), each row's sub-menu at its button's place
+/// (nobody joined: disabled), the typed title, the host's line and the session's name in their styles'
+/// normal colours (the code fills and enables them), and the A Select and B Back legends. On the host
+/// its console picture pulses (FUN_000f3240 selects it), its line is "Xbox 1 (Host)\nYour Xbox Console"
+/// and the join code has its place; on a client (#789) the picture is left unselected, in its own
+/// colours, the line is "Xbox 1 (Host)" (h_0f2e162a), the A legend is disabled (FUN_000f3520 on a
+/// client, 0xf3757-0xf37a5: the legend h_0499ce0b found among the menu's items at 0xf376c, its enabled
+/// bit, +0x28 bit 1, cleared at 0xf379d and its vtable +0x24 run at 0xf37a2: only the host goes on) and
+/// the title types in with no clicks (the menu's sound bit, +0x66 bit 0, cleared at 0xf37a5, or at
+/// 0xf377f-0xf3786 without the legend; the typing text clicks only with it set, 0x10aa85: `Quiet`).
+/// Returns the legends' items, placed on the screen, each with whether it's lit, for the caller's
+/// mouse targets (none without the record).
+pub(super) fn draw_peers(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, seat: Seat)
+                         -> Vec<(MenuItem, bool)> {
     let Some(menu) = cm.menus.menus.get(&M_PEERS) else {
         eprintln!("menu: game-options has no menu h_{M_PEERS:08x}");
-        return;
+        return vec![];
+    };
+    let (session, code, host_line, client) = match seat {
+        Seat::Host { session, code } => (session, code, S_HOST, false),
+        Seat::Client { session } => (session, None, S_HOST_OF, true),
     };
     let none = |_: u32| None;
-    // (the pictures in the record's order: the panel, this console's, pulsing, the ring)
+    // (the pictures in the record's order: the panel, this console's, pulsing on the host, the ring)
     for item in menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Picture { .. })) {
-        if item.name == I_HOST_PICTURE {
+        if item.name == I_HOST_PICTURE && !client {
             console_picture(commands, screen, cm, menu.at, item);
         } else {
             let one = GameMenu { items: vec![item.clone()], ..default() };
@@ -529,28 +570,35 @@ fn build_peers(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
             peer_row(commands, screen, cm, strings, row, menu.at + button.at + row.at, k + 2);
         }
     }
-    // (the title types in as the path's titles do; the two lines the code fills are drawn below)
+    // (the title types in as the path's titles do, a client's silently; the two lines the code fills
+    // are drawn below)
     let filled = |name: u32| if matches!(name, I_HOST_LINE | I_SESSION_LINE) { Some(None) } else { None };
-    campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
+    let texts = campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
+    if client {
+        for e in texts {
+            commands.entity(e).insert(campaign::Quiet);
+        }
+    }
     // (the "%s" line, h_0e1a54c6, is the session's name as it is: FUN_000f31e0)
-    let host_line = multiplayer::reloaded_words(&campaign::string(strings, S_HOST));
-    for (name, text) in [(I_HOST_LINE, host_line), (I_SESSION_LINE, host.session.clone())] {
+    let host_line = multiplayer::reloaded_words(&campaign::string(strings, host_line));
+    for (name, text) in [(I_HOST_LINE, host_line), (I_SESSION_LINE, session.to_string())] {
         if let Some(item) = menu.items.iter().find(|i| i.name == name) {
             enabled_text(commands, screen, cm, menu.at, item, &text);
         }
     }
-    if let (Some(code), Some(item)) = (&host.code, menu.items.iter().find(|i| i.name == I_SESSION_LINE)) {
+    if let (Some(code), Some(item)) = (code, menu.items.iter().find(|i| i.name == I_SESSION_LINE)) {
         let line = MenuItem { at: CODE_AT, ..item.clone() };
         enabled_text(commands, screen, cm, menu.at, &line, &OWN_CODE.replacen("%s", code, 1));
     }
+    let mut legends = vec![];
     for item in &menu.items {
         if let ItemKind::Legend { button, label } = item.kind {
-            campaign::legend(commands, screen, cm, strings, menu.at, item, button, label, true);
-            if let Some(t) = legend_target(item) {
-                target(commands, screen, menu.at + item.at, item.size, t);
-            }
+            let lit = !(client && item.name == I_LEGEND_A);
+            campaign::legend(commands, screen, cm, strings, menu.at, item, button, label, lit);
+            legends.push((MenuItem { at: menu.at + item.at, ..item.clone() }, lit));
         }
     }
+    legends
 }
 
 /// This console's picture on WAITING FOR PEERS (`item`, h_13e1ac63, at `origin`): its piece's texture

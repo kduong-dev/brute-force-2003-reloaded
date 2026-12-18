@@ -52,13 +52,13 @@
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
 //! join page); HOST SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's
 //! SESSION NAME, SELECT MISSION, the rules page without BOT SQUADS, SELECT SQUAD in squad deathmatch,
-//! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the game's message box
-//! (h_0ec41ef2, "Attention") with Reloaded's "not available yet" line, A alone, until joining lands
-//! (#789). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
+//! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the session list (#789,
+//! play_join_menu.rs: the game's h_fa89ed70 / h_1e0bfe6b, the list, WAITING FOR PEERS as a client,
+//! JOIN). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
 //!
 //! The mouse works on the submenu and the panel as on the main menu and the campaign path's
 //! screens: each button has an invisible target on its own box; pointing at it selects it, a click
-//! selects and goes on. The box's A legend is a click target too.
+//! selects and goes on.
 //!
 //! **The match's screens** (#420, #785, #786), in the order the game's own do (a capture of its SQUAD
 //! DEATHMATCH flow, docs/menu.md; the sequences h_1609e51b and h_eb78e16e): SELECT MISSION first (the
@@ -394,8 +394,6 @@ pub(super) fn reloaded_words(text: &str) -> String {
     }
     text.replace(SYSTEM_LINK.0, SYSTEM_LINK.1)
 }
-/// The message box's line for JOIN SESSION, Reloaded's own until joining lands (#789).
-const OWN_JOIN_BOX: &str = "Joining a network session isn't available yet.";
 
 /// A text of the mode's panel in the words it shows: the game's, but for its Xbox words (D2): the
 /// bands LOCAL PLAY and NETWORK PLAY, and a description's in `reloaded_words`' ("a network" for
@@ -446,8 +444,9 @@ pub fn build_panel(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// sound at the ends); A on the local match goes on to SELECT MISSION for the mode with the select
 /// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION to the
 /// host's path (#788, play_host_menu.rs `open`: SELECT PROFILE on the profile in force, with the
-/// select sound; the error sound without the campaign path's menus), on JOIN SESSION opens the "not
-/// available yet" box with the select sound; B goes back to the submenu on the mode.
+/// select sound; the error sound without the campaign path's menus), on JOIN SESSION to the session
+/// list (#789, play_join_menu.rs `open`, with the select sound); B goes back to the submenu on the
+/// mode.
 #[allow(clippy::too_many_arguments)]
 pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, cm: Option<&CampaignMenus>,
                    profiles: &Profiles) {
@@ -461,8 +460,7 @@ pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
                 None => play(commands, sfx, SND_ERROR),
             }
         } else if pick == PANEL_JOIN {
-            menu.screen = Screen::MatchTypeBox;
-            play(commands, sfx, SND_SELECT);
+            super::join::open(commands, sfx, menu, super::host::Mode::of_kind(menu.kind), cm);
         } else if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
             // (the map first, as the game's own sequence has it: SELECT MISSION, then its rules; a
             // local match, nothing hosted)
@@ -476,27 +474,6 @@ pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
     } else if asked.back {
         menu.screen = Screen::Multiplayer;
         menu.multi = mode_of(menu.kind);
-    }
-}
-
-/// JOIN SESSION's box (HOST SESSION has its own path since #788): the game's message box h_0ec41ef2
-/// alone over the background, as the campaign path's are (play_campaign_menus.rs
-/// `message_box_words`): "Attention", Reloaded's "not available yet" line, A "Accept" alone.
-pub fn build_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>) {
-    let Some(menu) = cm.menus.menus.get(&super::options::M_MESSAGE_BOX) else {
-        eprintln!("menu: game-options has no message box (h_{:08x})", super::options::M_MESSAGE_BOX);
-        return;
-    };
-    campaign::message_box_words(commands, screen, cm, strings, menu, OWN_JOIN_BOX, false);
-}
-
-/// The box takes A (or START, which the front end makes A) back to the panel, on the button that
-/// opened it, with the select sound, as the campaign path's refusals do (play_campaign_menus.rs
-/// `box_input`); B does nothing there either: the box has A alone.
-pub fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx) {
-    if asked.select {
-        menu.screen = Screen::MatchType;
-        play(commands, sfx, SND_SELECT);
     }
 }
 
@@ -2815,28 +2792,19 @@ mod tests {
     }
 
     /// The submenu's A opens the picked mode's panel on its first button; the panel's buttons are
-    /// the records' three in order, and JOIN SESSION's A opens the box, whose A closes it on the same
-    /// button (B does nothing there). (HOST SESSION's A runs the host's path since #788.)
+    /// the records' three in order. (HOST SESSION's A runs the host's path since #788, JOIN SESSION's the
+    /// session list since #789: play_join_menu.rs's tests.)
     #[test]
-    fn the_mode_opens_its_panel_and_its_box() {
+    fn the_mode_opens_its_panel() {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
         world.insert_resource(Menu { screen: Screen::Multiplayer, multi: 1, match_type: PANEL_JOIN, ..default() });
         world.insert_resource(super::super::Sfx::default());
-        let run = |world: &mut World, asked: Asked, on: fn(&mut Commands, &mut Menu, &Asked, &super::super::Sfx)| {
-            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<super::super::Sfx>| on(&mut commands, &mut menu, &asked, &sfx))
-                .expect("input");
-        };
-        run(&mut world, Asked { select: true, ..default() }, input);
+        world.run_system_once(|mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<super::super::Sfx>| {
+            input(&mut commands, &mut menu, &Asked { select: true, ..default() }, &sfx)
+        }).expect("input");
         let menu = world.resource::<Menu>();
         assert_eq!((menu.screen, menu.kind, menu.match_type), (Screen::MatchType, LEVEL_SQUAD_DEATHMATCH, PANEL_LOCAL));
-        world.resource_mut::<Menu>().screen = Screen::MatchTypeBox;
-        world.resource_mut::<Menu>().match_type = PANEL_JOIN;
-        run(&mut world, Asked { back: true, ..default() }, box_input);
-        assert_eq!(world.resource::<Menu>().screen, Screen::MatchTypeBox, "B does nothing on the box");
-        run(&mut world, Asked { select: true, ..default() }, box_input);
-        let menu = world.resource::<Menu>();
-        assert_eq!((menu.screen, menu.match_type), (Screen::MatchType, PANEL_JOIN));
         assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
 }
