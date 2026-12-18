@@ -427,7 +427,12 @@
       the campaign squad Brute Force's, or Reloaded's own group picture of its members' select
       pictures, character-types.md "Reloaded's own squads"; the squad icon where the data has none),
       made once before the lists are, as a list's small picture and a grid's big one
-      (`BF_EDITOR_TOOL=0.5,squad BF_EDITOR_GRID=1.0,on`, `BF_EDITOR_SEARCH=1.2,pack`). The front end
+      (`BF_EDITOR_TOOL=0.5,squad BF_EDITOR_GRID=1.0,on`, `BF_EDITOR_SEARCH=1.2,pack`). All sixteen
+      predefined squads have theirs (`--edit BF_EDITOR_TOOL=0.5,squad`): the list's sixteen rows, the
+      last, the Feral Colonist Pack, under the panel's edge until the list scrolls
+      (`BF_EDITOR_SCROLL=2.0,4`, frame 44), and the grid's, three a row, the last seven (V-Squad to the
+      Feral Colonist Pack) on screen once it has scrolled six lines (`BF_EDITOR_GRID=1.0,on
+      BF_EDITOR_SCROLL="2.5,2;4.0,2;5.5,2;7.0,2;8.5,2"`, frame 95). The front end
       offers the six on SELECT SQUAD after the class squads ([menu.md](../menu.md)), and a squad
       deathmatch plays them on either team with their loadouts (play_bots.rs `team_squad`,
       `TeamSquad::guns`; the other team's members are given them as the player's side's are), the

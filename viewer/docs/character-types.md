@@ -694,7 +694,8 @@ the terrorists alone, some archives' or none.
   their squad's (none on main for the Cell); the HUD of a squad deathmatch as each of Reloaded's ten
   (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,<5-14>,0`, 30 frames) has a portrait in all four places, no "?";
   the camera checks are camera.md's. Matches of the game's squads and of the class squads
-  (`BF_MATCH=0.5,-,0,0,1`, `0,5,7`, `0,8,6`, 45 frames) are identical to main f15043e's frame for frame.
+  (`BF_MATCH=0.5,-,0,0,1`, `0,5,7`, `0,8,6`, 45 frames) are identical to main f15043e's frame for frame,
+  and after the merge with main 7ac89e3 (#787) `0,0,1` and `0,5,7` to 7ac89e3's.
   The library tests `each_class_has_a_select_picture`, `every_reloaded_squad_has_a_picture`,
   `a_group_picture_stands_the_four_in_a_row`, `the_red_hand_picture_recolours_the_terrorists_armour`,
   `reloaded_squads_are_the_class_squads_then_the_presets` and
@@ -711,6 +712,13 @@ the terrorists alone, some archives' or none.
     Character (`BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=10 BF_MENU_PRESS="a@5;a@6"`):
     dark helmet, brass chest and shoulder pads, red forearms and legs with brass knee pads and trim,
     dark boots, where the old one was red from the helmet to the boots.
+  * **The map editor's squad list** (`--edit BF_EDITOR_TOOL=0.5,squad`, after the merge with main
+    7ac89e3): all sixteen predefined squads (the campaign squad, the game's five and Reloaded's ten)
+    have their picture, in the list (scrolled four lines, `BF_EDITOR_SCROLL=2.0,4`, frame 44: the
+    sixteenth, the Feral Colonist Pack, is under the panel's edge before) and in the grid
+    (`BF_EDITOR_GRID=1.0,on BF_EDITOR_SCROLL="2.5,2;4.0,2;5.5,2;7.0,2;8.5,2"`, 150 frames: the last
+    seven, V-Squad, McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, Feral Outcast Pack
+    and Feral Colonist Pack, on frame 95), The Red Hand's with the redone pictures.
 * **The changes of 2026-12-17** (the product owner's request; `--test`, logs only, the frames
   weren't looked at):
   * **The place prefix `reloaded`** (`CLASS_ARCHIVE`, in place of `demo`): `BF_DUMP_TYPES=1` on

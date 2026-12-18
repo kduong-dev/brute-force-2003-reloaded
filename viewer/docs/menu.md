@@ -1884,9 +1884,19 @@ Reloaded's ten on SELECT SQUAD and the join page were checked that way (#795; `B
   BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=480`): the Terrorist Cell's Terrorist, the McTavish Clan's Terrorist
   and the Feral Outcast Pack's Feral Outcast stand over their squad's picture as Brute Force's Brutus and
   the Feral Hunting Pack's Feral Shaman over theirs; main's 99ee79d showed neither for the Cell.
+* **A player on Team 2** (after the merge with main 7ac89e3's quadrants, #787;
+  `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;left@8.5;left@9.0;left@9.5;
+  left@10.0;left@10.5;left@11.0;down@11.5;right@12.0;right@12.5;right@13.0;right@13.5;a@14.5;a@15.5;
+  right@17.5;a@19.5;right@21.0;right@22.0;right@23.0" BF_MENU_FRAMES=370 BF_CAPTURE=<dir>`): Team 1 the
+  McTavish Clan, Team 2 the Terrorist Cell; the first quadrant's Select Team Right to the Terrorist
+  Cell (menu frame 260), and its Select Character the Cell's four with their own pictures, Subversive,
+  Edward Kingman, Terrorist and the Red Hand (290-340), not Team 1's (`Teams::portrait` takes the
+  list's team). The same walk with the game's squads (Brute Force: Select Team, Select Character on
+  Flint and Brutus, the ready line; 260 frames) is main 7ac89e3's frame for frame (`capture_diff.py
+  frames`: 0 of 260 differ).
 * Unit tests: `select_squad_steps_round_the_list` (fifteen), and
   `the_character_spinner_has_the_games_characters` (a member of no game-options character shows its
-  row's portrait).
+  row's portrait, its own team's whichever team the player has joined).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
