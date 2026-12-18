@@ -46,13 +46,19 @@
 //! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
 //! the editor's menu), and its wheel scrolls SELECT MISSION's carousel (up previous, down next)
-//! and the editor's lists.
+//! and the editor's lists. Each press carries its device (#787, play_menu_devices.rs): the keyboard
+//! and the mouse are one, each pad another. The pages before the match join pages take any device's,
+//! as one; the join pages take each device's on a quadrant of its own (play_multiplayer_menu.rs
+//! `join_input`), where A, START and the keyboard's Enter wake a free one.
 //!
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
 //! letters typed as they are: no `;`, `,` or `@` in it; erase, done and type= on SESSION NAME too,
 //! #788) that many seconds after the menu first opens,
-//! a direction with a held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); with BF_CAPTURE=<dir>
+//! a direction with a held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); a press
+//! with `p<n>:` before it (n 1 to 4, `p2:start@9.5`) is device n's, a simulated pad, and one without
+//! is device 1's (#787: the join pages give each device its quadrant; the devices there are those the
+//! hook names, no others, so runs on any machine see the same; play_menu_devices.rs); with BF_CAPTURE=<dir>
 //! each menu frame is saved as menu_NNN.png (a fixed 1/15 s step a frame), and the run goes on
 //! through a briefing (its brief_NNN.png) into the map (its frame_NNN.png, BF_CAPTURE_FRAMES of
 //! them, then it quits); BF_MENU_FRAMES=<n> quits after n menu frames.
@@ -325,10 +331,13 @@ enum Screen {
     Setup,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
     Teams,
-    /// the join page (#786, play_multiplayer_menu.rs `build_join`): JOIN DEATHMATCH or JOIN SQUAD
-    /// DEATHMATCH, JOIN CAMPAIGN's four quadrants, the player's on Select Profile, Select Team, Select
-    /// Character and the ready line (`Teams::page`)
+    /// the join page (#786, #787, play_multiplayer_menu.rs `build_join`): JOIN DEATHMATCH or JOIN SQUAD
+    /// DEATHMATCH, JOIN CAMPAIGN's four quadrants, each a device's on Select Profile, Select Team, Select
+    /// Character and the ready line, or asleep (`Teams::seats`)
     Members,
+    /// the join page's box when two to four players are ready (#787, play_multiplayer_menu.rs
+    /// `build_players_box`): the game's message box h_0ec41ef2 with Reloaded's "not available yet" line
+    MembersBox,
     /// the settings (#507, play_settings_menu.rs): OPTIONS' tabs and their rows
     Options,
     /// the map editor's menu (#309, play_editor_menu.rs): the menu, CREATE LEVEL, LOAD LEVEL (and a
@@ -355,8 +364,12 @@ struct Menu {
     match_type: usize,
     /// the rules page's choices (#420, #785), kept across screens
     setup: multiplayer::Setup,
-    /// SELECT SQUAD's and the join page's choices (#420, #786), kept across screens
+    /// SELECT SQUAD's and the join page's choices (#420, #786, #787), kept across screens
     teams: multiplayer::Teams,
+    /// the players of the last join page that had two to four ready (#787, play_multiplayer_menu.rs
+    /// `Player`): each one's quadrant, device, profile, team and character, kept for the play on one PC
+    /// to come (#597, #607)
+    roster: Vec<multiplayer::Player>,
     kind: u32,
     pick: HashMap<u32, usize>,
     path: campaign::Path,
@@ -483,6 +496,9 @@ enum Item {
     /// something of HOST SESSION's pages (#788, play_host_menu.rs `Target`): a key of SESSION NAME's
     /// keyboard, a legend
     Host(host::Target),
+    /// something of the match's join page (#787, play_multiplayer_menu.rs `JoinTarget`): a quadrant, a
+    /// quadrant's spinner arrow, a legend
+    Join(multiplayer::JoinTarget),
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -698,7 +714,8 @@ pub fn plugin(app: &mut App) {
         .init_resource::<options::Clocks>()
         .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, host::animate, options::animate, finish_loading,
+        .add_systems(Update, (fit, play_movie, input, join_refresh, build, demos::animate, animate, campaign::animate, host::animate, options::animate,
+                              finish_loading,
                               finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
@@ -715,52 +732,96 @@ pub fn plugin(app: &mut App) {
 /// the map editor menu's rename (play_editor_menu.rs).
 const TYPE: &str = "type=";
 
-/// BF_MENU_PRESS's presses (see the module notes): each key, when (s from the menu's first
-/// opening) and how long it is held (0 for a press alone); the directions held now, each until
-/// when; and the clock since then (the menu's: real time, or the capture's steps).
+/// One of BF_MENU_PRESS's presses (see the module notes): the hook's device that presses it (#787: 1
+/// for a press without a prefix, 2 .. 4 for `p2:` .. `p4:`, `p1:` naming 1 too), its key, when (s from
+/// the menu's first opening) and how long it is held (0 for a press alone).
+#[derive(Clone, Debug, PartialEq)]
+struct Press {
+    device: u8,
+    key: String,
+    at: f32,
+    held: f32,
+}
+
+/// BF_MENU_PRESS's presses (see the module notes): those to come, in the hook's order; the directions
+/// held now, each with its device and until when; the clock since the menu's first opening (the menu's:
+/// real time, or the capture's steps); and the devices the hook presses with (#787: 1, and each device
+/// its prefixes name), which stand for the devices plugged in on the join page (`devices::present`).
 #[derive(Resource, Default)]
 struct Presses {
-    left: std::collections::VecDeque<(String, f32, f32)>,
-    holding: Vec<(String, f32)>,
+    left: std::collections::VecDeque<Press>,
+    holding: Vec<(u8, String, f32)>,
     clock: Option<f32>,
+    devices: Vec<u8>,
 }
 
 impl Presses {
     /// BF_MENU_PRESS read (none without it).
     fn read() -> Presses {
-        Presses { left: std::env::var("BF_MENU_PRESS").map(|v| Presses::parse(&v)).unwrap_or_default(), ..Presses::default() }
+        let Ok(hook) = std::env::var("BF_MENU_PRESS") else { return Presses::default() };
+        let left = Presses::parse(&hook);
+        let devices = Presses::devices_of(&left);
+        Presses { left, devices, ..Presses::default() }
     }
 
-    /// The hook's text as its presses: `key@at` or, held, `key@at:secs`, apart by `;` or `,`
-    /// (an entry that doesn't read is left out). A key is read in any case, but `type=<text>`'s
-    /// text, which is typed as it is (the editor menu's rename, #309).
-    fn parse(v: &str) -> std::collections::VecDeque<(String, f32, f32)> {
+    /// The hook's text as its presses: `key@at` or, held, `key@at:secs`, apart by `;` or `,`, each with
+    /// a device's prefix or not (`p2:start@3`, #787); an entry that doesn't read is left out. A key is
+    /// read in any case, but `type=<text>`'s text, which is typed as it is (the editor menu's rename,
+    /// #309).
+    fn parse(v: &str) -> std::collections::VecDeque<Press> {
         v.split([';', ',']).filter_map(|e| {
-            let (k, at) = e.trim().split_once('@')?;
+            let (device, e) = Presses::device_of(e.trim());
+            let (k, at) = e.split_once('@')?;
             let (at, held) = match at.split_once(':') {
                 Some((at, held)) => (at, held.trim().parse::<f32>().ok()?),
                 None => (at, 0.0),
             };
             let k = k.trim();
-            let k = match k.get(..TYPE.len()) {
+            let key = match k.get(..TYPE.len()) {
                 Some(word) if word.eq_ignore_ascii_case(TYPE) => format!("{TYPE}{}", &k[TYPE.len()..]),
                 _ => k.to_ascii_lowercase(),
             };
-            Some((k, at.trim().parse::<f32>().ok()?, held.max(0.0)))
+            Some(Press { device, key, at: at.trim().parse::<f32>().ok()?, held: held.max(0.0) })
         }).collect()
     }
 
-    /// The presses due by the clock this frame, as the frame's asks, and the directions the hook
-    /// holds down now (a press with a time held: from its frame for that long).
-    fn due(&mut self, dt: f32, asked: &mut Asked, held: &mut Held) {
+    /// An entry's device and the press after its prefix: `p<n>:` (any case) for n of 1 ..
+    /// `devices::HOOK_DEVICES`, else device 1 and the entry as it is.
+    fn device_of(e: &str) -> (u8, &str) {
+        let b = e.as_bytes();
+        if b.len() > 3 && b[0].eq_ignore_ascii_case(&b'p') && b[2] == b':' {
+            if let Some(n) = (b[1] as char).to_digit(10).filter(|&n| (1..=devices::HOOK_DEVICES as u32).contains(&n)) {
+                return (n as u8, e[3..].trim_start());
+            }
+        }
+        (1, e)
+    }
+
+    /// The devices `left`'s presses are of: 1 always (the menus' own), then the others in order.
+    fn devices_of(left: &std::collections::VecDeque<Press>) -> Vec<u8> {
+        let mut devices = vec![1];
+        for p in left {
+            if !devices.contains(&p.device) {
+                devices.push(p.device);
+            }
+        }
+        devices.sort_unstable();
+        devices
+    }
+
+    /// The presses due by the clock this frame, as their devices' asks in the frame (one press a
+    /// frame, as a pad's come), and the directions the hook's devices hold down now (a press with a
+    /// time held: from its frame for that long).
+    fn due(&mut self, dt: f32, frame: &mut devices::Frame) {
         let Some(clock) = self.clock.as_mut() else {
             self.clock = Some(0.0);
             return;
         };
         *clock += dt;
         let now = *clock;
-        while self.left.front().is_some_and(|p| p.1 <= now) {
-            let (k, at, hold) = self.left.pop_front().unwrap_or_default();
+        while self.left.front().is_some_and(|p| p.at <= now) {
+            let Some(Press { device, key: k, at, held: hold }) = self.left.pop_front() else { break };
+            let (asked, _) = frame.of(devices::Device::Hook(device));
             match k.as_str() {
                 "a" => asked.select = true,
                 "b" => asked.back = true,
@@ -783,13 +844,14 @@ impl Presses {
                 other => eprintln!("menu: BF_MENU_PRESS: no key \"{other}\""),
             }
             if hold > 0.0 {
-                self.holding.push((k, at + hold));
+                self.holding.push((device, k, at + hold));
             }
             // (one a frame, as a pad's presses come)
             break;
         }
-        self.holding.retain(|(_, until)| *until > now);
-        for (k, _) in &self.holding {
+        self.holding.retain(|(_, _, until)| *until > now);
+        for (device, k, _) in &self.holding {
+            let (_, held) = frame.of(devices::Device::Hook(*device));
             match k.as_str() {
                 "up" => held.up = true,
                 "down" => held.down = true,
@@ -931,9 +993,13 @@ fn play_movie(time: Res<Time>, movie: Option<ResMut<Movie>>, mut images: ResMut<
 
 /// What the player asked for this frame (`start`: the pad's START, which JOIN CAMPAIGN tells from
 /// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507;
-/// `wheel`: the mouse wheel's turns, SELECT MISSION's carousel).
-#[derive(Default, PartialEq)]
+/// `wheel`: the mouse wheel's turns, SELECT MISSION's carousel), and on which device (#787).
+#[derive(Default, PartialEq, Clone, Debug)]
 struct Asked {
+    /// the device that asked (#787, play_menu_devices.rs): the first this frame that asked something
+    /// (the join page opens with its quadrant for it); None for asks made by no device's press (the
+    /// mouse's clicks are the keyboard's: `input`)
+    device: Option<devices::Device>,
     up: bool,
     down: bool,
     left: bool,
@@ -961,6 +1027,14 @@ struct Asked {
     typed: String,
 }
 
+impl Asked {
+    /// Nothing asked: no key, no wheel's turn, no letter, whichever device (the screens take a frame of
+    /// it as no press: `input`).
+    fn is_empty(&self) -> bool {
+        Asked { device: None, ..self.clone() } == Asked::default()
+    }
+}
+
 /// The directions held down this frame (the keys, the d-pad, BF_MENU_PRESS's holds): the OPTIONS
 /// screen steps them on the menu's repeat timer (play_settings_menu.rs `step_timer`); the other
 /// screens take a press at a time.
@@ -977,16 +1051,28 @@ struct Held {
 /// editor menu's rename takes the letters, so its keys are the arrows, Enter (the name taken),
 /// Backspace (a letter off) and Esc, and the pad's; `editor`: a page of the map editor's menu, where
 /// R isn't X (LOAD LEVEL's delete is the pad's X and the Delete key: the product owner's call). The
-/// OPTIONS screen over the paused game reads them so too (play_pause_settings.rs, #514).
+/// OPTIONS screen over the paused game reads them so too (play_pause_settings.rs, #514), every pad's
+/// with the keys' (`read_from`).
 fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, editor: bool) -> (Asked, Held) {
-    let any = |k: &[KeyCode], b: &[GamepadButton]| keys.any_just_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_just_pressed(b.iter().copied()));
-    let down = |k: &[KeyCode], b: &[GamepadButton]| keys.any_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_pressed(b.iter().copied()));
+    let pads: Vec<&Gamepad> = pads.iter().collect();
+    read_from(Some(keys), &pads, typing, editor)
+}
+
+/// The keys and the pads' buttons as `read_keys` reads them, from the keyboard (if `keys`) and the
+/// `pads` given: all of them together (`read_keys`), or one device's alone (#787: the keyboard, or one
+/// pad, `input`'s `devices::Frame`).
+fn read_from(keys: Option<&ButtonInput<KeyCode>>, pads: &[&Gamepad], typing: bool, editor: bool) -> (Asked, Held) {
+    let any = |k: &[KeyCode], b: &[GamepadButton]| keys.is_some_and(|keys| keys.any_just_pressed(k.iter().copied()))
+        || pads.iter().any(|p| p.any_just_pressed(b.iter().copied()));
+    let down = |k: &[KeyCode], b: &[GamepadButton]| keys.is_some_and(|keys| keys.any_pressed(k.iter().copied()))
+        || pads.iter().any(|p| p.any_pressed(b.iter().copied()));
     const UP: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
     const DOWN: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
     const LEFT: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
     const RIGHT: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
     let keys_if = |k: &'static [KeyCode]| -> &'static [KeyCode] { if typing { &[] } else { k } };
     let asked = Asked {
+        device: None,
         up: any(if typing { &UP[..1] } else { &UP[..] }, &[GamepadButton::DPadUp]),
         down: any(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
         left: any(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
@@ -1056,9 +1142,11 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
     }
 }
 
-/// The frame's presses (keys, pads, the mouse, BF_MENU_PRESS) on the screen shown.
+/// The frame's presses (keys, pads, the mouse, BF_MENU_PRESS) on the screen shown: every device's
+/// together, but on the match's join page, which takes each device's apart (#787,
+/// play_menu_devices.rs).
 #[allow(clippy::too_many_arguments)]
-fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Option<ResMut<Menu>>,
+fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(Entity, &Gamepad)>, menu: Option<ResMut<Menu>>,
          assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>, items: Query<(&Interaction, &Item), Changed<Interaction>>,
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
@@ -1083,9 +1171,17 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         _ => 0,
     };
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
-    let (mut asked, mut held) = read_keys(&keys, &pads, typing, page.is_some() || typing);
-    asked.typed = typed;
-    presses.due(time.delta_secs(), &mut asked, &mut held);
+    // each device's presses (#787): the keyboard's (with the letters typed), each pad's, the hook's
+    // devices'; the screens take them all together but the match's join page
+    let editor_keys = page.is_some() || typing;
+    let mut frame = devices::Frame::default();
+    *frame.of(Device::Keys) = read_from(Some(&keys), &[], typing, editor_keys);
+    frame.of(Device::Keys).0.typed = typed;
+    for (e, pad) in &pads {
+        *frame.of(Device::Pad(e)) = read_from(None, &[pad], typing, editor_keys);
+    }
+    presses.due(time.delta_secs(), &mut frame);
+    let (mut asked, held) = frame.merged();
     asked.wheel = wheel;
     if asked.start && typing {
         asked.start = false;
@@ -1099,6 +1195,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     asked.down |= notches < 0;
     // the mouse: pointing picks (when it moves), clicking selects
     let moved = cursor.read().count() > 0;
+    // (a click on the join page's quadrants, arrows and legends: the keyboard and mouse's, #787)
+    let mut join_click = None;
     for (interaction, item) in &items {
         let click = *interaction == Interaction::Pressed;
         if !click && !(moved && *interaction == Interaction::Hovered) {
@@ -1119,10 +1217,12 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             campaign::follow_slot(&mut menu, &path);
             continue;
         }
-        if let (Item::Campaign(t), Screen::Members) = (*item, menu.screen) {
-            // (the matches' join page, #786: a click on its quadrant, spinner arrows or legends,
-            // play_multiplayer_menu.rs `join_point`)
-            multiplayer::join_point(t, click, &mut asked);
+        if let (Item::Join(t), Screen::Members) = (*item, menu.screen) {
+            // (the matches' join page, #786, #787: a click on a quadrant, a spinner's arrows or the
+            // legends, the keyboard and mouse's press there: play_multiplayer_menu.rs `join_input`)
+            if click {
+                join_click = Some(t);
+            }
             continue;
         }
         if let (Item::Host(_) | Item::Campaign(_), Screen::Host(_)) = (*item, menu.screen) {
@@ -1169,6 +1269,21 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         }
         asked.select |= click;
     }
+    if menu.screen == Screen::Members {
+        // the match's join page (#787): each device's presses on its own quadrant, START as A (the
+        // quadrants' buttons take both: 0x1096f0); its devices there are `join_refresh`'s
+        let mut pressed = frame.pressed();
+        for (_, a) in &mut pressed {
+            a.select |= a.start;
+            a.start = false;
+        }
+        if pressed.is_empty() && join_click.is_none() {
+            return;
+        }
+        let squad = menu.kind != LEVEL_DEATHMATCH;
+        multiplayer::join_input(&mut commands, &mut menu, (&pressed, join_click), &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad);
+        return;
+    }
     if menu.screen == Screen::Options {
         // (every frame, a press or not: a held direction repeats there, a drag goes on; the page is
         // written back only when it changed, as a change makes the screen again)
@@ -1209,7 +1324,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             asked.typed.clear();
         }
     }
-    if asked == Asked::default() {
+    if asked.is_empty() {
         return;
     }
     match menu.screen {
@@ -1292,11 +1407,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         Screen::MatchTypeBox => multiplayer::box_input(&mut commands, &mut menu, &asked, &sfx),
         Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
         Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
-        Screen::Members => {
-            // (#786: the join page's quadrant; its Select Profile puts the profile taken in force)
-            let squad = menu.kind != LEVEL_DEATHMATCH;
-            multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad)
-        }
+        // (taken above, a device at a time: #787)
+        Screen::Members => {}
+        Screen::MembersBox => multiplayer::players_box_input(&mut commands, &mut menu, &asked, &sfx),
         Screen::Missions => missions_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::Loading => {}
         Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &mut opts, &assets.strings, &mut next, menu_clock(&time)),
@@ -1309,6 +1422,23 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
                 demos::input(&mut commands, &mut menu, &asked, d, menu_clock(&time));
             }
         }
+    }
+}
+
+/// The match's join page's devices each frame (#787), after `input` and before `build`: a quadrant whose
+/// pad is gone asleep and the free quadrants lit for the devices there without one
+/// (play_multiplayer_menu.rs `join_devices`: BF_MENU_PRESS's devices under the hook, else the keyboard
+/// and the pads plugged in, play_menu_devices.rs `present`). The page is written only when it changes,
+/// as a change makes it again: so in the frame it opens, before it is first drawn.
+fn join_refresh(menu: Option<ResMut<Menu>>, pads: Query<Entity, With<Gamepad>>, presses: Res<Presses>) {
+    let Some(mut menu) = menu else { return };
+    if menu.screen != Screen::Members {
+        return;
+    }
+    let pads: Vec<Entity> = pads.iter().collect();
+    let hooked = (!presses.devices.is_empty()).then_some(&presses.devices[..]);
+    if let Some(t) = multiplayer::join_devices(&menu.teams, &devices::present(hooked, &pads), &pads) {
+        menu.teams = t;
     }
 }
 
@@ -2074,6 +2204,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 multiplayer::build_join(&mut commands, screen, cm, &assets, &menu.teams, menu.kind != LEVEL_DEATHMATCH, profiles.as_deref());
             }
         }
+        Screen::MembersBox => {
+            if let Some(cm) = cm.as_deref() {
+                multiplayer::build_players_box(&mut commands, screen, cm, &assets.strings);
+            }
+        }
         Screen::Options => {
             if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
                 options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, video, &clocks);
@@ -2464,6 +2599,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Setup => Screen::Missions,
         Screen::Teams => Screen::Setup,
         Screen::Members => Screen::Teams,
+        Screen::MembersBox => Screen::Members,
         Screen::Editor(page) => editor_menu::b_target(page),
         Screen::Host(page) => host::b_target(page),
     })
@@ -2733,6 +2869,10 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                     if let Some(s) = std::env::var("BF_MENU_SQUAD").ok().and_then(|v| v.parse::<usize>().ok()) {
                         menu.teams.squads[0] = s;
                     }
+                    // (the join page opens with the first quadrant the menus' device's, #787: BF_MENU_PRESS's
+                    // device 1 under the hook, else the keyboard's)
+                    let hooked = std::env::var("BF_MENU_PRESS").is_ok();
+                    menu.teams.open_join(devices::menus_device(hooked));
                 }
                 Ok(kind @ ("dm" | "sdm")) => {
                     menu.screen = Screen::Missions;
@@ -2781,12 +2921,18 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
         if *frames == 4 && go && menu.screen == Screen::Missions {
             menu.screen = Screen::Setup;
         }
+        // (the join page opens with its first quadrant the menus' device's: #787)
+        let device = devices::menus_device(std::env::var("BF_MENU_PRESS").is_ok());
         if *frames == 5 && go && menu.screen == Screen::Setup {
             // (deathmatch has no squad page: its join page's one character is the pick)
             menu.screen = if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
+            if menu.screen == Screen::Members {
+                menu.teams.open_join(device);
+            }
         }
         if *frames == 6 && go && menu.screen == Screen::Teams {
             menu.screen = Screen::Members;
+            menu.teams.open_join(device);
         }
         if *frames == 7 && go && menu.screen == Screen::Members {
             match assets.maps.get(&menu.kind).and_then(|v| v.get(menu.pick.get(&menu.kind).copied().unwrap_or(0) % v.len().max(1))) {
@@ -2859,6 +3005,12 @@ mod host;
 /// A line of text typed on ENTER NAME's keyboard (#788's SESSION NAME; #789's join code).
 #[path = "play_text_entry.rs"]
 mod text_entry;
+
+/// The front end's input devices, each read on its own (#787: the keyboard and mouse, each pad,
+/// BF_MENU_PRESS's `p2:` .. `p4:`), for the match's join page.
+#[path = "play_menu_devices.rs"]
+mod devices;
+use devices::Device;
 
 #[cfg(test)]
 mod tests {
@@ -2973,14 +3125,15 @@ mod tests {
     #[test]
     fn editor_presses_read_and_type() {
         let left = Presses::parse("Y@1;n@1.5,DELETE@2;erase@2.5;done@3;type=Fort Knox 2@3.5;TYPE=abC@4");
-        let keys: Vec<&str> = left.iter().map(|(k, _, _)| k.as_str()).collect();
+        let keys: Vec<&str> = left.iter().map(|p| p.key.as_str()).collect();
         assert_eq!(keys, ["y", "n", "delete", "erase", "done", "type=Fort Knox 2", "type=abC"]);
         let mut p = Presses { left, ..Presses::default() };
         let mut typed = String::new();
         let (mut y, mut n, mut delete, mut erase, mut done) = (0, 0, 0, 0, 0);
         for _ in 0..40 {
-            let (mut asked, mut held) = (Asked::default(), Held::default());
-            p.due(0.125, &mut asked, &mut held);
+            let mut frame = devices::Frame::default();
+            p.due(0.125, &mut frame);
+            let (asked, _) = frame.merged();
             typed.push_str(&asked.typed);
             y += asked.y as i32;
             n += asked.n as i32;
@@ -3026,13 +3179,14 @@ mod tests {
     #[test]
     fn menu_presses_read_and_hold() {
         let left = Presses::parse("a@0.5; right@2.0:1.5,x@3, tab_next@3.5;tab_prev@4;bad;up@;down@1:x");
-        let keys: Vec<(&str, f32, f32)> = left.iter().map(|(k, at, h)| (k.as_str(), *at, *h)).collect();
+        let keys: Vec<(&str, f32, f32)> = left.iter().map(|p| (p.key.as_str(), p.at, p.held)).collect();
         assert_eq!(keys, [("a", 0.5, 0.0), ("right", 2.0, 1.5), ("x", 3.0, 0.0), ("tab_next", 3.5, 0.0), ("tab_prev", 4.0, 0.0)]);
         let mut p = Presses { left: Presses::parse("right@0.25:0.5;a@0.375:2"), ..Presses::default() };
         let (mut rights, mut held_frames, mut selects) = (0, 0, 0);
         for _ in 0..30 {
-            let (mut asked, mut held) = (Asked::default(), Held::default());
-            p.due(0.125, &mut asked, &mut held);
+            let mut frame = devices::Frame::default();
+            p.due(0.125, &mut frame);
+            let (asked, held) = frame.merged();
             rights += asked.right as i32;
             held_frames += held.right as i32;
             selects += asked.select as i32;
@@ -3041,6 +3195,34 @@ mod tests {
         // (the first frame starts the clock; the right is down in the frames at 0.25, 0.375, 0.5
         // and 0.625, up at 0.75; the A pressed once and not held)
         assert_eq!((rights, held_frames, selects), (1, 4, 1));
+    }
+
+    /// BF_MENU_PRESS's devices (#787): `p2:` .. `p4:` before a press (in any case) name its device, none
+    /// or `p1:` device 1; another prefix names none (left in the key, which doesn't read). The hook's
+    /// devices are 1 and those its presses name. Each press, and each held direction, is its own device's
+    /// in the frame.
+    #[test]
+    fn presses_name_their_devices() {
+        let left = Presses::parse("a@1;p2:start@2;P3:b@2.5:0;p1:left@3:0.25;p5:a@4;p4:type=x:y@4.5");
+        let got: Vec<(u8, &str, f32, f32)> = left.iter().map(|p| (p.device, p.key.as_str(), p.at, p.held)).collect();
+        assert_eq!(got, [(1, "a", 1.0, 0.0), (2, "start", 2.0, 0.0), (3, "b", 2.5, 0.0), (1, "left", 3.0, 0.25), (1, "p5:a", 4.0, 0.0),
+                         (4, "type=x:y", 4.5, 0.0)]);
+        assert_eq!(Presses::devices_of(&left), [1, 2, 3, 4]);
+        assert_eq!(Presses::devices_of(&Presses::parse("a@1;b@2")), [1]);
+        let mut p = Presses { left: Presses::parse("p2:right@0.25:0.5;start@0.375"), ..Presses::default() };
+        let mut frames = vec![];
+        for _ in 0..5 {
+            let mut frame = devices::Frame::default();
+            p.due(0.125, &mut frame);
+            let held = frame.of(Device::Hook(2)).1.right;
+            let pressed: Vec<(Device, bool, bool)> = frame.pressed().into_iter().map(|(d, a)| (d, a.right, a.start)).collect();
+            frames.push((pressed, held));
+        }
+        // (the first frame starts the clock: the frames at 0, 0.125, 0.25, 0.375 and 0.5 s)
+        assert_eq!(frames[1], (vec![], false));
+        assert_eq!(frames[2], (vec![(Device::Hook(2), true, false)], true));
+        assert_eq!(frames[3], (vec![(Device::Hook(1), false, true)], true), "device 2 holds Right on");
+        assert_eq!(frames[4], (vec![], true));
     }
 
     /// SELECT MISSION's carousel steps with Left / Right and the mouse wheel (up previous, down
