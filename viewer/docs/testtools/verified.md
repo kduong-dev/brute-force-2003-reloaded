@@ -1103,6 +1103,71 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     the pack's "Feral Cutter" alone. Unit test `the_types_own_takes_a_slots_loadout_away`.
   * `cargo build --bins`: no warnings. `cargo test --bin bf_play`: 1485 passed, 1 ignored
     (`the_types_own_takes_a_slots_loadout_away` among them); `cargo test --lib`: 230 passed, 2 ignored.
+  * **The Feral Meancast's derived portrait** (2026-12-18, the product owner's request after the second pass's
+    "portrait: none"): the data has no portrait on any Feral Meancast type, so Reloaded's own derives one,
+    `demo_face_feral_meancast.tga` (`FERAL_MEANCAST_FACE`): a cut of the head in the data's 128 x 128 select picture
+    `feral_meancast.tga` (h_10b1e538, splash_screen's library). `feral_meancast_face` cuts columns 42 - 73 and
+    picture rows 3 - 34 from the top (a fit by eye on the picture enlarged: the blue-scaled head, its yellow eye,
+    the red hump and crest) and fits the 32 x 32 cut into the same 24 x 24 box as the mutants' faces (#401,
+    `fit_face`: 32 texels to 24, bilinear, columns 4 - 27, picture rows 3 - 26; the dumped face's opaque bounds).
+    The first version, an unfinished 1:1 cut filling all 32 x 32 texels, showed the face larger than the three
+    other portraits' and painting over the radar frame's bracket at Hawk's place (the auditor's review); the fit
+    fixed it. `Game::feral_meancast_portraits` gives the face to every loaded type labelled "Feral Meancast"
+    (h_ff097f21) whose portrait is none (e06's h_19d569c9, e10's h_ec828eed, m01_a/b's h_058ec9f0); it is called
+    beside `Game::add_classes` where the types load (play.rs `load_match_squads` and `BF_DUMP_TYPES`,
+    play_testmap.rs's `add_classes` wrapper), after the review moved it out of `add_classes` itself.
+    `Game::texture_rgba` now returns each derived face at its own `face.size` x `face.size` texels
+    (`DerivedFace.size`, 32), where before it returned the source's size (128 x 128 for this one), and
+    `DerivedFace::source_library` with `Game::load_derived_face_sources` loads the sources' libraries
+    (splash_screen's textures for the picture) in the HUD's setup and `BF_DUMP_FACES`. `BF_DUMP_FACES=<dir>`:
+    "demo_face_red_hand.tga: 32 x 32", the three mutants 32 x 32, and the new "demo_face_feral_meancast.tga: 32 x
+    32" (4096 bytes each); the dumped face enlarged is the blue-scaled head with its yellow eye, the red hump and
+    crest and the tan chest, inside the 24 x 24 box. `BF_DUMP_TYPES=all BF_DUMP_TYPES_FAST=1`: e06's h_19d569c9,
+    e10's h_ec828eed and m01_a's h_058ec9f0 (m01_b shares the key) read "portrait h_1f4c4672, skull none"
+    (`h_1f4c4672` the derived face's name hash), and those 3 are the only types in the dump with that portrait.
+    Frame 30 of `--test BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral outcasts"` looked
+    at: the radar's left place (Hawk's, the Feral Meancast's) shows the feral face inside its box as the Feral
+    Outcast faces at the right and bottom and the Outcast Shaman's at the top are, in place of the "?" the
+    second pass saw, and the frame's bracket is clear. `cargo build --bins`: no warnings; `cargo test --lib`: 240
+    passed, 2 ignored (the new `the_feral_meancast_face_is_the_select_pictures_head_and_its_types_take_it`);
+    `cargo test --bin bf_play`: 1485 passed, 1 ignored. Not checked: a dead Feral Meancast's radar place in play
+    (the code leaves its skull none, and the dump shows `skull none` on all 3 types).
+  * **A Feral Outcast's Bower 20** (2026-12-18, the product owner's request: swap one Feral Outcast's Feral
+    Cutter for a Bower 20 in the Feral Outcast Pack): `OWN_SQUADS`' Feral Outcast Pack member 1 (Flint's place,
+    the right) now carries `[BOWER_20]` alone in place of `[FERAL_CUTTER]`; the other Feral Outcast (Brutus's
+    place, the bottom) keeps the Feral Cutter, the Outcast Shaman its type's own guns and the Feral Meancast the
+    Sweeper V (`the_own_six_squads_seat_their_members_by_their_places`'s guns check expects `BOWER_20` at Flint's
+    place). `--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral
+    outcasts"`: "Feral Outcast Pack (mp_common/sdm_feral): 0 Feral Outcast h_19766085 [Feral Cutter], 1 Feral
+    Outcast h_19766085 [Bower 20], 2 Feral Meancast h_19d569c9 [Sweeper V], 3 Outcast Shaman h_130090e3"; the
+    spawns: "Feral Outcast weapons: [\"Feral Cutter (class 1, stance w1) held by bone 0fb0fa10\"]" (slot 1,
+    Brutus's place) and "Feral Outcast weapons: [\"Bower 20 (class 1, stance w1) held by bone 0fb0fa10\"]" (slot
+    2, Flint's place), the Outcast Shaman its Feral Cutter and RVG50 Minigun, the Feral Meancast its Sweeper V;
+    frame 30 looked at (the squad panel: "2 Flint's place: Feral Outcast (mp_common/sdm_feral, 75 hp)").
+    `cargo build --bins`: no warnings; `cargo test --bin bf_play`: 1485 passed, 1 ignored. Not checked: the
+    Bower 20 fired in play (held only, its model built on the member's weapon bone) and its shotgun reserve on
+    a campaign map (the test map's reserve has full stacks).
+  * **The Feral Outcast Pack's seats** (2026-12-18, the product owner's request after the Bower 20 swap): the
+    Feral Meancast at Brutus's place (the bottom), the two Feral Outcasts at Flint's and Hawk's places (the right
+    and left: the Bower 20 one at Flint's, the Feral Cutter one at Hawk's), the Outcast Shaman at Tex's place (the
+    top, the leader). `OWN_SQUADS`' member order of the pack is now [Outcast Shaman, Feral Outcast (Bower 20),
+    Feral Meancast (Sweeper V), Feral Outcast (Feral Cutter)] (Tex's, Flint's, Brutus's, Hawk's places), and the
+    test `the_own_six_squads_seat_their_members_by_their_places` expects those types and guns by place (Brutus's:
+    Feral Meancast, Sweeper V; Flint's: Feral Outcast, Bower 20; Hawk's: Feral Outcast, Feral Cutter; Tex's:
+    Outcast Shaman, its type's own). `--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,feral outcasts"
+    BF_TEST_SQUAD_PICK="1.0,feral outcasts"`: the list reads "Feral Outcast Pack (mp_common/sdm_feral): 0 Feral
+    Meancast h_19d569c9 [Sweeper V], 1 Feral Outcast h_19766085 [Bower 20], 2 Feral Outcast h_19766085 [Feral
+    Cutter], 3 Outcast Shaman h_130090e3" (by place: Brutus's, Flint's, Hawk's, Tex's); the slots: "squad slot 1
+    (Brutus's place): Feral Meancast (e06, 37 hp) (h_19d569c9) at [-1.50, -1.05, -3.25]", "slot 2 (Flint's place):
+    Feral Outcast (mp_common/sdm_feral, 75 hp) (h_19766085) at [1.75, -1.05, -4.00]", "slot 3 (Hawk's place):
+    Feral Outcast (mp_common/sdm_feral, 75 hp) (h_19766085) at [-0.80, -1.05, -5.75]", "slot 4 (Tex's place):
+    Outcast Shaman (mp_common/sdm_feral, 70 hp) (h_130090e3) at [0.00, -1.05, 0.00], was Tex"; the spawns:
+    "Feral Meancast weapons: [\"Sweeper V (class 2, stance w2) held by bone 0fb0fa10\"]", "Feral Outcast weapons:
+    [\"Bower 20 (class 1, stance w1) held by bone 0fb0fa10\"]", "Feral Outcast weapons: [\"Feral Cutter (class 1,
+    stance w1) held by bone 0fb0fa10\"]", the Outcast Shaman its Feral Cutter and RVG50 Minigun. Frame 30 looked
+    at: the radar shows the Outcast Shaman's face at the top, the Feral Outcast faces at the left and right, and
+    the Feral Meancast's face at the bottom, inside its box. `cargo build --bins`: no warnings; `cargo test --bin
+    bf_play`: 1485 passed, 1 ignored.
   * Not checked: a real keyboard and mouse (the hooks press synthetic keys), the Outcast Shaman's
     RVG50 Minigun fired (only held, in play as the type's own), a player firing the loadout guns from
     the player's own hand, and a campaign map's ammo reserve for the new guns (the test map's reserve

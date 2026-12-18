@@ -1431,6 +1431,9 @@ fn setup_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: Res
     gen.icons = portrait::ICON_TEXTURES.map(|id| tinted(game, &mut images, id, portrait::ICON_RGB).unwrap_or_default());
     gen.placeholders = PLACEHOLDER_ICONS.map(|id| tinted(game, &mut images, id, PLACEHOLDER_RGB));
     game.load_textures_for(&super::data_dir(), "tutorial", TUTORIAL_BAR);
+    // (the derived portraits' sources: the Feral Meancast's is cut from splash_screen's select
+    // picture, which the pending archives would reach only after many; common's are loaded already)
+    game.load_derived_face_sources(&super::data_dir());
     let tutorial = game.texture_rgba(TUTORIAL_BAR).map(|(w, h, px)| {
         let mut piece = |cols: (u32, u32), red: bool| images.add(tutorial_piece(w, h, &px, cols, red));
         TutorialFrame {

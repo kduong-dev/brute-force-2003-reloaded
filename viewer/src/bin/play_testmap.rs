@@ -189,8 +189,12 @@ pub fn load_types(game: &mut bf_viewer::bf::character::Game) {
 /// (play_testsquad.rs) and the dump take them as types of their own. The line counts the types
 /// made: the twelve classes and the Kingman Posse's four seats (`<class key>@kingman_posse`). A class
 /// whose base isn't loaded (`BF_TEST_TYPES` left it out) is skipped, saying why under BF_TESTMAP_LOG.
+/// Then the loaded types of the data's Feral Meancast, which have no portrait of their own, take
+/// Reloaded's own derived portrait (`Game::feral_meancast_portraits`).
 fn add_classes(game: &mut bf_viewer::bf::character::Game) {
     let results = game.add_classes();
+    // (the data's Feral Meancast types have no portrait of their own: Reloaded's own derives one)
+    game.feral_meancast_portraits();
     let made = results.iter().filter(|r| r.1.is_ok()).count();
     println!("test map: {made} of {} deathmatch class types (#394)", results.len());
     if std::env::var("BF_TESTMAP_LOG").is_ok() {

@@ -376,23 +376,25 @@ struct OwnSquad {
     /// its four members in `OWN_PLACES`' order: Tex's place (the leader, the top of the radar,
     /// `LEADER_PLACE`), Flint's (the right), Brutus's (the bottom) and Hawk's (the left). The
     /// request's order was the first seating (a guess: the request lists the members without
-    /// places); the McTavish Clan and the Feral Colonist Pack are reseated as the product owner
-    /// asked (their bullets)
+    /// places); the McTavish Clan, the Feral Colonist Pack and the Feral Outcast Pack are
+    /// reseated as the product owner asked (their bullets).
     members: [OwnMember; SQUAD],
 }
 
 /// The places `OwnSquad::members` are listed in: Tex's place (the leader, `LEADER_PLACE`), then
 /// Flint's (the right), Brutus's (the bottom) and Hawk's (the left). The request's member order
-/// was the first seating; the McTavish Clan and the Feral Colonist Pack are reseated as the
-/// product owner asked (their bullets in `OWN_SQUADS`). In `Preset::slots`' order (Brutus's,
-/// Flint's, Hawk's, Tex's) a squad is `[members[2], members[1], members[3], members[0]]`.
+/// was the first seating; the McTavish Clan, the Feral Colonist Pack and the Feral Outcast Pack
+/// are reseated as the product owner asked (their bullets in `OWN_SQUADS`). In `Preset::slots`'
+/// order (Brutus's, Flint's, Hawk's, Tex's) a squad is `[members[2], members[1], members[3],
+/// members[0]]`.
 const OWN_PLACES: [usize; SQUAD] = [LEADER_PLACE, 1, 0, 2];
 
 /// Reloaded's own six squads (the product owner's request of 2026-12-18), by the request's member
 /// order (`OwnSquad`): a guess, the request giving no places, its order of members is the HUD's
 /// slots' order, its first the leader in Tex's place (the McTavish Clan and the Feral Colonist
-/// Pack seated otherwise, and two guns changed, as the product owner asked after the first pass:
-/// their bullets). Where the request leaves a member's type or gun open, the data's own:
+/// Pack seated otherwise, and two guns changed, as the product owner asked after the first pass;
+/// the Feral Outcast Pack's seating and one Feral Outcast's gun as they asked next: their
+/// bullets). Where the request leaves a member's type or gun open, the data's own:
 ///  - **McTavish Clan**: McTavish (sdm_ferg's, 80 hp) with the Rail RVR; two Subversives, one
 ///    with the Jax-iR and one with the MK-ASLT; a Terrorist with the Confed LZR-23. The request's
 ///    Subversives and terrorists are the deathmatch classes `mp_subversive_marine` and
@@ -410,10 +412,12 @@ const OWN_PLACES: [usize; SQUAD] = [LEADER_PLACE, 1, 0, 2];
 ///    "(He can only carry cannons)" goes with the Sweeper V: it is a cannon (weapon-type 2,
 ///    `character_class::SWEEPER_V`), the only cannon in the request; the gun chosen is the one the
 ///    member holds (`play_gun_choice.rs`: a member's type limits aren't checked).
-///  - **Feral Outcast Pack**: the Outcast Shaman (sdm_feral's, 70 hp) with its type's own guns
-///    (the request gives it no gun: its Feral Cutter and RVG50 Minigun); two Feral Outcasts
-///    (sdm_feral's, 75 hp) with the Feral Cutter alone (no secondary); the Feral Meancast with
-///    the Sweeper V alone (e06's h_19d569c9, 37 hp: the one Feral Meancast type the data has).
+///  - **Feral Outcast Pack**: the Outcast Shaman (sdm_feral's, 70 hp) at Tex's place (the top, the
+///    leader) with its type's own guns (the request gives it no gun: its Feral Cutter and RVG50
+///    Minigun); a Feral Outcast (sdm_feral's, 75 hp) with the Bower 20 alone at Flint's place (the
+///    right: the product owner's request, one Feral Cutter swapped for a Bower 20) and a Feral
+///    Outcast with the Feral Cutter alone (no secondary) at Hawk's place (the left); the Feral
+///    Meancast with the Sweeper V alone at Brutus's place (the bottom: e06's h_19d569c9, 37 hp).
 ///  - **Feral Colonist Pack**: Brutus with the Feral Cutter in his hand and the Bower 20 on his
 ///    back (the loadout's order: the first gun is the one the member holds, play.rs
 ///    `inventory_of`; the deathmatch sdm_bf Brutus, 75 hp, as the Feral Hunting Pack's and Brute
@@ -462,9 +466,9 @@ const OWN_SQUADS: [OwnSquad; 6] = [
         name: "Feral Outcast Pack", library: "feral_outcast_pack", aliases: &["feral outcasts"],
         members: [
             OwnMember { kind: "outcast shaman@mp_common/sdm_feral", guns: None },
-            OwnMember { kind: "feral outcast@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
-            OwnMember { kind: "feral outcast@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
+            OwnMember { kind: "feral outcast@mp_common/sdm_feral", guns: Some(&[character_class::BOWER_20]) },
             OwnMember { kind: "feral meancast@e06", guns: Some(&[character_class::SWEEPER_V]) },
+            OwnMember { kind: "feral outcast@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
         ],
     },
     OwnSquad {
@@ -1464,9 +1468,10 @@ mod tests {
 
     /// The six own squads' members sit at `OWN_PLACES`: Tex's place (the leader, `LEADER_PLACE`),
     /// then Flint's (1), Brutus's (0) and Hawk's (2). The request's order was the first seating;
-    /// the McTavish Clan (the Terrorist at Flint's, the Subversive with the Jax-iR at Hawk's) and
-    /// the Feral Colonist Pack (Brutus at Brutus's, a Feral Colonist at Tex's) are reseated as the
-    /// product owner asked.
+    /// the McTavish Clan (the Terrorist at Flint's, the Subversive with the Jax-iR at Hawk's), the
+    /// Feral Colonist Pack (Brutus at Brutus's, a Feral Colonist at Tex's) and the Feral Outcast
+    /// Pack (the Feral Meancast at Brutus's, the Outcast Shaman at Tex's, the Feral Outcasts at
+    /// Flint's and Hawk's) are reseated as the product owner asked.
     #[test]
     fn the_own_six_squads_seat_their_members_by_their_places() {
         let placed = |s: &OwnSquad| {
@@ -1482,7 +1487,7 @@ mod tests {
         assert_eq!(placed(&OWN_SQUADS[1]), [Some("mp_red_hand"); 4]);
         assert_eq!(placed(&OWN_SQUADS[2]), [Some("militia@mp_common/sdm_ferg"); 4]);
         assert_eq!(placed(&OWN_SQUADS[3]), [Some("mp_terrorist"), Some("mp_terrorist"), Some("mp_terrorist"), Some("gunthar ghent@mp_common/sdm_ferg")]);
-        assert_eq!(placed(&OWN_SQUADS[4]), [Some("feral outcast@mp_common/sdm_feral"), Some("feral outcast@mp_common/sdm_feral"), Some("feral meancast@e06"), Some("outcast shaman@mp_common/sdm_feral")]);
+        assert_eq!(placed(&OWN_SQUADS[4]), [Some("feral meancast@e06"), Some("feral outcast@mp_common/sdm_feral"), Some("feral outcast@mp_common/sdm_feral"), Some("outcast shaman@mp_common/sdm_feral")]);
         assert_eq!(placed(&OWN_SQUADS[5]), [Some("brutus@mp_common/sdm_bf"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral")]);
         // (the guns, by place; the Outcast Shaman and its party's Shaman alone keep their type's own)
         let guns = |s: &OwnSquad| {
@@ -1497,7 +1502,7 @@ mod tests {
         assert_eq!(guns(&OWN_SQUADS[1]), [Some(&[MK_ASLT][..]), Some(&[MK_ASLT][..]), Some(&[SARYL_45][..]), Some(&[CONFED_LZR_23][..])]);
         assert_eq!(guns(&OWN_SQUADS[2]), [Some(&[MK_ASLT][..]), Some(&[MK_ASLT][..]), Some(&[SARYL_45][..]), Some(&[CONFED_LZR_23][..])]);
         assert_eq!(guns(&OWN_SQUADS[3]), [Some(&[A10_BIOREACTIVE][..]), Some(&[MK_ASLT][..]), Some(&[SWEEPER_V][..]), Some(&[MK_ASLT][..])]);
-        assert_eq!(guns(&OWN_SQUADS[4]), [Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..]), Some(&[SWEEPER_V][..]), None]);
+        assert_eq!(guns(&OWN_SQUADS[4]), [Some(&[SWEEPER_V][..]), Some(&[BOWER_20][..]), Some(&[FERAL_CUTTER][..]), None]);
         assert_eq!(guns(&OWN_SQUADS[5]), [Some(&[FERAL_CUTTER, BOWER_20][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..])]);
     }
 
