@@ -291,7 +291,17 @@ left Hawk at 70%, over the half where the blur starts.
   death camera holds 4.0 s (play_deathcam.rs): not this ticket's.
 * **A** (VB_JUMP 36, 0x22ac91): on the press, a tap. An A held since before the take-over does
   nothing (take16; the press edge is play_hints.rs `HintWorld::on`), and a tap 0.34 s after the cut
-  ends it at once (take17).
+  ends it at once (take17). **On the keyboard it is E since #826** (the product owner's: the key
+  that gets the player into a vehicle and takes a placed turret over lets a turret go too; Space,
+  VB_JUMP's key, did until then and does nothing on a turret now). The game's A is read on the pad
+  alone (`Triggers::pad_press`, play_hints.rs `HintWorld::pad_press`: a press of a binding's pad
+  button, apart from its keys) and E on its press (`vehicles::get_out_key`): not under a menu (the
+  clock stopped), nor under the test tools' free camera or the map editor's flight, whose up E is
+  (`driving::Blocks::flying`). An E held through the take-over (a placed turret's hold, #538) does
+  nothing, as take16's A, and the use button held as a session ends arms no use until it is let go
+  (play_usables.rs `Usables::hold_over`), so the E that lets the turret go, held on, doesn't take
+  a placed turret over again or start the console's bypass anew. The HUD's "[A] to disconnect"
+  (Turrets 4) stays: the hint lines show the pad's glyphs.
 
 The turret is left on its team again (+0x1c0 = controller+0x34). The body's camera, cut every frame
 while it was left, starts from its boom's full length and eases in (spec2 §6). The HUD comes back
@@ -352,7 +362,8 @@ Test hooks:
   view's first frame (the eye, the look, the pivot, the boom and its wall, the field) and each end
   (why, after how long); `=2` logs the view every frame.
 * `BF_TRIGGER_LOG=1` shows the turret-trigger's OPERATE and whom it gives the turret.
-* The ends come from existing hooks: `BF_TEST_VB=36,<s>[,<hold s>]` presses A (play_hints.rs),
+* The ends come from existing hooks: `BF_TEST_VB=36,<s>[,<hold s>]` presses the pad's A (play_hints.rs),
+  on the test map (`--test`) `BF_TEST_KEYS=<s>,e[,<hold s>]` presses E (#826, play_testtools.rs),
   `BF_TEST_DIE=<s>` kills the body (play.rs), and `BF_TEST_HIT=<s>,<s>` with
   `BF_TEST_HIT_NEAR=42.21,-58.90` destroys e05's turret (each hit 50 BALLISTIC x 0.5: two take its
   50 hit points, play_scenery.rs). `BF_TEST_HURT`, `BF_TEST_PAUSE`, `BF_TEST_OBJECTIVES`,

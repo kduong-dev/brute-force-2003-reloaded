@@ -27,8 +27,9 @@
 //!    wheel from sliding sideways and carries the engine's pull and the brakes' along its heading, both within that grip.
 //!  - **The pedals** (`pedal`): the throttle pulls up to `TOP_SPEED` x the pedal (`LAUNCH` at a start, `POWER` beyond, faded
 //!    out over the last `TAPER`), the brake stops (`BRAKE`, and what cancels the slope's pull, so it stops the hummer on any
-//!    slope its tyres hold) and, at a stop, reverses to `REVERSE_SPEED`; let go, the hummer rolls to a stop (`COAST`) and the
-//!    brakes hold it under `HOLD_SPEED`; past the pedal's speed down a slope the engine brakes the slope's pull away
+//!    slope its tyres hold) and, at a stop, reverses to `REVERSE_SPEED`; Space on the keyboard (#826, the product owner's) brakes alone:
+//!    the same stop at `BRAKE` either way the hummer rolls, held at a stop, never a reverse, and over the pedals (`Controls::stop`);
+//!    let go, the hummer rolls to a stop (`COAST`) and the brakes hold it under `HOLD_SPEED`; past the pedal's speed down a slope the engine brakes the slope's pull away
 //!    (`governor`); with nobody driving the handbrake holds it.
 //!  - **The steering** (`full_lock`, `wheel_steer`): the front wheels turn at `STEER_RATE` to the stick's share of full lock,
 //!    which gives `TURN_CIRCLE` at a low speed (the two by Ackermann's geometry, so neither scrubs), less as the speed grows
@@ -368,17 +369,23 @@ fn bounds(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
 }
 
 /// What the driver asks this frame: the throttle and the brake (0..1; at a stop the brake reverses), the steering (-1..1,
-/// right positive as the stick's x), and whether anyone drives (nobody: the handbrake holds it, the wheels go straight).
+/// right positive as the stick's x), whether anyone drives (nobody: the handbrake holds it, the wheels go straight), and the
+/// keyboard's Space brake (`stop`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Controls {
     pub throttle: f32,
     pub brake: f32,
     pub steer: f32,
     pub driver: bool,
+    /// Space held (#826, the product owner's: Reloaded's own, the game has no keyboard): a brake alone, over the pedals (`controls`
+    /// takes the throttle and the brake off while it is held, the pad's triggers and the hook's too): it slows the hummer at `BRAKE`
+    /// either way it rolls and holds it at a stop, never reversing (`pedal`). Nothing on the pad
+    pub stop: bool,
 }
 
 impl Controls {
-    /// Whether the driver pushes anything: what wakes a resting hummer (and makes a hummer drivable at all, the first time).
+    /// Whether the driver pushes anything: what wakes a resting hummer (and makes a hummer drivable at all, the first time). Space's
+    /// brake (`stop`) is no push: it wakes nothing, as a hummer at rest is held already.
     fn asked(&self) -> bool {
         self.driver && (self.throttle > 0.0 || self.brake > 0.0 || self.steer != 0.0)
     }
@@ -406,10 +413,22 @@ enum Pedal {
 ///    at a stop facing down a slope too steep for reverse to climb (28.2 degrees at a full press) holds the hummer instead
 ///    of reversing (it would only roll on, and the brakes and the pull would take turns at the stop);
 ///  - nothing pressed, the hummer rolls to a stop (`COAST`; past the top speed either way the governor, `governor`) and
-///    the brakes hold it under `HOLD_SPEED`.
+///    the brakes hold it under `HOLD_SPEED`;
+///  - Space (`Controls::stop`, #826) before any pedal: the brake against the way it rolls, a full press's (`BRAKE` and what
+///    cancels the slope's pull that way, as the brake pedal going forward and the throttle going backward brake), and the
+///    hold under `HOLD_SPEED`: never a pull, so it never reverses, nor drives on with the throttle held.
 fn pedal(c: Controls, speed: f32, slope: f32) -> Pedal {
     if !c.driver {
         return Pedal::Hold;
+    }
+    if c.stop {
+        return if speed > HOLD_SPEED {
+            Pedal::Brake(MASS * (BRAKE + slope.max(0.0)))
+        } else if speed < -HOLD_SPEED {
+            Pedal::Brake(MASS * (BRAKE + (-slope).max(0.0)))
+        } else {
+            Pedal::Hold
+        };
     }
     let (throttle, brake) = (c.throttle.clamp(0.0, 1.0), c.brake.clamp(0.0, 1.0));
     let stalled = start_pull(throttle, TOP_SPEED, LAUNCH) < -slope;
@@ -1159,12 +1178,12 @@ impl Car {
             }
         }
         // the work of the tyres, for the sound (#639): the turn's share of the grip from the hummer's own turn, and along the
-        // heading the share each wheel used while the brake pedal (going forward) or the handbrake held it, each with the place
-        // it was greatest at
+        // heading the share each wheel used while the brake pedal (going forward), Space's brake (#826) or the handbrake held it,
+        // each with the place it was greatest at
         let up = self.q * Vec3::Y;
         let turn = self.w.dot(up);
         let side = (self.speed() * turn).abs() / (GRIP * GRAVITY);
-        let braked = matches!(pedal, Pedal::Hold) || (matches!(pedal, Pedal::Brake(_)) && c.brake > 0.0);
+        let braked = matches!(pedal, Pedal::Hold) || (matches!(pedal, Pedal::Brake(_)) && (c.brake > 0.0 || c.stop));
         let q = &mut self.squeal;
         if side > q.side {
             q.side = side;
@@ -1732,22 +1751,31 @@ pub fn plugin(app: &mut App) {
 }
 
 /// What the player pushes while driving (`Controls`): the pad's left stick across (its tracker's dead zone: `Pad::drive`)
-/// and D / A steer, its right trigger and W the throttle, its left trigger and S the brake, and BF_TEST_DRIVE's entry; as `held`
-/// says (`Blocks::held`): nothing under a cutscene or the Squad Command menu, the hook alone under the test tools' free camera or the
-/// map editor's flight.
+/// and D / A steer, its right trigger and W the throttle, its left trigger and S the brake, Space the brake alone (`STOP_KEY`,
+/// #826: the pedals, the triggers and the hook's among them, off while it is held, so it wins over W), and BF_TEST_DRIVE's entry;
+/// as `held` says (`Blocks::held`): nothing under a cutscene or the Squad Command menu, the hook alone under the test tools' free
+/// camera or the map editor's flight (Space being the free camera's up there).
 fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: (f32, f32), held: Held) -> Controls {
     if held == Held::All {
         return Controls { driver: true, ..default() };
     }
     let (stick, rt, lt) = if held == Held::Player { (Vec2::ZERO, 0.0, 0.0) } else { pad.drive(now, pads) };
     let key = |k: KeyCode| if held == Held::None && keys.pressed(k) { 1.0 } else { 0.0 };
+    let stop = key(STOP_KEY) > 0.0;
     Controls {
-        throttle: rt.max(key(KeyCode::KeyW)).max(hook.0.max(0.0)),
-        brake: lt.max(key(KeyCode::KeyS)).max((-hook.0).max(0.0)),
+        throttle: if stop { 0.0 } else { rt.max(key(KeyCode::KeyW)).max(hook.0.max(0.0)) },
+        brake: if stop { 0.0 } else { lt.max(key(KeyCode::KeyS)).max((-hook.0).max(0.0)) },
         steer: (stick.x + key(KeyCode::KeyD) - key(KeyCode::KeyA) + hook.1).clamp(-1.0, 1.0),
         driver: true,
+        stop,
     }
 }
+
+/// The hummer's keyboard brake (#826, the product owner's): Space, held (`Controls::stop`). The pad has none of its own (its left
+/// trigger is the brake pedal, which reverses at a stop). Space is a menu's accept too (the pause menu, a panel, the objectives),
+/// whose press the menu takes; held on after a menu closes it brakes for as long as it is held, which slows the hummer a little
+/// (Reloaded's own, unguarded: a brake that stops nothing it shouldn't). Reloaded's own: the game has no keyboard.
+const STOP_KEY: KeyCode = KeyCode::Space;
 
 /// The frame's driving: the ride's controls to its hummer (the player's at the wheel; with the player riding in a passenger's seat,
 /// #561, the AI driver's, play_vehicle_riders.rs `ai_driver_controls`), which is made drivable at its first push (`Car::new`: its
@@ -1974,7 +2002,8 @@ pub(super) enum Held {
 /// once, and the pad's stick drove it, though it doesn't fly the camera), so the pad and the keys don't reach the hummer, but
 /// BF_TEST_DRIVE does, as the test hooks that act as input drive the character on foot under the free camera (`gate_input`; the
 /// recipes that drive the hummer seen from a free camera's top view). The ride's buttons follow the same test (play_vehicles.rs
-/// `control`, `Blocks::flying`): Space (A, VB 36, getting out) and Q (Y, VB 10, the righting) are the free camera's up and down.
+/// `control`, `Blocks::flying`): E and Space (the get-out and the brake alone since #826; Space was A's get-out before) and Q (Y,
+/// VB 10, the righting) are the free camera's up and down.
 /// The demo's own: the game has no vehicle to drive, nor these tools.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Blocks<'w> {
@@ -2074,9 +2103,10 @@ fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
         Pedal::Brake(f) => format!("brakes {f:.0} N"),
         Pedal::Hold => "hold".to_string(),
     };
-    println!("t {now:.2}: {} at {:.3} heading {:.2}, speed {:.2} m/s ({:.2} all), turning {:.1} deg/s, steer {:.1} deg; throttle {:.2} brake {:.2} steer {:.2}{}; {}; body {} contacts, {faces} faces;               slope {slope:.2} m/s^2, {pedals}",
+    println!("t {now:.2}: {} at {:.3} heading {:.2}, speed {:.2} m/s ({:.2} all), turning {:.1} deg/s, steer {:.1} deg; throttle {:.2} brake {:.2} steer {:.2}{}{}; {}; body {} contacts, {faces} faces;               slope {slope:.2} m/s^2, {pedals}",
              vehicles::name_of(car.name), place.translation, (-front.x).atan2(-front.z).to_degrees(), car.speed(), car.v.length(),
-             car.w.dot(place.rotation * Vec3::Y).to_degrees(), car.steer.to_degrees(), c.throttle, c.brake, c.steer, if c.driver { "" } else { " (nobody driving)" },
+             car.w.dot(place.rotation * Vec3::Y).to_degrees(), car.steer.to_degrees(), c.throttle, c.brake, c.steer, if c.stop { " Space (the brake alone)" } else { "" },
+             if c.driver { "" } else { " (nobody driving)" },
              wheels.join(", "), car.touching);
     if car.asleep {
         println!("t {now:.2}: {} comes to rest at {:.3} heading {:.2}, tilted {tilt:.1} degrees", vehicles::name_of(car.name), place.translation,
@@ -2554,6 +2584,34 @@ mod tests {
         }
     }
 
+    /// Space (#826, `Controls::stop`) at the top speed stops the hummer within the brake pedal's distance and time (about 15 m and
+    /// 2 s, `BRAKE`), and held on it keeps it there: no reverse, where the brake pedal held past a stop reverses
+    /// (`the_brake_at_a_stop_reverses`); with the throttle held as well the brake wins.
+    #[test]
+    fn space_stops_the_hummer_and_holds_it() {
+        for throttle in [0.0, 1.0] {
+            let mut k = car(Mat4::IDENTITY);
+            run(&mut k, 10.0, gas(1.0), &flat(), |_, _, _| {});
+            let (from, start) = (k.place().translation, k.speed());
+            let space = Controls { throttle, driver: true, stop: true, ..default() };
+            let (dt, mut t) = (1.0 / 15.0, 0.0);
+            while k.speed() > 0.05 && t < 10.0 {
+                k.advance(dt, space, &flat());
+                t += dt;
+            }
+            let d = k.place().translation.distance(from);
+            assert!((d - 15.0).abs() < 1.5 && (t - 2.0).abs() < 0.3, "throttle {throttle}, from {start:.2} m/s: {d:.2} m in {t:.2} s");
+            // (held on 5 s: the body rocks back on its springs as the stop's pitch settles, a few centimetres a second, and no more; a
+            // reverse would run to `REVERSE_SPEED`, 5 m/s)
+            let rest = k.place().translation;
+            let mut slowest = 0.0f32;
+            run(&mut k, 5.0, space, &flat(), |_, _, v| slowest = slowest.min(v));
+            assert!(slowest > -0.2, "throttle {throttle}: backed up at {slowest:.3} m/s");
+            assert!(k.speed().abs() < 0.01, "throttle {throttle}: still at {:.3} m/s after 5 s", k.speed());
+            assert!(k.place().translation.distance(rest) < 0.05, "throttle {throttle}: {rest} -> {}", k.place().translation);
+        }
+    }
+
     /// The circle: full lock at a low speed runs the origin round a circle `TURN_CIRCLE` across.
     #[test]
     fn full_lock_turns_the_chosen_circle() {
@@ -2650,6 +2708,58 @@ mod tests {
         fn inner_of(lock: f32) -> f32 {
             wheel_steer(lock, -1.465, 4.15)
         }
+    }
+
+    /// Space (#826, `Controls::stop`) brakes either way the hummer rolls at a full press's rate, what cancels the slope's pull that way
+    /// with it, holds it under `HOLD_SPEED`, and never pulls: not with the throttle held, nor with the brake pedal at a stop.
+    #[test]
+    fn space_brakes_and_holds_and_never_pulls() {
+        let space = |t: f32, b: f32| Controls { throttle: t, brake: b, driver: true, stop: true, ..default() };
+        for (t, b) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            assert_eq!(pedal(space(t, b), 10.0, 0.0), Pedal::Brake(MASS * BRAKE));
+            assert_eq!(pedal(space(t, b), -3.0, 0.0), Pedal::Brake(MASS * BRAKE));
+            assert_eq!(pedal(space(t, b), 0.0, 0.0), Pedal::Hold);
+            assert_eq!(pedal(space(t, b), 0.2, 2.0), Pedal::Hold);
+        }
+        assert_eq!(pedal(space(0.0, 0.0), 5.0, 2.0), Pedal::Brake(MASS * (BRAKE + 2.0)));
+        assert_eq!(pedal(space(0.0, 0.0), -5.0, -2.0), Pedal::Brake(MASS * (BRAKE + 2.0)));
+        assert_eq!(pedal(space(0.0, 0.0), 5.0, -2.0), Pedal::Brake(MASS * BRAKE));
+        // (nobody driving: the handbrake, as ever)
+        assert_eq!(pedal(Controls { stop: true, ..default() }, 10.0, 0.0), Pedal::Hold);
+    }
+
+    /// The keys `controls` reads (#826): W the throttle, S the brake pedal, Space the brake alone over both (their pedals off while it
+    /// is held); under the test tools' free camera (`Held::Player`, Space its up) none of them; Space no push (`Controls::asked`).
+    #[test]
+    fn space_is_the_brake_alone_over_the_pedals() {
+        #[derive(Resource, Default)]
+        struct Out(Vec<Controls>);
+        let mut app = App::new();
+        app.insert_resource(ButtonInput::<KeyCode>::default()).insert_resource(Pad::default()).init_resource::<Out>()
+            .add_systems(Update, |mut pad: ResMut<Pad>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut out: ResMut<Out>| {
+                out.0 = [Held::None, Held::Player].map(|h| controls(&mut pad, 0.0, &keys, &pads, (0.0, 0.0), h)).to_vec();
+            });
+        let mut read = |down: &[KeyCode]| {
+            let mut k = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            k.reset_all();
+            for &d in down {
+                k.press(d);
+            }
+            app.update();
+            app.world().resource::<Out>().0.clone()
+        };
+        let w = read(&[KeyCode::KeyW]);
+        assert_eq!((w[0].throttle, w[0].brake, w[0].stop), (1.0, 0.0, false));
+        let s = read(&[KeyCode::KeyS]);
+        assert_eq!((s[0].throttle, s[0].brake, s[0].stop), (0.0, 1.0, false));
+        for keys in [[KeyCode::KeyW, KeyCode::Space], [KeyCode::KeyS, KeyCode::Space]] {
+            let c = read(&keys);
+            assert_eq!((c[0].throttle, c[0].brake, c[0].stop), (0.0, 0.0, true), "{keys:?}");
+            assert_eq!(c[1], Controls { driver: true, ..default() }, "{keys:?} under the free camera");
+        }
+        let space = read(&[KeyCode::Space]);
+        assert!(space[0].stop && !space[0].asked());
+        assert_eq!(read(&[])[0], Controls { driver: true, ..default() });
     }
 
     /// The pedals: the brake brakes going forward and reverses at a stop; the throttle brakes going backward; nothing held

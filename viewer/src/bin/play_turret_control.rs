@@ -52,7 +52,13 @@
 //!    take12's hooks have it and FUN_0008a560(slot, 0) at the death's own clock); A, VB_JUMP 36, on
 //!    the press (0x22ac91; #145 take14's hook 0x8a560(0) from 0x22ac96 before the release): an A
 //!    held since before the take-over does nothing (take16), a tap 0.34 s after the cut ends it at
-//!    once (take17); Y, VB 10, by a body without System Bypass (0x22ac59: the turret destroys itself
+//!    once (take17). The pad's A alone (`Triggers::pad_press`): on the keyboard it is E, the use key,
+//!    on its press (#826, the product owner's decision, as E gets out of the hummer and the chopper;
+//!    Space, VB_JUMP's key, did before), not under the free camera or the editor's flight, whose up E
+//!    is (`driving::Blocks::flying`); an E held through the take-over (a placed turret's hold of it)
+//!    does nothing, as take16's A, and an E held on out of the session arms no use until it is let
+//!    go (play_usables.rs `Usables::hold_over`), so it doesn't take a placed turret straight over
+//!    again; Y, VB 10, by a body without System Bypass (0x22ac59: the turret destroys itself
 //!    and lets go in that frame, below). The turret is left with its team back (+0x1c0 =
 //!    controller+0x34). The body's camera, cut every frame while it was left, starts from its boom's
 //!    full length and eases in (spec2 §6: "snaps, then eases"). Leaving the map ends the session
@@ -66,7 +72,7 @@
 //!    countdown's end is the same `End::Countdown` as a dead turret's.
 //!
 //! Under the pause the session stands as the rest does (the gunner update takes dt as 0, and no
-//! press is read under a menu): the A that closes the pause menu leaves the player on the turret,
+//! press is read under a menu, E's neither: `vehicles::get_out_key`): the A that closes the pause menu leaves the player on the turret,
 //! RT and Y in it do nothing, and the clock stands (take13-15); BACK's objectives stand it too
 //! (take33).
 //!
@@ -105,9 +111,10 @@
 //! turret); BF_TURRET_LOG=1 logs each take-over (the turret, the eye, the look and the field of
 //! view of its first frame) and each end (why, after how long), =2 the view every frame;
 //! BF_TRIGGER_LOG=1 shows the turret-trigger's OPERATE and whom it gives the turret. The session's
-//! ends come from the hooks there are: BF_TEST_VB=36,<s>[,<hold s>] presses A at that time
+//! ends come from the hooks there are: BF_TEST_VB=36,<s>[,<hold s>] presses the pad's A at that time
 //! (play_hints.rs; held, a press button counts its first frame only, as the pad's mode 1 does, so
-//! a hold across the cut is take16's A held), BF_TEST_DIE=<s> kills the body (play.rs),
+//! a hold across the cut is take16's A held), BF_TEST_KEYS=<s>,e[,<hold s>] on the test map E (#826,
+//! play_testtools.rs), BF_TEST_DIE=<s> kills the body (play.rs),
 //! BF_TEST_HIT=<s>,<s> with BF_TEST_HIT_NEAR=<x>,<z> at the turret destroys it (play_scenery.rs:
 //! each hit 50 BALLISTIC x 0.5, two take e05's 50 hit points). BF_TEST_HURT with BF_DOF_LOG=1
 //! shows the body's low health leaving the view unblurred.
@@ -144,7 +151,8 @@ const BOOM_DISTANCE: f32 = 2.0;
 /// dead turret (and a reprogram, #479) and ends the session at 0 (0x22a89c).
 const COUNTDOWN: f32 = 3.0;
 /// VB_JUMP, the A button (FUN_0022a7c0: not 0 on the pad gives FUN_0008a560(slot, 0) at 0x22ac91;
-/// `a-button vb="36"` mode 1, a press edge, in common/game-options-en.xml).
+/// `a-button vb="36"` mode 1, a press edge, in common/game-options-en.xml). Read on the pad alone
+/// since #826 (`Triggers::pad_press`): its key, Space, no longer lets the turret go; E does.
 const VB_JUMP: i64 = 36;
 /// FUN_0001d0c0's switch of the up hint: a direction whose y is more than this (cos 10 degrees,
 /// 0.9848) up or down takes world z as its up instead of world y.
@@ -298,7 +306,7 @@ enum End {
     Countdown,
     /// the body died (0x22aa42)
     Dead,
-    /// A was pressed (0x22ac91)
+    /// A was pressed (0x22ac91), or E on the keyboard (#826)
     Button,
     /// Y was pressed by a body without System Bypass (0x22ac59-0x22ac6d): the turret is dealt 10 x its
     /// hit points, dies, pays and lets the player go in the one frame (play_turret_reprogram.rs)
@@ -330,7 +338,7 @@ struct Frame {
     /// Y was pressed this frame (VB 10's press edge), and the case it would be (the body's System
     /// Bypass, the kept team and the body's team: `reprogram::case`); None: not pressed
     y: Option<reprogram::Case>,
-    /// A was pressed this frame (VB_JUMP's press edge)
+    /// A was pressed this frame (VB_JUMP's press edge on the pad), or E on the keyboard (#826: `vehicles::get_out_key`)
     a: bool,
     /// the self-destruct has something to hurt (`reprogram::can_hurt`)
     can_hurt: bool,
@@ -419,12 +427,13 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
                       mut list: ControlQuery, mut hidden: ResMut<hud::HudHidden>, game: Res<GameData>,
                       mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>, mut tested: Local<bool>,
                       mut scenery: ResMut<super::scenery::Scenery>, mut campaign: ResMut<flags::Campaign>,
-                      usables: Option<ResMut<super::usables::Usables>>) {
+                      mut usables: Option<ResMut<super::usables::Usables>>, keys: Res<ButtonInput<KeyCode>>, blocks: super::driving::Blocks) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_TURRET_LOG").is_ok();
     let now = player.sim_time;
     let body = player.loaded.as_ref().map(|l| l.root);
-    let pressed = tr.as_ref().is_some_and(|t| t.button(VB_JUMP));
+    // (the pad's A, or E on the keyboard, #826: not under the free camera or the editor's flight, whose up E is)
+    let pressed = tr.as_ref().is_some_and(|t| t.pad_press(VB_JUMP)) || (super::vehicles::get_out_key(&keys, paused()) && !blocks.flying());
     let pressed_y = tr.as_ref().is_some_and(|t| t.button(reprogram::VB_Y));
     // the session's update
     if let Some(s) = ctl.session.as_mut() {
@@ -488,6 +497,11 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
             }
             CONNECTED.store(false, Ordering::Relaxed);
             set_listener(None);
+            // (#826: the use button held as the session ends, the E that let the turret go among them, arms no use until it is let
+            // go: held on past the use's hold it would take a placed turret straight over again)
+            if let Some(u) = usables.as_mut() {
+                u.hold_over();
+            }
             hidden.turret = false;
             show_hud(&mut hud, !hidden.editor);
             if log {
@@ -496,7 +510,7 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
                     End::Gone => "the turret is gone (0x144fc0)",
                     End::Countdown => "the countdown ran out (0x22a89c)",
                     End::Dead => "the body is dead (0x22aa42)",
-                    End::Button => "A (0x22ac91)",
+                    End::Button => "A / E (0x22ac91; E is Reloaded's own, #826)",
                     End::SelfDestruct => "Y: the turret destroyed itself (0x22ac6d)",
                 });
             }
@@ -510,7 +524,7 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
     }
     // the take-overs of the turrets the map editor placed (#538), whose usable the player held X on
     // (play_usables.rs): asked as a turret-trigger's are
-    if let Some(mut usables) = usables {
+    if let Some(usables) = usables.as_mut() {
         for turret in usables.take_turrets() {
             take(&mut ctl, &triggers::TurretTake { trigger: 0, turret, subject: 0 }, &mut list, &player, &game.0, body, log);
         }

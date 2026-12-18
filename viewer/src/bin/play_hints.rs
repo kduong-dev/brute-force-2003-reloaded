@@ -52,7 +52,8 @@
 //!
 //! Test hooks: BF_TEST_VB=<vb>,<s>[,<hold s>][;...] holds a virtual button from that time (the
 //! game's clock) for that long (0.1 s by default, and at least the first frame from that time),
-//! as a pad would; BF_HINT_LOG=1 prints the hint
+//! as a pad would, its first frame the pad's press (`HintWorld::pad_press`, #826: `BF_TEST_VB=6`
+//! is the pad's X out of a vehicle, `BF_TEST_VB=36` the pad's A off a turret); BF_HINT_LOG=1 prints the hint
 //! lines shown and cleared, the AI events posted, the presses that reach an input trigger and
 //! the panels (play_panels.rs).
 
@@ -269,6 +270,10 @@ struct AiEvent {
 pub(crate) struct HintWorld {
     pub(crate) lines: [LineState; 2],
     held: Vec<i64>,
+    /// the virtual buttons whose pad button went down this frame, whatever their mode, and BF_TEST_VB's at the first frame of an
+    /// entry (as a pad would press it): a pad's press apart from the keyboard's key for the same button (#826: the get-out, where E
+    /// is the keyboard's and the pad keeps its own button, the X out of a vehicle and the game's A off a turret; `pad_press`)
+    pad_pressed: Vec<i64>,
     /// the AI events of this frame, each with the verdicts of the filters that read a brain
     ai_events: Vec<AiEvent>,
     watch: HashMap<u32, Watch>,
@@ -297,6 +302,15 @@ impl HintWorld {
     /// since before the take-over doesn't.
     pub(crate) fn on(&self, vb: i64) -> bool {
         self.held.contains(&vb)
+    }
+
+    /// Whether a pad's button for virtual button `vb` went down this frame, or BF_TEST_VB's entry for it began (`pad_pressed`): a
+    /// press on the pad alone, the keyboard's keys for `vb` left out, read where the frame's buttons are (`buttons`: nothing under
+    /// a menu, so a menu's own A, the objectives' close for one, is never taken for it). Reloaded's own split (#826): the game has
+    /// one pad and no keyboard. A turret's A (VB_JUMP, play_turret_control.rs) and a vehicle's X (VB 6, play_vehicles.rs) read it,
+    /// E being the keyboard's get-out for both.
+    pub(crate) fn pad_press(&self, vb: i64) -> bool {
+        self.pad_pressed.contains(&vb)
     }
 }
 
@@ -372,13 +386,14 @@ fn read_tests() -> Vec<TestPress> {
 /// one also when the autopilot fires (BF_TEST_FIRE); and BF_TEST_VB's. None while the game's
 /// clock is stopped (a menu or a panel over the game: the world isn't updated) or in the map
 /// editor's edit mode. Logged with BF_HINT_LOG when one reaches an enabled input trigger
-/// (`input_update`).
+/// (`input_update`). The pads' presses are noted apart too (`HintWorld::pad_press`, #826).
 #[allow(clippy::too_many_arguments)]
 fn buttons(mut tr: ResMut<Triggers>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, pads: Query<&Gamepad>,
            windows: Query<&Window, With<PrimaryWindow>>, player: Res<Player>, editing: Option<Res<State<editor::EditorMode>>>) {
     let h = &mut tr.hints;
     // (last frame's, for the log: a hold is logged the frame it starts)
     h.logged = std::mem::take(&mut h.held);
+    h.pad_pressed.clear();
     if h.tests.is_none() {
         h.tests = Some(read_tests());
         h.log = std::env::var("BF_HINT_LOG").is_ok();
@@ -399,6 +414,10 @@ fn buttons(mut tr: ResMut<Triggers>, keys: Res<ButtonInput<KeyCode>>, mouse: Res
         if on {
             h.held.push(b.vb);
         }
+        // (a pad's press of it, whatever its mode, apart from its keys': #826's get-out)
+        if pads.iter().any(|p| b.pads.iter().any(|&x| p.just_pressed(x))) {
+            h.pad_pressed.push(b.vb);
+        }
     }
     let t = player.sim_time;
     for p in h.tests.iter_mut().flatten() {
@@ -407,6 +426,10 @@ fn buttons(mut tr: ResMut<Triggers>, keys: Res<ButtonInput<KeyCode>>, mouse: Res
         let press = binding(p.vb).is_some_and(|b| b.press);
         if within && (!press || !p.down) && !h.held.contains(&p.vb) {
             h.held.push(p.vb);
+        }
+        // (the entry's first frame is its pad's press, #826)
+        if within && !p.down && !h.pad_pressed.contains(&p.vb) {
+            h.pad_pressed.push(p.vb);
         }
         p.down |= within;
     }

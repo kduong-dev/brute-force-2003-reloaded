@@ -106,7 +106,8 @@ hummer and aims and fires a turret, but doesn't control you on foot yet.
                      let go to throw)
     Tab              the next item (hold: the item list)
     B                use a medkit
-    E (hold)         use: panels, consoles, turrets, the hummer
+    E (hold)         use: panels, consoles, turrets, the hummer, the chopper
+    E                get out of the hummer or the chopper; let a turret go
     V                special skill on / off
     1 2 3 4          play as Brutus, Flint, Hawk or Tex
     1-4 (hold)       squad commands for that member
@@ -114,6 +115,12 @@ hummer and aims and fires a turret, but doesn't control you on foot yet.
     P                first-person view on / off (Reloaded's own: the game
                      has none)
     Esc              pause menu (with the settings)
+
+Aboard the hummer: W throttle, S brake (reverse at a stop), A D steer, Space
+brake (holds it still, never reverses), H horn, Q flip it back onto its
+wheels. Aboard the chopper: W S forward and back, A D turn, Space climb (and
+lift off), Shift descend. On a gamepad, X gets out of both and A lets a turret
+go.
 
 The menus take the arrows, Enter and Esc, the mouse, or a gamepad. The main
 menu's OPTIONS has the settings (audio, video and gameplay) and the game

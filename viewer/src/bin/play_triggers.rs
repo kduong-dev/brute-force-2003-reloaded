@@ -2645,6 +2645,12 @@ impl Triggers {
         self.hints.on(vb)
     }
 
+    /// Whether a pad's button for virtual button `vb` went down this frame, the keyboard's keys for it left out (play_hints.rs
+    /// `HintWorld::pad_press`): the get-out's pad button (#826: a turret's A, a vehicle's X; E is the keyboard's).
+    pub(super) fn pad_press(&self, vb: i64) -> bool {
+        self.hints.pad_press(vb)
+    }
+
     /// 0x204a30: an ai-trigger (#428). Disabled, its base actions; enabled, each entry that answers: OPERATE
     /// fires it (FUN_00203830 at 0x204aa8: its goal list to its objects' brains, `Act::AiGoals`, which `run`
     /// carries out after the updates, the objects as they are now) and counts the use (FUN_001feac0); any

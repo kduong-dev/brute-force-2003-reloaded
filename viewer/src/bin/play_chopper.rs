@@ -1,7 +1,7 @@
 //! Vehicles 10 (#562, under the vehicles epic #552): flying a chopper. The player gets into one of a map's parked choppers as into a
 //! hummer (play_vehicles.rs, #554: the prompt, here "Hold [X] to fly the chopper.", the take-over, the body parked and hidden, the
 //! leave; the ride's view, play_vehicle_camera.rs, on a longer boom, `BOOM`; its HUD, play_vehicle_hud.rs, with the flight's controls
-//! on its bottom row), lifts off, flies over the map and lands; A on the ground gets out beside it.
+//! on its bottom row), lifts off, flies over the map and lands; the get-out on the ground (E, the pad's X: #826) gets out beside it.
 //!
 //! **What the real game does: it never lets anyone fly.** `fv_chopper` (type h_f96a4b05, 400 hit points; placed on e10 6 times,
 //! sdm_e10 4, on its pads, e05 and mp6 once) stands as breakable scenery, and e16's escape chopper (the same mesh,
@@ -29,8 +29,10 @@
 //! **What is Reloaded's own: the flight model, its controls and its numbers** (each const below marked **invented**):
 //!  - **The controls**, a modern arcade layout on the hummer's: the left stick forward and back flies forward and back, across turns
 //!    it (the craft banks into the turn by itself); the right trigger climbs, the left descends; the right stick and the mouse look
-//!    round (the ride's view, as in the hummer); A gets out, on the ground. The keys: W and S forward and back, A and D turn, Shift
-//!    climbs, Ctrl descends, Space gets out. Nothing strafes.
+//!    round (the ride's view, as in the hummer); X gets out, on the ground (#826: the button that gets the pilot in; A before it).
+//!    The keys: W and S forward and back, A and D turn, Space climbs (and lifts off), Shift descends, E gets out (#826, the product
+//!    owner's: Shift climbed, Ctrl descended and Space got out before; Ctrl does nothing now). A Space held on from a menu's accept
+//!    (the pause menu's RESUME, a panel's) climbs nothing until it is pressed again (`Fleet::space`). Nothing strafes.
 //!  - **The hover assist**: let go of everything and it slows to a hover and holds its height (`BRAKE`, `LIFT_ACCEL`); nobody at its
 //!    controls (a ride ended in the air by a hand-over, a turret or the pilot's death) and it comes down on its own and lands.
 //!  - **The engine** spools up over `SPOOL_UP` once someone is in it; it lifts off at `LIFT_SPOOL` with the climb held, and spools
@@ -51,10 +53,10 @@
 //!    it is wedged between: its body's pushes, summed, from below and no steeper than `MAX_SLOPE`), it is set down as it rests
 //!    (`Down::Body`). Held still from under it for `STALL_TIME` with no stick input (`idle`: the left stick let go, nobody climbing)
 //!    anywhere else it can't settle (its gear on ground too steep, its hull caught), it is set down as it is (`Down::Stall`), so a pilot
-//!    is never held in the air with A refused, and one steering into a bank isn't set down there. A hard landing does no damage.
+//!    is never held in the air with the get-out refused, and one steering into a bank isn't set down there. A hard landing does no damage.
 //!  - **The pilot's body** stays parked and hidden where it got in, as a turret's operator's does (play_vehicles.rs: there is no
 //!    ground beside a chopper in the air to carry it along on), so the AI doesn't see it, the squad stays with it and the radar is
-//!    drawn round it; A in the air is refused (`AIRBORNE`); A on the ground sets it down at the chopper's side (the hummer's exit
+//!    drawn round it; the get-out in the air is refused (`AIRBORNE`); on the ground it sets it down at the chopper's side (the hummer's exit
 //!    spots, `Vehicle::exit_among`). Shot down, the pilot is put out at the chopper's side if it is on the ground, else thrown out under
 //!    it where it breaks, at the first spot clear of walls and roofs (`thrown_out`), and falls under the game's fall rule (a long fall
 //!    hurts, or kills).
@@ -65,7 +67,8 @@
 //! Test hooks: BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n> gets into a chopper by its name (play_vehicles.rs; without a name the hook
 //! takes the nearest hummer); BF_TEST_PILOT=<s>,<climb>,<forward>,<turn>[;...] flies it, each entry held from its time until the next
 //! (each -1..1: the climb up positive, the left trigger's descent negative; the forward forward positive; the turn right positive),
-//! added to the pad and the keys; BF_TEST_VEHICLE_LEAVE presses A. BF_VEHICLE_LOG logs each frame of a flight (its place, heading,
+//! added to the pad and the keys; BF_TEST_VEHICLE_LEAVE presses the get-out; on the test map BF_TEST_KEYS=<s>,space,<hold s> and
+//! `shift` climb and descend by the keys, `e` gets out (play_testtools.rs). BF_VEHICLE_LOG logs each frame of a flight (its place, heading,
 //! pitch and bank, speeds, its gear's height over the ground, the spool, the controls, what its body met) and the flight's events
 //! (the map's tallest scenery, the first flight's gear, the lift-off, the landing with the slope and the feet, a ground too steep to
 //! land on, the stall, the ceiling, the map's edge, the pilot thrown out, its end); BF_SOUND_LOG its engine (start, stop, every
@@ -120,7 +123,7 @@ pub(super) const LABEL: &str = "chopper";
 pub(super) const PROMPT: &str = "to fly the chopper.";
 /// The HUD bar's label (play_vehicle_hud.rs): **Reloaded's own** English, as the hummer's "Hummer".
 pub(super) const HUD_LABEL: &str = "Chopper";
-/// What the HUD's message line says when A is pressed with the chopper off its gear (play_vehicles.rs `control`): **Reloaded's own**
+/// What the HUD's message line says when the get-out (E, the pad's X: #826) is pressed with the chopper off its gear (play_vehicles.rs `control`): **Reloaded's own**
 /// English, shown as the game's messages are.
 pub(super) const AIRBORNE: &str = "Land the chopper to get out.";
 /// The climb's line on the HUD's bottom row, after the right trigger's glyph: **Reloaded's own** English.
@@ -279,7 +282,7 @@ const HOOK_SLACK: f32 = 1e-3;
 
 /// The choppers that are off their gear (their level objects): flying, or coming down with nobody at their controls. Written by `fly`
 /// each frame, read by the use prompt and the take-over (play_vehicles.rs `Vehicle::rolling`: none is got into then) and by the leave
-/// (A is refused then). A static as play_driving.rs's `ROLLING` is, so their systems read it without this module's resource.
+/// (the get-out is refused then). A static as play_driving.rs's `ROLLING` is, so their systems read it without this module's resource.
 static ALOFT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 /// Whether the chopper of level object `object` is off its gear (see ALOFT).
@@ -394,8 +397,8 @@ pub(super) fn thrown_out(v: &Vehicle, now: f32) -> Option<Exit> {
     Some(Exit { feet, yaw: heading, look: heading, side: Side::Driver, round: false, tried: [0, 0], around: 0, flipped: false })
 }
 
-/// What the pilot pushes in a frame (`controls`), each -1..1: `climb` up positive (the right trigger, Shift; the left trigger and Ctrl
-/// down), `forward` forward positive (the left stick forward, W; back and S negative), `turn` right positive (the left stick right, D;
+/// What the pilot pushes in a frame (`controls`), each -1..1: `climb` up positive (the right trigger, Space; the left trigger and Shift
+/// down: #826), `forward` forward positive (the left stick forward, W; back and S negative), `turn` right positive (the left stick right, D;
 /// A left).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Controls {
@@ -407,14 +410,16 @@ struct Controls {
 /// What the pilot pushes this frame: the pad's left stick (its tracker's dead zone, `Pad::drive`: its y down positive) and triggers, the
 /// keys and BF_TEST_PILOT's entry `hook`, added and held to -1..1; as `held` says (play_driving.rs `Blocks::held`, the driving's rule):
 /// nothing under a cutscene or the Squad Command menu, the hook alone under the test tools' free camera or the map editor's flight.
-fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: Controls, held: Held) -> Controls {
+/// The climb's key is Space as `space` says (`Fleet::space`: held since a press in the chopper), the descent's Shift (`DESCEND_KEYS`).
+fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: Controls, held: Held, space: bool) -> Controls {
     if held == Held::All {
         return Controls::default();
     }
     let (stick, rt, lt) = if held == Held::Player { (Vec2::ZERO, 0.0, 0.0) } else { pad.drive(now, pads) };
     let key = |k: [KeyCode; 2]| if held == Held::None && keys.any_pressed(k) { 1.0 } else { 0.0 };
+    let climb_key = if held == Held::None && space { 1.0 } else { 0.0 };
     Controls {
-        climb: (rt - lt + key([KeyCode::ShiftLeft, KeyCode::ShiftRight]) - key([KeyCode::ControlLeft, KeyCode::ControlRight]) + hook.climb).clamp(-1.0, 1.0),
+        climb: (rt - lt + climb_key - key(DESCEND_KEYS) + hook.climb).clamp(-1.0, 1.0),
         forward: (-stick.y + key([KeyCode::KeyW, KeyCode::ArrowUp]) - key([KeyCode::KeyS, KeyCode::ArrowDown]) + hook.forward).clamp(-1.0, 1.0),
         turn: (stick.x + key([KeyCode::KeyD, KeyCode::ArrowRight]) - key([KeyCode::KeyA, KeyCode::ArrowLeft]) + hook.turn).clamp(-1.0, 1.0),
     }
@@ -437,6 +442,22 @@ fn parse_fly(v: &str) -> Vec<(f32, Controls)> {
 /// What BF_TEST_PILOT's `entries` push at sim time `now`: the last one begun; nothing before the first.
 fn fly_hook(entries: &[(f32, Controls)], now: f32) -> Controls {
     entries.iter().rev().find(|e| now >= e.0 - HOOK_SLACK).map_or_else(Controls::default, |e| e.1)
+}
+
+/// The climb's key (#826, the product owner's): Space, held, lifts a chopper off and climbs (the right trigger's on the pad). It was Shift
+/// before. Reloaded's own: the game flies no chopper and has no keyboard.
+const CLIMB_KEY: KeyCode = KeyCode::Space;
+/// The descent's keys (#826): Shift, either one (the left trigger's on the pad). Ctrl was before, and does nothing in a chopper now.
+const DESCEND_KEYS: [KeyCode; 2] = [KeyCode::ShiftLeft, KeyCode::ShiftRight];
+
+/// Whether Space counts as the climb this frame (`Fleet::space`, #826): it went down (`just_pressed`) while the player was at a chopper's
+/// controls (`at_controls`: piloting, the parked body his, nothing holding his keys, on a running frame: a paused one lets it go), and
+/// has been held since (`was`). A Space held on from before (a menu's accept: the pause menu's RESUME, a panel's or the
+/// objectives' close, whose press the menu takes, and whose key is still down in the first frames after it; a jump on foot before the
+/// ride) climbs nothing until it is let go and pressed again, so the press that resumes the game doesn't lift a landed chopper off.
+/// Reloaded's own.
+fn space_climbs(was: bool, keys: &ButtonInput<KeyCode>, at_controls: bool) -> bool {
+    at_controls && keys.pressed(CLIMB_KEY) && (was || keys.just_pressed(CLIMB_KEY))
 }
 
 /// The points of a chopper's model the flight uses (`Gear::of`): its three feet (`FEET`), the engine's (`ENGINE_POINT`) and the nose's
@@ -1000,6 +1021,9 @@ fn settle(feet: &[Vec3; 3], yaw: f32, origin: Vec3, tilt: Quat, floor: impl Fn(V
 pub(super) struct Fleet {
     flights: Vec<Flight>,
     hook: Option<Vec<(f32, Controls)>>,
+    /// Space counts as the climb (#826, `space_climbs`): pressed on a running frame with the player at a chopper's controls and his keys
+    /// his own, and held since; a paused frame lets it go
+    space: bool,
     fading: Vec<Fading>,
     dimming: Vec<(Entity, f32)>,
     /// the tops of the map's scenery (`Tops::of`), once measured (`Fleet::measure`)
@@ -1080,6 +1104,10 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
         fleet.flights.push(f);
     }
     let dt = frame_dt(&time);
+    // (Space's climb, #826: from a press made at the controls, on a running frame with the keys the pilot's, while it is held; a frame
+    // under the pause lets it go, so the Space that resumes the game, held on, climbs nothing)
+    let at_controls = dt > 0.0 && piloted.is_some() && vehicles::parks(&player) && blocks.held() == Held::None;
+    fleet.space = space_climbs(fleet.space, &keys, at_controls);
     if dt <= 0.0 {
         return;
     }
@@ -1090,7 +1118,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
     }
     let tops = fleet.tops.as_ref();
     // (the pilot's controls: the player's, with the player in the parked body: `parks`)
-    let pushed = piloted.as_ref().filter(|_| vehicles::parks(&player)).map(|_| controls(&mut pad, now, &keys, &pads, hook, blocks.held()));
+    let pushed = piloted.as_ref().filter(|_| vehicles::parks(&player)).map(|_| controls(&mut pad, now, &keys, &pads, hook, blocks.held(), fleet.space));
     for f in fleet.flights.iter_mut().filter(|f| !f.over && !f.refused) {
         let object = f.object();
         let name = vehicles::name_of(f.vehicle.name);
@@ -1186,7 +1214,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
                     f.tilt = s.tilt;
                     landed = Some(Down::Gear(s));
                 }
-                // (set down where it rests, as it is: **Reloaded's own**, so a pilot over a hump isn't held in the air with A refused)
+                // (set down where it rests, as it is: **Reloaded's own**, so a pilot over a hump isn't held in the air with the get-out refused)
                 None if rests => landed = Some(Down::Body),
                 None if !f.steep => {
                     f.steep = true;
@@ -1405,6 +1433,63 @@ mod tests {
         assert_eq!(bf_viewer::bf::hash::h("fv_chopper"), CHOPPER);
         assert_eq!(bf_viewer::bf::hash::h("fv_chopper_2"), 0x1612_97D3);
         assert_eq!(vehicles::name_of(0x1612_97D3), "fv_chopper_2");
+    }
+
+    /// The pilot's keys (#826): Space climbs (once it counts, `space_climbs`), Shift descends, Ctrl does nothing, W / S and A / D fly
+    /// and turn as before; under the test tools' free camera (`Held::Player`) none of them.
+    #[test]
+    fn space_climbs_and_shift_descends() {
+        #[derive(Resource, Default)]
+        struct Out(Vec<Controls>);
+        #[derive(Resource)]
+        struct Space(bool);
+        let mut app = App::new();
+        app.insert_resource(ButtonInput::<KeyCode>::default()).insert_resource(Pad::default()).init_resource::<Out>().insert_resource(Space(true))
+            .add_systems(Update, |mut pad: ResMut<Pad>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, space: Res<Space>, mut out: ResMut<Out>| {
+                out.0 = [Held::None, Held::Player].map(|h| controls(&mut pad, 0.0, &keys, &pads, Controls::default(), h, space.0)).to_vec();
+            });
+        let mut read = |down: &[KeyCode], space: bool| {
+            app.world_mut().resource_mut::<Space>().0 = space;
+            let mut k = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            k.reset_all();
+            for &d in down {
+                k.press(d);
+            }
+            app.update();
+            app.world().resource::<Out>().0.clone()
+        };
+        assert_eq!(read(&[KeyCode::Space], true)[0].climb, 1.0);
+        assert_eq!(read(&[KeyCode::Space], false)[0].climb, 0.0, "a Space that doesn't count: nothing");
+        assert_eq!(read(&[KeyCode::ShiftLeft], false)[0].climb, -1.0);
+        assert_eq!(read(&[KeyCode::ShiftRight], false)[0].climb, -1.0);
+        assert_eq!(read(&[KeyCode::Space, KeyCode::ShiftLeft], true)[0].climb, 0.0);
+        assert_eq!(read(&[KeyCode::ControlLeft], false)[0], Controls::default(), "Ctrl: nothing");
+        assert_eq!(read(&[KeyCode::ControlRight], false)[0], Controls::default());
+        let c = read(&[KeyCode::KeyW, KeyCode::KeyD], false)[0];
+        assert_eq!((c.forward, c.turn), (1.0, 1.0));
+        assert_eq!(read(&[KeyCode::Space, KeyCode::KeyW], true)[1], Controls::default(), "under the free camera: nothing");
+    }
+
+    /// Space counts as the climb from a press at the controls on a running frame, while it is held (#826): one held on from before (a
+    /// menu's accept, whose press the menu took, or a paused frame between) counts for nothing until it is let go and pressed again.
+    #[test]
+    fn space_climbs_from_a_press_at_the_controls() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        // (the frame's input: the last frame's presses cleared, as bevy_input does at the frame's start)
+        let frame = |keys: &mut ButtonInput<KeyCode>, down: bool| {
+            keys.clear();
+            if down { keys.press(KeyCode::Space) } else { keys.release(KeyCode::Space) }
+        };
+        frame(&mut keys, true);
+        assert!(space_climbs(false, &keys, true), "pressed at the controls");
+        frame(&mut keys, true);
+        assert!(space_climbs(true, &keys, true), "held");
+        assert!(!space_climbs(false, &keys, true), "held on from before: nothing");
+        assert!(!space_climbs(true, &keys, false), "a paused frame, a menu, a ride over: let go");
+        frame(&mut keys, false);
+        assert!(!space_climbs(true, &keys, true), "let go");
+        frame(&mut keys, true);
+        assert!(!space_climbs(false, &keys, false), "pressed under a menu: the menu's");
     }
 
     /// BF_TEST_PILOT: each entry holds from its time until the next, its values held to -1..1; an entry that doesn't read is skipped.
