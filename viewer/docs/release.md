@@ -116,8 +116,11 @@ again, and the LTO link).
   whether `decompiled/` is there or not: a package made here and one made by CI on a machine without
   `decompiled/` are the same exe. The build script returns before it names `BF_DATA_DIR` (the picture's
   second place), so a release build doesn't depend on that variable either: packing with it set and
-  without is one build, not two. The window keeps Windows' default icon. An icon of Reloaded's own would
-  need a picture the project owns (not decided).
+  without is one build, not two. Since #849 the window doesn't keep Windows' default icon for good:
+  once the player's imported files are there, the picture is read from them at run time and becomes
+  the window's, taskbar's and Alt-Tab's icon (play/README.md, "The icon from the player's own
+  files"; `play_icon.rs`). An icon resource in the exe itself would need a picture the project owns
+  (not decided).
 
 ### The C runtime
 

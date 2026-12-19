@@ -1297,6 +1297,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "tar",
+ "windows 0.62.2",
 ]
 
 [[package]]

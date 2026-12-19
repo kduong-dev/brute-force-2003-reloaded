@@ -6,7 +6,9 @@
 //! committed): `../decompiled/cut/splash_screen/h_10198036.png` from the crate, or
 //! `../../decompiled/...` from `BF_DATA_DIR` (a worktree's, which points into the main
 //! checkout). Without it (a clone with no extracted data) the build goes on and bf_play has no
-//! icon resource; the window keeps Windows' default icon too (play_icon.rs).
+//! icon resource; the window keeps Windows' default icon too (play_icon.rs), unless the run finds
+//! the game's imported files: there a release build takes the picture from them at run time (#849,
+//! play_icon.rs `picture_from_data`).
 //!
 //! A release build (the `release` profile: the zip a player downloads, tools/package.ps1, #765)
 //! gets no icon either, the picture there or not: it is the game's, and a release carries none of
@@ -14,25 +16,25 @@
 //! `decompiled/` make the same exe.
 //!
 //! The script reads the PNG with the `png` crate (the decoder Bevy's image reader already uses),
-//! turns it 180 degrees and then mirrors it left to right, which is the picture mirrored top to
-//! bottom (the product owner's call of 2026-12-15), scales it down with a box filter to the icon
-//! sizes, writes the entries as 32-bit DIBs and packs them in a COFF `.res` file (RT_ICON 1..N
-//! and RT_GROUP_ICON 1, as windres writes them) in OUT_DIR. A GNU linker's ld doesn't read a
-//! `.res`, so windres (the MinGW toolchain's) turns it into a COFF object; an MSVC link.exe
-//! takes the `.res` itself. Either goes to the `bf_play` binary alone.
+//! and the pixels' work is `src/icon_art.rs`'s (the same module the crate compiles, #849): the
+//! picture turned 180 degrees and then mirrored left to right, which is the picture mirrored top
+//! to bottom (the product owner's call of 2026-12-15), scaled down with a box filter to the icon
+//! sizes, written as 32-bit DIBs and packed in a COFF `.res` file (RT_ICON 1..N and RT_GROUP_ICON
+//! 1, as windres writes them) in OUT_DIR. A GNU linker's ld doesn't read a `.res`, so windres
+//! (the MinGW toolchain's) turns it into a COFF object; an MSVC link.exe takes the `.res` itself.
+//! Either goes to the `bf_play` binary alone.
 
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "src/icon_art.rs"]
+mod icon_art;
+
 /// The splash_screen picture under `decompiled/`: the cut splash screen's 128 x 128 RGBA
 /// picture h_10198036 (opaque).
 const PICTURE: &str = "cut/splash_screen/h_10198036.png";
-
-/// The icon's sizes (pixels, square): Windows picks the nearest for the Explorer views, the
-/// title bar's small icon (16), the taskbar and Alt-Tab (32 or 48) and the large ones (128).
-const SIZES: [usize; 6] = [16, 24, 32, 48, 64, 128];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -73,8 +75,8 @@ fn picture_path(manifest: &Path) -> Option<PathBuf> {
 /// (MSVC's link.exe reads it).
 fn resource(picture: &Path, out: &Path) -> Result<String, String> {
     let (sw, sh, rgba) = read_png(picture)?;
-    let rgba = mirrored(&turned(&rgba, sw as usize, sh as usize), sw as usize, sh as usize);
-    let sizes: Vec<usize> = SIZES.iter().copied().filter(|&s| s <= sw as usize && s <= sh as usize).collect();
+    let rgba = icon_art::icon_pixels(&rgba, sw as usize, sh as usize);
+    let sizes = icon_art::sizes(sw as usize, sh as usize);
     if sizes.is_empty() {
         return Err(format!("{}: the picture is too small for an icon", picture.display()));
     }
@@ -119,108 +121,6 @@ fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((info.width, info.height, rgba))
 }
 
-/// `rgba` (`w` x `h`) turned 180 degrees: its pixels reversed in row-major order (the rows
-/// bottom to top, each row right to left). The icon's first flip, the product owner's request
-/// of 2026-12-15.
-fn turned(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let n = w * h;
-    let mut out = vec![0u8; rgba.len()];
-    for i in 0..n {
-        let src = (n - 1 - i) * 4;
-        out[i * 4..i * 4 + 4].copy_from_slice(&rgba[src..src + 4]);
-    }
-    out
-}
-
-/// `rgba` (`w` x `h`) mirrored left to right: each row reversed, the rows in their order. The
-/// icon's second flip, the product owner's request of 2026-12-15: after the 180-degree turn
-/// the picture is mirrored top to bottom.
-fn mirrored(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let mut out = vec![0u8; rgba.len()];
-    for y in 0..h {
-        for x in 0..w {
-            let src = (y * w + x) * 4;
-            let dst = (y * w + (w - 1 - x)) * 4;
-            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
-        }
-    }
-    out
-}
-
-/// `rgba` (`sw` x `sh`) scaled to `dw` x `dh` by a box filter: each destination pixel is the
-/// area-weighted mean of the source pixels its box covers (an exact mean for the halvings;
-/// alpha averaged with the colour, the picture being opaque).
-fn scaled(rgba: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
-    let mut out = vec![0u8; dw * dh * 4];
-    for dy in 0..dh {
-        let y0 = dy as f64 * sh as f64 / dh as f64;
-        let y1 = (dy + 1) as f64 * sh as f64 / dh as f64;
-        for dx in 0..dw {
-            let x0 = dx as f64 * sw as f64 / dw as f64;
-            let x1 = (dx + 1) as f64 * sw as f64 / dw as f64;
-            let mut sum = [0f64; 4];
-            let mut area = 0f64;
-            for sy in y0.floor() as usize..(y1.ceil() as usize).min(sh) {
-                let wy = y1.min((sy + 1) as f64) - y0.max(sy as f64);
-                if wy <= 0.0 {
-                    continue;
-                }
-                for sx in x0.floor() as usize..(x1.ceil() as usize).min(sw) {
-                    let wx = x1.min((sx + 1) as f64) - x0.max(sx as f64);
-                    if wx <= 0.0 {
-                        continue;
-                    }
-                    let w = wx * wy;
-                    let p = (sy * sw + sx) * 4;
-                    for c in 0..4 {
-                        sum[c] += rgba[p + c] as f64 * w;
-                    }
-                    area += w;
-                }
-            }
-            let o = (dy * dw + dx) * 4;
-            for c in 0..4 {
-                out[o + c] = (sum[c] / area.max(f64::EPSILON)).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-    out
-}
-
-/// One icon image as its .ico entry's DIB: a BITMAPINFOHEADER (40 bytes), the XOR pixels
-/// bottom-up as 32-bit BGRA, and the AND mask (1 bit a pixel, rows padded to 4 bytes,
-/// bottom-up), 1 where a pixel is fully transparent (none in this picture).
-fn dib(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let xor = w * h * 4;
-    let mask_row = (w + 31) / 32 * 4;
-    let mask = mask_row * h;
-    let mut out = Vec::with_capacity(40 + xor + mask);
-    out.extend_from_slice(&40u32.to_le_bytes());
-    out.extend_from_slice(&(w as i32).to_le_bytes());
-    out.extend_from_slice(&((2 * h) as i32).to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&32u16.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&((xor + mask) as u32).to_le_bytes());
-    out.extend_from_slice(&[0; 16]);
-    for y in (0..h).rev() {
-        for x in 0..w {
-            let p = (y * w + x) * 4;
-            out.extend_from_slice(&[rgba[p + 2], rgba[p + 1], rgba[p], rgba[p + 3]]);
-        }
-    }
-    for y in (0..h).rev() {
-        let mut row = vec![0u8; mask_row];
-        for x in 0..w {
-            if rgba[(y * w + x) * 4 + 3] == 0 {
-                row[x / 8] |= 0x80 >> (x % 8);
-            }
-        }
-        out.extend_from_slice(&row);
-    }
-    out
-}
-
 /// A `.res` resource header (32 bytes; no type or name strings, the ids are ordinals):
 /// DataSize, HeaderSize, Type and Name (`0xFFFF` in the low word, the id high), DataVersion,
 /// MemoryFlags (`0x1010`, windres's), LanguageId (0x0409, US English, windres's), Version,
@@ -253,8 +153,8 @@ fn res(rgba: &[u8], sw: usize, sh: usize, sizes: &[usize]) -> Vec<u8> {
     group.extend_from_slice(&(sizes.len() as u16).to_le_bytes());
     for (k, &s) in sizes.iter().enumerate() {
         let id = (k + 1) as u16;
-        let px = if s == sw && s == sh { rgba.to_vec() } else { scaled(rgba, sw, sh, s, s) };
-        let d = dib(&px, s, s);
+        let px = if s == sw && s == sh { rgba.to_vec() } else { icon_art::scaled(rgba, sw, sh, s, s) };
+        let d = icon_art::dib(&px, s, s);
         res.extend_from_slice(&header(d.len(), 3, id as u32));
         res.extend_from_slice(&d);
         while res.len() % 4 != 0 {
