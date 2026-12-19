@@ -185,8 +185,8 @@ pub fn load_types(game: &mut bf_viewer::bf::character::Game) {
 
 /// Adds Reloaded's own types whose base types are loaded (#394, #832, `Game::add_classes`, own_types.rs
 /// `own_types`: its deathmatch characters in "reloaded/dm", the twelve classes made by the squad
-/// deathmatch types' rule and the Feral Meancast, then each of its squads' member types in
-/// "reloaded/<library>"), after the test map's types: the NPC and squad menus, `BF_TEST_NPC`, the
+/// deathmatch types' rule, the Feral Meancast, the Lesser Priest and the Seer Slave, then each of
+/// its squads' member types in "reloaded/<library>"), after the test map's types: the NPC and squad menus, `BF_TEST_NPC`, the
 /// predefined squads (play_testsquad.rs) and the dump take them as types of their own. The line
 /// counts the types made of all of Reloaded's own. One whose base isn't loaded (`BF_TEST_TYPES` left
 /// it out) is skipped, saying why under BF_TESTMAP_LOG. Then the loaded types of the data's Feral

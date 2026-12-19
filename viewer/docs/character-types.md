@@ -757,8 +757,8 @@ is loaded with its model):
 Which characters get a deathmatch type is the game's rule: its 20 deathmatch characters are the 20
 members of its five squads, so every character a Reloaded squad seats has one, the game's own for a type
 of the game's squads (the McTavish Clan's McTavish has the dm McTavish) and one of Reloaded's for a class
-or a tuned type. That is why the Seer Zealots' Lesser Priest and Seer Slave are in reloaded/dm and on
-Select Character beside the Feral Meancast. The test `every_squad_character_has_a_deathmatch_type` names a
+or a tuned type. That is why the Seer Zealots' Lesser Priest and Seer Slave are in reloaded/dm; the
+product owner put them on Select Character after the Feral Meancast (2026-12-19). The test `every_squad_character_has_a_deathmatch_type` names a
 squad's character with none.
 
 So 67 types: 15 in reloaded/dm and 52 member types. The map editor's NPC list and the test map's NPC menu

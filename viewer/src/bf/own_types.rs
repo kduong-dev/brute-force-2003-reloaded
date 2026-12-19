@@ -126,15 +126,19 @@ pub const FERAL_MEANCAST_DM: TunedDm = TunedDm {
 };
 
 /// The Seer Zealots' Lesser Priest as a deathmatch character of Reloaded's own (#832, by
-/// `DEATHMATCH`'s rule: every character a Reloaded squad seats has a deathmatch type),
+/// `DEATHMATCH`'s rule: every character a Reloaded squad seats has a deathmatch type; the product
+/// owner's decision of 2026-12-19: Select Character's, after the Feral Meancast),
 /// `mp_lesser_priest` (h_f32ff55a, Reloaded's own name in the classes' `mp_<name>` style: the data
 /// has no deathmatch Lesser Priest, only m02_a's campaign type h_e95d12ff and the cut
 /// `lesserpriest.tga` picture). It takes the Seer Zealots' tuning, so it plays as the squad's does
 /// (m02_a's type with the Seers' Phase, Reloaded's own portrait and the product owner's 70 hp:
-/// character_class.rs `LESSER_PRIEST_ZEALOT_TYPE`), at the slot the squad seats it in, 2 (Flint's place at the right,
-/// his skull and footsteps; the data's type has slot 0 and no skull, objecttypes-m02_a.xml line
-/// 137), with its type's own gun, as the squad gives it none: the Psionic Blast h_0e450a2e
-/// (weapon-type 7, stringtable name h_f7e5426c, objecttypes-m02_a.xml line 6128).
+/// character_class.rs `LESSER_PRIEST_ZEALOT_TYPE`), at the slot the squad seats it in, 2 (Flint's
+/// place at the right, his skull and footsteps; the data's type has slot 0 and no skull,
+/// objecttypes-m02_a.xml line 137), with its type's own gun, as the squad gives it none: the
+/// Psionic Blast h_0e450a2e (weapon-type 7, stringtable name h_f7e5426c, objecttypes-m02_a.xml
+/// line 6128), and no ammo item: its ammo-count is -1, an infinite clip, as every weapon-type 7's
+/// (play.rs's firing, FUN_0022fe00), and no ammo box of the data is ammo-type 15 (the
+/// IFSET_AMMO_BOX items' h_e5f51266, their ammo type, is 1 - 8, 10 or 12).
 pub const LESSER_PRIEST_DM: TunedDm = TunedDm {
     key: "mp_lesser_priest",
     tuning: &LESSER_PRIEST_ZEALOT_TYPE,
@@ -144,12 +148,14 @@ pub const LESSER_PRIEST_DM: TunedDm = TunedDm {
 };
 
 /// The Seer Zealots' Seer Slave as a deathmatch character of Reloaded's own (#832, as
-/// `LESSER_PRIEST_DM`), `mp_seer_slave` (h_e1248570, Reloaded's own name: the data has only m02_a's
-/// campaign type h_ec929d4c and the cut `slave.tga` picture). It takes the Seer Zealots' tuning
-/// (character_class.rs `SEER_SLAVE_ZEALOT_TYPE`: the Phase, Reloaded's own portrait, the product
-/// owner's 50 hp), at the slot the squad seats it in, 4 (Hawk's place at the left; the data's type has slot 0
-/// and no skull, objecttypes-m02_a.xml line 201), with its type's own gun: its Psionic Blast
-/// h_e885930e (weapon-type 7, stringtable name h_f7e5426c, objecttypes-m02_a.xml line 6208).
+/// `LESSER_PRIEST_DM`: Select Character's last), `mp_seer_slave` (h_e1248570, Reloaded's own name:
+/// the data has only m02_a's campaign type h_ec929d4c and the cut `slave.tga` picture). It takes the
+/// Seer Zealots' tuning (character_class.rs `SEER_SLAVE_ZEALOT_TYPE`: the Phase, Reloaded's own
+/// portrait, the product owner's 50 hp), at the slot the squad seats it in, 4 (Hawk's place at the
+/// left; the data's type has slot 0 and no skull, objecttypes-m02_a.xml line 201), with its type's
+/// own gun: its Psionic Blast h_e885930e (weapon-type 7, stringtable name h_f7e5426c,
+/// objecttypes-m02_a.xml line 6208), with an infinite clip (ammo-count -1, ammo-type 14) and so no
+/// ammo item, as the Lesser Priest's.
 pub const SEER_SLAVE_DM: TunedDm = TunedDm {
     key: "mp_seer_slave",
     tuning: &SEER_SLAVE_ZEALOT_TYPE,
@@ -530,7 +536,7 @@ mod tests {
         }
     }
 
-    /// Every type Reloaded makes has a name and a key of its own: the thirteen deathmatch types,
+    /// Every type Reloaded makes has a name and a key of its own: the fifteen deathmatch types,
     /// then four member types to each squad; the keys a saved map may hold from before #832 are
     /// still made (the classes' own, now their deathmatch types, the Kingman Posse's four and the
     /// Feral Outcast Pack's Feral Meancast, h_031a81b8).

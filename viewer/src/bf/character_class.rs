@@ -2627,9 +2627,10 @@ impl Game {
     /// Adds Reloaded's own types (#832, own_types.rs `own_types`) whose base type is loaded with its
     /// model, each a type of its own after every type of the data (`OwnType::make`; a name lookup
     /// without an archive still finds the data's first): its deathmatch characters (`DEATHMATCH`:
-    /// each class under its own key, the Feral Meancast) in "reloaded/dm", then each squad's four
-    /// member types (`RELOADED_SQUADS`) in "reloaded/<library>". One already added is left as it is,
-    /// so a second call adds nothing. For each its name and its key, or why there is none.
+    /// each class under its own key, the Feral Meancast, the Lesser Priest and the Seer Slave) in
+    /// "reloaded/dm", then each squad's four member types (`RELOADED_SQUADS`) in
+    /// "reloaded/<library>". One already added is left as it is, so a second call adds nothing. For
+    /// each its name and its key, or why there is none.
     pub fn add_classes(&mut self) -> Vec<(String, Result<u32, String>)> {
         self.add_classes_with(Game::has_model)
     }
@@ -3586,7 +3587,7 @@ mod tests {
     fn the_classes_whose_bases_are_loaded_are_added_once_after_the_data() {
         let mut game = game_with_kingman();
         let made = game.add_classes_with(|_, _| true);
-        // every type of Reloaded's own (#832): the thirteen deathmatch characters, then four member
+        // every type of Reloaded's own (#832): the fifteen deathmatch characters, then four member
         // types to each squad
         assert_eq!(made.len(), crate::bf::own_types::own_types().len());
         // only Kingman's base is loaded: his deathmatch type and his seats in the Terrorist Cell and
