@@ -42,8 +42,9 @@ Quick start
    a folder of your own), ffmpeg for the movies (the page can install it with
    winget, or go on without it), and the copy: the files it needs out of the
    image, once (1.17 GB, under a minute), then the disc's movies if ffmpeg is
-   there (a few minutes). The last page has a tick box, "Check for new
-   releases when Reloaded starts" (see "New releases"). Then Play. Keep the
+   there (a few minutes). The last page has two tick boxes: "Check for new
+   releases when Reloaded starts" (see "New releases") and "Create a
+   desktop shortcut" (see "The desktop shortcut"). Then Play. Keep the
    image until the movies are converted (see "The movies"): after that
    Reloaded never reads it again, and you can delete it.
 
@@ -65,6 +66,21 @@ same:
 A folder you copied the disc into works the same way as an image. Importing
 again copies nothing that is already there, and an import that was stopped
 goes on from where it stopped.
+
+
+
+
+The desktop shortcut
+----------------------
+
+The setup's last page has a tick box, "Create a desktop shortcut",
+ticked at first. On Play it writes the game's icon picture (from your
+disc's own files) as BruteForceReloaded.ico into the game's folder and
+puts a shortcut, Brute Force Reloaded.lnk, on your desktop that starts
+Reloaded with that icon. If a shortcut of that name is already on the
+desktop, Reloaded asks before replacing it. Without the shortcut ticked
+(or before the game's files are imported) the window has Windows'
+default icon.
 
 
 The movies

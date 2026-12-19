@@ -27,10 +27,13 @@ same pages later, to copy the files into another folder ("OPTIONS' Game Folder",
    or by hand, or continue without the movies and the title's DEMOS.
 5. **Copying:** one bar, the step, the time left; Cancel asks first ("Cancel the copy?"), and Copy again
    goes on from where it stopped.
-6. **Ready to play:** what was copied, what is missing and how to add it later, and a tick box, ticked:
-   **Check for new releases when Reloaded starts** (it asks GitHub once each start, sending only
-   Reloaded's version; a press is kept at once, however the setup is left; OPTIONS, GAME FILES changes it
-   later). Play starts the game.
+6. **Ready to play:** what was copied, what is missing and how to add it later, and two tick boxes,
+   both ticked: **Check for new releases when Reloaded starts** (it asks GitHub once each start, sending
+   only Reloaded's version; a press is kept at once, however the setup is left; OPTIONS, GAME FILES
+   changes it later), and **Create a desktop shortcut** (#849: on Play it writes the game's icon picture
+   as `BruteForceReloaded.ico` into the game folder and creates `Brute Force Reloaded.lnk` on the
+   desktop, pointing at the exe, which starts in its folder, with that `.ico` as its icon; it never
+   replaces a shortcut of that name without asking). Play starts the game.
 
 A start that doesn't find the files in the folder the setup noted (a drive unplugged, the folder moved or
 deleted) names that folder on the first page, with **Look again** beside Next. To put the files in another
@@ -232,6 +235,8 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    disc image on bf_play.exe: ..." (#833's review: it said the drop alone, which without ffmpeg makes only
    the launcher's parts that need none). OPTIONS' Game Folder's last page has no tick box: the setting is
    on the tab it was opened from.
+
+   **The icon file and the desktop shortcut** (#849; `SHORTCUT`, `Setup::shortcut`, `finish_extras`): the last page's second tick box, **Create a desktop shortcut**, ticked at first and off while Play's boot runs (not on OPTIONS' Game Folder's page). On Play of the first-run setup: the game's icon picture `h_10198036` is read from the imported files (`splash_screen.tgz`) and written as `BruteForceReloaded.ico` (the six sizes) into the game folder, and when the box is ticked `Brute Force Reloaded.lnk` is made on the desktop by COM's `IShellLinkW` (`IPersistFile::Save`): target the exe, working folder the exe's folder, icon that `.ico`, description "Brute Force Reloaded". A shortcut of that name already there is never replaced without asking: a yes/no message box asks, and No keeps it; a test run opens no dialog and keeps it. What can't be done is said on the console and Play goes on. Test hook `BF_TEST_DESKTOP=<folder>` names the folder to put the shortcut in instead of the player's desktop (a test run without it makes no shortcut). Checked on this branch: `icon::tests` (bf_play's tests) make a real `Brute Force Reloaded.lnk` in a scratch folder with COM's `IShellLinkW` and check that an existing one is kept on No and replaced on Yes; `icon_art`'s tests cover the `.ico` file. Not checked: the setup's Play with game data, the message box, and the shortcut on a real desktop (no game data, no Windows Sandbox here).
 
 **`BF_DATA_DIR` naming a folder without the files** has no setup: the run reads only that folder, so the
 page is the trouble's words ("Brute Force Reloaded can't find the game's files", game-files.md) with
@@ -441,6 +446,9 @@ already (an image named first: the game starts with them, #763's review).
   files are there).
 * `BF_TEST_PICK=<path>[|<path>...]` (`PICK_HOOK`): what each Browse picks in place of Windows' dialog, in
   turn; an empty one is the dialog cancelled. With the picks used up, a test run's Browse does nothing.
+* `BF_TEST_DESKTOP=<folder>` (`DESKTOP_HOOK`, #849): where the setup's last-page Play puts the desktop shortcut
+  (`Brute Force Reloaded.lnk`) instead of the player's desktop, so a test run makes it in a scratch folder; without
+  it a test run makes no shortcut (never on the real desktop), and logs "no desktop shortcut".
 * `BF_TEST_WINGET=<program>` (`WINGET_HOOK`): run in winget's place by Install with winget, with winget's
   arguments and no window. A script that puts an ffmpeg in a scratch `%LOCALAPPDATA%`'s
   `Microsoft\WinGet\Links` (set `LOCALAPPDATA` for the run) plays winget's part. **It doesn't go through
