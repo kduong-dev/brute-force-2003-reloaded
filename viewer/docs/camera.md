@@ -92,7 +92,14 @@ it looks along the character's aim from behind a leashed pivot at the head.
   (`BF_DUMP_TYPES=all`, its `camera:` line) 48 have their own player's block, 72 take their
   character's, 7 their body's (the three Feral Meancasts, m02_a's Lesser Priest, the Seer Slaves and
   m02_b's Seer Spy) and one the guess (m02_c's h_115268fc, a Shadoon head: 3.9 m, its head height the
-  default 2.0). The squad's own four and every type with a player's block are as before.
+  default 2.0). The squad's own four and every type with a player's block are as before. A donor has
+  to be loaded: a squad deathmatch loads its squads' types, but a deathmatch as one of Reloaded's own
+  tuned characters (#832: the Feral Meancast, the Lesser Priest and the Seer Slave of Select
+  Character, whose campaign bases carry the enemies' block) has nothing of their bodies, so
+  `load_match_squads` loads the `dm` types that give them a camera by the same test
+  (`load_camera_donors`, `character_class::camera_donor`): the dm Feral Colonist, Seer Priest and Seer
+  Follower, 3.4 m at 7, 3.5 m at 3 and 4 m at 8, as their squads' member types get (without them it
+  was the guess: 3.03 m, 4 m and 2.9 m at 1 degree).
   `BF_CAMERA_LOG`'s spawn line says which a type got ("camera: Feral Meancast: a player's
   offset-walk [3.4, 7.0, 0.0] (..., the same body's (ms_feral_colonist): h_01208936
   [mp_common/sdm_feral] "Feral Colonist")").

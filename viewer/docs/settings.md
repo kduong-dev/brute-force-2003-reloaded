@@ -211,7 +211,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `text_language` | `"en"`, `"de"`, `"es"`, `"fr"`, `"it"` | the Windows language if the game has it, else `"en"` (always `"en"` in a test run) | the game took the console's dashboard language once at start-up (XGetLanguage, FUN_001ea2e0), and ships exactly these five (the folders and suffixes, FUN_001eb060 and 0x1eb090); decision 6 | #512 |
 | `voice_language` | the same | as `text_language` | a setting of its own, decision 6 | #513 |
 | **game_files** | | | | |
-| `check_updates` | true / false | true | Reloaded's own (#770: the ticket's default) | **now**: whether Reloaded asks GitHub once a run for a newer release, which the title then names under its version (`play_update.rs`, [menu.md](menu.md) "A newer release"): read every frame until the check has started, so turning it on asks at once (once a run), and by the title's line, which turning it off takes away; the check waits until the boot has read the game's files and no first-run setup is up; **never asked in a test run** (`private_run`: "The player's other folders" above) unless `BF_UPDATE_CHECK=1`. Written by the OPTIONS screen's Check for Updates (GAME FILES tab, an ON / OFF spinner), and by the first-run setup's last page's tick box, Check for new releases when Reloaded starts, as its Play finishes the setup ([setup.md](setup.md) "The pages", 6) |
+| `check_updates` | true / false | true | Reloaded's own (#770: the ticket's default) | **now**: whether Reloaded asks GitHub once a run for a newer release, which the title then names under its version (`play_update.rs`, [menu.md](menu.md) "A newer release"): read every frame until the check has started, so turning it on asks at once (once a run), and by the title's line, which turning it off takes away; the check waits until the boot has read the game's files and no first-run setup is up; **never asked in a test run** (`private_run`: "The player's other folders" above) unless `BF_UPDATE_CHECK=1`. Written by the OPTIONS screen's Check for Updates (GAME FILES tab, an ON / OFF spinner), and by the first-run setup's last page's tick box, Check for new releases when Reloaded starts, at each press (#834: before, only as its Play finished the setup; the check still waits until the setup is done) ([setup.md](setup.md) "The pages", 6) |
 
 ### The profile's options (#744)
 
@@ -354,8 +354,9 @@ line, once there is one, wins.
   first frame it finds the setting on once the boot has read the game's files with no first-run setup up, once a
   run (never in a test run, `private_run`), so a player who turns it on in OPTIONS has GitHub asked at once; the
   title's line about a newer release shows only while it is on. Off, nothing is asked and the log says so once
-  ([menu.md](menu.md) "A newer release"). The first-run setup's last page has it as a tick box, which its Play
-  keeps here (`play_setup.rs` `keep_updates`, [setup.md](setup.md)).
+  ([menu.md](menu.md) "A newer release"). The first-run setup's last page has it as a tick box, each press of
+  which is kept here at once, however the setup is then left (`play_setup.rs` `keep_updates`, #834); nothing is
+  asked while the setup is up ([setup.md](setup.md)).
 
 ## The Video tab (#509)
 

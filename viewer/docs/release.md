@@ -173,7 +173,13 @@ again, and the LTO link).
   player's folders alone (play_settings.rs `private_run`: a test run, `BF_SETTINGS` set). A run with no
   log file keeps the handles its parent gave it, so its lines go where they would have gone (an agent's
   pipe; nowhere, for a run Explorer started). It never touches the settings file or the saves
-  (`%APPDATA%\BruteForceReloaded\`).
+  (`%APPDATA%\BruteForceReloaded\`);
+* the file opened is kept for the pages that send the player to what Reloaded said (`said_where`, #833):
+  the first-run setup's and the import's words for an error Reloaded didn't expect say "said in
+  logs\latest.log beside bf_play.exe" (the file the run opened, `latest-<pid>.log` included, beside the
+  exe by the exe's own name, or its whole path under `%LOCALAPPDATA%`) where a debug build says "on the
+  console", and nothing of where when a release run has no log file ([setup.md](setup.md), "An error
+  Reloaded didn't expect").
 
 **`--import` on a command prompt** is the exception (play_import.rs `console`, import.md): its lines are
 for the console it was typed on. Its output and its errors each stay where the parent sends them when

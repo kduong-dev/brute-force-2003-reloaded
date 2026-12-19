@@ -412,6 +412,8 @@ impl Running {
             // don't hang: #764's review, a name the movies' plan sliced wrong)
             let ended = shared.clone();
             let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // (BF_TEST_SETUP_FAIL=copy: a panic here, before anything is copied, play_setup.rs `FAIL_HOOK`)
+                super::setup::fail_if_asked("copy");
                 said_start(&source, &target);
                 let mut said = Said::default();
                 let told = shared.clone();
@@ -439,6 +441,8 @@ impl Running {
                 if let Ok(mut s) = shared.lock() {
                     s.copied = Some(summary.clone());
                 }
+                // (BF_TEST_SETUP_FAIL=convert: a panic here, the files in, the conversions not begun)
+                super::setup::fail_if_asked("convert");
                 // (the movies, #764, then the Game Demos launcher, #790: the same thread, the same stop, one
                 // ffmpeg)
                 let mut ffmpeg = movies::Once::default();
@@ -491,7 +495,7 @@ impl Running {
                     }
                 }
             })).unwrap_or_else(|_| {
-                let lines = PANICKED.iter().map(|(k, t)| (*k, t.to_string())).collect::<Vec<_>>();
+                let lines = panicked(super::release::said_where());
                 game_dir::print(&lines);
                 End::Failed { lines, refused: false }
             });
@@ -524,11 +528,14 @@ impl Drop for Running {
 }
 
 /// The words of an import whose thread panicked (#764's review: the page gets an end all the same;
-/// Reloaded's own words, the panic's own on the console above them).
-const PANICKED: [(Kind, &str); 2] = [
-    (Kind::Title, "The import stopped on an error"),
-    (Kind::Text, "Reloaded met something it didn't expect, said on the console. The files copied so far stay: copy again to go on."),
-];
+/// Reloaded's own words), with where the panic's own are (`said`, play_release.rs `said_where`: "on the
+/// console" in a debug build, "in logs\latest.log beside bf_play.exe" in a release build, which has no
+/// console: #833; left out when a release build has no log).
+fn panicked(said: Option<String>) -> Vec<(Kind, String)> {
+    let said = said.map_or_else(String::new, |w| format!(", said {w}"));
+    vec![(Kind::Title, "The import stopped on an error".into()),
+         (Kind::Text, format!("Reloaded met something it didn't expect{said}. The files copied so far stay: copy again to go on."))]
+}
 
 #[cfg(test)]
 mod tests {
@@ -612,6 +619,18 @@ mod tests {
         let l = both.lines();
         assert!(both.complete());
         assert!(l[0].1.starts_with("Converted 40 movies") && l[1].1.starts_with("Converted the Game Demos launcher (0.49 GB"), "{l:?}");
+    }
+
+    /// The words of an import whose thread panicked say where the panic's own are (#833): the console, as
+    /// before, in a debug build; a release build's log by its name; nothing more without a log.
+    #[test]
+    fn a_panic_says_where_it_is_said() {
+        let text = |said: Option<&str>| panicked(said.map(str::to_string)).into_iter().find(|(k, _)| *k == Kind::Text).map(|(_, t)| t).unwrap();
+        assert_eq!(panicked(None)[0], (Kind::Title, "The import stopped on an error".to_string()));
+        assert_eq!(text(Some("on the console")), "Reloaded met something it didn't expect, said on the console. The files copied so far stay: copy again to go on.");
+        assert_eq!(text(Some(r"in logs\latest.log beside bf_play.exe")),
+                   r"Reloaded met something it didn't expect, said in logs\latest.log beside bf_play.exe. The files copied so far stay: copy again to go on.");
+        assert_eq!(text(None), "Reloaded met something it didn't expect. The files copied so far stay: copy again to go on.");
     }
 
     /// The copy page's steps: the copy, then the movies, then the launcher, by what the thread has said.

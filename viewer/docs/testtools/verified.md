@@ -1400,3 +1400,29 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     (`a_hook_names_the_own_presets_by_name_library_alias_or_a_word` among them). Not checked:
     sounds (`BF_MUTE`), the Phase frames in a capture looked at (the skill logs were), the new guns
     fired in a fight, the tuned types on a campaign map, and a real keyboard and mouse.
+* **Reloaded's own types: reloaded/dm and reloaded/<squad>** (#832, 2026-12-19, the product owner's
+  request: each squad of Reloaded's seats types of its own, one per seat, listed under
+  `reloaded/<library>`, and each deathmatch character of Reloaded's own has a `reloaded/dm` type, as
+  the game's squads and deathmatch characters are split; `bf/own_types.rs`; `BF_MUTE=1
+  BF_BACKGROUND=1 --test BF_TOOLS_LOG=1 BF_TESTMAP_LOG=1 BF_TEST_NPC_MENU=1`, 30 frames, the branch's
+  build after its merge with main 1169c129 against main 1169c129's build):
+  * **The squad menu** ("squad menu: 19 predefined squads" on both): each of Reloaded's thirteen
+    squads gives its place as `reloaded/<library>` and seats four types of its own, e.g. "Hunter
+    Lodge (reloaded/hunter_lodge): 0 Shrike Hound h_e6828101, 1 Shrike Hound h_ef85b197, 2 Shrike
+    Hound h_02e614a2, 3 Hunter Lord h_e9dff175 [PU Cutter]" (main: "(mp_common/sdm_shrike)" and the
+    sdm types, h_15d1a23e three times and h_0959b0fc). "The Red Hand (reloaded/red_hand)" (main: the
+    Terrorist Cell's place, reloaded/terrorist_cell), and the McTavish Clan, Ferguson Militias,
+    Ghent's Crew, Feral Outcast Pack, Feral Colonist Pack, Shrike Assault Team and Seer Zealots each
+    under its own library (main: mp_common's sdm_ferg, sdm_feral, sdm_shrike or sdm_seers). The guns
+    in brackets are main's. The game's six rows (Campaign squad, Brute Force, Feral Hunting Pack,
+    Shrike Raiders, Seer Coven, Ferguson Platoon) are main's to the letter.
+  * **The NPC menu**: "test map: 67 of 67 of Reloaded's own types (#394, #832)" (main: "16 of 16
+    deathmatch class types (#394)") and "NPC menu: 195 entries" (main: 144). reloaded/dm's fifteen are
+    the twelve classes under their old keys, "Feral Meancast (reloaded/dm, 75 hp) [Confed LZR-50]
+    (h_117c2935)", "Lesser Priest (reloaded/dm, 70 hp) [Psionic Blast] (h_f32ff55a)" and "Seer Slave
+    (reloaded/dm, 50 hp) [Psionic Blast] (h_e1248570)". Each squad's four come with their seats, e.g.
+    "Brutus (reloaded/feral_colonist_pack, bottom, 75 hp) [Feral Cutter, Bower 20] (h_1cd7c24d)".
+    Every key main listed is still listed.
+  * The spawns by key, a map saved on main and loaded, the map editor's NPC tool, the matches
+    against main, the deathmatch Medkit and the review's findings are in
+    [character-types.md](../character-types.md)'s record of #832.

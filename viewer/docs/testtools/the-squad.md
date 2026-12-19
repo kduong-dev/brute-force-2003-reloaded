@@ -136,13 +136,14 @@
     the character with the rule of the five squads' types applied (hit points by tier,
     damage-multiplier 1, the player flag, no vulnerabilities, radar-range 60, kill reward 0, a HUD
     slot with its skull and its footsteps, the cut face where the data has one; the V-Squad's Confed
-    Marine starts from the Ferguson Platoon's deathmatch type, sdm_ferg's h_fe5ef6c4), a type of its
-    own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse", "reloaded/mutant_horde" or
-    "reloaded/v_squad". Each sits in the place its **seat** names (`character_class::Seat`: the
-    squad's, not the class's: the Supermutant is at the right of both the Mutant Horde and the Kingman
-    Posse), which is its type's HUD slot as the real squads' members' is (`seat`); a character seated
-    in another squad's library is a type of its own with that slot, so its skull and footsteps follow
-    the seat (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's
+    Marine starts from the Ferguson Platoon's deathmatch type, sdm_ferg's h_fe5ef6c4), each seat a
+    member type of its own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse",
+    "reloaded/mutant_horde" or "reloaded/v_squad" (`mp_supermutant@mutant_horde`; #832, own_types.rs:
+    the class's own key, `mp_supermutant`, is its deathmatch type, in "reloaded/dm"). Each sits in the
+    place its **seat** names (`character_class::Seat`: the squad's, not the class's: the Supermutant is
+    at the right of both the Mutant Horde and the Kingman Posse), which is its member type's HUD slot as
+    the real squads' members' is (`seat`), so its skull and footsteps follow the seat
+    (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's
     top is the Molotov Mutant, #401; the V-Squad's top is the Confed Marine), so the player, who starts
     as Tex, becomes the boss, in the Horde the Molotov Mutant, or in the V-Squad the Confed Marine:
 
@@ -386,7 +387,10 @@
     | Shrike Assault Team (`shrike_assault_team`, `assault team`, `shrike assault`) | Shrike Soldier (Rail RVR) | Shrike Heavy (Rail CLVR) | Shrike Soldier (Jax-iR) | Shrike Heavy (Therm Sweeper) |
     | Seer Zealots (`seer_zealots`, `zealots`) | Seer Follower (its type's own: Psionic Blast) | Lesser Priest (its type's own: Psionic Blast) | Seer Slave (its type's own: Psionic Blast) | Seer Priest (its type's own: Psionic Blast) |
 
-    * **The types** are the data's own: `mctavish@mp_common/sdm_ferg`, `militia@mp_common/sdm_ferg`
+    * **The types** (since #832 each member plays a member type of its own made from them, in
+      "reloaded/<library>" with its seat's HUD slot, skull and footsteps and its loadout:
+      `mctavish@mctavish_clan`, `militia@ferguson_militias:3`; [character-types.md](../character-types.md)
+      "Reloaded's own types") are the data's own: `mctavish@mp_common/sdm_ferg`, `militia@mp_common/sdm_ferg`
       and `gunthar ghent@mp_common/sdm_ferg` (80 hp each), `outcast shaman@mp_common/sdm_feral`
       (70), `feral outcast@mp_common/sdm_feral` and `feral colonist@mp_common/sdm_feral` (75),
       `brutus@mp_common/sdm_bf` (75: the deathmatch Brutus, as Brute Force's and the Feral Hunting
@@ -396,12 +400,16 @@
       (CSKILL_TRACKING 12, cost 10, recovery 1.1, max-stamina 100, the stamina update on, no
       sounds: the deathmatch McTavish's h_1e04e3d4 block; the product owner's request of
       2026-12-18), the rest of e06's type kept, in the archive `reloaded` and the pack's library
-      (`reloaded/feral_outcast_pack`; not a class, and left out of the NPC menu's type list).
+      (`reloaded/feral_outcast_pack`; not a class; listed in the NPC menu's type list under its
+      squad since #832, which also gives it a deathmatch type, `mp_feral_meancast`, with the Confed
+      LZR-50, the product owner's choice).
       `Game::add_classes` adds it beside the classes (`TunedType::apply`), so e06's type and the
       campaign's other Feral Meancasts keep their own values. The Seer Zealots' two campaign Seers
       are tuned copies too (2026-12-19): **`lesser priest@seer_zealots`** (`LESSER_PRIEST_ZEALOT_TYPE`,
-      from m02_a's `lesser priest@m02_a` h_e95d12ff, 47 hp) and **`seer slave@seer_zealots`**
-      (`SEER_SLAVE_ZEALOT_TYPE`, from m02_a's `seer slave@m02_a` h_ec929d4c, 23 hp), both in
+      from m02_a's `lesser priest@m02_a` h_e95d12ff, 47 hp there: **70 hp**) and **`seer slave@seer_zealots`**
+      (`SEER_SLAVE_ZEALOT_TYPE`, from m02_a's `seer slave@m02_a` h_ec929d4c, 23 hp there: **50 hp**; the
+      70 and 50 are the product owner's choice of 2026-12-19, set against sdm_seers' Shadoon 95, Seer
+      Priest 85, Seer Follower 75 and Fire Hound 45, inside the deathmatch band 45 - 95), both in
       `reloaded/seer_zealots`, each with **the Seers' Phase skill** (`PHASE_SEER`: CSKILL_PHASE 10,
       the deathmatch Seer Priest's h_1a552c2a block, 16 / 1.07, max-stamina 100, no sounds;
       Reloaded's own choice of block, the same for both, though the Seer Slave's body ms_follower
@@ -412,7 +420,9 @@
       57 - 68, picture rows 8 - 24 and 8 - 28) enlarged into the 24 x 24 box (`picture_face`,
       `fit_face_in`), `TunedType::face` giving them at load. The rest of each base type is kept
       (model, motion set `ms_priest` / `ms_follower` whose teleport clips the Phase uses, the
-      Psionic Blast, the vulnerabilities, the hit points, `skull none`). The Hunter Lodge's, the
+      Psionic Blast, the vulnerabilities); their member types take their seats' skulls (the right's
+      Flint's, the left's Hawk's, #832), and each has a deathmatch type too (`mp_lesser_priest`,
+      `mp_seer_slave`, Select Character's 33 and 34, #832). The Hunter Lodge's, the
       Shrike Assault Team's and the Seer Zealots' other members are the data's sdm_shrike and
       sdm_seers types: `hunter lord@mp_common/sdm_shrike` (80 hp), `shrike hound@mp_common/sdm_shrike`
       (45), `shrike heavy@mp_common/sdm_shrike` (55), `shrike soldier@mp_common/sdm_shrike` (50),
@@ -422,8 +432,8 @@
       have: e06's, e10's and m01_a/b's h_058ec9f0); Reloaded's own derives its portrait from the
       select picture `feral_meancast.tga` (`demo_face_feral_meancast.tga`, above), which
       `Game::feral_meancast_portraits` gives it at load (its tuned copy too), so its place on the
-      radar shows the face instead of a "?" (play_hud.rs `Face::Unknown`), and its skull stays
-      none (a dead one's place stays blank); the other members' types have their own portraits
+      radar shows the face instead of a "?" (play_hud.rs `Face::Unknown`); its member type takes its
+      seat's skull, Brutus's (#832; before, a dead one's place went blank); the other members' types have their own portraits
       (Feral Outcast h_16790c63, Outcast Shaman h_e62ae8d0, Feral Colonist h_fda07cb5, Brutus
       h_fdfb4331). The request's
       "Subversive", "Terrorist" and "Red Hand" are the deathmatch classes (`mp_subversive_marine`,
@@ -456,8 +466,12 @@
       "The map files"), restored on load (`Hook::SquadGuns`). In the NPC menu's list (N in play, and
       the map editor's NPC tool) the nine are listed after V-Squad, each member spawned with the
       squad's guns (`Preset::guns_in`, `npc_tool`'s `Spawn::loadout`; the editor's copies hold
-      them); `BF_TOOLS_LOG` lists each member with its guns in brackets ("3 McTavish h_fac6fa93
-      [Rail RVR]") and each spawn ("guns [Feral Cutter, Bower 20]").
+      them); `BF_TOOLS_LOG` lists each member with its guns in brackets and each spawn ("guns
+      [Feral Cutter, Bower 20]"). Since #832 the types part of the list has a group for each of
+      Reloaded's squads, "reloaded/<library>", its four member types as the squad has them, each with
+      its seat and guns ("Feral Meancast (reloaded/feral_outcast_pack, bottom, 75 hp) [Sweeper V]"),
+      and "reloaded/dm" with Reloaded's own fifteen deathmatch characters: one placed from there is the
+      squad's member, its loadout its type's own guns (play_testtools.rs `npc_list`).
     * **Their pictures and a match** (#795): every squad's row in the map editor's squad and NPC
       lists shows the squad's 128 x 128 picture (play_testsquad.rs `SquadPictures`: a `<squad image>`,
       the campaign squad Brute Force's, or Reloaded's own group picture of its members' select
@@ -481,10 +495,12 @@
       [MK-ASLT], Subversive [Jax-iR]") and a loadout gun the map's data lacks as loaded ("squads:
       loadout gun h_08ae4782 loaded from m02_a", the A10 Bioreactive on sdm_e34; `GUN_ARCHIVES`).
       A loadout with a gun that still can't be held (`gun_choice::gun_usable`: not in the data, or
-      its model doesn't load) is dropped whole for the type's own guns, with a line on stderr naming
-      the gun and why ("squads: Red Hand of red_hand: loadout dropped for its type's own guns, as its
-      gun ... can't be held: ...", as `load_match_squads`' failures are), whatever the logs; none is
-      with the shipped data.
+      its model doesn't load) is dropped whole for the guns of the type the member falls back on
+      (`SquadMember::fallback`: its class's deathmatch type, the data's type, a tuned member's
+      deathmatch type), the member keeping its own type and so its seat's slot and skull (play_bots.rs
+      `own_team`, #832's review), with a line on stderr naming the gun and why ("squads: Red Hand of
+      red_hand: loadout dropped for Red Hand's guns, its seat kept, as its gun ... can't be held:
+      ...", as `load_match_squads`' failures are), whatever the logs; none is with the shipped data.
       The Feral Meancast played takes the dm Feral Colonist's camera ([camera.md](../camera.md)).
 
     **Choosing one** (Enter or a click on its

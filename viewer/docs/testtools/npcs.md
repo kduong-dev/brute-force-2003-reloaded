@@ -182,18 +182,19 @@
     Militia, the Supermutants, the ferals, the Seers and the Shadoon, the Hunter Lord, the Fire
     Hounds, e34's, e40's and m14's Shrikes and the campaign's other copies of the marines,
     mutants and Brutus. The menu names each by the archive it came from (`Red Hand (e05, 31
-    hp)`), as `name@archive` does. Sixteen **deathmatch class types** (#394 and the V-Squad) follow them as types of their
-    own, a campaign type with the squad deathmatch types' rule applied (the V-Squad's Confed Marine from the
-    Ferguson Platoon's sdm_ferg type), listed by the place
-    "reloaded/terrorist_cell", "reloaded/mutant_horde", "reloaded/kingman_posse" or "reloaded/v_squad" (`Edward Kingman
-    (reloaded/terrorist_cell, 95 hp)` beside `Edward Kingman (m03_c, 311 hp)`) and taken by their keys:
-    the twelve classes (`mp_edward_kingman`, `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`,
-    `mp_supermutant`, `mp_mutant_molotov`, `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_vsquad_marine`,
-    `mp_sgt_gonzales`, `mp_corporal_stout`, `mp_private_cogburn`) and the Kingman
-    Posse's four seats, the same characters seated by its picture (`mp_edward_kingman@kingman_posse`,
-    `mp_supermutant@kingman_posse`, `mp_mutant_ugly@kingman_posse`, `mp_subversive_marine@kingman_posse`:
-    their slot, skull and footsteps are the Posse's seat's): [character-types.md](../character-types.md)
-    "Deathmatch classes (#394)". A squad type is that squad slot's character; any other is slot
+    hp)`), as `name@archive` does. **Reloaded's own 67 types** (#394, the V-Squad, #832) follow them as
+    types of their own (a class is a campaign type with the squad deathmatch types' rule applied, the
+    V-Squad's Confed Marine from the Ferguson Platoon's sdm_ferg type), listed by their place with each
+    one's guns, and a member type's seat after the place (`Edward Kingman (reloaded/dm, 95 hp) [Kman
+    Auto, Kman Auto]` beside `Edward Kingman (m03_c, 311 hp)`), and taken by their keys: the fifteen
+    deathmatch characters of "reloaded/dm", the twelve classes (`mp_edward_kingman`,
+    `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`, `mp_supermutant`, `mp_mutant_molotov`,
+    `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_vsquad_marine`, `mp_sgt_gonzales`, `mp_corporal_stout`,
+    `mp_private_cogburn`) and `mp_feral_meancast`, `mp_lesser_priest` and `mp_seer_slave`; and each of
+    Reloaded's thirteen squads' four member types of "reloaded/<library>", the seat's slot, skull and
+    footsteps and the squad's guns for it (`mp_edward_kingman@terrorist_cell`,
+    `mp_supermutant@kingman_posse`, `militia@ferguson_militias:3`, `feral meancast@feral_outcast_pack`):
+    [character-types.md](../character-types.md) "Deathmatch classes (#394)" and "Reloaded's own types". A squad type is that squad slot's character; any other is slot
     `OTHER`, with its own model, clips, face, HP, weapons, flesh and blood decals, and it takes
     damage by its type's factors, hit parts and damage-multiplier (play_damage.rs). It runs its
     type's own behaviour (#129, [enemies.md](../enemies.md)): the MOTION table's clips and the

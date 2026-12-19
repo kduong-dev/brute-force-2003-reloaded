@@ -193,7 +193,12 @@ tools' panels at the right are as before: the screen is edit mode's.
   the four deathmatch classes' and Reloaded's own nine presets of 2026-12-18 and 2026-12-19, whose
   members spawn with the guns their squad lists where it has a loadout: [testtools/the-squad.md](testtools/the-squad.md)): its members together, the one in Tex's place at the click and
   the other three at their places in formation round it (`place_in_formation`), each a placed NPC
-  of its own (`Placements`). The squad's, sky's and music's rows act at the click (the slot filled,
+  of its own (`Placements`). Since #832 the types part lists Reloaded's own under "reloaded/dm" (its
+  fifteen deathmatch characters) and under "reloaded/<squad>" for each of its thirteen squads (the
+  four member types, each with its seat and guns: "Feral Meancast (reloaded/feral_outcast_pack,
+  bottom, 75 hp) [Sweeper V]"), so one member is placed alone as its squad has it, its loadout its
+  type's own guns, and a map saved with it keeps it by its type ([character-types.md](character-types.md)
+  "Reloaded's own types"). The squad's, sky's and music's rows act at the click (the slot filled,
   the sky shown, the music played; the sky tool's fog view's, #699, the fog set); the level's row is
   picked and its button loads it. With those four open a click in the world does nothing.
 * **The search** (`/` or a click on the box): the rows every typed word is in stay, by name,
@@ -2924,7 +2929,11 @@ folder.
      pieces', the ground textures' and the liquids', read on threads) and the sky and the music it asked for
      are taken by their hooks and up (their own messages had come after "Loaded" and replaced it three frames
      on: #188's review), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map "unknown
-     things": 11 problems (on the console)` and a console line each (the first 50, then how many more). A
+     things": 11 problems (on the console)` and a console line each (the first 50, then how many more); a
+     release build, which has no console, names its log there instead, `(in logs\latest.log beside
+     bf_play.exe)` (play_editor_maps.rs `loaded_line`, play_release.rs `said_where`: #833's review), cut
+     with "..." where the bar's right part is too narrow for it (`status_room`, `fit`: 499 px at 1280 wide,
+     short of the exe's name, `beside BruteFor...` with the release zip's; whole from about 1600 wide). A
      load gives up waiting after 60 s of the map's clock and reports what wasn't made.
 
   The loaded map's name is the level tool's "now:" line's, and Ctrl+S saves it back under it. A capture's

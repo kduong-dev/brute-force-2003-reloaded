@@ -303,12 +303,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       (FUN_000f1fb0 lists every `<character>`): **Tex, Flint, Brutus, Hawk, Confed Marine, Militia,
       Gunthar Ghent, McTavish, Feral Colonist, Feral Shaman, Feral Outcast, Outcast Shaman, Seer
       Follower, Seer Priest, Shadoon, Fire Hound, Shrike Hound, Shrike Soldier, Shrike Heavy, Hunter
-      Lord**, then Reloaded's twelve classes (`character_class::CLASSES`): **Edward Kingman,
-      Subversive, Red Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant,
-      Confed Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn** (without the game-options
-      data, Reloaded's four and then the classes), each with its portrait
-      (`h_1b561f3f`; the classes' their select pictures of splash_screen, the Red Hand's Reloaded's
-      own) over the team's flag, anyone's (the other sixteen and the classes are selectable; their
+      Lord**, then Reloaded's own fifteen deathmatch characters (own_types.rs `DEATHMATCH`, #832):
+      the twelve classes (`character_class::CLASSES`), **Edward Kingman, Subversive, Red Hand,
+      Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant, Confed Marine, Sgt.
+      Gonzales, Corporal Stout, Private Cogburn**, then **Feral Meancast, Lesser Priest, Seer
+      Slave** (without the game-options data, Reloaded's four and then its own), each with its
+      portrait (`h_1b561f3f`; Reloaded's own their select pictures of splash_screen, the three after
+      the classes the cut roster's `feral_meancast.tga`, `lesserpriest.tga` and `slave.tga`, the Red
+      Hand's Reloaded's own) over the team's flag, anyone's (the other sixteen and Reloaded's own are selectable; their
       padlocks are #740's, not drawn yet; the class "Confed Marine" is the V-Squad's, a second
       entry of that name beside the game-options one); squad
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
@@ -383,19 +385,36 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     skills that are built run through `own_type_skill` (the four slots' own, the Orbital Beam, the
     Air Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, and Wrath);
     the Seers' skill-set 10 and the Shrikes'/hounds' set 0 have no special skill yet. From value 20
-    on the spinner is Reloaded's classes (`CLASS_CHOICE_FIRST + k` for `CLASSES[k]`, 20-31), which
-    `deathmatch_character` resolves to the class's own type key (`Class::type_key`):
-    `load_match_squads` loads the class's base archive (a class's base is a campaign type; the
-    V-Squad's Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types
-    load as the Ferguson Platoon's do) and runs `Game::add_classes`, so the class type is made and
-    any gun of its the map lacks comes from `GUN_ARCHIVES`; `seat_deathmatch_type` plays it as the
-    player's own type at the class slot's HUD place, with the class's hit points, guns, skill
-    (Berserker, the Orbital Beam, the Cloak, the Supermutant's Ground Pound, the Molotov Mutant's
-    Self-Destruct, Corpse Eater for the Ugly and Filthy Mutants, the V-Squad's Orbital Beam), camera
-    and portrait. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
-    and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N classes made)` and,
-    for a picked class, `character type h_<key>: <name> (model)` beside the game characters'
-    `squad type` lines. A squad deathmatch's member is the squad slot the player controls
+    on the spinner is Reloaded's own (`CLASS_CHOICE_FIRST + k` for own_types.rs `DEATHMATCH[k]`,
+    20-34: the classes 20-31, the Feral Meancast 32, the Lesser Priest 33, the Seer Slave 34; #832),
+    which `deathmatch_character` resolves to its type key in "reloaded/dm" (`DmCharacter::type_key`:
+    a class's own, `Class::type_key`; `mp_feral_meancast`, `mp_lesser_priest`, `mp_seer_slave`):
+    `load_match_squads` loads its base's archive (a class's base is a campaign type; the V-Squad's
+    Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types load as the
+    Ferguson Platoon's do; the Feral Meancast's e06, the two Seers' m02_a) and runs
+    `Game::add_classes`, so the type is made and any gun of its the map lacks comes from
+    `GUN_ARCHIVES`; for the tuned three, whose bases carry the campaign enemies' camera, it loads
+    the `dm` types of their bodies too, which give them a player's camera (`load_camera_donors`:
+    the dm Feral Colonist's, Seer Priest's and Seer Follower's, character-types.md "Reloaded's own
+    types"). `seat_deathmatch_type` plays it as the player's own type at its HUD place (a class's
+    slot; the Feral Meancast's 3, the Lesser Priest's 2, the Seer Slave's 4), with its hit points,
+    guns, skill (Berserker, the Orbital Beam, the Cloak, the Supermutant's Ground Pound, the
+    Molotov Mutant's Self-Destruct, Corpse Eater for the Ugly and Filthy Mutants, the V-Squad's
+    Orbital Beam; the Feral Meancast's Tracking, the Seers' Phase), camera and portrait. The Feral
+    Meancast carries the Confed LZR-50 (the product owner's choice; the Feral Outcast Pack's keeps
+    its Sweeper V), the Lesser Priest and the Seer Slave their own Psionic Blasts, with the Seer
+    Zealots' 70 and 50 hit points. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
+    and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N of Reloaded's own
+    types made)` (`Game::add_classes`: each of own_types.rs `own_types` whose base loaded; "squads: 0
+    libraries (), 0 types, 1 archives (6 of Reloaded's own types made)" for the Feral Meancast on
+    mp1, the one archive its base's, e06) and, for a picked character of Reloaded's own (a class or one of the three
+    tuned ones), `character type h_<key>: <name> (model)` beside the game characters' `squad type`
+    lines. For a tuned one it also names each `dm` type loaded to give it a camera,
+    `camera donor h_<key>: <name> of mp_common's dm (load_camera_donors)`: the Feral Colonist
+    h_086bd9cc, the Feral Shaman h_f9170e8a, the Feral Outcast h_e3a313c1 and the Outcast Shaman
+    h_e973af9e for the Feral Meancast (the four of its body: its motion set, `camera_donor`), the Seer Priest h_1a552c2a for the
+    Lesser Priest, the Seer Follower h_ec4569c4 for the Seer Slave; a class has its own camera and
+    no such line. A squad deathmatch's member is the squad slot the player controls
     (`Rules::character`; `BF_CHARACTER` still wins) and the other three their squadmates: the four
     take the squad's types on the map (play_bots.rs
     `team_squad`: the type each member's game-options character names in the squad's library,
@@ -1419,8 +1438,9 @@ downloads the new release themselves.
   read them) with no setup up. So as Reloaded starts, just after its boot screen, or later in the run
   when the player turns it on. Once a run. **Nothing is asked while the first-run setup is up** (the
   product owner's of 2026-12-19): its last page's tick box, Check for new releases when Reloaded starts,
-  sets the setting as the setup finishes ([setup.md](setup.md) "The pages", 6), and the check follows it
-  then; the log says once that it waits. **On a thread of its own that nothing waits for**: the title
+  sets the setting at each press (#834: before, as the setup finished; [setup.md](setup.md) "The pages",
+  6), and the check follows the setting once the setup is done; the log says once that it waits (and,
+  when the box is cleared, at once that it is off). **On a thread of its own that nothing waits for**: the title
   comes in at once, with or without a network, and quitting doesn't wait for it. Turning the setting
   off takes the title's line away.
 * **Never in a run that leaves the player's folders alone** (`play_settings.rs` `private_run`: a test run,
@@ -2475,6 +2495,24 @@ frames):
   type keys), `a_deathmatch_character_takes_its_own_type_and_hud_place`;
   `cargo test --bin bf_play -- menu::multiplayer::tests:: ...`: 29 passed. `cargo build --bins`:
   0 warnings.
+* **The Feral Meancast, the Lesser Priest and the Seer Slave in Select Character** (#832, 2026-12-19,
+  the product owner's choice: Reloaded's own tuned characters after the twelve classes; the walk
+  above with k = 32 - 34 on mp1, `BF_TEST_GOTO=-15,-24,-15,-24 BF_TEST_SKILL=1.0 BF_TEST_FIRE=1
+  BF_COMBAT_LOG=1 BF_CAMERA_LOG=1 BF_SKILL_LOG=1`, 90 frames): the spinner goes on from Private
+  Cogburn to "Feral Meancast" with feral_meancast.tga, "Lesser Priest" with lesserpriest.tga and
+  "Seer Slave" with slave.tga (the k = 34 walk's menu frames 160, 163 and 166). Each run saves its
+  90 match frames with no WARN or ERROR; the logs have `character type h_117c2935: Feral Meancast
+  (model)` (h_f32ff55a Lesser Priest, h_e1248570 Seer Slave), the weapons line (Confed LZR-50;
+  Psionic Blast; Psionic Blast) and the camera of a dm type of the same body ("camera donor
+  h_086bd9cc: Feral Colonist of mp_common's dm (load_camera_donors)", then the offset-walk [3.4, 7,
+  0]; the Lesser Priest's [3.5, 3, 0] from the dm Seer Priest h_1a552c2a, the Seer Slave's [4, 8, 0]
+  from the dm Seer Follower h_ec4569c4). The match frames: each in third person on mp1 with its own
+  gun on the HUD; the Feral Meancast's Tracking on at 1.07 s and its Confed LZR-50 counting 99, 95,
+  88 Regen (frames 5, 30, 60); the two Seers' Phase at 1.07 s (fading out, then at start point 14)
+  and their Psionic Blasts on the wall (frames 50 - 89).
+  `the_character_spinner_has_the_games_characters` pins the 35 entries: values 32 - 34 with the
+  pictures h_10b1e538, h_e1555c19 and h_e848500e and the types `mp_feral_meancast`,
+  `mp_lesser_priest` and `mp_seer_slave`, with the data and without.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside

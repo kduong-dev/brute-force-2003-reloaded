@@ -211,7 +211,8 @@ product owner's narrowing of #764):
   to 240 a second, isn't taken for a movie (left out, as a file that isn't Bink is), and the sums made of
   the headers can't overflow. A name is matched to `.bik` by its bytes, so one with a letter beyond ASCII
   (`naïves`) is just a name. A panic on the import's thread would still end the import, with "The import
-  stopped on an error" (play_import.rs `PANICKED`), so the screen's Esc and its wait never hang.
+  stopped on an error" (play_import.rs `panicked`, which says where the panic's own words are: the
+  console, or a release build's log file, #833), so the screen's Esc and its wait never hang.
 * **Again:** a whole folder is kept, so importing again converts only what is missing (and copies none
   of the files it has): a conversion that was stopped goes on with the movie it was on. The movies are
   planned before ffmpeg is looked for, so an import whose movies are all there needs no ffmpeg and says
@@ -470,7 +471,8 @@ on the console.
 * The one exception to both: an image named first (on the command line or dropped on the exe) that is
   refused while the game's files are found. Reloaded then starts with those files (`Screen::Start`), with
   no exit 1, so such a run needs its own bound.
-* The setup's own hooks (`BF_TEST_SETUP`, `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`) are in
+* The setup's own hooks (`BF_TEST_SETUP`, `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`,
+  `BF_TEST_SETUP_FAIL`, whose `copy` and `convert` make the import's thread panic) are in
   [setup.md](setup.md), "Test hooks".
 
 The images here (`D:\Emulators\Xbox\ISO\`) are opened read-only; a test's imported copy (1.2 GB, 2.7
@@ -618,8 +620,9 @@ a temporary folder isn't counted).
 **Not checked (#764):** an ffmpeg without `subfile` (the copy-out path; both builds here have it), one
 too old (refused by its filters' options, `has_option`'s unit test; none is here), a movie that
 fails part way (its words in a unit test), "not enough room" on a real drive, Esc during the conversion
-(no input in an agent's run; it is the window's close's stop), a panic on the import's thread (none is
-left to make one: the guard is read, not run), a drop by hand after `winget install` (nothing was
+(no input in an agent's run; it is the window's close's stop), a panic on the import's thread (none was
+left to make one: the guard was read, not run; #833's `BF_TEST_SETUP_FAIL=copy` and `convert` make one
+since, setup.md "How it was checked"), a drop by hand after `winget install` (nothing was
 installed on this PC: winget's id was checked with `winget show`, and its Links folder with a scratch
 `LOCALAPPDATA`, above), an ffmpeg found through the user's Path in the registry (the PC's Path wasn't
 changed for a test: the read is the unit test's), a second drop on the screen's wait (no hook drops

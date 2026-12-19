@@ -31,8 +31,10 @@
 //!    no). Those move with control as the rest of the inventory does (play.rs `squad_control`).
 //!  - **Where no placement starts the squad** (the test map's floor, the deathmatch maps) the
 //!    demo keeps its own stock: the test map a full stack of every grenade type, the deathmatch
-//!    maps START_GRENADES Frags (their sdm types' loadout is #144's), and the reserve full stacks
-//!    of every ammo-type (play_ammo.rs).
+//!    maps START_GRENADES Frags (their sdm types' loadout is #144's) and the controlled
+//!    character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the game's 20
+//!    and Reloaded's 15, none on a squad deathmatch type), and the reserve full stacks of every
+//!    ammo-type (play_ammo.rs).
 //!  - **What the items do.** The grenades and the Medkits as before (play_grenade.rs,
 //!    play_pickups.rs: the 60-point (5, 2) one too, an `Other` that heals). The OrgSen's use is
 //!    play_vision.rs's (#21: put on with its clip, taken off at the next press); the Hat's is
@@ -182,6 +184,19 @@ pub fn pool<'a>(members: impl IntoIterator<Item = &'a [(u32, i64)]>, info: impl 
     squad
 }
 
+/// The Medkit a character's type brings to a deathmatch start (#832): the Medkit (5, 0) stack its
+/// `<inventory>` items make by the store's rule (`pool`: an unknown name skipped, the stack-limit
+/// held), as (item type, count); None without one. Each of the game's 20 deathmatch types carries
+/// one h_192d5337 beside its ammo and each of Reloaded's own deathmatch types one too; no squad
+/// deathmatch type and no member type of Reloaded's squads carries one (own_types.rs `DM_MEDKIT`:
+/// the objecttypes-dm.xml lines). The game's deathmatch characters start with it (todo/206-phase
+/// take01 at 1.0 s: both players' item boxes on mp1 read "Medkit"), and a deathmatch start gives it
+/// to all 35 deathmatch types, the game's twenty included, as their inventories give it (the product
+/// owner's decision of 2026-12-19).
+pub fn type_medkits(items: &[(u32, i64)], info: impl Fn(u32) -> Option<ItemInfo>) -> Option<(u32, i64)> {
+    pool([items], info).into_iter().find(|s| (s.group, s.index) == (IG_HEAL, MEDKIT_INDEX)).map(|s| (s.kind, s.count))
+}
+
 /// The squad's store at the level's start (`pool` over the level's squad spawns, play_triggers.rs
 /// `SquadSpawns`: each spawn-trigger's template, and each member placed in the world), built as the
 /// map starts; `stock` and play_ammo.rs hand it out. On a later zone of a mission (`restored`) it
@@ -192,7 +207,7 @@ pub struct StartStore {
     pub stacks: Vec<Stack>,
     /// the level starts its squad from placements, whose inventories are the start (every
     /// campaign zone); false on a map without (the test map's floor, the deathmatch maps), where
-    /// the demo stocks its own
+    /// Reloaded stocks its own (`stock`: on a deathmatch map with the character's type's Medkit)
     pub placed: bool,
     /// the store came from the save game (`Campaign::carried`): a later zone of a mission, whose
     /// saved stacks replace the restored members' placements (and which uses its carried ammo
@@ -357,7 +372,9 @@ pub fn carried_stacks(p: &Player, game: &Game, reserve: &super::ammo::Reserve, k
 /// respawn, play.rs `spawn_unit`, which empties them: a respawn starts with the start's), and once
 /// per squad its Medkits and other items (`Player::stocked`: a respawn keeps the Medkits taken). From the store where placements start the squad (`StartStore`); on the test
 /// map a full stack (stack-limit) of every grenade type; on a map without placements
-/// START_GRENADES Frags (or of its first type without the Frag). The first time, the item box's
+/// START_GRENADES Frags (or of its first type without the Frag) and the controlled character's
+/// type's Medkit (#832, `type_medkits`: a deathmatch type's one; a match's next round stocks it
+/// again, play_match.rs `next_round`). The first time, the item box's
 /// selection: the first listable stack in the store's order (the front's starts at none and
 /// FUN_0014db60 steps it to the first: #196 AC-04), its NEW flag cleared and every other stack's
 /// set (play_itembox.rs `ItemBox::start`, AC-22).
@@ -406,6 +423,18 @@ pub fn stock(mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, test: O
                     if let Some(c) = Carried::of(&game.0, s.kind, s.count) {
                         p.others.push(c);
                     }
+                }
+            }
+        }
+        // (#832) a map without placements outside the test map (the deathmatch maps), whose store holds
+        // nothing: the controlled character's type's Medkit, as a deathmatch character starts with its
+        // type's (`type_medkits`); the rest of the type's inventory stays out, the stock being Reloaded's own
+        if test.is_none() && !store.placed && !store.restored {
+            if let Some((kind, n)) = game.0.character_type(p.kind).and_then(|t| type_medkits(&t.items, |k| item_info(&game.0, k))) {
+                (p.medkits, p.medkit_kind) = (n, kind);
+                if log {
+                    println!("inventory: {}'s type carries {n} {} (h_{kind:08x}): its store's at a deathmatch start (#832)", unit_name(p),
+                             item_info(&game.0, kind).map_or(String::new(), |i| i.label));
                 }
             }
         }
@@ -636,6 +665,17 @@ mod tests {
         let store = pool([&brutus[..], &flint[..], &tex[..]], info);
         let got: Vec<(i64, i64, i64)> = store.iter().map(|s| (s.group, s.index, s.count)).collect();
         assert_eq!(got, vec![(1, 1, 40), (1, 3, 200), (2, 0, 10), (5, 0, 6), (6, 0, 1)]);
+    }
+
+    /// #832: what a type brings to a deathmatch start is its Medkit (5, 0) stack: a dm type's one
+    /// beside its ammo (mp_tex's 160 and 1, objecttypes-dm.xml lines 43 - 44), nothing from ammo alone
+    /// (a squad deathmatch type's) or no items, the stack-limit held.
+    #[test]
+    fn a_deathmatch_type_brings_its_medkit() {
+        assert_eq!(type_medkits(&[(0xEF0C_4C1E, 160), (0x192D_5337, 1)], info), Some((0x192D_5337, 1)));
+        assert_eq!(type_medkits(&[(0xEF0C_4C1E, 200), (0x060F_95F7, 3)], info), None);
+        assert_eq!(type_medkits(&[], info), None);
+        assert_eq!(type_medkits(&[(0x192D_5337, 30)], info), Some((0x192D_5337, 25)));
     }
 
     /// A member's own store clamps first (FUN_0014dd50's adds): two entries of one type on one
