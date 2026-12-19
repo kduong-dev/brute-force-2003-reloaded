@@ -166,14 +166,15 @@ Every push to `main` and every pull request, from `viewer/` (where cargo finds t
   without the flags, so a warning in `viewer/build.rs` would pass. `Swatinem/rust-cache` keeps
   cargo's cache between runs, pinned to the commit v2 points to (`v2.9.3`) instead of a moving
   tag. The checkout sets `persist-credentials: false`;
-* `cargo clippy --bins --locked` with the same `--config` and `-- -W clippy::all`: **report-only at
+* `cargo clippy --bins --locked -- -W clippy::all`, without `-D warnings` (it would stop clippy at the
+  library's first lint, before it reached `bf_play`): **report-only at
   first** (`continue-on-error: true`): the lints show in the log (no problem matcher is
   registered, so they aren't annotations), and the step's failure doesn't fail the job until the
   code is cleaned up;
 * `cargo test --locked --lib --bin bf_play` with the same `--config`, one command for both test
   targets: the tests that need no game data. (Two commands in one `pwsh` step would hide the first
   one's failure: GitHub's wrapper ends with `exit $LASTEXITCODE`, the second command's code.) The
-  same flags as the build mean cargo compiles the crates once, not twice. A fresh clone has no game
+  same flags as the build mean the tests don't compile the crates again. A fresh clone has no game
   data, and the tests that need it skip themselves (the suite passes on a checkout without
   `Brute Force/` or `decompiled/`, as the workflow's own checkout is; `build.rs` leaves the exe
   without its icon there).
@@ -192,7 +193,7 @@ sets `persist-credentials: false`. The tag check and the notes come first, befor
    reach the scripts through `env:`, not inside the script text;
 2. **the release notes**: the version's section of `CHANGELOG.md`, from `## [X.Y.Z] - YYYY-MM-DD`
    up to the next `## [` heading or link reference, with the heading line itself left out (the
-   release title already names the version). The run fails when the version has no section
+   release title already names the version). The run fails when the version has no section, or an empty one
    (`The changelog`, below, says what a release's entry is). This and the tag check run before the
    build, so either fails in seconds;
 3. the toolchain, stable MSVC; then **cargo-about 0.9.3** (the version `package.ps1` requires),

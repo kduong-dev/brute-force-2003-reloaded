@@ -101,7 +101,9 @@ jobs:
       - name: Toolchain
         run: |
           rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustc -vV
 
       # cargo-about 0.9.3 (the version package.ps1 checks for), built from source on every release:
