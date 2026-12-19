@@ -995,8 +995,8 @@ fn seat_squad(game: &Game, player: &mut Player, squad: &mut Squad) {
 fn take_team(game: &Game, members: &play_bots::TeamSquad, player: &mut Player, squad: &mut Squad) {
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut().filter(|m| m.in_squad())) {
         let n = u.character;
-        if let Some(list) = members.guns.get(n).copied().flatten() {
-            u.enemy.weapons = Some(list.to_vec());
+        if let Some(list) = members.guns.get(n).and_then(Option::as_ref) {
+            u.enemy.weapons = Some(list.clone());
         }
         let to = members.places.and_then(|p| p.get(n).copied()).unwrap_or(n);
         match members.types.get(n).copied().flatten() {
@@ -1060,7 +1060,7 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     let team = rules.squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
     let enemy = rules.squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
     if std::env::var("BF_COMBAT_LOG").is_ok() {
-        for (n, members) in [("team 1", team), ("team 2", enemy)] {
+        for (n, members) in [("team 1", &team), ("team 2", &enemy)] {
             if let Some(m) = members {
                 let names: Vec<String> = m.types.iter().zip(&m.guns).map(|(k, guns)| {
                     let name = k.map_or_else(|| "its own type".into(), |k| game.type_label(k));

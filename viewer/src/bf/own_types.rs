@@ -7,9 +7,13 @@
 //! types of its own in its `sdm_*` library (`<character h_fa8c572a>`), one to each HUD slot and no
 //! type twice, so a character in both is two types (the dm McTavish h_1e04e3d4, sdm_ferg's
 //! h_fac6fa93). objecttypes-dm.xml against the five objecttypes-sdm_*.xml of mp_common, each pair
-//! by game-options: the twins agree in hit points, HUD slot and skull, motion set, camera and skill,
-//! and differ in the guns and ammo they carry (10 of the 20: the dm Militia's MK-ASLT, sdm_ferg's
-//! Saryl-45), their chatter library (dm_ or sdm_, 19) and their AI block (all 20).
+//! by game-options: the twins agree in hit points, HUD slot and skull, motion set and camera, and in
+//! their skill but for two of sdm_shrike's stamina recoveries (h_f2a2beb9: the Hunter Lord's sdm
+//! h_0959b0fc 5 against the dm h_e49fda49's 4.3, the Shrike Soldier's sdm h_e08868ca 5.65 against
+//! the dm h_1afb57b7's 5). They differ in their guns (10 of the 20: the dm Militia's MK-ASLT,
+//! sdm_ferg's Saryl-45), their ammo items (15: all but the Seer Coven's four and the Shrike Hound),
+//! the Medkit (each dm type carries one, no sdm type any: `DM_MEDKIT`), their chatter library (dm_
+//! or sdm_, 19) and their AI block (all 20).
 //!
 //! **Reloaded's.** Its deathmatch characters (`DEATHMATCH`: the twelve classes, then the Feral
 //! Meancast, the Lesser Priest and the Seer Slave) are a type each in "reloaded/dm" (`DM_LIBRARY`),
@@ -18,7 +22,8 @@
 //! whatever a squad gives it. Each of its squads (character_class.rs
 //! `RELOADED_SQUADS`: the four squads of classes and the presets) has a member type of its own for
 //! each of its four seats in "reloaded/<library>" (`OwnType`, `own_types`), with the seat's slot
-//! (its place on the radar, its skull and its footsteps) and the guns the squad gives that seat,
+//! (its place on the radar, its skull and its footsteps: every member takes its seat's, the product
+//! owner's decision of 2026-12-19) and the guns the squad gives that seat,
 //! named `<who>@<library>`, or `<who>@<library>:<slot>` for a character the squad seats more than
 //! once (`member_type_name`). The Supermutant at the right of both the Mutant Horde and the Kingman
 //! Posse is so two member types, `mp_supermutant@mutant_horde` and `mp_supermutant@kingman_posse`,
@@ -85,6 +90,26 @@ pub const CONFED_LZR_50: u32 = 0xE572_1941;
 /// Meancast keeps the Sweeper V its preset gives it (character_class.rs `FERAL_OUTCAST_PACK`).
 pub const FERAL_MEANCAST_DM_GUN: u32 = CONFED_LZR_50;
 
+/// The Medkit each deathmatch type carries (`DM_MEDKITS` of it): h_192d5337, the 80-point Medkit,
+/// the store's (5, 0) stack (play_inventory.rs `MEDKIT_INDEX`; its record in mp_common's
+/// objecttypes-dm.xml line 1875: function-type 5 IFSET_GENERIC_HEALING, group-type 5, h_e5f51266 0,
+/// h_0a811e94 80, stack-limit 25; mp1 - mp4 and mp6 - mp8 define it the same). Each of the game's
+/// 20 deathmatch types has `<item count="1" name="h_192d5337"/>` in its `<inventory>`, beside its
+/// ammo (objecttypes-dm.xml line 44 mp_tex, 105 mp_flint, 164 mp_brutus, 225 mp_hawk, 286 the Confed
+/// Marine h_048b8580, 468 McTavish h_1e04e3d4, 769 the Seer Follower h_ec4569c4, 831 the Seer Priest
+/// h_1a552c2a ... 1202 the Hunter Lord h_e49fda49), and the game's deathmatch characters start with
+/// it (todo/206-phase take01 at 1.0 s: both players' item boxes on mp1 read "Medkit"); no squad
+/// deathmatch type carries one (no h_192d5337 in objecttypes-sdm_*.xml). So each of Reloaded's own
+/// deathmatch types carries one and its squads' member types none (`OwnType::make`), and a
+/// deathmatch start puts the character's in its store (play_inventory.rs `type_medkits`), the game's
+/// twenty's from their own lines as Reloaded's fifteen's: all 35 (the product owner's decisions of
+/// 2026-12-19).
+pub const DM_MEDKIT: u32 = 0x192D_5337;
+
+/// How many of `DM_MEDKIT` a deathmatch type carries: the count on each of the game's 20 dm types'
+/// lines (objecttypes-dm.xml, `<item count="1" ...>`).
+pub const DM_MEDKITS: i64 = 1;
+
 /// A deathmatch character of Reloaded's own that isn't a class: a tuning of a type of the data
 /// (`TunedType`: its base, hit points, skill, name and picture), its type under a key of its own in
 /// "reloaded/dm", with a HUD slot and guns of its own. The game's deathmatch types carry guns of
@@ -113,7 +138,9 @@ pub struct TunedDm {
 /// `feral_meancast.tga` picture). It takes the Feral Outcast Pack's tuning, so it plays as the
 /// pack's does (e06's `feral meancast@e06` with 75 hp and McTavish's Tracking skill:
 /// `FERAL_MEANCAST_PACK_TYPE`), at the slot the pack seats it in, 3 (Brutus's place at the bottom,
-/// his skull and footsteps; a guess: the one squad that seats it gives no other), with its own gun
+/// his skull and footsteps; a guess taken from the pack's seating, itself Reloaded's own: the one
+/// squad that seats it gives no other, and e06's type h_19d569c9 has slot 0 and no skull,
+/// objecttypes-e06.xml line 14), with its own gun
 /// (`FERAL_MEANCAST_DM_GUN`, the Confed LZR-50) and no ammo item: the LZR-50's clip recharges by
 /// itself (ammo-type 11 has no item), so the classes' rule for ammo (half the item's stack,
 /// character_class.rs `AMMO_11MM`) has nothing to count.
@@ -133,8 +160,10 @@ pub const FERAL_MEANCAST_DM: TunedDm = TunedDm {
 /// `lesserpriest.tga` picture). It takes the Seer Zealots' tuning, so it plays as the squad's does
 /// (m02_a's type with the Seers' Phase, Reloaded's own portrait and the product owner's 70 hp:
 /// character_class.rs `LESSER_PRIEST_ZEALOT_TYPE`), at the slot the squad seats it in, 2 (Flint's
-/// place at the right, his skull and footsteps; the data's type has slot 0 and no skull,
-/// objecttypes-m02_a.xml line 137), with its type's own gun, as the squad gives it none: the
+/// place at the right, his skull and footsteps; a guess taken from the Seer Zealots' seating,
+/// itself Reloaded's own, as the Feral Meancast's is from its pack's: the one squad that seats it
+/// gives no other, and the data's type has slot 0 and no skull, objecttypes-m02_a.xml line 137),
+/// with its type's own gun, as the squad gives it none: the
 /// Psionic Blast h_0e450a2e (weapon-type 7, stringtable name h_f7e5426c, objecttypes-m02_a.xml
 /// line 6128), and no ammo item: its ammo-count is -1, an infinite clip, as every weapon-type 7's
 /// (play.rs's firing, FUN_0022fe00), and no ammo box of the data is ammo-type 15 (the
@@ -152,7 +181,8 @@ pub const LESSER_PRIEST_DM: TunedDm = TunedDm {
 /// the data has only m02_a's campaign type h_ec929d4c and the cut `slave.tga` picture). It takes the
 /// Seer Zealots' tuning (character_class.rs `SEER_SLAVE_ZEALOT_TYPE`: the Phase, Reloaded's own
 /// portrait, the product owner's 50 hp), at the slot the squad seats it in, 4 (Hawk's place at the
-/// left; the data's type has slot 0 and no skull, objecttypes-m02_a.xml line 201), with its type's
+/// left, his skull and footsteps; a guess taken from the Seer Zealots' seating, as the Lesser
+/// Priest's: the data's type has slot 0 and no skull, objecttypes-m02_a.xml line 201), with its type's
 /// own gun: its Psionic Blast h_e885930e (weapon-type 7, stringtable name h_f7e5426c,
 /// objecttypes-m02_a.xml line 6208), with an infinite clip (ammo-count -1, ammo-type 14) and so no
 /// ammo item, as the Lesser Priest's.
@@ -313,8 +343,9 @@ impl Class {
 }
 
 impl Game {
-    /// The loaded type a `MemberKind` names (`SquadMember::fallback`: play_bots.rs `team_squad`), if
-    /// it is loaded, as `Game::member_type` finds a member's.
+    /// The loaded type a `MemberKind` names (`SquadMember::fallback`, whose guns a member whose
+    /// loadout can't be held carries: play_bots.rs `team_squad`), if it is loaded, as
+    /// `Game::member_type` finds a member's.
     pub fn kind_type(&self, kind: MemberKind) -> Option<u32> {
         match kind {
             MemberKind::Key(k) => self.character_types.contains_key(&k).then_some(k),
@@ -436,8 +467,9 @@ impl OwnType {
     /// (`TunedType::apply`), a type of the data as it is; each under its key in
     /// "reloaded/<library>" with its slot (`footstep_type`: its place round the radar and its
     /// footsteps) and the slot's skull (`SKULLS`), as each squad deathmatch type carries its slot's,
-    /// then the guns it carries in place of the base's (`guns`) and its ammo item (`ammo`). The rest
-    /// is the base's.
+    /// then the guns it carries in place of the base's (`guns`) and its ammo item (`ammo`), and the
+    /// Medkit as the game's types have it: one (`DM_MEDKIT`, `DM_MEDKITS`) to a deathmatch type,
+    /// none to a member type, whatever the base carries. The rest is the base's.
     pub fn make(&self, base: &CharacterType) -> CharacterType {
         let (library, slot) = (self.library(), self.slot());
         let mut t = match self.who() {
@@ -455,6 +487,10 @@ impl OwnType {
         }
         if let Some(ammo) = self.ammo().filter(|a| !t.items.iter().any(|&(i, _)| i == a.0)) {
             t.items.push(ammo);
+        }
+        t.items.retain(|&(i, _)| i != DM_MEDKIT);
+        if matches!(self.of, OwnOf::Dm(_)) {
+            t.items.push((DM_MEDKIT, DM_MEDKITS));
         }
         t
     }
@@ -651,8 +687,8 @@ mod tests {
     }
 
     /// The deathmatch Feral Meancast is the Feral Outcast Pack's tuning (75 hp, McTavish's Tracking)
-    /// in "reloaded/dm" at Brutus's place, with the product owner's Confed LZR-50 and no ammo item; the
-    /// pack's own keeps the Sweeper V.
+    /// in "reloaded/dm" at Brutus's place, with the product owner's Confed LZR-50, no ammo item and
+    /// a deathmatch type's one Medkit; the pack's own keeps the Sweeper V and carries no Medkit.
     #[test]
     fn the_deathmatch_feral_meancast_is_the_packs_tuning_with_the_confed_lzr_50() {
         let e06 = CharacterType { hitpoints: 37.0, items: vec![], ..base(0x19D5_69C9) };
@@ -661,20 +697,23 @@ mod tests {
         assert_eq!((dm.base(), dm.slot(), dm.guns(), dm.ammo()), ("feral meancast@e06", 3, Some(&[CONFED_LZR_50][..]), None));
         let t = dm.make(&e06);
         assert_eq!((t.key, t.archive.as_str(), t.place().as_str()), (0x117C_2935, "reloaded", "reloaded/dm"));
-        assert_eq!((t.hitpoints, t.footstep_type, t.skull, t.weapons.clone(), t.items.clone()), (75.0, 3, h("skull_brutus.tga"), vec![CONFED_LZR_50], vec![]));
+        assert_eq!((t.hitpoints, t.footstep_type, t.skull, t.weapons.clone(), t.items.clone()),
+                   (75.0, 3, h("skull_brutus.tga"), vec![CONFED_LZR_50], vec![(DM_MEDKIT, DM_MEDKITS)]));
         let s = t.skill.as_ref().expect("its skill");
         assert_eq!((s.skill_set, s.cost, s.recovery, s.stamina_update), (12, 10.0, 1.1, true));
         assert!(t.is_own() && t.is_tuned() && !t.is_class());
         assert_eq!(tuned_of(t.key).map(|k| k.key), Some(FERAL_MEANCAST_PACK_KEY));
         // the pack's: the same tuning at the same slot, with the Sweeper V
         let pack = own_type(h(FERAL_MEANCAST_PACK_KEY)).expect("the pack's").make(&e06);
-        assert_eq!((pack.place().as_str(), pack.hitpoints, pack.footstep_type, pack.weapons.clone()), ("reloaded/feral_outcast_pack", 75.0, 3, vec![SWEEPER_V]));
+        assert_eq!((pack.place().as_str(), pack.hitpoints, pack.footstep_type, pack.weapons.clone(), pack.items.clone()),
+                   ("reloaded/feral_outcast_pack", 75.0, 3, vec![SWEEPER_V], vec![]));
         assert_eq!((e06.hitpoints, e06.weapons.clone()), (37.0, vec![CONFED_LZR_50]), "the data's type untouched");
     }
 
     /// The deathmatch Lesser Priest and Seer Slave are the Seer Zealots' tunings (the Phase,
     /// Reloaded's own portraits, the product owner's 70 and 50 hp) in "reloaded/dm" at their squad's
-    /// slots, with their types' own Psionic Blasts; the data's types keep theirs (47 and 23 hp).
+    /// slots, with their types' own Psionic Blasts and a deathmatch type's one Medkit; the data's
+    /// types keep theirs (47 and 23 hp, no Medkit).
     #[test]
     fn the_deathmatch_seers_are_the_seer_zealots_tunings_with_their_own_guns() {
         let m02 = |key: u32, hp: f32, gun: u32| CharacterType { hitpoints: hp, weapons: vec![gun], items: vec![], portrait: 0, ..base(key) };
@@ -686,16 +725,42 @@ mod tests {
             let t = own_type(h(key)).unwrap_or_else(|| panic!("{key}")).make(&data);
             assert_eq!((t.key, t.archive.as_str(), t.place().as_str()), (h(key), "reloaded", "reloaded/dm"), "{key}");
             assert_eq!((t.hitpoints, t.footstep_type, t.skull, t.portrait, t.weapons.clone()), (hp, slot, h(skull), h(face), vec![gun]), "{key}");
+            assert_eq!(t.items, vec![(DM_MEDKIT, DM_MEDKITS)], "{key}: no ammo item, one Medkit");
             let s = t.skill.as_ref().expect("its skill");
             assert_eq!((s.skill_set, s.cost, s.recovery, s.stamina_update), (10, 16.0, 1.07, true), "{key}: the Phase");
             assert!(t.is_own() && t.is_tuned() && !t.is_class(), "{key}");
             assert_eq!((data.hitpoints, data.footstep_type, data.skull, data.portrait), (data_hp, 0, 0, 0), "{key}: the data's type untouched");
+            assert!(data.items.is_empty(), "{key}: the data's type untouched");
         }
     }
 
-    /// `class_of` and `tuned_of` find every own type's class and tuning; a member falls back on a type
-    /// carrying its own guns: a class's deathmatch type, the data's type, a tuned member's
-    /// deathmatch type.
+    /// The Medkit as the game's types carry it (`DM_MEDKIT`: one on each of its 20 deathmatch types,
+    /// none on its squad deathmatch types): one on each of Reloaded's fifteen deathmatch types, none
+    /// on any squad's member type, whether the base carries none or three; the rest of the base's
+    /// items kept.
+    #[test]
+    fn each_deathmatch_type_carries_one_medkit_and_each_member_type_none() {
+        let gas = (0xE8C6_7904, 5);
+        for own in own_types() {
+            let dm = matches!(own.of, OwnOf::Dm(_));
+            for carried in [0, 3] {
+                let mut b = base(0x1111);
+                if carried > 0 {
+                    b.items.push((DM_MEDKIT, carried));
+                }
+                let t = own.make(&b);
+                let medkits: Vec<i64> = t.items.iter().filter(|&&(i, _)| i == DM_MEDKIT).map(|&(_, n)| n).collect();
+                assert_eq!(medkits, if dm { vec![DM_MEDKITS] } else { vec![] }, "{} from a base with {carried}", own.name);
+                assert!(t.items.contains(&gas), "{}: the base's other items kept", own.name);
+            }
+        }
+        assert_eq!(own_types().iter().filter(|o| matches!(o.of, OwnOf::Dm(_))).count(), DEATHMATCH.len());
+        assert_eq!(DEATHMATCH.len(), 15);
+    }
+
+    /// `class_of` and `tuned_of` find every own type's class and tuning; a member's fallback, whose
+    /// guns it carries where its loadout can't be held, is a type carrying the character's own guns: a
+    /// class's deathmatch type, the data's type, a tuned member's deathmatch type.
     #[test]
     fn every_own_type_finds_its_class_or_tuning_and_each_member_its_fallback() {
         for t in own_types() {

@@ -1423,5 +1423,6 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     (reloaded/dm, 50 hp) [Psionic Blast] (h_e1248570)". Each squad's four come with their seats, e.g.
     "Brutus (reloaded/feral_colonist_pack, bottom, 75 hp) [Feral Cutter, Bower 20] (h_1cd7c24d)".
     Every key main listed is still listed.
-  * The spawns by key, a map saved on main and loaded, the map editor's NPC tool and the matches
-    against main are in [character-types.md](../character-types.md)'s record of #832.
+  * The spawns by key, a map saved on main and loaded, the map editor's NPC tool, the matches
+    against main, the deathmatch Medkit and the review's findings are in
+    [character-types.md](../character-types.md)'s record of #832.

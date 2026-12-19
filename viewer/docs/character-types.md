@@ -683,7 +683,8 @@ included), with no code of their own (`RELOADED_SQUADS`).
 **Skulls.** A dead member's place shows its type's skull. Before #832 every class had its slot's and the
 presets' sdm types theirs, while the Feral Meancast's types and the Seer Zealots' tuned copies kept the
 data's none, so their places went blank when they died (#342: the game's way with a type without one).
-Since #832 every member is a member type of its own with its seat's slot's skull (`OwnType::make`:
+Since #832 every member is a member type of its own with its seat's slot's skull and footsteps (the
+product owner's decision of 2026-12-19, on #832's review; `OwnType::make`:
 `SKULLS[slot - 1]`, the sdm types' rule, FUN_00190330's skull h_00c51907 beside the slot h_072ab4af):
 the Feral Meancast's is Brutus's, the Lesser Priest's Flint's and the Seer Slave's Hawk's, and a member
 seated away from its type's own slot takes the seat's, as the class squads' seated types did before
@@ -728,9 +729,13 @@ lists and the follow camera), before #795 and after:
 of its own in its `sdm_*` library (`<character h_fa8c572a>`), one to each HUD slot and none twice, so a
 character in both is two types (the dm McTavish h_1e04e3d4, sdm_ferg's h_fac6fa93). Paired by
 game-options, objecttypes-dm.xml and the five objecttypes-sdm_*.xml agree in hit points, HUD slot and
-skull, motion set, camera and skill, and differ in the guns and ammo they carry (10 of the 20: the dm
-Militia's MK-ASLT, sdm_ferg's Saryl-45), their chatter library (dm_ or sdm_, 19) and their AI block (all
-20). Every member of the game's squads is also one of Select Character's twenty.
+skull, motion set and camera, and in their skill but for two of sdm_shrike's stamina recoveries
+(h_f2a2beb9: the Hunter Lord's sdm h_0959b0fc 5 against the dm h_e49fda49's 4.3, the Shrike Soldier's sdm
+h_e08868ca 5.65 against the dm h_1afb57b7's 5). They differ in their guns (10 of the 20: the dm Militia's
+MK-ASLT, sdm_ferg's Saryl-45), their ammo items (15: all but the Seer Coven's four and the Shrike Hound),
+the Medkit (each dm type carries one, no sdm type any: "The Medkit" below), their chatter library (dm_ or
+sdm_, 19) and their AI block (all 20). Every member of the game's squads is also one of Select
+Character's twenty.
 
 **Reloaded's** (`bf/own_types.rs`, made by `Game::add_classes` from `own_types`, where each one's base type
 is loaded with its model):
@@ -741,9 +746,11 @@ is loaded with its model):
   ones (`TunedDm`: a squad member's tuning with a slot and guns of its own): the Feral Meancast
   `mp_feral_meancast` (the Feral Outcast Pack's tuning, slot 3, the Confed LZR-50, the product owner's
   choice of 2026-12-19, `FERAL_MEANCAST_DM_GUN`), the Lesser Priest `mp_lesser_priest` and the Seer Slave
-  `mp_seer_slave` (the Seer Zealots' tunings, slots 2 and 4, their own Psionic Blasts). A deathmatch
+  `mp_seer_slave` (the Seer Zealots' tunings, slots 2 and 4, their own Psionic Blasts). The three slots
+  are guesses taken from the seat each one's squad gives it (the squads' seating is Reloaded's own, and
+  the data's types have slot 0 and no skull: e06's h_19d569c9, m02_a's h_e95d12ff and h_ec929d4c). A deathmatch
   character's guns are never a squad's loadout, as the game's dm types carry their own apart from their
-  sdm twins'.
+  sdm twins'. Each carries one Medkit, as each of the game's dm types does (The Medkit, below).
 - **reloaded/<library>**: each of Reloaded's thirteen squads (`RELOADED_SQUADS`: the four class squads and
   the nine presets) has a member type of its own for each of its four seats, with the seat's HUD slot (its
   place round the radar, its skull `SKULLS[slot - 1]` and its footsteps), the guns the squad gives that
@@ -752,7 +759,9 @@ is loaded with its model):
   named `<who>@<library>` (`member_type_name`: a class's key, a type of the data's or a tuned type's name
   before its `@`), with `:<slot>` after it where the squad seats the same character more than once: The
   Red Hand's four are `mp_red_hand@red_hand:1` to `:4`, the Hunter Lodge's hounds `shrike hound@hunter_lodge:2`
-  to `:4`.
+  to `:4`. Those `:<slot>` names tie a saved key to a seat: reseating such a preset later renames its
+  member types, and a map saved before then no longer places those NPCs (the map editor keeps an entry
+  whose type the data hasn't and writes it back, [editor.md](editor.md), but nothing spawns from it).
 
 Which characters get a deathmatch type is the game's rule: its 20 deathmatch characters are the 20
 members of its five squads, so every character a Reloaded squad seats has one, the game's own for a type
@@ -785,22 +794,51 @@ character or squad pick.
 
 **In a match.** A Reloaded squad plays its member types (play_bots.rs `team_squad`, `SquadMember::kind`
 `MemberKind::Key`), seated at `OWN_PLACES`. A member whose loadout has a gun its body can't hold
-(`gun_choice::gun_usable`) plays its fallback with its own guns (`SquadMember::fallback`): a class its
-deathmatch type, a type of the data that type, a tuned member its deathmatch type. A deathmatch as one of
+(`gun_choice::gun_usable`) keeps its member type, so its seat's slot and skull, and carries the guns of
+its fallback in place of the loadout (`SquadMember::fallback`, play_bots.rs `own_team`): a class its
+deathmatch type's, a type of the data that type's, a tuned member its deathmatch type's. As on main, a
+dropped loadout costs the loadout and nothing else (the test `a_dropped_loadout_keeps_the_seat`). A deathmatch as one of
 reloaded/dm loads its base and makes it (`load_match_squads`), and for the three tuned ones, whose
 campaign bases carry the enemies' camera, the `dm` types of the same body that give them a player's camera
 (`load_camera_donors`, `character_class::camera_donor`: the deathmatch Feral Meancast the dm Feral
 Colonist's 3.4 m at 7 degrees, the Lesser Priest the dm Seer Priest's 3.5 m at 3, the Seer Slave the dm
 Seer Follower's 4 m at 8, as their squads' member types get them in a squad deathmatch).
 
+**The Medkit.** Each of the game's 20 deathmatch types carries one Medkit beside its ammo (h_192d5337, the
+80-point one: `<item count="1" name="h_192d5337"/>` in its `<inventory>`, mp_common's objecttypes-dm.xml
+line 44 mp_tex, 105 mp_flint, 164 mp_brutus, 225 mp_hawk, 286 the Confed Marine h_048b8580, 348 the
+Militia h_055acb5f, 408 Gunthar Ghent h_1dc1aa6d, 468 McTavish h_1e04e3d4, 529 the Feral Colonist
+h_086bd9cc, 588 the Feral Shaman h_f9170e8a, 648 the Feral Outcast h_e3a313c1, 708 the Outcast Shaman
+h_e973af9e, 769 the Seer Follower h_ec4569c4, 831 the Seer Priest h_1a552c2a, 893 the Shadoon h_f1dead6f,
+957 the Fire Hound h_0c1886c0, 1021 the Shrike Hound h_18ce0512, 1082 the Shrike Soldier h_1afb57b7, 1142
+the Shrike Heavy h_1fd6ecfc and 1202 the Hunter Lord h_e49fda49), and none of its squad
+deathmatch types carries one (no h_192d5337 in objecttypes-sdm_*.xml). The game's deathmatch characters
+start with it: in todo/206-phase take01 at 1.0 s both players' item boxes on mp1 read "Medkit" (red, at
+full health, no count under 2), the Seer Priest's and Tex's. So each of reloaded/dm's fifteen carries one
+too (own_types.rs `DM_MEDKIT`, `DM_MEDKITS`; the product owner's decision of 2026-12-19) and no member
+type does (`OwnType::make` takes away any its base carries), and a deathmatch start puts the controlled
+character's type's Medkit in its store (play_inventory.rs `type_medkits`, from `stock` on a map no
+placement starts, outside the test map; a match's next round gives it again, play_match.rs
+`next_round`). That gives the game's twenty theirs as well, from their own inventory lines above: the
+Medkit goes to all 35 deathmatch types (the product owner's decision of 2026-12-19, after #832's review
+pointed out that it changes the game's characters too). On main a deathmatch character started with
+Reloaded's own stock alone (three Frags), whatever its type carried. The rest of a type's inventory stays
+out of the store: the classes' campaign bases carry grenades of their own (the Corporal Stout's 6 Frags,
+the Supermutant's 5 Energy grenades, Edward Kingman's 5 Gas), which no deathmatch character of the game
+has. A squad deathmatch is as before: its types carry none. So a deathmatch as a class, or as any
+character, plays differently from main's on purpose: it starts with one Medkit beside the three Frags
+(a class's from its reloaded/dm type, a game character's from its own dm type).
+
 What changed in play against main before #832, each on purpose: a member seated away from its type's
-own slot steps and dies with the seat's slot (Skulls above: McTavish at the McTavish Clan's top, Gunthar
+own slot steps and dies with the seat's slot (every member takes its seat's skull and footsteps: the
+product owner's decision of 2026-12-19, on #832's review; Skulls above: McTavish at the McTavish Clan's top, Gunthar
 Ghent at Ghent's Crew's, the Outcast Shaman at the Feral Outcast Pack's, the Seer Priest at the Seer
 Zealots', three of The Red Hand's
 and of the Ferguson Militias' four, two of the Feral Colonist Pack's Colonists and of Ghent's Crew's
 Terrorists, one Subversive of the McTavish Clan, a Feral Outcast, two of the Hunter Lodge's hounds, the
-Shrike Assault Team's leading Heavy and second Soldier), the tuned members have their seat's skull, and
-Select Character has the three tuned characters. The squad deathmatch captures of all thirteen squads
+Shrike Assault Team's leading Heavy and second Soldier), the tuned members have their seat's skull,
+Select Character has the three tuned characters, and every deathmatch character, the game's twenty and
+Reloaded's fifteen, starts with one Medkit (The Medkit, above). The squad deathmatch captures of all thirteen squads
 are frame for frame main's but for the Seer Zealots' health bar (the Seer Slave's 50 hp, the product
 owner's, where main had 23).
 
@@ -931,10 +969,37 @@ the terrorists alone, some archives' or none.
     and 88 Regen at frames 5, 30 and 60, its shots sparking on the wall, the Lesser Priest's Psionic Blast
     bursting purple on the wall at frames 50 and 89, the Seer Slave's gold at frame 50. Select Character
     on each of the three, its name and select picture: the walk to 34's menu frames 160, 163 and 166.
-  * `cargo build --bins` with no warnings; `cargo test --lib` 275 passed (2 ignored), `cargo test --bin
-    bf_play` 1629 passed (1 ignored), among them `every_squad_character_has_a_deathmatch_type`,
+  * **The Medkit** (the product owner's decision of 2026-12-19; a deathmatch on mp1 as Edward Kingman,
+    the Lesser Priest and the game's Tex, Select Character's 20, 33 and 0, `BF_TEST_GOTO=-15,-24,-15,-24
+    BF_TEST_HEALTH=30 BF_TEST_ITEM=Medkit BF_TEST_MEDKIT=2.0 BF_INVENTORY_LOG=1 BF_PICKUP_LOG=1`, 75
+    frames): "inventory: Edward Kingman's type carries 1 Medkit (h_192d5337): its store's at a
+    deathmatch start (#832)", "grenades [Frag 3], medkits 1 (Medkit) ... the item box shows Medkit", "t=2.00
+    uses a medkit: 0 left, health 30/95" and "t=2.07 used a medkit (h_192d5337): health 95/95"; the Lesser
+    Priest 30/70 to 70/70 at 2.07 s, Tex 30/70 to 70/70 at 2.20 s. In Kingman's and the Lesser Priest's frames the item box shows the
+    Medkit's icon and "Medkit" with no count (frame 10, the health bar short), then "NEW Frag 3" with the
+    bar full (frame 31) and "Frag 3" (frame 60). Against main af5e5bea with no item hooks: the deathmatch
+    as Kingman (60 frames) every common frame the same and the state only in entity ids; the squad
+    deathmatches `0,13,6` the same frame for frame and `0,17,10` as above (the health bar alone); the
+    deathmatch as Tex (60 frames) two pixels one level apart (frame 36 at (830, 30), frame 47 at (879,
+    31), dark scene pixels at the top, not the HUD), the same on a rerun of both builds and with the
+    Medkit emptied (`BF_TEST_INV=Medkit:0`, whose frames are this build's without it to the pixel), so
+    from the branch's other changes, not the Medkit (not traced further). The game's take01 at 1.0 s
+    (todo/206-phase) has both item boxes reading "Medkit": the game's deathmatch characters start
+    with it and no grenade, where Reloaded's start with the three Frags of its own stock first in the
+    box (not in this ticket).
+  * **The review's findings** (#832's review of 9d68f4c8): a member whose loadout can't be held keeps
+    its member type and seat and carries its fallback's guns (`a_dropped_loadout_keeps_the_seat`; with
+    the shipped data no loadout is dropped). The build with the findings against the build before them
+    (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,9,14` and `0,17,10`, 90 frames, and the deathmatch as Kingman, 60
+    frames): every common frame the same, the "squad team" lines the same ("squad team 1: McTavish [Rail
+    RVR], Terrorist [Confed LZR-23], Subversive [MK-ASLT], Subversive [Jax-iR]"), the state logs the same
+    but for entity ids; the Lesser Priest's Medkit used as above.
+  * `cargo build --bins` with no warnings; `cargo test --lib` 276 passed (2 ignored), `cargo test --bin
+    bf_play` 1631 passed (1 ignored), among them `every_squad_character_has_a_deathmatch_type`,
     `the_deathmatch_seers_are_the_seer_zealots_tunings_with_their_own_guns`,
-    `a_camera_donor_is_a_player_type_of_the_same_character_or_body` and the Select Character list's.
+    `a_camera_donor_is_a_player_type_of_the_same_character_or_body`, the Select Character list's,
+    `each_deathmatch_type_carries_one_medkit_and_each_member_type_none`, `a_deathmatch_type_brings_its_medkit`
+    and `a_dropped_loadout_keeps_the_seat`.
   * Not checked: footsteps and sounds (`BF_MUTE`), a member's skull after death in a capture, the new
     types on a campaign map.
 

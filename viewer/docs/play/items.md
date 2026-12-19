@@ -37,7 +37,13 @@ Appendix A lists every campaign zone).
 
   e34's and e40's are what xemu read in the game's store (e40's ammo after its opening: 11mm 39,
   Sonic 199). A map without squad placements keeps the demo's own stock: the test map a full
-  stack of every grenade type, the deathmatch maps 3 Frags (the sdm loadout is #144's).
+  stack of every grenade type, the deathmatch maps 3 Frags (the sdm loadout is #144's) and the
+  controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
+  game's twenty from their own inventories, objecttypes-dm.xml's `<item count="1"
+  name="h_192d5337"/>` lines 44, 105, 164, 225, 286, 348, 408, 468, 529, 588, 648, 708, 769, 831,
+  893, 957, 1021, 1082, 1142 and 1202, and Reloaded's fifteen, all 35 by the product owner's
+  decision of 2026-12-19; none on a squad deathmatch type; given again each round;
+  [character-types.md](../character-types.md), "The Medkit").
 * **The OrgSen and the Hat** are items of the box (their type's h_1852ab6c lists them; "Alien
   Technology Acquired!" is carried but not listed), with their own icons and names, the count
   shown from 2 as for every item (the game's box: #196 take26). The OrgSen's use is #21's

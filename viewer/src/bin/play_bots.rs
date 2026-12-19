@@ -173,7 +173,7 @@ fn add(squad: &mut Squad, members: &TeamSquad, team: u8, id: usize) -> Range<usi
             b.kind = k;
         }
         if let Some(list) = guns {
-            b.enemy.weapons = Some(list.to_vec());
+            b.enemy.weapons = Some(list.clone());
         }
         b.team = team;
         b.npc = Some(testtools::Npc { id: 1 + id as u32 + j as u32, fight: true, face: 0.0, follow: false });
@@ -186,15 +186,16 @@ fn add(squad: &mut Squad, members: &TeamSquad, team: u8, id: usize) -> Range<usi
 /// A team's squad as a match plays it (#795, `team_squad`): each member's type and guns, in the
 /// squad page's member order (the order the join page's Select Character lists them in, which
 /// `Rules::character` and `own_side` go by), and where a Reloaded squad's members sit.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TeamSquad {
     /// each member's type; None: the slot's own (a type the map hasn't loaded with its model)
     pub types: [Option<u32>; SQUAD_SIZE],
     /// each member's guns in place of its type's own: a preset's loadout (`character_class::OwnSquad`,
-    /// the guns the test map's squad menu gives it too: play_testsquad.rs `Preset::guns`); None for its
-    /// type's own (the game's squads and the class squads, a member whose type isn't loaded, and a
-    /// loadout with a gun that can't be held: `gun_choice::gun_usable`)
-    pub guns: [Option<&'static [u32]>; SQUAD_SIZE],
+    /// the guns the test map's squad menu gives it too: play_testsquad.rs `Preset::guns`), or for a
+    /// loadout with a gun that can't be held (`gun_choice::gun_usable`) the guns of the type the
+    /// member falls back on (`own_team`); None for its type's own (the game's squads and the class
+    /// squads, a member whose type isn't loaded)
+    pub guns: [Option<Vec<u32>>; SQUAD_SIZE],
     /// the slot (a `CHARACTERS` index: its place round the radar) each member of the player's side
     /// sits at: a Reloaded squad's `character_class::OWN_PLACES`, as the squad menu seats a preset,
     /// the leader at Tex's place (play.rs `take_team`); None for the game's squads, which play.rs
@@ -213,10 +214,11 @@ pub struct TeamSquad {
 /// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it; a loadout with a gun
 /// that can't be held (`gun_choice::gun_usable`: not in the data, or its model doesn't load) is
 /// dropped for the guns of the type the member falls back on (`SquadMember::fallback`: a class's
-/// deathmatch type, the data's type), with a line ("squads: Red Hand of red_hand: loadout dropped
-/// ...") naming the gun and why. Since #832 each member's type is its seat's member type in
-/// "reloaded/<library>" (`SquadMember::kind`, own_types.rs `own_types`: the seat's slot, and the
-/// preset's loadout, which goes on `guns` too).
+/// deathmatch type, the data's type), the member keeping its type and so its seat (`own_team`), with
+/// a line ("squads: Red Hand of red_hand: loadout dropped ...") naming the gun and why. Since #832
+/// each member's type is its seat's member type in "reloaded/<library>" (`SquadMember::kind`,
+/// own_types.rs `own_types`: the seat's slot and skull, and the preset's loadout, which goes on
+/// `guns` too).
 pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     let loaded = |k: u32| game.character_type(k).is_some_and(|t| game.has_model(t));
     if let Some(s) = game.option_squads.get(place) {
@@ -228,27 +230,45 @@ pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     }
     let s = bf_viewer::bf::character_class::RELOADED_SQUADS.get(place.checked_sub(game.option_squads.len())?)?;
     let members = s.members();
-    let mut types: [Option<u32>; SQUAD_SIZE] = members.map(|m| game.member_type(&m).filter(|&k| loaded(k)));
+    let types: [Option<u32>; SQUAD_SIZE] = members.map(|m| game.member_type(&m).filter(|&k| loaded(k)));
+    let (team, dropped) = own_team(&members, types, |g| gun_choice::gun_usable(game, g),
+                                   |m| game.kind_type(m.fallback).and_then(|k| game.character_type(k)).map(|t| t.weapons.clone()));
+    for (j, g, why) in dropped {
+        let fallback = game.kind_type(members[j].fallback).map_or_else(|| "its type".into(), |k| game.type_label(k));
+        eprintln!("squads: {} of {}: loadout dropped for {fallback}'s guns, its seat kept, as its gun {} (h_{g:08x}) can't be held: {why}",
+                 members[j].name, s.library(), gun_choice::gun_label(&game.weapons, Some(g)));
+    }
+    Some(team)
+}
+
+/// A Reloaded squad as a match plays it (`team_squad`): `members` its members
+/// (`ReloadedSquad::members`), `types` their types as found loaded with their models (each its seat's
+/// member type; None: the slot's own), `held` whether a gun can be held (`gun_choice::gun_usable`),
+/// `fallback_guns` the guns of the type a member falls back on (`SquadMember::fallback`, where it is
+/// loaded). Each member plays its type at its place (`character_class::OWN_PLACES`) with its loadout
+/// (`SquadMember::guns`, which its member type carries too) where every gun of it can be held. A
+/// loadout with one that can't is dropped whole for the fallback's guns, those it played with before
+/// #832 (a class's own, the data type's, a tuned member's deathmatch type's), and the member keeps its
+/// type, so its seat with it (the seat's slot and skull: own_types.rs `OwnType::make`): as on main, a
+/// dropped loadout costs the loadout and nothing else (#832's review). Where the fallback isn't loaded
+/// the member keeps its type's own guns, the loadout (which doesn't come about: the fallback is made
+/// from the member type's own base, so it is loaded whenever the member type is). Also the dropped
+/// loadouts, by member, with the gun that can't be held and why, for the log.
+fn own_team(members: &[bf_viewer::bf::character_class::SquadMember; SQUAD_SIZE], types: [Option<u32>; SQUAD_SIZE],
+                held: impl Fn(u32) -> Result<(), String>, fallback_guns: impl Fn(&bf_viewer::bf::character_class::SquadMember) -> Option<Vec<u32>>)
+                -> (TeamSquad, Vec<(usize, u32, String)>) {
+    let mut dropped = vec![];
     let guns = std::array::from_fn(|j| {
         let list = members[j].guns.filter(|g| types[j].is_some() && !g.is_empty())?;
-        // (a loadout with a gun that can't be held is dropped whole, with a line naming the gun)
-        match list.iter().find_map(|&g| gun_choice::gun_usable(game, g).err().map(|why| (g, why))) {
-            None => Some(list),
+        match list.iter().find_map(|&g| held(g).err().map(|why| (g, why))) {
+            None => Some(list.to_vec()),
             Some((g, why)) => {
-                eprintln!("squads: {} of {}: loadout dropped for its type's own guns, as its gun {} (h_{g:08x}) can't be held: {why}",
-                         members[j].name, s.library(), gun_choice::gun_label(&game.weapons, Some(g)));
-                None
+                dropped.push((j, g, why));
+                fallback_guns(&members[j])
             }
         }
     });
-    // (a member whose loadout was dropped plays the type it falls back on, whose guns are its base's
-    // own: its member type carries the loadout)
-    for (j, m) in members.iter().enumerate() {
-        if m.guns.is_some_and(|g| !g.is_empty()) && types[j].is_some() && guns[j].is_none() {
-            types[j] = game.kind_type(m.fallback).filter(|&k| loaded(k)).or(types[j]);
-        }
-    }
-    Some(TeamSquad { types, guns, places: Some(bf_viewer::bf::character_class::OWN_PLACES) })
+    (TeamSquad { types, guns, places: Some(bf_viewer::bf::character_class::OWN_PLACES) }, dropped)
 }
 
 /// Puts `b` at the map's start point `n`, a start point a character as `player_at_start` puts the
@@ -834,13 +854,42 @@ mod tests {
     fn the_other_team_carries_its_loadouts() {
         const A: &[u32] = &[0xAAAA_0001];
         const B: &[u32] = &[0xBBBB_0001, 0xBBBB_0002];
-        let members = TeamSquad { types: [Some(7), Some(8), Some(9), None], guns: [Some(A), None, Some(B), None], places: Some([3, 1, 0, 2]) };
+        let members = TeamSquad { types: [Some(7), Some(8), Some(9), None], guns: [Some(A.to_vec()), None, Some(B.to_vec()), None], places: Some([3, 1, 0, 2]) };
         let mut squad = Squad::default();
         spawn_enemy(&mut squad, &members, damage::BOT_TEAMS[0], 1);
         assert_eq!(squad.0.iter().map(|b| b.enemy.weapons.clone()).collect::<Vec<_>>(),
                    [Some(A.to_vec()), None, Some(B.to_vec()), None]);
         assert_eq!(squad.0.iter().map(|b| b.character).collect::<Vec<_>>(), [0, 1, 2, 3]);
         assert_eq!(squad.0[3].kind, Player::new(3).kind, "a type not loaded: the slot's own");
+    }
+
+    /// A member whose loadout has a gun that can't be held keeps its seat (#832's review): it plays
+    /// its type still (its seat's member type, with the seat's slot and skull) at its place, and
+    /// carries the guns of the type it falls back on (here its fallback's key stands for them) in place
+    /// of the loadout, which is dropped whole; the others carry their loadouts, and a member of no
+    /// type none (its slot's own).
+    #[test]
+    fn a_dropped_loadout_keeps_the_seat() {
+        use bf_viewer::bf::character_class::{MemberKind, OWN_PLACES, RELOADED_SQUADS};
+        let clan = RELOADED_SQUADS.iter().find(|s| s.library() == "mctavish_clan").expect("the McTavish Clan");
+        let members = clan.members();
+        assert!(members.iter().all(|m| m.guns.is_some_and(|g| !g.is_empty())), "each of the four has a loadout");
+        let bad = members[1].guns.unwrap()[0];
+        assert!(members.iter().enumerate().all(|(j, m)| j == 1 || !m.guns.unwrap().contains(&bad)), "the Terrorist's gun alone");
+        let types = [Some(0x11), Some(0x22), Some(0x33), None];
+        let held = |g: u32| if g == bad { Err("its model doesn't load".to_string()) } else { Ok(()) };
+        let fallback_guns = |m: &bf_viewer::bf::character_class::SquadMember| match m.fallback {
+            MemberKind::Key(k) => Some(vec![k]),
+            MemberKind::Named(_) => Some(vec![0]),
+        };
+        let (team, dropped) = own_team(&members, types, held, fallback_guns);
+        assert_eq!(team.types, types, "each keeps its type: its seat's member type");
+        assert_eq!(team.places, Some(OWN_PLACES));
+        let MemberKind::Key(terrorist) = members[1].fallback else { panic!("the Terrorist falls back on the class's deathmatch type") };
+        assert_eq!(team.guns, [members[0].guns.map(<[u32]>::to_vec), Some(vec![terrorist]), members[2].guns.map(<[u32]>::to_vec), None]);
+        assert_eq!(dropped, vec![(1, bad, "its model doesn't load".to_string())]);
+        let (all, none) = own_team(&members, types, |_| Ok(()), fallback_guns);
+        assert_eq!((all.guns[1].as_deref(), none), (members[1].guns, vec![]), "a loadout that can be held: carried");
     }
 
     /// As many squads as asked, up to the three teams; past them it stops at three.

@@ -2141,11 +2141,11 @@ pub struct SquadMember {
     pub guns: Option<&'static [u32]>,
     /// what a match loads it from (`OwnMember::source`: a class's base, else its kind)
     pub source: &'static str,
-    /// the type it plays where its loadout can't be held (play_bots.rs `team_squad`), one carrying
-    /// its own guns as a match played every member before #832: a class's deathmatch type, the
-    /// data's type, a tuned member's deathmatch type (own_types.rs `DEATHMATCH`: its tuning with the
-    /// character's own guns, the Feral Meancast's Confed LZR-50, e06's type's own too), else its
-    /// member type again
+    /// the type whose guns it carries where its loadout can't be held (play_bots.rs `own_team`; it
+    /// keeps its own type, so its seat's slot and skull), one carrying the character's own guns, as
+    /// a match armed every member before #832: a class's deathmatch type, the data's type, a tuned
+    /// member's deathmatch type (own_types.rs `DEATHMATCH`: its tuning with the character's own
+    /// guns, the Feral Meancast's Confed LZR-50, e06's type's own too), else its member type again
     pub fallback: MemberKind,
 }
 
@@ -3823,7 +3823,8 @@ mod tests {
         for s in SQUADS {
             assert_eq!(s.members.map(|m| m.slot), [1, 2, 3, 4], "{}", s.name);
         }
-        // (each member is its seat's member type, #832; it falls back on its class's deathmatch type)
+        // (each member is its seat's member type, #832; its fallback, whose guns it carries where its
+        // loadout can't be held, is its class's deathmatch type)
         let cell = RELOADED_SQUADS[0].members();
         assert_eq!(cell.map(|m| m.kind), [MemberKind::Key(h("mp_edward_kingman@terrorist_cell")), MemberKind::Key(h("mp_terrorist@terrorist_cell")),
                                           MemberKind::Key(h("mp_red_hand@terrorist_cell")), MemberKind::Key(h("mp_subversive_marine@terrorist_cell"))]);

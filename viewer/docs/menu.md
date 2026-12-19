@@ -404,9 +404,17 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     Meancast carries the Confed LZR-50 (the product owner's choice; the Feral Outcast Pack's keeps
     its Sweeper V), the Lesser Priest and the Seer Slave their own Psionic Blasts, with the Seer
     Zealots' 70 and 50 hit points. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
-    and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N classes made)` and,
-    for a picked class, `character type h_<key>: <name> (model)` beside the game characters'
-    `squad type` lines. A squad deathmatch's member is the squad slot the player controls
+    and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N of Reloaded's own
+    types made)` (`Game::add_classes`: each of own_types.rs `own_types` whose base loaded; "squads: 0
+    libraries (), 0 types, 1 archives (6 of Reloaded's own types made)" for the Feral Meancast on
+    mp1, the one archive its base's, e06) and, for a picked character of Reloaded's own (a class or one of the three
+    tuned ones), `character type h_<key>: <name> (model)` beside the game characters' `squad type`
+    lines. For a tuned one it also names each `dm` type loaded to give it a camera,
+    `camera donor h_<key>: <name> of mp_common's dm (load_camera_donors)`: the Feral Colonist
+    h_086bd9cc, the Feral Shaman h_f9170e8a, the Feral Outcast h_e3a313c1 and the Outcast Shaman
+    h_e973af9e for the Feral Meancast (the four of its body: its motion set, `camera_donor`), the Seer Priest h_1a552c2a for the
+    Lesser Priest, the Seer Follower h_ec4569c4 for the Seer Slave; a class has its own camera and
+    no such line. A squad deathmatch's member is the squad slot the player controls
     (`Rules::character`; `BF_CHARACTER` still wins) and the other three their squadmates: the four
     take the squad's types on the map (play_bots.rs
     `team_squad`: the type each member's game-options character names in the squad's library,

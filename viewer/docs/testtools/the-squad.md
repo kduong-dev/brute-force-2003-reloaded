@@ -495,10 +495,12 @@
       [MK-ASLT], Subversive [Jax-iR]") and a loadout gun the map's data lacks as loaded ("squads:
       loadout gun h_08ae4782 loaded from m02_a", the A10 Bioreactive on sdm_e34; `GUN_ARCHIVES`).
       A loadout with a gun that still can't be held (`gun_choice::gun_usable`: not in the data, or
-      its model doesn't load) is dropped whole for the type's own guns, with a line on stderr naming
-      the gun and why ("squads: Red Hand of red_hand: loadout dropped for its type's own guns, as its
-      gun ... can't be held: ...", as `load_match_squads`' failures are), whatever the logs; none is
-      with the shipped data.
+      its model doesn't load) is dropped whole for the guns of the type the member falls back on
+      (`SquadMember::fallback`: its class's deathmatch type, the data's type, a tuned member's
+      deathmatch type), the member keeping its own type and so its seat's slot and skull (play_bots.rs
+      `own_team`, #832's review), with a line on stderr naming the gun and why ("squads: Red Hand of
+      red_hand: loadout dropped for Red Hand's guns, its seat kept, as its gun ... can't be held:
+      ...", as `load_match_squads`' failures are), whatever the logs; none is with the shipped data.
       The Feral Meancast played takes the dm Feral Colonist's camera ([camera.md](../camera.md)).
 
     **Choosing one** (Enter or a click on its
