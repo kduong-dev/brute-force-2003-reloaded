@@ -1,11 +1,13 @@
-# cargo-about's settings for THIRD-PARTY-NOTICES.txt, the release zip's notices for the crates linked into
-# BruteForceReloaded.exe (#817, viewer/docs/release.md "The third-party notices"). tools/package.ps1 runs
-# cargo-about with this file and the templates in tools/package/notices/ for the target it builds:
+# cargo-about's settings for THIRD-PARTY-NOTICES.txt, the release zip's notices for the crates
+# BruteForceReloaded.exe is built from (#817, viewer/docs/release.md "The third-party notices").
+# tools/package.ps1 runs cargo-about with this file and the templates in tools/package/notices/ for the
+# target it builds:
 #
 #   cargo about --color never generate --locked --fail -c tools/package/about.toml -m viewer/Cargo.toml
 #       --target <triple> -n <triple> -o <file> tools/package/notices
 #
-# (from the repository's root; package.ps1 then rewrites the file with Windows line ends).
+# (from the repository's root, <file> outside the repository; package.ps1 writes it in cargo's target
+# folder, then rewrites it with Windows line ends).
 #
 # A licence this list doesn't accept, a crate whose licence can't be read, or any warning (a clarification
 # whose file changed, a crate named here that left the build) stops the package: review the crate, then
@@ -40,10 +42,13 @@ private = { ignore = true }
 
 # Clarifications: crates whose licence file cargo-about's scan misses or doesn't use, given here by path
 # and SHA-256 so their own copyright lines go in the notices instead of the licence's bare standard text.
-# A clarified crate is read from these files alone. When a crate's file changes (a new version), the
+# A clarified crate is read from these files alone, and a clarification holds for every version of the
+# crate in the lock, whatever `license` its Cargo.toml says: after a Cargo.lock change, compare each
+# clarified crate's `license` with the one here. When a crate's file changes (a new version), the
 # checksum no longer matches, cargo-about warns and tools/package.ps1 stops: check the new file and put
-# its checksum here (`Get-FileHash -Algorithm SHA256`, of the whole file or of the part `start`..`end`
-# cuts).
+# its checksum here (`Get-FileHash -Algorithm SHA256` for a whole file; for the part `start`..`end` cuts,
+# which Get-FileHash can't hash, the PowerShell lines in viewer/docs/release.md, "When it needs a person":
+# cargo-about 0.9.3's own `clarify --subsections` keeps a "!" of its separator on the end text).
 
 # Microsoft's windows-rs crates name their licence files license-mit and license-apache-2.0, which the
 # scan's file patterns don't cover. Every version in the lock has the same license-mit ("Copyright (c)
@@ -146,6 +151,13 @@ files = [{ path = "LICENSE.md", license = "BSD-3-Clause", checksum = "2aa92cada6
 [pxfm.clarify]
 license = "BSD-3-Clause OR Apache-2.0"
 files = [{ path = "LICENSE.md", license = "BSD-3-Clause", checksum = "2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff" }]
+
+# blake3 (CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception) names its licence files LICENSE_A2,
+# LICENSE_A2LLVM and LICENSE_CC0, which the scan doesn't take; it is used under Apache-2.0 (the list
+# above), whose file ends with its copyright ("Copyright 2019 Jack O'Connor and Samuel Neves").
+[blake3.clarify]
+license = "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception"
+files = [{ path = "LICENSE_A2", license = "Apache-2.0", checksum = "00fcc7a934ddbc9ece2a7cc063ac788e284b703b1d705ccbba72d462aa97921e" }]
 
 # regex-syntax's Unicode tables (src/unicode_tables) come with the Unicode data licence.
 [regex-syntax.clarify]

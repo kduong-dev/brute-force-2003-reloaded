@@ -13,12 +13,21 @@
 //!   G                toggle ground plane
 
 use bevy::{
+    core_pipeline::tonemapping::Tonemapping,
     gltf::Gltf,
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     prelude::*,
 };
 
 const CHARACTERS: [&str; 4] = ["brutus", "flint", "hawk", "tex"];
+
+/// The camera's tone mapping. Bevy's default for a 3D camera, Tony McMapface, reads a lookup table
+/// that only Bevy's `tonemapping_luts` feature builds in, and Reloaded leaves that feature off (#817,
+/// viewer/docs/release.md "The third-party notices"). Somewhat Boring Display Transform, the one
+/// bf_viewer uses as well: on Brutus's first pose here (animation paused) it kept 99.9% of the pixels
+/// within 6 levels in 255 of Tony McMapface (2.6 rms). None was a little closer on average (2.3 rms)
+/// but clipped the highlights, by up to 30 levels at the same 99.9%. Measured, not a game value.
+const CAMERA_TONEMAPPING: Tonemapping = Tonemapping::SomewhatBoringDisplayTransform;
 
 #[derive(Resource)]
 struct Viewer {
@@ -122,7 +131,7 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let cam = OrbitCamera::default();
-    commands.spawn((Camera3d::default(), cam.transform(), cam));
+    commands.spawn((Camera3d::default(), cam.transform(), cam, CAMERA_TONEMAPPING));
     commands.spawn((
         DirectionalLight { illuminance: 6000.0, shadows_enabled: true, ..default() },
         Transform::from_xyz(2.0, 4.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y),

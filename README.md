@@ -149,7 +149,8 @@ movies and launcher in `game\converted\` beside the exe instead, which the impor
   `BruteForceReloaded-v<version>-windows-x64.zip` in the target folder's `package\`:
   `BruteForceReloaded.exe` (bf_play, renamed), the player's `README.txt`
   (`tools/package/README.txt`), `LICENSE.txt`, `CHANGELOG.md` and `THIRD-PARTY-NOTICES.txt`, the
-  licences of the crates, Bevy's font and the runtime built into the exe, which it makes with
+  licences of the crates (and of the code Bevy carries from other projects), Bevy's font and the
+  runtime built into the exe, which it makes with
   [cargo-about](https://github.com/EmbarkStudios/cargo-about) from `Cargo.lock` (install it once:
   `cargo install cargo-about --locked --features cli --version 0.9.3`). It fails an exe that imports
   a C runtime DLL a fresh Windows lacks. Never a file of the game's: the release exe doesn't even

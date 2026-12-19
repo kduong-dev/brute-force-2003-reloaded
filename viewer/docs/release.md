@@ -24,8 +24,9 @@ BruteForceReloaded\
                            controls, where things are kept, how to report a bug
   LICENSE.txt              the project's MIT licence (LICENSE)
   CHANGELOG.md             the release notes
-  THIRD-PARTY-NOTICES.txt  the licences of the crates, the font and the runtime built into the exe,
-                           made when the zip is ("The third-party notices" below)
+  THIRD-PARTY-NOTICES.txt  the licences of the crates, the code Bevy carries from other projects, the
+                           font and the runtime built into the exe, made when the zip is ("The
+                           third-party notices" below)
 ```
 
 * Unzip it somewhere the player can write, such as `C:\Games`: not under `C:\Program Files`, and not
@@ -105,6 +106,9 @@ again, and the LTO link).
 * No console window (play.rs `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`): any
   build without debug assertions, so `cargo run --release` has none either; a debug build, `cargo run`'s
   and every agent's and test's, keeps the console.
+* Bevy's default features listed by hand, all but `tonemapping_luts` (#817): its three tone-mapping
+  lookup tables aren't built into the exe ("The tone-mapping tables left out" below). It is the
+  dependency's setting, so every build has it, debug ones too.
 * No icon (build.rs): the exe's icon is the game's splash_screen picture (play/README.md, "The exe's and
   the window's icon"), and a release carries none of the game's files, so a release build leaves it out
   whether `decompiled/` is there or not: a package made here and one made by CI on a machine without
@@ -317,7 +321,7 @@ exe that isn't Reloaded's own, as those licences ask of a binary copy (MIT's "th
 and this permission notice shall be included", Apache-2.0's, the BSD licences' "reproduce ... in the
 documentation", MinGW-w64's runtime notice). It isn't committed: `tools/package.ps1` makes it at every
 package, from the `Cargo.lock` it builds and for the target it builds, so it always matches the exe in
-the zip (step 3 of "Building the zip"). It has four parts:
+the zip (step 3 of "Building the zip"). It has five parts:
 
 1. **the crates**: every crate the exe is built from, its version and its licence (its Cargo.toml's
    expression, or about.toml's clarification). They are bf_viewer's normal dependencies for the target,
@@ -325,19 +329,34 @@ the zip (step 3 of "Building the zip"). It has four parts:
    `-msvc` at this commit, the same lists `cargo tree -e normal --target <target>` gives;
 2. **the licence texts**, each distinct text once, with the crates it covers: a crate's own licence file
    where it ships one (with its copyright lines), else the licence's standard SPDX text, marked so, with
-   the crates' authors from their Cargo.toml (18 crates under MIT, among them accesskit, gilrs, naga,
-   taffy, wgpu-hal, whose crates ship no MIT file, or, wgpu-hal's, only a link to one; 5 under
-   Apache-2.0, 2 under MIT-0, 1 each under CC0-1.0 and Zlib). A crate that offers a choice is used under
-   the first licence of about.toml's `accepted` it offers: MIT, then the BSD licences, then Apache-2.0;
+   the crates' authors from their Cargo.toml (for GNU 18 crates under MIT, among them accesskit, gilrs,
+   naga and taffy, whose crates ship no MIT file, wgpu-hal, which ships only a link to one, and
+   windows_x86_64_gnu, whose `license-mit` the scan's patterns miss; 4 under Apache-2.0, among them
+   constant_time_eq, whose copy has no copyright line to add; 2 under MIT-0, 1 each under CC0-1.0 and
+   Zlib). A crate that offers a choice is used under the first licence of about.toml's `accepted` it
+   offers: MIT, then the BSD licences, then Apache-2.0;
 3. **Fira Mono**, Bevy's default font: bevy_text builds `FiraMono-subset.ttf` (Fira Mono Medium 3.206)
-   into the exe through its `default_font` feature, which Bevy's default features turn on, and Reloaded
-   draws its own text with it where the font it asks for isn't there (setup.md). Its licence, OFL-1.1,
-   is `assets/fonts/FiraMono-LICENSE` in Bevy's repository (v0.16.1), which Bevy's CREDITS.md names for
-   the font and which the bevy_text crate doesn't ship: a word-for-word copy is
-   `tools/package/notices/fira_mono_license.hbs`. Its first line, "Digitized data copyright (c) 2012-2015,
-   The Mozilla Foundation and Telefonica S.A.", is the copyright the font itself carries (its name
-   table, ID 0, with the copyright sign for "(c)");
-4. **the Rust standard library and the toolchain's runtime**: a paragraph on the standard library (MIT OR
+   into the exe through its `default_font` feature, one of Bevy's default features (viewer/Cargo.toml
+   lists them), and Reloaded draws its own text with it where the font it asks for isn't there
+   (setup.md). Its licence, OFL-1.1, is `assets/fonts/FiraMono-LICENSE` in Bevy's repository (v0.16.1),
+   which Bevy's CREDITS.md names for the font and which the bevy_text crate doesn't ship: a word-for-word
+   copy is `tools/package/notices/fira_mono_license.hbs`. Its first line, "Digitized data copyright (c)
+   2012-2015, The Mozilla Foundation and Telefonica S.A.", is the copyright the font itself carries (its
+   name table, ID 0, with the copyright sign for "(c)");
+4. **code Bevy carries from other projects** (`tools/package/notices/bevy_third_party.hbs`): Bevy's
+   crates hold shaders written elsewhere, which the exe carries as source text (Bevy builds its plugins'
+   shaders in whether a camera uses them or not). Each one whose licence asks for a notice with a binary
+   has it, word for word as Bevy reproduces it in its source or as the project's licence file has it (at
+   the commit Bevy names, where it names one): Eric Bruneton's and INRIA's (the atmosphere), AMD's two
+   (the sharpening, from FidelityFX Super Resolution 2; the depth downsampling, from the FidelityFX SDK),
+   Intel's XeGTAO and CDRIN's SSRT3 (the ambient occlusion), Playdead's (the temporal anti-aliasing),
+   MJP's BakingLab (the ACES fit), Embark Studios' kajiya (Somewhat Boring Display Transform), Tomasz
+   Stachowiak's Tony McMapface (its lookup function) and ray march (the screen-space reflections),
+   Tailwind Labs' (a colour palette of bevy_color's that nothing uses) and the W3C's (the names of the
+   keys and the mouse cursors). Then SMAA and mikktspace, credited (their licences ask for no notice in a
+   binary), and AgX, whose code is in the exe with no licence found ("What Bevy carries from other
+   projects" below);
+5. **the Rust standard library and the toolchain's runtime**: a paragraph on the standard library (MIT OR
    Apache-2.0, its own notices in the toolchain's `share/doc/rust/COPYRIGHT-library.html`), then the
    target's: for **GNU**, GCC's runtime library (GPL-3.0-or-later with the GCC Runtime Library Exception
    3.1, which asks for no notice) and the MinGW-w64 runtime, whose `COPYING.MinGW-w64-runtime.txt`
@@ -362,13 +381,15 @@ the zip (step 3 of "Building the zip"). It has four parts:
   clarifications below.
 * **`tools/package/notices/`**, the handlebars templates: `x86_64-pc-windows-gnu.hbs` and
   `x86_64-pc-windows-msvc.hbs`, one per target, which package.ps1 picks by name; `notices.hbs`, the body
-  both share (parts 1 to 3 and the standard library's paragraph); and the two licence files word for
-  word. Triple braces throughout: the output is plain text, so nothing is HTML-escaped.
-* The command package.ps1 runs (from `viewer\`, with full paths; from the repository's root it is this,
-  for the GNU target):
+  both share (parts 1 to 3, part 4's heading and the standard library's paragraph);
+  `bevy_third_party.hbs`, part 4; and the two licence files word for word. Triple braces throughout:
+  the output is plain text, so nothing is HTML-escaped.
+* The command package.ps1 runs (from `viewer\`, with full paths, writing into cargo's target folder);
+  by hand, from the repository's root in PowerShell, for the GNU target, with the file outside the
+  repository:
 
   ```
-  cargo about --color never generate --locked --fail -c tools/package/about.toml -m viewer/Cargo.toml --target x86_64-pc-windows-gnu -n x86_64-pc-windows-gnu -o THIRD-PARTY-NOTICES.txt tools/package/notices
+  cargo about --color never generate --locked --fail -c tools/package/about.toml -m viewer/Cargo.toml --target x86_64-pc-windows-gnu -n x86_64-pc-windows-gnu -o "$env:TEMP\THIRD-PARTY-NOTICES.txt" tools/package/notices
   ```
 
   then it rewrites the file with Windows line ends (the zip's other text files have them; the templates'
@@ -400,12 +421,38 @@ stop package.ps1, and then:
   the product owner's decision before the release: never add it to make the warning go away.
 * **a clarification's file changed** (a crate's new version: "failed to validate all files specified in
   clarification"): check the new file still says what the clarification says, and put its SHA-256 in
-  about.toml (`(Get-FileHash -Algorithm SHA256 <file>).Hash.ToLower()`; for lewton, of the file up to
-  the `end` text).
+  about.toml: `(Get-FileHash -Algorithm SHA256 <file>).Hash.ToLower()` for a whole file. Get-FileHash
+  can't hash part of a file, and cargo-about 0.9.3's own `clarify --subsections` can't either: it keeps
+  one `!` of its `!!` separator on the end text (`clarify.rs`, `&s[pos + 1..]`), so it never finds it.
+  For a part (lewton's, cut by `end`), these lines give the hash cargo-about checks, that of the text
+  from `start` (or the file's top) to the end of the `end` text, as UTF-8 (they give lewton's checksum):
+
+  ```
+  $t = [IO.File]::ReadAllText('<file>'); $e = "OTHER DEALINGS IN THE`nSOFTWARE."
+  $part = $t.Substring(0, $t.IndexOf($e, [StringComparison]::Ordinal) + $e.Length)
+  -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($part)) | ForEach-Object { $_.ToString('x2') })
+  ```
+
+  (with a `start`, the part begins at `$t.IndexOf(<start>)` instead of 0).
+* **any change to `Cargo.lock`**: a clarification holds for every version of its crate, and its `license`
+  replaces what the crate's Cargo.toml says. A new version whose files keep their checksum but whose
+  licence changed would go in under the old expression with no warning, so compare each clarified
+  crate's `license` (`cargo metadata --format-version 1 --manifest-path viewer/Cargo.toml`, its
+  `packages`) with about.toml's. At this commit they are the same but for gilrs's and regex-syntax's,
+  which about.toml extends on purpose (`AND Zlib`, `AND Unicode-DFS-2016`; gilrs's Cargo.toml writes
+  `Apache-2.0/MIT`).
 * **a crate about.toml names left the build** ("config found for a crate not present in the graph"):
   remove its clarification.
 * **an upgrade of Bevy**: check its default font is still Fira Mono in bevy_text, and its licence file
-  at that version (`fira_mono_license.hbs`, and the version named in `notices.hbs`).
+  at that version (`fira_mono_license.hbs`, and the version named in `notices.hbs`). Search the new
+  version's crates (each in its own folder of cargo's registry, `bevy_*-<version>\src`, .wgsl and .rs
+  files) for `Redistributions in binary form`, `Copyright`, `licen`, `based on`, `ported from`,
+  `adapted from`, `copied from`, `taken from` and a `By <name>` credit, and check what they name against
+  part 4 ("What Bevy carries from other projects" below): a new piece needs its licence read, and its
+  notice in `bevy_third_party.hbs` if it asks for one in a binary. Check viewer/Cargo.toml's list of
+  Bevy's features against the new version's `default` (all of it but `tonemapping_luts`), and that no
+  camera asks for a tone mapping with a table: Bevy logs "... tonemapping requires the
+  `tonemapping_luts` feature" for one, and it draws magenta.
 * **another MinGW-w64** (another GNU toolchain than WinLibs' GCC 16.2.0 with MinGW-w64 14.0.0): its
   `COPYING.MinGW-w64-runtime.txt` against `mingw_w64_runtime.hbs`.
 * **another cargo-about**: `AboutVersion` in package.ps1 and the commands here; make both targets'
@@ -426,6 +473,7 @@ read from those files alone. Each fixes what the scan misses (checked by reading
 | glam | its code ported from DirectXMath, Realtime Math and GLM, whose MIT notices are in `ATTRIBUTION.md` |
 | gilrs | it builds SDL_GameControllerDB's mappings into the exe (build.rs, `src/mapping`), under zlib (`SDL_GameControllerDB/LICENSE`): added as `AND Zlib` |
 | regex-syntax | its Unicode tables come with the Unicode data licence (`src/unicode_tables/LICENSE-UNICODE`): added as `AND Unicode-DFS-2016` |
+| blake3 | its files are `LICENSE_A2`, `LICENSE_A2LLVM` and `LICENSE_CC0`, which the scan doesn't take: without this the notices had Apache-2.0's standard text, without "Copyright 2019 Jack O'Connor and Samuel Neves" (#817's review) |
 | moxcms, pxfm | each source file starts with the whole BSD licence, which the scan took for licence texts: 27 of their .rs files went in whole. Their `LICENSE.md` alone |
 
 ### The licences in the build (#817's review)
@@ -460,11 +508,83 @@ carried word for word. The LGPL that file names is for some header and IDL files
 Wine; this build compiles no C against them (its only C or assembly is blake3's four `.S` files, which
 include no header). The font is OFL-1.1.
 
+### What Bevy carries from other projects (#817's review)
+
+cargo-about reads crates' licence files, not their sources, and Bevy's crates carry work of other
+projects inside their sources, mostly shaders that the exe holds as text. The build's 47 Bevy crates
+(0.16.1, bevy_color 0.16.2) were searched (each crate's own folder in cargo's registry, `src`, .wgsl and
+.rs files) for `Redistributions in binary form`, `Copyright`, `licen`, `MIT`, `Apache`, `BSD`, `zlib`,
+`public domain`, `based on`, `ported from`, `adapted from`, `copied from`, `taken from`, `derived from`,
+`inspired by`, `originally`, `credit` and a `By <name>` credit, every hit read, and each upstream's
+licence read in its repository (at the commit Bevy names, where it names one), 2026-12-19:
+
+| What | Where in Bevy | From, and its licence | In the notices |
+|---|---|---|---|
+| Precomputed Atmospheric Scattering | bevy_pbr `src/atmosphere/bruneton_functions.wgsl` | Eric Bruneton's code (2017) and the INRIA original (2008): BSD-3-Clause, both notices in the file | part 4, both notices |
+| Robust Contrast Adaptive Sharpening | bevy_core_pipeline `src/contrast_adaptive_sharpening/robust_contrast_adaptive_sharpening.wgsl` | AMD's FidelityFX Super Resolution 2 (`ffx_fsr1.h` at ea97a11): MIT, its notice in the file | part 4 |
+| Single Pass Downsampler | bevy_core_pipeline `src/experimental/mip_generation/downsample_depth.wgsl` | AMD's FidelityFX SDK, SPD 2.1 (d7531ae): MIT (the SDK's `LICENSE.txt`) | part 4 |
+| XeGTAO | bevy_pbr `src/ssao/ssao.wgsl` | Intel's XeGTAO 1.30 (0d177ce): MIT | part 4 |
+| SSRT3 | bevy_pbr `src/ssao/ssao.wgsl` | CDRIN's SSRT3: MIT | part 4 |
+| temporal reprojection | bevy_core_pipeline `src/taa/taa.wgsl` (three functions) | Playdead's `temporal`: MIT | part 4 |
+| the ACES fit | bevy_core_pipeline `src/tonemapping/tonemapping_shared.wgsl` | Stephen Hill's fit as MJP's BakingLab has it: MIT | part 4 |
+| Somewhat Boring Display Transform | the same file | Tomasz Stachowiak's `neutral_tonemap`, from kajiya's `assets/shaders/inc/tonemap.hlsl` (Embark Studios; Bevy's port keeps its HLSL `#if 0` branch): MIT OR Apache-2.0 | part 4, kajiya's MIT licence |
+| Tony McMapface's lookup | the same file (the function; its table is left out, below) | Tomasz Stachowiak's tony-mc-mapface (909e51c): MIT OR Apache-2.0 | part 4, its MIT licence |
+| the screen-space reflections' ray march | bevy_pbr `src/ssr/raymarch.wgsl` | Tomasz Stachowiak's `raymarch.hlsl` gist: MIT OR Apache-2.0, the notice in the file | part 4, the notice and MIT's text |
+| Tailwind's colours | bevy_color `src/palettes/tailwind.rs` | Tailwind CSS 3.4.1: MIT, its notice in the file | part 4. Nothing uses them, so none is in the exe (constants go in only where used) |
+| the names of the keys and the cursors | bevy_input `src/keyboard.rs`, bevy_window `src/system_cursor.rs` | two W3C specifications, through winit and cursor-icon: the W3C licence and short notices, in the files | part 4, both files' notices |
+| SMAA | bevy_core_pipeline `src/smaa/` (the shader and its two tables) | Jorge Jimenez and others: MIT with "no requirement that the copyright notice and permission be included in binary distributions" | part 4, a credit |
+| mikktspace | bevy_mikktspace `src/generated.rs` | Morten S. Mikkelsen's C: zlib, which asks for no notice in a binary | part 2 (the crate's Zlib) and a credit in part 4 |
+| AgX | bevy_core_pipeline `src/tonemapping/tonemapping_shared.wgsl` | a port of Liam Collod's AgXc (`obs/obs-script/AgX.hlsl`, MrLixm/AgXc), after Troy Sobotka's AgX: **no licence found** in either repository (AgXc at 898198e and now, sobotka/AgX, AgX-S2O3), nor in Bevy's pull request that brought it (#7594) | part 4, a credit that says so. In the exe as shader text whatever the cameras use |
+| the AgX and Blender Filmic tables | bevy_core_pipeline `src/tonemapping/luts/` | AgX's; Blender's Filmic, whose colour configuration names an `ocio-license.txt` that Blender's repository doesn't have at v2.80, v2.93.0, v3.0.0 or v3.6.0: **no licence found** | left out of the exe (below) |
+| Tony McMapface's table | the same folder | tony-mc-mapface: MIT OR Apache-2.0 | left out with the other two (the same feature) |
+
+Read and left out: references to papers, talks and blog posts for an idea or a formula (the temporal
+anti-aliasing's, the capsule and torus meshes', parallax mapping's, the gizmos' lines, cone culling,
+Blender's compositor formulas for the colour grading, a serde helper from a GitHub comment): no code of
+theirs to carry. bevy_render's GPU profiling code copied from wgpu-profiler is behind its
+`tracing-tracy` feature, which isn't on. Bevy's examples and tests aren't built into the exe. A
+mention of a crate in the build (offset-allocator, glam) is covered by that crate's licence in part 2.
+Checked in the debug `bf_play.exe`: every shader above is in it as text (its notice or credit line
+found in the exe's bytes), and no Tailwind colour name.
+
+### The tone-mapping tables left out (#817)
+
+Bevy's `tonemapping_luts` feature, one of its default features, builds three lookup tables into the exe
+(bevy_core_pipeline `src/tonemapping/luts/`): Tony McMapface's, AgX's and Blender's Filmic, the last two
+with no licence found (above). The product owner's decision (2026-12-19): leave the feature out.
+viewer/Cargo.toml lists Bevy 0.16.1's default features by hand, less that one, plus `ktx2` and `zstd`,
+which it turned on besides the tables: `cargo tree -e normal --target x86_64-pc-windows-gnu` with
+features shows the same 321 crates before and after, and only `tonemapping_luts` gone (from bevy,
+bevy_internal and bevy_core_pipeline; bevy's `default` too). The exe no longer holds the tables' 680,955
+bytes (the three .ktx2 files; `luts/info.txt` beside them says where each came from): the debug
+`bf_play.exe` has two KTX2 images where it had five, SMAA's two left.
+
+Without the tables Bevy puts a one-pixel magenta placeholder in their place, and a camera that asks for
+Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace tonemapping requires the
+`tonemapping_luts` feature" (or AgX's, BlenderFilmic's). The cameras:
+
+* **bf_play and bf_level**: none asks for one. The main camera (play.rs, the level's and the test
+  floor's), the thumbnails' (play_thumbs.rs) and bf_level's take `level_scene::console_look()`,
+  Tonemapping::None; the heat vision's (play_vengar.rs) has None of its own; the 2D cameras (the menus,
+  the briefing, the demos launcher, the test world's) have None as Bevy requires it of a Camera2d. A
+  camera with None still has the AgX table bound (Bevy's `get_lut_bindings`), now the placeholder, but
+  its shader never reads it.
+* **bf_viewer and glb_viewer** (developer tools, not in the zip) had Bevy's default for a Camera3d, Tony
+  McMapface. They now ask for Somewhat Boring Display Transform (`CAMERA_TONEMAPPING` in each), which
+  needs no table and, of the tone mappings that need none, came closest to Tony McMapface (measured
+  with the tables still on): on bf_viewer's first frame of Brutus (`BF_FRAMES=1 BF_NO_HUD=1`, the
+  pixels that don't vary between runs) 0.66 levels in 255 off on average, against 3.6 for
+  ReinhardLuminance, 3.7 for Reinhard, 5.7 for ACES and 6.6 for None; on glb_viewer's Brutus (his first
+  pose, the animation paused by a hook made for the measurement and removed) 2.6 rms with 99.9% of the
+  pixels within 6 levels, against None's 2.3 rms and 30 levels at 99.9% (None clips the highlights)
+  and Reinhard's 4.0 rms. To the eye the two pictures are the same; it is a change all the same, as no
+  tone mapping without a table is Tony McMapface.
+
 ### Not covered
 
-* Copyright lines inside crates' source files (a file's header, such as the zlib notice at the top of
-  bevy_mikktspace's `generated.rs`): cargo-about takes whole licence files only, so those crates are
-  under their licence file or the standard text, as above.
+* Notices inside the source files of crates other than Bevy's: cargo-about takes whole licence files
+  only, and part 4 comes from reading Bevy's crates (the sweep above), not the other crates' sources.
+  winit and cursor-icon carry the same W3C notices as bevy_input and bevy_window (part 4 has them).
 * The Rust standard library's own dependencies one by one: the paragraph points to the toolchain's
   `COPYRIGHT-library.html` (1.4 MB, every platform's) instead of copying it.
 * Licence files the crates keep for their tests or documentation (crossbeam-channel's
@@ -501,3 +621,46 @@ include no header). The font is OFL-1.1.
   made no zip.
 * The templates and about.toml with Windows line ends, as a Windows checkout has them: the same file.
 * `cargo build --bins` (with `publish = false` in viewer/Cargo.toml): no warning.
+
+#817's review round (2026-12-19, build slot 1, with main merged at 9fa2c61b), every run of Reloaded with
+`BF_MUTE=1 BF_BACKGROUND=1`:
+
+* Both targets' files made with the command above (`-o` in a scratch folder): no warning; 321 and 320
+  crates as before; blake3 under its own `LICENSE_A2`, with "Copyright 2019 Jack O'Connor and Samuel
+  Neves"; part 4 rendered exactly as `bevy_third_party.hbs` has it, in both. Part 4 was put together by
+  a script from the Bevy crates' files (their comment marks taken off) and the licence files fetched from
+  each project's repository, then read through.
+* `tools/package.ps1` end to end (GNU toolchain, release build, the feature left out): the notices
+  written before the build (355,928 bytes, 321 crates), then the zip, 32,072,473 bytes (30.6 MB), with
+  the five files: `BruteForceReloaded.exe` 95,559,680 bytes, `README.txt` 7,201, `LICENSE.txt` 1,083,
+  `CHANGELOG.md` 7,464, `THIRD-PARTY-NOTICES.txt` 355,928. Unzipped: the notices have Windows line ends
+  only (7,433 lines), no byte-order mark, and part 4 in them; the characters outside ASCII are the
+  copyright and registered signs, the curly quotes of AMD's FidelityFX SDK licence and a name with
+  Polish letters.
+* The exe's bytes (the debug `bf_play.exe`, against the same tree built with the tables on, and the
+  zip's release exe): two KTX2 images where there were five; every part 4 shader's notice or credit
+  line still in it; no Tailwind colour name; Bevy's "tonemapping requires the `tonemapping_luts`
+  feature" text now in it, and in none of the runs' logs below.
+* Captures, this branch's debug `bf_play.exe` against main's (`bf_main/bf_play_107f46d.exe`), compared
+  with `tools/capture_diff.py frames` and pixel by pixel:
+  * the front end (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;down@2.0;a@2.5;down@3.5;down@4.0;down@4.5"
+    BF_MENU_FRAMES=90`: the main menu, down to OPTIONS and into its AUDIO rows): 90 frames, none differs;
+  * the title and the demos launcher (`BF_MENU_SCREEN=title` and `demos`, `BF_MENU_SHOT_FRAME=150`): the
+    launcher the same; the title the same in a pair of runs, where START's echo, which moves from one run
+    to the next in either build, stood in the same place;
+  * the campaign path through the briefing into the first map (menu.md's recipe with `start@30.0` added,
+    `BF_MENU_FRAMES=700 BF_CAPTURE_FRAMES=45`): the menus' 493 frames and the briefing's 3,436 the same
+    (the loading screen's frames after them vary in number from run to run, as the reading takes real
+    time); of the map's 45, two differ by one pixel each (frame 23 at (1062, 570) by 11 levels, frame 29
+    at (844, 398) by 1), each on the edge where two polygons meet. Main's exe run twice gives the same
+    frames, and this tree built with the tables on gives main's frames exactly, so the feature change is
+    what moves them, though no camera there reads a table. Giving the game's images the asset indices
+    they had (two images added after Bevy's plugins, a hook made for the test and removed) didn't change
+    them. Not traced further; a guess: the order Bevy draws two meshes in where their depths tie, which
+    can follow the GPU resources made before them;
+  * sdm_e34 with `BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1` (the shots and their impacts), 200 frames, and
+    `--test`, 150 frames: none differs.
+* bf_viewer (`BF_FRAMES=1 BF_NO_HUD=1`) and glb_viewer (`BF_SCREENSHOT`) with the tables out, their
+  windows hidden by a hook made for the check and removed: Brutus as before, no magenta, no error in
+  their logs.
+* `cargo build --bins`: no warning. `cargo test --lib`: 264 passed, 2 ignored, as before the change.

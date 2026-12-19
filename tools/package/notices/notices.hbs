@@ -19,7 +19,8 @@ None of Brute Force's own files are in the exe or in this download.
      version and licence.
   2. The licence texts, each with the crates it covers.
   3. Fira Mono, the font the exe carries (SIL Open Font License 1.1).
-  4. The Rust standard library, and the runtime the toolchain links in.
+  4. Code Bevy carries from other projects: shaders, mostly.
+  5. The Rust standard library, and the runtime the toolchain links in.
 
 tools/package.ps1 makes this file with cargo-about, from the Cargo.lock of the
 build it packs (viewer/docs/release.md, "The third-party notices").
@@ -28,7 +29,7 @@ build it packs (viewer/docs/release.md, "The third-party notices").
 1. The crates
 =============
 
-Each crate linked into the exe, its version and its licence, as its Cargo.toml
+Each crate the exe is built from, its version and its licence, as its Cargo.toml
 states it (or as tools/package/about.toml corrects it, where the crate carries
 more than its Cargo.toml says). A crate that offers a choice of licences
 ("MIT OR Apache-2.0") is used here under the first one it offers in
@@ -50,9 +51,10 @@ one licence counts twice):
 {{/each}}
 
 Each text below is a crate's own licence file, with its copyright lines, and
-the crates it covers. Where a text is the licence's standard text instead, the
-crates under it don't include a copy of their own: their authors are named as
-their Cargo.toml names them.
+the crates it covers. Where a text is the licence's standard text instead,
+cargo-about found no copy in the crates under it that it could use (some have
+none, some have one it doesn't recognise): their authors are named as their
+Cargo.toml names them.
 {{#each licenses}}
 
 -------------------------------------------------------------------------------
@@ -87,7 +89,13 @@ The Mozilla Corporation.
 {{> fira_mono_license}}
 
 
-4. The Rust standard library and the toolchain's runtime
+4. Code Bevy carries from other projects
+========================================
+
+{{> bevy_third_party}}
+
+
+5. The Rust standard library and the toolchain's runtime
 ========================================================
 
 The Rust standard library (std, core, alloc and the crates they are built

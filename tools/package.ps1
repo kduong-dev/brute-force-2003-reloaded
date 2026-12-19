@@ -11,8 +11,9 @@
         README.txt               the player's README (tools/package/README.txt)
         LICENSE.txt              the project's licence (LICENSE)
         CHANGELOG.md             the release notes (CHANGELOG.md)
-        THIRD-PARTY-NOTICES.txt  the licences of the crates, the font and the runtime in the exe (#817),
-                                 made here by cargo-about from Cargo.lock for the target it builds
+        THIRD-PARTY-NOTICES.txt  the licences of the crates, the code Bevy carries from other projects,
+                                 the font and the runtime in the exe (#817), made here by cargo-about
+                                 from Cargo.lock for the target it builds
 
     Before the build it writes the notices (cargo-about 0.9.3, tools/package/about.toml and the templates
     in tools/package/notices), and stops on a licence about.toml doesn't accept or on any warning. It
@@ -84,10 +85,14 @@ if (-not (Test-Path -LiteralPath $AboutConfig -PathType Leaf)) { throw "$AboutCo
 
 # Runs a program and returns what it wrote to its output and its error stream, as lines of text, with its
 # exit code in $LASTEXITCODE. The error preference is relaxed in here: Windows PowerShell 5.1 makes each
-# line a program writes to a redirected error stream an error record, which 'Stop' would throw on.
+# line a program writes to a redirected error stream an error record, which 'Stop' would throw on. Such a
+# record's line is its exception's message: as text, a blank line's record reads as the exception's type
+# name ("System.Management.Automation.RemoteException"), which would land in the error message below.
 function Invoke-Program([string]$Program, [string[]]$Arguments) {
     $ErrorActionPreference = 'Continue'
-    & $Program @Arguments 2>&1 | ForEach-Object { "$_" }
+    & $Program @Arguments 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
+    }
 }
 
 # cargo runs in viewer\, whichever folder this was started in (the help above): its config files are
