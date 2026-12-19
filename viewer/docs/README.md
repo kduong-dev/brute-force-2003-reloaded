@@ -46,6 +46,7 @@ land; cite and update the section's file, not the pointer.
 | [character-viewer.md](character-viewer.md) | `bf_viewer`: the format readers, its keys and shading notes |
 | [xemu.md](xemu.md) | the original game in xemu: what the trainer and takes rely on in `default.xbe` |
 | [code-map/](code-map/README.md) | code map: the `default.xbe` functions and addresses the project relies on, by area: what each does, how sure, where it's used |
+| [gpu-failure.md](gpu-failure.md) | the graphics device's failures (#845): out of memory (an adapter with too little video memory, Windows Sandbox's 511 MB Basic Render Driver) or a lost device: wgpu's uncaptured-error and device-lost handlers on `RenderDevice`, a line in the log naming the error, a native message box with what to try, exit code 1; the minimum video memory (1 GB; sdm_e34 peaked at about 630 MB on an RTX 3080) |
 
 A change updates the page for its area (for a folder, the file of the section it touches, and the folder's
 `README.md` index when it adds a file), and this table when it adds a page or a folder.
