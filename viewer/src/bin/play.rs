@@ -1695,6 +1695,9 @@ fn main() {
     background::plugin(&mut app);
     // (the window's icon, the splash_screen picture embedded in the exe: build.rs, play_icon.rs)
     icon::plugin(&mut app);
+    // (the graphics device's out-of-memory and lost-device handlers, #845: the log, a message box
+    // and exit code 1 in place of a silent close: play_gpu_failure.rs)
+    gpu_failure::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
     // the front end; its pictures and sounds come from the game data
@@ -2035,6 +2038,9 @@ mod background;
 /// The window's icon, the exe's own (build.rs): the game's splash_screen picture h_10198036.
 #[path = "play_icon.rs"]
 mod icon;
+/// The graphics device's failures (#845): out of memory or lost, a message box and exit code 1.
+#[path = "play_gpu_failure.rs"]
+mod gpu_failure;
 /// What a release build adds (#765): the version's words, and the log file in the console's place.
 #[path = "play_release.rs"]
 mod release;
