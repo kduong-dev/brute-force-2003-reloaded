@@ -6,20 +6,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
-### Added
-
-- A setup wizard the first time you start Reloaded. It walks you through picking your Brute Force disc
-  image (browse for it or drag it onto the window), choosing where the game's files should go, and
-  getting ffmpeg for the movies. Then it copies everything over with a progress bar and drops you at
-  the title screen.
-- A **Game Files** tab in Options. It shows where the game's files are, and can copy them from your disc
-  into a different folder.
-
-### Changed
-
-- If Reloaded can't find the game's files when it starts, it now tells you which folder it looked in.
-
-## [0.1.0] - 2026-12-18
+## [0.1.0] - 2026-12-19
 
 The first alpha. Brute Force Reloaded is an unofficial fan rebuild of Brute Force (Digital Anvil,
 Xbox, 2003) for Windows PCs. It runs on the original game's own files, which you copy from your own
@@ -27,17 +14,21 @@ copy of the disc. The download itself contains none of the game's files.
 
 Most of what's here is the original game, rebuilt to look, sound and play the way it did on the Xbox.
 A few things are new. The original didn't have them, so they're Reloaded's own: a map editor, a
-drivable hummer, a first-person view and a test map.
+drivable hummer, a flyable chopper, a first-person view and a test map.
 
 ### Added
 
 #### Getting started
 
-- Drag your Brute Force disc image onto Reloaded and it copies the game's files over. Disc images of
-  other games, or images it can't read, are turned away with a plain explanation.
+- A setup wizard the first time you start Reloaded. It walks you through picking your Brute Force disc
+  image (browse for it or drag it onto the window), choosing where the game's files should go, and
+  getting ffmpeg for the movies. Then it copies everything over with a progress bar and drops you at
+  the title screen.
+- Disc images of other games, or images Reloaded can't read, are turned away with a plain explanation.
 - The game's movies (the intro, the briefings, the credits and the menu background) are converted with
   ffmpeg, if you have it.
-- If the game's files are missing, Reloaded shows a screen saying what it needs and where to put it.
+- If the game's files go missing later, Reloaded tells you which folder it looked in. The **Game Files**
+  tab in Options shows where they are, and can copy them from your disc into a different folder.
 
 #### Menus, settings and saves
 
@@ -110,7 +101,10 @@ drivable hummer, a first-person view and a test map.
 
 - **First-person view.** Press P to switch, with your character's body and arms in view.
 - **A hummer to drive.** Your squad can ride along and shoot from it. It takes damage, catches fire and
-  can be flipped back onto its wheels.
+  can be flipped back onto its wheels. Destroy it and the blast throws the wreck, which slides and rolls
+  to a stop.
+- **A chopper to fly.** On the maps where the game parks choppers, climb into one, take off, fly over
+  the map and land again. The original only ever flew them in cutscenes.
 - **A map editor.** Build levels from any of the game's buildings, props, lights, enemies and turrets.
   Shape and paint the terrain, set up the lighting and fog, then jump straight in and play.
 - **A test map** (start with `--test`). Try every weapon and pickup, spawn friends and enemies, and

@@ -3,9 +3,11 @@
 //!
 //! **The version** (`VERSION`): "v0.1.0 (alpha)", the crate's version (`CARGO_PKG_VERSION`, from
 //! viewer/Cargo.toml) and the release's stage: the product owner called the 0.x releases alpha
-//! (2026-12-13, #44). The game files' screen shows it in its bottom-right corner
-//! (play_game_files.rs `lay_out`), the title screen in its own (play_menu.rs, the title's build), and
-//! the log's first line (`header`).
+//! (2026-12-13, #44). The first-run setup's pages show it in their bottom-right corner
+//! (play_setup_look.rs `draw`, #801), the title screen in the same corner (play_menu.rs
+//! `VERSION_CORNER`, the title's build), and so do the log's first line (`header`) and `--import`'s
+//! first line on the console (play_import.rs `said_start`). The import's manifest has the crate's
+//! version alone (bf_viewer::import `VERSION`).
 //!
 //! **No console window**: a release build (no debug assertions: `cargo build --release`,
 //! tools/package.ps1) is a Windows program (play.rs's `windows_subsystem`), so a player who starts it
