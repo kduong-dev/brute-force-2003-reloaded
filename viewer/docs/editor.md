@@ -945,8 +945,8 @@ editor, so the keys, the look and the steps are the demo's.
   outline turns the yellow of the tools' marks (`PICKED_LINE`), with a ring on the ground under it and a
   line down to the ring if it hangs in the air. With no tool open the click opens the selection. A click on
   nothing lets it go, and so does closing the tool (Esc, V, its entry, another tool). The pick is the drawn
-  faces the pointer's ray meets first (bevy's `MeshRayCast`, not the collision), short of the terrain. What
-  can be picked:
+  faces the pointer's ray meets first (Reloaded's own ray at the meshes since #839, "The ray" below; not the
+  collision), short of the terrain. What can be picked:
   * what the tools placed (`Placements`): objects (pickups, guns, grenades, breakable scenery), the scenery
     tool's pieces, NPCs (by their bodies), the turrets of #538 (a click on a #614 stand picks its turret), the
     lights of #189 and the effects that stay of #691 (by their markers);
@@ -956,6 +956,31 @@ editor, so the keys, the look and the steps are the demo's.
 
   Without a pointer (the cursor off the window, `BF_BACKGROUND`) nothing is outlined: the hooks select by
   name, number, row or `BF_TEST_POINTER` instead.
+* **The ray** (#839, `src/bin/play_editor_ray.rs`, `MeshRays`): what the pointer's ray meets of what's drawn
+  is Reloaded's own test, in place of bevy_picking's `MeshRayCast`. That one's triangle test is a copy of
+  Scratchapixel's GPL-3.0 `raytri.cpp` (#817's sweep, [release.md](release.md)), and the selection was the only
+  thing that put it in the exe; with it gone, the release exe has no code of bevy_picking's mesh ray cast
+  (#839's symbol check, release.md). The new test keeps `MeshRayCast`'s rules as the selection called it
+  (`RayCastVisibility::Visible`, the selection's filter, the first hit), so it picks what that picked:
+  * what it meets: the drawn meshes (`Mesh3d`) with a box (`Aabb`: ale_fx's particles' quads, which have
+    `NoFrustumCulling`, have none) that are shown in the hierarchy (`InheritedVisibility`), their triangles
+    as their meshes have them (U16 or U32 indices, or none); a skinned mesh in its bind pose, as before (an NPC
+    is picked by its body, `ray_body`);
+  * how: each mesh by its box first, then by its triangles with Möller's and Trumbore's test, written from
+    their paper ("Fast, Minimum Storage Ray/Triangle Intersection", journal of graphics tools, 1997; its
+    culling branch), from the front only: a face seen from behind or edge on is passed through, as
+    `MeshRayCast` culled the back faces of a 3D mesh. The front is the face bevy draws, its corners
+    counter-clockwise as the ray sees them;
+  * which: the nearest hit short of the terrain, of the meshes whose owner the selection can pick (`owner`).
+    The meshes are taken nearest box first, and one whose box begins past the nearest hit so far isn't looked
+    at, so a big level costs its boxes and the triangles of the few meshes the ray crosses before its hit
+    (5 to 15 µs a pick more than bevy's, whose box test runs on several threads: #839's timing, "Verified").
+
+  The ray is taken into each mesh's frame (the inverse of its place) rather than each vertex into the world,
+  which gives the same distances. A frame that mirrors has its triangles taken the other way round, so that
+  the front stays the side bevy draws; but none does: of the selectable meshes on the 53 levels (92 on mp2 to
+  3,078 on e06) and of the flat floor's placed things (60), none mirrors and one is scaled at all (on m03_b,
+  its determinant 1.0013; #839's count, "Verified").
 * **The panel** (#520's browser): what's on the map that can be selected, one row each: "placed" (the
   tools' things, numbered as in `Placements`: "1: NPC 1 (Hawk)", "2: Supply crate"), then the level's by
   kind ("level: breakables", "level: pickups", "level: weapons", "level: turrets", "level: liquids", "level:
@@ -5899,3 +5924,58 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   subdivisions: the convex hull of each sphere's vertices, seen from fifteen directions (level, 14, 18, 45
   and 90 degrees down, each at three turns), has 16 to 28 sides for the UV sphere (22 on average), 16 to 22
   for two (19), 22 to 32 for three (26) and 12 to 18 for one (13).
+* **The ray** (#839, 2026-12-19; build slot 1, this branch's debug exe against main's 03481730 built the same
+  way, `--edit BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_EDITOR_FREEZE=0.45,on BF_CAPTURE_EVERY=2`): the
+  selection picks what bevy's `MeshRayCast` picked. Each run put the pointer (`BF_TEST_POINTER`) on a grid of
+  places from 4 s on, a place every 0.14 s, each followed 0.07 s later by `select,pointer` (`BF_EDITOR_EDIT`):
+  12 x 9 places over the window, and after a `select,<what>` and a `look` at each thing, 6 x 6 over the
+  window's middle (x 0.36 to 0.64, y 0.30 to 0.70; for the small things x 0.47 to 0.53, y 0.45 to 0.55):
+  * the flat floor (`BF_MAP=flat`) with one of each thing the tools place (`BF_TEST_NPC="0.5,hawk,friend,dummy,6,24"
+    BF_TEST_PLACE="0.5,supply crate,9,20,0;0.5,radiation barrel,11,20,0;0.5,medkit,2,22,0;0.5,Human turret (e05),0,16,0,0,friend;0.5,Human turret on its stand,13,15,0,0,friend;0.5,exp-gascan,4,24,0"
+    BF_TEST_STAYS=0.4,stays BF_TEST_SCENERY_PLACE="0.6,sdm_e34:13,4,18,0" BF_EDITOR_LIGHT="0.7,row,0;0.8,place,8,17,1.5"`),
+    the window from `BF_TEST_FREECAM=4.0,6,4,32,0,-20`, then each of the nine looked at (the medkit, the
+    effect's marker and the light's bulb on the small grid): 432 clicks, 88 picks of all nine;
+  * e34: the console (h_09da26aa), a door (h_e7fb17bb), level objects 20 (the medkit), 528 (the iKhan-GPL),
+    100, 200 and 300 looked at, then the window: 360 clicks, 212 picks of 36 things;
+  * e05: the tower's turret (h_13e090b2) and its stand (h_1b0b40ec), objects 50 and 150, then the window: 252
+    clicks, 179 picks of 27;
+  * sdm_e34: the crate (h_e45338bd), the missile rack (h_128f3de2), the Kingman silo (h_ebace085, a building),
+    objects 100 and 150, then the window: 288 clicks, 150 picks of 33;
+  * sdm_e10: the hummer (fv_hummer_0), objects 300 and 500, then the window: 216 clicks, 162 picks of 27.
+
+  Every selection line of the five runs' `BF_TOOLS_LOG` (1,649: the placings, the selections by name, the
+  picks and the "nothing under the pointer"s) the same in the two builds, in order. The captures
+  (`python tools/capture_diff.py frames`): e34's 451 frames, e05's 324, sdm_e34's 366 and sdm_e10's 282 the
+  same, and the flat floor's 538 from the sweep's start (frame 46) on, with the white outline under the
+  pointer in each; before it, frames 14 and 42 differ, where the scenery piece, read from its archive while
+  the game runs, comes a frame sooner or later (the panel's "8 placed" against "9 placed"), as frame 44 did
+  between two runs of this build. Frames looked at: the light's bulb selected (its yellow outline and ring),
+  the NPC and the crate with their status lines, the same in both.
+  * Its time (a build of each that printed how long the pick's mesh part took, the ray and the owner lookup,
+    with `BF_FRAME_TIME_LOG=1` and no pictures saved, `BF_CAPTURE_EVERY=1000`; the two builds in turn, twice
+    each): a pick on sdm_e10 (1,477 selectable meshes shown) 77.6 and 61.8 µs on average (95% within 108.7
+    and 89.3) against bevy's 72.7 and 56.0 (104.1, 76.5); on e34 (1,499) 95.9 and 90.5 (162.1, 158.7)
+    against 85.7 and 78.1 (139.1, 127.8); on the flat floor, once, 41.1 (53.4) against 25.7 (38.3). That is
+    5 to 15 µs more, as bevy's box test runs on several threads (`par_iter`) and this one on one. The
+    frames' main schedules took the same within the runs' spread: 3.8 and 3.0 ms on average against 3.8 and
+    2.9 on sdm_e10, 5.2 and 5.0 against 5.5 and 4.9 on e34, 3.8 against 4.0 on the flat floor.
+  * What there is to meet (the timing build counting, over each map's first 3 s with the pointer at the
+    window's middle, the shown meshes the selection could pick): the 53 levels have 92 (mp2) to 3,078 (e06),
+    the flat floor with the nine things above 60; none mirrors, one is scaled at all (on m03_b, its
+    determinant 1.0013), and each is a triangle list with float positions.
+  * The release exe: a release build of each that keeps its symbols (release.md's command, `nm --demangle`):
+    main's has 167 symbols of bevy_picking's `mesh_picking` (`MeshRayCast::cast_ray`,
+    `ray_intersection_over_mesh`, `ray_mesh_intersection`'s closures ...), this branch's none of them and
+    the new test's instead (`editor_select::ray::front_hit`, `MeshRays::nearest`); release.md's "How it was
+    checked".
+  * Unit tests (play_editor_ray.rs): `a_hit_and_a_miss`, `its_edges_and_corners_are_met`,
+    `a_ray_along_its_plane_misses`, `behind_and_back_faces_are_passed`, `every_index_format_is_met` (U16,
+    U32, none, an index past the vertices), `the_nearest_of_two_meshes` (in either order, the filter, the
+    reach, both behind the ray, and the nearer turned away, so the farther is met through it),
+    `a_mesh_is_met_where_it_is_placed` (moved, turned and scaled, 7 m off; mirrored through each of two
+    planes; a scale of 0; a box that doesn't hold its mesh), `the_box_test` and
+    `only_the_shown_meshes_are_met` (a world with a hidden mesh, one without a box, and the filter).
+    `cargo test --bin bf_play`: 1,641 passed, 1 ignored; `cargo test --lib`: 266 passed, 2 ignored.
+    `cargo build --bins`: no errors or warnings.
+  * Not compared: the drags (`BF_EDITOR_DRAG`) on their own, which start from the same pick (`sel.hover`);
+    a mirrored mesh against bevy's, as there is none (above).
