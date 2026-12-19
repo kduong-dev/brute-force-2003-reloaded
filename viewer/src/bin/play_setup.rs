@@ -21,11 +21,14 @@
 //!     product owner's decision 4 of 2026-12-13, #767: warn and continue).
 //!  3. **Where the game's files go**: `game` beside the exe at first (game_dir.rs `default_home`; the
 //!     folder an earlier setup chose, when the files went missing from it), Browse for another (a folder
-//!     that holds other things gets a `Brute Force` folder of its own in it: `game_folder_in`). Checked on
+//!     that holds other things gets a `Brute Force` folder of its own in it, `game_folder_in`, or the one
+//!     there already, which the page says: #828). Checked on
 //!     a thread (`survey`): a folder kept with Reloaded's builds, one Windows doesn't let Reloaded write in
 //!     (Program Files: said so), a drive that isn't there, a file in the way, the disc's own folder, and a
 //!     drive without the room for the files are refused, each with what to do; the room for the movies and
-//!     the launcher, and a folder in OneDrive, are warned of. The space needed and free is said.
+//!     the launcher, and a folder in OneDrive, are warned of. The space needed and free is said. A survey
+//!     is kept for the disc as chosen (a copy's `data` folder checks as the copy's root) and, when its
+//!     thread panics, as a refusal that says so: either way it answers once (#829).
 //!  4. **Movies and demos**: whether ffmpeg is there (movies.rs `find`, on a thread, looked for again every
 //!     `RECHECK` while it isn't, so one installed while the page is up is seen); without it, what goes
 //!     missing in a line, "Install with winget" (winget in a console window of its own, through cmd.exe's
@@ -38,12 +41,14 @@
 //!     so nothing half-made is played); "Copy again" goes on from where it stopped. When the files are in
 //!     and only their conversion was cancelled or stopped, "Play without them" goes on to the last page
 //!     (#770's review: it booted at once, past the tick box).
-//!  6. **Done**: what was copied and converted, what is missing and how to add it later, where the files
-//!     are and that they are remembered, the tick box Check for new releases when Reloaded starts (#770:
-//!     ticked as the settings are, what it sends and where it changes later; Play keeps it in the settings'
-//!     `game_files.check_updates`, and the check for a newer release waits until the setup is done,
-//!     play_update.rs), and Play: the boot runs again in the same run (play_menu.rs `finish_boot`, as after
-//!     #763's import).
+//!  6. **Done**: what was copied and converted, what is missing and how to add it later (in one line:
+//!     #833), where the files are and that they are remembered, the tick box Check for new releases when
+//!     Reloaded starts (#770: ticked as the settings are, what it sends and where it changes later; each
+//!     press keeps it in the settings' `game_files.check_updates` at once, so the choice holds however the
+//!     page is left, the window closed too: #834; the check for a newer release waits until the setup is
+//!     done, play_update.rs), and Play: the boot runs again in the same run (play_menu.rs `finish_boot`, as
+//!     after #763's import). An error a page reports names where its own words are: the console, or a
+//!     release build's log file (play_release.rs `said_where`, #833).
 //!
 //! **Where the choice is kept**: in the saves' install file (`%APPDATA%\BruteForceReloaded\saves\
 //! install.toml`, its `[game-files]` section: play_saves.rs `GameFiles`), written as the copy starts, when
@@ -56,7 +61,8 @@
 //! the game's files in use (`current_copy`: a player's copy, the chosen folder or `game` beside the exe)
 //! copied from the disc into another folder, over the menu. It opens on the folder page, the folder in use
 //! named, with the disc they came from chosen when its import manifest names one that is still there (else
-//! on the disc page, whose Back goes back to OPTIONS); the folder in use is refused, and so are a folder in
+//! on the disc page, whose Back goes back to OPTIONS; and on the disc page when that disc's check refuses
+//! it, #829); the folder in use is refused, and so are a folder in
 //! it (the old folder may be deleted after, the new copy with it) and one that holds it (`nesting`, #825:
 //! by the paths' names in any form, and through links); the copy, movies and launcher as above. The new
 //! folder takes over once its copy is whole (`remember` on the last page, not as the copy starts: the menu
@@ -100,6 +106,8 @@
 //!  * `BF_TEST_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764's): a setup going on by itself waits that many
 //!    frames on its last page before Play.
 //!  * `BF_TEST_FREE=<bytes>` (bf_viewer::import `FREE_HOOK`): the free bytes every room check sees.
+//!  * `BF_TEST_SETUP_FAIL=<part>` (`FAIL_HOOK`): `check`, `survey`, `copy` or `convert` panics on its thread,
+//!    as a bug would, so a test sees what the pages say then (#833, #829).
 //!  * `BF_MISSING_SHOT` (play_game_files.rs) saves the first page, and quits unless a disc was given.
 
 use std::collections::VecDeque;
@@ -137,6 +145,22 @@ pub const PICK_HOOK: &str = "BF_TEST_PICK";
 pub const WINGET_HOOK: &str = "BF_TEST_WINGET";
 /// `BF_IMPORT_SHOTS=<folder>` (#763's): the folder the setup is saved into (the module notes).
 pub const SHOTS_HOOK: &str = "BF_IMPORT_SHOTS";
+/// `BF_TEST_SETUP_FAIL=<part>`: that part of the setup's work panics on its thread, as a bug in it would,
+/// so a test sees what the pages say then (#833, #829; play_testworld.rs's BF_TEST_LEVEL_FAIL does the same
+/// for a level): one of `FAIL_PARTS`. A `BF_TEST_` hook, so a test run's marker.
+pub const FAIL_HOOK: &str = "BF_TEST_SETUP_FAIL";
+/// FAIL_HOOK's parts: `check` the disc's check (`choose_disc`), `survey` the folder's (`start_work`), `copy`
+/// the import's thread before it copies, `convert` that thread once the files are in, before the movies
+/// (play_import.rs `Running::start`).
+const FAIL_PARTS: [&str; 4] = ["check", "survey", "copy", "convert"];
+
+/// Panics when FAIL_HOOK names `part` (one of `FAIL_PARTS`): called first in that part's work, on its own
+/// thread, whose catch takes it as it would a bug's (`Job`, play_import.rs `Running::start`).
+pub fn fail_if_asked(part: &str) {
+    if std::env::var(FAIL_HOOK).is_ok_and(|v| v.trim().eq_ignore_ascii_case(part)) {
+        panic!("{FAIL_HOOK}={part}: a panic on purpose, for a test");
+    }
+}
 /// `BF_TEST_IMPORT_WAIT=<frames>` (#764's): a setup going on by itself waits that many frames on its last
 /// page before Play, so the page is seen with what it says.
 const WAIT_HOOK: &str = "BF_TEST_IMPORT_WAIT";
@@ -293,8 +317,19 @@ impl Page {
 }
 
 /// Work on a thread of its own, and its answer once there is one: what the work gave, or, when it
-/// panicked, a line that says so (the panic said its own on the console).
+/// panicked, a line that says so (`unexpected`: the panic said its own where the run's lines go).
 struct Job<T>(Arc<Mutex<Option<Result<T, String>>>>);
+
+/// What a page says of work that panicked on its thread (`Job`), with where the panic's own words are
+/// (`said`, play_release.rs `said_where`): "(said on the console)" in a debug build, "(said in
+/// logs\latest.log beside bf_play.exe)" in a release build, which has no console (#833); nothing more when
+/// a release build has no log. Reloaded's own words.
+fn unexpected(said: Option<String>) -> String {
+    match said {
+        Some(w) => format!("Reloaded met an error it didn't expect (said {w})"),
+        None => "Reloaded met an error it didn't expect".into(),
+    }
+}
 
 impl<T: Send + 'static> Job<T> {
     /// Starts `work` on a thread.
@@ -302,7 +337,7 @@ impl<T: Send + 'static> Job<T> {
         let slot = Arc::new(Mutex::new(None));
         let answer = slot.clone();
         std::thread::spawn(move || {
-            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|_| "Reloaded met an error it didn't expect (said on the console)".to_string());
+            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|_| unexpected(super::release::said_where()));
             *answer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(got);
         });
         Job(slot)
@@ -336,8 +371,9 @@ enum Came {
 enum How {
     /// `game` beside the exe (game_dir.rs `default_home`)
     Default,
-    /// picked with Browse; `made`: a `SUBFOLDER` in the folder picked (`game_folder_in`)
-    Picked { made: bool },
+    /// picked with Browse; `made`: a `SUBFOLDER` in the folder picked (`game_folder_in`), and `there`: that
+    /// `SUBFOLDER` was there already when it was picked, so the page doesn't call it new (#828)
+    Picked { made: bool, there: bool },
     /// BF_GAME_DIR names it: Browse is off, as the run reads that folder whatever is chosen
     Hook,
     /// the folder an earlier setup chose (the install file's `GameFiles`)
@@ -390,6 +426,9 @@ enum Refusal {
     InUse(Nest),
     /// another of the import's refusals, in its words
     Other(Vec<(Kind, String)>),
+    /// the look itself met an error it didn't expect (its thread panicked: `Job`'s line, `unexpected`), so
+    /// whether the folder will do isn't known (#829: the page waited on it without end)
+    Failed(String),
 }
 
 impl Refusal {
@@ -444,6 +483,11 @@ impl Refusal {
                 (Look::Text, "The new copy would be made around the old one, and the two would mix. Choose a folder that doesn't hold it.".into()),
             ],
             Refusal::Other(lines) => from_kinds(lines, Look::Bad),
+            Refusal::Failed(why) => vec![
+                (Look::Bad, "Reloaded couldn't look at that folder".into()),
+                (Look::Note, why.clone()),
+                (Look::Text, "Choose another folder, or choose this one again to look again.".into()),
+            ],
         }
     }
 }
@@ -452,7 +496,9 @@ impl Refusal {
 /// it is refused, and the import's plan there with the conversions' sizes.
 #[derive(Clone, Debug)]
 struct Survey {
-    /// the disc's source it was made with
+    /// the disc it was made for, as it was chosen (`Setup::source`, which `surveyed` matches it by; `poll`
+    /// puts it in): not always the check's `Report::source`, which names a copy's root for its `data`
+    /// folder (bf_viewer::import `open_folder`, #829)
     source: PathBuf,
     /// the folder
     folder: PathBuf,
@@ -1108,8 +1154,9 @@ pub struct Setup {
     report: Option<Result<Report, Failure>>,
     /// the folder the game's files go in, and how it was chosen
     folder: Option<(PathBuf, How)>,
-    /// its survey, under way
-    surveying: Option<Job<Survey>>,
+    /// its survey, under way: the disc's source and the folder it looks at, which a survey that panicked
+    /// is kept for (`poll`, #829)
+    surveying: Option<(PathBuf, PathBuf, Job<Survey>)>,
     /// its survey's answer (for the disc and folder it names)
     survey: Option<Survey>,
     /// the last look for ffmpeg's answer
@@ -1354,6 +1401,11 @@ impl Setup {
             eprintln!("{SETUP_HOOK}: its shot: steps need {SHOTS_HOOK}=<folder> to save into");
             std::process::exit(1);
         }
+        // (an empty one is unset, as the other hooks')
+        if let Some(part) = std::env::var(FAIL_HOOK).ok().filter(|p| !p.trim().is_empty() && !FAIL_PARTS.iter().any(|f| f.eq_ignore_ascii_case(p.trim()))) {
+            eprintln!("{FAIL_HOOK}: no part `{part}` (one of {})", FAIL_PARTS.join(", "));
+            std::process::exit(1);
+        }
         let setup = Setup {
             frames: 0, screen, page: Page::Welcome, came, source: None, check: None, report: None, folder, surveying: None, survey: None, ffmpeg: None,
             looking: None, looked: None, winget: None, picking: None,
@@ -1410,7 +1462,10 @@ impl Setup {
         let source = std::path::absolute(&source).unwrap_or(source);
         println!("setup: the disc: {}", game_dir::shown(&source));
         let s = source.clone();
-        self.check = Some(Job::start(move || disc::open(&s).and_then(|mut d| disc::check(&mut d))));
+        self.check = Some(Job::start(move || {
+            fail_if_asked("check");
+            disc::open(&s).and_then(|mut d| disc::check(&mut d))
+        }));
         self.report = None;
         self.source = Some(source);
         self.seen.retain(|m| !matches!(*m, "checked" | "surveyed" | "refused"));
@@ -1555,6 +1610,14 @@ impl Setup {
             }
             if report.is_err() {
                 self.moment("refused");
+                // (OPTIONS' Game Folder opens on the folder page with the disc its files came from, checked as
+                // it opens, `open_change`: refused, no survey could come, and the page said "Checking the
+                // folder..." without end once a folder was chosen (#829). The disc page says why, and has Back
+                // to OPTIONS)
+                if self.page == Page::Folder {
+                    println!("setup: the disc chosen is refused: to the disc page, which says why");
+                    self.go(Page::Disc);
+                }
             } else if self.page == Page::Disc {
                 // (the focus to the way on, Next, from the Browse that chose it)
                 self.focus = None;
@@ -1562,27 +1625,36 @@ impl Setup {
             self.report = Some(report);
             self.moment("checked");
         }
-        if let Some(answer) = self.surveying.as_ref().and_then(Job::take) {
-            self.surveying = None;
-            match answer {
-                Ok(s) => {
-                    match &s.refused {
-                        Some(r) => println!("setup: the folder {} is refused: {}", game_dir::shown(&s.folder), r.lines()[0].1),
-                        None => println!("setup: the folder {}: {}", game_dir::shown(&s.folder), s.plan.as_ref().map(Plan::line).unwrap_or_default()),
+        if let Some(answer) = self.surveying.as_ref().and_then(|(_, _, job)| job.take()) {
+            if let Some((source, folder, _)) = self.surveying.take() {
+                // (kept for the disc as it was chosen: a copy's `data` folder checks as the copy's root,
+                // bf_viewer::import `open_folder`, and a survey kept for the root never matched the disc
+                // chosen, so the page looked again as each look ended and said "Checking the folder..."
+                // without end. A survey that panicked is kept as a refusal, saying so: it was dropped, with
+                // the same end. #829)
+                let s = match answer {
+                    Ok(s) => Survey { source, ..s },
+                    Err(why) => {
+                        println!("setup: the folder's survey failed: {why}");
+                        Survey { source, folder, refused: Some(Refusal::Failed(why)), plan: None, movies: Sizes::default(),
+                                 demos: Sizes::default(), cloud: false }
                     }
-                    let refused = s.refused.is_some();
-                    self.survey = Some(s);
-                    // (the moments of the disc and folder chosen now: one chosen while it looked is looked at next)
-                    if self.surveyed().is_some() {
-                        if refused {
-                            self.moment("refused");
-                        } else if self.page == Page::Folder {
-                            self.focus = None;
-                        }
-                        self.moment("surveyed");
-                    }
+                };
+                match &s.refused {
+                    Some(r) => println!("setup: the folder {} is refused: {}", game_dir::shown(&s.folder), r.lines()[0].1),
+                    None => println!("setup: the folder {}: {}", game_dir::shown(&s.folder), s.plan.as_ref().map(Plan::line).unwrap_or_default()),
                 }
-                Err(why) => println!("setup: the folder's survey failed: {why}"),
+                let refused = s.refused.is_some();
+                self.survey = Some(s);
+                // (the moments of the disc and folder chosen now: one chosen while it looked is looked at next)
+                if self.surveyed().is_some() {
+                    if refused {
+                        self.moment("refused");
+                    } else if self.page == Page::Folder {
+                        self.focus = None;
+                    }
+                    self.moment("surveyed");
+                }
             }
         }
         if let Some(answer) = self.looking.as_ref().and_then(Job::take) {
@@ -1659,11 +1731,16 @@ impl Setup {
     /// for one.
     fn start_work(&mut self) {
         if self.surveyed().is_none() && self.surveying.is_none() && !self.copying() {
-            if let (Some(report), Some((folder, _))) = (self.checked(), &self.folder) {
+            if let (Some(report), Some(source), Some((folder, _))) = (self.checked(), &self.source, &self.folder) {
                 let (report, folder) = (report.clone(), folder.clone());
                 let fresh = self.fresh_for(&folder);
                 let current = self.in_use().map(Path::to_path_buf);
-                self.surveying = Some(Job::start(move || survey(&report, &folder, fresh, current.as_deref())));
+                // (the disc as chosen, which `surveyed` matches the survey by)
+                let (source, at) = (source.clone(), folder.clone());
+                self.surveying = Some((source, at, Job::start(move || {
+                    fail_if_asked("survey");
+                    survey(&report, &folder, fresh, current.as_deref())
+                })));
             }
         }
         let waiting = self.page == Page::Ffmpeg && matches!(self.ffmpeg, Some(Err(_))) && !matches!(self.winget, Some(Winget::Running(_)));
@@ -1703,7 +1780,9 @@ impl Setup {
             Pick::Image | Pick::DiscFolder => self.choose_disc(path),
             Pick::Folder => {
                 let (folder, made) = game_folder_in(&path);
-                self.choose_folder(folder, How::Picked { made });
+                // (a `Brute Force` there already is used as it is, and said to be: #828)
+                let there = made && folder.is_dir();
+                self.choose_folder(folder, How::Picked { made, there });
             }
         }
     }
@@ -1851,16 +1930,21 @@ impl Setup {
             // in the first-run setup, has the tick box: #770's review, where Play without them booted at once)
             (Page::Copy, PLAY) => self.go(Page::Done),
             (Page::Done, PLAY) => {
-                // (the last page's tick box into the settings as the setup finishes: #770)
+                // (the last page's tick box in the settings as the setup finishes, #770: there since its last
+                // press, #834, and as it opened when it wasn't pressed)
                 self.keep_updates(world);
                 self.booting = true;
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
             }
-            // (the last page's tick box: ticked or cleared, kept by Play; #770)
+            // (the last page's tick box: ticked or cleared, #770, and kept in the settings at once, so the choice
+            // holds however the page is left: Play, or the window closed, whose exit writes the settings file
+            // (play_settings.rs `save`). It was kept by Play alone, and a box cleared then the window closed
+            // asked GitHub at the next start: #834. Esc and B leave nothing on this page)
             (Page::Done, UPDATES) if !change => {
                 self.updates = !self.updates;
                 println!("setup: Check for new releases when Reloaded starts: {}", if self.updates { "ticked" } else { "cleared" });
+                self.keep_updates(world);
             }
             // (a folder that went missing, looked for again: the boot runs again, the page saying so with its
             // buttons off (`content`), and the setup comes back with the same page, and that it looked, if
@@ -1924,9 +2008,11 @@ impl Setup {
         }
     }
 
-    /// The last page's tick box (`updates`) into the settings as Play finishes the setup (#770): their
-    /// `game_files.check_updates`, which the settings file keeps (play_settings.rs `save`, in a run that has
-    /// one) and the check for a newer release follows once the setup is done (play_update.rs `step`).
+    /// The last page's tick box (`updates`) into the settings, as it is pressed (#834) and as Play finishes the
+    /// setup (#770): their `game_files.check_updates`, which the settings file keeps (play_settings.rs `save`,
+    /// in a run that has one: at once, and again as Reloaded ends, the window closed too) and the check for a
+    /// newer release follows once the setup is done (play_update.rs `step`: it asks nothing while the setup is
+    /// up, whatever the box says).
     fn keep_updates(&self, world: &mut World) {
         let Some(mut settings) = world.get_resource_mut::<super::Settings>() else { return };
         if settings.check_updates != self.updates {
@@ -2375,8 +2461,13 @@ impl Setup {
                 c.lines.push((Look::Field, game_dir::shown(folder)));
                 let said = match how {
                     How::Default => "The usual place: a folder named game beside Reloaded.".to_string(),
-                    How::Picked { made: true } => format!("A new folder, {SUBFOLDER}, in the one you chose, which holds other things."),
-                    How::Picked { made: false } => String::new(),
+                    How::Picked { made: true, there: false } => format!("A new folder, {SUBFOLDER}, in the one you chose, which holds other things."),
+                    // (#828: it said "A new folder" of one that was there. The copy writes the disc's files in it, an
+                    // earlier copy's whole ones kept, the survey's lines say, and touches nothing else:
+                    // bf_viewer::import `survey`)
+                    How::Picked { made: true, there: true } => format!("The {SUBFOLDER} folder in the one you chose is there already: the game's \
+                                                                         files go into it, and the rest of what it holds is left as it is."),
+                    How::Picked { made: false, .. } => String::new(),
                     How::Hook => format!("{GAME_HOOK} names this folder (a test hook), so Browse is off."),
                     How::Remembered => "Where an earlier setup put them.".to_string(),
                 };
@@ -2566,6 +2657,8 @@ impl Setup {
             }
         };
         let (mut movies_wait, mut demos_wait) = (false, false);
+        // (the conversion cancelled or stopped before its end: the page says how to convert the rest)
+        let mut cut_short = false;
         match status.and_then(|s| s.end.as_ref()) {
             Some(End::Done(summary, converted)) => {
                 c.lines.push((Look::Note, summary.line()));
@@ -2594,13 +2687,21 @@ impl Setup {
                 if let Some(outcome) = status.and_then(|s| s.converted.as_ref()) {
                     movies_wait = movie_lines(c, outcome);
                 }
-                let stopped = if self.cancelled { "The conversion was cancelled" } else { "The conversion stopped on an error (said on the console)" };
+                // (an error's own words are where the run's lines go: the console, or a release build's log
+                // file, play_release.rs `said_where`; #833: a release build has no console)
+                let stopped = if self.cancelled {
+                    "The conversion was cancelled".to_string()
+                } else {
+                    format!("The conversion stopped on an error{}", super::release::said_where().map_or_else(String::new, |w| format!(" (said {w})")))
+                };
                 c.lines.push((Look::Warn, format!("{stopped}: what was converted so far is kept, and the game goes on without the rest.")));
-                c.lines.push((Look::Text, format!("To convert the rest later, drop your disc image on {}: Reloaded copies nothing it has already, and \
-                                                   converts what is missing.", game_dir::exe_name())));
+                cut_short = true;
             }
             None => {}
         }
+        // (how to add what is missing later, in one line: #833, where a conversion cut short without ffmpeg had
+        // both, each saying to drop the disc image. Without ffmpeg, install it first; the same drop converts
+        // the rest of a conversion cut short)
         if movies_wait || demos_wait {
             let what = match (movies_wait, demos_wait) {
                 (true, true) => "The movies and the Game Demos launcher weren't converted",
@@ -2610,7 +2711,11 @@ impl Setup {
             c.lines.push((Look::Warn, format!("{what}: there was no ffmpeg. Without {} the menu plays on black, and the opening movies, the \
                                                credits, the briefings and the title's DEMOS are left out.", if movies_wait && demos_wait { "them" } else { "it" })));
             c.lines.push((Look::Text, format!("To add them later, install ffmpeg (winget {}), then drop your disc image on {}: Reloaded copies \
-                                               nothing it has already, and converts them.", WINGET_ARGS.join(" "), game_dir::exe_name())));
+                                               nothing it has already, and converts {}.", WINGET_ARGS.join(" "), game_dir::exe_name(),
+                                              if cut_short { "what is missing" } else { "them" })));
+        } else if cut_short {
+            c.lines.push((Look::Text, format!("To convert the rest later, drop your disc image on {}: Reloaded copies nothing it has already, and \
+                                               converts what is missing.", game_dir::exe_name())));
         }
         if let Some(current) = current {
             c.lines.push((Look::Text, "Reloaded reads them from there from now on. The folder they were in is left as it was: delete it when you \
@@ -3049,6 +3154,201 @@ mod tests {
         assert!(last.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The conversion was cancelled")), "{:?}", last.lines);
     }
 
+    /// The tick box is kept in the settings as it is pressed, not by Play alone (#834: a box cleared, then the
+    /// window closed, asked GitHub at the next start): each press, pressed as a player's click is on the page
+    /// drawn, sets the settings' `check_updates` at once, the page staying up; from settings that said off
+    /// too. Esc and B leave the page as it is, the box with it.
+    #[test]
+    fn the_tick_box_is_kept_at_once() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Font>>();
+        world.insert_resource(super::super::Settings::default());
+        let screen = world.spawn_empty().id();
+        let checks = |world: &World| world.resource::<super::super::Settings>().check_updates;
+        let mut setup = Setup::new(screen, Came::Missing, None, None);
+        setup.go(Page::Done);
+        setup.draw(&mut world, setup.content());
+        setup.press(&mut world, UPDATES);
+        assert!(!setup.updates && !checks(&world), "cleared: the setting off at once");
+        assert!(setup.page == Page::Done && !setup.booting && setup.leaving.is_none(), "the page stays up");
+        let mut esc = ButtonInput::<KeyCode>::default();
+        esc.press(KeyCode::Escape);
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::East);
+        for act in acts(Some(&esc), &[]).into_iter().chain(acts(None, &[&pad])) {
+            assert_eq!(act, Act::Back);
+            setup.draw(&mut world, setup.content());
+            setup.act(&mut world, act);
+        }
+        assert!(setup.page == Page::Done && setup.leaving.is_none() && !checks(&world), "Esc and B: nothing left, nothing changed");
+        setup.draw(&mut world, setup.content());
+        setup.press(&mut world, UPDATES);
+        assert!(setup.updates && checks(&world), "ticked again: on again");
+        // (settings that said off: the box opens cleared, `open`, and a tick turns them on)
+        world.resource_mut::<super::super::Settings>().check_updates = false;
+        let mut off = Setup::new(screen, Came::Missing, None, None);
+        off.updates = false;
+        off.go(Page::Done);
+        off.draw(&mut world, off.content());
+        off.press(&mut world, UPDATES);
+        assert!(off.updates && checks(&world));
+    }
+
+    /// Work that panicked on its thread says where its error's words are (#833): the console in a debug build,
+    /// a release build's log file by its name (play_release.rs `said_where`), nothing when there is none.
+    #[test]
+    fn an_error_says_where_it_is_said() {
+        assert_eq!(unexpected(Some("on the console".into())), "Reloaded met an error it didn't expect (said on the console)", "a debug build's, as before");
+        assert_eq!(unexpected(Some(r"in logs\latest.log beside bf_play.exe".into())),
+                   r"Reloaded met an error it didn't expect (said in logs\latest.log beside bf_play.exe)");
+        assert_eq!(unexpected(None), "Reloaded met an error it didn't expect");
+        // (a Job that panicked answers with the line for this run: a test's is a debug build's)
+        let job = Job::<u32>::start(|| panic!("on purpose, for the test"));
+        let answer = loop {
+            if let Some(a) = job.take() {
+                break a;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(answer, Err(unexpected(super::super::release::said_where())));
+    }
+
+    /// The last page after a conversion cut short: a cancel without ffmpeg (the launcher's parts that need none
+    /// being made) says "drop your disc image" once, in the ffmpeg line, which then converts what is missing
+    /// (#833: the line on converting the rest said it too); with ffmpeg there, the line on the rest alone, as
+    /// before; one stopped on an error says where the error is said (a test's: the console, as a debug build's).
+    #[test]
+    fn the_rest_said_once() {
+        let copied = disc::Summary { target: PathBuf::from("C:/R/game"), copied: 173, kept: 0, removed: 0, bytes: 1_169_186_390, seconds: 6.2 };
+        let no = movies::Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None), movies::Missing { missing: 40, movies: 40, launcher: false });
+        let stopped = |converted: Option<movies::Outcome>| Status { copied: Some(copied.clone()), converted,
+                                                                     end: Some(End::Failed { lines: demos::Failure::Stopped.lines(), refused: false }),
+                                                                     ..Default::default() };
+        let page = |status: Status, cancelled: bool| {
+            let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
+            setup.status = Some(status);
+            setup.cancelled = cancelled;
+            setup.go(Page::Done);
+            setup.content()
+        };
+        let drops = |c: &Content| c.lines.iter().filter(|(_, t)| t.contains("drop your disc image")).count();
+        let without = page(stopped(Some(no)), true);
+        assert_eq!(drops(&without), 1, "{:?}", without.lines);
+        assert!(without.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The conversion was cancelled")), "{:?}", without.lines);
+        assert!(without.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The movies weren't converted: there was no ffmpeg")));
+        let later = without.lines.iter().find(|(_, t)| t.contains("drop your disc image")).unwrap();
+        assert!(later.1.starts_with("To add them later, install ffmpeg") && later.1.ends_with("and converts what is missing."), "{later:?}");
+        let with = page(stopped(None), true);
+        assert_eq!(drops(&with), 1);
+        assert!(with.lines.iter().any(|(_, t)| t.starts_with("To convert the rest later, drop your disc image")), "as before: {:?}", with.lines);
+        let error = page(stopped(None), false);
+        assert!(error.lines.iter().any(|(_, t)| t.starts_with("The conversion stopped on an error (said on the console): ")), "{:?}", error.lines);
+        // (a whole copy without ffmpeg: its line as before)
+        let whole = Status { copied: Some(copied.clone()), end: Some(End::Done(copied.clone(), import::Converted {
+            movies: movies::Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None), movies::Missing { missing: 40, movies: 40, launcher: true }),
+            demos: demos::Outcome::Absent })), ..Default::default() };
+        let done = page(whole, false);
+        assert_eq!(drops(&done), 1);
+        assert!(done.lines.iter().any(|(_, t)| t.starts_with("To add them later, install ffmpeg") && t.ends_with("and converts them.")), "{:?}", done.lines);
+    }
+
+    /// The folder page on a folder picked that holds other things: "A new folder, Brute Force" when that one
+    /// isn't there, and, when it is, that it is there already and what the copy does with it (#828: it was
+    /// called new). The folder picked itself, empty, says neither.
+    #[test]
+    fn the_brute_force_folder_there() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_there_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (new, there, empty) = (dir.join("new"), dir.join("there"), dir.join("empty"));
+        for d in [&new, &there.join(SUBFOLDER), &empty] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(new.join("notes.txt"), "x").unwrap();
+        let note = |picked: &Path| {
+            let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
+            setup.picked(Pick::Folder, Some(picked.to_path_buf()));
+            setup.go(Page::Folder);
+            let page = setup.content();
+            let field = page.lines.iter().position(|(l, _)| *l == Look::Field).expect("the folder's box");
+            (setup.folder.clone().map(|(_, how)| how), page.lines.get(field + 1).filter(|(l, _)| *l == Look::Note).map(|(_, t)| t.clone()))
+        };
+        assert_eq!(note(&new), (Some(How::Picked { made: true, there: false }),
+                                Some(format!("A new folder, {SUBFOLDER}, in the one you chose, which holds other things."))));
+        let (how, said) = note(&there);
+        assert_eq!(how, Some(How::Picked { made: true, there: true }));
+        let said = said.expect("a note");
+        assert!(said.starts_with(&format!("The {SUBFOLDER} folder in the one you chose is there already")) && !said.contains("new folder"), "{said}");
+        assert!(said.contains("the rest of what it holds is left as it is"), "{said}");
+        assert_eq!(note(&empty), (Some(How::Picked { made: false, there: false }), None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// OPTIONS' Game Folder opened on the folder page with a disc whose check is refused (#829: the page said
+    /// "Checking the folder..." without end once a folder was chosen): the disc page then, saying why, its Back
+    /// back to OPTIONS. A survey that panicked is kept as a refusal that says so, for its disc and folder, and
+    /// isn't started again each frame. A copy's `data` folder chosen as the disc, whose check names the copy's
+    /// root, gets the survey it was looked at for, once (it was looked at again as each look ended, without end).
+    #[test]
+    fn the_folder_page_never_waits_for_nothing() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_waits_{}", std::process::id()));
+        let source = dir.join("Blinx.iso");
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Change { current: dir.join("game") }, None, None);
+        setup.go(Page::Folder);
+        setup.source = Some(source.clone());
+        setup.check = Some(Job(Arc::new(Mutex::new(Some(Ok(Err(Failure::NotThere(source.clone()))))))));
+        setup.choose_folder(dir.join("new"), How::Picked { made: false, there: false });
+        assert!(setup.content().after.contains(&(Look::Note, "Checking the folder...".into())), "while the disc is checked");
+        setup.poll();
+        assert_eq!(setup.page, Page::Disc, "the disc's refusal said on its page");
+        let disc = setup.content();
+        assert!(disc.after.iter().any(|(l, t)| *l == Look::Bad && t == "There is no such file"), "{:?}", disc.after);
+        assert!(disc.nav.iter().any(|b| b.id == BACK && b.label == "Back to OPTIONS"), "{:?}", disc.nav);
+        assert!(disc.nav.iter().any(|b| b.id == NEXT && !b.enabled));
+        setup.start_work();
+        assert!(setup.surveying.is_none(), "no survey for a disc refused");
+        // (a survey that panicked: its refusal, Next off, and no survey again)
+        setup.report = Some(Ok(bare_report(source.clone())));
+        setup.go(Page::Folder);
+        let why = unexpected(Some("on the console".into()));
+        setup.surveying = Some((source.clone(), dir.join("new"), Job(Arc::new(Mutex::new(Some(Err(why.clone())))))));
+        setup.poll();
+        let folder = setup.content();
+        assert_eq!(folder.after.first(), Some(&(Look::Bad, "Reloaded couldn't look at that folder".to_string())), "{:?}", folder.after);
+        assert!(folder.after.contains(&(Look::Note, why)) && !folder.after.iter().any(|(_, t)| t.starts_with("Checking")), "{:?}", folder.after);
+        assert!(folder.nav.iter().any(|b| b.id == NEXT && !b.enabled));
+        assert!(setup.seen.contains(&"surveyed") && setup.seen.contains(&"refused"));
+        setup.start_work();
+        assert!(setup.surveying.is_none(), "not looked at again each frame");
+        // (chosen again: looked at again)
+        setup.choose_folder(dir.join("new"), How::Picked { made: false, there: false });
+        setup.start_work();
+        assert!(setup.surveying.is_some());
+        // (a copy's `data` folder chosen as the disc: its check names the copy's root, bf_viewer::import
+        // `open_folder`; the survey, a real one on its thread, is kept for the disc as chosen)
+        let answered = |setup: &mut Setup| {
+            let started = Instant::now();
+            while setup.surveying.is_some() && started.elapsed() < Duration::from_secs(30) {
+                setup.poll();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        answered(&mut setup);
+        let copy = dir.join("copy");
+        let data = copy.join(DATA);
+        setup.source = Some(data.clone());
+        setup.report = Some(Ok(bare_report(copy.clone())));
+        setup.choose_folder(dir.join("other"), How::Picked { made: false, there: false });
+        setup.start_work();
+        let other = std::path::absolute(dir.join("other")).unwrap();
+        assert_eq!(setup.surveying.as_ref().map(|(s, f, _)| (s.clone(), f.clone())), Some((data.clone(), other)));
+        answered(&mut setup);
+        assert!(setup.surveyed().is_some(), "the page's survey: {:?}", setup.survey.as_ref().map(|s| &s.source));
+        assert!(!setup.content().after.iter().any(|(_, t)| t.starts_with("Checking")), "{:?}", setup.content().after);
+        setup.start_work();
+        assert!(setup.surveying.is_none(), "not looked at again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The keys and the pad's buttons a page reads.
     #[test]
     fn the_keys_and_the_pad() {
@@ -3242,7 +3542,7 @@ mod tests {
         std::fs::create_dir_all(old.join(DATA)).unwrap();
         let source = dir.join("Brute Force.iso");
         let folder = old.join(DATA).join(SUBFOLDER);
-        let picked = Some((folder.clone(), How::Picked { made: true }));
+        let picked = Some((folder.clone(), How::Picked { made: true, there: false }));
         let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Change { current: old.clone() }, picked, None);
         setup.source = Some(source.clone());
         setup.report = Some(Ok(bare_report(source.clone())));
@@ -3299,7 +3599,7 @@ mod tests {
         for r in [Refusal::Builds, Refusal::CantWrite { why: "Access is denied. (os error 5)".into(), system: true },
                   Refusal::CantWrite { why: "x".into(), system: false }, Refusal::NoDrive, Refusal::IntoItself,
                   Refusal::NoSpace { need: 1_300_000_000, free: 200_000_000 }, Refusal::InUse(Nest::Same), Refusal::InUse(Nest::Inside),
-                  Refusal::InUse(Nest::Holds)] {
+                  Refusal::InUse(Nest::Holds), Refusal::Failed("x".into())] {
             let lines = r.lines();
             assert_eq!(lines[0].0, Look::Bad, "{r:?}");
             assert!(lines.iter().any(|(_, t)| t.contains("Choose") || t.contains("choose")), "{r:?}: says what to do");

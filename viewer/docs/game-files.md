@@ -184,7 +184,7 @@ with no system of its own. OPTIONS' Game Folder puts it up over the menu through
   beside a build slot's exe. Empty is unset.
 * `BF_TEST_DROP=<path>` and `BF_IMPORT_SHOTS=<folder>` (#763): an image dropped on the setup, and the
   setup saved as it goes: [import.md](import.md), "Test hooks". The setup's own (`BF_TEST_SETUP`,
-  `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`) and `BF_SAVES_DIR` for the chosen folder:
+  `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`, `BF_TEST_SETUP_FAIL`) and `BF_SAVES_DIR` for the chosen folder:
   [setup.md](setup.md), "Test hooks".
 
 ## How it was checked
