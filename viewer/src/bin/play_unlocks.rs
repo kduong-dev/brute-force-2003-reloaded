@@ -343,7 +343,8 @@ impl CharacterCheat {
     /// does; true when it is, for the caller's "Character cheat enabled!" (`S_CHEAT_ENABLED`). `name` is the
     /// made profile's, None on a built-in (DEFAULT and INVERTED, never GARNER) or New Profile's row (no
     /// profile: the bit cleared, as Y's New Profile clears it, 0xf66b0). So A on another profile turns it off
-    /// (take25).
+    /// (take25). Without the string table's id (a test's empty strings) it compares with the literal
+    /// "GARNER", the table's own text.
     pub fn choose(&mut self, name: Option<&str>, strings: &HashMap<u32, String>) -> bool {
         let garner = strings.get(&S_GARNER).map_or("GARNER", String::as_str);
         self.on = name == Some(garner);
