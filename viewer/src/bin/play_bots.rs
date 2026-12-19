@@ -8,8 +8,8 @@
 //! deathmatch has no bots and no AI: each of its 2 to 8 players is one character in a player slot,
 //! which the mode's set-up (0x89080) makes on that slot's start point (0x89230: slot i on
 //! `start_point<i>`, the table at 0x3f7ef0) on its team's side (the join page's colour + 3, No
-//! Allegiance 7: `damage::deathmatch_side`), the players of a colour sharing one squad and each No
-//! Allegiance player in one alone (`damage::same_squad`). Reloaded's bots take
+//! Allegiance 7: `damage::deathmatch_side`), each player a squad of its own, whatever its colour
+//! (`damage::same_squad`: the set-up's 0x8da70 call at 0x890aa). Reloaded's bots take
 //! the slots after the player's, so a deathmatch on an arena (an mp map, `testworld::arena`) played
 //! by match rules (`Rules::bots`, `Rules::color`) is made so (play.rs `begin_play`):
 //!  - **The player** is slot 0, on `start_point0` (where no test hook put it elsewhere), on the side
@@ -33,9 +33,9 @@
 //!    farthest free point (`farthest`). No formation places.
 //!  - **Who fights whom** is the team table's (0x3ffd80, `damage::hostile`): the colours fight each
 //!    other and No Allegiance, No Allegiance fights everyone, two bots on one colour let each other
-//!    be. Reloaded's squad-and-bots rule (`damage::bots_hostile`) is off. A colour's players are one
-//!    squad (`damage::same_squad`): their hits on each other take the FRIENDLY share, as the shooter's
-//!    own blast does; a No Allegiance player's hit on anyone else takes none.
+//!    be. Reloaded's squad-and-bots rule (`damage::bots_hostile`) is off. Each player is a squad
+//!    alone (`damage::same_squad`): only the shooter's own blast takes the FRIENDLY share; a hit on
+//!    anyone else, a player of its own colour too, takes none.
 //!  - **The START check** refuses a match whose players are all one team (FUN_000f23a0 counting
 //!    each No Allegiance player a team of its own: `refused`), as the join page does; the front
 //!    end's bots are No Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for one, and the map
@@ -466,7 +466,7 @@ fn start_slots_on(player: &mut Player, squad: &mut Squad, bots: &[(usize, SlotBo
               format!("side {}, {}, {how_mine}; {}", player.team, nearest_label(feet(player), &points), height_label(feet(player), &points)),
               vec![feet(player)])];
     let mut taken = vec![feet(player)];
-    let mut used: Vec<bool> = points.iter().map(|p| p.at.distance(feet(player)) <= ON_POINT).collect();
+    let mut used: Vec<bool> = points.iter().map(|p| on_point(feet(player), p.at)).collect();
     for (k, (i, b)) in bots.iter().enumerate() {
         let own = find(b.slot);
         let (n, how) = match (hook, own.filter(|&n| !used[n])) {
@@ -530,11 +530,23 @@ const TEAM_POINTS: [[u32; SQUAD_SIZE]; 2] = [
 /// y 29.8, the other two round the first).
 const TOGETHER: f32 = 12.0;
 
-/// How near a start point (m, in 3D) a character stands on it: one placed there has its feet on
-/// the floor under it (`put`, `player_at_start`: `stand_y` from 1 m over the point), centimetres
-/// off; 1.5 m leaves room for a point over a slope. Such a point isn't free to the plan (`plan`),
-/// and the log names it as where that character stands (`nearest_label`, across). Reloaded's own.
+/// How near a start point (m, across the ground: x and z, `on_point`) a character stands on it:
+/// one placed there has its feet on the floor under it (`put`, `player_at_start`: `stand_y` from
+/// 1 m over the point), centimetres off across, however far down the floor lies (the feet stand
+/// 0.66 to 2.18 m under an arena's point, 1.00 under most); 1.5 m leaves room for a point over a
+/// slope.
+/// Such a point isn't free to the plan (`plan`, `start_slots`), and the log names it as where that
+/// character stands (`nearest_label`). No two start points of the data are within it of each
+/// other (the nearest, sdm_e34's start_point00 and start_point02, are 2.19 m apart). Reloaded's
+/// own. Measured in 3D before #852's review, a point over a low floor wasn't taken by the player a
+/// hook stood on it (BF_START=11 on mp2 started a bot 0.0 m from the player).
 const ON_POINT: f32 = 1.5;
+
+/// Whether a character whose feet are at `feet` stands on the start point at `point`: within
+/// ON_POINT of it across the ground.
+fn on_point(feet: Vec3, point: Vec3) -> bool {
+    feet.xz().distance(point.xz()) <= ON_POINT
+}
 
 /// A squad `spawn_enemy` or `spawn` put into the match, for `start_match`: where its characters
 /// are in `Squad` (in member order: member j plays `TeamSquad`'s type j) and the team whose
@@ -822,7 +834,7 @@ fn spread(points: &[Point], n: usize, used: &[bool], taken: &[Vec3]) -> Vec<Spot
 /// (`start_match` puts them in the flat floor's formation).
 pub fn plan(points: &[Point], taken: &[Vec3], groups: &[Group]) -> Vec<Vec<Spot>> {
     // (a point someone already stands on isn't free)
-    let mut used: Vec<bool> = points.iter().map(|p| taken.iter().any(|t| t.distance(p.at) <= ON_POINT)).collect();
+    let mut used: Vec<bool> = points.iter().map(|p| taken.iter().any(|&t| on_point(t, p.at))).collect();
     let mut taken = taken.to_vec();
     let mut out = vec![];
     for g in groups {
@@ -1738,6 +1750,12 @@ mod tests {
         assert_eq!(across(&squad.0[1]), at("start_point9"), "start_point2 has the player on it: the farthest free point");
         let feet: Vec<Vec2> = std::iter::once(across(&player)).chain(squad.0.iter().map(across)).collect();
         assert!(feet.iter().enumerate().all(|(i, a)| feet[i + 1..].iter().all(|b| a.distance(*b) > 1.0)), "a point each: {feet:?}");
+        // (#852's review: the player on start_point2's floor 2.18 m under it, as under mp2's
+        // start_point6, still stands on it: measured across, bot 2 goes elsewhere)
+        let mut player = Player::new(3);
+        player.position = Vec3::new(at("start_point2").x, -2.18 - GROUND, 0.0);
+        start_slots_on(&mut player, &mut squad, &made, false, &starts, &names, None);
+        assert_eq!(across(&squad.0[1]), at("start_point9"), "start_point2 has the player on it, 2.18 m down");
         // (a map with no start_point7: bot 7 on the farthest free point)
         let fewer: Vec<Point> = points.iter().copied().filter(|p| p.name != h("start_point7")).collect();
         let (starts, names) = arena_of(&fewer);

@@ -2242,8 +2242,9 @@ mod tests {
     }
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
-    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOT
-    /// SQUADS is deathmatch's third row, from NONE to SQUADS_MAX, starting at one.
+    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOTS is
+    /// deathmatch's third row, from NONE to BOTS_MOST (seven bots, #852), starting at BOTS_DEFAULT
+    /// (one, until a map is picked).
     #[test]
     fn the_rules_spinners_step_and_hold_at_their_ends() {
         let mut s = Setup::default();

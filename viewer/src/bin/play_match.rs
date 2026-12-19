@@ -89,6 +89,10 @@ pub struct Rules {
     /// `start_point<k>`): each one's character and team (`Bot`). `BF_BOTS`'s; the front end's and
     /// `BF_MATCH`'s are each the default (`Bot::default`). Those past `bots` aren't played
     pub bot_list: [Bot; play_bots::BOTS_MOST],
+    /// whether `bots` and `bot_list` are `BF_BOTS`'s (`from_env`): a deathmatch's list, which a map
+    /// that isn't a deathmatch on an arena takes as bot squads, saying so (play.rs `begin_play`,
+    /// #852's review)
+    pub listed: bool,
     /// the team the player joined in a deathmatch: a place in game-options' `<team-color>` list
     /// (`TEAM_COLORS`; the join page's Select Team, `Teams::color`), which its side is
     /// (`damage::deathmatch_side`, #852). None for none: a start with neither the front end's
@@ -252,6 +256,7 @@ impl Rules {
         if let Ok(spec) = std::env::var("BF_BOTS") {
             let list = parse_bots(&spec);
             rules.bots = list.len();
+            rules.listed = true;
             for (slot, bot) in rules.bot_list.iter_mut().zip(list) {
                 *slot = bot;
             }

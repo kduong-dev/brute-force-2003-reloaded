@@ -70,7 +70,8 @@
 * **Which way it faces.** Down the trigger transform's -z, as the level's cameras look. Checked
   on Tex: after the opening (take03 at 32 s) the game's follow camera looks past him west, at the
   dark peak and the palms; the demo shows that facing -z, and the rock face east of the start
-  facing +z (the start points' way in arena.rs). `h_131de144`, a world point the copy's AI is
+  facing +z (the way arena.rs turned the start points until #852, which turned them to -z too,
+  checked against three takes: [menu.md](../menu.md#dm-slots)). `h_131de144`, a world point the copy's AI is
   given (FUN_00017b60), isn't where Tex faces (wpoint194 is south of him); what the AI does with
   it isn't traced.
 * **`h_eeae96e7` is the spawn fade-in** (s), not a "mode": FUN_00209620 writes it to the copy's

@@ -239,8 +239,9 @@ impl SquadSpawns {
 /// The yaw a spawn-trigger's copy faces at the trigger's transform `m`: down its -z, as the
 /// level's cameras look. Checked on the tutorial's Tex (trigger_spawn8, whose +z points east):
 /// the game's follow camera after the opening (take03 at 32 s) looks west past him, at the dark
-/// peak and the palms, which the demo shows facing -z; along +z (the start points' way,
-/// arena.rs) he faced the rock face east of the start.
+/// peak and the palms, which the demo shows facing -z; along +z he faced the rock face east of
+/// the start. The start points face down their -z too since #852 (arena.rs `Arena::starts`,
+/// which took +z before).
 fn yaw_of(m: &Mat4) -> f32 {
     let f = -m.z_axis.truncate();
     (-f.x).atan2(-f.z)

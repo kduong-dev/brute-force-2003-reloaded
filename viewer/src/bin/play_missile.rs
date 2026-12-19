@@ -20,7 +20,8 @@
 //!    without a blast; `<mirv>` h_fe04300d children (2) leave beside it, each turned spread-max x
 //!    90 degrees (9) off its velocity at a random roll, after the hostiles the split finds within
 //!    the range and 30 degrees, else 200 m along the parent's velocity. A child is NEUTRAL (team
-//!    2): its own searches find nobody, and without the split's target it has no fuse.
+//!    2): its own searches find nobody but a deathmatch's No Allegiance players (7, the one team
+//!    row 2 is hostile to, #852), and without the split's target it has no fuse.
 //!  - **Hitting something** (the collision callback FUN_002278e0 -> 0x22d0b0): the world, a
 //!    body, a breakable object or a Sentry. The body or
 //!    object struck takes a roll of Damage min..max (FUN_0022c4d0; a character's x its type's
@@ -167,8 +168,9 @@ const STRUCK_BACK: f32 = 0.5;
 /// ALIGN_NEUTRAL (the ALIGN_ table at 0x3bc94c): the side the projectile constructor gives
 /// (+0x21c = 2 at 0x2265ec), which a MIRV child keeps (the split calls FUN_00227dd0, which
 /// copies the owner's team, before it copies the owner: 0x2282bf, 0x22834a). Row 2 of 0x3ffd80
-/// is hostile only to PC_NO_TEAM (7), a side no character of the demo is on: a child's own
-/// searches find nobody, and its fuse needs the split's target (0x22731c-0x22732d).
+/// is hostile only to PC_NO_TEAM (7): a child's own searches find a deathmatch's No Allegiance
+/// players alone (#852; before them no character was on 7, so they found nobody), and its fuse
+/// needs the split's target (0x22731c-0x22732d).
 const NEUTRAL: u8 = 2;
 /// How far past the Damage radius a body's hit part is still met by a blast (m). The game tests
 /// no distance: the blast is a physics ball of the Damage radius (FUN_0022c2e0, made the tick
@@ -669,11 +671,13 @@ fn name(u: &Player) -> String {
 }
 
 /// Whether a missile of side `side` takes a character of team `team` for hostile (the table at
-/// 0x3ffd80): the demo's teams, 0 (the squad, CONFEDERATION) and 1 (the enemies), are hostile to
-/// each other, and a deathmatch's No Allegiance players (7, hostile to itself, #852) to each other
-/// too (`damage::same_side`); NEUTRAL to neither.
+/// 0x3ffd80, which FUN_002237c0 reads): the demo's teams, 0 (the squad, CONFEDERATION) and 1 (the
+/// enemies), are hostile to each other, and a deathmatch's No Allegiance players (7, hostile to
+/// itself, #852) to each other too (`damage::same_side`); a NEUTRAL missile, a MIRV child, reads
+/// the table's row 2, hostile to No Allegiance (7) alone (#852's review: before the deathmatch's
+/// slots no character was on 7, and the child took nobody for hostile).
 fn hostile(side: u8, team: u8) -> bool {
-    side != NEUTRAL && !damage::same_side(side, team)
+    if side == NEUTRAL { damage::hostile(NEUTRAL, team) } else { !damage::same_side(side, team) }
 }
 
 /// FUN_002237c0: up to `count` living characters hostile to `side` (see `hostile`) within
@@ -868,7 +872,7 @@ fn blow(m: &Missile, struck: Option<Who>, surface: Option<Vec3>, mine: Option<En
 /// of its heading, with nothing in between, becomes its target; finding nobody keeps the one it
 /// has. The tick calls it at the straight phase's end, target or not (0x226d8e-0x226da7), and
 /// every tick while there's no target (0x226e02). By its own side: a NEUTRAL child's finds
-/// nobody (see NEUTRAL).
+/// nobody but a deathmatch's No Allegiance players (see NEUTRAL).
 fn seek(m: &mut Missile, range: f32, units: &[&Player], dt: f32, now: f32, log: bool) {
     m.seek_in -= dt;
     if m.seek_in > 0.0 {
@@ -1645,5 +1649,16 @@ mod tests {
         assert_eq!((damage_roll(&ikhan, 0.0), damage_roll(&ikhan, 1.0)), (20.0, 18.0));
         let therm = WeaponDef { damage: 96.0, damage_min: 84.0, ..Default::default() };
         assert_eq!((damage_roll(&therm, 0.0), damage_roll(&therm, 0.5)), (84.0, 90.0));
+    }
+
+    /// #852's review: a MIRV child (NEUTRAL, side 2) reads the team table's row 2, hostile to a
+    /// deathmatch's No Allegiance players (7) alone; a launched missile takes the other side for
+    /// hostile, and No Allegiance its own side too.
+    #[test]
+    fn a_mirv_child_takes_no_allegiance_players_for_hostile() {
+        assert!(hostile(NEUTRAL, 7), "row 2 of 0x3ffd80 is hostile to PC_NO_TEAM");
+        assert!((0..10).filter(|&t| t != 7).all(|t| !hostile(NEUTRAL, t)), "and to nothing else");
+        assert!(hostile(0, 1) && hostile(1, 0) && !hostile(0, 0) && !hostile(3, 3));
+        assert!(hostile(7, 7), "No Allegiance on No Allegiance");
     }
 }

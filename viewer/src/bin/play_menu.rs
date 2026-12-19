@@ -2294,7 +2294,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         Screen::Setup => {
             if let Some(cm) = cm.as_deref() {
                 // (the selected row's echo runs from when it was selected or the page opened; a host's
-                // DEATHMATCH RULES has no BOT SQUADS row, #788)
+                // DEATHMATCH RULES has no BOTS row, #788)
                 multiplayer::build_setup(&mut commands, screen, cm, &assets.strings, &sfx, &menu.setup, multiplayer::mode_of(menu.kind),
                                          menu.host.mode.is_none(), menu.setup.since.max(clock.opened), opened);
             }
@@ -3476,7 +3476,7 @@ mod tests {
             assert_eq!(rules.character_type, want, "deathmatch member {member}");
             assert_eq!(rules.character, Some(member % 4));
             assert_eq!(rules.squads, [None, None]);
-            assert_eq!(rules.bots, 1, "the rules page's default bot squads");
+            assert_eq!(rules.bots, 1, "the rules page's default bots");
         }
         menu.teams.member = 7;
         assert_eq!(menu.rules(&[]).character_type, None, "no data: the slot's campaign type");

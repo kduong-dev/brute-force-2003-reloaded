@@ -24,9 +24,9 @@ on a character goes:
   `<collision>` list: the head x5, x3 for Brutus and the hounds; upper arms x0.8; forearms and
   calves x0.5; Bip01, Spine2 and the thighs x1). Then x0.7 when the shooter and the victim are
   both the squad's (FUN_0004b9c0; the demo's sides stand for its squads: the same team, the
-  shooter's own blast included; in a deathmatch of slots, #852, `damage::same_squad`: the same
-  colour, as the player manager gives one colour one squad, 0x8ccd0, and a No Allegiance player
-  only its own blast, each being a squad of its own). **Not for a turret's bolt or ray** (#494): FUN_0004b9c0 wants
+  shooter's own blast included; in a deathmatch of slots, #852, `damage::same_squad`: only the
+  shooter's own blast, as the deathmatch's set-up gives every slot a squad of its own, 0x8da70 at
+  0x890aa and 0x8ccd0, whatever its colour). **Not for a turret's bolt or ray** (#494): FUN_0004b9c0 wants
   two characters and a turret's bolt names the turret object as its attacker and a ray names none, so a
   squad mate or another friend takes the whole roll, whoever runs the turret (`Hit::share`: 1 for
   a hit whose `turret` is set, which play_bolts.rs `deal` takes from `Strike::turret`; the log

@@ -19,8 +19,8 @@
 //!     whose hit part was struck (`struck_bone`: the head x5, or x3 for Brutus and the hounds;
 //!     upper arms x0.8; forearms and calves x0.5; the rest x1). Then x0.7 when the shooter and
 //!     the victim are both the squad's (FUN_0004b9c0), the shooter's own blast included (in a
-//!     deathmatch of slots, #852, the players of a colour are one squad, a No Allegiance player a
-//!     squad alone: `same_squad`). Not for
+//!     deathmatch of slots, #852, each player is a squad alone, whatever its colour:
+//!     `same_squad`). Not for
 //!     a turret's bolt or ray (`Hit::share`, #494): FUN_0004b9c0 wants two characters, a bolt's
 //!     attacker is the turret object (FUN_0022bac0, 0x22bb84-0x22bb96) and a ray's is null
 //!     (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), which FUN_0022c4d0 passes over
@@ -66,8 +66,10 @@ use bf_viewer::bf::hash::h;
 const STEP_PER_LEVEL: f32 = 0.1;
 /// The team table at 0x3ffd80 (read from default.xbe): row t, column k is 1 when team t is
 /// hostile to team k. Rows (the ALIGN_ names at 0x3bc94c): 0 CONFEDERATION (the squad), 1 SHRIKE
-/// (the enemies), 2 NEUTRAL, 3-6 TEAM1-TEAM4 (hostile to each other; that they're the
-/// deathmatch teams is a guess), 7 PC_NO_TEAM (hostile to itself), 8 HOSTILE, 9 SEER_SLAVE.
+/// (the enemies), 2 NEUTRAL, 3-6 TEAM1-TEAM4 (hostile to each other: a deathmatch's four colours,
+/// Blue to Yellow, as the mode's set-up gives each player its join page team + 3, 0x89080 at
+/// 0x8913a `lea esi,[eax+3]`: `deathmatch_side`), 7 PC_NO_TEAM (a deathmatch's No Allegiance,
+/// hostile to itself), 8 HOSTILE, 9 SEER_SLAVE.
 const TEAM_TABLE: [[u8; 10]; 10] = [
     [0, 1, 0, 0, 0, 0, 0, 1, 1, 0],
     [1, 0, 0, 1, 1, 1, 1, 1, 1, 0],
@@ -221,23 +223,26 @@ pub fn set_slots(on: bool) {
 /// Whether two characters are in one squad, as FUN_0004b9c0 asks it for the FRIENDLY share
 /// (FUN_0005beb0: one in the other's squad, char+0x59c), Melee's own-squad factor (FUN_00123430)
 /// and Vengar's sweep (play_vengar.rs): `a` and `b` by who they are (`Player::who`) and their teams.
-/// In a deathmatch whose characters are slots (`SLOTS`, #852) the players of one colour share a
-/// squad and each No Allegiance player has one alone (a character and itself: its own blast), as
-/// the game makes them: its set-up (0x89080) hands the player maker (FUN_0008cbc0, the player
-/// manager's vtable +0x5c) each slot's team, the colour's place, but slot + 7 for No Allegiance
-/// (0x89142-0x89148), which the slot's record keeps at +8 (FUN_0008a130); FUN_0008b010 then gives
-/// the new slot the squad (+0x28) of a slot already made whose +8 is the same (the manager's vtable
-/// +0x20, 0x8ccd0: slots 1 to 8, unless the manager's +0x44 bit 1, which its constructor clears at
-/// 0x8c02b and nothing found sets), else makes one (FUN_0005d220) on the slot's side, which 0x89170
-/// writes to the squad's +0xc. (Read in the disassembly, not seen live.) Everywhere else Reloaded's
-/// sides stand for its squads (#73's rule): the same team.
+/// In a deathmatch whose characters are slots (`SLOTS`, #852) each player is a squad alone (a
+/// character and itself: its own blast), whatever its colour, as the game makes them: its set-up
+/// (0x89080) first sets the player manager's +0x44 bit 1 (the manager's vtable +0x80, 0x8da70,
+/// called with 1 at 0x890aa, before any slot is made), then hands the player maker (FUN_0008cbc0,
+/// the manager's vtable +0x5c) each slot's team key, which the slot's record keeps at +8
+/// (FUN_0008a130). FUN_0008b010 asks the manager's vtable +0x20 (0x8ccd0) for the squad of a slot
+/// already made with that key, which with the bit set answers none at once, so it makes a new one
+/// for every slot (FUN_0005d220) on the slot's side, which 0x89170 writes to the squad's +0xc. Two
+/// players of one colour are of one side (`same_side`: they let each other be), but not of one
+/// squad: a stray hit between them takes no FRIENDLY share. (Read in the disassembly; #852's test
+/// round read the hits between todo/dm-bots D5's two Blue players at about 0.94 of the full, which
+/// fits it and not the 0.7.) Everywhere else Reloaded's sides stand for its squads (#73's rule): the
+/// same team.
 pub fn same_squad(a: Who, a_team: u8, b: Who, b_team: u8) -> bool {
     one_squad(a, a_team, b, b_team, SLOTS.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// `same_squad` with `slots` standing for `SLOTS` (the tests' way in: the switch is the process's).
 fn one_squad(a: Who, a_team: u8, b: Who, b_team: u8, slots: bool) -> bool {
-    if slots { a == b || same_side(a_team, b_team) } else { a_team == b_team }
+    if slots { a == b } else { a_team == b_team }
 }
 
 /// Whether characters on `team` and `other` are of one side, friends that let each other be: the
@@ -284,9 +289,8 @@ pub fn footage_squad_step(game: &Game) -> f32 {
 
 /// FUN_0004b9c0's share for a hit by a character shooter `shooter` on `shooter_team` on a victim
 /// `victim` on `victim_team`: FRIENDLY when both are in one squad (`same_squad`: the same team, the
-/// test map's NPCs of a side taken as one squad, #73's rule; in a deathmatch of slots the same
-/// colour, a No Allegiance player only on itself, #852). A turret's hit takes none of it
-/// (`Hit::share`).
+/// test map's NPCs of a side taken as one squad, #73's rule; in a deathmatch of slots only a player
+/// on itself, #852). A turret's hit takes none of it (`Hit::share`).
 pub fn friendly(shooter: Who, shooter_team: u8, victim: Who, victim_team: u8) -> f32 {
     if same_squad(shooter, shooter_team, victim, victim_team) { FRIENDLY } else { 1.0 }
 }
@@ -754,8 +758,8 @@ impl Hit {
     }
 
     /// Dealt by `who`, on `shooter_team`: x FRIENDLY on a victim of the same squad (`friendly`: the
-    /// same side; in a deathmatch of slots the same colour, a No Allegiance player only on itself,
-    /// #852), unless the hit is a turret's (`share`).
+    /// same side; in a deathmatch of slots only the shooter itself, #852), unless the hit is a
+    /// turret's (`share`).
     pub fn by(mut self, who: Who, shooter_team: u8, victim: &Player) -> Self {
         self.by = Some(who);
         self.friendly = friendly(who, shooter_team, victim.who(), victim.team);
@@ -947,18 +951,19 @@ mod tests {
         assert!(same_side(0, 0) && same_side(1, 1) && !same_side(0, 1));
     }
 
-    /// #852: in a deathmatch of slots the players of one colour share a squad (0x8ccd0 hands a new
-    /// slot the squad of one with its team) and each No Allegiance player is a squad alone (its team
-    /// slot + 7), so a Blue player's shot on another takes the FRIENDLY share, a No Allegiance
-    /// player's on another doesn't, and its own blast does (`one_squad` with the switch on);
-    /// elsewhere the same side is one squad, as #73's rule has it.
+    /// #852: in a deathmatch of slots each player is a squad alone, whatever its colour (the set-up
+    /// sets the player manager's +0x44 bit 1, 0x8da70 called at 0x890aa, so 0x8ccd0 finds no squad
+    /// to share and FUN_0008b010 makes one for every slot): two Blue players are of one side but
+    /// two squads, so a shot of one on the other takes no FRIENDLY share, and a player's own blast
+    /// does (`one_squad` with the switch on); elsewhere the same side is one squad, as #73's rule
+    /// has it.
     #[test]
-    fn a_deathmatchs_squads_are_its_colours() {
+    fn a_deathmatchs_players_are_each_a_squad() {
         let (me, other) = (Who::Npc(1, 7), Who::Npc(2, 8));
-        assert!(one_squad(me, 3, other, 3, true), "two Blue players: one squad");
+        assert!(!one_squad(me, 3, other, 3, true) && same_side(3, 3), "two Blue players: one side, two squads");
         assert!(!one_squad(me, 3, other, 4, true), "Blue and Red: two");
         assert!(!one_squad(me, 7, other, 7, true), "two No Allegiance players: two squads");
-        assert!(one_squad(me, 7, me, 7, true), "a No Allegiance player and its own blast");
+        assert!(one_squad(me, 3, me, 3, true) && one_squad(me, 7, me, 7, true), "a player and its own blast");
         assert!(one_squad(me, 3, other, 3, false), "elsewhere: the same side is one squad");
         assert!(!one_squad(me, 3, other, 4, false));
     }

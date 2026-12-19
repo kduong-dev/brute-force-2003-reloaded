@@ -1096,6 +1096,14 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // (the bot squads anywhere else: play_bots.rs; only a multiplayer map's match has them, and
     // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
     let bot_squads = if multiplayer && !slots { rules.bots } else { 0 };
+    // (BF_BOTS lists a deathmatch's bots: anywhere else the log says what became of them, #852's
+    // review)
+    if rules.listed && !slots && rules.bots > 0 {
+        let made = bot_squads.min(play_bots::SQUADS_MAX);
+        let became = if made > 0 { format!("taken as {made} bot squad(s) of four, as BF_MATCH's third value is here") } else { "left out".into() };
+        println!("bots: BF_BOTS lists a deathmatch's bots (BF_DEATHMATCH=1 on an arena, mp1-mp8), and {map} isn't played as one: its {} {became}",
+                 rules.bots);
+    }
     // (a deathmatch's bots, their characters loaded with the match's types below; those left to
     // chance drawn with this match's seed, the same in every test run, #852: play_bots.rs
     // `draw_seed`; none where the game's START check would refuse the match: everyone on one team,
@@ -4224,9 +4232,15 @@ struct Player {
     world_sounds: Vec<WorldSound>,
     /// its hit parts in the liquids (play_liquids.rs: the game's wade entries and char+0x104)
     wading: liquids::Wading,
-    /// the side the character is on: 0 the squad (everyone in the main game); BF_TEST_HOSTILE puts
-    /// a squadmate on another (play_sentry.rs: the squad's mines go off for them), and the test
-    /// map's enemy NPCs are on ENEMY_TEAM (play_testtools.rs: the squad AI fires at them)
+    /// the side the character is on, a row of the team table at 0x3ffd80 (play_damage.rs
+    /// `TEAM_TABLE`): 0 the squad (the campaign's squad and the player's squad in a match); 1 the
+    /// enemies (a level's characters of that team; the test map's enemy NPCs are on ENEMY_TEAM,
+    /// play_testtools.rs: the squad AI fires at them); 3-5 a match's bot squads and a squad
+    /// deathmatch's other team (`damage::BOT_TEAMS`, play_bots.rs); in a deathmatch of slots
+    /// (#852) a player's join page colour + 3, Blue 3 to Yellow 6, or 7 for No Allegiance
+    /// (`damage::deathmatch_side`); a level character's own team as the data gives it.
+    /// BF_TEST_HOSTILE puts a squadmate on another (play_sentry.rs: the squad's mines go off for
+    /// them)
     team: u8,
     /// held where a test hook puts it, without the squad AI (play_sentry.rs's BF_TEST_HOSTILE
     /// and BF_TEST_MINE_FRIEND)

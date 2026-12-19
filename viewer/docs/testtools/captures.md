@@ -179,7 +179,16 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   marker (`play_settings.rs` `test_run`: `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG`, any
   `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` hook), draws with `TEST_SEED` (852), so its bots are the same
   every run. The log's `bots: the draw's seed <n> (...)` line says which; `BF_BOTS_SEED=<n>` draws with
-  another seed, `BF_BOTS_SEED=fresh` as a real match does ([menu.md](../menu.md#dm-slots)).
+  another seed, `BF_BOTS_SEED=fresh` as a real match does ([menu.md](../menu.md#dm-slots)). A capture
+  of a deathmatch with bots taken before the draw (`BF_DEATHMATCH=1` with `BF_MATCH`'s third value, or
+  the front end's match) won't match one taken after it: its bots took the characters in turn, Flint,
+  Brutus, Hawk ... (`BF_BOTS` names them, and its captures still match). Nor will a capture of any
+  map whose characters start on its start points (the mp and sdm maps) taken before #852's last round:
+  they faced down the points' +z then, half round from the game's -z (arena.rs `Arena::starts`). A
+  recipe driven by keys from a start point goes the other way now: vehicles.md's "chopper by the new
+  keys" (sdm_e10, `BF_START=9`) walks away from fv_chopper_2 and boards nothing in 3 s, where main's
+  boards at 1.93 s (its `BF_CAMERA_YAW=-2.48` never applied: `player_at_start` gives a start point's
+  player the point's facing over it).
 * **What still differs, and why.** *Entity ids*: bevy frees a screenshot's entity when the GPU's
   read-back of it arrives, which takes a varying time, and hands the id out again, so the ids of
   everything made after the first captured frame vary (with one screenshot, `BF_CAPTURE_EVERY=1000`,

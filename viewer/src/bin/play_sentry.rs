@@ -397,8 +397,9 @@ fn handles_mine(u: &Player, game: &Game, thrower: usize) -> bool {
 
 /// The team the game's team table (0x3ffd80, 10 x 10 bytes) makes hostile to itself: its
 /// diagonal is 0 but for team 7. (Characters on different teams are always hostile to each
-/// other in the check: the table is only looked up for the same team.) The demo's teams (0 the
-/// squad, 1 BF_TEST_HOSTILE's) aren't the game's numbers; none is 7.
+/// other in the check: the table is only looked up for the same team.) A deathmatch's No
+/// Allegiance players are on it (#852, play_damage.rs `deathmatch_side`): a mine the player sets
+/// down there stops for the player alone, and goes off for a No Allegiance bot.
 const SELF_HOSTILE_TEAM: u8 = 7;
 
 /// Whether `u` is a friend of a mine set down by `thrower` on team `team`: the same team (and

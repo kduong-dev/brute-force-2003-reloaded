@@ -289,8 +289,8 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
             let v = unit(&mut player, &mut squad, j);
             // characters (alive, not on the ground: a body flagged for the ragdoll, +0x7d8 & 3, is
             // left out), not in his squad (FUN_0005beb0: Reloaded's sides stand for the squads; in a
-            // deathmatch of slots a colour is one squad and a No Allegiance player one alone, #852:
-            // `damage::same_squad`)
+            // deathmatch of slots each player is a squad alone, so a player of his colour is swept
+            // too, #852: `damage::same_squad`)
             if v.dead || damage::same_squad(v.who(), v.team, who, team) || v.loaded.is_none() {
                 continue;
             }

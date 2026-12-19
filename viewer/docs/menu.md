@@ -562,12 +562,17 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       3-6 each hostile to the others and to 7, 7 hostile to every side, its own too, no colour to
       itself. So two Blue bots don't fight each other, and a No Allegiance bot fights everyone. The
       bot squads' added hostility (`damage::set_bot_match`, `bots_hostile`) is off in such a match.
-    * **Squads.** The player maker (FUN_0008cbc0) gives a slot the squad of the first slot with its
-      team key (0x8ccd0 through FUN_0008b010; the key is the team, and a No Allegiance player's is
-      its slot + 7, 0x89142), else a new one (FUN_0005d220): one squad per colour, each No
-      Allegiance player a squad of its own. Their hits on each other do the squad's share of the
-      damage, as the squad's do (`damage::same_squad`, FUN_0004b9c0). Read in the code, not seen
-      live; the flag that would give each slot a squad of its own (+0x44 bit 1) is never set.
+    * **Squads.** Each player is a squad of its own, whatever its colour. The set-up first sets the
+      player manager's +0x44 bit 1 (its vtable +0x80, 0x8da70, called with 1 at 0x890aa before any
+      slot is made); the player maker (FUN_0008cbc0) then asks for the squad of a slot with the new
+      slot's team key (0x8ccd0 through FUN_0008b010; the key is the team, and a No Allegiance
+      player's is its slot + 7, 0x89142), which with the bit set answers none, so every slot gets a
+      new squad (FUN_0005d220). Two players of one colour are of one side, not of one squad: a
+      stray hit of one on the other takes the whole roll, and only a player's own blast takes the
+      squad's share (`damage::same_squad`, FUN_0004b9c0). Read in the code; #852's test round read
+      D5's hits between two Blue players at about 0.94 of the full, not 0.7. (#852's first build
+      gave each colour one squad, as 0x8ccd0 would without the bit; its review found the call at
+      0x890aa, which a search for the bit's `or` had missed.)
     * **The player** is slot 0, on its join page's team (`Rules::color`, `BF_TEAM`; Blue where bots
       are asked for and nothing names a team, the join page's first), its character the join page's.
     * **Bot k** is slot k (the game's slot k + 1), one character of the join page's Select
@@ -2654,7 +2659,10 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   log beside start_point6 on the first frame, his feet 0.15 m up the slope, then dodging).
 * **The footage's starts**: on mp1 the player's feet are at y 19.88 on start_point0 (-6.30,
   -27.69) and bot 1's at 19.88 on start_point1 (4.79, 24.46), D1's P1 and P2; on mp4 at 13.82 on
-  (-45.98, -56.30) and 14.05 on (55.66, 44.68), F1b's. Bot 1 on mp1 faces 89°, D1's P2 1.55 rad.
+  (-45.98, -56.30) and 14.05 on (55.66, 44.68), F1b's. Bot 1 on mp1 faces -91°, +x, as D1's P2
+  (1.55 rad in the game's watch, which turns from +z where Reloaded's yaw turns from -z). The first
+  build logged 89° there and took it for D1's 1.55 rad: the same number in the other turn, so it
+  faced -x, half round from the game (the start facing, below).
 * **The frames over each point** (`BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27` and closer views, frame 3,
   brightened): on mp1 every bot stands on its point, start_point0 the player's own view down the
   corridor; on mp4 all but start_point6's Gunthar Ghent, under the leaves (a view from the side
@@ -2678,14 +2686,16 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   kill comes in 60 s. #787's profile recipe on fresh saves, three Lefts, gives
   main's join sequence with its one Left (p2 refused h_e5aaad1d, then p1 refused h_16f8a761); 44 of
   its 330 frames differ, all on the rules page (BOTS and its values), the rest are main's.
-* **Against main** (0417746c, `capture_diff.py frames`, 45 frames): sdm_e34's squad deathmatch
+* **Against main** (0417746c, `capture_diff.py frames`, 45 frames; the first build, before the start
+  facing below turned the start points): sdm_e34's squad deathmatch
   (`BF_MATCH=0.5,-,0,1,2`), the same with a bot squad (`0.5,-,1,1,2`) and e01's campaign: 0 differ.
   mp1 with `BF_DEATHMATCH=1` and no match, and with `BF_MATCH=0.5,-,1` and no flag (neither a
   deathmatch of slots: the one has no match, the other no deathmatch): 1 frame differs, frame 5
   by one pixel at (366, 300), (1, 1, 1) against (0, 0, 0). `BF_STATE_LOG`'s states are the same
   line for line (`capture_diff.py state`), and main's exe against itself and this build against
-  itself give 0; the cause isn't found (the two builds' settings differ: main's isn't
-  incremental).
+  itself give 0. The cause is the build, not the code: main's exe is built with `incremental =
+  false` (its config), and #852's review built this branch so (`CARGO_INCREMENTAL=0`) and found 0
+  differing frames.
 * **Reloaded's own characters as bots** (the product owner's decision of 2026-12-19; the recipe
   above, 60 frames, `BF_COMBAT_LOG=1 BF_GOAL_WATCH=1`): `BF_BOTS="edward kingman;mp_lesser_priest;33;
   supermutant;sgt. gonzales;feral meancast;red hand"` loads six archives and makes Reloaded's types
@@ -2718,14 +2728,65 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   0417746c: 0 differ. No run without a test marker was made (its window would open on the screen
   with the focus): that a real match draws with a fresh seed rests on `seed_of`'s and
   `fresh_seed`'s test and on `BF_BOTS_SEED=fresh`, which takes the same path.
-* **Unit tests** (`cargo test --bin bf_play`: 1667 passed): `play_damage`'s
-  `a_deathmatchs_sides_follow_the_team_table` and `a_deathmatchs_squads_are_its_colours`;
-  `play_bots`'s `the_slots_points_are_the_games_table`, `a_maps_bots_are_its_recommended_most_less_one`,
-  `a_match_all_on_one_team_is_refused`, `the_bots_draw_their_characters`,
-  `a_draw_repeats_with_its_seed_and_varies_without`, `the_bots_play_reloadeds_own_characters_too`,
-  `a_deathmatch_bot_is_one_character_of_its_type` and `each_slot_starts_on_its_own_point`;
-  `play_match`'s `a_no_allegiance_players_death_is_a_kill` and
-  `bf_bots_lists_each_bots_character_and_team`. `cargo build --bins`: 0 warnings.
+* **#852's review round** (2026-12-20; this build made with `CARGO_INCREMENTAL=0`, as main's is):
+  * **Each player a squad of its own.** The first build made a deathmatch's four colours its
+    squads, which misread the set-up: 0x89080 calls the player manager's vtable +0x80 (0x8da70)
+    with 1 at 0x890aa, before it makes any slot, and so sets the manager's +0x44 bit 1; with it
+    set 0x8ccd0 finds no squad for a team key, and FUN_0008b010 makes one for every slot
+    (`damage::same_squad`). Two players of one colour are one side, and let each other be, but a
+    hit between them takes no FRIENDLY share. On mp1 with the player Blue 5 m from bot 1
+    (`BF_TEAM=blue BF_BOTS="flint:blue;hawk:red" BF_TEST_GOTO=-0.2,24.46,4.79,24.46,21
+    BF_TEST_GO_AT=99 BF_TEST_FIRE=1 BF_COMBAT_LOG=1`, 60 frames) the log has ten hits on Flint
+    from 1.27 s, each `roll ... x damage-multiplier 1.00 x Bip01 Spine2 1 x none (n 0) squad 1.00
+    x type 8 1.00 =` its roll (4.94, 7.28, 5.54 ...), no `x own side` among them, and no shot of
+    Flint's at the player; with Flint on Red the same rolls land without a share too (he dodges,
+    so other parts are struck). #852's test round read D5's hits between two Blue players at about
+    0.94 of the full, which fits.
+  * **The start facing.** A character placed on a start point faces down the point's -z
+    (FUN_001159c0's look point: 100 m along minus the orientation's third column), not +z as
+    before, so every start had turned half round. Checked at frame 20 against three takes' starts:
+    mp1's start_point0 and 1 (`BF_DEATHMATCH=1 BF_START=0`, `1`; in the first person,
+    `BF_FIRST_PERSON=1 BF_CAMERA_PITCH=0`, the carved emblem walls down the corridors ahead, the
+    walls D1's P1 and P2 face at 20 s, where main looked at a wall corner); mp4's (`BF_START=0`,
+    `1`: the hill ahead, and the bush with the broad-leaved plant on its right, F1b's at 75 s); and
+    sdm_e34's start_point00 (`BF_START=0`: the rocky path with the ruin up on the left and the
+    boulder below, S1's P1 at 3.0 s, where main looked into the dark gully with the barrel). Bot 1
+    on mp1 logs -91° in the goal watch, +x. Everything that starts on a start point turns with it:
+    the player on an mp or sdm map, the squad's formation round it, a deathmatch's bots on their
+    slots' points, a squad deathmatch's squads on their team points, the bot squads
+    (`BF_BOTS_START`). The campaign's levels have no start points (their squads start at their
+    spawn-triggers, which faced -z already).
+  * **A MIRV child** (NEUTRAL, side 2) reads the team table's row 2, hostile to No Allegiance (7)
+    alone, so in a deathmatch its search finds the No Allegiance players (play_missile.rs
+    `hostile`; unit tested, no run).
+  * **A point's taken across** (`ON_POINT`): a point counts as someone's when its x and z are
+    within 1.5 m of their feet, whatever the height (the feet stand 0.66 to 2.18 m under it). The
+    review's case, `BF_MAP=mp2 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_START=11`, had bot 6 start
+    0.0 m from the player, whose feet stood 2.18 m under start_point6; now bot 6 logs `the
+    farthest point from those before it (start_point6 has someone on it)`, on start_point14, and
+    the least gap is 24.7 m.
+  * **`BF_BOTS` off an arena** says so: `BF_MAP=sdm_e34 BF_BOTS=flint` logs `bots: BF_BOTS lists a
+    deathmatch's bots (BF_DEATHMATCH=1 on an arena, mp1-mp8), and sdm_e34 isn't played as one: its
+    1 taken as 1 bot squad(s) of four, ...` (with `BF_DEATHMATCH=1` and two bots, two squads), and
+    on e01 `its 1 left out`.
+  * **Against main** (0417746c, `capture_diff.py frames`, 45 frames each): e01 0 differ; sdm_e34's
+    squad deathmatch (`BF_MATCH=0.5,-,0,1,2`) and mp1's deathmatch (`BF_DEATHMATCH=1`) differ in
+    every frame, their start views turned; mp1 with `BF_TEST_GOTO=-6.3,-27.69,0,-27.69,21`, which
+    sets its own facing, 0 differ. So every capture that starts on an mp or sdm map's start point
+    differs from main's (the view, and what the characters do from it), and a deathmatch's drawn
+    bots (the draw, above). A recipe driven by keys from a start point goes the other way:
+    vehicles.md's "chopper by the new keys" no longer boards ([captures.md](testtools/captures.md)).
+* **Unit tests** (`cargo test --bin bf_play`: 1668 passed, 1 ignored; `cargo test --lib`: 277
+  passed, 2 ignored): `play_damage`'s `a_deathmatchs_sides_follow_the_team_table` and
+  `a_deathmatchs_players_are_each_a_squad` (the review round's: it was
+  `a_deathmatchs_squads_are_its_colours`); `play_bots`'s `the_slots_points_are_the_games_table`,
+  `a_maps_bots_are_its_recommended_most_less_one`, `a_match_all_on_one_team_is_refused`,
+  `the_bots_draw_their_characters`, `a_draw_repeats_with_its_seed_and_varies_without`,
+  `the_bots_play_reloadeds_own_characters_too`, `a_deathmatch_bot_is_one_character_of_its_type`
+  and `each_slot_starts_on_its_own_point` (with the review round's player 2.18 m under his
+  point); `play_missile`'s `a_mirv_child_takes_no_allegiance_players_for_hostile`; `play_match`'s
+  `a_no_allegiance_players_death_is_a_kill` and `bf_bots_lists_each_bots_character_and_team`.
+  `cargo build --bins` (`CARGO_INCREMENTAL=0`): 0 warnings.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
