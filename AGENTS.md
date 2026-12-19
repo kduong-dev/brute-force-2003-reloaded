@@ -1,7 +1,7 @@
 # Brute Force Reloaded: notes for outside coding agents
 
-This file is for coding agents from outside the project's own team, such as Freebuff or Codebuff, that
-are handed one ticket. The project's own team works from `CLAUDE.md`. Don't follow that file's team
+This file is for coding agents from outside the project's own team, such as Freebuff, Codebuff or
+Codex, that are handed one ticket. The project's own team works from `CLAUDE.md`. Don't follow that file's team
 workflow (agent roles, the project board, merging).
 
 ## What this is
@@ -33,9 +33,20 @@ or "Reloaded", never "the demo".
 ## Building
 
 - The repo's path may have a space in it, and the GNU toolchain fails on that, so build into a folder
-  outside it. Use the one you were given, for example:
-  `CARGO_TARGET_DIR=C:/Users/Kevin/.cargo/target/bf_slot5`. Never share a folder with another agent that
-  is running.
+  outside it. Each outside tool has its own build folder, kept between tickets so a build only redoes what
+  changed:
+
+  | Tool | `CARGO_TARGET_DIR` |
+  |---|---|
+  | Freebuff (or Codebuff) | `C:/Users/Kevin/.cargo/target/bf_freebuff` |
+  | Codex | `C:/Users/Kevin/.cargo/target/bf_codex` |
+  | another tool | `C:/Users/Kevin/.cargo/target/bf_<tool>`, named after it |
+
+  If two sessions of the same tool run at once, give the second one a folder of its own
+  (`bf_freebuff2`, say). **Never use a `bf_slot*` folder or `bf_viewer`**: they belong to the project's
+  own team, and nothing shows when one of them is in use.
+- Before your first build in a folder that last built another clone or branch, run
+  `touch viewer/src/lib.rs`. Otherwise cargo can hand back that tree's compiled library as fresh.
 - Run the build from `viewer/`: `cargo build --bins`. It must finish with **no errors and no warnings**.
   Run `cargo test --bin bf_play` and `cargo test --lib`, and check that they pass.
 
