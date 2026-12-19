@@ -86,6 +86,13 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   gate the hold: the use update FUN_00120290 asks FUN_00117210 at 0x1207b9 only after the hold has
   completed, and a refused use stays pending while char+0x620 is above 0, else it is cancelled
   (0x12094c-0x12098c): it defers or cancels the completed use. Not filmed (#200's shot S1).
+  **(#826's review)** X held as a ride or a turret's session ends arms nothing until it is let go
+  and pressed again (`Guns::hold_over`, called with play_usables.rs `Usables::hold_over` where
+  play_vehicles.rs and play_turret_control.rs end them): the E that gets the player out of a
+  hummer, held on, swapped his gun for one lying in front of him 0.3 s later, and a turret taken
+  over by the prompt's hold kept the pickup armed all through the session. **Reloaded's own**, as
+  the get-out by E is. Verified on [play/vehicles.md](../play/vehicles.md#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826)
+  (a gun by the hummer's door: swapped with no press before the fix, not after).
 * **The use** (FUN_00121670, then the use update FUN_00120290):
   * the slot it goes to by the type's pickup mode (`limit-weapon` h_fb08d4c6, FUN_00121ac0):
     Flint and Hawk (1) the first slot that takes the class; Brutus (2) a cannon to slot 2, a

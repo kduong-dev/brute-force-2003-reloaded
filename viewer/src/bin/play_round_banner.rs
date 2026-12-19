@@ -103,7 +103,7 @@ pub(super) fn capitals(text: &str) -> String {
 /// The name of the squad at `place` of the front end's squad list (play_match.rs `Rules::squads`):
 /// the game's five by their string (`GameSquad::name`: h_1e67edcd "Brute Force", h_1fe71904 "Feral
 /// Hunting Pack", h_e2d1145a "Shrike Raiders", h_0eb2be3b "Seer Coven", h_029c1f48 "Ferguson
-/// Platoon"), then Reloaded's ten by their own (`character_class::RELOADED_SQUADS`). Empty for a
+/// Platoon"), then Reloaded's thirteen by their own (`character_class::RELOADED_SQUADS`). Empty for a
 /// place past them.
 pub(super) fn squad_name(game: &Game, place: usize) -> String {
     match game.option_squads.get(place) {

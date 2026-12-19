@@ -521,7 +521,7 @@ alone, not the classes or Reloaded's own tuned member types, which follow it: "1
 `BF_TOOLS_LOG=1` (each class squad's members with the class's values, then one line a value with
 where it came from: real, rule or guess, `Class::report`). #395 adds the cut characters the data
 has only pictures for (Feral Meancast, Lesser Priest, Seer Slave) as more `Class` consts by the
-same rule. Until then the Feral Outcast Pack of Reloaded's own six squads (2026-12-18,
+same rule. Until then the Feral Outcast Pack of Reloaded's own nine squads (2026-12-18 and 2026-12-19,
 [testtools/the-squad.md](testtools/the-squad.md)) uses **Reloaded's own tuned copy** of e06's
 `feral meancast@e06` (h_19d569c9), `feral meancast@feral_outcast_pack` (`TunedType`,
 `FERAL_MEANCAST_PACK_TYPE`): **75 hp** and **McTavish's Tracking skill** (CSKILL_TRACKING 12,
@@ -546,19 +546,48 @@ too; called beside `Game::add_classes` where types load: play.rs's match squads 
 radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`); its skull stays none, so a
 dead Feral Meancast's place is blank as before.
 
+**The Seer Zealots' tuned types** (2026-12-19, [testtools/the-squad.md](testtools/the-squad.md)): the
+Seer Zealots preset's Lesser Priest and Seer Slave are Reloaded's own tuned copies of m02_a's
+campaign types (`TunedType`, `LESSER_PRIEST_ZEALOT_TYPE` and `SEER_SLAVE_ZEALOT_TYPE`), since the
+data's m02_a types have no skill and no portrait (`skill-set 0`, `portrait none, skull none`):
+
+- `lesser priest@seer_zealots` (from `lesser priest@m02_a`, h_e95d12ff, 47 hp): **the Seers' Phase
+  skill** (CSKILL_PHASE 10, the deathmatch Seer Priest's h_1a552c2a numbers: cost 16, recovery
+  1.07, max-stamina 100, the stamina update on, no sounds; `PHASE_SEER`, objecttypes-dm.xml line
+  839) and Reloaded's own portrait `demo_face_lesser_priest.tga` (`LESSER_PRIEST_FACE`), cut from the
+  cut select picture `lesserpriest.tga` (h_e1555c19, splash_screen's);
+- `seer slave@seer_zealots` (from `seer slave@m02_a`, h_ec929d4c, 23 hp): the same Phase block
+  (`PHASE_SEER`; Reloaded's own choice for it too, though its body ms_follower is the Seer
+  Follower's, whose block is cost 12, recovery 0.8) and Reloaded's own portrait
+  `demo_face_seer_slave.tga` (`SEER_SLAVE_FACE`), cut from `slave.tga` (h_e848500e, splash_screen's).
+
+The rest of the base types is kept (model, motion set `ms_priest` / `ms_follower`, speeds, the
+Psionic Blast and its ammo, the vulnerabilities and the 47 / 23 hit points), in the archive
+`reloaded` and the squad's library (`reloaded/seer_zealots`; not classes, and left out of the NPC
+menu's type list, which the preset carries). The two faces are 32 x 32 cuts of the heads in the
+full-body select pictures (Lesser Priest: columns 57 - 68, picture rows 8 - 24; Seer Slave: the same
+columns, rows 8 - 28 with the neck), fitted into the portraits' 24 x 24 box **enlarged**
+(`picture_face`, `fit_face_in`: the heads' 12 x 17 and 12 x 21 texels are smaller than the box), the
+HUD loading splash_screen's textures for them as for the Feral Meancast's
+(`Game::load_derived_face_sources`; `DERIVED_FACES`, seven entries). Their cameras are the
+`Game::player_camera` body fits of `ms_priest` and `ms_follower` (3.5 m at 3 degrees and 4 m at 8,
+the deathmatch Seer Priest's and Seer Follower's). The campaign
+m02_a types keep their own values, and so do the other Seer Slaves (m04_a's h_f7114f00).
+
 ## Reloaded's own squads: one list, their pictures and cameras (#795)
 
-**One list.** Reloaded's ten squads are `character_class::RELOADED_SQUADS`: the four squads of classes
-(`SQUADS`: the Terrorist Cell, the Kingman Posse, the Mutant Horde, the V-Squad) and the six presets
+**One list.** Reloaded's thirteen squads are `character_class::RELOADED_SQUADS`: the four squads of classes
+(`SQUADS`: the Terrorist Cell, the Kingman Posse, the Mutant Horde, the V-Squad) and the nine presets
 (`OWN_SQUADS`: the McTavish Clan, The Red Hand, the Ferguson Militias, Ghent's Crew, the Feral Outcast
-Pack, the Feral Colonist Pack; [testtools/the-squad.md](testtools/the-squad.md)). The front end's SELECT
+Pack, the Feral Colonist Pack, the Hunter Lodge, the Shrike Assault Team and the Seer Zealots;
+[testtools/the-squad.md](testtools/the-squad.md)). The front end's SELECT
 SQUAD offers them after the game's five ([menu.md](menu.md)), a match plays them (play_bots.rs
 `team_squad`, each preset member with its loadout), and the test map's squad menu and NPC menu list them
 (play_testsquad.rs `presets`). Each squad lists its members in the HUD slots' order, the leader (Tex's
 place) first, then Flint's, Brutus's and Hawk's places (`OWN_PLACES`, `[3, 1, 0, 2]`, which is the squad
 menu's `SLOT_ORDER`): a class squad's seats are its slots 1 - 4 in that order, so a match seats every
 Reloaded squad at `OWN_PLACES` (play.rs `take_team`) where the game's own are seated by their types' HUD
-slots (`seat_squad`). A member (`SquadMember`) has its type (a class's seat, or a preset's type name), its
+slots (`seat_squad`). A member (`SquadMember`) has its type (a class's seat, a preset's type name, or a tuned type's key), its
 name on the front end's pages, its select picture, its loadout and what a match loads it from.
 
 **Names and select pictures** (`Class::name`, `Class::picture`; a preset's own members theirs): the menu's
@@ -579,6 +608,9 @@ hash to the textures' ids; the `why` of each class says which):
 | Red Hand | `reloaded_select_red_hand.tga` | **Reloaded's own** (below) |
 | McTavish, Militia, Gunthar Ghent, Outcast Shaman, Feral Outcast, Feral Colonist, Brutus | game-options' `<character>` pictures h_0a3fb84c, h_010973f3, h_1ef5bfa4, h_eb501d6b, h_0edcbc9a, h_17d993bd, h_f319e17d | the data's |
 | Feral Meancast | `feral_meancast.tga` h_10b1e538 | the data's (the cut roster's) |
+| Hunter Lord, Shrike Hound, Shrike Heavy, Shrike Soldier | game-options' `<character>` pictures h_020f7ffd, h_e39272cc, h_f16d2763, h_1cd92a67 | the data's (game-options-en.xml lines 83, 80, 82, 81) |
+| Seer Priest, Seer Follower | game-options' `<character>` pictures h_05ff4302, h_0f7b0488 | the data's (game-options-en.xml lines 77, 76) |
+| Lesser Priest, Seer Slave | `lesserpriest.tga` h_e1555c19, `slave.tga` h_e848500e | the data's (the cut roster's, the gallery's); their HUD portraits are Reloaded's own (above) |
 
 The Red Hand has no picture in the data: Reloaded's own is the Terrorist's (`terrorist.tga`) with his
 armour in the Red Hand's colours part by part (`red_hand_picture`), made by `Game::texture_rgba` when
@@ -613,7 +645,7 @@ hasn't that fault: below the helmet it reads red at the collar and tan at the ch
 hood and chest plate are, and is left as it was.
 
 **Squad pictures.** The data has a `<squad image>` for its own five and the cut Kingman Posse's group
-picture (h_19f9d1f0, splash_screen's); the other nine Reloaded squads have none, and before #795 SELECT
+picture (h_19f9d1f0, splash_screen's); the other twelve Reloaded squads have none, and before #795 SELECT
 SQUAD drew nothing for the Terrorist Cell, the Mutant Horde and the V-Squad. Each now has **Reloaded's
 own** group picture, `reloaded_squad_<library>.tga` (`ReloadedSquad::picture`, `squad_picture_name`),
 which `Game::texture_rgba` makes when asked for (`derived_picture`, `group_picture`): its four members'
@@ -623,18 +655,24 @@ the left and Flint's at the right, behind and higher (scale 0.78, their feet on 
 Brutus's place in the middle in front (0.88, their feet on the bottom row), the leader left of centre
 (`GROUP_LAYOUT`, a fit by eye: the select pictures' figures fill about 0.95 of their picture, so 95 and 107
 texels tall). The front end loads splash_screen's textures for them first (`Game::load_picture_sources`),
-and so do the map editor's squad lists.
+and so do the map editor's squad lists. The Hunter Lodge's, the Shrike Assault Team's and the Seer
+Zealots' pictures are the same group pictures of their members' select pictures (the two cut ones
+included), with no code of their own (`RELOADED_SQUADS`).
 
 **Skulls.** A dead member's place shows its type's skull: every class has its slot's, the presets' sdm
-types theirs; the Feral Meancast's types have none, so its place is blank when it dies (#342: the game's
+types theirs; the Feral Meancast's types and m02_a's Lesser Priest and Seer Slave (the Seer Zealots'
+tuned copies keep their skull none) have none, so their places are blank when they die (#342: the game's
 way with a type without one). Left so.
 
-**Cameras.** Every member of Reloaded's squads has a player's camera block but the Feral Meancast: the
-classes have the common `3.2 1 0` (above), the presets' sdm types their own (McTavish, the Militia and
-Gunthar Ghent 3.2 m at 1 degree, the Outcast Shaman, the Feral Outcast, the Feral Colonist and the sdm
-Brutus 3.4 m at 7). The Feral Meancast's e06 type has the campaign enemies' `1.55 10 0`, which played put
-its back across the lower half of the picture; it now takes the dm Feral Colonist's 3.4 m at 7 degrees, the
-same body's ([camera.md](camera.md), `Game::player_camera`). `BF_DUMP_TYPES` prints each type's walk offset
+**Cameras.** Every member of Reloaded's squads has a player's camera block: the classes have the common
+`3.2 1 0` (above), the presets' sdm types their own (McTavish, the Militia and Gunthar Ghent 3.2 m at 1
+degree, the Outcast Shaman, the Feral Outcast, the Feral Colonist and the sdm Brutus 3.4 m at 7, the
+Shrike Heavy and Soldier 3.2 m at 1, the Hunter Lord 4 m at 5, the Seer Priest 3.5 m at 3 and the Seer
+Follower 4 m at 8). The Feral Meancast's e06 type has the campaign enemies' `1.55 10 0`, which played put
+its back across the lower half of the picture; it takes the dm Feral Colonist's 3.4 m at 7 degrees, the
+same body's ([camera.md](camera.md), `Game::player_camera`); the Seer Zealots' tuned Lesser Priest and
+Seer Slave, m02_a's `1.55 10 0` too, take their bodies' (ms_priest and ms_follower: the dm Seer Priest's
+3.5 m at 3 and Seer Follower's 4 m at 8). `BF_DUMP_TYPES` prints each type's walk offset
 and which camera a player of it gets (`camera: offset-walk [1.55, 10.0, 0.0] | a player's: [3.4, 7.0, 0.0],
 the same body's (ms_feral_colonist): ...`).
 
@@ -643,13 +681,13 @@ lists and the follow camera), before #795 and after:
 
 | | Before | After |
 |---|---|---|
-| A squad's picture on SELECT SQUAD | the game's five and the Kingman Posse; none for the Terrorist Cell, the Mutant Horde, the V-Squad; the six presets not offered | all fifteen (Reloaded's own nine) |
+| A squad's picture on SELECT SQUAD | the game's five and the Kingman Posse; none for the Terrorist Cell, the Mutant Horde, the V-Squad; the nine presets not offered | all eighteen (Reloaded's own twelve) |
 | A member's portrait on Select Character | the game's five's members; none for a class squad's but the Confed Marine (by name) | every member: a Reloaded member's select picture |
 | A squad's row in the map editor's squad and NPC lists | the squad icon | its picture (play_testsquad.rs `SquadPictures`) |
-| The HUD portrait | every member (the Red Hand's, the mutants' and the Feral Meancast's Reloaded's own: #400, #401, and fe80d574 for the Feral Meancast) | the same |
-| The skull | every member but the Feral Meancast | the same |
+| The HUD portrait | every member (the Red Hand's, the mutants' and the Feral Meancast's Reloaded's own: #400, #401, and fe80d574 for the Feral Meancast; the Seer Zealots' Lesser Priest and Seer Slave Reloaded's own, 2026-12-19) | the same |
+| The skull | every member but the Feral Meancast and the Seer Zealots' Lesser Priest and Seer Slave | the same |
 | The figure in the editor's type lists (`Thumb::Character`) | every type | the same |
-| The follow camera | every member but the Feral Meancast | every member |
+| The follow camera | every member but the Feral Meancast (and the tuned Seer copies, 2026-12-19) | every member |
 
 ## The test map's other types (#180)
 
@@ -851,6 +889,19 @@ the terrorists alone, some archives' or none.
 * The ready slots (`Motion::clip`): with the script's fallback the dump's totals are unchanged
   (the 30 missing clips are the data's); the slots it fills now show their script's clip on both
   sides, e.g. the Shrike Soldier's stand2crouch and the hounds' gas attacks.
+* **Reloaded's three more squads** (2026-12-19): the Hunter Lodge, the Shrike Assault Team and the
+  Seer Zealots are in `RELOADED_SQUADS` after the Feral Colonist Pack;
+  `every_reloaded_squad_has_a_picture`, `reloaded_squads_are_the_class_squads_then_the_presets` and
+  `the_own_squads_seat_their_members_by_their_places` pass, and the Seer Zealots' tuned types have
+  the Phase and their own faces
+  (`the_seer_zealots_lesser_priest_and_seer_slave_carry_the_phase_and_their_own_faces`,
+  `the_seer_zealots_faces_are_cut_from_the_cut_select_pictures_heads`); in the game the covers, HUD
+  portraits, the Phase in a squad deathmatch and the editor's lists were checked as
+  [testtools/verified.md](testtools/verified.md) gives them: the Hunter Lodge's, the Shrike Assault
+  Team's and the Seer Zealots' group pictures on SELECT SQUAD (squad places 15, 16 and 17) and in
+  the editor's squad list and grid, the four Seer portraits on the radar, the Phase on both tuned
+  types (stamina 100 -> 68.00), and the dump of the tuned types (`BF_DUMP_TYPES`) with the data's
+  own unchanged.
 
 ## Not done
 

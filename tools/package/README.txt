@@ -42,9 +42,10 @@ Quick start
    a folder of your own), ffmpeg for the movies (the page can install it with
    winget, or go on without it), and the copy: the files it needs out of the
    image, once (1.17 GB, under a minute), then the disc's movies if ffmpeg is
-   there (a few minutes). Then Play. Keep the image until the movies are
-   converted (see "The movies"): after that Reloaded never reads it again,
-   and you can delete it.
+   there (a few minutes). The last page has a tick box, "Check for new
+   releases when Reloaded starts" (see "New releases"). Then Play. Keep the
+   image until the movies are converted (see "The movies"): after that
+   Reloaded never reads it again, and you can delete it.
 
 To put the game's files in another folder later: the main menu's OPTIONS,
 the GAME FILES tab, Game Folder. It copies them there from your disc again,
@@ -106,7 +107,8 @@ hummer and aims and fires a turret, but doesn't control you on foot yet.
                      let go to throw)
     Tab              the next item (hold: the item list)
     B                use a medkit
-    E (hold)         use: panels, consoles, turrets, the hummer
+    E (hold)         use: panels, consoles, turrets, the hummer, the chopper
+    E                get out of the hummer or the chopper; let a turret go
     V                special skill on / off
     1 2 3 4          play as Brutus, Flint, Hawk or Tex
     1-4 (hold)       squad commands for that member
@@ -114,6 +116,12 @@ hummer and aims and fires a turret, but doesn't control you on foot yet.
     P                first-person view on / off (Reloaded's own: the game
                      has none)
     Esc              pause menu (with the settings)
+
+Aboard the hummer: W throttle, S brake (reverse at a stop), A D steer, Space
+brake (holds it still, never reverses), H horn, Q flip it back onto its
+wheels. Aboard the chopper: W S forward and back, A D turn, Space climb (and
+lift off), Shift descend. On a gamepad, X gets out of both and A lets a turret
+go.
 
 The menus take the arrows, Enter and Esc, the mouse, or a gamepad. The main
 menu's OPTIONS has the settings (audio, video and gameplay) and the game
@@ -138,6 +146,21 @@ Where Reloaded keeps things
 
 To remove Reloaded, delete its folder; delete %APPDATA%\BruteForceReloaded and
 %LOCALAPPDATA%\BruteForceReloaded too if you don't want its settings and saves.
+
+
+New releases
+------------
+
+The setup's last page has a tick box, "Check for new releases when Reloaded
+starts", ticked at first. While it is ticked, Reloaded asks GitHub once
+each time it starts, once it has the game's files (never while the setup is
+up), whether a newer release is out, and if one is, the title screen says
+so under its version. The request carries Reloaded's version and nothing
+about you (GitHub sees your IP address, as with any web page), and nothing
+is downloaded: get the new release yourself from
+https://github.com/kduong-dev/brute-force-2003-reloaded/releases
+To turn the check off or on later: the main menu's OPTIONS, the GAME FILES
+tab, Check for Updates.
 
 
 Reporting a bug

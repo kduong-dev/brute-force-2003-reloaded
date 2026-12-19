@@ -2640,9 +2640,16 @@ impl Triggers {
     }
 
     /// Whether virtual button `vb` is on this frame on the pad (play_hints.rs `HintWorld::on`: a
-    /// press button the frame it goes down): the turret controller's buttons (play_turret_control.rs).
+    /// press button the frame it goes down): the turret controller's Y (play_turret_control.rs; its A
+    /// too until #826, `pad_press` since) and the hummer's righting's Y (play_vehicles.rs).
     pub(super) fn button(&self, vb: i64) -> bool {
         self.hints.on(vb)
+    }
+
+    /// Whether a pad's button for virtual button `vb` went down this frame, the keyboard's keys for it left out (play_hints.rs
+    /// `HintWorld::pad_press`): the get-out's pad button (#826: a turret's A, a vehicle's X; E is the keyboard's).
+    pub(super) fn pad_press(&self, vb: i64) -> bool {
+        self.hints.pad_press(vb)
     }
 
     /// 0x204a30: an ai-trigger (#428). Disabled, its base actions; enabled, each entry that answers: OPERATE

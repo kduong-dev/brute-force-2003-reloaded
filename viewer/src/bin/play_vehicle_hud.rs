@@ -16,13 +16,14 @@
 //!    play_vehicle_wreck.rs `damage_factor`; the game's x1), full being the more of its type's hit
 //!    points and what it had as the ride started (`RideHud::full`: BF_SCENERY_HP may give it more). It stands centred over the
 //!    leave line, `BAR_GAP` above it.
-//!  - **The leave line**: the A glyph and "to get out." (`GET_OUT`, the demo's English) in the turret's controls line's look and
-//!    place: the hint lines' glyph line (`hints::glyph_line`), its top at the HUD safe area's bottom less the line's height
-//!    (play_turret_hud.rs `safe_bottom`, `LINE_HEIGHT`), centred.
+//!  - **The leave line**: the X glyph and "to get out." (`GET_OUT`, Reloaded's own English) in the turret's controls line's look and
+//!    place (#826: the X button, the one that gets the player in, gets him out, E on the keyboard; it was A's glyph before): the
+//!    hint lines' glyph line (`hints::glyph_line`), its top at the HUD safe area's bottom less the line's height (play_turret_hud.rs
+//!    `safe_bottom`, `LINE_HEIGHT`), centred.
 //!  - **The righting's line** (#635, play_vehicle_righting.rs): while an overturned hummer can be righted (`Righting::offered`), the Y glyph
 //!    and "to flip it upright." (`RIGHT`, the demo's English) stand beside the leave line as the turret's second line ("[Y] to
 //!    self-destruct.") stands beside its first: the pair centred, 25 units between (play_turret_hud.rs `lines_place`, 0xcabc9-0xcac7d),
-//!    the A glyph at x 176, clear of the radar (the turret's HUD hides the radar; this one keeps it). The leave line alone stays where it
+//!    the leave line's glyph at x 176, clear of the radar (the turret's HUD hides the radar; this one keeps it). The leave line alone stays where it
 //!    was (`Lines`).
 //!  - **The fade**: both fade in together as the turret's controls widget does (0xca980: its alpha -1 made, 0 at its first update,
 //!    dt more at each after, whole at 1.0 s; the alpha's byte drawn, the text on the HUD fade's blend and the shadows on the dark
@@ -62,14 +63,15 @@
 use super::briefing::FontAtlas;
 use super::hud::{self, HudHidden, HudImages};
 use super::triggers::hints::{self, Cell};
-use super::vehicles::{Craft, VehicleControl, HUMMER, VB_A};
+use super::vehicles::{Craft, VehicleControl, HUMMER, VB_X};
 use super::*;
 
-/// The "get out" line's words (the demo's own English), after the A glyph.
+/// The "get out" line's words (Reloaded's own English), after the X glyph (`vehicles::VB_X`, #826; the A glyph before it, of the same
+/// width: the icon font's 'A' and 'C' both advance 22, play_hints.rs `ICON_GLYPHS`, so the lines stand where they stood).
 const GET_OUT: &str = "to get out.";
 /// The righting's line's words (the demo's own English, #635), after the Y glyph (play_vehicle_righting.rs `VB_Y`). Short enough that the
 /// pair, centred, keeps clear of the radar's bottom portrait and its tab (to about x 150 on the lines' row): "to flip the hummer upright."
-/// put the A glyph at x 134, against them (the first build's frames).
+/// put the leave line's glyph at x 134, against them (the first build's frames).
 const RIGHT: &str = "to flip it upright.";
 /// The hummer's bar's label (the demo's own English).
 const LABEL: &str = "Hummer";
@@ -288,7 +290,7 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
             let l = layout(hud.full, hints::text_line(LABEL).1, line_top(&game.0));
             let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
             // (#635: where the leave line and the righting's stand while the righting is offered)
-            let (w1, w2) = (hints::glyph_line(VB_A, GET_OUT, &game.0.strings).1, hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.0.strings).1);
+            let (w1, w2) = (hints::glyph_line(VB_X, GET_OUT, &game.0.strings).1, hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.0.strings).1);
             let (x1, x2, _) = paired(w1, w2, game.0.hud_safe[1]);
             println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), {bar}, the leave line under it (with the righting's beside it, \
                       while offered: at x {x1:.0} and {x2:.0}, {w1:.0} and {w2:.0} units wide)", player.sim_time, vehicles::name_of(s.vehicle.name),
@@ -391,15 +393,16 @@ fn label_of(craft: Craft) -> &'static str {
     if craft == Craft::Chopper { super::chopper::HUD_LABEL } else { LABEL }
 }
 
-/// A chopper's bottom row (#562): the leave line ("[A] to get out.") and the flight's two, "[RT] to climb." (the right trigger, VB_FIRE 5's
-/// glyph 'F') and "[LT] to descend." (the left trigger, VB 7's glyph 'E'), each with its width (`hints::glyph_line`).
+/// A chopper's bottom row (#562): the leave line ("[X] to get out.", #826) and the flight's two, "[RT] to climb." (the right
+/// trigger, VB_FIRE 5's glyph 'F') and "[LT] to descend." (the left trigger, VB 7's glyph 'E'), each with its width
+/// (`hints::glyph_line`).
 fn flight_lines(strings: &std::collections::HashMap<u32, String>) -> [(Vec<Cell>, f32); 3] {
-    [hints::glyph_line(VB_A, GET_OUT, strings), hints::glyph_line(super::chopper::VB_RT, super::chopper::CLIMB, strings),
+    [hints::glyph_line(VB_X, GET_OUT, strings), hints::glyph_line(super::chopper::VB_RT, super::chopper::CLIMB, strings),
      hints::glyph_line(super::chopper::VB_LT, super::chopper::DESCEND, strings)]
 }
 
 /// How far right of the screen's left edge (units) a line on the bottom row starts at least, clear of the radar's bottom portrait and its
-/// tab: about 150 on that row, measured on #635's first build's frames ("to flip the hummer upright." put the A glyph at 134, against
+/// tab: about 150 on that row, measured on #635's first build's frames ("to flip the hummer upright." put the leave line's glyph at 134, against
 /// them; `RIGHT`). A chopper's row (#562), 360 units wide, would start at 140 centred.
 const RADAR_CLEAR: f32 = 150.0;
 
@@ -443,7 +446,7 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
             spawn_cells(commands, screen, cells, Vec2::new(x, row), icons.as_ref(), font, Some(Lines::Alone));
         }
     } else {
-        let (cells, width) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
+        let (cells, width) = hints::glyph_line(VB_X, GET_OUT, &game.strings);
         spawn_cells(commands, screen, cells, Vec2::new(((SCREEN.x - width) * 0.5).trunc(), top), icons.as_ref(), font, Some(Lines::Alone));
     }
     if bar {
@@ -482,7 +485,7 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
     }
     // the leave line beside the righting's, hidden until it is offered (#635); a chopper isn't righted (#562)
     if craft == Craft::Hummer {
-        let (leave, w1) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
+        let (leave, w1) = hints::glyph_line(VB_X, GET_OUT, &game.strings);
         let (right, w2) = hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.strings);
         let (x1, x2, top) = paired(w1, w2, game.hud_safe[1]);
         spawn_cells(commands, screen, leave, Vec2::new(x1, top), icons.as_ref(), font, Some(Lines::Paired));
@@ -616,10 +619,10 @@ mod tests {
         let (x1, x2, top) = paired(100.0, 180.0, 36.0);
         assert_eq!((x1, x2), (((640.0f32 - (100.0 + 180.0 + 25.0)) * 0.5).trunc(), (((640.0f32 - 305.0) * 0.5).trunc() + 125.0).trunc()));
         assert_eq!(top, (super::super::turret_hud::safe_bottom(36.0) - super::super::turret_hud::LINE_HEIGHT).trunc());
-        // (the real lines, 107 and 155 units: the A glyph at x 176, clear of the radar's bottom portrait and its tab, to about x 150 on
+        // (the real lines, 107 and 155 units: the leave line's glyph at x 176, clear of the radar's bottom portrait and its tab, to about x 150 on
         // that row; the pair's end well inside the screen)
         let none = std::collections::HashMap::new();
-        let (_, w1) = hints::glyph_line(VB_A, GET_OUT, &none);
+        let (_, w1) = hints::glyph_line(VB_X, GET_OUT, &none);
         let (_, w2) = hints::glyph_line(super::super::vehicle_righting::VB_Y, RIGHT, &none);
         let (x1, x2, _) = paired(w1, w2, 36.0);
         assert!(x1 >= 170.0 && x2 + w2 <= 470.0, "{w1} {w2}: {x1} {x2}");

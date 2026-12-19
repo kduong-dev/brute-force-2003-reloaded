@@ -150,8 +150,8 @@ fn set_flooded(object: u32) {
     }
 }
 
-/// What the engine of hummer `object` takes of what its driver pushes `c`: all of it, or for a flooded one nothing (the throttle, the brake
-/// and the steering zero; the `driver` flag stays, so it coasts and the brakes hold it under `HOLD_SPEED` as they do with nothing pushed, not
+/// What the engine of hummer `object` takes of what its driver pushes `c`: all of it, or for a flooded one nothing (the throttle, the brake,
+/// Space's brake (#826) and the steering zero; the `driver` flag stays, so it coasts and the brakes hold it under `HOLD_SPEED` as they do with nothing pushed, not
 /// the handbrake's grab of an empty seat).
 pub fn engine(object: u32, c: Controls) -> Controls {
     if flooded(object) {
@@ -580,7 +580,7 @@ mod tests {
     fn a_flooded_hummer_has_a_dead_engine() {
         let _only = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let (wet, dry) = (0x7e57_0650, 0x7e57_0651);
-        let push = Controls { throttle: 1.0, brake: 0.5, steer: -0.7, driver: true };
+        let push = Controls { throttle: 1.0, brake: 0.5, steer: -0.7, driver: true, ..Controls::default() };
         assert_eq!(engine(wet, push), push);
         assert!(!flooded(wet));
         set_flooded(wet);
@@ -604,7 +604,7 @@ mod tests {
     fn a_new_map_starts_with_no_hummer_flooded() {
         let _only = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let object = 0x7e57_0652;
-        let push = Controls { throttle: 1.0, brake: 0.0, steer: 0.3, driver: true };
+        let push = Controls { throttle: 1.0, brake: 0.0, steer: 0.3, driver: true, ..Controls::default() };
         let mut state = Flood::default();
         set_flooded(object);
         state.seen.push((object, Mat4::IDENTITY));

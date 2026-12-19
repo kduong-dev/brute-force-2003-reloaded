@@ -305,10 +305,13 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
 /// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
 /// (`Game::add_classes`); a base or a preset's member that is a squad deathmatch type of mp_common
 /// (the V-Squad's Confed Marine, "confed marine@mp_common/sdm_ferg"; the McTavish Clan's McTavish,
-/// the Feral Colonist Pack's Brutus) loads that squad library and its four types as for its option
-/// squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
-/// `character_class::FERAL_MEANCAST_PACK_TYPE`) its campaign archive, as a class's base does.
-/// Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// the Feral Colonist Pack's Brutus; the Hunter Lodge's and the Shrike Assault Team's four and the
+/// Seer Zealots' Seer Priest and Seer Follower) loads that squad library and its four types as for
+/// its option squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
+/// `character_class::FERAL_MEANCAST_PACK_TYPE`) and the Seer Zealots' Lesser Priest and Seer Slave
+/// (tuned copies of "lesser priest@m02_a" and "seer slave@m02_a", `LESSER_PRIEST_ZEALOT_TYPE` and
+/// `SEER_SLAVE_ZEALOT_TYPE`) their campaign archive, as a class's base does. Whatever still isn't
+/// there keeps its slot's own type (`team_squad`'s filter).
 /// A deathmatch's picked character (`Rules::character_type`) is loaded too: a game-options
 /// character's `mp_*` archetype is that one type of mp_common's deathmatch library `dm` (its data,
 /// model, weapons, motion set, chatter and sounds); a Reloaded class's own type key
@@ -1529,6 +1532,9 @@ fn main() {
     bf_viewer::level_scene::plugin(&mut app);
     // the front end; its pictures and sounds come from the game data
     menu::plugin(&mut app);
+    // (the check for a newer release, #770: GitHub asked once a run on a thread, once the boot has read the
+    // game's files and no first-run setup is up, never in a test run; the title names a newer one)
+    update::plugin(&mut app);
     briefing::plugin(&mut app);
     // the font records and the mission flow (#226: the status line shows in every state)
     fonts::plugin(&mut app);
@@ -1865,6 +1871,9 @@ mod icon;
 /// What a release build adds (#765): the version's words, and the log file in the console's place.
 #[path = "play_release.rs"]
 mod release;
+/// The check for a newer release (#770): GitHub asked once a run, the title's line when one is out.
+#[path = "play_update.rs"]
+mod update;
 #[path = "play_video.rs"]
 mod video;
 #[path = "play_brightness.rs"]

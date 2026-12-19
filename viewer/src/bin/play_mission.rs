@@ -551,9 +551,10 @@ fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Co
 /// The flow's frame (after the triggers', the doors' and play_flags.rs's count of the deaths):
 /// what the level-over and zone triggers asked, the campaign mode's update (the squad-dead
 /// countdown) and the world's end step (see the module notes). A test session (the map editor's)
-/// runs none of it (`editor_flow`, #616).
+/// runs none of it (`editor_flow`, #616). The title card's frame runs after it, so the frame that
+/// opens the end screen hides the card (play_title.rs `step`, #755).
 #[allow(clippy::too_many_arguments)]
-fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, mut player: ResMut<Player>,
+pub(crate) fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, mut player: ResMut<Player>,
          mut squad: ResMut<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
          game: Res<GameData>, mut next: ResMut<NextState<AppState>>, mut campaign: ResMut<flags::Campaign>, current: Res<CurrentMap>,
          (test, editing, reserve, kits): (Option<Res<super::testmap::TestMap>>, Option<Res<State<super::editor::EditorMode>>>,

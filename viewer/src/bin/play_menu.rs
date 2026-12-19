@@ -104,7 +104,8 @@ const COPYRIGHT_COLOR: Color = Color::srgba(153.0 / 255.0, 209.0 / 255.0, 251.0 
 /// Reloaded's version on the title (#765, play_release.rs `VERSION`): the right end and the top of its
 /// line on the 640 x 480 screen, the bottom-right corner under the copyright line's box (Reloaded's own
 /// place, the first-run setup's pages' too, #801: play_setup_look.rs `draw`). Drawn as the copyright line
-/// is: the body font at `COPYRIGHT_CAP`, `COPYRIGHT_COLOR`, outlined.
+/// is: the body font at `COPYRIGHT_CAP`, `COPYRIGHT_COLOR`, outlined. A newer release's line goes under it
+/// (#770, `update_notice`).
 pub(super) const VERSION_CORNER: Vec2 = Vec2::new(600.0, 444.0);
 const S_SELECT_MISSION: u32 = 0xE7B4_FD5A;
 const S_PLANET: u32 = 0xFA56_34C8;
@@ -464,7 +465,7 @@ pub(crate) struct Assets2 {
     buttons: Handle<Image>,
     button_rects: Vec<Rect>,
     logo: Option<Handle<Image>>,
-    /// the squad page's squads (#420: game-options' five, then Reloaded's ten, #795)
+    /// the squad page's squads (#420: game-options' five, then Reloaded's thirteen, #795)
     squads: Vec<multiplayer::SquadRow>,
     /// the panel's pieces: picture, place, size
     panel: Vec<(Handle<Image>, Vec2, Vec2)>,
@@ -566,7 +567,7 @@ pub struct MenuData {
     waves: HashMap<u32, (Vec<u8>, f32)>,
     music: Option<Vec<u8>>,
     frames: Vec<Vec<u8>>,
-    /// the squad page's squads (#420: game-options' `<squad>` list, then Reloaded's ten, #795),
+    /// the squad page's squads (#420: game-options' `<squad>` list, then Reloaded's thirteen, #795),
     /// gathered with their pictures as textures (`install` makes them images)
     squads: Vec<multiplayer::SquadData>,
     /// the campaign path's menus and pictures (play_campaign_menus.rs)
@@ -624,14 +625,14 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     // the squad page's squads (#420): game-options' squad deathmatch squads in the file's order
     // (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), each member
     // named by the character its `<squad>` entry names, with that character's picture, and each
-    // squad with its picture, the entry's `<squad image>` (a texture of common's); then Reloaded's ten
-    // (character_class::RELOADED_SQUADS, #795: the four squads of classes, Terrorist Cell, Kingman
-    // Posse, Mutant Horde and V-Squad, then the six presets), each member named by its class or its
-    // preset (`SquadMember::name`: the menu's data hasn't the campaign types the classes are made
-    // from, so their labels aren't there) with its select picture, and each squad with its picture
-    // (`ReloadedSquad::picture`: the Kingman Posse's the cut squad's group picture, the other nine
-    // Reloaded's own, which `Game::texture_rgba` makes from the select pictures of splash_screen,
-    // loaded here first: `Game::load_picture_sources`)
+    // squad with its picture, the entry's `<squad image>` (a texture of common's); then Reloaded's
+    // thirteen (character_class::RELOADED_SQUADS, #795: the four squads of classes, Terrorist Cell,
+    // Kingman Posse, Mutant Horde and V-Squad, then the nine presets), each member named by its
+    // class or its preset (`SquadMember::name`: the menu's data hasn't the campaign types the
+    // classes are made from, so their labels aren't there) with its select picture, and each squad
+    // with its picture (`ReloadedSquad::picture`: the Kingman Posse's the cut squad's group picture,
+    // the other twelve Reloaded's own, which `Game::texture_rgba` makes from the select pictures of
+    // splash_screen, loaded here first: `Game::load_picture_sources`)
     game.load_picture_sources(data_dir);
     let (option, option_squads) = (game.option_characters.clone(), game.option_squads.clone());
     let character_of = |a: u32| option.iter().find(|c| c.archetype == a);
@@ -745,7 +746,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<options::Clocks>()
         .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, change_folder, join_refresh, build, demos::animate, animate, campaign::animate, host::animate, join::animate,
+        .add_systems(Update, (fit, play_movie, input, change_folder, join_refresh, build, update_notice, demos::animate, animate, campaign::animate, host::animate, join::animate,
                               options::animate, finish_loading,
                               finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
@@ -2147,6 +2148,32 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
         if sound_started(&format!("{sound:08x} vol {volume:.2} [{}]", sound_classes::describe_now(SoundClass::Menu, *volume))) {
             commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Menu, *volume), super::pause_menu::MenuVoice));
         }
+    }
+}
+
+/// The title's line about a newer release (#770, play_update.rs `UpdateCheck::notice`): under the version
+/// line, right-aligned at its corner (`VERSION_CORNER`), drawn as it is (the body font at `COPYRIGHT_CAP`,
+/// `COPYRIGHT_COLOR`, outlined). Reloaded's own place and words.
+#[derive(Component)]
+struct UpdateNotice;
+
+/// Puts the newer release's line on the title, or takes it away (#770): it is there while the title is up,
+/// the check has named a newer release and Check for Updates is on. After `build`, which takes it with the
+/// title's other nodes when it lays the title out again, so that it is back in the same frame, and before
+/// `animate`: it fades in with the title's words (`Tint`), or shows at once when the answer comes later.
+fn update_notice(mut commands: Commands, menu: Option<Res<Menu>>, ui: Option<Res<Ui>>, assets: Option<Res<Assets2>>,
+                 check: Option<Res<super::update::UpdateCheck>>, settings: Option<Res<super::Settings>>, shown: Query<Entity, With<UpdateNotice>>) {
+    let (Some(menu), Some(ui), Some(assets)) = (menu, ui, assets) else { return };
+    let on = menu.screen == Screen::Title && menu.folder == FolderSetup::Off && settings.is_some_and(|s| s.check_updates);
+    match (check.and_then(|c| c.notice()).filter(|_| on), shown.iter().next()) {
+        (Some(words), None) => {
+            let top = VERSION_CORNER.y + assets.body.height(super::release::VERSION, COPYRIGHT_CAP);
+            let line = assets.body.text(&mut commands, &words, COPYRIGHT_CAP, Look::outlined(COPYRIGHT_COLOR), true,
+                Node { position_type: PositionType::Absolute, right: Val::Px(SCREEN.x - VERSION_CORNER.x), top: Val::Px(top), ..default() });
+            commands.entity(line).insert((UpdateNotice, ChildOf(ui.screen)));
+        }
+        (None, Some(line)) => commands.entity(line).despawn(),
+        _ => {}
     }
 }
 
