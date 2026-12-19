@@ -826,14 +826,19 @@ fn change(c: usize, kind: Option<u32>, player: &mut Player, squad: &mut Squad, d
 }
 
 /// A type's name in the menu: the NPC menu's label (with where it's defined and its HP), else
-/// its name.
+/// its name. An old key's unlisted copy of a member type (own_types.rs `OLD_KEYS`, #843:
+/// `mp_vsquad_marine`) takes the label of the member type it copies, its place, seat, HP and guns
+/// ("Confed Marine (reloaded/v_squad, top, 80 hp) [Saryl-45]").
 fn label(kind: u32, types: &[(String, u32)], game: &Game) -> String {
-    types.iter().find(|t| t.1 == kind).map_or_else(|| type_desc(kind, game), |t| t.0.clone())
+    let shown = bf_viewer::bf::own_types::listed_key(kind);
+    types.iter().find(|t| t.1 == shown).map_or_else(|| type_desc(kind, game), |t| t.0.clone())
 }
 
 /// A type's name for a squad slot's label where the NPC menu's list hasn't it, and for the squad
 /// menu's log: `kind_name`. (Before #832 Reloaded's tuned member types were left out of the list and
-/// took their place and HP here; now every type of Reloaded's own is in it, `npc_list`.)
+/// took their place and HP here; now every type of Reloaded's own is in it, `npc_list`, but an old
+/// key's copy of a member type, own_types.rs `OLD_KEYS`, #843: a slot holding `mp_vsquad_marine` is
+/// named here.)
 fn type_desc(kind: u32, game: &Game) -> String {
     kind_name(kind, game)
 }
@@ -937,7 +942,8 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
             Hook::SquadPick { row, slot } => {
                 // (a squad first, else a type)
                 let at = preset_named(squads, row).map(Row::Squad)
-                    .or_else(|| named_type(&game.0, row).and_then(|k| types.iter().position(|t| t.1 == k)).map(Row::Type));
+                    .or_else(|| named_type(&game.0, row).map(bf_viewer::bf::own_types::listed_key)
+                        .and_then(|k| types.iter().position(|t| t.1 == k)).map(Row::Type));
                 match at {
                     Some(at) => {
                         tools.panel = Panel::Squad;

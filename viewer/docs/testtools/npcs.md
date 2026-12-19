@@ -186,11 +186,12 @@
     types of their own (a class is a campaign type with the squad deathmatch types' rule applied, the
     V-Squad's Confed Marine from the Ferguson Platoon's sdm_ferg type), listed by their place with each
     one's guns, and a member type's seat after the place (`Edward Kingman (reloaded/dm, 95 hp) [Kman
-    Auto, Kman Auto]` beside `Edward Kingman (m03_c, 311 hp)`), and taken by their keys: the fifteen
-    deathmatch characters of "reloaded/dm", the twelve classes (`mp_edward_kingman`,
+    Auto, Kman Auto]` beside `Edward Kingman (m03_c, 311 hp)`), and taken by their keys: the fourteen
+    deathmatch characters of "reloaded/dm", the classes (`mp_edward_kingman`,
     `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`, `mp_supermutant`, `mp_mutant_molotov`,
-    `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_vsquad_marine`, `mp_sgt_gonzales`, `mp_corporal_stout`,
-    `mp_private_cogburn`) and `mp_feral_meancast`, `mp_lesser_priest` and `mp_seer_slave`; and each of
+    `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_sgt_gonzales`, `mp_corporal_stout`,
+    `mp_private_cogburn`) and `mp_feral_meancast`, `mp_lesser_priest` and `mp_seer_slave`; the old key
+    `mp_vsquad_marine` (#843: the V-Squad's marine's member type again, not listed, still taken); and each of
     Reloaded's thirteen squads' four member types of "reloaded/<library>", the seat's slot, skull and
     footsteps and the squad's guns for it (`mp_edward_kingman@terrorist_cell`,
     `mp_supermutant@kingman_posse`, `militia@ferguson_militias:3`, `feral meancast@feral_outcast_pack`):

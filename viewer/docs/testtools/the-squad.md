@@ -223,7 +223,8 @@
       option squad and makes the class from h_fe5ef6c4 (play.rs `load_match_squads`). The keys are
       Reloaded's own (`mp_sgt_gonzales`, `mp_corporal_stout`, `mp_private_cogburn`;
       `mp_vsquad_marine`, since "mp_confed_marine" is the data's own `mp_` name of the Confed Marine,
-      h_048b8580, the dm Confed Marine type's key). The product owner's request of 2026-12-17 gives
+      h_048b8580, the dm Confed Marine type's key, which since #843 is the class's deathmatch
+      character: own_types.rs `GAME_DM_TWINS`). The product owner's request of 2026-12-17 gives
       the three marines other guns in place of the campaign type's Confed LZR-23: Sgt. Gonzales the
       L-Shot-75 with 25 11mm Ammo, Corporal Stout the MK-ASLT with 120 High ROF Ammo and Private
       Cogburn the Jax-iR with 100 Sonic Ammo (guess: the counts as the Ugly Mutant's, the Terrorist's
@@ -422,7 +423,7 @@
       (model, motion set `ms_priest` / `ms_follower` whose teleport clips the Phase uses, the
       Psionic Blast, the vulnerabilities); their member types take their seats' skulls (the right's
       Flint's, the left's Hawk's, #832), and each has a deathmatch type too (`mp_lesser_priest`,
-      `mp_seer_slave`, Select Character's 33 and 34, #832). The Hunter Lodge's, the
+      `mp_seer_slave`, Select Character's 32 and 33 since #843, #832). The Hunter Lodge's, the
       Shrike Assault Team's and the Seer Zealots' other members are the data's sdm_shrike and
       sdm_seers types: `hunter lord@mp_common/sdm_shrike` (80 hp), `shrike hound@mp_common/sdm_shrike`
       (45), `shrike heavy@mp_common/sdm_shrike` (55), `shrike soldier@mp_common/sdm_shrike` (50),
@@ -470,7 +471,9 @@
       [Feral Cutter, Bower 20]"). Since #832 the types part of the list has a group for each of
       Reloaded's squads, "reloaded/<library>", its four member types as the squad has them, each with
       its seat and guns ("Feral Meancast (reloaded/feral_outcast_pack, bottom, 75 hp) [Sweeper V]"),
-      and "reloaded/dm" with Reloaded's own fifteen deathmatch characters: one placed from there is the
+      and "reloaded/dm" with Reloaded's own fourteen deathmatch characters (no V-Squad Confed Marine
+      since #843: its deathmatch character is the game's; its old key `mp_vsquad_marine` names its
+      V-Squad member type, unlisted): one placed from there is the
       squad's member, its loadout its type's own guns (play_testtools.rs `npc_list`).
     * **Their pictures and a match** (#795): every squad's row in the map editor's squad and NPC
       lists shows the squad's 128 x 128 picture (play_testsquad.rs `SquadPictures`: a `<squad image>`,

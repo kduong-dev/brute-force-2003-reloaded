@@ -279,15 +279,16 @@ in its character list h_f5a42d61 beside the 20 deathmatch `<character>`s (`Game:
   of their own as any type of this page ("In play" above).
 
 In a deathmatch the joined player plays its picked character's own type, not its campaign type:
-Select Character lists all 20 game-options characters, then Reloaded's own fifteen deathmatch
-characters (own_types.rs `DEATHMATCH`, #832: the twelve classes of `character_class::CLASSES`, then the
-Feral Meancast, the Lesser Priest and the Seer Slave), and the pick goes to `Rules::character_type`
+Select Character lists all 20 game-options characters, then Reloaded's own fourteen deathmatch
+characters (own_types.rs `DEATHMATCH`, #832: the classes of `character_class::CLASSES` but the V-Squad's
+Confed Marine, whose deathmatch character is the game's Confed Marine, #843, then the Feral Meancast,
+the Lesser Priest and the Seer Slave), and the pick goes to `Rules::character_type`
 (`play_multiplayer_menu.rs` `deathmatch_character`, `play_menu.rs` `Menu::rules`). A game-options
 character's `archetype` (`mp_*`) is loaded by `play.rs` `load_match_squads` from mp_common's `dm`
-library; one of Reloaded's own (the spinner's values 20-34, `CLASS_CHOICE_FIRST` on) is its type key
+library; one of Reloaded's own (the spinner's values 20-33, `CLASS_CHOICE_FIRST` on) is its type key
 in "reloaded/dm" (`DmCharacter::type_key`: a class's own key, `Class::type_key`, or a tuned one's,
 `mp_feral_meancast`, `mp_lesser_priest`, `mp_seer_slave`), for which `load_match_squads` loads its
-base's archive (or its squad deathmatch library, for the V-Squad's Confed Marine) and calls
+base's archive and calls
 `Game::add_classes`, making the type. Where that type's camera would be the guess (the tuned three,
 whose campaign bases carry the enemies' `1.55 10 0`) it also loads the `dm` types of the same body,
 which give it theirs (`load_camera_donors`; "Reloaded's own types" below). `seat_deathmatch_type` plays either as the player's own type (model, hit points, weapons,
@@ -296,7 +297,7 @@ slots are spinner values 0-3 in `CHARACTERS` order (0 Brutus `mp_brutus`, 1 Flin
 `mp_hawk`, 3 Tex `mp_tex`), so Tex, Flint, Brutus and Hawk in a deathmatch play their `dm` types
 too (70, 55, 75 and 50 hp; Tex's Berserker 6.5 / 1.2, Flint's Advanced Targeting, Brutus's Spirit
 of Vengar, Hawk's Stealth); the other sixteen take the spinner's values 4-19, and Reloaded's
-own 20-34. `BF_CHARACTER` still overrides and keeps the campaign type. Of the `dm` types' skill
+own 20-33. `BF_CHARACTER` still overrides and keeps the campaign type. Of the `dm` types' skill
 blocks only those `own_type_skill` builds fire (the four slots' own, the Orbital Beam, the Air
 Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, Wrath); the Seers'
 set 10, the Feral Shaman's set 7 and the Shrikes'/hounds'/Hunter Lord's set 0 have no special skill
@@ -363,11 +364,13 @@ squads, where the Filthy, home the left, had sat). Each squad has a member type 
 in that squad's library with the seat's slot, `<class key>@<library>` (`mp_supermutant@mutant_horde`,
 `mp_supermutant@kingman_posse`), so its place, skull and footsteps all follow the seat, as in the game,
 whose squad libraries each hold their own type of every member with the slot in it; the class's own key
-(`mp_supermutant`) is its deathmatch type, in "reloaded/dm". Before #832 a class's own key was its
+(`mp_supermutant`) is its deathmatch type, in "reloaded/dm" (but the V-Squad's Confed Marine's,
+`mp_vsquad_marine`, which since #843 names its V-Squad member type: "Reloaded's own types" below). Before #832 a class's own key was its
 member type in its home squad (`Class::library`) and only the Kingman Posse's four were seated types
 (sixteen types, NPC menu 144 entries); since #832 every squad of Reloaded's has its four, the presets'
-too, beside the fifteen deathmatch characters: 67 types, NPC menu 195 entries ("Reloaded's own types:
-reloaded/dm and reloaded/<squad>" below).
+too, beside the deathmatch characters: 67 types (since #843 fourteen deathmatch characters, the 52
+member types and `mp_vsquad_marine`'s copy of a member type), NPC menu 194 entries (195 before #843,
+which leaves the copy out) ("Reloaded's own types: reloaded/dm and reloaded/<squad>" below).
 
 **The twelve classes** (the Terrorist Cell's and the Mutant Horde's characters of #394, and the
 V-Squad's four of 2026-12-17, `character_class.rs`).
@@ -536,7 +539,7 @@ McTavish's block, objecttypes-dm.xml line 475), the rest of e06's type kept, in 
 `reloaded` and the pack's library (`reloaded/feral_outcast_pack`, the pack's bottom seat, slot 3; not
 a class; the NPC menu lists it under its squad since #832), added by `Game::add_classes` beside the
 classes where the base type is loaded with its model. Its deathmatch type `mp_feral_meancast`
-(h_117c2935, Select Character's 32, #832) is the same tuning in "reloaded/dm" with the Confed
+(h_117c2935, Select Character's 31, #832; 32 until #843) is the same tuning in "reloaded/dm" with the Confed
 LZR-50, e06's own gun, in place of the pack's Sweeper V: the product owner's choice
 (`FERAL_MEANCAST_DM`). `BF_DUMP_TYPES` lists both in its section of Reloaded's own types that
 aren't classes, after the classes. The data's e06 type, e10's and m01_a/b's keep their own
@@ -701,7 +704,7 @@ its back across the lower half of the picture; it takes the dm Feral Colonist's 
 same body's ([camera.md](camera.md), `Game::player_camera`); the Seer Zealots' tuned Lesser Priest and
 Seer Slave, m02_a's `1.55 10 0` too, take their bodies' (ms_priest and ms_follower: the dm Seer Priest's
 3.5 m at 3 and Seer Follower's 4 m at 8). A squad deathmatch has those donors loaded with the squads'
-types; a deathmatch as one of the three (Select Character's 32 - 34, #832) has nothing of their bodies
+types; a deathmatch as one of the three (Select Character's 31 - 33, #832; 32 - 34 until #843) has nothing of their bodies
 loaded, so `load_match_squads` loads the `dm` types that give them theirs (`load_camera_donors`:
 `camera_donor`, the same test, on mp_common's `dm` library), and the deathmatch Feral Meancast gets the dm
 Feral Colonist's 3.4 m at 7, the Lesser Priest the dm Seer Priest's 3.5 m at 3 and the Seer Slave the dm
@@ -741,7 +744,8 @@ Character's twenty.
 is loaded with its model):
 
 - **reloaded/dm** (`DM_LIBRARY`): one type per deathmatch character of Reloaded's own, `DEATHMATCH`, the
-  join page's Select Character 20 - 34 after the game's twenty. The twelve classes, under their own keys
+  join page's Select Character 20 - 33 after the game's twenty. The classes but the V-Squad's Confed
+  Marine (#843, below), under their own keys
   (`mp_edward_kingman` ...) at their home slots with their own guns (`Class::apply`), then three tuned
   ones (`TunedDm`: a squad member's tuning with a slot and guns of its own): the Feral Meancast
   `mp_feral_meancast` (the Feral Outcast Pack's tuning, slot 3, the Confed LZR-50, the product owner's
@@ -770,7 +774,21 @@ or a tuned type. That is why the Seer Zealots' Lesser Priest and Seer Slave are 
 product owner put them on Select Character after the Feral Meancast (2026-12-19). The test `every_squad_character_has_a_deathmatch_type` names a
 squad's character with none.
 
-So 67 types: 15 in reloaded/dm and 52 member types. The map editor's NPC list and the test map's NPC menu
+**The V-Squad's Confed Marine** (#843, the product owner's decision of 2026-12-19: Select Character
+had two Confed Marines, the game's and this class) is a class made from a type of the game's squads,
+sdm_ferg's Confed Marine h_fe5ef6c4, so by the same rule its deathmatch character is that type's twin,
+the game's dm Confed Marine h_048b8580 ("mp_confed_marine", Select Character's value 4), as McTavish's
+and Gunthar Ghent's are theirs (own_types.rs `GAME_DM_TWINS`, `game_dm_twin`; the rule's test checks
+each class is in `DEATHMATCH` or there, never both). It has no type in reloaded/dm and no Select
+Character entry. Its V-Squad seat is as before: `mp_vsquad_marine@v_squad` in reloaded/v_squad, Tex's
+place, the Saryl-45. Its old key `mp_vsquad_marine` (h_186ff89d: its type in reloaded/dm from #832,
+its one type before) now names a copy of that member type (own_types.rs `OLD_KEYS`, `OwnOf::Old`:
+the same type but for the key, in reloaded/v_squad, no Medkit), which the NPC menu, the squad menu
+and the map editor's NPC tool leave out (`OwnType::listed`, play_testtools.rs `npc_list`), so a map
+saved before #843, `BF_TEST_NPC=mp_vsquad_marine` and the V-Squad member's fallback (its class's own
+key) still make it.
+
+So 67 types: 14 in reloaded/dm, 52 member types and the one old key's copy. The map editor's NPC list and the test map's NPC menu
 list each group under its place ("reloaded/dm", "reloaded/hunter_lodge" ...; play_testtools.rs `npc_list`,
 which no longer leaves the tuned types out), each member type with its seat round the radar
 (`SLOT_WORDS`) and every one of Reloaded's own with its guns: "Militia (reloaded/ferguson_militias,
@@ -779,13 +797,15 @@ loadout, so the NPC spawns with the preset's gun and hit points.
 
 | Select Character | Key | Name | hp | Slot | Guns |
 |---|---|---|---|---|---|
-| 20 - 31 | the classes' own (`mp_edward_kingman` h_1b39dea1 ...) | the twelve classes | theirs | home | their own |
-| 32 | `mp_feral_meancast` h_117c2935 | Feral Meancast | 75 | 3 | Confed LZR-50 |
-| 33 | `mp_lesser_priest` h_f32ff55a | Lesser Priest | 70 | 2 | Psionic Blast (h_0e450a2e) |
-| 34 | `mp_seer_slave` h_e1248570 | Seer Slave | 50 | 4 | Psionic Blast (h_e885930e) |
+| 20 - 30 | the classes' own (`mp_edward_kingman` h_1b39dea1 ...) | the classes but the V-Squad's Confed Marine (#843) | theirs | home | their own |
+| 31 | `mp_feral_meancast` h_117c2935 | Feral Meancast | 75 | 3 | Confed LZR-50 |
+| 32 | `mp_lesser_priest` h_f32ff55a | Lesser Priest | 70 | 2 | Psionic Blast (h_0e450a2e) |
+| 33 | `mp_seer_slave` h_e1248570 | Seer Slave | 50 | 4 | Psionic Blast (h_e885930e) |
+| - | `mp_vsquad_marine` h_186ff89d | Confed Marine (unlisted, #843) | 80 | 1 | the class's Saryl-45 |
 
 **The keys a saved map or the data had stay.** The classes' own keys are now their deathmatch types (a
-class placed on main is the same character, hit points and guns), the Kingman Posse's four
+class placed on main is the same character, hit points and guns; the V-Squad's Confed Marine's its V-Squad
+member type's copy, the same character, hit points and guns at the same slot, #843), the Kingman Posse's four
 (`<class key>@kingman_posse`) are its member types under the same names, and the tuned members' keys
 (`feral meancast@feral_outcast_pack` h_031a81b8, `lesser priest@seer_zealots` h_e3cbf5ae, `seer
 slave@seer_zealots` h_1f383b78) are their member types' names. The map editor saves an NPC by its type
@@ -814,13 +834,13 @@ h_e973af9e, 769 the Seer Follower h_ec4569c4, 831 the Seer Priest h_1a552c2a, 89
 the Shrike Heavy h_1fd6ecfc and 1202 the Hunter Lord h_e49fda49), and none of its squad
 deathmatch types carries one (no h_192d5337 in objecttypes-sdm_*.xml). The game's deathmatch characters
 start with it: in todo/206-phase take01 at 1.0 s both players' item boxes on mp1 read "Medkit" (red, at
-full health, no count under 2), the Seer Priest's and Tex's. So each of reloaded/dm's fifteen carries one
+full health, no count under 2), the Seer Priest's and Tex's. So each of reloaded/dm's fourteen carries one
 too (own_types.rs `DM_MEDKIT`, `DM_MEDKITS`; the product owner's decision of 2026-12-19) and no member
 type does (`OwnType::make` takes away any its base carries), and a deathmatch start puts the controlled
 character's type's Medkit in its store (play_inventory.rs `type_medkits`, from `stock` on a map no
 placement starts, outside the test map; a match's next round gives it again, play_match.rs
 `next_round`). That gives the game's twenty theirs as well, from their own inventory lines above: the
-Medkit goes to all 35 deathmatch types (the product owner's decision of 2026-12-19, after #832's review
+Medkit goes to all 34 deathmatch types (35 until #843) (the product owner's decision of 2026-12-19, after #832's review
 pointed out that it changes the game's characters too). On main a deathmatch character started with
 Reloaded's own stock alone (three Frags, dropped since by #842: a deathmatch now starts with no
 grenade, as the game's), whatever its type carried. The rest of a type's inventory stays
@@ -840,7 +860,7 @@ and of the Ferguson Militias' four, two of the Feral Colonist Pack's Colonists a
 Terrorists, one Subversive of the McTavish Clan, a Feral Outcast, two of the Hunter Lodge's hounds, the
 Shrike Assault Team's leading Heavy and second Soldier), the tuned members have their seat's skull,
 Select Character has the three tuned characters, and every deathmatch character, the game's twenty and
-Reloaded's fifteen, starts with one Medkit (The Medkit, above). The squad deathmatch captures of all thirteen squads
+Reloaded's fifteen (fourteen since #843), starts with one Medkit (The Medkit, above). The squad deathmatch captures of all thirteen squads
 are frame for frame main's but for the Seer Zealots' health bar (the Seer Slave's 50 hp, the product
 owner's, where main had 23).
 
@@ -927,6 +947,35 @@ the terrorists alone, some archives' or none.
 
 ## Verified
 
+* **#843** (the V-Squad's Confed Marine off Select Character and out of reloaded/dm; `BF_MUTE=1
+  BF_BACKGROUND=1`, the branch's build of 2026-12-19 against main 1cf5116e's exe):
+  * **Select Character** (the join page walked into a deathmatch, `BF_MENU_PRESS="a@0.5;down@1.0;a@1.5;
+    a@2.0;a@2.5;a@3.0;a@3.5;a@4.0;a@4.5;left@5.0;left@5.5;...;left@8.0" BF_CAPTURE=<dir> BF_MENU_FRAMES=135`):
+    Left from Tex wraps to Seer Slave, then Lesser Priest, Feral Meancast, Private Cogburn, Corporal
+    Stout, Sgt. Gonzales and Filthy Mutant (menu frames 62 - 118): no Confed Marine between Filthy Mutant
+    and Sgt. Gonzales; the spinner has 34 entries (`the_character_spinner_has_the_games_characters`).
+  * **A deathmatch as the moved entries** (the same walk, 1, 2, 3 and 6 Lefts, A, START, mp1,
+    `BF_COMBAT_LOG=1`, 20 frames): "character type h_e1248570: Seer Slave (model)" (33), h_f32ff55a Lesser
+    Priest (32), h_117c2935 Feral Meancast (31) and h_184cf5ca Sgt. Gonzales (28), each with its own guns
+    (Psionic Blast, Psionic Blast, Confed LZR-50 at "99 Regen", L-Shot-75 at 12 / 50) in frame 19.
+  * **The V-Squad as main** (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,8,5 BF_STATE_LOG=1`, 90 frames):
+    `capture_diff.py frames` 0 of 90 differ; `state` only in entity ids; "squad team 1: Confed Marine,
+    Sgt. Gonzales, Corporal Stout, Private Cogburn", the marine with the Saryl-45, in both.
+  * **The old key** (`--test BF_TEST_NPC="1,mp_vsquad_marine,enemy,dummy,0,6" BF_TOOLS_LOG=1`): "NPC 1:
+    enemy Confed Marine (dummy) ... type h_186ff89d", the Saryl-45, on both builds; a map saved on main
+    with it (`BF_MAPS_DIR=<scratch> BF_EDITOR_SAVE="2.5,t843 saved on main"`) loads on the branch
+    (`BF_EDITOR_LOAD="1.0,t843 saved on main"`): "1 of 1 placed things made", type h_186ff89d, Saryl-45.
+    It is now the V-Squad's member type again under the old key, so it carries no Medkit where main's
+    reloaded/dm type carried one.
+  * **The lists**: "test map: 67 of 67 of Reloaded's own types" on both, "NPC menu: 194 entries" (main
+    195); the map editor's NPC tool (`--edit BF_EDITOR_TOOL=0.3,npcs BF_EDITOR_SEARCH=0.6,<text>`, frame
+    85): "reloaded/dm" 14 of 213 rows (main 15 of 214, the Confed Marine [Saryl-45] first); "confed
+    marine" 9 of 213 (main 10 of 214): the two squads, the data's six and reloaded/v_squad's "Confed
+    Marine [Saryl-45] top, 80 hp", no reloaded/dm group.
+  * `cargo build --bins` with no warnings; `cargo test --lib` 277 passed (2 ignored), `cargo test --bin
+    bf_play` 1645 passed (1 ignored), among them `every_squad_character_has_a_deathmatch_type`,
+    `the_v_squads_confed_marine_is_the_games_dm_confed_marine` and the spinner's.
+
 * **#832** (Reloaded's own types: reloaded/dm and reloaded/<squad>; `BF_MUTE=1 BF_BACKGROUND=1`, the
   branch's builds of 2026-12-19, the last after the merge with main af5e5bea):
   * **Play as main** (the last build against main af5e5bea's exe, `capture_diff.py frames` and `state`):
@@ -961,7 +1010,7 @@ the terrorists alone, some archives' or none.
     same types, with the same guns, but for the Feral Outcast Pack's Feral Meancast, whose member type now
     carries the pack's Sweeper V (main's tuned type had e06's Confed LZR-50: a preset's loadout wasn't
     kept by its type before); the frames differ only round its gun.
-  * **A deathmatch as the tuned three** (Select Character's 32 - 34 on mp1, `BF_TEST_GOTO=-15,-24,-15,-24
+  * **A deathmatch as the tuned three** (Select Character's 32 - 34 on mp1, values as run for #832; since #843, Sgt. Gonzales on are one lower, `BF_TEST_GOTO=-15,-24,-15,-24
     BF_TEST_SKILL=1.0 BF_TEST_FIRE=1 BF_COMBAT_LOG=1 BF_CAMERA_LOG=1 BF_SKILL_LOG=1`, 90 frames): "camera donor
     h_086bd9cc: Feral Colonist of mp_common's dm (load_camera_donors)" and the Feral Meancast's camera
     [3.4, 7, 0] from it (the Lesser Priest's [3.5, 3, 0] from the dm Seer Priest, the Seer Slave's [4, 8,
@@ -972,7 +1021,7 @@ the terrorists alone, some archives' or none.
     bursting purple on the wall at frames 50 and 89, the Seer Slave's gold at frame 50. Select Character
     on each of the three, its name and select picture: the walk to 34's menu frames 160, 163 and 166.
   * **The Medkit** (the product owner's decision of 2026-12-19; a deathmatch on mp1 as Edward Kingman,
-    the Lesser Priest and the game's Tex, Select Character's 20, 33 and 0, `BF_TEST_GOTO=-15,-24,-15,-24
+    the Lesser Priest and the game's Tex, Select Character's 20, 33 and 0 (values as run for #832; since #843, Sgt. Gonzales on are one lower), `BF_TEST_GOTO=-15,-24,-15,-24
     BF_TEST_HEALTH=30 BF_TEST_ITEM=Medkit BF_TEST_MEDKIT=2.0 BF_INVENTORY_LOG=1 BF_PICKUP_LOG=1`, 75
     frames): "inventory: Edward Kingman's type carries 1 Medkit (h_192d5337): its store's at a
     deathmatch start (#832)", "grenades [Frag 3], medkits 1 (Medkit) ... the item box shows Medkit", "t=2.00

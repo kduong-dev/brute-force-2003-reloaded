@@ -214,7 +214,8 @@ pub struct TeamSquad {
 /// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it; a loadout with a gun
 /// that can't be held (`gun_choice::gun_usable`: not in the data, or its model doesn't load) is
 /// dropped for the guns of the type the member falls back on (`SquadMember::fallback`: a class's
-/// deathmatch type, the data's type), the member keeping its type and so its seat (`own_team`), with
+/// own key, its deathmatch type or, for the V-Squad's Confed Marine since #843, its member type's
+/// copy under that key with the same guns; the data's type), the member keeping its type and so its seat (`own_team`), with
 /// a line ("squads: Red Hand of red_hand: loadout dropped ...") naming the gun and why. Since #832
 /// each member's type is its seat's member type in "reloaded/<library>" (`SquadMember::kind`,
 /// own_types.rs `own_types`: the seat's slot and skull, and the preset's loadout, which goes on
@@ -248,7 +249,7 @@ pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
 /// loaded). Each member plays its type at its place (`character_class::OWN_PLACES`) with its loadout
 /// (`SquadMember::guns`, which its member type carries too) where every gun of it can be held. A
 /// loadout with one that can't is dropped whole for the fallback's guns, those it played with before
-/// #832 (a class's own, the data type's, a tuned member's deathmatch type's), and the member keeps its
+/// #832 (a class's own, by its own key; the data type's; a tuned member's deathmatch type's), and the member keeps its
 /// type, so its seat with it (the seat's slot and skull: own_types.rs `OwnType::make`): as on main, a
 /// dropped loadout costs the loadout and nothing else (#832's review). Where the fallback isn't loaded
 /// the member keeps its type's own guns, the loadout (which doesn't come about: the fallback is made

@@ -36,7 +36,7 @@
 //!    #144, but sdm_shrike's Hunter Lord h_0959b0fc carries 3 Sonic, h_ec0bf28f, which
 //!    todo/358-sdm-portraits take15 shows as "Sonic 3": Reloaded doesn't give it yet, #844) and
 //!    the controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type,
-//!    the game's 20 and Reloaded's 15, none on a squad deathmatch type); and the reserve full
+//!    the game's 20 and Reloaded's 14 (#843), none on a squad deathmatch type); and the reserve full
 //!    stacks of every ammo-type (play_ammo.rs). Grenades there come from the map's pickups
 //!    (play_item_pickups.rs); a test run that throws on such a map gives itself some
 //!    (`BF_TEST_INV=Frag:3`, or `BF_TEST_GRENADE_TYPE=Frag` for a full stack).
@@ -190,7 +190,7 @@ pub fn pool<'a>(members: impl IntoIterator<Item = &'a [(u32, i64)]>, info: impl 
 /// deathmatch type and no member type of Reloaded's squads carries one (own_types.rs `DM_MEDKIT`:
 /// the objecttypes-dm.xml lines). The game's deathmatch characters start with it (todo/206-phase
 /// take01 at 1.0 s: both players' item boxes on mp1 read "Medkit"), and a deathmatch start gives it
-/// to all 35 deathmatch types, the game's twenty included, as their inventories give it (the product
+/// to all 34 deathmatch types (#843), the game's twenty included, as their inventories give it (the product
 /// owner's decision of 2026-12-19).
 pub fn type_medkits(items: &[(u32, i64)], info: impl Fn(u32) -> Option<ItemInfo>) -> Option<(u32, i64)> {
     pool([items], info).into_iter().find(|s| (s.group, s.index) == (IG_HEAL, MEDKIT_INDEX)).map(|s| (s.kind, s.count))

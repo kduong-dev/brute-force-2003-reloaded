@@ -1713,10 +1713,12 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// and the Seer Zealots' Lesser Priest and Seer Slave among them) are listed as their squads spawn
 /// them: with a member type's seat round the radar after the place and the guns each carries after
 /// the HP (`OwnWords`), so a squad's group lists its members as the squad has them (The Red Hand's
-/// two MK-ASLTs, at the right and the bottom).
+/// two MK-ASLTs, at the right and the bottom). An old key's copy of a member type (own_types.rs
+/// `OLD_KEYS`, `OwnType::listed`, #843: `mp_vsquad_marine`, the V-Squad's marine) is left out: the
+/// member type is listed under its squad, and a map or a hook naming the old key still makes it.
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
-    let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
+    let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER && npc_listed(k)).filter_map(|k| {
         let t = game.character_type(k)?;
         let label = match OwnWords::of(game, k) {
             Some(w) => format!("{} ({}{}, {} hp){}", game.type_label(k), t.place(), w.seat_words(), t.hitpoints, w.gun_words()),
@@ -1733,6 +1735,13 @@ pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     others.sort_by(|a, b| a.0.cmp(&b.0));
     out.extend(others);
     out
+}
+
+/// Whether the NPC menu's list (`npc_list`) shows the type `k`: any type of the data's and every one of
+/// Reloaded's own but an old key's copy of a member type (own_types.rs `OwnType::listed`, `OLD_KEYS`,
+/// #843: `mp_vsquad_marine`), whose member type the list shows instead.
+pub(super) fn npc_listed(k: u32) -> bool {
+    bf_viewer::bf::own_types::own_type(k).is_none_or(|o| o.listed())
 }
 
 /// An NPC's name for the menu and the messages: its squad name ("Brutus") or its type's.
@@ -3399,6 +3408,17 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The NPC menu's list leaves out an old key's copy of a member type (#843: `mp_vsquad_marine`,
+    /// the V-Squad's Confed Marine's old key) and keeps the member type it copies and the data's types
+    /// (the dm Confed Marine h_048b8580).
+    #[test]
+    fn the_npc_list_leaves_out_an_old_keys_copy() {
+        use bf_viewer::bf::hash::h;
+        assert!(!npc_listed(h("mp_vsquad_marine")));
+        assert!(npc_listed(h("mp_vsquad_marine@v_squad")));
+        assert!(npc_listed(0x048B_8580));
+    }
 
     /// BF_TEST_NPC_HP's value (#204): a plain number sets both, as before; `<hp>/<max>` gives the
     /// maximum its own; anything else is no value.

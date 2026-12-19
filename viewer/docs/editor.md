@@ -194,7 +194,7 @@ tools' panels at the right are as before: the screen is edit mode's.
   members spawn with the guns their squad lists where it has a loadout: [testtools/the-squad.md](testtools/the-squad.md)): its members together, the one in Tex's place at the click and
   the other three at their places in formation round it (`place_in_formation`), each a placed NPC
   of its own (`Placements`). Since #832 the types part lists Reloaded's own under "reloaded/dm" (its
-  fifteen deathmatch characters) and under "reloaded/<squad>" for each of its thirteen squads (the
+  fourteen deathmatch characters since #843) and under "reloaded/<squad>" for each of its thirteen squads (the
   four member types, each with its seat and guns: "Feral Meancast (reloaded/feral_outcast_pack,
   bottom, 75 hp) [Sweeper V]"), so one member is placed alone as its squad has it, its loadout its
   type's own guns, and a map saved with it keeps it by its type ([character-types.md](character-types.md)
