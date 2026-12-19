@@ -2100,7 +2100,8 @@ fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &Campaig
 /// runs the GARNER check first (#740: FUN_000f55b0 calls FUN_000f5510 at 0xf55f3 for any row, Y's New Profile
 /// too, 0xf66b0): the character cheat set to whether the profile taken is named GARNER, with "Character cheat
 /// enabled!" on the status line for 4 s when it is (todo/27-saving-progress/ take22: the line up while SELECT
-/// CAMPAIGN comes in), and cleared by any other row (take25), New Profile's included.
+/// CAMPAIGN comes in), and cleared by any other row (take25), New Profile's included (the profile it makes is
+/// checked as PROFILE OPTIONS' A comes back: `sheet_input`).
 #[allow(clippy::too_many_arguments)]
 fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, keep: &mut ProfileParams,
                  settings: &mut ResMut<super::super::Settings>, strings: &HashMap<u32, String>, kept: &mut CampaignSaves) {
@@ -2222,9 +2223,11 @@ fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
 /// change makes the screen again): the page's own input (play_settings_menu.rs `input`: its rows change the
 /// options in force, X sets DEFAULT's). Its A (Accept) saves them into the new profile (FUN_00105110 through
 /// 0x7df10: "Saving...") and goes on to SELECT CAMPAIGN with the select sound (FUN_000f0780; take01 23.6 s),
-/// its list read (`show_slots`, #741); a save the store refuses shows its reason in the box, whose A comes back
-/// here. Its B drops the page's changes (0x1060d0) and brings SELECT PROFILE back on the new profile (the
-/// module notes).
+/// its list read (`show_slots`, #741), after the GARNER check on the new profile (#740: SELECT PROFILE's
+/// return handler 0xf6700 runs FUN_000f5510 at 0xf6732 while New Profile's flag [0x469a04] is set, which only
+/// B clears); a save the store refuses shows its reason in the box, whose A comes back here. Its B drops the
+/// page's changes and New Profile's flag (0x1060d0, the options controller's B: the flag at 0x1060f6) and
+/// brings SELECT PROFILE back on the new profile (the module notes), with no check.
 #[allow(clippy::too_many_arguments)]
 pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Asked, held: &Held, sfx: &Sfx, params: &mut PathParams,
                    opts: &mut OptionsParams, moved: bool, dt: f32, now: f32, strings: &HashMap<u32, String>) {
@@ -2240,6 +2243,14 @@ pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Ask
         Leave::Accept => match keep.accept(settings, strings) {
             Ok(()) => {
                 play(commands, sfx, SND_SELECT);
+                // (the GARNER check on the new profile, #740: back on SELECT PROFILE with New Profile's flag
+                // still set, 0xf6700 runs FUN_000f5510 at 0xf6732 before FUN_000f50f0, so a profile made as
+                // GARNER and accepted turns the character cheat on, its line after "Saving..."; the code's
+                // reading, not filmed: takes 18 and 19 left the page with B)
+                let name = keep.profiles.current().name.clone();
+                if keep.cheat.choose(Some(&name), strings) {
+                    keep.console.say(&string(strings, unlocks::S_CHEAT_ENABLED), super::multiplayer::STATUS_SECS);
+                }
                 if menu.host.mode.is_some() {
                     // (HOST SESSION's: SESSION NAME on the new profile's session name, #788: back on
                     // SELECT PROFILE with New Profile's flag [0x469a04] set, its return handler 0xf6700

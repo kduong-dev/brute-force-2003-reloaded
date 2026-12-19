@@ -21,12 +21,15 @@
 //! press, 4.00 s; S+0x5bc 0x07 to 0x27). It holds through the menus and into the versus pages (take23,
 //! take24) until A takes another profile (take25: DEFAULT, then INVERTED, the bit clear and the padlocks
 //! back), and it is never saved (take25's reset: the byte at its boot value), so it is a resource of the
-//! run's, in no save and no setting. Typing the name as a new profile doesn't set it (take18, take19, which
-//! stopped one press short): Y on SELECT PROFILE (0xf66b0) runs the controller's A with the New Profile
-//! row, which has no profile and clears the bit; PROFILE OPTIONS' entry (0x1060d0) clears New Profile's
-//! flag [0x469a04] at 0x1060f6, so B back skips the return's check at 0xf6732; and the OPTIONS path's list
-//! (take18's) is the options controller's, which has no check (Reloaded's OPTIONS has no SELECT PROFILE).
-//! `BF_TEST_UNLOCK=all` opens every character without it (as the bit set by hand did: take20, take21).
+//! run's, in no save and no setting. A profile made as GARNER: Y on SELECT PROFILE (0xf66b0) runs the
+//! controller's A with the New Profile row, which has no profile and clears the bit, and sets New Profile's
+//! flag [0x469a04] (0xf5613); PROFILE OPTIONS' A (Accept) leaves the flag, so SELECT PROFILE's return handler
+//! (0xf6700) checks the new profile at 0xf6732 and the cheat comes on (play_campaign_menus.rs `sheet_input`;
+//! the code's reading, not filmed), while its B (0x1060d0, the options controller's) clears the flag at
+//! 0x1060f6 and the return skips the check: take18 and take19 typed GARNER, left with B and saw nothing,
+//! one press short of take22's A on the row. The OPTIONS path's list (take18's) is the options controller's,
+//! which has no check (Reloaded's OPTIONS has no SELECT PROFILE). `BF_TEST_UNLOCK=all` opens every character
+//! without it (as the bit set by hand did: take20, take21).
 //!
 //! **As Reloaded starts** (`plugin`, after play_saves.rs's): the defaults from common.tgz, then the install
 //! file's unlocks over them (`Saves::load`, once: the game read `t:\global-gameflags` once, at its start,
@@ -326,7 +329,7 @@ fn keep(saves: &mut Saves, unlocks: &Unlocks, why: &str, t: f32) -> Result<bool,
 /// The session's character cheat (the module notes): S+0x5bc bit 5, which S.vt+0x15c sets and +0x160 reads
 /// (0x7fa60, 0x7fa80). With it nothing is locked on the versus pages (0x7faf0 gives 0 at once, FUN_000f2d50 1:
 /// `locks`). Off as Reloaded starts, as the game's byte is at its boot (take25's reset); set and cleared only
-/// by SELECT PROFILE's A (`choose`), and kept in memory alone.
+/// by SELECT PROFILE's A and New Profile's PROFILE OPTIONS' A (`choose`), and kept in memory alone.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CharacterCheat {
     /// the bit: every deathmatch character and squad open
@@ -334,11 +337,13 @@ pub struct CharacterCheat {
 }
 
 impl CharacterCheat {
-    /// FUN_000f5510, run by SELECT PROFILE's A on any row (FUN_000f55b0 at 0xf55f3): the bit set to whether the
-    /// row's profile is named the string table's "GARNER" (`S_GARNER`), compared exactly as `wcscmp` does; true
-    /// when it is, for the caller's "Character cheat enabled!" (`S_CHEAT_ENABLED`). `name` is the row's made
-    /// profile's, None on a built-in (DEFAULT and INVERTED, never GARNER) or New Profile's row (no profile: the
-    /// bit cleared, as Y's New Profile clears it, 0xf66b0). So A on another profile turns it off (take25).
+    /// FUN_000f5510, run by SELECT PROFILE's A on any row (FUN_000f55b0 at 0xf55f3) and as SELECT PROFILE comes
+    /// back from New Profile's PROFILE OPTIONS with A (0xf6700 at 0xf6732, on the profile made): the bit set to
+    /// whether the profile is named the string table's "GARNER" (`S_GARNER`), compared exactly as `wcscmp`
+    /// does; true when it is, for the caller's "Character cheat enabled!" (`S_CHEAT_ENABLED`). `name` is the
+    /// made profile's, None on a built-in (DEFAULT and INVERTED, never GARNER) or New Profile's row (no
+    /// profile: the bit cleared, as Y's New Profile clears it, 0xf66b0). So A on another profile turns it off
+    /// (take25).
     pub fn choose(&mut self, name: Option<&str>, strings: &HashMap<u32, String>) -> bool {
         let garner = strings.get(&S_GARNER).map_or("GARNER", String::as_str);
         self.on = name == Some(garner);

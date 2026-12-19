@@ -103,13 +103,15 @@ FUN_00077e40; a flag the tree hasn't is locked too) and play_multiplayer_menu.rs
   Profile's row (Y too), which has no profile (take25: the bit clear after A on DEFAULT, the padlock and
   "This character is locked." back). It is never saved (take25: a reset brings the byte back at its boot
   value), so Reloaded keeps it in memory alone, in no save and no setting: the next start has it off.
-  Typing GARNER as a new profile's name doesn't set it (take18, take19, which stopped one press short):
-  Y on SELECT PROFILE (0xf66b0) runs the controller's A with the New Profile row, which has no name to
-  check; PROFILE OPTIONS' entry (0x1060d0) clears New Profile's flag [0x469a04] at 0x1060f6, so B back
-  skips the return's check at 0xf6732; and take18's SELECT PROFILE is the OPTIONS path's, the options
-  controller's, which has no check (Reloaded's OPTIONS has no SELECT PROFILE). A on its row after sets
-  it, as on a profile made before. `BF_TEST_UNLOCK=all` opens every character for a run without it, as
-  the bit does when set by hand (take20, take21).
+  A profile made as GARNER: Y on SELECT PROFILE (0xf66b0) runs the controller's A with the New Profile
+  row, which has no name to check, and sets New Profile's flag [0x469a04] (0xf5613); PROFILE OPTIONS' A
+  (Accept) leaves it, so SELECT PROFILE's return handler (0xf6700) checks the new profile at 0xf6732 and
+  the cheat comes on, its line after "Saving..." (play_campaign_menus.rs `sheet_input`; the code's
+  reading, not filmed), while its B (0x1060d0, the options controller's) clears the flag at 0x1060f6 and
+  the return skips the check. Takes 18 and 19 typed GARNER and left PROFILE OPTIONS with B: nothing, one
+  press short of take22's A on the row; and take18's SELECT PROFILE is the OPTIONS path's, the options
+  controller's, which has no check (Reloaded's OPTIONS has no SELECT PROFILE). `BF_TEST_UNLOCK=all`
+  opens every character for a run without it, as the bit does when set by hand (take20, take21).
 
 ### An unlocked character's canister is still there
 
@@ -234,7 +236,8 @@ t 14.07: unlocks saved at the mission's end (0x7ec40, from FUN_00106d10) (FUN_00
   made on ENTER NAME's keys in a scratch `BF_SAVES_DIR`, A on its row, the line up a frame after the
   press for 61 frames (4 s at the capture's 15 a second), the Confed Marine and the Ferguson Platoon
   open, then A on DEFAULT and the padlock and the refusal back; the saves folder after has no trace of
-  the cheat ([../menu.md](../menu.md) "How the locks were checked", its recipes); `cargo test`: 1670 of
+  the cheat; and a GARNER made and accepted on PROFILE OPTIONS, the line after "Saving..." (the code's
+  path, not filmed) ([../menu.md](../menu.md) "How the locks were checked", its recipes); `cargo test`: 1670 of
   bf_play and 277 library tests passed, play_unlocks.rs's `the_locks` (the defaults' four open, a locked
   one, a type the tree hasn't, a pickup's unlock, `all`, no defaults) and `the_character_cheat` (GARNER
   exactly, any other name or none clears it, the locks open with it) among them.
