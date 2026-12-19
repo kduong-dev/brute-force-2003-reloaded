@@ -1,0 +1,58 @@
+# CI (#766): every push to main and every pull request builds Reloaded on windows-latest with
+# stable MSVC and runs the tests that need no game data. The release workflow (release.yml) shares
+# the toolchain and the caching of this one. No game data is in the repository, so nothing here
+# reads the game's files; build.rs leaves the exe without its icon, as a clone has no decompiled/.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # package.ps1 and the project's docs give the commands for viewer/ (cargo reads the
+        # repository's .cargo/config.toml from there: the MSVC target's static C runtime).
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+
+      # The stable MSVC toolchain the release workflow builds the zip with (viewer/docs/release.md).
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component clippy
+          rustup default stable-x86_64-pc-windows-msvc
+          rustc -vV
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: viewer
+
+      # No RUSTFLAGS variable: it would replace .cargo/config.toml's +crt-static (cargo takes the
+      # variable or the config, never both). The -D warnings rides on --config instead, which
+      # keeps the static C runtime's flag, so a warning fails the build as AGENTS.md asks.
+      - name: Build (no warnings)
+        run: >-
+          cargo build --bins --locked --target x86_64-pc-windows-msvc
+          --config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D", "warnings"]'
+
+      # Report-only at first (#766): the lints show in the log and as annotations, but don't fail
+      # the job until the code is cleaned up.
+      - name: Clippy (report only)
+        continue-on-error: true
+        run: cargo clippy --bins --locked --target x86_64-pc-windows-msvc -- -W clippy::all
+
+      - name: Tests (no game data)
+        run: |
+          cargo test --locked --lib --target x86_64-pc-windows-msvc
+          cargo test --locked --bin bf_play --target x86_64-pc-windows-msvc

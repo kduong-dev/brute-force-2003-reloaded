@@ -165,6 +165,20 @@ movies and launcher in `game\converted\` beside the exe instead, which the impor
   the exe (the run before's kept as `previous.log`), and its window is titled "Brute Force
   Reloaded", with the version ("v0.1.0 (alpha)") in the title screen's corner. A debug build
   (`cargo run`) keeps its console.
+* **CI and releases** (`.github/workflows/ci.yml` and `release.yml`, #766;
+  [viewer/docs/release.md](viewer/docs/release.md) "CI and the release workflow"): every push to
+  `main` and every pull request builds the bins on `windows-latest` with stable MSVC, with no
+  warnings, runs clippy (report-only at first) and runs the tests that need no game data. To make a
+  release: bump `viewer/Cargo.toml`'s `version`, move `CHANGELOG.md`'s `## [Unreleased]` entries
+  under `## [X.Y.Z] - <date>` (and update its link references), commit and merge to `main`, then
+  push the tag `vX.Y.Z` (`git tag vX.Y.Z`, `git push origin vX.Y.Z`). The workflow fails unless
+  the tag is `v` + that version and the changelog has that section; then it runs
+  `tools/package.ps1 -Target x86_64-pc-windows-msvc`, writes `SHA256SUMS.txt`, takes the tag's
+  changelog section as the notes and publishes the GitHub **pre-release** "Brute Force Reloaded
+  vX.Y.Z (alpha)" with the zip and the checksums attached, with no manual step. **A `v*` tag
+  publishes at once**: never push a test tag. To test the workflow, run **Release** from the
+  Actions tab (**Run workflow**): a dry run that uploads the zip, the checksums and the notes as
+  an artifact and publishes nothing. The workflow installs cargo-about 0.9.3 itself (cached).
 
 ## Programs
 
