@@ -2467,7 +2467,8 @@ frames):
   Shaman (set 7), the Seers (set 10), the hounds, the Shrikes and the Hunter Lord (set 0), as the
   code has them.
 * **Reloaded's classes in Select Character** (2026-12-18, the product owner's request; the same
-  walk with k = 20-31): the spinner goes on from Hunter Lord to Reloaded's twelve classes in
+  walk with k = 20-31; values as run then; since #843 the V-Squad's Confed Marine is gone and Sgt.
+  Gonzales on are one lower): the spinner goes on from Hunter Lord to Reloaded's twelve classes in
   `CLASSES` order with their select pictures; on Edward Kingman (k = 20) Select Character shows
   "Edward Kingman" with his grey-suited picture over Tex's flag (menu frame 133), and the ready
   line shows it too (frame 140). All 12 runs exit 0 with one "Changed on quadrant 1" per Right and
@@ -2498,7 +2499,8 @@ frames):
   type keys), `a_deathmatch_character_takes_its_own_type_and_hud_place`;
   `cargo test --bin bf_play -- menu::multiplayer::tests:: ...`: 29 passed. `cargo build --bins`:
   0 warnings.
-* **The Feral Meancast, the Lesser Priest and the Seer Slave in Select Character** (#832, 2026-12-19,
+* **The Feral Meancast, the Lesser Priest and the Seer Slave in Select Character** (#832, 2026-12-19;
+  values as run for #832; since #843, Sgt. Gonzales on are one lower;
   the product owner's choice: Reloaded's own tuned characters after the twelve classes; the walk
   above with k = 32 - 34 on mp1, `BF_TEST_GOTO=-15,-24,-15,-24 BF_TEST_SKILL=1.0 BF_TEST_FIRE=1
   BF_COMBAT_LOG=1 BF_CAMERA_LOG=1 BF_SKILL_LOG=1`, 90 frames): the spinner goes on from Private

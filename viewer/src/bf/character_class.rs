@@ -2147,7 +2147,9 @@ pub struct SquadMember {
     pub source: &'static str,
     /// the type whose guns it carries where its loadout can't be held (play_bots.rs `own_team`; it
     /// keeps its own type, so its seat's slot and skull), one carrying the character's own guns, as
-    /// a match armed every member before #832: a class's deathmatch type, the data's type, a tuned
+    /// a match armed every member before #832: a class's own key (its deathmatch type; for the
+    /// V-Squad's Confed Marine, which has none since #843, its V-Squad member type's copy under that
+    /// key, own_types.rs `OLD_KEYS`, with the same guns), the data's type, a tuned
     /// member's deathmatch type (own_types.rs `DEATHMATCH`: its tuning with the character's own
     /// guns, the Feral Meancast's Confed LZR-50, e06's type's own too), else its member type again
     pub fallback: MemberKind,
@@ -2781,7 +2783,8 @@ impl Game {
     /// The classes and the deathmatch types of the loaded data (mp_common's `dm` library and the
     /// squad deathmatch `sdm_*` ones) with the columns of the rule each doesn't satisfy
     /// (`rule_gaps`), one line each, for `character_type_report`: how the 40 shipped types fit the
-    /// rule the classes are made by, and that the classes do.
+    /// rule the classes are made by, and that the classes do. An old key's copy of a member type
+    /// (own_types.rs `OLD_KEYS`, #843) says so and names the member type it copies.
     pub fn class_report(&self) -> Vec<String> {
         let mut out = vec![];
         for &k in &self.character_type_order {
@@ -2792,7 +2795,12 @@ impl Game {
                 continue;
             }
             let gaps = rule_gaps(t);
-            out.push(format!("{} h_{k:08x} [{}] \"{}\"{}: hp {}, slot {}, damage-multiplier {}, vulnerabilities {}, shield {}, radar-range {}, kill reward {} | rule gaps: {}",
+            // (an old key's copy names the member type it copies, #843: own_types.rs `OLD_KEYS`)
+            let copy = super::own_types::own_type(k).filter(|o| !o.listed()).map_or(String::new(), |o| {
+                let of = super::own_types::own_type(super::own_types::listed_key(k)).map_or("?", |m| m.name.as_str());
+                format!(" (old key {}: a copy of {of}, unlisted)", o.name)
+            });
+            out.push(format!("{} h_{k:08x} [{}] \"{}\"{}{copy}: hp {}, slot {}, damage-multiplier {}, vulnerabilities {}, shield {}, radar-range {}, kill reward {} | rule gaps: {}",
                 if class.is_some() { "class" } else if t.library == "dm" { "dm type" } else { "sdm type" }, t.place(), self.type_label(k),
                 class.map_or(String::new(), |c| format!(" (from {})", c.base)),
                 t.hitpoints, t.footstep_type, t.damage_multiplier, t.vulnerabilities.len(),

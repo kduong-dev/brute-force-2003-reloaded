@@ -135,7 +135,7 @@ pub struct TunedDm {
 }
 
 /// The Feral Meancast as a deathmatch character of Reloaded's own (the product owner's request of
-/// 2026-12-19: one of Select Character's own beside the twelve classes), `mp_feral_meancast`
+/// 2026-12-19: one of Select Character's own beside the classes), `mp_feral_meancast`
 /// (h_117c2935, Reloaded's own name in the classes' `mp_<name>` style: the data has no deathmatch
 /// Feral Meancast and no unlock flag for one among default-global-gameflags.xml's 26, only the cut
 /// `feral_meancast.tga` picture). It takes the Feral Outcast Pack's tuning, so it plays as the
@@ -244,7 +244,8 @@ impl DmCharacter {
 /// `<character archetype-name="h_048b8580" h_fa8c572a="h_fe5ef6c4">` (objecttypes-dm.xml: its
 /// Medkit on line 286; the Bower 20), Select Character's fifth (value 4, play_multiplayer_menu.rs
 /// `deathmatch_character`), "mp_confed_marine" by its hash. Its squad twin h_fe5ef6c4 of sdm_ferg is
-/// what the V-Squad's Confed Marine class is made from (character_class.rs `CONFED_MARINE`).
+/// what the V-Squad's Confed Marine class is made from (character_class.rs `CONFED_MARINE`). No
+/// code that runs reads it: it records the rule (`GAME_DM_TWINS`), which the tests check.
 pub const CONFED_MARINE_DM: u32 = 0x048B_8580;
 
 /// The classes whose deathmatch character is one of the game's own twenty, not one of Reloaded's
@@ -254,11 +255,13 @@ pub const CONFED_MARINE_DM: u32 = 0x048B_8580;
 /// twin by game-options (the module notes), as sdm_ferg's McTavish and Gunthar Ghent, the McTavish
 /// Clan's and Ghent's Crew's leaders, have the dm McTavish h_1e04e3d4 and Gunthar Ghent h_1dc1aa6d.
 /// Such a class has no type in "reloaded/dm" and isn't in `DEATHMATCH`; it keeps its seats in its
-/// squads, and its own key names one of them (`OLD_KEYS`).
+/// squads, and its own key names one of them (`OLD_KEYS`). No code that runs reads it: Select
+/// Character lists the game's twenty and `DEATHMATCH` by themselves; it records why the class isn't
+/// in `DEATHMATCH`, and the test `every_squad_character_has_a_deathmatch_type` checks the rule by it.
 pub const GAME_DM_TWINS: [(&Class, u32); 1] = [(&CONFED_MARINE, CONFED_MARINE_DM)];
 
 /// The game's own `dm` type that is the deathmatch character of `class` (`GAME_DM_TWINS`), if its
-/// deathmatch character is one of the game's.
+/// deathmatch character is one of the game's. Read by the tests only (`GAME_DM_TWINS`).
 pub fn game_dm_twin(class: &Class) -> Option<u32> {
     GAME_DM_TWINS.iter().find(|(c, _)| c.key == class.key).map(|&(_, k)| k)
 }
@@ -568,6 +571,16 @@ pub fn own_types() -> &'static [OwnType] {
     })
 }
 
+/// The key the lists show for the type `type_key` (`OwnType::listed`): an old key's copy's member
+/// type (`OLD_KEYS`, #843: `mp_vsquad_marine` gives `mp_vsquad_marine@v_squad`), else `type_key`
+/// itself. A hook naming the old key finds its row by it (play_testsquad.rs `BF_TEST_SQUAD_PICK`).
+pub fn listed_key(type_key: u32) -> u32 {
+    match own_type(type_key).map(|o| o.of) {
+        Some(OwnOf::Old(s, i)) => h(&RELOADED_SQUADS[s].member_type_names()[i]),
+        _ => type_key,
+    }
+}
+
 /// The one of Reloaded's own types whose key is `type_key` (`own_types`), if one is.
 pub fn own_type(type_key: u32) -> Option<&'static OwnType> {
     static INDEX: std::sync::OnceLock<std::collections::HashMap<u32, usize>> = std::sync::OnceLock::new();
@@ -595,7 +608,7 @@ mod tests {
     /// Marine (#843), each its own key, then the Feral Meancast, `mp_feral_meancast`, with the cut
     /// roster's picture, and the Seer Zealots' Lesser Priest and Seer Slave with theirs.
     #[test]
-    fn the_deathmatch_characters_are_the_twelve_classes_then_the_tuned_ones() {
+    fn the_deathmatch_characters_are_eleven_classes_then_the_tuned_ones() {
         let classes: Vec<&Class> = CLASSES.iter().copied().filter(|c| game_dm_twin(c).is_none()).collect();
         assert_eq!(classes.len(), 11);
         for (d, c) in DEATHMATCH.iter().zip(&classes) {
@@ -643,6 +656,9 @@ mod tests {
         assert_eq!(format!("{:?}", CharacterType { key: 0, ..a.clone() }), format!("{:?}", CharacterType { key: 0, ..b }), "the same type but for its key");
         assert!(!a.items.iter().any(|&(i, _)| i == DM_MEDKIT), "no deathmatch type's Medkit");
         assert_eq!(own_types().iter().filter(|o| !o.listed()).count(), OLD_KEYS.len());
+        // (the lists' key for it: the member type's; any other key is its own)
+        assert_eq!(listed_key(h("mp_vsquad_marine")), h("mp_vsquad_marine@v_squad"));
+        assert_eq!((listed_key(h("mp_vsquad_marine@v_squad")), listed_key(CONFED_MARINE_DM)), (h("mp_vsquad_marine@v_squad"), CONFED_MARINE_DM));
     }
 
     /// The game's rule (`DEATHMATCH`): every character a Reloaded squad seats has a deathmatch

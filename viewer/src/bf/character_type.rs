@@ -1267,8 +1267,9 @@ impl Game {
         let classes = self.character_types.values().filter(|t| t.is_class()).count();
         out.push(format!("{} character types ({} models not loaded, {} without a motion set, {} without clips; {} MOTION clips missing), {} motion sets, {} placements ({} unresolved, {} with their own team)",
             self.character_types.len() - own, no_model, no_motion, no_anims, missing_clips, self.motion_sets.len(), self.placements.len(), unresolved, differ));
-        // Reloaded's types made as classes (#394's eight and the V-Squad's four as deathmatch
-        // characters, and each squad's member types of them, #832) and the shipped deathmatch types
+        // Reloaded's types made as classes (#394's eight and three of the V-Squad's four as deathmatch
+        // characters, each squad's member types of them, #832, and the V-Squad's Confed Marine's old
+        // key, a copy of its member type marked as such, #843) and the shipped deathmatch types
         // they are made like (mp_common's dm and sdm_* libraries): each with the columns of the rule
         // it does not satisfy
         let lines = self.class_report();

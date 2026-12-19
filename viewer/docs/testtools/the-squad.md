@@ -423,7 +423,7 @@
       (model, motion set `ms_priest` / `ms_follower` whose teleport clips the Phase uses, the
       Psionic Blast, the vulnerabilities); their member types take their seats' skulls (the right's
       Flint's, the left's Hawk's, #832), and each has a deathmatch type too (`mp_lesser_priest`,
-      `mp_seer_slave`, Select Character's 33 and 34, #832). The Hunter Lodge's, the
+      `mp_seer_slave`, Select Character's 32 and 33 since #843, #832). The Hunter Lodge's, the
       Shrike Assault Team's and the Seer Zealots' other members are the data's sdm_shrike and
       sdm_seers types: `hunter lord@mp_common/sdm_shrike` (80 hp), `shrike hound@mp_common/sdm_shrike`
       (45), `shrike heavy@mp_common/sdm_shrike` (55), `shrike soldier@mp_common/sdm_shrike` (50),

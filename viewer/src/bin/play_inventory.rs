@@ -191,7 +191,7 @@ pub fn pool<'a>(members: impl IntoIterator<Item = &'a [(u32, i64)]>, info: impl 
 /// deathmatch type and no member type of Reloaded's squads carries one (own_types.rs `DM_MEDKIT`:
 /// the objecttypes-dm.xml lines). The game's deathmatch characters start with it (todo/206-phase
 /// take01 at 1.0 s: both players' item boxes on mp1 read "Medkit"), and a deathmatch start gives it
-/// to all 35 deathmatch types, the game's twenty included, as their inventories give it (the product
+/// to all 34 deathmatch types (#843), the game's twenty included, as their inventories give it (the product
 /// owner's decision of 2026-12-19).
 pub fn type_medkits(items: &[(u32, i64)], info: impl Fn(u32) -> Option<ItemInfo>) -> Option<(u32, i64)> {
     pool([items], info).into_iter().find(|s| (s.group, s.index) == (IG_HEAL, MEDKIT_INDEX)).map(|s| (s.kind, s.count))

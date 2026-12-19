@@ -1261,7 +1261,7 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
   frames): Reloaded's twelve classes (`character_class::CLASSES`: Edward Kingman, Subversive, Red
   Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant, the V-Squad's Confed
   Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn) follow the 20 game-options characters in
-  Select Character, their `CLASS_CHOICE_FIRST + k` values 20-31. The walk into mp1 (the same
+  Select Character, their `CLASS_CHOICE_FIRST + k` values 20-31 (values as run for #832; since #843, Sgt. Gonzales on are one lower, the Confed Marine gone). The walk into mp1 (the same
   presses, then k = 20-31 Rights 0.2 s apart from 5.0, A, START): every run exits 0 with one
   "Changed on quadrant 1" per Right and "Begin(1)"; the k = 20 run's Select Character page shows
   "Edward Kingman" with his grey-suited select picture over Tex's flag (menu frame 133) and the
@@ -1417,7 +1417,8 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     in brackets are main's. The game's six rows (Campaign squad, Brute Force, Feral Hunting Pack,
     Shrike Raiders, Seer Coven, Ferguson Platoon) are main's to the letter.
   * **The NPC menu**: "test map: 67 of 67 of Reloaded's own types (#394, #832)" (main: "16 of 16
-    deathmatch class types (#394)") and "NPC menu: 195 entries" (main: 144). reloaded/dm's fifteen are
+    deathmatch class types (#394)") and "NPC menu: 195 entries" (main: 144; as run for #832: since #843
+    reloaded/dm holds fourteen, without the Confed Marine, and the NPC menu 194). reloaded/dm's fifteen are
     the twelve classes under their old keys, "Feral Meancast (reloaded/dm, 75 hp) [Confed LZR-50]
     (h_117c2935)", "Lesser Priest (reloaded/dm, 70 hp) [Psionic Blast] (h_f32ff55a)" and "Seer Slave
     (reloaded/dm, 50 hp) [Psionic Blast] (h_e1248570)". Each squad's four come with their seats, e.g.

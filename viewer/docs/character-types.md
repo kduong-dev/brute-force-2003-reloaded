@@ -539,7 +539,7 @@ McTavish's block, objecttypes-dm.xml line 475), the rest of e06's type kept, in 
 `reloaded` and the pack's library (`reloaded/feral_outcast_pack`, the pack's bottom seat, slot 3; not
 a class; the NPC menu lists it under its squad since #832), added by `Game::add_classes` beside the
 classes where the base type is loaded with its model. Its deathmatch type `mp_feral_meancast`
-(h_117c2935, Select Character's 32, #832) is the same tuning in "reloaded/dm" with the Confed
+(h_117c2935, Select Character's 31, #832; 32 until #843) is the same tuning in "reloaded/dm" with the Confed
 LZR-50, e06's own gun, in place of the pack's Sweeper V: the product owner's choice
 (`FERAL_MEANCAST_DM`). `BF_DUMP_TYPES` lists both in its section of Reloaded's own types that
 aren't classes, after the classes. The data's e06 type, e10's and m01_a/b's keep their own
@@ -704,7 +704,7 @@ its back across the lower half of the picture; it takes the dm Feral Colonist's 
 same body's ([camera.md](camera.md), `Game::player_camera`); the Seer Zealots' tuned Lesser Priest and
 Seer Slave, m02_a's `1.55 10 0` too, take their bodies' (ms_priest and ms_follower: the dm Seer Priest's
 3.5 m at 3 and Seer Follower's 4 m at 8). A squad deathmatch has those donors loaded with the squads'
-types; a deathmatch as one of the three (Select Character's 32 - 34, #832) has nothing of their bodies
+types; a deathmatch as one of the three (Select Character's 31 - 33, #832; 32 - 34 until #843) has nothing of their bodies
 loaded, so `load_match_squads` loads the `dm` types that give them theirs (`load_camera_donors`:
 `camera_donor`, the same test, on mp_common's `dm` library), and the deathmatch Feral Meancast gets the dm
 Feral Colonist's 3.4 m at 7, the Lesser Priest the dm Seer Priest's 3.5 m at 3 and the Seer Slave the dm
@@ -840,7 +840,7 @@ type does (`OwnType::make` takes away any its base carries), and a deathmatch st
 character's type's Medkit in its store (play_inventory.rs `type_medkits`, from `stock` on a map no
 placement starts, outside the test map; a match's next round gives it again, play_match.rs
 `next_round`). That gives the game's twenty theirs as well, from their own inventory lines above: the
-Medkit goes to all 35 deathmatch types (the product owner's decision of 2026-12-19, after #832's review
+Medkit goes to all 34 deathmatch types (35 until #843) (the product owner's decision of 2026-12-19, after #832's review
 pointed out that it changes the game's characters too). On main a deathmatch character started with
 Reloaded's own stock alone (three Frags), whatever its type carried. The rest of a type's inventory stays
 out of the store: the classes' campaign bases carry grenades of their own (the Corporal Stout's 6 Frags,
@@ -1008,7 +1008,7 @@ the terrorists alone, some archives' or none.
     same types, with the same guns, but for the Feral Outcast Pack's Feral Meancast, whose member type now
     carries the pack's Sweeper V (main's tuned type had e06's Confed LZR-50: a preset's loadout wasn't
     kept by its type before); the frames differ only round its gun.
-  * **A deathmatch as the tuned three** (Select Character's 32 - 34 on mp1, `BF_TEST_GOTO=-15,-24,-15,-24
+  * **A deathmatch as the tuned three** (Select Character's 32 - 34 on mp1, values as run for #832; since #843, Sgt. Gonzales on are one lower, `BF_TEST_GOTO=-15,-24,-15,-24
     BF_TEST_SKILL=1.0 BF_TEST_FIRE=1 BF_COMBAT_LOG=1 BF_CAMERA_LOG=1 BF_SKILL_LOG=1`, 90 frames): "camera donor
     h_086bd9cc: Feral Colonist of mp_common's dm (load_camera_donors)" and the Feral Meancast's camera
     [3.4, 7, 0] from it (the Lesser Priest's [3.5, 3, 0] from the dm Seer Priest, the Seer Slave's [4, 8,
@@ -1019,7 +1019,7 @@ the terrorists alone, some archives' or none.
     bursting purple on the wall at frames 50 and 89, the Seer Slave's gold at frame 50. Select Character
     on each of the three, its name and select picture: the walk to 34's menu frames 160, 163 and 166.
   * **The Medkit** (the product owner's decision of 2026-12-19; a deathmatch on mp1 as Edward Kingman,
-    the Lesser Priest and the game's Tex, Select Character's 20, 33 and 0, `BF_TEST_GOTO=-15,-24,-15,-24
+    the Lesser Priest and the game's Tex, Select Character's 20, 33 and 0 (values as run for #832; since #843, Sgt. Gonzales on are one lower), `BF_TEST_GOTO=-15,-24,-15,-24
     BF_TEST_HEALTH=30 BF_TEST_ITEM=Medkit BF_TEST_MEDKIT=2.0 BF_INVENTORY_LOG=1 BF_PICKUP_LOG=1`, 75
     frames): "inventory: Edward Kingman's type carries 1 Medkit (h_192d5337): its store's at a
     deathmatch start (#832)", "grenades [Frag 3], medkits 1 (Medkit) ... the item box shows Medkit", "t=2.00
