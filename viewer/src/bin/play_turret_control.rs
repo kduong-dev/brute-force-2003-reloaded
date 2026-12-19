@@ -57,8 +57,10 @@
 //!    Space, VB_JUMP's key, did before), not under the free camera or the editor's flight, whose up E
 //!    is (`driving::Blocks::flying`); an E held through the take-over (a placed turret's hold of it)
 //!    does nothing, as take16's A, and an E held on out of the session arms no use until it is let
-//!    go (play_usables.rs `Usables::hold_over`), so it doesn't take a placed turret straight over
-//!    again; Y, VB 10, by a body without System Bypass (0x22ac59: the turret destroys itself
+//!    go (play_usables.rs `Usables::hold_over`, play_weapon_pickups.rs `Guns::hold_over`), so it
+//!    doesn't take a placed turret straight over again nor pick up a gun lying in front of the
+//!    body; E's key repeat is no press (`vehicles::GetOut::key`); Y, VB 10, by a body without
+//!    System Bypass (0x22ac59: the turret destroys itself
 //!    and lets go in that frame, below). The turret is left with its team back (+0x1c0 =
 //!    controller+0x34). The body's camera, cut every frame while it was left, starts from its boom's
 //!    full length and eases in (spec2 §6: "snaps, then eases"). Leaving the map ends the session
@@ -72,7 +74,7 @@
 //!    countdown's end is the same `End::Countdown` as a dead turret's.
 //!
 //! Under the pause the session stands as the rest does (the gunner update takes dt as 0, and no
-//! press is read under a menu, E's neither: `vehicles::get_out_key`): the A that closes the pause menu leaves the player on the turret,
+//! press is read under a menu, E's neither: `vehicles::GetOut::key`): the A that closes the pause menu leaves the player on the turret,
 //! RT and Y in it do nothing, and the clock stands (take13-15); BACK's objectives stand it too
 //! (take33).
 //!
@@ -338,7 +340,7 @@ struct Frame {
     /// Y was pressed this frame (VB 10's press edge), and the case it would be (the body's System
     /// Bypass, the kept team and the body's team: `reprogram::case`); None: not pressed
     y: Option<reprogram::Case>,
-    /// A was pressed this frame (VB_JUMP's press edge on the pad), or E on the keyboard (#826: `vehicles::get_out_key`)
+    /// A was pressed this frame (VB_JUMP's press edge on the pad), or E on the keyboard (#826: `vehicles::GetOut::key`)
     a: bool,
     /// the self-destruct has something to hurt (`reprogram::can_hurt`)
     can_hurt: bool,
@@ -427,13 +429,16 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
                       mut list: ControlQuery, mut hidden: ResMut<hud::HudHidden>, game: Res<GameData>,
                       mut hud: Query<&mut Visibility, Or<(With<hud::HudRoot>, With<Hud>)>>, mut tested: Local<bool>,
                       mut scenery: ResMut<super::scenery::Scenery>, mut campaign: ResMut<flags::Campaign>,
-                      mut usables: Option<ResMut<super::usables::Usables>>, keys: Res<ButtonInput<KeyCode>>, blocks: super::driving::Blocks) {
+                      mut usables: Option<ResMut<super::usables::Usables>>, mut get_out: super::vehicles::GetOut, blocks: super::driving::Blocks,
+                      mut guns: Option<ResMut<super::weapon_pickups::Guns>>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_TURRET_LOG").is_ok();
     let now = player.sim_time;
     let body = player.loaded.as_ref().map(|l| l.root);
     // (the pad's A, or E on the keyboard, #826: not under the free camera or the editor's flight, whose up E is)
-    let pressed = tr.as_ref().is_some_and(|t| t.pad_press(VB_JUMP)) || (super::vehicles::get_out_key(&keys, paused()) && !blocks.flying());
+    // (E's read every frame, its key events with it: `GetOut::key`)
+    let e = get_out.key(paused());
+    let pressed = tr.as_ref().is_some_and(|t| t.pad_press(VB_JUMP)) || (e && !blocks.flying());
     let pressed_y = tr.as_ref().is_some_and(|t| t.button(reprogram::VB_Y));
     // the session's update
     if let Some(s) = ctl.session.as_mut() {
@@ -498,9 +503,13 @@ pub(super) fn control(mut ctl: ResMut<TurretControl>, tr: Option<ResMut<triggers
             CONNECTED.store(false, Ordering::Relaxed);
             set_listener(None);
             // (#826: the use button held as the session ends, the E that let the turret go among them, arms no use until it is let
-            // go: held on past the use's hold it would take a placed turret straight over again)
+            // go: held on past the use's hold it would take a placed turret straight over again, or, #826's review, swap the body's gun
+            // for one lying in front of it, the take-over's own press having armed the pickup's hold all through the session)
             if let Some(u) = usables.as_mut() {
                 u.hold_over();
+            }
+            if let Some(g) = guns.as_mut() {
+                g.hold_over();
             }
             hidden.turret = false;
             show_hud(&mut hud, !hidden.editor);

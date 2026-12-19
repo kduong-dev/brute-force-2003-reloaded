@@ -2640,7 +2640,8 @@ impl Triggers {
     }
 
     /// Whether virtual button `vb` is on this frame on the pad (play_hints.rs `HintWorld::on`: a
-    /// press button the frame it goes down): the turret controller's buttons (play_turret_control.rs).
+    /// press button the frame it goes down): the turret controller's Y (play_turret_control.rs; its A
+    /// too until #826, `pad_press` since) and the hummer's righting's Y (play_vehicles.rs).
     pub(super) fn button(&self, vb: i64) -> bool {
         self.hints.on(vb)
     }

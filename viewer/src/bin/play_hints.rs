@@ -298,16 +298,20 @@ impl HintWorld {
 
     /// Whether virtual button `vb` is on this frame (`held`, the `buttons` system's): a mode 1 one
     /// only the frame it goes down, as FUN_001e7b30 counts it, so a press, not a hold. The turret's
-    /// A reads VB_JUMP so (FUN_0022a7c0, play_turret_control.rs): a tap disconnects, and an A held
-    /// since before the take-over doesn't.
+    /// Y reads VB 10 so (FUN_0022a7c0, play_turret_control.rs), and the hummer's righting its Y
+    /// (play_vehicles.rs). The turret's A read VB_JUMP so until #826 (a tap disconnects, and an A
+    /// held since before the take-over doesn't); since #826 it is the pad's alone (`pad_press`), E
+    /// being the keyboard's get-out, and Space, VB_JUMP's key, lets no turret go.
     pub(crate) fn on(&self, vb: i64) -> bool {
         self.held.contains(&vb)
     }
 
     /// Whether a pad's button for virtual button `vb` went down this frame, or BF_TEST_VB's entry for it began (`pad_pressed`): a
     /// press on the pad alone, the keyboard's keys for `vb` left out, read where the frame's buttons are (`buttons`: nothing under
-    /// a menu, so a menu's own A, the objectives' close for one, is never taken for it). Reloaded's own split (#826): the game has
-    /// one pad and no keyboard. A turret's A (VB_JUMP, play_turret_control.rs) and a vehicle's X (VB 6, play_vehicles.rs) read it,
+    /// a menu, so a menu's own A, the objectives' close for one, is never taken for it, nor a button the Squad Command menu or its
+    /// Move To cursor took off the pads before). The button's own press edge whatever its binding's mode: A's (VB 36) is a mode 1
+    /// binding, a press as FUN_001e7b30 counts it, but X's (VB 6) is held (mode 0, the use's hold), so its edge is Reloaded's own.
+    /// Reloaded's own split (#826): the game has one pad and no keyboard. A turret's A (VB_JUMP, play_turret_control.rs) and a vehicle's X (VB 6, play_vehicles.rs) read it,
     /// E being the keyboard's get-out for both.
     pub(crate) fn pad_press(&self, vb: i64) -> bool {
         self.pad_pressed.contains(&vb)

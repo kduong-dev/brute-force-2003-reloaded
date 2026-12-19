@@ -287,6 +287,32 @@ pub(super) struct Guns {
     pub(super) mission: bool,
 }
 
+impl Guns {
+    /// X this frame (`down`: the use key held, the character free to act) into the hold's arming (`use_target`): armed on its press
+    /// (down now, not last frame), disarmed on its release (0x134b4e, 0x134be3).
+    fn button(&mut self, down: bool) {
+        if down && !self.was_down {
+            self.armed = true;
+            self.held = 0.0;
+        }
+        if !down {
+            self.armed = false;
+            self.held = 0.0;
+        }
+        self.was_down = down;
+    }
+
+    /// A ride or a turret's session ended this frame (#826's review; play_vehicles.rs `control`, play_turret_control.rs `control`,
+    /// beside play_usables.rs `Usables::hold_over`): X counts as down last frame and nothing is armed, so the use key held now, the E
+    /// that got the player out among them, arms no pickup until it is let go and pressed again. Without it the E held on out of a
+    /// hummer armed the hold (the ride's frames read no use key, play.rs `read_input`, so X was up), and one held through a turret's
+    /// session kept the arming of the press that took it over, so HOLD (0.3 s) later the player swapped his gun for one lying within
+    /// REACH in front of him with no press of his own. Reloaded's own rule, as the get-out by E is.
+    pub(super) fn hold_over(&mut self) {
+        (self.was_down, self.armed, self.held) = (true, false, 0.0);
+    }
+}
+
 /// A squad deathmatch's next round (#800, play_match.rs `restart_world`): every lying gun whose
 /// vanish timer runs taken out of the world, whatever it has left (the sweep FUN_00088cf0 removes
 /// each object with a vanish timer above 0, 0x88d86-0x88da7: a death's or a swap's dropped gun, a
@@ -555,16 +581,9 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
     // cancelled (0x12094c-0x12098c): it defers or cancels the completed use (#200's shot S1). That
     // holds for the Wrath, whose +0x9c says yes and which FUN_00117210 refuses; not for Flint's targeting:
     // her +0x9c is 0x13b980, so the use is reset in its first frame (`skills::use_runs`, #647)
+    // (after a ride or a turret's session the key held through its end arms nothing, #826's review: `Guns::hold_over`)
     let down = player.use_held && skills::lets_act(&player);
-    if down && !guns.was_down {
-        guns.armed = true;
-        guns.held = 0.0;
-    }
-    if !down {
-        guns.armed = false;
-        guns.held = 0.0;
-    }
-    guns.was_down = down;
+    guns.button(down);
     let look = Vec2::new(-player.cam_yaw.sin(), -player.cam_yaw.cos());
     let at = player.position;
     let using = player.gun_use.as_ref().filter(|u| u.using()).map(|u| u.target);
@@ -1229,5 +1248,42 @@ mod tests {
         let mut reserve = ammo::Reserve::with(&[(2, 595, 600)]);
         assert_eq!(release_rounds(&mut reserve, 2, 48, true), 43);
         assert_eq!(reserve.get(2), 600);
+    }
+
+    /// X's press arms the pickup's hold and its release disarms it; after a ride or a turret's session (#826's review,
+    /// `Guns::hold_over`) the use key held through its end arms nothing until it is let go and pressed again, whether the session's
+    /// frames left X up (a ride: the parked body reads no use key) or down and armed (a turret taken over by the press's own hold).
+    #[test]
+    fn the_use_key_held_out_of_a_ride_arms_no_pickup() {
+        let mut g = Guns::default();
+        g.button(true);
+        assert!(g.armed, "a press arms");
+        g.button(true);
+        assert!(g.armed, "held: still armed");
+        g.button(false);
+        assert!(!g.armed, "let go: disarmed");
+        // (a ride: X up through it; then the E that gets out is held on)
+        g.button(false);
+        g.hold_over();
+        for _ in 0..30 {
+            g.button(true);
+            assert!(!g.armed && g.held == 0.0, "held on out of the ride: nothing");
+        }
+        g.button(false);
+        g.button(true);
+        assert!(g.armed, "let go and pressed again: a press");
+        // (a turret taken over while X was held: the press armed it and the session's frames kept X down; the E held on past the
+        // release arms nothing)
+        let mut t = Guns::default();
+        t.button(true);
+        assert!(t.armed);
+        t.hold_over();
+        t.button(true);
+        assert!(!t.armed, "the take-over's arming is gone with the session");
+        // (without the hold-over the ride's case arms at once: the trap it closes)
+        let mut v = Guns::default();
+        v.button(false);
+        v.button(true);
+        assert!(v.armed);
     }
 }

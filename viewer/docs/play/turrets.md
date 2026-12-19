@@ -290,17 +290,20 @@ left Hawk at 70%, over the half where the blur starts.
   member comes 1.94 s of game clock later there (FUN_0008a720 at 424967 ms), where the demo's
   death camera holds 4.0 s (play_deathcam.rs): not this ticket's.
 * **A** (VB_JUMP 36, 0x22ac91): on the press, a tap. An A held since before the take-over does
-  nothing (take16; the press edge is play_hints.rs `HintWorld::on`), and a tap 0.34 s after the cut
+  nothing (take16; the press edge was play_hints.rs `HintWorld::on` until #826, `HintWorld::pad_press`
+  since), and a tap 0.34 s after the cut
   ends it at once (take17). **On the keyboard it is E since #826** (the product owner's: the key
   that gets the player into a vehicle and takes a placed turret over lets a turret go too; Space,
   VB_JUMP's key, did until then and does nothing on a turret now). The game's A is read on the pad
   alone (`Triggers::pad_press`, play_hints.rs `HintWorld::pad_press`: a press of a binding's pad
-  button, apart from its keys) and E on its press (`vehicles::get_out_key`): not under a menu (the
+  button, apart from its keys) and E on its press (`vehicles::GetOut::key`, not a key repeat): not under a menu (the
   clock stopped), nor under the test tools' free camera or the map editor's flight, whose up E is
   (`driving::Blocks::flying`). An E held through the take-over (a placed turret's hold, #538) does
   nothing, as take16's A, and the use button held as a session ends arms no use until it is let go
-  (play_usables.rs `Usables::hold_over`), so the E that lets the turret go, held on, doesn't take
-  a placed turret over again or start the console's bypass anew. The HUD's "[A] to disconnect"
+  (play_usables.rs `Usables::hold_over`, play_weapon_pickups.rs `Guns::hold_over`), so the E that
+  lets the turret go, held on, doesn't take a placed turret over again, start the console's bypass
+  anew or swap the body's gun for one lying in front of it (the pickup's hold, armed by the press
+  that took a placed turret over, stayed armed through the session until #826's review). The HUD's "[A] to disconnect"
   (Turrets 4) stays: the hint lines show the pad's glyphs.
 
 The turret is left on its team again (+0x1c0 = controller+0x34). The body's camera, cut every frame

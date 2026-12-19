@@ -281,6 +281,12 @@ impl SquadMenu {
         self.flags.get(c).copied().unwrap_or(false)
     }
 
+    /// Whether the Move To cursor is up (+0x7c): the pad's X gets nobody out of a vehicle then (play_vehicles.rs
+    /// `GetOut::cursor_up`, #826's review), as A, the get-out before #826, was the cursor's own (`Takes::Cursor`).
+    pub(super) fn cursor_up(&self) -> bool {
+        self.cursor
+    }
+
     /// The share of their alpha the crosshair and the item box keep (FUN_000c17c0, from the
     /// reticle's FUN_000c6280 and the item box's 0xabc60): none while the cursor is up, 1 less the
     /// fade's share while the menu is open, else all.
