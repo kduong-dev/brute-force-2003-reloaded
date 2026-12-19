@@ -61,7 +61,7 @@ no patch line on them, and their frames are the same as before (verified.md).
   prune), in a table by map, on the arenas only. They are placed from the level's floor grid
   (`Arena::floor_at` every 0.5 m), not taken from the game's data: plain world points
   (h_f95afb93) with no radius, 0.45 m over their floors (PATCH_OWN_OVER, where the data's stand),
-  their flags as every point of the arenas' data has them (`OWN_FLAGS`: h_0bb771a2, bit 14, alone,
+  their flags as every world and start point of the arenas' data has them (`OWN_FLAGS`: h_0bb771a2, bit 14, alone,
   as FUN_00059b60 leaves a point; the first version also set h_09aeb0fa, bit 13, which gave whoever
   had one for its own point 0.5 more stealth, FUN_00054ec0, and h_1346678f, bit 15, which
   RETURN_HOME's start and MOVE_OUT's nearest point read), named `reloaded_<map>_<n>`, each with

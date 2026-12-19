@@ -204,7 +204,7 @@ const OWN_FLAGS: u32 = 0xffff_0000 | WorldPoint::BIT_14;
 
 /// Reloaded's own walk points for `map` (`OWN_POINTS`): each a plain world point (h_f95afb93) named
 /// `reloaded_<map>_<n>` (from 1), PATCH_OWN_OVER over its floor, valid, with no radius of its own,
-/// its flags as every point of the arenas' data has them (`OWN_FLAGS`), and its links by name, one
+/// its flags as every world and start point of the arenas' data has them (`OWN_FLAGS`), and its links by name, one
 /// way as the level's are read (`patch_arena` adds the way back); and
 /// its name. Each has `WorldPoint::NO_SKIP`, the bit the data's points get from a non-empty
 /// h_ed6a7490 (175 of the tutorial's): the walk's look-ahead skip (FUN_00026d80, nav.rs
