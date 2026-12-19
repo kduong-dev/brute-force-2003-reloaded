@@ -1448,9 +1448,11 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
             mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
             (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>),
-            mut fleet: ResMut<chopper::Fleet>) {
-    // (the player's stats go with the world: folded into the running total, #214, play_stats.rs)
-    stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
+            mut fleet: ResMut<chopper::Fleet>, mut after: profile_stats::AfterGame) {
+    // (the player's stats go with the world: folded into the running total, #214, play_stats.rs, and added
+    // to the made profile's saved stats, "Saving...", #745, play_profile_stats.rs: the game's 0x7d6e0)
+    let (mode, world) = stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
+    profile_stats::after_game(&mut after, mode, &world, game.as_deref().map(|g| &g.0), stats.logging());
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
@@ -1682,6 +1684,9 @@ fn main() {
     // (the player profiles, #744: the made ones from the saves folder, the last one in force with its options in
     // the settings; no system)
     profiles::plugin(&mut app);
+    // (the profiles' saved stats, #745: SELECT PROFILE's panel; the save after a game is `end_play`'s; no
+    // system)
+    profile_stats::plugin(&mut app);
     // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
     unlocks::plugin(&mut app);
     // (the campaigns' saves, #741: SELECT CAMPAIGN's messages shown; the last campaign is the store's
@@ -2046,6 +2051,9 @@ mod settings;
 mod saves;
 #[path = "play_profiles.rs"]
 mod profiles;
+/// The made profiles' saved stats (#745): added to after every game, shown on SELECT PROFILE's panel.
+#[path = "play_profile_stats.rs"]
+mod profile_stats;
 /// The game's files at the start (#762): the check `main` makes, and the screen a player gets
 /// without them.
 #[path = "play_game_files.rs"]

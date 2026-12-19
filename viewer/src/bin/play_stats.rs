@@ -51,8 +51,8 @@
 //! INVERTED, a built-in one or none; then the slot goes with its stats. Reloaded: zero at each
 //! level's start (`begin`, from play_flags.rs `begin_level`), folded at its end (`fold`, from play.rs
 //! `end_play`, every way out of a map) into `Stats::campaign` or `Stats::matches`, which stay in
-//! memory: Reloaded has no profiles yet (#744; the save store is play_saves.rs, #738's), so nothing
-//! is written (`profile_save`, where #745 will call the store).
+//! memory for the log, and added to the made profile's saved stats in its file (#745,
+//! play_profile_stats.rs `after_game`, from the same `end_play`).
 //!
 //! **Reloaded's own.** The hummer (the game has none; the product owner's call): a run-over and a ram
 //! are the driver's, and the player's (his slot on the record) while the driver is the character he
@@ -106,12 +106,14 @@ pub enum Field {
 }
 
 impl Field {
-    /// The nine, in the record's order (FUN_0008dd20 adds 0-8 in turn).
-    const ALL: [Field; 9] = [Field::Score, Field::Kills, Field::Deaths, Field::ShotsFired, Field::ShotsHit, Field::TimePlayed,
-                             Field::DmMatchesWon, Field::SdmRoundsWon, Field::SdmMatchesWon];
+    /// The nine, in the record's order (FUN_0008dd20 adds 0-8 in turn); a profile's saved stats are
+    /// written in it (#745, play_profile_stats.rs).
+    pub(crate) const ALL: [Field; 9] = [Field::Score, Field::Kills, Field::Deaths, Field::ShotsFired, Field::ShotsHit, Field::TimePlayed,
+                                        Field::DmMatchesWon, Field::SdmRoundsWon, Field::SdmMatchesWon];
 
-    /// Its attribute's name in default-playerstats (the record type h_eca0047d in bfns.txt).
-    fn name(self) -> &'static str {
+    /// Its attribute's name in default-playerstats (the record type h_eca0047d in bfns.txt): the log's,
+    /// and a profile file's key for it (#745).
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Field::Score => "score",
             Field::Kills => "kills",
@@ -128,7 +130,7 @@ impl Field {
     /// Its attribute's hash, as the parser 0x18d900 and the writer 0x1a5250 name it (leads §1.2: score
     /// h_ea106ff9, kills h_ea1d0f05, deaths h_fa91c6ae, shots-fired h_0ea1a88a, shots-hit h_e5bfaea3,
     /// time-played h_ee09718f, dm-matches-won h_ed39df21, sdm-rounds-won h_ffc45e7f, sdm-matches-won
-    /// h_ffe4b8be): a test checks the names against them, so the save (#745) can write by name.
+    /// h_ffe4b8be): a test checks the names against them, so the save (#745) writes by name.
     #[cfg(test)]
     fn hash(self) -> u32 {
         match self {
@@ -232,7 +234,7 @@ impl Record {
     }
 
     /// The record for the log: its nine fields by name, then the derived values 9-15.
-    fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         let fields: Vec<String> = Field::ALL.iter().map(|&f| match f {
             Field::TimePlayed => format!("{} {:.2} s", f.name(), self.time_played),
             _ => format!("{} {}", f.name(), self.get(f) as i32),
@@ -264,8 +266,9 @@ impl Tally {
         }
     }
 
-    /// FUN_0008e590: `key`'s entry, made (zeroed, at the end) when it's missing.
-    fn entry(&mut self, key: u32) -> &mut Record {
+    /// FUN_0008e590: `key`'s entry, made (zeroed, at the end) when it's missing. A profile's saved stats
+    /// are read into their entries so (#745).
+    pub(crate) fn entry(&mut self, key: u32) -> &mut Record {
         let i = match self.characters.iter().position(|(k, _)| *k == key) {
             Some(i) => i,
             None => {
@@ -281,8 +284,9 @@ impl Tally {
         self.characters.iter().find(|(k, _)| *k == key).map_or(0.0, |(_, r)| r.get(f))
     }
 
-    /// FUN_0008dd20: `other` added into this one, fields 0-8, the global record and each key's entry.
-    fn fold(&mut self, other: &Tally) {
+    /// FUN_0008dd20: `other` added into this one, fields 0-8, the global record and each key's entry: a
+    /// world's into the running total (`fold`), and into a profile's saved stats (#745, 0x7d6e0).
+    pub(crate) fn fold(&mut self, other: &Tally) {
         self.total.fold(&other.total);
         for (key, r) in &other.characters {
             self.entry(*key).fold(r);
@@ -322,8 +326,8 @@ impl Mode {
         }
     }
 
-    /// Its name for the log: the profile file it goes to.
-    fn name(self) -> &'static str {
+    /// Its name for the log: the profile file it goes to (the profile's save says it too, #745).
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Mode::Campaign => "the campaign's (coop-playerstats)",
             Mode::Match => "the matches' (dm-playerstats)",
@@ -337,10 +341,11 @@ impl Mode {
 pub struct Stats {
     /// the player slot's stats object (slot+0x2c): this world's, zero at its start (`begin`)
     pub slot: Tally,
-    /// the running total the campaign's worlds are folded into (`fold`): what the profile's
-    /// coop-playerstats would gain (S.vt+0x16c), kept for #745 to save
+    /// the running total the campaign's worlds of this run are folded into (`fold`): what the
+    /// profile's coop-playerstats gained this run (each world's record is added to the file at its
+    /// end, #745)
     pub campaign: Tally,
-    /// the matches' running total: what the profile's dm-playerstats would gain, for #745
+    /// the matches' running total this run: what the profile's dm-playerstats gained
     pub matches: Tally,
     /// which of the two this world folds into
     mode: Mode,
@@ -633,9 +638,10 @@ pub fn begin(stats: &mut Stats, level: &str, mode: Mode) {
 /// A level's end (play.rs `end_play`, every way out of a map: the world's teardown FUN_000d6b30 and
 /// the player manager's 0x8cdf0): the last counts taken, the slot's stats taken out (cleared, as
 /// FUN_0008df10 clears them after the fold) and added into its mode's running total (FUN_0008dd20,
-/// S.vt+0x16c's step 4), and the profile's save asked (`profile_save`). With BF_STATS_LOG the record
-/// and the total are printed.
-pub fn fold(stats: &mut Stats, game: Option<&Game>, player: Option<&Player>, squad: Option<&Squad>) {
+/// S.vt+0x16c's step 4), then given back with the mode: the same `end_play` adds them to the profile's
+/// saved stats (#745, play_profile_stats.rs `after_game`: S.vt+0x16c's load, add and write). With
+/// BF_STATS_LOG the record and the total are printed.
+pub fn fold(stats: &mut Stats, game: Option<&Game>, player: Option<&Player>, squad: Option<&Squad>) -> (Mode, Tally) {
     match (game, player, squad) {
         (Some(game), Some(player), Some(squad)) => pass(stats, game, player, squad, 0.0),
         _ => {
@@ -652,24 +658,17 @@ pub fn fold(stats: &mut Stats, game: Option<&Game>, player: Option<&Player>, squ
         Mode::Match => stats.matches.fold(&slot),
         Mode::Test => {}
     }
-    profile_save(stats, mode);
     if let Some(game) = game.filter(|_| stats.log && mode != Mode::Test) {
         let total = if mode == Mode::Match { &stats.matches } else { &stats.campaign };
         stats.print(game, &format!("the running total, {}", mode.name()), total);
     }
+    (mode, slot)
 }
 
-/// The profile's save of the running totals (S.vt+0x16c, 0x7d6e0): the slot's profile
-/// (FUN_0008a460), none saved for no profile, a built-in one or one named DEFAULT (h_0a6de845) or
-/// INVERTED (h_15a3164e), "Profile stats will not be saved for Default or Inverted profiles."
-/// (h_ec01474d); else "Saving..." (h_07246856) for 1 s on the status line, the profile's
-/// coop-playerstats (campaign) or dm-playerstats (a match) loaded, the world's record added (`fold`
-/// has added it to the total) and the file written (FUN_0008dea0, FUN_0008dd20, FUN_0008de20).
-/// Reloaded has no profiles (#744) yet: nothing is written, the totals stay in memory. **#745 calls
-/// the store (play_saves.rs) here.**
-fn profile_save(stats: &Stats, mode: Mode) {
-    if stats.log && mode != Mode::Test {
-        println!("stats: not saved: no profile to save {} to yet (#745)", mode.name());
+impl Stats {
+    /// Whether BF_STATS_LOG is on (the profile's save logs under it too, #745).
+    pub fn logging(&self) -> bool {
+        self.log
     }
 }
 
