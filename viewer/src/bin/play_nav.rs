@@ -192,10 +192,20 @@ const OWN_POINTS: &[(&str, &[OwnWalkPoint])] = &[
 /// points stand 0.4-0.5 m over theirs (nav/route.md). Reloaded's own.
 const PATCH_OWN_OVER: f32 = 0.45;
 
+/// The +0x24 flags of Reloaded's own walk points (`own_points`): bit 14 (h_0bb771a2) alone, as
+/// FUN_00059b60 leaves a point (it sets 14 and clears 12, 13 and 15) and as the seven arenas' level
+/// files have them: h_09aeb0fa and h_1346678f false on every point, h_0bb771a2 true on all but
+/// mp2's, mp3's and mp4's direction points (16); with the constructor's 0xffff over them (+0x26)
+/// and no iD. Not bit 13 (h_09aeb0fa, `Router::own_hides`: 0.5 more stealth for whoever has the
+/// point for its own, FUN_00054ec0), nor bit 15 (h_1346678f, which RETURN_HOME's start compares
+/// with the home point's and MOVE_OUT's nearest point pick refuses: play_goals.rs `home`,
+/// play_routes.rs `move_out`). The first version gave them bits 13 to 15.
+const OWN_FLAGS: u32 = 0xffff_0000 | WorldPoint::BIT_14;
+
 /// Reloaded's own walk points for `map` (`OWN_POINTS`): each a plain world point (h_f95afb93) named
 /// `reloaded_<map>_<n>` (from 1), PATCH_OWN_OVER over its floor, valid, with no radius of its own,
-/// its flags as the data's points have them (bits 13-15, FUN_00059b60's bit 14 among them; no iD),
-/// and its links by name, one way as the level's are read (`patch_arena` adds the way back); and
+/// its flags as every point of the arenas' data has them (`OWN_FLAGS`), and its links by name, one
+/// way as the level's are read (`patch_arena` adds the way back); and
 /// its name. Each has `WorldPoint::NO_SKIP`, the bit the data's points get from a non-empty
 /// h_ed6a7490 (175 of the tutorial's): the walk's look-ahead skip (FUN_00026d80, nav.rs
 /// `Walker::step`) is never taken from or to one, so a walk keeps to the way they mark. Without it
@@ -205,7 +215,7 @@ const PATCH_OWN_OVER: f32 = 0.45;
 /// reloaded_mp2_4 across a crack in the collision at the ramp's foot (about (-20.0, 20.2), a hole
 /// some 0.5 m deep it can't step out of: "a step up 0.13 m into a wall"). Reloaded's own.
 fn own_points(map: &str) -> Vec<(String, WorldPoint)> {
-    let flags = 0xffff_0000 | WorldPoint::BIT_13 | WorldPoint::BIT_14 | WorldPoint::BIT_15;
+    let flags = OWN_FLAGS;
     let own = |k: usize| format!("reloaded_{map}_{k}");
     OWN_POINTS.iter().filter(|(m, _)| *m == map).flat_map(|(_, at)| at.iter().enumerate()).map(|(k, p)| {
         let ([x, floor, z], name) = (p.at, own(k + 1));
@@ -824,6 +834,27 @@ mod tests {
     fn slope(deg: f32) -> Vec3 {
         let r = deg.to_radians();
         Vec3::new(r.sin(), r.cos(), 0.0)
+    }
+
+    /// #850's review: Reloaded's own walk points carry the arenas' flags, bit 14 alone, so whoever
+    /// has one for its own point gets no stealth from it (h_09aeb0fa, `Router::own_hides`) and
+    /// RETURN_HOME and MOVE_OUT take it as a plain point (h_1346678f clear); valid, with the no-skip
+    /// bit, no radius, linked in a chain from h_19b2adb7, on mp2 only.
+    #[test]
+    fn reloaded_s_own_walk_points_have_the_arenas_flags() {
+        let own = own_points("mp2");
+        assert_eq!(own.len(), 4);
+        for (k, (name, p)) in own.iter().enumerate() {
+            assert_eq!(name, &format!("reloaded_mp2_{}", k + 1));
+            assert_eq!(p.flags, 0xffff_4000, "{name}: bit 14 alone, under the constructor's 0xffff");
+            assert_eq!(p.flags & (WorldPoint::BIT_13 | WorldPoint::BIT_15), 0, "{name}: no stealth bit, no bit 15");
+            assert_eq!(p.state, WorldPoint::VALID | WorldPoint::NO_SKIP);
+            assert_eq!(p.radius, -1.0);
+            assert_eq!(p.kind, WORLD_POINT);
+            let to = if k == 0 { 0x19B2_ADB7 } else { h(&format!("reloaded_mp2_{k}")) };
+            assert_eq!(p.links, vec![to], "{name}: linked to the point before it");
+        }
+        assert!(own_points("mp1").is_empty() && own_points("sdm_e34").is_empty());
     }
 
     /// #850: flagged ground under some 22 degrees stops a slide as it starts (its first move is

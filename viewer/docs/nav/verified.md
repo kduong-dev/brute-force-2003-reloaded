@@ -567,11 +567,13 @@
   one way down to two points and both ways to one at its height); a piece joined through another in
   the next round; a piece the data's one-way links only leave joined; the second step joining two
   pieces off the big component to each other, and two pieces with a way one way each joining it
-  through each other; a point added with `Graph::push` made and linked by name as the level's are;
+  through each other; a point added with `Graph::push` made and linked by name as the level's are
+  (a cover point with its record, as `new` keeps one);
   the points it can't join listed with their nearest refusal; no walk graph, no patch; a point with
   its own radius over 0.7 and its corner corridor blocked holds a walk for good (`held_for_good`);
   and in bf_play (`play_nav.rs`) the slide surfaces that take a walker down them (flat, 15 and 21
-  degrees hold; 23, 36 and 61 slide). On the merge with main b3b88157 (#745, #740 and #852; built
+  degrees hold; 23, 36 and 61 slide), and Reloaded's own walk points' flags (0xffff4000: bit 14
+  alone, no h_09aeb0fa and no h_1346678f, #850's review). On the merge with main b3b88157 (#745, #740 and #852; built
   with `CARGO_INCREMENTAL=0`, no warnings) the 291 library tests and the bf_play binary's 1684 pass.
   The prune and the patch on each arena: the tables in graph.md (`BF_ROUTE_LOG=2`), the same line
   for line before and after the merge but for the times (#852 turns the start points to face -z;
@@ -608,8 +610,9 @@
   that slope past reloaded_mp2_3, and one from h_0ddcebf2 across the crack.
   mp1's 4, 5 and 7 and mp3's 1, 5 and 6, which failed in the first version, now walk: their routes
   go round the data's links the prune leaves out (mp1's h_1de51485 - h_e08025c4 and mp3's
-  h_e2b7bb9f - h_ebfd554f, drops of 7 m and more on the way; mp1's 4 took the pads' link
-  h_f56744a9 - h_0b0d2921). Before the corner test mp2's walks all stood at start_point0 for good
+  h_e2b7bb9f - h_ebfd554f, drops of 7 m and more on the way; mp1's 4, in the first version, took
+  the pads' link h_f56744a9 - h_0b0d2921, which the prune leaves out both ways, a drop of 2.9 m and
+  a step of 6.3 m on the way: it now goes from h_e2074d36 to start_point4). Before the corner test mp2's walks all stood at start_point0 for good
   (its own radius 0.75, its corner corridor blocked); before the strong components mp2's 6 had no
   route (the data's one-way links); before the slide test mp7's 2 slid back down a 61-degree
   slide-flagged lip on the patch's 19.4 m link (`BF_SLIDE_LOG`) for the rest of the run. Before the
@@ -630,3 +633,17 @@
   Mutant stands at the corner h_fa005356 from 1.9 s (graph.md, "Not done": its goal plans its route
   again every frame). On mp6 the bots walk other routes than main's from the first frame (Brutus's
   first: 5 entries round by h_ec383ad5 where main's has 3; the prune leaves out 29 of mp6's links).
+  #850's review round (the own walk points' flags, bit 14 alone where the first version set bits 13
+  to 15; `Graph::push` keeping a cover point's record; comments and docs; built with
+  `CARGO_INCREMENTAL=0`, no warnings): the 291 library tests and the bf_play binary's 1685 pass (one
+  more: `reloaded_s_own_walk_points_have_the_arenas_flags`). mp2's seven walks from start_point0
+  and the six walks up to it (`BF_HELD_LOG=1`) give the same logs as before it, line for line but
+  for the clock, the move log's feet every frame among them: 7 of 7 down, 5 of 6 up, start_point5's
+  in the crack. The stealth: with `BF_ROUTE_LOG=2` the walk up from start_point3 takes
+  reloaded_mp2_4, 3, 2 and 1 for its own point on the way up (h_ee91855a, h_0af510f9, h_03f2206f,
+  h_18fb71d5), then the pad's h_19b2adb7, and none of its own point lines
+  has the h_09aeb0fa note (`Router::own_hides` false: no 0.5 more stealth on the ramp); on e01,
+  standing at h_191dff50, a world point with h_09aeb0fa, the line has it (`BF_MAP=e01
+  BF_TEST_GOTO=-66.16,-63.24,-66.16,-63.24 BF_ROUTE_LOG=2`, 30 frames). e34
+  (`BF_TEST_GOTO=-60,-70,-50,-60`, 90 frames) against main b3b88157's build: 0 frames differ, the
+  same log.

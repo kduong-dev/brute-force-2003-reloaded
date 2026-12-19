@@ -36,7 +36,9 @@
   To, the detour, the re-route), from where, the own point, the destination (a point, or a
   character at his point), the entries, the dropped first entry and the search's cost; each point
   reached, corner held, point skipped, catch-up, stuck, detour, put-at-the-point and blocker step;
-  `=2` also each one's own point's changes, the pace level's climbs, the pace near a route's points
+  `=2` also each one's own point's changes (and, when the new point has h_09aeb0fa, that it gives
+  0.5 more stealth, FUN_00054ec0: `Router::own_hides`, #850's review), the pace level's climbs, the
+  pace near a route's points
   setting the level down (near its end or at a corner, FUN_0004d840: Move To's) and, once a
   second, its walk's state (the entry, the target, the radius, the distance, the corner, the stuck
   time and best, the pace level and its timer). The follow's states, holds and cover points are

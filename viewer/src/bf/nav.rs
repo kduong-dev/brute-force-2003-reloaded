@@ -249,7 +249,8 @@ const OWN_RAY_SLACK: f32 = 0.1;
 /// its object-type mask 0x435a1018) lies between them.
 pub type Clear<'a> = &'a dyn Fn(Vec3, Vec3, f32) -> bool;
 
-/// One world point in the graph (`Level::points`' element of the same index).
+/// One world point in the graph (`Level::points`' element of the same index; a node
+/// `Graph::push` adds after the level's, #850's own walk points, has no element there).
 #[derive(Clone, Debug)]
 pub struct Node {
     pub name: u32,
@@ -423,8 +424,10 @@ impl Graph {
     }
 
     /// A point added to the graph after the level's (#850: Reloaded's own walk points on a
-    /// deathmatch arena, play_nav.rs `OWN_POINTS`), made as `new` makes the level's: its links by
-    /// name to the points the graph has. Its node.
+    /// deathmatch arena, play_nav.rs `OWN_POINTS`), made as `new` makes the level's (a cover or a
+    /// hide point keeps its record; the own walk points are plain world points, with none): its
+    /// links by name to the points the graph has. Its node, past the level's points: no
+    /// `Level::points` element has its index.
     pub fn push(&mut self, p: &WorldPoint) -> u32 {
         let i = self.nodes.len() as u32;
         let kind = kind_of(p.kind);
@@ -441,7 +444,7 @@ impl Graph {
             links,
             state: if kind.is_some() { p.state } else { 0 },
             cover: true,
-            cover_point: None,
+            cover_point: p.cover.filter(|_| matches!(kind, Some(kind::COVER | kind::HIDE))),
             dodged: false,
         });
         i
@@ -2504,15 +2507,24 @@ mod tests {
     }
 
     /// #850: a point pushed after the level's (Reloaded's own walk points) is a node like the
-    /// level's, found by its name, its links by name to the points the graph has.
+    /// level's, found by its name, its links by name to the points the graph has; a cover point
+    /// keeps its record as `new` keeps one, a world point has none (#850's review).
     #[test]
     fn a_point_pushed_is_a_node_like_the_levels() {
         let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2]), point(2, 4.0, 0.0, &[1])]);
         let i = g.push(&point(9, 8.0, 0.0, &[2, 77]));
         assert_eq!((i, g.find(9)), (2, Some(2)));
         assert_eq!(g.nodes[2].links, [1], "its link to 2; none to a point the graph hasn't");
-        assert!(g.valid(2) && g.nodes[2].kind == kind::WORLD);
+        assert!(g.valid(2) && g.nodes[2].kind == kind::WORLD && g.nodes[2].cover_point.is_none());
         assert_eq!(g.strong().1, [2, 1]);
+        let record = CoverPoint { orientation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], fov: 60.0, fov_distance: 300.0, flags: 0x33 };
+        let cover = WorldPoint { kind: 0x126F_47A3, cover: Some(record), ..point(10, 8.0, 4.0, &[9]) };
+        let j = g.push(&cover);
+        assert_eq!((j, g.nodes[3].kind, g.nodes[3].links.as_slice()), (3, kind::COVER, [2].as_slice()));
+        assert_eq!(g.nodes[3].cover_point, Some(record), "kept as `new` keeps a cover point's");
+        let mut level = vec![point(1, 0.0, 0.0, &[2]), point(2, 4.0, 0.0, &[1]), point(9, 8.0, 0.0, &[2, 77])];
+        level.push(cover);
+        assert_eq!(Graph::new(&level).nodes[3].cover_point, g.nodes[3].cover_point, "the same as `new` makes it");
     }
 
     /// #850: the prune leaves out the links the test refuses, one way at a time as the data stores

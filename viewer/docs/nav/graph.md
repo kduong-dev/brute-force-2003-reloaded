@@ -61,14 +61,19 @@ no patch line on them, and their frames are the same as before (verified.md).
   prune), in a table by map, on the arenas only. They are placed from the level's floor grid
   (`Arena::floor_at` every 0.5 m), not taken from the game's data: plain world points
   (h_f95afb93) with no radius, 0.45 m over their floors (PATCH_OWN_OVER, where the data's stand),
-  named `reloaded_<map>_<n>`, each with its links both ways (to a level point by name, or to the
-  map's own point before it), Reloaded's own like the points. The prune tests their links like
+  their flags as every point of the arenas' data has them (`OWN_FLAGS`: h_0bb771a2, bit 14, alone,
+  as FUN_00059b60 leaves a point; the first version also set h_09aeb0fa, bit 13, which gave whoever
+  had one for its own point 0.5 more stealth, FUN_00054ec0, and h_1346678f, bit 15, which
+  RETURN_HOME's start and MOVE_OUT's nearest point read), named `reloaded_<map>_<n>`, each with
+  its links both ways (to a level point by name, or to the map's own point before it), Reloaded's
+  own like the points. The prune tests their links like
   the data's, with the body's walk too (below), and the patch links the pieces off the big
   component to them as to the level's points. Each has the no-skip bit (`WorldPoint::NO_SKIP`, the
   one the data's points get from a non-empty h_ed6a7490): the walk's look-ahead skip (FUN_00026d80)
   is never taken from or to one, so a walk keeps to the way they mark. BF_ROUTE_LOG lists them with
   their links ("Reloaded's own walk points") and names them in its lines.
-  - **mp2's ramp**, four of them down its middle, in a chain from h_19b2adb7 (-18.9, 43.2, 0.9):
+  - **mp2's ramp**, four of them down its middle, in a chain from h_19b2adb7 (-18.9, 43.2, 0.9),
+    the plateau pad's direction point (below):
     reloaded_mp2_1 (-18.1, 43.0, 4.0), reloaded_mp2_2 (-17.9, 42.4, 9.0), reloaded_mp2_3
     (-18.1, 39.0, 13.5), reloaded_mp2_4 (-18.6, 36.2, 18.0). mp2's plateau (y 42-43, with
     start_point0, 4, 10 and 13) meets the rest of the map only by a narrow ramp: a tongue of the
@@ -78,9 +83,14 @@ no patch line on them, and their frames are the same as before (verified.md).
     west side (no floor at x -19.1 to -20.1, z 14.3 to 16.3) and a slope of 50-58 degrees west of
     it down to the basin (the floor grid). The data has no point on it or in line with it: the
     nearest at its foot, h_07656217 (-19.8, 35.8, 20.7), is 21.2 m from the nearest at its top,
-    h_19b2adb7. The data joins the plateau to the rest only by links the prune leaves out: two
-    between pads' warp destinations (h_0bbccc9b - h_10b59d21, 79.3 m; h_19b2adb7 - h_fdd63814,
-    59.5 m), which don't warp a deathmatch character yet
+    h_19b2adb7, which is no plain point: it is the plateau pad's direction point (h_0cec69df), where
+    the warp from the pad at h_fdd63814 lands (warp-trigger h_f88035c8's `world-point`, fired by
+    plate-detector h_1219602a through h_0a1f5ca3), and it stands in the plateau pad's own plate,
+    plate-detector h_09103190 (a box of 3 x 4 x 3 m turned 23 degrees, x -20.7 to -16.7 and
+    z -0.9 to 3.0 over the plateau's floor, whose warp h_e886a1bc goes to h_fdd63814); the chain
+    walks over it ("Not done"). The data joins the plateau to the rest only by links the prune
+    leaves out: two between pads' warp destinations (h_0bbccc9b - h_10b59d21, 79.3 m;
+    h_19b2adb7 - h_fdd63814, 59.5 m), which don't warp a deathmatch character yet
     ([subject-relays.md](../triggers/subject-relays.md)), and a chain through a rock
     (h_02a2562b - h_0ba566bd, the object h_ec8afbd8). Without the four points 11 of mp2's 15 start
     points had no route to the plateau's (the first version, which kept the data's links, had all 15
@@ -197,8 +207,9 @@ no patch line on them, and their frames are the same as before (verified.md).
   50 and 42, through routers). With them shut, six of mp8's start points stayed off. mp1-mp7 have no
   doors.
 
-What it does (`BF_DEATHMATCH=1 BF_MAP=<map> BF_ROUTE_LOG=2 BF_CAPTURE_FRAMES=1`; the pieces are the
-both-ways count, the big one the strong one):
+What it does (`BF_DEATHMATCH=1 BF_MAP=<map> BF_ROUTE_LOG=2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1
+BF_MUTE=1 BF_BACKGROUND=1`: without BF_CAPTURE the run never ends; the pieces are the both-ways
+count, the big one the strong one):
 
 The prune (the data's links one way each, between the points that take part, and its pieces; the
 eight one-way links of mp2's own walk points, which it passes, aren't counted):
@@ -263,8 +274,8 @@ own points and the patch are bf_play's).
 * **mp7's four start points on its raised floors** can't join the big component (12 of its 16 are
   in it): the ground doesn't let a character walk between the raised floors and the rest of the
   map, only the teleporter pads do, and the pads don't warp a deathmatch character yet
-  ([subject-relays.md](../triggers/subject-relays.md); the pads in deathmatch are to be their own
-  ticket). The second step joins each to the floor round it, so each is in a piece of its floor's
+  ([subject-relays.md](../triggers/subject-relays.md); the pads in deathmatch are #858). The
+  second step joins each to the floor round it, so each is in a piece of its floor's
   points; the nearest link into the big component the first step tried, and why it refused it:
   - start_point1 (-38.1, 36.6, 52.0), the west floor's north end, in a piece of 6: to start_point7
     (-24.1, 29.8, 46.9), 16.4 m, a slide surface of 62 degrees on the way at (-33.9, 50.4);
@@ -282,6 +293,25 @@ own points and the patch are bf_play's).
   the ground: an arena whose data leaves out a way on foot needs its own entry in `OWN_POINTS`. mp2
   is the only one that needed one (every other arena's start points join, but mp7's above, whose
   floors have no way on foot to join).
+* **Routes over the pads** (#858's). Every arena direction point (h_0cec69df, where a pad's warp
+  lands) stands in its pad's plate-detector box or within 0.12 m of it (mp6's h_0bbccc9b 0.01 m and
+  h_10b59d21 0.12 m out of theirs), so a body on one is in the plate (play_triggers.rs `inside`
+  grows the box by the body's radius). The patch adds 21 links to or from them (mp2 4, mp3 7, mp6
+  3, mp7 6, mp8 1; mp1 none), mp2's own chain hangs off one (h_19b2adb7, above), and the data's
+  links to them that the prune keeps take routes over them too: mp1's h_0b0d2921, in plate
+  h_10119572, keeps its links to start_point4, h_e2074d36 and h_eb007da0 (its 63.4 m link to its
+  pair h_f56744a9, a way only the warp makes, is left out both ways). The pads don't warp a
+  deathmatch character yet ([subject-relays.md](../triggers/subject-relays.md)), so a walk crosses
+  them as plain ground; once they do (#858), a route over a pad will warp its walker mid-route to
+  the pair's point, and its walk will have to be planned again from there. mp2's chain isn't
+  anchored on a plain point instead: the plate's box covers the plateau's floor at the ramp's top
+  (x -20.7 to -16.7, z -0.9 to 3.0), the nearest plain point there, h_e68b1dce (-16.2, 42.7, -3.7),
+  lies beyond it from the ramp (the straight walk to it from reloaded_mp2_1 crosses the box), and
+  a way round it on foot keeps to the plateau's edges: on the east, 1.0-1.4 m of floor between the
+  box and a drop of 2.2-4.7 m (z 0.3 to 2.8), where a body 0.8 m across has 0.1-0.3 m to spare on
+  either side; on the west, past cells where `floor_at` finds nothing (x -20.1 to -19.6 at z 3.3,
+  x -20.6 at z -1.2 to -0.2). A chain round it would take more own points on one of those edges,
+  not a cheap change (the floor grid every 0.5 m, and the box as play_triggers.rs tests it).
 * **The route hook's falls**, not the graph's: BF_TEST_ROUTE drives the controlled character, which
   has no drop stop (play.rs gives `ledge_ahead`'s stop only to a character the AI steers), and the
   walk's look-ahead skip (FUN_00026d80) looks for walls only, so a skip can cut a corner over an
