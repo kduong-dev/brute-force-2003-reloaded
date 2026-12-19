@@ -16,7 +16,10 @@ may have written the ticket's data and code leads there too (`leads.md`).
 Where your output goes: the spec and shot lists into the ticket's folder,
 `todo/<ticket>-<slug>/spec.md` and `shotlist.md` (`todo/` is git-ignored, so they're never
 committed); frames, sheets and scripts into your scratchpad. Never write anywhere else in the
-repo.
+repo. Keep scratch small, as CLAUDE.md says ("Keep scratch small"): delete a run's frames once
+you've measured them, keeping the sheets, crops, logs and the frames your report cites. Check
+for 30 GB free on C: before a long run or a setup copy; if there's less, free your own files or
+stop and tell the lead.
 
 ## Before a ticket: the spec
 
