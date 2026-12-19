@@ -1,0 +1,77 @@
+# CI (#766): every push to main and every pull request builds Reloaded on windows-latest with
+# stable MSVC and runs the tests that need no game data. The release workflow (release.yml) builds
+# its own way and has no cache shared with this one. No game data is in the repository, so nothing
+# here reads the game's files; build.rs leaves the exe without its icon, as a clone has no
+# decompiled/.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # package.ps1 and the project's docs give the commands for viewer/ (cargo reads the
+        # repository's .cargo/config.toml from there: the MSVC target's static C runtime).
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The stable MSVC toolchain the release workflow builds the zip with (viewer/docs/release.md).
+      # After `rustup default`, the host triple is x86_64-pc-windows-msvc, so cargo builds for it
+      # without --target. With --target, build scripts compile for the host with no rustflags and a
+      # warning in viewer/build.rs would pass.
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc -vV
+
+      # Pinned to the commit v2 points to (v2.9.3), not a moving tag: this job runs on main.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: viewer
+
+      # No RUSTFLAGS variable: it would replace .cargo/config.toml's +crt-static (cargo takes the
+      # variable or the config, never both). The flags ride on --config instead: the static C
+      # runtime's flag plus -D warnings, so a warning fails the build as AGENTS.md asks. The build and
+      # the tests pass the same --config, so the tests don't compile the crates again, and build
+      # scripts get the flags too (a warning in viewer/build.rs fails as well).
+      - name: Build (no warnings)
+        run: >-
+          cargo build --bins --locked
+          --config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D", "warnings"]'
+
+      # Report-only at first (#766): the lints show in the log (no problem matcher is registered, so
+      # they aren't annotations), and the step's failure doesn't fail the job until the code is
+      # cleaned up. No -D warnings here: it would turn the library's first lint into an error and
+      # clippy would stop before checking bf_play. Clippy checks the dependencies in check mode, which
+      # the build doesn't share anyway; .cargo/config.toml's +crt-static still applies.
+      - name: Clippy (report only)
+        continue-on-error: true
+        run: >-
+          cargo clippy --bins --locked
+          -- -W clippy::all
+
+      # One command for both test targets: GitHub's pwsh wrapper ends with exit $LASTEXITCODE, so
+      # with two commands only the second's exit code would count and a failing library test could
+      # pass hidden. The same --config as the build, so the crates aren't compiled again.
+      - name: Tests (no game data)
+        run: >-
+          cargo test --locked --lib --bin bf_play
+          --config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D", "warnings"]'
