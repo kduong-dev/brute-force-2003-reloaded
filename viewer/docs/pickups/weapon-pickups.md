@@ -93,6 +93,11 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   over by the prompt's hold kept the pickup armed all through the session. **Reloaded's own**, as
   the get-out by E is. Verified on [play/vehicles.md](../play/vehicles.md#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826)
   (a gun by the hummer's door: swapped with no press before the fix, not after).
+  **(#835)** The E that accepted a squad command's Move To, held on, swapped a gun lying in front
+  0.3 s after the OS's key repeat put it back down: the use key now counts E's hold only when a
+  press of the key began it (play_usables.rs `UseKey`), so the gun is taken at the next press.
+  [squad/squad-command-menu.md](../squad/squad-command-menu.md) "On foot (#835)" has the rule and
+  how it was checked.
 * **The use** (FUN_00121670, then the use update FUN_00120290):
   * the slot it goes to by the type's pickup mode (`limit-weapon` h_fb08d4c6, FUN_00121ac0):
     Flint and Hawk (1) the first slot that takes the class; Brutus (2) a cannon to slot 2, a

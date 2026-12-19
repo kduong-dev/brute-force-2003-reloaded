@@ -31,7 +31,9 @@
 //!    and m14_d's. The ring (blue) sits on the button.
 //!  - **The hold**: X held HOLD (0.3 s, the player controller's +0x50, 0x132f0c) on a console,
 //!    once for each press (armed by the press, disarmed by the release and by the use). A tap of
-//!    0.2 s does nothing (take03). The wall panels keep their 0.5 s (`PANEL_HOLD`).
+//!    0.2 s does nothing (take03). The wall panels keep their 0.5 s (`PANEL_HOLD`). On the keyboard
+//!    the press is E's own (#835, `UseKey`): an E the Move To cursor let go while it was still down,
+//!    held on, comes back at the OS's key repeat, and that hold is no press until E is let go.
 //!  - **The use** (FUN_000a9710 -> the object's vtable +0x140, 0x1581f0: for a reticule-action 1 it
 //!    calls +0x138 at once, no animation, no wait): a panel (0x163060) sends its own signal and data
 //!    to the triggers listening to it, a console (FUN_00158140: FUN_00157fe0 plays the type's use sound and
@@ -103,6 +105,7 @@
 use super::*;
 use super::grenade::{Grenade, GrenadeKits};
 use super::weapon_pickups::{HEIGHT, HOLD, KEEP, REACH};
+use bevy::input::keyboard::KeyboardInput;
 use bf_viewer::bf::level::{Button, Level};
 use bf_viewer::bf::weapon::WeaponModel;
 
@@ -556,6 +559,51 @@ impl Usables {
         }
         best
     }
+}
+
+/// The keyboard's use key (#262): E, the game's X (play.rs `read_input` reads it held, as the use's hold).
+/// Reloaded's own: the game has no keyboard.
+pub(super) const USE_KEY: KeyCode = KeyCode::KeyE;
+
+/// The use key held (`USE_KEY`, E) for play.rs `read_input` (#835): down, and its hold begun by a press of the
+/// key itself, not by the OS's key repeat (`repeat_hold`). Squad Command's Move To cursor takes its E and lets it
+/// go while it is still down (play_squad_menu.rs `read_buttons`), and bevy 0.16 takes the OS's next repeat of a
+/// key let go so for a press (play_vehicles.rs `repeated`), so the E that accepted an order, held on, came back
+/// down about half a second later and the use's press edge (`Usables::button`, play_weapon_pickups.rs
+/// `Guns::button`) armed a hold the player never pressed for: a console, a hummer's ride or a placed turret taken
+/// 0.3 s on, or a gun lying in front swapped. A hold the repeat began is no use key until E is let go, and a press
+/// after that is one. The player controller arms X only while it reads up (0x1332a0 at 0x134b4e), and an E kept
+/// down since the cursor's accept never went up; the get-out reads E's press by the same rule (play_vehicles.rs
+/// `GetOut::key`, #826's review). A lost window focus lets go of every key the same way (bevy_winit releases
+/// them, and one still down comes back at the OS's repeat), so an E held across an alt-tab is no use key either
+/// until let go. A hook's press straight into `ButtonInput` (BF_TEST_KEYS) has no event and counts as a press;
+/// BF_TEST_USE is read apart (play.rs). Read once a frame, at the top of `read_input`, before it returns
+/// anywhere: its reader takes the frame's events, and a frame left unread would hand them to the next.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct UseKey<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    /// the frame's key events, for their `repeat` (play_vehicles.rs `repeated`)
+    events: EventReader<'w, 's, KeyboardInput>,
+    /// E is down by the OS's key repeat alone: from the frame a repeat pressed it until it is let go (`repeat_hold`)
+    by_repeat: Local<'s, bool>,
+}
+
+impl UseKey<'_, '_> {
+    /// Whether the use key is held this frame by a press of its own (see `UseKey`).
+    pub(super) fn held(&mut self) -> bool {
+        let repeat = super::vehicles::repeated(self.events.read(), USE_KEY);
+        let down = self.keys.pressed(USE_KEY);
+        *self.by_repeat = repeat_hold(*self.by_repeat, down, self.keys.just_pressed(USE_KEY), repeat);
+        down && !*self.by_repeat
+    }
+}
+
+/// Whether a key's hold is the OS's key repeat's (`UseKey`, #835), from last frame's answer (`was`), whether the key is
+/// down this frame (`down`), went down this frame (`pressed`: `ButtonInput::just_pressed`) and was pressed by a repeat
+/// alone in its frame's events (`repeat`: play_vehicles.rs `repeated`). Let go, it is no longer; gone down by a repeat
+/// alone, it is; gone down by a press of its own or a hook's, it isn't; held on, it stays what it was.
+fn repeat_hold(was: bool, down: bool, pressed: bool, repeat: bool) -> bool {
+    down && if pressed { repeat } else { was }
 }
 
 /// The use tracker's frame for the panels and consoles, then the hold: the target (and with it the
@@ -1018,5 +1066,78 @@ mod tests {
         v.button(false, false);
         v.button(true, false);
         assert!(v.armed);
+    }
+
+    /// E's hold is the use key only when a press of the key began it (#835, `UseKey`). The Move To cursor takes the E that
+    /// accepts an order and lets it go while it is still down (play_squad_menu.rs `read_buttons`), and bevy's keyboard system
+    /// takes the OS's next repeat for a press: held on, that E arms no use however long it is held, and let go and pressed
+    /// again it does. Held from a press of its own its repeats change nothing; an E held across a lost focus (bevy_winit
+    /// releases it, the OS repeats it) is the cursor's case; a hook's press straight into `ButtonInput` (BF_TEST_KEYS, no
+    /// event) holds it.
+    #[test]
+    fn the_move_to_cursors_e_held_on_starts_no_use() {
+        use bevy::input::{keyboard::Key, ButtonState};
+        #[derive(Resource, Default)]
+        struct Out(Vec<bool>);
+        // (the frame's stand-ins: the cursor up, taking E and letting it go as `read_buttons` does; a hook pressing it)
+        #[derive(Resource, Default)]
+        struct Stage {
+            cursor: bool,
+            hook: bool,
+        }
+        let mut app = App::new();
+        app.add_plugins(bevy::input::InputPlugin).init_resource::<Out>().init_resource::<Stage>()
+            .add_systems(PreUpdate, (|mut keys: ResMut<ButtonInput<KeyCode>>, s: Res<Stage>| if s.cursor {
+                keys.clear_just_pressed(USE_KEY);
+                keys.release(USE_KEY);
+            }).after(bevy::input::InputSystem))
+            .add_systems(Update, ((|mut keys: ResMut<ButtonInput<KeyCode>>, s: Res<Stage>| if s.hook {
+                keys.press(USE_KEY);
+            }), |mut key: UseKey, mut out: ResMut<Out>| out.0.push(key.held())).chain());
+        // (a frame: its stand-ins, E's event if any, then the use key's answer fed to the hold's arming as play.rs and
+        // `activate` feed it)
+        let frame = |app: &mut App, u: &mut Usables, event: Option<(ButtonState, bool)>, stage: Stage| -> bool {
+            *app.world_mut().resource_mut::<Stage>() = stage;
+            if let Some((state, repeat)) = event {
+                app.world_mut().send_event(KeyboardInput { key_code: USE_KEY, logical_key: Key::Character("e".into()), state, text: None,
+                                                           repeat, window: Entity::PLACEHOLDER });
+            }
+            app.update();
+            let held = *app.world().resource::<Out>().0.last().expect("a frame");
+            u.button(held, false);
+            held
+        };
+        let (press, repeat, release) = (Some((ButtonState::Pressed, false)), Some((ButtonState::Pressed, true)), Some((ButtonState::Released, false)));
+        let mut u = Usables::default();
+        assert!(frame(&mut app, &mut u, press, Stage::default()) && u.armed, "a press holds it and arms the use's hold");
+        assert!(frame(&mut app, &mut u, repeat, Stage::default()) && u.armed, "held: its repeats change nothing");
+        assert!(!frame(&mut app, &mut u, release, Stage::default()) && !u.armed);
+        assert!(!frame(&mut app, &mut u, press, Stage { cursor: true, ..default() }), "the cursor's accept: its E");
+        // (the cursor has closed; E is still down: the OS's delay, then its repeats, two a frame at 15 fps)
+        assert!(!frame(&mut app, &mut u, None, Stage::default()));
+        assert!(!frame(&mut app, &mut u, repeat, Stage::default()), "the repeat after the cursor let E go holds no use");
+        assert!(app.world().resource::<ButtonInput<KeyCode>>().just_pressed(USE_KEY), "(bevy took that repeat for a press: the trap)");
+        for _ in 0..30 {
+            assert!(!frame(&mut app, &mut u, repeat, Stage::default()) && !u.armed, "held on: no use's hold, however long");
+        }
+        assert!(!frame(&mut app, &mut u, release, Stage::default()));
+        assert!(frame(&mut app, &mut u, press, Stage::default()) && u.armed, "let go and pressed again: a use's hold");
+        // (a lost focus: bevy_winit lets E go; back, the OS repeats it)
+        assert!(!frame(&mut app, &mut u, release, Stage::default()));
+        assert!(!frame(&mut app, &mut u, repeat, Stage::default()), "an E held across a lost focus");
+        assert!(!frame(&mut app, &mut u, release, Stage::default()));
+        assert!(frame(&mut app, &mut u, None, Stage { hook: true, ..default() }), "a hook's press: no event, no repeat");
+    }
+
+    /// The hold's rule (`repeat_hold`, #835): a press of its own, a hook's included, isn't the repeat's; a repeat's
+    /// press is, until the key is let go; held on, a hold stays what it began as.
+    #[test]
+    fn a_hold_the_repeat_began_is_the_repeats_until_let_go() {
+        assert!(!repeat_hold(false, true, true, false), "a press of its own");
+        assert!(repeat_hold(false, true, true, true), "a repeat's press");
+        assert!(repeat_hold(true, true, false, true) && repeat_hold(true, true, false, false), "held on: the repeat's");
+        assert!(!repeat_hold(false, true, false, true), "held on from a press: its repeats are nothing");
+        assert!(!repeat_hold(true, false, false, false), "let go");
+        assert!(!repeat_hold(true, true, true, false), "let go and pressed again in one frame");
     }
 }

@@ -321,7 +321,7 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   `up`, `down`, `left`, `right` (the settings screen's: the menu has no row they change since #760),
   `look:<px>` (the mouse moved that many pixels down: use it without
   `BF_TEST_GOTO`, which sets the view itself; `BF_SCRIPT=off` skips e34's opening cutscene) and
-  `key:<name>` (any key). `esc`, `a`, `b`, the arrows and `key:` go in as keyboard events, so the
+  `key:<name>` (any key). `esc`, `a`, `b`, the arrows, `key:` and `repeat:` go in as keyboard events, so the
   tutorial's gate and the mouse's release see them as a key's; `start` and `back` are the pad's, which
   has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: in a test session
   two presses within 2 s leave the map for the menu; in a campaign mission or a match it does
@@ -338,6 +338,14 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   sliders: 0.25 s, then 0.025 s less each step, the front end's timer); a key the hook still holds when
   the map ends (an accepted RESTART or QUIT) is let go then (`end`). On the settings screen
   `a`, `b`, `esc`, the arrows, `start` (A) and `back` (B) are its presses, as the front end's.
+  **Since #835**: `repeat:<name>@<s>:<held s>` holds a key as a keyboard holds it: its press, then the OS's
+  key repeat, a press event marked `repeat` every 1/30 s from 0.5 s after the press (`REPEAT_DELAY`,
+  `REPEAT_EVERY`: Windows' default keyboard delay and rate) until its release, which `key:` never sends
+  (`key:e@4:2` is E down 2 s with no repeat). Bevy takes a repeat for a press of a key something let go
+  while it was still down, the Move To cursor's E and Escape among them, so this is how a test shows what
+  a held key does after the cursor ([../squad/squad-command-menu.md](../squad/squad-command-menu.md),
+  "On foot (#835)"). `BF_PAUSE_LOG` says where a key's repeats begin ("KeyE held on: the OS's key repeat
+  from here").
   **The mouse (#760)**: `mouse:<x>,<y>` moves the cursor to that point of the 640 x 480 screen (the
   menu's units: the panel is at (184, 138), its row k's box 184-456 across and 173 + 25 k to 193 + 25 k
   down, the legends A Accept 218-328 and B Back 332-442 across, both 313-333 down), a move as a real

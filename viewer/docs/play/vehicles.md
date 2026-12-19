@@ -5312,4 +5312,7 @@ descent, and only S (the pad's left trigger) braked the hummer.
   leaves by E, which nothing on screen says. The pause menu doesn't open in a `--test` session (`may_open`), so a hook's Space
   there reaches the game as a plain press. On foot, the Move To cursor's E let go while still down comes back at the OS's repeat
   as the use key held (play.rs `read_input` reads `pressed`), so the E that accepted an order, held on, can start a use's hold
-  half a second later: as on main before #826, not changed here (the get-out alone reads the repeat flag).
+  half a second later: as on main before #826, not changed here (the get-out alone reads the repeat flag). **Fixed by #835**: the
+  use key reads the repeat flag too (play_usables.rs `UseKey`), so a hold the repeat began uses nothing until E is let go
+  ([../squad/squad-command-menu.md](../squad/squad-command-menu.md), "On foot (#835)"); BF_TEST_PAUSE's `repeat:` makes the OS's
+  key repeat in a run now.

@@ -153,6 +153,21 @@
     own. The cursor's E, taken and let go while still down, comes back at the OS's key repeat as a
     press in bevy's `ButtonInput`; the get-out reads the key events' repeat flag and takes it for
     none (`GetOut::key`). [play/vehicles.md](../play/vehicles.md#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826)
+    **On foot (#835)**: the same repeat, about half a second after the accept, put E back down for the
+    use key (play.rs `read_input` reads E held), so the E that accepted an order, held on, armed the
+    use's hold, and 0.3 s later a console was used, a hummer boarded, a placed turret taken or a gun
+    lying in front swapped, with no press of the player's (one press doing two things). The use key now
+    counts E's hold only when a press of the key began it (play_usables.rs `UseKey`, which reads the
+    key events' repeat flag as `GetOut::key` does, play_vehicles.rs `repeated`): a hold the repeat
+    began is no use key until E is let go, and the next press is one. That is the player controller's
+    rule too, X armed only while it reads up (0x1332a0 at 0x134b4e), and the E kept down since the
+    accept never went up. An E held across an alt-tab is the same case (bevy lets every key go at a
+    lost focus and the OS repeats the one still down) and uses nothing either until let go; a
+    hook's press straight into `ButtonInput` (`BF_TEST_KEYS`) has no event and still counts. **The
+    pad** has no such case: on foot it uses nothing (the use is E's; the pad's X is the hints' VB 6
+    and a vehicle's get-out), and bevy presses a pad button again only when the pad reports a new
+    value, so the A the cursor let go stays up until it is let go and pressed again. Reloaded's own,
+    as E is.
 
   Test hooks: `BF_TEST_COMMAND="<s>:<what>[:<hold s>];..."` presses at each time, on the hooks'
   clock (the sim time plus the time the menu's pause held it): `<what>` a member (brutus /
@@ -296,3 +311,37 @@
     of Hawk's key opens it (`t=2.20 squad menu: sel 00001 open true`), the dim, the ring of orders, their
     names and the legend draw as with the HUD on (without the radar and the bars behind them), BACK at
     6.13 s closes it; `BF_NO_HUD=1` in main's build and this one: 0 of 105 frames differ.
+  * **E held on after the accept, on foot (#835)** (`BF_TEST_PAUSE`'s `repeat:` sends E's key events
+    as the OS does, a press and from half a second on its repeats; [play/pause-menu.md](../play/pause-menu.md)):
+    sdm_e10 with the hummer moved beside Tex (`BF_MAP=sdm_e10 BF_START=10
+    BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-26.8 BF_TEST_COMMAND="2.0:flint:0.4;2.8:move"
+    BF_TEST_PAUSE="repeat:e@4.0:2.0;key:e@7.0:0.6" BF_SQUAD_MENU_LOG=1 BF_VEHICLE_LOG=1
+    BF_PAUSE_LOG=1 --test`, 150 frames): the hook's E accepts the Move To (`t=4.00 squad menu:
+    accept on (28.4, 16.0, 48.0): Move To`, the cursor's rows gone from frame 60) and its repeats
+    begin at 4.53 s. With main's use key (the hook alone on main's sources) Tex got into the hummer
+    0.3 s after the first repeat ("gets into fv_hummer_0 ... by the use button" at 3.87 s on the
+    sim's clock, the view moving from frame 71, aboard with "[X] to get out." at 74), and the fresh
+    press at 7.07 s got him out again. With `UseKey`
+    nothing is used while E is held (frames 60-108 on foot under "Hold [X] to drive the hummer.")
+    and the fresh press boards (6.40 s on the sim's clock, the camera moving from frame 109). With a
+    gun lying in front instead of the hummer (`BF_TEST_GUN="L-Shot-50,1.5,0" BF_WEAPON_LOG=1` for
+    the hummer's move): main's use key started the swap with no press (`tex starts the pickup` at
+    3.80 s), `UseKey` at the fresh press (6.33 s). In both the two builds' frames first differ at
+    frame 71. Against main (`bf_play_af5e5bea`), with presses only (no repeat): the hummer got into
+    and out of by `BF_TEST_KEYS="1.0,e,2.0;5.0,e,1.5;8.0,e,0.6;10.0,e"` and by the same presses as
+    `BF_TEST_PAUSE` key events, the cursor's E accept beside it (`key:e@4.0:2.0;key:e@7.0:0.6`), #826's
+    e05 turret recipe ([play/vehicles.md](../play/vehicles.md)), the gun swap (`--test
+    BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1 BF_TEST_GUN="L-Shot-50,3.0,0.0" BF_TEST_SWAP=5`) and take08's
+    Move To above. The last two: 0 of 110 and 0 of 135 frames differ. The first four differ from the
+    baseline exe by a pixel or two in 7 to 24 frames and by none from main's sources built in the
+    same build folder (the baseline is built with `incremental = false`, a worktree's build isn't), and
+    their logs are the same. Unit tests (`cargo test --bin bf_play`):
+    `the_move_to_cursors_e_held_on_starts_no_use` (bevy's input plugin with a stand-in for the
+    cursor's let-go: the repeat after it is a `just_pressed` E and arms no use, the fresh press after
+    a let-go does, so does a hook's press), `a_hold_the_repeat_began_is_the_repeats_until_let_go`,
+    `the_hooks_repeat_is_the_oss`. Not driven: a real keyboard's repeat (the hook stands in for the
+    OS) and a console used on foot (the hummer's boarding is the same `Usables` hold). **Found, not
+    fixed by #835**: the cursor's Escape, held on after a cancel, opens the pause menu at its first
+    repeat (`BF_TEST_PAUSE="repeat:esc@4.0:2.0"` with the Move To above: cancelled at 4.00 s, the
+    pause menu open at 4.53), and an E pressed while the menu is open and held as the cursor comes
+    up accepts the Move To at a repeat (`repeat:e@2.5:3.0`: the accept at 3.27 s).

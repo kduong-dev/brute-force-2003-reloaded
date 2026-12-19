@@ -1429,10 +1429,11 @@ impl GetOut<'_, '_> {
 /// marked a repeat and none that isn't. Bevy 0.16's `keyboard_input_system` presses a key at every event of it, the flag unread, so
 /// a key let go in `ButtonInput` while it is still down comes back as a press (`just_pressed`) at the OS's next repeat, about half
 /// a second on: the Move To cursor lets its E go so (play_squad_menu.rs `read_buttons`), and the E that accepted an order, held on,
-/// got the player out of the hummer. A frame with no event of it, a test hook's press straight into `ButtonInput`
-/// (play_testtools.rs `press_keys`), is no repeat; BF_TEST_PAUSE's `key:` events are fresh presses. Every event is read, so none is
-/// left to the next frame.
-fn repeated<'a>(events: impl Iterator<Item = &'a KeyboardInput>, key: KeyCode) -> bool {
+/// got the player out of the hummer. The use key's hold reads it too (play_usables.rs `UseKey`, #835: the same E held on started a
+/// use on foot). A frame with no event of it, a test hook's press straight into `ButtonInput`
+/// (play_testtools.rs `press_keys`), is no repeat; BF_TEST_PAUSE's `key:` events are fresh presses, and its `repeat:` sends the
+/// OS's repeats too (#835). Every event is read, so none is left to the next frame.
+pub(super) fn repeated<'a>(events: impl Iterator<Item = &'a KeyboardInput>, key: KeyCode) -> bool {
     let (mut fresh, mut repeat) = (false, false);
     for e in events.filter(|e| e.key_code == key && e.state == ButtonState::Pressed) {
         if e.repeat {
