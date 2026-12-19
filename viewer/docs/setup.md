@@ -27,7 +27,9 @@ same pages later, to copy the files into another folder ("OPTIONS' Game Folder",
    or by hand, or continue without the movies and the title's DEMOS.
 5. **Copying:** one bar, the step, the time left; Cancel asks first ("Cancel the copy?"), and Copy again
    goes on from where it stopped.
-6. **Ready to play:** what was copied, what is missing and how to add it later; Play starts the game.
+6. **Ready to play:** what was copied, what is missing and how to add it later, and a tick box, ticked:
+   **Check for new releases when Reloaded starts** (it asks GitHub once each start, sending only
+   Reloaded's version; OPTIONS, GAME FILES changes it later). Play starts the game.
 
 A start that doesn't find the files in the folder the setup noted (a drive unplugged, the folder moved or
 deleted) names that folder on the first page, with **Look again** beside Next. To put the files in another
@@ -156,8 +158,9 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    isn't the game's until the copy is whole, and a movie or launcher part is made under a temporary name,
    so nothing half made is ever read. The page then says what was kept, with Back and **Copy again**
    (which goes on from where it stopped: import.md "Importing again"). A copy that fails says why in the
-   import's words, with Back, Copy again and, when the files are in and only a conversion failed, **Play
-   without them**.
+   import's words, with Back and Copy again. When the files are in and only their conversion was cancelled
+   or stopped on an error, the page offers **Play without them** too, which goes on to the last page
+   (below: what that leaves out, and the tick box) rather than straight into the game (#770's review).
 6. **Ready to play** (`done_page`): "The game's files are in:" and the folder; the copy's summary
    ("Copied 106 files (0.58 GB) in 9.7 s, 59 MB/s; 67 were there already."), the movies' and the
    launcher's; what is missing and how to add it later ("To add them later, install ffmpeg (...), then
@@ -165,6 +168,30 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    where the folder is noted. **Play**: the boot runs again in the same run (play_menu.rs `finish_boot`,
    as after #763's import), the page saying "Starting the game..." with its buttons off until the boot
    has read the files, then the title comes in. (OPTIONS' Game Folder's last page: below.)
+
+   **The tick box** (#770, the product owner's change of 2026-12-19; `UPDATES`, `Setup::updates`): under
+   the page's lines, **Check for new releases when Reloaded starts**, then "Reloaded asks GitHub once each
+   start, and sends it only Reloaded's version. You can change this later in OPTIONS, GAME FILES." It is
+   a button of the page with its box before its words (play_setup_look.rs `button`: a 14-unit square in the
+   field's dark with the selected word's edge, U+2714 HEAVY CHECK MARK in it from Windows' Segoe UI
+   Symbol, `TICK_FONT`, whose letters the setup's other fonts don't have, at 14 units, `TICK_SIZE`: about
+   71% by 75% of the box, with some of its dark round the tick; an "x" where that file isn't there), so the
+   focus, the keys, the pad and the mouse reach it as any button (Tab or the arrows to it, then Enter,
+   Space, A or a click ticks or clears it; the focus starts on Play, so Enter still plays). It is ticked
+   as the settings' `game_files.check_updates` is when the setup opens: on, the setting's default, unless
+   the player's settings say off. **Play keeps it** in that setting (`keep_updates`; the settings file
+   writes it in a player's run, [settings.md](settings.md)), and its buttons are off with the rest while
+   the boot runs.
+   **Nothing is asked while the setup is up**: the check for a newer release waits until the boot has
+   read the game's files and no setup is up (play_update.rs `ready`, [menu.md](menu.md) "A newer
+   release"), then follows the setting, so a cleared box asks nothing. "Play without them" on the copy
+   page (the files in, their conversion cancelled or stopped) comes to this page too, so every first-run
+   setup that ends in the game passes the box (#770's review: it went straight into the game, the setting
+   left at its default). The page then says what was copied, "The conversion was cancelled: what was
+   converted so far is kept, and the game goes on without the rest." (or "stopped on an error (said on
+   the console)"), and "To convert the rest later, drop your disc image on bf_play.exe: Reloaded copies
+   nothing it has already, and converts what is missing." OPTIONS' Game Folder's last page has no tick box:
+   the setting is on the tab it was opened from.
 
 **`BF_DATA_DIR` naming a folder without the files** has no setup: the run reads only that folder, so the
 page is the trouble's words ("Brute Force Reloaded can't find the game's files", game-files.md) with
@@ -235,7 +262,9 @@ holds above the legends). A on the row (or a click on its value) opens the setup
 * The last page: "The new folder is ready", the folder, the copy's summary, that Reloaded reads the files
   from there from now on and that the old folder is left as it was (named, "delete it when you like, to
   free its space": safe, as the new folder can't be in it, above), and **Back to OPTIONS** (START too),
-  back on the GAME FILES tab with the new folder.
+  back on the GAME FILES tab with the new folder. No tick box (#770): Check for Updates is on that tab.
+  The copy page's **Use it without them** (the files in, their conversion cancelled or stopped) leads here
+  too, the page then saying what that leaves out as the first-run setup's does (#770's review).
 * Over the paused game (SETTINGS, play_pause_settings.rs) the row shows the folder, but A plays the error
   sound, and the description says "Change the folder from the main menu's OPTIONS." (a copy under a
   running map is left out).
@@ -243,8 +272,8 @@ holds above the legends). A on the row (or a click on its value) opens the setup
   hooks), the developers' copy (`Brute Force\data` under the working folder or the crate), none found: the
   value is "-", the description says why, and A plays the error sound.
 * The strip has room for five tabs' words (from x 80 to 530, 20 apart): four show today, CONTROLS and
-  LANGUAGE having no rows. Before they get some, Game Folder moves to another tab or the words shrink
-  (play_settings_menu.rs `the_tab_strip_fits`).
+  LANGUAGE having no rows. Before they get some, GAME FILES' rows (Game Folder, and #770's Check for
+  Updates) move to another tab or the words shrink (play_settings_menu.rs `the_tab_strip_fits`).
 
 ## Where the choice is kept
 
@@ -334,7 +363,8 @@ already (an image named first: the game starts with them, #763's review).
   `pad:left`, `pad:right`; `click:<button>` and `hover:<button>` (the button's `Interaction` set as the
   cursor sets it: a click Pressed, then let go of, Hovered, at the next frame's start), the buttons `quit`,
   `back`, `next`, `play`, `browse-image`, `browse-folder`, `browse`, `default`, `install`, `look-again`,
-  `cancel`, `again`, and the copy's question's `stop` (Cancel the copy) and `keep` (Keep copying); a
+  `cancel`, `again`, the last page's tick box `updates` (#770), and the copy's question's `stop` (Cancel
+  the copy) and `keep` (Keep copying); a
   click on a button the page hasn't ends the run with 1; `shot:<name>` (the window saved into
   `BF_IMPORT_SHOTS`' folder as `NN-<name>.png`, 4 frames on); `drop:<path>`; `quit` (once every shot is
   saved). `<step>@<n>` waits for the setup's frame n, and `<step>@<moment>` for a page (`welcome`, `disc`,
@@ -385,6 +415,74 @@ screen came out black at its 10th frame now and then, and this setup's "can't re
 its 10th and 14th frames once on a busy machine (drawn at its 16th), so shots and steps wait for the 20th.
 
 ## How it was checked
+
+### #770's tick box (the product owner's change)
+
+#770's branch with main's 6b5d9d7 merged (#825, #755), against that merge's own exe (the delta), every run
+with `BF_MUTE=1 BF_BACKGROUND=1`, the exe copied into a scratch folder, scratch `APPDATA` and
+`LOCALAPPDATA`, `BF_GAME_DIR` a scratch folder, `BF_SETTINGS` a scratch file with `BF_SETTINGS_LOG=1`,
+`BF_UPDATE_CHECK=1` (so the test run may ask GitHub at all) and the PAL image dropped (`drop:`, read only):
+`BF_TEST_SETUP='drop:<image>;click:next@checked;click:next@surveyed;click:next@no-ffmpeg;shot:done@done;
+...;click:play'`, then `BF_MENU_SHOT` for the title after it.
+
+* **Ticked by default** (no settings file): the last page with the box ticked under the copy's lines, the
+  note under it, Play in focus. The log: "update check: waits until the first-run setup is done: nothing
+  is asked while it is up" as the setup came up, the six pages, "setup: play on page done", "... ticked: the
+  settings' game_files.check_updates = true", the title, and only then "update check: asking
+  https://api.github.com/...".
+* **Cleared** (`click:updates`, then Play): the empty box, in focus; "settings: game_files.check_updates
+  true -> false", the scratch file written with `[game_files]` `check_updates = false`, then "update check:
+  off (OPTIONS' Check for Updates): nothing is asked", and no request.
+* **Ticked from a file that said off** (`check_updates = false` in it): the page opened with the box
+  empty (the log's "off" at the start, nothing asked during the setup), `click:updates` ticked it, Play
+  wrote `false -> true` (the file then holding the default's comment line, as it writes every default),
+  and after the boot "asking", then "no release out yet (0 releases listed, after 0.14 s)".
+* **OPTIONS' Game Folder** (the files in `game` beside the exe, `BF_MENU_PRESS` to GAME FILES as #801's
+  below, `BF_TEST_PICK` an empty scratch folder, `click:browse;click:next@surveyed;click:next@no-ffmpeg;
+  shot:done@done;quit`): "The new folder is ready" with no tick box and no GitHub line. That run's check
+  had asked after its boot, before the menu was driven to OPTIONS (the files were there: no setup).
+* `BF_MISSING_SHOT` (the first page): the same picture as the merge's exe, to the pixel; its log "waits
+  until the first-run setup is done", where the merge's said "none in this run" with the setup up.
+* Front end captures against the merge's exe (`BF_MENU_PRESS` set with no key in the run,
+  `BF_MENU_FRAMES=40`, with and without `BF_UPDATE_FAKE=v0.2.0`) and a map (`BF_MAP=sdm_e34`, 45
+  frames): 0 frames differ; the fake's frames also the same as #770's first round's.
+* **Play without them** (#770's review: it started the game from the copy page, past the box, the
+  setting left on). `BF_FFMPEG` imageio-ffmpeg's 7.1, so the copy converts, and
+  `...;click:next@found;click:cancel@movies;click:stop@movies;shot:cancelled@stopped;click:play@stopped;
+  shot:done@done;click:updates@done;shot:cleared@done;click:play@done`: the files in (173 in 6.2 s), the
+  movies' conversion cancelled under way, "The copy was cancelled" with Back, Copy again and Play without
+  them in focus. Play without them led to "Ready to play": the folder, "Copied 173 files (1.17 GB) in
+  6.2 s, ...", "The conversion was cancelled: what was converted so far is kept, and the game goes on
+  without the rest." in amber, "To convert the rest later, drop your disc image on bf_play.exe: ...", and
+  the box, ticked, Play in focus. Cleared, Play wrote `check_updates = false` (`true -> false` in the log)
+  and the check said "off": nothing asked. The title after it was on black with START alone: the menu's
+  movie and the launcher weren't converted.
+* The usual last page (a whole copy without ffmpeg, as "Ticked by default" above), against that run's:
+  only the folder's name and the copy's time differ, the lines that follow `done_page`'s change the same.
+* **The heavier tick** (the product owner's, before the release: U+2713 at 12 read thin, about a 1-unit
+  stroke, and a grey line at 640 x 480). The PAL image named on the command line with the game's files in
+  a scratch folder already, so the copy copies nothing and the last page reads the same in every run
+  (`click:next@checked;click:next@surveyed;click:next@no-ffmpeg;click:next;shot:done@done;
+  click:updates@done;shot:cleared@done;quit@done`), with d4650836's exe and this one, at 1280 x 720 and
+  at 640 x 480 (`BF_WINDOW_SIZE`). At 15 units, about 80% of the box, the tick's point and its long arm's
+  tip ran into the box's edge, and the two read as one shape (the product owner, from the zooms), so it
+  is 14. Only the box's pixels differ from d4650836's, ticked (92 pixels in x 261 to 276, y 393 to 410
+  at 1280 x 720; 50 in x 67 to 78, y 261 to 273 at 640 x 480); cleared, 0 differ. The tick's pixels at
+  least half its colour span 15 x 16 of the 21-pixel box at 1280 x 720 (71% x 76%; U+2713's 12 x 13,
+  57% x 62%) and 10 x 11 of the 14-pixel box at 640 x 480 (71% x 79%; U+2713's 7 x 9). Between the tick
+  and the edge, untouched dark: at 1280 x 720, 2 pixels at the left and 1 at the right and the top, and
+  the point's pixel in the bottom row at 46% of the tick's colour; at 640 x 480, 1 pixel at either side,
+  and the long arm's tip and the point in the top and bottom rows at 54% and 30%. Its long arm is about
+  3 pixels across at 1280 x 720 and 2 at 640 x 480, as the label's strokes are (U+2713's about 1.6 and
+  1.1).
+* `cargo build --bins`: no warnings. `cargo test`: the library's 264 (2 ignored) and bf_play's 1620 (1
+  ignored) pass. New: `the_tick_box` (the first-run last page's box as `updates`, the note, Play still the
+  focus and START's, `keep_updates` both ways, the box off while the boot runs, none on Game Folder's last
+  page), `play_without_them_reaches_the_tick_box` (a copy cancelled as it converted, Play without them in
+  focus and pressed on the page drawn: the last page, its box and its lines; the box cleared and kept by
+  Play, which starts the game; Game Folder's Use it without them to its last page, with no box),
+  play_update.rs `it_waits_for_the_game_files` (and the review's `the_reply_is_bounded`, [menu.md](menu.md)
+  "A newer release").
 
 ### #825 (the follow-ups)
 

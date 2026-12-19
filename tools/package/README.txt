@@ -42,9 +42,10 @@ Quick start
    a folder of your own), ffmpeg for the movies (the page can install it with
    winget, or go on without it), and the copy: the files it needs out of the
    image, once (1.17 GB, under a minute), then the disc's movies if ffmpeg is
-   there (a few minutes). Then Play. Keep the image until the movies are
-   converted (see "The movies"): after that Reloaded never reads it again,
-   and you can delete it.
+   there (a few minutes). The last page has a tick box, "Check for new
+   releases when Reloaded starts" (see "New releases"). Then Play. Keep the
+   image until the movies are converted (see "The movies"): after that
+   Reloaded never reads it again, and you can delete it.
 
 To put the game's files in another folder later: the main menu's OPTIONS,
 the GAME FILES tab, Game Folder. It copies them there from your disc again,
@@ -145,6 +146,21 @@ Where Reloaded keeps things
 
 To remove Reloaded, delete its folder; delete %APPDATA%\BruteForceReloaded and
 %LOCALAPPDATA%\BruteForceReloaded too if you don't want its settings and saves.
+
+
+New releases
+------------
+
+The setup's last page has a tick box, "Check for new releases when Reloaded
+starts", ticked at first. While it is ticked, Reloaded asks GitHub once
+each time it starts, once it has the game's files (never while the setup is
+up), whether a newer release is out, and if one is, the title screen says
+so under its version. The request carries Reloaded's version and nothing
+about you (GitHub sees your IP address, as with any web page), and nothing
+is downloaded: get the new release yourself from
+https://github.com/kduong-dev/brute-force-2003-reloaded/releases
+To turn the check off or on later: the main menu's OPTIONS, the GAME FILES
+tab, Check for Updates.
 
 
 Reporting a bug
