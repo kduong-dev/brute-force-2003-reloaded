@@ -10,9 +10,10 @@
 //!    toolbar entry, another tool). What it picks (`pick`): what the tools placed (`Placements`:
 //!    objects, scenery, NPCs, the turrets of #538 and #614; a root marked `PlacedId`, an NPC by its
 //!    body) and the level's own objects (level_scene.rs `LevelObject` roots), by the drawn faces the
-//!    pointer's ray meets first (bevy_picking's `MeshRayCast`, not the collision), short of the
-//!    terrain (`terrain_hit`). A stand under a turret, placed or the level's, picks its turret (`key_of`,
-//!    `Things::pair`, #623). Only with a pointer
+//!    pointer's ray meets first (play_editor_ray.rs `MeshRays`, Reloaded's own in place of
+//!    bevy_picking's `MeshRayCast`, #839; not the collision), short of the terrain (`terrain_hit`). A
+//!    stand under a turret, placed or the level's, picks its turret (`key_of`, `Things::pair`, #623).
+//!    Only with a pointer
 //!    (the cursor in the window, BF_TEST_POINTER, BF_EDITOR_DRAG): with none (BF_BACKGROUND) nothing
 //!    is outlined at the crosshair.
 //!  - **Moving** (`edit`, `dragged`): a drag (the left button held on it, past DRAG_START px) moves it
@@ -168,7 +169,6 @@ use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseScroll;
-use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::render::primitives::Aabb;
 use bf_viewer::bf::character::H_LIQUID_OBJECT;
 use bf_viewer::bf::hash::h;
@@ -188,6 +188,11 @@ use super::testtools::{crosshair, ground_point, Catalogue, FreeCam, Hook, Kind, 
 /// point, its lamps and its effects (`follow::Follow`).
 #[path = "play_editor_follow.rs"]
 mod follow;
+
+/// What the pointer's ray meets of what's drawn (#839): Reloaded's own ray at the meshes, in place of
+/// bevy_picking's `MeshRayCast` (`ray::MeshRays`).
+#[path = "play_editor_ray.rs"]
+mod ray;
 
 /// The selection's key (the tool registry's, play_editor.rs `TOOLS`): V, the selection tool's in the
 /// common paint and layout programs (the demo's choice). Edit mode's only: in play it is the skill's.
@@ -836,7 +841,7 @@ struct Things<'w, 's> {
 /// What finds the thing under the pointer.
 #[derive(SystemParam)]
 struct Picking<'w, 's> {
-    rays: MeshRayCast<'w, 's>,
+    rays: ray::MeshRays<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
     marks: Query<'w, 's, (Option<&'static PlacedId>, Option<&'static LevelObject>, Option<&'static StandUnder>)>,
 }
@@ -2023,7 +2028,7 @@ impl Cx<'_> {
 #[allow(clippy::too_many_arguments)]
 fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Player>, game: Res<GameData>, mut status: ResMut<UsePanel>,
           mut seam: ResMut<ToolLists>, time: Res<Time>, (catalogue, pieces): (Res<Catalogue>, Res<super::testscenery::Lists>), input: Inputs,
-          mut things: Things, mut picking: Picking, mut gizmos: Gizmos) {
+          mut things: Things, picking: Picking, mut gizmos: Gizmos) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let sel = &mut *sel;
     let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorEdit(..) | Hook::EditorDrag { .. } | Hook::EditorWheel(_))).cloned().collect();
@@ -2080,7 +2085,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     let (origin, dir) = crosshair(&player, &tools);
     // what's under the pointer, with the tool open or none, while nothing's dragged
     let active = matches!(tools.panel, Panel::None | Panel::Select);
-    sel.hover = if active && sel.drag.is_none() && tools.pointer.is_some() { pick(origin, dir, &things, &mut picking) } else { None };
+    sel.hover = if active && sel.drag.is_none() && tools.pointer.is_some() { pick(origin, dir, &things, &picking) } else { None };
     let shift = input.keys.pressed(KeyCode::ShiftLeft) || input.keys.pressed(KeyCode::ShiftRight);
     let mut cx = Cx { player: &player, game: &game.0, catalogue: &catalogue, pieces: &pieces, status: &mut status, tools: &mut tools, origin, dir, log };
     // the mouse: a click selects (and opens the tool) or lets go; held on a thing past DRAG_START px it
@@ -2324,16 +2329,15 @@ fn buttons(sel: &Selection, light: Option<LightUse>) -> Vec<ToolButton> {
 }
 
 /// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
-/// root's drawn mesh (`owner`; `MeshRayCast`, the shown ones), or a living placed NPC's body (play.rs
-/// `ray_body`: its skinned mesh's bounds are its bind pose's); none past the terrain (`terrain_hit`).
-fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &mut Picking) -> Option<Key> {
+/// root's drawn mesh (`owner`; `ray::MeshRays`, the shown ones, met from the front, #839), or a living
+/// placed NPC's body (play.rs `ray_body`: its skinned mesh's bounds are its bind pose's); none past the
+/// terrain (`terrain_hit`). None at all for a `dir` that can't be made unit.
+fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &Picking) -> Option<Key> {
     let far = terrain_hit(origin, dir) + 0.05;
-    let d3 = Dir3::new(dir).ok()?;
+    let unit = Dir3::new(dir).ok()?;
     let (parents, marks) = (&picking.parents, &picking.marks);
-    let filter = |e: Entity| owner(e, parents, marks).is_some();
-    let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Visible).with_filter(&filter);
-    let mesh = picking.rays.cast_ray(Ray3d::new(origin, d3), &settings).first()
-        .filter(|(_, hit)| hit.distance <= far).and_then(|(e, hit)| owner(*e, parents, marks).map(|k| (k, hit.distance)));
+    let mesh = picking.rays.nearest(origin, *unit, far, |e| owner(e, parents, marks).is_some())
+        .and_then(|(e, t)| owner(e, parents, marks).map(|k| (k, t)));
     let npc = things.placements.list.iter().filter_map(|p| {
         let m = &things.squad.0[things.npc(p.id)?];
         (!m.dead).then(|| ray_body(origin, dir, m, far)).flatten().map(|t| (Key::Placed(p.id), t))
