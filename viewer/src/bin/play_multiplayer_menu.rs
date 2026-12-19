@@ -99,9 +99,10 @@
 //!    a woken quadrant on the team 0x7cc60 gives: the first colour nobody has, the squad deathmatch team
 //!    with fewer players; "Can't join a full team." past four others, FUN_000f2960, which four quadrants
 //!    never reach), Select Character (deathmatch: all 20 game-options characters in the game's order,
-//!    Tex, Flint, Brutus, Hawk and the other sixteen, then Reloaded's twelve classes
-//!    (`character_class::CLASSES`: Edward Kingman ... Private Cogburn), the four squad slots values
-//!    0-3, the other sixteen their game-options place 4-19 and the classes 20-31; their padlocks are
+//!    Tex, Flint, Brutus, Hawk and the other sixteen, then Reloaded's own fifteen
+//!    (own_types.rs `DEATHMATCH`: the twelve classes, Edward Kingman ... Private Cogburn, then the
+//!    Feral Meancast, the Lesser Priest and the Seer Slave, #832), the four squad slots values 0-3,
+//!    the other sixteen their game-options place 4-19 and Reloaded's 20-34; their padlocks are
 //!    #740's, not drawn; squad deathmatch: the team's squad's four, a member a teammate on the ready
 //!    line
 //!    has refused, "This character has been taken.", FUN_0007fa90, its portrait drawn disabled,
@@ -149,7 +150,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bf_viewer::bf::character::{GameCharacter, GameTeamColor, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
-use bf_viewer::bf::character_class::CLASSES;
+use bf_viewer::bf::own_types::DEATHMATCH;
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem, MenuStyle};
 
@@ -884,15 +885,17 @@ pub const SQUAD_PICTURE: Vec2 = Vec2::new(128.0, 128.0);
 /// The four squad characters, in play.rs's CHARACTERS order (Brutus, Flint, Hawk and Tex): the index
 /// is the squad slot the player controls (`Rules::character`). The join page's deathmatch list is
 /// the game-options characters in the game's order (`character_entries`: Tex, Flint, Brutus, Hawk
-/// first, then the other sixteen, then Reloaded's twelve classes), the four slots' choices keeping
-/// these slots, the other sixteen their game-options place and the classes `CLASS_CHOICE_FIRST` on
+/// first, then the other sixteen, then Reloaded's own fifteen), the four slots' choices keeping
+/// these slots, the other sixteen their game-options place and Reloaded's `CLASS_CHOICE_FIRST` on
 /// (`deathmatch_character`, `Teams::member`); the fallback without the data names the four so.
 pub const CHARACTERS: [&str; 4] = ["Brutus", "Flint", "Hawk", "Tex"];
-/// The first deathmatch choice of Reloaded's own classes: the 20 game-options characters take the
-/// four squad slots' values 0..3 and the other sixteen their game-options place 4..19, and
-/// `character_class::CLASSES` follow in its order from this value (Edward Kingman 20, Subversive 21
-/// ... Private Cogburn 31). `deathmatch_character` resolves a choice from here on to the class's
-/// own type key (`Class::type_key`).
+/// The first deathmatch choice of Reloaded's own deathmatch characters: the 20 game-options
+/// characters take the four squad slots' values 0..3 and the other sixteen their game-options place
+/// 4..19, and own_types.rs `DEATHMATCH` follows in its order from this value (the twelve classes,
+/// Edward Kingman 20, Subversive 21 ... Private Cogburn 31, then the Feral Meancast 32, the Lesser
+/// Priest 33 and the Seer Slave 34, #832).
+/// `deathmatch_character` resolves a choice from here on to that character's own type key in
+/// "reloaded/dm" (`DmCharacter::type_key`).
 pub const CLASS_CHOICE_FIRST: usize = 20;
 
 /// SELECT SQUAD's rows: Team 1 and Team 2 (its record's two buttons), the player's team first.
@@ -902,7 +905,7 @@ const TEAM_ROWS: usize = 2;
 /// and the squad each team plays as (a place in the menu's squad list, play_menu.rs
 /// `Assets2::squads`); the player's team (squad deathmatch: 0 or 1; deathmatch: a team colour) and
 /// the character they play as (a deathmatch choice: `Entry::value`, 3 Tex the default, 0..3 the
-/// squad slots, 4..19 the game-options characters' places and 20..31 Reloaded's classes from
+/// squad slots, 4..19 the game-options characters' places and 20..34 Reloaded's own from
 /// `CLASS_CHOICE_FIRST`; a place in their squad in squad deathmatch), which the match starts with
 /// (play_menu.rs `Menu::rules`); and
 /// the join page's (#786, #787) four quadrants (`Seat`), the device the menus came
@@ -1251,7 +1254,7 @@ pub struct Seat {
     /// the squad deathmatch team: 0 or 1
     pub team: usize,
     /// the character: a deathmatch choice (`Entry::value`: the four squad slots 0..3, the other
-    /// sixteen their game-options place 4..19 and Reloaded's twelve classes 20..31 from
+    /// sixteen their game-options place 4..19 and Reloaded's own fifteen 20..34 from
     /// `CLASS_CHOICE_FIRST`; `deathmatch_character`), a place in the team's squad in squad
     /// deathmatch; None for a fresh slot's none (+0x10 = 0), which Select Character opens on the first
     /// it can have (`open_character`)
@@ -1428,19 +1431,20 @@ fn squad_slot_of(archetype: u32) -> Option<usize> {
 /// The character a deathmatch choice (`Teams::member`, `Seat::member`) plays as: its `archetype` in
 /// game-options' `<character>` list (`Game::option_characters`), the type the match loads from
 /// mp_common and plays (play.rs `load_match_squads`, `seat_deathmatch_type`), or from
-/// `CLASS_CHOICE_FIRST` on a Reloaded class's own type key (`Class::type_key`, play.rs
-/// `load_match_squads` loading its base and making the classes). The four squad slots 0..3 are the
-/// `mp_<name>` archetype of `CHARACTERS[slot]`; a choice from 4 on below `CLASS_CHOICE_FIRST` is
+/// `CLASS_CHOICE_FIRST` on the type key of one of Reloaded's own deathmatch characters in
+/// "reloaded/dm" (`DmCharacter::type_key`: a class's own, a tuned one's; play.rs
+/// `load_match_squads` loading its base and making Reloaded's types). The four squad slots 0..3 are
+/// the `mp_<name>` archetype of `CHARACTERS[slot]`; a choice from 4 on below `CLASS_CHOICE_FIRST` is
 /// that place in game-options' list; a choice from `CLASS_CHOICE_FIRST` on is that place in
-/// `character_class::CLASSES`. None when the data has no such character (a map without the
-/// game-options character keeps the slot's campaign type; a class is static, whatever the list).
+/// own_types.rs `DEATHMATCH`. None when the data has no such character (a map without the
+/// game-options character keeps the slot's campaign type; Reloaded's are static, whatever the list).
 pub fn deathmatch_character(member: usize, characters: &[GameCharacter]) -> Option<u32> {
     if let Some(&want) = SLOT_TYPES.get(member) {
         characters.iter().find(|c| c.archetype == want).map(|c| c.archetype)
     } else if member < CLASS_CHOICE_FIRST {
         characters.get(member).map(|c| c.archetype)
     } else {
-        CLASSES.get(member - CLASS_CHOICE_FIRST).map(|c| c.type_key())
+        DEATHMATCH.get(member - CLASS_CHOICE_FIRST).map(|d| d.type_key())
     }
 }
 
@@ -1449,11 +1453,13 @@ pub fn deathmatch_character(member: usize, characters: &[GameCharacter]) -> Opti
 /// Brutus, Hawk, then the other sixteen), each with its name, its portrait (h_1b561f3f) and the
 /// choice its seat keeps (`Entry::value`): the four squad characters keep their `CHARACTERS` slot
 /// (0..3: Brutus, Flint, Hawk, Tex) and every other character its place in game-options' list (4
-/// on, the type the match plays: `deathmatch_character`); then Reloaded's twelve classes
-/// (`character_class::CLASSES`, its order) from `CLASS_CHOICE_FIRST` on (20..31), each its name, its
-/// select picture and its own type key (`Class::type_key`: play.rs `load_match_squads`). Where the
-/// data has no game-options character, Reloaded's four in its own order (the squad slots' `mp_*`
-/// types) and then the same twelve classes. Squad deathmatch
+/// on, the type the match plays: `deathmatch_character`); then Reloaded's own fifteen
+/// (own_types.rs `DEATHMATCH`, its order: the twelve classes, then the Feral Meancast, the Lesser
+/// Priest and the Seer Slave, #832) from `CLASS_CHOICE_FIRST` on (20..34), each its name, its select
+/// picture (the three tuned ones' the cut roster's `feral_meancast.tga`, `lesserpriest.tga` and
+/// `slave.tga`) and its own type key (`DmCharacter::type_key`: play.rs
+/// `load_match_squads`). Where the data has no game-options character, Reloaded's four in its own
+/// order (the squad slots' `mp_*` types) and then the same fifteen. Squad deathmatch
 /// (FUN_000f2010): team `team`'s squad's four in the squad's order, each its place in the squad,
 /// with the portrait of the game-options character of its name, else its row's own
 /// (`SquadRow::portraits`, `Teams::portrait`: a Reloaded squad's member's select picture, #795).
@@ -1484,12 +1490,12 @@ fn character_entries(squad: bool, characters: &[GameCharacter], teams: &Teams, t
     if ours.is_empty() {
         ours = CHARACTERS.iter().enumerate().map(|(k, n)| Entry { word: n.to_string(), picture: None, value: k }).collect();
     }
-    // (Reloaded's twelve classes after the game-options characters, or after Reloaded's four
+    // (Reloaded's own fifteen after the game-options characters, or after Reloaded's four
     // without them: each its own name, its select picture and the choice from `CLASS_CHOICE_FIRST`
     // on that `deathmatch_character` resolves to its type's key)
-    ours.extend(CLASSES.iter().enumerate().map(|(k, c)| Entry {
-        word: c.name.to_string(),
-        picture: Some(c.picture).filter(|&p| p != 0),
+    ours.extend(DEATHMATCH.iter().enumerate().map(|(k, d)| Entry {
+        word: d.name().to_string(),
+        picture: Some(d.picture()).filter(|&p| p != 0),
         value: CLASS_CHOICE_FIRST + k,
     }));
     ours
@@ -2127,6 +2133,7 @@ pub fn players_box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::bf::character_class::CLASSES;
 
     /// An item of a CAMPAIGN TYPE-like menu.
     fn item(name: u32, style: u32, kind: ItemKind, anims: &[u32]) -> MenuItem {
@@ -2520,10 +2527,13 @@ mod tests {
 
     /// The character spinner: deathmatch's all 20 game-options characters in the game's order (Tex,
     /// Flint, Brutus, Hawk, then the other sixteen from Confed Marine to Hunter Lord), then Reloaded's
-    /// twelve classes (`character_class::CLASSES`, Edward Kingman to Private Cogburn), the four with
-    /// their squad slots in `CHARACTERS`, the other sixteen their game-options places 4..19 and the
-    /// classes `CLASS_CHOICE_FIRST + k` 20..31, each with its name, portrait and type
-    /// (`deathmatch_character`); Reloaded's four in its own order without the data; squad
+    /// own fifteen (`DEATHMATCH`: the twelve classes, Edward Kingman to Private Cogburn, then the
+    /// Feral Meancast, the Lesser Priest and the Seer Slave, #832), the four with their squad slots in
+    /// `CHARACTERS`, the other sixteen their game-options places 4..19 and Reloaded's
+    /// `CLASS_CHOICE_FIRST + k` 20..34, each with its name, portrait and type (`deathmatch_character`:
+    /// the Feral Meancast's `mp_feral_meancast` with the cut roster's feral_meancast.tga, the two
+    /// Seers' `mp_lesser_priest` and `mp_seer_slave` with lesserpriest.tga and slave.tga); Reloaded's
+    /// four in its own order without the data; squad
     /// deathmatch's the joined team's squad's four in the squad's order,
     /// each its place, with the portrait of the game-options character of its name, else its squad
     /// row's own (#795), the list's team's own whichever team the player has joined.
@@ -2538,18 +2548,23 @@ mod tests {
                           "Feral Colonist", "Feral Shaman", "Feral Outcast", "Outcast Shaman", "Seer Follower", "Seer Priest",
                           "Shadoon", "Fire Hound", "Shrike Hound", "Shrike Soldier", "Shrike Heavy", "Hunter Lord"];
         let class_words = ["Edward Kingman", "Subversive", "Red Hand", "Terrorist", "Supermutant", "Molotov Mutant", "Ugly Mutant",
-                           "Filthy Mutant", "Confed Marine", "Sgt. Gonzales", "Corporal Stout", "Private Cogburn"];
+                           "Filthy Mutant", "Confed Marine", "Sgt. Gonzales", "Corporal Stout", "Private Cogburn", "Feral Meancast", "Lesser Priest",
+                           "Seer Slave"];
         assert_eq!(&words[..20], game_words);
         assert_eq!(&words[20..], class_words);
-        assert_eq!(dm.len(), CLASS_CHOICE_FIRST + CLASSES.len());
+        assert_eq!(dm.len(), CLASS_CHOICE_FIRST + DEATHMATCH.len());
+        assert_eq!(dm.len(), 35);
         let mut values: Vec<usize> = vec![3, 1, 0, 2];
         values.extend(4..20);
-        values.extend(CLASS_CHOICE_FIRST..CLASS_CHOICE_FIRST + CLASSES.len());
+        values.extend(CLASS_CHOICE_FIRST..CLASS_CHOICE_FIRST + DEATHMATCH.len());
         assert_eq!(dm.iter().map(|e| e.value).collect::<Vec<_>>(), values);
         assert_eq!(dm.iter().take(4).map(|e| CHARACTERS[e.value]).collect::<Vec<_>>(), ["Tex", "Flint", "Brutus", "Hawk"]);
         assert_eq!(dm[0].picture, Some(0x0F35_D3D4));
         assert_eq!(dm[4].picture, Some(0x0A6B_0F31));
-        assert_eq!(dm[20..].iter().map(|e| e.picture).collect::<Vec<_>>(), CLASSES.iter().map(|c| Some(c.picture)).collect::<Vec<_>>());
+        assert_eq!(dm[20..32].iter().map(|e| e.picture).collect::<Vec<_>>(), CLASSES.iter().map(|c| Some(c.picture)).collect::<Vec<_>>());
+        assert_eq!((dm[32].picture, dm[32].value), (Some(0x10B1_E538), 32), "the Feral Meancast's feral_meancast.tga");
+        assert_eq!((dm[33].picture, dm[33].value), (Some(0xE155_5C19), 33), "the Lesser Priest's lesserpriest.tga");
+        assert_eq!((dm[34].picture, dm[34].value), (Some(0xE848_500E), 34), "the Seer Slave's slave.tga");
         let slots = [h("mp_tex"), h("mp_flint"), h("mp_brutus"), h("mp_hawk")];
         for (k, c) in characters.iter().enumerate() {
             let want = if k < 4 { slots[k] } else { c.archetype };
@@ -2560,16 +2575,20 @@ mod tests {
             assert_eq!(deathmatch_character(CLASS_CHOICE_FIRST + k, &[]), Some(c.type_key()), "{} without the data", c.name);
         }
         assert_eq!(CLASSES[0].type_key(), h("mp_edward_kingman"));
+        assert_eq!(deathmatch_character(32, &characters), Some(h("mp_feral_meancast")), "the Feral Meancast's own type");
+        assert_eq!(deathmatch_character(32, &[]), Some(h("mp_feral_meancast")), "the Feral Meancast without the data");
+        assert_eq!((deathmatch_character(33, &characters), deathmatch_character(34, &[])), (Some(h("mp_lesser_priest")), Some(h("mp_seer_slave"))),
+                   "the two Seers' own types");
         assert_eq!(deathmatch_character(4, &characters), Some(0x048B_8580), "Confed Marine's dm type");
         assert_eq!(deathmatch_character(7, &characters), Some(0x1E04_E3D4), "McTavish's dm type");
         assert_eq!(deathmatch_character(3, &characters), Some(h("mp_tex")), "slot 3 is Tex");
         assert_eq!(deathmatch_character(99, &characters), None, "no such character");
-        assert_eq!(deathmatch_character(CLASS_CHOICE_FIRST + CLASSES.len(), &characters), None, "no such class");
+        assert_eq!(deathmatch_character(CLASS_CHOICE_FIRST + DEATHMATCH.len(), &characters), None, "no such character of Reloaded's");
         assert_eq!(deathmatch_character(3, &[]), None, "no data: no type");
         let none = character_entries(false, &[], &t, 0, &squads, &strings);
         let mut want_none: Vec<(&str, usize)> = CHARACTERS.iter().enumerate().map(|(k, n)| (*n, k)).collect();
         want_none.extend(class_words.iter().enumerate().map(|(k, n)| (*n, CLASS_CHOICE_FIRST + k)));
-        assert_eq!(none.iter().map(|e| (e.word.as_str(), e.value)).collect::<Vec<_>>(), want_none, "without the data: Reloaded's four, then the classes");
+        assert_eq!(none.iter().map(|e| (e.word.as_str(), e.value)).collect::<Vec<_>>(), want_none, "without the data: Reloaded's four, then its own fifteen");
         let sdm = character_entries(true, &characters, &t, 0, &squads, &strings);
         assert_eq!(sdm.iter().map(|e| (e.word.as_str(), e.value)).collect::<Vec<_>>(), [("Tex", 0), ("Brutus", 1), ("Hawk", 2), ("Flint", 3)]);
         assert_eq!(sdm.iter().map(|e| e.picture).collect::<Vec<_>>(), [Some(0x0F35_D3D4), Some(0xF319_E17D), Some(0x0006_5342), Some(0xF487_87CF)]);
@@ -2629,7 +2648,7 @@ mod tests {
         assert_eq!((t.seats[0].color, t.color), (4, 4), "Blue's Left wraps round to No Allegiance, the player's");
         assert_eq!(press(&mut t, a()), JoinPress::On);
         assert_eq!(t.seats[0].page, JoinPage::Character);
-        assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((32, 0)), "on Tex, the list's first");
+        assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((35, 0)), "on Tex, the list's first (20 of the game's, Reloaded's own 15)");
         assert_eq!(press(&mut t, right()), JoinPress::Changed);
         assert_eq!(CHARACTERS[t.member], "Flint");
         assert_eq!(press(&mut t, a()), JoinPress::On);
@@ -2660,7 +2679,9 @@ mod tests {
     }
 
     /// A deathmatch pick beyond the four squad slots: Select Character steps the whole list (the 20
-    /// game-options characters, then Reloaded's 12 classes), a pick from 4 on (McTavish, 7) and a
+    /// game-options characters, then Reloaded's own 15: the 12 classes, the Feral Meancast, the Lesser
+    /// Priest and the Seer Slave), a pick
+    /// from 4 on (McTavish, 7) and a
     /// class's choice (Red Hand, 22 = `CLASS_CHOICE_FIRST` + 2) stay through `resolve` (not held to
     /// the squads' four) and the spinner shows them; the roster names them; `deathmatch_character`
     /// gives a game character's dm type or a class's own type key.
@@ -2685,7 +2706,7 @@ mod tests {
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Profile");
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Team");
         assert_eq!(t.seats[0].page, JoinPage::Character);
-        assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((32, 7)), "McTavish, the eighth entry");
+        assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((35, 7)), "McTavish, the eighth entry");
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "to the ready line");
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::Begin(1));
         assert_eq!(t.member, 7);
@@ -2701,7 +2722,7 @@ mod tests {
                            characters: [0, 1].map(|k| character_entries(false, &characters, &t, k, &squads, &strings)) };
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Profile");
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Team");
-        assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((32, 22)), "Red Hand, the 23rd entry");
+        assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((35, 22)), "Red Hand, the 23rd entry");
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "to the ready line");
         assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::Begin(1));
         assert_eq!(t.member, class);

@@ -661,17 +661,26 @@ impl CharacterType {
         if self.library.eq_ignore_ascii_case(&self.archive) { self.archive.clone() } else { format!("{}/{}", self.archive, self.library) }
     }
 
-    /// Whether it is one of Reloaded's own deathmatch classes (`character_class::Class`, #394),
-    /// made from a campaign type by the sdm types' rule, not read from an archive: its archive is
-    /// `CLASS_ARCHIVE`, "reloaded", and it isn't a tuned member type (`is_tuned`).
-    pub fn is_class(&self) -> bool {
-        self.archive == super::character_class::CLASS_ARCHIVE && !self.is_tuned()
+    /// Whether it is one of the types Reloaded makes (#832, own_types.rs `own_types`: a
+    /// deathmatch character's in "reloaded/dm", a squad's member type in "reloaded/<library>"), not
+    /// read from an archive: its archive is `CLASS_ARCHIVE`, "reloaded".
+    pub fn is_own(&self) -> bool {
+        self.archive == super::character_class::CLASS_ARCHIVE
     }
 
-    /// Whether it is one of Reloaded's own tuned member types (`character_class::TunedType`),
-    /// made from a type of the data for a preset's member: its key is a tuned type's.
+    /// Whether it is one of Reloaded's own types made as a deathmatch class (`character_class::
+    /// Class`, #394) by the sdm types' rule from a campaign type: a class's deathmatch type, or a
+    /// squad's member type whose member is a class (#832, `character_class::class_of`).
+    pub fn is_class(&self) -> bool {
+        self.is_own() && super::character_class::class_of(self.key).is_some()
+    }
+
+    /// Whether it is one of Reloaded's own types made from a type of the data with the product
+    /// owner's hit points and skill (`character_class::TunedType`): the Feral Outcast Pack's Feral
+    /// Meancast and the Seer Zealots' Lesser Priest and Seer Slave, and their deathmatch types
+    /// (#832, `character_class::tuned_of`).
     pub fn is_tuned(&self) -> bool {
-        super::character_class::tuned_of(self.key).is_some()
+        self.is_own() && super::character_class::tuned_of(self.key).is_some()
     }
 
     /// The factor it takes damage of `damage_type` by (its vulnerabilities; 1 for a type they
@@ -1153,16 +1162,18 @@ impl Game {
     /// chatter; then a line per motion type with each MOTION's clips (stance w1_: script /
     /// ready-script, "!" when the set lacks it) and the idles' root-heights; then each loaded
     /// placement with its resolved team; then the totals and the squad's check (its four loaded
-    /// by type match `Character::load` by name), the classes' rule report and the tuned member
-    /// types' own section. `models`: load each type's model (slower).
+    /// by type match `Character::load` by name), the classes' rule report and a section for
+    /// Reloaded's own types that aren't classes (#832: the tuned ones and the presets' member
+    /// types of the data's types). `models`: load each type's model (slower).
     pub fn character_type_report(&self, models: bool, squad: &[&str]) -> Vec<String> {
         let mut out = vec![];
         let (mut no_model, mut no_motion, mut no_anims, mut missing_clips) = (0, 0, 0, 0);
         let team = |a: i64| TEAMS.get((a + 1).max(0) as usize).copied().unwrap_or("?");
         for &k in &self.character_type_order {
             let t = &self.character_types[&k];
-            // (a class or tuned member type is its base type's model and clips again: listed after the totals)
-            if t.is_class() || t.is_tuned() {
+            // (one of Reloaded's own types is its base type's model and clips again: listed after
+            // the totals)
+            if t.is_own() {
                 continue;
             }
             let ms = self.motion_sets.get(&t.motion_set);
@@ -1252,29 +1263,34 @@ impl Game {
                 p.ai.alignment, own, at.x, at.y, at.z, p.weapons.iter().map(|(w, _)| self.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect::<Vec<_>>(),
                 p.drops.len(), if p.follow_camera { " follow-camera" } else { "" }));
         }
+        let own = self.character_types.values().filter(|t| t.is_own()).count();
         let classes = self.character_types.values().filter(|t| t.is_class()).count();
-        let tuned = self.character_types.values().filter(|t| t.is_tuned()).count();
         out.push(format!("{} character types ({} models not loaded, {} without a motion set, {} without clips; {} MOTION clips missing), {} motion sets, {} placements ({} unresolved, {} with their own team)",
-            self.character_types.len() - classes - tuned, no_model, no_motion, no_anims, missing_clips, self.motion_sets.len(), self.placements.len(), unresolved, differ));
-        // the deathmatch class types (#394's eight and the V-Squad's four, and their seats in other
-        // squads' libraries) and the shipped deathmatch types they are made like (mp_common's dm and sdm_*
-        // libraries): each with the columns of the rule it does not satisfy
+            self.character_types.len() - own, no_model, no_motion, no_anims, missing_clips, self.motion_sets.len(), self.placements.len(), unresolved, differ));
+        // Reloaded's types made as classes (#394's eight and the V-Squad's four as deathmatch
+        // characters, and each squad's member types of them, #832) and the shipped deathmatch types
+        // they are made like (mp_common's dm and sdm_* libraries): each with the columns of the rule
+        // it does not satisfy
         let lines = self.class_report();
         if !lines.is_empty() {
-            out.push(format!("{classes} demo class types (character_class.rs) and the {} deathmatch types of mp_common's dm and sdm libraries, with the columns of the rule each doesn't satisfy:", lines.len() - classes));
+            out.push(format!("{classes} of Reloaded's own types made as classes (character_class.rs) and the {} deathmatch types of mp_common's dm and sdm libraries, with the columns of the rule each doesn't satisfy:", lines.len() - classes));
             out.extend(lines);
         }
-        // Reloaded's own tuned member types (character_class.rs `TunedType`): the data's types with
-        // the product owner's hit points and skill, kept out of the data's totals and the NPC menu
-        let tuned_lines: Vec<String> = self.character_type_order.iter().copied().filter_map(|k| {
+        // Reloaded's own types that aren't classes (#832, own_types.rs `OwnType`): the tuned ones
+        // (the product owner's hit points and skill on a type of the data: the Feral Meancasts, the
+        // Lesser Priests and the Seer Slaves) and the presets' member types of the data's types (its
+        // slot and the preset's guns), kept out of the data's totals
+        let own_lines: Vec<String> = self.character_type_order.iter().copied().filter_map(|k| {
             let t = &self.character_types[&k];
-            let tuned = super::character_class::tuned_of(k)?;
+            let made = super::own_types::own_type(k).filter(|o| t.is_own() && o.class().is_none())?;
             let skill = t.skill.as_ref().map_or("none".to_string(), |s| format!("skill-set {} cost {} recovery {}, max-stamina {}, stamina update {}", s.skill_set, s.cost, s.recovery, s.max_stamina, s.stamina_update));
-            Some(format!("member h_{k:08x} [{}] \"{}\" (from {}): hp {}, {skill}", t.place(), self.type_label(k), tuned.base, t.hitpoints))
+            let weapons: Vec<String> = t.weapons.iter().map(|w| self.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect();
+            Some(format!("{} h_{k:08x} {} [{}] \"{}\" (from {}): hp {}, slot {}, weapons {weapons:?}, {skill}",
+                if made.squad().is_some() { "member" } else { "deathmatch" }, made.name, t.place(), self.type_label(k), made.base(), t.hitpoints, t.footstep_type))
         }).collect();
-        if !tuned_lines.is_empty() {
-            out.push(format!("{} Reloaded's own tuned member types (character_class.rs):", tuned_lines.len()));
-            out.extend(tuned_lines);
+        if !own_lines.is_empty() {
+            out.push(format!("{} of Reloaded's own types that aren't classes (own_types.rs):", own_lines.len()));
+            out.extend(own_lines);
         }
         // the squad's type against the tables keyed by its name: the same HP, damage factors,
         // multiplier, weapons, decals and leash, and its own motion set (ms_<name>, whose hit

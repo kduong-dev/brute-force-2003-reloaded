@@ -441,7 +441,8 @@ impl Menu {
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
         // (deathmatch picks one character and puts no squad up against the player: its choice is a
         // place in the character list: the four squad slots 0..3, game-options' place 4..19 (whose
-        // `<character>` archetype the match plays) or Reloaded's class 20..31 (its own type key);
+        // `<character>` archetype the match plays) or Reloaded's own 20..34 (its deathmatch type's key,
+        // own_types.rs `DEATHMATCH`: a class's own, a tuned one's, #832);
         // squad deathmatch gives the player's team's squad
         // first, the other team's second, whichever team they joined on the join page)
         rules.squads = if self.kind == LEVEL_DEATHMATCH {
@@ -3443,11 +3444,13 @@ mod tests {
     /// The deathmatch rules carry the picked character's own type (`character_type`): a game-options
     /// character's is the `mp_*` type of its `<character>`'s `archetype` (the four squad slots 0..3
     /// resolve to their `mp_<name>` types, a choice from 4 on to its game-options place), and a
-    /// choice from `CLASS_CHOICE_FIRST` on is Reloaded's class's own type key (`Class::type_key`); a
+    /// choice from `CLASS_CHOICE_FIRST` on is Reloaded's own deathmatch character's type key
+    /// (own_types.rs `DEATHMATCH`: a class's own, `Class::type_key`, then the Feral Meancast's, the
+    /// Lesser Priest's and the Seer Slave's); a
     /// game-options character the data doesn't have, or a squad deathmatch, leaves the type none.
     #[test]
     fn the_deathmatch_rules_carry_the_picked_characters_type() {
-        use bf_viewer::bf::character_class::CLASSES;
+        use bf_viewer::bf::own_types::DEATHMATCH;
         use bf_viewer::bf::hash::h;
         let c = |archetype: u32| bf_viewer::bf::character::GameCharacter { archetype, ..default() };
         let characters = [c(h("mp_tex")), c(h("mp_flint")), c(h("mp_brutus")), c(h("mp_hawk")),
@@ -3465,13 +3468,17 @@ mod tests {
         }
         menu.teams.member = 7;
         assert_eq!(menu.rules(&[]).character_type, None, "no data: the slot's campaign type");
-        for (k, class) in CLASSES.iter().enumerate() {
+        for (k, own) in DEATHMATCH.iter().enumerate() {
             menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + k;
             let rules = menu.rules(&characters);
-            assert_eq!(rules.character_type, Some(class.type_key()), "class {k}: {}", class.name);
+            assert_eq!(rules.character_type, Some(own.type_key()), "Reloaded's {k}: {}", own.name());
             assert_eq!(rules.squads, [None, None]);
-            assert_eq!(menu.rules(&[]).character_type, Some(class.type_key()), "class {k} with no character list");
+            assert_eq!(menu.rules(&[]).character_type, Some(own.type_key()), "Reloaded's {k} with no character list");
         }
+        menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + 12;
+        assert_eq!(menu.rules(&characters).character_type, Some(h("mp_feral_meancast")), "the Feral Meancast, after the classes");
+        menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + 14;
+        assert_eq!(menu.rules(&characters).character_type, Some(h("mp_seer_slave")), "the Seer Slave, the last");
         menu.kind = LEVEL_SQUAD_DEATHMATCH;
         menu.teams.member = 3;
         let rules = menu.rules(&characters);

@@ -94,6 +94,7 @@ use super::*;
 use super::gun_choice::{self, Guns, Holder};
 use super::testtools::{fill_npc_list, npc_kind, title, Hook, NpcList, Panel, Script, Tools, MESSAGE_TIME};
 use bf_viewer::bf::character_class;
+use bf_viewer::bf::own_types::own_type;
 
 /// Each squad slot's type (None: empty), by CHARACTERS index: the map's squad as its start made
 /// it and the squad menu has changed it since (a map's: `begin_play` makes it with the squad). The
@@ -456,7 +457,10 @@ fn seat(members: &[(u32, i64)]) -> [Option<u32>; SQUAD] {
 ///    (`character_class::OWN_PLACES`: a class squad's seats in their HUD slots' order, a preset's
 ///    in its places').
 ///
-/// Each squad has its picture (`Preset::picture`, #795): the campaign squad Brute Force's (the
+/// Since #832 the type of each member of Reloaded's own is its seat's member type (`SquadMember::
+/// kind`, own_types.rs `own_types`: "mp_terrorist@ghents_crew:3"), which carries the seat's slot and
+/// the preset's loadout, so the squad's place is "reloaded/<library>". Each squad has its picture
+/// (`Preset::picture`, #795): the campaign squad Brute Force's (the
 /// same four), a game-options squad its `<squad image>`, Reloaded's own theirs. A squad one of whose
 /// types isn't loaded with its model (the NPC menu's rule too), or whose guns can't be held, is left
 /// out, with a line in the log.
@@ -827,14 +831,11 @@ fn label(kind: u32, types: &[(String, u32)], game: &Game) -> String {
     types.iter().find(|t| t.1 == kind).map_or_else(|| type_desc(kind, game), |t| t.0.clone())
 }
 
-/// A type's name for a squad slot's label: `kind_name`, and for Reloaded's own tuned member types
-/// (left out of the NPC menu's list) where it's defined and its HP, as the menu's labels have them.
+/// A type's name for a squad slot's label where the NPC menu's list hasn't it, and for the squad
+/// menu's log: `kind_name`. (Before #832 Reloaded's tuned member types were left out of the list and
+/// took their place and HP here; now every type of Reloaded's own is in it, `npc_list`.)
 fn type_desc(kind: u32, game: &Game) -> String {
-    let name = kind_name(kind, game);
-    match game.character_type(kind) {
-        Some(t) if t.is_tuned() => format!("{name} ({}, {} hp)", t.place(), t.hitpoints),
-        _ => name,
-    }
+    kind_name(kind, game)
 }
 
 /// A type's short name for a message or a squad's list of members: a squad type's capitalised
@@ -847,8 +848,10 @@ pub(super) fn short_name(kind: u32, game: &Game) -> String {
 }
 
 /// Makes the predefined squads once a map's data is in (`presets`); with BF_TOOLS_LOG it lists
-/// them, each with who holds which place, and for a squad of deathmatch classes (#394) each
-/// class's values and where each came from (`Class::report`: real, rule or guess).
+/// them, each with who holds which place, and for each member that is a deathmatch class (#394; a
+/// class squad's, or a preset's Terrorist, #832) its member type's values and where each came from
+/// (`Class::report`: real, rule or guess; the slot's reason its seat's, own_types.rs
+/// `OwnType::slot_why`).
 pub(super) fn fill_presets(list: &mut Presets, game: &Game) {
     if !list.0.is_empty() {
         return;
@@ -867,9 +870,10 @@ pub(super) fn fill_presets(list: &mut Presets, game: &Game) {
             }).collect();
             println!("  {} ({}): {}", p.name, p.place, who.join(", "));
             for &k in p.slots.iter().flatten() {
-                let (Some(t), Some((squad, seat))) = (game.character_type(k).filter(|t| t.is_class()), character_class::member_of(k)) else { continue };
-                println!("    class {} h_{k:08x} \"{}\" (from {}):", squad.type_name(seat), game.type_label(k), seat.class.base);
-                for line in seat.class.report(t, Some(seat)) {
+                let Some(t) = game.character_type(k).filter(|t| t.is_class()) else { continue };
+                let Some((own, class)) = own_type(k).and_then(|o| o.class().map(|c| (o, c))) else { continue };
+                println!("    class {} h_{k:08x} \"{}\" (from {}):", own.name, game.type_label(k), class.base);
+                for line in class.report(t, own.slot_why()) {
                     println!("    {line}");
                 }
             }
@@ -1463,16 +1467,20 @@ mod tests {
             })
         };
         let named = |names: [&str; 4]| names.map(|n| Some(n.to_string()));
-        // the Terrorist Cell and the Mutant Horde: their classes' own types, the Cell's Kingman at Tex's place
-        assert_eq!(by_place(&character_class::TERRORIST_CELL), named(["mp_red_hand", "mp_terrorist", "mp_subversive_marine", "mp_edward_kingman"]));
-        assert_eq!(by_place(&character_class::MUTANT_HORDE), named(["mp_mutant_ugly", "mp_supermutant", "mp_mutant_filthy", "mp_mutant_molotov"]));
+        // the Terrorist Cell and the Mutant Horde: each seat its member type in the squad's library (#832:
+        // the classes' own types are their deathmatch types), the Cell's Kingman at Tex's place
+        assert_eq!(by_place(&character_class::TERRORIST_CELL),
+                   named(["mp_red_hand@terrorist_cell", "mp_terrorist@terrorist_cell", "mp_subversive_marine@terrorist_cell", "mp_edward_kingman@terrorist_cell"]));
+        assert_eq!(by_place(&character_class::MUTANT_HORDE),
+                   named(["mp_mutant_ugly@mutant_horde", "mp_supermutant@mutant_horde", "mp_mutant_filthy@mutant_horde", "mp_mutant_molotov@mutant_horde"]));
         // the Kingman Posse, the group picture's: Kingman at the top (Tex's place), the Supermutant at the right (Flint's),
         // the haired Ugly Mutant at the bottom (Brutus's, #667), the Subversive at the left (Hawk's), each its type in the Posse's library
         assert_eq!(by_place(&character_class::KINGMAN_POSSE),
                    named(["mp_mutant_ugly@kingman_posse", "mp_supermutant@kingman_posse", "mp_subversive_marine@kingman_posse", "mp_edward_kingman@kingman_posse"]));
         // the V-Squad: the three campaign marines at their own slots (Gonzales 2, Stout 3, Cogburn 4), the
         // Ferguson Platoon's Confed Marine at Tex's place (1)
-        assert_eq!(by_place(&character_class::V_SQUAD), named(["mp_corporal_stout", "mp_sgt_gonzales", "mp_private_cogburn", "mp_vsquad_marine"]));
+        assert_eq!(by_place(&character_class::V_SQUAD),
+                   named(["mp_corporal_stout@v_squad", "mp_sgt_gonzales@v_squad", "mp_private_cogburn@v_squad", "mp_vsquad_marine@v_squad"]));
         // the hit points are the owner's (2026-11-07), by seat top, right, bottom, left (#400 moved the troopers):
         // 95 / 50 / 55 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy), (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70 and the V-Squad's 80 / 90 / 90 / 90
         let hp = |s: &character_class::Squad| s.members.iter().map(|m| m.class.hitpoints).collect::<Vec<_>>();
