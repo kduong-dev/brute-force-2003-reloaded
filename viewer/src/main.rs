@@ -16,6 +16,7 @@
 
 
 use bevy::{
+    core_pipeline::tonemapping::Tonemapping,
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     prelude::*,
     render::mesh::skinning::SkinnedMeshInverseBindposes,
@@ -26,6 +27,15 @@ use bf_viewer::game_dir;
 use bf_viewer::scene::{spawn_model, ModelAssets, RootBone};
 
 const CHARACTERS: [&str; 4] = ["brutus", "flint", "hawk", "tex"];
+
+/// The camera's tone mapping. Bevy's default for a 3D camera, Tony McMapface, reads a lookup table
+/// that only Bevy's `tonemapping_luts` feature builds in, and Reloaded leaves that feature off (#817,
+/// viewer/docs/release.md "The third-party notices"). Of the tone mappings that need no table,
+/// Somewhat Boring Display Transform (by Tony McMapface's author) came closest: on this viewer's
+/// first frame of Brutus (BF_FRAMES=1) it moved the pixels that don't vary between runs by 0.66
+/// levels in 255 on average, where Reinhard moved them by 3.7 and None by 6.6. Measured, not a
+/// game value.
+const CAMERA_TONEMAPPING: Tonemapping = Tonemapping::SomewhatBoringDisplayTransform;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -178,7 +188,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     if let Some(p) = env("BF_CAMERA_PITCH") { cam.pitch = p; }
     if let Some(d) = env("BF_CAMERA_DISTANCE") { cam.distance = d; }
     if let Some(y) = env("BF_CAMERA_TARGET_Y") { cam.target.y = y; }
-    commands.spawn((Camera3d::default(), cam.transform(), cam));
+    commands.spawn((Camera3d::default(), cam.transform(), cam, CAMERA_TONEMAPPING));
     // key: warm, from the front-right and above (characters face -Z), casts the shadows
     commands.spawn((
         KeyLight,

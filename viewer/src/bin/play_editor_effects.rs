@@ -217,7 +217,7 @@ fn make(mut commands: Commands, mut requests: ResMut<Requests>, mut asks: ResMut
     }
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let (mesh, look) = looks.get_or_insert_with(|| {
-        (meshes.add(Sphere::new(MARKER_RADIUS).mesh().uv(16, 8)), materials.add(StandardMaterial { base_color: MARKER_COLOUR, unlit: true, ..default() }))
+        (meshes.add(Sphere::new(MARKER_RADIUS).mesh().ico(super::editor_lights::BULB_SUBDIVISIONS).expect("a small icosphere")), materials.add(StandardMaterial { base_color: MARKER_COLOUR, unlit: true, ..default() }))
     }).clone();
     for (label, kind, at, yaw, air, id) in make {
         // (a new one takes the next number, an asked one keeps its own; with none left it isn't placed)

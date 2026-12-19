@@ -52,7 +52,9 @@
     `BF_TEST_GOTO=-56.3,67.5,-55.4,67.5,35.4 BF_TEST_USE=2.5`; the game's handling of the recess is
     not captured). The consoles
     take X held 0.3 s (the player controller's hold, which every target in the code has: a 0.2 s
-    tap does nothing, take03), once a press: the use fires at the hold's end with no animation
+    tap does nothing, take03), once a press (on the keyboard a press of E's own: the E that accepted
+    a Move To, held on, comes back at the OS's key repeat and uses nothing until let go, #835,
+    [../squad/squad-command-menu.md](../squad/squad-command-menu.md) "On foot (#835)"): the use fires at the hold's end with no animation
     (0x1581f0), and the prompt goes with it (take04: 0.43 s after the press), the chirps starting
     0.4 s after it. A panel keeps the 0.5 s it had before (a guess; take11's sounds 0.8 s after the
     press, which isn't explained: hints.md). While a skill says the character isn't free to act (the

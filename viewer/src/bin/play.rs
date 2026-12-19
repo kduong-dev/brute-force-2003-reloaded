@@ -6419,7 +6419,11 @@ fn read_input(
     settings: Res<Settings>,
     mut test_look: ResMut<pause_menu::TestLook>,
     mut help_setting: Local<Option<bool>>,
+    mut use_key: usables::UseKey,
 ) {
+    // (E held as the use key, a hold the OS's key repeat began left out, #835: read first, every frame, so its key
+    // events are read where an early return below skips the rest)
+    let use_key_held = use_key.held();
     // the Help Line setting (OPTIONS' Gameplay tab, #510) is H's start state: a map's start takes it
     // (play_testmap.rs `spawn_test_map`, the panel being the test map's) and a change of it sets
     // the panel at once, here (first, so a cutscene's or the autopilot's early return below doesn't
@@ -6527,7 +6531,8 @@ fn read_input(
     let fire = was_captured && mouse.pressed(MouseButton::Left);
     let switch = keys.just_pressed(KeyCode::KeyQ);
     let reload = keys.just_pressed(KeyCode::KeyR);
-    let use_key = keys.pressed(KeyCode::KeyE) || player.use_held;
+    // (E's hold, not one the OS's key repeat began: the Move To cursor's accept held on is no use, #835)
+    let use_key = use_key_held || player.use_held;
     // (the item box's keys, Tab, G and B, are play_itembox.rs's: the game's B, LT and Black, which
     // the player controller's item section reads)
     if keys.just_pressed(KeyCode::KeyH) {

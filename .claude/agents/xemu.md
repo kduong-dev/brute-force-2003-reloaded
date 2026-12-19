@@ -20,6 +20,10 @@ repo's source files. Read `CLAUDE.md` first.
     hard disk image (`xbox_hdd.qcow2`). xemu rewrites its settings file on exit, so keep a
     master copy and copy it into place at each launch, as the playbook describes;
   - your snapshots, scripts and modified builds.
+
+  Footage you keep goes in `todo/` and stays. Before a recording session, check for 30 GB free on
+  C: (the repo's `todo/`) and on D:. If there's less, delete your own discarded takes and old
+  snapshots, or stop and tell the lead (CLAUDE.md, "Keep scratch small").
   Start xemu with `-config_path D:\Emulators\Xbox\agent\xemu.toml`, then raise its process to
   above-normal priority (`(Get-Process -Id <pid>).PriorityClass = "AboveNormal"`), so builds
   running alongside don't make the game stutter.

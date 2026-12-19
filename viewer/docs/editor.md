@@ -2279,7 +2279,10 @@ only what's round it.
   Shift + the wheel) it changes that height, never under the ground. The ground sculpted under it leaves it
   where it is (it hangs; one put at the ground, the tool's 0 m, rides it as the placed things on the ground
   do). Its row in the selection's list: "1: Light #d86d2d, 15 m" with its colour's picture.
-  A turn is kept (and saved) but a point light doesn't show it.
+  A turn is kept (and saved) but a point light doesn't show it. The ball is Bevy's icosphere of two
+  subdivisions (`BULB_SUBDIVISIONS`, #817), as the shots' sparks and the muzzle flash are, with about the same
+  outline as the 16 by 8 UV sphere it was and the same size: Bevy's UV sphere is a port of songho.ca's code,
+  which the release exe leaves out now that nothing makes one.
 * **Its ground** is the highest floor at or under its middle (play_editor_select.rs `reach`, #189's second
   review). The other placed things look for their floor from a step (0.5 m) over their lowest point, so that
   they go up a step with it; a light's lowest point is its middle, so one hung less than a step under a roof's
@@ -2428,7 +2431,7 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
   frame; a delete (or the undo of its placing) takes its effects away at once with every particle, the last
   runs' still fading and those their carried effects left (a Molotov's low fire_short flames), as the game's
   destructor does (FUN_0021a4d0), and drops its areas, shakes and waiting sounds; an undo makes it again from
-  its first run.
+  its first run. Its ball is the lights' icosphere (`BULB_SUBDIVISIONS`, #817: "Lights" above).
 * **In play and back** (F5): it runs on through both switches, as every placed thing stays (its marker hidden
   in play).
 * **How many**: no cap of its own; its particles, and those of the effects they carry, come out of the budget
@@ -5889,3 +5892,14 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   Brutus's place), and the list and the grid show their group pictures (the frames and recipes are
   testtools/verified.md's; the grid at frame 95 shows the Hunter Lodge and the Shrike Assault Team,
   and at frame 132 of the last scroll 1 the Seer Zealots above the types).
+* **The markers' icosphere** (#817, 2026-12-19; `--edit BF_MAP=flat BF_TEST_HELP=0.2 BF_TEST_STAYS=0.4,stays
+  BF_EDITOR_FREEZE=0.45,on BF_TEST_PLACE="0.5,exp-gascan,0.45,-3,0" BF_EDITOR_LIGHT="1.0,row,0;1.1,place,-0.45,-3,0.2"`,
+  45 frames, `BF_MUTE=1 BF_BACKGROUND=1`, the slot-1 build against main's af5e5bea; the freeze keeps the gas
+  can's explosion from covering its marker): with the camera 1.2 m off (`BF_TEST_FREECAM=0.3,0,-0.55,-1.6,0,-14`)
+  the bulb and the effect's marker are polygons of about the same number of sides before (the UV sphere) and
+  after (the icosphere), and the same size: 29,531 white pixels against 29,542, 29,529 orange against 29,582;
+  every other pixel of the frame the same. From 7.4 m (`BF_TEST_FREECAM=0.3,0,1.5,4,0,-18`) the two are round
+  balls of about 1,000 pixels each, the same to the eye (133 pixels differ, on their edges). Why two
+  subdivisions: the convex hull of each sphere's vertices, seen from fifteen directions (level, 14, 18, 45
+  and 90 degrees down, each at three turns), has 16 to 28 sides for the UV sphere (22 on average), 16 to 22
+  for two (19), 22 to 32 for three (26) and 12 to 18 for one (13).

@@ -78,6 +78,16 @@ BF_MAP=sdm_e34 BF_TEST_GOTO=x,z,x2,z2[,height] BF_CAPTURE=<dir> BF_CAPTURE_FRAME
 - Put scratch output in your scratchpad, never in the repo, in a folder of your own named
   for the ticket and role (e.g. `t128dev/`, `t128test/`): agents share the scratchpad, and
   scripts left at its root get overwritten.
+- **Keep scratch small; C: has filled up before** (2026-12-19, with ~60 GB of captures):
+  - Delete a run's frames once you have measured them. Keep what the report cites: the
+    tiled sheets or crops, the logs, the recipe, and the few frames that prove a finding.
+    Don't keep whole capture folders until the merge, and delete scratch game copies and
+    exe copies when you're done with them.
+  - Check the free space on C: before a long capture run, a setup copy or a release build
+    (`df -h /c` or `Get-PSDrive C`). Under 30 GB free, start nothing: delete your own old
+    frames first, and if that isn't enough, stop and tell the lead. Never delete another
+    agent's folder.
+  - This doesn't cover `todo/` footage, which is kept.
 - Search only the repo, `todo/`, `D:\Emulators\Xbox\agent*\` and, for a library's source, its
   own folder in the cargo registry (`C:\Users\Kevin\.cargo\registry\src\*\<crate>-<version>\`).
   Never search `C:\Users\Kevin`

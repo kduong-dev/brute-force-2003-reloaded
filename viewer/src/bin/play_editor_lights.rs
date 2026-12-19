@@ -105,6 +105,13 @@ const HEIGHTS: (f32, f32) = (0.0, 20.0);
 /// A light's bulb's radius (m): its marker in edit mode (`Bulb`), big enough to click from across a
 /// room. The demo's.
 const BULB_RADIUS: f32 = 0.2;
+/// The bulb's sphere: Bevy's icosphere (`SphereMeshBuilder::ico`, the hexasphere crate's) of this many
+/// subdivisions, in place of the 16 by 8 UV sphere it was (#817: Bevy's UV sphere is a port of songho.ca's code,
+/// which the release exe now leaves out rather than credit). Two is the count whose outline comes closest to the
+/// UV sphere's: 16 to 22 sides over fifteen views against its 16 to 28, where three make 22 to 32 and one 12 to
+/// 18 (the vertices' convex hull, counted for #817); the editor's captures show the two balls the same size and
+/// look. The effects' markers share it.
+pub(super) const BULB_SUBDIVISIONS: u32 = 2;
 /// A row's picture (`swatch`): the share of its half the bulb's disc takes, and of the small picture's
 /// the colour's disc. The demo's.
 const SWATCH_BULB: f32 = 0.14;
@@ -483,7 +490,7 @@ impl Lighter {
 
     /// A bulb's mesh (made once).
     fn bulb(&mut self, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
-        self.bulb.get_or_insert_with(|| meshes.add(Sphere::new(BULB_RADIUS).mesh().uv(16, 8))).clone()
+        self.bulb.get_or_insert_with(|| meshes.add(Sphere::new(BULB_RADIUS).mesh().ico(BULB_SUBDIVISIONS).expect("a small icosphere"))).clone()
     }
 
     /// A bulb's look: unlit, in the light's hue (`Lamp::hue`), the see-through copy's at GHOST_ALPHA

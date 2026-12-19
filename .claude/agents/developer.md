@@ -38,7 +38,10 @@ building, test hooks and conventions.
 4. Add a `BF_*` test hook if the feature can't be triggered by the existing ones.
 5. `cargo build --bins` in `viewer/`: no errors, no warnings.
 6. Verify in the game with `BF_CAPTURE`. Look at the frames yourself and compare them with the
-   xemu footage. Iterate until it matches.
+   xemu footage. Iterate until it matches. Keep scratch small, as CLAUDE.md says ("Keep scratch
+   small"): delete a run's frames once you've looked at them, keeping the sheets, crops and logs
+   your report cites. Check for 30 GB free on C: before long runs, setup copies or release
+   builds; if there's less, free your own files or stop and tell the lead.
 7. Update the area's page in `viewer/docs/`: for a folder area (`play/`, `maps/`, `nav/` ...) the file of the
    section you touch, and the folder's `README.md` index when you add a file (a new page or folder goes in
    `viewer/docs/README.md`). Add a row for each default.xbe function your change relies on to its area's file

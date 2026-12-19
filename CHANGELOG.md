@@ -114,8 +114,8 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
 - **New characters to play.** Characters the original only ever had as enemies or allies in the
   campaign are now playable: Edward Kingman, the Subversive, the Red Hand and the Terrorist; the
   Supermutant and the Molotov, Ugly and Filthy Mutants; Sgt. Gonzales, Corporal Stout and Private
-  Cogburn; the Feral Meancast, who also joins Select Character for deathmatch; and the Seer
-  Zealots' Lesser Priest and Seer Slave.
+  Cogburn; and the Feral Meancast and the Seer Zealots' Lesser Priest and Seer Slave. All of
+  them can be picked in Select Character for deathmatch.
 - **A test map** (start with `--test`). Try every weapon and pickup, spawn friends and enemies, and
   browse the game's unused art, effects and music.
 
