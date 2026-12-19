@@ -208,10 +208,17 @@ const LEGEND: &str = "Enter or (A): choose      Esc or (B): back      Tab, the a
 /// the title's, the text's and the buttons'.
 const FONTS: [&str; 3] = ["bahnschrift.ttf", "segoeui.ttf", "seguisb.ttf"];
 /// The font of a tick box's tick (#770): Segoe UI Symbol, Windows' own (in Windows 7 and later), which has
-/// the check mark the three above don't (their character maps have no U+2713).
+/// the check marks the three above don't (their character maps have neither U+2713 nor U+2714).
 const TICK_FONT: &str = "seguisym.ttf";
-/// The tick: U+2713 CHECK MARK, in `TICK_FONT`; an "x" in the buttons' font where that file isn't there.
-const TICK: &str = "\u{2713}";
+/// The tick: U+2714 HEAVY CHECK MARK, in `TICK_FONT`; an "x" in the buttons' font where that file isn't
+/// there. The product owner's of 2026-12-19 (#770, before the release): U+2713 CHECK MARK, the first tick,
+/// had a stroke about 1 unit wide, thinner than the label's, and read as a grey line at 640 x 480.
+const TICK: &str = "\u{2714}";
+/// The tick's font size (640 x 480 units): about 80% of `TICK_BOX` (the product owner's ask, #770), from the
+/// glyph's ink in `TICK_FONT` (uni2714: x 94 to 1546, y -25 to 1516 of its 2048 units an em, so 0.709 em
+/// wide and 0.752 em high), about 10.6 by 11.3 units at 15. U+2713 at 12 filled about 60%. The "x" where
+/// that font is missing is this size too, about half the box.
+const TICK_SIZE: f32 = 15.0;
 /// A tick box's box, square (640 x 480 units): Reloaded's own, near the buttons' 13-unit words' height.
 const TICK_BOX: f32 = 14.0;
 
@@ -320,7 +327,7 @@ fn button(world: &mut World, row: Entity, b: &Button, fonts: &SetupFonts) -> (En
         }, BackgroundColor(WELL), BorderColor(BRIGHT), ChildOf(node))).id();
         if ticked {
             let (font, tick) = fonts.tick.clone().map_or_else(|| (fonts.strong.clone(), "x"), |font| (font, TICK));
-            world.spawn((Text::new(tick), TextFont { font, font_size: 12.0, ..default() }, TextColor(BRIGHT), TextLayout::new_with_justify(JustifyText::Center),
+            world.spawn((Text::new(tick), TextFont { font, font_size: TICK_SIZE, ..default() }, TextColor(BRIGHT), TextLayout::new_with_justify(JustifyText::Center),
                          ChildOf(square)));
         }
     }

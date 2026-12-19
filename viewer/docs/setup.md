@@ -173,8 +173,9 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    the page's lines, **Check for new releases when Reloaded starts**, then "Reloaded asks GitHub once each
    start, and sends it only Reloaded's version. You can change this later in OPTIONS, GAME FILES." It is
    a button of the page with its box before its words (play_setup_look.rs `button`: a 14-unit square in the
-   field's dark with the selected word's edge, U+2713 in it from Windows' Segoe UI Symbol, `TICK_FONT`,
-   whose letters the setup's other fonts don't have; an "x" where that file isn't there), so the focus, the
+   field's dark with the selected word's edge, U+2714 HEAVY CHECK MARK in it from Windows' Segoe UI
+   Symbol, `TICK_FONT`, whose letters the setup's other fonts don't have, at 15 units so it fills about 80%
+   of the box, `TICK_SIZE`; an "x" where that file isn't there), so the focus, the
    keys, the pad and the mouse reach it as any button (Tab or the arrows to it, then Enter, Space, A or a
    click ticks or clears it; the focus starts on Play, so Enter still plays). It is ticked as the settings'
    `game_files.check_updates` is when the setup opens: on, the setting's default, unless the player's
@@ -457,6 +458,17 @@ with `BF_MUTE=1 BF_BACKGROUND=1`, the exe copied into a scratch folder, scratch 
   movie and the launcher weren't converted.
 * The usual last page (a whole copy without ffmpeg, as "Ticked by default" above), against that run's:
   only the folder's name and the copy's time differ, the lines that follow `done_page`'s change the same.
+* **The heavier tick** (the product owner's, before the release: U+2713 at 12 read thin, about a 1-unit
+  stroke, and a grey line at 640 x 480). The PAL image named on the command line with the game's files in
+  a scratch folder already, so the copy copies nothing and the last page reads the same in every run
+  (`click:next@checked;click:next@surveyed;click:next@no-ffmpeg;click:next;shot:done@done;
+  click:updates@done;shot:cleared@done;quit@done`), with d4650836's exe and this one, at 1280 x 720 and
+  at 640 x 480 (`BF_WINDOW_SIZE`). Only the box's pixels differ, ticked (107 pixels in x 260 to 277, y
+  393 to 410 at 1280 x 720; 55 in x 67 to 78, y 261 to 273 at 640 x 480); cleared, 0 differ. The tick's
+  pixels at least half its colour span 17 x 16 of the 21-pixel box at 1280 x 720 (81% x 76%; U+2713's
+  12 x 13, 57% x 62%) and 11 x 11 of the 14-pixel box at 640 x 480 (79% x 79%; U+2713's 7 x 9), centred
+  within half a pixel; its point and its long arm's tip reach the box's edge. Its long arm is about 3
+  pixels across at 1280 x 720 and 2 at 640 x 480, as the label's strokes are (U+2713's about 1.6 and 1.1).
 * `cargo build --bins`: no warnings. `cargo test`: the library's 264 (2 ignored) and bf_play's 1620 (1
   ignored) pass. New: `the_tick_box` (the first-run last page's box as `updates`, the note, Play still the
   focus and START's, `keep_updates` both ways, the box off while the boot runs, none on Game Folder's last
