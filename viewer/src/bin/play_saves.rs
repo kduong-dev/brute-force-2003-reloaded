@@ -5,7 +5,8 @@
 //! `GlobalFlags`, read as Reloaded starts and saved at a zone's and a mission's end), and the profiles'
 //! screens (#744, play_profiles.rs: the made profiles' files and the install file's last profile), and the
 //! campaigns (#741, play_campaign_saves.rs and play_campaign_menus.rs: each campaign's file, the install
-//! file's last campaign); the profiles' stats are #745's.
+//! file's last campaign), and the profiles' stats (#745, play_profile_stats.rs: two sections of each made
+//! profile's file, added to after every game).
 //!
 //! **The game's three stores** (todo/27-saving-progress/leads.md §1), and Reloaded's file for each, in
 //! `%APPDATA%\BruteForceReloaded\saves\` (`folder_of`; the product owner's decision 3 of 2026-12-13: beside
@@ -19,8 +20,8 @@
 //!    setup put the game's files in, read as Reloaded starts (`start`), before anything looks for them;
 //!  * a saved game on U: for each profile, holding `profile`, `coop-playerstats` and `dm-playerstats`
 //!    (FUN_0007a7c0 reads them): **`profiles\<name>.toml`** (`ProfileSave`: the name and the controller
-//!    options, which move there from settings.toml, decision 2; the stats are #745's sections of the same
-//!    file);
+//!    options, which move there from settings.toml, decision 2; the stats are `[coop-playerstats]` and
+//!    `[dm-playerstats]` of the same file, #745's `ProfileStats` in play_profile_stats.rs);
 //!  * a saved game on U: for each campaign, holding its whole flag tree in its `campaign` file (0x7e570
 //!    copies the default flags there for a new campaign, 0x7f2c0 writes it at each save, FUN_0007ab60 and
 //!    0x80790 read it; beside it `campaign_type.dat` says which campaign's data it plays):
@@ -74,7 +75,8 @@
 //! 0x7e570); `save(&record, defaults)` one that is there, refused if its file isn't (the game's OPEN_EXISTING:
 //! 0x7df10, 0x7f2c0; the install file is made when it isn't there, as the console's were at its start);
 //! `delete(kind, name)` one. A record is a `Record` (`GlobalData`, `GlobalFlags`, `GameFiles`, `ProfileSave`,
-//! `CampaignSave`; a later ticket adds its own: its sections, and how it reads and writes them).
+//! `CampaignSave`; #745's `ProfileStats` and `NewProfile` in play_profile_stats.rs; a later ticket adds its own:
+//! its sections, and how it reads and writes them).
 //!
 //! **Test hooks** (viewer/docs/saves.md): `BF_SAVES_DIR=<folder>|none` (above), and **`BF_SAVE_LOG=1`**: prints
 //! the folder (or why there is none) and each read, write, list and delete as it happens; and as Reloaded
@@ -137,6 +139,12 @@ const GLOBAL_GAMEFLAGS: &str = "global-gameflags";
 const GAME_FILES: &str = "game-files";
 /// A profile file's section: the game's `<player-profile>` record (h_125c59b6, FUN_001a3030 reads it).
 const PLAYER_PROFILE: &str = "player-profile";
+/// A profile file's campaign stats (#745, play_profile_stats.rs `ProfileStats`): the saved game's
+/// `coop-playerstats` file (0x40dd94), which the fold after a campaign's world adds to (0x7d6e0).
+pub(crate) const COOP_PLAYERSTATS: &str = "coop-playerstats";
+/// A profile file's deathmatch and squad deathmatch stats (#745): the saved game's `dm-playerstats` file
+/// (0x40dd7c), which the fold after a match's world adds to (0x7d6e0).
+pub(crate) const DM_PLAYERSTATS: &str = "dm-playerstats";
 /// A campaign file's section of its own values: its name (#741 adds what else it keeps).
 const CAMPAIGN: &str = "campaign";
 /// A campaign file's flag tree: the saved game's `campaign` file (0x40dd68). The game's `gameflags`
@@ -262,7 +270,7 @@ impl Kind {
     pub(crate) fn sections(self) -> &'static [&'static str] {
         match self {
             Kind::Install => &[GLOBAL_DATA, GLOBAL_GAMEFLAGS, GAME_FILES],
-            Kind::Profile => &[PLAYER_PROFILE],
+            Kind::Profile => &[PLAYER_PROFILE, COOP_PLAYERSTATS, DM_PLAYERSTATS],
             Kind::Campaign => &[CAMPAIGN, GAMEFLAGS],
         }
     }
@@ -310,8 +318,9 @@ impl Kind {
                               # t:\\global-gameflags and t:\\global-data); and the folder the first-run setup put the game's files\n\
                               # in, when it isn't `game` beside Reloaded's exe ([game-files]). Delete the file to lock the characters\n\
                               # again (Reloaded then asks for the game's files again, unless they are in `game` beside its exe).\n",
-            Kind::Profile => "# Brute Force Reloaded: a player profile, its name and its controller options (the game kept one as a\n\
-                              # saved game, its `profile` file). Delete the file to delete the profile.\n",
+            Kind::Profile => "# Brute Force Reloaded: a player profile, its name and its controller options, and its campaign and\n\
+                              # deathmatch stats (the game kept one as a saved game, its `profile`, `coop-playerstats` and\n\
+                              # `dm-playerstats` files). Delete the file to delete the profile.\n",
             Kind::Campaign => "# Brute Force Reloaded: a campaign, its name and its flags: its missions' progress, the squad and the\n\
                                # cash (the game kept one as a saved game, its `campaign` file). Delete the file to delete the campaign.\n",
         };
@@ -740,7 +749,8 @@ pub fn parse_path(key: &str) -> Option<Vec<u32>> {
 /// record's type keeps it (`FlagValue::parse_as`). What doesn't read is said and the record keeps its value;
 /// a path to a folder of flags is a mistake (said, and the next save drops it); a path the defaults haven't
 /// (a later build's, or another defaults file's) is said and kept (`kept_flag`). A record of another module
-/// with a tree of its own (#745's stats, whose `<characters/>` grows as they are played) reads it so.
+/// with a flag tree of its own reads it so. (#745's stats aren't a flag tree: play_profile_stats.rs reads and
+/// writes their sections itself.)
 pub(crate) fn read_flags(section: Option<&Section>, defaults: &GameFlags, warn: &mut Warnings) -> GameFlags {
     let mut tree = defaults.clone();
     let Some(section) = section else { return tree };
@@ -767,8 +777,8 @@ pub(crate) fn read_flags(section: Option<&Section>, defaults: &GameFlags, warn: 
 
 /// Whether a flag section's line is one to keep as it is when its record writes the section: a path the
 /// defaults haven't (`read_flags`). The defaults' own paths are the record's to write, and a line that isn't
-/// a path goes. A tree that grows at run time (#745's) keeps its grown records only if its record puts them in
-/// the defaults it passes here, or writes them itself.
+/// a path goes. A tree that grows at run time keeps its grown records only if its record puts them in the
+/// defaults it passes here, or writes them itself.
 pub(crate) fn kept_flag(line: &Line, defaults: &GameFlags) -> bool {
     parse_path(&line.key).is_some_and(|path| defaults.get(&path).is_none() && !defaults.is_folder(&path))
 }
@@ -1131,7 +1141,8 @@ pub struct ProfileSave {
     /// h_15a3164e), a made one's `profile_id`
     pub id: u32,
     /// built in (h_fc12cf66, the record's +0x20): the game never saves one (0x7df10) nor keeps its stats
-    /// ("Profile stats will not be saved for Default or Inverted profiles.", h_ec01474d)
+    /// (0x7d6e0 returns for one, silently: the string table's "Profile stats will not be saved for Default or
+    /// Inverted profiles.", h_ec01474d, is shown by no code; #745, play_profile_stats.rs)
     pub built_in: bool,
     /// its controller options
     pub options: ProfileOptions,
@@ -1439,7 +1450,9 @@ enum Reader {
 /// `save` at START, a zone's and a mission's end (0x7f2c0, from 0x7ee90) and its `delete` (0x7e190); #744 a
 /// new profile's `create` (0x7dbc0) and its `save` from PROFILE OPTIONS' A and the OPTIONS screen's AIMING
 /// row (its Gameplay tab: Reloaded's one AIMING since #760, settings.md), where the game's 0x7df10 had its
-/// two callers, PROFILE OPTIONS' A (FUN_00105110) and its pause menu's AIMING (FUN_000f7960).
+/// two callers, PROFILE OPTIONS' A (FUN_00105110) and its pause menu's AIMING (FUN_000f7960); #745 a made
+/// profile's stats, `load` and `save` at every map's end (0x7d6e0) and a `load` for SELECT PROFILE's panel
+/// (0x7d5b0, 0x7d480).
 #[derive(Resource)]
 pub struct Saves {
     /// the saves folder; None in a run that reads and writes nothing
@@ -1864,7 +1877,7 @@ impl Saves {
 
     /// BF_SAVE_LOG's look at the folder as Reloaded starts: where it is (or why there is none), the built-in
     /// profiles, then every save read over the game's defaults (`SaveDefaults`, from `data`'s common.tgz): the
-    /// install file's two records, each profile, each campaign, each said by `load`. It changes nothing: it
+    /// install file's records, each profile and its stats (#745), each campaign, each said by `load`. It changes nothing: it
     /// writes nothing, and leaves a stale temporary file for the next read (`tidy` off).
     fn survey(&mut self, data: &Path) {
         let Some(dir) = self.dir.clone() else {
@@ -1886,6 +1899,8 @@ impl Saves {
         let _ = self.load::<GameFiles>(INSTALL, &());
         for name in self.list(Kind::Profile).names {
             let _ = self.load::<ProfileSave>(&name, &());
+            // (and its stats, #745's sections of the same file)
+            let _ = self.load::<super::profile_stats::ProfileStats>(&name, &());
         }
         for name in self.list(Kind::Campaign).names {
             let _ = self.load::<CampaignSave>(&name, &defaults.gameflags);

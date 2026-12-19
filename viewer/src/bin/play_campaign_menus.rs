@@ -96,8 +96,10 @@
 //! JOIN CAMPAIGN's place); JOIN SESSION opens the session list, CAMPAIGN SESSIONS (#789,
 //! play_join_menu.rs: the game's h_17106743, the list, WAITING FOR PEERS as a client, JOIN). CAMPAIGN TYPE's texts are in
 //! Reloaded's words for the Xbox ones (D2, as the MULTIPLAYER panels': its bands LOCAL PLAY and NETWORK
-//! PLAY, "on one PC", "on 2 to 4 PCs over a network"). SELECT PROFILE's panel of the profile's stats is
-//! #745's (its texts are left empty). The game's animations: the
+//! PLAY, "on one PC", "on 2 to 4 PCs over a network"). SELECT PROFILE's panel (#745, play_profile_stats.rs
+//! `ProfilePanel`; `profile_panel`) shows the selected made profile's saved stats, nothing for a built-in or
+//! New Profile: the labels, the Campaign and DM/SDM columns and the records lines, at once (the six items
+//! have no animation), the records line stepping in place every 10 s (`animate`). The game's animations: the
 //! buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560: 0.25 s), the texts fade
 //! in (color-anim h_17494bb2: 0.5 s, the colour itself run up from 0 0 0 0, `fade_level`), the
 //! titles type out (style h_189b1ae9: 0.125 s a letter, the first at 0.125 s, `typed_letters`), the
@@ -139,6 +141,7 @@ use super::super::campaign_saves::{self, CampaignSaves};
 use super::super::flags::{self as play_flags};
 use super::super::fonts::{self, record_text, Across, Record, RecordText, HEADING24};
 use super::super::mission::{self, endmenu};
+use super::super::profile_stats::{self, ProfilePanel};
 use super::super::profiles::{ProfileParams, Profiles};
 use super::super::saves::{self, CampaignSave, GlobalData, Kind, Saves};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
@@ -674,6 +677,15 @@ pub(super) struct Echo {
 /// The selected key's word, pulsing (see KEY_PULSE).
 #[derive(Component)]
 pub(super) struct Pulse;
+/// A line of SELECT PROFILE's records items (#745, `profile_panel`): its item (play_profile_stats.rs
+/// `RECORD_ITEMS`), its line in it, and the item's width (its lines' layout), so the 10 s step changes its
+/// text in place (`animate`) and the screen isn't made again (which would start the list's echo over).
+#[derive(Component)]
+pub(super) struct PanelLine {
+    item: u32,
+    line: usize,
+    width: f32,
+}
 
 /// What CAMPAIGN TYPE's two conditional buttons test when the screen opens (#743): QUICK CAMPAIGN
 /// (FUN_000f7340) needs a free "QUICK%03d" name (S.vt+0x19c(1); its more-than-9-free-blocks test is
@@ -1273,12 +1285,70 @@ fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     }
 }
 
+/// SELECT PROFILE's selection read into its stats panel (#745; play_menu.rs `build`, before `build` draws the
+/// screen): `opened` the screen has just opened, `back` by a step back to it (B from SELECT CAMPAIGN, its
+/// boxes, ENTER NAME, PROFILE OPTIONS). A step forward onto it starts the records again (FUN_00105af0:
+/// `ProfilePanel::open`), a step back keeps them where they were (take01: the record's 10 s run on across
+/// New Profile's screens, 9.32 s before and 0.67 s after); either reads the selected profile's stats again
+/// (FUN_00105910), and a move of the selection reads another's.
+pub(super) fn profile_panel_select(panel: &mut ProfilePanel, path: &Path, profiles: Option<&Profiles>, saves: Option<&mut Saves>, opened: bool,
+                                   back: bool) {
+    if opened && !back {
+        panel.open();
+    }
+    let profile = profiles.and_then(|p| match path.profile {
+        k if k < super::super::profiles::BUILT_IN_ROWS => Some(super::super::saves::ProfileSave::built_ins()[k].clone()),
+        k => p.made_at(k).cloned(),
+    });
+    panel.select(profile.as_ref(), saves, opened);
+}
+
+/// SELECT PROFILE's stats panel (#745, play_profile_stats.rs `ProfilePanel::texts`: FUN_00105910's fill),
+/// nothing when it is hidden (a built-in profile, New Profile): each of its six static texts' lines in the
+/// item's style (`endmenu::text_item`'s look: its record, its disabled colour or else its own, its shadow and
+/// its alignment), a line every (line + 1), the spaces at the lines' ends kept (`profile_stats::item_lines`:
+/// the figures' space after them, take01's 461 against the heading's 465). No fade: the items have no
+/// animation (take01: the panel is whole in the frame the screen or the selection changes). The records
+/// items are drawn with `RECORD_LINES` lines each, marked `PanelLine`, for their step (`animate`).
+fn profile_panel(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, panel: &ProfilePanel) {
+    let Some(texts) = panel.texts(strings) else { return };
+    for (name, text) in texts {
+        let Some(item) = menu.items.iter().find(|i| i.name == name) else { continue };
+        let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+        let record = fonts::record_of(&style);
+        let colour = style.disabled.or(style.color).map_or(Color::WHITE, rgba);
+        let corner = menu.at + item.at;
+        let lines = profile_stats::item_lines(&text, item.size.x, record);
+        let pitch = record.height();
+        let top = match style.align.1 {
+            2 => corner.y + ((item.size.y - lines.len() as f32 * pitch) * 0.5).floor(),
+            1 => corner.y + item.size.y - lines.len() as f32 * pitch,
+            _ => corner.y,
+        };
+        let (x, how) = match style.align.0 {
+            1 => (corner.x + item.size.x, Across::Right),
+            2 => (corner.x + item.size.x * 0.5, Across::Centre),
+            _ => (corner.x, Across::Left),
+        };
+        let marked = profile_stats::RECORD_ITEMS.contains(&name);
+        let count = if marked { lines.len().max(profile_stats::RECORD_LINES) } else { lines.len() };
+        for n in 0..count {
+            let line = lines.get(n).map_or("", String::as_str);
+            let mut e = commands.spawn((record_text(line, x, top + n as f32 * pitch, record, vec![colour], style.edge.map(rgba), how), ChildOf(screen)));
+            if marked {
+                e.insert(PanelLine { item: name, line: n, width: item.size.x });
+            }
+        }
+    }
+}
+
 /// Build a screen of the path (play_menu.rs `build` calls it when the menu changes): its panel and
 /// pictures, texts, buttons, list or keyboard, quadrants and legends, their animations running
-/// from when it opened (the menu's Clock); its first item's sound when it has just `opened`.
+/// from when it opened (the menu's Clock); its first item's sound when it has just `opened`. SELECT
+/// PROFILE's stats panel is `panel`'s (#745, `profile_panel`).
 #[allow(clippy::too_many_arguments)]
 pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, step: Step, path: &Path,
-             profiles: Option<&Profiles>, state: &TypeState, now: f32, opened: bool) {
+             profiles: Option<&Profiles>, state: &TypeState, now: f32, opened: bool, panel: Option<&ProfilePanel>) {
     let Some(menu) = cm.menus.menus.get(&step.menu()) else {
         eprintln!("menu: game-options has no menu h_{:08x}", step.menu());
         return;
@@ -1301,8 +1371,8 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         Step::Difficulty => buttons(commands, screen, cm, strings, menu, path.difficulty, now),
         _ => vec![],
     };
-    // (SELECT PROFILE's detail texts are the profile's settings: left empty, #27; CAMPAIGN TYPE's texts in
-    // Reloaded's words for the Xbox ones, as the MULTIPLAYER panels': #788, D2)
+    // (SELECT PROFILE's six panel texts have no text of their own: `profile_panel` draws them below, #745;
+    // CAMPAIGN TYPE's texts in Reloaded's words for the Xbox ones, as the MULTIPLAYER panels': #788, D2)
     let filled = |name: u32| match step {
         Step::SelectMission => mission_text(cm, strings, path, name),
         Step::Type => match menu.items.iter().find(|i| i.name == name)?.kind {
@@ -1336,6 +1406,10 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
             list(commands, screen, cm, menu, &rows, path.profile, path.top, now);
             for (t, at, size) in list_target_boxes(cm, menu, path.top, rows.len()) {
                 target(commands, screen, at, size, t);
+            }
+            // (the selected made profile's stats, #745)
+            if let Some(panel) = panel {
+                profile_panel(commands, screen, cm, strings, menu, panel);
             }
         }
         Step::Slot => {
@@ -2763,7 +2837,8 @@ fn resume_last(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings
 }
 
 /// What the path's animations (`Animations::run`) move: the texts and fills that slide, fade, type and
-/// echo, and the typed titles' clicks (their sounds and the letters clicked so far).
+/// echo, and the typed titles' clicks (their sounds and the letters clicked so far); and SELECT PROFILE's
+/// records lines (`PanelLine`, #745: `animate`'s step), in the same query as they are record texts too.
 #[derive(SystemParam)]
 #[allow(clippy::type_complexity)]
 pub(super) struct Animations<'w, 's> {
@@ -2771,14 +2846,32 @@ pub(super) struct Animations<'w, 's> {
     sfx: Option<Res<'w, Sfx>>,
     clicked: ResMut<'w, Clicked>,
     texts: Query<'w, 's, (&'static mut RecordText, Option<&'static SlideIn>, Option<&'static FadeIn>, Option<&'static Typed>, Option<&'static mut Echo>,
-                          Option<&'static Pulse>, Has<Quiet>)>,
+                          Option<&'static Pulse>, Has<Quiet>, Option<&'static PanelLine>)>,
     fills: Query<'w, 's, (&'static FadeFill, &'static mut BackgroundColor)>,
     cm: Option<Res<'w, CampaignMenus>>,
 }
 
-/// The path's animations (see the module notes) in the front end, on the menu's clock (`Animations::run`).
-pub fn animate(time: Res<Time>, clock: Res<Clock>, mut a: Animations) {
+/// The path's animations (see the module notes) in the front end, on the menu's clock (`Animations::run`);
+/// and SELECT PROFILE's records line (#745): while the screen is up its timer runs on the frame's time
+/// (paused under its box and the screens after it) and past 10 s the next record's lines take the records
+/// items' place, in place (FUN_001057f0: `ProfilePanel::step`, then FUN_001051e0's texts).
+pub fn animate(time: Res<Time>, clock: Res<Clock>, mut a: Animations,
+               (menu, panel, assets): (Option<Res<Menu>>, Option<ResMut<ProfilePanel>>, Option<Res<super::Assets2>>)) {
     a.run(super::menu_clock(&time), clock.opened, clock.back);
+    let (Some(menu), Some(mut panel), Some(assets)) = (menu, panel, assets) else { return };
+    if menu.screen != Screen::Campaign(Step::Profile) || !panel.step(time.delta_secs()) {
+        return;
+    }
+    let Some(texts) = panel.records(&assets.strings) else { return };
+    for (mut r, .., line) in a.texts.iter_mut() {
+        let Some(at) = line else { continue };
+        let Some((_, text)) = texts.iter().find(|(item, _)| *item == at.item) else { continue };
+        let lines = profile_stats::item_lines(text, at.width, r.record);
+        let want = lines.get(at.line).cloned().unwrap_or_default();
+        if r.text != want {
+            r.text = want;
+        }
+    }
 }
 
 impl Animations<'_, '_> {
@@ -2797,7 +2890,8 @@ impl Animations<'_, '_> {
 /// `Animations::run`'s work (see there), on its parts.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
-              texts: &mut Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>, Has<Quiet>)>,
+              texts: &mut Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>, Has<Quiet>,
+                                 Option<&PanelLine>)>,
               fills: &mut Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<&CampaignMenus>, now: f32, opened: f32, back: bool) {
     let t = now - opened;
     let fade = fade_level(t);
@@ -2806,7 +2900,7 @@ fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
     }
     let k = (t / SLIDE_TIME).clamp(0.0, 1.0);
     let ease = 1.0 - (1.0 - k) * (1.0 - k);
-    for (mut r, slide, fade_in, typed, echo, pulse, quiet) in texts.iter_mut() {
+    for (mut r, slide, fade_in, typed, echo, pulse, quiet, _) in texts.iter_mut() {
         if let Some(s) = slide {
             let y = SLIDE_FROM + (s.home - SLIDE_FROM) * ease;
             if r.y != y {
