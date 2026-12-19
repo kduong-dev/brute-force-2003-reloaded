@@ -39,23 +39,23 @@
 //! (`base`, as `Game::find_character_type` names it), the values that are the class's own
 //! (hit points, face, speeds, ammo, and its home slot) and where each came from (`Origin`).
 //! `Class::apply` makes the type, `Game::add_classes` adds the loaded ones to
-//! `Game::character_types` under the class's key with the place "reloaded/<library>"
-//! (`CLASS_ARCHIVE`), so the NPC and squad menus, `BF_TEST_NPC`, the HUD's portraits, the damage
-//! and the dump read a class as they read any type. Everything else stays the base type's: model,
-//! clips, face block, chatter, capsule, decals, death effect, AI block, weapons (#357's chatter
-//! rule; the AI block is the open difference, below).
+//! `Game::character_types` under the class's key with the place "reloaded/dm" (`CLASS_ARCHIVE`,
+//! own_types.rs `DM_LIBRARY`), so the NPC and squad menus, `BF_TEST_NPC`, the HUD's portraits, the
+//! damage and the dump read a class as they read any type. Everything else stays the base type's:
+//! model, clips, face block, chatter, capsule, decals, death effect, AI block, weapons (#357's
+//! chatter rule; the AI block is the open difference, below).
 //!
-//! **Squads and seats.** The slot is a property of the type (above), but the demo's own squads
+//! **Squads and seats.** The slot is a property of the type (above), but Reloaded's own squads
 //! seat a character per squad: the Supermutant is at the right of both the Mutant Horde and the
-//! Kingman Posse (slot 2), his own type in the Horde and a type of his own in the Posse; a seat may
-//! also give a slot other than the home one (none of the four squads does: #667's Posse mutant
-//! is the Ugly, at the bottom in both its squads, and the V-Squad's four sit in their home slots).
-//! A `Squad` lists four `Seat`s (a class, the slot it
-//! takes there, and why). A class has one home squad, `Class::library`: its own key's type is that
-//! squad's member. In another squad the same character is a type of its own with the squad's
-//! library and the seat's slot (`Class::apply_seated`, the key `<class key>@<library>`: the game
-//! does the same, each squad's library having its own type of every member, with the slot in it),
-//! so its place on the radar, its skull and its footsteps all follow the seat.
+//! Kingman Posse (slot 2); a seat may also give a slot other than the home one (none of the four
+//! squads does: #667's Posse mutant is the Ugly, at the bottom in both its squads, and the
+//! V-Squad's four sit in their home slots). A `Squad` lists four `Seat`s (a class, the slot it
+//! takes there, and why). Each seat is a type of its own, as each of the game's squad deathmatch
+//! libraries has a type of its own of every member, with the slot in it (#832, own_types.rs: the
+//! squad's member type `<class key>@<library>`, `Squad::type_key`, made by `Class::apply_seated`),
+//! so its place on the radar, its skull and its footsteps all follow the seat; the class's own key
+//! is its deathmatch type in "reloaded/dm", as the game's deathmatch characters are types of
+//! mp_common's `dm` library apart from their squads' (own_types.rs `DEATHMATCH`).
 //!
 //! The classes are the eight characters of Reloaded's three own squads of #394 (the Terrorist
 //! Cell, the Kingman Posse and the Mutant Horde, play_testsquad.rs) and the four of the V-Squad
@@ -345,8 +345,10 @@ pub struct Class {
     /// the campaign type it starts from, as `Game::find_character_type` names it
     /// ("edward kingman@m03_c")
     pub base: &'static str,
-    /// its home squad's library: the squad whose member its own key's type is (the place reads
-    /// "reloaded/<library>"). In another squad it is a type of its own (`Class::apply_seated`)
+    /// its home squad's library: the squad whose seat at `slot` its deathmatch type takes the slot
+    /// of. Every squad that seats it, its home one too, has a member type of its own of it in
+    /// "reloaded/<library>" (#832, `Squad::type_key`); its own key's type is its deathmatch
+    /// character's, in "reloaded/dm" (`Class::apply`)
     pub library: &'static str,
     /// its hit points: a tier of the sdm types' band (`HITPOINT_BAND`)
     pub hitpoints: f32,
@@ -354,8 +356,9 @@ pub struct Class {
     /// takes (play_testsquad.rs `seat`) and its skull (`SKULLS`). The same h_072ab4af is the
     /// footstep enum, so the member steps with its slot's set (Tex's for 1, Flint's 2, Brutus's
     /// 3, Hawk's 4: play.rs `spawn_unit` reads the type's `footstep_type`, `step_player` plays
-    /// `surface.footsteps[footstep_type]`), as the sdm types do. Its seat in a squad
-    /// (`Seat::slot`) may differ; that makes a type of its own with that slot
+    /// `surface.footsteps[footstep_type]`), as the sdm types do. Its deathmatch type takes this
+    /// slot (play.rs `seat_deathmatch_type` seats the player by it); its seat in a squad
+    /// (`Seat::slot`), a member type of its own (#832), may differ
     pub slot: i64,
     /// its portrait: a face texture of common's library (32 x 32), None to keep the base type's
     /// own portrait where it has one (the V-Squad marines': their campaign types' h_f9d94425),
@@ -1320,9 +1323,9 @@ pub const CONFED_MARINE: Class = Class {
 };
 
 /// Every class (the Terrorist Cell's four, the Mutant Horde's four, then the V-Squad's four in seat
-/// order): the types of their own keys, in the order the NPC menu's data lists them.
-/// `Game::add_classes` adds those whose base type is loaded, and a type of its own for each seat in
-/// another squad's library.
+/// order): the types of their own keys, Reloaded's first deathmatch characters in this order
+/// (own_types.rs `DEATHMATCH`, #832). `Game::add_classes` adds those whose base type is loaded, and
+/// a member type of its own for each seat a squad gives it (own_types.rs `own_types`).
 pub const CLASSES: [&Class; 12] = [&KINGMAN, &SUBVERSIVE, &RED_HAND, &TERRORIST, &SUPERMUTANT, &MOLOTOV, &UGLY, &FILTHY, &CONFED_MARINE, &GONZALES, &STOUT, &COGBURN];
 
 /// A class's seat in a squad (`Squad::members`): the place round the radar it takes there, and
@@ -1366,8 +1369,8 @@ pub struct Squad {
 /// the data). The roster is #365's; the boss at the top and the Red Hand at the bottom are the
 /// rule's seats, as the real squads' (Tex's place at slot 1 holds the Shadoon, the Hunter Lord, the
 /// Militia); the two troopers' seats, the Terrorist right and the Subversive left, are the product
-/// owner's (#400), demo-own. Its members
-/// are their classes' own types (`mp_edward_kingman` ...): this is their home squad.
+/// owner's (#400), demo-own. Its members sit in their classes' home seats (this is their home
+/// squad), each a member type of its own (`mp_edward_kingman@terrorist_cell` ..., #832).
 pub const TERRORIST_CELL: Squad = Squad {
     name: "Terrorist Cell",
     name_id: None,
@@ -1411,8 +1414,8 @@ pub const KINGMAN_POSSE: Squad = Squad {
 /// squads' faction + group-noun style; the briefings call them "Mutants"). The roster is #365's;
 /// the seats are the product owner's (#401: the Molotov Mutant at the top, the Supermutant at the
 /// right, whose portrait fits a side slot, the Ugly at the bottom and the Filthy at the left),
-/// demo-own: the real squads' rule puts the boss at the top. Its members are their classes' own
-/// types: this is their home squad.
+/// demo-own: the real squads' rule puts the boss at the top. Its members sit in their classes'
+/// home seats (this is their home squad), each a member type of its own (#832).
 pub const MUTANT_HORDE: Squad = Squad {
     name: "Mutant Horde",
     name_id: None,
@@ -1452,27 +1455,31 @@ pub const V_SQUAD: Squad = Squad {
 pub const SQUADS: [&Squad; 4] = [&TERRORIST_CELL, &KINGMAN_POSSE, &MUTANT_HORDE, &V_SQUAD];
 
 impl Squad {
-    /// The key of the type of `seat`'s class in this squad: the class's own key where this is its
-    /// home squad and slot, else the type of its own, `<class key>@<library>`.
+    /// The key of the member type of `seat` in this squad (#832): the hash of `type_name`.
     pub fn type_key(&self, seat: &Seat) -> u32 {
-        seat.class.seated_key(self.library, seat.slot)
+        h(&self.type_name(seat))
     }
 
-    /// The name of that type, for the logs: the class's key or `<class key>@<library>`.
+    /// The name of that type (own_types.rs `member_type_name`): `<class key>@<library>`, its home
+    /// squad's too ("mp_supermutant@mutant_horde", "mp_supermutant@kingman_posse"), with `:<slot>`
+    /// after it for a class the squad seats twice.
     pub fn type_name(&self, seat: &Seat) -> String {
-        seat.class.seated_name(self.library, seat.slot)
+        let twice = self.members.iter().filter(|m| m.class.key == seat.class.key).count() > 1;
+        super::own_types::member_type_name(seat.class.key, self.library, seat.slot, twice)
     }
 }
 
-/// The squad and seat whose type has key `type_key` (a class's own type is its home squad's
-/// member, the others the seats in other squads), if there is one.
+/// The squad of classes and seat whose member type has key `type_key` (#832: every seat's, the home
+/// squads' too; a class's own key is its deathmatch type's, no seat's), if there is one.
 pub fn member_of(type_key: u32) -> Option<(&'static Squad, &'static Seat)> {
     SQUADS.iter().copied().find_map(|s| s.members.iter().find(|m| s.type_key(m) == type_key).map(|m| (s, m)))
 }
 
-/// The class whose type has key `type_key`: its own key's, or one of its seats' in another squad.
+/// The class whose type has key `type_key` (#832, own_types.rs `own_type`): its deathmatch type's
+/// (its own key), or a squad's member type whose member is a class (a class squad's seat, a preset's
+/// Terrorist).
 pub fn class_of(type_key: u32) -> Option<&'static Class> {
-    CLASSES.iter().copied().find(|c| c.type_key() == type_key).or_else(|| member_of(type_key).map(|(_, m)| m.class))
+    super::own_types::own_type(type_key).and_then(|t| t.class())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1486,11 +1493,13 @@ pub fn class_of(type_key: u32) -> Option<&'static Class> {
 /// in their slots' order, a preset's members in its places'.
 pub const OWN_PLACES: [usize; 4] = [3, 1, 0, 2];
 
-/// Who a member of one of Reloaded's own presets is (`OwnMember`).
+/// Who a member of one of Reloaded's own presets is (`OwnMember`), a class squad's seat too, and
+/// one of Reloaded's own deathmatch characters (#832: own_types.rs `ReloadedSquad::seats`,
+/// `OwnType::who`).
 #[derive(Clone, Copy, Debug)]
 pub enum Who {
-    /// a deathmatch class, its own key's type: the request's kinds of soldier (the Terrorist, the
-    /// Subversive, the Red Hand)
+    /// a deathmatch class: the request's kinds of soldier (the Terrorist, the Subversive, the Red
+    /// Hand), each seat of a class squad
     Class(&'static Class),
     /// a type of the data, as `Game::find_character_type` names it ("mctavish@mp_common/sdm_ferg")
     /// with its name and select picture for the front end's squad pages, where its type isn't
@@ -1528,12 +1537,11 @@ pub struct TunedType {
     pub skill: Option<SkillOverride>,
 }
 
-/// The tuned member type whose key is `type_key` (`Who::Tuned`), if one is.
+/// The tuning of the type whose key is `type_key` (#832, own_types.rs `own_type`): a squad's member
+/// type of a `Who::Tuned` member, or a deathmatch character's made with one (`TunedDm`), if it is
+/// one of them.
 pub fn tuned_of(type_key: u32) -> Option<&'static TunedType> {
-    OWN_SQUADS.iter().flat_map(|s| s.members.iter()).find_map(|m| match m.who {
-        Who::Tuned(t) if h(t.key) == type_key => Some(t),
-        _ => None,
-    })
+    super::own_types::own_type(type_key).and_then(|t| t.tuned())
 }
 
 /// Writes a skill override into `t`'s skill block: its skill-set, cost, recovery, max-stamina and
@@ -1821,12 +1829,13 @@ pub const RELOADED_SQUADS: [ReloadedSquad; 10] = [
 /// the one Reloaded squad the data has a picture for (`KINGMAN_POSSE`).
 pub const KINGMAN_POSSE_PICTURE: u32 = 0x19F9_D1F0;
 
-/// How the type of a squad's member is named (`SquadMember::kind`).
+/// How the type of a squad's member is named (`SquadMember::kind`, `SquadMember::fallback`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemberKind {
-    /// a class's seat's type, by key (`Squad::type_key`)
+    /// a type by its key: a squad's member type (#832, own_types.rs `ReloadedSquad::
+    /// member_type_names`), a class's deathmatch type (`Class::type_key`)
     Key(u32),
-    /// a type as `Game::find_character_type` takes it (`OwnMember::kind`)
+    /// a type as `Game::find_character_type` takes it (`OwnMember::kind`: the data's)
     Named(&'static str),
 }
 
@@ -1834,7 +1843,8 @@ pub enum MemberKind {
 /// (`ReloadedSquad::members`).
 #[derive(Clone, Copy, Debug)]
 pub struct SquadMember {
-    /// its type (`Game::member_type` finds it among the loaded)
+    /// its type: the squad's member type for its seat (#832, "reloaded/<library>": its slot, and a
+    /// preset's loadout as its guns; `Game::member_type` finds it among the loaded)
     pub kind: MemberKind,
     /// its name on the front end's squad pages (`Class::name`, `OwnMember::name`)
     pub name: &'static str,
@@ -1844,6 +1854,10 @@ pub struct SquadMember {
     pub guns: Option<&'static [u32]>,
     /// what a match loads it from (`OwnMember::source`: a class's base, else its kind)
     pub source: &'static str,
+    /// the type it plays where its loadout can't be held (play_bots.rs `team_squad`), one carrying
+    /// its base's guns as a match played every member before #832: a class's deathmatch type, the
+    /// data's type; a tuned member's is its member type again (there is no other of its tuning)
+    pub fallback: MemberKind,
 }
 
 impl ReloadedSquad {
@@ -1873,14 +1887,23 @@ impl ReloadedSquad {
     }
 
     /// Its four members in `OWN_PLACES`' order, the leader (Tex's place) first: a class squad's
-    /// seats (in their slots' order, each its seat's type, no loadout), a preset's members.
+    /// seats (in their slots' order, no loadout), a preset's members, each the squad's member type
+    /// for its seat (#832, own_types.rs `member_type_names`).
     pub fn members(&self) -> [SquadMember; 4] {
+        let names = self.member_type_names();
+        let member_type = |i: usize| MemberKind::Key(h(&names[i]));
         match self {
-            ReloadedSquad::Classes(s) => s.members.map(|seat| SquadMember {
-                kind: MemberKind::Key(s.type_key(&seat)), name: seat.class.name, picture: seat.class.picture, guns: None, source: seat.class.base,
+            ReloadedSquad::Classes(s) => std::array::from_fn(|i| SquadMember {
+                kind: member_type(i), name: s.members[i].class.name, picture: s.members[i].class.picture, guns: None, source: s.members[i].class.base,
+                fallback: MemberKind::Key(s.members[i].class.type_key()),
             }),
-            ReloadedSquad::Preset(s) => s.members.map(|m| SquadMember {
-                kind: MemberKind::Named(m.kind()), name: m.name(), picture: m.picture(), guns: m.guns, source: m.source(),
+            ReloadedSquad::Preset(s) => std::array::from_fn(|i| SquadMember {
+                kind: member_type(i), name: s.members[i].name(), picture: s.members[i].picture(), guns: s.members[i].guns, source: s.members[i].source(),
+                fallback: match s.members[i].who {
+                    Who::Class(c) => MemberKind::Key(c.type_key()),
+                    Who::Type { kind, .. } => MemberKind::Named(kind),
+                    Who::Tuned(_) => member_type(i),
+                },
             }),
         }
     }
@@ -2179,34 +2202,26 @@ impl Class {
         h(self.key)
     }
 
-    /// The name of its type seated in the squad `library` at `slot`: its key at home (its
-    /// `library` and `slot`), else `<key>@<library>`.
-    pub fn seated_name(&self, library: &str, slot: i64) -> String {
-        if library == self.library && slot == self.slot { self.key.to_string() } else { format!("{}@{library}", self.key) }
-    }
-
-    /// The key of that type (the hash of `seated_name`).
-    pub fn seated_key(&self, library: &str, slot: i64) -> u32 {
-        h(&self.seated_name(library, slot))
-    }
-
-    /// The class as a character type at home (`apply_seated` in its own library and slot).
+    /// The class as its deathmatch character's type (own_types.rs `DEATHMATCH`, #832):
+    /// `apply_seated` under its own key (`type_key`) in "reloaded/dm" (`DM_LIBRARY`) at its home
+    /// slot (`Class::slot`), with its own guns, whatever a squad gives it.
     pub fn apply(&self, base: &CharacterType) -> CharacterType {
-        self.apply_seated(base, self.library, self.slot)
+        self.apply_seated(base, self.type_key(), super::own_types::DM_LIBRARY, self.slot)
     }
 
-    /// The class as a character type seated in the squad `library` at `slot`: `base` with the
-    /// rule's columns applied (damage-multiplier 1, the player flag, no vulnerabilities or shield,
-    /// kill reward 0, radar-range `RADAR_RANGE`, the stamina update on) and the class's own values
-    /// (hit points, the slot as `footstep_type`, which is the footstep set too, with the slot's
-    /// skull, the face, speeds, the camera block, the ammo item, the second gun `extra_gun` and its ammo
-    /// item, and the guns `guns` in place of the base type's), under its key at that seat (`seated_key`), in the archive `CLASS_ARCHIVE` and that
-    /// library. The skill block is the base's with the stamina update on and, for a class with a
-    /// `skill` override (#407), that skill-set, cost, recovery, sounds and max-stamina; everything
-    /// else is the base's.
-    pub fn apply_seated(&self, base: &CharacterType, library: &str, slot: i64) -> CharacterType {
+    /// The class as a character type under `key` in the library `library` at HUD slot `slot` (its
+    /// deathmatch type, `apply`, or a squad's member type, own_types.rs `OwnType::make`): `base`
+    /// with the rule's columns applied (damage-multiplier 1, the player flag, no vulnerabilities or
+    /// shield, kill reward 0, radar-range `RADAR_RANGE`, the stamina update on) and the class's own
+    /// values (hit points, the slot as `footstep_type`, which is the footstep set too, with the
+    /// slot's skull, the face, speeds, the camera block, the ammo item, the second gun `extra_gun`
+    /// and its ammo item, and the guns `guns` in place of the base type's), in the archive
+    /// `CLASS_ARCHIVE`. The skill block is the base's with the stamina update on and, for a class
+    /// with a `skill` override (#407), that skill-set, cost, recovery, sounds and max-stamina;
+    /// everything else is the base's.
+    pub fn apply_seated(&self, base: &CharacterType, key: u32, library: &str, slot: i64) -> CharacterType {
         let mut t = base.clone();
-        t.key = self.seated_key(library, slot);
+        t.key = key;
         t.archive = CLASS_ARCHIVE.to_string();
         t.library = library.to_string();
         t.hitpoints = self.hitpoints;
@@ -2249,10 +2264,11 @@ impl Class {
         t
     }
 
-    /// The log's lines for this class as made (`t` is `apply_seated`'s result, `seat` the seat it was
-    /// made for, if it has one): its values on the first, then one line for each value of its own,
-    /// for the seat's slot and for each column of the rule with where it came from.
-    pub fn report(&self, t: &CharacterType, seat: Option<&Seat>) -> Vec<String> {
+    /// The log's lines for this class as made (`t` is `apply_seated`'s result, `slot_why` where its
+    /// slot came from, if it was given one: own_types.rs `OwnType::slot_why`, a seat's or its home
+    /// seat's): its values on the first, then one line for each value of its own, for the slot and
+    /// for each column of the rule with where it came from.
+    pub fn report(&self, t: &CharacterType, slot_why: Option<(Origin, &'static str)>) -> Vec<String> {
         let skill = t.skill.clone().unwrap_or_default();
         let items: Vec<String> = t.items.iter().map(|(i, n)| format!("{n} x h_{i:08x}")).collect();
         let camera = t.camera.map_or("none".to_string(), |c| format!("{} m at {} deg (dead {} m)", c.walk[0], c.walk[1], c.dead[0]));
@@ -2261,7 +2277,7 @@ impl Class {
             t.hitpoints, t.footstep_type, if t.portrait == 0 { "none".to_string() } else { format!("h_{:08x}", t.portrait) }, t.skull,
             skill.skill_set, skill.cost, skill.recovery, t.speeds, items.join(", "), t.damage_multiplier, t.player_type, t.vulnerabilities.len(),
             t.shield.as_ref().map_or("none".to_string(), |s| format!("type {}", s.kind)), skill.radar_range, t.award.amount)];
-        let seat_why = seat.map(|s| ("slot", s.origin, s.why));
+        let seat_why = slot_why.map(|(origin, why)| ("slot", origin, why));
         // (a column of the rule the class gives a row of its own, like the Confed Marine's
         // damage-multiplier, is listed there only)
         let own: Vec<&str> = self.why.iter().map(|w| w.0).collect();
@@ -2318,25 +2334,26 @@ pub fn rule_gaps(t: &CharacterType) -> Vec<&'static str> {
 }
 
 impl Game {
-    /// Adds the deathmatch classes whose base type is loaded with its model, each as a type of its
-    /// own after every type of the data (`Class::apply_seated`; a name lookup without an archive
-    /// still finds the data's first): the class itself in its own key (`CLASSES`), and for each
-    /// seat in another squad's library (`SQUADS`) the class seated there, `<key>@<library>`. Then
-    /// the tuned member types whose base type is loaded with its model (`TunedType::apply`; the
-    /// Feral Outcast Pack's Feral Meancast). One already added is left as it is, so a second call
-    /// adds nothing. For each class its name and its key, or why there is none.
+    /// Adds Reloaded's own types (#832, own_types.rs `own_types`) whose base type is loaded with its
+    /// model, each a type of its own after every type of the data (`OwnType::make`; a name lookup
+    /// without an archive still finds the data's first): its deathmatch characters (`DEATHMATCH`:
+    /// each class under its own key, the Feral Meancast) in "reloaded/dm", then each squad's four
+    /// member types (`RELOADED_SQUADS`) in "reloaded/<library>". One already added is left as it is,
+    /// so a second call adds nothing. For each its name and its key, or why there is none.
     pub fn add_classes(&mut self) -> Vec<(String, Result<u32, String>)> {
         self.add_classes_with(Game::has_model)
     }
 
     /// Gives the data's Feral Meancast types (the label `FERAL_MEANCAST_LABEL`, "Feral Meancast":
-    /// e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0) and the Feral Outcast Pack's
-    /// tuned copy of e06's type Reloaded's own derived portrait `FERAL_MEANCAST_FACE` where their
-    /// portrait is none, so a Feral Meancast's place on the radar shows a face instead of the "?"
-    /// of a type without one (play_hud.rs `Face::Unknown`). The type-loading sites call it beside
-    /// `Game::add_classes`: play.rs's match squads (`load_match_squads`) and `BF_DUMP_TYPES`, and
-    /// play_testmap.rs's `add_classes` wrapper. The data's Feral Meancast types all have `portrait
-    /// none`, and no skull: a dead one's place stays blank, as the data has it. How many took it.
+    /// e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0) and Reloaded's tuned copies of
+    /// e06's type (the Feral Outcast Pack's member type and the deathmatch Feral Meancast, #832)
+    /// Reloaded's own derived portrait `FERAL_MEANCAST_FACE` where their portrait is none, so a
+    /// Feral Meancast's place on the radar shows a face instead of the "?" of a type without one
+    /// (play_hud.rs `Face::Unknown`). The type-loading sites call it beside `Game::add_classes`:
+    /// play.rs's match squads (`load_match_squads`) and `BF_DUMP_TYPES`, and play_testmap.rs's
+    /// `add_classes` wrapper. The data's Feral Meancast types all have `portrait none`, and no
+    /// skull: a dead one's place stays blank, as the data has it (Reloaded's copies take their
+    /// slot's skull, #832). How many took it.
     pub fn feral_meancast_portraits(&mut self) -> usize {
         let face = h(FERAL_MEANCAST_FACE);
         let mut gave = 0;
@@ -2437,57 +2454,27 @@ impl Game {
     /// `add_classes` with the test of a base type's model given (`Game::has_model`: its compound
     /// archetype is loaded), so that the rest can be tried without the data's objects.
     fn add_classes_with(&mut self, has_model: impl Fn(&Game, &CharacterType) -> bool) -> Vec<(String, Result<u32, String>)> {
-        // each type to make: the class, the library and slot it is seated in
-        let mut want: Vec<(&'static Class, &'static str, i64)> = CLASSES.iter().map(|&c| (c, c.library, c.slot)).collect();
-        for squad in SQUADS {
-            for seat in &squad.members {
-                if squad.type_key(seat) != seat.class.type_key() {
-                    want.push((seat.class, squad.library, seat.slot));
-                }
-            }
-        }
         let mut out = vec![];
-        for (class, library, slot) in want {
-            let (name, key) = (class.seated_name(library, slot), class.seated_key(library, slot));
+        for own in super::own_types::own_types() {
+            let (name, key) = (own.name.clone(), own.key);
             if let Some(t) = self.character_types.get(&key) {
-                // (added already; a type of the data with the class's name would be in its way)
-                let r = if t.is_class() { Ok(key) } else { Err(format!("a type of the data is named {name}")) };
+                // (added already; a type of the data with the same name would be in its way)
+                let r = if t.is_own() { Ok(key) } else { Err(format!("a type of the data is named {name}")) };
                 out.push((name, r));
                 continue;
             }
-            let made = match self.find_character_type(class.base).and_then(|k| self.character_types.get(&k)) {
-                None => Err(format!("its base type {} isn't loaded", class.base)),
-                Some(base) if !has_model(self, base) => Err(format!("its base type {} has no model loaded", class.base)),
-                Some(base) => Ok(class.apply_seated(base, library, slot)),
+            let base_name = own.base();
+            let made = match self.find_character_type(base_name).and_then(|k| self.character_types.get(&k)) {
+                None => Err(format!("its base type {base_name} isn't loaded")),
+                Some(base) if !has_model(self, base) => Err(format!("its base type {base_name} has no model loaded")),
+                Some(base) => Ok(own.make(base)),
             };
             out.push((name, made.map(|t| {
                 self.add_character_type(t);
                 key
             })));
         }
-        self.add_tuned_members(&has_model);
         out
-    }
-
-    /// Adds each tuned member type of Reloaded's presets (`Who::Tuned`: `TunedType::apply`) whose
-    /// base type is loaded with its model, unless a type of its key is loaded already.
-    fn add_tuned_members(&mut self, has_model: impl Fn(&Game, &CharacterType) -> bool) {
-        for squad in OWN_SQUADS {
-            for m in squad.members {
-                let Who::Tuned(tuned) = m.who else { continue };
-                let key = h(tuned.key);
-                if self.character_types.contains_key(&key) {
-                    continue;
-                }
-                let made = self.find_character_type(tuned.base)
-                    .and_then(|k| self.character_types.get(&k))
-                    .filter(|base| has_model(self, base))
-                    .map(|base| tuned.apply(base));
-                if let Some(t) = made {
-                    self.add_character_type(t);
-                }
-            }
-        }
     }
 
     /// The classes and the deathmatch types of the loaded data (mp_common's `dm` library and the
@@ -2564,8 +2551,8 @@ mod tests {
         assert_eq!(rule_gaps(&base), vec!["player flag", "damage-multiplier", "vulnerabilities", "shield", "kill reward", "radar-range", "HUD slot", "hit points", "camera"]);
         let t = KINGMAN.apply(&base);
         assert!(rule_gaps(&t).is_empty(), "{:?}", rule_gaps(&t));
-        // the class's own values
-        assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h("mp_edward_kingman"), "reloaded", "terrorist_cell", "reloaded/terrorist_cell"));
+        // the class's own values (its deathmatch type, in "reloaded/dm": #832)
+        assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h("mp_edward_kingman"), "reloaded", "dm", "reloaded/dm"));
         assert_eq!((t.hitpoints, t.footstep_type, t.skull, t.portrait), (95.0, 1, h("skull_tex.tga"), h("face_kingman.tga")));
         assert!(t.is_class());
         // the rule's columns
@@ -2653,9 +2640,10 @@ mod tests {
     }
 
     #[test]
-    fn a_seat_in_another_squad_is_a_type_of_its_own_with_that_slot_its_skull_and_its_footsteps() {
-        // the Supermutant is at the right of the Mutant Horde (slot 2, his own type) and of the Kingman
-        // Posse (slot 2): there a type of its own in the Posse's library, as the squad's library differs
+    fn a_seat_in_a_squad_is_a_member_type_with_that_slot_its_skull_and_its_footsteps() {
+        // the Supermutant is at the right of the Mutant Horde (slot 2, his home) and of the Kingman
+        // Posse (slot 2): a member type of its own in each squad's library (#832), besides his
+        // deathmatch type in "reloaded/dm" under his own key
         let (posse, seat) = (&KINGMAN_POSSE, &KINGMAN_POSSE.members[1]);
         assert_eq!(seat.class.key, "mp_supermutant");
         assert_eq!(posse.type_name(seat), "mp_supermutant@kingman_posse");
@@ -2663,28 +2651,30 @@ mod tests {
         assert_ne!(posse.type_key(seat), SUPERMUTANT.type_key());
         let base = campaign();
         let at_home = SUPERMUTANT.apply(&base);
-        let seated = SUPERMUTANT.apply_seated(&base, posse.library, seat.slot);
-        assert_eq!((at_home.key, at_home.footstep_type, at_home.skull, at_home.place().as_str()), (h("mp_supermutant"), 2, h("skull_flint.tga"), "reloaded/mutant_horde"));
+        let seated = SUPERMUTANT.apply_seated(&base, posse.type_key(seat), posse.library, seat.slot);
+        assert_eq!((at_home.key, at_home.footstep_type, at_home.skull, at_home.place().as_str()), (h("mp_supermutant"), 2, h("skull_flint.tga"), "reloaded/dm"));
         assert_eq!((seated.key, seated.footstep_type, seated.skull, seated.place().as_str()), (h("mp_supermutant@kingman_posse"), 2, h("skull_flint.tga"), "reloaded/kingman_posse"));
         // everything but the seat is the class's: the same hit points, face and rule
         assert_eq!((seated.hitpoints, seated.portrait), (at_home.hitpoints, at_home.portrait));
         assert!(rule_gaps(&seated).is_empty() && rule_gaps(&at_home).is_empty());
-        // a seat that is the class's home is the class's own type
-        assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[0]), MOLOTOV.type_key());
-        assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[1]), SUPERMUTANT.type_key());
-        assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[3]), FILTHY.type_key());
+        // a seat that is the class's home is a member type of its squad too (#832: the class's own
+        // key is its deathmatch type's)
+        assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[0]), h("mp_mutant_molotov@mutant_horde"));
+        assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[1]), h("mp_supermutant@mutant_horde"));
+        assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[3]), h("mp_mutant_filthy@mutant_horde"));
+        assert_ne!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[1]), SUPERMUTANT.type_key());
         // the Ugly Mutant seated at the bottom of the Posse (#667; slot 3, his home's too): a type of its own, Brutus's skull and footsteps
         let ugly = &KINGMAN_POSSE.members[2];
         assert_eq!((KINGMAN_POSSE.type_name(ugly), ugly.slot, UGLY.slot), ("mp_mutant_ugly@kingman_posse".to_string(), 3, 3));
-        let there = UGLY.apply_seated(&base, "kingman_posse", ugly.slot);
+        let there = UGLY.apply_seated(&base, KINGMAN_POSSE.type_key(ugly), "kingman_posse", ugly.slot);
         assert_eq!((there.footstep_type, there.skull, there.portrait, there.hitpoints), (3, h("skull_brutus.tga"), h(MUTANT_UGLY_FACE), 75.0));
         assert!(member_of(h("mp_mutant_filthy@kingman_posse")).is_none());
         // a seat at a slot other than the home one takes that slot's skull and footsteps (no squad does now:
         // the Filthy Mutant, home the left, 4, seated at the bottom as the Posse had him before #667)
-        let moved = FILTHY.apply_seated(&base, "kingman_posse", 3);
+        let moved = FILTHY.apply_seated(&base, h("mp_mutant_filthy@kingman_posse"), "kingman_posse", 3);
         assert_eq!((moved.footstep_type, moved.skull, moved.portrait), (3, h("skull_brutus.tga"), h(MUTANT_FILTHY_FACE)));
-        assert_eq!(TERRORIST_CELL.type_key(&TERRORIST_CELL.members[1]), TERRORIST.type_key());
-        assert_eq!(TERRORIST_CELL.type_key(&TERRORIST_CELL.members[3]), SUBVERSIVE.type_key());
+        assert_eq!(TERRORIST_CELL.type_key(&TERRORIST_CELL.members[1]), h("mp_terrorist@terrorist_cell"));
+        assert_eq!(TERRORIST_CELL.type_key(&TERRORIST_CELL.members[3]), h("mp_subversive_marine@terrorist_cell"));
         // the Subversive seated at the left of the Posse is a type of its own, at the slot of his home squad
         let trooper = &KINGMAN_POSSE.members[3];
         assert_eq!(KINGMAN_POSSE.type_name(trooper), "mp_subversive_marine@kingman_posse");
@@ -2695,6 +2685,9 @@ mod tests {
         assert_eq!((squad.library, member.slot, member.class.key), ("kingman_posse", 2, "mp_supermutant"));
         assert!(class_of(h("mp_supermutant@kingman_posse")).is_some_and(|c| c.key == "mp_supermutant"));
         assert!(member_of(h("mp_tex")).is_none());
+        // (a class's deathmatch type is no squad's seat, and is its class's)
+        assert!(member_of(SUPERMUTANT.type_key()).is_none());
+        assert!(class_of(SUPERMUTANT.type_key()).is_some_and(|c| c.key == "mp_supermutant"));
     }
 
     #[test]
@@ -2940,7 +2933,7 @@ mod tests {
             assert_eq!(slots, vec![1, 2, 3, 4], "{}", s.name);
             assert!(s.members.iter().all(|m| !m.why.is_empty()), "{}", s.name);
         }
-        // a class's home seat is its own: its slot in its home squad, whose library it carries
+        // a class's home seat: its slot (its deathmatch type's) in its home squad, `Class::library`
         for c in CLASSES {
             let home = SQUADS.iter().find(|s| s.library == c.library).expect("a home squad");
             assert!(home.members.iter().any(|m| m.class.key == c.key && m.slot == c.slot), "{} at home", c.key);
@@ -2992,7 +2985,7 @@ mod tests {
         let base = campaign();
         for c in CLASSES {
             assert_eq!(c.apply(&base).camera.map(|k| k.walk), Some(c.camera.walk), "{}", c.key);
-            assert_eq!(c.apply_seated(&base, "kingman_posse", 2).camera.map(|k| k.dead), Some(c.camera.dead), "{}", c.key);
+            assert_eq!(c.apply_seated(&base, h("seated"), "kingman_posse", 2).camera.map(|k| k.dead), Some(c.camera.dead), "{}", c.key);
         }
     }
 
@@ -3029,7 +3022,8 @@ mod tests {
     #[test]
     fn the_report_says_where_each_value_came_from() {
         let t = KINGMAN.apply(&campaign());
-        let lines = KINGMAN.report(&t, Some(&TERRORIST_CELL.members[0]));
+        let cell = TERRORIST_CELL.members[0];
+        let lines = KINGMAN.report(&t, Some((cell.origin, cell.why)));
         assert!(lines[0].starts_with("hp 95, slot 1, face h_1cc0787c, skull h_fe6fa2af, skill-set 3 cost 6.5 recovery 1.2"), "{}", lines[0]);
         assert!(lines[0].contains("radar-range 60") && lines[0].contains("damage-multiplier 1") && lines[0].contains("kill reward 0"), "{}", lines[0]);
         assert!(lines.iter().any(|l| l.starts_with("    hitpoints: rule (")));
@@ -3043,7 +3037,7 @@ mod tests {
         assert_eq!(KINGMAN.report(&t, None).len(), 1 + KINGMAN.why.len() + RULE.len());
         // the Posse's seat for the Subversive is a guess, and says so
         let posse = KINGMAN_POSSE.members[3];
-        let lines = SUBVERSIVE.report(&SUBVERSIVE.apply_seated(&campaign(), "kingman_posse", 4), Some(&posse));
+        let lines = SUBVERSIVE.report(&SUBVERSIVE.apply_seated(&campaign(), KINGMAN_POSSE.type_key(&posse), "kingman_posse", 4), Some((posse.origin, posse.why)));
         assert!(lines.iter().any(|l| l.starts_with("    slot: guess (the left, Hawk's place")), "{lines:?}");
     }
 
@@ -3138,11 +3132,13 @@ mod tests {
         fm.player_type = false;
         fm.skill = Some(SkillData { skill_set: 0, max_stamina: 100.0, radar_range: 30.0, ..Default::default() });
         game.add_character_type(fm);
-        // (the pack's member names its tuned key and loads it from e06's archive)
+        // (the pack's member is its member type, the tuned key (#832: `<name>@<library>`), loaded
+        // from e06's archive)
         let member = RELOADED_SQUADS[8].members()[2];
-        assert_eq!((member.kind, member.source, member.name), (MemberKind::Named(FERAL_MEANCAST_PACK_KEY), "feral meancast@e06", "Feral Meancast"));
+        assert_eq!((member.kind, member.source, member.name), (MemberKind::Key(h(FERAL_MEANCAST_PACK_KEY)), "feral meancast@e06", "Feral Meancast"));
         assert_eq!(game.member_type(&member), None, "not added before add_classes");
-        // (only the tuned type is added; the data's e06 type keeps its values)
+        // (only the tuned types are added, the pack's and the deathmatch one; the data's e06 type keeps
+        // its values)
         let made = game.add_classes_with(|_, _| true);
         assert_eq!(game.member_type(&member), Some(h(FERAL_MEANCAST_PACK_KEY)));
         assert_eq!(game.find_character_type("feral meancast@e06"), Some(0x19D5_69C9));
@@ -3155,14 +3151,15 @@ mod tests {
         assert_eq!((s.stamina_update, s.radar_range, s.start_sound, s.end_sound), (true, 30.0, 0, 0));
         let base = game.character_type(0x19D5_69C9).unwrap();
         assert_eq!((base.hitpoints, base.skill.as_ref().map(|s| (s.skill_set, s.stamina_update))), (37.0, Some((0, false))));
-        // (the derived face is given to both types at load)
-        assert_eq!(game.feral_meancast_portraits(), 2);
+        // (the derived face is given to the three types at load: the data's, the pack's and the
+        // deathmatch one)
+        assert_eq!(game.feral_meancast_portraits(), 3);
         assert_eq!(game.character_type(h(FERAL_MEANCAST_PACK_KEY)).unwrap().portrait, h(FERAL_MEANCAST_FACE));
         // (a second add_classes makes no duplicate)
         let order = game.character_type_order.clone();
         game.add_classes_with(|_, _| true);
         assert_eq!(game.character_type_order, order);
-        assert!(made.iter().all(|r| r.1.is_err()), "no class's base is loaded, only the tuned type is made");
+        assert_eq!(made.iter().filter(|r| r.1.is_ok()).map(|r| r.0.as_str()).collect::<Vec<_>>(), ["mp_feral_meancast", FERAL_MEANCAST_PACK_KEY], "no class's base is loaded, only the tuned types are made");
     }
 
     /// A data-less game holding the campaign Kingman as m03_c defines it (label string 7 "Edward
@@ -3178,18 +3175,20 @@ mod tests {
     fn the_classes_whose_bases_are_loaded_are_added_once_after_the_data() {
         let mut game = game_with_kingman();
         let made = game.add_classes_with(|_, _| true);
-        // twelve classes and the four seats in the Posse's library
-        assert_eq!(made.len(), CLASSES.len() + 4);
-        // only Kingman's base is loaded: his own type and his seat in the Posse are made, the rest say so
+        // every type of Reloaded's own (#832): the thirteen deathmatch characters, then four member
+        // types to each squad
+        assert_eq!(made.len(), crate::bf::own_types::own_types().len());
+        // only Kingman's base is loaded: his deathmatch type and his seats in the Terrorist Cell and
+        // the Posse are made, the rest say so
         let ok: Vec<&str> = made.iter().filter(|r| r.1.is_ok()).map(|r| r.0.as_str()).collect();
-        assert_eq!(ok, vec!["mp_edward_kingman", "mp_edward_kingman@kingman_posse"]);
+        assert_eq!(ok, vec!["mp_edward_kingman", "mp_edward_kingman@terrorist_cell", "mp_edward_kingman@kingman_posse"]);
         assert!(made.iter().filter(|r| r.1.is_err()).all(|r| r.1.as_ref().is_err_and(|e| e.contains("isn't loaded"))));
         let t = game.character_type(h("mp_edward_kingman")).expect("added");
         assert!(t.is_class() && t.player_type && t.hitpoints == 95.0 && rule_gaps(t).is_empty());
         let there = game.character_type(h("mp_edward_kingman@kingman_posse")).expect("seated in the Posse");
         assert_eq!((there.place().as_str(), there.footstep_type, there.hitpoints), ("reloaded/kingman_posse", 1, 95.0));
         // they come after the data's types: a name without an archive finds the data's first, `@reloaded` the class
-        assert_eq!(game.character_type_order, vec![0xFFDC_629E, h("mp_edward_kingman"), h("mp_edward_kingman@kingman_posse")]);
+        assert_eq!(game.character_type_order, vec![0xFFDC_629E, h("mp_edward_kingman"), h("mp_edward_kingman@terrorist_cell"), h("mp_edward_kingman@kingman_posse")]);
         assert_eq!(game.find_character_type("edward kingman"), Some(0xFFDC_629E));
         assert_eq!(game.find_character_type("edward kingman@m03_c"), Some(0xFFDC_629E));
         assert_eq!(game.find_character_type("edward kingman@reloaded"), Some(h("mp_edward_kingman")));
@@ -3199,13 +3198,14 @@ mod tests {
         assert_eq!(game.type_label(h("mp_edward_kingman")), "Edward Kingman");
         // a second call adds nothing and still reports them
         let again = game.add_classes_with(|_, _| true);
-        assert_eq!(game.character_type_order.len(), 3);
+        assert_eq!(game.character_type_order.len(), 4);
         assert!(again.iter().any(|r| r.0 == "mp_edward_kingman" && r.1 == Ok(h("mp_edward_kingman"))));
         // the dump's report lists the classes (and no deathmatch type: none is loaded)
         let lines = game.class_report();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[0].starts_with("class h_1b39dea1 [reloaded/terrorist_cell] \"Edward Kingman\" (from edward kingman@m03_c): hp 95, slot 1"), "{}", lines[0]);
-        assert!(lines[1].starts_with("class h_") && lines[1].contains("[reloaded/kingman_posse]"), "{}", lines[1]);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("class h_1b39dea1 [reloaded/dm] \"Edward Kingman\" (from edward kingman@m03_c): hp 95, slot 1"), "{}", lines[0]);
+        assert!(lines[1].starts_with("class h_") && lines[1].contains("[reloaded/terrorist_cell]"), "{}", lines[1]);
+        assert!(lines[2].starts_with("class h_") && lines[2].contains("[reloaded/kingman_posse]"), "{}", lines[2]);
         assert!(lines.iter().all(|l| l.ends_with("rule gaps: none")), "{lines:?}");
     }
 
@@ -3398,17 +3398,20 @@ mod tests {
         for s in SQUADS {
             assert_eq!(s.members.map(|m| m.slot), [1, 2, 3, 4], "{}", s.name);
         }
+        // (each member is its seat's member type, #832; it falls back on its class's deathmatch type)
         let cell = RELOADED_SQUADS[0].members();
-        assert_eq!(cell.map(|m| m.kind), [MemberKind::Key(h("mp_edward_kingman")), MemberKind::Key(h("mp_terrorist")), MemberKind::Key(h("mp_red_hand")),
-                                          MemberKind::Key(h("mp_subversive_marine"))]);
+        assert_eq!(cell.map(|m| m.kind), [MemberKind::Key(h("mp_edward_kingman@terrorist_cell")), MemberKind::Key(h("mp_terrorist@terrorist_cell")),
+                                          MemberKind::Key(h("mp_red_hand@terrorist_cell")), MemberKind::Key(h("mp_subversive_marine@terrorist_cell"))]);
+        assert_eq!(cell.map(|m| m.fallback), [MemberKind::Key(h("mp_edward_kingman")), MemberKind::Key(h("mp_terrorist")), MemberKind::Key(h("mp_red_hand")),
+                                              MemberKind::Key(h("mp_subversive_marine"))]);
         assert_eq!(cell.map(|m| m.name), ["Edward Kingman", "Terrorist", "Red Hand", "Subversive"]);
         assert_eq!(cell.map(|m| m.source), ["edward kingman@m03_c", "terrorist@m03_c", "red hand@e05", "subversive@m03_c"]);
         assert!(cell.iter().all(|m| m.guns.is_none()));
         // (a seat in another squad's library is its own type)
         assert_eq!(RELOADED_SQUADS[1].members()[3].kind, MemberKind::Key(h("mp_subversive_marine@kingman_posse")));
         let clan = RELOADED_SQUADS[4].members();
-        assert_eq!(clan.map(|m| m.kind), [MemberKind::Named("mctavish@mp_common/sdm_ferg"), MemberKind::Named("mp_terrorist"),
-                                          MemberKind::Named("mp_subversive_marine"), MemberKind::Named("mp_subversive_marine")]);
+        assert_eq!(clan.map(|m| m.kind), [MemberKind::Key(h("mctavish@mctavish_clan")), MemberKind::Key(h("mp_terrorist@mctavish_clan")),
+                                          MemberKind::Key(h("mp_subversive_marine@mctavish_clan:3")), MemberKind::Key(h("mp_subversive_marine@mctavish_clan:4"))]);
         assert_eq!(clan.map(|m| m.name), ["McTavish", "Terrorist", "Subversive", "Subversive"]);
         assert_eq!(clan.map(|m| m.source), ["mctavish@mp_common/sdm_ferg", "terrorist@m03_c", "subversive@m03_c", "subversive@m03_c"]);
         assert_eq!(clan[0].guns, Some(&[RAIL_RVR][..]));
@@ -3560,12 +3563,13 @@ mod tests {
         assert_eq!(walk(&game, 12, 2.6).0[0], CAMERA_BOOM_BAND.1);
         assert_eq!(walk(&game, 13, 1.6).1, CameraFit::Guess, "a campaign type of its body is no donor");
         assert_eq!(walk(&game, 99, 1.6).1, CameraFit::Guess, "a type not loaded");
-        // (a class of its character is a donor: its block, the common set)
-        let class = CharacterType { key: 20, archive: CLASS_ARCHIVE.into(), library: "terrorist_cell".into(), label: 80, motion_set: 92, camera: Some(CAMERA_COMMON),
+        // (a class of its character is a donor: its block, the common set; a class's type is one of
+        // Reloaded's own made as a class, here the Terrorist's deathmatch type, #832)
+        let class = CharacterType { key: TERRORIST.type_key(), archive: CLASS_ARCHIVE.into(), library: "dm".into(), label: 80, motion_set: 92, camera: Some(CAMERA_COMMON),
                                     ..Default::default() };
         assert!(class.is_class());
         game.add_character_type(class);
-        assert_eq!(walk(&game, 12, 1.8), ([3.2, 1.0, 0.0], CameraFit::Character(20)));
+        assert_eq!(walk(&game, 12, 1.8), ([3.2, 1.0, 0.0], CameraFit::Character(TERRORIST.type_key())));
         // (the guess keeps the dead and snipe offsets every deathmatch type has)
         let g = guessed_camera(1.645);
         assert!((g.walk[0] - 3.2).abs() < 0.01, "Flint's head gives Flint's boom: {:?}", g.walk);

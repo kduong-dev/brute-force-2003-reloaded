@@ -211,8 +211,11 @@ pub struct TeamSquad {
 /// `character_class::OWN_PLACES`. A type the map hasn't loaded with its model keeps its slot's own (the
 /// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it; a loadout with a gun
 /// that can't be held (`gun_choice::gun_usable`: not in the data, or its model doesn't load) is
-/// dropped for the type's own guns, with a line ("squads: Red Hand of red_hand: loadout dropped ...")
-/// naming the gun and why.
+/// dropped for the guns of the type the member falls back on (`SquadMember::fallback`: a class's
+/// deathmatch type, the data's type), with a line ("squads: Red Hand of red_hand: loadout dropped
+/// ...") naming the gun and why. Since #832 each member's type is its seat's member type in
+/// "reloaded/<library>" (`SquadMember::kind`, own_types.rs `own_types`: the seat's slot, and the
+/// preset's loadout, which goes on `guns` too).
 pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     let loaded = |k: u32| game.character_type(k).is_some_and(|t| game.has_model(t));
     if let Some(s) = game.option_squads.get(place) {
@@ -224,7 +227,7 @@ pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     }
     let s = bf_viewer::bf::character_class::RELOADED_SQUADS.get(place.checked_sub(game.option_squads.len())?)?;
     let members = s.members();
-    let types: [Option<u32>; SQUAD_SIZE] = members.map(|m| game.member_type(&m).filter(|&k| loaded(k)));
+    let mut types: [Option<u32>; SQUAD_SIZE] = members.map(|m| game.member_type(&m).filter(|&k| loaded(k)));
     let guns = std::array::from_fn(|j| {
         let list = members[j].guns.filter(|g| types[j].is_some() && !g.is_empty())?;
         // (a loadout with a gun that can't be held is dropped whole, with a line naming the gun)
@@ -237,6 +240,13 @@ pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
             }
         }
     });
+    // (a member whose loadout was dropped plays the type it falls back on, whose guns are its base's
+    // own: its member type carries the loadout)
+    for (j, m) in members.iter().enumerate() {
+        if m.guns.is_some_and(|g| !g.is_empty()) && types[j].is_some() && guns[j].is_none() {
+            types[j] = game.kind_type(m.fallback).filter(|&k| loaded(k)).or(types[j]);
+        }
+    }
     Some(TeamSquad { types, guns, places: Some(bf_viewer::bf::character_class::OWN_PLACES) })
 }
 

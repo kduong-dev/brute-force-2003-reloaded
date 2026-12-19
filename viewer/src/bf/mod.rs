@@ -20,6 +20,7 @@ pub mod level;
 pub mod locomotion;
 pub mod menus;
 pub mod nav;
+pub mod own_types;
 pub mod personality;
 pub mod pieces;
 pub mod texture;

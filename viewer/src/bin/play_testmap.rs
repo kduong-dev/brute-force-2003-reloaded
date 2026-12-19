@@ -183,27 +183,26 @@ pub fn load_types(game: &mut bf_viewer::bf::character::Game) {
     add_classes(game);
 }
 
-/// Adds the deathmatch classes (#394, `Game::add_classes`: a campaign type with the squad
-/// deathmatch types' rule applied, in "reloaded/<squad>") whose base types are loaded, after the
-/// test map's types: the NPC and squad menus, `BF_TEST_NPC`, the predefined squads
-/// (play_testsquad.rs) and the dump take them as types of their own. The line counts the types
-/// made: the twelve classes and the Kingman Posse's four seats (`<class key>@kingman_posse`). A class
-/// whose base isn't loaded (`BF_TEST_TYPES` left it out) is skipped, saying why under BF_TESTMAP_LOG.
-/// `Game::add_classes` adds the tuned member types too (`character_class::FERAL_MEANCAST_PACK_TYPE`:
-/// the Feral Outcast Pack's Feral Meancast, not counted in the line). Then the loaded types of the data's Feral Meancast,
-/// which have no portrait of their own, and its tuned copy take Reloaded's own derived portrait
-/// (`Game::feral_meancast_portraits`).
+/// Adds Reloaded's own types whose base types are loaded (#394, #832, `Game::add_classes`, own_types.rs
+/// `own_types`: its deathmatch characters in "reloaded/dm", the twelve classes made by the squad
+/// deathmatch types' rule and the Feral Meancast, then each of its squads' member types in
+/// "reloaded/<library>"), after the test map's types: the NPC and squad menus, `BF_TEST_NPC`, the
+/// predefined squads (play_testsquad.rs) and the dump take them as types of their own. The line
+/// counts the types made of all of Reloaded's own. One whose base isn't loaded (`BF_TEST_TYPES` left
+/// it out) is skipped, saying why under BF_TESTMAP_LOG. Then the loaded types of the data's Feral
+/// Meancast, which have no portrait of their own, and Reloaded's tuned copies take Reloaded's own
+/// derived portrait (`Game::feral_meancast_portraits`).
 fn add_classes(game: &mut bf_viewer::bf::character::Game) {
     let results = game.add_classes();
     // (the data's Feral Meancast types have no portrait of their own: Reloaded's own derives one)
     game.feral_meancast_portraits();
     let made = results.iter().filter(|r| r.1.is_ok()).count();
-    println!("test map: {made} of {} deathmatch class types (#394)", results.len());
+    println!("test map: {made} of {} of Reloaded's own types (#394, #832)", results.len());
     if std::env::var("BF_TESTMAP_LOG").is_ok() {
         for (key, r) in results {
             match r {
-                Ok(k) => println!("test map: class {key} h_{k:08x}"),
-                Err(why) => println!("test map: class {key} skipped: {why}"),
+                Ok(k) => println!("test map: own type {key} h_{k:08x}"),
+                Err(why) => println!("test map: own type {key} skipped: {why}"),
             }
         }
     }

@@ -1686,13 +1686,20 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// type), then every other type the loaded archives define whose model is loaded, by display
 /// name with where it's defined and its HP (41 militia definitions share 7 names: those tell
 /// them apart), and its key when two still read the same (as the object menu's entries).
-/// Reloaded's own tuned member types (`CharacterType::is_tuned`: the Feral Outcast Pack's Feral
-/// Meancast) are left out: the presets carry them.
+/// Reloaded's own types (#832, own_types.rs `own_types`: its deathmatch characters in "reloaded/dm",
+/// each of its squads' member types in "reloaded/<library>", the Feral Outcast Pack's Feral Meancast
+/// among them) are listed as their squads spawn them: with a member type's seat round the radar
+/// after the place and the guns each carries after the HP (`OwnWords`), so a squad's group lists
+/// its members as the squad has them (The Red Hand's two MK-ASLTs, at the right and the bottom).
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
     let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
         let t = game.character_type(k)?;
-        (!t.is_tuned() && game.has_model(t)).then(|| (format!("{} ({}, {} hp)", game.type_label(k), t.place(), t.hitpoints), k))
+        let label = match OwnWords::of(game, k) {
+            Some(w) => format!("{} ({}{}, {} hp){}", game.type_label(k), t.place(), w.seat_words(), t.hitpoints, w.gun_words()),
+            None => format!("{} ({}, {} hp)", game.type_label(k), t.place(), t.hitpoints),
+        };
+        game.has_model(t).then_some((label, k))
     }).collect();
     let labels: Vec<String> = others.iter().map(|o| o.0.clone()).collect();
     for (label, k) in others.iter_mut() {
@@ -1813,6 +1820,43 @@ pub(super) fn fill_npc_list(npcs: &mut NpcList, game: &Game) {
     }
 }
 
+/// What the NPC menu's lists say of one of Reloaded's own types (#832, own_types.rs `own_type`)
+/// beside a type of the data's name, place and HP (`npc_list`, `type_rows`).
+struct OwnWords {
+    /// its key's name ("mp_red_hand@red_hand:2"), to search by
+    name: &'static str,
+    /// a squad's member type's seat round the radar, its slot's place (own_types.rs `slot_word`:
+    /// "right"); None for a deathmatch character's type
+    seat: Option<String>,
+    /// the guns it carries, as the squad spawns it (its type's weapons: a member type carries its
+    /// seat's loadout), by the guns' names (play_gun_choice.rs `gun_label`)
+    guns: Vec<String>,
+}
+
+impl OwnWords {
+    /// The words of the type `k` if it is one of Reloaded's own, else None.
+    fn of(game: &Game, k: u32) -> Option<OwnWords> {
+        let own = bf_viewer::bf::own_types::own_type(k)?;
+        let t = game.character_type(k).filter(|t| t.is_own())?;
+        Some(OwnWords {
+            name: own.name.as_str(),
+            seat: own.squad().map(|_| bf_viewer::bf::own_types::slot_word(own.slot())),
+            guns: t.weapons.iter().map(|&w| super::gun_choice::gun_label(&game.weapons, Some(w))).collect(),
+        })
+    }
+
+    /// The seat after the place in the menu's label (", right"), "" for none.
+    fn seat_words(&self) -> String {
+        self.seat.as_ref().map_or_else(String::new, |s| format!(", {s}"))
+    }
+
+    /// The guns at the end of a label (" [MK-ASLT]", the squad menu's log's way), "" for none (the
+    /// Hunter Lodge's hounds).
+    fn gun_words(&self) -> String {
+        if self.guns.is_empty() { String::new() } else { format!(" [{}]", self.guns.join(", ")) }
+    }
+}
+
 /// The NPC menu's setting keys (open): J the team, ; dummy or fight and ' (`FOLLOW_KEY`) whether
 /// it follows the controlled character, for the next NPC spawned.
 fn menu_keys(keys: &ButtonInput<KeyCode>, tools: &mut Tools) {
@@ -1911,8 +1955,10 @@ pub(super) fn npc_rows(game: &Game, presets: &super::testsquad::Presets, picture
 /// by its name and with no category (first, under no heading), any other by its display name under
 /// where it's defined (`CharacterType::place`), with its HP at the right and its key to search by;
 /// two of a name in one place told apart by their keys, as the menu's labels are (`npc_list`); each
-/// with its standing figure's thumbnail (play_thumbs.rs, #521). The squad menu's types too
-/// (play_testsquad.rs).
+/// with its standing figure's thumbnail (play_thumbs.rs, #521). One of Reloaded's own types (#832)
+/// has the guns it carries after its name and a member type its seat before its HP (`OwnWords`),
+/// and its key's name to search by too ("ghents_crew:3"), so a squad's group ("reloaded/red_hand")
+/// lists its members as the squad has them. The squad menu's types too (play_testsquad.rs).
 pub(super) fn type_rows(game: &Game, types: &[(String, u32)]) -> Vec<super::editor_screen::ListRow> {
     types.iter().map(|(label, k)| {
         let key = format!("h_{k:08x}");
@@ -1922,7 +1968,11 @@ pub(super) fn type_rows(game: &Game, types: &[(String, u32)]) -> Vec<super::edit
         match (squad_of(*k), t) {
             (OTHER, Some(t)) => {
                 let name = if label.ends_with(&key) { format!("{} {key}", game.type_label(*k)) } else { game.type_label(*k) };
-                super::editor_screen::ListRow { label: name, category: t.place(), detail: hp, keys: key, thumb }
+                let (name, detail, keys) = match OwnWords::of(game, *k) {
+                    Some(w) => (format!("{name}{}", w.gun_words()), w.seat.map_or(hp.clone(), |s| format!("{s}, {hp}")), format!("{key} {}", w.name)),
+                    None => (name, hp, key),
+                };
+                super::editor_screen::ListRow { label: name, category: t.place(), detail, keys, thumb }
             }
             _ => super::editor_screen::ListRow { label: label.clone(), category: String::new(), detail: hp, keys: key, thumb },
         }
