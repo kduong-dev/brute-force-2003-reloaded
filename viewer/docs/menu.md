@@ -232,12 +232,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     FUN_000ee640), each team's squad's picture (`h_e6e5e3ad` at (398, 102) and `h_fdecb217` at
     (398, 244), 128 × 128 at their own size) and A Select / B Back. The game's rows are the body font
     at 14 points, smaller than the rules pages' 24-point labels: that is the record's (no take shows
-    the game's page). Each team is assigned one of fifteen squads: game-options' `<squad>` list, the
+    the game's page). Each team is assigned one of eighteen squads: game-options' `<squad>` list, the
     game's five squad deathmatch squads (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven,
-    Ferguson Platoon; the game's spinners list these, FUN_000f1e60), then Reloaded's ten (#795,
+    Ferguson Platoon; the game's spinners list these, FUN_000f1e60), then Reloaded's thirteen (#795,
     `character_class::RELOADED_SQUADS`: the class squads Terrorist Cell, Kingman Posse, Mutant Horde,
     V-Squad, then the presets McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, Feral
-    Outcast Pack, Feral Colonist Pack; play_menu.rs `gather`; a squad the string table has no name for
+    Outcast Pack, Feral Colonist Pack, Hunter Lodge, Shrike Assault Team, Seer Zealots; play_menu.rs `gather`; a squad the string table has no name for
     is `squad h_<id>`). The longest name, Feral Colonist Pack, fits between the spinner's arrows, and
     "Feral Colonist Pack (1)" between the join page's Team spinner's. Team 1 opens on Brute
     Force and Team 2 on Feral Hunting Pack; Up / Down move between the rows (the error sound at the
@@ -246,7 +246,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     select and open sounds, B back to the rules page. A team's picture is its squad's `<squad image>`
     (FUN_000f0270, which the spinners' change FUN_000f4320 calls), the Kingman Posse's the cut squad's
     group picture (h_19f9d1f0 of the front end's `splash_screen` library, fitted into the box), and
-    the other nine of Reloaded's their own (#795: the data has no picture for them; before, the
+    the other twelve of Reloaded's their own (#795: the data has no picture for them; before, the
     Terrorist Cell, the Mutant Horde and the V-Squad had none): its four members' select pictures stood
     in a row on a 128 x 128 square, as the game's group pictures stand theirs (`group_picture`,
     [character-types.md](character-types.md) "Reloaded's own squads").
@@ -2400,6 +2400,14 @@ Reloaded's ten on SELECT SQUAD and the join page were checked that way (#795; `B
 * Unit tests: `select_squad_steps_round_the_list` (fifteen), and
   `the_character_spinner_has_the_games_characters` (a member of no game-options character shows its
   row's portrait, its own team's whichever team the player has joined).
+
+Reloaded's three new presets' covers were checked the same way (2026-12-19; `BF_MUTE=1 BF_BACKGROUND=1`,
+1280 × 720 frames): `BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=<15|16|17>
+BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=240` shows Team 1's box with the Hunter Lodge's, the Shrike
+Assault Team's and the Seer Zealots' group pictures and their names between the spinner's arrows,
+and `BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=17 BF_MENU_PRESS="a@5;a@6"
+BF_MENU_SHOT_FRAME=480` the Seer Zealots' group picture and their four members' select pictures
+with "Lesser Priest" picked ([testtools/verified.md](testtools/verified.md)).
 
 **Deathmatch's 20 characters** (2026-12-18, the product owner's request: Select Character beyond
 Tex, Flint, Brutus and Hawk; `BF_MUTE=1 BF_BACKGROUND=1 BF_JOIN_LOG=1 BF_COMBAT_LOG=1`, 1280 × 720

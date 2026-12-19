@@ -1295,3 +1295,108 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
   deathmatch map other than mp1, the 16-entry fallback spinner in a run without the data (unit
   test only), a squad deathmatch with a class pick, a real keyboard and mouse, and the classes'
   damage and hit points in a fight.
+* **Reloaded's own nine squads: the Hunter Lodge, the Shrike Assault Team and the Seer Zealots**
+  (2026-12-19, the product owner's request: three more presets in `character_class::OWN_SQUADS` /
+  `RELOADED_SQUADS`, playable in deathmatch and on the squad menu, with display covers; the Seer
+  Zealots' Lesser Priest and Seer Slave with the Phase skill and Reloaded's own portraits cut from
+  their cut select pictures; `testsquad.rs` `OWN_SQUADS`, `GUN_ARCHIVES`; `BF_MUTE=1 BF_BACKGROUND=1`,
+  1280 × 720 frames unless noted):
+  * **The squad menu and the presets** (`--test BF_CHARACTER=brutus BF_TOOLS_LOG=1
+    BF_TEST_SQUAD_PRESET="0.5,hunter lodge;1.0,shrike assault team;1.5,seer zealots"
+    BF_TEST_SQUAD_MENU=2.0 BF_TEST_SQUAD_PICK="2.3,seer zealots"`, 60 frames): "squad menu: 19
+    predefined squads"; the list lines "Hunter Lodge (mp_common/sdm_shrike): 0 Shrike Hound
+    h_15d1a23e, 1 Shrike Hound h_15d1a23e, 2 Shrike Hound h_15d1a23e, 3 Hunter Lord h_0959b0fc [PU
+    Cutter]", "Shrike Assault Team (mp_common/sdm_shrike): 0 Shrike Soldier h_e08868ca [Rail RVR], 1
+    Shrike Heavy h_e5a5d381 [Rail CLVR], 2 Shrike Soldier h_e08868ca [Jax-iR], 3 Shrike Heavy
+    h_e5a5d381 [Therm Sweeper]" and "Seer Zealots (mp_common/sdm_seers): 0 Seer Follower h_16901a80,
+    1 Lesser Priest (reloaded/seer_zealots, 47 hp) h_e3cbf5ae, 2 Seer Slave (reloaded/seer_zealots,
+    23 hp) h_1f383b78, 3 Seer Priest h_0126470f". Each preset "4 of 4 slots put": the Hunter Lodge's
+    three Shrike Hounds at Brutus's, Flint's and Hawk's places and the Hunter Lord at Tex's, the
+    Shrike Assault Team's Soldier, Heavy, Soldier and Heavy, the Seer Zealots' Seer Follower, Lesser
+    Priest, Seer Slave and Seer Priest. The spawned members' weapons: the Hunter Lord "PU Cutter
+    (class 2, stance w1) held by bone 0fb0fa10", the Shrike Hounds "Breath Attack (class 7, ...)";
+    Shrike Soldier "Rail RVR (class 1, ...)", Shrike Heavy "Rail CLVR (class 2, ...)", Shrike Soldier
+    "Jax-iR (class 1, ...)", Shrike Heavy "Therm Sweeper (class 2, ...)"; Seer Follower, Lesser
+    Priest, Seer Slave and Seer Priest "Psionic Blast (class 7, ...)". The Lesser Priest's and the
+    Seer Slave's special use clips are the MT 38 ones: the Lesser Priest's `special use clips (MT 37
+    w1, w2, MT 38 w1, w2, MT 39 w1, w2: start, loop, end) [None, None, None, None, None, None,
+    Some(0.566667), Some(0.033333), Some(1.333333), ...]` and the Seer Slave's `[Some(1.033333),
+    Some(2.033334), Some(1.033333), None, None, None, Some(0.933333), Some(0.2), Some(0.933333), ...]`.
+    Frame 26 looked at: the HUD radar shows the four Seers' portraits (the Seer Priest's and Seer
+    Follower's the game's, the Lesser Priest's and the Seer Slave's Reloaded's own), no "?"; frame
+    45: the panel's rows "1 Brutus's place: Seer Follower (you) / 2 Flint's place: Lesser Priest
+    (reloaded/seer_zealots, 47 hp) / 3 Hawk's place: Seer Slave (reloaded/seer_zealots, 23 hp) / 4
+    Tex's place: Seer Priest (mp_common/sdm_seers, 85 hp)" and the list with "Hunter Lodge
+    (mp_common/sdm_shrike)", "Shrike Assault Team (mp_common/sdm_shrike)", "> Seer Zealots
+    (mp_common/sdm_seers)".
+  * **The covers in the front end** (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=<15|16|17>
+    BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=240`): Team 1's box shows the Hunter Lodge's group picture
+    (the Hunter Lord and the three Shrike Hounds), the Shrike Assault Team's (four Shrikes) and the
+    Seer Zealots' (the Seer Priest's, the Lesser Priest's, the Seer Follower's and the Seer Slave's
+    select pictures), each name between the spinner's arrows. The join page (`BF_MENU_SCREEN=members
+    BF_MENU_PICK=1 BF_MENU_SQUAD=17 BF_MENU_PRESS="a@5;a@6" BF_MENU_SHOT_FRAME=480`) shows the Seer
+    Zealots' group picture and the four members' select pictures with "Lesser Priest" picked.
+  * **Squad deathmatches on sdm_e34** (`BF_MAP=sdm_e34 BF_MATCH="0.5,-,0,15,16" BF_COMBAT_LOG=1`, 45
+    frames): "squads: 1 libraries (sdm_shrike), 4 types, 0 archives (0 classes made)", "squads:
+    loadout gun h_0781db47 loaded from mp4", "squads: loadout gun h_160ad066 loaded from mp1", "squad
+    team 1: Hunter Lord [PU Cutter], Shrike Hound, Shrike Hound, Shrike Hound", "squad team 2:
+    Shrike Heavy [Therm Sweeper], Shrike Heavy [Rail CLVR], Shrike Soldier [Rail RVR], Shrike
+    Soldier [Jax-iR]". `BF_MAP=sdm_e34 BF_MATCH="0.5,-,0,17,0" BF_SKILL_LOG=1 BF_TEST_SELECT="1,0.8"
+    BF_TEST_SKILL=2.0` (90 frames): "squads: 2 libraries (sdm_seers, sdm_bf), 8 types, 1 archives (2
+    classes made)" (m02_a, the tuned types' base), "squad team 1: Seer Priest, Lesser Priest, Seer
+    Follower, Seer Slave"; the match starts on the Seer Slave (the fourth roster slot); the hand-over
+    to Flint's place (the Lesser Priest) at 1.3 s; the press: "t=2.07 Lesser Priest: phase at
+    stamina 100.00 (over 32): to h_11f04b5f, start point 11 at [-0.42, 31.04, 86.65] (drawn: 3 of
+    the 7 free); fading out over 1 s, the effect h_e6c5afd7 at his place, the chain (stance w1)
+    teleport_start 0.567 s, teleport_idle 0.033, teleport_stop 1.333", "t=2.60 Lesser Priest: phase
+    chain: teleport_start over, teleport_stop from 0.00 s", "t=3.00 Lesser Priest: phase moves him to
+    h_11f04b5f (start point 11) at 50.53 m: feet [-0.42, 30.17, 86.65] (the point's y 31.04), facing
+    kept 137 deg; MT 40 asked for: teleport_stop playing already (0.40 s in); fading in over 1 s; ...",
+    "t=4.00 Lesser Priest: phase timer 2.000, alpha 1.000 (shown), feet [-0.42, 30.17, 86.65],
+    stamina 68.00, no chain clip", "t=4.00 Lesser Priest: skill off at stamina 68.00", "body whole
+    again (5 materials)". The same with `BF_TEST_SKILL=1.2` (before the hand-over, 75 frames): "t=1.27
+    Seer Slave: phase at stamina 100.00 (over 32): to h_11f04b5f ... teleport_start 0.933 s,
+    teleport_idle 0.200, teleport_stop 0.933", "t=2.20 Seer Slave: phase moves him to h_11f04b5f
+    (start point 11) at 47.06 m: feet [-0.42, 30.17, 86.65] ...", "t=3.20 Seer Slave: phase timer
+    2.000, alpha 1.000 (shown), feet [-0.42, 30.17, 86.65], stamina 68.00, no chain clip", "t=3.20
+    Seer Slave: skill off at stamina 68.00" (cost 16 a second for both, as the Seer Priest's block).
+  * **The tuned types and the faces** (`--test BF_DUMP_TYPES=1 BF_DUMP_TYPES_FAST=1`): "3 Reloaded's
+    own tuned member types (character_class.rs):" with "member h_e3cbf5ae [reloaded/seer_zealots]
+    \"Lesser Priest\" (from lesser priest@m02_a): hp 47, skill-set 10 cost 16 recovery 1.07,
+    max-stamina 100, stamina update true" and "member h_1f383b78 [reloaded/seer_zealots] \"Seer
+    Slave\" (from seer slave@m02_a): hp 23, skill-set 10 cost 16 recovery 1.07, max-stamina 100,
+    stamina update true"; the data's m02_a types h_e95d12ff "Lesser Priest" (47 hp) and h_ec929d4c
+    "Seer Slave" (23 hp) stay, and the NPC menu reads "NPC menu: 144 entries" (the tuned copies are
+    not listed). On the test map (`BF_TEST_SQUAD_SLOT="0.3,me,lesser priest@seer_zealots"` and
+    `seer slave@seer_zealots`, `BF_SKILL_LOG=1 BF_TEST_SKILL=0.5`): both have the Phase, refused at
+    its flat start ("t=0.60 Lesser Priest: phase refused: no start point free (a character within
+    1.5 m across and 3 m up or down of each)", refused, the stamina 100; the same for the Seer
+    Slave). `BF_DUMP_FACES=<dir>`: 7 faces including "demo_face_lesser_priest.tga: 32 x 32" and
+    "demo_face_seer_slave.tga: 32 x 32"; the dumped faces viewed (enlarged 8x, on a dark ground): the
+    Lesser Priest's is the bald head from lesserpriest.tga, the Seer Slave's the bald head and neck
+    from slave.tga, in the same 24 x 24 box as the Feral Meancast's.
+  * **The map editor's squad tool** (`--edit BF_EDITOR_TOOL=0.3,squad BF_TOOLS_LOG=1`): "163 rows"
+    (the four slot rows Brutus, Flint, Hawk, Tex, rows 0 - 3; the 19 predefined rows 4 - 22: row 4
+    Campaign squad, row 18 Feral Outcast Pack, row 19 Feral Colonist Pack, row 20 Hunter Lodge, row
+    21 Shrike Assault Team, row 22 Seer Zealots; row 23 Brutus (m01_a)); rows 20 - 22 picked the
+    three new squads: "row 20 of 163 shown: Hunter Lodge (predefined squads)" with "squad slot 1
+    (Brutus's place): Shrike Hound (mp_common/sdm_shrike, 45 hp) (h_15d1a23e), was Brutus ...", row
+    21 "Shrike Assault Team" (Shrike Soldier h_e08868ca), row 22 "Seer Zealots" (Seer Follower
+    h_16901a80). Frames looked at: the list at frame 40 of `BF_EDITOR_TOOL=0.5,squad
+    BF_EDITOR_SCROLL=2.0,4` ("163 rows", "predefined squads 19", the rows "Hunter Lodge", "Shrike
+    Assault Team", "Seer Zealots" at the foot of the list with their pictures); the grid at frame 95
+    of `BF_EDITOR_TOOL=0.5,squad BF_EDITOR_GRID=1.0,on BF_EDITOR_SCROLL="2.5,2;4.0,2;5.5,2;7.0,2;8.5,2"`
+    (V-Squad, McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, Feral Outcast Pack, Feral
+    Colonist Pack, Hunter Lodge, Shrike Assault Team) and at frame 132 of the same with the last
+    scroll 1 notch (`...;8.5,1`): Seer Zealots above m01_a's types.
+  * `cargo build --bins`: exit 0, no warnings. `cargo test --lib character_class::tests::`: 31
+    passed (`the_seer_zealots_lesser_priest_and_seer_slave_carry_the_phase_and_their_own_faces`,
+    `the_seer_zealots_faces_are_cut_from_the_cut_select_pictures_heads`,
+    `reloaded_squads_are_the_class_squads_then_the_presets`, `every_reloaded_squad_has_a_picture`,
+    `the_own_squads_seat_their_members_by_their_places` among them). `cargo test --bin bf_play --
+    testsquad::tests:: menu::multiplayer::tests::
+    menu::tests::the_deathmatch_rules_carry_the_picked_characters_type
+    tests::a_deathmatch_character_takes_its_own_type_and_hud_place`: 50 passed
+    (`a_hook_names_the_own_presets_by_name_library_alias_or_a_word` among them). Not checked:
+    sounds (`BF_MUTE`), the Phase frames in a capture looked at (the skill logs were), the new guns
+    fired in a fight, the tuned types on a campaign map, and a real keyboard and mouse.

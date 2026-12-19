@@ -56,11 +56,15 @@
 //!    footage, and a hummer has none; the body takes no damage aboard, #649, and the squad menu is how orders are given):
 //!    the bars, the radar, the squad's portraits, the weapon panel, whatever they read of the body (the radar
 //!    turns with the body's own view, not this one), but not the crosshair (the body's gun is off while it is
-//!    parked: play_hud.rs) nor the item box (play_itembox.rs), with the hummer's health bar and the "[A] to get
+//!    parked: play_hud.rs) nor the item box (play_itembox.rs), with the hummer's health bar and the "[X] to get
 //!    out." line more, under a HUD root like the hint lines' so the letterbox fades them.
-//!  - **Leaving** (`control`, `Vehicle::exit_among`): A, VB_JUMP 36 (the turret's button), on its press, and not
-//!    while a cutscene has the world (`script::in_cutscene`); the "[A] to get out." line (play_vehicle_hud.rs)
-//!    says so. The body is set down beside the driver's door on
+//!  - **Leaving** (`control`, `Vehicle::exit_among`): the button that gets the player in, on its press (#826, the product owner's
+//!    decision; #554 had A, VB_JUMP 36, the turret's button): E on the keyboard (`GET_OUT_KEY`, `GetOut::key`: no key repeat), the pad's X (`VB_X`,
+//!    read on the pad alone: `Triggers::pad_press`; not while Squad Command's Move To cursor is up, `GetOut::cursor_up`). A press is the
+//!    frame the button goes down, so the E held to get in gets nobody out however long it is held; and the use button held as a ride ends
+//!    arms no use until it is let go (play_usables.rs `Usables::hold_over`, play_weapon_pickups.rs `Guns::hold_over`), so the E pressed to
+//!    get out doesn't get the player straight back in, nor swap his gun for one lying in front of him. Not while a cutscene has the world
+//!    (`script::in_cutscene`); the "[X] to get out." line (play_vehicle_hud.rs) says so. The body is set down beside the driver's door on
 //!    clear ground facing out: the driver's side is the hummer's local -x, the left (a guess: left-hand
 //!    drive, the model has no seat), the doors being the `fv_door` geosets' centre along its length
 //!    (`door_z`); the spots are `SPOTS`, nearest the door first (0.7 m beyond the hull's side, then
@@ -86,29 +90,30 @@
 //!    floor at a spot is measured from the ground it rests on there (the plane of the face of its box it lies on) or its lowest corner
 //!    (`Footprint::levels`), so a hummer across a slope, on its side or on its roof has its doors' spots where a body can stand; one within
 //!    1 degree of level (`LEVEL_UP`) is measured as it always was. Where neither door has a spot, dry or wet, the spots round it are tried
-//!    (`Footprint::round`: its ends and corners and the rest of its sides, nearest the driver's door first), before a refusal. A refused A
-//!    says why on the HUD's message line (`NO_GROUND`, and `FLIPPING` while the hummer is being righted, play_vehicle_righting.rs: Y turns
+//!    (`Footprint::round`: its ends and corners and the rest of its sides, nearest the driver's door first), before a refusal. A refused
+//!    get-out says why on the HUD's message line (`NO_GROUND`, and `FLIPPING` while the hummer is being righted, play_vehicle_righting.rs: Y turns
 //!    an overturned hummer back onto its wheels, the product owner's decision).
 //!  - **The ends** (`decide`, in the order of the controller's checks as the turret's are): the
 //!    controlled character isn't the body any more; the hummer has left the world; a turret was taken
 //!    over meanwhile (one session at a time, a guard); the body died; the hummer was destroyed (the
-//!    body is set down as for A, or stays parked where no door has ground); A. Leaving the map ends
+//!    body is set down as for the get-out, or stays parked where no door has ground); the get-out. Leaving the map ends
 //!    the ride with it (`leave_map`).
 //!
 //! Test hooks: BF_TEST_VEHICLE_ENTER=<s>[,<placement>][;<s>[,<placement>]...] has the player get
 //! into the hummer of that placement name (`fv_hummer_0`, hashed, or `h_` and eight hex digits; the
 //! hummer nearest the body without one) at that sim time, from wherever the body stands (the prompt's
 //! reach is the press's, not the hook's, but a hummer with no exit is refused as at the prompt);
-//! BF_TEST_VEHICLE_LEAVE=<s>[;<s>...] presses A at those times (nothing in a cutscene, as the button);
+//! BF_TEST_VEHICLE_LEAVE=<s>[;<s>...] presses the get-out at those times (nothing in a cutscene, as the button);
 //! BF_VEHICLE_LOG=1 logs the map's hummers and what each side's exit would be once the arena
 //! is up, each ride's start (the vehicle, the body and where it parks; the view's first frame is
 //! play_vehicle_camera.rs's) and end (how, where the body comes out, what was tried), and each refusal.
-//! BF_TEST_VEHICLE_WALLED=1 (#650) gives every press of A the answer of a hummer with no ground at either door or round it, wet, dry or
+//! BF_TEST_VEHICLE_WALLED=1 (#650) gives every press of the get-out the answer of a hummer with no ground at either door or round it, wet, dry or
 //! steep: a hummer that hasn't flooded refuses the press (the player stays in, the message line says why), one that has ends the ride and
 //! leaves the body parked. BF_TEST_VEHICLE_WALLED=doors (#635) walls the doors alone: the spots round the hummer are tried, as for a hummer
 //! in a passage as narrow as itself (`Vehicle::exit_round_among`). BF_TEST_VEHICLE_ROLL (play_vehicle_wreck.rs) turns the ridden hummer onto its side or its roof, and
 //! BF_TEST_VEHICLE_RIGHT (play_vehicle_righting.rs) presses Y, to stage #635's.
-//! BF_TEST_GOTO, BF_TEST_USE (the prompt's hold), BF_TEST_VB=36,<s> (A), BF_TEST_RSTICK and BF_TEST_MOUSE (the
+//! BF_TEST_GOTO, BF_TEST_USE (the prompt's hold), BF_TEST_VB=6,<s> (the pad's X: its first frame is the get-out; #826, A's 36 before
+//! it), BF_TEST_KEYS=<s>,e[,<hold s>] on the test map (E's press, held that long: play_testtools.rs), BF_TEST_RSTICK and BF_TEST_MOUSE (the
 //! camera's swing: `Pad::look`, play_turret_gun.rs, reads the right stick and the mouse, not BF_TEST_LSTICK) and
 //! BF_TEST_MOVE_OBJECT (to put a hummer beside a wall or another hummer, play_moving.rs) drive the rest.
 
@@ -116,6 +121,7 @@ use std::sync::Mutex;
 
 use super::weapon_pickups::{HEIGHT, KEEP};
 use super::*;
+use bevy::input::{keyboard::KeyboardInput, ButtonState};
 use bf_viewer::bf::level::{Level, Placement};
 use bf_viewer::bf::weapon::WeaponModel;
 use bevy::app::MainScheduleOrder;
@@ -141,9 +147,16 @@ const REACH: f32 = 2.5;
 /// the door handle's height on a character's chest; and the height the character's hips (`Player::position`)
 /// must be within `HEIGHT` of.
 pub(super) const DOOR_UP: f32 = 1.2;
-/// VB_JUMP, the A button: the turret's leave (play_turret_control.rs `VB_JUMP`: `a-button vb="36"` mode 1, a press
-/// edge, in common/game-options-en.xml), the demo's here too; the HUD's "get out" line shows its glyph (play_vehicle_hud.rs).
-pub(super) const VB_A: i64 = 36;
+/// VB_ACTION_BUTTON (6), the X button: the use button, whose hold gets the player in (play_hints.rs `PROMPT_VB`: "Hold [X] to
+/// drive the hummer.") and, since #826, whose press gets him out (the product owner's decision of 2026-12-19: the button that gets you
+/// in gets you out; #554 had A, VB_JUMP 36, the turret's leave). Read on the pad apart from its keys (`Triggers::pad_press`): the
+/// keyboard's is E alone (`GET_OUT_KEY`), not R, which shares VB 6 as the X button's reload and reloads a riding gunner's gun (#679).
+/// The HUD's "get out" line shows its glyph (play_vehicle_hud.rs). Reloaded's own: the game has no vehicle.
+pub(super) const VB_X: i64 = 6;
+/// The keyboard's get-out (#826): E, the key whose hold gets the player in (play.rs `read_input`'s use key), on its press
+/// (`GetOut::key`). Off a turret too (play_turret_control.rs), where Space, the keyboard's A, was the key before. Reloaded's own: the
+/// game has no keyboard.
+pub(super) const GET_OUT_KEY: KeyCode = KeyCode::KeyE;
 /// How far the body's spots are beyond the hull's side, nearest first (m): the body's radius and 0.3 m
 /// to spare. **The demo's own.** A rider getting out of a hummer gone over the edge of a map that ends at its ground comes out this
 /// far beyond its seat's side, in the air (play_vehicle_riders.rs `get_out`, #662).
@@ -188,11 +201,11 @@ const CROWD: f32 = 2.0 * BODY_RADIUS;
 /// How close two sim times have to be to be the same (a hook's time is met by the frame whose clock is
 /// within this): play_turret_gun.rs `HOOK_SLACK`.
 const HOOK_SLACK: f32 = 1e-3;
-/// What the HUD's message line says when A finds no ground to set the body down on, at either door or round the hummer (#635, the
+/// What the HUD's message line says when the get-out finds no ground to set the body down on, at either door or round the hummer (#635, the
 /// ticket's "a refused leave says why on screen"): **the demo's own English**, the game having no vehicle; shown as the game's messages
 /// are, for `itembox::MESSAGE_TIME` (FUN_000bcfe0(entry, 3.0)).
 pub(super) const NO_GROUND: &str = "No clear ground to get out on.";
-/// What it says when A is pressed while the hummer is being righted (#635, play_vehicle_righting.rs: the body would be set down where the
+/// What it says when the get-out is pressed while the hummer is being righted (#635, play_vehicle_righting.rs: the body would be set down where the
 /// hummer turns to): **the demo's own English**. It stands while the turn runs: its time left is held at `itembox::MESSAGE_TIME` meanwhile
 /// (`control`), so it doesn't run out on the line's own clock, the editor's, where the map editor's freeze (#192) stands the turn (the
 /// freeze's switch puts its own message on the line, which the two share, so that was not seen in a capture). Once the turn is over it is
@@ -1263,7 +1276,7 @@ struct Hooks {
     left: usize,
     /// BF_VEHICLE_LOG is set
     log: bool,
-    /// BF_TEST_VEHICLE_WALLED is set (#650): A's press finds no ground at either door, as for a hummer walled in at both flanks or resting
+    /// BF_TEST_VEHICLE_WALLED is set (#650): the get-out's press finds no ground at either door, as for a hummer walled in at both flanks or resting
     /// across a bank, which no map's hummer is at a place a recipe can drive it to, nor round it (#635); `doors` walls the doors alone
     /// (#635: the spots round it are tried, as for a hummer in a passage as narrow as itself)
     walled: Option<Walled>,
@@ -1356,7 +1369,7 @@ pub(super) enum End {
     Dead,
     /// the hummer was destroyed
     Wrecked,
-    /// A was pressed
+    /// the get-out was pressed (#826: E or the pad's X; A before it)
     Button,
 }
 
@@ -1372,11 +1385,63 @@ struct Frame {
 }
 
 /// What ends the ride this frame, if anything: the body gone from the slot, the hummer gone from the world, a turret taken, the body dead, the
-/// hummer destroyed, then A: each beats the ones after it in the one frame, as the turret controller's checks do
+/// hummer destroyed, then the get-out: each beats the ones after it in the one frame, as the turret controller's checks do
 /// (play_turret_control.rs `decide`).
 fn decide(f: Frame) -> Option<End> {
     [(f.body_gone, End::Body), (f.gone, End::Gone), (f.taken, End::Taken), (f.body_dead, End::Dead), (f.wrecked, End::Wrecked), (f.leave, End::Button)]
         .into_iter().find(|&(on, _)| on).map(|(_, end)| end)
+}
+
+/// The get-out's keyboard and Squad Command's Move To cursor (#826's review), for `control` and play_turret_control.rs `control`:
+/// E's press read with the frame's key events (`key`), and whether the cursor is up (`cursor_up`).
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct GetOut<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    /// the frame's key events, for their `repeat` (`repeated`): read every frame by `key`
+    events: EventReader<'w, 's, KeyboardInput>,
+    menu: Option<Res<'w, super::squad_menu::SquadMenu>>,
+}
+
+impl GetOut<'_, '_> {
+    /// Whether the keyboard's get-out (`GET_OUT_KEY`, E) is pressed this frame (#826), out of a ride or off a turret: the frame it
+    /// goes down (`just_pressed`), so the hold that got the player in (the use's `HOLD`, and however long past it E is held) is never
+    /// a press, and only a press after E has been let go is; and not the OS's key repeat (`repeated`, #826's review). None while the
+    /// game's clock is stopped (`paused`: a menu over the game has the frame's keys, as play_hints.rs `buttons` reads no button then);
+    /// the menus that take E (the Squad Command menu's cursor, its accept; the pause menu, its tabs) take its press off the frame
+    /// before this reads it, in `PreUpdate`. A press in the frame a ride starts is read before the take-over (`control`'s order) and
+    /// is spent. Called once a frame, before its system returns anywhere: its reader takes the frame's events, and a frame left unread
+    /// would hand them to the next. Reloaded's own: the game has no keyboard.
+    pub(super) fn key(&mut self, paused: bool) -> bool {
+        let repeat = repeated(self.events.read(), GET_OUT_KEY);
+        !paused && self.keys.just_pressed(GET_OUT_KEY) && !repeat
+    }
+
+    /// Whether Squad Command's Move To cursor is up (play_squad_menu.rs `SquadMenu::cursor_up`): the pad's X gets nobody out then
+    /// (#826's review). The cursor takes its own buttons, the pad's A and B, E and Escape among them (`read_buttons`), so before #826
+    /// the get-out, A, was the cursor's while it was up; X isn't one of its buttons, so `control` holds it back here, and the E that
+    /// accepts an order is taken by the cursor before `key` reads it.
+    pub(super) fn cursor_up(&self) -> bool {
+        self.menu.as_ref().is_some_and(|m| m.cursor_up())
+    }
+}
+
+/// Whether the frame's key events press `key` by the OS's key repeat alone (`KeyboardInput::repeat`, #826's review): a press of it
+/// marked a repeat and none that isn't. Bevy 0.16's `keyboard_input_system` presses a key at every event of it, the flag unread, so
+/// a key let go in `ButtonInput` while it is still down comes back as a press (`just_pressed`) at the OS's next repeat, about half
+/// a second on: the Move To cursor lets its E go so (play_squad_menu.rs `read_buttons`), and the E that accepted an order, held on,
+/// got the player out of the hummer. A frame with no event of it, a test hook's press straight into `ButtonInput`
+/// (play_testtools.rs `press_keys`), is no repeat; BF_TEST_PAUSE's `key:` events are fresh presses. Every event is read, so none is
+/// left to the next frame.
+fn repeated<'a>(events: impl Iterator<Item = &'a KeyboardInput>, key: KeyCode) -> bool {
+    let (mut fresh, mut repeat) = (false, false);
+    for e in events.filter(|e| e.key_code == key && e.state == ButtonState::Pressed) {
+        if e.repeat {
+            repeat = true;
+        } else {
+            fresh = true;
+        }
+    }
+    repeat && !fresh
 }
 
 /// The nearest usable hummer to the character at `at`: across the ground, from its hull; None without one.
@@ -1405,43 +1470,51 @@ fn feet_of(player: &Player, squad: &Squad, who: Who, or: Vec3) -> Vec3 {
 /// The ride's frame: its end first (a ride left last frame finishes now), then the righting's button (#635: Y at the wheel, or its hook, asks
 /// play_vehicle_righting.rs's `Righting`, which play_driving.rs `drive` acts on after this), then the take-overs asked (the prompt's hold,
 /// the hook), the body's controls off while a ride runs (`parks`). No press is read under a pause (the buttons' frame is none then), so
-/// nothing ends a ride while the game's clock is stopped, and none under a cutscene (the cutscene bit is the body's other controls' gate: A
-/// is one, Y another). A refused A says why on the HUD's message line (`panel`, #635: `NO_GROUND`, `FLIPPING`), and so does a refused Y
-/// (play_vehicle_righting.rs `NO_ROOM`, the frame after play_driving.rs `drive` found no landing with room).
+/// nothing ends a ride while the game's clock is stopped, and none under a cutscene (the cutscene bit is the body's other controls' gate:
+/// the get-out is one, Y another). A refused get-out says why on the HUD's message line (`panel`, #635: `NO_GROUND`, `FLIPPING`), and so
+/// does a refused Y (play_vehicle_righting.rs `NO_ROOM`, the frame after play_driving.rs `drive` found no landing with room).
+/// The get-out (#826) is the button that gets the player in, on its press: E on the keyboard (`GetOut::key`, not the OS's key repeat)
+/// or the pad's X (`Triggers::pad_press` of `VB_X`; not while the Move To cursor is up, `GetOut::cursor_up`), so the E held to get in,
+/// kept held, gets nobody out (a press is the frame a button goes down); whatever ends a ride, the use button held then arms no use
+/// until it is let go (play_usables.rs `Usables::hold_over`, play_weapon_pickups.rs `Guns::hold_over`), so the E pressed to get out,
+/// held past the use's hold, doesn't get the player straight back in nor pick up a gun lying in front of him.
 /// The squad's mates board with the player at a take-over and get out with him at the end (#561, play_vehicle_riders.rs `board`,
-/// `all_out`); the player may ride in a passenger's seat after a hand-over, and A gets everyone out from there too. `last` is who the
-/// player controlled at the last frame's pass, which tells a hand-over from a controlled rider put out of its seat (the log's words).
+/// `all_out`); the player may ride in a passenger's seat after a hand-over, and the get-out gets everyone out from there too. `last` is
+/// who the player controlled at the last frame's pass, which tells a hand-over from a controlled rider put out of its seat (the log's
+/// words).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
            cutscenes: Res<script::Cutscenes>, mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>,
            mut noted: Local<Option<(u32, bool)>>, mut panel: ResMut<UsePanel>, mut righting: ResMut<super::vehicle_righting::Righting>,
-           mut transforms: Query<&mut Transform>, mut last: Local<Option<Who>>, blocks: super::driving::Blocks) {
+           mut transforms: Query<&mut Transform>, mut last: Local<Option<Who>>, blocks: super::driving::Blocks, mut get_out: GetOut,
+           mut guns: Option<ResMut<super::weapon_pickups::Guns>>) {
     let now = player.sim_time;
     // (#561: whether the controlled character is another than at the last frame's pass: a hand-over, play.rs `squad_control`, earlier in the frame)
     let was = last.replace(player.who());
     let handed = was.is_some_and(|w| w != player.who());
     let body = player.loaded.as_ref().map(|l| l.root);
     let cutscene = script::in_cutscene();
-    // (the buttons are the player's: under the test tools' free camera or the map editor's flight their keys are the camera's, Space up
-    // and Q down, so A and Y count for nothing, as the driving's pad and keys, #680, `driving::Blocks`; the hooks still press)
+    // (the buttons are the player's: under the test tools' free camera or the map editor's flight they are the camera's, E and Space up
+    // and Q down, so the get-out and Y count for nothing, as the driving's pad and keys, #680, `driving::Blocks`; the hooks still press)
     let flying = blocks.flying();
-    let a_held = tr.as_ref().is_some_and(|t| t.button(VB_A));
-    let a_down = !flying && a_held;
+    // (the get-out, #826: E's press, not a key repeat, or the pad's X's, but not while the Move To cursor is up: #826's review)
+    let out_pressed = get_out.key(paused()) || (!get_out.cursor_up() && tr.as_ref().is_some_and(|t| t.pad_press(VB_X)));
+    let out_down = !flying && out_pressed;
     let riding = ctl.session.is_some();
     let hooks = ctl.hooks.get_or_insert_with(Hooks::from_env);
     let (log, walled) = (hooks.log, hooks.walled);
-    if flying && a_held && riding && log {
-        println!("t {now:.2}: A under the free camera or the editor's flight: nothing (its key is the camera's)");
+    if flying && out_pressed && riding && log {
+        println!("t {now:.2}: E / X under the free camera or the editor's flight: nothing (the buttons are the camera's)");
     }
     // the hooks that are due, each once
     let enter_due = hooks.enters.get(hooks.entered).filter(|e| now >= e.0 - HOOK_SLACK).map(|e| e.1);
     hooks.entered += enter_due.is_some() as usize;
     let leave_hook = hooks.leaves.get(hooks.left).is_some_and(|&at| now >= at - HOOK_SLACK);
     hooks.left += leave_hook as usize;
-    // (A is the body's control and is off under a cutscene, the hook's press with it: it fires once and is spent)
-    let (pressed, leave_due) = (a_down && !cutscene, leave_hook && !cutscene);
-    if cutscene && (a_down || leave_hook) && ctl.session.is_some() && log {
-        println!("t {now:.2}: A pressed during a cutscene: nothing (the player stays in)");
+    // (the get-out is the body's control and is off under a cutscene, the hook's press with it: it fires once and is spent)
+    let (pressed, leave_due) = (out_down && !cutscene, leave_hook && !cutscene);
+    if cutscene && (out_down || leave_hook) && ctl.session.is_some() && log {
+        println!("t {now:.2}: E / X pressed during a cutscene: nothing (the player stays in)");
     }
     // BF_VEHICLE_LOG: the map's hummers and what their sides' exits are, once the arena is up and the clock has run (a hummer
     // BF_TEST_MOVE_OBJECT moves at its time 0 is where it was moved to by then)
@@ -1499,10 +1572,10 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             let at_wheel = s.driver == player.who();
             let mut near = crowd(&squad);
             near.extend((!at_wheel).then(|| super::vehicle_riders::taken(s.parked)));
-            // (A sets the body down at a door, a destroyed hummer's wreck's reach clear of its hanging doors: `exit_wrecked`; A while the
-            // hummer is being righted is refused, #635: the body would be set down where the hummer turns to)
+            // (the get-out sets the body down at a door, a destroyed hummer's wreck's reach clear of its hanging doors: `exit_wrecked`; the
+            // get-out while the hummer is being righted is refused, #635: the body would be set down where the hummer turns to)
             let righted = why == End::Button && righting.flipping();
-            // (#562: A in a chopper that isn't down on its gear is refused, the message line says so: land first; play_chopper.rs `aloft`)
+            // (#562: the get-out in a chopper that isn't down on its gear is refused, the message line says so: land first; play_chopper.rs `aloft`)
             let aloft = why == End::Button && s.craft == Craft::Chopper && super::chopper::aloft(s.vehicle.object as u32);
             let exit = match why {
                 _ if righted || aloft => None,
@@ -1526,12 +1599,12 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             if righted {
                 panel.message = Some((FLIPPING.into(), super::itembox::MESSAGE_TIME));
                 if log {
-                    println!("t {now:.2}: {}: A refused, the hummer is being righted: the player stays in; the message line says \"{FLIPPING}\"", name_of(s.vehicle.name));
+                    println!("t {now:.2}: {}: E / X refused, the hummer is being righted: the player stays in; the message line says \"{FLIPPING}\"", name_of(s.vehicle.name));
                 }
             } else if aloft {
                 panel.message = Some((super::chopper::AIRBORNE.into(), super::itembox::MESSAGE_TIME));
                 if log {
-                    println!("t {now:.2}: {}: A refused, the chopper is off its gear: the player stays in; the message line says \"{}\"", name_of(s.vehicle.name),
+                    println!("t {now:.2}: {}: E / X refused, the chopper is off its gear: the player stays in; the message line says \"{}\"", name_of(s.vehicle.name),
                              super::chopper::AIRBORNE);
                 }
             } else if why == End::Button && exit.is_none() && !flooded {
@@ -1542,12 +1615,12 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                     let tried = if walled == Some(Walled::All) { "BF_TEST_VEHICLE_WALLED".to_string() } else {
                         format!("{} spots tried at each door and {} round it, dry and then on the water", 2 * SPOTS.len(), 2 * s.vehicle.ring(s.vehicle.place(), s.vehicle.hull))
                     };
-                    println!("t {now:.2}: {}: A refused, no clear ground at either door or round the hummer ({tried}): the player stays in; the message line says \"{NO_GROUND}\"",
+                    println!("t {now:.2}: {}: E / X refused, no clear ground at either door or round the hummer ({tried}): the player stays in; the message line says \"{NO_GROUND}\"",
                              name_of(s.vehicle.name));
                 }
             } else {
                 if why == End::Button && exit.is_none() && log {
-                    println!("t {now:.2}: {}: A, the hummer is flooded and no spot at either door has ground to come out on, even a steep or far one on the water: \
+                    println!("t {now:.2}: {}: E / X, the hummer is flooded and no spot at either door has ground to come out on, even a steep or far one on the water: \
                               the ride ends and the body stays where it is parked", name_of(s.vehicle.name));
                 }
                 // (#561: a rider with no spot at either door comes out where the driver's body stands, beside the hummer: where it is, which
@@ -1559,6 +1632,15 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 // seats' system put out of its seat last frame, play_vehicle_riders.rs `seat`)
                 let put_out = why == End::Body && !handed && !at_wheel;
                 leave(s, exit, &mut player, why, put_out, log);
+                // (#826: the use button held as the ride ends, the E that got the player out among them, arms no use until it is let go: held
+                // on past the use's hold it would get him straight back in, the hummer's prompt being beside him; nor a gun's pickup, #826's
+                // review: it would swap his gun for one lying in front of him)
+                if let Some(u) = usables.as_mut() {
+                    u.hold_over();
+                }
+                if let Some(g) = guns.as_mut() {
+                    g.hold_over();
+                }
                 // (#561: a rider the player controls has its root put at the door now, not at next frame's step: a body dead in its seat is
                 // drawn from the death's frame, play_deathcam.rs, and stood in the seat for that frame)
                 if rider {
@@ -1609,7 +1691,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     if let Some((_, left)) = panel.message.as_mut().filter(|(m, _)| m == FLIPPING) {
         *left = if righting.flipping() { super::itembox::MESSAGE_TIME } else { left.min(MESSAGE_FADE) };
     }
-    // (Y found no landing with room for the hummer last frame, #635: the message line says so, as a refused A does)
+    // (Y found no landing with room for the hummer last frame, #635: the message line says so, as a refused get-out does)
     if righting.refused() {
         panel.message = Some((super::vehicle_righting::NO_ROOM.into(), super::itembox::MESSAGE_TIME));
     }
@@ -1760,7 +1842,7 @@ fn ride_along(s: &mut Session, player: &mut Player) {
     }
 }
 
-/// A ride ends (`End`): for A and a wrecked hummer the body is set down at `exit` (None: it stays where it is parked), for
+/// A ride ends (`End`): for the get-out and a wrecked hummer the body is set down at `exit` (None: it stays where it is parked), for
 /// the others where it is. The session is kept one more frame (`Session::ending`) so the view is the hummer's until the camera is the
 /// body's (the frame's camera is the one the last frame left: the ride's `place_view` doesn't write it again, and `follow_camera` has left
 /// it, the body being parked when it ran); the parked body is cleared at once (`set_parked`), so that frame's input, drawing and sight are
@@ -1805,7 +1887,7 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
             End::Taken => "a turret was taken over".to_string(),
             End::Dead => "the body is dead".to_string(),
             End::Wrecked => format!("the {} was destroyed", s.craft.word()),
-            End::Button => "A".to_string(),
+            End::Button => "E / X (the get-out)".to_string(),
         };
         // (#561: from a passenger's seat, after a hand-over to a rider, not from where the driver's body is parked)
         let from = super::vehicle_riders::riders().into_iter().find(|&(w, _)| w == player.who())
@@ -2467,5 +2549,50 @@ mod tests {
     fn a_hummer_is_named_for_the_log() {
         assert_eq!(name_of(0xe48c_8f5d), "fv_hummer_0");
         assert_eq!(name_of(0x1234_5678), "h_12345678");
+    }
+
+    /// E's get-out is a press of the key, not the OS's key repeat (#826's review, `GetOut::key`, `repeated`). The Move To cursor
+    /// takes its E and lets it go while it is still down (play_squad_menu.rs `read_buttons`), and bevy's keyboard system takes the
+    /// OS's next repeat for a press: that press gets nobody out. A fresh press does, and so does a hook's press straight into
+    /// `ButtonInput` (no event, as BF_TEST_KEYS presses); a paused frame's gets nobody out either.
+    #[test]
+    fn a_key_repeat_gets_nobody_out() {
+        use bevy::input::keyboard::Key;
+        #[derive(Resource, Default)]
+        struct Out(Vec<bool>);
+        // (the frame's stand-ins: the cursor taking E, a hook pressing it, the game's clock stopped)
+        #[derive(Resource, Default)]
+        struct Stage { cursor: bool, hook: bool, paused: bool }
+        let mut app = App::new();
+        app.add_plugins(bevy::input::InputPlugin).init_resource::<Out>().init_resource::<Stage>()
+            .add_systems(PreUpdate, (|mut keys: ResMut<ButtonInput<KeyCode>>, s: Res<Stage>| if s.cursor {
+                keys.clear_just_pressed(GET_OUT_KEY);
+                keys.release(GET_OUT_KEY);
+            }).after(bevy::input::InputSystem))
+            .add_systems(Update, ((|mut keys: ResMut<ButtonInput<KeyCode>>, s: Res<Stage>| if s.hook {
+                keys.press(GET_OUT_KEY);
+            }), |mut get_out: GetOut, s: Res<Stage>, mut out: ResMut<Out>| out.0.push(get_out.key(s.paused))).chain());
+        let frame = |app: &mut App, event: Option<(ButtonState, bool)>, stage: Stage| -> bool {
+            *app.world_mut().resource_mut::<Stage>() = stage;
+            if let Some((state, repeat)) = event {
+                app.world_mut().send_event(KeyboardInput { key_code: GET_OUT_KEY, logical_key: Key::Character("e".into()), state, text: None,
+                                                           repeat, window: Entity::PLACEHOLDER });
+            }
+            app.update();
+            *app.world().resource::<Out>().0.last().expect("a frame")
+        };
+        let (press, repeat, release) = (Some((ButtonState::Pressed, false)), Some((ButtonState::Pressed, true)), Some((ButtonState::Released, false)));
+        assert!(frame(&mut app, press, Stage::default()), "a press gets out");
+        assert!(!frame(&mut app, repeat, Stage::default()), "held, its repeats are no press");
+        assert!(!frame(&mut app, release, Stage::default()));
+        assert!(!frame(&mut app, press, Stage { cursor: true, ..default() }), "the cursor's accept: its E");
+        // (the cursor has closed; E is still down, and the OS repeats it)
+        assert!(!frame(&mut app, repeat, Stage::default()), "the repeat after the cursor let E go: nobody out");
+        assert!(app.world().resource::<ButtonInput<KeyCode>>().just_pressed(GET_OUT_KEY), "(bevy took that repeat for a press: the trap)");
+        assert!(!frame(&mut app, repeat, Stage::default()));
+        assert!(!frame(&mut app, release, Stage::default()));
+        assert!(!frame(&mut app, press, Stage { paused: true, ..default() }), "under a menu: nothing");
+        assert!(!frame(&mut app, release, Stage::default()));
+        assert!(frame(&mut app, None, Stage { hook: true, ..default() }), "a hook's press: no event, no repeat");
     }
 }

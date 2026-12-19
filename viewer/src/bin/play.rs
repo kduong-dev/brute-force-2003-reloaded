@@ -305,10 +305,13 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
 /// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
 /// (`Game::add_classes`); a base or a preset's member that is a squad deathmatch type of mp_common
 /// (the V-Squad's Confed Marine, "confed marine@mp_common/sdm_ferg"; the McTavish Clan's McTavish,
-/// the Feral Colonist Pack's Brutus) loads that squad library and its four types as for its option
-/// squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
-/// `character_class::FERAL_MEANCAST_PACK_TYPE`) its campaign archive, as a class's base does.
-/// Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// the Feral Colonist Pack's Brutus; the Hunter Lodge's and the Shrike Assault Team's four and the
+/// Seer Zealots' Seer Priest and Seer Follower) loads that squad library and its four types as for
+/// its option squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
+/// `character_class::FERAL_MEANCAST_PACK_TYPE`) and the Seer Zealots' Lesser Priest and Seer Slave
+/// (tuned copies of "lesser priest@m02_a" and "seer slave@m02_a", `LESSER_PRIEST_ZEALOT_TYPE` and
+/// `SEER_SLAVE_ZEALOT_TYPE`) their campaign archive, as a class's base does. Whatever still isn't
+/// there keeps its slot's own type (`team_squad`'s filter).
 /// A deathmatch's picked character (`Rules::character_type`) is loaded too: a game-options
 /// character's `mp_*` archetype is that one type of mp_common's deathmatch library `dm` (its data,
 /// model, weapons, motion set, chatter and sounds); a Reloaded class's own type key

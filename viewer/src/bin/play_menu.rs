@@ -465,7 +465,7 @@ pub(crate) struct Assets2 {
     buttons: Handle<Image>,
     button_rects: Vec<Rect>,
     logo: Option<Handle<Image>>,
-    /// the squad page's squads (#420: game-options' five, then Reloaded's ten, #795)
+    /// the squad page's squads (#420: game-options' five, then Reloaded's thirteen, #795)
     squads: Vec<multiplayer::SquadRow>,
     /// the panel's pieces: picture, place, size
     panel: Vec<(Handle<Image>, Vec2, Vec2)>,
@@ -567,7 +567,7 @@ pub struct MenuData {
     waves: HashMap<u32, (Vec<u8>, f32)>,
     music: Option<Vec<u8>>,
     frames: Vec<Vec<u8>>,
-    /// the squad page's squads (#420: game-options' `<squad>` list, then Reloaded's ten, #795),
+    /// the squad page's squads (#420: game-options' `<squad>` list, then Reloaded's thirteen, #795),
     /// gathered with their pictures as textures (`install` makes them images)
     squads: Vec<multiplayer::SquadData>,
     /// the campaign path's menus and pictures (play_campaign_menus.rs)
@@ -625,14 +625,14 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     // the squad page's squads (#420): game-options' squad deathmatch squads in the file's order
     // (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), each member
     // named by the character its `<squad>` entry names, with that character's picture, and each
-    // squad with its picture, the entry's `<squad image>` (a texture of common's); then Reloaded's ten
-    // (character_class::RELOADED_SQUADS, #795: the four squads of classes, Terrorist Cell, Kingman
-    // Posse, Mutant Horde and V-Squad, then the six presets), each member named by its class or its
-    // preset (`SquadMember::name`: the menu's data hasn't the campaign types the classes are made
-    // from, so their labels aren't there) with its select picture, and each squad with its picture
-    // (`ReloadedSquad::picture`: the Kingman Posse's the cut squad's group picture, the other nine
-    // Reloaded's own, which `Game::texture_rgba` makes from the select pictures of splash_screen,
-    // loaded here first: `Game::load_picture_sources`)
+    // squad with its picture, the entry's `<squad image>` (a texture of common's); then Reloaded's
+    // thirteen (character_class::RELOADED_SQUADS, #795: the four squads of classes, Terrorist Cell,
+    // Kingman Posse, Mutant Horde and V-Squad, then the nine presets), each member named by its
+    // class or its preset (`SquadMember::name`: the menu's data hasn't the campaign types the
+    // classes are made from, so their labels aren't there) with its select picture, and each squad
+    // with its picture (`ReloadedSquad::picture`: the Kingman Posse's the cut squad's group picture,
+    // the other twelve Reloaded's own, which `Game::texture_rgba` makes from the select pictures of
+    // splash_screen, loaded here first: `Game::load_picture_sources`)
     game.load_picture_sources(data_dir);
     let (option, option_squads) = (game.option_characters.clone(), game.option_squads.clone());
     let character_of = |a: u32| option.iter().find(|c| c.archetype == a);

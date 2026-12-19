@@ -403,6 +403,30 @@ impl Usables {
         Usables { log: std::env::var("BF_DOOR_LOG").is_ok(), ..default() }
     }
 
+    /// X this frame (`down`: the use key held, the character free to act) into the hold's arming (`activate`): its press (down
+    /// now, not last frame) arms the hold unless the controlled character's special use runs (`busy`); its release, or a use
+    /// running, disarms it.
+    fn button(&mut self, down: bool, busy: bool) {
+        if down && !self.was_down && !busy {
+            self.armed = true;
+            self.held = 0.0;
+        }
+        if !down || busy {
+            self.armed = false;
+            self.held = 0.0;
+        }
+        self.was_down = down;
+    }
+
+    /// A ride or a turret's session ended this frame (#826, play_vehicles.rs `control`, play_turret_control.rs `control`): X counts
+    /// as down last frame, so the use key held now, the E that got the player out among them, arms no hold until it is let go.
+    /// Without it the ride's frames, the use key not read (play.rs `read_input`: the parked body takes no press), left X up, and the
+    /// E held on past the use's hold (HOLD, 0.3 s) got the player straight back into the hummer whose prompt stands beside him, or
+    /// took the placed turret over again. Reloaded's own rule, as the get-out by E is (the game gets out by A, which uses nothing).
+    pub(super) fn hold_over(&mut self) {
+        (self.was_down, self.armed, self.held) = (true, false, 0.0);
+    }
+
     /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538; a hummer it placed,
     /// `Usable::of_vehicle`, #662); BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
     /// or a hummer is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
@@ -688,15 +712,7 @@ fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut sq
     // X held through the use's end arms nothing after it; #145. The demo's: the end clip counts as
     // the use, so a hold during it does nothing, unfilmed)
     let busy = player.special.is_some();
-    if down && !u.was_down && !busy {
-        u.armed = true;
-        u.held = 0.0;
-    }
-    if !down || busy {
-        u.armed = false;
-        u.held = 0.0;
-    }
-    u.was_down = down;
+    u.button(down, busy);
     // (the target id is a panel's or console's place + 1; a gun's and a mine's is its entity's bits)
     let id = use_panel.target_id;
     let mine = u.mine.as_ref().filter(|m| m.0.to_bits() == id).map(|m| m.1.clone());
@@ -970,5 +986,37 @@ mod tests {
         assert!(Usable::panel_sight_clear(reach, dir, 1.0, blocker(0.16)));
         assert!(!Usable::panel_sight_clear(reach, dir, 1.0, blocker(0.5)));
         assert!(Usable::panel_sight_clear(reach, dir, 1.0, |_, _, _| None));
+    }
+
+    /// X's press arms the hold, its release disarms it, a special use running arms nothing; and after a ride or a turret's
+    /// session (#826, `hold_over`) the use key held through its end arms nothing until it is let go and pressed again: the E that
+    /// got the player out doesn't put him back in.
+    #[test]
+    fn the_use_key_held_out_of_a_ride_arms_nothing() {
+        let mut u = Usables::default();
+        u.button(true, false);
+        assert!(u.armed, "a press arms");
+        u.button(true, false);
+        assert!(u.armed, "held: still armed");
+        u.button(false, false);
+        assert!(!u.armed, "let go: disarmed");
+        u.button(true, true);
+        assert!(!u.armed, "a special use running: nothing");
+        u.button(false, false);
+        // (the ride: the parked body's frames read no use key, so X is up; then the E that gets out is held on)
+        u.button(false, false);
+        u.hold_over();
+        for _ in 0..30 {
+            u.button(true, false);
+            assert!(!u.armed, "held on out of the ride: nothing");
+        }
+        u.button(false, false);
+        u.button(true, false);
+        assert!(u.armed, "let go and pressed again: a press");
+        // (without the hold-over the same frames arm at once: the trap it closes)
+        let mut v = Usables::default();
+        v.button(false, false);
+        v.button(true, false);
+        assert!(v.armed);
     }
 }

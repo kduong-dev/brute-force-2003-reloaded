@@ -126,9 +126,9 @@
 //! the deathmatch team colour is kept for when the match plays by it (nothing reads it yet).
 //!
 //! The squads come from the game's own list (game-options' `<squad>` entries, the five the game
-//! offers), then Reloaded's own ten (`character_class::RELOADED_SQUADS`, #795: the four squads of
-//! classes and the six presets the test map's squad menu offers too), each with its picture
-//! (Reloaded's own for nine of its ten: `character_class::group_picture`); a member is one of a
+//! offers), then Reloaded's own thirteen (`character_class::RELOADED_SQUADS`, #795: the four squads
+//! of classes and the nine presets the test map's squad menu offers too), each with its picture
+//! (Reloaded's own for twelve of its thirteen: `character_class::group_picture`); a member is one of a
 //! squad's four (game-options' character names, or a Reloaded squad's class or preset member, with
 //! its select picture), and the member the player picks is the squad slot they play
 //! (`Rules::character`), the other three their squadmates. The other team is a squad of
@@ -853,8 +853,8 @@ const I_SQUAD_LOCKS: [u32; 2] = [0x0F75_EE82, 0xE87D_25E0];
 /// A squad the front end's squad page offers, as the game data has it (#420, play_menu.rs
 /// `gather`): its name, the names of its four members and each one's portrait (in the game's own
 /// order, the order their types go in when a map starts: play_bots.rs `team_squad`) — game-options'
-/// five squad deathmatch squads, then Reloaded's ten (`character_class::RELOADED_SQUADS`, #795) —
-/// and its picture's texture (`GameSquad::image`; a Reloaded squad's `ReloadedSquad::picture`).
+/// five squad deathmatch squads, then Reloaded's thirteen (`character_class::RELOADED_SQUADS`, #795)
+/// — and its picture's texture (`GameSquad::image`; a Reloaded squad's `ReloadedSquad::picture`).
 pub struct SquadData {
     pub name: String,
     pub members: Vec<String>,
@@ -1005,8 +1005,8 @@ impl Teams {
 /// rules pages are drawn from theirs: the panel, Team 1 and Team 2 (the selected one in its style's
 /// selected colour with its echo, born at `echo_from`), the typed title, VS in its normal colour,
 /// each team's spinner with its squad's name (the selected row's between the spinner's arrows), each
-/// team's squad's picture at its own size in its box (every squad has one: Reloaded's own for nine of
-/// Reloaded's ten, #795), no padlocks (I_SQUAD_LOCKS) and the A Select / B
+/// team's squad's picture at its own size in its box (every squad has one: Reloaded's own for twelve
+/// of Reloaded's thirteen, #795), no padlocks (I_SQUAD_LOCKS) and the A Select / B
 /// Back legends; the first button's slide sound when it has just `opened`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, teams: &Teams, sfx: &Sfx, echo_from: f32,
@@ -1055,7 +1055,7 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 
 /// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends; `now`, the
 /// menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
-/// five, then Reloaded's ten: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
+/// five, then Reloaded's thirteen: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
 /// filling them; a list of one takes the press silently, 0x10c479), the change sound; A on to the join
 /// page (FUN_000f4380: both teams' squads usable, which Reloaded's always are, `Teams::open_join`; a
 /// host's WAITING FOR PEERS, #788: the game's h_ef2b9292 has it after SELECT SQUAD), B back to the

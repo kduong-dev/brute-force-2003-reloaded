@@ -14,7 +14,7 @@ copy of the disc. The download itself contains none of the game's files.
 
 Most of what's here is the original game, rebuilt to look, sound and play the way it did on the Xbox.
 A few things are new. The original didn't have them, so they're Reloaded's own: a map editor, a
-drivable hummer, a flyable chopper, a first-person view and a test map.
+drivable hummer, a flyable chopper, a first-person view, new squads and characters, and a test map.
 
 ### Added
 
@@ -107,6 +107,15 @@ drivable hummer, a flyable chopper, a first-person view and a test map.
   the map and land again. The original only ever flew them in cutscenes.
 - **A map editor.** Build levels from any of the game's buildings, props, lights, enemies and turrets.
   Shape and paint the terrain, set up the lighting and fog, then jump straight in and play.
+- **Nine new squads.** Squads put together from the game's own characters, ready to pick in the
+  squad menu or to fight as bots: McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, the
+  Feral Outcast Pack, the Feral Colonist Pack, the Hunter Lodge, the Shrike Assault Team and the
+  Seer Zealots.
+- **New characters to play.** Characters the original only ever had as enemies or allies in the
+  campaign are now playable: Edward Kingman, the Subversive, the Red Hand and the Terrorist; the
+  Supermutant and the Molotov, Ugly and Filthy Mutants; Sgt. Gonzales, Corporal Stout and Private
+  Cogburn; the Feral Meancast, who also joins Select Character for deathmatch; and the Seer
+  Zealots' Lesser Priest and Seer Slave.
 - **A test map** (start with `--test`). Try every weapon and pickup, spawn friends and enemies, and
   browse the game's unused art, effects and music.
 
