@@ -29,6 +29,10 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   ffmpeg, if you have it.
 - If the game's files go missing later, Reloaded tells you which folder it looked in. The **Game Files**
   tab in Options shows where they are, and can copy them from your disc into a different folder.
+- The title screen tells you when a newer release is out. You can turn this off with **Check for
+  Updates** in Options.
+- The download includes THIRD-PARTY-NOTICES.txt, which credits the open-source code Reloaded is
+  built on and lists its licences.
 
 #### Menus, settings and saves
 
@@ -80,13 +84,15 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   their weapons.
 - Pickups for weapons, ammo, grenades, health and power-ups, which come back after a while. DNA
   canisters unlock new characters for good.
-- Turrets you can take over and fire, reprogram to fight on your side, or blow up.
+- Turrets you can take over and fire (E to get on and off), reprogram to fight on your side, or
+  blow up.
 
 #### Deathmatch and squad deathmatch
 
 - The original arenas and squad deathmatch maps against squads of bots, with time and score limits.
 - Squad deathmatch in rounds: wipe out the other squad to win a round, then everyone starts over.
 - Each map's own music and pickups, and squad members who talk.
+- Every deathmatch character starts with a Medkit and no grenades, as in the original.
 
 #### Look and sound
 
@@ -101,10 +107,11 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
 
 - **First-person view.** Press P to switch, with your character's body and arms in view.
 - **A hummer to drive.** Your squad can ride along and shoot from it. It takes damage, catches fire and
-  can be flipped back onto its wheels. Destroy it and the blast throws the wreck, which slides and rolls
-  to a stop.
+  can be flipped back onto its wheels. Press E to get in and out, and Space to brake. Destroy it and
+  the blast throws the wreck, which slides and rolls to a stop.
 - **A chopper to fly.** On the maps where the game parks choppers, climb into one, take off, fly over
-  the map and land again. The original only ever flew them in cutscenes.
+  the map and land again. Space climbs and Shift descends. The original only ever flew them in
+  cutscenes.
 - **A map editor.** Build levels from any of the game's buildings, props, lights, enemies and turrets.
   Shape and paint the terrain, set up the lighting and fog, then jump straight in and play.
 - **Nine new squads.** Squads put together from the game's own characters, ready to pick in the
