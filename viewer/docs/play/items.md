@@ -42,7 +42,7 @@ Appendix A lists every campaign zone).
   throughout; 19 of the 20 squad deathmatch types carry no grenade either, #144, but the Shrike
   Raiders' Hunter Lord, h_0959b0fc in objecttypes-sdm_shrike.xml line 46, carries 3 Sonic,
   h_ec0bf28f, which todo/358-sdm-portraits take15 shows as "Sonic 3" at the start: Reloaded
-  doesn't give it yet, a follow-up; until #842 Reloaded gave every such map 3 Frags of its own, so
+  doesn't give it yet (#844); until #842 Reloaded gave every such map 3 Frags of its own, so
   a deathmatch's grenades now come from the map's packs) and the
   controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
   game's twenty from their own inventories, objecttypes-dm.xml's `<item count="1"

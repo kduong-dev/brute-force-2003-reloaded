@@ -34,7 +34,7 @@
 //!    maps no grenade (#842: the game's 20 deathmatch types carry none, todo/206-phase take01's
 //!    item boxes read "Medkit" throughout; 19 of the 20 squad deathmatch types carry none either,
 //!    #144, but sdm_shrike's Hunter Lord h_0959b0fc carries 3 Sonic, h_ec0bf28f, which
-//!    todo/358-sdm-portraits take15 shows as "Sonic 3": Reloaded doesn't give it yet) and
+//!    todo/358-sdm-portraits take15 shows as "Sonic 3": Reloaded doesn't give it yet, #844) and
 //!    the controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type,
 //!    the game's 20 and Reloaded's 15, none on a squad deathmatch type); and the reserve full
 //!    stacks of every ammo-type (play_ammo.rs). Grenades there come from the map's pickups
