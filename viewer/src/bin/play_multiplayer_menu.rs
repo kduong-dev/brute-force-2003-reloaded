@@ -147,7 +147,8 @@
 //! `Player`s on the team table's TEAM1, set to fight (play_bots.rs). Each squad keeps the game
 //! deathmatch characters its members are (`SquadData::characters`), whose unlocks open it: a game
 //! squad's four, a Reloaded squad's members made from the game's (`own_seat_characters`: the presets'
-//! McTavish, Militia and the rest, the V-Squad's Confed Marine), Reloaded's own characters open.
+//! McTavish, Militia and the rest, by their select pictures, and the V-Squad's Confed Marine),
+//! Reloaded's own characters open.
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
 //! on that entry, `dm_type` and `sdm_type` the mode's panel on its button BF_MENU_PICK (0 the local
@@ -910,8 +911,9 @@ pub struct SquadRow {
 
 /// Whether a squad is open (FUN_000f2d50, the squad is usable): none of its members' game deathmatch
 /// characters (`SquadRow::characters`) is locked (`locked`: S.vt+0x154 on each of the four, play_unlocks.rs
-/// `Unlocks::locked`). The character cheat that opens every squad first (vt+0x160) isn't done
-/// (play_unlocks.rs's notes). Brute Force is always open (its four are unlocked by the defaults).
+/// `CharacterCheat::locks`). The character cheat that opens every squad first (vt+0x160) is in `locked`:
+/// with it no member is locked (play_unlocks.rs's notes, #740). Brute Force is always open (its four are
+/// unlocked by the defaults).
 fn usable(squad: &SquadRow, locked: &dyn Fn(u32) -> bool) -> bool {
     !squad.characters.iter().flatten().any(|&a| locked(a))
 }
@@ -920,17 +922,16 @@ fn usable(squad: &SquadRow, locked: &dyn Fn(u32) -> bool) -> bool {
 /// follows the game's rule (the product owner's decision of 2026-12-19: a Reloaded squad opens when all
 /// four of its members are unlocked, Reloaded's own characters counting as unlocked until they have
 /// canisters of their own, #848). A type of the game's squad libraries (a preset's `Who::Type`,
-/// "mctavish@mp_common/sdm_ferg") is the game-options character its label names (the type's own name,
-/// as `Game::find_character_type` matches it; its deathmatch twin by game-options, own_types.rs's notes);
-/// a class made from one is that type's twin (`own_types::game_dm_twin`: the V-Squad's Confed Marine,
-/// #843); Reloaded's own classes and tuned types are None, as is a label no game-options character has.
-pub fn own_seat_characters(squad: &ReloadedSquad, characters: &[GameCharacter], strings: &HashMap<u32, String>) -> Vec<Option<u32>> {
+/// "mctavish@mp_common/sdm_ferg") is the game-options character with its select picture (`Who::Type`'s
+/// `picture` is that character's `<character h_1b561f3f>`, `GameCharacter::picture`: the twenty
+/// characters' pictures are twenty different textures), so the match doesn't hang on a language's
+/// names; a class made from one is that type's twin (`own_types::game_dm_twin`: the V-Squad's Confed
+/// Marine, #843); Reloaded's own classes and tuned types are None, as is a picture no game-options
+/// character has (the cut roster's, `feral_meancast.tga`).
+pub fn own_seat_characters(squad: &ReloadedSquad, characters: &[GameCharacter]) -> Vec<Option<u32>> {
     squad.seats().iter().map(|(who, _, _)| match who {
         Who::Class(c) => game_dm_twin(c),
-        Who::Type { kind, .. } => {
-            let label = kind.split('@').next().unwrap_or(kind).trim();
-            characters.iter().find(|c| strings.get(&c.name).is_some_and(|n| n.eq_ignore_ascii_case(label))).map(|c| c.archetype)
-        }
+        Who::Type { picture, .. } => characters.iter().find(|c| c.picture == *picture).map(|c| c.archetype),
         Who::Tuned(_) => None,
     }).collect()
 }
@@ -1333,8 +1334,9 @@ const S_SQUAD_EMPTY: u32 = 0x1F95_46C0;
 /// menu system's settings+0x560, set by FUN_0019f960 from game-options' `<system-data>` h_e572609b
 /// ("4", line 202). A line shown is cut to 1 s once another waits (FUN_000fdfa0, play_mission.rs
 /// `Console`): a second A refused while the first's line is up shows its own line at once, for 4 s
-/// (take15: A at 17.33 s with the line up since 14.97, off at 17.50 and on again at 17.53 for 4.00 s).
-const STATUS_SECS: f32 = 4.0;
+/// (take15: A at 17.33 s with the line up since 14.97, off at 17.50 and on again at 17.53 for 4.00 s). The
+/// character cheat's line is one too (play_campaign_menus.rs `profile_input`: take22, 4.00 s).
+pub(super) const STATUS_SECS: f32 = 4.0;
 /// A squad deathmatch team's most players: Select Team's A is refused when four other players have
 /// joined the team (FUN_000f2960, S.vt+0x164 = 0x7cc00 counting the other slots with the team bit
 /// 0x10 on that team). A console's four quadrants never reach it (three others at most): the game's
@@ -2984,17 +2986,20 @@ mod tests {
     }
 
     /// Reloaded's squads' locks (#740, the product owner's decision of 2026-12-19): each seat that is a
-    /// game character (a preset's McTavish, Militia ... found by its type's name; the V-Squad's Confed
-    /// Marine, #843) needs that character unlocked, Reloaded's own classes and tuned types never. By the
-    /// defaults the Terrorist Cell, the Kingman Posse, the Mutant Horde and The Red Hand are open, the
-    /// other nine locked; with the sixteen unlocked all thirteen are.
+    /// game character (a preset's McTavish, Militia ... found by its select picture, whatever the
+    /// characters' names; the V-Squad's Confed Marine, #843) needs that character unlocked, Reloaded's
+    /// own classes and tuned types never. By the defaults the Terrorist Cell, the Kingman Posse, the
+    /// Mutant Horde and The Red Hand are open, the other nine locked; with the sixteen unlocked all
+    /// thirteen are.
     #[test]
     fn reloaded_squads_need_their_game_characters() {
         use bf_viewer::bf::character_class::RELOADED_SQUADS;
-        let (characters, strings) = game_characters();
+        let (characters, _) = game_characters();
+        let pictures: std::collections::HashSet<u32> = characters.iter().map(|c| c.picture).collect();
+        assert_eq!(pictures.len(), 20, "a picture names one game character");
         let mut open = vec![];
         for s in &RELOADED_SQUADS {
-            let seats = own_seat_characters(s, &characters, &strings);
+            let seats = own_seat_characters(s, &characters);
             assert_eq!(seats.len(), 4, "{}", s.library());
             for ((who, _, _), c) in s.seats().iter().zip(&seats) {
                 match who {
@@ -3010,12 +3015,15 @@ mod tests {
             assert!(usable(&row, &|_| false), "{}: everything unlocked", s.library());
         }
         assert_eq!(open, ["terrorist_cell", "kingman_posse", "mutant_horde", "red_hand"]);
-        let v_squad = RELOADED_SQUADS.iter().find(|s| s.library() == "v_squad").map(|s| own_seat_characters(s, &characters, &strings));
+        let v_squad = RELOADED_SQUADS.iter().find(|s| s.library() == "v_squad").map(|s| own_seat_characters(s, &characters));
         assert!(v_squad.is_some_and(|v| v.contains(&Some(0x048B_8580))), "the V-Squad's Confed Marine is the game's");
-        let mctavish = RELOADED_SQUADS.iter().find(|s| s.library() == "mctavish_clan").map(|s| own_seat_characters(s, &characters, &strings));
-        assert_eq!(mctavish, Some(vec![Some(0x1E04_E3D4), None, None, None]), "McTavish and three of Reloaded's");
-        // (a name the strings haven't: no game character, so open)
-        assert!(own_seat_characters(&RELOADED_SQUADS[4], &characters, &HashMap::new()).iter().all(Option::is_none));
+        let clan = RELOADED_SQUADS.iter().find(|s| s.library() == "mctavish_clan").expect("the McTavish Clan");
+        assert_eq!(own_seat_characters(clan, &characters), [Some(0x1E04_E3D4), None, None, None], "McTavish and three of Reloaded's");
+        // (the names play no part: the same with no name strings at all, as in another language's file)
+        let unnamed: Vec<GameCharacter> = characters.iter().map(|c| GameCharacter { name: 0, ..c.clone() }).collect();
+        assert_eq!(own_seat_characters(clan, &unnamed), [Some(0x1E04_E3D4), None, None, None]);
+        // (a picture no game character has: no game character, so open)
+        assert!(own_seat_characters(clan, &[]).iter().all(Option::is_none));
     }
 
     /// A deathmatch pick beyond the four squad slots: Select Character steps the whole list (the 20

@@ -654,7 +654,7 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
             members: members.iter().map(|m| m.name.to_string()).collect(),
             portraits: members.iter().map(|m| Some(m.picture)).collect(),
             picture: rgba(game, s.picture()),
-            characters: multiplayer::own_seat_characters(s, &option, &strings),
+            characters: multiplayer::own_seat_characters(s, &option),
         });
     }
     let campaign = campaign::gather(game);
@@ -1191,9 +1191,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
          // (the two grouped: `input` is at Bevy's 16-parameter limit)
          mut editor: editor_menu::EditorParams, (demos, unlocks): (Option<Res<demos::Demos>>, Option<Res<super::unlocks::Unlocks>>)) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
-    // (the versus pages' locks, #740: a game deathmatch character still locked, by its type; nothing
-    // without the unlocks)
-    let locked = |a: u32| unlocks.as_deref().is_some_and(|u| u.locked(a));
+    // (the versus pages' locks, #740: a game deathmatch character still locked, by its type, unless the
+    // character cheat is on, SELECT PROFILE's GARNER; nothing without the unlocks)
+    let cheat = *opts.profiles().0.cheat;
+    let locked = |a: u32| cheat.locks(unlocks.as_deref(), a);
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
     // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists.
     // HOST SESSION's SESSION NAME (#788) and JOIN SESSION's ENTER CODE (#789) type as the rename does
@@ -2197,14 +2198,15 @@ fn update_notice(mut commands: Commands, menu: Option<Res<Menu>>, ui: Option<Res
 /// SELECT PROFILE's rows and JOIN CAMPAIGN's profile name are the profiles' (#744, play_profiles.rs), and
 /// SELECT PROFILE's stats panel the selected profile's saved stats (#745, play_profile_stats.rs: read here
 /// as the screen opens and as the selection moves); SELECT SQUAD's and the join page's locks the unlocks'
-/// (play_unlocks.rs `Unlocks::locked`).
+/// (play_unlocks.rs `Unlocks::locked`), open with the character cheat (`CharacterCheat::locks`).
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
-         // (the two grouped: `build` is at Bevy's 16-parameter limit)
          video: Option<Res<super::video::Video>>,
-         (clocks, preview_clock, unlocks): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>, Option<Res<super::unlocks::Unlocks>>),
+         // (the four grouped: `build` is at Bevy's 16-parameter limit)
+         (clocks, preview_clock, unlocks, cheat): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>, Option<Res<super::unlocks::Unlocks>>,
+                                                   Option<Res<super::unlocks::CharacterCheat>>),
          (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
          (mut saves, global, profiles, mut type_state, mut panel): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
                                                                    Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>,
@@ -2220,14 +2222,16 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
     let sheet = matches!(menu.screen, Screen::Options | Screen::Campaign(campaign::Step::ProfileOptions));
-    // (the match's join page shows the unlocks as they are, #740: the game redraws Select Character's
-    // locks every frame, FUN_000f2560; nothing changes them on the front end yet, so this is for when
-    // something does)
-    let unlocked = menu.screen == Screen::Members && unlocks.as_ref().is_some_and(|u| u.is_changed());
+    // (the match's join page shows the unlocks and the character cheat as they are, #740: the game redraws
+    // Select Character's locks every frame, FUN_000f2560; neither changes while the page is up, the cheat
+    // only on SELECT PROFILE's A, so this is for when something does)
+    let unlocked = menu.screen == Screen::Members
+        && (unlocks.as_ref().is_some_and(|u| u.is_changed()) || cheat.as_ref().is_some_and(|c| c.is_changed()));
     if !menu.is_changed() && !(sheet && settings_changed) && !unlocked {
         return;
     }
-    let locked = |a: u32| unlocks.as_deref().is_some_and(|u| u.locked(a));
+    let cheat = cheat.as_deref().copied().unwrap_or_default();
+    let locked = |a: u32| cheat.locks(unlocks.as_deref(), a);
     // a new screen opens (its items slide and fade in)
     let was_demos = last.is_some_and(|l| l.0 == Screen::Demos);
     let came_from = last.map(|l| l.0);

@@ -145,6 +145,7 @@ use super::super::profile_stats::{self, ProfilePanel};
 use super::super::profiles::{ProfileParams, Profiles};
 use super::super::saves::{self, CampaignSave, GlobalData, Kind, Saves};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
+use super::super::unlocks;
 use super::options::{self, Leave, OptionsParams};
 use super::{play, Asked, Clock, Held, Item, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
             SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE, TYPE_TIME};
@@ -2095,7 +2096,11 @@ fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &Campaig
 
 /// SELECT PROFILE's presses (#744, the module notes): Up / Down move (the error sound at the ends), A takes
 /// the profile (then SELECT CAMPAIGN, its list read: `show_slots`, #741) or starts New Profile, Y starts New
-/// Profile, X asks to delete a made profile (nothing on the others), B goes back to CAMPAIGN TYPE.
+/// Profile, X asks to delete a made profile (nothing on the others), B goes back to CAMPAIGN TYPE. Every A
+/// runs the GARNER check first (#740: FUN_000f55b0 calls FUN_000f5510 at 0xf55f3 for any row, Y's New Profile
+/// too, 0xf66b0): the character cheat set to whether the profile taken is named GARNER, with "Character cheat
+/// enabled!" on the status line for 4 s when it is (todo/27-saving-progress/ take22: the line up while SELECT
+/// CAMPAIGN comes in), and cleared by any other row (take25), New Profile's included.
 #[allow(clippy::too_many_arguments)]
 fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, keep: &mut ProfileParams,
                  settings: &mut ResMut<super::super::Settings>, strings: &HashMap<u32, String>, kept: &mut CampaignSaves) {
@@ -2104,8 +2109,14 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
     if step_pick(commands, sfx, &mut pick, n, asked) {
         select_profile_row(&mut menu.path, cm, &keep.profiles, pick);
     } else if asked.y || (asked.select && pick == keep.profiles.new_profile_row()) {
+        // (New Profile's row has no profile: the cheat cleared, no line)
+        keep.cheat.choose(None, strings);
         new_profile(commands, menu, sfx, cm, &keep.profiles, strings);
     } else if asked.select {
+        let name = keep.profiles.made_at(pick).map(|p| p.name.clone());
+        if keep.cheat.choose(name.as_deref(), strings) {
+            keep.console.say(&string(strings, unlocks::S_CHEAT_ENABLED), super::multiplayer::STATUS_SECS);
+        }
         keep.choose(pick, settings);
         play(commands, sfx, SND_SELECT);
         if menu.host.mode.is_some() {

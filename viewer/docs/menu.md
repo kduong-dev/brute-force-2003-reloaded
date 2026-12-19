@@ -270,10 +270,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     rule over the game characters they seat (the product owner's decision of 2026-12-19;
     `own_seat_characters`): a preset's McTavish, Militia, Gunthar Ghent, Feral Outcast, Outcast Shaman,
     Feral Colonist, Hunter Lord, Shrike Hound, Shrike Heavy, Shrike Soldier, Seer Priest and Seer
-    Follower (each by its type's name, the game character of that name) and the V-Squad's Confed Marine
-    (the game's, #843: own_types.rs `GAME_DM_TWINS`); Reloaded's own characters count as unlocked until
+    Follower (each by its select picture, the game-options character with that picture: no names, so
+    any language's file gives the same) and the V-Squad's Confed Marine (the game's, #843: own_types.rs
+    `GAME_DM_TWINS`); Reloaded's own characters count as unlocked until
     they have canisters of their own (#848). So by the defaults the Terrorist Cell, the Kingman Posse,
-    the Mutant Horde and The Red Hand are open and the other nine locked. **As the page opens**
+    the Mutant Horde and The Red Hand are open and the other nine locked. With the character cheat on
+    (SELECT PROFILE's GARNER: the join page's "The locks", below) every squad is open, FUN_000f2d50's
+    first test (todo/27-saving-progress/ take24: the Ferguson Platoon in colour with no padlock, and A
+    straight on to JOIN SQUAD DEATHMATCH with team 2 on the Seer Coven). **As the page opens**
     (FUN_000f1e60, each spinner's fill: its first add selects the list's first squad, and the team's
     kept squad is selected after only if there is one and it is open), a team whose squad is locked
     opens on Brute Force: Reloaded's start, Brute Force vs the Feral Hunting Pack, opens as Brute Force
@@ -363,11 +367,23 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       next step and the new one comes up a step later for its own 4 s (take15: off at 17.50 s, on again
       at 17.53). The game redraws the locks every frame (FUN_000f2560), so an unlock shows at once
       (take16); Reloaded lays the page out again when its unlocks change, which nothing does on the
-      front end yet. The game's character cheat (the bit FUN_000f5510 sets when the profile chosen on
-      SELECT PROFILE is named GARNER) isn't done, and wasn't seen working: GARNER typed as a new
-      profile's name gave no box and left the bit clear (take18, take19; [pickups/dna-canisters.md](pickups/dna-canisters.md)
-      "Where an unlock counts"); `BF_TEST_UNLOCK=all` opens every character for a
-      run, as the cheat's bit does when set by hand (take20, take21). Squad
+      front end yet. **The character cheat** (#740, play_unlocks.rs `CharacterCheat`; S+0x5bc bit 5,
+      which 0x7faf0 tests first): A on a made profile named GARNER on SELECT PROFILE (the campaign
+      path's, and HOST SESSION's, the same page and the same A: FUN_000f55b0 runs FUN_000f5510 at
+      0xf55f3) sets it and puts "Character cheat enabled!" (`h_e0f733fd`) on the status line for 4 s,
+      bottom left where the refusals' lines are, not in a box, while the page goes on to SELECT CAMPAIGN
+      as on any profile (todo/27-saving-progress/ take22, take23: the line 0.08-0.14 s after the press,
+      4.00 s; Reloaded's a frame after it, as the page changes). With it every game character here is
+      open, in colour with no padlock, and A takes it (take23: Tex to the Hunter Lord, A on him ready);
+      A on any other profile, DEFAULT or INVERTED or another made one, or on New Profile (Y too), clears
+      it and the padlocks come back (take25). It lasts through the menus, B to the main menu and the
+      versus pages (take23, take24), and only in memory: no save or setting holds it, so the next start
+      has it off, as the game's reset does (take25). Typing GARNER as a new profile's name doesn't set
+      it (take18, take19: Y on SELECT PROFILE is A on New Profile's row, which has no profile; PROFILE
+      OPTIONS' entry clears New Profile's flag, so B back skips the return's check at 0xf6732; the
+      game's OPTIONS path list has no check, and Reloaded's OPTIONS has no SELECT PROFILE); A on its row
+      after does. `BF_TEST_UNLOCK=all` opens every character for a run without it, as the cheat's bit
+      does when set by hand (take20, take21). Squad
       deathmatch's list is the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
       Hawk, Flint), with their game-options portraits, and a Reloaded squad's four (its leader first)
       with their select pictures (#795: `SquadRow::portraits`, by `Teams::portrait` for the joined
@@ -417,7 +433,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       nothing. The mouse is the keyboard's device (`click_press`): a click on its own quadrant or the
       A legend is A, on a free quadrant while it has none wakes that one, on its own quadrant's spinner
       arrows Left / Right, on the B legend B; a click on another device's quadrant does nothing.
-    * Not drawn or not done: play with two to four (#597); the GARNER cheat (above); the game's
+    * Not drawn or not done: play with two to four (#597); the game's
       checks each frame that pass a quadrant back a page (FUN_000f2560: Select Character's
       team full in a squad deathmatch; FUN_000f2610: a ready character +0x158 now refuses), which one
       PC's four quadrants never meet.
@@ -446,6 +462,26 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
         Reloaded's squads: the Terrorist Cell and The Red Hand in colour, the V-Squad and the McTavish
         Clan locked; A on The Red Hand vs Brute Force opens the join page. With `BF_TEST_UNLOCK=all`
         no padlock, the Ferguson Platoon in colour (take21 at 16.0 s, the cheat bit set by hand).
+      * The character cheat (the three GARNER recipes below, one scratch `BF_SAVES_DIR` for the three,
+        made empty by the first): Y on SELECT PROFILE, G, A, R, N, E, R typed on ENTER NAME's keys with
+        the d-pad and A, DONE ("Saving...", the log's `profiles: made "GARNER"`), PROFILE OPTIONS' B back
+        to SELECT PROFILE on GARNER, as take22 opens (DEFAULT, INVERTED, GARNER, New Profile, the stats
+        panel's zeros); A on it: SELECT CAMPAIGN at once and "Character cheat enabled!" where take22 has
+        it, from the frame after the press for 61 frames (4 s at the capture's 15 a second; the log's
+        `status line: "Character cheat enabled!" for 4.00 s`), with no "Saving..." behind it to cut it. B,
+        B, B to the main menu and DEATHMATCH's Select Character: the Confed Marine in colour with no
+        padlock and A on him ready (take23 at 48.3 s). The second run, the profile kept: A on GARNER, B
+        back to the main menu, SQUAD DEATHMATCH's SELECT SQUAD, team 1 Right four times to the Ferguson
+        Platoon in colour with no padlock (take24 at 28.4 s; the Feral Hunting Pack and the Shrike Raiders
+        on the way in colour too, the Seer Coven's frames not looked at) and A straight on to the join
+        page (take24 at 42.3 s). The third: A on GARNER, B, Up to DEFAULT, A (no line; the log's
+        `chose "DEFAULT"`), back to Select Character: the Confed Marine greyed under the padlock and A
+        refused with "This character is locked." (take25 at 72.5 and 76.0 s). The saves folder after holds
+        GARNER's file and the last profile, nothing of the cheat. Where Reloaded differs: the join page's
+        first quadrant opens on the profile in force, GARNER (#786's choice), where takes 23 and 24 read
+        DEFAULT; and SELECT SQUAD keeps Reloaded's start, Brute Force vs the Feral Hunting Pack, which the
+        cheat opens, where take24's page opens on Brute Force vs Brute Force (the game keeps no squad
+        before the first change: `Teams::open_squads`).
       * With `BF_TEST_UNLOCK=all`, #420's deathmatch and squad deathmatch walks (the examples below,
         `BF_TEST_BACK=70 BF_CAPTURE_FRAMES=100`) against main 0417746c's build: 0 of 370 and 0 of 390
         pictures differ (`capture_diff.py frames`). Two runs compare only when their LOADING covers
@@ -1809,6 +1845,11 @@ give each device its quadrant; with the hook the devices there are those it name
 same on any machine; `p5:` and the like aren't prefixes, read as a key name); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
 frame, and the run goes on through a briefing (`brief_NNN.png`) into the map (`frame_NNN.png`,
 `BF_CAPTURE_FRAMES` of them, then it quits); `BF_MENU_FRAMES=<n>` quits after n menu frames.
+Since #740 the versus pages lock what the DNA unlocks lock, and a run with a test hook has no saves,
+so it has the unlocks' defaults: Select Character's sixteen game characters past Tex, Flint, Brutus
+and Hawk, and every squad that seats one of them (Brute Force vs the Feral Hunting Pack opens as Brute
+Force vs Brute Force). A versus recipe older than #740 needs `BF_TEST_UNLOCK=all` to run as it was
+recorded (#420's squad deathmatch walk and #786's SELECT SQUAD keys below have it).
 
 ```sh
 # the campaign path to JOIN CAMPAIGN on take01's timeline, 470 menu frames
@@ -1844,9 +1885,9 @@ BF_MENU_SCREEN=editor_delete BF_MENU_PICK=3 BF_MENU_SHOT=delete.png BF_MAPS_DIR=
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;a@10.5;b@18;b@19;b@20;b@21" BF_TEST_BACK=70 \
   BF_MENU_FRAMES=360 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the same through SQUAD DEATHMATCH (one more down in the submenu, and SELECT SQUAD after SQUAD
-# DEATHMATCH RULES; its first map is sdm_e40)
+# DEATHMATCH RULES; its first map is sdm_e40; BF_TEST_UNLOCK=all keeps Team 2's Feral Hunting Pack, #740)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5;a@12.5;b@20;b@21;b@22;b@23" BF_TEST_BACK=70 \
-  BF_MENU_FRAMES=380 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+  BF_TEST_UNLOCK=all BF_MENU_FRAMES=380 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the join page's quadrant (#786), deathmatch: INVERTED and back to DEFAULT, A; Blue, Red, Green, A;
 # Tex to Flint, A to the ready line; then B back page by page to "Press START to Join", A to join
 # again, A through the pages to the ready line and START into mp1 as Flint (the frames: #786's
@@ -1854,10 +1895,10 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;right@7.5;left@8.0;a@8.5;right@9.5;right@10.0;a@10.5;right@11.5;a@12.5;b@13.5;b@14.0;b@14.5;b@15.0;a@16.0;a@17.0;a@17.5;a@18.0;start@19.0" \
   BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # SELECT SQUAD's keys (#786): Team 2's row, its squad right and left round to Brute Force, Team 1's
-# row, left round to the Feral Colonist Pack (the list's last since #795; the V-Squad before) and
-# right back, A to the join page, B, B back to SELECT SQUAD, B to the rules page
+# row, left round to the list's last (the Seer Zealots) and right back, A to the join page, B, B back
+# to SELECT SQUAD, B to the rules page (BF_TEST_UNLOCK=all since #740: the squads open, as recorded)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;down@8.5;right@9.5;left@10.5;left@11.0;up@12.0;left@13.0;right@14.0;a@15.0;b@16.0;b@17.0;b@18.0" \
-  BF_MENU_FRAMES=290 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+  BF_TEST_UNLOCK=all BF_MENU_FRAMES=290 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # two devices on JOIN DEATHMATCH (#787): device 2 wakes the second quadrant (START) and takes
 # INVERTED; the first player ready while the second isn't ("Still waiting on players."); both on Blue
 # ("All players may not be on the same team!"); the second back two pages to Red and ready: two
@@ -1894,6 +1935,21 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;right@9.
 # McTavish Clan (locked) to The Red Hand (open), A: the join page
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;right@9.0;right@9.5;right@10.0;a@11.0;down@15.5;right@16.0;right@16.5;up@17.0;left@17.5;left@18.0;left@18.5;a@19.5;down@24.0;left@24.5;left@25.0;up@25.5;right@26.0;right@26.5;right@27.0;right@27.5;right@28.0;right@28.5;right@29.0;right@29.5;right@30.0;right@30.5;a@31.5" \
   BF_MENU_FRAMES=500 BF_CAPTURE=cap BF_MISSION_LOG=1 BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the character cheat (#740), three runs with one scratch saves folder, empty for the first: CAMPAIGN,
+# its CAMPAIGN TYPE, SELECT PROFILE's Y; on ENTER NAME (DONE lit) Up x3 to G, A; Right x4 to A, A; Down,
+# Left x3 to R, A; Left x4 to N, A; Up, Right to E, A; Down, Right x3 to R, A; Up x3 to DONE, A; PROFILE
+# OPTIONS' B; A on GARNER (the line, SELECT CAMPAIGN); B x3 to the main menu; DEATHMATCH through to
+# Select Character, Right x4 to the Confed Marine (open), A (ready)
+BF_MENU_PRESS="a@0.5;a@2.0;a@4.0;y@6.0;up@7.5;up@7.9;up@8.3;a@8.7;right@9.1;right@9.5;right@9.9;right@10.3;a@10.7;down@11.1;left@11.5;left@11.9;left@12.3;a@12.7;left@13.1;left@13.5;left@13.9;left@14.3;a@14.7;up@15.1;right@15.5;a@15.9;down@16.3;right@16.7;right@17.1;right@17.5;a@17.9;up@18.3;up@18.7;up@19.1;a@19.5;b@22.0;a@24.0;b@30.0;b@31.5;b@33.0;down@34.5;a@35.5;a@36.5;a@37.5;a@38.5;a@39.5;a@40.5;a@41.5;right@43.0;right@43.5;right@44.0;right@44.5;a@45.5" \
+  BF_SAVES_DIR=<a scratch folder> BF_PROFILE_LOG=1 BF_MISSION_LOG=1 BF_JOIN_LOG=1 BF_MENU_FRAMES=720 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# then, the same folder: SELECT PROFILE opens on GARNER, A (the line); B x3; SQUAD DEATHMATCH to SELECT
+# SQUAD, team 1 Right x4 to the Ferguson Platoon (open), A (the join page)
+BF_MENU_PRESS="a@0.5;a@2.0;a@4.0;a@6.0;b@8.0;b@9.5;b@11.0;down@12.5;a@13.5;down@14.5;a@15.5;a@16.5;a@17.5;a@18.5;right@20.0;right@20.5;right@21.0;right@21.5;a@23.0" \
+  BF_SAVES_DIR=<the same folder> BF_PROFILE_LOG=1 BF_MISSION_LOG=1 BF_MENU_FRAMES=390 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# then: A on GARNER (the line); B, Up x2 to DEFAULT, A (the cheat off, no line); B x3; DEATHMATCH to
+# Select Character, Right x4 to the Confed Marine (locked), A ("This character is locked.")
+BF_MENU_PRESS="a@0.5;a@2.0;a@4.0;a@6.0;b@8.0;up@9.5;up@10.0;a@11.0;b@13.0;b@14.5;b@16.0;down@17.5;a@18.5;a@19.5;a@20.5;a@21.5;a@22.5;a@23.5;a@24.5;right@26.0;right@26.5;right@27.0;right@27.5;a@28.5" \
+  BF_SAVES_DIR=<the same folder> BF_PROFILE_LOG=1 BF_MISSION_LOG=1 BF_JOIN_LOG=1 BF_MENU_FRAMES=510 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the panels and the rules pages (#785): DEATHMATCH TYPE's HOST SESSION box (B does nothing, A
 # closes it), JOIN SESSION's, back to the local match, B to the submenu; SQUAD DEATHMATCH TYPE,
 # SELECT MISSION, SQUAD DEATHMATCH RULES: SCORE LIMIT to 15 and held there, TIME LIMIT held at 5:00

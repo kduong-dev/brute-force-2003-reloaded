@@ -211,8 +211,10 @@ fn test_fades(spec: &str) -> Vec<TestFade> {
     fades.sort_by(|a, b| a.at.total_cmp(&b.at));
     fades
 }
-/// How long the map editor's level-over and zone-end banners show (s; the demo's choice, longer
-/// than the checkpoint's "Saving Campaign..." second so it can be read).
+/// How long the map editor's level-over and zone-end banners show (s; Reloaded's own choice, longer
+/// than the checkpoint's "Saving Campaign..." second so it can be read). Like every line on the status
+/// line, a banner is cut to 1 s once another line waits behind it (`CUT_SECS`, FUN_000fdfa0: #740): a
+/// level-over and a zone end in the same frame show the first banner for 1 s, then the second for its 3 s.
 const EDITOR_BANNER: f32 = 3.0;
 /// A zone end's fade (s): the level-over's FUN_00069780(0.5) at 0x208092.
 const ZONE_FADE: f32 = 0.5;
@@ -252,8 +254,8 @@ pub fn plugin(app: &mut App) {
 /// line's own time while the queue holds more than the line shown (0xfe038-0xfe054). So a line queued
 /// behind one up for a second or more takes its place at once (take15 of todo/27-saving-progress/: a second
 /// A's "This character is locked." 0.17 s after the press, 2.4 s into the first's 4 s, for its own 4 s) and
-/// a short one stays its second (take12: FUN_0007ba50's "Saving..." of 0.5 s shown for 1 s with "Saving
-/// Campaign..." behind it).
+/// a short one stays its second (take12 of todo/28-tutorial/, the mission's end: FUN_0007ba50's "Saving..."
+/// of 0.5 s shown for 1 s with "Saving Campaign..." behind it).
 const CUT_SECS: f32 = 1.0;
 
 /// The menu system's status line and its queue (see the module notes): the texts waiting, each
@@ -291,14 +293,15 @@ impl Console {
         self.shown = None;
     }
 
-    /// The queue's step of `dt` s (FUN_000fdfa0, the menu system's update 0xfe0b0 with the step's time):
-    /// the line shown counts its time and goes when its own runs out, or while another waits after
-    /// `CUT_SECS` in its place (shorter or longer: the game's limit is 1.0 then, whatever the line's own);
-    /// the next is shown at the following step, so one step passes with no line (the record goes at one
-    /// update and its successor shows at the next, the item's bit 4: take15's line off at 17.50 s and on
-    /// again at 17.53, take12's "Saving..." lines 0.03 s apart). A line said with nothing up shows at once
-    /// and has its whole time (60 frames of 4 s at the capture's 15 a second, as before the cut). Whether a
-    /// new line came up, for the log.
+    /// The queue's step of `dt` s (FUN_000fdfa0, the menu system's update 0xfe0b0 with the step's time): the
+    /// line shown counts its time and goes when its own runs out, or while another waits after `CUT_SECS` in
+    /// its place (shorter or longer: the game's limit is 1.0 then, whatever the line's own); the next is
+    /// shown at the following step, so one step passes with no line (the record goes at one update and its
+    /// successor shows at the next, the item's bit 4: todo/27-saving-progress/ take15's line off at 17.50 s
+    /// and on again at 17.53, todo/28-tutorial/ take12's "Saving..." lines 0.03 s apart). A line said with
+    /// nothing up shows at once and has its whole time (4 s is 61 frames at the capture's 15 a second, as
+    /// before the cut: the steps' sum in f32 falls just short of 4 at the 60th). Whether a new line came up,
+    /// for the log.
     fn step(&mut self, dt: f32) -> bool {
         if let Some((_, left, up)) = &mut self.shown {
             *left -= dt;
@@ -634,7 +637,8 @@ pub(crate) fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<Mi
         // run's own, 0x7ee90's "Saving..." for 1 s), then, only when it wrote (0x7ed90), the DNA
         // unlocks (FUN_0007ba50, play_unlocks.rs: "Saving..." for 0.5 s when they're written), then
         // "Saving Campaign..." for 1 s. No take films a zone's end: the lines are the code's (the 0.5 s
-        // shows 1 s, "Saving Campaign..." waiting behind it: `CUT_SECS`, as take12's mission end has it)
+        // shows 1 s, "Saving Campaign..." waiting behind it: `CUT_SECS`, as todo/28-tutorial/ take12's
+        // mission end has it)
         fade.start(ZONE_FADE, true);
         // (#231) the squad's state into the save-game slots and the squad store before the save
         // (FUN_00082920: FUN_000816f0, FUN_00081d10)
@@ -733,12 +737,12 @@ pub(crate) fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<Mi
 /// no end screen, no zone loaded, the mode's `over` and `zone_end` left as they are. A level-over (the
 /// mission's end) shows the end screen's title it would open with (FUN_00107e50's selector: MISSION
 /// SUCCESSFUL when every enabled primary objective is complete, else MISSION FAILED), a zone's end the
-/// zone it would load (the one the zone-trigger names, 0x207de0), both for `EDITOR_BANNER` s, the same
-/// words once at a time (`Console::say_once`). The words are the demo's own (the game has no such
-/// banner). The level's exit scripts hold the squad and bring the letterbox in for an end that never
-/// comes here, so the scripts are ended too (`Cutscenes::end_all`, only while a cutscene is up,
-/// `Cutscenes::is_up`): play goes on with no bars, the HUD up, the squad free and no script's fade
-/// to a colour left on the picture.
+/// zone it would load (the one the zone-trigger names, 0x207de0), both for `EDITOR_BANNER` s (1 s with
+/// another line waiting: the cut), the same words once at a time (`Console::say_once`). The words are
+/// Reloaded's own (the game has no such banner). The level's exit scripts hold the squad and bring the
+/// letterbox in for an end that never comes here, so the scripts are ended too (`Cutscenes::end_all`,
+/// only while a cutscene is up, `Cutscenes::is_up`): play goes on with no bars, the HUD up, the squad
+/// free and no script's fade to a colour left on the picture.
 #[allow(clippy::too_many_arguments)]
 fn editor_flow(mode: &mut MissionMode, tr: &mut triggers::Triggers, console: &mut Console, game: &bf_viewer::bf::character::Game, campaign: &flags::Campaign,
                cutscenes: &mut script::Cutscenes, player: &mut Player, squad: &mut Squad, fade: &mut Fade) {
@@ -930,11 +934,11 @@ mod tests {
         vec![text.to_string(); n]
     }
 
-    /// The status line's queue (FUN_000fdfa0): a line alone keeps its own time; with others waiting the
-    /// line shown is cut to 1 s (a short one held to it: the zone end's three, 1 s, 0.5 s and 1 s, show
-    /// 1 s each, as take12's mission end), each next shown a step after the last goes; a line said while
-    /// one has been up for a second or more takes its place at the next steps (take15's second A), and
-    /// one said sooner waits for the first's second.
+    /// The status line's queue (FUN_000fdfa0): a line alone keeps its own time; with others waiting the line
+    /// shown is cut to 1 s (a short one held to it: the zone end's three, 1 s, 0.5 s and 1 s, show 1 s each,
+    /// as todo/28-tutorial/ take12's mission end), each next shown a step after the last goes; a line said
+    /// while one has been up for a second or more takes its place at the next steps (todo/27-saving-progress/
+    /// take15's second A), and one said sooner waits for the first's second.
     #[test]
     fn the_status_line_cuts_a_line_while_others_wait() {
         let dt = 0.25;

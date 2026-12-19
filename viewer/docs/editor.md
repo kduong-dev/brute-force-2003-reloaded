@@ -692,7 +692,9 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
     (`leave_for_menu`) and make the next zone a plain mission). In a test session (a `TestMap`)
     play_mission.rs `frame` doesn't run the mission flow at all; `editor_flow` takes what the level-over
     and zone triggers asked (the same `Triggers::take_flow`) and shows it on the status line (the
-    blue line at the bottom of the picture, 3 s, `EDITOR_BANNER`), nothing else changing: no fade to
+    blue line at the bottom of the picture, 3 s, `EDITOR_BANNER`; since #740 1 s when another line
+    waits behind it, the status line's cut: [mission.md](mission.md) "The status line", so a level-over
+    and a zone end in one frame show 1 s and then 3 s), nothing else changing: no fade to
     black, no "Saving Campaign...", no end screen, no zone loaded, `MissionMode::over`, `ended` and
     `zone_end` never set, so no menu is closed and no end-of-level cutscene bit is set.
     * **Play mode**: a level-over (the mission's end) shows the end screen's title it would open with

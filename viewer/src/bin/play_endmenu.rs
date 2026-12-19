@@ -719,15 +719,15 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     }
     out.presses = read_presses();
     *menu = out;
-    // 0x106ef0: the cutscene bit; on success the results saved (the status line: take12's three
-    // lines, kept as the take has them, whatever is written: its "Saving..." 358.4-360.4 s is the
-    // code's 0x7ee90 (1 s) and FUN_0007ba50 (0.5 s), the other half second open) and, at
-    // FUN_00106d10's end, the session's mission end (0x7ec40): the campaign saved for the next
-    // mission's first zone
-    // (play_campaign_saves.rs `mission_end`, #741), then, only when it wrote (0x7ece3), the DNA
-    // unlocks (FUN_0007ba50, play_unlocks.rs); none for a level no mission's zone is (no mission to
-    // end: an empty level would read as the last mission's end and mark the campaign finished);
-    // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
+    // 0x106ef0: the cutscene bit; on success the results saved (the status line: todo/28-tutorial/
+    // take12's three lines, kept as the take has them, whatever is written: its "Saving..."
+    // 358.4-360.4 s is the code's 0x7ee90 (1 s) and FUN_0007ba50 (0.5 s), the half second held to 1 s
+    // while "Saving Campaign..." waits behind it: FUN_000fdfa0's cut, play_mission.rs `CUT_SECS`, #740)
+    // and, at FUN_00106d10's end, the session's mission end (0x7ec40): the campaign saved for the next
+    // mission's first zone (play_campaign_saves.rs `mission_end`, #741), then, only when it wrote
+    // (0x7ece3), the DNA unlocks (FUN_0007ba50, play_unlocks.rs); none for a level no mission's zone is
+    // (no mission to end: an empty level would read as the last mission's end and mark the campaign
+    // finished); FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
         // (Reloaded's own: the mission's end save keeps the character in control as the last played,
