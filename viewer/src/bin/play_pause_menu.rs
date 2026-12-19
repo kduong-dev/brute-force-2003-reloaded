@@ -136,11 +136,15 @@
 //!    `tab_prev` (Q) and `tab_next` (E), `look:<px>` (the mouse moves that many pixels down, an
 //!    up-and-down turn of the view that AIMING flips and Mouse Sensitivity scales, 0.004 rad a pixel
 //!    times it, #510; a test run's BF_TEST_GOTO sets the view itself, so use none), `key:<name>` (any
-//!    key by its name: a letter, a digit, `tab`, `space`, `enter`, `esc`, `backspace`, `shift`...)
+//!    key by its name: a letter, a digit, `tab`, `space`, `enter`, `esc`, `backspace`, `shift`...),
+//!    `repeat:<name>` (#835: that key held as a keyboard holds it, the OS's key repeat with it: from
+//!    `REPEAT_DELAY` after the press a press event marked `repeat` every `REPEAT_EVERY` until it is let
+//!    go, which bevy takes for a press of a key something let go while it was down: the Move To
+//!    cursor's E, play_usables.rs `UseKey`; `key:` sends no repeat)
 //!    and the mouse (#760): `mouse:<x>,<y>` (the cursor moves to that point of the 640 x 480 screen,
 //!    the menu's units), `click[:<x>,<y>]` and `rclick[:<x>,<y>]` (the left or the right button
 //!    pressed, the cursor moved there first when a point is given) and `wheel:<notches>` (the wheel
-//!    turned, up +). `esc`, `a`, `b`, `up`, `x`... and `key:` go in as keyboard events, as a pressed
+//!    turned, up +). `esc`, `a`, `b`, `up`, `x`..., `key:` and `repeat:` go in as keyboard events, as a pressed
 //!    key's, so every system that reads the keys sees them (the tutorial's START gate, the mouse's
 //!    release), and the buttons and the wheel as the mouse's events (after BF_BACKGROUND has dropped
 //!    the real mouse's: play_background.rs `drop_mouse`), so the menu reads them as a real click;
@@ -788,6 +792,8 @@ enum What {
     /// a key (A: Enter; B: Backspace; the arrows, whose left and right are the settings screen's;
     /// the settings screen's X: R, its tabs: Q and E) as a keyboard event
     Key(KeyCode),
+    /// a key as `Key`, held with the OS's key repeat (#835: `repeat:<name>`, `REPEAT_DELAY`, `REPEAT_EVERY`)
+    Repeat(KeyCode),
     /// the mouse moved down by this many pixels
     Look(f32),
     /// that row selected (`Menu::select`, #514): the way to a row whose place changes with RESTART
@@ -872,6 +878,7 @@ fn parse_presses(spec: &str) -> Vec<Press> {
             "row" => What::Row(Row::named(arg?)?),
             "look" => What::Look(arg?.trim().parse().ok()?),
             "key" => What::Key(key_named(arg?)?),
+            "repeat" => What::Repeat(key_named(arg?)?),
             // (the mouse, #760: a point given that isn't one skips the entry, as a bad time does)
             "mouse" => What::Mouse(point(arg?)?),
             "click" => What::Click(MouseButton::Left, arg.map(|a| point(a).ok_or(())).transpose().ok()?),
@@ -949,6 +956,8 @@ pub struct PauseMenu {
     presses: Vec<Press>,
     keys_down: Vec<(KeyCode, f32)>,
     buttons_down: Vec<(MouseButton, f32)>,
+    /// the keys `repeat:` holds (#835) with their OS key repeats still to come (`repeats_due`)
+    repeats: Vec<Repeating>,
     /// the hook's cursor (#760: `mouse:`, `click:<x>,<y>`), the point of the 640 x 480 screen it was
     /// last put at, which the menu reads in the window's place (`cursor_at`), and whether it moved
     /// this frame (`input` takes it, as a real cursor's `CursorMoved`)
@@ -1119,6 +1128,7 @@ fn end(mut menu: ResMut<PauseMenu>, mut writer: EventWriter<KeyboardInput>, wind
     menu.hold = None;
     menu.holding = false;
     menu.voices.clear();
+    menu.repeats.clear();
     let held = let_go(&mut menu.keys_down, None);
     let buttons = let_go(&mut menu.buttons_down, None);
     if menu.log && !(held.is_empty() && buttons.is_empty()) {
@@ -1148,6 +1158,47 @@ fn key_event(code: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput
     KeyboardInput { key_code: code, logical_key: logical(code), state, text: None, repeat: false, window }
 }
 
+/// How long a key `repeat:` holds is down before the OS's first key repeat (s): Windows' default keyboard delay (the
+/// Keyboard control panel's "Repeat delay", setting 1 of 0-3, 250 ms a step from 250; `SPI_GETKEYBOARDDELAY`). A
+/// hook's value (#835): the player's own setting may differ, and the repeat's effect doesn't depend on it.
+const REPEAT_DELAY: f32 = 0.5;
+/// How often the OS repeats a held key after `REPEAT_DELAY` (s): Windows' default rate, about 30 a second (the
+/// "Repeat rate" at its fastest, 31 of 0-31; `SPI_GETKEYBOARDSPEED`). A hook's value (#835), as `REPEAT_DELAY`.
+const REPEAT_EVERY: f32 = 1.0 / 30.0;
+
+/// A key `repeat:` holds (#835, `PauseMenu::repeats`): the run's clock of its next OS key repeat and of its
+/// release, and whether it has repeated yet (BF_PAUSE_LOG logs the first). Its press and its release are the
+/// hook's `keys_down`'s, as `key:`'s are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Repeating {
+    key: KeyCode,
+    next: f32,
+    until: f32,
+    began: bool,
+}
+
+impl Repeating {
+    /// `key` pressed at `at` and let go at `until`: its first repeat `REPEAT_DELAY` after the press.
+    fn new(key: KeyCode, at: f32, until: f32) -> Repeating {
+        Repeating { key, next: at + REPEAT_DELAY, until, began: false }
+    }
+}
+
+/// The OS's key repeats due by the run's clock `now` from the keys `repeat:` holds (#835): a key for each
+/// repeat, in their order, with whether it is its hold's first, while it is still down (a repeat at or after
+/// its release time is none); a key that will repeat no more is taken off.
+fn repeats_due(repeats: &mut Vec<Repeating>, now: f32) -> Vec<(KeyCode, bool)> {
+    let mut due = vec![];
+    for r in repeats.iter_mut() {
+        while r.next <= now && r.next < r.until {
+            due.push((r.key, !r.began));
+            (r.began, r.next) = (true, r.next + REPEAT_EVERY);
+        }
+    }
+    repeats.retain(|r| r.next < r.until);
+    due
+}
+
 /// A frame's time for the menu's own clocks and the hook's: the real frame time, the capture's
 /// step while capturing, nothing during the LOADING cover or a capture's warm-up (their number of
 /// frames varies from run to run, #240; only a level counts the warm-up down, so this is 0 while a
@@ -1167,7 +1218,8 @@ pub fn real_dt(time: &Time<Real>) -> f32 {
 
 /// BF_TEST_PAUSE's presses (see the module notes): the run's clock runs, those due go in this
 /// frame as a keyboard's events (a key pressed before is let go first once its time held is over:
-/// a tap's the frame after its press), as the mouse's (its buttons and its wheel, #760: written after
+/// a tap's the frame after its press; a `repeat:` key's OS key repeats due before that, #835), as the
+/// mouse's (its buttons and its wheel, #760: written after
 /// BF_BACKGROUND has dropped the real mouse's, so bevy_input reads them as a real click), as the hook's
 /// cursor or as the pad's presses `input` reads.
 fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>, mut writer: EventWriter<KeyboardInput>,
@@ -1177,6 +1229,15 @@ fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<T
     let Ok(window) = windows.single() else { return };
     let event = |code: KeyCode, state: ButtonState| key_event(code, state, window);
     let now = menu.clock;
+    // (#835: the repeats come before a release due in the same frame, being earlier: the other way round bevy would
+    // press the key again after letting it go)
+    let log = menu.log;
+    for (code, first) in repeats_due(&mut menu.repeats, now) {
+        if log && first {
+            println!("t {now:.2}: pause menu hook: {code:?} held on: the OS's key repeat from here");
+        }
+        writer.write(KeyboardInput { repeat: true, ..event(code, ButtonState::Pressed) });
+    }
     for code in let_go(&mut menu.keys_down, Some(now)) {
         writer.write(event(code, ButtonState::Released));
     }
@@ -1197,6 +1258,12 @@ fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<T
             What::Key(code) => {
                 writer.write(event(code, ButtonState::Pressed));
                 menu.keys_down.push((code, until));
+            }
+            // (#835: a press as `Key`'s, and its repeats from `REPEAT_DELAY` on while it is held)
+            What::Repeat(code) => {
+                writer.write(event(code, ButtonState::Pressed));
+                menu.keys_down.push((code, until));
+                menu.repeats.push(Repeating::new(code, press.at, until));
             }
             // (START opens it as a keyboard's Escape does, where the game's START and Escape are the
             // same press for the tutorial's gate and the mouse; open it is the pad's: A)
@@ -2099,12 +2166,14 @@ mod tests {
     /// The hook's entries: `<button>[:<arg>]@<s>[:<held s>]` by time, a bad one skipped; the settings
     /// screen's `x`, `tab_prev` and `tab_next` are the front end's R, Q and E, `row:<name>` a row by its name
     /// (#514; AIMING none since #760), a time held keeps a key or a mouse button down that long, and the
-    /// mouse's entries (#760) take a point `<x>,<y>` (a click's is its own choice) and a wheel's notches.
+    /// mouse's entries (#760) take a point `<x>,<y>` (a click's is its own choice) and a wheel's notches; `repeat:<name>`
+    /// is a key held with the OS's key repeat (#835).
     #[test]
     fn the_hook_parses() {
         let p = parse_presses("esc@2; down@3;look:25@2.5;key:tab@4;start@5;back@6;a@7;b@8;zz@9;key:nope@1;up;x@9;tab_prev@10;tab_next@11;row:settings@12;\
                                row:QUIT@13;row:nowhere@14;right@15:1.5;left@16:oops;row:aiming@17;mouse:320,233@18;click@19;click: 320.5 , 248@20:0.5;\
-                               rclick:10,20@21;rclick@22;wheel:-1@23;wheel:0.5@24;mouse:320@25;click:x,y@26;wheel@27;mouse@28");
+                               rclick:10,20@21;rclick@22;wheel:-1@23;wheel:0.5@24;mouse:320@25;click:x,y@26;wheel@27;mouse@28;repeat:e@29:2.0;\
+                               repeat:nope@30;repeat@31");
         let got: Vec<(f32, What, f32)> = p.into_iter().map(|p| (p.at, p.what, p.held)).collect();
         assert_eq!(got, [(2.0, What::Esc, 0.0), (2.5, What::Look(25.0), 0.0), (3.0, What::Key(KeyCode::ArrowDown), 0.0), (4.0, What::Key(KeyCode::Tab), 0.0),
                          (5.0, What::Start, 0.0), (6.0, What::Back, 0.0), (7.0, What::Key(KeyCode::Enter), 0.0), (8.0, What::Key(KeyCode::Backspace), 0.0),
@@ -2112,7 +2181,8 @@ mod tests {
                          (12.0, What::Row(Row::Settings), 0.0), (13.0, What::Row(Row::Quit), 0.0), (15.0, What::Key(KeyCode::ArrowRight), 1.5),
                          (18.0, What::Mouse(Vec2::new(320.0, 233.0)), 0.0), (19.0, What::Click(MouseButton::Left, None), 0.0),
                          (20.0, What::Click(MouseButton::Left, Some(Vec2::new(320.5, 248.0))), 0.5), (21.0, What::Click(MouseButton::Right, Some(Vec2::new(10.0, 20.0))), 0.0),
-                         (22.0, What::Click(MouseButton::Right, None), 0.0), (23.0, What::Wheel(-1.0), 0.0), (24.0, What::Wheel(0.5), 0.0)]);
+                         (22.0, What::Click(MouseButton::Right, None), 0.0), (23.0, What::Wheel(-1.0), 0.0), (24.0, What::Wheel(0.5), 0.0),
+                         (29.0, What::Repeat(KeyCode::KeyE), 2.0)]);
         assert_eq!(key_named("W"), Some(KeyCode::KeyW));
         assert_eq!(key_named("3"), Some(KeyCode::Digit3));
         assert_eq!(key_named("nothing"), None);
@@ -2136,6 +2206,24 @@ mod tests {
         let mut buttons = vec![(MouseButton::Left, 2.0), (MouseButton::Right, 4.5)];
         assert_eq!(let_go(&mut buttons, Some(2.0)), [MouseButton::Left], "a click's tap");
         assert_eq!(let_go(&mut buttons, None), [MouseButton::Right], "the map ends");
+    }
+
+    /// `repeat:`'s OS key repeat (#835, `repeats_due`): none for `REPEAT_DELAY` after the press, then one every
+    /// `REPEAT_EVERY` while the key is down, the first said to be its hold's first, none at or after the release,
+    /// and the key taken off once it will repeat no more; a tap shorter than the delay repeats nothing.
+    #[test]
+    fn the_hooks_repeat_is_the_oss() {
+        let e = KeyCode::KeyE;
+        let mut r = vec![Repeating::new(e, 1.0, 2.21)];
+        assert_eq!(repeats_due(&mut r, 1.49), [], "the OS's delay");
+        assert_eq!(repeats_due(&mut r, 1.5), [(e, true)], "the first repeat");
+        assert_eq!(repeats_due(&mut r, 1.55), [(e, false)], "1/30 s on");
+        assert_eq!(repeats_due(&mut r, 1.55 + 1.0 / 15.0), [(e, false), (e, false)], "two in a 15 fps frame");
+        let rest = repeats_due(&mut r, 9.0);
+        assert_eq!(4 + rest.len(), 22, "1.5 to 2.2 s, and none at or after the release at 2.21");
+        assert!(r.is_empty(), "taken off");
+        let mut tap = vec![Repeating::new(KeyCode::Escape, 3.0, 3.3)];
+        assert!(repeats_due(&mut tap, 4.0).is_empty() && tap.is_empty(), "a tap");
     }
 
     /// The presses: the keyboard's (Up / Down / W / S, Enter / Space, Escape / Backspace) and the pad's
