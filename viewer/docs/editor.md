@@ -965,12 +965,16 @@ editor, so the keys, the look and the steps are the demo's.
   is Reloaded's own test, in place of bevy_picking's `MeshRayCast`. That one's triangle test is a copy of
   Scratchapixel's GPL-3.0 `raytri.cpp` (#817's sweep, [release.md](release.md)), and the selection was the only
   thing that put it in the exe; with it gone, the release exe has no code of bevy_picking's mesh ray cast
-  (#839's symbol check, release.md). The new test keeps `MeshRayCast`'s rules as the selection called it
-  (`RayCastVisibility::Visible`, the selection's filter, the first hit), so it picks what that picked:
+  (#839's symbol check, release.md), and viewer/Cargo.toml leaves its feature out
+  (`bevy_mesh_picking_backend`), so it isn't built at all and a use of `MeshRayCast` doesn't compile. The new
+  test keeps `MeshRayCast`'s rules as the selection called it (`RayCastVisibility::Visible`, the selection's
+  filter, the first hit), and in #839's comparison it picked what that picked ("Verified"); where it departs
+  from it is listed after the rules:
   * what it meets: the drawn meshes (`Mesh3d`) with a box (`Aabb`: ale_fx's particles' quads, which have
     `NoFrustumCulling`, have none) that are shown in the hierarchy (`InheritedVisibility`), their triangles
-    as their meshes have them (U16 or U32 indices, or none); a skinned mesh in its bind pose, as before (an NPC
-    is picked by its body, `ray_body`);
+    as their meshes have them (U16 or U32 indices, or none). A character's skinned meshes have
+    `NoFrustumCulling` too (scene.rs), so neither this test nor `MeshRayCast` meets them: an NPC is picked by
+    its body (`ray_body`);
   * how: each mesh by its box first, then by its triangles with Möller's and Trumbore's test, written from
     their paper ("Fast, Minimum Storage Ray/Triangle Intersection", journal of graphics tools, 1997; its
     culling branch), from the front only: a face seen from behind or edge on is passed through, as
@@ -981,11 +985,22 @@ editor, so the keys, the look and the steps are the demo's.
     at, so a big level costs its boxes and the triangles of the few meshes the ray crosses before its hit
     (5 to 15 µs a pick more than bevy's, whose box test runs on several threads: #839's timing, "Verified").
 
+  Where it departs from `MeshRayCast` (#839's review; bevy's triangle test wasn't read for this one):
+  * a mesh whose place mirrors: it meets the side bevy draws (below), and none does;
+  * a face seen nearly edge on: the floor under which it's passed through is the paper's (1e-6 of the
+    determinant), so a face `MeshRayCast` met nearly edge on can be passed through;
+  * a hit has to be ahead of the ray's start (t > 0), where `MeshRayCast` took one at it (t ≥ 0);
+  * an index list whose length isn't a multiple of 3: its whole triangles are tested, the one or two indices
+    left over passed over;
+  * a ray through a triangle's very edge: the rounding there may differ (the test compares before it
+    divides).
+
   The ray is taken into each mesh's frame (the inverse of its place) rather than each vertex into the world,
   which gives the same distances. A frame that mirrors has its triangles taken the other way round, so that
-  the front stays the side bevy draws; but none does: of the selectable meshes on the 53 levels (92 on mp2 to
-  3,078 on e06) and of the flat floor's placed things (60), none mirrors and one is scaled at all (on m03_b,
-  its determinant 1.0013; #839's count, "Verified").
+  the front stays the side bevy draws; but none does: the game's mirrored meshes have it in their vertices
+  (level_scene.rs `mesh_of` winds their triangles along their normals), and of the selectable meshes on the
+  53 levels (92 on mp2 to 3,078 on e06) and of the flat floor's placed things (60), none mirrors and one is
+  scaled at all (on m03_b, its determinant 1.0013; #839's count, "Verified").
 * **The panel** (#520's browser): what's on the map that can be selected, one row each: "placed" (the
   tools' things, numbered as in `Placements`: "1: NPC 1 (Hawk)", "2: Supply crate"), then the level's by
   kind ("level: breakables", "level: pickups", "level: weapons", "level: turrets", "level: liquids", "level:
@@ -5979,12 +5994,23 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     checked".
   * Unit tests (play_editor_ray.rs): `a_hit_and_a_miss`, `its_edges_and_corners_are_met`,
     `a_ray_along_its_plane_misses`, `behind_and_back_faces_are_passed`, `every_index_format_is_met` (U16,
-    U32, none, an index past the vertices), `the_nearest_of_two_meshes` (in either order, the filter, the
-    reach, both behind the ray, and the nearer turned away, so the farther is met through it),
-    `a_mesh_is_met_where_it_is_placed` (moved, turned and scaled, 7 m off; mirrored through each of two
-    planes; a scale of 0; a box that doesn't hold its mesh), `the_box_test` and
+    U32, none, an index past the vertices, seven indices), `the_nearest_of_two_meshes` (in either order,
+    the filter, the reach, both behind the ray, and the nearer turned away, so the farther is met through
+    it), `a_mesh_is_met_where_it_is_placed` (moved, turned and scaled, 7 m off; mirrored through each of
+    two planes; a scale of 0; a box that doesn't hold its mesh), `the_box_test` and
     `only_the_shown_meshes_are_met` (a world with a hidden mesh, one without a box, and the filter).
     `cargo test --bin bf_play`: 1,641 passed, 1 ignored; `cargo test --lib`: 266 passed, 2 ignored.
     `cargo build --bins`: no errors or warnings.
+  * The review round (main merged at 1cf5116e, `bevy_mesh_picking_backend` off, the departures from
+    `MeshRayCast` written down; the code's two changes leave what it does as it was: the entity settles
+    the boxes' order, and a place with no inverse was passed over before too): the same runs on
+    sdm_e10 and the flat floor, this branch's debug exe against main's `bf_main/bf_play_1cf5116e.exe`, no
+    pictures kept (`BF_CAPTURE_EVERY=1000`). sdm_e10's 226 selection lines the same; the flat floor's 468
+    the same but for where the scenery piece's placing comes among them, which moves from run to run in
+    either build as its archive is read while the game runs (the 9th and the 10th line in main's two runs,
+    the 16th and the 11th in this branch's), the other 467 the same in all four. The ray's tests with the
+    new case (seven indices); `cargo test --bin bf_play`: 1,654 passed, 1 ignored; `cargo test --lib`:
+    276 passed, 2 ignored; `cargo build --bins`: no errors or warnings. The release exe and the crates:
+    release.md's "How it was checked".
   * Not compared: the drags (`BF_EDITOR_DRAG`) on their own, which start from the same pick (`sel.hover`);
     a mirrored mesh against bevy's, as there is none (above).

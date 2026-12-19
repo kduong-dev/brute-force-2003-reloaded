@@ -2,17 +2,20 @@
 //! `MeshRays::nearest` for the drawn face the pointer meets first). Reloaded's own, in place of
 //! bevy_picking's `MeshRayCast`: that one's triangle test is a copy of GPL-3.0 code (Scratchapixel's
 //! `raytri.cpp`, #817's licence sweep, viewer/docs/release.md), which the selection's use of it put in
-//! the exe; nothing else in Reloaded uses bevy_picking's mesh ray cast, so none of it is linked in now.
-//! The rules are the ones `MeshRayCast::cast_ray` followed as the selection called it (bevy_picking
+//! the exe. Nothing else in Reloaded used bevy_picking's mesh ray cast, and viewer/Cargo.toml now
+//! leaves its feature (`bevy_mesh_picking_backend`) out, so none of it is built.
+//!
+//! It keeps the rules `MeshRayCast::cast_ray` followed as the selection called it (bevy_picking
 //! 0.16.1 `mesh_picking/ray_cast/mod.rs`, with `MeshRayCastSettings::default()`,
-//! `RayCastVisibility::Visible`, the selection's filter and its first hit), so it picks what that
-//! picked:
+//! `RayCastVisibility::Visible`, the selection's filter and its first hit), and in #839's comparison
+//! it picked what that picked (1,649 selections on five maps, viewer/docs/editor.md "Verified"); where
+//! it departs from it is listed below the rules:
 //!  - **what it meets**: a drawn mesh (`Mesh3d`) with a box (`Aabb`: bevy's `calculate_bounds` gives
 //!    none to one with `NoFrustumCulling`, such as ale_fx's particles' quads), shown in the hierarchy
 //!    (`InheritedVisibility`), whose mesh is in `Assets<Mesh>`: a triangle list (Reloaded makes no other
-//!    kind) with float positions, indexed by U16 or U32 indices or not at all. A skinned mesh is met in
-//!    its bind pose, where its mesh has its vertices (`cast_ray` hands its test the mesh and the
-//!    entity's place alone); an NPC's body is `pick`'s (play.rs `ray_body`).
+//!    kind) with float positions, indexed by U16 or U32 indices or not at all. A character's skinned
+//!    meshes have `NoFrustumCulling` (scene.rs: their box would be the bind pose's), so neither this
+//!    nor `cast_ray` meets them; an NPC is met by its body, in `pick` (play.rs `ray_body`).
 //!  - **how**: by its box first (`Frame::box_entry`), then by each of its triangles (`front_hit`,
 //!    Möller and Trumbore's test), from the front alone. A triangle seen from behind or edge on is
 //!    passed through: `cast_ray` culls the back faces of a 3D mesh without `RayCastBackfaces`
@@ -24,6 +27,19 @@
 //!    one whose box the ray enters first wins (as `cast_ray`'s stable sort kept the first of two as
 //!    near; two boxes entered at once go by entity, where `cast_ray`'s order came from its threads).
 //!    The filter (`keep`) is asked of each mesh whose box the ray meets, before its triangles.
+//!
+//! Where it departs from `cast_ray` (#839's review; bevy's test itself, `intersections.rs`, wasn't
+//! read for this one):
+//!  - a frame that mirrors: it meets the side bevy draws (below). No selectable mesh's frame mirrors
+//!    (#839's count): the game's mirrored meshes have it in their vertices, and level_scene.rs
+//!    `mesh_of` winds their triangles along their normals;
+//!  - a face seen nearly edge on: its floor is the paper's (EPSILON), so a face `cast_ray` met nearly
+//!    edge on can be passed through;
+//!  - a hit has to be ahead of the ray's start (t > 0), where `cast_ray` took one at it (t ≥ 0);
+//!  - an index list whose length isn't a multiple of 3: its whole triangles are tested, the one or two
+//!    indices left over passed over;
+//!  - a ray through a triangle's very edge: the rounding there may differ (u and w are compared with
+//!    the determinant before anything is divided).
 //!
 //! The ray is taken into each mesh's frame (the inverse of its `GlobalTransform`), where its box and
 //! its vertices are, rather than each vertex into the world: an affine map keeps where a point lies
@@ -74,7 +90,8 @@ fn nearest<'a>(meshes: &Assets<Mesh>, drawn: impl Iterator<Item = (Entity, &'a M
         let near = frame.box_entry(b).filter(|&near| near <= reach)?;
         Some((near, e, frame, mesh))
     }).collect();
-    met.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    // (the entity settles a tie, so the order is the same however the sort goes about it)
+    met.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut best: Option<(Entity, f32)> = None;
     for (near, e, frame, mesh) in met {
         let within = best.map_or(reach, |(_, t)| t);
@@ -110,13 +127,16 @@ impl Frame {
     /// is the world's over the frame's (`front_hit`: the triple product of three vectors grows by the
     /// determinant of the map they go through), so EPSILON's floor is divided by the frame's; one that
     /// mirrors turns a triangle's corners round as the world sees them. None for a frame that can't be
-    /// undone (a scale of 0), whose mesh is flat in the world and met by nothing.
+    /// undone (a scale of 0, or one so small that its inverse isn't a finite f32): with no frame to
+    /// take the ray into, its mesh isn't tested at all, and `nearest` passes it over.
     fn of(place: &GlobalTransform, origin: Vec3, dir: Vec3) -> Option<Frame> {
         let to_world = place.affine();
         let det = to_world.matrix3.determinant();
+        if det == 0.0 {
+            return None;
+        }
         let back = to_world.inverse();
-        (det != 0.0 && back.is_finite()).then(|| Frame { origin: back.transform_point3(origin), dir: back.transform_vector3(dir), floor: EPSILON / det.abs(),
-                                                        mirrors: det < 0.0 })
+        back.is_finite().then(|| Frame { origin: back.transform_point3(origin), dir: back.transform_vector3(dir), floor: EPSILON / det.abs(), mirrors: det < 0.0 })
     }
 
     /// How far along the ray it enters box `b` (in this frame: an `Aabb` is its mesh's), 0 if it starts
@@ -296,7 +316,9 @@ mod tests {
         nearest(meshes, list.iter().map(|(e, m, b, g)| (*e, m, b, g)), origin, dir, reach, keep)
     }
 
-    /// The square, indexed by U16 or U32 indices or not at all, is met alike, by each of its triangles.
+    /// The square, indexed by U16 or U32 indices or not at all, is met alike, by each of its triangles;
+    /// a triangle with an index past the vertices is passed over, and an index list with one or two
+    /// indices over its whole triangles has those triangles met.
     #[test]
     fn every_index_format_is_met() {
         let mut meshes = Assets::<Mesh>::default();
@@ -311,6 +333,11 @@ mod tests {
         let list = drawn(&mut meshes, vec![(square(Some(Indices::U16(vec![0, 1, 9, 0, 2, 3]))), Transform::IDENTITY)]);
         assert_eq!(nearest_in(&meshes, &list, Vec3::new(0.5, -0.5, 4.0), Vec3::NEG_Z, 100.0, |_| true), None);
         assert_eq!(nearest_in(&meshes, &list, Vec3::new(-0.5, 0.5, 4.0), Vec3::NEG_Z, 100.0, |_| true), Some((list[0].0, 4.0)));
+        // (seven indices: the two whole triangles met, the one left over passed over)
+        let list = drawn(&mut meshes, vec![(square(Some(Indices::U32(vec![0, 1, 2, 0, 2, 3, 0]))), Transform::IDENTITY)]);
+        for (x, y) in [(0.5, -0.5), (-0.5, 0.5)] {
+            assert_eq!(nearest_in(&meshes, &list, Vec3::new(x, y, 4.0), Vec3::NEG_Z, 100.0, |_| true), Some((list[0].0, 4.0)), "{x} {y}");
+        }
     }
 
     /// Of two squares on the ray the nearer is met, whichever comes first; with the nearer left out by
@@ -329,7 +356,7 @@ mod tests {
         assert_eq!(nearest_in(&meshes, &list, from, Vec3::NEG_Z, 100.0, |e| e != near), Some((far, 10.0)));
         assert_eq!(nearest_in(&meshes, &list, from, Vec3::NEG_Z, 7.5, |_| true), None);
         assert_eq!(nearest_in(&meshes, &list, Vec3::new(0.2, 0.3, -1.0), Vec3::NEG_Z, 100.0, |_| true), None);
-        // (the far one's box entered first, the near one's mesh turned to face away: the far one)
+        // (the near one's box entered first, its mesh turned to face away: the far one, through it)
         let away = at(2.0).with_rotation(Quat::from_rotation_x(std::f32::consts::PI));
         let list = drawn(&mut meshes, vec![(square16(), at(0.0)), (square16(), away)]);
         assert_eq!(nearest_in(&meshes, &list, from, Vec3::NEG_Z, 100.0, |_| true), Some((list[0].0, 10.0)));
