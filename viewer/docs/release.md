@@ -34,7 +34,8 @@ BruteForceReloaded\
   [game-files.md](game-files.md)). The log goes in `logs\` there too.
 * Start `BruteForceReloaded.exe`: no console window opens, only the game's, titled **Brute Force
   Reloaded**. The exe isn't signed, so SmartScreen may stop it the first time ("More info", then "Run
-  anyway"). It needs a DirectX 12 or Vulkan GPU (wgpu's primary backends on Windows).
+  anyway"). It needs a DirectX 12 or Vulkan GPU with at least 1 GB of video memory (an estimate;
+  2 GB is recommended: [gpu-failure.md](gpu-failure.md)).
 * The first run has no game files: the first-run setup's pages take the player from the disc image to
   the game ([setup.md](setup.md); import.md). Their bottom-right corner says the version, **v0.1.0
   (alpha)**; so does the title screen's, under the copyright line.
