@@ -16,15 +16,16 @@
 //! game's imported files are in place (`common.tgz` and `splash_screen.tgz` in the data folder
 //! the lookup reads), the picture is read from them at run time (`picture_from_data`), turned
 //! into icons with `CreateIconIndirect` at the system's icon sizes, and set the same way. Before
-//! the import, or with the picture missing, the window keeps Windows' default icon, with no
-//! error (a line on the console says which). Reloaded's own code (#849), the pixel work is
-//! `bf_viewer::icon_art`'s.
+//! the import the window keeps Windows' default icon, with no error; once the game's files are
+//! there and the picture is missing or doesn't read, it keeps it and says so on the console.
+//! Reloaded's own code (#849), the pixel work is `bf_viewer::icon_art`'s.
 //!
 //! The setup's last page writes the same picture as `BruteForceReloaded.ico` (six sizes) into
 //! the game folder (`write_ico`) and, when its "Create a desktop shortcut" box is ticked,
 //! creates `Brute Force Reloaded.lnk` on the desktop pointing at the exe with that `.ico` as its
 //! icon (`create_shortcut`, Windows' IShellLink) — never over an existing shortcut of that name
-//! without asking (`ask_replace`, a yes/no message box; a test run leaves it and says so).
+//! without asking (`ask_replace`, a yes/no message box owned by Reloaded's window; a test run
+//! leaves it and says so, or `BF_TEST_REPLACE=yes|no` answers it).
 //!
 //! Other platforms: the window icon does nothing (the system takes it from the executable's own
 //! format there); `write_ico` writes the `.ico` file, and the shortcut is Windows' alone.
@@ -56,13 +57,26 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, set_icon);
 }
 
+/// The wait for the game's picture when reading it failed: when it first failed and when to try
+/// again (a virus scanner may hold a newly written file for a moment), so a one-off failure tries
+/// again later instead of leaving Windows' default icon at once.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Default)]
+struct Waiting {
+    /// When `picture_from_data` first returned None with the files there.
+    first_failure: Option<std::time::Instant>,
+    /// When to try reading it again (a second after the last try).
+    next_try: Option<std::time::Instant>,
+}
+
 /// Gives the primary window its icon, once: after the window exists and on the main thread
 /// (`NonSend<WinitWindows>`: the window belongs to it, as show_window's). With an exe icon
-/// resource (a local build, build.rs) that is done at once; without one (a release build) it
-/// waits for the imported game files, then reads the picture from them and makes the icons from
-/// its pixels. `state`: 0 nothing yet, 1 waiting for the game's files, 2 done.
+/// resource (a local build, build.rs) that is checked once and used at once; without one (a
+/// release build) it waits for the imported game files, then reads the picture from them and
+/// makes the icons from its pixels. `state`: 0 nothing yet, 1 waiting for the game's files (the
+/// exe's icon resource was checked and there was none), 2 done.
 fn set_icon(_main_thread: NonSend<bevy::winit::WinitWindows>, windows: Query<&RawHandleWrapper, With<PrimaryWindow>>,
-            mut state: Local<u8>) {
+            mut state: Local<u8>, mut waiting: Local<Waiting>) {
     if *state == 2 {
         return;
     }
@@ -70,14 +84,20 @@ fn set_icon(_main_thread: NonSend<bevy::winit::WinitWindows>, windows: Query<&Ra
     #[cfg(windows)]
     if let raw_window_handle::RawWindowHandle::Win32(h) = handle.get_window_handle() {
         let hwnd = h.hwnd.get() as isize;
-        if win32::set_icon(hwnd) {
-            *state = 2;
-            return;
+        // (the exe's icon resource is checked once, not every frame while the files are awaited)
+        if *state == 0 {
+            if win32::set_icon(hwnd) {
+                *state = 2;
+                return;
+            }
+            *state = 1;
         }
         let data = game_dir::data_dir();
         // (the copy puts common.tgz last: when it and splash_screen.tgz are there, the files are in)
         if !(data.join("common.tgz").is_file() && data.join("splash_screen.tgz").is_file()) {
-            *state = 1;
+            return;
+        }
+        if waiting.next_try.is_some_and(|at| std::time::Instant::now() < at) {
             return;
         }
         match picture_from_data(&data) {
@@ -88,15 +108,22 @@ fn set_icon(_main_thread: NonSend<bevy::winit::WinitWindows>, windows: Query<&Ra
                     println!("icon: couldn't make the window's icon from the game's picture: Windows' default");
                 }
             }
-            None => println!("icon: the game's files have no picture h_10198036: Windows' default icon"),
+            None => {
+                let now = std::time::Instant::now();
+                let first = *waiting.first_failure.get_or_insert(now);
+                if now.duration_since(first) < std::time::Duration::from_secs(15) {
+                    waiting.next_try = Some(now + std::time::Duration::from_secs(1));
+                    return;
+                }
+                println!("icon: the game's files have no picture h_10198036: Windows' default icon");
+            }
         }
         *state = 2;
         return;
     }
     #[cfg(not(windows))]
-    let _ = (handle, state);
-    #[cfg(not(windows))]
     {
+        let _ = handle;
         *state = 2;
     }
 }
@@ -132,7 +159,7 @@ pub fn picture_from_data(data_dir: &Path) -> Option<(u32, u32, Vec<u8>)> {
 /// (the imported files, `picture_from_data`). Returns the `.ico`'s path. An error says why (the
 /// picture isn't there, the folder can't be written).
 pub fn write_ico(game_folder: &Path) -> Result<PathBuf, String> {
-    let (w, hh, px) = picture_from_data(&game_folder.join("data"))
+    let (w, hh, px) = picture_from_data(&game_folder.join(game_dir::DATA))
         .ok_or("the game's picture h_10198036 isn't in the game's files")?;
     let sizes = icon_art::sizes(w as usize, hh as usize);
     if sizes.is_empty() {
@@ -148,12 +175,36 @@ pub fn write_ico(game_folder: &Path) -> Result<PathBuf, String> {
 /// known folder `FOLDERID_Desktop` (so a OneDrive-redirected desktop is the right one). None
 /// when the system doesn't name it.
 pub fn desktop_folder() -> Option<PathBuf> {
-    #[cfg(windows)]
+    // (under cargo test never the developer's real desktop: #849's review)
+    #[cfg(test)]
+    {
+        return None;
+    }
+    #[cfg(all(not(test), windows))]
     {
         win32::desktop_folder()
     }
+    #[cfg(all(not(test), not(windows)))]
+    {
+        None
+    }
+}
+
+/// The primary window's HWND, for the owner of a message box, on Windows (#849's review: the box
+/// belongs to Reloaded's window, so it doesn't float over every app and has no taskbar button of
+/// its own). None when there is no window or not Windows.
+pub fn window_owner(world: &mut World) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        let handle = world.query_filtered::<&RawHandleWrapper, With<PrimaryWindow>>().iter(world).next()?;
+        if let raw_window_handle::RawWindowHandle::Win32(h) = handle.get_window_handle() {
+            return Some(h.hwnd.get() as isize);
+        }
+        None
+    }
     #[cfg(not(windows))]
     {
+        let _ = world;
         None
     }
 }
@@ -183,21 +234,30 @@ pub fn create_shortcut(desktop: &Path, exe: &Path, ico: Option<&Path>, ask: impl
 }
 
 /// Asks the player whether to replace an existing desktop shortcut: a native yes/no message box
-/// (#849), on top of the game's window. True for Yes. On other platforms, false (kept).
-pub fn ask_replace() -> bool {
-    #[cfg(windows)]
+/// owned by the window `owner` (the primary window's HWND, `window_owner`; #849). True for Yes.
+/// On other platforms, false (kept); under cargo test, false too, so a test never shows a box
+/// (the review's guard).
+pub fn ask_replace(owner: Option<isize>) -> bool {
+    #[cfg(test)]
     {
-        win32::ask_replace()
+        let _ = owner;
+        return false;
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(test), windows))]
     {
+        win32::ask_replace(owner)
+    }
+    #[cfg(all(not(test), not(windows)))]
+    {
+        let _ = owner;
         false
     }
 }
 
 /// The user32, gdi32, shell and COM calls the icon and the shortcut need, declared here or
-/// through the `windows` crate the project already has (rfd's), so no new bindings crate is
-/// pulled in. Values from the Windows SDK's headers.
+/// through the `windows` crate (in the lock through gilrs-core; now a direct dependency of
+/// viewer/Cargo.toml, #849), so no new bindings crate is pulled in. Values from the Windows
+/// SDK's headers.
 #[cfg(windows)]
 mod win32 {
     use std::path::{Path, PathBuf};
@@ -221,11 +281,10 @@ mod win32 {
     /// `GCLP_HICON` and `GCLP_HICONSM`: the window class's large and small icons.
     const GCLP_HICON: i32 = -14;
     const GCLP_HICONSM: i32 = -34;
-    /// `MB_YESNO`, `MB_ICONQUESTION`, `MB_SETFOREGROUND`, `MB_TOPMOST`; `IDYES` (6) is Yes.
+    /// `MB_YESNO`, `MB_ICONQUESTION`, `MB_SETFOREGROUND`; `IDYES` (6) is Yes.
     const MB_YESNO: u32 = 0x4;
     const MB_ICONQUESTION: u32 = 0x20;
     const MB_SETFOREGROUND: u32 = 0x10000;
-    const MB_TOPMOST: u32 = 0x40000;
     const IDYES: i32 = 6;
 
     /// A `BITMAPINFOHEADER` (WinGdi.h): 40 bytes, top-down (`height` negative) 32-bit BI_RGB.
@@ -335,7 +394,7 @@ mod win32 {
     }
 
     /// One `HICON` from `rgba` (`w` x `h`) scaled to `size` x `size`: a 32-bit top-down colour
-    /// DIB (BGRA, premultiplied alpha; the picture is opaque) and a zeroed AND mask (every pixel
+    /// DIB (BGRA, straight alpha: icons take straight alpha) and a zeroed AND mask (every pixel
     /// opaque), through `CreateIconIndirect`; the bitmaps are freed, the icon is not. 0 on failure.
     fn icon_from_pixels(rgba: &[u8], w: usize, h: usize, size: usize) -> isize {
         let px = bf_viewer::icon_art::scaled(rgba, w, h, size, size);
@@ -359,11 +418,11 @@ mod win32 {
             let out = std::slice::from_raw_parts_mut(bits as *mut u8, size * size * 4);
             for i in 0..size * size {
                 let p = i * 4;
-                let a = px[p + 3] as u32;
-                out[p] = (px[p + 2] as u32 * a / 255) as u8;
-                out[p + 1] = (px[p + 1] as u32 * a / 255) as u8;
-                out[p + 2] = (px[p] as u32 * a / 255) as u8;
-                out[p + 3] = a as u8;
+                // (straight alpha: the icon's pixels are RGBA, the DIB BGRA)
+                out[p] = px[p + 2];
+                out[p + 1] = px[p + 1];
+                out[p + 2] = px[p];
+                out[p + 3] = px[p + 3];
             }
             // (1 bit a pixel, each row padded to 2 bytes; all zero: no pixel is transparent)
             let mask_bits = vec![0u8; ((size + 15) / 16) * 2 * size];
@@ -410,12 +469,24 @@ mod win32 {
     /// is Windows' own words.
     pub fn shortcut(lnk: &Path, exe: &Path, ico: Option<&Path>) -> Result<(), String> {
         use windows::core::{Interface, HSTRING};
-        use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+        use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
         use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-        // (S_OK, S_FALSE and RPC_E_CHANGED_MODE are all fine: COM already up in another mode)
-        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        /// Calls `CoUninitialize` when dropped: made only after `CoInitializeEx` succeeded (S_OK or
+        /// S_FALSE), and declared before `link` and `file`, so COM is uninitialized after they drop.
+        /// Never made after RPC_E_CHANGED_MODE (COM was already up in another mode).
+        struct ComGuard;
+        impl Drop for ComGuard {
+            /// Uninitializes COM on this thread, as the successful `CoInitializeEx` asks.
+            fn drop(&mut self) {
+                // SAFETY: this thread called CoInitializeEx successfully, and this runs once.
+                unsafe { CoUninitialize(); }
+            }
+        }
+        // (S_FALSE is Ok too: COM was already up in this mode; RPC_E_CHANGED_MODE is an error, and
+        // then no CoUninitialize is called)
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().map(|_| ComGuard);
         // SAFETY: the strings are live for each call; the COM objects are released at the end
-        // of the function.
+        // of the function, before `com` drops.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
             link.SetPath(&HSTRING::from(exe.to_string_lossy().as_ref())).map_err(|e| e.to_string())?;
@@ -427,19 +498,25 @@ mod win32 {
             }
             link.SetDescription(&HSTRING::from("Brute Force Reloaded")).map_err(|e| e.to_string())?;
             let file: IPersistFile = link.cast().map_err(|e| e.to_string())?;
-            file.Save(&HSTRING::from(lnk.to_string_lossy().as_ref()), true).map_err(|e| e.to_string())
+            let result = file.Save(&HSTRING::from(lnk.to_string_lossy().as_ref()), true).map_err(|e| e.to_string());
+            drop(file);
+            drop(link);
+            drop(com);
+            result
         }
     }
 
-    /// The question an existing desktop shortcut asks (#849): a native yes/no message box on top
-    /// of the game's window. True for Yes (replace it), false for No.
-    pub fn ask_replace() -> bool {
+    /// The question an existing desktop shortcut asks (#849): a native yes/no message box owned by
+    /// the game's window `owner` (its HWND, or 0 when it is unknown), not topmost over other apps
+    /// and without a taskbar button of its own. True for Yes (replace it), false for No.
+    pub fn ask_replace(owner: Option<isize>) -> bool {
         let title: Vec<u16> = "Brute Force Reloaded".encode_utf16().chain(std::iter::once(0)).collect();
         let body: Vec<u16> = "A desktop shortcut named \"Brute Force Reloaded\" is already there.\n\nReplace it?"
             .encode_utf16().chain(std::iter::once(0)).collect();
-        // SAFETY: both strings are live, NUL-ended UTF-16 buffers for the call's length.
+        // SAFETY: both strings are live, NUL-ended UTF-16 buffers for the call's length; the owner is
+        // the live primary window (null when none is known, which Windows accepts).
         unsafe {
-            MessageBoxW(0, body.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST) == IDYES
+            MessageBoxW(owner.unwrap_or(0), body.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES
         }
     }
 }

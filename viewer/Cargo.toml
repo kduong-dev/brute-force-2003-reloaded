@@ -53,10 +53,9 @@ raw-window-handle = "0.6"
 rfd = { version = "0.18", default-features = false }
 # The setup's desktop shortcut (#849, play_icon.rs): the COM ShellLink object (IShellLinkW and
 # IPersistFile) and the desktop's known folder (SHGetKnownFolderPath). The same 0.62 the lock
-# already has (through accesskit); only these Windows API features.
+# already has (through gilrs-core); now a direct dependency, with only these Windows API features.
 windows = { version = "0.62", default-features = false, features = [
-    "Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant",
-    "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+    "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell",
 ] }
 
 # build.rs: reads the game's splash_screen picture (decompiled/cut/splash_screen/h_10198036.png,

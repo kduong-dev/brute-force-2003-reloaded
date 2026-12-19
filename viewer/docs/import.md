@@ -472,7 +472,8 @@ on the console.
   refused while the game's files are found. Reloaded then starts with those files (`Screen::Start`), with
   no exit 1, so such a run needs its own bound.
 * The setup's own hooks (`BF_TEST_SETUP`, `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`,
-  `BF_TEST_SETUP_FAIL`, whose `copy` and `convert` make the import's thread panic) are in
+  `BF_TEST_SETUP_FAIL`, whose `copy` and `convert` make the import's thread panic, and
+  `BF_TEST_DESKTOP` and `BF_TEST_REPLACE` for the desktop shortcut, #849) are in
   [setup.md](setup.md), "Test hooks".
 
 The images here (`D:\Emulators\Xbox\ISO\`) are opened read-only; a test's imported copy (1.2 GB, 2.7
