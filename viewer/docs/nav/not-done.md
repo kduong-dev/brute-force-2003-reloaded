@@ -92,5 +92,7 @@
   graph's. A character the AI steers has no ledge grace in play.rs, so a bot could be held at a seam
   of the collision on a link the walk test passed (#854's). A character's middle drops into a crack
   at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there (the route test's walk up
-  from start_point5): the movement's, not the graph's. bf_level's `BF_ROUTE` reads the graph
-  unpatched.
+  from start_point5): the movement's, not the graph's. A bot that plans its pursuit's route again
+  every frame (#852's bots, on main too) never gets past a corner point, whose rule takes two
+  steps: mp2's Molotov Mutant in a seven-bot match stands at h_fa005356 (the bots' brain, #854's).
+  bf_level's `BF_ROUTE` reads the graph unpatched.

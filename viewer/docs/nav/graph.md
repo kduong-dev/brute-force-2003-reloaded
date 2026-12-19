@@ -93,10 +93,10 @@ no patch line on them, and their frames are the same as before (verified.md).
     (-19.5, 19.8), (-20.2, 18.1) and (-20.3, 18.6)), the object h_1653f7df there holding the body
     (from start_point3, at (-21.0, 19.5)), or no floor in the crease (from h_0fd41eaa, at
     (-20.0, 16.1)); the routes up go by the seven both ways. Before the chain the patch linked each
-    of the four to h_19b2adb7 itself, and the lower two's links went along the ramp's west side, where the route
-    test's character walking up was held by the crease and slid off down the slope; before the
-    no-skip bit its walks up skipped reloaded_mp2_3 for reloaded_mp2_2 straight up that slope from
-    h_0e625281.
+    of the four to h_19b2adb7 itself, and the lower two's links went along the ramp's west side,
+    where the route test's character walking up was held by the crease and slid off down the slope;
+    before the no-skip bit its walks up skipped reloaded_mp2_3 for reloaded_mp2_2 straight up that
+    slope from h_0e625281.
 
 * **The prune** (`Graph::prune`): each of the data's links between two points that take part
   (`joins`: listed points, below), one way as the data stores it, goes through the test, and the
@@ -295,12 +295,13 @@ own points and the patch are bf_play's).
   0.5-1.0 m deep at the foot, west of its middle, by the object h_1653f7df (the floor grid's low cells
   along x -20.1 to -20.6, z 17 to 22, at y 34.9-35.1 among 35.5). The route test's walk up from
   start_point5 turns from h_07656217 to reloaded_mp2_4 within ARRIVE (2 m) of it, at (-20.5, 21.9),
-  drops its middle into the crack at (-19.75, 34.80, 20.56) and stands there for good, held at the
-  crack's sides: play.rs finds the floor under a character down its middle
-  (`floor_at`), so it falls into a crack narrower than its body, and the step-up hold (`Arena::clear`,
-  #285) refuses the small step out (the body would rise into the crack's sides). The other five
-  walks up cross it. The links into reloaded_mp2_4 from the west that the test refuses for a step of
-  0.9-1.0 m meet it, at (-19.5, 19.8) to (-20.3, 18.1).
+  drops its middle into the crack at (-19.75, 20.56), its feet at y 34.53, and stands there for
+  good: play.rs finds the floor under a character down its middle (`floor_at`), so it falls into a
+  crack narrower than its body, and the step-up hold (`Arena::clear`, #285) refuses every step out,
+  0.12-0.41 m up, as the body would rise into the crack's sides (BF_HELD_LOG: "a step up 0.27 m
+  into a wall"). The other five walks up cross it, start_point1's over the same last points. The
+  links into reloaded_mp2_4 from the west that the test refuses for a step of 0.9-1.0 m meet it, at
+  (-19.5, 19.8) to (-20.3, 18.1).
 * **A bot at a seam** (#854's). The test holds the walker up with the ledge grace where `floor_at`
   finds nothing (`grace`), as the controlled character's movement does, but play.rs holds a
   character the AI steers wherever `floor_at` finds no floor under its middle ("no floor under
@@ -308,3 +309,12 @@ own points and the patch are bf_play's).
   test passed. The game's fall start (FUN_0012b950) gives every character the grace; giving it to
   the characters the AI steers is #854's. Not seen yet: the route hook walks the controlled
   character.
+* **A bot held at a corner by its own goal** (the bots' brain, #854's). #852's bots plan their
+  pursuit's route again nearly every frame (play_goals.rs `pursue_start`, GOAL_PURSUE's start, not
+  its walk's end; on main too, where mp6's bots plan 71-85 routes each in 10 s), and each plan is
+  a fresh walk, while the walk's corner rule takes two steps (FUN_00026d80: the corner point found
+  with its next leg blocked, then closed to 0.6 m; nav.rs `Walker::step`). A route planned again
+  every frame at a corner point never gets past it: in a seven-bot match on mp2
+  (`BF_MATCH=0.5,-,7`) the Molotov Mutant, from start_point5, stands at h_fa005356 from 1.9 s to
+  the run's end at 21.4 s (300 frames), held at the corner 298 times, where the route test's walk
+  over the same points goes on. On main's graph it had no route at all.

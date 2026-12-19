@@ -6,7 +6,8 @@
   points), on a deathmatch arena the prune and the patch (#850, [graph.md](graph.md): the data's
   links and its pieces; each of its links left out, `x a -> b: length, why` (`x a <-> b` for a link
   left out both ways for the same why), with a count by why; Reloaded's own walk points
-  (`OWN_POINTS`, named `reloaded_<map>_<n>` in every line); the pieces then, counted both ways,
+  (`OWN_POINTS`, named `reloaded_<map>_<n>` in the patch's lines; the route test's lines give their
+  hashes, mp2's h_18fb71d5, h_03f2206f, h_0af510f9 and h_ee91855a); the pieces then, counted both ways,
   and the big strong one; each link added and which ways, `+ a <-> b: length, round` (a the point
   off the big component; `+ a -> b` only the way from it, `+ a <- b` only the way into it;
   `, piece to piece` for one the second step made between two pieces off it); each point it left
