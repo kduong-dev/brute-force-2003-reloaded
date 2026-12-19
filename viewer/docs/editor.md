@@ -190,8 +190,8 @@ tools' panels at the right are as before: the screen is edit mode's.
   and scenery copies follow the pointer in the world, where a click places; an NPC type is spawned
   by a click in the world, and so is a squad of the NPC tool's list (the predefined squads first,
   `Presets`, the squad menu's #339: the campaign squad, game-options' five squad deathmatch squads,
-  the four deathmatch classes' and Reloaded's own six of 2026-12-18, whose members spawn with the
-  guns their squad lists: [testtools/the-squad.md](testtools/the-squad.md)): its members together, the one in Tex's place at the click and
+  the four deathmatch classes' and Reloaded's own nine presets of 2026-12-18 and 2026-12-19, whose
+  members spawn with the guns their squad lists where it has a loadout: [testtools/the-squad.md](testtools/the-squad.md)): its members together, the one in Tex's place at the click and
   the other three at their places in formation round it (`place_in_formation`), each a placed NPC
   of its own (`Placements`). The squad's, sky's and music's rows act at the click (the slot filled,
   the sky shown, the music played; the sky tool's fog view's, #699, the fog set); the level's row is
@@ -1102,7 +1102,7 @@ editor, so the keys, the look and the steps are the demo's.
     roster is). Its ammo is the squad's reserve of that ammo type (play_ammo.rs `Reserve`): a full stack of
     every type on the flat floor and on maps with no squad placement, only what the squad carries on a
     campaign map (a type it carries none of can't be reloaded: the dry click, as a pickup's).
-  * **Reloaded's own six squads' loadouts** (2026-12-18, [testtools/the-squad.md](testtools/the-squad.md))
+  * **Reloaded's own nine squads' loadouts** (2026-12-18 and 2026-12-19, [testtools/the-squad.md](testtools/the-squad.md))
     are the guns each member carries in place of its type's own (`Guns::squad_guns`, a slot's list, the
     map's as `Guns::squad` is): a squad chosen in the Squad tool's list or the NPC tool's one
     (`testsquad::OWN_SQUADS`) gives its four members their guns, and F5's fresh squad holds them. The
@@ -2861,7 +2861,7 @@ folder.
   - the fog set on the map (#699, "The fog" above): on or off, its colour, where it starts and ends; with none
     set, nothing: the map's own (a level's, the test map's 25-90 m);
   - the squad's four slots, the guns the editor gave them (#302, #629) and the loadouts a predefined
-    squad of Reloaded's own six gave them (`Guns::squad_guns`, the file's `weapons`);
+    squad of Reloaded's own nine gave them (`Guns::squad_guns`, the file's `weapons`);
   - the edit camera (a save in edit mode).
 
   Not in it: the selection's history (a loaded map's undo starts from it) and the session's settings (the
@@ -3029,7 +3029,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `fog` | the fog set on the map (#699, "The fog" above): `on` (none: true), `colour` (red, green, blue, 0 to 1 each, sRGB), `start` and `end` (m from the camera, 0 to 2000, the start nearer). Written after `music`, only when a fog is set. None (an older file's too): the map's own, a level's or the test map's grey-blue from 25 to 90 m. One the fog view couldn't have made is a problem, left out and kept |
 | `lighting` | the map's lighting (#704, "Map lighting" above), written after `fog` where the map has one of its own or members of it this demo doesn't read: `from` (the row it came from, `own`, `night`, `day` or `level:<zone>`, kept when its values are changed after; none: `own`), `sun` and `fill` (`colour`: the hue, red, green, blue, 0 to 1 each; `brightness`, 0 to 1; `toward`: the way toward the light, x, y, z, not all 0, used normalised), `ambient` (`colour`, `brightness`) and `edited` (`true` where a value was changed after the row was picked; none: false). `own` with no `sun`, `fill` or `ambient` is the map's own lighting, written so when the file has members of it this demo doesn't know and nothing else. A brightness past 1 by no more than 1/10000 (an earlier build's mp7 key, 1.0000082) is read as 1. One the page couldn't have set (a value out of its range, a member missing) is a problem, left out (the map lit as its own) and kept: written back while the map has no lighting of its own. Then `indoor` (#705, "Indoor light and the shade" above), where the map has an indoor light of its own: its `from` (`own`, `outdoors` (the test map's own, its outdoor light), `dark` or `level:<zone>`), `key` (slot 0, as `sun`), `fill`, `ambient` and `edited`; one the page couldn't have set is a problem as the rest. A member it doesn't know (a later demo's) is kept whatever row is picked after and written back after its own. None: the map's own lighting (every file before #704) and indoor light (before #705) |
-| `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places); `weapons`: a slot's loadout (a list of gun hashes in the inventory's order, null or an empty list for its type's own), only where a slot has one (a predefined squad's of Reloaded's own six, 2026-12-18; an older build that saves the map drops it, a member of `squad` it doesn't know) |
+| `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places); `weapons`: a slot's loadout (a list of gun hashes in the inventory's order, null or an empty list for its type's own), only where a slot has one (a predefined squad's of Reloaded's own nine, 2026-12-18 and 2026-12-19; an older build that saves the map drops it, a member of `squad` it doesn't know) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put), and `sunk` (#769, "Under the ground" above: how far, m, a piece or an object is set into the ground; written only where it is, so a map with nothing sunk is written as before. Its `at` is where it is, under the ground already: `sunk` says where its ground is, `at` that much up. None: on the ground, as every file before #769; read as none for one in the air, an NPC, a loose object and a hummer, and a light's entry passes it over unchecked; under 0, past 10000 or not a number is a problem, the entry skipped and kept). An older build of Reloaded passes `sunk` over (a member of an entry it reads isn't kept): it makes the thing where it is, under the ground, but takes it as standing there, and its save has no `sunk` |
 | `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
@@ -5878,3 +5878,10 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     1472 in bf_play (1 ignored),
     223 in the library (2 ignored). `cargo build --bins`: no errors or warnings. The ghost on a world
     with unloaded squad types (a map that leaves some out) was not driven by a hook here.
+* **The three new presets in the squad tool** (2026-12-19): the squad tool's list reads "163 rows"
+  (the four slot rows, the nineteen predefined squads at rows 4 - 22, the types after); rows 20 - 22
+  are the Hunter Lodge, the Shrike Assault Team and the Seer Zealots, each pick putting its members
+  into the slots (Shrike Hound h_15d1a23e, Shrike Soldier h_e08868ca, Seer Follower h_16901a80 at
+  Brutus's place), and the list and the grid show their group pictures (the frames and recipes are
+  testtools/verified.md's; the grid at frame 95 shows the Hunter Lodge and the Shrike Assault Team,
+  and at frame 132 of the last scroll 1 the Seer Zealots above the types).

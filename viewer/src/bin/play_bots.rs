@@ -57,11 +57,12 @@
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
 //! Platoon), each member the type its entry's character names in the squad's library, and
-//! Reloaded's own ten after them (`character_class::RELOADED_SQUADS`, #795): the four squads of
-//! classes (the Terrorist Cell, the Kingman Posse, the Mutant Horde and the V-Squad), each member
-//! the type of its seat, and the six presets the test map's squad menu offers too (the McTavish
-//! Clan, The Red Hand, the Ferguson Militias, Ghent's Crew, the Feral Outcast Pack and the Feral
-//! Colonist Pack), each member its type with its loadout in place of its type's guns
+//! Reloaded's own thirteen after them (`character_class::RELOADED_SQUADS`, #795): the four squads
+//! of classes (the Terrorist Cell, the Kingman Posse, the Mutant Horde and the V-Squad), each
+//! member the type of its seat, and the nine presets the test map's squad menu offers too (the
+//! McTavish Clan, The Red Hand, the Ferguson Militias, Ghent's Crew, the Feral Outcast Pack, the
+//! Feral Colonist Pack, the Hunter Lodge, the Shrike Assault Team and the Seer Zealots), each
+//! member its type with its loadout in place of its type's guns
 //! (`team_squad`, `TeamSquad`). A Reloaded squad's members sit round the radar at
 //! `character_class::OWN_PLACES`, the leader at Tex's place (play.rs `begin_play`); the other
 //! team's keep their member numbers, as the game's squads' do.
@@ -205,9 +206,9 @@ pub struct TeamSquad {
 /// `Assets2::squads`): game-options' squad deathmatch squads in the file's order
 /// (`Game::option_squads`: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
 /// Platoon), each member the type its `<squad>` entry's character names (`GameCharacter::squad_type`,
-/// the type of that name in the squad's library: #339), then Reloaded's ten
+/// the type of that name in the squad's library: #339), then Reloaded's thirteen
 /// (`character_class::RELOADED_SQUADS`, #795: the four squads of classes, each member the type of its
-/// seat, then the six presets, each member its type with its loadout), seated at
+/// seat, then the nine presets, each member its type with its loadout), seated at
 /// `character_class::OWN_PLACES`. A type the map hasn't loaded with its model keeps its slot's own (the
 /// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it; a loadout with a gun
 /// that can't be held (`gun_choice::gun_usable`: not in the data, or its model doesn't load) is

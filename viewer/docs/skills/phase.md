@@ -20,10 +20,20 @@ FUN_0013ec30, FUN_0019ec50) and the data, checked against the six takes in `todo
 | Seer Priest h_1a552c2a | deathmatch | 85 | 16 / 1.07 | ms_priest |
 | Shadoon h_f1dead6f | deathmatch | 95 | 25 / 1.67 | ms_shadoon |
 | h_16901a80, h_0126470f, h_fcc10a43 | the Seer Coven (objecttypes-sdm_seers.xml) | | the same | |
+| `lesser priest@seer_zealots` (from m02_a's h_e95d12ff) | the Seer Zealots (2026-12-19, `LESSER_PRIEST_ZEALOT_TYPE`) | 47 | 16 / 1.07 (`PHASE_SEER`) | ms_priest |
+| `seer slave@seer_zealots` (from m02_a's h_ec929d4c) | the Seer Zealots (2026-12-19, `SEER_SLAVE_ZEALOT_TYPE`) | 23 | 16 / 1.07 (`PHASE_SEER`) | ms_follower |
 
 Their start-skill and end-skill sounds are empty. In Reloaded each is a type of its own and takes its
 type's Phase as the Marine takes his Orbital Beam (`effect_skills::own_type_skill`); `BF_TEST_GIVE_SKILL=10`
-gives the class to any character (the Priest's 16 and 1.07 unless given).
+gives the class to any character (the Priest's 16 and 1.07 unless given). The deathmatch Seer
+Follower's block is 12 / 0.8 and the Shadoon's 25 / 1.67; the m02_a campaign types have skill-set 0,
+so Reloaded's own gives the Seer Zealots' Lesser Priest and Seer Slave tuned copies of them with
+the Seer Priest's block (16 / 1.07, `PHASE_SEER`: the product owner's request of 2026-12-19,
+Reloaded's own choice of block for both, the Seer Slave's ms_follower being the Seer Follower's
+body whose block is 12 / 0.8) and
+portraits cut from their cut select pictures ([character-types.md](../character-types.md),
+[testtools/the-squad.md](../testtools/the-squad.md)); their motion sets ms_priest and ms_follower
+carry the MT 38 teleport transitions, so the Phase can run on both.
 
 ### The class (vtable 0x39c9a8, FUN_0013e980)
 

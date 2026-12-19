@@ -1687,7 +1687,8 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// name with where it's defined and its HP (41 militia definitions share 7 names: those tell
 /// them apart), and its key when two still read the same (as the object menu's entries).
 /// Reloaded's own tuned member types (`CharacterType::is_tuned`: the Feral Outcast Pack's Feral
-/// Meancast) are left out: the presets carry them.
+/// Meancast, the Seer Zealots' Lesser Priest and Seer Slave) are left out: the presets carry
+/// them.
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
     let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
@@ -1887,7 +1888,7 @@ struct Spawn {
 }
 
 /// The NPC menu's list in the map editor: the predefined squads first (play_testsquad.rs #339: the
-/// campaign squad, game-options' five squad deathmatch squads and Reloaded's ten, #795), under
+/// campaign squad, game-options' five squad deathmatch squads and Reloaded's thirteen, #795), under
 /// "squads", as the squad menu lists them (its name, and to search by where its types are, its
 /// library, its aliases and its members) with the NPCs a click spawns and the squad's picture
 /// (`pictures`: play_testsquad.rs `SquadPictures`, the squad icon where the data has none); then the
@@ -3589,7 +3590,7 @@ mod tests {
         }).sum()
     }
 
-    /// The NPC menu's panel in play ends above the HUD's item box in its worst state: sixteen squads
+    /// The NPC menu's panel in play ends above the HUD's item box in its worst state: nineteen squads
     /// with long names and long type labels (the window of nine rows with both headings, a label
     /// at 58 columns), the longest squad's name picked (its members on two lines, the click line
     /// wrapped) and the free camera's block above it (5 lines and the blank between): the panel's
@@ -3598,7 +3599,7 @@ mod tests {
     fn the_npc_menus_panel_in_play_ends_above_the_item_box() {
         use super::super::testsquad::{Preset, Row};
         let names = ["Feral Hunting Pack", "Ferguson Platoon"];
-        let squads: Vec<Preset> = (0..16).map(|i| Preset {
+        let squads: Vec<Preset> = (0..19).map(|i| Preset {
             name: names[i % 2].into(), place: "mp_common/sdm_feral".into(), library: "sdm_feral".into(), aliases: vec![],
             slots: [Some(1), Some(1), Some(1), Some(1)], guns: [None; SQUAD], picture: 0,
         }).collect();
