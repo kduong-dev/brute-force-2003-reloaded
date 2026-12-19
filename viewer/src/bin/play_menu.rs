@@ -441,8 +441,8 @@ impl Menu {
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
         // (deathmatch picks one character and puts no squad up against the player: its choice is a
         // place in the character list: the four squad slots 0..3, game-options' place 4..19 (whose
-        // `<character>` archetype the match plays) or Reloaded's own 20..34 (its deathmatch type's key,
-        // own_types.rs `DEATHMATCH`: a class's own, a tuned one's, #832);
+        // `<character>` archetype the match plays) or Reloaded's own 20..33 (its deathmatch type's key,
+        // own_types.rs `DEATHMATCH`: a class's own, a tuned one's, #832, #843);
         // squad deathmatch gives the player's team's squad
         // first, the other team's second, whichever team they joined on the join page)
         rules.squads = if self.kind == LEVEL_DEATHMATCH {
@@ -3445,7 +3445,8 @@ mod tests {
     /// character's is the `mp_*` type of its `<character>`'s `archetype` (the four squad slots 0..3
     /// resolve to their `mp_<name>` types, a choice from 4 on to its game-options place), and a
     /// choice from `CLASS_CHOICE_FIRST` on is Reloaded's own deathmatch character's type key
-    /// (own_types.rs `DEATHMATCH`: a class's own, `Class::type_key`, then the Feral Meancast's, the
+    /// (own_types.rs `DEATHMATCH`: a class's own, `Class::type_key`, but the V-Squad's Confed
+    /// Marine's, whose deathmatch character is the game's, #843; then the Feral Meancast's, the
     /// Lesser Priest's and the Seer Slave's); a
     /// game-options character the data doesn't have, or a squad deathmatch, leaves the type none.
     #[test]
@@ -3475,9 +3476,9 @@ mod tests {
             assert_eq!(rules.squads, [None, None]);
             assert_eq!(menu.rules(&[]).character_type, Some(own.type_key()), "Reloaded's {k} with no character list");
         }
-        menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + 12;
+        menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + 11;
         assert_eq!(menu.rules(&characters).character_type, Some(h("mp_feral_meancast")), "the Feral Meancast, after the classes");
-        menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + 14;
+        menu.teams.member = multiplayer::CLASS_CHOICE_FIRST + 13;
         assert_eq!(menu.rules(&characters).character_type, Some(h("mp_seer_slave")), "the Seer Slave, the last");
         menu.kind = LEVEL_SQUAD_DEATHMATCH;
         menu.teams.member = 3;

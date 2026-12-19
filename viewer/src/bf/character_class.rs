@@ -55,7 +55,9 @@
 //! squad's member type `<class key>@<library>`, `Squad::type_key`, made by `Class::apply_seated`),
 //! so its place on the radar, its skull and its footsteps all follow the seat; the class's own key
 //! is its deathmatch type in "reloaded/dm", as the game's deathmatch characters are types of
-//! mp_common's `dm` library apart from their squads' (own_types.rs `DEATHMATCH`).
+//! mp_common's `dm` library apart from their squads' (own_types.rs `DEATHMATCH`); but the V-Squad's
+//! Confed Marine, whose deathmatch character is the game's own dm Confed Marine and whose own key
+//! names its V-Squad member type (#843: own_types.rs `GAME_DM_TWINS`, `OLD_KEYS`).
 //!
 //! The classes are the eight characters of Reloaded's three own squads of #394 (the Terrorist
 //! Cell, the Kingman Posse and the Mutant Horde, play_testsquad.rs) and the four of the V-Squad
@@ -1467,7 +1469,9 @@ pub const CONFED_MARINE: Class = Class {
 
 /// Every class (the Terrorist Cell's four, the Mutant Horde's four, then the V-Squad's four in seat
 /// order): the types of their own keys, Reloaded's first deathmatch characters in this order
-/// (own_types.rs `DEATHMATCH`, #832). `Game::add_classes` adds those whose base type is loaded, and
+/// (own_types.rs `DEATHMATCH`, #832), but for the Confed Marine, whose deathmatch character is the
+/// game's dm Confed Marine and whose key names its V-Squad member type (own_types.rs
+/// `GAME_DM_TWINS`, `OLD_KEYS`, #843). `Game::add_classes` adds those whose base type is loaded, and
 /// a member type of its own for each seat a squad gives it (own_types.rs `own_types`).
 pub const CLASSES: [&Class; 12] = [&KINGMAN, &SUBVERSIVE, &RED_HAND, &TERRORIST, &SUPERMUTANT, &MOLOTOV, &UGLY, &FILTHY, &CONFED_MARINE, &GONZALES, &STOUT, &COGBURN];
 
@@ -2492,7 +2496,8 @@ impl Class {
         h(self.key)
     }
 
-    /// The class as its deathmatch character's type (own_types.rs `DEATHMATCH`, #832):
+    /// The class as its deathmatch character's type (own_types.rs `DEATHMATCH`, #832; the V-Squad's
+    /// Confed Marine has none, #843, `GAME_DM_TWINS`):
     /// `apply_seated` under its own key (`type_key`) in "reloaded/dm" (`DM_LIBRARY`) at its home
     /// slot (`Class::slot`), with its own guns, whatever a squad gives it.
     pub fn apply(&self, base: &CharacterType) -> CharacterType {
@@ -2627,9 +2632,10 @@ impl Game {
     /// Adds Reloaded's own types (#832, own_types.rs `own_types`) whose base type is loaded with its
     /// model, each a type of its own after every type of the data (`OwnType::make`; a name lookup
     /// without an archive still finds the data's first): its deathmatch characters (`DEATHMATCH`:
-    /// each class under its own key, the Feral Meancast, the Lesser Priest and the Seer Slave) in
-    /// "reloaded/dm", then each squad's four member types (`RELOADED_SQUADS`) in
-    /// "reloaded/<library>". One already added is left as it is, so a second call adds nothing. For
+    /// each class under its own key but the V-Squad's Confed Marine, the Feral Meancast, the Lesser
+    /// Priest and the Seer Slave) in "reloaded/dm", then each squad's four member types
+    /// (`RELOADED_SQUADS`) in "reloaded/<library>", then the copies under old keys (`OLD_KEYS`:
+    /// `mp_vsquad_marine`, the V-Squad's marine, #843). One already added is left as it is, so a second call adds nothing. For
     /// each its name and its key, or why there is none.
     pub fn add_classes(&mut self) -> Vec<(String, Result<u32, String>)> {
         self.add_classes_with(Game::has_model)
@@ -3587,8 +3593,8 @@ mod tests {
     fn the_classes_whose_bases_are_loaded_are_added_once_after_the_data() {
         let mut game = game_with_kingman();
         let made = game.add_classes_with(|_, _| true);
-        // every type of Reloaded's own (#832): the fifteen deathmatch characters, then four member
-        // types to each squad
+        // every type of Reloaded's own (#832): the fourteen deathmatch characters, then four member
+        // types to each squad, then the old keys' copies (#843)
         assert_eq!(made.len(), crate::bf::own_types::own_types().len());
         // only Kingman's base is loaded: his deathmatch type and his seats in the Terrorist Cell and
         // the Posse are made, the rest say so

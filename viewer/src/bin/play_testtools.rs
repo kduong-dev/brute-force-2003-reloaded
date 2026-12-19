@@ -1713,10 +1713,13 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// and the Seer Zealots' Lesser Priest and Seer Slave among them) are listed as their squads spawn
 /// them: with a member type's seat round the radar after the place and the guns each carries after
 /// the HP (`OwnWords`), so a squad's group lists its members as the squad has them (The Red Hand's
-/// two MK-ASLTs, at the right and the bottom).
+/// two MK-ASLTs, at the right and the bottom). An old key's copy of a member type (own_types.rs
+/// `OLD_KEYS`, `OwnType::listed`, #843: `mp_vsquad_marine`, the V-Squad's marine) is left out: the
+/// member type is listed under its squad, and a map or a hook naming the old key still makes it.
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
-    let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
+    let listed = |k: u32| bf_viewer::bf::own_types::own_type(k).is_none_or(|o| o.listed());
+    let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER && listed(k)).filter_map(|k| {
         let t = game.character_type(k)?;
         let label = match OwnWords::of(game, k) {
             Some(w) => format!("{} ({}{}, {} hp){}", game.type_label(k), t.place(), w.seat_words(), t.hitpoints, w.gun_words()),

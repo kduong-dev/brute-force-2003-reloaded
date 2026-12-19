@@ -41,7 +41,7 @@ Appendix A lists every campaign zone).
   controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
   game's twenty from their own inventories, objecttypes-dm.xml's `<item count="1"
   name="h_192d5337"/>` lines 44, 105, 164, 225, 286, 348, 408, 468, 529, 588, 648, 708, 769, 831,
-  893, 957, 1021, 1082, 1142 and 1202, and Reloaded's fifteen, all 35 by the product owner's
+  893, 957, 1021, 1082, 1142 and 1202, and Reloaded's fourteen (#843), all 34 by the product owner's
   decision of 2026-12-19; none on a squad deathmatch type; given again each round;
   [character-types.md](../character-types.md), "The Medkit").
 * **The OrgSen and the Hat** are items of the box (their type's h_1852ab6c lists them; "Alien

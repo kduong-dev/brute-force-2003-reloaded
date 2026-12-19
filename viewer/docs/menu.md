@@ -303,11 +303,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       (FUN_000f1fb0 lists every `<character>`): **Tex, Flint, Brutus, Hawk, Confed Marine, Militia,
       Gunthar Ghent, McTavish, Feral Colonist, Feral Shaman, Feral Outcast, Outcast Shaman, Seer
       Follower, Seer Priest, Shadoon, Fire Hound, Shrike Hound, Shrike Soldier, Shrike Heavy, Hunter
-      Lord**, then Reloaded's own fifteen deathmatch characters (own_types.rs `DEATHMATCH`, #832):
-      the twelve classes (`character_class::CLASSES`), **Edward Kingman, Subversive, Red Hand,
-      Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant, Confed Marine, Sgt.
+      Lord**, then Reloaded's own fourteen deathmatch characters (own_types.rs `DEATHMATCH`, #832):
+      the classes (`character_class::CLASSES`) but the V-Squad's Confed Marine, whose deathmatch
+      character is the game's Confed Marine of the twenty (#843, the product owner's decision of
+      2026-12-19: the list had two Confed Marines; own_types.rs `GAME_DM_TWINS`), **Edward Kingman,
+      Subversive, Red Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant, Sgt.
       Gonzales, Corporal Stout, Private Cogburn**, then **Feral Meancast, Lesser Priest, Seer
-      Slave** (without the game-options data, Reloaded's four and then its own), each with its
+      Slave**, 34 in all (without the game-options data, Reloaded's four and then its own), each with its
       portrait (`h_1b561f3f`; Reloaded's own their select pictures of splash_screen, the three after
       the classes the cut roster's `feral_meancast.tga`, `lesserpriest.tga` and `slave.tga`, the Red
       Hand's Reloaded's own) over the team's flag, anyone's (the other sixteen and Reloaded's own are selectable; their
@@ -386,12 +388,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     Air Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, and Wrath);
     the Seers' skill-set 10 and the Shrikes'/hounds' set 0 have no special skill yet. From value 20
     on the spinner is Reloaded's own (`CLASS_CHOICE_FIRST + k` for own_types.rs `DEATHMATCH[k]`,
-    20-34: the classes 20-31, the Feral Meancast 32, the Lesser Priest 33, the Seer Slave 34; #832),
+    20-33: the classes 20-30, Edward Kingman 20 ... Filthy Mutant 27, Sgt. Gonzales 28, Corporal
+    Stout 29, Private Cogburn 30, then the Feral Meancast 31, the Lesser Priest 32, the Seer Slave
+    33; #832, #843: until #843 the V-Squad's Confed Marine was 28 and the rest one value higher),
     which `deathmatch_character` resolves to its type key in "reloaded/dm" (`DmCharacter::type_key`:
     a class's own, `Class::type_key`; `mp_feral_meancast`, `mp_lesser_priest`, `mp_seer_slave`):
-    `load_match_squads` loads its base's archive (a class's base is a campaign type; the V-Squad's
-    Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types load as the
-    Ferguson Platoon's do; the Feral Meancast's e06, the two Seers' m02_a) and runs
+    `load_match_squads` loads its base's archive (a class's base is a campaign type; the Feral
+    Meancast's e06, the two Seers' m02_a) and runs
     `Game::add_classes`, so the type is made and any gun of its the map lacks comes from
     `GUN_ARCHIVES`; for the tuned three, whose bases carry the campaign enemies' camera, it loads
     the `dm` types of their bodies too, which give them a player's camera (`load_camera_donors`:
