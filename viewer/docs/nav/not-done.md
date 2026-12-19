@@ -81,3 +81,22 @@
   game's AI frame is 30 Hz): how the game's pair of characters sorts itself out on a ramp isn't
   filmed (with three friends standing at the ramp's top a fourth mutant is pushed about and held until the stuck rule fires, 20.5 s in the #563 run, [ledge-stop.md](ledge-stop.md)). e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
   a friend doesn't apply to it.
+* The deathmatch arenas' prune and patch (#850; [graph.md](graph.md), its "Not done" has the
+  details). mp7's three raised floors, each reached by a teleporter pad, stay off the big component
+  (start_point1, 2, 5 and 15, each joined only to its own floor's points): the pads don't warp a
+  deathmatch character yet ([subject-relays.md](../triggers/subject-relays.md)); teleporter pads in
+  deathmatch are #858. mp2's ramp down from its plateau has walk points of
+  Reloaded's own (`OWN_POINTS`), placed by hand from the floor grid: another arena whose data leaves
+  out a way on foot would need its own. BF_TEST_ROUTE's character has no drop stop, so a look-ahead
+  skip can take it off a walkway's edge (mp1's walk to start_point3): the hook's limit, not the
+  graph's. A character the AI steers has no ledge grace in play.rs, so a bot could be held at a seam
+  of the collision on a link the walk test passed (#854's). A character's middle drops into a crack
+  at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there (the route test's walk up
+  from start_point5): the movement's, not the graph's. A bot that plans its pursuit's route again
+  every frame (#852's bots, on main too) never gets past a corner point, whose rule takes two
+  steps: mp2's Molotov Mutant in a seven-bot match stands at h_fa005356 (the bots' brain, #854's).
+  Routes go over the pads: every arena direction point stands in its pad's plate (two of mp6's
+  within 0.12 m of it), the patch adds 21 links to or from them and mp2's ramp chain hangs off one
+  (h_19b2adb7), harmless while the pads don't warp a deathmatch character, a warp mid-route once
+  they do (#858).
+  bf_level's `BF_ROUTE` reads the graph unpatched.

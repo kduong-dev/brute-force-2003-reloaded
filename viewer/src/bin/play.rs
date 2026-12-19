@@ -8025,11 +8025,14 @@ fn face_move(m: Vec3, n: Vec3) -> Vec3 {
 
 /// The ledge grace (FUN_0012b950): before a fall starts the game probes a capsule of 0.8 x the
 /// character's radius (1.4 m tall, at the feet, FUN_00153780 at 0x12ba02), and any walkable
-/// triangle in it (normal y above cos 65, not slide-flagged) keeps them standing. Here: a floor
-/// within this share of BODY_RADIUS round their middle, no more than GRACE_DROP under the feet (`Arena::floor_around`).
+/// triangle in it (normal y above cos 65, 0x12ba23) keeps them standing, slide-flagged or not: the
+/// flag (header bit 29, 0x12ba58) only decides whether a slide ends there (one without it ends the
+/// slide of a character whose +0x261 bit 6 is set, FUN_0012bf40). Here: a floor within this share
+/// of BODY_RADIUS round their middle, no more than GRACE_DROP under the feet (`Arena::floor_around`).
 const LEDGE_GRACE: f32 = 0.8;
 /// How far under the feet (m) a floor round their middle may lie and still hold them in the
-/// ledge grace: the game's ground contact is one under feet + 0.1 m (FUN_00153410,
+/// ledge grace: Reloaded's own bound, of the same 0.1 m as the game's ground contact, which is an
+/// upper bound, not this one: the contact counts when it lies under feet + 0.1 m (FUN_00153410,
 /// 0x153530-0x153540). A grace that took floors a whole step down let a character walk down a
 /// bumpy face from patch to patch, further the more often it was tested (#264: e40's s3 route).
 const GRACE_DROP: f32 = 0.1;

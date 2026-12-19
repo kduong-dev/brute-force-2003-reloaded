@@ -10,9 +10,11 @@
     down to the bed at ~10.5 m, under lava at 14.40 m. Now, as the game does it:
     * **The ledge grace.** A floor within 0.8 x the body's radius of its middle and no more than
       0.1 m under the feet still holds it (FUN_0012b950's overlap probe, a capsule of 0.8 x radius,
-      FUN_00153780; the 0.1 m is the ground contact's window, FUN_00153410; the demo tests eight
-      points round the middle and takes the lowest floor among them, as the game's ground contact
-      is the lowest-lying, `Arena::floor_around`). That keeps a sliver of steep ground beside a
+      FUN_00153780, which any walkable triangle stops, slide-flagged or not; the 0.1 m is
+      Reloaded's own bound, the size of the ground contact's, which is an upper one: a contact
+      counts under feet + 0.1 m, FUN_00153410; Reloaded tests eight points round the middle and
+      takes the lowest floor among them, as the game's ground contact is the lowest-lying,
+      `Arena::floor_around`). That keeps a sliver of steep ground beside a
       floor from starting a fall and a landing every frame. (A grace that took floors a whole step
       down let a character walk down a bumpy face from patch to patch, the further the more often
       it was tested.)
