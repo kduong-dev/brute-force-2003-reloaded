@@ -16,10 +16,10 @@ What you need
 -------------
 
 * Windows 10 or 11, 64-bit.
-* A graphics card with DirectX 12 or Vulkan, and at least 1 GB of video
-  memory. The biggest levels use about 630 MB at their peak (measured on an
-  RTX 3080); a graphics card with 512 MB runs out of memory and Reloaded
-  then says so and closes (#845).
+* A graphics card with DirectX 12 or Vulkan and 2 GB of video memory
+  recommended. The largest levels measured use about 950 MB at their peak,
+  so a graphics card with 1 GB has almost no headroom; a graphics card with
+  512 MB runs out of memory, and Reloaded then says so and closes.
 * An image of your Brute Force disc (an .iso: an "xiso", or a full image of
   the disc) made from the European (PAL) disc. That is the disc Reloaded is
   made and tested with, and the only one this release supports. A Japan/Asia
