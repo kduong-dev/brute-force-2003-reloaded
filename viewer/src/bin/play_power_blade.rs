@@ -569,7 +569,9 @@ fn land(player: &mut Player, squad: &mut Squad, k: usize, j: usize, cast: (Vec3,
         (skills::roll_factor(a), powerups::roll_factor(a), roll)
     };
     let v = unit(player, squad, j);
-    let own = team == v.team;
+    // (its own squad: the same side, or in a deathmatch of slots none but itself, each player a
+    // squad alone, #852)
+    let own = damage::same_squad(who, team, v.who(), v.team);
     let unaware = !v.sensor.identified(who) && damage::hostile(team, v.team);
     let (factor, dot) = melee_factor(v.yaw, v.position, from, own, unaware);
     let mut hit = damage::Hit::new(roll, "roll", def.damage_type).skill(skill).power(power).by(who, team, v)

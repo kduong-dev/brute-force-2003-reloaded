@@ -1,12 +1,13 @@
-//! Match rules and the match's clock (#420): the time limit, the score limit and the bot squads
-//! the front end's rules page sets and the character its join page picks (play_multiplayer_menu.rs
-//! `Setup`, `Teams`), carried into the map as `Rules` and run here (the bot squads are
-//! play_bots.rs'); and squad deathmatch's rounds (#800): their score, the banner, the intermission
-//! and the restart, from the squad deathmatch mode's code (todo/800 leads, spec).
+//! Match rules and the match's clock (#420): the time limit, the score limit and the bots the
+//! front end's rules page sets and the character and team its join page picks
+//! (play_multiplayer_menu.rs `Setup`, `Teams`), carried into the map as `Rules` and run here (the
+//! bots are play_bots.rs': a deathmatch's one character per slot since #852, `slot_bots`); and squad
+//! deathmatch's rounds (#800): their score, the banner, the intermission and the restart, from the
+//! squad deathmatch mode's code (todo/800 leads, spec).
 //!
 //! The rules page is the game's own since #785 (DEATHMATCH RULES h_f7b53d0d, SQUAD DEATHMATCH RULES
-//! h_ff959b89, with the game's values: FUN_000efe40, FUN_000eff50) but for Reloaded's BOT SQUADS
-//! row. What the match does with them:
+//! h_ff959b89, with the game's values: FUN_000efe40, FUN_000eff50) but for Reloaded's BOTS row
+//! (BOT SQUADS before #852). What the match does with them:
 //!  - **The clock** runs on the app's frame time while a multiplayer map plays, through the pause
 //!    menu, the other menus and the round banners, and stands only while the LOADING cover is up:
 //!    the squad deathmatch mode's time limit is wall-clock time from its first update, intermissions
@@ -15,9 +16,11 @@
 //!    `BF_CAPTURE` it counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at
 //!    captured frame 91, and the clock stops while any holder has the frame, the cover too), so the
 //!    frames of a capture are the same from run to run (#240).
-//!  - **Deathmatch's score** is the kills: a character of another team (`Player::team`: 0 the
-//!    squad's) that was alive at the last frame and isn't now counts for the player's side whoever
-//!    fired it, a stand-in (#420 traced none of the game's own score). `BF_MATCH_KILLS` (the test
+//!  - **Deathmatch's score** is the kills: a character not of the player's side
+//!    (`damage::same_side`: another team, `Player::team`, or in a deathmatch any other player on No
+//!    Allegiance, whose side 7 is hostile to itself, #852) that was alive at the last frame and isn't
+//!    now counts for the player's side whoever fired it, a stand-in (#420 traced none of the game's
+//!    own score; the kill credit is #853's), the player's own death never. `BF_MATCH_KILLS` (the test
 //!    hook) credits kills at the start, so a score limit can be reached with no enemy to kill it.
 //!    At a limit the match ends at once (`end_match`).
 //!  - **Squad deathmatch's score is rounds won**, a count per team (the mode's +0xb0 / +0xb4): a
@@ -77,13 +80,130 @@ pub struct Rules {
     /// play.rs `load_match_squads` loads it, `seat_deathmatch_type` seats it), None for the squad
     /// slot's campaign type (a squad deathmatch's member, a mission, a map started with BF_MAP)
     pub character_type: Option<u32>,
-    /// the bot squads the match puts up (play_bots.rs), 0 for none
+    /// the bots the match puts up, 0 for none: in a deathmatch on an arena that many bots, one
+    /// character each, the slots after the player's (#852, play_bots.rs `slot_bots`: up to
+    /// `play_bots::BOTS_MOST`, each by `bot_list`); on any other multiplayer map that many bot
+    /// squads of four (play_bots.rs `spawn`)
     pub bots: usize,
+    /// a deathmatch's bots in slot order (bot k, the game's slot k + 1, starts on
+    /// `start_point<k>`): each one's character and team (`Bot`). `BF_BOTS`'s; the front end's and
+    /// `BF_MATCH`'s are each the default (`Bot::default`). Those past `bots` aren't played
+    pub bot_list: [Bot; play_bots::BOTS_MOST],
+    /// whether `bots` and `bot_list` are `BF_BOTS`'s (`from_env`): a deathmatch's list, which a map
+    /// that isn't a deathmatch on an arena takes as bot squads, saying so (play.rs `begin_play`,
+    /// #852's review)
+    pub listed: bool,
+    /// the team the player joined in a deathmatch: a place in game-options' `<team-color>` list
+    /// (`TEAM_COLORS`; the join page's Select Team, `Teams::color`), which its side is
+    /// (`damage::deathmatch_side`, #852). None for none: a start with neither the front end's
+    /// rules nor `BF_TEAM` nor bots, where the player stays on the squad's team 0 as before #852
+    pub color: Option<usize>,
     /// the two teams' squads: each a place in the front end's squad list (play_menu.rs
     /// `Menu::squads`: the game's five, then Reloaded's thirteen; play_bots.rs `team_squad`), the
     /// player's team then the other's; None for no squad (a deathmatch: its join page picks the
     /// single character)
     pub squads: [Option<usize>; 2],
+}
+
+/// The deathmatch teams' names in game-options' `<team-color>` order, the join page's Select Team
+/// (FUN_000efab0 gives the spinner's words 0 to 3, anything else 4), for `BF_BOTS`, `BF_TEAM` and
+/// the log: a place in it is what `Rules::color` and `Bot::color` hold.
+pub const TEAM_COLORS: [&str; 5] = ["Blue", "Red", "Green", "Yellow", "No Allegiance"];
+
+/// No Allegiance's place in `TEAM_COLORS` (play_multiplayer_menu.rs `NO_ALLEGIANCE`): each player on
+/// it is a team of its own (FUN_000f23a0), its side 7, hostile to everyone (`damage::deathmatch_side`).
+pub const NO_ALLEGIANCE: usize = 4;
+
+/// The character a deathmatch bot plays (`Bot::pick`, #852), as play_bots.rs `slot_bots` finds it
+/// among those a bot may play (`bot_characters`, the join page's Select Character: game-options'
+/// twenty dm characters, Tex first, then Reloaded's own fourteen, the product owner's decision of
+/// 2026-12-19).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pick {
+    /// one drawn at random from the list's characters that no one else plays (the product owner's
+    /// decision of 2026-12-19: all 34; play_bots.rs `pick_bots`, its seed `draw_seed`), Reloaded's
+    /// own default until the bot page (#809)
+    #[default]
+    Draw,
+    /// the list's character at this place (0 Tex .. 19 Hunter Lord in game-options' order, then
+    /// Reloaded's own at Select Character's values, 20 Edward Kingman .. 33 Seer Slave)
+    Place(usize),
+    /// by a word: `name` is the hash of the word lowercased with its letters and digits alone
+    /// ("shrikeheavy" for "Shrike Heavy"), matched against the characters' names; `key` the hash of
+    /// the word lowercased as it was given, matched against their types' keys ("mp_tex")
+    Named { name: u32, key: u32 },
+}
+
+/// A deathmatch bot as the match asks for it (`Rules::bot_list`, #852): its character and the team
+/// it joins, a place in `TEAM_COLORS`. `Default`: a character drawn at random on No Allegiance,
+/// Reloaded's own defaults (a guess, the product owner's call, until the bot page, #809).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bot {
+    pub pick: Pick,
+    pub color: usize,
+}
+
+impl Default for Bot {
+    fn default() -> Self {
+        Bot { pick: Pick::Draw, color: NO_ALLEGIANCE }
+    }
+}
+
+/// A letters-and-digits form of `word` for matching names: lowercased, everything else dropped
+/// ("No Allegiance" and "no_allegiance" both "noallegiance").
+pub fn letters(word: &str) -> String {
+    word.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// A deathmatch team as `BF_BOTS` and `BF_TEAM` name it: a place in `TEAM_COLORS` (0 to 4), or its
+/// name in any case ("blue", "Red", "no allegiance"; "none" for No Allegiance). None for anything
+/// else.
+pub fn parse_color(word: &str) -> Option<usize> {
+    let w = letters(word);
+    if let Ok(n) = w.parse::<usize>() {
+        return (n < TEAM_COLORS.len()).then_some(n);
+    }
+    if w == "none" {
+        return Some(NO_ALLEGIANCE);
+    }
+    TEAM_COLORS.iter().position(|c| letters(c) == w)
+}
+
+/// `BF_BOTS="<character>:<team>;..."`, the test hook (#852): a deathmatch's bots, one entry each in
+/// slot order, at most `play_bots::BOTS_MOST` (those past it are left out, with a line). The
+/// character is a place in the list a bot plays from (play_bots.rs `bot_characters`: 0 Tex .. 19
+/// Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer Slave), a name ("Shrike Heavy",
+/// "shrike_heavy", "Edward Kingman"), a type key ("mp_tex", "mp_lesser_priest"), or empty or `-`
+/// for one drawn at random (`Pick::Draw`); the team is a place in `TEAM_COLORS` or its name
+/// (`parse_color`), No Allegiance where it is left out or can't be read.
+/// `"tex:blue;flint:blue;-:none"` is Tex and Flint on Blue and a character drawn at random on No
+/// Allegiance.
+pub fn parse_bots(spec: &str) -> Vec<Bot> {
+    let mut list = vec![];
+    for entry in spec.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+        if list.len() == play_bots::BOTS_MOST {
+            eprintln!("BF_BOTS: at most {} bots: {entry} and the rest left out", play_bots::BOTS_MOST);
+            break;
+        }
+        let (character, team) = entry.split_once(':').unwrap_or((entry, ""));
+        let character = character.trim();
+        let pick = if character.is_empty() || character == "-" {
+            Pick::Draw
+        } else if let Ok(n) = character.parse::<usize>() {
+            Pick::Place(n)
+        } else {
+            Pick::Named { name: bf_viewer::bf::hash::h(&letters(character)), key: bf_viewer::bf::hash::h(&character.to_lowercase()) }
+        };
+        let color = match team.trim() {
+            "" => NO_ALLEGIANCE,
+            t => parse_color(t).unwrap_or_else(|| {
+                eprintln!("BF_BOTS: {t} isn't a team (blue, red, green, yellow, none or 0 to 4): No Allegiance");
+                NO_ALLEGIANCE
+            }),
+        };
+        list.push(Bot { pick, color });
+    }
+    list
 }
 
 impl Rules {
@@ -112,7 +232,9 @@ impl Rules {
     /// `BF_MATCH="<minutes>,<score>"`, the test hook: a time limit in minutes (a fraction for a
     /// short match) and a score limit (kills, or rounds in squad deathmatch), `-` or empty for none
     /// (`"0.05,-"` is three seconds and no score limit). The front end doesn't set it;
-    /// `start_loading` inserts the screen's rules.
+    /// `start_loading` inserts the screen's rules. A third value is the bots (`Rules::bots`: in a
+    /// deathmatch on an arena that many bots, each the default, `Bot::default`; elsewhere that
+    /// many bot squads).
     pub fn parse(spec: &str) -> Rules {
         let mut parts = spec.split(',');
         let minutes = parts.next().unwrap_or_default().trim().parse::<f32>().ok().filter(|m| *m > 0.0);
@@ -122,13 +244,32 @@ impl Rules {
         // Feral Hunting Pack's squad against the Shrike Raiders', "1,5,0,0,1" Brute Force's against
         // the Feral Hunting Pack's)
         let squads = [parts.next().and_then(|v| v.trim().parse().ok()), parts.next().and_then(|v| v.trim().parse().ok())];
-        Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, character: None, character_type: None, bots, squads }
+        Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, bots, squads, ..Rules::default() }
     }
 
     /// The rules a start takes: `BF_MATCH`'s where it is set (a map started with `BF_MAP`), else
-    /// none (`Default`).
+    /// none (`Default`); with `BF_BOTS` (`parse_bots`) its bots, as many as it lists; and the
+    /// player's deathmatch team, `BF_TEAM=<team>` (`parse_color`: blue, red, green, yellow, none or
+    /// 0 to 4), else Blue where there are bots (the join page's first, as `Teams` starts), else none.
     pub fn from_env() -> Rules {
-        std::env::var("BF_MATCH").ok().map_or_else(Rules::default, |s| Rules::parse(&s))
+        let mut rules = std::env::var("BF_MATCH").ok().map_or_else(Rules::default, |s| Rules::parse(&s));
+        if let Ok(spec) = std::env::var("BF_BOTS") {
+            let list = parse_bots(&spec);
+            rules.bots = list.len();
+            rules.listed = true;
+            for (slot, bot) in rules.bot_list.iter_mut().zip(list) {
+                *slot = bot;
+            }
+        }
+        let team = std::env::var("BF_TEAM").ok().and_then(|t| {
+            let c = parse_color(&t);
+            if c.is_none() {
+                eprintln!("BF_TEAM: {t} isn't a team (blue, red, green, yellow, none or 0 to 4)");
+            }
+            c
+        });
+        rules.color = team.or((rules.bots > 0).then_some(0));
+        rules
     }
 }
 
@@ -179,7 +320,7 @@ pub struct Match {
     /// the player's side's kills (deathmatch's score)
     pub kills: u32,
     /// each character living at the last frame and its team, so a death is seen once
-    alive: HashMap<Who, i64>,
+    alive: HashMap<Who, u8>,
     /// the round being played (squad deathmatch: 1 at the start, one more at each restart)
     pub round: u32,
     /// squad deathmatch's score: the rounds each team has won, team 0 the player's side, team 1 the
@@ -206,20 +347,21 @@ impl Match {
     }
 
     /// This frame's deaths: the characters `player` and `squad` have that were alive at the last
-    /// frame and aren't now, those of another team (`player.team`) counted. `alive` is brought up
-    /// to date, so a character seen dead never counts again and one not seen yet counts for
-    /// nothing.
+    /// frame and aren't now, those not of the player's side counted (`damage::same_side`: another
+    /// team, or in a deathmatch No Allegiance's 7, whose players are each a side of their own, #852),
+    /// the player's own death never. `alive` is brought up to date, so a character seen dead never
+    /// counts again and one not seen yet counts for nothing.
     fn deaths(&mut self, player: &Player, squad: Option<&Squad>) -> u32 {
-        let mine = player.team as i64;
-        let mut living: HashMap<Who, i64> = HashMap::new();
+        let (me, mine) = (player.who(), player.team);
+        let mut living: HashMap<Who, u8> = HashMap::new();
         for u in std::iter::once(player).chain(squad.into_iter().flat_map(|s| s.0.iter())) {
             // (one not in the world yet is no death when it goes: it was never seen alive)
             if u.dead || u.absent {
                 continue;
             }
-            living.insert(u.who(), u.team as i64);
+            living.insert(u.who(), u.team);
         }
-        let kills = self.alive.iter().filter(|(who, &team)| team != mine && !living.contains_key(who)).count() as u32;
+        let kills = self.alive.iter().filter(|(who, &team)| **who != me && !damage::same_side(team, mine) && !living.contains_key(who)).count() as u32;
         self.alive = living;
         kills
     }
@@ -620,6 +762,33 @@ mod tests {
         assert_eq!(m.deaths(&dead_me, Some(&Squad::default())), 0);
     }
 
+    /// #852: in a deathmatch on No Allegiance (side 7, hostile to itself) another No Allegiance
+    /// player's death is a kill, the player's own still isn't; on a colour, a bot of the same colour
+    /// is of the player's side, its death no kill.
+    #[test]
+    fn a_no_allegiance_players_death_is_a_kill() {
+        let bot = |id: u32, team: u8| {
+            let mut b = member(4, team);
+            b.npc = Some(testtools::Npc { id, fight: true, face: 0.0, follow: false });
+            b
+        };
+        let mut me = member(3, 7);
+        let mut m = Match::default();
+        let mut squad = Squad(vec![bot(1, 7), bot(2, 3)]);
+        assert_eq!(m.deaths(&me, Some(&squad)), 0);
+        squad.0[0].dead = true;
+        assert_eq!(m.deaths(&me, Some(&squad)), 1, "No Allegiance against No Allegiance");
+        me.dead = true;
+        assert_eq!(m.deaths(&me, Some(&squad)), 0, "the player's own death on side 7 isn't a kill");
+        let mut m = Match::default();
+        let blue = member(3, 3);
+        let mut squad = Squad(vec![bot(1, 3), bot(2, 4)]);
+        assert_eq!(m.deaths(&blue, Some(&squad)), 0);
+        squad.0[0].dead = true;
+        squad.0[1].dead = true;
+        assert_eq!(m.deaths(&blue, Some(&squad)), 1, "the Blue bot is a friend, the Red one a foe");
+    }
+
     /// A squad deathmatch's round is over when one team has nobody left, and the other wins it: the
     /// player's side is its character and the squad's slots, the other side its team's characters;
     /// both at once is a tie (0x883df: both credited), where Reloaded had the player's side lose.
@@ -719,6 +888,30 @@ mod tests {
         assert!(!Rules::parse(",").any(), "neither: an open match");
         assert_eq!(Rules::parse("2,0").score_limit, None, "a 0 is no limit");
         assert_eq!(Rules::parse("x,y"), Rules::default(), "nothing it can read: none");
+        assert_eq!(Rules::parse("0.5,10,2").bot_list, [Bot::default(); play_bots::BOTS_MOST], "each bot the default");
+        assert_eq!(Rules::parse("0.5,10,2").color, None, "no team: BF_TEAM's, or Blue with bots, is `from_env`'s");
+    }
+
+    /// #852: BF_BOTS names each bot's character (drawn, a place, a name or a type key) and team
+    /// (a colour, a place or none), No Allegiance where it says none or can't be read, seven at most;
+    /// the teams read as the join page's places, in any case.
+    #[test]
+    fn bf_bots_lists_each_bots_character_and_team() {
+        use bf_viewer::bf::hash::h;
+        let list = parse_bots("tex:blue; 17:Red ;-:none;Shrike Heavy;mp_flint:3;:green;x:purple");
+        assert_eq!(list.len(), 7);
+        assert_eq!(list[0], Bot { pick: Pick::Named { name: h("tex"), key: h("tex") }, color: 0 });
+        assert_eq!(list[1], Bot { pick: Pick::Place(17), color: 1 });
+        assert_eq!(list[2], Bot { pick: Pick::Draw, color: NO_ALLEGIANCE });
+        assert_eq!(list[3], Bot { pick: Pick::Named { name: h("shrikeheavy"), key: h("shrike heavy") }, color: NO_ALLEGIANCE }, "no team: No Allegiance");
+        assert_eq!(list[4], Bot { pick: Pick::Named { name: h("mpflint"), key: h("mp_flint") }, color: 3 });
+        assert_eq!(list[5], Bot { pick: Pick::Draw, color: 2 });
+        assert_eq!(list[6].color, NO_ALLEGIANCE, "a team it can't read: No Allegiance");
+        assert_eq!(parse_bots("1;2;3;4;5;6;7;8;9").len(), play_bots::BOTS_MOST, "seven at most");
+        assert!(parse_bots("").is_empty() && parse_bots(" ; ").is_empty());
+        assert_eq!([parse_color("Blue"), parse_color("YELLOW"), parse_color("No Allegiance"), parse_color("no_allegiance"), parse_color("none")],
+                   [Some(0), Some(3), Some(4), Some(4), Some(4)]);
+        assert_eq!([parse_color("4"), parse_color("5"), parse_color("pink")], [Some(4), None, None]);
     }
 
     /// A score limit ends the match at its count, a time limit at its seconds, and neither where

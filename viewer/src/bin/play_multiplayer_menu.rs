@@ -51,7 +51,7 @@
 //! network" for "over System Link". The first button runs the local match (the game's sequence
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
 //! join page); HOST SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's
-//! SESSION NAME, SELECT MISSION, the rules page without BOT SQUADS, SELECT SQUAD in squad deathmatch,
+//! SESSION NAME, SELECT MISSION, the rules page without BOTS, SELECT SQUAD in squad deathmatch,
 //! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the session list (#789,
 //! play_join_menu.rs: the game's h_fa89ed70 / h_1e0bfe6b, the list, WAITING FOR PEERS as a client,
 //! JOIN). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
@@ -71,10 +71,12 @@
 //!    selected colour with its echo), each with its value spinner beside it (the value centred, the
 //!    selected row's between the spinner's arrows) and its description under them, and the legends.
 //!    The values are the game's (FUN_000efe40, FUN_000eff50: below); Left / Right step them and hold
-//!    at the ends, as the game's do. DEATHMATCH RULES has Reloaded's own third row, **BOT SQUADS:**
-//!    (NONE, 1 to 3, 1 by default; the product owner's D4 and their call on #785), made from TIME
-//!    LIMIT's items 40 lower, handed to `Rules::bots`: the squads of bots play_bots.rs puts up
-//!    against the player, so one player with bots may start (the game needs two players).
+//!    at the ends, as the game's do. DEATHMATCH RULES has Reloaded's own third row, **BOTS:** (NONE,
+//!    1 to 7; the product owner's D4 and their call on #785, a bot squad of four a value before #852),
+//!    made from TIME LIMIT's items 40 lower, handed to `Rules::bots`: the bots play_bots.rs puts up
+//!    against the player, one character each in the slots after the player's (#852), so one player
+//!    with bots may start (the game needs two players). Picking a map sets it to the map's own count
+//!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess).
 //!  * SELECT SQUAD (#420) is the game's page, drawn from its record since #786 (h_e13a3df2,
 //!    `M_SELECT_SQUAD`) as the rules pages are from theirs: the panel, the typed title, Team 1 and Team 2
 //!    (the record's buttons, the body font at 14 points, the selected one in its style's selected colour
@@ -129,7 +131,7 @@
 //!    another waits, FUN_000fdfa0: play_mission.rs `Console`, so a second refusal's line follows at once,
 //!    take15 of todo/27-saving-progress/). One player ready starts the match,
 //!    with their quadrant's choices and their profile put in force (Reloaded's rule: a deathmatch with
-//!    bot squads, a squad deathmatch against the AI squad; a deathmatch with no bot squads needs two, as
+//!    bots, a squad deathmatch against the AI squad; a deathmatch with no bots needs two, as
 //!    the game's); two to four open Reloaded's box ("Play with 2 to 4 players on one PC isn't available
 //!    yet.", `MembersBox`, A back to the page as it was), their roster kept in the `Menu` for #597 and
 //!    #607.
@@ -514,7 +516,7 @@ const I_RULE_LINE: u32 = 0xFDFB_E3CD;
 /// SCORE LIMIT's button (h_1545bf52, at (70, 160) on both pages).
 const I_SCORE_BUTTON: u32 = 0x1545_BF52;
 /// TIME LIMIT's button, spinner and description (h_0b0417b5 at (70, 200), h_f62780e7 at (320, 200),
-/// h_f4057fd3 at (74, 288)): Reloaded's BOT SQUADS row is made of copies of them (`with_bots`).
+/// h_f4057fd3 at (74, 288)): Reloaded's BOTS row is made of copies of them (`with_bots`).
 const I_TIME_BUTTON: u32 = 0x0B04_17B5;
 const I_TIME_SPINNER: u32 = 0xF627_80E7;
 const I_TIME_ABOUT: u32 = 0xF405_7FD3;
@@ -523,20 +525,21 @@ const I_TIME_ABOUT: u32 = 0xF405_7FD3;
 const ROW_PITCH: f32 = 40.0;
 /// The game's NO LIMIT (h_0e5c5893): SCORE LIMIT's first value (FUN_000efe40).
 const S_NO_LIMIT: u32 = 0x0E5C_5893;
-/// Reloaded's BOT SQUADS row (the product owner's D4; #420 first had one): its label, in the style
-/// of the game's "SCORE LIMIT:" and "TIME LIMIT:".
-const OWN_BOTS: &str = "BOT SQUADS:";
-/// BOT SQUADS' description, Reloaded's own, in the description box the other rows' share (two
-/// spaces between sentences, as the game's descriptions have them).
-const OWN_BOTS_ABOUT: &str = "Add squads of bots to the match.  Each squad of four fights you and every other squad.";
-/// BOT SQUADS' first value: no bots.
+/// Reloaded's BOTS row (the product owner's D4; #420 first had one, BOT SQUADS: until #852 made
+/// each bot one character): its label, in the style of the game's "SCORE LIMIT:" and "TIME LIMIT:".
+const OWN_BOTS: &str = "BOTS:";
+/// BOTS' description, Reloaded's own, in the description box the other rows' share (two spaces
+/// between sentences, as the game's descriptions have them): each bot plays a deathmatch character
+/// with No Allegiance (play_bots.rs `slot_bots`, #852).
+const OWN_BOTS_ABOUT: &str = "Add bots to the match.  Each one plays a character of its own and fights you and every other bot.";
+/// BOTS' first value: no bots.
 const OWN_NONE: &str = "NONE";
-/// The ids of Reloaded's own words on the BOT SQUADS row (hashes of the words: the string table
+/// The ids of Reloaded's own words on the BOTS row (hashes of the words: the string table
 /// hasn't them), which `setup_word` gives back as the words.
 const S_OWN_BOTS: u32 = h(OWN_BOTS);
 const S_OWN_BOTS_ABOUT: u32 = h(OWN_BOTS_ABOUT);
-/// The names of BOT SQUADS' button, spinner and description items (Reloaded's own, hashes of these
-/// names).
+/// The names of BOTS' button, spinner and description items (Reloaded's own, hashes of these
+/// names, kept from when the row was BOT SQUADS).
 const I_BOTS_BUTTON: u32 = h("reloaded bot squads button");
 const I_BOTS_SPINNER: u32 = h("reloaded bot squads spinner");
 const I_BOTS_ABOUT: u32 = h("reloaded bot squads description");
@@ -546,10 +549,12 @@ const TIMES: [u32; 12] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
 /// SCORE LIMIT's highest value (FUN_000efe40): 50 in deathmatch, 15 when the session's mode is
 /// squad deathmatch (h_efb18d28).
 const SCORE_MOST: [u32; 2] = [50, 15];
-/// The most bot squads BOT SQUADS offers: as many as play_bots.rs can put up (one a bot team).
-const BOTS_MOST: usize = crate::play_bots::SQUADS_MAX;
-/// BOT SQUADS' value as the front end starts: one squad, so a deathmatch started from the front end
-/// has someone to fight unless the row is set to NONE (the product owner's call on #785).
+/// The most bots BOTS offers: as many as a deathmatch puts up (play_bots.rs `BOTS_MOST`: the player
+/// manager's eight slots less the player's).
+const BOTS_MOST: usize = crate::play_bots::BOTS_MOST;
+/// BOTS' value as the front end starts: one bot, so a deathmatch started from the front end has
+/// someone to fight unless the row is set to NONE (the product owner's call on #785). Picking a map
+/// sets it to the map's own count (play_menu.rs `missions_input`, play_bots.rs `map_bots`).
 const BOTS_DEFAULT: usize = 1;
 
 /// SCORE LIMIT's values in `mode` (FUN_000efe40): NO LIMIT (0), then 5 to SCORE_MOST in fives.
@@ -562,17 +567,17 @@ fn scores(mode: usize) -> Vec<u32> {
 /// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, which the spinners' change
 /// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value).
 /// `Default` is the game's for the limits: the session starts them at 0 (FUN_00079e70), which shows
-/// NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOT SQUADS starts at
-/// BOTS_DEFAULT, one squad.
+/// NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOTS starts at
+/// BOTS_DEFAULT, one bot (then the map's own count, `map_bots`, once a map is picked).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Setup {
-    /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOT SQUADS (deathmatch's)
+    /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOTS (deathmatch's)
     pub row: usize,
     /// SCORE LIMIT's value: 0 NO LIMIT, else kills (points in squad deathmatch)
     pub score: u32,
     /// TIME LIMIT's minutes (0: none set, shown and played as the first value, 5:00)
     pub time: u32,
-    /// BOT SQUADS: how many (0 NONE)
+    /// BOTS: how many (0 NONE)
     pub bots: usize,
     /// when the row was selected (the menu's clock, play_menu.rs `menu_clock`): its label's echo
     /// runs from then, or from when the page opened, whichever is later; a value's change doesn't
@@ -589,7 +594,7 @@ impl Default for Setup {
 }
 
 impl Setup {
-    /// The rows of `mode`'s rules page: SCORE LIMIT and TIME LIMIT, and in deathmatch BOT SQUADS.
+    /// The rows of `mode`'s rules page: SCORE LIMIT and TIME LIMIT, and in deathmatch BOTS.
     pub fn rows(mode: usize) -> usize {
         if mode == 0 { 3 } else { 2 }
     }
@@ -606,7 +611,7 @@ impl Setup {
     }
 
     /// Row `row`'s value as its spinner says it: the game's NO LIMIT or a number; a time as m:00
-    /// (the game's "%d:00"); BOT SQUADS' NONE or a number.
+    /// (the game's "%d:00"); BOTS' NONE or a number.
     pub fn value(&self, mode: usize, row: usize, strings: &HashMap<u32, String>) -> String {
         match row {
             0 => match scores(mode)[self.score_at(mode)] {
@@ -621,10 +626,10 @@ impl Setup {
         }
     }
 
-    /// The limits and bot squads a map started from `mode`'s page plays by (play_match.rs,
+    /// The limits and bots a map started from `mode`'s page plays by (play_match.rs,
     /// play_bots.rs), what the spinners show; the squads and the member are the squad pages'
-    /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bot squads: its other team is the AI
-    /// squad. `bots` is whether the page offered BOT SQUADS (`shown_rows`): off on a host's page
+    /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bots: its other team is the AI
+    /// squad. `bots` is whether the page offered BOTS (`shown_rows`): off on a host's page
     /// (#788: D4 adds the row to a local match only), whose match has none whatever the row was left
     /// at by a local one.
     pub fn rules(&self, mode: usize, bots: bool) -> crate::match_rules::Rules {
@@ -674,7 +679,7 @@ impl Setup {
     }
 }
 
-/// A word of the rules pages: Reloaded's own on BOT SQUADS' row (its ids are hashes of the words),
+/// A word of the rules pages: Reloaded's own on BOTS' row (its ids are hashes of the words),
 /// the string table's for the rest.
 fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
     match id {
@@ -684,7 +689,7 @@ fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
     }
 }
 
-/// DEATHMATCH RULES with Reloaded's BOT SQUADS row under TIME LIMIT (D4): copies of TIME LIMIT's
+/// DEATHMATCH RULES with Reloaded's BOTS row under TIME LIMIT (D4): copies of TIME LIMIT's
 /// button and spinner a row lower (the record's pitch, SCORE LIMIT's button to TIME LIMIT's), and of
 /// its description in its place, each named and worded as Reloaded's own (`setup_word`); every
 /// other part (size, style, animations) is TIME LIMIT's. Each copy follows its original, so the
@@ -735,8 +740,8 @@ fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
         .collect()
 }
 
-/// The rows of `mode`'s rules page as it is shown: `Setup::rows`', but for a deathmatch's BOT SQUADS
-/// when `bots` is off (a host's page, #788: the product owner's D4 adds bot squads to a local match
+/// The rows of `mode`'s rules page as it is shown: `Setup::rows`', but for a deathmatch's BOTS
+/// when `bots` is off (a host's page, #788: the product owner's D4 adds bots to a local match
 /// only, and the game's own DEATHMATCH RULES has SCORE LIMIT and TIME LIMIT).
 fn shown_rows(mode: usize, bots: bool) -> usize {
     if bots { Setup::rows(mode) } else { Setup::rows(mode).min(2) }
@@ -795,7 +800,7 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// team on its kept squad if that is open, else the list's first: `Teams::open_squads`, by `locked`)
 /// or the join page in deathmatch (a host's deathmatch WAITING FOR PEERS, #788; the error sound if the
 /// mode has no map) and B back to SELECT MISSION, with no sound of its own. A host's DEATHMATCH
-/// RULES has no BOT SQUADS row (`shown_rows`).
+/// RULES has no BOTS row (`shown_rows`).
 pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32,
                    locked: &dyn Fn(u32) -> bool) {
     let mode = mode_of(menu.kind);
@@ -1806,7 +1811,7 @@ fn open_character(t: &Teams, q: usize, data: &JoinData, squad: bool) -> Option<u
 /// start.") on two teams or more ("All players may not be on the same team!": FUN_000f23a0 counts the
 /// ready players' teams, each No Allegiance player one of their own); a squad deathmatch needs both
 /// teams ("One of the squads is empty."). Reloaded's own rule (the product owner's D4): one player ready
-/// starts a deathmatch with bot squads (`bots`, the rules page's BOT SQUADS) and a squad deathmatch,
+/// starts a deathmatch with bots (`bots`, the rules page's BOTS) and a squad deathmatch,
 /// against the other team's AI squad, as #786's did. Ok with the players ready, or the refusal's line.
 fn start_check(t: &Teams, squad: bool, bots: usize) -> Result<usize, u32> {
     let joined = t.seats.iter().filter(|s| s.awake()).count();
@@ -2396,7 +2401,7 @@ mod tests {
     /// The rules page's values are the game's (#785): SCORE LIMIT NO LIMIT then 5 to 50 in fives
     /// in deathmatch, to 15 in squad deathmatch (FUN_000efe40); TIME LIMIT 5:00 to 60:00 with no NO
     /// LIMIT (FUN_000eff50); and the session's zeros show NO LIMIT and 5:00 and play so, with one bot
-    /// squad (BOTS_DEFAULT, the product owner's call) unless BOT SQUADS is set to NONE.
+    /// (BOTS_DEFAULT, the product owner's call) unless BOTS is set to NONE.
     #[test]
     fn setup_choices_are_the_game_values() {
         assert_eq!(scores(0), [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]);
@@ -2417,12 +2422,12 @@ mod tests {
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 2));
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("50".to_string(), "60:00".to_string(), "2".to_string()));
-        // (a host's page has no BOT SQUADS row, #788: its match has none, whatever a local match left
+        // (a host's page has no BOTS row, #788: its match has none, whatever a local match left
         // the row at; the limits are the same)
         let r = s.rules(0, false);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 0));
         // (squad deathmatch: 50 isn't one of its values, so its spinner shows its first and that
-        // plays; it has no bot squads: its other team is the AI squad)
+        // plays; it has no bots: its other team is the AI squad)
         let r = s.rules(1, true);
         assert_eq!((s.value(1, 0, &strings), r.score_limit, r.bots), ("NO LIMIT".to_string(), None, 0));
         s.score = 15;
@@ -2430,8 +2435,9 @@ mod tests {
     }
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
-    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOT
-    /// SQUADS is deathmatch's third row, from NONE to SQUADS_MAX, starting at one.
+    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOTS is
+    /// deathmatch's third row, from NONE to BOTS_MOST (seven bots, #852), starting at BOTS_DEFAULT
+    /// (one, until a map is picked).
     #[test]
     fn the_rules_spinners_step_and_hold_at_their_ends() {
         let mut s = Setup::default();
@@ -2453,8 +2459,8 @@ mod tests {
             assert!(s.step(0, 1));
         }
         assert_eq!(s.bots, BOTS_MOST);
-        assert!(!s.step(0, 1), "BOT SQUADS holds at its most");
-        // (squad deathmatch has two rows: a row past them is TIME LIMIT's, BOT SQUADS left alone)
+        assert!(!s.step(0, 1), "BOTS holds at its most");
+        // (squad deathmatch has two rows: a row past them is TIME LIMIT's, BOTS left alone)
         let mut s = Setup { row: 2, score: 15, ..default() };
         assert!(s.step(1, 1));
         assert_eq!((s.time, s.bots), (10, BOTS_DEFAULT));
@@ -2510,14 +2516,14 @@ mod tests {
                    "Play up to 4 players on one PC, or up to 8 players over a network.");
     }
 
-    /// A host's DEATHMATCH RULES (#788) has the game's two rows, without Reloaded's BOT SQUADS; a local
+    /// A host's DEATHMATCH RULES (#788) has the game's two rows, without Reloaded's BOTS; a local
     /// one has the three; SQUAD DEATHMATCH RULES has two either way.
     #[test]
     fn a_hosts_deathmatch_rules_have_no_bot_squads() {
         assert_eq!((shown_rows(0, true), shown_rows(0, false), shown_rows(1, true), shown_rows(1, false)), (3, 2, 2, 2));
     }
 
-    /// DEATHMATCH RULES gains Reloaded's BOT SQUADS row (D4): TIME LIMIT's button and spinner a row
+    /// DEATHMATCH RULES gains Reloaded's BOTS row (D4): TIME LIMIT's button and spinner a row
     /// lower, its description in its place, after their originals, so the button is the third and
     /// its spinner the third row's; squad deathmatch's page is the record as it is.
     #[test]
@@ -2547,7 +2553,7 @@ mod tests {
         assert_eq!(spinner, Some(Vec2::new(320.0, 240.0)));
         let about = menu.items.iter().find(|i| i.name == I_BOTS_ABOUT);
         assert!(matches!(about.map(|i| (&i.kind, i.at)), Some((ItemKind::Text(id), at)) if *id == S_OWN_BOTS_ABOUT && at == Vec2::new(74.0, 288.0)));
-        assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS), "BOT SQUADS:");
+        assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS), "BOTS:");
     }
 
     /// The two squads pages' choices (#420): each team's squad from the menu's list, the team the
@@ -2820,7 +2826,7 @@ mod tests {
 
     /// A deathmatch player's way through the quadrant: Right on Select Profile to INVERTED, A (that row
     /// held), Left on Select Team round to No Allegiance, A, Right on Select Character from Tex to Flint,
-    /// A, A on the ready line begins (one player, with bot squads); then B back page by page, the profile
+    /// A, A on the ready line begins (one player, with bots); then B back page by page, the profile
     /// still held, to sleep, and B again out of the page; A there wakes the quadrant again with the player's
     /// choices. A spinner of one entry takes Left / Right silently, the pages without one ignore them, and a
     /// character spinner with no entries refuses A with no line.
@@ -2857,7 +2863,7 @@ mod tests {
         assert_eq!(press(&mut t, a()), JoinPress::On);
         assert_eq!((t.seats[0].page, ready_now(&t)), (JoinPage::Ready, S_READY_ONE), "one controller in a match: is ready!");
         assert_eq!(press(&mut t, right()), JoinPress::Nothing, "the ready line has no spinner");
-        assert_eq!(press(&mut t, a()), JoinPress::Begin(1), "one player, with bot squads");
+        assert_eq!(press(&mut t, a()), JoinPress::Begin(1), "one player, with bots");
         assert_eq!(t.seats[0].page, JoinPage::Ready);
         for page in [JoinPage::Character, JoinPage::Team, JoinPage::Profile] {
             assert_eq!(press(&mut t, b()), JoinPress::Back);
@@ -3251,7 +3257,7 @@ mod tests {
     }
 
     /// The ready line's START checks (FUN_000f2c60), each refusal its line, and Reloaded's one-player rule:
-    /// a deathmatch with bot squads and a squad deathmatch (against the AI squad) start with one.
+    /// a deathmatch with bots and a squad deathmatch (against the AI squad) start with one.
     #[test]
     fn the_ready_lines_start_checks() {
         let ready = |team: usize, color: usize| Seat { device: Some(Device::Keys), page: JoinPage::Ready, team, color, member: Some(0), ..Seat::ASLEEP };
@@ -3260,7 +3266,7 @@ mod tests {
             t.seats[..seats.len()].copy_from_slice(seats);
             t
         };
-        assert_eq!(start_check(&with(&[ready(0, 0)]), false, 1), Ok(1), "a deathmatch with bot squads");
+        assert_eq!(start_check(&with(&[ready(0, 0)]), false, 1), Ok(1), "a deathmatch with bots");
         assert_eq!(start_check(&with(&[ready(0, 0)]), false, 0), Err(S_TWO_PLAYERS), "a deathmatch with none");
         assert_eq!(start_check(&with(&[ready(0, 0)]), true, 0), Ok(1), "a squad deathmatch against the AI squad");
         let waiting = Seat { page: JoinPage::Team, ..ready(1, 1) };

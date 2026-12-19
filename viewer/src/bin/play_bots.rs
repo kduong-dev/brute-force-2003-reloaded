@@ -1,7 +1,47 @@
-//! The front end's bot squads (#420, Reloaded's own): the squad page's second team
+//! The front end's bots (#420, Reloaded's own): a deathmatch's bots, each one character in a slot
+//! of its own (#852, below), and the bot squads of the other matches: the squad page's second team
 //! (play_multiplayer_menu.rs `Teams`, carried as `Rules::squads` in play_match.rs) is a squad of
 //! the game's own, put up to fight the player's, and `BF_MATCH`'s third value may add up to three
 //! more (`Rules::bots`), each on a team of its own.
+//!
+//! **A deathmatch's bots are players** (#852, todo/dm-bots/leads.md §1.2, §5 B). The game's
+//! deathmatch has no bots and no AI: each of its 2 to 8 players is one character in a player slot,
+//! which the mode's set-up (0x89080) makes on that slot's start point (0x89230: slot i on
+//! `start_point<i>`, the table at 0x3f7ef0) on its team's side (the join page's colour + 3, No
+//! Allegiance 7: `damage::deathmatch_side`), each player a squad of its own, whatever its colour
+//! (`damage::same_squad`: the set-up's 0x8da70 call at 0x890aa). Reloaded's bots take
+//! the slots after the player's, so a deathmatch on an arena (an mp map, `testworld::arena`) played
+//! by match rules (`Rules::bots`, `Rules::color`) is made so (play.rs `begin_play`):
+//!  - **The player** is slot 0, on `start_point0` (where no test hook put it elsewhere), on the side
+//!    of the team it joined on the join page (`Rules::color`; Blue for a hook's bots, `BF_TEAM` to
+//!    pick).
+//!  - **Bot k** (1 to BOTS_MOST, the player manager's eight slots less the player's) is one
+//!    character of the join page's Select Character (`bot_characters`, `slot_bots`): a game-options
+//!    `<character>`'s dm type (mp_common's `dm` library, with that type's guns) or, after the
+//!    game's twenty, one of Reloaded's own fourteen (own_types.rs `DEATHMATCH`, its type in
+//!    "reloaded/dm" with its own guns: the product owner's decision of 2026-12-19). It is set to
+//!    fight as a test map NPC (the test map's NPC fight below), on `start_point<k>`
+//!    (`start_slots`: its feet on the floor under the point), on the side of its team
+//!    (`Rules::bot_list`). Reloaded's own defaults until the bot page (#809): the map's recommended
+//!    most players less one (`map_bots`, a guess), each No Allegiance, each character drawn at
+//!    random from all 34 (the product owner's decision of 2026-12-19: `pick_bots`), no character
+//!    twice and none the player plays or a hook names. The draw is seeded (`draw_seed`): a real
+//!    match draws afresh each time; a capture or a run with a test hook always draws with
+//!    `TEST_SEED`, so its bots are the same every run (#240); `BF_BOTS_SEED` pins a seed. No
+//!    padlock (#740) keeps a bot from a character, the game's or Reloaded's: the product owner's
+//!    call until #848's canisters. A slot whose point the map lacks or someone stands on takes the
+//!    farthest free point (`farthest`). No formation places.
+//!  - **Who fights whom** is the team table's (0x3ffd80, `damage::hostile`): the colours fight each
+//!    other and No Allegiance, No Allegiance fights everyone, two bots on one colour let each other
+//!    be. Reloaded's squad-and-bots rule (`damage::bots_hostile`) is off. Each player is a squad
+//!    alone (`damage::same_squad`): only the shooter's own blast takes the FRIENDLY share; a hit on
+//!    anyone else, a player of its own colour too, takes none.
+//!  - **The START check** refuses a match whose players are all one team (FUN_000f23a0 counting
+//!    each No Allegiance player a team of its own: `refused`), as the join page does; the front
+//!    end's bots are No Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for one, and the map
+//!    then starts with no bots.
+//!  - The log's `starts:` lines name each character's point and give its feet's height against the
+//!    point's. A bot's respawn and the kill credit are #853's, its brain #854's.
 //!
 //! Reloaded's own, not the game's: a multiplayer map places no opponents (mp1's and sdm_e40's only
 //! characters are the squad's four), and #420 traced no AI opponents in the game's own match. A
@@ -80,6 +120,16 @@
 //! (`start_round`). play_match.rs's `BF_MATCH_ROUND=<s>[@0|@1|@tie][,...]` ends the rounds at
 //! those times of the match's clock with nobody dead (each next round 4 s on, after its banner,
 //! #800), to look at where they start without a fight.
+//!
+//! A deathmatch's (#852): with `BF_DEATHMATCH=1` on an arena, `BF_MATCH`'s third value is that many
+//! bots, each the default (`"0.5,-,7"`: seven); `BF_BOTS="<character>:<team>;..."` lists them, a
+//! character and a team each (play_match.rs `parse_bots`: `"tex:blue;flint:blue;-:none"`;
+//! `"edward kingman;mp_lesser_priest;33"` three of Reloaded's own, by name, type key and place);
+//! `BF_TEAM=<team>` is the player's (`parse_color`: blue, red, green, yellow, none, or 0 to 4); and
+//! `BF_BOTS_SEED=<n>` seeds the draw of the bots a hook leaves to chance (`SEED_HOOK`: the log's
+//! `bots: the draw's seed ...` line gives a match's, to draw it again), `fresh` for a real match's.
+//! `BF_START` and `BF_TEST_GOTO` keep the player where they put it; `BF_BOTS_START=<n>` puts bot k on
+//! the map's point n + k - 1 in list order, as `place` puts the old recipes' bots.
 
 use std::ops::Range;
 
@@ -91,8 +141,368 @@ use super::*;
 /// types each, in `CHARACTERS`' order.
 pub const SQUAD_SIZE: usize = SQUAD;
 
-/// How many bot squads the front end may add: one to each of the table's TEAM1-TEAM3.
+/// How many bot squads a match may add: one to each of the table's TEAM1-TEAM3.
 pub const SQUADS_MAX: usize = damage::BOT_TEAMS.len();
+
+/// The most bots a deathmatch puts up (#852): the game's set-up (0x89080) walks the player
+/// manager's eight slots (its count, 8, at 0x890c0), and the player holds the first, so seven more.
+pub const BOTS_MOST: usize = 7;
+
+/// The bots a deathmatch on a map starts with from the front end (#852: the BOTS row once the map
+/// is picked, play_menu.rs `missions_input`): the most players its level record recommends
+/// (dm-data h_0398b8bf, `CampaignLevel::players`, "Recommended for %d - %d players.": mp1 4; mp2,
+/// mp6, mp7 and mp8 6; mp3 and mp4 8) less the player's slot, 1 to BOTS_MOST. Reloaded's own
+/// default, a guess (the product owner's call) until the bot page (#809).
+pub fn map_bots(most: usize) -> usize {
+    most.saturating_sub(1).clamp(1, BOTS_MOST)
+}
+
+/// The start point of each deathmatch slot, by slot: `start_point0` .. `start_point7`, the table
+/// at 0x3f7ef0 that 0x89230 walks beside the slots as it makes their characters (read from
+/// default.xbe: 0xf6710c40 ... 0x121599e3, the hashes of those names). The player is slot 0 and bot
+/// k slot k. Every arena (mp1-mp8) has all eight among its 15 or 16.
+pub const SLOT_POINTS: [u32; BOTS_MOST + 1] = [h("start_point0"), h("start_point1"), h("start_point2"), h("start_point3"),
+                                               h("start_point4"), h("start_point5"), h("start_point6"), h("start_point7")];
+
+/// A deathmatch bot as `slot_bots` finds it (#852): its slot, the character it plays and its team.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlotBot {
+    /// its slot, 1 to BOTS_MOST (the player's is 0): the game's slot of that number, which starts on
+    /// `SLOT_POINTS[slot]`
+    pub slot: usize,
+    /// its character's type: a game-options `<character>`'s `archetype` (mp_common's deathmatch
+    /// library `dm`, `mp_tex` ...) or the type key of one of Reloaded's own deathmatch characters
+    /// (`DmCharacter::type_key`, `mp_edward_kingman` ..., its type in "reloaded/dm"), with that
+    /// type's guns (`inventory_of`)
+    pub kind: u32,
+    /// the character's name (game-options' string, "Shrike Heavy"; Reloaded's own
+    /// `DmCharacter::name`, "Edward Kingman"), for the log
+    pub name: String,
+    /// its team, a place in `match_rules::TEAM_COLORS` (its side `damage::deathmatch_side`)
+    pub color: usize,
+}
+
+impl SlotBot {
+    /// Its name in the log: "bot <slot> (<character>, <team>)" (the ticket's "BOT 1" ... with the
+    /// character's name).
+    pub fn label(&self) -> String {
+        format!("bot {} ({}, {})", self.slot, self.name, match_rules::TEAM_COLORS[self.color.min(match_rules::NO_ALLEGIANCE)])
+    }
+}
+
+/// The characters a deathmatch bot may play (#852), in Select Character's order, each its type's
+/// key and its name: game-options' `<character>` list (`Game::option_characters`, the join
+/// page's twenty, Tex first: its `mp_*` archetype, the data's string for its name), then Reloaded's
+/// own fourteen (own_types.rs `DEATHMATCH`, Select Character's values 20 - 33 after the game's:
+/// `DmCharacter::type_key`, its type in "reloaded/dm", and `DmCharacter::name`), the product
+/// owner's decision of 2026-12-19. A place in it is `Pick::Place`'s (0 Tex .. 19 Hunter Lord, 20
+/// Edward Kingman .. 33 Seer Slave). No padlock (#740) leaves a character out: the product owner's
+/// call until #848's canisters.
+pub fn bot_characters(game: &Game) -> Vec<(u32, String)> {
+    let named = |c: &bf_viewer::bf::character::GameCharacter| game.strings.get(&c.name).cloned().unwrap_or_else(|| format!("h_{:08x}", c.archetype));
+    game.option_characters.iter().map(|c| (c.archetype, named(c)))
+        .chain(bf_viewer::bf::own_types::DEATHMATCH.iter().map(|d| (d.type_key(), d.name().to_string())))
+        .collect()
+}
+
+/// `BF_BOTS_SEED=<n>`, the test hook (#852): the seed of a deathmatch's draw of its bots'
+/// characters (`draw_seed`), a number (decimal, or hex after `0x`) to pin a draw, as the log's
+/// `bots: the draw's seed <n> ...` line gives a match's; `fresh` draws as a real match does (a seed
+/// of its own each match), in a capture or a test run too.
+pub const SEED_HOOK: &str = "BF_BOTS_SEED";
+
+/// The draw's seed in a test run (`draw_seed`): Reloaded's own number (the ticket's), the same in
+/// every capture and every run with a test hook, so that their bots repeat (#240,
+/// viewer/docs/testtools/captures.md).
+pub const TEST_SEED: u64 = 852;
+
+/// Where a match's draw of its bots' characters got its seed (#852, `draw_seed`), for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seeded {
+    /// `BF_BOTS_SEED`'s number
+    Hook,
+    /// a test run's `TEST_SEED`: the variable that makes the run one (play_settings.rs `test_run`)
+    Test(String),
+    /// a real match's own (`fresh_seed`), or `BF_BOTS_SEED=fresh`'s
+    Fresh,
+}
+
+impl Seeded {
+    /// How the log's `bots: the draw's seed` line says where `seed` came from.
+    pub fn describe(&self, seed: u64) -> String {
+        match self {
+            Seeded::Hook => format!("{SEED_HOOK}'s"),
+            Seeded::Test(why) => format!("a test run's ({why}), the same every run; {SEED_HOOK}=<n> draws with another"),
+            Seeded::Fresh => format!("this match's own; {SEED_HOOK}={seed} draws the same bots again"),
+        }
+    }
+}
+
+/// The seed of this match's draw of its bots' characters (#852: `pick_bots`), and where it came
+/// from. `BF_BOTS_SEED`'s number where it is set; `TEST_SEED` in a test run (play_settings.rs
+/// `test_run`: `BF_CAPTURE`, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`,
+/// `BF_MENU_*` or `BF_END_*` hook), so its bots are the same every run; else a seed of the match's
+/// own (`fresh_seed`), so each real match draws its bots afresh. Reloaded has no seed of a match
+/// to take it from: every other random stream is seeded with a fixed number or from the simulation
+/// (play_determinism.rs).
+pub fn draw_seed() -> (u64, Seeded) {
+    let hook = std::env::var(SEED_HOOK).ok();
+    seed_of(hook.as_deref(), settings::test_run(&settings::Env::current()), fresh_seed)
+}
+
+/// `draw_seed`'s rule: `hook` `BF_BOTS_SEED`'s value, `test` why this is a test run (if it is one),
+/// `fresh` the maker of a match's own seed. A value it can't read is left out, with a line.
+fn seed_of(hook: Option<&str>, test: Option<String>, fresh: impl FnOnce() -> u64) -> (u64, Seeded) {
+    if let Some(v) = hook.map(str::trim).filter(|v| !v.is_empty()) {
+        if v.eq_ignore_ascii_case("fresh") {
+            return (fresh(), Seeded::Fresh);
+        }
+        let n = match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+            Some(hex) => u64::from_str_radix(hex, 16).ok(),
+            None => v.parse::<u64>().ok(),
+        };
+        match n {
+            Some(n) => return (n, Seeded::Hook),
+            None => eprintln!("{SEED_HOOK}: {v} isn't a number (or fresh): left out"),
+        }
+    }
+    match test {
+        Some(why) => (TEST_SEED, Seeded::Test(why)),
+        None => (fresh(), Seeded::Fresh),
+    }
+}
+
+/// A real match's own seed (`draw_seed`): the system clock's nanoseconds, mixed with how many seeds
+/// this run has made before (so two matches in one run differ on a coarse clock too), through
+/// `Draw`'s mixing.
+fn fresh_seed() -> u64 {
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    Draw(now ^ made.wrapping_mul(0xD1B5_4A32_D192_ED03)).next()
+}
+
+/// The random numbers of a draw (#852, `pick_bots`): splitmix64 (Steele, Lea and Flood's
+/// generator, Java's `SplittableRandom`), whose numbers follow from its seed alone. Reloaded's own
+/// choice: the game draws no bots.
+struct Draw(u64);
+
+impl Draw {
+    /// The next number.
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number below `n` (above 0): the next number's top 32 bits scaled to `n`.
+    fn below(&mut self, n: usize) -> usize {
+        (((self.next() >> 32) * n as u64) >> 32) as usize
+    }
+}
+
+/// The bots `rules` asks for in a deathmatch (#852): `Rules::bots` of them (BOTS_MOST at most), bot
+/// k (from 1) by `Rules::bot_list[k - 1]`, each one of the characters a bot may play
+/// (`bot_characters`: the game's twenty, then Reloaded's fourteen), those left to chance drawn with
+/// `seed` (`draw_seed`, `pick_bots`), its team the entry's. The bots' types are loaded with the
+/// map's match (`load_match_squads`) before they are made (`spawn_slots`).
+pub fn slot_bots(game: &Game, rules: &match_rules::Rules, mine: &[u32], seed: u64) -> Vec<SlotBot> {
+    if rules.bots > BOTS_MOST {
+        println!("bots: {} asked for, {BOTS_MOST} at most (the player manager's eight slots, the player's the first)", rules.bots);
+    }
+    pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine, seed)
+}
+
+/// `slot_bots`' picks from `list` (`bot_characters`' keys and names), bot k (from 1) by `asked[k -
+/// 1]`: its character by place, by name or type key, or drawn at random (`Pick::Draw`: the product
+/// owner's decision of 2026-12-19) with `seed` from the list's characters that no one has yet: not
+/// the player's own (`mine`, its type keys), nor one another bot is given by name or place, nor
+/// one drawn for a bot before it. With none left (a list shorter than the bots), any but the
+/// player's. A bot whose character isn't in the list is left out, with a line.
+fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], seed: u64) -> Vec<SlotBot> {
+    use match_rules::Pick;
+    // (each bot's character by place or name first, so the draw leaves them out)
+    let given: Vec<Option<usize>> = asked.iter().map(|bot| match bot.pick {
+        Pick::Draw => None,
+        Pick::Place(p) => (p < list.len()).then_some(p),
+        Pick::Named { name, key } => list.iter().position(|(k, word)| *k == key || h(&match_rules::letters(word)) == name),
+    }).collect();
+    let mut taken: Vec<u32> = mine.iter().copied().chain(given.iter().flatten().map(|&p| list[p].0)).collect();
+    let mut draw = Draw(seed);
+    let mut out = vec![];
+    for (k, (bot, given)) in asked.iter().zip(given).enumerate() {
+        let slot = k + 1;
+        let place = match bot.pick {
+            Pick::Draw => {
+                let free: Vec<usize> = (0..list.len()).filter(|&p| !taken.contains(&list[p].0)).collect();
+                let pool = if free.is_empty() { (0..list.len()).filter(|&p| !mine.contains(&list[p].0)).collect() } else { free };
+                let drawn = (!pool.is_empty()).then(|| pool[draw.below(pool.len())]);
+                if let Some(p) = drawn {
+                    taken.push(list[p].0);
+                }
+                drawn
+            }
+            _ => given,
+        };
+        let Some((kind, name)) = place.map(|p| &list[p]) else {
+            println!("bots: bot {slot}: no such character among the {} a bot may play (the game's and Reloaded's own): left out", list.len());
+            continue;
+        };
+        out.push(SlotBot { slot, kind: *kind, name: name.clone(), color: bot.color.min(match_rules::NO_ALLEGIANCE) });
+    }
+    out
+}
+
+/// FUN_000f23a0's count of a match's teams, its START check (FUN_000f2c60): each colour of
+/// `colors` (places in `TEAM_COLORS`) one team, each No Allegiance player a team of its own.
+pub fn teams_of(colors: impl IntoIterator<Item = usize>) -> usize {
+    let mut seen: Vec<usize> = vec![];
+    let mut alone = 0;
+    for c in colors {
+        if c >= match_rules::NO_ALLEGIANCE {
+            alone += 1;
+        } else if !seen.contains(&c) {
+            seen.push(c);
+        }
+    }
+    seen.len() + alone
+}
+
+/// "All players may not be on the same team!" (h_f0aa3e49): the START check's refusal of a match
+/// whose players, two or more, are all one team (FUN_000f2c60 when FUN_000f23a0 counts fewer than
+/// two), as the join page's ready line gives it.
+pub const ONE_TEAM: u32 = 0xF0AA_3E49;
+
+/// Whether the game's START check refuses a deathmatch of the player on `mine` and `bots` (#852):
+/// two or more players all on one team (`teams_of`, `ONE_TEAM`). The front end's bots are each No
+/// Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for such a match; `begin_play` then puts
+/// no bot up.
+pub fn refused(mine: usize, bots: &[SlotBot]) -> bool {
+    !bots.is_empty() && teams_of(std::iter::once(mine).chain(bots.iter().map(|b| b.color))) < 2
+}
+
+/// Puts the deathmatch's bots into `squad` (#852, `begin_play`), one character each: of its type
+/// (`SlotBot::kind`, with its type's guns: `inventory_of`), on its team's side
+/// (`damage::deathmatch_side`), set to fight as a test map NPC (`testtools::Npc`, its number its
+/// slot; its own random stream, seeded as the test tools seed theirs), a type of its own (not a
+/// squad slot: `squad_of`). A bot whose type didn't load with its model is left out, with a line.
+/// Returns where each one made is in `squad`, with its bot.
+pub fn spawn_slots(game: &Game, squad: &mut Squad, bots: &[SlotBot]) -> Vec<(usize, SlotBot)> {
+    let mut made = vec![];
+    for b in bots {
+        if !game.character_type(b.kind).is_some_and(|t| game.has_model(t)) {
+            println!("bots: {}: its type h_{:08x} isn't loaded with a model: left out", b.label(), b.kind);
+            continue;
+        }
+        made.push((squad.0.len(), b.clone()));
+        squad.0.push(slot_bot(b));
+    }
+    made
+}
+
+/// Bot `b` as `spawn_slots` makes it, before its body (`spawn_player` gives it that, its weapons
+/// and clips).
+fn slot_bot(b: &SlotBot) -> Player {
+    let mut p = Player::new(squad_of(b.kind));
+    p.kind = b.kind;
+    p.team = damage::deathmatch_side(b.color);
+    let id = b.slot as u32;
+    p.npc = Some(testtools::Npc { id, fight: true, face: 0.0, follow: false });
+    p.rng ^= id.wrapping_mul(0x9E37_79B9) | 1;
+    p.surface = usize::MAX;
+    p
+}
+
+/// Starts a deathmatch's characters on their slots' points (#852, `begin_play` once
+/// `spawn_slots` has put the bots in `squad`, `bots` where they are): the player on start_point0
+/// where `put_player` (no test hook put it elsewhere) and bot k on start_point<k> (`SLOT_POINTS`,
+/// 0x89230), each found by its name, its feet on the floor under it (`put`). A slot whose point
+/// the map lacks, or someone already stands on (within ON_POINT: the player a hook put there),
+/// takes the free point farthest from everyone placed before it (`farthest`, the game's respawn
+/// rule, 0x8d530: Reloaded's own use of it here). No formation places. With `BF_BOTS_START=<n>`,
+/// bot k on the map's point n + k - 1 in list order instead (`place`, as the recipes before #792 put
+/// their bots). Prints a `starts:` line for each character (its point by name and number, how it
+/// got it, its feet against the point's height) and the least distance between two.
+pub fn start_slots(player: &mut Player, squad: &mut Squad, bots: &[(usize, SlotBot)], put_player: bool) {
+    let (starts, names) = map_points();
+    start_slots_on(player, squad, bots, put_player, &starts, &names, bots_start());
+}
+
+/// `start_slots` on the start points `starts`, named `names` (`map_points`), `hook` the point
+/// `BF_BOTS_START` names. With no start points (no arena), each bot in the floor's formation
+/// (`place`).
+fn start_slots_on(player: &mut Player, squad: &mut Squad, bots: &[(usize, SlotBot)], put_player: bool, starts: &[(Vec3, f32)], names: &[u32],
+                  hook: Option<usize>) {
+    if starts.is_empty() {
+        for (n, (i, _)) in bots.iter().enumerate() {
+            place(&mut squad.0[*i], starts, n + 1);
+        }
+        println!("starts: no start points: the bots in the floor's formation");
+        return;
+    }
+    let points = points_of(starts, names);
+    let find = |slot: usize| SLOT_POINTS.get(slot).and_then(|&name| points.iter().position(|p| p.name == name));
+    let feet = |p: &Player| p.position + Vec3::Y * GROUND;
+    // (the player on its slot's point unless a hook put it)
+    let mine = find(0).filter(|_| put_player);
+    if let Some(i) = mine {
+        put(player, Spot::On(i), starts, world::Body::Player);
+    }
+    let how_mine = match mine {
+        Some(_) => "its slot's point".to_string(),
+        None if put_player => "the map's own start, as it has no start_point0".to_string(),
+        None => "where a test hook put it".to_string(),
+    };
+    // (the player's name in the log is its colour's, as a bot's label names its team; each line
+    // then gives the side the team table reads)
+    let colour = |team: u8| match team {
+        3..=7 => match_rules::TEAM_COLORS[(team - 3) as usize].to_string(),
+        t => format!("team {t}"),
+    };
+    let mut lines: Vec<(String, String, Vec<Vec3>)> =
+        vec![(format!("you ({})", colour(player.team)),
+              format!("side {}, {}, {how_mine}; {}", player.team, nearest_label(feet(player), &points), height_label(feet(player), &points)),
+              vec![feet(player)])];
+    let mut taken = vec![feet(player)];
+    let mut used: Vec<bool> = points.iter().map(|p| on_point(feet(player), p.at)).collect();
+    for (k, (i, b)) in bots.iter().enumerate() {
+        let own = find(b.slot);
+        let (n, how) = match (hook, own.filter(|&n| !used[n])) {
+            (Some(from), _) => ((from + k) % points.len(), format!("the map's points in list order from {from} on (BF_BOTS_START)")),
+            (None, Some(n)) => (n, "its slot's point".to_string()),
+            (None, None) => {
+                let why = match own {
+                    Some(n) => format!("{} has someone on it", point_label(points[n].name)),
+                    None => format!("the map has no {}", point_label(SLOT_POINTS.get(b.slot).copied().unwrap_or(0))),
+                };
+                (farthest(&points, &used, &taken), format!("the farthest point from those before it ({why})"))
+            }
+        };
+        let u = &mut squad.0[*i];
+        if hook.is_some() {
+            place(u, starts, n);
+        } else {
+            put(u, Spot::On(n), starts, world::Body::Character);
+        }
+        used[n] = true;
+        taken.push(feet(u));
+        lines.push((b.label(), format!("side {}, {} ({n}), {how}; {}", u.team, point_label(points[n].name), height_label(feet(u), &points)),
+                    vec![feet(u)]));
+    }
+    log(&lines, "", "the characters");
+}
+
+/// How a character's feet stand against the start point under them (the nearest across within
+/// ON_POINT), for the log: its feet's height and the point's.
+fn height_label(feet: Vec3, points: &[Point]) -> String {
+    let near = points.iter().map(|p| (p.at.xz().distance(feet.xz()), p)).filter(|&(d, _)| d <= ON_POINT).min_by(|x, y| x.0.total_cmp(&y.0));
+    match near {
+        Some((_, p)) => format!("feet at y {:.2}, the point's {:.2} ({:+.2})", feet.y, p.at.y, feet.y - p.at.y),
+        None => format!("feet at y {:.2}", feet.y),
+    }
+}
 
 /// A squad deathmatch's team points, by team and member: `start_point<team><member>`. The squad
 /// deathmatch mode's set-up (FUN_00088490: FUN_00088610 for team 0, then team 1) makes each
@@ -120,11 +530,23 @@ const TEAM_POINTS: [[u32; SQUAD_SIZE]; 2] = [
 /// y 29.8, the other two round the first).
 const TOGETHER: f32 = 12.0;
 
-/// How near a start point (m, in 3D) a character stands on it: one placed there has its feet on
-/// the floor under it (`put`, `player_at_start`: `stand_y` from 1 m over the point), centimetres
-/// off; 1.5 m leaves room for a point over a slope. Such a point isn't free to the plan (`plan`),
-/// and the log names it as where that character stands (`nearest_label`, across). Reloaded's own.
+/// How near a start point (m, across the ground: x and z, `on_point`) a character stands on it:
+/// one placed there has its feet on the floor under it (`put`, `player_at_start`: `stand_y` from
+/// 1 m over the point), centimetres off across, however far down the floor lies (the feet stand
+/// 0.66 to 2.18 m under an arena's point, 1.00 under most); 1.5 m leaves room for a point over a
+/// slope.
+/// Such a point isn't free to the plan (`plan`, `start_slots`), and the log names it as where that
+/// character stands (`nearest_label`). No two start points of the data are within it of each
+/// other (the nearest, sdm_e34's start_point00 and start_point02, are 2.19 m apart). Reloaded's
+/// own. Measured in 3D before #852's review, a point over a low floor wasn't taken by the player a
+/// hook stood on it (BF_START=11 on mp2 started a bot 0.0 m from the player).
 const ON_POINT: f32 = 1.5;
+
+/// Whether a character whose feet are at `feet` stands on the start point at `point`: within
+/// ON_POINT of it across the ground.
+fn on_point(feet: Vec3, point: Vec3) -> bool {
+    feet.xz().distance(point.xz()) <= ON_POINT
+}
 
 /// A squad `spawn_enemy` or `spawn` put into the match, for `start_match`: where its characters
 /// are in `Squad` (in member order: member j plays `TeamSquad`'s type j) and the team whose
@@ -412,7 +834,7 @@ fn spread(points: &[Point], n: usize, used: &[bool], taken: &[Vec3]) -> Vec<Spot
 /// (`start_match` puts them in the flat floor's formation).
 pub fn plan(points: &[Point], taken: &[Vec3], groups: &[Group]) -> Vec<Vec<Spot>> {
     // (a point someone already stands on isn't free)
-    let mut used: Vec<bool> = points.iter().map(|p| taken.iter().any(|t| t.distance(p.at) <= ON_POINT)).collect();
+    let mut used: Vec<bool> = points.iter().map(|p| taken.iter().any(|&t| on_point(t, p.at))).collect();
     let mut taken = taken.to_vec();
     let mut out = vec![];
     for g in groups {
@@ -665,7 +1087,7 @@ fn arrange(player: &mut Player, squad: &mut Squad, starts: &[(Vec3, f32)], point
         };
         lines.push((name, format!("{}, {how}", spots_label(spots, points)), g.at.clone().map(|i| feet(&squad.0[i])).collect()));
     }
-    log(&lines, prefix);
+    log(&lines, prefix, "the squads");
     let home = std::iter::once(&*player).chain(mates.iter().map(|&i| &squad.0[i])).enumerate()
         .map(|(k, p)| Home { character: p.character, member: side.and_then(|s| s.get(k).copied()), feet: feet(p), yaw: p.yaw })
         .collect();
@@ -720,10 +1142,11 @@ fn legacy_firsts(added: &[Added], from: usize) -> Vec<usize> {
     }).collect()
 }
 
-/// Prints `arrange`'s lines: each squad (its name, where it starts, its characters' feet) and how
-/// far it stands from the squads before it, then the least distance between two squads (3D,
-/// between their nearest characters); `prefix` after `starts: ` (a round's number).
-fn log(lines: &[(String, String, Vec<Vec3>)], prefix: &str) {
+/// Prints `arrange`'s lines (and `start_slots_on`'s): each squad or character (its name, where it
+/// starts, its characters' feet) and how far it stands from those before it, then the least
+/// distance between two (3D, between their nearest characters), `what` naming them ("the squads",
+/// "the characters"); `prefix` after `starts: ` (a round's number).
+fn log(lines: &[(String, String, Vec<Vec3>)], prefix: &str, what: &str) {
     let apart = |a: &[Vec3], b: &[Vec3]| a.iter().flat_map(|p| b.iter().map(move |q| p.distance(*q))).fold(f32::INFINITY, f32::min);
     let mut least: Option<(f32, usize, usize)> = None;
     for (n, (name, at, feet)) in lines.iter().enumerate() {
@@ -739,7 +1162,7 @@ fn log(lines: &[(String, String, Vec<Vec3>)], prefix: &str) {
         }
     }
     if let Some((d, m, n)) = least {
-        println!("starts: {prefix}the squads {d:.1} m apart at the least ({} and {})", lines[m].0, lines[n].0);
+        println!("starts: {prefix}{what} {d:.1} m apart at the least ({} and {})", lines[m].0, lines[n].0);
     }
 }
 
@@ -1116,6 +1539,229 @@ mod tests {
         assert_eq!(legacy_firsts(&[enemy.clone(), bot(0), bot(1)], 1), [9, 1, 5]);
         assert_eq!(legacy_firsts(&[enemy], 1), [1], "no bots: the other team's right after the player's");
         assert_eq!(legacy_firsts(&[bot(0), bot(1), bot(2)], 4), [4, 8, 12]);
+    }
+
+    /// #852: the slots' start points are the table at 0x3f7ef0 (read from default.xbe), the hashes
+    /// of start_point0 to start_point7.
+    #[test]
+    fn the_slots_points_are_the_games_table() {
+        assert_eq!(SLOT_POINTS, [0xf671_0c40, 0xff76_3cd6, 0xe47f_6d6c, 0xed78_5dfa, 0x091c_c859, 0x001b_f8cf, 0x1b12_a975, 0x1215_99e3]);
+        assert_eq!(SLOT_POINTS.len(), BOTS_MOST + 1, "the player's slot and seven bots'");
+    }
+
+    /// #852: a map's bots from the front end are its recommended most less the player, one to seven.
+    #[test]
+    fn a_maps_bots_are_its_recommended_most_less_one() {
+        assert_eq!([map_bots(4), map_bots(6), map_bots(8)], [3, 5, 7], "mp1; mp2, mp6, mp7, mp8; mp3, mp4");
+        assert_eq!([map_bots(0), map_bots(1), map_bots(20)], [1, 1, BOTS_MOST]);
+    }
+
+    /// #852: FUN_000f23a0's teams: each colour one, each No Allegiance player one of its own; the
+    /// START check refuses a match all on one colour, not one with a No Allegiance player in it.
+    #[test]
+    fn a_match_all_on_one_team_is_refused() {
+        use match_rules::NO_ALLEGIANCE as NONE;
+        assert_eq!(teams_of([0, 0, 0]), 1);
+        assert_eq!(teams_of([0, 1, 0]), 2);
+        assert_eq!(teams_of([NONE, NONE]), 2, "two No Allegiance players are two teams");
+        assert_eq!(teams_of([0, NONE, 0]), 2);
+        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), color };
+        assert!(refused(0, &[bot(0), bot(0)]), "everyone on Blue");
+        assert!(!refused(0, &[bot(0), bot(1)]));
+        assert!(!refused(0, &[bot(NONE)]), "a No Allegiance bot against a Blue player");
+        assert!(!refused(NONE, &[bot(NONE)]), "No Allegiance against No Allegiance");
+        assert!(!refused(0, &[]), "no bots: nothing to refuse (the player alone, as before)");
+    }
+
+    /// A game whose game-options list has `names`' characters, each `mp_<name>` its type key (the
+    /// list's order, Tex first as the data has it), its name its string.
+    fn characters(names: &[&str]) -> Game {
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        for (k, &n) in names.iter().enumerate() {
+            let id = 0x5000 + k as u32;
+            game.strings.insert(id, n.to_string());
+            game.option_characters.push(bf_viewer::bf::character::GameCharacter { name: id, archetype: h(&format!("mp_{}", n.to_lowercase().replace(' ', "_"))),
+                                                                                   ..Default::default() });
+        }
+        game
+    }
+
+    /// The game-options list's twenty, in the data's order (Tex first), as `characters` names them.
+    const TWENTY: [&str; 20] = ["Tex", "Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish", "Feral Colonist",
+                                "Feral Shaman", "Feral Outcast", "Outcast Shaman", "Seer Follower", "Seer Priest", "Shadoon", "Fire Hound",
+                                "Shrike Hound", "Shrike Soldier", "Shrike Heavy", "Hunter Lord"];
+
+    /// The bots' characters' names, in slot order.
+    fn names(bots: &[SlotBot]) -> Vec<String> {
+        bots.iter().map(|b| b.name.clone()).collect()
+    }
+
+    /// #852: the bots' characters are drawn at random, each No Allegiance by default: never the
+    /// player's, never one another bot is given by place or name, never one twice; a hook's entries
+    /// pick by place, by name or by type key, with their teams; an entry with no such character is
+    /// left out; seven at most.
+    #[test]
+    fn the_bots_draw_their_characters() {
+        use match_rules::{Bot, Pick, Rules, NO_ALLEGIANCE};
+        let game = characters(&["Tex", "Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish", "Shrike Heavy"]);
+        for seed in 0..200 {
+            let bots = slot_bots(&game, &Rules { bots: 7, ..default() }, &[h("mp_tex")], seed);
+            assert_eq!(bots.iter().map(|b| (b.slot, b.color)).collect::<Vec<_>>(), (1..=7).map(|k| (k, NO_ALLEGIANCE)).collect::<Vec<_>>());
+            let mut drawn = names(&bots);
+            assert!(!drawn.contains(&"Tex".to_string()), "the player's Tex is never drawn: {drawn:?}");
+            drawn.sort();
+            drawn.dedup();
+            assert_eq!(drawn.len(), 7, "no character twice (seed {seed})");
+        }
+        let mut rules = Rules { bots: 5, ..default() };
+        rules.bot_list[..5].copy_from_slice(&match_rules::parse_bots("8:red;shrike_heavy:blue;mp_militia;-;99"));
+        for seed in 0..200 {
+            let bots = slot_bots(&game, &rules, &[h("mp_tex")], seed);
+            assert_eq!(bots[..3].iter().map(|b| (b.slot, b.name.as_str(), b.color)).collect::<Vec<_>>(),
+                       [(1, "Shrike Heavy", 1), (2, "Shrike Heavy", 0), (3, "Militia", NO_ALLEGIANCE)], "a place, a name, a type key");
+            assert_eq!(bots.len(), 4, "place 99 left out, its slot's number kept by none");
+            assert_eq!((bots[3].slot, bots[3].color), (4, NO_ALLEGIANCE));
+            assert!(!["Tex", "Shrike Heavy", "Militia"].contains(&bots[3].name.as_str()), "the draw leaves out the player's and the named: {}", bots[3].name);
+        }
+        let short = [(h("mp_tex"), "Tex".to_string()), (h("mp_flint"), "Flint".to_string())];
+        let bots = pick_bots(&short, &[Bot { pick: Pick::Draw, color: 2 }; 3], &[h("mp_tex")], TEST_SEED);
+        assert_eq!(names(&bots), ["Flint", "Flint", "Flint"], "with none left, any but the player's");
+        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Draw, color: 2 }; BOTS_MOST], ..default() }, &[], TEST_SEED);
+        assert_eq!(bots.len(), BOTS_MOST, "seven at most");
+        assert!(bots.iter().all(|b| b.color == 2));
+        assert!(pick_bots(&[], &[Bot::default(); 2], &[], TEST_SEED).is_empty(), "no list: no bots");
+        let bots = slot_bots(&characters(&[]), &Rules { bots: 2, ..default() }, &[], TEST_SEED);
+        assert!(bots.len() == 2 && bots.iter().all(|b| bf_viewer::bf::own_types::DEATHMATCH.iter().any(|d| d.type_key() == b.kind)),
+                "no game-options list: Reloaded's own alone: {:?}", names(&bots));
+    }
+
+    /// #852: a draw is its seed's. The same seed draws the same bots, and a test run's seed is always
+    /// `TEST_SEED`, so two runs with the same hooks give the same bots (#240); a real match draws with
+    /// a seed of its own, a new one each match, so its bots vary; `BF_BOTS_SEED` pins a seed.
+    #[test]
+    fn a_draw_repeats_with_its_seed_and_varies_without() {
+        use match_rules::Rules;
+        let game = characters(&TWENTY);
+        let draw = |seed: u64| slot_bots(&game, &Rules { bots: 7, ..default() }, &[h("mp_tex")], seed).iter().map(|b| b.kind).collect::<Vec<_>>();
+        // (a test run: TEST_SEED whatever made it one)
+        let test = |why: &str| seed_of(None, Some(why.to_string()), || panic!("a test run makes no seed of its own"));
+        assert_eq!(test("BF_CAPTURE"), (TEST_SEED, Seeded::Test("BF_CAPTURE".into())));
+        assert_eq!(test("BF_MENU_PRESS").0, TEST_SEED);
+        assert_eq!(draw(TEST_SEED), draw(TEST_SEED), "two runs with the same hooks: the same bots");
+        // (the hook: a number, decimal or hex, over a test run's; `fresh` a real match's; anything else left out)
+        assert_eq!(seed_of(Some("1234"), None, || 0), (1234, Seeded::Hook));
+        assert_eq!(seed_of(Some(" 0x4D2 "), Some("BF_CAPTURE".into()), || 0), (1234, Seeded::Hook));
+        assert_eq!(seed_of(Some("fresh"), Some("BF_CAPTURE".into()), || 77), (77, Seeded::Fresh));
+        assert_eq!(seed_of(Some("purple"), Some("BF_CAPTURE".into()), || 0).0, TEST_SEED);
+        // (a real match: a seed of its own, another each match, and other seeds draw other bots)
+        assert_eq!(seed_of(None, None, || 99), (99, Seeded::Fresh));
+        let (a, b) = (fresh_seed(), fresh_seed());
+        assert_ne!(a, b, "two matches in one run draw with two seeds");
+        assert_ne!(draw(a), draw(b));
+        let lineups: std::collections::HashSet<Vec<u32>> = (0..50).map(draw).collect();
+        assert_eq!(lineups.len(), 50, "fifty seeds, fifty line-ups");
+    }
+
+    /// #852, the product owner's decisions of 2026-12-19: the bots play Reloaded's own fourteen as
+    /// well as the game's twenty (own_types.rs `DEATHMATCH`, Select Character's values 20 - 33),
+    /// drawn from all 34 or given by name, by type key or by place; the player's own is left out
+    /// of the draw whichever it is; no padlock leaves one out.
+    #[test]
+    fn the_bots_play_reloadeds_own_characters_too() {
+        use bf_viewer::bf::own_types::DEATHMATCH;
+        use match_rules::{Rules, NO_ALLEGIANCE};
+        let game = characters(&TWENTY);
+        let list = bot_characters(&game);
+        assert_eq!(list.len(), 34, "the game's twenty, then Reloaded's fourteen");
+        for (i, d) in DEATHMATCH.iter().enumerate() {
+            assert_eq!(list[20 + i], (d.type_key(), d.name().to_string()), "Select Character's value {}", 20 + i);
+        }
+        assert_eq!((list[20].1.as_str(), list[33].1.as_str()), ("Edward Kingman", "Seer Slave"));
+        let own = |b: &SlotBot| DEATHMATCH.iter().any(|d| d.type_key() == b.kind);
+        // (a test run's seven with the player on Tex: three of Reloaded's among them)
+        let seven = |mine: u32, seed: u64| slot_bots(&game, &Rules { bots: 7, ..default() }, &[mine], seed);
+        let bots = seven(h("mp_tex"), TEST_SEED);
+        assert_eq!(names(&bots), ["Feral Shaman", "Brutus", "Seer Slave", "Shadoon", "Molotov Mutant", "Edward Kingman", "Hunter Lord"]);
+        assert_eq!(bots.iter().filter(|b| own(b)).count(), 3);
+        // (300 seeds: every one of the 34 but the player's drawn, one of Reloaded's in 296 of the sevens)
+        let mut drawn = std::collections::HashSet::new();
+        let mut with_own = 0;
+        for seed in 0..300 {
+            let bots = seven(h("mp_tex"), seed);
+            drawn.extend(bots.iter().map(|b| b.kind));
+            with_own += usize::from(bots.iter().any(own));
+        }
+        assert_eq!((drawn.len(), with_own), (33, 296));
+        assert!((0..300).all(|seed| seven(h("mp_edward_kingman"), seed).iter().all(|b| b.kind != h("mp_edward_kingman"))),
+                "the player's Edward Kingman is never drawn");
+        // (by name, by type key and by place, with their teams)
+        let mut rules = Rules { bots: 4, ..default() };
+        rules.bot_list[..4].copy_from_slice(&match_rules::parse_bots("edward kingman:red;mp_lesser_priest;33:blue;Sgt. Gonzales"));
+        let bots = slot_bots(&game, &rules, &[h("mp_tex")], TEST_SEED);
+        assert_eq!(bots.iter().map(|b| (b.name.as_str(), b.kind, b.color)).collect::<Vec<_>>(),
+                   [("Edward Kingman", h("mp_edward_kingman"), 1), ("Lesser Priest", h("mp_lesser_priest"), NO_ALLEGIANCE),
+                    ("Seer Slave", h("mp_seer_slave"), 0), ("Sgt. Gonzales", h("mp_sgt_gonzales"), NO_ALLEGIANCE)]);
+    }
+
+    /// #852: each bot is one character of its type on its side, set to fight, a number of its own
+    /// (its slot), no squad slot.
+    #[test]
+    fn a_deathmatch_bot_is_one_character_of_its_type() {
+        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), color: 1 });
+        assert_eq!((b.kind, b.team, b.npc.map(|n| (n.id, n.fight, n.follow))), (h("mp_shrike_heavy"), 4, Some((3, true, false))));
+        assert!(!b.in_squad() && b.own_type(), "a type of its own, not a squad slot");
+        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE });
+        assert_eq!(none.team, 7, "No Allegiance: side 7");
+        assert_ne!(none.rng, b.rng, "a random stream of its own");
+    }
+
+    /// An arena's start points as mp1 lists them: start_point0, 1, then 10 to 15, then 2 to 9 (the
+    /// data's order, sorted by name), 20 m apart along x, the x its list place's.
+    fn arena() -> Vec<Point> {
+        let order = [0, 1, 10, 11, 12, 13, 14, 15, 2, 3, 4, 5, 6, 7, 8, 9];
+        order.iter().enumerate().map(|(i, &n)| Point { at: Vec3::new(20.0 * i as f32, 0.0, 0.0), name: h(&format!("start_point{n}")) }).collect()
+    }
+
+    /// #852: the player starts on start_point0 and bot k on start_point<k>, whatever the list's
+    /// order; a slot whose point someone stands on, or the map lacks, takes the farthest free point.
+    #[test]
+    fn each_slot_starts_on_its_own_point() {
+        let points = arena();
+        let (starts, names) = arena_of(&points);
+        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE };
+        let at = |name: &str| points.iter().find(|p| p.name == h(name)).map(|p| p.at.xz()).unwrap();
+        let mut player = Player::new(3);
+        player.position = Vec3::new(500.0, 0.0, 0.0);
+        let mut squad = Squad(vec![]);
+        let made: Vec<(usize, SlotBot)> = (1..=BOTS_MOST).map(|k| (k - 1, bot(k))).collect();
+        squad.0 = made.iter().map(|(_, b)| slot_bot(b)).collect();
+        start_slots_on(&mut player, &mut squad, &made, true, &starts, &names, None);
+        assert_eq!(across(&player), at("start_point0"));
+        for (k, m) in squad.0.iter().enumerate() {
+            assert_eq!(across(m), at(&format!("start_point{}", k + 1)), "bot {} on its slot's point", k + 1);
+        }
+        // (the player put on start_point2 by a hook: bot 2 takes the free point farthest from those
+        // placed before it, start_point9 at x 300, 140 m from the player)
+        let mut player = Player::new(3);
+        player.position = Vec3::new(at("start_point2").x, -GROUND, 0.0);
+        start_slots_on(&mut player, &mut squad, &made, false, &starts, &names, None);
+        assert_eq!(across(&player), at("start_point2"), "where the hook put it");
+        assert_eq!(across(&squad.0[0]), at("start_point1"));
+        assert_eq!(across(&squad.0[1]), at("start_point9"), "start_point2 has the player on it: the farthest free point");
+        let feet: Vec<Vec2> = std::iter::once(across(&player)).chain(squad.0.iter().map(across)).collect();
+        assert!(feet.iter().enumerate().all(|(i, a)| feet[i + 1..].iter().all(|b| a.distance(*b) > 1.0)), "a point each: {feet:?}");
+        // (#852's review: the player on start_point2's floor 2.18 m under it, as under mp2's
+        // start_point6, still stands on it: measured across, bot 2 goes elsewhere)
+        let mut player = Player::new(3);
+        player.position = Vec3::new(at("start_point2").x, -2.18 - GROUND, 0.0);
+        start_slots_on(&mut player, &mut squad, &made, false, &starts, &names, None);
+        assert_eq!(across(&squad.0[1]), at("start_point9"), "start_point2 has the player on it, 2.18 m down");
+        // (a map with no start_point7: bot 7 on the farthest free point)
+        let fewer: Vec<Point> = points.iter().copied().filter(|p| p.name != h("start_point7")).collect();
+        let (starts, names) = arena_of(&fewer);
+        start_slots_on(&mut player, &mut squad, &made, true, &starts, &names, None);
+        assert!(fewer.iter().any(|p| p.at.xz() == across(&squad.0[6])), "bot 7 on one of the map's points");
+        assert!(squad.0[..6].iter().all(|m| across(m) != across(&squad.0[6])));
     }
 
     /// The log names the data's start points (the two-digit team points and the single-digit

@@ -195,7 +195,9 @@ BF_HEAL_LOG=1 BF_PICKUP_LOG=1 BF_TEST_INV=Medkit:3,Medkit60:0 BF_TEST_VEHICLE_EN
 in the front passenger's seat since 1.53, is set to 20 of 65 at 3.07; EVT_HEALTH_LOW is posted at 3.20 and goal 39 drawn, the use taken
 at 3.27 (the stack 3 to 2), "the clip's 0a6e8f79: hp 20 -> 65/65" at 3.47, "the clip's 19f8311b: in a hummer's seat, the used medkit
 isn't dropped" at 4.07 and the use done at 4.33: the times of a heal on foot. Frames 45 to 66: nothing shows in or by the hummer. On
-foot (the same without the ride, `BF_TEST_SQUAD_HP=hawk,20,1.0`) the medkit is dropped as before, and the frames are main's.
+foot (the same without the ride, `BF_TEST_SQUAD_HP=hawk,20,1.0`) the medkit is dropped as before, and the frames are main's. Since
+#852 turned the start points to face down their -z, the squad starts on Tex's other side from the hummer and Hawk boards its back
+right seat, 10.6 m off; the heal's lines and times are the same (3.20, 3.27, 3.47, 4.07, 4.33: #852's build against main 0417746c).
 
 ## Not done
 
