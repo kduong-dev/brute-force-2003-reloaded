@@ -2194,8 +2194,10 @@ fn update_notice(mut commands: Commands, menu: Option<Res<Menu>>, ui: Option<Res
 
 /// Lay the current screen out again when the menu changes (and the OPTIONS screen and PROFILE
 /// OPTIONS when the settings do: their rows show them; the match's join page when the unlocks do, #740).
-/// SELECT PROFILE's rows and JOIN CAMPAIGN's profile name are the profiles' (#744, play_profiles.rs);
-/// SELECT SQUAD's and the join page's locks the unlocks' (play_unlocks.rs `Unlocks::locked`).
+/// SELECT PROFILE's rows and JOIN CAMPAIGN's profile name are the profiles' (#744, play_profiles.rs), and
+/// SELECT PROFILE's stats panel the selected profile's saved stats (#745, play_profile_stats.rs: read here
+/// as the screen opens and as the selection moves); SELECT SQUAD's and the join page's locks the unlocks'
+/// (play_unlocks.rs `Unlocks::locked`).
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
@@ -2204,8 +2206,9 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
          video: Option<Res<super::video::Video>>,
          (clocks, preview_clock, unlocks): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>, Option<Res<super::unlocks::Unlocks>>),
          (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
-         (mut saves, global, profiles, mut type_state): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
-                                                      Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>),
+         (mut saves, global, profiles, mut type_state, mut panel): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
+                                                                   Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>,
+                                                                   Option<ResMut<super::profile_stats::ProfilePanel>>),
          (mut images, demos, media, demos_music): (ResMut<Assets<Image>>, Option<Res<demos::Demos>>, Option<Res<MenuMedia>>,
                                                      Query<Entity, With<demos::Ambient>>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
@@ -2287,7 +2290,13 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 } else {
                     campaign::TypeState::default()
                 };
-                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), &state, clock.now, opened);
+                // (#745: SELECT PROFILE's stats panel, the selected profile's read as the screen opens, by a step
+                // forward or back, and as the selection moves)
+                if let (campaign::Step::Profile, Some(panel)) = (step, panel.as_deref_mut()) {
+                    campaign::profile_panel_select(panel, &menu.path, profiles.as_deref(), saves.as_deref_mut(), opened, clock.back);
+                }
+                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), &state, clock.now, opened,
+                                panel.as_deref());
             }
         }
         Screen::Multiplayer => {

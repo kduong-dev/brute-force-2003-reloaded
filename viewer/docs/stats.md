@@ -3,9 +3,11 @@
 Reloaded counts the player's kills, deaths, shots fired, shots that hit, score and time played as
 `default.xbe` counts them (`play_stats.rs`; the research is todo/214-stats-counting/leads.md, the
 functions are in [code-map/stats.md](code-map/stats.md) and their areas' files). Nothing shows them
-during play, in the game either: their readers are SELECT PROFILE's panel (#745), RECORDS (#216) and
-a deathmatch's results (#217). Until those come, `BF_STATS_LOG` is the readout (the product owner's
-call). The stats' **score** is not the **cash** the end screen counts (#176, [campaign.md](campaign.md)):
+during play, in the game either: their readers are SELECT PROFILE's panel (#745, done: each made
+profile's stats are saved after every game and the panel shows them, [saves.md](saves.md) "Profile
+stats"), RECORDS (#216) and a deathmatch's results (#217). Until those come, `BF_STATS_LOG` is the
+readout of a game's own (the product owner's call). The stats' **score** is not the **cash** the end
+screen counts (#176, [campaign.md](campaign.md)):
 the score moves by 1 per kill or death, with no award or difficulty step, and the two are kept apart.
 
 ## The record
@@ -85,17 +87,20 @@ squad's team, **V** the victim's; the table is the team table 0x3ffd80 (`damage:
 A slot lives for one world (a level load: a zone, a match, a restart; leads §3.2). At the world's
 teardown (FUN_000d6b30 -> the player manager's 0x8cdf0) each slot's stats are folded into its
 profile (S.vt+0x16c, 0x7d6e0): `coop-playerstats` in the campaign's mode, `dm-playerstats` in a
-match; none for no profile, a built-in one or one named DEFAULT or INVERTED ("Profile stats will not
-be saved for Default or Inverted profiles."); then the slot goes with its stats.
+match, with "Saving..." for a second; none, and no word, for no profile, a built-in one or one named
+DEFAULT or INVERTED (the string table's "Profile stats will not be saved for Default or Inverted
+profiles.", h_ec01474d, is shown by no code); then the slot goes with its stats.
 
 Reloaded, as the product owner decided: the record is **zero at each level's start**
 (`stats::begin`, from play_flags.rs `begin_level`) and at its **end** (`stats::fold`, from play.rs
 `end_play`, `OnExit(Playing)`: a zone change, a restart, a quit, a level switch) it is added to the
 running total of its mode, `Stats::campaign` (a mission, the tutorial, a test session on a campaign
 level) or `Stats::matches` (a deathmatch or squad deathmatch map), which stay in memory. The test
-map (no level) is counted and logged but folded into neither. **Nothing is written**: Reloaded has no
-profiles (#744) yet, so `stats::profile_save` is where #745 calls the store ([saves.md](saves.md)),
-and the DEFAULT / INVERTED rule comes with it (counted, never saved).
+map (no level) is counted and logged but folded into neither. `fold` gives the world's record and its
+mode to play_profile_stats.rs `after_game` (#745), which **adds it to the made profile in force's
+file** and says "Saving...": never for DEFAULT and INVERTED, the test map or a test session
+(`--test`, `--edit`, the EDITOR's: Reloaded's own rule), nor in a run without a saves folder
+([saves.md](saves.md) "Profile stats").
 
 ## Reloaded's own
 
@@ -125,7 +130,12 @@ and the DEFAULT / INVERTED rule comes with it (counted, never saved).
   turret's bolt; `nothing` for a record with neither (a fall, a liquid, a trigger, an AI's turret's
   ray);
 * the level's end: the record (in all and per character, with the derived values) and the running
-  total, and `stats: not saved: no profile to save ... to yet (#745)`;
+  total; then the save to the profile (#745): `stats: added to "PLAYER001"'s saved stats, the
+  campaign's (coop-playerstats): the campaign's score -1, deaths 1, shots-fired 36, time-played
+  32.066696 (2 characters); the matches' zeros (0 characters)`, or why there is none (`stats:
+  "DEFAULT"'s stats not saved: DEFAULT is a built-in profile, whose stats the game never keeps
+  (0x7d6e0)`, `... the run has no saves folder`, `... a test session's games are no profile's
+  (Reloaded's own rule)`);
 * a capture's run (`BF_CAPTURE_FRAMES`) ending on the map: the record so far, not folded.
 
 ## How it was checked
@@ -176,8 +186,8 @@ differ; the same run with `BF_STATS_LOG=1 BF_COMBAT_LOG=1` is frame for frame ma
 
 ## Not done, and guessed
 
-* The match counters (fields 6-8) are #217's; the profiles, the DEFAULT / INVERTED rule, the save
-  and its "Saving..." are #744's and #745's.
+* The match counters (fields 6-8) are #217's. The profiles are #744's; the save to a profile, the
+  DEFAULT / INVERTED rule and its "Saving..." are #745's ([saves.md](saves.md) "Profile stats").
 * No footage: todo/214's shot list wasn't filmed, so the rules are the code's, not checked live
   (the live layout, a vaporise kill, the turret's key and time, the fold at a zone's end, what an
   explosion chain's kill credits).
