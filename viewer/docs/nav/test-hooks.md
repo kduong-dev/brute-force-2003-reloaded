@@ -3,12 +3,23 @@
 ## Test hooks
 
 * `BF_ROUTE_LOG=1` (bf_play): the graph at the map's start (points, links, one-way links, no-skip
-  points), each waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from
-  where, the own point, the destination, each entry with its kind, no-skip and own radius, the
-  dropped first entry, the search's cost), the own point's changes and how, and each step of the
-  walk that does something (a corner held and what its two rays meet, a point reached and within
-  what radius, a point skipped, the end). A cutscene's 105 walk is logged the same way (#337: "route (a 105's
-  points)", the points reached, the stuck handling), with `BF_SCRIPT_LOG=1`'s "walk is done" line
+  points), on a deathmatch arena the prune and the patch (#850, [graph.md](graph.md): the data's
+  links and its pieces; each of its links left out, `x a -> b: length, why` (`x a <-> b` for a link
+  left out both ways for the same why), with a count by why; Reloaded's own walk points
+  (`OWN_POINTS`, named `reloaded_<map>_<n>` in the patch's lines; the route test's lines give their
+  hashes, mp2's h_18fb71d5, h_03f2206f, h_0af510f9 and h_ee91855a); the pieces then, counted both ways,
+  and the big strong one; each link added and which ways, `+ a <-> b: length, round` (a the point
+  off the big component; `+ a -> b` only the way from it, `+ a <- b` only the way into it;
+  `, piece to piece` for one the second step made between two pieces off it); each point it left
+  off, with the big component's nearest point and the nearest link into it the patch tried and why;
+  the graph after, and how many start points are in the big component, and the piece each of the
+  others is in; `=2` also every link the patch's test refused, `- a -> b: length, why`), each
+  waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from where, the own point,
+  the destination, each entry with its kind, no-skip and own radius, the dropped first entry, the
+  search's cost), the own point's changes and how, and each step of the walk that does something
+  (a corner held and what its two rays meet, a point reached and within what radius, a point
+  skipped, the end). A cutscene's 105 walk is logged the same way (#337: "route (a 105's points)",
+  the points reached, the stuck handling), with `BF_SCRIPT_LOG=1`'s "walk is done" line
   ([script-walks.md](script-walks.md)).
 * `BF_TEST_ROUTE=<x>,<z>[,<s>]` or `<h_xxxxxxxx>[,<s>]` (bf_play): the controlled character
   walks a route at 2 m to the valid point nearest (x, the floor there, z), or to the named point,
@@ -25,7 +36,9 @@
   To, the detour, the re-route), from where, the own point, the destination (a point, or a
   character at his point), the entries, the dropped first entry and the search's cost; each point
   reached, corner held, point skipped, catch-up, stuck, detour, put-at-the-point and blocker step;
-  `=2` also each one's own point's changes, the pace level's climbs, the pace near a route's points
+  `=2` also each one's own point's changes (and, when the new point has h_09aeb0fa, that it gives
+  0.5 more stealth, FUN_00054ec0: `Router::own_hides`, #850's review), the pace level's climbs, the
+  pace near a route's points
   setting the level down (near its end or at a corner, FUN_0004d840: Move To's) and, once a
   second, its walk's state (the entry, the target, the radius, the distance, the corner, the stuck
   time and best, the pace level and its timer). The follow's states, holds and cover points are
@@ -84,4 +97,10 @@ BF_ROUTE_COST=1 BF_ROUTE="-60,-70;-10,-20" cargo run --bin bf_level -- e34
 BF_MAP=tutorial BF_TEST_GOTO=48.7,-14.1,48.7,-14.1 BF_TEST_ROUTE=73.1,-44.6 BF_ROUTE_LOG=1 BF_CAMERA_YAW=0 BF_CAMERA_PITCH=-1.0 BF_CAMERA_DISTANCE=16 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=300 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # and up from sdm_e34's valley to its high ground
 BF_MAP=sdm_e34 BF_TEST_GOTO=-49.9,43.0,-49.9,43.0 BF_TEST_ROUTE=2.0,-15.2 BF_ROUTE_LOG=1 BF_CAMERA_PITCH=-0.6 BF_CAMERA_DISTANCE=10 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=360 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a deathmatch arena's prune and patch (#850): the data's links left out, the links added, what it left off, the start points in it
+BF_DEATHMATCH=1 BF_MAP=mp7 BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a walk over a patched arena: mp3's start_point0 to start_point3 (h_ed785dfa), up the ramp at x -2 to the walkway
+BF_DEATHMATCH=1 BF_MAP=mp3 BF_TEST_GOTO=-30.34,-3.01,-30.34,-3.01,37.25 BF_TEST_ROUTE=h_ed785dfa BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# up mp2's ramp over Reloaded's own walk points: start_point3 to start_point0 (h_f6710c40) on the plateau, with what holds the body
+BF_DEATHMATCH=1 BF_MAP=mp2 BF_TEST_GOTO=-25.0,21.9,-25.0,21.9,37.5 BF_TEST_ROUTE=h_f6710c40 BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

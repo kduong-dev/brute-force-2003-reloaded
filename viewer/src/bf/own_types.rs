@@ -244,8 +244,9 @@ impl DmCharacter {
 /// `<character archetype-name="h_048b8580" h_fa8c572a="h_fe5ef6c4">` (objecttypes-dm.xml: its
 /// Medkit on line 286; the Bower 20), Select Character's fifth (value 4, play_multiplayer_menu.rs
 /// `deathmatch_character`), "mp_confed_marine" by its hash. Its squad twin h_fe5ef6c4 of sdm_ferg is
-/// what the V-Squad's Confed Marine class is made from (character_class.rs `CONFED_MARINE`). No
-/// code that runs reads it: it records the rule (`GAME_DM_TWINS`), which the tests check.
+/// what the V-Squad's Confed Marine class is made from (character_class.rs `CONFED_MARINE`). Read
+/// through `GAME_DM_TWINS`: the V-Squad is locked on SELECT SQUAD until this character is unlocked
+/// (#740, play_multiplayer_menu.rs `own_seat_characters`).
 pub const CONFED_MARINE_DM: u32 = 0x048B_8580;
 
 /// The classes whose deathmatch character is one of the game's own twenty, not one of Reloaded's
@@ -255,13 +256,15 @@ pub const CONFED_MARINE_DM: u32 = 0x048B_8580;
 /// twin by game-options (the module notes), as sdm_ferg's McTavish and Gunthar Ghent, the McTavish
 /// Clan's and Ghent's Crew's leaders, have the dm McTavish h_1e04e3d4 and Gunthar Ghent h_1dc1aa6d.
 /// Such a class has no type in "reloaded/dm" and isn't in `DEATHMATCH`; it keeps its seats in its
-/// squads, and its own key names one of them (`OLD_KEYS`). No code that runs reads it: Select
-/// Character lists the game's twenty and `DEATHMATCH` by themselves; it records why the class isn't
-/// in `DEATHMATCH`, and the test `every_squad_character_has_a_deathmatch_type` checks the rule by it.
+/// squads, and its own key names one of them (`OLD_KEYS`). Select Character lists the game's twenty and
+/// `DEATHMATCH` by themselves; this records why the class isn't in `DEATHMATCH` (the test
+/// `every_squad_character_has_a_deathmatch_type` checks the rule by it), and SELECT SQUAD's lock reads
+/// it (`game_dm_twin`): a squad seating the class needs the game character unlocked (#740).
 pub const GAME_DM_TWINS: [(&Class, u32); 1] = [(&CONFED_MARINE, CONFED_MARINE_DM)];
 
 /// The game's own `dm` type that is the deathmatch character of `class` (`GAME_DM_TWINS`), if its
-/// deathmatch character is one of the game's. Read by the tests only (`GAME_DM_TWINS`).
+/// deathmatch character is one of the game's: the character whose unlock a squad seating the class needs
+/// (#740, play_multiplayer_menu.rs `own_seat_characters`), and the tests' rule.
 pub fn game_dm_twin(class: &Class) -> Option<u32> {
     GAME_DM_TWINS.iter().find(|(c, _)| c.key == class.key).map(|&(_, k)| k)
 }

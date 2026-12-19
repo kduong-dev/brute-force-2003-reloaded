@@ -452,7 +452,8 @@ pub(super) fn ray(a: Vec3, b: Vec3, max: f32) -> bool {
 }
 
 /// FUN_0014f860 for `u`, a frame of `dt` s: its own point kept from its position (its hips, the
-/// game's transform position), while it's alive and in the world. BF_ROUTE_LOG=2 logs a change.
+/// game's transform position), while it's alive and in the world. BF_ROUTE_LOG=2 logs a change,
+/// and says so when the new point carries h_09aeb0fa (`Router::own_hides`, #850's review).
 pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     if u.dead || u.absent {
         return;
@@ -468,7 +469,8 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
             OwnChange::Wide(i) => ("the 10-link search", i),
             OwnChange::Far(i) => ("the nearest valid point", i),
         };
-        println!("t {:.2}: {}: own point {} by {how}", u.sim_time, unit_name(u), label(g, Some(i)));
+        let hides = if u.router.own_hides { ", which has h_09aeb0fa: 0.5 more stealth (FUN_00054ec0)" } else { "" };
+        println!("t {:.2}: {}: own point {} by {how}{hides}", u.sim_time, unit_name(u), label(g, Some(i)));
     }
 }
 

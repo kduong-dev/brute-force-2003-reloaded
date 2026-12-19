@@ -25,7 +25,7 @@
 ### The unlock, kept per install (#739)
 
 `src/bin/play_unlocks.rs`. A canister unlocks its character for deathmatch for good (where an unlock
-counts, the deathmatch character pages and SELECT SQUAD's padlocks, is #740).
+counts: below, "Where an unlock counts", #740).
 
 * **The flags**: common's default-global-gameflags.xmb, `unlocked/characters/<type>` (h_1d604469 /
   h_f2389f68), 26 bools: mp_tex, mp_flint, mp_brutus and mp_hawk true (the Brute Force squad), the
@@ -69,6 +69,49 @@ counts, the deathmatch character pages and SELECT SQUAD's padlocks, is #740).
 * **The map editor's test sessions** never reach either moment (play_mission.rs `editor_flow`), and
   a canister taken there unlocks nothing (Reloaded's own rule: a canister placed in the editor would
   otherwise unlock its character).
+
+### Where an unlock counts (#740)
+
+`Unlocks::locked` (S.vt+0x154, 0x7faf0: 2, locked, unless the character's flag reads true as a bool,
+FUN_00077e40; a flag the tree hasn't is locked too) and play_multiplayer_menu.rs
+([../menu.md](../menu.md), the match's screens):
+
+* **JOIN DEATHMATCH's Select Character** (S.vt+0x158 in deathmatch asks it): a game character still
+  locked has its portrait greyed under the padlock (FUN_000f0480), and A on it gives the error sound and
+  "This character is locked." (FUN_000f2e40). By the defaults that is the sixteen past Tex, Flint,
+  Brutus and Hawk. Squad deathmatch's Select Character doesn't ask (only "taken", FUN_0007fa90), nor
+  does the campaign's JOIN (FUN_0007fba0).
+* **SELECT SQUAD**: a squad with a member still locked (FUN_000f2d50: each of its four) is greyed under
+  its team's padlock (FUN_000f0270), a team whose kept squad is locked opens on Brute Force (FUN_000f1e60),
+  and A with either team's squad locked gives "Unlock all members to use squad." (FUN_000f4380).
+  Reloaded's own squads by the game characters they seat (`own_seat_characters`: the presets' game
+  types, each the game-options character with its select picture, and the V-Squad's Confed Marine).
+* **Reloaded's own fourteen deathmatch characters** count as unlocked until they have canisters of their
+  own (#848, the product owner's decision of 2026-12-19). With no defaults (common.tgz unreadable)
+  nothing is locked (Reloaded's own rule: the game's would lock every character).
+* **The character cheat** (#740, play_unlocks.rs `CharacterCheat`): S+0x5bc bit 5, which 0x7faf0 tests
+  first (and FUN_000f2d50 for a squad), so with it every deathmatch character and squad is open on the
+  versus pages, whatever the unlocks hold. SELECT PROFILE's A sets it to whether the profile taken is
+  named GARNER (`h_f0068d51`, compared exactly; FUN_000f55b0 runs FUN_000f5510 at 0xf55f3 for every row:
+  play_campaign_menus.rs `profile_input`), and on GARNER puts "Character cheat enabled!" (`h_e0f733fd`) on
+  the status line for 4 s, not in a box (S.vt+0x78's +8, 0xff280, the pair "Unlock all members to use
+  squad." uses), while the page goes on to SELECT CAMPAIGN as on any profile (todo/27-saving-progress/
+  take22, take23: the line 0.08-0.14 s after the press, 4.00 s; S+0x5bc 0x07 to 0x27). It lasts through
+  the menus and into deathmatch and squad deathmatch (take23: Select Character's characters in colour
+  with no padlock; take24: SELECT SQUAD's squads open, A on to the join page), even past SELECT PROFILE
+  browsed and left with B, until A takes another profile: DEFAULT, INVERTED, another made one, or New
+  Profile's row (Y too), which has no profile (take25: the bit clear after A on DEFAULT, the padlock and
+  "This character is locked." back). It is never saved (take25: a reset brings the byte back at its boot
+  value), so Reloaded keeps it in memory alone, in no save and no setting: the next start has it off.
+  A profile made as GARNER: Y on SELECT PROFILE (0xf66b0) runs the controller's A with the New Profile
+  row, which has no name to check, and sets New Profile's flag [0x469a04] (0xf5613); PROFILE OPTIONS' A
+  (Accept) leaves it, so SELECT PROFILE's return handler (0xf6700) checks the new profile at 0xf6732 and
+  the cheat comes on, its line after "Saving..." (play_campaign_menus.rs `sheet_input`; the code's
+  reading, not filmed), while its B (0x1060d0, the options controller's) clears the flag at 0x1060f6 and
+  the return skips the check. Takes 18 and 19 typed GARNER and left PROFILE OPTIONS with B: nothing, one
+  press short of take22's A on the row; and take18's SELECT PROFILE is the OPTIONS path's, the options
+  controller's, which has no check (Reloaded's OPTIONS has no SELECT PROFILE). `BF_TEST_UNLOCK=all`
+  opens every character for a run without it, as the bit does when set by hand (take20, take21).
 
 ### An unlocked character's canister is still there
 
@@ -131,8 +174,9 @@ group-type 9, stringtable-name h_04cea5a2 "Alien Technology Acquired!", pickup-s
   differs); each canister of a level as its pickups are listed, with its flag and what 0x14a2f0's gate
   would do with a held one; each unlock at a pickup; each save at a zone's or a mission's end.
 * `BF_TEST_UNLOCK=<type|all>[,<type>...]`: these characters unlocked as Reloaded starts, in memory, as a
-  pickup would: a type's name hash (`h_048b8580`) or its flag's name (`mp_mutant`), or `all`. The next
-  save keeps them in a run with a saves folder.
+  pickup would: a type's name hash (`h_048b8580`) or its flag's name (`mp_mutant`), or `all` (every
+  character and squad open on the versus pages, #740). The next save keeps them in a run with a saves
+  folder.
 * [../saves.md](../saves.md)'s `BF_SAVES_DIR=<folder>` (a test run's only saves folder) and
   `BF_SAVE_LOG=1`.
 
@@ -187,3 +231,13 @@ t 14.07: unlocks saved at the mission's end (0x7ec40, from FUN_00106d10) (FUN_00
   * `cargo build --bins` with no warning; `cargo test`: 189 library tests and 1407 of bf_play passed,
     play_unlocks.rs's 8 among them (the held items' gate's two actions, the pickup's add, the hook, the
     save and its read back, a file that can't be read left alone, no defaults, the game's 26 defaults).
+* #740, where the unlocks count: the versus pages by the defaults and with `BF_TEST_UNLOCK=all`, against
+  todo/27-saving-progress/'s takes 13-17, 20 and 21, and the character cheat against takes 22-25: GARNER
+  made on ENTER NAME's keys in a scratch `BF_SAVES_DIR`, A on its row, the line up a frame after the
+  press for 61 frames (4 s at the capture's 15 a second), the Confed Marine and the Ferguson Platoon
+  open, then A on DEFAULT and the padlock and the refusal back; the saves folder after has no trace of
+  the cheat; and a GARNER made and accepted on PROFILE OPTIONS, the line after "Saving..." (the code's
+  path, not filmed) ([../menu.md](../menu.md) "How the locks were checked", its recipes); `cargo test`: 1670 of
+  bf_play and 277 library tests passed, play_unlocks.rs's `the_locks` (the defaults' four open, a locked
+  one, a type the tree hasn't, a pickup's unlock, `all`, no defaults) and `the_character_cheat` (GARNER
+  exactly, any other name or none clears it, the locks open with it) among them.

@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn a_rows_map_is_named_by_the_level_list() {
         let map = |file: &str, title: &str| Map { file: file.into(), title: title.into(), players: String::new(), planet: String::new(),
-                                                  text: String::new(), preview: None };
+                                                  text: String::new(), preview: None, most: 0 };
         let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1", "Shipwreck")]), (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e40", "Ruins")])].into();
         assert_eq!(map_name(&maps, "MP1.bfl", Mode::Deathmatch), "Shipwreck");
         assert_eq!(map_name(&maps, "sdm_e40", Mode::Deathmatch), "Ruins", "the other mode's maps too");

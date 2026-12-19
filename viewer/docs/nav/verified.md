@@ -560,3 +560,90 @@
     the same sweep one within 17 degrees of it is held and one 18 or more off slides. Made without
     a build (the slots were in use): a pure-math Python copy of `slide_along` passes those lines
     (the first slide at 17.5 degrees, asin 0.3); the merge's `cargo test` is their run.
+* **The deathmatch arenas' prune and patch (#850, [graph.md](graph.md)).** Unit tests
+  (`bf::nav::tests`, 37 pass): the components both ways and the strong ones one way; the prune
+  leaving out the links its test refuses, one way at a time; a start point linked both ways, nearest
+  first, 25 degrees apart, six links at most; each way tested on its own (a start point 2 m up linked
+  one way down to two points and both ways to one at its height); a piece joined through another in
+  the next round; a piece the data's one-way links only leave joined; the second step joining two
+  pieces off the big component to each other, and two pieces with a way one way each joining it
+  through each other; a point added with `Graph::push` made and linked by name as the level's are
+  (a cover point with its record, as `new` keeps one);
+  the points it can't join listed with their nearest refusal; no walk graph, no patch; a point with
+  its own radius over 0.7 and its corner corridor blocked holds a walk for good (`held_for_good`);
+  and in bf_play (`play_nav.rs`) the slide surfaces that take a walker down them (flat, 15 and 21
+  degrees hold; 23, 36 and 61 slide), and Reloaded's own walk points' flags (0xffff4000: bit 14
+  alone, no h_09aeb0fa and no h_1346678f, #850's review). On the merge with main b3b88157 (#745, #740 and #852; built
+  with `CARGO_INCREMENTAL=0`, no warnings) the 291 library tests and the bf_play binary's 1684 pass.
+  The prune and the patch on each arena: the tables in graph.md (`BF_ROUTE_LOG=2`), the same line
+  for line before and after the merge but for the times (#852 turns the start points to face -z;
+  the patch reads no facing).
+  `BF_TEST_ROUTE` from start_point0 to each of start_point1-7 on mp1, mp2, mp3, mp6, mp7 and mp8
+  (`BF_DEATHMATCH=1`, 900 frames each, the second #850 recipe in [test-hooks.md](test-hooks.md)
+  with each map's start_point0 and the start point's hash), on the merge: 38 of the 42 walk to
+  within 2 m of the point (0.20-2.00 m across, in 3.5-27.7 s), their feet 0.85-1.40 m under its
+  height (the start points stand 0.6-1.3 m over their floors; mp2's start_point6, 2.2 m over its
+  floor, 2.33): all of mp2's, mp3's, mp6's and mp8's, mp1's 1, 2, 4, 5, 6 and 7, and mp7's 3, 4, 6
+  and 7. mp2's walks down from its plateau (1, 2, 3, 5, 6 and 7) go over Reloaded's own four points
+  in turn (the route test's lines give their hashes, h_18fb71d5, h_03f2206f, h_0af510f9 and
+  h_ee91855a). The other 35 are the same as before the own points and the merge (the plan, its
+  end, how far across, the corners held). The first version, which kept the data's links, walked
+  25. The 4 others:
+  * mp7's 1, 2 and 5 find no route: their start points are on the raised floors only the pads
+    reach.
+  * mp1's 3 falls off the walkway at y 26.2 at (5.6, 18.6), 5.7 m down, where the walk's
+    look-ahead skip goes from h_ea14e0c0 straight to h_12d6771a past h_f6b2e2b9, and stands at
+    (4.4, 19.8) for the rest of the run: the route hook's limit (graph.md, "Not done").
+  The walks up to mp2's plateau, from start_point1, 2, 3, 5, 6 and 7 to start_point0 (the last
+  recipe in test-hooks.md, with each start point's place; `BF_HELD_LOG=1`): 5 of the 6 reach it
+  (0.28-0.50 m across, in 6.8-21.3 s), up the own points from reloaded_mp2_4 (by h_07656217 from
+  start_point1, by h_1fd28ade from 2, 6 and 7) or from reloaded_mp2_3 (by h_0e625281 from 3).
+  start_point5's takes start_point1's last points (h_0ddcebf2, h_07656217, reloaded_mp2_4), but
+  turns for reloaded_mp2_4 at (-20.5, 21.9), drops into the crack at the ramp's foot and is held
+  there for good (graph.md, "Not done"). Before the own points (the second round) mp2's 1, 2, 3, 5,
+  6 and 7 found no route: the prune leaves out the data's links between the plateau and the rest of
+  the map, and the patch found no walk down its ramp; in the first version they stood against the
+  rock h_ec8afbd8 (1, 3 and 5) or walked onto a pad that doesn't warp them (2, 6 and 7). With the own
+  points but no links of their own (the patch linked each to h_19b2adb7) and no body's walk in the
+  test, 3 of the 6 walks up were held on the ramp's west side by its steep slivers and slid off
+  down the slope; before the no-skip bit the look-ahead skip took a walk from h_0e625281 straight up
+  that slope past reloaded_mp2_3, and one from h_0ddcebf2 across the crack.
+  mp1's 4, 5 and 7 and mp3's 1, 5 and 6, which failed in the first version, now walk: their routes
+  go round the data's links the prune leaves out (mp1's h_1de51485 - h_e08025c4 and mp3's
+  h_e2b7bb9f - h_ebfd554f, drops of 7 m and more on the way; mp1's 4, in the first version, took
+  the pads' link h_f56744a9 - h_0b0d2921, which the prune leaves out both ways, a drop of 2.9 m and
+  a step of 6.3 m on the way: it now goes from h_e2074d36 to start_point4). Before the corner test mp2's walks all stood at start_point0 for good
+  (its own radius 0.75, its corner corridor blocked); before the strong components mp2's 6 had no
+  route (the data's one-way links); before the slide test mp7's 2 slid back down a 61-degree
+  slide-flagged lip on the patch's 19.4 m link (`BF_SLIDE_LOG`) for the rest of the run. Before the
+  ledge grace in the walk test (`grace`) the prune refused 43 of mp2's data links for want of a
+  floor (5 with it); before the corridor's floor-to-floor rays ran for anything the straight ray met
+  (not the terrain alone) mp3 had 12 of its 16 start points, its ramp's bend (the object
+  h_125580d1) cutting the walkway off. The squad deathmatch maps and the missions get no patch: no
+  patch line, the same `route graph` line as main's, and their frames against main b3b88157's build
+  (90 frames each, `capture_diff.py frames`; both builds made with `CARGO_INCREMENTAL=0`): e34
+  (`BF_TEST_GOTO=-60,-70,-50,-60`), sdm_e34 (`BF_TEST_GOTO=-49.9,43.0,-40.0,30.0`), sdm_e10 and the
+  tutorial (standing at their start) 0 differ. The first version's 3 of 90 frames by one pixel on
+  sdm_e34 and sdm_e10 were the incremental build's, not the graph's.
+  A deathmatch with seven bots (#852's, `BF_DEATHMATCH=1 BF_MATCH=0.5,-,7`), on the merge: mp1 and
+  mp2 (300 frames) and mp3, mp4, mp6, mp7 and mp8 (150 frames) start and run with no panic, the
+  `starts:` lines (each bot on its slot's point) as main's. mp1's 300 frames are main's. On mp2,
+  where main's bots plan no route ("unreachable (the heap ran dry)"), they walk the patched graph
+  (74 of the 300 frames differ, from frame 23, by a mean of 0.03 of 255 at most), and the Molotov
+  Mutant stands at the corner h_fa005356 from 1.9 s (graph.md, "Not done": its goal plans its route
+  again every frame). On mp6 the bots walk other routes than main's from the first frame (Brutus's
+  first: 5 entries round by h_ec383ad5 where main's has 3; the prune leaves out 29 of mp6's links).
+  #850's review round (the own walk points' flags, bit 14 alone where the first version set bits 13
+  to 15; `Graph::push` keeping a cover point's record; comments and docs; built with
+  `CARGO_INCREMENTAL=0`, no warnings): the 291 library tests and the bf_play binary's 1685 pass (one
+  more: `reloaded_s_own_walk_points_have_the_arenas_flags`). mp2's seven walks from start_point0
+  and the six walks up to it (`BF_HELD_LOG=1`) give the same logs as before it, line for line but
+  for the clock, the move log's feet every frame among them: 7 of 7 down, 5 of 6 up, start_point5's
+  in the crack. The stealth: with `BF_ROUTE_LOG=2` the walk up from start_point3 takes
+  reloaded_mp2_4, 3, 2 and 1 for its own point on the way up (h_ee91855a, h_0af510f9, h_03f2206f,
+  h_18fb71d5), then the pad's h_19b2adb7, and none of its own point lines
+  has the h_09aeb0fa note (`Router::own_hides` false: no 0.5 more stealth on the ramp); on e01,
+  standing at h_191dff50, a world point with h_09aeb0fa, the line has it (`BF_MAP=e01
+  BF_TEST_GOTO=-66.16,-63.24,-66.16,-63.24 BF_ROUTE_LOG=2`, 30 frames). e34
+  (`BF_TEST_GOTO=-60,-70,-50,-60`, 90 frames) against main b3b88157's build: 0 frames differ, the
+  same log.

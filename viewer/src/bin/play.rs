@@ -372,8 +372,13 @@ fn load_camera_donors(game: &mut Game, kind: u32) -> Vec<u32> {
 /// loadout. The classes' own guns are loaded as before #832, when a class's base archive comes with
 /// the match or a class is picked: those of every class made then, the match's or not
 /// (play_missile.rs readies the effects of every gun that flies, so the guns loaded stay the ones
-/// the match loaded before).
-pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
+/// the match loaded before). A deathmatch's bots (#852, `bots`: their types, play_bots.rs
+/// `slot_bots`) load as a picked character does: a game-options character's `mp_*` archetype as
+/// that type of `dm`, one of Reloaded's own (own_types.rs `DEATHMATCH`, the product owner's
+/// decision of 2026-12-19) by its base's archive and `Game::add_classes`; each with its type's own
+/// guns where the map lacks one, and listed under BF_COMBAT_LOG as `bot type h_<key>: <label>
+/// (model)` for one of Reloaded's own.
+pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules, bots: &[u32]) {
     use bf_viewer::bf::{character_class::{MemberKind, RELOADED_SQUADS}, own_types::own_type};
     let mut archives: Vec<&str> = vec![];
     let mut libraries: Vec<String> = vec![];
@@ -413,6 +418,18 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
                 own_character = Some(kind);
             }
             None => types.push(kind),
+        }
+    }
+    // (the deathmatch's bots, #852: a game-options character's dm type, or one of Reloaded's own
+    // deathmatch characters, whose base comes as a picked one's does)
+    for &kind in bots {
+        match own_type(kind) {
+            Some(own) => {
+                own_wanted = true;
+                add_source(game, own.base(), &mut archives, &mut libraries, &mut types);
+            }
+            None if !types.contains(&kind) => types.push(kind),
+            None => {}
         }
     }
     if archives.is_empty() && libraries.is_empty() && types.is_empty() && !own_wanted {
@@ -455,6 +472,7 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         .chain(loadouts.iter().map(|&w| (w, "loadout")))
         .chain(character_guns.iter().map(|&w| (w, "character")))
         .chain(members.iter().flat_map(carried).map(|w| (w, "member")))
+        .chain(bots.iter().flat_map(carried).map(|w| (w, "bot")))
         .filter(|&(w, _)| !game.weapons.contains_key(&w)).collect();
     missing.sort_unstable();
     missing.dedup_by_key(|m| m.0);
@@ -484,6 +502,17 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         if let Some(kind) = own_character {
             let t = game.character_type(kind);
             println!("character type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
+                     if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
+        }
+        let mut own_bots: Vec<u32> = vec![];
+        for &kind in bots.iter().filter(|&&k| own_type(k).is_some()) {
+            if !own_bots.contains(&kind) {
+                own_bots.push(kind);
+            }
+        }
+        for &kind in &own_bots {
+            let t = game.character_type(kind);
+            println!("bot type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
                      if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
         }
         for &k in &donors {
@@ -1030,6 +1059,18 @@ fn seat_deathmatch_type(game: &Game, player: &mut Player, kind: u32) {
     player.character = place;
 }
 
+/// The deathmatch type keys of the character the player plays, for play_bots.rs `slot_bots` to
+/// leave out of the draw of the bots' characters (#852): its picked character's type
+/// (`Rules::character_type`, unless BF_CHARACTER starts it as a squad slot), else its squad slot's
+/// `mp_<name>` (mp_common's `dm` type of that character, as the join page's choices 0..3 name them:
+/// play_multiplayer_menu.rs `SLOT_TYPES`).
+fn own_keys(rules: &match_rules::Rules) -> Vec<u32> {
+    match rules.character_type.filter(|_| std::env::var("BF_CHARACTER").is_err()) {
+        Some(kind) => vec![kind],
+        None => vec![bf_viewer::bf::hash::h(&format!("mp_{}", CHARACTERS[start_character(rules.character)]))],
+    }
+}
+
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
@@ -1047,18 +1088,54 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(difficulty);
     // (the test map of a test session: its own start squad, below)
     let test_map = test && map == editor::TEST_LEVEL;
-    // (the front end's bot squads: play_bots.rs; only a multiplayer map's match has them, and
-    // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
     let multiplayer = damage::multiplayer_map(&game, &map);
-    let bot_squads = if multiplayer { rules.bots } else { 0 };
+    // (a deathmatch on an arena played by match rules, #852: its characters are slots, the player
+    // on its join page team's side and each bot one character on its slot's start point, the team
+    // table alone saying who fights whom: play_bots.rs `slot_bots`, `start_slots`)
+    let slots = deathmatch && testworld::arena(&game, &map) && (rules.bots > 0 || rules.color.is_some());
+    // (the bot squads anywhere else: play_bots.rs; only a multiplayer map's match has them, and
+    // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
+    let bot_squads = if multiplayer && !slots { rules.bots } else { 0 };
+    // (BF_BOTS lists a deathmatch's bots: anywhere else the log says what became of them, #852's
+    // review)
+    if rules.listed && !slots && rules.bots > 0 {
+        let made = bot_squads.min(play_bots::SQUADS_MAX);
+        let became = if made > 0 { format!("taken as {made} bot squad(s) of four, as BF_MATCH's third value is here") } else { "left out".into() };
+        println!("bots: BF_BOTS lists a deathmatch's bots (BF_DEATHMATCH=1 on an arena, mp1-mp8), and {map} isn't played as one: its {} {became}",
+                 rules.bots);
+    }
+    // (a deathmatch's bots, their characters loaded with the match's types below; those left to
+    // chance drawn with this match's seed, the same in every test run, #852: play_bots.rs
+    // `draw_seed`; none where the game's START check would refuse the match: everyone on one team,
+    // FUN_000f23a0)
+    let color = rules.color.unwrap_or(0);
+    let mut bots = if slots && rules.bots > 0 {
+        let (seed, seeded) = play_bots::draw_seed();
+        println!("bots: the draw's seed {seed} ({})", seeded.describe(seed));
+        play_bots::slot_bots(&game, &rules, &own_keys(&rules), seed)
+    } else {
+        vec![]
+    };
+    if play_bots::refused(color, &bots) {
+        let why = game.strings.get(&play_bots::ONE_TEAM).cloned().unwrap_or_else(|| "All players may not be on the same team!".into());
+        println!("bots: refused: \"{why}\" (the START check, FUN_000f2c60 and FUN_000f23a0: you and all {} bots on {}): no bots", bots.len(),
+                 match_rules::TEAM_COLORS[color.min(match_rules::NO_ALLEGIANCE)]);
+        bots.clear();
+    }
+    // (a deathmatch of slots has no squads: BF_MATCH's fourth and fifth values are left out)
+    let squads = if slots { [None, None] } else { rules.squads };
+    if slots && rules.squads.iter().any(Option::is_some) {
+        println!("bots: a deathmatch has no squads: the match's squads {:?} are left out", rules.squads);
+    }
     // (the squad page's two teams, from the squad list: game-options' <squad> entries, then
     // Reloaded's own: play_bots.rs `team_squad`; a mission's map plays the campaign squad, as it
     // always did)
     // (a Reloaded squad's classes are campaign types the map hasn't: their archives load here, before
     // the types are picked)
-    load_match_squads(&mut game, &rules);
-    let team = rules.squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
-    let enemy = rules.squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
+    let bot_types: Vec<u32> = bots.iter().map(|b| b.kind).collect();
+    load_match_squads(&mut game, &match_rules::Rules { squads, ..rules }, &bot_types);
+    let team = squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
+    let enemy = squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
     if std::env::var("BF_COMBAT_LOG").is_ok() {
         for (n, members) in [("team 1", &team), ("team 2", &enemy)] {
             if let Some(m) = members {
@@ -1086,6 +1163,11 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
             seat_deathmatch_type(&game, &mut player, kind);
         }
     }
+    // (a deathmatch's player on its team's side, #852: the join page's colour + 3, No Allegiance 7;
+    // 0x89080 at 0x8913a)
+    if slots {
+        player.team = damage::deathmatch_side(color);
+    }
     let mut squad = squad_at_start(start, deathmatch, &spawns);
     // (the player's side's member numbers before the radar seats them below: a match's team points
     // go by them; None where the player is alone or a test hook or spawn-trigger put it:
@@ -1095,6 +1177,7 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         take_team(&game, members, &mut player, &mut squad);
     }
     damage::set_bot_match(bot_squads > 0 || enemy.is_some());
+    damage::set_slots(slots);
     // (the other team's squad and the bot squads, then where every squad starts: each together,
     // the squads apart, #792: play_bots.rs `start_match`; kept for a squad deathmatch's rounds,
     // play_match.rs `next_round`)
@@ -1103,6 +1186,13 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         added.push(play_bots::spawn_enemy(&mut squad, members, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE));
     }
     added.extend(play_bots::spawn(&mut squad, bot_squads));
+    // (a deathmatch's bots, each on its slot's point and the player on start_point0, #852: the player
+    // stays where a test hook put it)
+    if slots {
+        let made = play_bots::spawn_slots(&game, &mut squad, &bots);
+        let hooked = std::env::var("BF_START").is_ok() || test_goto().is_some();
+        play_bots::start_slots(&mut player, &mut squad, &made, !hooked);
+    }
     let start = if added.is_empty() {
         play_bots::MatchStart::default()
     } else {
@@ -1217,8 +1307,8 @@ fn test_fall(p: &mut Player) {
 
 /// The rest of the squad (none in deathmatch): on a level whose spawn-triggers spawn its squad
 /// (`spawns`, #102), the members it has, each at its own spawn as `player_at_start` puts the
-/// leader (the tutorial has Tex alone); otherwise all four, in formation behind the start
-/// character.
+/// leader (the tutorial has Tex alone); otherwise all four, in formation ahead of the start
+/// character (`FORMATION`, turned to the start point's facing).
 fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns) -> Squad {
     if !spawns.0.is_empty() {
         let members = spawns.0.iter().filter(|s| s.slot != start).map(|s| {
@@ -1236,7 +1326,7 @@ fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns
         }).collect();
         return Squad(if deathmatch { vec![] } else { members });
     }
-    // the rest of the squad, in formation behind the start character
+    // the rest of the squad, in formation ahead of the start character (FORMATION)
     let origin = world::arena().and_then(|a| a.starts.get(std::env::var("BF_START").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0) % a.starts.len().max(1)).copied());
     squad_around(start, origin, deathmatch, spawns)
 }
@@ -4150,9 +4240,15 @@ struct Player {
     world_sounds: Vec<WorldSound>,
     /// its hit parts in the liquids (play_liquids.rs: the game's wade entries and char+0x104)
     wading: liquids::Wading,
-    /// the side the character is on: 0 the squad (everyone in the main game); BF_TEST_HOSTILE puts
-    /// a squadmate on another (play_sentry.rs: the squad's mines go off for them), and the test
-    /// map's enemy NPCs are on ENEMY_TEAM (play_testtools.rs: the squad AI fires at them)
+    /// the side the character is on, a row of the team table at 0x3ffd80 (play_damage.rs
+    /// `TEAM_TABLE`): 0 the squad (the campaign's squad and the player's squad in a match); 1 the
+    /// enemies (a level's characters of that team; the test map's enemy NPCs are on ENEMY_TEAM,
+    /// play_testtools.rs: the squad AI fires at them); 3-5 a match's bot squads and a squad
+    /// deathmatch's other team (`damage::BOT_TEAMS`, play_bots.rs); in a deathmatch of slots
+    /// (#852) a player's join page colour + 3, Blue 3 to Yellow 6, or 7 for No Allegiance
+    /// (`damage::deathmatch_side`); a level character's own team as the data gives it.
+    /// BF_TEST_HOSTILE puts a squadmate on another (play_sentry.rs: the squad's mines go off for
+    /// them)
     team: u8,
     /// held where a test hook puts it, without the squad AI (play_sentry.rs's BF_TEST_HOSTILE
     /// and BF_TEST_MINE_FRIEND)
@@ -7369,8 +7465,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 continue;
             }
             // (a level character shot at by another side knows its shooter if it knows no enemy:
-            // EVT_SHOT_AT_NO_ENEMIES, play_brain.rs)
-            if m.team != team {
+            // EVT_SHOT_AT_NO_ENEMIES, play_brain.rs; two No Allegiance players are of no one side,
+            // #852: `damage::same_side`)
+            if !damage::same_side(m.team, team) {
                 brain::attacked(m, shooter, false);
             }
             // (under the game's one DODGE cooldown, play_squad_hit.rs `shot_at`, #471's review)
@@ -7428,7 +7525,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // squad member's AI gets EVT_SHOT_AT (#318: its mode's personality may grant combat)
             let (by, by_team, struck) = (squad.0[k].who(), squad.0[k].team, hit.map(|h| h.0));
             for (j, m) in squad.0.iter_mut().enumerate() {
-                if j == k || struck == Some(j + 1) || m.dead || (m.brain.is_none() && !m.in_squad()) || m.team == by_team {
+                if j == k || struck == Some(j + 1) || m.dead || (m.brain.is_none() && !m.in_squad()) || damage::same_side(m.team, by_team) {
                     continue;
                 }
                 let chest = m.position + Vec3::Y * (GROUND + m.height + 1.0);
@@ -7928,11 +8025,14 @@ fn face_move(m: Vec3, n: Vec3) -> Vec3 {
 
 /// The ledge grace (FUN_0012b950): before a fall starts the game probes a capsule of 0.8 x the
 /// character's radius (1.4 m tall, at the feet, FUN_00153780 at 0x12ba02), and any walkable
-/// triangle in it (normal y above cos 65, not slide-flagged) keeps them standing. Here: a floor
-/// within this share of BODY_RADIUS round their middle, no more than GRACE_DROP under the feet (`Arena::floor_around`).
+/// triangle in it (normal y above cos 65, 0x12ba23) keeps them standing, slide-flagged or not: the
+/// flag (header bit 29, 0x12ba58) only decides whether a slide ends there (one without it ends the
+/// slide of a character whose +0x261 bit 6 is set, FUN_0012bf40). Here: a floor within this share
+/// of BODY_RADIUS round their middle, no more than GRACE_DROP under the feet (`Arena::floor_around`).
 const LEDGE_GRACE: f32 = 0.8;
 /// How far under the feet (m) a floor round their middle may lie and still hold them in the
-/// ledge grace: the game's ground contact is one under feet + 0.1 m (FUN_00153410,
+/// ledge grace: Reloaded's own bound, of the same 0.1 m as the game's ground contact, which is an
+/// upper bound, not this one: the contact counts when it lies under feet + 0.1 m (FUN_00153410,
 /// 0x153530-0x153540). A grace that took floors a whole step down let a character walk down a
 /// bumpy face from patch to patch, further the more often it was tested (#264: e40's s3 route).
 const GRACE_DROP: f32 = 0.1;
