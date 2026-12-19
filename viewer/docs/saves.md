@@ -5,8 +5,8 @@ where its files are, how they are read and written, and the records the epic's l
 them. **It has no screen.** The DNA unlocks save through it (#739, `src/bin/play_unlocks.rs`:
 [pickups/dna-canisters.md](pickups/dna-canisters.md)), and so do the player profiles (#744, "Player
 profiles" below, `play_profiles.rs`) and the campaigns (#741, `src/bin/play_campaign_saves.rs` and the
-front end's `play_campaign_menus.rs`: [campaign.md](campaign.md) "Saved campaigns"); the profiles' stats
-are #745's. The research is in the git-ignored
+front end's `play_campaign_menus.rs`: [campaign.md](campaign.md) "Saved campaigns") and the profiles'
+stats (#745, `play_profile_stats.rs`: "Profile stats" below). The research is in the git-ignored
 `todo/27-saving-progress/leads.md`; the product owner's decisions of 2026-12-13 are in #738: the unlocks
 are per install (1), the controller options move into profiles (2: #744 moves them), the saves are text
 files beside settings.toml that hold only what differs from the defaults and a test run never reads or
@@ -20,7 +20,7 @@ writes them (3).
 | the characters unlocked for deathmatch, `unlocked/characters/<type>` (26 bools) | `t:\global-gameflags` (FUN_0007bef0 reads it; FUN_0007ba50 writes it, at a zone's end, 0x7ed30, and a mission's, 0x7ec40) | `saves\install.toml`, `[global-gameflags]` | `GlobalFlags` | common/default-global-gameflags.xmb | #739 (done: play_unlocks.rs reads it once as Reloaded starts and saves it at a zone's and a mission's end) |
 | (none: the console read its disc) | | `saves\install.toml`, `[game-files]` | `GameFiles` (#801) | none: the game's files in `game` beside the exe | #801 (the first-run setup writes the folder it copies into as the copy starts, when it isn't `game` beside the exe, and OPTIONS' Game Folder when its copy is whole; bf_play reads it as it starts, `start`, before anything looks for the game's files and before `--import`, which writes there: [setup.md](setup.md)) |
 | a profile: its name, profile-id, built-in flag and options | a saved game on U:, its `profile` file (0x7dbc0 makes it, FUN_0007a7c0 reads it, 0x7df10 writes it) | `saves\profiles\<name>.toml`, `[player-profile]` | `ProfileSave` | DEFAULT's (common/profiles/profile-default.xmb) | #744 |
-| a profile's campaign and deathmatch stats | the same saved game's `coop-playerstats` and `dm-playerstats` | the same file, sections of #745's (`[coop-playerstats]`, `[dm-playerstats]` proposed) | #745's | common/default-playerstats.xmb | #745 |
+| a profile's campaign and deathmatch stats | the same saved game's `coop-playerstats` and `dm-playerstats` (0x7dbc0 makes them from default-playerstats; 0x7d6e0 adds a game's and writes one; 0x7d5b0 and 0x7d480 read them for SELECT PROFILE's panel) | the same file, `[coop-playerstats]` and `[dm-playerstats]` | `ProfileStats` (`NewProfile` at a new profile) | common/default-playerstats.xmb: zeros | #745 (done: made with the profile, added to after every game, shown on SELECT PROFILE: "Profile stats" below) |
 | a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 (done: made at ENTER NAME's DONE, saved at START, a zone's end and a mission's end, listed, read and deleted on SELECT CAMPAIGN); #231 (done: a zone's end writes the squad's slots and store, and a later zone restores them) |
 
 The install file has a record for each of its sections, as the game had a file and a saver for each of
@@ -336,15 +336,14 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 * **#744 (profiles)**: done, "Player profiles" below. It made `GlobalData` a resource (`saves::plugin`
   loads it once as Reloaded starts, the defaults for none or an error), which #741 and #743 set
   `last_campaign` in, and added `name_refusal` and `words_id` (below) for the campaign's ENTER NAME too.
-* **#745 (stats)**: a record of its own, `impl Record for ProfileStats { const KIND: Kind = Kind::Profile;
-  ... }`, only saved (the profile's file is #744's `create`: a save of a profile never made is refused and
-  makes nothing), whose `write` sets its sections with `SaveFile::set_section(name, lines, keep)` (`keep`
-  keeps the lines it doesn't know) and whose `read` reads them with `SaveFile::section` and
-  `Section::lines`; its section names go in `Kind::sections` (else a load says them as a later build's). A
-  tree of its own (`<characters/>` grows as they are played) reads with `read_flags`, writes with
-  `changed_flags` or `flag_section` and keeps what it doesn't know with `kept_flag`, its words with `quote`
-  and `text_value` (all `pub(crate)`). Its stats are refused for a built-in ("Profile stats will not be saved
-  for Default or Inverted profiles.", h_ec01474d).
+* **#745 (stats)**: done, "Profile stats" below. `ProfileStats` (`play_profile_stats.rs`) is a record of
+  the profile's file that writes only its two sections (`SaveFile::set_section`, keeping the keys it doesn't
+  know), only saved: a save of a profile never made is refused and makes nothing. `NewProfile` is the whole
+  new file, `[player-profile]` and the two sections at zero, which #744's `ProfileParams::create` makes now.
+  The section names are in `Kind::sections`. The stats aren't a flag tree (default-playerstats is a record of
+  attributes and a list), so they don't use `read_flags`. A built-in's are refused (`ProfileStats::check`)
+  without a word, as the game's: its "Profile stats will not be saved for Default or Inverted profiles."
+  (h_ec01474d) is in the string table but no code of default.xbe shows it (the id is nowhere in the exe).
 
 `SaveDefaults::load(data_dir)` reads the defaults from common.tgz: `gameflags` (504 records),
 `global_gameflags` (26 bools) and `built_ins` (DEFAULT and INVERTED, `ProfileSave::from_record`: the
@@ -413,7 +412,8 @@ Reloaded had before it.
   the run's language (the table's h_16613b37 breaks its line after "reserved", as take04's box shows it),
   and None for Reloaded's own reasons, which a screen shows as they are.
 
-**Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's; a profile list
+**Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's ("Profile stats"
+below; a new profile's file has its stats sections since then); a profile list
 before the OPTIONS screen (the game's OPTIONS opened PROFILE OPTIONS from one) isn't there, so a made
 profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New Profile's PROFILE OPTIONS
 only; the profile per pad on JOIN is #603 and #607's; the voice mask isn't kept. The list's messages ("Unable
@@ -493,13 +493,214 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   legends (the boxes take the pad's and the keys' A and B; a click on a SELECT PROFILE row selects it as
   before).
 
+## Profile stats (#745)
+
+`src/bin/play_profile_stats.rs`: each made profile's campaign and deathmatch stats, kept in its file,
+added to after every game, and shown in SELECT PROFILE's panel. The counts are #214's
+([stats.md](stats.md)); the RECORDS screens that compare the profiles are #216's. The research is
+todo/27-saving-progress/leads.md §1.2, §2.1 and §2.2; the functions are in
+[code-map/stats.md](code-map/stats.md) and [code-map/front-end-movies-and-text.md](code-map/front-end-movies-and-text.md).
+It adds no system: the save runs in play.rs `end_play`, the panel in the menus' own systems.
+
+### The game's
+
+A profile's saved game holds `coop-playerstats` (0x40dd94) and `dm-playerstats` (0x40dd7c) beside its
+`profile`, both copied from common's default-playerstats.xmb when the profile is made (0x7dbc0): a
+`<global>` record of the nine fields ([stats.md](stats.md) "The record") and a `<characters/>` list, a
+record per character type played, keyed by its display name's text id (the writer 0x1a5250).
+
+* **After a game.** At the world's teardown (FUN_000d6b30) each player slot's stats go through
+  S.vt+0x16c (0x7d6e0; FUN_0007d310 runs it for a slot): nothing for a slot with no profile (FUN_0008a460),
+  a built-in one (+0x20), or one named as DEFAULT or INVERTED are (wcscmp against h_0a6de845 and
+  h_15a3164e); nothing either when the profile's saved game doesn't open (0x2f3cbe, OPEN_EXISTING). Else
+  "Saving..." for a second (h_07246856, S.vt+0x78), the mode's file (`coop-playerstats` in the campaign's
+  mode 0x17506391, else `dm-playerstats`) read into a new stats object (FUN_0008dea0; nothing more if that
+  fails), the slot's added (FUN_0008dd20: the global record and each character's) and the file written
+  (FUN_0008de20). The string table's "Profile stats will not be saved for Default or Inverted profiles."
+  (h_ec01474d) is shown by no code (its id is nowhere in default.xbe), so the built-ins' refusal is
+  silent. take10 agrees: its quick campaign, played on DEFAULT (the `mainmenu` snapshot's last profile),
+  quits to the main menu at 157.2 s with no "Saving..." in the two seconds after.
+* **SELECT PROFILE's panel** is six static texts of the menu h_14761942 (game-options-en.xml), whose text
+  is empty in the data; FUN_00105910 fills them as the screen opens (FUN_00105af0) and as the list's
+  selection moves (the options controller's event for its list h_1a1cb7a3, 0x106303), from the selected made profile's two files (S.vt+0x170 0x7d5b0,
+  S.vt+0x174 0x7d480), and hides them for a built-in profile and New Profile (DAT_004699fc 0). All 12-point,
+  153 209 251 with a black shadow:
+
+| Item | Place, size, style | Its text |
+|---|---|---|
+| h_0f7ff385 | (305, 130) 92 x 170, h_e294606c (left, top) | the labels (FUN_001056f0): an empty line, then Time Played:, Score:, Kills:, Deaths:, Accuracy: (0x38dc80's values 5, 0, 1, 2, 9; FUN_0008e230) |
+| h_00d4a236 | (378, 130) 88 x 170, h_03e2f1ad (right) | "Campaign" (h_e87677f1), then the campaign stats' five figures, each with a space after it (FUN_001056a0, FUN_00105550: 0x40cc18 `" \n"`) |
+| h_1e6a7837 | (466, 130) 71 x 70, h_03e2f1ad (right) | "DM/SDM" (h_12f686a4) and the matches' five (FUN_00105650): the item is 70 high, but all six lines show |
+| h_e0ef6390 | (305, 260) 200 x 20, h_132fcba1 | the record's name (FUN_001051e0, FUN_0008e3e0) |
+| h_15d992e0 | (340, 280) 190 x 20, h_132fcba1 | "Campaigns:" (h_197ec49e), then on the next line three spaces and the character of the campaign stats with the most of the record, a tab and its figure (0x40cc20 `"\n   "`), or `"   -"` (0x40cc2c) for none (FUN_0008dfb0: the first one above the rest, from 0) |
+| h_1a69c681 | (340, 320) 190 x 20, h_132fcba1 | "DM and SDM:" (h_f7566df7), the same for the matches' |
+
+  A figure is as FUN_0008e0d0 writes it: a count `%7.1d` (`>9999999` past 9,999,999), the time played as
+  hours and minutes (h_18fa119d `%3.1d:%2.2d`), the minutes rounded up (`>999:00` past 998 hours), a ratio
+  `%3.1d%%` from 0 to 100. The record is one of eight in turn (0x38dc94: Favorite Character, Strongest
+  Ironman, Highest Mission Rating, Most Lethal, Most Cloned, Best Meatgrinder, Most Bloodthirsty, Warmest
+  Clone Bay), the next once 10.0 s have passed (FUN_001057f0 against 0x3c0654, which the open sets to 10.0; the
+  front end's update 0xf6560 calls it only while the menu is enabled), the first taken from the game's random number (`& 7`) as the
+  screen opens (FUN_00105af0).
+
+**Measured on take01 and take02** (1280 x 720, the 4:3 picture from x 160: a game unit is 1.5 px, x =
+(vx - 160) / 1.5, y = vy / 1.5; ink edges, +-0.7):
+
+* The panel is there in the screen's first frame, with no fade and no typing (take01 27.6 s, the B back
+  from SELECT CAMPAIGN), and nothing of it shows on DEFAULT and INVERTED (5.7 to 15.0 s).
+* PLAYER001, new (take01 27.6 to 58 s): the ink tops are 134.7 (the headings), 154.7 to 234.7 (Time
+  Played to Accuracy, 20 apart: the body font's line), 264.7 (the record), 284.7 ("Campaigns:"), 310.7 (its
+  dash), 324.7 ("DM and SDM:") and 350.7 (its dash). Across: "Time Played:" from 306.0 to 387.3,
+  "Campaign" 402.7 to 464.7 with its figures ending at 460.7 (a space in from the heading: the `" \n"`),
+  "DM/SDM" 482.0 to 534.7 with its figures ending at 531.3 to 532.0, "Campaigns:" from 341.3, "DM and
+  SDM:" from 342.0, the dashes 365.3 to 368.0. The figures are 0:00, 0, 0, 0 and 0% in both columns.
+* The record changes 10.0 s apart: take01 at 28.4, 38.4 and 48.4 s; take02 at 6.7, 16.8, 26.7, 36.8, 46.8
+  and 56.8 s, Warmest Clone Bay, Favorite Character, Strongest Ironman, Highest Mission Rating, Most
+  Lethal, Most Cloned: 0x38dc94 from index 7, in both takes. take01's first change came after 9.32 s of
+  SELECT PROFILE before New Profile (from the A that opened it at 5.71 s to the Y at 15.03 s) and 0.67 s
+  after it came back (27.73 s, the B at 27.57 s), which make the 10 s: the timer stood while ENTER NAME,
+  PROFILE OPTIONS and SELECT CAMPAIGN were up, and the return didn't reset it.
+* No take has a profile whose stats aren't 0 (notes.md "Not staged"), nor a made profile's game end.
+
+### Reloaded's
+
+* **The file**: the two files are two sections of the profile's own, `profiles\<name>.toml` (the product
+  owner's decision 3), holding what isn't default-playerstats' 0, a field at 0 as a comment (as settings.toml
+  writes a default). Each character's lines follow its name as a comment (the run's string table), keyed by
+  its display name's text id, the game's key; a character whose fields are all 0 is left out (no reader takes
+  anything from one). A key it doesn't know (a later build's) stays as it is; a value that doesn't read is
+  said on the console and keeps 0. A new profile's file is made with both sections at zero (`NewProfile`,
+  at ENTER NAME's DONE: `ProfileParams::create`). A profile after two maps of the campaign:
+
+```
+[coop-playerstats]
+# the campaign's stats (the game's coop-playerstats), added to at the end of each map played: the
+# profile's total, then each character's (characters.<its name's text id>.<stat>)
+score = -1
+# kills = 0
+deaths = 1
+shots-fired = 36
+# shots-hit = 0
+time-played = 32.066696
+# dm-matches-won = 0
+# sdm-rounds-won = 0
+# sdm-matches-won = 0
+# Tex
+characters.h_eccb7800.score = -1
+characters.h_eccb7800.deaths = 1
+characters.h_eccb7800.shots-fired = 36
+characters.h_eccb7800.time-played = 26.066704
+# Brutus
+characters.h_ff49e30f.time-played = 5.999997
+```
+
+* **After a game** (`after_game`, from play.rs `end_play`: every way out of a map, a quit, a restart, a
+  zone's end, a match's end, a level switch): this world's record (play_stats.rs `fold`, #214) is added to
+  the mode's section of the profile in force (`Profiles::current`: Reloaded has one player) and the file
+  written (`add_world`), with "Saving..." for a second on the status line. Nothing, and no message, for
+  DEFAULT and INVERTED, for the test map's world, for a profile whose file isn't there (the game's
+  OPEN_EXISTING), for a run with no saves folder (a test run without `BF_SAVES_DIR`), and **for a test
+  session** (`--test`, `--edit`, the front end's EDITOR: Reloaded's own rule, as the game has no such
+  session; #214's totals in memory still count them). A file that can't be read or written: "Saving..."
+  (the game's comes before its read too), nothing added, and the reason on the console.
+* **The panel** (`ProfilePanel`; play_campaign_menus.rs `profile_panel` draws it with the screen, and
+  play_menu.rs `build` gives it the selection): the selected made profile's two sections, read as the screen
+  opens or comes back and as the selection moves to another profile; zeros for a profile with no file or a run
+  with no saves folder; hidden for DEFAULT, INVERTED and New Profile. Each item is drawn as the static text
+  draws it, a line at each `\n`, keeping the spaces at the lines' ends (the figures' space sets them in from
+  the right edge). The records line changes in place every 10 s (play_campaign_menus.rs `animate`,
+  `ProfilePanel::step`): its timer runs only while SELECT PROFILE is the screen and is kept through a step
+  back to it, as take01's 9.32 + 0.67 s show; a step forward onto the screen picks the first record again from
+  **a random number of the panel's own** (the game's step, x 0x19660d + 0x3c6ef35f, from 0: index 7, Warmest
+  Clone Bay, both takes' first), so a capture's records repeat.
+
+### How #745 was checked
+
+Every run: `BF_MUTE=1 BF_BACKGROUND=1 BF_DATA_DIR=...`, `BF_SAVES_DIR` a scratch folder (never the
+player's), bounded by `BF_MENU_FRAMES` or `BF_CAPTURE_FRAMES`, each run on the folder the run before left.
+
+* **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 277 library tests (2
+  ignored) and 1663 of bf_play's (1 ignored) pass. New, `profile_stats::tests`:
+  `a_worlds_stats_are_added_and_written` (a new profile's file has both sections, at zero as comments; two
+  campaign worlds and a match added and written, the totals and each character's, the names as comments, a
+  later build's key kept, the profile's own section as it was), `an_older_profile_file_gets_its_stats` (a
+  #744 file without the sections gets both at its first game, and the profile's own save after it keeps
+  them), `the_built_ins_are_never_written` (DEFAULT and INVERTED in either mode: nothing written and no file
+  made, the store refuses a built-in's too; a made profile whose file isn't there gets none; the test map's
+  world; a run with no folder),
+  `a_stats_line_that_doesnt_read`, `the_figures_as_the_game_writes_them` (FUN_0008e0d0's formats, the caps,
+  the minutes rounded up, the ratios held to 0-100), `the_panels_texts` (take01's new profile: the labels,
+  the two columns with their figures' spaces, the dashes), `the_records_turn_every_ten_seconds` (index 7
+  first, a record every 150 or 151 frames of 1/15 s, the next open's index), `an_items_lines_keep_their_spaces`.
+* **A new profile's file** (#744's recipe on an empty folder: `BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;b@19.8"
+  BF_MENU_FRAMES=345 BF_PROFILE_LOG=1 BF_SAVE_LOG=1`): DONE writes `profiles\PLAYER001.toml` with
+  `[player-profile]`, `[coop-playerstats]` and `[dm-playerstats]`, each section's nine fields commented at 0
+  (`"PLAYER001"'s stats: the campaign's zeros (0 characters); the matches' zeros (0 characters)`). SELECT
+  PROFILE on DEFAULT has no panel (menu frame 80); after B, on PLAYER001, it has (frame 340). Its ink against
+  take01's (45.0 s; 28.0 s for the same record, Warmest Clone Bay): the headings, the labels, the figures, the
+  records lines and the dashes within 0.7 of a game unit (a pixel of the 1280 x 720 frames), the left edges of
+  "Time Played:" and the record's name within 1.3 (their first letters' antialiasing).
+* **The records line** (SELECT PROFILE held on PLAYER001 for 36 s, `"a@0.5;a@2.0;a@4.7"`, 540 frames):
+  Warmest Clone Bay with the panel at menu frame 61, then Favorite Character at 211, Strongest Ironman at 362
+  and Highest Mission Rating at 513 (150, 151 and 151 frames: 10.0 to 10.07 s), take02's order;
+  `BF_PROFILE_LOG` prints each (`SELECT PROFILE's records line: 5 (0x38dc94[0])`).
+* **A campaign map's end** (`BF_MAP=e34`, not a test session; `BF_STATS_LOG=1 BF_SAVE_LOG=1
+  BF_MISSION_LOG=1`): the fight (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1
+  BF_TEST_PAUSE="esc@20;row:quit@20.5;a@21;a@21.5"`): the quit folds e34's record (36 shots, 20.00 s) and
+  logs `added to "PLAYER001"'s saved stats, the campaign's (coop-playerstats)`; the file holds
+  `shots-fired = 36`, `time-played = 20.00004` and Tex's two lines under `# Tex`. Then the fall
+  (`BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79 BF_TEST_FALL=40`, the quit at 13.5 s): score -1, deaths 1,
+  Tex's 6.07 s and Brutus's 6.00 s added (the example above), and `status line: "Saving..." for 1.00 s`.
+* **"Saving..." on the screen**, a player's way into a map (QUICK CAMPAIGN on PLAYER001,
+  `BF_MENU_PRESS="a@0.5;a@2.0;down@3.0;a@3.5" BF_MOVIES_SKIP=1,2,3,4,5,6 BF_SCRIPT=off
+  BF_TEST_PAUSE="esc@4;row:quit@4.5;a@5;a@5.5" BF_MENU_FRAMES=175`): the tutorial's quit adds its 4.07 s to
+  PLAYER001's campaign stats, and the main menu comes back with "Saving..." on the status line for 16 frames
+  (menu frames 121 to 136, the first 16 of the return), where take10's quit on DEFAULT shows none. A
+  `BF_MAP` run doesn't show it: the status line goes with its first map (the note below).
+* **A match's end** (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`, the quit at 9.5 s): 17 shots
+  and 8.07 s into `[dm-playerstats]`, with Tex's lines; `[coop-playerstats]` as it was.
+* **DEFAULT and INVERTED** (two copies of that folder, `last_profile` each; e34 and sdm_e34 with fire and the
+  quit): `"DEFAULT"'s stats not saved: DEFAULT is a built-in profile, whose stats the game never keeps
+  (0x7d6e0)`, the same for INVERTED, no "Saving..." queued, and every file of both folders the same (md5)
+  after the four runs.
+* **A test session** (`-- --test BF_MAP=e34 ... BF_TEST_LEVEL=3,e05`): `"PLAYER001"'s stats not saved: a
+  test session's games are no profile's (Reloaded's own rule)`, the file unchanged.
+* **The panel with stats** (`"a@0.5;a@2.0;a@4.7;up@6.5;up@7.5;down@8.5;down@9.5;down@10.5;up@11.5"`, 330
+  frames): PLAYER001's Time Played 0:01 and 0:01 (48.4 s and 8.07 s: the minutes rounded up), Score -1 and
+  0, Deaths 1 and 0, Accuracy 0% and 0% (36 and 17 shots, no hit); Warmest Clone Bay "Tex 100%" for the
+  campaigns over "-" for the matches, then Favorite Character "Tex 0:01" in both. Hidden on INVERTED,
+  DEFAULT and New Profile, back on PLAYER001 (read again each time); the records' timer ran on through the
+  moves (the change at frame 211, 150 after the open, as above).
+* **Main's frames and schedules** (no saves folder; main's build `bf_play_0417746c.exe`): `BF_SCHEDULE_DUMP=1`
+  (`BF_MAP=sdm_e34`, 5 frames), grouped by schedule: the same 771 lines. `capture_diff.py frames`: sdm_e34's fire
+  run (`BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`, 150) and e34's fight (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27
+  BF_TEST_FIRE=1`, 150): 0 differ in each; #744's New Profile recipe (345): frames 0 to 286 the same (SELECT
+  PROFILE on DEFAULT, ENTER NAME, PROFILE OPTIONS), and 287 to 344, SELECT PROFILE on the new PLAYER001 (a
+  profile of the run's memory alone, so its zeros), differ only inside (304.7, 129.3) to (536.7, 354.7): the
+  panel.
+
+**Not checked, or guessed**: no take shows a profile's stats other than 0 or a made profile's game end, so
+the figures' look past the zeros (the holder lines' tab, "-1", "100%"), "Saving..." after a game and the
+Failed case's "Saving..." are the code's alone. The timer standing while ENTER NAME and the screens after
+it are up is read from take01's 9.32 + 0.67 s and the front end's update (0xf6560 runs a menu's update only
+while it is enabled), not from a take that sits on another screen for longer; the first record is the
+panel's own random number's, which matches both takes but not a console that has drawn other random
+numbers first. A test session saving nothing is Reloaded's own rule.
+
+**Found, not in scope**: a `BF_MAP` run takes its map's snapshot (play.rs `Before`, at `OnEnter(Playing)`)
+before `Startup`'s entities exist (10 entities against a front-end run's 20), so `end_play` despawns the
+status line (play_mission.rs `spawn_console`, a `Startup` entity) with the first map: after it nothing on
+the status line shows in that run (a quit's "Saving...", a zone's "Saving Campaign..."). A run that comes in
+from the front end keeps it.
+
 ## Test hooks
 
 | Hook | Does |
 |---|---|
 | `BF_SAVES_DIR=<folder>` | the saves folder, in any run (a test run too); `none`: no folder in any run. Empty is unset |
 | `BF_SAVE_LOG=1` | prints the folder (or why there is none), then each read, write, list, create, refusal and delete as it happens; and as Reloaded starts, the built-in profiles and every save the folder holds read over the game's defaults (`Saves::survey`). The survey changes nothing: it writes nothing, and leaves a stale temporary file in the folder for the next read outside it, which removes it |
-| `BF_PROFILE_LOG=1` | #744: the profiles found as Reloaded starts, the one in force and why (`profiles: 1 made: ["PLAYER001"]; in force: "PLAYER001" (id h_fa2befe5): DEFAULT's options (the last profile, "PLAYER001")`), then each choice, new profile (`made`), save (`saved ...: trigger_setup = "lefty"`), refusal (`"DEFAULT" isn't made: This name is reserved for default profiles.`), delete and swap (`AIMING INVERTED: INVERTED in force for DEFAULT`) |
+| `BF_PROFILE_LOG=1` | #744: the profiles found as Reloaded starts, the one in force and why (`profiles: 1 made: ["PLAYER001"]; in force: "PLAYER001" (id h_fa2befe5): DEFAULT's options (the last profile, "PLAYER001")`), then each choice, new profile (`made`), save (`saved ...: trigger_setup = "lefty"`), refusal (`"DEFAULT" isn't made: This name is reserved for default profiles.`), delete and swap (`AIMING INVERTED: INVERTED in force for DEFAULT`); #745: what SELECT PROFILE's panel reads (`profiles: SELECT PROFILE's panel shows "PLAYER001"'s stats: the campaign's score -1, deaths 1, shots-fired 36, time-played 48.400024 (2 characters); the matches' shots-fired 17, time-played 8.066662 (1 characters)`), its hiding (`... panel hidden (a built-in profile or New Profile)`) and each record's turn (`SELECT PROFILE's records line: 5 (0x38dc94[0])`) |
+| `BF_STATS_LOG=1` | [stats.md](stats.md)'s hook; #745 adds the save after a game: `stats: added to "PLAYER001"'s saved stats, the matches' (dm-playerstats): ...`, or why there is none (`"DEFAULT"'s stats not saved: DEFAULT is a built-in profile, whose stats the game never keeps (0x7d6e0)`, `... the run has no saves folder`, `... "GHOST"'s file isn't there`, `... a test session's games are no profile's (Reloaded's own rule)`); a file that can't be read or written is said without it |
 | `BF_AIM_INVERT=<0/1>` | #744: AIMING over the profile in force for the run (`true`/`false` too), held through the run's choices of a profile until a profile screen changes AIMING, never saved (the `aim_invert` setting's hook from #506 to #744) |
 
 ```
