@@ -12,21 +12,27 @@ publish = false
 
 [dependencies]
 # Pinned: Bevy changes its API every release; upgrade deliberately.
-# Bevy's default features are listed by hand, so that one of them can be left out: `tonemapping_luts`,
-# which builds three lookup tables into the exe (Tony McMapface, AgX and Blender's Filmic), two of them
-# with no licence we could find (#817, viewer/docs/release.md "The third-party notices"). Nothing of
-# Reloaded uses them: every camera draws with Tonemapping::None (level_scene::console_look; a Camera2d
-# has None of its own) or, in bf_viewer and glb_viewer, with Somewhat Boring Display Transform, which
-# needs no table (their CAMERA_TONEMAPPING; Bevy logs an error for a camera that asks for a table). The
-# list is Bevy 0.16.1's `default` less that one; `ktx2` and `zstd` are what `tonemapping_luts` turned on
-# besides the tables (`smaa_luts` turns them on in bevy_image as well), kept so the build is otherwise
-# the same. Check the list against Bevy's `default` at an upgrade.
+# Bevy's default features are listed by hand, so that two of them can be left out:
+# - `tonemapping_luts`, which builds three lookup tables into the exe (Tony McMapface, AgX and Blender's
+#   Filmic), two of them with no licence we could find (#817, viewer/docs/release.md "The third-party
+#   notices"). Nothing of Reloaded uses them: every camera draws with Tonemapping::None
+#   (level_scene::console_look; a Camera2d has None of its own) or, in bf_viewer and glb_viewer, with
+#   Somewhat Boring Display Transform, which needs no table (their CAMERA_TONEMAPPING; Bevy logs an error
+#   for a camera that asks for a table). `ktx2` and `zstd` are what it turned on besides the tables
+#   (`smaa_luts` turns them on in bevy_image as well), kept so the build is otherwise the same.
+# - `bevy_mesh_picking_backend`, bevy_picking's mesh ray cast (`MeshRayCast`, `MeshPickingPlugin`),
+#   whose triangle test is a copy of Scratchapixel's GPL-3.0 code (#839, release.md "Not covered"). The
+#   map editor's selection has a ray of Reloaded's own (src/bin/play_editor_ray.rs), nothing else used
+#   it, and the UI's and the sprites' picking backends don't need it. While it was on, bevy's prelude
+#   re-exported `MeshRayCast`, so a `use bevy::prelude::*` could have put the GPL code back in the exe
+#   with no import to find; off, a use of it doesn't compile.
+# The list is Bevy 0.16.1's `default` less those two. Check it against Bevy's `default` at an upgrade.
 # pbr_specular_textures: skin alpha is a specular mask (KHR_materials_specular style)
 # jpeg: the menu background frames (../decompiled/movies/menuBack, from menuBack.bik)
 bevy = { version = "0.16.1", default-features = false, features = [
     "std", "async_executor", "android-game-activity", "android_shared_stdcxx", "animation", "bevy_asset",
     "bevy_audio", "bevy_color", "bevy_core_pipeline", "bevy_gilrs", "bevy_gizmos", "bevy_gltf",
-    "bevy_input_focus", "bevy_log", "bevy_mesh_picking_backend", "bevy_pbr", "bevy_picking", "bevy_render",
+    "bevy_input_focus", "bevy_log", "bevy_pbr", "bevy_picking", "bevy_render",
     "bevy_scene", "bevy_sprite", "bevy_sprite_picking_backend", "bevy_state", "bevy_text", "bevy_ui",
     "bevy_ui_picking_backend", "bevy_window", "bevy_winit", "custom_cursor", "default_font", "hdr",
     "multi_threaded", "png", "smaa_luts", "sysinfo_plugin", "vorbis", "webgl2", "x11",

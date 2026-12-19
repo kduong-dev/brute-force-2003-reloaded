@@ -106,9 +106,11 @@ again, and the LTO link).
 * No console window (play.rs `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`): any
   build without debug assertions, so `cargo run --release` has none either; a debug build, `cargo run`'s
   and every agent's and test's, keeps the console.
-* Bevy's default features listed by hand, all but `tonemapping_luts` (#817): its three tone-mapping
-  lookup tables aren't built into the exe ("The tone-mapping tables left out" below). It is the
-  dependency's setting, so every build has it, debug ones too.
+* Bevy's default features listed by hand, all but `tonemapping_luts` (#817) and
+  `bevy_mesh_picking_backend` (#839): the three tone-mapping lookup tables aren't built into the exe
+  ("The tone-mapping tables left out" below), nor bevy_picking's mesh ray cast, whose triangle test is
+  Scratchapixel's GPL-3.0 code ("Not covered"). It is the dependency's setting, so every build has it,
+  debug ones too.
 * No icon (build.rs): the exe's icon is the game's splash_screen picture (play/README.md, "The exe's and
   the window's icon"), and a release carries none of the game's files, so a release build leaves it out
   whether `decompiled/` is there or not: a package made here and one made by CI on a machine without
@@ -505,9 +507,9 @@ stop package.ps1, and then:
   (`cargo rustc --release --bin bf_play -- -C strip=none` in `viewer\`, then `nm --demangle` on the
   exe), a type's own methods as well as its traits' (the sphere's `uv` and `ico` are its own: a count of
   `MeshBuilder::build` missed them). Check viewer/Cargo.toml's list of Bevy's features against the new
-  version's `default` (all of it but `tonemapping_luts`), and that no camera asks for a tone mapping
-  with a table: Bevy logs "... tonemapping requires the `tonemapping_luts` feature" for one, and it
-  draws magenta.
+  version's `default` (all of it but `tonemapping_luts` and `bevy_mesh_picking_backend`), and that no
+  camera asks for a tone mapping with a table: Bevy logs "... tonemapping requires the
+  `tonemapping_luts` feature" for one, and it draws magenta.
 * **another MinGW-w64** (another GNU toolchain than WinLibs' GCC 16.2.0 with MinGW-w64 14.0.0): its
   `COPYING.MinGW-w64-runtime.txt` against `mingw_w64_runtime.hbs`.
 * **another cargo-about**: `AboutVersion` in package.ps1 and the commands here; make both targets'
@@ -610,7 +612,7 @@ took the code; on its site for an article), 2026-12-19:
 | the torus mesh | bevy_mesh `src/primitives/dim3/torus.rs` (only in the debug exe: nothing makes a torus, and the release exe has no code of it) | the Apparat engine's tutorial (2013); Bevy's change a3241b4 (2021) took it as "MIT licensed torus generation code" from github.com/SEilers/Apparat, which is gone | part 4, a credit; MIT's text in part 2 |
 | the capsule mesh | bevy_mesh `src/primitives/dim3/capsule.rs` (only in the debug exe: nothing makes a capsule mesh, and the release exe has none of the builder's code, only Bevy's reflection of the type, its name and fields) | "adapted from" Jeremy Behreandt's tutorial on Medium, which refused a script here: "Making a Capsule Mesh via Script in Five 3D Environments", as his repository behreajj/CreateCapsule names it ("Associated with the tutorial"). The repository holds the tutorial's code and is under **GPL-3.0**, from its first commit (2020-09-04), and Bevy's builder follows it line for line (its `capsule.gd`'s names: `vert_offset_north_hemi`, `theta_cartesian`, `rho_theta_cartesian`, `s_texture_cache`, and its comments). Bevy's review of the change (#1223) weighed the torus's and the icosphere's sources' licences, not this one | none: not in the release exe. Making a capsule mesh in Reloaded would put it in: **the product owner's decision first** ("Not covered") |
 | the UV sphere | bevy_mesh `src/primitives/dim3/sphere.rs` (`SphereMeshBuilder::uv`, "Largely inspired from") | songho.ca's OpenGL sphere tutorial (Song Ho Ahn), which the builder follows line for line; its licence not read | none needed: Reloaded's two editor markers (a light's bulb, a placed effect's marker) made UV spheres and now make icospheres (hexasphere's, part 2), so nothing calls `uv` and the release exe has none of its code (its symbols; the debug exe keeps it) |
-| the mesh ray cast's triangle test | bevy_picking `src/mesh_picking/ray_cast/intersections.rs` (`ray_triangle_intersection`, "Source:" Scratchapixel's Möller-Trumbore lesson) | the lesson's code, Scratchapixel's `raytri.cpp` (scratchapixel/scratchapixel-code at 1158dcc, 2022): Bevy's function is its Möller-Trumbore branch line for line, comments and all. That file's header: "Copyright (C) 2012 www.scratchapixel.com", under "the GNU General Public License ... either version 3 of the License, or (at your option) any later version": **GPL-3.0-or-later**. The file today (a26943c, 2024) has other code, under "CC BY-NC-ND 4.0". The algorithm is Möller's and Trumbore's (their 1997 paper) | none: **being replaced by #839**, the product owner's decision (below): the editor's selection gets a Möller-Trumbore test of Reloaded's own, written from the 1997 paper, in place of Bevy's `MeshRayCast`. Until #839 merges, the release exe has bevy_picking's (`ray_mesh_intersection`; "Not covered") |
+| the mesh ray cast's triangle test | bevy_picking `src/mesh_picking/ray_cast/intersections.rs` (`ray_triangle_intersection`, "Source:" Scratchapixel's Möller-Trumbore lesson) | the lesson's code, Scratchapixel's `raytri.cpp` (scratchapixel/scratchapixel-code at 1158dcc, 2022): Bevy's function is its Möller-Trumbore branch line for line, comments and all. That file's header: "Copyright (C) 2012 www.scratchapixel.com", under "the GNU General Public License ... either version 3 of the License, or (at your option) any later version": **GPL-3.0-or-later**. The file today (a26943c, 2024) has other code, under "CC BY-NC-ND 4.0". The algorithm is Möller's and Trumbore's (their 1997 paper) | none: **removed by #839**, the product owner's decision (below): the editor's selection has a Möller-Trumbore test of Reloaded's own (`src/bin/play_editor_ray.rs`), written from the 1997 paper, in place of Bevy's `MeshRayCast`, and nothing else calls the mesh ray cast, so the release exe has none of its code: #839's symbol check found no symbol of bevy_picking's `mesh_picking` in it, where main's 03481730 had 167 (`ray_intersection_over_mesh`, `ray_mesh_intersection`'s closures, `MeshRayCast::cast_ray`; "How it was checked"). viewer/Cargo.toml leaves the feature out too (`bevy_mesh_picking_backend`), so it isn't built at all; turning that on again would be the way back ("Not covered") |
 | a serde helper for arrays | bevy_math `src/primitives/serde.rs` ("based on this github comment") | MikailBag's comment on serde issue 1937 (2021): no licence | none: in neither exe (generic code nothing instantiates; no symbol of it) |
 | Tailwind's colours | bevy_color `src/palettes/tailwind.rs` | Tailwind CSS 3.4.1: MIT, its notice in the file | part 4. Nothing uses them, so none is in the exe (constants go in only where used) |
 | Oklab's conversions | bevy_color `src/oklaba.rs` | Björn Ottosson's Oklab post: "The code is available in public domain ... It is also available under an MIT licensee if you for some reason can't or don't want to use public domain software" | none needed (public domain) |
@@ -669,8 +671,9 @@ builders (`build` among its symbols for the torus and the capsule too). Of those
 exe has the rectangle's, the cuboid's and the plane's `build` and the sphere's `ico` (its own method,
 not `build`: the icospheres of the shots' sparks, the muzzle flash, a grenade whose model is missing and
 the editor's markers), and since #817's third review round not the sphere's `uv`; of the SSAO, the
-pipeline that makes the Hilbert table (`SsaoPipelines::from_world`); of bevy_picking, the mesh ray cast
-(`ray_mesh_intersection`, until #839). The serde helper is in neither.
+pipeline that makes the Hilbert table (`SsaoPipelines::from_world`); and since #839 nothing of
+bevy_picking's mesh ray cast (`ray_mesh_intersection` before), which the debug exe doesn't have either
+now that its feature is off. The serde helper is in neither.
 
 The product owner's decisions on them (2026-12-19): the three with no licence found that the release exe
 holds (NVIDIA's FXAA 3.11, the parallax mapping, AgX) ship in the alpha, credited and listed in part 4
@@ -683,22 +686,23 @@ Bevy changed, as the licence's attribution terms ask, and no copyright line of o
 Coding's threshold (MIT-0) and Oklab's conversions (public domain) need nothing. The SSAO's Hilbert
 table is credited through XeGTAO, whose code it is. The editor's two markers make icospheres, so that
 the UV sphere's code (songho.ca's) leaves the exe rather than be credited. Of Scratchapixel's GPL-3.0
-code, the mesh ray cast's triangle test is being replaced by #839: the editor's selection gets a
+code, the mesh ray cast's triangle test left the exe with #839: the editor's selection has a
 Möller-Trumbore test of Reloaded's own, written from the 1997 paper, in place of bevy_picking's
-`MeshRayCast`, and until #839 merges bevy_picking's copy is in the exe ("Not covered"). The volumetric
-fog's lines are formulas and need no notice ("Read and left out").
+`MeshRayCast` ("Not covered"). The volumetric fog's lines are formulas and need no notice ("Read and
+left out").
 
 ### The tone-mapping tables left out (#817)
 
 Bevy's `tonemapping_luts` feature, one of its default features, builds three lookup tables into the exe
 (bevy_core_pipeline `src/tonemapping/luts/`): Tony McMapface's, AgX's and Blender's Filmic, the last two
 with no licence found (above). The product owner's decision (2026-12-19): leave the feature out.
-viewer/Cargo.toml lists Bevy 0.16.1's default features by hand, less that one, plus `ktx2` and `zstd`,
-which it turned on besides the tables: `cargo tree -e normal --target x86_64-pc-windows-gnu` with
-features shows the same 321 crates before and after, and only `tonemapping_luts` gone (from bevy,
-bevy_internal and bevy_core_pipeline; bevy's `default` too). The exe no longer holds the tables' 680,955
-bytes (the three .ktx2 files; `luts/info.txt` beside them says where each came from): the debug
-`bf_play.exe` has two KTX2 images where it had five, SMAA's two left.
+viewer/Cargo.toml lists Bevy 0.16.1's default features by hand, less that one (and since #839
+`bevy_mesh_picking_backend`, "Not covered"), plus `ktx2` and `zstd`, which it turned on besides the
+tables: `cargo tree -e normal --target x86_64-pc-windows-gnu` with features shows the same 321 crates
+before and after, and only `tonemapping_luts` gone (from bevy, bevy_internal and bevy_core_pipeline;
+bevy's `default` too). The exe no longer holds the tables' 680,955 bytes (the three .ktx2 files;
+`luts/info.txt` beside them says where each came from): the debug `bf_play.exe` has two KTX2 images
+where it had five, SMAA's two left.
 
 Without the tables Bevy puts a one-pixel magenta placeholder in their place, and a camera that asks for
 Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace tonemapping requires the
@@ -723,19 +727,28 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
 
 ### Not covered
 
-* **Scratchapixel's ray-triangle test, until #839** (the table above): bevy_picking's
+* **Scratchapixel's ray-triangle test, removed by #839** (the table above): bevy_picking's
   `ray_triangle_intersection` follows Scratchapixel's `raytri.cpp`, whose header (the repository's copy
   of 2022, "Copyright (C) 2012") puts it under GPL-3.0-or-later (the file was rewritten in 2024, as
   other code under CC BY-NC-ND 4.0); Bevy's function is 25 lines of code with Scratchapixel's comments.
-  The release exe has it (`ray_mesh_intersection`), as the editor's selection casts rays at the placed
-  things' meshes with Bevy's `MeshRayCast` (play_editor_select.rs), and part 4 doesn't name it. The
-  product owner's decision (2026-12-19): #839 gives the editor a Möller-Trumbore test of Reloaded's own,
-  written from Möller's and Trumbore's 1997 paper, in place of `MeshRayCast`, to take bevy_picking's
-  test out of the exe; until #839 merges, a zip carries bevy_picking's copy. #817's last review's view:
-  what reaches the exe is the paper's published algorithm, and the parts that are Scratchapixel's own
-  (the names, the comments, the culling order) don't survive compilation. When #839 is in, the
-  release-exe check under "When it needs a person" shows whether `ray_mesh_intersection` has left, and
-  this item goes. (The volumetric fog's lines from the same site are formulas: "Read and left out".)
+  The editor's selection cast rays at the placed things' meshes with Bevy's `MeshRayCast`
+  (play_editor_select.rs), which put it in the release exe, and part 4 doesn't name it. The product
+  owner's decision (2026-12-19) took it out: since #839 the selection has a Möller-Trumbore test of
+  Reloaded's own (play_editor_ray.rs `MeshRays`), written from Möller's and Trumbore's 1997 paper, and
+  nothing calls bevy_picking's. #839's symbol check is the proof: a release build of #839's branch that
+  keeps its symbols (the command under "When it needs a person") has no symbol of bevy_picking's
+  `mesh_picking`, where the same build of main's 03481730 had 167 of them: `ray_intersection_over_mesh`,
+  `ray_aabb_intersection_3d`, `ray_mesh_intersection`'s closures (the triangle test inlined in them, so
+  it has no symbol of its own in either), `MeshRayCast::cast_ray` and its system parameter's methods
+  ("How it was checked"). Bevy's feature for it, `bevy_mesh_picking_backend`, is off as well
+  (viewer/Cargo.toml's list), so bevy_picking's mesh ray cast isn't built at all and the debug exe
+  hasn't it either: while it was on, bevy's prelude re-exported `MeshRayCast` (and `MeshPickingPlugin`),
+  so a `use bevy::prelude::*` could have brought the GPL code back with no import to find; off, a use
+  of either doesn't compile. The feature's going changed no crate: Cargo.lock lost only bevy_picking's
+  two lines for its optional `bevy_mesh` and `crossbeam-channel`, which other crates use, and both
+  targets' notices came out byte for byte the same. Turning the feature on again is the product
+  owner's decision first; the release-exe check shows whether the code is back. (The volumetric fog's
+  lines from the same site are formulas: "Read and left out".)
 * **The capsule mesh's GPL-3.0 code** (the table above): Bevy's `Capsule3dMeshBuilder` follows the code
   of a tutorial whose author publishes it under GPL-3.0. Nothing in Reloaded or in the plugins it adds
   makes a capsule mesh, and the release exe has none of the builder's code, so the zip carries none of
@@ -924,3 +937,42 @@ Reloaded with `BF_MUTE=1 BF_BACKGROUND=1`:
 * Captures: sdm_e34 with `BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1` (the shots, their sparks and impacts),
   200 frames, this branch's debug exe against main's: none differs.
 * `cargo build --bins`: no warning. `cargo test --lib`: 266 passed, 2 ignored.
+
+#839's branch (2026-12-19, build slot 1, on main's 03481730), the editor's selection given its own ray
+at the meshes (editor.md, "The selection"):
+
+* The release exe's symbols: `cargo rustc --release --bin bf_play -- -C strip=none` in `viewer\`, for
+  this branch and for an export of main's 03481730 built the same way in the same slot, then
+  `nm --demangle` on each (414,139 symbols and 414,251). Main's has 167 symbols of bevy_picking's
+  `mesh_picking`: `MeshRayCast::cast_ray` and its system parameter's `init_state`, `new_archetype`,
+  `apply` and `queue`, `ray_intersection_over_mesh`, `ray_aabb_intersection_3d`, `ray_mesh_intersection`'s
+  closures, and the component code of `RayCastBackfaces` and `SimplifiedMesh`. The branch's has none,
+  and neither has a `ray_triangle_intersection` (inlined in main's). Of bevy_picking the branch's keeps
+  2,929 symbols: the pointer's, the events', the hover's, the input's, the window's and the backends'
+  shared types (`HitData`, `PointerHits`, `RayMap`), which the UI's and the sprites' picking use. The
+  new test's are in it (`editor_select::ray::front_hit`, `MeshRays::nearest`). Its code (`.text`) is
+  152,384 bytes less than main's (76,012,896 against 76,165,280).
+* The debug exes (`nm --demangle`, this branch's and main's): both have `MeshRayCast::cast_ray` and
+  `ray_mesh_intersection`, as a debug build keeps code nothing calls (the feature was still on).
+* The selection against main's, the pick's time and the unit tests: editor.md's "Verified" ("The
+  ray").
+* `cargo build --bins`: no warning. `cargo test --lib`: 266 passed, 2 ignored; `cargo test --bin
+  bf_play`: 1,641 passed, 1 ignored.
+
+#839's review round (2026-12-19, build slot 1, with main merged at 1cf5116e), `bevy_mesh_picking_backend`
+left out of viewer/Cargo.toml's Bevy features:
+
+* The crates: `cargo tree -e normal --target <triple> --prefix none` before and after, for both
+  targets, the same crates (322 lines for the GNU target, 321 for MSVC, Reloaded's own among them); with
+  `-e normal,features`, only the feature gone (from bevy, bevy_internal and bevy_picking) and
+  bevy_picking's use of `bevy_mesh` and `crossbeam-channel`, its two optional dependencies, which other
+  crates of the build use. Cargo.lock: bevy_picking's two lines for them gone, nothing else.
+* The notices: the package's cargo-about command (0.9.3, "How it is made"), both targets, before and
+  after: byte for byte the same (321 crates for the GNU target, 320 for MSVC).
+* The exes' symbols, the command under "When it needs a person" (`nm --demangle`): the release build
+  that keeps them, 414,984 symbols, none of `mesh_picking` (no `ray_mesh_intersection`,
+  `ray_intersection_over_mesh`, `MeshRayCast`, `RayMeshHit`, `RayCastBackfaces` or `SimplifiedMesh`), the
+  new test's (`front_hit`, `MeshRays::nearest`) in it; the debug exe, which kept the mesh ray cast while
+  the feature was on (793 symbols of `mesh_picking`), none of it either.
+* `cargo build --bins`: no warning. `cargo test --lib`: 276 passed, 2 ignored; `cargo test --bin
+  bf_play`: 1,654 passed, 1 ignored (with main's #832 and the setup batch).
