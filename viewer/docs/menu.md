@@ -1495,7 +1495,8 @@ downloads the new release themselves.
     passed before the first; a reply past 4 MiB stopped; a read's error passed on. With it in, the real
     request still read GitHub's reply ("no release out yet (0 releases listed, after 0.15 s)"), and the
     front end's captures (with and without `BF_UPDATE_FAKE=v0.2.0`) and the map's: 0 frames differ from
-    the tick box's. `cargo test`: lib 264, bf_play 1619, all passing.
+    the tick box's. `cargo test`: lib 264, bf_play 1620 (the setup's "Play without them" test among them,
+    [setup.md](setup.md) "How it was checked"), all passing.
   * `tools/package.ps1` (the GNU toolchain's release build): its imports check passes, the exe's 23 DLLs
     now with `WINHTTP.dll` and still none of the C runtime's or MinGW's. The packed exe, unzipped to a
     scratch folder: `BF_UPDATE_CHECK=1` wrote "asking" and "no release out yet (0 releases listed, after

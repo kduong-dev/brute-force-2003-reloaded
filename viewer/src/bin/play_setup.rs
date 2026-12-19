@@ -35,7 +35,9 @@
 //!     `pace`), the step named, the file or movie at hand, the time left, and Cancel, which asks first
 //!     ("Cancel the copy?", Keep copying in focus: #801's review) and then stops it as the window's close
 //!     does (#763's rule: no half-made file, and a folder without its `common.tgz` until the copy is whole,
-//!     so nothing half-made is played); "Copy again" goes on from where it stopped.
+//!     so nothing half-made is played); "Copy again" goes on from where it stopped. When the files are in
+//!     and only their conversion was cancelled or stopped, "Play without them" goes on to the last page
+//!     (#770's review: it booted at once, past the tick box).
 //!  6. **Done**: what was copied and converted, what is missing and how to add it later, where the files
 //!     are and that they are remembered, the tick box Check for new releases when Reloaded starts (#770:
 //!     ticked as the settings are, what it sends and where it changes later; Play keeps it in the settings'
@@ -1844,12 +1846,13 @@ impl Setup {
             // (OPTIONS' Game Folder: back to OPTIONS, the new folder in use from here on: play_menu.rs takes
             // the setup down)
             (Page::Done, PLAY) if change => self.leaving = Some(Screen::Off),
-            (Page::Copy, PLAY) if change => self.go(Page::Done),
-            (Page::Done, PLAY) | (Page::Copy, PLAY) => {
+            // (the files are in and their conversion was cancelled or stopped: "Play without them", or
+            // Game Folder's "Use it without them", goes on to the last page, which says what is missing and,
+            // in the first-run setup, has the tick box: #770's review, where Play without them booted at once)
+            (Page::Copy, PLAY) => self.go(Page::Done),
+            (Page::Done, PLAY) => {
                 // (the last page's tick box into the settings as the setup finishes: #770)
-                if self.page == Page::Done {
-                    self.keep_updates(world);
-                }
+                self.keep_updates(world);
                 self.booting = true;
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
@@ -2535,8 +2538,9 @@ impl Setup {
         }
     }
 
-    /// The last page: what was copied and converted, what is missing and how to add it later, where the
-    /// files are and whether that is remembered, and Play.
+    /// The last page: what was copied and converted, what is missing and how to add it later (also after the
+    /// copy page's "Play without them", the conversion cancelled or stopped), where the files are and whether
+    /// that is remembered, and Play.
     fn done_page(&self, c: &mut Content) {
         let current = match &self.came {
             Came::Change { current } => Some(current),
@@ -2546,39 +2550,67 @@ impl Setup {
         let folder = self.copy.as_ref().map(|copy| copy.target.clone()).or_else(|| self.folder.as_ref().map(|(f, _)| f.clone())).unwrap_or_default();
         c.lines.push((Look::Good, "The game's files are in:".into()));
         c.lines.push((Look::Path, game_dir::shown(&folder)));
-        if let Some(End::Done(summary, converted)) = self.status.as_ref().and_then(|s| s.end.as_ref()) {
-            // (a summary's sentences as details, its warnings and lists as they are)
-            let quiet = |lines: Vec<(Look, String)>| lines.into_iter().map(|(l, t)| (if l == Look::Text { Look::Note } else { l }, t));
-            c.lines.push((Look::Note, summary.line()));
-            let (mut movies_wait, mut demos_wait) = (false, false);
-            match &converted.movies {
-                movies::Outcome::Converted(s) => c.lines.extend(quiet(from_kinds(&s.lines(), Look::Warn))),
-                movies::Outcome::NoFfmpeg(..) => movies_wait = true,
-                movies::Outcome::Failed(f) => c.lines.extend(from_kinds(&f.lines(), Look::Warn)),
+        let status = self.status.as_ref();
+        // (a summary's sentences as details, its warnings and lists as they are)
+        let quiet = |lines: Vec<(Look, String)>| lines.into_iter().map(|(l, t)| (if l == Look::Text { Look::Note } else { l }, t));
+        // (the movies' part: what ffmpeg converted, or why they weren't; true when they wait for ffmpeg)
+        let movie_lines = |c: &mut Content, outcome: &movies::Outcome| match outcome {
+            movies::Outcome::Converted(s) => {
+                c.lines.extend(quiet(from_kinds(&s.lines(), Look::Warn)));
+                false
             }
-            match &converted.demos {
-                demos::Outcome::Absent => {}
-                demos::Outcome::Converted(s) => c.lines.extend(quiet(from_kinds(&s.lines(), Look::Warn))),
-                demos::Outcome::NoFfmpeg(_, s) => {
-                    demos_wait = true;
-                    c.lines.extend(from_kinds(&s.problems(), Look::Warn));
+            movies::Outcome::NoFfmpeg(..) => true,
+            movies::Outcome::Failed(f) => {
+                c.lines.extend(from_kinds(&f.lines(), Look::Warn));
+                false
+            }
+        };
+        let (mut movies_wait, mut demos_wait) = (false, false);
+        match status.and_then(|s| s.end.as_ref()) {
+            Some(End::Done(summary, converted)) => {
+                c.lines.push((Look::Note, summary.line()));
+                movies_wait = movie_lines(c, &converted.movies);
+                match &converted.demos {
+                    demos::Outcome::Absent => {}
+                    demos::Outcome::Converted(s) => c.lines.extend(quiet(from_kinds(&s.lines(), Look::Warn))),
+                    demos::Outcome::NoFfmpeg(_, s) => {
+                        demos_wait = true;
+                        c.lines.extend(from_kinds(&s.problems(), Look::Warn));
+                    }
+                    demos::Outcome::Failed(f) => c.lines.extend(from_kinds(&f.lines(), Look::Warn)),
                 }
-                demos::Outcome::Failed(f) => c.lines.extend(from_kinds(&f.lines(), Look::Warn)),
+                if converted.complete() {
+                    c.lines.push((Look::Good, "The movies and the Game Demos launcher are in too.".into()));
+                }
             }
-            if converted.complete() {
-                c.lines.push((Look::Good, "The movies and the Game Demos launcher are in too.".into()));
+            // (the copy page's "Play without them", or Game Folder's "Use it without them": the files are in,
+            // and their conversion was cancelled or stopped on an error. What was copied, the movies if they
+            // were done, what that leaves out and how to convert the rest later: #770's review, where the
+            // first-run setup's went straight to the game)
+            Some(End::Failed { .. }) => {
+                if let Some(summary) = status.and_then(|s| s.copied.as_ref()) {
+                    c.lines.push((Look::Note, summary.line()));
+                }
+                if let Some(outcome) = status.and_then(|s| s.converted.as_ref()) {
+                    movies_wait = movie_lines(c, outcome);
+                }
+                let stopped = if self.cancelled { "The conversion was cancelled" } else { "The conversion stopped on an error (said on the console)" };
+                c.lines.push((Look::Warn, format!("{stopped}: what was converted so far is kept, and the game goes on without the rest.")));
+                c.lines.push((Look::Text, format!("To convert the rest later, drop your disc image on {}: Reloaded copies nothing it has already, and \
+                                                   converts what is missing.", game_dir::exe_name())));
             }
-            if movies_wait || demos_wait {
-                let what = match (movies_wait, demos_wait) {
-                    (true, true) => "The movies and the Game Demos launcher weren't converted",
-                    (true, false) => "The movies weren't converted",
-                    _ => "The Game Demos launcher wasn't converted",
-                };
-                c.lines.push((Look::Warn, format!("{what}: there was no ffmpeg. Without {} the menu plays on black, and the opening movies, the \
-                                                   credits, the briefings and the title's DEMOS are left out.", if movies_wait && demos_wait { "them" } else { "it" })));
-                c.lines.push((Look::Text, format!("To add them later, install ffmpeg (winget {}), then drop your disc image on {}: Reloaded copies \
-                                                   nothing it has already, and converts them.", WINGET_ARGS.join(" "), game_dir::exe_name())));
-            }
+            None => {}
+        }
+        if movies_wait || demos_wait {
+            let what = match (movies_wait, demos_wait) {
+                (true, true) => "The movies and the Game Demos launcher weren't converted",
+                (true, false) => "The movies weren't converted",
+                _ => "The Game Demos launcher wasn't converted",
+            };
+            c.lines.push((Look::Warn, format!("{what}: there was no ffmpeg. Without {} the menu plays on black, and the opening movies, the \
+                                               credits, the briefings and the title's DEMOS are left out.", if movies_wait && demos_wait { "them" } else { "it" })));
+            c.lines.push((Look::Text, format!("To add them later, install ffmpeg (winget {}), then drop your disc image on {}: Reloaded copies \
+                                               nothing it has already, and converts them.", WINGET_ARGS.join(" "), game_dir::exe_name())));
         }
         if let Some(current) = current {
             c.lines.push((Look::Text, "Reloaded reads them from there from now on. The folder they were in is left as it was: delete it when you \
@@ -2958,6 +2990,63 @@ mod tests {
         let last = change.content();
         assert_eq!(tick(&last), None, "OPTIONS' Game Folder: no tick box");
         assert!(!last.after.iter().any(|(_, t)| t.contains("GitHub")), "{:?}", last.after);
+    }
+
+    /// "Play without them" (the files in, their conversion cancelled) goes on to the last page and its tick
+    /// box, which Play then keeps (#770's review: it booted at once, past the box); that page says what was
+    /// copied, that the conversion was cancelled and how to convert the rest. OPTIONS' Game Folder's "Use it
+    /// without them" goes the same way, to a last page with no box. Pressed as a player's Enter or click is,
+    /// on the page drawn (`press`).
+    #[test]
+    fn play_without_them_reaches_the_tick_box() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Font>>();
+        world.insert_resource(super::super::Settings::default());
+        let screen = world.spawn_empty().id();
+        let tick = |c: &Content| c.actions.iter().find(|b| b.id == UPDATES).map(|b| (b.tick, b.enabled));
+        // (the import's last word on a copy cancelled as it converted the movies: play_import.rs `Running`)
+        let copied = disc::Summary { target: PathBuf::from("C:/R/game"), copied: 173, kept: 0, removed: 0, bytes: 1_169_186_390, seconds: 37.1 };
+        let stopped = Status { copied: Some(copied.clone()), end: Some(End::Failed { lines: movies::Failure::Stopped.lines(), refused: false }),
+                               ..Default::default() };
+        let mut setup = Setup::new(screen, Came::Missing, None, None);
+        setup.status = Some(stopped.clone());
+        setup.cancelled = true;
+        setup.go(Page::Copy);
+        let copy = setup.content();
+        assert_eq!(copy.title, "The copy was cancelled");
+        assert!(copy.nav.iter().any(|b| b.id == PLAY && b.enabled && b.label == "Play without them"), "{:?}", copy.nav);
+        assert_eq!(setup.default_focus(&copy), Some(PLAY), "Enter on it goes on");
+        setup.draw(&mut world, copy);
+        setup.press(&mut world, PLAY);
+        assert_eq!(setup.page, Page::Done, "on to the last page");
+        assert!(!setup.booting && setup.leaving.is_none(), "not into the game yet");
+        let done = setup.content();
+        assert_eq!(tick(&done), Some((Some(true), true)), "{:?}", done.actions);
+        assert!(done.lines.contains(&(Look::Note, copied.line())), "{:?}", done.lines);
+        assert!(done.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The conversion was cancelled")), "{:?}", done.lines);
+        assert!(done.lines.iter().any(|(l, t)| *l == Look::Text && t.starts_with("To convert the rest later")), "{:?}", done.lines);
+        assert!(!done.lines.iter().any(|(_, t)| t.contains("no ffmpeg")), "ffmpeg was there: {:?}", done.lines);
+        setup.draw(&mut world, done);
+        setup.press(&mut world, UPDATES);
+        assert!(!setup.updates, "cleared");
+        setup.draw(&mut world, setup.content());
+        setup.press(&mut world, PLAY);
+        assert!(setup.booting && matches!(setup.leaving, Some(Screen::Boot)), "Play starts the game");
+        assert!(!world.resource::<super::super::Settings>().check_updates, "the cleared box kept");
+        // (OPTIONS' Game Folder: its last page, without the box)
+        let folder = std::env::temp_dir().join(format!("bf_setup_without_{}", std::process::id()));
+        let mut change = Setup::new(screen, Came::Change { current: folder }, None, None);
+        change.status = Some(stopped);
+        change.cancelled = true;
+        change.go(Page::Copy);
+        let copy = change.content();
+        assert!(copy.nav.iter().any(|b| b.id == PLAY && b.label == "Use it without them"), "{:?}", copy.nav);
+        change.draw(&mut world, copy);
+        change.press(&mut world, PLAY);
+        assert_eq!(change.page, Page::Done);
+        let last = change.content();
+        assert_eq!(tick(&last), None, "no tick box");
+        assert!(last.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The conversion was cancelled")), "{:?}", last.lines);
     }
 
     /// The keys and the pad's buttons a page reads.

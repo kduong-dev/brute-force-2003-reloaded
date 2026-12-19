@@ -158,8 +158,9 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    isn't the game's until the copy is whole, and a movie or launcher part is made under a temporary name,
    so nothing half made is ever read. The page then says what was kept, with Back and **Copy again**
    (which goes on from where it stopped: import.md "Importing again"). A copy that fails says why in the
-   import's words, with Back, Copy again and, when the files are in and only a conversion failed, **Play
-   without them**.
+   import's words, with Back and Copy again. When the files are in and only their conversion was cancelled
+   or stopped on an error, the page offers **Play without them** too, which goes on to the last page
+   (below: what that leaves out, and the tick box) rather than straight into the game (#770's review).
 6. **Ready to play** (`done_page`): "The game's files are in:" and the folder; the copy's summary
    ("Copied 106 files (0.58 GB) in 9.7 s, 59 MB/s; 67 were there already."), the movies' and the
    launcher's; what is missing and how to add it later ("To add them later, install ffmpeg (...), then
@@ -182,8 +183,13 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    **Nothing is asked while the setup is up**: the check for a newer release waits until the boot has
    read the game's files and no setup is up (play_update.rs `ready`, [menu.md](menu.md) "A newer
    release"), then follows the setting, so a cleared box asks nothing. "Play without them" on the copy
-   page (a conversion failed) skips this page and leaves the setting as it is. OPTIONS' Game Folder's last
-   page has no tick box: the setting is on the tab it was opened from.
+   page (the files in, their conversion cancelled or stopped) comes to this page too, so every first-run
+   setup that ends in the game passes the box (#770's review: it went straight into the game, the setting
+   left at its default). The page then says what was copied, "The conversion was cancelled: what was
+   converted so far is kept, and the game goes on without the rest." (or "stopped on an error (said on
+   the console)"), and "To convert the rest later, drop your disc image on bf_play.exe: Reloaded copies
+   nothing it has already, and converts what is missing." OPTIONS' Game Folder's last page has no tick box:
+   the setting is on the tab it was opened from.
 
 **`BF_DATA_DIR` naming a folder without the files** has no setup: the run reads only that folder, so the
 page is the trouble's words ("Brute Force Reloaded can't find the game's files", game-files.md) with
@@ -255,6 +261,8 @@ holds above the legends). A on the row (or a click on its value) opens the setup
   from there from now on and that the old folder is left as it was (named, "delete it when you like, to
   free its space": safe, as the new folder can't be in it, above), and **Back to OPTIONS** (START too),
   back on the GAME FILES tab with the new folder. No tick box (#770): Check for Updates is on that tab.
+  The copy page's **Use it without them** (the files in, their conversion cancelled or stopped) leads here
+  too, the page then saying what that leaves out as the first-run setup's does (#770's review).
 * Over the paused game (SETTINGS, play_pause_settings.rs) the row shows the folder, but A plays the error
   sound, and the description says "Change the folder from the main menu's OPTIONS." (a copy under a
   running map is left out).
@@ -436,11 +444,27 @@ with `BF_MUTE=1 BF_BACKGROUND=1`, the exe copied into a scratch folder, scratch 
 * Front end captures against the merge's exe (`BF_MENU_PRESS` set with no key in the run,
   `BF_MENU_FRAMES=40`, with and without `BF_UPDATE_FAKE=v0.2.0`) and a map (`BF_MAP=sdm_e34`, 45
   frames): 0 frames differ; the fake's frames also the same as #770's first round's.
-* `cargo build --bins`: no warnings. `cargo test`: the library's 264 (2 ignored) and bf_play's 1619 (1
+* **Play without them** (#770's review: it started the game from the copy page, past the box, the
+  setting left on). `BF_FFMPEG` imageio-ffmpeg's 7.1, so the copy converts, and
+  `...;click:next@found;click:cancel@movies;click:stop@movies;shot:cancelled@stopped;click:play@stopped;
+  shot:done@done;click:updates@done;shot:cleared@done;click:play@done`: the files in (173 in 6.2 s), the
+  movies' conversion cancelled under way, "The copy was cancelled" with Back, Copy again and Play without
+  them in focus. Play without them led to "Ready to play": the folder, "Copied 173 files (1.17 GB) in
+  6.2 s, ...", "The conversion was cancelled: what was converted so far is kept, and the game goes on
+  without the rest." in amber, "To convert the rest later, drop your disc image on bf_play.exe: ...", and
+  the box, ticked, Play in focus. Cleared, Play wrote `check_updates = false` (`true -> false` in the log)
+  and the check said "off": nothing asked. The title after it was on black with START alone: the menu's
+  movie and the launcher weren't converted.
+* The usual last page (a whole copy without ffmpeg, as "Ticked by default" above), against that run's:
+  only the folder's name and the copy's time differ, the lines that follow `done_page`'s change the same.
+* `cargo build --bins`: no warnings. `cargo test`: the library's 264 (2 ignored) and bf_play's 1620 (1
   ignored) pass. New: `the_tick_box` (the first-run last page's box as `updates`, the note, Play still the
   focus and START's, `keep_updates` both ways, the box off while the boot runs, none on Game Folder's last
-  page), play_update.rs `it_waits_for_the_game_files` (and the review's `the_reply_is_bounded`,
-  [menu.md](menu.md) "A newer release").
+  page), `play_without_them_reaches_the_tick_box` (a copy cancelled as it converted, Play without them in
+  focus and pressed on the page drawn: the last page, its box and its lines; the box cleared and kept by
+  Play, which starts the game; Game Folder's Use it without them to its last page, with no box),
+  play_update.rs `it_waits_for_the_game_files` (and the review's `the_reply_is_bounded`, [menu.md](menu.md)
+  "A newer release").
 
 ### #825 (the follow-ups)
 
