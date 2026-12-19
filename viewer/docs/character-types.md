@@ -887,6 +887,57 @@ the terrorists alone, some archives' or none.
 
 ## Verified
 
+* **#832** (Reloaded's own types: reloaded/dm and reloaded/<squad>; `BF_MUTE=1 BF_BACKGROUND=1`, the
+  branch's builds of 2026-12-19, the last after the merge with main af5e5bea):
+  * **Play as main** (the last build against main af5e5bea's exe, `capture_diff.py frames` and `state`):
+    a squad deathmatch with each of Reloaded's thirteen squads as team 1 against another as team 2
+    (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,<s>,<t>`, s = 5 - 17, 90 frames): 0 differing frames for twelve; the
+    Seer Zealots' (`0,17,10`) differ in every frame only in the HUD's health bar box (x 300 - 411, y 58 -
+    116), the controlled Seer Slave's longer bar (the product owner's 50 hp, main's 23). A deathmatch on
+    mp1 as each class (the front end's walk, k = 20 - 31 Rights on Select Character, 60 frames): every
+    frame both runs have is the same, the LOADING cover's last menu frames varying in number (1 - 17,
+    testtools/captures.md). The state logs differ only in entity ids.
+  * **The lists** (`--test BF_TOOLS_LOG=1 BF_TESTMAP_LOG=1 BF_TEST_NPC_MENU=1`): "test map: 67 of 67 of
+    Reloaded's own types (#394, #832)" and "NPC menu: 195 entries" (main: "16 of 16 deathmatch class types
+    (#394)", 144); every key main had is listed; "Feral Meancast (reloaded/dm, 75 hp) [Confed LZR-50]
+    (h_117c2935)", "Lesser Priest (reloaded/dm, 70 hp) [Psionic Blast] (h_f32ff55a)", "Seer Slave
+    (reloaded/dm, 50 hp) [Psionic Blast] (h_e1248570)", "Lesser Priest (reloaded/seer_zealots, right, 70
+    hp) [Psionic Blast] (h_e3cbf5ae)", "Shrike Hound (reloaded/hunter_lodge, bottom, 45 hp) [Breath Attack]
+    (h_e6828101)" and the rest of the thirteen squads' fours. The map editor's NPC tool
+    (`--edit BF_EDITOR_TOOL=0.3,npcs BF_EDITOR_SEARCH=0.6,reloaded/<squad>`, frame 85): "5 of 214 rows
+    match" for each of the three presets of 2026-12-19, the squad's row and its four member types with
+    seat, hit points and guns; "15 of 214" for reloaded/dm; the grid (`BF_EDITOR_GRID=0.9,on`) with each
+    one's figure.
+  * **Spawned** (`--test BF_TEST_NPC=...` by key, `BF_TOOLS_LOG`): the Shrike Assault Team's four with
+    the Therm Sweeper, the Rail CLVR, the Rail RVR and the Jax-iR, the Hunter Lord with the PU Cutter, a
+    Lodge hound with its Breath Attack, the Seer Zealots' four and the deathmatch Lesser Priest and Seer
+    Slave with the Psionic Blast, The Red Hand's left one with the Saryl-45, the Feral Colonist Pack's
+    Brutus with the Feral Cutter and the Bower 20, the pack's Feral Meancast with the Sweeper V and the
+    deathmatch one with the Confed LZR-50 (each log's "<name> weapons: [...]").
+  * **A map saved on main** (main af5e5bea's exe, `--test BF_MAPS_DIR=<scratch> BF_TEST_NPC=...
+    BF_EDITOR_SAVE="2.5,t832 saved on main"`, NPCs placed by the keys main had: `mp_edward_kingman`,
+    `mp_terrorist`, `mp_supermutant@kingman_posse`, h_031a81b8, h_e3cbf5ae, h_1f383b78, `mp_vsquad_marine`,
+    sdm_ferg's McTavish), loaded by both (`BF_EDITOR_LOAD="1.0,t832 saved on main"`): all 8 made, of the
+    same types, with the same guns, but for the Feral Outcast Pack's Feral Meancast, whose member type now
+    carries the pack's Sweeper V (main's tuned type had e06's Confed LZR-50: a preset's loadout wasn't
+    kept by its type before); the frames differ only round its gun.
+  * **A deathmatch as the tuned three** (Select Character's 32 - 34 on mp1, `BF_TEST_GOTO=-15,-24,-15,-24
+    BF_TEST_SKILL=1.0 BF_TEST_FIRE=1 BF_COMBAT_LOG=1 BF_CAMERA_LOG=1 BF_SKILL_LOG=1`, 90 frames): "camera donor
+    h_086bd9cc: Feral Colonist of mp_common's dm (load_camera_donors)" and the Feral Meancast's camera
+    [3.4, 7, 0] from it (the Lesser Priest's [3.5, 3, 0] from the dm Seer Priest, the Seer Slave's [4, 8,
+    0] from the dm Seer Follower; before `load_camera_donors` the guess, [3.03, 1, 0], [4, 1, 0] and [2.9,
+    1, 0]); at 1.07 s the Feral Meancast's skill on ("Tracking" on the HUD) and the two Seers' Phase
+    (fading out, to start point 14); the guns firing in the frames: the Confed LZR-50's counter at 99, 95
+    and 88 Regen at frames 5, 30 and 60, its shots sparking on the wall, the Lesser Priest's Psionic Blast
+    bursting purple on the wall at frames 50 and 89, the Seer Slave's gold at frame 50. Select Character
+    on each of the three, its name and select picture: the walk to 34's menu frames 160, 163 and 166.
+  * `cargo build --bins` with no warnings; `cargo test --lib` 275 passed (2 ignored), `cargo test --bin
+    bf_play` 1629 passed (1 ignored), among them `every_squad_character_has_a_deathmatch_type`,
+    `the_deathmatch_seers_are_the_seer_zealots_tunings_with_their_own_guns`,
+    `a_camera_donor_is_a_player_type_of_the_same_character_or_body` and the Select Character list's.
+  * Not checked: footsteps and sounds (`BF_MUTE`), a member's skull after death in a capture, the new
+    types on a campaign map.
+
 * **#795** (Reloaded's own squads' pictures and cameras; BF_CAPTURE, `BF_MUTE=1 BF_BACKGROUND=1`,
   this build against main f15043e and 99ee79d): SELECT SQUAD with each of the fifteen squads on Team 1
   (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=<0-14> BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=240`):
@@ -1040,3 +1091,7 @@ the terrorists alone, some archives' or none.
   other species' blood bundles, and every species' reactions and chatter checked against their
   own footage: the species tickets (#130-#134; the Shrikes' are #129's, enemies.md).
 * Spawning placements (#102), and placements' teams, AI and inventories in play.
+* Reloaded's own deathmatch characters as bots (#832): a deathmatch's bot squads play the campaign
+  squad's slot types (play_bots.rs `spawn`), not reloaded/dm's or the game's dm types.
+* The map editor's list labels cut a long name and gun short with "..." ("Shrike Hound
+  [Breath..."; a grid tile's whole name is in the status bar on hover, editor.md).

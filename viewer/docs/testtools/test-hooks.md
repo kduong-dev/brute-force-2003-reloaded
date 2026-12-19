@@ -27,8 +27,9 @@ e05, e13, e16, m03_c, m08_a and the tutorial); a comma-separated list of archive
 every type those define that isn't loaded; `none` nothing. The turret types those archives define come with them (#538: the object menu's four "turrets", from e05, m03_b,
 m09_b and m14_a: [objects.md](objects.md); every value but `none`). The log says what it added ("test
 map: character types (all) in 0.9 s: 73 more, 128 in all; 4 turret types more, 4 in all"; `BF_TESTMAP_LOG` per archive), then how many of
-the sixteen deathmatch class types (#394 and the V-Squad, character-types.md: the twelve classes and the Kingman Posse's four seats) it
-could make from them ("test map: 16 of 16 deathmatch class types (#394)"; `BF_TESTMAP_LOG` each, and why one was skipped).
+Reloaded's own 67 types (#394, #832, character-types.md "Reloaded's own types": the fifteen deathmatch characters of reloaded/dm and
+the thirteen squads' member types) it could make from them ("test map: 67 of 67 of Reloaded's own types (#394, #832)"; `BF_TESTMAP_LOG`
+each, and why one was skipped).
 Any other value is read as an archive list, so a typo (`terorists`) loads nothing and logs
 "test map: no character types from terorists: ..." The archives are read on one thread per
 core, at most that many held at once.

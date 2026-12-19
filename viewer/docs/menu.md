@@ -2486,6 +2486,24 @@ frames):
   type keys), `a_deathmatch_character_takes_its_own_type_and_hud_place`;
   `cargo test --bin bf_play -- menu::multiplayer::tests:: ...`: 29 passed. `cargo build --bins`:
   0 warnings.
+* **The Feral Meancast, the Lesser Priest and the Seer Slave in Select Character** (#832, 2026-12-19,
+  the product owner's choice: Reloaded's own tuned characters after the twelve classes; the walk
+  above with k = 32 - 34 on mp1, `BF_TEST_GOTO=-15,-24,-15,-24 BF_TEST_SKILL=1.0 BF_TEST_FIRE=1
+  BF_COMBAT_LOG=1 BF_CAMERA_LOG=1 BF_SKILL_LOG=1`, 90 frames): the spinner goes on from Private
+  Cogburn to "Feral Meancast" with feral_meancast.tga, "Lesser Priest" with lesserpriest.tga and
+  "Seer Slave" with slave.tga (the k = 34 walk's menu frames 160, 163 and 166). Each run saves its
+  90 match frames with no WARN or ERROR; the logs have `character type h_117c2935: Feral Meancast
+  (model)` (h_f32ff55a Lesser Priest, h_e1248570 Seer Slave), the weapons line (Confed LZR-50;
+  Psionic Blast; Psionic Blast) and the camera of a dm type of the same body ("camera donor
+  h_086bd9cc: Feral Colonist of mp_common's dm (load_camera_donors)", then the offset-walk [3.4, 7,
+  0]; the Lesser Priest's [3.5, 3, 0] from the dm Seer Priest h_1a552c2a, the Seer Slave's [4, 8, 0]
+  from the dm Seer Follower h_ec4569c4). The match frames: each in third person on mp1 with its own
+  gun on the HUD; the Feral Meancast's Tracking on at 1.07 s and its Confed LZR-50 counting 99, 95,
+  88 Regen (frames 5, 30, 60); the two Seers' Phase at 1.07 s (fading out, then at start point 14)
+  and their Psionic Blasts on the wall (frames 50 - 89).
+  `the_character_spinner_has_the_games_characters` pins the 35 entries: values 32 - 34 with the
+  pictures h_10b1e538, h_e1555c19 and h_e848500e and the types `mp_feral_meancast`,
+  `mp_lesser_priest` and `mp_seer_slave`, with the data and without.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
