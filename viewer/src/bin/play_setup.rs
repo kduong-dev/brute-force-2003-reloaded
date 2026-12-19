@@ -37,8 +37,11 @@
 //!     does (#763's rule: no half-made file, and a folder without its `common.tgz` until the copy is whole,
 //!     so nothing half-made is played); "Copy again" goes on from where it stopped.
 //!  6. **Done**: what was copied and converted, what is missing and how to add it later, where the files
-//!     are and that they are remembered, and Play: the boot runs again in the same run (play_menu.rs
-//!     `finish_boot`, as after #763's import).
+//!     are and that they are remembered, the tick box Check for new releases when Reloaded starts (#770:
+//!     ticked as the settings are, what it sends and where it changes later; Play keeps it in the settings'
+//!     `game_files.check_updates`, and the check for a newer release waits until the setup is done,
+//!     play_update.rs), and Play: the boot runs again in the same run (play_menu.rs `finish_boot`, as after
+//!     #763's import).
 //!
 //! **Where the choice is kept**: in the saves' install file (`%APPDATA%\BruteForceReloaded\saves\
 //! install.toml`, its `[game-files]` section: play_saves.rs `GameFiles`), written as the copy starts, when
@@ -55,8 +58,9 @@
 //! it (the old folder may be deleted after, the new copy with it) and one that holds it (`nesting`, #825:
 //! by the paths' names in any form, and through links); the copy, movies and launcher as above. The new
 //! folder takes over once its copy is whole (`remember` on the last page, not as the copy starts: the menu
-//! reads the files in use as the copy goes), and the old one is left as it is (the last page names it).
-//! "Back to OPTIONS" closes it: play_menu.rs runs it each frame while it is up.
+//! reads the files in use as the copy goes), and the old one is left as it is (the last page names it, with
+//! no tick box: the setting is on OPTIONS' same tab). "Back to OPTIONS" closes it: play_menu.rs runs it
+//! each frame while it is up.
 //!
 //! **Input**: the keyboard (Tab and Shift+Tab, the arrows: the focus; Enter or Space: the button in focus;
 //! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first), a
@@ -239,8 +243,10 @@ const STOP: &str = "stop";
 const KEEP: &str = "keep";
 /// see `QUIT`
 const AGAIN: &str = "again";
+/// see `QUIT`: the last page's tick box, Check for new releases when Reloaded starts (#770, `Setup::updates`)
+const UPDATES: &str = "updates";
 /// Every button's id, for BF_TEST_SETUP's check of its steps.
-const IDS: [&str; 14] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN];
+const IDS: [&str; 15] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN, UPDATES];
 /// The moments a BF_TEST_SETUP step may wait for, besides the pages' names (the module notes).
 const MOMENTS: [&str; 16] = ["checked", "surveyed", "found", "no-ffmpeg", "copy-25", "copy-50", "copy-75", "movies", "movies-50", "demos", "demos-50",
                              "refused", "stopped", "failed", "booting", "missed"];
@@ -1167,6 +1173,11 @@ pub struct Setup {
     again: Option<Again>,
     /// what `run` hands play_menu.rs this frame (the boot, or the start with the files there)
     leaving: Option<Screen>,
+    /// the last page's tick box, Check for new releases when Reloaded starts (#770; not on OPTIONS' Game
+    /// Folder's): ticked as the settings' `game_files.check_updates` is when the setup opens (on, unless
+    /// the player's settings say off), and kept in them by Play (`keep_updates`). The check for a newer
+    /// release waits until the setup is done (play_update.rs `step`), so it follows the tick
+    updates: bool,
     /// BF_DATA_DIR is set and names a folder without the game's files, or with files that didn't read: the
     /// setup can't fill it (the copy goes into the game's folder, which that run doesn't read), so the
     /// first page says the trouble's own words (`message_of`), and Quit
@@ -1238,6 +1249,8 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
         (None, None) => lookup.default_home().map(|d| (d, How::Default)),
     };
     let mut setup = Setup::new(screen, came, folder, message_of(trouble));
+    // (the last page's tick box as the settings have it: #770)
+    setup.updates = world.get_resource::<super::Settings>().is_none_or(|s| s.check_updates);
     setup.go(Page::Welcome);
     if let Some(source) = named {
         setup.choose_disc(source);
@@ -1351,7 +1364,7 @@ impl Setup {
             shots: std::env::var_os(SHOTS_HOOK).map(|dir| Shots { dir: PathBuf::from(dir), count: 0, waiting: VecDeque::new(), next: game_files::SHOT_FRAME,
                                                                    last: None, quit: None }),
             press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, again: None,
-            leaving: None, message,
+            leaving: None, updates: true, message,
         };
         println!("setup: up ({}){}", match &setup.came {
             Came::Missing => "no game files".to_string(),
@@ -1833,9 +1846,18 @@ impl Setup {
             (Page::Done, PLAY) if change => self.leaving = Some(Screen::Off),
             (Page::Copy, PLAY) if change => self.go(Page::Done),
             (Page::Done, PLAY) | (Page::Copy, PLAY) => {
+                // (the last page's tick box into the settings as the setup finishes: #770)
+                if self.page == Page::Done {
+                    self.keep_updates(world);
+                }
                 self.booting = true;
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
+            }
+            // (the last page's tick box: ticked or cleared, kept by Play; #770)
+            (Page::Done, UPDATES) if !change => {
+                self.updates = !self.updates;
+                println!("setup: Check for new releases when Reloaded starts: {}", if self.updates { "ticked" } else { "cleared" });
             }
             // (a folder that went missing, looked for again: the boot runs again, the page saying so with its
             // buttons off (`content`), and the setup comes back with the same page, and that it looked, if
@@ -1897,6 +1919,18 @@ impl Setup {
             }
             _ => {}
         }
+    }
+
+    /// The last page's tick box (`updates`) into the settings as Play finishes the setup (#770): their
+    /// `game_files.check_updates`, which the settings file keeps (play_settings.rs `save`, in a run that has
+    /// one) and the check for a newer release follows once the setup is done (play_update.rs `step`).
+    fn keep_updates(&self, world: &mut World) {
+        let Some(mut settings) = world.get_resource_mut::<super::Settings>() else { return };
+        if settings.check_updates != self.updates {
+            settings.check_updates = self.updates;
+        }
+        println!("setup: Check for new releases when Reloaded starts {}: the settings' game_files.check_updates = {}",
+                 if self.updates { "ticked" } else { "cleared" }, self.updates);
     }
 
     /// The keyboard's and the pads' asks this frame (`acts`), and the mouse's (`look::mouse`).
@@ -2560,6 +2594,14 @@ impl Setup {
                                                                                 will ask for the game's files again."))),
             Some(Remembered::Default | Remembered::Hook) | None => {}
         }
+        // (the first-run setup's tick box, the product owner's of 2026-12-19, #770: whether Reloaded checks for a
+        // newer release, what that sends, and where it changes later; not OPTIONS' Game Folder's, opened from
+        // the setting's own tab)
+        if current.is_none() {
+            c.actions.push(Button::new(UPDATES, "Check for new releases when Reloaded starts").tick_box(self.updates).enabled(!self.booting));
+            c.after.push((Look::Note, "Reloaded asks GitHub once each start, and sends it only Reloaded's version. You can change this later in \
+                                       OPTIONS, GAME FILES.".into()));
+        }
         if self.booting {
             c.after.push((Look::Note, "Starting the game...".into()));
         }
@@ -2882,6 +2924,40 @@ mod tests {
         setup.booting = true;
         setup.again = None;
         assert!(setup.content().after.contains(&(Look::Note, "Starting the game...".into())), "a Play's boot");
+    }
+
+    /// The first-run setup's last page has the tick box Check for new releases (#770), as `updates` is, with
+    /// what it sends and where it changes later, off while Play's boot runs; Play's `keep_updates` puts it in
+    /// the settings. OPTIONS' Game Folder's last page has none.
+    #[test]
+    fn the_tick_box() {
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
+        setup.go(Page::Done);
+        let tick = |c: &Content| c.actions.iter().find(|b| b.id == UPDATES).map(|b| (b.tick, b.enabled));
+        let page = setup.content();
+        assert_eq!(tick(&page), Some((Some(true), true)), "{:?}", page.actions);
+        assert!(page.after.iter().any(|(l, t)| *l == Look::Note && t.contains("only Reloaded's version") && t.contains("OPTIONS, GAME FILES")), "{:?}", page.after);
+        assert_eq!(way_on(&page.nav), Some(PLAY), "START still plays");
+        assert_eq!(setup.default_focus(&page), Some(PLAY), "Enter still plays");
+        setup.updates = false;
+        assert_eq!(tick(&setup.content()), Some((Some(false), true)));
+        let mut world = World::new();
+        world.insert_resource(super::super::Settings::default());
+        setup.keep_updates(&mut world);
+        assert!(!world.resource::<super::super::Settings>().check_updates, "cleared: the setting off");
+        setup.updates = true;
+        setup.keep_updates(&mut world);
+        assert!(world.resource::<super::super::Settings>().check_updates, "ticked: the setting on");
+        setup.booting = true;
+        let booting = setup.content();
+        assert_eq!(tick(&booting), Some((Some(true), false)), "off while the boot runs");
+        assert!(booting.after.last().is_some_and(|(_, t)| t == "Starting the game..."), "{:?}", booting.after);
+        let folder = std::env::temp_dir().join(format!("bf_setup_tick_{}", std::process::id()));
+        let mut change = Setup::new(Entity::PLACEHOLDER, Came::Change { current: folder }, None, None);
+        change.go(Page::Done);
+        let last = change.content();
+        assert_eq!(tick(&last), None, "OPTIONS' Game Folder: no tick box");
+        assert!(!last.after.iter().any(|(_, t)| t.contains("GitHub")), "{:?}", last.after);
     }
 
     /// The keys and the pad's buttons a page reads.

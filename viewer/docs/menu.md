@@ -1148,7 +1148,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the disc
       into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS' Game
       Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The strip has room for five
-      tabs' words, so Game Folder moves before CONTROLS and LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or after,
+      tabs' words, so GAME FILES' two rows move to another tab (or the words shrink) before CONTROLS and
+      LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -1402,18 +1403,26 @@ downloads the new release themselves.
   system's TLS, certificate store and proxy settings, its nine calls declared in the module as
   `play_release.rs` declares its kernel32 ones, so the check brings no crate and no licence into the
   build (the reply's JSON is read with the crate's own reader, `bf_viewer::json`, #188's). Each step
-  (finding the server, connecting, sending, each read) may take 15 s (`TIMEOUT_MS`), a reply at most
-  4 MiB. Off Windows there is no client, and the log says so.
+  (finding the server, connecting, sending, each read) may take 15 s (`TIMEOUT_MS`), and no read of the
+  reply's body starts more than 60 s after the request began (`REQUEST_LIMIT`, #770's review), so a
+  server trickling its reply a few bytes inside each read's limit is given up after a minute and one more
+  read (the reply's headers have WinHTTP's own limit for them all, 90 s by its documentation). A reply is
+  at most 4 MiB. Off Windows there is no client, and the log says so.
 * **The answer**: the listed releases that aren't drafts, each tag read as a semver version (a leading
   `v` aside, a build's `+...` ignored, a tag that isn't one passed over: `Version`), the highest of them.
   Newer than this build (viewer/Cargo.toml's version, `CARGO_PKG_VERSION`) gives the notice; the same,
   older or none gives nothing. 0.1.0 < 0.1.1 < 0.2.0-rc.1 < 0.2.0 < 0.10.0. The notice's words give a 0.x
   version "(alpha)", as the title's own version does.
 * **When**: in `PreUpdate`, the first frame OPTIONS' Check for Updates (`check_updates`, GAME FILES tab,
-  on by default: [settings.md](settings.md)) is on: as Reloaded starts, or later in the run when the
-  player turns it on. Once a run. **On a thread of its own that nothing waits for**: the boot goes on at
-  once, with or without a network, and quitting doesn't wait for it. Turning the setting off takes the
-  title's line away.
+  on by default: [settings.md](settings.md)) is on **once Reloaded has its game's files** (`ready`): past
+  the boot (`AppState::Boot`, whose screen, or the first-run setup in its place, is up until the boot has
+  read them) with no setup up. So as Reloaded starts, just after its boot screen, or later in the run
+  when the player turns it on. Once a run. **Nothing is asked while the first-run setup is up** (the
+  product owner's of 2026-12-19): its last page's tick box, Check for new releases when Reloaded starts,
+  sets the setting as the setup finishes ([setup.md](setup.md) "The pages", 6), and the check follows it
+  then; the log says once that it waits. **On a thread of its own that nothing waits for**: the title
+  comes in at once, with or without a network, and quitting doesn't wait for it. Turning the setting
+  off takes the title's line away.
 * **Never in a run that leaves the player's folders alone** (`play_settings.rs` `private_run`: a test run,
   `BF_SETTINGS` set, a `BF_EDITOR_*` hook), unless `BF_UPDATE_CHECK=1`.
 * **On any failure** (no network, a refusal, GitHub's rate limit: unauthenticated, 60 requests an hour
@@ -1428,6 +1437,7 @@ downloads the new release themselves.
   ```
   update check: none in this run (BF_CAPTURE: a run that leaves the player's folders alone; BF_UPDATE_CHECK=1 asks all the same)
   update check: off (OPTIONS' Check for Updates): nothing is asked
+  update check: waits until the first-run setup is done: nothing is asked while it is up
   update check: asking https://api.github.com/repos/kduong-dev/brute-force-2003-reloaded/releases?per_page=20
   update check: v0.2.0 (alpha) is out, this is v0.1.0 (alpha) (3 releases listed, after 0.41 s): the title says so
   update check: nothing newer than v0.1.0 (alpha) (the newest is v0.1.0 (alpha); 1 release listed, after 0.38 s)
@@ -1472,6 +1482,20 @@ downloads the new release themselves.
     answer, and off: 4.1 to 4.6 s each (on a machine busy with other builds).
   * A map straight away (`BF_MAP=sdm_e34`, 45 frames, the check's "none in this run"): 0 frames differ
     from main's.
+  * **The first-run setup** (the product owner's change, after main's 6b5d9d7 was merged): the check waits
+    for it and its last page's tick box decides, in setup runs with `BF_UPDATE_CHECK=1` and a scratch
+    settings file: "waits until the first-run setup is done" as the setup came up, and "asking" only
+    after its Play and the boot, ticked; cleared, `check_updates = false` written and "off", nothing
+    asked ([setup.md](setup.md) "How it was checked", #770's tick box). The front end's captures and the
+    map's above, again against that merge's exe: 0 frames differ. play_update.rs's seventh test,
+    `it_waits_for_the_game_files`, holds the wait.
+  * **The reply's time limit** (#770's review, `REQUEST_LIMIT`): `the_reply_is_bounded` gives `read_body`
+    a reader and a clock of its own: a reply in two parts read whole; a byte every 14 s given up with "no
+    whole reply in 60 s" after the fifth read (70 s), no sixth begun; no read at all when the limit had
+    passed before the first; a reply past 4 MiB stopped; a read's error passed on. With it in, the real
+    request still read GitHub's reply ("no release out yet (0 releases listed, after 0.15 s)"), and the
+    front end's captures (with and without `BF_UPDATE_FAKE=v0.2.0`) and the map's: 0 frames differ from
+    the tick box's. `cargo test`: lib 264, bf_play 1619, all passing.
   * `tools/package.ps1` (the GNU toolchain's release build): its imports check passes, the exe's 23 DLLs
     now with `WINHTTP.dll` and still none of the C runtime's or MinGW's. The packed exe, unzipped to a
     scratch folder: `BF_UPDATE_CHECK=1` wrote "asking" and "no release out yet (0 releases listed, after

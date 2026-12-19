@@ -472,8 +472,8 @@ const CHECK_UPDATES: Row = Row {
 /// #510): the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity and its three toggles
 /// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`). The strip has room for
 /// five words (from x 80 to 530 with 20 between): today four show, the two without rows staying hidden; before
-/// CONTROLS and LANGUAGE get rows, Game Folder moves to another tab (a seventh, scrolled row) or the words
-/// shrink (`the_tab_strip_fits`).
+/// CONTROLS and LANGUAGE get rows, GAME FILES' two rows move to another tab (as its seventh and eighth,
+/// scrolled) or the words shrink (`the_tab_strip_fits`).
 pub(super) static TABS: [Tab; 6] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[WINDOW_MODE, RESOLUTION, MONITOR, VSYNC, FRAME_CAP, BRIGHTNESS] },

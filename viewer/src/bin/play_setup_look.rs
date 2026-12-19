@@ -44,8 +44,8 @@ pub enum Look {
 }
 
 /// A button of a page: its id (the setup's, and the BF_TEST_SETUP hook's `click:<id>`), its words, whether
-/// it can be pressed now (a disabled one is drawn dim, and focus passes it by), and, in the bottom row,
-/// whether it sits at the right (the way on) or the left (the way back).
+/// it can be pressed now (a disabled one is drawn dim, and focus passes it by), in the bottom row whether
+/// it sits at the right (the way on) or the left (the way back), and whether it is a tick box.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Button {
     /// its id
@@ -56,12 +56,21 @@ pub struct Button {
     pub enabled: bool,
     /// in the bottom row: at the right
     pub right: bool,
+    /// a tick box (#770, the last page's Check for new releases), ticked or not: drawn as a button with
+    /// its box before its words (`button`), which a press ticks or clears (play_setup.rs `press`)
+    pub tick: Option<bool>,
 }
 
 impl Button {
     /// A button that can be pressed, at the left of its row.
     pub fn new(id: &'static str, label: impl Into<String>) -> Button {
-        Button { id, label: label.into(), enabled: true, right: false }
+        Button { id, label: label.into(), enabled: true, right: false, tick: None }
+    }
+
+    /// The same, a tick box, ticked or not.
+    pub fn tick_box(mut self, ticked: bool) -> Button {
+        self.tick = Some(ticked);
+        self
     }
 
     /// The same, at the right of the bottom row.
@@ -198,6 +207,13 @@ const LEGEND: &str = "Enter or (A): choose      Esc or (B): back      Tab, the a
 /// Windows' fonts the setup is drawn in, from `%WINDIR%\Fonts` (Windows 10 and 11 have all three):
 /// the title's, the text's and the buttons'.
 const FONTS: [&str; 3] = ["bahnschrift.ttf", "segoeui.ttf", "seguisb.ttf"];
+/// The font of a tick box's tick (#770): Segoe UI Symbol, Windows' own (in Windows 7 and later), which has
+/// the check mark the three above don't (their character maps have no U+2713).
+const TICK_FONT: &str = "seguisym.ttf";
+/// The tick: U+2713 CHECK MARK, in `TICK_FONT`; an "x" in the buttons' font where that file isn't there.
+const TICK: &str = "\u{2713}";
+/// A tick box's box, square (640 x 480 units): Reloaded's own, near the buttons' 13-unit words' height.
+const TICK_BOX: f32 = 14.0;
 
 /// The fonts, loaded once (`fonts`): Bevy's default font for one whose file isn't there.
 #[derive(Resource, Clone)]
@@ -208,6 +224,8 @@ pub struct SetupFonts {
     body: Handle<Font>,
     /// the buttons' and the step's (Segoe UI Semibold)
     strong: Handle<Font>,
+    /// a tick box's tick (Segoe UI Symbol), if its file is there (`TICK_FONT`)
+    tick: Option<Handle<Font>>,
     /// whether the text's font is Windows' (it has the bullet; Bevy's has ASCII only)
     pub system: bool,
 }
@@ -224,11 +242,13 @@ pub fn fonts(world: &mut World) -> SetupFonts {
         Some(world.resource_mut::<Assets<Font>>().add(font))
     };
     let [title, body, strong] = FONTS.map(&mut load);
+    let tick = load(TICK_FONT);
     let system = body.is_some();
     if !system {
         println!("setup: Windows' fonts ({}) aren't in %WINDIR%\\Fonts: the setup is drawn in Bevy's own", FONTS.join(", "));
     }
-    let fonts = SetupFonts { title: title.unwrap_or_default(), strong: strong.or_else(|| body.clone()).unwrap_or_default(), body: body.unwrap_or_default(), system };
+    let fonts = SetupFonts { title: title.unwrap_or_default(), strong: strong.or_else(|| body.clone()).unwrap_or_default(), body: body.unwrap_or_default(), tick,
+                             system };
     world.insert_resource(fonts.clone());
     fonts
 }
@@ -285,12 +305,25 @@ fn line(world: &mut World, parent: Entity, look: Look, text: String, fonts: &Set
 }
 
 /// Spawns a button under `row` (`Button`: Bevy's, so the mouse's hover and press come as its
-/// `Interaction`); its node and its words' node. `paint` colours it.
+/// `Interaction`); its node and its words' node. `paint` colours it. A tick box (#770) is the same button
+/// with its box before its words: a square in the field's dark with the selected word's edge, and the tick
+/// in it when ticked (`TICK`; the box and the tick keep their colours, the button round them is painted).
 fn button(world: &mut World, row: Entity, b: &Button, fonts: &SetupFonts) -> (Entity, Entity) {
     let node = world.spawn((bevy::prelude::Button, Node {
         min_width: Val::Px(92.0), padding: UiRect::axes(Val::Px(14.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)),
-        justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default()
+        justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default()
     }, BackgroundColor(WELL), BorderColor(EDGE), ChildOf(row))).id();
+    if let Some(ticked) = b.tick {
+        let square = world.spawn((Node {
+            width: Val::Px(TICK_BOX), height: Val::Px(TICK_BOX), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center, ..default()
+        }, BackgroundColor(WELL), BorderColor(BRIGHT), ChildOf(node))).id();
+        if ticked {
+            let (font, tick) = fonts.tick.clone().map_or_else(|| (fonts.strong.clone(), "x"), |font| (font, TICK));
+            world.spawn((Text::new(tick), TextFont { font, font_size: 12.0, ..default() }, TextColor(BRIGHT), TextLayout::new_with_justify(JustifyText::Center),
+                         ChildOf(square)));
+        }
+    }
     let words = world.spawn((Text::new(b.label.clone()), TextFont { font: fonts.strong.clone(), font_size: 13.0, ..default() }, TextColor(TEXT),
                              ChildOf(node))).id();
     (node, words)

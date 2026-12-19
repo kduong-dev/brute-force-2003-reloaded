@@ -23,11 +23,14 @@
 //! on screen.
 //!
 //! **When** (`step`): once a run, the first frame OPTIONS' Check for Updates is on
-//! (`Settings::check_updates`, on by default): as Reloaded starts, or when the player turns it on. Never
-//! in a run that leaves the player's folders alone (play_settings.rs `private_run`: a test run,
-//! BF_SETTINGS set), unless BF_UPDATE_CHECK asks. Nothing waits for the thread: the boot goes on at
-//! once, a server that doesn't answer is given up after `TIMEOUT_MS` a step, and quitting doesn't wait
-//! for it either.
+//! (`Settings::check_updates`, on by default) once Reloaded has its game's files: when the boot has read
+//! them (the app past `AppState::Boot`) and no first-run setup is up (play_setup.rs `Setup`; the product
+//! owner's of 2026-12-19: nothing is asked while the setup shows, and its last page's tick box sets the
+//! setting, play_setup.rs `keep_updates`), or later when the player turns it on. Never in a run that leaves
+//! the player's folders alone (play_settings.rs `private_run`: a test run, BF_SETTINGS set), unless
+//! BF_UPDATE_CHECK asks. Nothing waits for the thread: the title comes in at once, a server that doesn't
+//! answer is given up after `TIMEOUT_MS` a step, one that trickles its reply once `REQUEST_LIMIT` is past,
+//! and quitting doesn't wait for it either.
 //!
 //! **The notice** (`UpdateCheck::notice`): "v0.2.0 (alpha) is out:
 //! github.com/kduong-dev/brute-force-2003-reloaded/releases", on the title alone, under the version line
@@ -76,6 +79,16 @@ const TIMEOUT_MS: i32 = 15_000;
 /// The most of a reply that is read, in bytes: 20 releases with their notes are tens of kilobytes, so
 /// a reply past this is no list of GitHub's (Reloaded's own bound).
 const MAX_REPLY: usize = 4 << 20;
+/// How long after the request began a read of its reply's body may still start (Reloaded's own bound,
+/// #770's review): `TIMEOUT_MS` holds each step and each read, but a server that sends a few bytes inside
+/// every read's limit would keep the thread reading for as long as it went on. Checked before each read
+/// (`read_body`), so the reading is over by this and one read's `TIMEOUT_MS`. The steps before the body
+/// keep their own limits: `TIMEOUT_MS` each, and the reply's headers WinHTTP's for them all (90 s,
+/// WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT's default in its documentation). A whole reply came in 0.14 to
+/// 0.41 s in this ticket's runs.
+const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+/// How much of the reply one read asks for (bytes): Reloaded's own.
+const CHUNK: usize = 16 * 1024;
 /// BF_UPDATE_FAKE: the reply's newest tag, with no request (the module notes).
 pub const FAKE_HOOK: &str = "BF_UPDATE_FAKE";
 /// BF_UPDATE_CHECK: ask even in a run that leaves the player's folders alone (the module notes).
@@ -217,8 +230,10 @@ type Answer = (Result<Releases, String>, Duration);
 
 /// Where the run's check is (`step`).
 enum Stage {
-    /// not started: Check for Updates hasn't been on yet (`said_off`: the log has said so)
-    Waiting { said_off: bool },
+    /// not started: Check for Updates hasn't been on yet, or the game's files aren't in yet (the boot, the
+    /// first-run setup); `said_off`, `said_setup`: the log has said that it is off, that it waits for the
+    /// setup
+    Waiting { said_off: bool, said_setup: bool },
     /// the request is on its thread, whose answer comes in the slot
     Asking(Arc<Mutex<Option<Answer>>>),
     /// over: answered, faked, refused or failed (once a run)
@@ -252,7 +267,7 @@ impl UpdateCheck {
             fake: var(FAKE_HOOK),
             private: private.filter(|_| !forced),
             host: var(HOST_HOOK).unwrap_or_else(|| HOST.to_string()),
-            stage: Stage::Waiting { said_off: false },
+            stage: Stage::Waiting { said_off: false, said_setup: false },
             newer: None,
         }
     }
@@ -280,6 +295,15 @@ impl UpdateCheck {
     }
 }
 
+/// Whether the check may go (`step`): Reloaded has its game's files, so no first-run setup is up and none
+/// can come (the product owner's of 2026-12-19, #770: nothing asked while the setup shows). That is past
+/// the boot (`AppState::Boot`, whose screen, or the setup in its place, is up until the boot has read the
+/// files: play_menu.rs `leave_boot`; a map started straight away never has it) with no setup up
+/// (`setup_up`: play_setup.rs `Setup`, which OPTIONS' Game Folder puts over the menu too).
+fn ready(state: &super::AppState, setup_up: bool) -> bool {
+    *state != super::AppState::Boot && !setup_up
+}
+
 /// The check in the app: its state, from the run's environment, and its frame, in `PreUpdate` so the
 /// menus' systems (`Update`) see an answer in the frame it comes.
 pub fn plugin(app: &mut App) {
@@ -287,18 +311,25 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(UpdateCheck::from_env(private)).add_systems(PreUpdate, step);
 }
 
-/// The check's frame: the first frame Check for Updates is on, the answer faked (BF_UPDATE_FAKE),
-/// refused (a run that leaves the player's folders alone) or asked for (`ask`'s thread); then, once the
-/// thread has answered, the answer read. Each outcome is one log line.
-fn step(settings: Res<Settings>, mut check: ResMut<UpdateCheck>) {
+/// The check's frame: the first frame Check for Updates is on with the game's files in (`ready`), the
+/// answer faked (BF_UPDATE_FAKE), refused (a run that leaves the player's folders alone) or asked for
+/// (`ask`'s thread); then, once the thread has answered, the answer read. Each outcome is one log line, as
+/// are the setting off and the wait for the first-run setup.
+fn step(settings: Res<Settings>, state: Res<State<super::AppState>>, setup: Option<Res<super::setup::Setup>>, mut check: ResMut<UpdateCheck>) {
     // (nothing watches the check for changes: the title's notice reads it every frame)
     let check = check.bypass_change_detection();
     match &mut check.stage {
         Stage::Done => {}
-        Stage::Waiting { said_off } if !settings.check_updates => {
+        Stage::Waiting { said_off, .. } if !settings.check_updates => {
             if !*said_off {
                 println!("update check: off (OPTIONS' Check for Updates): nothing is asked");
                 *said_off = true;
+            }
+        }
+        Stage::Waiting { said_setup, .. } if !ready(state.get(), setup.is_some()) => {
+            if setup.is_some() && !*said_setup {
+                println!("update check: waits until the first-run setup is done: nothing is asked while it is up");
+                *said_setup = true;
             }
         }
         Stage::Waiting { .. } => {
@@ -322,6 +353,27 @@ fn step(settings: Res<Settings>, mut check: ResMut<UpdateCheck>) {
                 Ok(releases) => check.found(&releases, Some(took)),
                 Err(why) => println!("update check: failed after {:.2} s ({why}): nothing is shown", took.as_secs_f32()),
             }
+        }
+    }
+}
+
+/// A reply's body, read by `read` until its end (each call fills the start of the buffer it is given and
+/// says how much, 0 at the end; or why it failed): an error once it is past `MAX_REPLY`, or instead of a
+/// read that would start with `elapsed` (the time since the request began: the clock, or a test's) past
+/// `REQUEST_LIMIT`.
+fn read_body(mut read: impl FnMut(&mut [u8]) -> Result<usize, String>, elapsed: impl Fn() -> Duration) -> Result<Vec<u8>, String> {
+    let (mut body, mut chunk) = (Vec::new(), vec![0u8; CHUNK]);
+    loop {
+        if elapsed() > REQUEST_LIMIT {
+            return Err(format!("no whole reply in {} s", REQUEST_LIMIT.as_secs()));
+        }
+        let n = read(&mut chunk)?;
+        if n == 0 {
+            return Ok(body);
+        }
+        body.extend_from_slice(&chunk[..n.min(CHUNK)]);
+        if body.len() > MAX_REPLY {
+            return Err(format!("the reply is over {MAX_REPLY} bytes"));
         }
     }
 }
@@ -383,8 +435,6 @@ mod win32 {
     const QUERY_STATUS_NUMBER: u32 = 19 | 0x2000_0000;
     /// `(DWORD)-1L` for a header string's length: it ends in a 0.
     const ENDS_IN_ZERO: u32 = u32::MAX;
-    /// How much of the reply one read asks for (bytes): Reloaded's own.
-    const CHUNK: usize = 16 * 1024;
 
     #[link(name = "winhttp")]
     extern "system" {
@@ -453,14 +503,15 @@ mod win32 {
     }
 
     /// The body of the reply to `GET https://<host><path>`, with the module's User-Agent and headers;
-    /// an error for anything but a 200 reply (GitHub's rate limit is a 403 or a 429) or a reply past
-    /// `MAX_REPLY`.
+    /// an error for anything but a 200 reply (GitHub's rate limit is a 403 or a 429), a reply past
+    /// `MAX_REPLY`, or one still coming in at `REQUEST_LIMIT` (`super::read_body`).
     pub fn get(host: &str, path: &str) -> Result<Vec<u8>, String> {
+        let started = std::time::Instant::now();
         let (agent, server, verb, path, headers) = (wide(super::AGENT), wide(host), wide("GET"), wide(path), wide(super::HEADERS));
         // SAFETY (each call in this function): the strings are this function's, 0-ended, and live until it
         // returns, after the handles (dropped in the reverse of their making); the pointers WinHTTP fills
-        // point at this function's locals; a null is each optional argument's "none", as winhttp.h's
-        // WINHTTP_NO_* macros are.
+        // point at this function's locals, and a read's buffer at `read_body`'s, of the length it is given; a
+        // null is each optional argument's "none", as winhttp.h's WINHTTP_NO_* macros are.
         let mut session = unsafe { WinHttpOpen(agent.as_ptr(), ACCESS_AUTOMATIC_PROXY, null(), null(), 0) };
         if session.is_null() {
             session = unsafe { WinHttpOpen(agent.as_ptr(), ACCESS_DEFAULT_PROXY, null(), null(), 0) };
@@ -486,20 +537,15 @@ mod win32 {
         if status != 200 {
             return Err(format!("the server answered HTTP {status}"));
         }
-        let (mut body, mut chunk) = (Vec::new(), vec![0u8; CHUNK]);
-        loop {
-            let mut read = 0u32;
-            if unsafe { WinHttpReadData(request.0, chunk.as_mut_ptr().cast(), CHUNK as u32, &mut read) } == 0 {
+        let read = |chunk: &mut [u8]| {
+            let mut got = 0u32;
+            let asked = u32::try_from(chunk.len()).unwrap_or(u32::MAX);
+            if unsafe { WinHttpReadData(request.0, chunk.as_mut_ptr().cast(), asked, &mut got) } == 0 {
                 return Err(failed("reading the reply"));
             }
-            if read == 0 {
-                return Ok(body);
-            }
-            body.extend_from_slice(&chunk[..(read as usize).min(CHUNK)]);
-            if body.len() > super::MAX_REPLY {
-                return Err(format!("the reply is over {} bytes", super::MAX_REPLY));
-            }
-        }
+            Ok(got as usize)
+        };
+        super::read_body(read, || started.elapsed())
     }
 }
 
@@ -567,6 +613,35 @@ mod tests {
         assert!(newest(b"<html>").unwrap_err().contains("isn't JSON"));
     }
 
+    /// The reply's body is read to its end, but not past `MAX_REPLY`, and no read starts past `REQUEST_LIMIT`
+    /// from the request's start (#770's review): a server that trickles a byte every 14 s (inside each
+    /// read's `TIMEOUT_MS`) is given up after a minute and one more read, and a reply whose headers alone
+    /// took past it isn't read at all.
+    #[test]
+    fn the_reply_is_bounded() {
+        let parts: [&[u8]; 2] = [b"[{\"tag_name\"", b":\"v0.2.0\"}]"];
+        let mut next = parts.into_iter();
+        let body = read_body(|buf: &mut [u8]| Ok(next.next().map_or(0, |p| {
+            buf[..p.len()].copy_from_slice(p);
+            p.len()
+        })), || Duration::ZERO);
+        assert_eq!(body.as_deref(), Ok(&b"[{\"tag_name\":\"v0.2.0\"}]"[..]));
+        let reads = std::cell::Cell::new(0u64);
+        let trickle = read_body(|buf: &mut [u8]| {
+            reads.set(reads.get() + 1);
+            buf[0] = b' ';
+            Ok(1)
+        }, || Duration::from_secs(14 * reads.get()));
+        assert_eq!(trickle, Err("no whole reply in 60 s".to_string()));
+        assert_eq!(reads.get(), 5, "the fifth read ended at 70 s, past 60 s: no sixth");
+        let late = read_body(|_: &mut [u8]| -> Result<usize, String> { panic!("a read started past the limit") },
+                             || REQUEST_LIMIT + Duration::from_secs(1));
+        assert_eq!(late, Err("no whole reply in 60 s".to_string()));
+        let flood = read_body(|buf: &mut [u8]| Ok(buf.len()), || Duration::ZERO);
+        assert!(flood.unwrap_err().contains("over 4194304 bytes"));
+        assert_eq!(read_body(|_: &mut [u8]| Err("dropped".to_string()), || Duration::ZERO), Err("dropped".to_string()));
+    }
+
     /// Only a newer release makes a notice: the same version or an older one, or none, is nothing.
     #[test]
     fn only_a_newer_release_is_named() {
@@ -580,6 +655,19 @@ mod tests {
         let mut check = UpdateCheck::from_env(None);
         check.newer = Some(v("0.2.0"));
         assert_eq!(check.notice().as_deref(), Some("v0.2.0 (alpha) is out: github.com/kduong-dev/brute-force-2003-reloaded/releases"));
+    }
+
+    /// Nothing is asked before the boot has read the game's files, nor while the first-run setup (or OPTIONS'
+    /// Game Folder's) is up: past the boot with no setup, in the menus or a map started straight away.
+    #[test]
+    fn it_waits_for_the_game_files() {
+        use super::super::AppState;
+        assert!(!ready(&AppState::Boot, false), "the boot screen: the setup may come yet");
+        assert!(!ready(&AppState::Boot, true), "the first-run setup");
+        assert!(!ready(&AppState::Menu, true), "OPTIONS' Game Folder");
+        for state in [AppState::Intro, AppState::Menu, AppState::Playing, AppState::Loading] {
+            assert!(ready(&state, false), "{state:?}");
+        }
     }
 
     /// The request's User-Agent is Reloaded's name and version and nothing else.
