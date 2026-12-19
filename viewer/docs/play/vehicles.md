@@ -49,9 +49,9 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
 | The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member on foot ends the ride (below). Since Vehicles 9 (#561) the mates near the hummer get in with the player and ride in its other seats, and a hand-over to one of them keeps the ride going ([below](#vehicles-9-squad-mates-ride-along-561)) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
 | The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) and pass the ridden hummer (#630, [below](#the-move-to-ray-aboard-630)) | nothing to aim at; a centre dot would suggest the hummer fires |
-| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place (since #635 with "[Y] to flip it upright." beside it while an overturned hummer can be righted, the turret's two lines' layout: [below](#vehicles-a-tilted-or-overturned-hummer-635)), a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body takes no damage aboard (#649), and the menu is how orders are given |
+| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[X] to get out." ("[A] to get out." until #826) in the turret's controls line's place (since #635 with "[Y] to flip it upright." beside it while an overturned hummer can be righted, the turret's two lines' layout: [below](#vehicles-a-tilted-or-overturned-hummer-635)), a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body takes no damage aboard (#649), and the menu is how orders are given |
 | The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
-| Leaving | A (VB 36, Space on the keyboard), on its press, nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then), refused while the hummer is being righted (#635: "Cannot get out while the hummer flips.") | the turret's button |
+| Leaving | since #826 E (the pad's X), the button that gets the player in, on its press; the E held to get in never gets him out, and the E that gets him out, held on, doesn't get him back in ([Vehicles: get out with E](#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826)). Until #826 A (VB 36, Space on the keyboard). Nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then), refused while the hummer is being righted (#635: "Cannot get out while the hummer flips.") | the product owner's (#826): the button that gets you in gets you out; #554 had the turret's button |
 | The exit spot | beside the driver's door on clear ground, else the other side's, else (#650, the product owner's rule) the same spots with a liquid over them, else (#635) the spots round the hummer, dry and then wet, else a refusal that the HUD's message line says ("No clear ground to get out on.", #635); a hummer tilted past 1 degree, on its side or its roof has its spots laid out level with the world (#635, [below](#vehicles-a-tilted-or-overturned-hummer-635)) (below; a hummer that has flooded has one more pass and is never refused: [Vehicles: a hummer in deep liquid](#vehicles-a-hummer-in-deep-liquid-650)); a spot another character stands on (`CROWD`, 0.8 m) is passed over while another has ground | the ticket's |
 | A hummer with no exit | not offered at the prompt, refused for the hook (`enter`: "no clear ground at either door or round it to come out on" since #635, which added the spots round it; ground under a liquid counts since #650); a hummer that has flooded is not offered or entered whatever its doors have | nobody gets in who can't get out |
 
@@ -121,8 +121,9 @@ The radar turns with the body's own view, not the ride's: not changed by Vehicle
 
 #### Leaving, and the exit spot
 
-A (VB 36: Space, the pad's A) on its press, the turret's leave, and nothing while a cutscene has the world
-(`script::in_cutscene`; the hook's press included: it is spent, logged, and the ride goes on); the "[A] to get out." line
+E (the pad's X: since #826, [below](#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826); until then A,
+VB 36: Space, the pad's A, the turret's leave) on its press, and nothing while a cutscene has the world
+(`script::in_cutscene`; the hook's press included: it is spent, logged, and the ride goes on); the "[X] to get out." line
 (play_vehicle_hud.rs since #556, the hint lines' own look, a `HudRoot` so the letterbox fades it with the rest of the HUD, play_hud_fade.rs) says so; it is
 hidden while the Squad Command menu or its Move To cursor is up (`SquadMenu::up`: the cursor's own hint rows are drawn in the same
 place and the two overprinted when it was shown) and under the map editor and a turret's HUD, as the hint lines are. `Vehicle::exit_among` finds where the body comes out (`exit` is its dry-ground-only form, `exit_anywhere` the prompt's): the driver's side first
@@ -172,16 +173,19 @@ view for a frame, as the first build did.
   map: nothing" and changes nothing (checked: `BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_99` on sdm_e10, `=1.0` on e34); a hummer with no ground at either door (nor since #635 round it), wet ground since #650 counted, is refused as the prompt
   doesn't offer it ("no clear ground at either door or round it to come out on" since #635, under `BF_VEHICLE_LOG`), and so is a flooded one (#650: "the hummer is flooded: its engine is dead for good"
   with its placement named; without one the hook's nearest-hummer pick leaves it out: "no usable hummer anywhere on this map"); an entry that doesn't read is skipped with a warning.
-* `BF_TEST_VEHICLE_LEAVE=<s>[;<s>...]`: presses A at those times (under `BF_VEHICLE_LOG` one with no ride running says "the player isn't in a vehicle:
-  nothing", and one during a cutscene "A pressed during a cutscene: nothing"). `BF_TEST_VB=36,<s>` is the same press by its button
-  (the button: under the test tools' free camera or the map editor's flight it is held, Space being the camera's up, and only this
-  hook presses, #680).
+* `BF_TEST_VEHICLE_LEAVE=<s>[;<s>...]`: presses the get-out at those times (under `BF_VEHICLE_LOG` one with no ride running says "the player isn't in a vehicle:
+  nothing", and one during a cutscene "E / X pressed during a cutscene: nothing"; "A pressed ..." before #826). `BF_TEST_VB=6,<s>` is the same press by the
+  pad's X (its first frame: #826; `BF_TEST_VB=36` was A's until then and gets nobody out now), and on the test map (`--test`) `BF_TEST_KEYS=<s>,e[,<hold s>]`
+  by E (play_testtools.rs; the hold keeps it down, so `BF_TEST_KEYS="1.0,e,2.0"` by a hummer boards by E and holds it on through the ride's start)
+  (the buttons: under the test tools' free camera or the map editor's flight they are held, E and Space being the camera's up, and only
+  `BF_TEST_VEHICLE_LEAVE` presses, #680).
 * `BF_VEHICLE_LOG=1`: once the arena is up and the clock has run, each hummer on the map (its name, place, facing,
   hull and what each side's exit is: the first spot `ground_at` accepts, or "blocked"); at each ride's start the
   vehicle, the body and where it parks, its health and weapon, the view's turn and the room the wall test
   leaves; the view's first frame (eye, look, pivot, boom, field of view); at its end how it ended, where the body
   came out and how many spots were tried on each side, health and weapon again; each refusal (a getting
-  in or an A); an A or a hook's leave pressed under a cutscene ("A pressed during a cutscene: nothing"); and, once as it comes into
+  in or a get-out: "E / X refused ...", "A refused ..." before #826); a get-out or a hook's leave pressed under a cutscene ("E / X
+  pressed during a cutscene: nothing"); and, once as it comes into
   reach, a hummer the body is within reach of that the prompt leaves out for want of ground at either door ("is in reach but the
   prompt leaves it out").
 * Used with them: `BF_TEST_GOTO`, `BF_TEST_USE=<s>,<hold>` (the prompt's hold), `BF_TEST_RSTICK` and `BF_TEST_MOUSE` (the camera's
@@ -197,7 +201,7 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
   shows with the ring on the hull; at 3.0 and 5.0 m neither does. The unit test `the_prompt_shows_at_two_metres_and_not_at_five` has
   2.0 and 2.5 m in, 3.0 out, 3.0 in once kept (x 0.7) and 3.6 out, a floor 3 m up out, and a turned hummer's.
 * **Enter by the hold and leave by A** (`BF_TEST_GOTO=47.2,-27.8,47.2,-29.7 BF_TEST_GO_AT=100 BF_TEST_USE=1.0,0.6
-  BF_TEST_RSTICK="2.5,1,0,1.0" BF_TEST_VB=36,5.0`, 120 frames): the hold completes and the ride starts at t 1.33 (the
+  BF_TEST_RSTICK="2.5,1,0,1.0" BF_TEST_VB=36,5.0`, 120 frames; since #826 the get-out is `BF_TEST_VB=6` or E, and 36 gets nobody out): the hold completes and the ride starts at t 1.33 (the
   body parked at (47.19, 16.94, -27.80), 2.02 m from the hull, hidden, the view cut on the hummer from 45 degrees off straight behind it: the log's "view yaw 40.4 (the hummer's front is 85.4)"), the camera is
   the hummer's, "[A] to get out." shows, the right stick's second of full push right (`BF_TEST_RSTICK="2.5,1,0,1.0"`, 2 rad) swings the view round to the grille
   and headlights, and the A (`BF_TEST_VB=36,5.0`) at t 5.13 sets the body down on the driver's side at (46.99, 16.94, -29.14) facing 175.4 degrees after one spot (the
@@ -239,7 +243,7 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
   "Look to select position / accept / cancel" rows alone; the first build overprinted them) and back at frame 90. A full look-up
   (`BF_TEST_RSTICK="1.5,0,1,2.0"`, up positive, 75 frames) holds the pitch at its limit, +0.05 rad, and the hummer stays in the picture (the first build's +0.35 put the eye under the floor and the hull
   filled the frame).
-* **A cutscene** (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VB=36,3.6 BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames): the script's letterbox comes
+* **A cutscene** (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VB=36,3.6 BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames; since #826 the get-out is `BF_TEST_VB=6` or E, and 36 gets nobody out): the script's letterbox comes
   in from 2.53; "[A] to get out." fades with it (faint in frame 40, gone by frame 50) and the A at 3.73 and the leave hook at 4.00 do nothing: "A pressed during a cutscene: nothing (the player
   stays in)" twice, no leaving line. The body is drawn while a cutscene's camera is the picture: `BF_SCRIPT_CAM=2.0,58.96,23.2,148.4,180,-14` over the same ride shows Tex standing where he was
   parked, by a tree, hidden in the ride's own view before.
@@ -386,6 +390,10 @@ The pedals (`pedal`, `engine`, `governor`), with `slope` the pull of the ground'
   slides back down the slope it can't climb (the first build held it there, perched, under the throttle);
 * nothing pressed, the hummer rolls to a stop at `COAST` (2.5 m/s²; past `TOP_SPEED` down a slope the governor
   too) and under `HOLD_SPEED` the brakes hold it;
+* Space held (#826, the product owner's; `Controls::stop`, checked before the pedals) is the brake alone, whichever
+  way the hummer rolls: a full press's `BRAKE` plus the slope's pull that way, under `HOLD_SPEED` the hold, and
+  never a pull, so it never reverses and wins over the throttle and the brake pedal (their pedals are off while it
+  is held: [Vehicles: get out with E ...](#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826));
 * with nobody driving (the player has got out, a hand-over, the map editor), the handbrake holds every wheel
   (`Pedal::Hold`, each wheel's roll taken away within its grip): a hummer left at speed skids to a stop at about
   the grip's 18 m/s² (12.7 m/s to a stop in 0.6 s).
@@ -481,7 +489,14 @@ below that watch a drive from a free camera's top view). The hummer is still dri
 stop (`COAST`) and holds; the free camera turned off, it drives again. **The ride's buttons are held the same way**: Space is the
 free camera's up and Q its down, so under it (or the flight) A doesn't get out and Y doesn't right the hummer (`control`,
 `Blocks::flying`; "A under the free camera or the editor's flight: nothing" under `BF_VEHICLE_LOG`); `BF_TEST_VEHICLE_LEAVE` and
-`BF_TEST_VEHICLE_RIGHT` still press. A (Space) gets out (#554):
+`BF_TEST_VEHICLE_RIGHT` still press. Since #826 the get-out is E (the pad's X), E being the free camera's up too, and held there the
+same way ("E / X under the free camera ..."), and **Space is the brake alone** (`Controls::stop`, the product owner's): held, it slows
+the hummer at the brake's `BRAKE` (7.5 m/s², what cancels the slope's pull with it) whichever way it rolls, and holds it at a stop,
+never reversing; it wins over W and S (their pedals, the triggers' and the hook's too, are off while it is held), and it is no push
+(`Controls::asked`: it wakes nothing). Nothing new on the pad: the left trigger is the brake pedal as before, reversing at a stop.
+The skid's brake measure counts it as the brake pedal (`Car::tyres`), and `BF_VEHICLE_LOG`'s step line says "Space (the brake alone)".
+A Space held on after a menu's accept closes it (the pause menu's RESUME) brakes for as long as it is held: a little slowing, left
+unguarded. Getting out (#554, by A until #826):
 the handbrake then holds it. The view swings round it (the right stick and the mouse) and follows it: #555 added the
 hummer's turn since the last frame to the view's; since Vehicles 4 the view hangs behind the hummer's heading with a
 lag, its pitch following the slope, and the swing springs back
@@ -886,7 +901,8 @@ The 0.5 s blend back to the body's camera (`blend_back`) after A, or after a wre
   over the leave line. sdm_e10's and mp8's hummers have 100 hit points: a bar of 166 units at (272, 393), the frame
   at (263, 383) on the 640 x 480 screen. It reads the hummer's hit points as shots and blasts leave them
   (`Scenery::hit_points`); full is the more of its type's and what it had as the ride started.
-* **The leave line**: #554's "[A] to get out." in the turret's controls line's place, now drawn here.
+* **The leave line**: #554's "[A] to get out." in the turret's controls line's place, now drawn here; "[X] to get out." since #826
+  (the X glyph is as wide as the A's, so the lines stand where they stood).
 * **The HUD off** (`hud::HudOff`: `BF_NO_HUD` or the HUD setting off): no bar; the leave line stays, as the
   turret's controls line and the hint lines do (#478's rule: what tells the player how to get out isn't the HUD).
   Round 1 drew the bar regardless.
@@ -1274,7 +1290,7 @@ each sound it plays with its distance from the listener). `BF_MUTE` skips the vo
   mechanism, and that run itself wasn't reproduced.
 * **The listening recipe's drive, the S-curve (round 2)** (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_VEHICLE_LOG=1
   BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
-  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): the door at the take-over
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames; since #826 the get-out is `BF_TEST_VB=6` or E, and 36 gets nobody out): the door at the take-over
   (1.00); skids in the full left lock at 4.07 (13.0 m/s, turn 0.49) and 4.60 (14.3, 0.61) and in the full right lock at 5.33 (14.6,
   0.49) and 5.87 (14.9, 0.63); the straight run from 6.0; a body knock at 6.67 on a metal thing at (41.2, 16.9, 31.8) (3.21 m/s,
   SOLID_METAL on SOLID_METAL's f359847b, volume 0.21, and 6.65 m/s a frame later held by the gap); tyre knocks at 7.20 (4.48 m/s into
@@ -1322,7 +1338,7 @@ each sound it plays with its distance from the listener). `BF_MUTE` skips the vo
   level is what that level plays. The unit tests in `bf/character.rs` (`donor_sound_tests`) check the same on the real archives: the engine's entry (30 / 125 / 0.9), the door's (10 / 25 / 1),
   m03_c and e16 without a door and m03_c's from mp8.
 * **Quiet**: a cutscene (`BF_MAP=m08_b BF_SCRIPT=m08_b_boss_cam,2.5 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VB=36,3.6 BF_TEST_DRIVE="1.5,1,0;3.0,-1,0"
-  BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames): the cutscene bit at 2.53, the engine "stops (the hummer's engine, the world is quiet ...)" at 2.60 and fades (0.90 to 0 in 0.3 s), and the hummer coasts to rest
+  BF_TEST_VEHICLE_LEAVE=4.0`, 100 frames; since #826 the get-out is `BF_TEST_VB=6` or E, and 36 gets nobody out): the cutscene bit at 2.53, the engine "stops (the hummer's engine, the world is quiet ...)" at 2.60 and fades (0.90 to 0 in 0.3 s), and the hummer coasts to rest
   by 5.47 (no input in a cutscene: the drive's 3.0 step isn't taken) with no engine, skid or knock line after the fade; the A presses at 3.6 and 4.0 are refused ("A pressed during a cutscene: nothing"), so no door plays either. The map editor (`--test`, sdm_e10, the "map editor moves a rolling hummer"
   recipe above, 105 frames): the editor takes the ride at 3.20 with the hummer at 9.7 m/s, the engine stops and fades, and no door and no handbrake skid is made (a leave at speed outside the
   editor, the 4.00 one above, makes both). A slider (`BF_TEST_SETTINGS="sound_effects=0.5@2;master=0.5@4"`): the engine's line reads "own 0.90 x sound_effects 1.00 x master 1.00 = gain 0.90" before 2, "sound_effects 0.50 = gain 0.45" after and "master 0.50 = gain 0.22"
@@ -3134,7 +3150,7 @@ drawn before the rings' fix**: their spray is the final build's, the hoops stand
   water: the surface 0.45 m over its feet, liquid type 1". The two runs differ from frame 134 (the press) on, as they should. **A shallow rim changes nothing else** (`BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.75,-1,-1;6.0,-1,0;7.9,-1,0;9.5,0,0"
   BF_TEST_VEHICLE_LEAVE=12.0`, 240 frames, driven in and reversed out): no "floods" line and **240 of 240 frames identical to main's** (0 differ).
 * **A dry ride is as it was**: the #639 listening recipe's S-curve (`BF_SOUND_LOG=1 BF_VEHICLE_LOG=1 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
-  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): `capture_diff.py frames` against main's 082e13d, 255 compared, **0 differ**; no flood line. **A dry wreck**
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames; since #826 the get-out is `BF_TEST_VB=6` or E, and 36 gets nobody out): `capture_diff.py frames` against main's 082e13d, 255 compared, **0 differ**; no flood line. **A dry wreck**
   (`BF_TEST_GOTO=47.2,-27.8,47.2,-27.8 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10`, 120 frames): 120 compared with main's, **0 differ**, the rider out at (46.94, 16.94, -28.45) as on main.
 * **No hummer starts flooded**: the eight maps with hummers (e10, e16, m03_c, m08_a, m08_b, mp8, sdm_e10 and sdm_m03, 25 frames each, `BF_VEHICLE_LOG=1`): no "floods" line (1, 2, 2, 8, 6, 4, 1 and 1 hummers).
 * **`BF_SCHEDULE_DUMP`** against main's 082e13d, sorted, 18 schedules compared: `VehicleUpdate` 13 systems become 14 with `SCHED VehicleUpdate 13 bf_play::vehicle_liquid::flood` the one new line, and `vehicle_hud::update` and
@@ -3318,7 +3334,7 @@ BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`. The she
   words, which none of these runs reaches).
 * **Against main, where a hummer tilts past a degree** (the level measure takes over, as it should; each difference traced in the logs; run on the build before the
   last change, as the walk):
-  * #639's S-curve (`BF_SOUND_LOG=1`, the open-ground ride, `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): the
+  * #639's S-curve (`BF_SOUND_LOG=1`, the open-ground ride, `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames; since #826 the get-out is `BF_TEST_VB=6` or E, and 36 gets nobody out): the
     same to frame 211, 43 differ from 212: the A at 14.13 sets the body down 0.18 m from main's spot ([45.41, 17.03, 42.19] against [45.35, 17.07, 42.36]), the
     hummer resting there tilted 6.7 degrees (`scurve_main_sheet.png`, `scurve_new_sheet.png`).
   * #650's pond ride (300 frames): the flood (6.80, the same line), the stall and the rest at [64.399, 14.661, 10.138] (tilted 2.5 degrees) as main's; 120 differ from
@@ -4729,8 +4745,8 @@ to frame 149, the cut at 150 and the fade to 165; frames looked at.)
 
 ### Vehicles 10: fly the chopper (#562)
 
-The player gets into one of a map's parked choppers as into a hummer, lifts off, flies over the map and lands; A on the ground gets out
-beside it. **The game never lets anyone fly**: its chopper stands as breakable scenery, and e16's escape chopper flies only along its
+The player gets into one of a map's parked choppers as into a hummer, lifts off, flies over the map and lands; E (the pad's X; A until
+#826) on the ground gets out beside it. **The game never lets anyone fly**: its chopper stands as breakable scenery, and e16's escape chopper flies only along its
 script's paths. What is the game's here is the model and its collision, its hit points and its break, the gear points, the engine loop,
 the beacons and the speeds e16 flies it at; **the flight model, its controls and every number of it are Reloaded's own** (each const in
 `play_chopper.rs` marked **invented**). The model has **no rotors**: nothing turns and no blur disc is drawn (below). The leads are
@@ -4772,13 +4788,16 @@ past its scripted progress (below, "Where it flies").
 | X held 0.3 s | E held | gets in, within 2.5 m of the hull from any side: "Hold [X] to fly the chopper." (the hummer's prompt, reach and hold, #554) |
 | Left stick forward / back | W / S (or the up and down arrows) | flies forward (to 29 m/s) and back (to 10 m/s) |
 | Left stick across | A / D (or the left and right arrows) | turns (63 degrees a second at full), banking into the turn by itself |
-| Right trigger | Shift | climbs (8 m/s); on the ground it lifts off once the engine has spooled up |
-| Left trigger | Ctrl | descends (6 m/s, slowing to 1.5 m/s for the touch) |
+| Right trigger | Space | climbs (8 m/s); on the ground it lifts off once the engine has spooled up |
+| Left trigger | Shift | descends (6 m/s, slowing to 1.5 m/s for the touch) |
 | Right stick | the mouse | swings the view round it, and it springs back (the ride's view, #556) |
-| A | Space | gets out, on the ground; in the air it is refused and the message line says "Land the chopper to get out." |
+| X | E | gets out, on the ground, on its press; in the air it is refused and the message line says "Land the chopper to get out." |
 
-Nothing strafes. The HUD's bottom row says the buttons: "[A] to get out.", "[RT] to climb.", "[LT] to descend.". The left stick's flying
-goes without saying, as on foot.
+Nothing strafes. The keys are #826's (the product owner's): until then Shift climbed, Ctrl descended and Space (the pad's A) got out; Ctrl
+does nothing in a chopper now. Space counts from a press made at the controls: one held on from a menu's accept (the pause menu's
+RESUME, a panel's) climbs nothing until it is pressed again (`Fleet::space`, `space_climbs`), so the press that resumes the game
+doesn't lift a landed chopper off. The HUD's bottom row says the buttons: "[X] to get out." ("[A] ..." until #826), "[RT] to climb.",
+"[LT] to descend.". The left stick's flying goes without saying, as on foot.
 
 **The numbers**, each **invented** and a const in `play_chopper.rs`:
 
@@ -5150,3 +5169,147 @@ gave the same lines as before it.
   repaired (the product owner's rule for them, play_round_hummers.rs), but a chopper stays where it came down on its own after the ride
   ended (or broken); whether a round puts the choppers back too is the product owner's call. On a map with no hummer (mp6) the ride
   ends by the new round's character, not by `round_hummers::reset`, which does nothing there: the same end, another log line.
+
+### Vehicles: get out with E, the chopper on Space and Shift, the hummer's Space brake (#826)
+
+**Reloaded's own** keys, the product owner's call (#826 and its two comments, for v0.1.0): the button that gets the player into a
+vehicle gets him out again, the chopper climbs and descends on the keys beside the movement keys, and Space brakes the hummer.
+
+#### What the real game does
+
+Nothing to copy: the game drives and flies nothing and has no keyboard. Its one ride is the turret, left by A's press on the pad
+(VB_JUMP 36, `FUN_0022a7c0`, which gives `FUN_0008a560(slot, 0)` at 0x22ac91), and the pad keeps that. Until #826 Reloaded used A
+(Space on the keyboard) for the hummer's and the chopper's get-out too (#554, #562), Shift and Ctrl for the chopper's climb and
+descent, and only S (the pad's left trigger) braked the hummer.
+
+#### What Reloaded does
+
+* **Getting out** of the hummer and the chopper: E on its press (play_vehicles.rs `GET_OUT_KEY`, `GetOut::key`) or the pad's X on
+  its press (`VB_X`, VB 6, the use button: `Triggers::pad_press`, the frame X goes down on a pad, play_hints.rs `buttons`). Space
+  and the pad's A get nobody out now. E's press is the key's own, never the OS's key repeat (`repeated`, the review's): bevy 0.16
+  takes a repeat of a key let go while still down for a press, and the Move To cursor lets its E go so (play_squad_menu.rs
+  `read_buttons`), so the E that accepted an order, held on, got the player out half a second later. The pad's X gets nobody out
+  while Squad Command's Move To cursor is up (`GetOut::cursor_up`, the review's): the cursor takes its own buttons, the pad's A and
+  B, so A, the get-out before #826, was the cursor's then, and X isn't one of them. The refusals are as they were: "Land the chopper to get out." in the air, "Cannot get out while
+  the hummer flips." during a righting, nothing under a cutscene, nothing under the test tools' free camera or the map editor's
+  flight (E is the camera's up there; the log says "E / X under the free camera ...").
+* **A turret** lets go on E's press as well (play_turret_control.rs `control`), and on the pad's A as the game has it: VB_JUMP is
+  read on the pad alone now, so Space, its key in the VB table, no longer lets a turret go. The turret's HUD line is the game's and
+  still says "[A] to disconnect".
+* **The press that gets in never gets out**: the get-out reads E's press, so the E held to board (the prompt's 0.3 s hold) gets
+  nobody out however long it is held on, and a press after letting it go does, at once. The other way round, the use button still
+  held as a ride or a turret's session ends arms nothing until it is let go (play_usables.rs `Usables::hold_over`, read by
+  `Usables::button`; play_weapon_pickups.rs `Guns::hold_over`, read by `Guns::button`, since the review): the press that gets out
+  doesn't get the player back in (the prompt's hold would start again at once, the body beside the door), nor take a placed turret,
+  nor start a console's bypass, nor swap his gun for one lying in front of him (the pickup's hold keeps its own arming; a turret
+  taken over by the prompt's hold kept the pickup armed all through the session). The ride's frames don't read the use key (play.rs
+  `read_input` gives the parked body no press), which is why the end has to say so.
+* **The HUD's leave line** says "[X] to get out." (X's glyph in A's place: as wide, so the lines stand where they stood). The hints
+  show the pad's glyphs alone, as all of them do: no "[E]".
+* **The chopper**: Space climbs (on the ground it lifts off once the engine has spooled up), Shift (either) descends, Ctrl does
+  nothing; the pad's triggers as before (play_chopper.rs `CLIMB_KEY`, `DESCEND_KEYS`). Space counts from a press made at the
+  controls (`Fleet::space`, `space_climbs`): one held on from before (the pause menu's RESUME, a panel's accept, the free camera)
+  climbs nothing until it is let go and pressed again, so the press that closes the pause menu doesn't lift a landed chopper off.
+* **The hummer**: Space held is the brake alone (play_driving.rs `STOP_KEY`, `Controls::stop`): it slows the hummer at `BRAKE`
+  (7.5 m/s², and what cancels the slope's pull that way) whichever way it rolls, holds it at a stop (under `HOLD_SPEED`) and never
+  reverses, where S at a stop reverses; it wins over W and S (their pedals, the pad's triggers' and BF_TEST_DRIVE's too, are off
+  while it is held) and wakes nothing (`Controls::asked`). The skid's brake measure counts it, and `BF_VEHICLE_LOG`'s step line says
+  "Space (the brake alone)". The pad gets nothing new.
+
+#### Test hooks
+
+* `BF_TEST_KEYS=<s>,<key>[,<hold s>][;...]` (play_testtools.rs, the test map: `--test`): the key pressed at that time and, with a
+  hold, kept down that long (without one let go the next frame), so `BF_TEST_KEYS="1.0,e,2.0"` beside a hummer boards by E's hold
+  and keeps E down through the ride's start.
+* `BF_TEST_VB=6,<s>`: the pad's X, its first frame a press: the get-out. `BF_TEST_VB=36,<s>`: the pad's A, a turret's leave (no
+  vehicle's now).
+* `BF_TEST_PAUSE=...;key:space@<s>:<held s>` (play_pause_menu.rs) presses Space as a keyboard event outside the test map too: the
+  pause menu doesn't open in a `--test` session, so the chopper's Space after the menu is checked on a plain `BF_MAP` run.
+* `BF_TEST_VEHICLE_LEAVE` presses the get-out as before ("E / X" in its log lines).
+* No new hook for the review's round: `BF_TEST_COMMAND` (play_squad_menu.rs) brings the Move To cursor up aboard, `BF_TEST_GUN`
+  (play_weapon_pickups.rs) lays a gun by the door, and under `BF_TEST_GOTO`, whose autopilot reads no key, `BF_TEST_USE` holds the
+  use button as E's hold would (the get-out itself is read from the keys, `BF_TEST_KEYS`'s E). An OS key repeat can't be made by
+  a hook (`BF_TEST_KEYS` presses `ButtonInput` itself, `BF_TEST_PAUSE` sends fresh presses): the unit test has it.
+
+#### Verified
+
+(`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, frames looked at; the developer's scratchpad, `t826dev/cap/`.)
+* **The hummer by E** (sdm_e10, `BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-26.8 BF_VEHICLE_LOG=1
+  BF_TEST_KEYS="1.0,e,2.0;5.0,e,1.5;8.0,e,0.6;10.0,e" --test`, 180 frames): E held from 1.0 to 3.0 boards at 1.33 "by the use
+  button" and, held on 1.7 s more, gets nobody out; E at 5.07 (held 1.5 s) gets out at 5.13 "E / X (the get-out)", the mates with
+  him, and held on beside the door (the body 0.70 m from the hull) doesn't board again; E held at 8.07 boards at 8.40; a tap at
+  10.07 gets out at 10.13. Frames 17 (the prompt), 45 and 75 (aboard: "[X] to get out." with X's blue glyph), 77 to 98 (out, the
+  prompt back, nobody boarding), 125 (in again), 152 (out).
+* **The pad** (the same hummer, `BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VB="36,2.5;6,3.5" BF_TEST_KEYS="3.0,space" --test`, 75 frames):
+  A at 2.5 and Space at 3.07 do nothing; X at 3.5 gets out at 3.60.
+* **The chopper by the new keys** (sdm_e10, `BF_START=9 BF_CAMERA_YAW=-2.48 BF_VEHICLE_LOG=1
+  BF_TEST_KEYS="0.5,w,0.7;1.6,e,0.6;3.0,space,4.0;7.3,ctrl,1.0;8.0,e;8.5,shift,8.0;17.0,e" --test`, 285 frames): walked to
+  `fv_chopper_2` by W and boarded by E's hold at 1.93; Space held from 3.07 lifts it off at 3.13 and climbs it at 8 m/s; Ctrl from
+  7.33 to 8.33 does nothing, it hovers; E at 8.07 in the air: "Land the chopper to get out." (frame 123); Shift from 8.53 descends
+  it at 6 m/s, slowing for the touch, landed at 15.07; E at 17.00 gets out at 17.07. Frames 22 to 270; the HUD's row: "[X] to get
+  out.", the triggers' "to climb." and "to descend.".
+* **The pause menu's Space** (sdm_e10 with no `--test`, where the menu opens: `BF_START=9 BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2
+  BF_PAUSE_LOG=1 BF_VEHICLE_LOG=1 BF_TEST_PAUSE="esc@3.0;key:space@4.5:0.8;key:space@7.0:1.0"`, 150 frames): the menu opens at
+  3.07 on RESUME; Space at 4.53 accepts it (the clock let go at 4.60) and is held 0.8 s on into play: the chopper stays on its gear
+  (frames 75 and 100); a fresh Space at 7.07 lifts it off (the sim's 5.60; frames 115 and 140).
+* **The hummer's Space brake** (sdm_e10, `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_KEYS="1.5,w,9.5;5.5,space,4.0" BF_VEHICLE_LOG=1 --test`, 175 frames): W to 14.70 m/s; Space
+  from 5.53 with W still held: the throttle off, "Space (the brake alone)", 14.70 m/s to 0 by 7.40 (1.9 s, about 13 m, up a slight
+  rise); held on to 9.53 it stands within a millimetre ([25.072, 16.815, 30.456]), its speed rocking to -0.04 m/s and back as the
+  stop's pitch settles, at rest from 8.13: no backing up; let go, the W still held drives it on from 9.67. Frames 75 to 155.
+* **Under the free camera** (the same hummer, `BF_TEST_DRIVE="1.5,1,0;5.0,0,0" BF_TEST_FREECAM=2.0 BF_TEST_FREECAM_OFF=5.0
+  BF_TEST_KEYS="3.0,e;3.5,space,1.0;6.0,e" --test`, 105 frames): E at 3.07: "E / X under the free camera ...: nothing"; Space from
+  3.53 to 4.53 brakes nothing (the hook's throttle takes it from 11.1 to 14.4 m/s); E at 6.07, the camera off, gets out at 6.13.
+* **A turret** (e05, hawk at the console of turret h_e6c32f56: `BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_SWITCH=0.2
+  BF_TEST_GOTO=-43.40,-63.30,-41.748,-61.391,30.5 BF_TEST_GO_AT=99 BF_TEST_USE="2.0,0.6;14.9,1.5" BF_TURRET_LOG=1
+  BF_TEST_KEYS="13.0,space;15.0,e" --test`, 270 frames): taken over at 10.80; Space at 13.07 does nothing (frame 200, the turret's
+  view); E at 15.07 lets it go at 15.13 ("A / E"); the use button held from 14.9 to 16.4, through the release, starts no bypass
+  at the console (frames 228 and 250: "Hold [X] to bypass (Moderate).", no ring). The pad's A (the same run with `BF_TEST_VB=36,15.0` in
+  the keys' place, no `--test`, 240 frames) lets it go at 15.13 as before.
+* **No regression** against main's 107f46d build: on foot (sdm_e10, `BF_START=10 BF_TEST_GOTO=18.6,-30.6,30,-20`, 60 frames) no
+  frame differs; a hummer driven by the hooks (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0.4;4.5,0,0"`, 90 frames) differs in
+  75 frames, every difference inside the leave line's glyph (x 561 to 590, y 626 to 655): A's green glyph become X's blue one.
+* **A gun by the door, E held out of the hummer** (the review's round 2: sdm_e10, `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-26.8
+  BF_TEST_GOTO=18.60,-30.64,18.6,-23.6 BF_TEST_GO_AT=99 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_GUN="L-Shot-50,7.04,0"
+  BF_TEST_KEYS="4.0,e,2.0" BF_TEST_USE="4.0,2.0;7.5,0.6" BF_WEAPON_LOG=1 BF_VEHICLE_LOG=1 --test`, 165 frames: the gun 1.27 m from
+  the door's spot, the autopilot's view on it): E at 4.07 gets Tex out at 4.13, the L-Shot-50 his target at once (dot 1.00, "Hold
+  [X] to swap L-Shot-50."). **Before the fix** (97958e58's build) the held E started the pickup at 4.40 with no press of its own
+  and swapped his Confed LZR-23 for it at 5.07 (frames 68 to 78); **with it** nothing happens while E is held, to 6.0 (frames 68 to
+  90: the prompt stands), and the fresh press at 7.5 swaps at 8.47 (frame 125), so the gun was there to take.
+* **The pad's X under the Move To cursor** (the review's round 2: the hummer above, `BF_START=10 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_COMMAND="2.0:flint:0.4;2.8:move;8.0:cancel" BF_TEST_VB="6,4.5;6,9.0" BF_SQUAD_MENU_LOG=1 BF_VEHICLE_LOG=1 --test`,
+  200 frames): Flint selected, Move To at 2.87, the cursor up and the game running from 3.13. **Before the fix** X at 4.5 got the
+  player out at 4.60 with the cursor still up (frame 90: out, "Look to select position"); **with it** X at 4.5 does nothing
+  (frames 70 to 120: the cursor aboard), the cursor is cancelled at 8.07, and X at 9.0 gets out at 9.13 (frames 135, 155).
+* **No regression from the review's round**: the hummer by E and the turret above rerun on its build, 0 of 180 and 0 of 270
+  frames differ from the first round's; the swap of pickups/weapon-pickups.md's smallest recipe (`--test BF_TEST_GOTO=0,0,0,-1.8
+  BF_TEST_WALK=1 BF_TEST_GUN="L-Shot-50,3.0,0.0" BF_TEST_SWAP=5`, 110 frames) against main's 107f46d build: 0 differ, the pickup at
+  5.33 and the grab at 6.00 as before.
+* **The key repeat** (the review's round 2): no capture (a hook can't make one); `a_key_repeat_gets_nobody_out` runs bevy's own
+  keyboard system: a press gets out, the cursor's E taken and let go, then the OS's repeat that bevy takes for a press
+  (`just_pressed` true) gets nobody out, a paused frame's press neither, a hook's press does.
+* **Unit tests** (`cargo test` after the review's round 2 and the merge of main 9fa2c61: the library's 264 pass, 2 ignored;
+  bf_play's 1617 pass, 1 ignored, none fail): `space_climbs_and_shift_descends` and
+  `space_climbs_from_a_press_at_the_controls` (play_chopper.rs), `space_stops_the_hummer_and_holds_it` (from the top speed in
+  about 15 m and 2 s, then 5 s held: no reverse, with the throttle held or not), `space_brakes_and_holds_and_never_pulls` and
+  `space_is_the_brake_alone_over_the_pedals` (play_driving.rs), `the_use_key_held_out_of_a_ride_arms_nothing` (play_usables.rs),
+  `a_hook_holds_a_key_for_its_time` (play_testtools.rs); since the review `the_use_key_held_out_of_a_ride_arms_no_pickup`
+  (play_weapon_pickups.rs) and `a_key_repeat_gets_nobody_out` (play_vehicles.rs).
+
+#### Guessed, not done, found
+
+* **Reloaded's own**, all of it (the product owner's keys); the game's A on a turret is kept for the pad.
+* **Not run**: a real keyboard and a real pad (every press was a hook's: BF_TEST_KEYS, BF_TEST_VB, BF_TEST_PAUSE's `key:space`);
+  the map editor's flight (its guard is the free camera's, `Blocks::flying`).
+* A press of E straight after the boarding hold is let go gets out at once (no grace time): the ticket asks only that the boarding
+  hold be let go first.
+* A Space held on after a menu's accept closes it (the pause menu's RESUME) brakes the hummer while it is held: a little slowing,
+  left unguarded (the chopper's climb is guarded: a lift-off would surprise).
+* **Not run**: a turret left with E held beside a lying gun (the same `Guns::hold_over`, called where the turret's session ends, as
+  `Usables::hold_over` is: its unit test has the case of a press that took the turret over), and a real OS key repeat (the unit
+  test runs bevy's keyboard system on made events).
+* **Found**: the turret's HUD line says "[A] to disconnect" (the game's, `FUN_000ca4e0`), the pad's button; a keyboard player now
+  leaves by E, which nothing on screen says. The pause menu doesn't open in a `--test` session (`may_open`), so a hook's Space
+  there reaches the game as a plain press. On foot, the Move To cursor's E let go while still down comes back at the OS's repeat
+  as the use key held (play.rs `read_input` reads `pressed`), so the E that accepted an order, held on, can start a use's hold
+  half a second later: as on main before #826, not changed here (the get-out alone reads the repeat flag).

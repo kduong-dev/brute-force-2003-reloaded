@@ -139,7 +139,8 @@ sound is a stand-in read from the game's libraries and only the knocks follow a 
   cd viewer
   # a drive: the door, the engine idling and rising to the top speed, squeals in a full left lock (4 s to 5 s) and a full right lock
   # (5 s to 6 s) at the top speed, a straight run, squeals in a full brake (8 s), a reverse (the brake held at a stop), let go at
-  # 11 s; it rests at (42.95, 17.21, 42.83), on dry ground, where Space (A) gets out (an A press at 14 s, `BF_TEST_VB=36,14.0`, is taken there)
+  # 11 s; it rests at (42.95, 17.21, 42.83), on dry ground, where E (the pad's X) gets out (an X press at 14 s, `BF_TEST_VB=6,14.0`, is taken
+  # there; Space (A) and `BF_TEST_VB=36` until #826)
   BF_SETTINGS=none BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 \
     BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" cargo run -q --bin bf_play
   # a knock: into the garage's partition at 5.3 m/s (a quiet one, SOLID_METAL on CONCRETE)
@@ -150,7 +151,7 @@ sound is a stand-in read from the game's libraries and only the knocks follow a 
     BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0" cargo run -q --bin bf_play
   ```
   By hand: `BF_SETTINGS=none BF_MAP=sdm_e10 cargo run -q --bin bf_play`, walk to the hummer in the garage at (47.6, -31.5), hold the use
-  button at it ("Hold [X] to drive the hummer.") to get in, drive with W / S / A / D (or the triggers and the left stick) and get out with Space (A). On the first run, what to
+  button at it ("Hold [X] to drive the hummer.") to get in, drive with W / S / A / D (or the triggers and the left stick) and get out with E (the pad's X; Space, A, until #826). On the first run, what to
   listen for is whether the engine passes for a hummer's, whether its pitch and volume follow the speed, whether the squeal is loud
   enough over the engine (the gain is a guess) and whether the knocks suit the hits: the numbers are the constants at the head of
   `play_vehicle_sound.rs`. **A hummer's body driven into the ground's DEFAULT, GRASS or MUD, or into a building's wall, makes no

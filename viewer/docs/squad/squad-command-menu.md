@@ -147,6 +147,12 @@
     input lock (FUN_000be240's FUN_001e7850) is the second one and takes nothing away: it keeps
     the game input on while the menu, fading out, still holds its first (#440; this list had it
     among what the cursor stops).
+    **Aboard a vehicle (#826's review)**: the get-out is E or the pad's X since #826, and the cursor
+    takes E with its buttons but not X, so play_vehicles.rs holds X back itself while the cursor is
+    up (`SquadMenu::cursor_up`, `GetOut::cursor_up`): before #826 the get-out was A, the cursor's
+    own. The cursor's E, taken and let go while still down, comes back at the OS's key repeat as a
+    press in bevy's `ButtonInput`; the get-out reads the key events' repeat flag and takes it for
+    none (`GetOut::key`). [play/vehicles.md](../play/vehicles.md#vehicles-get-out-with-e-the-chopper-on-space-and-shift-the-hummers-space-brake-826)
 
   Test hooks: `BF_TEST_COMMAND="<s>:<what>[:<hold s>];..."` presses at each time, on the hooks'
   clock (the sim time plus the time the menu's pause held it): `<what>` a member (brutus /
