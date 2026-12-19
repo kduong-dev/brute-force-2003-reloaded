@@ -344,18 +344,23 @@ the zip (step 3 of "Building the zip"). It has five parts:
    2012-2015, The Mozilla Foundation and Telefonica S.A.", is the copyright the font itself carries (its
    name table, ID 0, with the copyright sign for "(c)");
 4. **code Bevy carries from other projects** (`tools/package/notices/bevy_third_party.hbs`): Bevy's
-   crates hold shaders written elsewhere, which the exe carries as source text (Bevy builds its plugins'
-   shaders in whether a camera uses them or not). Each one whose licence asks for a notice with a binary
-   has it, word for word as Bevy reproduces it in its source or as the project's licence file has it (at
-   the commit Bevy names, where it names one): Eric Bruneton's and INRIA's (the atmosphere), AMD's two
-   (the sharpening, from FidelityFX Super Resolution 2; the depth downsampling, from the FidelityFX SDK),
-   Intel's XeGTAO and CDRIN's SSRT3 (the ambient occlusion), Playdead's (the temporal anti-aliasing),
-   MJP's BakingLab (the ACES fit), Embark Studios' kajiya (Somewhat Boring Display Transform), Tomasz
-   Stachowiak's Tony McMapface (its lookup function) and ray march (the screen-space reflections),
-   Tailwind Labs' (a colour palette of bevy_color's that nothing uses) and the W3C's (the names of the
-   keys and the mouse cursors). Then SMAA and mikktspace, credited (their licences ask for no notice in a
-   binary), and AgX, whose code is in the exe with no licence found ("What Bevy carries from other
-   projects" below);
+   crates hold shaders written elsewhere, which the exe carries as source text (the plugins Reloaded
+   adds build their shaders in whether a camera uses them or not), and some Rust (mikktspace's tangents,
+   the names of the keys). Each one whose licence asks for a notice with a binary has it, word for word
+   as Bevy reproduces it in its source or as the project's licence file has it (at the commit Bevy
+   names, where it names one, or else as it was when Bevy took the code): Eric Bruneton's and INRIA's,
+   and Epic Games' for Sébastien Hillaire's sky (the atmosphere), AMD's two (the sharpening, from
+   FidelityFX Super Resolution 2; the depth downsampling, from the FidelityFX SDK), Simon Rodriguez's
+   Rendu and Fyrox's (FXAA), Intel's XeGTAO and CDRIN's SSRT3 (the ambient occlusion), Playdead's and
+   MJP's gist (the temporal anti-aliasing, whose shader the release exe leaves out), MJP's BakingLab
+   (the ACES fit), Embark Studios' kajiya (Somewhat Boring Display Transform), Tomasz Stachowiak's Tony
+   McMapface (its lookup function) and ray march (the screen-space reflections), MJP's shadow mapping
+   sample (the thirteen-tap shadow filter, Ignacio Castaño's), Tailwind Labs' (a colour palette of
+   bevy_color's that nothing uses) and the W3C's (the names of the keys and the mouse cursors). Then the
+   credits: SMAA and mikktspace (their licences ask for no notice in a binary); Filament (the lighting)
+   and the torus mesh (which the exe leaves out), under licences whose texts are in part 2; and, with no
+   licence found, AgX, NVIDIA's FXAA 3.11 (with the notice its header has) and the parallax mapping,
+   whose code is in the exe ("What Bevy carries from other projects" below);
 5. **the Rust standard library and the toolchain's runtime**: a paragraph on the standard library (MIT OR
    Apache-2.0, its own notices in the toolchain's `share/doc/rust/COPYRIGHT-library.html`), then the
    target's: for **GNU**, GCC's runtime library (GPL-3.0-or-later with the GCC Runtime Library Exception
@@ -425,15 +430,27 @@ stop package.ps1, and then:
   can't hash part of a file, and cargo-about 0.9.3's own `clarify --subsections` can't either: it keeps
   one `!` of its `!!` separator on the end text (`clarify.rs`, `&s[pos + 1..]`), so it never finds it.
   For a part (lewton's, cut by `end`), these lines give the hash cargo-about checks, that of the text
-  from `start` (or the file's top) to the end of the `end` text, as UTF-8 (they give lewton's checksum):
+  from the file's top to the end of the first `end` text, as UTF-8 (they give lewton's checksum):
 
   ```
-  $t = [IO.File]::ReadAllText('<file>'); $e = "OTHER DEALINGS IN THE`nSOFTWARE."
+  $t = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes('<file>')); $e = "OTHER DEALINGS IN THE`nSOFTWARE."
   $part = $t.Substring(0, $t.IndexOf($e, [StringComparison]::Ordinal) + $e.Length)
   -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($part)) | ForEach-Object { $_.ToString('x2') })
   ```
 
-  (with a `start`, the part begins at `$t.IndexOf(<start>)` instead of 0).
+  With a `start`, the part runs from the first start text to the end of the first `end` text after it
+  (cargo-about looks for the end from the start, and the length counts from there, not from the top):
+
+  ```
+  $s = $t.IndexOf('<start>', [StringComparison]::Ordinal)
+  $part = $t.Substring($s, $t.IndexOf($e, $s, [StringComparison]::Ordinal) + $e.Length - $s)
+  ```
+
+  The file is read as bytes because cargo-about reads it whole (`std::fs::read_to_string`), a UTF-8
+  byte-order mark included, and `[IO.File]::ReadAllText` drops the mark: for a file that starts with
+  one, ReadAllText's text gives a hash cargo-about won't match. Get-FileHash hashes the bytes, mark and
+  all, so a whole file's hash is right either way. (Checked on a test file with a mark, Windows line
+  ends and both cuts against the same cut made in Python, 2026-12-19.)
 * **any change to `Cargo.lock`**: a clarification holds for every version of its crate, and its `license`
   replaces what the crate's Cargo.toml says. A new version whose files keep their checksum but whose
   licence changed would go in under the old expression with no warning, so compare each clarified
@@ -445,14 +462,32 @@ stop package.ps1, and then:
   remove its clarification.
 * **an upgrade of Bevy**: check its default font is still Fira Mono in bevy_text, and its licence file
   at that version (`fira_mono_license.hbs`, and the version named in `notices.hbs`). Search the new
-  version's crates (each in its own folder of cargo's registry, `bevy_*-<version>\src`, .wgsl and .rs
-  files) for `Redistributions in binary form`, `Copyright`, `licen`, `based on`, `ported from`,
-  `adapted from`, `copied from`, `taken from` and a `By <name>` credit, and check what they name against
-  part 4 ("What Bevy carries from other projects" below): a new piece needs its licence read, and its
-  notice in `bevy_third_party.hbs` if it asks for one in a binary. Check viewer/Cargo.toml's list of
-  Bevy's features against the new version's `default` (all of it but `tonemapping_luts`), and that no
-  camera asks for a tone mapping with a table: Bevy logs "... tonemapping requires the
-  `tonemapping_luts` feature" for one, and it draws magenta.
+  version's crates in the build (`cargo tree` lists them; each in its own folder of cargo's registry,
+  .wgsl and .rs files under `src`), as "What Bevy carries from other projects" below did:
+
+  ```
+  $f = Get-ChildItem "$env:USERPROFILE\.cargo\registry\src\*\bevy*-<version>\src" -Recurse -Include *.rs,*.wgsl
+  $f | Select-String -Pattern 'redistributions in binary form|copyright|licen[cs]|\bMIT\b|apache|\bBSD\b|\bzlib\b|public domain|based on|adapted from|copied from|taken from|inspired by|\bcredit|\boriginal(ly)?\b|\bport(s|ed|ing)?\b|\btweak|\bcleaned\b|\bderived\b|\bderivative\b|github\.com|githubusercontent\.com|gitlab\.com|bitbucket\.org|shadertoy\.com|sourceforge\.net|codeberg\.org|godbolt\.org|pastebin\.com'
+  $f | Select-String -CaseSensitive -Pattern '\b[Bb]y [A-Z][a-z]+ [A-Z][a-z]+'
+  ```
+
+  (the second is a credit by name). A crate on a patch version of its own needs its folder added to the
+  first line: for 0.16.1 that is `bevy_color-0.16.2\src`, and the two give the 47 crates of the build,
+  971 files and 1,166 lines (checked against a Python script's search, the same lines). Read every hit
+  (most are ordinary words, and links to Bevy's own or to issues), and check each piece of code from
+  elsewhere, a shader or Rust (a mesh builder, say), against part 4: a new one needs its licence read
+  where its code is, which for a tutorial or a gist can be the author's repository under a licence of
+  its own (the capsule's is GPL-3.0, below), and its notice in `bevy_third_party.hbs` if the licence
+  asks for one in a binary. One with no licence, or one that asks for more than a notice (GPL, a
+  Creative Commons NC or SA licence), is the product owner's decision before the release. The first
+  search, without the links and `original`, `port`, `tweak`, `cleaned` and `derived`, missed FXAA's
+  credits (a gist link, "Cleaned version", "Tweaks by"). What of a piece the zip's exe holds is in the
+  release build, not the debug one, which keeps code nothing calls: search the zip's exe for a line of a
+  shader, and for Rust read the symbols of a release build that keeps them
+  (`cargo rustc --release --bin bf_play -- -C strip=none` in `viewer\`, then `nm --demangle` on the
+  exe). Check viewer/Cargo.toml's list of Bevy's features against the new version's `default` (all of it
+  but `tonemapping_luts`), and that no camera asks for a tone mapping with a table: Bevy logs "...
+  tonemapping requires the `tonemapping_luts` feature" for one, and it draws magenta.
 * **another MinGW-w64** (another GNU toolchain than WinLibs' GCC 16.2.0 with MinGW-w64 14.0.0): its
   `COPYING.MinGW-w64-runtime.txt` against `mingw_w64_runtime.hbs`.
 * **another cargo-about**: `AboutVersion` in package.ps1 and the commands here; make both targets'
@@ -515,21 +550,37 @@ projects inside their sources, mostly shaders that the exe holds as text. The bu
 (0.16.1, bevy_color 0.16.2) were searched (each crate's own folder in cargo's registry, `src`, .wgsl and
 .rs files) for `Redistributions in binary form`, `Copyright`, `licen`, `MIT`, `Apache`, `BSD`, `zlib`,
 `public domain`, `based on`, `ported from`, `adapted from`, `copied from`, `taken from`, `derived from`,
-`inspired by`, `originally`, `credit` and a `By <name>` credit, every hit read, and each upstream's
-licence read in its repository (at the commit Bevy names, where it names one), 2026-12-19:
+`inspired by`, `originally`, `credit` and a `By <name>` credit, and then, when a review found that this
+had missed FXAA's credits, for every link to a code host (github.com, gist.github.com,
+raw.githubusercontent.com, gitlab.com, bitbucket.org, shadertoy.com, sourceforge.net, codeberg.org,
+godbolt.org, pastebin.com: 223 lines, 112 of them linking outside Bevy's own) and for `original`,
+`port`, `tweak`, `cleaned` and `derived`. The command under "When it needs a person" does both searches:
+1,166 lines in the 971 files. Every hit was read, and each upstream's licence read in its repository (at
+the commit Bevy names, where it names one, or else as it was when Bevy took the code), 2026-12-19:
 
 | What | Where in Bevy | From, and its licence | In the notices |
 |---|---|---|---|
 | Precomputed Atmospheric Scattering | bevy_pbr `src/atmosphere/bruneton_functions.wgsl` | Eric Bruneton's code (2017) and the INRIA original (2008): BSD-3-Clause, both notices in the file | part 4, both notices |
+| the sky's multiple scattering and lookup-table mappings | bevy_pbr `src/atmosphere/` (`multiscattering_lut.wgsl`; `functions.wgsl`'s `unit_to_sub_uvs` and `sub_uvs_to_unit`) | Sébastien Hillaire's UnrealEngineSkyAtmosphere, the project accompanying his 2020 paper, which `atmosphere/mod.rs` links: MIT, "Copyright (c) 2020 Epic Games, Inc." Bevy's pass has its structure (64 threads, two shared arrays, the halving sums, the geometric series) and its two sub-UV formulas word for word | part 4 |
+| a Shadertoy link in the atmosphere's documentation | bevy_pbr `src/atmosphere/mod.rs` (`slSXRW`, a link with no text that uses it) | **not read**: Shadertoy wouldn't give the shader to a script here | open ("Not covered") |
 | Robust Contrast Adaptive Sharpening | bevy_core_pipeline `src/contrast_adaptive_sharpening/robust_contrast_adaptive_sharpening.wgsl` | AMD's FidelityFX Super Resolution 2 (`ffx_fsr1.h` at ea97a11): MIT, its notice in the file | part 4 |
 | Single Pass Downsampler | bevy_core_pipeline `src/experimental/mip_generation/downsample_depth.wgsl` | AMD's FidelityFX SDK, SPD 2.1 (d7531ae): MIT (the SDK's `LICENSE.txt`) | part 4 |
+| FXAA | bevy_core_pipeline `src/fxaa/fxaa.wgsl` (its plugin is always added) | a port of Simon Rodriguez's (kosua20) rewrite in Rendu (`fxaa.frag`, the same since 2021; MIT, 2017) with mrDIMAS's tweaks in Fyrox (`fxaa_fs.glsl` at 9897b38, the version of Bevy's port; MIT, whose LICENSE.md then named no holder): 46 of the shader's 59 comments are Fyrox's and 42 Rendu's. Both come from NVIDIA's FXAA 3.11 by Timothy Lottes, whose header (kosua20's gist is a copy) says "ALL RIGHTS RESERVED" and gives **no licence**; a search of NVIDIA's GitHub organisations found no copy under one | part 4: Rendu's and Fyrox's notices; NVIDIA's notice under "No licence found" |
 | XeGTAO | bevy_pbr `src/ssao/ssao.wgsl` | Intel's XeGTAO 1.30 (0d177ce): MIT | part 4 |
 | SSRT3 | bevy_pbr `src/ssao/ssao.wgsl` | CDRIN's SSRT3: MIT | part 4 |
-| temporal reprojection | bevy_core_pipeline `src/taa/taa.wgsl` (three functions) | Playdead's `temporal`: MIT | part 4 |
+| temporal reprojection | bevy_core_pipeline `src/taa/taa.wgsl` (three functions) | Playdead's `temporal`: MIT | part 4. Reloaded doesn't add Bevy's temporal anti-aliasing (it isn't one of Bevy's default plugins), so the release exe doesn't hold this shader, only the debug one |
+| the history's Catmull-Rom sampling | bevy_core_pipeline `src/taa/taa.wgsl` (lines 120-140) | MJP's gist c83b8c0f (`SampleTextureCatmullRom`), "licensed under the MIT license" of his gists (gist bc503b0b, "Copyright (c) 2019 MJP") | part 4; not in the release exe, as above |
 | the ACES fit | bevy_core_pipeline `src/tonemapping/tonemapping_shared.wgsl` | Stephen Hill's fit as MJP's BakingLab has it: MIT | part 4 |
 | Somewhat Boring Display Transform | the same file | Tomasz Stachowiak's `neutral_tonemap`, from kajiya's `assets/shaders/inc/tonemap.hlsl` (Embark Studios; Bevy's port keeps its HLSL `#if 0` branch): MIT OR Apache-2.0 | part 4, kajiya's MIT licence |
 | Tony McMapface's lookup | the same file (the function; its table is left out, below) | Tomasz Stachowiak's tony-mc-mapface (909e51c): MIT OR Apache-2.0 | part 4, its MIT licence |
 | the screen-space reflections' ray march | bevy_pbr `src/ssr/raymarch.wgsl` | Tomasz Stachowiak's `raymarch.hlsl` gist: MIT OR Apache-2.0, the notice in the file | part 4, the notice and MIT's text |
+| the thirteen-tap shadow filter | bevy_pbr `src/render/shadow_sampling.wgsl` (`sample_shadow_map_castano_thirteen`) | Ignacio Castaño's 2013 post for The Witness, which gives no licence and names MJP's shadow mapping sample ("OptimizedPCF", its `SampleShadowMapOptimizedPCF`, "The method used in The Witness") as where its code is: TheRealMJP/Shadows, MIT, "Copyright (c) 2016 MJP" | part 4, the Shadows sample's notice |
+| parallax mapping | bevy_pbr `src/render/parallax_mapping.wgsl` ("Code derived from") | Igor Dykhta's tutorial "Parallax Occlusion Mapping in GLSL" (Sun and Black Cat, 2013, read in the Internet Archive's copy Bevy links; the site says "© 2007-2014"): **no licence found** | part 4, a credit that says so |
+| the lighting's formulas and listings | bevy_pbr `src/render/pbr_lighting.wgsl` and the files around it (30 links to the document, in ten files) | Romain Guy's and Mathias Agopian's "Physically Based Rendering in Filament" (`docs_src/src_markdeep/Filament.md.html` in google/filament): Apache-2.0, no NOTICE file. Its GLSL listings (punctual lights, clear coat, energy compensation) are what the WGSL follows | part 4, a credit; Apache-2.0's text in part 2 |
+| the SSAO's Hilbert-curve table | bevy_pbr `src/ssao/mod.rs` (`hilbert_index`; in the exe, inlined in `SsaoPipelines::from_world`) | cites the Shadertoy shader `3tB3z3`: **not read**, as above. The function is the usual Hilbert-curve index (the `xy2d` of the curve's Wikipedia article) | open ("Not covered") |
+| the torus mesh | bevy_mesh `src/primitives/dim3/torus.rs` (only in the debug exe: nothing makes a torus, and the release exe has no code of it) | the Apparat engine's tutorial (2013); Bevy's change a3241b4 (2021) took it as "MIT licensed torus generation code" from github.com/SEilers/Apparat, which is gone | part 4, a credit; MIT's text in part 2 |
+| the capsule mesh | bevy_mesh `src/primitives/dim3/capsule.rs` (only in the debug exe: nothing makes a capsule mesh, and the release exe has none of the builder's code, only Bevy's reflection of the type, its name and fields) | "adapted from" Jeremy Behreandt's tutorial on Medium, which refused a script here: "Making a Capsule Mesh via Script in Five 3D Environments", as his repository behreajj/CreateCapsule names it ("Associated with the tutorial"). The repository holds the tutorial's code and is under **GPL-3.0**, from its first commit (2020-09-04), and Bevy's builder follows it line for line (its `capsule.gd`'s names: `vert_offset_north_hemi`, `theta_cartesian`, `rho_theta_cartesian`, `s_texture_cache`, and its comments). Bevy's review of the change (#1223) weighed the torus's and the icosphere's sources' licences, not this one | none: not in the release exe. Making a capsule mesh in Reloaded would put it in: **the product owner's decision first** ("Not covered") |
+| a serde helper for arrays | bevy_math `src/primitives/serde.rs` ("based on this github comment") | MikailBag's comment on serde issue 1937 (2021): no licence | none: in neither exe (generic code nothing instantiates; no symbol of it) |
 | Tailwind's colours | bevy_color `src/palettes/tailwind.rs` | Tailwind CSS 3.4.1: MIT, its notice in the file | part 4. Nothing uses them, so none is in the exe (constants go in only where used) |
 | the names of the keys and the cursors | bevy_input `src/keyboard.rs`, bevy_window `src/system_cursor.rs` | two W3C specifications, through winit and cursor-icon: the W3C licence and short notices, in the files | part 4, both files' notices |
 | SMAA | bevy_core_pipeline `src/smaa/` (the shader and its two tables) | Jorge Jimenez and others: MIT with "no requirement that the copyright notice and permission be included in binary distributions" | part 4, a credit |
@@ -538,14 +589,26 @@ licence read in its repository (at the commit Bevy names, where it names one), 2
 | the AgX and Blender Filmic tables | bevy_core_pipeline `src/tonemapping/luts/` | AgX's; Blender's Filmic, whose colour configuration names an `ocio-license.txt` that Blender's repository doesn't have at v2.80, v2.93.0, v3.0.0 or v3.6.0: **no licence found** | left out of the exe (below) |
 | Tony McMapface's table | the same folder | tony-mc-mapface: MIT OR Apache-2.0 | left out with the other two (the same feature) |
 
-Read and left out: references to papers, talks and blog posts for an idea or a formula (the temporal
-anti-aliasing's, the capsule and torus meshes', parallax mapping's, the gizmos' lines, cone culling,
-Blender's compositor formulas for the colour grading, a serde helper from a GitHub comment): no code of
-theirs to carry. bevy_render's GPU profiling code copied from wgpu-profiler is behind its
-`tracing-tracy` feature, which isn't on. Bevy's examples and tests aren't built into the exe. A
-mention of a crate in the build (offset-allocator, glam) is covered by that crate's licence in part 2.
-Checked in the debug `bf_play.exe`: every shader above is in it as text (its notice or credit line
-found in the exe's bytes), and no Tailwind colour name.
+Read and left out: references to papers, talks, specifications and articles for an idea or a formula
+(the temporal anti-aliasing's papers and talks, Jimenez's 2014 shadow filter from his slides, Inside's
+chromatic aberration from its talk, cone culling, the gizmos' lines, clustered shading, Valve's ambient
+cubes, the fog formulas, the colour conversions after Wikipedia, Bruce Lindbloom and the HWB paper,
+Blender's compositor formulas for the colour grading, the spline matrices, Brian Karis's firefly
+reduction, the area lights' papers, Khronos's glTF specifications): no code of theirs to carry. Not in
+the exe: bevy_render's GPU profiling code copied from wgpu-profiler (behind `tracing-tracy`, which is
+off), bevy_tasks' vendored edge-executor (built only without `async_executor`, which is on), the meshlet
+code that cites meshoptimizer, METIS and The Forge (behind bevy_pbr's `meshlet`, off), the serde helper
+above, and Bevy's examples and tests. Code from a crate in the build (offset-allocator, glam, petgraph's
+graph map and Tarjan's algorithm in bevy_ecs, encase's MaxCapacityArray, hashbrown) is covered by that
+crate's licence in part 2; never_say_never's trick in bevy_ecs is types, no code. Checked in the exes
+(the zip's release exe and the debug `bf_play.exe` by their bytes, and the symbols of the debug exe and
+of a release build that keeps them): every shader above is in the release exe as text (its notice or
+credit line, or a line of it, found in the bytes) but the temporal anti-aliasing's, and no Tailwind
+colour name. The debug exe keeps code nothing calls, and the release build drops it: the debug exe has
+the temporal anti-aliasing's shader and all twenty of bevy_mesh's mesh builders (`build` among its
+symbols for the torus and the capsule too), the release exe only the rectangle's, the cuboid's and the
+plane's builders, and of the SSAO the pipeline that makes the Hilbert table
+(`SsaoPipelines::from_world`). The serde helper is in neither.
 
 ### The tone-mapping tables left out (#817)
 
@@ -582,6 +645,20 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
 
 ### Not covered
 
+* **The capsule mesh's GPL-3.0 code** (the table above): Bevy's `Capsule3dMeshBuilder` follows the code
+  of a tutorial whose author publishes it under GPL-3.0. Nothing in Reloaded or in the plugins it adds
+  makes a capsule mesh, and the release exe has none of the builder's code, so the zip carries none of
+  it and part 4 doesn't name it. A `Capsule3d` turned into a mesh (`Mesh::from`, `meshes.add`,
+  `.mesh()`) would put it in the exe: that is the product owner's decision first (ship it under
+  GPL-3.0's terms, ask the author, or make the mesh another way). The release-exe check under "When it
+  needs a person" shows whether it is in.
+* **Two Shadertoy shaders** (the table): the SSAO's Hilbert-curve table cites `3tB3z3`, and its code is
+  in the release exe; the atmosphere's documentation links `slSXRW`, a link only. Shadertoy answers a
+  script with a challenge page, and the other ways to them (Shadertoy's API, the Internet Archive's copy
+  of its terms) were refused by the agent's permission rules, so neither shader, nor the terms Shadertoy
+  puts on a shader that carries no licence of its own, was read here. Bevy's Hilbert function is the
+  common form of the index (Wikipedia's `xy2d`). A person with a browser can read them
+  (shadertoy.com/view/3tB3z3, /view/slSXRW, /terms) and settle it.
 * Notices inside the source files of crates other than Bevy's: cargo-about takes whole licence files
   only, and part 4 comes from reading Bevy's crates (the sweep above), not the other crates' sources.
   winit and cursor-icon carry the same W3C notices as bevy_input and bevy_window (part 4 has them).
@@ -638,9 +715,10 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
   copyright and registered signs, the curly quotes of AMD's FidelityFX SDK licence and a name with
   Polish letters.
 * The exe's bytes (the debug `bf_play.exe`, against the same tree built with the tables on, and the
-  zip's release exe): two KTX2 images where there were five; every part 4 shader's notice or credit
-  line still in it; no Tailwind colour name; Bevy's "tonemapping requires the `tonemapping_luts`
-  feature" text now in it, and in none of the runs' logs below.
+  zip's release exe): two KTX2 images where there were five; every part 4 shader's notice or credit line
+  still in the debug exe (the release exe lacks the temporal anti-aliasing's, as the next round found);
+  no Tailwind colour name; Bevy's "tonemapping requires the `tonemapping_luts` feature" text now in it,
+  and in none of the runs' logs below.
 * Captures, this branch's debug `bf_play.exe` against main's (`bf_main/bf_play_107f46d.exe`), compared
   with `tools/capture_diff.py frames` and pixel by pixel:
   * the front end (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;down@2.0;a@2.5;down@3.5;down@4.0;down@4.5"
@@ -664,3 +742,50 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
   windows hidden by a hook made for the check and removed: Brutus as before, no magenta, no error in
   their logs.
 * `cargo build --bins`: no warning. `cargo test --lib`: 264 passed, 2 ignored, as before the change.
+
+#817's second review round (2026-12-19, build slot 1, with main merged at af5e5bea), every run of
+Reloaded with `BF_MUTE=1 BF_BACKGROUND=1`:
+
+* The wider search over the build's 47 Bevy crates (971 files), the command under "When it needs a
+  person": 1,166 lines, every one read, the same lines as the Python script it was first run with. What
+  they name was read where it is, through GitHub's API: Rendu's `fxaa.frag`, its history and its
+  LICENSE; Fyrox's `fxaa_fs.glsl` and LICENSE.md at 9897b38, and today's LICENSE.md; kosua20's and MJP's
+  gists; MJP's Shadows (LICENSE, `Mesh.hlsl`); sebh's UnrealEngineSkyAtmosphere (LICENSE and its sky
+  shaders); Filament's LICENSE and its PBR document; behreajj/CreateCapsule (LICENSE, README,
+  `capsule.gd`, its first commit); Bevy's pull requests for FXAA (#6393), the atmosphere (#16314) and
+  the capsule and torus (#1223), and its commit a3241b4. Castaño's post and the parallax tutorial in the
+  Internet Archive's copies Bevy links, the Apparat tutorial on its blog. Not read: the capsule's Medium
+  tutorial (a block page for a script), the two Shadertoy shaders and Shadertoy's terms ("Not covered").
+* Bevy's code against them: 46 of FXAA's 59 comments are in Fyrox's shader and 42 in Rendu's; Rendu's
+  `fxaa.frag` last changed on 2021-09-25 (b94f7e4), and Fyrox's at 9897b38 (2022-09-29) is the last
+  before Bevy's port (2022-11-02); MJP's `SampleShadowMapOptimizedPCF` is "The method used in The
+  Witness"; the capsule builder has `capsule.gd`'s variable names and comments; the atmosphere's two
+  sub-UV functions are sebh's lines.
+* The exes: the debug `bf_play.exe` and the zip's release exe by their bytes, the symbols of the debug
+  exe and of a release build that keeps them (`cargo rustc --release --bin bf_play -- -C strip=none`):
+  the new shaders' lines in both exes (FXAA's three credit lines, Castaño's link, the parallax
+  tutorial's link, the sub-UV functions, the Filament links); the temporal anti-aliasing's shader
+  (Playdead's lines, the Catmull-Rom gist's link) in the debug exe only, as Reloaded doesn't add its
+  plugin; bevy_mesh's mesh builders twenty in the debug exe and three in the release build (the
+  rectangle's, the cuboid's, the plane's), so neither the torus's nor the capsule's;
+  `SsaoPipelines::from_world` and bevy_mikktspace in both; nothing of the serde helper in either.
+* The partial hash: on a test file with a byte-order mark and Windows line ends, the lines above give
+  the hash Python gives for cargo-about's cut, with a `start` and without, and ReadAllText's text gives
+  another; on lewton's LICENSE they give its checksum.
+* Both targets' files made with the command above: no warning; part 4 rendered exactly as
+  `bevy_third_party.hbs` has it, in both (36,585 characters, 725 lines).
+* `tools/package.ps1` end to end (GNU toolchain, release build): the notices written before the build
+  (366,370 bytes, 321 crates), then the zip, 32,079,613 bytes (30.6 MB), with the five files:
+  `BruteForceReloaded.exe` 95,407,104 bytes, `README.txt` 8,411, `LICENSE.txt` 1,083, `CHANGELOG.md`
+  8,234, `THIRD-PARTY-NOTICES.txt` 366,370. Unzipped: the notices have Windows line ends only (7,626
+  lines), no byte-order mark and the same text as cargo-about's; part 4 adds an e with an acute accent
+  and an n with a tilde to the characters outside ASCII. The exe imports WINHTTP.dll now, with main's
+  #770 (its release check), a DLL every Windows has.
+* Captures: the campaign path through the briefing into the first map, as in the round before (menu.md's
+  recipe with `start@30.0`, `BF_MENU_FRAMES=700 BF_CAPTURE_FRAMES=45`), run twice with this branch's
+  debug exe and compared with `tools/capture_diff.py frames`: every picture the two runs share is the
+  same, the front end's 510 (the menus, then the loading screen), the briefing's 3,436 and the map's 45.
+  The loading screen ran nine frames longer in one run (519 front-end frames against 510), as its
+  reading takes real time.
+* `cargo build --bins`: no warning. `cargo test --lib`: 266 passed, 2 ignored (264 before main's merge,
+  which brought two).

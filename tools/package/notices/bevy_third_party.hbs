@@ -2,17 +2,18 @@
   Part 4 of THIRD-PARTY-NOTICES.txt (#817), shared by both targets: work of other projects that the
   Bevy crates carry, with the notices their licences ask a binary to carry. Each notice is word for
   word as the Bevy crates in the build (0.16.1, bevy_color 0.16.2) reproduce it in the file named
-  (without the comment marks) or, where Bevy only links the project, as the project's licence file has
-  it (at the commit Bevy names, where it names one). viewer/docs/release.md, "The third-party
-  notices", says how they were found and what to check at a Bevy upgrade. Put together from those
-  files by a script, then read through.
+  (without the comment marks) or, where Bevy only links the project (or a post that names it), as the
+  project's licence file has it (at the commit Bevy names, where it names one, or else as it was when
+  Bevy took the code). Credits follow for work whose licence asks for no notice here or whose licence
+  we couldn't find. viewer/docs/release.md, "The third-party notices", says how they were found and
+  what to check at a Bevy upgrade. Put together from those files by a script, then read through.
 --}}
 Bevy, the game engine the exe is built with, carries some work of other
-projects in its crates, mostly shaders: the exe holds their source text and
-has the graphics driver compile them as it runs, whether Reloaded uses them or
-not. Bevy's own licences (part 2) don't cover them. Where a licence asks for a
-notice to go with a binary, it follows, word for word as Bevy or the project
-keeps it.
+projects in its crates, mostly shaders: the exe holds their source text and has
+the graphics driver compile them as it runs, whether Reloaded uses them or not
+(an entry says so where the exe leaves one out). Bevy's own licences (part 2)
+don't cover them. Where a licence asks for a notice to go with a binary, it
+follows, word for word as Bevy or the project keeps it.
 
 -------------------------------------------------------------------------------
 Precomputed Atmospheric Scattering, by Eric Bruneton, and the INRIA code it
@@ -76,6 +77,36 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
 THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------------
+Sébastien Hillaire's sky and atmosphere rendering
+(github.com/sebh/UnrealEngineSkyAtmosphere, the project accompanying his 2020
+paper, which Bevy's atmosphere documentation links): Bevy's atmosphere
+(bevy_pbr, src/atmosphere/) follows its multiple scattering pass and its
+lookup-table mappings. Its licence (LICENSE)
+-------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2020 Epic Games, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
 Robust Contrast Adaptive Sharpening, from AMD's FidelityFX Super Resolution 2:
 Bevy's sharpening (bevy_core_pipeline,
 src/contrast_adaptive_sharpening/robust_contrast_adaptive_sharpening.wgsl),
@@ -127,6 +158,65 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+-------------------------------------------------------------------------------
+FXAA as Simon Rodriguez (kosua20) rewrote it from NVIDIA's FXAA 3.11 in his
+Rendu (resources/common/shaders/screens/fxaa.frag): Bevy's FXAA
+(bevy_core_pipeline, src/fxaa/fxaa.wgsl) is a port of it. Rendu's licence
+(LICENSE, github.com/kosua20/Rendu)
+-------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2017 Simon Rodriguez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+mrDIMAS's tweaks to that FXAA in the Fyrox engine
+(src/renderer/shaders/fxaa_fs.glsl), which Bevy's FXAA has too. Fyrox's licence
+(LICENSE.md, github.com/FyroxEngine/Fyrox) as it was in 2022, when Bevy took
+the shader (at 9897b38); it names no holder, where today's names Dmitry
+Stepanov and Fyrox Engine contributors
+-------------------------------------------------------------------------------
+
+The MIT License (MIT)
+
+Copyright (c) 2019
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 -------------------------------------------------------------------------------
 XeGTAO 1.30, by Intel: Bevy's ambient occlusion (bevy_pbr, src/ssao/ssao.wgsl).
@@ -184,13 +274,45 @@ SOFTWARE.
 
 -------------------------------------------------------------------------------
 Playdead's temporal reprojection (three functions): Bevy's temporal
-anti-aliasing (bevy_core_pipeline, src/taa/taa.wgsl). Its licence (LICENSE.txt,
+anti-aliasing (bevy_core_pipeline, src/taa/taa.wgsl), which Reloaded doesn't
+use, and whose shader the exe leaves out. Its licence (LICENSE.txt,
 github.com/playdeadgames/temporal)
 -------------------------------------------------------------------------------
 
 The MIT License (MIT)
 
 Copyright (c) [2015] [Playdead]
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+MJP's Catmull-Rom texture sampling
+(gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1): the history
+sampling of the same temporal anti-aliasing (bevy_core_pipeline,
+src/taa/taa.wgsl), left out of the exe with it. The gist is under the MIT
+licence of MJP's gists
+(gist.github.com/TheRealMJP/bc503b0b87b643d3505d41eab8b332ae)
+-------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2019 MJP
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -345,6 +467,37 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+-------------------------------------------------------------------------------
+Ignacio Castaño's shadow filter for The Witness, from his post
+"Shadow Mapping Summary - Part 1" (the-witness.net, 2013): Bevy's thirteen-tap
+shadow filtering (bevy_pbr, src/render/shadow_sampling.wgsl). The post gives no
+licence; it names MJP's shadow mapping sample ("OptimizedPCF") as where its
+code is, and that sample is under the MIT licence. The sample's licence
+(LICENSE, github.com/TheRealMJP/Shadows)
+-------------------------------------------------------------------------------
+
+The MIT License (MIT)
+
+Copyright (c) 2016 MJP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 -------------------------------------------------------------------------------
 Tailwind CSS's colour palette: bevy_color's src/palettes/tailwind.rs carries
@@ -530,6 +683,24 @@ Credited: their licences ask for no notice in a binary
   from his C: under the zlib licence (part 2), which asks for no notice in a
   binary.
 
+Credited: under a licence whose text is in part 2
+--------------------------------------------------
+
+  "Physically Based Rendering in Filament", by Romain Guy and Mathias Agopian
+  (google.github.io/filament), part of Google's Filament
+  (github.com/google/filament): Bevy's lighting (bevy_pbr,
+  src/render/pbr_lighting.wgsl and the files around it) follows its formulas
+  and its GLSL listings. Filament is under the Apache License 2.0, whose text
+  is in part 2, and has no NOTICE file.
+
+  Bevy's torus mesh (bevy_mesh, src/primitives/dim3/torus.rs), adapted from the
+  Apparat engine's tutorial "Procedural Meshes: The Torus"
+  (apparat-engine.blogspot.com, 2013). The Bevy change that brought it
+  (a3241b4, 2021) names its source, github.com/SEilers/Apparat, as MIT
+  licensed; that repository is gone, so we couldn't read its copyright line.
+  The MIT licence's text is in part 2. Reloaded makes no torus, and the exe
+  leaves this code out.
+
 No licence found
 ----------------
 
@@ -539,3 +710,26 @@ No licence found
   (github.com/MrLixm/AgXc). We found no licence in either project. Reloaded
   doesn't use this tone mapping and its lookup table is left out of the exe,
   but the shader's text is in it, as Bevy builds its shaders in.
+
+  NVIDIA's FXAA 3.11, by Timothy Lottes, which the two rewrites above come from
+  (Bevy links a copy of its header,
+  gist.github.com/kosua20/0c506b81b3812ac900048059d2383126). The header gives
+  no licence, only this notice, and we found none elsewhere:
+
+  COPYRIGHT (C) 2010, 2011 NVIDIA CORPORATION. ALL RIGHTS RESERVED.
+  ------------------------------------------------------------------------------
+  TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THIS SOFTWARE IS PROVIDED
+  *AS IS* AND NVIDIA AND ITS SUPPLIERS DISCLAIM ALL WARRANTIES, EITHER EXPRESS
+  OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. IN NO EVENT SHALL NVIDIA
+  OR ITS SUPPLIERS BE LIABLE FOR ANY SPECIAL, INCIDENTAL, INDIRECT, OR
+  CONSEQUENTIAL DAMAGES WHATSOEVER (INCLUDING, WITHOUT LIMITATION, DAMAGES FOR
+  LOSS OF BUSINESS PROFITS, BUSINESS INTERRUPTION, LOSS OF BUSINESS INFORMATION,
+  OR ANY OTHER PECUNIARY LOSS) ARISING OUT OF THE USE OF OR INABILITY TO USE
+  THIS SOFTWARE, EVEN IF NVIDIA HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH
+  DAMAGES.
+
+  The parallax mapping in bevy_pbr's src/render/parallax_mapping.wgsl, which
+  Bevy says is derived from Igor Dykhta's tutorial "Parallax Occlusion Mapping
+  in GLSL" (2013) on his site Sun and Black Cat (sunandblackcat.com,
+  "© 2007-2014"). The tutorial gives no licence, and we found none.
