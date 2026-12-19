@@ -20,7 +20,7 @@ or "Reloaded", never "the demo".
 
 ## Never
 
-- **Don't open, search, copy or commit** `Brute Force/`, `decompiled/` or `todo/`. They hold the original
+- **Don't open, search, copy or commit** `Brute Force/`, `Brute Force DLC/`, `decompiled/` or `todo/`. They hold the original
   game's data, its decompiled code and reference footage. They are git-ignored, and none of them may leave
   this machine. A fresh clone doesn't have them, so work in a fresh clone.
 - **Don't search outside the repo**, and never search the user's home folder or a drive root: the home
