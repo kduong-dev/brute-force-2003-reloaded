@@ -2775,7 +2775,9 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
     sets its own facing, 0 differ. So every capture that starts on an mp or sdm map's start point
     differs from main's (the view, and what the characters do from it), and a deathmatch's drawn
     bots (the draw, above). A recipe driven by keys from a start point goes the other way:
-    vehicles.md's "chopper by the new keys" no longer boards ([captures.md](testtools/captures.md)).
+    vehicles.md's "chopper by the new keys" took W and takes S now, boarding at 1.93 s as before; the
+    hummer recipes on sdm_e10 that put the hummer by the squad's start find the squad on the
+    leader's other side ([captures.md](testtools/captures.md)).
 * **Unit tests** (`cargo test --bin bf_play`: 1668 passed, 1 ignored; `cargo test --lib`: 277
   passed, 2 ignored): `play_damage`'s `a_deathmatchs_sides_follow_the_team_table` and
   `a_deathmatchs_players_are_each_a_squad` (the review round's: it was
