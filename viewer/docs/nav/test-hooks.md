@@ -3,7 +3,13 @@
 ## Test hooks
 
 * `BF_ROUTE_LOG=1` (bf_play): the graph at the map's start (points, links, one-way links, no-skip
-  points), each waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from
+  points), on a deathmatch arena the patch (#850, [graph.md](graph.md): the pieces before, counted
+  both ways, and the big strong one; each link added, `+ a <-> b: length, round`; each point it
+  left off, with the big component's nearest point and its nearest link tried and why; the graph
+  after, and how many start points are in the big component, or which aren't; `=2` also every link
+  the test refused, `- a -> b: length, why`; `=3` also the same test on the data's own links,
+  `data link a -> b: length, why`, and a count by why, the data's links left as they are), each
+  waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from
   where, the own point, the destination, each entry with its kind, no-skip and own radius, the
   dropped first entry, the search's cost), the own point's changes and how, and each step of the
   walk that does something (a corner held and what its two rays meet, a point reached and within
@@ -82,6 +88,10 @@ BF_ROUTE="-49.9,43.0;2.0,-15.2" cargo run --bin bf_level -- sdm_e34
 BF_ROUTE_COST=1 BF_ROUTE="-60,-70;-10,-20" cargo run --bin bf_level -- e34
 # Tex walks the yard's route, seen from above (bf_play)
 BF_MAP=tutorial BF_TEST_GOTO=48.7,-14.1,48.7,-14.1 BF_TEST_ROUTE=73.1,-44.6 BF_ROUTE_LOG=1 BF_CAMERA_YAW=0 BF_CAMERA_PITCH=-1.0 BF_CAMERA_DISTANCE=16 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=300 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a deathmatch arena's patch (#850): its links, what it left off, the start points in it
+BF_DEATHMATCH=1 BF_MAP=mp7 BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# and a walk from start_point0 to start_point2 (h_e47f6d6c) over it
+BF_DEATHMATCH=1 BF_MAP=mp7 BF_TEST_GOTO=-33.37,-36.68,-33.37,-36.68,31.25 BF_TEST_ROUTE=h_e47f6d6c BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # and up from sdm_e34's valley to its high ground
 BF_MAP=sdm_e34 BF_TEST_GOTO=-49.9,43.0,-49.9,43.0 BF_TEST_ROUTE=2.0,-15.2 BF_ROUTE_LOG=1 BF_CAMERA_PITCH=-0.6 BF_CAMERA_DISTANCE=10 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=360 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

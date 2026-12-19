@@ -560,3 +560,39 @@
     the same sweep one within 17 degrees of it is held and one 18 or more off slides. Made without
     a build (the slots were in use): a pure-math Python copy of `slide_along` passes those lines
     (the first slide at 17.5 degrees, asin 0.3); the merge's `cargo test` is their run.
+* **The deathmatch arenas' patch (#850, [graph.md](graph.md)).** Unit tests (`bf::nav::tests`): the
+  components both ways and the strong ones one way; a start point linked both ways, nearest first,
+  25 degrees apart, six links at most; a piece joined through another in the next round; a piece
+  the data's one-way links only leave joined; the points it can't join listed with their nearest
+  refusal; no walk graph, no patch; a point with its own radius over 0.7 and its corner corridor
+  blocked holds a walk for good (`held_for_good`); and in bf_play (`play_nav.rs`) the slide surfaces
+  that take a walker down them (flat, 15 and 21 degrees hold; 23, 36 and 61 slide). The patch on each
+  arena: the table in graph.md (`BF_ROUTE_LOG=2`). `BF_TEST_ROUTE` from start_point0 to each of
+  start_point1-7 on mp1, mp2, mp3, mp6, mp7 and mp8 (`BF_DEATHMATCH=1`, 900 frames each, the second
+  recipe in [test-hooks.md](test-hooks.md) with each map's start_point0 and the start point's hash):
+  25 of the 42 walk to within 2 m of the point (0.22-2.00 m across, in 3.5-22.6 s): all of mp6's and
+  mp8's, mp3's 2, 3, 4 and 7, mp7's 3, 4, 6 and 7, mp1's 1, 2 and 6, mp2's 4. The 17 others fail on
+  what the patch doesn't change:
+  * mp7's 1, 2 and 5 find no route: their start points are on the raised floors it leaves off
+    (graph.md, "What it leaves off").
+  * mp1's 3, 5 and 7 and mp3's 1, 5 and 6 fall off: the route test drives the controlled character,
+    which has no drop stop (play.rs: only a character the AI steers has `ledge_ahead`), and on mp1 the
+    walk's look-ahead skip (FUN_00026d80: walls only) cuts across the edge of the walkway at y 26.2
+    (h_1de51485 to h_16ead14b, h_e08025c4 skipped: off at (7.2, -7.7)); on mp3 the data's link
+    h_e2b7bb9f - h_ebfd554f runs off its ledge (a 7.0 m drop at (6.5, 14.7), which the walk test
+    finds: `BF_ROUTE_LOG=3`).
+  * mp2's 1, 3 and 5 stand for good against the object h_ec8afbd8 (type h_fd4fbe86, a rock) on the
+    data's link h_02a2562b - h_0ba566bd, which the walk test refuses (its corridor meets the rock 4.7 m
+    along).
+  * mp1's 4 and mp2's 2, 6 and 7 take the data's links between two pads' warp destinations (mp1's
+    h_f56744a9 - h_0b0d2921, 63.4 m; mp2's h_19b2adb7 - h_fdd63814, 59.5 m) and walk onto a pad that
+    doesn't warp them.
+  Before the corner test mp2's walks all stood at start_point0 for good (its own radius 0.75, its
+  corner corridor blocked); before the strong components mp2's 6 had no route (the data's one-way
+  links); before the slide test mp7's 2 slid back down a 61-degree slide-flagged lip on the patch's
+  19.4 m link (`BF_SLIDE_LOG`) for the rest of the run. The squad deathmatch maps and the missions
+  get no patch: no patch line, the same `route graph` line as main's, and their frames against
+  main's build (90 frames each, `capture_diff.py frames`): e34, the tutorial and sdm_e40 0 differ;
+  sdm_e34 and sdm_e10 3 of 90 each, by one pixel on a building's edge (3-18 levels), where main
+  against main and the branch against itself repeat exactly, so a difference of the two builds, not
+  of the graph (the patch isn't run there).

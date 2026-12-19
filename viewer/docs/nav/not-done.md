@@ -81,3 +81,15 @@
   game's AI frame is 30 Hz): how the game's pair of characters sorts itself out on a ramp isn't
   filmed (with three friends standing at the ramp's top a fourth mutant is pushed about and held until the stuck rule fires, 20.5 s in the #563 run, [ledge-stop.md](ledge-stop.md)). e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
   a friend doesn't apply to it.
+* The deathmatch arenas' patch (#850, [graph.md](graph.md)) leaves mp7's three raised floors off,
+  each reached by a teleporter pad: the west one (x -57 to -38) with start_point1 and start_point5 (it
+  meets the ground by a slope of some 54 degrees that no straight link between two points
+  follows), the east one (x 3 to 57) with start_point2 (its one way up on foot is a slope with slide
+  surfaces of 46-61 degrees, which slid the route test's character back down) and the top platform
+  with start_point15. The pads don't warp a deathmatch character yet
+  ([subject-relays.md](../triggers/subject-relays.md)), and the patch makes no pad links (mp7's data
+  has none). The data's own links stay as they are, the ones the walk test refuses too
+  (`BF_ROUTE_LOG=3`, one way each: mp1 42 of 808, mp2 93 of 347, mp3 62 of 602, mp6 47 of 1013, mp7
+  104 of 1014, mp8 946 of 3998, 752 of them its two grids in the air over the pits), and so do mp1,
+  mp2, mp3 and mp6's links between their pads' warp destinations (54.9-101.7 m), over which a route
+  walks onto a pad that doesn't warp. bf_level's `BF_ROUTE` reads the graph unpatched.
