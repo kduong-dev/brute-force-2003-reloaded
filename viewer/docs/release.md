@@ -157,51 +157,67 @@ GitHub runners are free for a public repository).
 Every push to `main` and every pull request, from `viewer/` (where cargo finds the repository's
 `.cargo/config.toml`):
 
-* `cargo build --bins --locked --target x86_64-pc-windows-msvc` with **no warnings**: the step adds
-  `-D warnings` through `--config 'target.x86_64-pc-windows-msvc.rustflags=["-C",
-  "target-feature=+crt-static", "-D", "warnings"]'` rather than a `RUSTFLAGS` variable, which would
-  replace the config's `+crt-static` and turn the static C runtime off (cargo takes the variable or
-  the config, never both); a warning fails the build. `Swatinem/rust-cache` keeps cargo's cache
-  between runs;
-* `cargo clippy --bins --locked --target x86_64-pc-windows-msvc -- -W clippy::all`: **report-only at
-  first** (`continue-on-error: true`): the lints show in the log and as annotations but don't fail
-  the job until the code is cleaned up;
-* `cargo test --locked --lib` and `cargo test --locked --bin bf_play`: the tests that need no game
-  data. A fresh clone has none, and the tests that need it skip themselves (the suite passes on a
-  checkout without `Brute Force/` or `decompiled/`, as the workflow's own checkout is; `build.rs`
-  leaves the exe without its icon there).
+* `cargo build --bins --locked` with **no warnings**: the step adds `-D warnings` through
+  `--config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D",
+  "warnings"]'` rather than a `RUSTFLAGS` variable, which would replace the config's `+crt-static`
+  and turn the static C runtime off (cargo takes the variable or the config, never both); a warning
+  fails the build. It builds for the host, which `rustup default` made
+  `x86_64-pc-windows-msvc`, with no `--target`: with `--target`, build scripts compile for the host
+  without the flags, so a warning in `viewer/build.rs` would pass. `Swatinem/rust-cache` keeps
+  cargo's cache between runs, pinned to the commit v2 points to (`v2.9.3`) instead of a moving
+  tag. The checkout sets `persist-credentials: false`;
+* `cargo clippy --bins --locked` with the same `--config` and `-- -W clippy::all`: **report-only at
+  first** (`continue-on-error: true`): the lints show in the log (no problem matcher is
+  registered, so they aren't annotations), and the step's failure doesn't fail the job until the
+  code is cleaned up;
+* `cargo test --locked --lib --bin bf_play` with the same `--config`, one command for both test
+  targets: the tests that need no game data. (Two commands in one `pwsh` step would hide the first
+  one's failure: GitHub's wrapper ends with `exit $LASTEXITCODE`, the second command's code.) The
+  same flags as the build mean cargo compiles the crates once, not twice. A fresh clone has no game
+  data, and the tests that need it skip themselves (the suite passes on a checkout without
+  `Brute Force/` or `decompiled/`, as the workflow's own checkout is; `build.rs` leaves the exe
+  without its icon there).
 
 ### `release.yml`
 
 On `push: tags: ['v*']` with `permissions: contents: write`, and as a manual **dry run**
-(`workflow_dispatch`):
+(`workflow_dispatch`). The checkout is full history (`fetch-depth: 0`, for the ancestor check) and
+sets `persist-credentials: false`. The tag check and the notes come first, before any build:
 
-1. the toolchain, stable MSVC; then **cargo-about 0.9.3** (the version `package.ps1` requires), built
-   once with `cargo install cargo-about --locked --features cli --version 0.9.3` and kept between
-   runs in `actions/cache` (`~/.cargo/bin/cargo-about.exe`);
-2. **the tag check**: the version is `viewer/Cargo.toml`'s (`cargo metadata`, as `package.ps1` reads
-   it), and on a tag push the tag must be `v` + that version, or the run stops before the build;
-3. **the package**: `powershell -ExecutionPolicy Bypass -File tools/package.ps1 -OutDir
+1. **the tag check** (first): the version is `viewer/Cargo.toml`'s (`cargo metadata`, as
+   `package.ps1` reads it). On a tag push the tag must be `v` + that version, and the tagged commit
+   must be an ancestor of `origin/main` (`git merge-base --is-ancestor`): a tag on an unmerged
+   branch must not publish code, or Reloaded's update check would announce it to players. A manual
+   run skips both checks and only reads the version. The event name, tag name and step outputs
+   reach the scripts through `env:`, not inside the script text;
+2. **the release notes**: the version's section of `CHANGELOG.md`, from `## [X.Y.Z] - YYYY-MM-DD`
+   up to the next `## [` heading or link reference, with the heading line itself left out (the
+   release title already names the version). The run fails when the version has no section
+   (`The changelog`, below, says what a release's entry is). This and the tag check run before the
+   build, so either fails in seconds;
+3. the toolchain, stable MSVC; then **cargo-about 0.9.3** (the version `package.ps1` requires),
+   built from source on every run with `cargo install cargo-about --locked --features cli --version
+   0.9.3 --force`, with no cache: the job holds `contents: write`, so it must not run an exe a
+   cache key could have had swapped by a run on `main`;
+4. **the package**: `powershell -ExecutionPolicy Bypass -File tools/package.ps1 -OutDir
    <runner temp>\package -Target x86_64-pc-windows-msvc` (the script runs cargo in `viewer/`; the
    checkout on a runner has no `decompiled/`, so the release build has no icon either way). No
    `RUSTFLAGS` variable is set anywhere in the workflow: it would replace the config's
    `+crt-static`, and `package.ps1`'s imports check fails an exe that links the dynamic C runtime.
-   The zip's path is the script's last output line;
-4. **`SHA256SUMS.txt`** beside the zip in the runner's temp folder, `sha256sum`'s format: the zip's
-   lower-case SHA-256, two spaces, the zip's file name, one line, UTF-8 without a byte-order mark,
-   LF;
-5. **the release notes**: the tag's section of `CHANGELOG.md`, from `## [X.Y.Z] - YYYY-MM-DD` up to
-   the next `## [` heading or link reference; the run fails when the section is there under no other
-   name (`The changelog`, below, says what a release's entry is);
-6. a **manual run** (`workflow_dispatch`) ends here: it uploads the zip, `SHA256SUMS.txt` and the
+   The script's report lines are printed to the log, and its last line naming the zip is taken.
+   **`SHA256SUMS.txt`** is written beside the zip in the runner's temp folder, `sha256sum`'s format:
+   the zip's lower-case SHA-256, two spaces, the zip's file name, one line, UTF-8 without a
+   byte-order mark, LF;
+5. a **manual run** (`workflow_dispatch`) ends here: it uploads the zip, `SHA256SUMS.txt` and the
    notes as the workflow artifact `BruteForceReloaded-v<version>-dry-run` and publishes nothing;
-7. a **tag push** runs `gh release create v<version> <zip> <SHA256SUMS.txt> --prerelease --title
+6. a **tag push** runs `gh release create v<version> <zip> <SHA256SUMS.txt> --prerelease --title
    "Brute Force Reloaded v<version> (alpha)" --notes-file <notes>` with the run's token: the release
    is published at once (not a draft), a pre-release, with the zip and the checksums attached and
    the changelog section as its notes (the product owner's decisions on #44 and #766).
 
 **A `v*` tag publishes at once**, so a test must never push one: the workflow is tested with the
-manual dry run. Pushing the first tag is the product owner's call.
+manual dry run. Pushing the first tag is the product owner's call; `v0.1.0` was already
+released by hand, so the workflow's first publish is the next version.
 
 ### How a release is made
 
@@ -210,8 +226,8 @@ manual dry run. Pushing the first tag is the product owner's call.
    README's Download section (the zip's name) and the version's words if the stage changed;
 2. merge to `main`, then push the tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z` (no manual
    release step after it);
-3. watch the run: the tag check, the package and the publish. A tag that doesn't match the version,
-   or a missing changelog section, fails before anything is published.
+3. watch the run: the tag check, the notes, the package and the publish. A tag that doesn't match
+   the version, isn't on main, or has no changelog section fails before anything is published.
 
 To try the workflow without publishing, run **Release** from the Actions tab (**Run workflow** on
 `main`): the artifact holds what the release would carry.
@@ -1071,5 +1087,23 @@ Not checked here (both need a push to GitHub, which the branch does not make):
 * a CI run on `windows-latest` with stable MSVC: the `--config` rustflags override with
   `+crt-static`, the clippy step, the tests there;
 * the release workflow: the MSVC release build and `package.ps1` on it (no MSVC linker was tried
-  here; "Not checked here" above already says the MSVC build is untested), the cargo-about cache,
-  the dry run's artifact and the publish (`gh release create`).
+  here; "Not checked here" above already says the MSVC build is untested), the cargo-about cache
+  (dropped in review round 1), the dry run's artifact and the publish (`gh release create`).
+
+#766's review round 1 (same clone and target folder; GNU toolchain, as MSVC isn't on this machine):
+
+* both workflows parse as YAML (Python's `yaml.safe_load`);
+* the tag check's PowerShell script (taken from `release.yml`) runs here against the clone: with
+  the commit on `origin/main` and tag `v0.1.0` it passes; with the branch's commit (not an ancestor
+  of `origin/main`) `git merge-base --is-ancestor $env:GITHUB_SHA origin/main` fails and the step
+  throws; a mismatched tag (`v0.2.0`) throws too; a manual run (`workflow_dispatch`) skips both
+  checks and passes;
+* the notes pattern on `CHANGELOG.md`: for 0.1.0 the body starts at `The first alpha.` (the
+  `## [0.1.0] - 2026-12-19` heading is not in the notes), has 8,055 bytes and ends before the link
+  references; a version with no section (9.9.9) fails;
+* `cargo test --locked --lib --bin bf_play` in one command, with the same `-D warnings` flags on the
+  build and the tests (through `--config`, no `--target`, on the GNU host's target key; MSVC isn't
+  installed here): build and tests pass with no warnings;
+* not checked here: an actual CI or release run on `windows-latest` (needs a push), the MSVC build,
+  `Swatinem/rust-cache`'s pinned commit in a run, the clippy step (this machine's GNU toolchain has
+  no clippy component), cargo-about's build time there, the dry-run artifact and `gh release create`.
