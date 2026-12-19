@@ -1419,8 +1419,9 @@ downloads the new release themselves.
   read them) with no setup up. So as Reloaded starts, just after its boot screen, or later in the run
   when the player turns it on. Once a run. **Nothing is asked while the first-run setup is up** (the
   product owner's of 2026-12-19): its last page's tick box, Check for new releases when Reloaded starts,
-  sets the setting as the setup finishes ([setup.md](setup.md) "The pages", 6), and the check follows it
-  then; the log says once that it waits. **On a thread of its own that nothing waits for**: the title
+  sets the setting at each press (#834: before, as the setup finished; [setup.md](setup.md) "The pages",
+  6), and the check follows the setting once the setup is done; the log says once that it waits (and,
+  when the box is cleared, at once that it is off). **On a thread of its own that nothing waits for**: the title
   comes in at once, with or without a network, and quitting doesn't wait for it. Turning the setting
   off takes the title's line away.
 * **Never in a run that leaves the player's folders alone** (`play_settings.rs` `private_run`: a test run,

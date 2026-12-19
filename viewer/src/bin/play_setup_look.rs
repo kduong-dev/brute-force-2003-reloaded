@@ -107,6 +107,10 @@ pub struct Content {
     pub after: Vec<(Look, String)>,
     /// the bottom row's buttons
     pub nav: Vec<Button>,
+    /// whether Esc, Backspace and the pad's B have a button to press on the page (play_setup.rs `BACKS`), so
+    /// that the legend says them (`LEGEND`); not on the last page, whose Play is its only way on (#833's
+    /// review: the legend said "Esc or (B): back" there, and they did nothing)
+    pub back: bool,
 }
 
 impl Content {
@@ -204,6 +208,8 @@ const VERSION_SIZE: f32 = 11.5;
 /// The legend under the bottom row (Reloaded's own words, in the place of the game's A Select and B Back
 /// under its panels).
 const LEGEND: &str = "Enter or (A): choose      Esc or (B): back      Tab, the arrows or the d-pad: move";
+/// The legend on a page where Esc and B have nothing to press (`Content::back`): `LEGEND` without them.
+const LEGEND_NO_BACK: &str = "Enter or (A): choose      Tab, the arrows or the d-pad: move";
 /// Windows' fonts the setup is drawn in, from `%WINDIR%\Fonts` (Windows 10 and 11 have all three):
 /// the title's, the text's and the buttons'.
 const FONTS: [&str; 3] = ["bahnschrift.ttf", "segoeui.ttf", "seguisb.ttf"];
@@ -412,7 +418,7 @@ pub fn draw(world: &mut World, screen: Entity, content: &Content) -> Drawn {
         let (node, words) = button(world, row, b, &fonts);
         buttons.push((b.id, node, words));
     }
-    world.spawn((Text::new(LEGEND), TextFont { font: fonts.body.clone(), font_size: 10.5, ..default() }, TextColor(GREY),
+    world.spawn((Text::new(if content.back { LEGEND } else { LEGEND_NO_BACK }), TextFont { font: fonts.body.clone(), font_size: 10.5, ..default() }, TextColor(GREY),
                  Node { margin: UiRect::top(Val::Px(8.0)), ..default() }, ChildOf(root)));
     // (Reloaded's version in the screen's bottom-right corner, as on the title: placed from the panel's own
     // corner, which the page's root is, so it goes with the page)

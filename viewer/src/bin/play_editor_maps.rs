@@ -80,8 +80,9 @@
 //!    (play_editor_select.rs `load_edits`); then, once they're made (or a tool gave up
 //!    on them), the lists are in and the sky and the music it asked for are up, what couldn't be made (a
 //!    piece, a pool's liquid or a paint's texture the lists haven't) is reported, on the status bar and
-//!    line by line on the console. Nothing loaded is a step of the undo: the loaded map is where it
-//!    starts.
+//!    line by line where the run's lines go: the console, or a release build's log file, which the status
+//!    bar then names (`loaded_line`, #833's review). Nothing loaded is a step of the undo: the loaded map
+//!    is where it starts.
 //!
 //! Test hooks: BF_EDITOR_SAVE=<s>[,<name>] and BF_EDITOR_LOAD=<s>,<name or path> (play_testtools.rs
 //! `Script`), BF_TEST_MAP_FILE=<path> (`start_file`) and BF_MAPS_DIR=<folder> (`folder`); a save's
@@ -2352,8 +2353,9 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
 /// LOAD_WAIT s after the things were asked for. Then what came of it: the level objects' changes made, a
 /// paint's texture the list hasn't (kept and not drawn, play_editor_paint.rs `Painter::unknown`), a pool
 /// whose liquid the list hasn't (taken off: `Ground::drop_pools`, else no pool would be put in the
-/// arena), each thing not made; on the status bar, and line by line on the console (MAX_PROBLEM_LINES).
-/// What wasn't made or changed is kept (`Kept`). Whether it's done.
+/// arena), each thing not made; on the status bar (`loaded_line`), and line by line where the run's lines go
+/// (MAX_PROBLEM_LINES: the console, or a release build's log file). What wasn't made or changed is kept
+/// (`Kept`). Whether it's done.
 fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Reading) -> bool {
     if p.edits {
         if let Some((_, failed)) = making.edits.outcome() {
@@ -2422,18 +2424,40 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     if kept > 0 {
         println!("map file: {kept} of its entries and sections this demo didn't load are kept with the map: a save writes them back");
     }
-    let message = match p.problems.len() {
-        0 => format!("Loaded map \"{name}\""),
-        1 => format!("Loaded map \"{name}\": 1 problem (on the console)"),
-        n => format!("Loaded map \"{name}\": {n} problems (on the console)"),
-    };
+    let message = loaded_line(name, p.problems.len(), super::release::said_where());
     making.status.message = Some((message, MESSAGE_TIME * 2.0));
     true
+}
+
+/// The status bar's line for a map loaded (`load_done`) with its number of `problems`, and where their lines
+/// are (`said`, play_release.rs `said_where`): "(on the console)" in a debug build, as before; a release
+/// build's log file by its name, "(in logs\latest.log beside bf_play.exe)", as it has no console (#833's
+/// review); nothing more when a release build has no log. Reloaded's own words.
+fn loaded_line(name: &str, problems: usize, said: Option<String>) -> String {
+    let said = said.map_or_else(String::new, |w| format!(" ({w})"));
+    match problems {
+        0 => format!("Loaded map \"{name}\""),
+        1 => format!("Loaded map \"{name}\": 1 problem{said}"),
+        n => format!("Loaded map \"{name}\": {n} problems{said}"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The status bar's line for a loaded map: a debug build's as before, a release build's naming its log,
+    /// nothing of where without one, and none at all without a problem (#833's review).
+    #[test]
+    fn the_loaded_line() {
+        let console = || Some("on the console".to_string());
+        assert_eq!(loaded_line("flat test", 0, console()), "Loaded map \"flat test\"");
+        assert_eq!(loaded_line("renumber", 1, console()), "Loaded map \"renumber\": 1 problem (on the console)");
+        assert_eq!(loaded_line("unknown things", 28, console()), "Loaded map \"unknown things\": 28 problems (on the console)");
+        assert_eq!(loaded_line("unknown things", 28, Some(r"in logs\latest.log beside bf_play.exe".into())),
+                   r#"Loaded map "unknown things": 28 problems (in logs\latest.log beside bf_play.exe)"#);
+        assert_eq!(loaded_line("renumber", 1, None), "Loaded map \"renumber\": 1 problem");
+    }
 
     /// A fresh folder for a test's files under the system's temporary one (the test's tag and the
     /// process's number in its name, so two test runs don't meet), gone when the test ends.

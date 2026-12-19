@@ -71,7 +71,8 @@
 //! each frame while it is up.
 //!
 //! **Input**: the keyboard (Tab and Shift+Tab, the arrows: the focus; Enter or Space: the button in focus;
-//! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first), a
+//! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first;
+//! nothing on a page without those, the last, whose legend then leaves Esc and B out: `BACKS`), a
 //! pad (the d-pad, A, B, START: the page's way on, never Cancel) and the mouse (Bevy's `Interaction` on
 //! each button: a click acts when the button is let go of over it, `look::heard`, and a hover moves the
 //! focus to it; a Browse dialog's close forgets the mouse's state, as the dialog took it while it was up).
@@ -106,8 +107,9 @@
 //!  * `BF_TEST_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764's): a setup going on by itself waits that many
 //!    frames on its last page before Play.
 //!  * `BF_TEST_FREE=<bytes>` (bf_viewer::import `FREE_HOOK`): the free bytes every room check sees.
-//!  * `BF_TEST_SETUP_FAIL=<part>` (`FAIL_HOOK`): `check`, `survey`, `copy` or `convert` panics on its thread,
-//!    as a bug would, so a test sees what the pages say then (#833, #829).
+//!  * `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`): `check`, `survey`, `copy` or `convert` panics on
+//!    its thread, as a bug would, every time or its first `<times>` times, so a test sees what the pages say
+//!    then, and after (#833, #829).
 //!  * `BF_MISSING_SHOT` (play_game_files.rs) saves the first page, and quits unless a disc was given.
 
 use std::collections::VecDeque;
@@ -145,21 +147,40 @@ pub const PICK_HOOK: &str = "BF_TEST_PICK";
 pub const WINGET_HOOK: &str = "BF_TEST_WINGET";
 /// `BF_IMPORT_SHOTS=<folder>` (#763's): the folder the setup is saved into (the module notes).
 pub const SHOTS_HOOK: &str = "BF_IMPORT_SHOTS";
-/// `BF_TEST_SETUP_FAIL=<part>`: that part of the setup's work panics on its thread, as a bug in it would,
-/// so a test sees what the pages say then (#833, #829; play_testworld.rs's BF_TEST_LEVEL_FAIL does the same
-/// for a level): one of `FAIL_PARTS`. A `BF_TEST_` hook, so a test run's marker.
+/// `BF_TEST_SETUP_FAIL=<part>[:<times>]`: that part of the setup's work panics on its thread, as a bug in
+/// it would, so a test sees what the pages say then (#833, #829; play_testworld.rs's BF_TEST_LEVEL_FAIL
+/// does the same for a level): one of `FAIL_PARTS`, every time, or its first `<times>` times only, so a test
+/// sees the page after it too (the folder chosen again after a survey that panicked: #833's review). A
+/// `BF_TEST_` hook, so a test run's marker.
 pub const FAIL_HOOK: &str = "BF_TEST_SETUP_FAIL";
 /// FAIL_HOOK's parts: `check` the disc's check (`choose_disc`), `survey` the folder's (`start_work`), `copy`
 /// the import's thread before it copies, `convert` that thread once the files are in, before the movies
 /// (play_import.rs `Running::start`).
 const FAIL_PARTS: [&str; 4] = ["check", "survey", "copy", "convert"];
+/// How many times FAIL_HOOK's part has panicked in the run, for its `<times>` (`fail_if_asked`).
+static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Panics when FAIL_HOOK names `part` (one of `FAIL_PARTS`): called first in that part's work, on its own
-/// thread, whose catch takes it as it would a bug's (`Job`, play_import.rs `Running::start`).
+/// FAIL_HOOK's value read: the part of `FAIL_PARTS` it names and how many times it panics (`<part>:<times>`;
+/// the part alone, every time). None for an empty value (unset), a part that isn't one, or `<times>` that
+/// isn't a whole number.
+fn fail_asked(value: &str) -> Option<(&'static str, Option<u32>)> {
+    let (part, times) = match value.split_once(':') {
+        Some((part, times)) => (part.trim(), Some(times.trim().parse::<u32>().ok()?)),
+        None => (value.trim(), None),
+    };
+    FAIL_PARTS.iter().copied().find(|p| p.eq_ignore_ascii_case(part)).map(|p| (p, times))
+}
+
+/// Panics when FAIL_HOOK names `part` (one of `FAIL_PARTS`), and hasn't panicked its `<times>` yet: called
+/// first in that part's work, on its own thread, whose catch takes it as it would a bug's (`Job`,
+/// play_import.rs `Running::start`).
 pub fn fail_if_asked(part: &str) {
-    if std::env::var(FAIL_HOOK).is_ok_and(|v| v.trim().eq_ignore_ascii_case(part)) {
-        panic!("{FAIL_HOOK}={part}: a panic on purpose, for a test");
+    let Ok(value) = std::env::var(FAIL_HOOK) else { return };
+    let Some((asked, times)) = fail_asked(&value) else { return };
+    if asked != part || times.is_some_and(|n| FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= n) {
+        return;
     }
+    panic!("{FAIL_HOOK}={}: a panic on purpose, for a test", value.trim());
 }
 /// `BF_TEST_IMPORT_WAIT=<frames>` (#764's): a setup going on by itself waits that many frames on its last
 /// page before Play, so the page is seen with what it says.
@@ -273,6 +294,12 @@ const AGAIN: &str = "again";
 const UPDATES: &str = "updates";
 /// Every button's id, for BF_TEST_SETUP's check of its steps.
 const IDS: [&str; 15] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN, UPDATES];
+/// The buttons Esc, Backspace and the pad's B press (`Setup::act`), the first of them the page has that is on:
+/// Keep copying on the copy's question, Cancel on the copy (which asks), Back, Quit on the first page. A page
+/// with none of them, on or off, has a legend without those keys (`Setup::content`, look.rs `LEGEND_NO_BACK`):
+/// the last page, its Play the only way on, and the first with the files there, whose Play now stands where
+/// Quit was (#833's review).
+const BACKS: [&str; 4] = [KEEP, CANCEL, BACK, QUIT];
 /// The moments a BF_TEST_SETUP step may wait for, besides the pages' names (the module notes).
 const MOMENTS: [&str; 16] = ["checked", "surveyed", "found", "no-ffmpeg", "copy-25", "copy-50", "copy-75", "movies", "movies-50", "demos", "demos-50",
                              "refused", "stopped", "failed", "booting", "missed"];
@@ -1402,8 +1429,8 @@ impl Setup {
             std::process::exit(1);
         }
         // (an empty one is unset, as the other hooks')
-        if let Some(part) = std::env::var(FAIL_HOOK).ok().filter(|p| !p.trim().is_empty() && !FAIL_PARTS.iter().any(|f| f.eq_ignore_ascii_case(p.trim()))) {
-            eprintln!("{FAIL_HOOK}: no part `{part}` (one of {})", FAIL_PARTS.join(", "));
+        if let Some(value) = std::env::var(FAIL_HOOK).ok().filter(|v| !v.trim().is_empty() && fail_asked(v).is_none()) {
+            eprintln!("{FAIL_HOOK}: no part `{value}` (one of {}, each with `:<times>` to panic only that many times)", FAIL_PARTS.join(", "));
             std::process::exit(1);
         }
         let setup = Setup {
@@ -1457,7 +1484,8 @@ impl Setup {
         }
     }
 
-    /// The disc chosen (Browse, a drop, the command line): its check started on a thread.
+    /// The disc chosen (Browse, a drop, the command line): its check started on a thread, and the folder
+    /// looked at again once it has checked.
     fn choose_disc(&mut self, source: PathBuf) {
         let source = std::path::absolute(&source).unwrap_or(source);
         println!("setup: the disc: {}", game_dir::shown(&source));
@@ -1468,6 +1496,10 @@ impl Setup {
         }));
         self.report = None;
         self.source = Some(source);
+        // (the folder's survey goes with the disc's choice, as with the folder's (`choose_folder`): the same
+        // disc chosen again kept the last one, a refusal for a survey that panicked, or one from before a copy
+        // into that folder, whose space needed the copy had made stale: #833's review)
+        self.survey = None;
         self.seen.retain(|m| !matches!(*m, "checked" | "surveyed" | "refused"));
     }
 
@@ -2056,7 +2088,7 @@ impl Setup {
             }
             Act::Back => {
                 // (on the copy's question, Keep copying; on the copy, Cancel, which asks)
-                let back = [KEEP, CANCEL, BACK, QUIT].into_iter().find(|id| buttons.iter().any(|(b, _, on)| b == id && *on));
+                let back = BACKS.into_iter().find(|id| buttons.iter().any(|(b, _, on)| b == id && *on));
                 if let Some(id) = back {
                     self.press(world, id);
                 }
@@ -2311,9 +2343,19 @@ impl Setup {
         }
     }
 
-    /// What the page up shows (`Content`), from where the setup is. While the boot reads the files behind
-    /// it, its buttons are off and it says so.
+    /// What the page up shows (`Content`), from where the setup is (`page_content`), and whether its legend
+    /// names Esc and B: where the page has a button they press, on or off (`BACKS`: a Cancel that is off while
+    /// the copy stops keeps the legend as it was).
     fn content(&self) -> Content {
+        let mut c = self.page_content();
+        let back = c.buttons().any(|b| BACKS.contains(&b.id));
+        c.back = back;
+        c
+    }
+
+    /// The page's title, lines and buttons (`content`). While the boot reads the files behind it, its buttons
+    /// are off and it says so.
+    fn page_content(&self) -> Content {
         let mut c = Content { step: self.page.step(), ..Default::default() };
         if let Some((title, lines)) = &self.message {
             // (BF_DATA_DIR's: the trouble's words, no step, and Quit)
@@ -2714,8 +2756,12 @@ impl Setup {
                                                nothing it has already, and converts {}.", WINGET_ARGS.join(" "), game_dir::exe_name(),
                                               if cut_short { "what is missing" } else { "them" })));
         } else if cut_short {
-            c.lines.push((Look::Text, format!("To convert the rest later, drop your disc image on {}: Reloaded copies nothing it has already, and \
-                                               converts what is missing.", game_dir::exe_name())));
+            // (without ffmpeg a drop makes only the launcher's parts that need none, so the line says to install it
+            // first, as the one above does: #833's review, where a conversion stopped before its movies' part had
+            // said there was no ffmpeg, a panic's (BF_TEST_SETUP_FAIL=convert) or a cancel's, said the drop alone)
+            let install = if matches!(self.ffmpeg, Some(Ok(_))) { String::new() } else { format!("install ffmpeg (winget {}), then ", WINGET_ARGS.join(" ")) };
+            c.lines.push((Look::Text, format!("To convert the rest later, {install}drop your disc image on {}: Reloaded copies nothing it has \
+                                               already, and converts what is missing.", game_dir::exe_name())));
         }
         if let Some(current) = current {
             c.lines.push((Look::Text, "Reloaded reads them from there from now on. The folder they were in is left as it was: delete it when you \
@@ -3116,6 +3162,8 @@ mod tests {
         let mut setup = Setup::new(screen, Came::Missing, None, None);
         setup.status = Some(stopped.clone());
         setup.cancelled = true;
+        setup.ffmpeg = Some(Ok(movies::Ffmpeg { path: PathBuf::from("C:/ffmpeg/bin/ffmpeg.exe"), found: movies::Found::OnPath, version: "7.1".into(),
+                                                subfile: true }));
         setup.go(Page::Copy);
         let copy = setup.content();
         assert_eq!(copy.title, "The copy was cancelled");
@@ -3129,7 +3177,7 @@ mod tests {
         assert_eq!(tick(&done), Some((Some(true), true)), "{:?}", done.actions);
         assert!(done.lines.contains(&(Look::Note, copied.line())), "{:?}", done.lines);
         assert!(done.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The conversion was cancelled")), "{:?}", done.lines);
-        assert!(done.lines.iter().any(|(l, t)| *l == Look::Text && t.starts_with("To convert the rest later")), "{:?}", done.lines);
+        assert!(done.lines.iter().any(|(l, t)| *l == Look::Text && t.starts_with("To convert the rest later, drop your disc image")), "{:?}", done.lines);
         assert!(!done.lines.iter().any(|(_, t)| t.contains("no ffmpeg")), "ffmpeg was there: {:?}", done.lines);
         setup.draw(&mut world, done);
         setup.press(&mut world, UPDATES);
@@ -3213,10 +3261,43 @@ mod tests {
         assert_eq!(answer, Err(unexpected(super::super::release::said_where())));
     }
 
+    /// The legend names Esc and B where the page has a button they press (`BACKS`), and not where it hasn't:
+    /// the last page, OPTIONS' Game Folder's last page, and the first page with the files there, Play now in
+    /// Quit's place (#833's review: "Esc or (B): back" on the last page, where they did nothing). The panel
+    /// drawn says it (look.rs `LEGEND_NO_BACK`).
+    #[test]
+    fn the_legend_says_esc_where_it_presses() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Font>>();
+        let screen = world.spawn_empty().id();
+        let back = |came: Came, page: Page| {
+            let mut setup = Setup::new(screen, came, None, None);
+            setup.go(page);
+            setup.content().back
+        };
+        assert!(back(Came::Missing, Page::Welcome), "Quit");
+        assert!(!back(Came::Named { present: Some(PathBuf::from("C:/R/game")) }, Page::Welcome), "Play now in Quit's place");
+        assert!(back(Came::Missing, Page::Disc) && back(Came::Missing, Page::Folder) && back(Came::Missing, Page::Ffmpeg), "Back");
+        assert!(back(Came::Missing, Page::Copy), "Cancel");
+        assert!(!back(Came::Missing, Page::Done), "Play alone");
+        assert!(!back(Came::Change { current: PathBuf::from("C:/R/game") }, Page::Done), "Back to OPTIONS is its Play");
+        // (the panel drawn: its legend, the last page's and then the disc page's)
+        let legend = |world: &mut World| world.query::<&Text>().iter(world).map(|t| t.0.clone()).find(|t| t.starts_with("Enter or (A)"));
+        let mut setup = Setup::new(screen, Came::Missing, None, None);
+        setup.go(Page::Done);
+        setup.draw(&mut world, setup.content());
+        assert_eq!(legend(&mut world).as_deref(), Some("Enter or (A): choose      Tab, the arrows or the d-pad: move"));
+        setup.go(Page::Disc);
+        setup.draw(&mut world, setup.content());
+        assert_eq!(legend(&mut world).as_deref(), Some("Enter or (A): choose      Esc or (B): back      Tab, the arrows or the d-pad: move"));
+    }
+
     /// The last page after a conversion cut short: a cancel without ffmpeg (the launcher's parts that need none
     /// being made) says "drop your disc image" once, in the ffmpeg line, which then converts what is missing
     /// (#833: the line on converting the rest said it too); with ffmpeg there, the line on the rest alone, as
     /// before; one stopped on an error says where the error is said (a test's: the console, as a debug build's).
+    /// One stopped before the movies' part could say there was no ffmpeg (the convert's panic, a cancel) says to
+    /// install it before the drop when the setup found none (#833's review: it said the drop alone).
     #[test]
     fn the_rest_said_once() {
         let copied = disc::Summary { target: PathBuf::from("C:/R/game"), copied: 173, kept: 0, removed: 0, bytes: 1_169_186_390, seconds: 6.2 };
@@ -3224,30 +3305,44 @@ mod tests {
         let stopped = |converted: Option<movies::Outcome>| Status { copied: Some(copied.clone()), converted,
                                                                      end: Some(End::Failed { lines: demos::Failure::Stopped.lines(), refused: false }),
                                                                      ..Default::default() };
-        let page = |status: Status, cancelled: bool| {
+        // (`ffmpeg`: whether the setup's look found it, as its ffmpeg page does: `Setup::ffmpeg`)
+        let page = |status: Status, cancelled: bool, ffmpeg: bool| {
             let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
             setup.status = Some(status);
             setup.cancelled = cancelled;
+            setup.ffmpeg = Some(if ffmpeg {
+                Ok(movies::Ffmpeg { path: PathBuf::from("C:/ffmpeg/bin/ffmpeg.exe"), found: movies::Found::OnPath, version: "7.1".into(), subfile: true })
+            } else {
+                Err(movies::NoFfmpeg::NotFound(None))
+            });
             setup.go(Page::Done);
             setup.content()
         };
         let drops = |c: &Content| c.lines.iter().filter(|(_, t)| t.contains("drop your disc image")).count();
-        let without = page(stopped(Some(no)), true);
+        let without = page(stopped(Some(no)), true, false);
         assert_eq!(drops(&without), 1, "{:?}", without.lines);
         assert!(without.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The conversion was cancelled")), "{:?}", without.lines);
         assert!(without.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The movies weren't converted: there was no ffmpeg")));
         let later = without.lines.iter().find(|(_, t)| t.contains("drop your disc image")).unwrap();
         assert!(later.1.starts_with("To add them later, install ffmpeg") && later.1.ends_with("and converts what is missing."), "{later:?}");
-        let with = page(stopped(None), true);
+        let with = page(stopped(None), true, true);
         assert_eq!(drops(&with), 1);
         assert!(with.lines.iter().any(|(_, t)| t.starts_with("To convert the rest later, drop your disc image")), "as before: {:?}", with.lines);
-        let error = page(stopped(None), false);
+        let error = page(stopped(None), false, true);
         assert!(error.lines.iter().any(|(_, t)| t.starts_with("The conversion stopped on an error (said on the console): ")), "{:?}", error.lines);
+        // (stopped before the movies' part, the setup having found no ffmpeg: a panic, then a cancel)
+        let install = format!("To convert the rest later, install ffmpeg (winget {}), then drop your disc image on ", WINGET_ARGS.join(" "));
+        for cancelled in [false, true] {
+            let none = page(stopped(None), cancelled, false);
+            assert_eq!(drops(&none), 1, "{:?}", none.lines);
+            assert!(none.lines.iter().any(|(l, t)| *l == Look::Text && t.starts_with(&install) && t.ends_with("and converts what is missing.")),
+                    "{install:?}: {:?}", none.lines);
+        }
         // (a whole copy without ffmpeg: its line as before)
         let whole = Status { copied: Some(copied.clone()), end: Some(End::Done(copied.clone(), import::Converted {
             movies: movies::Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None), movies::Missing { missing: 40, movies: 40, launcher: true }),
             demos: demos::Outcome::Absent })), ..Default::default() };
-        let done = page(whole, false);
+        let done = page(whole, false, false);
         assert_eq!(drops(&done), 1);
         assert!(done.lines.iter().any(|(_, t)| t.starts_with("To add them later, install ffmpeg") && t.ends_with("and converts them.")), "{:?}", done.lines);
     }
@@ -3347,6 +3442,60 @@ mod tests {
         setup.start_work();
         assert!(setup.surveying.is_none(), "not looked at again");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same disc chosen again (a drop, Browse) is checked again and the folder looked at again (#833's
+    /// review): the survey kept from before, a refusal for one that panicked or one from before a copy into
+    /// that folder, isn't the page's any more. The survey here is a real one, on its thread.
+    #[test]
+    fn the_disc_chosen_again_is_looked_at_again() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_again_{}", std::process::id()));
+        let source = dir.join("Brute Force.iso");
+        let folder = std::path::absolute(dir.join("game")).unwrap();
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
+        setup.go(Page::Folder);
+        setup.source = Some(source.clone());
+        setup.report = Some(Ok(bare_report(source.clone())));
+        setup.choose_folder(folder.clone(), How::Picked { made: false, there: false });
+        let why = unexpected(Some("on the console".into()));
+        setup.survey = Some(Survey { source: source.clone(), folder: folder.clone(), refused: Some(Refusal::Failed(why)), plan: None,
+                                     movies: Sizes::default(), demos: Sizes::default(), cloud: false });
+        assert_eq!(setup.content().after.first(), Some(&(Look::Bad, "Reloaded couldn't look at that folder".to_string())));
+        setup.start_work();
+        assert!(setup.surveying.is_none(), "kept, as long as nothing is chosen again");
+        setup.choose_disc(source.clone());
+        assert!(setup.survey.is_none() && setup.surveyed().is_none(), "the survey goes with the disc's choice");
+        assert!(setup.content().after.contains(&(Look::Note, "Checking the folder...".into())), "{:?}", setup.content().after);
+        // (the check's answer: the disc that checked before, the folder looked at again)
+        setup.check = Some(Job(Arc::new(Mutex::new(Some(Ok(Ok(bare_report(source.clone()))))))));
+        setup.poll();
+        assert_eq!(setup.page, Page::Folder);
+        setup.start_work();
+        assert_eq!(setup.surveying.as_ref().map(|(s, f, _)| (s.clone(), f.clone())), Some((source.clone(), folder.clone())));
+        let started = Instant::now();
+        while setup.surveying.is_some() && started.elapsed() < Duration::from_secs(30) {
+            setup.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let s = setup.surveyed().expect("looked at again");
+        assert_eq!(s.refused, None, "a fresh look: {:?}", s.refused);
+        assert!(!setup.content().after.iter().any(|(_, t)| t.starts_with("Reloaded couldn't") || t.starts_with("Checking")), "{:?}",
+                setup.content().after);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BF_TEST_SETUP_FAIL's value: a part, any case, with a count of the times it panics after a colon; an
+    /// empty value, another word or a count that isn't a whole number names none (#833's review).
+    #[test]
+    fn the_fail_hook_reads() {
+        assert_eq!(fail_asked("check"), Some(("check", None)));
+        assert_eq!(fail_asked(" Survey "), Some(("survey", None)));
+        assert_eq!(fail_asked("survey:1"), Some(("survey", Some(1))));
+        assert_eq!(fail_asked("COPY : 2"), Some(("copy", Some(2))));
+        assert_eq!(fail_asked("convert:0"), Some(("convert", Some(0))));
+        for none in ["", " ", "boot", "survey:", "survey:x", "survey:-1", "survey:1:2"] {
+            assert_eq!(fail_asked(none), None, "{none:?}");
+        }
     }
 
     /// The keys and the pad's buttons a page reads.
