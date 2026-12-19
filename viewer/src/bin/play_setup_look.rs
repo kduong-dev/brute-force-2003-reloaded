@@ -214,11 +214,15 @@ const TICK_FONT: &str = "seguisym.ttf";
 /// there. The product owner's of 2026-12-19 (#770, before the release): U+2713 CHECK MARK, the first tick,
 /// had a stroke about 1 unit wide, thinner than the label's, and read as a grey line at 640 x 480.
 const TICK: &str = "\u{2714}";
-/// The tick's font size (640 x 480 units): about 80% of `TICK_BOX` (the product owner's ask, #770), from the
-/// glyph's ink in `TICK_FONT` (uni2714: x 94 to 1546, y -25 to 1516 of its 2048 units an em, so 0.709 em
-/// wide and 0.752 em high), about 10.6 by 11.3 units at 15. U+2713 at 12 filled about 60%. The "x" where
-/// that font is missing is this size too, about half the box.
-const TICK_SIZE: f32 = 15.0;
+/// The tick's font size (640 x 480 units): the product owner's of 2026-12-19 (#770), for some of the box's
+/// dark between the tick and its edge (at 15 the tick ran into the edge, and the two read as one shape).
+/// The glyph's ink in `TICK_FONT` (uni2714: x 94 to 1546, y -25 to 1516 of its 2048 units an em) is
+/// 0.709 em wide and 0.752 em high, so about 9.9 by 10.5 units at 14, about 71% by 75% of `TICK_BOX`: in the
+/// 12 units inside the box's 1-unit edge, about 1 clear at its sides and 0.75 above and below, where at
+/// 640 x 480 the long arm's tip and the point tint the pixels next to the edge (viewer/docs/setup.md, "The
+/// heavier tick"). U+2713 at 12 filled about 60%. The "x" where that font is missing is this size too, about
+/// half the box.
+const TICK_SIZE: f32 = 14.0;
 /// A tick box's box, square (640 x 480 units): Reloaded's own, near the buttons' 13-unit words' height.
 const TICK_BOX: f32 = 14.0;
 

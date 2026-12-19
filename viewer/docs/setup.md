@@ -174,13 +174,14 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    start, and sends it only Reloaded's version. You can change this later in OPTIONS, GAME FILES." It is
    a button of the page with its box before its words (play_setup_look.rs `button`: a 14-unit square in the
    field's dark with the selected word's edge, U+2714 HEAVY CHECK MARK in it from Windows' Segoe UI
-   Symbol, `TICK_FONT`, whose letters the setup's other fonts don't have, at 15 units so it fills about 80%
-   of the box, `TICK_SIZE`; an "x" where that file isn't there), so the focus, the
-   keys, the pad and the mouse reach it as any button (Tab or the arrows to it, then Enter, Space, A or a
-   click ticks or clears it; the focus starts on Play, so Enter still plays). It is ticked as the settings'
-   `game_files.check_updates` is when the setup opens: on, the setting's default, unless the player's
-   settings say off. **Play keeps it** in that setting (`keep_updates`; the settings file writes it in a
-   player's run, [settings.md](settings.md)), and its buttons are off with the rest while the boot runs.
+   Symbol, `TICK_FONT`, whose letters the setup's other fonts don't have, at 14 units, `TICK_SIZE`: about
+   71% by 75% of the box, with some of its dark round the tick; an "x" where that file isn't there), so the
+   focus, the keys, the pad and the mouse reach it as any button (Tab or the arrows to it, then Enter,
+   Space, A or a click ticks or clears it; the focus starts on Play, so Enter still plays). It is ticked
+   as the settings' `game_files.check_updates` is when the setup opens: on, the setting's default, unless
+   the player's settings say off. **Play keeps it** in that setting (`keep_updates`; the settings file
+   writes it in a player's run, [settings.md](settings.md)), and its buttons are off with the rest while
+   the boot runs.
    **Nothing is asked while the setup is up**: the check for a newer release waits until the boot has
    read the game's files and no setup is up (play_update.rs `ready`, [menu.md](menu.md) "A newer
    release"), then follows the setting, so a cleared box asks nothing. "Play without them" on the copy
@@ -463,12 +464,17 @@ with `BF_MUTE=1 BF_BACKGROUND=1`, the exe copied into a scratch folder, scratch 
   a scratch folder already, so the copy copies nothing and the last page reads the same in every run
   (`click:next@checked;click:next@surveyed;click:next@no-ffmpeg;click:next;shot:done@done;
   click:updates@done;shot:cleared@done;quit@done`), with d4650836's exe and this one, at 1280 x 720 and
-  at 640 x 480 (`BF_WINDOW_SIZE`). Only the box's pixels differ, ticked (107 pixels in x 260 to 277, y
-  393 to 410 at 1280 x 720; 55 in x 67 to 78, y 261 to 273 at 640 x 480); cleared, 0 differ. The tick's
-  pixels at least half its colour span 17 x 16 of the 21-pixel box at 1280 x 720 (81% x 76%; U+2713's
-  12 x 13, 57% x 62%) and 11 x 11 of the 14-pixel box at 640 x 480 (79% x 79%; U+2713's 7 x 9), centred
-  within half a pixel; its point and its long arm's tip reach the box's edge. Its long arm is about 3
-  pixels across at 1280 x 720 and 2 at 640 x 480, as the label's strokes are (U+2713's about 1.6 and 1.1).
+  at 640 x 480 (`BF_WINDOW_SIZE`). At 15 units, about 80% of the box, the tick's point and its long arm's
+  tip ran into the box's edge, and the two read as one shape (the product owner, from the zooms), so it
+  is 14. Only the box's pixels differ from d4650836's, ticked (92 pixels in x 261 to 276, y 393 to 410
+  at 1280 x 720; 50 in x 67 to 78, y 261 to 273 at 640 x 480); cleared, 0 differ. The tick's pixels at
+  least half its colour span 15 x 16 of the 21-pixel box at 1280 x 720 (71% x 76%; U+2713's 12 x 13,
+  57% x 62%) and 10 x 11 of the 14-pixel box at 640 x 480 (71% x 79%; U+2713's 7 x 9). Between the tick
+  and the edge, untouched dark: at 1280 x 720, 2 pixels at the left and 1 at the right and the top, and
+  the point's pixel in the bottom row at 46% of the tick's colour; at 640 x 480, 1 pixel at either side,
+  and the long arm's tip and the point in the top and bottom rows at 54% and 30%. Its long arm is about
+  3 pixels across at 1280 x 720 and 2 at 640 x 480, as the label's strokes are (U+2713's about 1.6 and
+  1.1).
 * `cargo build --bins`: no warnings. `cargo test`: the library's 264 (2 ignored) and bf_play's 1620 (1
   ignored) pass. New: `the_tick_box` (the first-run last page's box as `updates`, the note, Play still the
   focus and START's, `keep_updates` both ways, the box off while the boot runs, none on Game Folder's last
