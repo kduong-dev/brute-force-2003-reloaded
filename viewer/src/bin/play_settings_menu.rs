@@ -33,7 +33,8 @@
 //! (`Settings::subtitles`) has no row yet: it waits until #382 has subtitles to show. And, on GAME FILES
 //! (#801, Reloaded's own), Game Folder (`Control::Folder`): the folder the game's files are read from, A on
 //! the front end's OPTIONS opening the first-run setup over the menu to copy them into another
-//! (`Leave::GameFolder`; play_menu.rs `change_folder`, play_setup.rs `open_change`).
+//! (`Leave::GameFolder`; play_menu.rs `change_folder`, play_setup.rs `open_change`), and Check for Updates
+//! (#770, an ON / OFF spinner: whether Reloaded asks GitHub for a newer release, play_update.rs).
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
 //!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
@@ -451,10 +452,20 @@ static PROFILE_ROWS: [Row; 5] = [PROFILE_AIMING, TRIGGER_SETUP, THUMBSTICK_SETUP
 /// disc): where the game's files are read from, and A to copy them from the disc into another folder through
 /// the first-run setup's pages (play_setup.rs `open_change`). Its description is made in `folder_about`.
 const GAME_FOLDER: Row = Row { label: Say::Demo("Game Folder:"), control: Control::Folder, about: &[] };
+/// Check for Updates (#770, Reloaded's own row and words): `Settings::check_updates`, whether Reloaded asks
+/// GitHub once a run for a newer release, which the title then names under its version (play_update.rs). On
+/// asks at once if the run hasn't yet; off takes the title's line away.
+const CHECK_UPDATES: Row = Row {
+    label: Say::Demo("Check for Updates:"),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.check_updates), set: |s, i| s.check_updates = i == 0 },
+    about: &[Say::Demo("Ask GitHub once a run whether a newer release of Reloaded is out, and say so on the title screen. Only Reloaded's version is sent."),
+             Say::Demo("Never ask whether a newer release of Reloaded is out.")],
+};
 
 /// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
 /// Video, Gameplay, Controls, Language), with their rows, then GAME FILES (#801: Game Folder, which is no
-/// setting of the file's but the saves' install file's, play_saves.rs `GameFiles`). The words are the demo's own, in
+/// setting of the file's but the saves' install file's, play_saves.rs `GameFiles`; and #770's Check for Updates,
+/// the file's `game_files` section). The words are the demo's own, in
 /// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
 /// debug labels). Video's rows are the ticket's six (#509): Window Mode, Resolution, Monitor, VSync,
 /// Frame Cap and Brightness. Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
@@ -469,7 +480,7 @@ pub(super) static TABS: [Tab; 6] = [
     Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
     Tab { name: "CONTROLS", rows: &[] },
     Tab { name: "LANGUAGE", rows: &[] },
-    Tab { name: "GAME FILES", rows: &[GAME_FOLDER] },
+    Tab { name: "GAME FILES", rows: &[GAME_FOLDER, CHECK_UPDATES] },
 ];
 
 /// The page that is PROFILE OPTIONS (#744): a `Page::tab` past `TABS`' (a test holds it to their count), whose
@@ -2236,6 +2247,23 @@ mod tests {
             set(&mut s, back);
             assert_eq!(s, defaults);
         }
+    }
+
+    /// GAME FILES (#801, #770): Game Folder, then Check for Updates, an ON / OFF spinner on its own setting
+    /// alone (ON by default, a description for each word), which the tab's X puts back ON.
+    #[test]
+    fn game_files_has_check_for_updates() {
+        let rows = TABS[5].rows;
+        assert_eq!((TABS[5].name, rows.len()), ("GAME FILES", 2));
+        assert!(matches!(rows[0].control, Control::Folder));
+        let Control::Spinner { choices, get, set } = rows[1].control else { panic!("Check for Updates is a spinner") };
+        let defaults = Settings::default();
+        assert_eq!((choices, get(&defaults), rows[1].about.len()), (ON_OFF, 0, 2));
+        let mut off = defaults.clone();
+        let next = spin(get(&off), choices.len(), 1);
+        set(&mut off, next);
+        assert_eq!(off, Settings { check_updates: false, ..defaults.clone() });
+        assert_eq!(reset_tab(&off, 5), defaults);
     }
 
     /// PROFILE OPTIONS' page (#744): its five rows in the game's order, each on its own option of the profile

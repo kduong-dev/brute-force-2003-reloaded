@@ -138,6 +138,19 @@ To remove Reloaded, delete its folder; delete %APPDATA%\BruteForceReloaded and
 %LOCALAPPDATA%\BruteForceReloaded too if you don't want its settings and saves.
 
 
+New releases
+------------
+
+Each time it starts, Reloaded asks GitHub once whether a newer release is
+out, and if one is, the title screen says so under its version. The request
+carries Reloaded's version and nothing about you (GitHub sees your IP
+address, as with any web page), and nothing is downloaded: get the new
+release yourself from
+https://github.com/kduong-dev/brute-force-2003-reloaded/releases
+To turn the check off: the main menu's OPTIONS, the GAME FILES tab, Check
+for Updates: OFF.
+
+
 Reporting a bug
 ---------------
 

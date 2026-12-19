@@ -44,6 +44,11 @@ also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the 
    zip's `README.txt`. To put the game's files in another folder later: OPTIONS, GAME FILES, Game
    Folder (it copies them there from your disc again).
 
+Each start, Reloaded asks GitHub once whether a newer release is out (the request carries its version
+and nothing about the player) and the title screen says so if one is; it downloads nothing. OPTIONS,
+GAME FILES, Check for Updates turns the check off ([viewer/docs/menu.md](viewer/docs/menu.md) "A newer
+release").
+
 Found a bug? Open an [issue](https://github.com/kduong-dev/brute-force-2003-reloaded/issues), say what
 you did and what happened, and attach `logs\latest.log` from Reloaded's folder.
 

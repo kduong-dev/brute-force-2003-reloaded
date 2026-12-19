@@ -663,6 +663,15 @@ settings! {
         /// its own (decision 6). Read by Settings 8 (#513).
         voice_language: Language = Language::English;
     }
+    // (OPTIONS' GAME FILES tab, #801: its Game Folder is the saves' install file's, not a key)
+    "game_files" {
+        /// Whether Reloaded asks GitHub once a run for a newer release, which the title then names
+        /// (#770, play_update.rs): Reloaded's own, on by default (the ticket's). Read every frame until the
+        /// check has started, so turning it on asks at once, and by the title's notice, which turning it
+        /// off takes away; never asked in a test run (`private_run`). Written by the OPTIONS screen's Check
+        /// for Updates (GAME FILES tab).
+        check_updates: bool = true;
+    }
     beside {
         /// The controller options in force: the player profile's (#744, the product owner's decision 2 of
         /// 2026-12-13; play_saves.rs `ProfileOptions`: AIMING, Look Sensitivity, Trigger Setup, Thumbstick
@@ -1631,7 +1640,7 @@ mod tests {
             assert!(key.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{}", key.name);
             assert!(key.hook.is_none_or(|h| h.starts_with("BF_")), "{}", key.name);
         }
-        assert_eq!(KEYS.len(), 18, "a key added or taken away: the docs' table and this count say so");
+        assert_eq!(KEYS.len(), 19, "a key added or taken away: the docs' table and this count say so");
         assert!(MOVED.iter().all(|m| find(m).is_none()), "a key that moved to the profiles isn't a key");
     }
 
@@ -1647,6 +1656,8 @@ mod tests {
         let p = s.profile;
         assert_eq!((p.aim_invert, p.look_sensitivity, p.trigger_setup, p.thumbstick_setup, p.vibration), (false, 0.5, TriggerSetup::Default, ThumbstickSetup::Default, true));
         assert_eq!((s.text_language, s.voice_language), (Language::English, Language::English));
+        // (#770: the check for a newer release is on unless the player turns it off)
+        assert!(s.check_updates);
     }
 
     /// The looks (#510): the mouse turns the view by 0.004 rad a pixel at the default Mouse Sensitivity, to the
@@ -1680,7 +1691,7 @@ mod tests {
             master: 0.25, sound_effects: 0.5, music: 0.05, speech: 0.0, window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(1),
             window_position: Some((2700, -40)),
             vsync: false, frame_cap: 144, brightness: 1.25, mouse_sensitivity: 2.5, first_person: true, hud: false,
-            help_line: true, subtitles: true, text_language: Language::German, voice_language: Language::Italian,
+            help_line: true, subtitles: true, text_language: Language::German, voice_language: Language::Italian, check_updates: false,
             // (not a key: the file neither writes nor reads the profile's options)
             profile: ProfileOptions::default(),
         };
@@ -1757,7 +1768,7 @@ mod tests {
         assert!(out.contains("back to the defaults.\n\ntop_level = 1\n\n[audio]\nmaster = 0.25\n"), "from before the first section: at the top\n{out}");
         assert!(out.contains("# speech = 1.0\nfuture_volume = 3 # newer\nmore = 1\n\n[video]\n"), "in its section, after the known keys, as written\n{out}");
         assert!(out.contains("# brightness = 1.0\nnewer_video = true\n\n[gameplay]\n"), "{out}");
-        assert!(out.ends_with("# voice_language = \"en\"\n\n[Future Section]\nx = \"a # b\"\ny = [1, 2]\n"), "a section of a newer build, last, its own line\n{out}");
+        assert!(out.ends_with("# check_updates = true\n\n[Future Section]\nx = \"a # b\"\ny = [1, 2]\n"), "a section of a newer build, last, its own line\n{out}");
         assert!(!out.contains("# mine"), "the player's own comment goes: {out}");
         // what was written is a fixed point: read and written again it is the same, nothing lost
         let again = load_text(&out, &[]);
