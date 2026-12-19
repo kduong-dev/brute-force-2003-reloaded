@@ -177,5 +177,7 @@ Reloaded never deletes those, so an older one is from an earlier run.
 Licence
 -------
 
-Brute Force Reloaded's code is MIT licensed (LICENSE.txt). Brute Force and its
-assets belong to their owners; this download contains none of them.
+Brute Force Reloaded's code is MIT licensed (LICENSE.txt). It is built with
+open-source libraries and Bevy's Fira Mono font, whose licences are in
+THIRD-PARTY-NOTICES.txt. Brute Force and its assets belong to their owners;
+this download contains none of them.

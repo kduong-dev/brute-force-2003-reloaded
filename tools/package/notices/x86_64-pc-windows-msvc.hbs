@@ -1,0 +1,13 @@
+{{!--
+  THIRD-PARTY-NOTICES.txt for an exe built with the MSVC toolchain, the release workflow's (#766, #817;
+  tools/package.ps1 picks the template named for the target it built). The MSVC target links Microsoft's
+  C runtime statically (the repository's .cargo/config.toml, +crt-static). Not built yet: this machine has
+  no MSVC linker (viewer/docs/release.md), so the first MSVC package checks this part.
+--}}
+{{> notices}}
+
+This exe was built with the MSVC toolchain (x86_64-pc-windows-msvc), which
+links Microsoft's C runtime into it (statically, so that it starts on a
+Windows without the Visual C++ Redistributable). The C runtime is Microsoft's,
+under the terms of the Visual Studio and Windows SDK licences, not an
+open-source licence.

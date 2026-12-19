@@ -1,0 +1,24 @@
+{{!--
+  THIRD-PARTY-NOTICES.txt for an exe built with the GNU toolchain (#817; tools/package.ps1 picks the
+  template named for the target it built). The GNU toolchain links GCC's runtime library and the MinGW-w64
+  runtime into every Windows program: in the exe, libgcc's unwinder (_Unwind_*) and integer helpers
+  (__udivti3, ___chkstk_ms), and MinGW-w64's start-up (__tmainCRTStartup), TLS callbacks and math
+  (libmingwex's acos, exp2, log1p ...), as `nm` lists them in a debug build's bf_play.exe; no winpthreads
+  code. MinGW-w64 asks for its notices with a program linked with it: mingw_w64_runtime.hbs, its
+  COPYING.MinGW-w64-runtime.txt as of MinGW-w64 v14.0.0, the version of WinLibs' GCC 16.2.0 here.
+--}}
+{{> notices}}
+
+This exe was built with the GNU toolchain (x86_64-pc-windows-gnu), which links
+two runtimes into it:
+
+* GCC's runtime library (libgcc and libgcc_eh: unwinding the stack after a
+  panic, and arithmetic helpers), under the GNU General Public License,
+  version 3 or later, with the GCC Runtime Library Exception 3.1, which lets a
+  program built with it be distributed under the program's own terms;
+* the MinGW-w64 runtime (libmingw32 and libmingwex: the program's start-up,
+  thread-local storage and math functions). MinGW-w64 asks a program linked
+  with it to carry its notices, which follow (COPYING.MinGW-w64-runtime.txt,
+  MinGW-w64 v14.0.0).
+
+{{> mingw_w64_runtime}}

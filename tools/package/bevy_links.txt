@@ -1,0 +1,852 @@
+bevy/src/lib.rs: //! [![Bevy Logo](https://bevyengine.org/assets/bevy_logo_docs.svg)](https://bevyengine.org)
+bevy/src/lib.rs: //! [Quick Start Guide](https://bevyengine.org/learn/quick-start/introduction) for a step-by-step introduction, and [engage with our
+bevy/src/lib.rs: //! Check out the [Bevy website](https://bevyengine.org) for more information, read the
+bevy/src/lib.rs: //! community](https://bevyengine.org/community/) if you have any questions or ideas!
+bevy/src/lib.rs: //! Don't let the simplicity of the example above fool you. Bevy is a [fully featured game engine](https://bevyengine.org)
+bevy/src/lib.rs: //! with `bevy_` appended to the front, e.g. `app` -> [`bevy_app`](https://docs.rs/bevy_app/*/bevy_app/).
+bevy/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_a11y/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_a11y/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_animation/src/animatable.rs: // [de Casteljau subdivision]: https://en.wikipedia.org/wiki/De_Casteljau%27s_algorithm
+bevy_animation/src/animatable.rs: // [derivative of the cubic Bézier curve]: https://en.wikipedia.org/wiki/B%C3%A9zier_curve#Cubic_B%C3%A9zier_curves
+bevy_animation/src/graph.rs: /// [RFC 51]: https://github.com/bevyengine/rfcs/blob/main/rfcs/51-animation-composition.md
+bevy_animation/src/graph.rs: /// [RON]: https://github.com/ron-rs/ron
+bevy_animation/src/lib.rs: /// [UUID namespace]: https://en.wikipedia.org/wiki/Universally_unique_identifier#Versions_3_and_5_(namespace_name-based)
+bevy_animation/src/lib.rs: /// [UUID]: https://en.wikipedia.org/wiki/Universally_unique_identifier
+bevy_animation/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_animation/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_app/src/app.rs: /// (see [`ExitCode`](https://doc.rust-lang.org/std/process/struct.ExitCode.html) and [`process::exit`](https://doc.rust-lang.org/std/process/fn.exit.html#))
+bevy_app/src/app.rs: /// [`ScheduleRunnerPlugin`]: https://docs.rs/bevy/latest/bevy/app/struct.ScheduleRunnerPlugin.html
+bevy_app/src/app.rs: /// [`WinitPlugin`]: https://docs.rs/bevy/latest/bevy/winit/struct.WinitPlugin.html
+bevy_app/src/app.rs: /// bug: <https://github.com/bevyengine/bevy/issues/10385>
+bevy_app/src/app.rs: /// bug: <https://github.com/bevyengine/bevy/issues/13815>
+bevy_app/src/app.rs: /// fix: <https://github.com/bevyengine/bevy/pull/10389>
+bevy_app/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_app/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_app/src/main_schedule.rs: /// [`OnEnter(MyComputedState)`]: https://docs.rs/bevy/latest/bevy/prelude/struct.OnEnter.html
+bevy_app/src/main_schedule.rs: /// [`OnEnter(MyState::Foo)`]: https://docs.rs/bevy/latest/bevy/prelude/struct.OnEnter.html
+bevy_app/src/main_schedule.rs: /// [`PipelinedRenderingPlugin`]: https://docs.rs/bevy/latest/bevy/render/pipelined_rendering/struct.PipelinedRenderingPlugin.html
+bevy_app/src/main_schedule.rs: /// [`RenderPlugin`]: https://docs.rs/bevy/latest/bevy/render/struct.RenderPlugin.html
+bevy_app/src/main_schedule.rs: /// [`StateTransition`]: https://docs.rs/bevy/latest/bevy/prelude/struct.StateTransition.html
+bevy_app/src/main_schedule.rs: /// [`Time::overstep`]: https://docs.rs/bevy/latest/bevy/time/struct.Time.html#method.overstep
+bevy_app/src/main_schedule.rs: /// [`Time<Virtual>`]: https://docs.rs/bevy/latest/bevy/prelude/struct.Virtual.html
+bevy_app/src/main_schedule.rs: /// [fixed timestep example]: https://github.com/bevyengine/bevy/blob/main/examples/movement/physics_in_fixed_timestep.rs
+bevy_app/src/main_schedule.rs: /// See [this example](https://github.com/bevyengine/bevy/blob/latest/examples/time/time.rs).
+bevy_app/src/panic_handler.rs: //! This module provides panic handlers for [Bevy](https://bevyengine.org)
+bevy_app/src/panic_handler.rs: /// * On Wasm, uses [`console_error_panic_hook`](https://crates.io/crates/console_error_panic_hook), logging
+bevy_app/src/schedule_runner.rs: /// (see [`WinitPlugin`](https://docs.rs/bevy/latest/bevy/winit/struct.WinitPlugin.html))
+bevy_app/src/schedule_runner.rs: /// [`DefaultPlugins`](https://docs.rs/bevy/latest/bevy/struct.DefaultPlugins.html) plugin group
+bevy_app/src/schedule_runner.rs: /// [`MinimalPlugins`](https://docs.rs/bevy/latest/bevy/struct.MinimalPlugins.html) plugin group.
+bevy_asset/src/io/android.rs: /// [AssetManager]: https://developer.android.com/reference/android/content/res/AssetManager
+bevy_asset/src/io/mod.rs: /// The HTTP request completed but returned an unhandled [HTTP response status code](https://developer.mozilla.org/en-US/docs/Web/HTTP/Status).
+bevy_asset/src/io/wasm.rs: // see https://github.com/bevyengine/bevy/pull/19268#pullrequestreview-2882410105
+bevy_asset/src/io/wasm.rs: /// The [Global](https://developer.mozilla.org/en-US/docs/Glossary/Global_object) object.
+bevy_asset/src/io/wasm.rs: /// The [window](https://developer.mozilla.org/en-US/docs/Web/API/Window) global object.
+bevy_asset/src/io/wasm.rs: /// The [WorkerGlobalScope](https://developer.mozilla.org/en-US/docs/Web/API/WorkerGlobalScope) global object.
+bevy_asset/src/lib.rs: /// See [bevy#10157](https://github.com/bevyengine/bevy/issues/10157) for context.
+bevy_asset/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_asset/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_asset/src/path.rs: /// as per [RFC 1808](https://datatracker.ietf.org/doc/html/rfc1808)
+bevy_asset/src/path.rs: /// If the `path` argument begins with an asset source (ex: `http://`) then the entire base
+bevy_asset/src/path.rs: assert_eq!(result.parent(), Some(AssetPath::from("http://")));
+bevy_asset/src/path.rs: assert_eq!(result.without_label(), AssetPath::from("http://a"));
+bevy_asset/src/path.rs: let result = AssetPath::from("http://a");
+bevy_asset/src/path.rs: let result = AssetPath::from("http://a#Foo");
+bevy_asset/src/path.rs: let result = AssetPath::from("http://a.tar.bz2?foo=bar#Baz");
+bevy_asset/src/path.rs: let result = AssetPath::from("http://a.tar.gz#Foo");
+bevy_asset/src/path.rs: let result = AssetPath::parse_internal("http://");
+bevy_asset/src/path.rs: let result = AssetPath::parse_internal("http://a/b.test");
+bevy_asset/src/path.rs: let result = AssetPath::parse_internal("http://a/b.test#Foo");
+bevy_asset/src/path.rs: let result = AssetPath::parse_internal("http://localhost:80/b.test");
+bevy_asset/src/path.rs: let result = AssetPath::parse_internal("http://localhost:80/b.test#Foo");
+bevy_asset/src/processor/mod.rs: //! For an end-to-end example, check out the examples in the [`examples/asset/processing`](https://github.com/bevyengine/bevy/tree/latest/examples/asset/processing) directory of the Bevy repository.
+bevy_asset/src/render_asset.rs: /// [discussion about memory management](https://github.com/WebAssembly/design/issues/1397) for more
+bevy_asset/src/server/mod.rs: // to generate the ID. See this issue: https://github.com/bevyengine/bevy/issues/10549
+bevy_audio/src/audio_source.rs: /// Check the example [`decodable`](https://github.com/bevyengine/bevy/blob/latest/examples/audio/decodable.rs) for how to implement this trait on a custom type.
+bevy_audio/src/audio_source.rs: /// However, support for these file formats is not part of Bevy's [`default feature set`](https://docs.rs/bevy/latest/bevy/index.html#default-features).
+bevy_audio/src/audio_source.rs: /// In order to be able to use these file formats, you will have to enable the appropriate [`optional features`](https://docs.rs/bevy/latest/bevy/index.html#optional-features).
+bevy_audio/src/audio_source.rs: /// It is decoded using [`rodio::decoder::Decoder`](https://docs.rs/rodio/latest/rodio/decoder/struct.Decoder.html).
+bevy_audio/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_audio/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_audio/src/volume.rs: /// [Wikipedia's Decibel article]: https://web.archive.org/web/20230810185300/https://en.wikipedia.org/wiki/Decibel
+bevy_color/src/hsla.rs: // Based on https://en.wikipedia.org/wiki/HSL_and_HSV#HSL_to_HSV
+bevy_color/src/hsla.rs: // Based on https://en.wikipedia.org/wiki/HSL_and_HSV#HSV_to_HSL
+bevy_color/src/hsla.rs: // from https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/
+bevy_color/src/hsla.rs: /// Further information on this color model can be found on [Wikipedia](https://en.wikipedia.org/wiki/HSL_and_HSV).
+bevy_color/src/hsla.rs: /// Generate a deterministic but [quasi-randomly distributed](https://en.wikipedia.org/wiki/Low-discrepancy_sequence)
+bevy_color/src/hsva.rs: // Based on https://en.wikipedia.org/wiki/HWB_color_model#Conversion
+bevy_color/src/hsva.rs: /// Further information on this color model can be found on [Wikipedia](https://en.wikipedia.org/wiki/HSL_and_HSV).
+bevy_color/src/hwba.rs: //! [_HWB - A More Intuitive Hue-Based Color Model_]: https://web.archive.org/web/20240226005220/http://alvyray.com/Papers/CG/HWB_JGTv208.pdf
+bevy_color/src/hwba.rs: /// Further information on this color model can be found on [Wikipedia](https://en.wikipedia.org/wiki/HWB_color_model).
+bevy_color/src/laba.rs: // Based on http://www.brucelindbloom.com/index.html?Eqn_Lab_to_XYZ.html
+bevy_color/src/laba.rs: // Based on http://www.brucelindbloom.com/index.html?Eqn_XYZ_to_Lab.html
+bevy_color/src/laba.rs: /// See [Continuity (16) (17)](http://brucelindbloom.com/index.html?LContinuity.html)
+bevy_color/src/lcha.rs: // Based on http://www.brucelindbloom.com/index.html?Eqn_Lab_to_LCH.html
+bevy_color/src/lcha.rs: // Based on http://www.brucelindbloom.com/index.html?Eqn_LCH_to_Lab.html
+bevy_color/src/lcha.rs: // from https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/
+bevy_color/src/lcha.rs: /// Generate a deterministic but [quasi-randomly distributed](https://en.wikipedia.org/wiki/Low-discrepancy_sequence)
+bevy_color/src/lib.rs: //! See also the [Wikipedia article on color spaces](https://en.wikipedia.org/wiki/Color_space).
+bevy_color/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_color/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_color/src/linear_rgba.rs: /// Luminance calculated using the [CIE XYZ formula](https://en.wikipedia.org/wiki/Relative_luminance).
+bevy_color/src/oklaba.rs: // From https://bottosson.github.io/posts/oklab/#converting-from-linear-srgb-to-oklab
+bevy_color/src/oklcha.rs: // from https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/
+bevy_color/src/oklcha.rs: /// Generate a deterministic but [quasi-randomly distributed](https://en.wikipedia.org/wiki/Low-discrepancy_sequence)
+bevy_color/src/palettes/basic.rs: //! [basic colors](https://en.wikipedia.org/wiki/Web_colors#Basic_colors).
+bevy_color/src/palettes/basic.rs: //! [VGA graphics standard](https://en.wikipedia.org/wiki/Video_Graphics_Array).
+bevy_color/src/palettes/css.rs: //! [Extended colors from the CSS4 specification](https://en.wikipedia.org/wiki/Web_colors#Extended_colors),
+bevy_color/src/palettes/tailwind.rs: //! Colors from [Tailwind CSS](https://tailwindcss.com/docs/customizing-colors) (MIT License).
+bevy_color/src/srgba.rs: // https://en.wikipedia.org/wiki/Web_colors#Basic_colors
+bevy_color/src/srgba.rs: // see https://github.com/rust-lang/rust/issues/57241
+bevy_color/src/srgba.rs: /// Converts a linear sRGB value to a non-linear one via [gamma correction](https://en.wikipedia.org/wiki/Gamma_correction).
+bevy_color/src/srgba.rs: /// Converts a non-linear sRGB value to a linear one via [gamma correction](https://en.wikipedia.org/wiki/Gamma_correction).
+bevy_color/src/xyza.rs: // http://www.brucelindbloom.com/index.html?Eqn_RGB_XYZ_Matrix.html (sRGB, RGB to XYZ [M])
+bevy_color/src/xyza.rs: // http://www.brucelindbloom.com/index.html?Eqn_RGB_XYZ_Matrix.html (sRGB, XYZ to RGB [M]-1)
+bevy_color/src/xyza.rs: // http://www.brucelindbloom.com/index.html?Eqn_XYZ_to_RGB.html
+bevy_color/src/xyza.rs: /// [CIE 1931](https://en.wikipedia.org/wiki/CIE_1931_color_space) color space, also known as XYZ, with an alpha channel.
+bevy_color/src/xyza.rs: /// [D65 White Point](https://en.wikipedia.org/wiki/Illuminant_D65#Definition)
+bevy_core_pipeline/src/bloom/bloom.wgsl: // * [COD] - Next Generation Post Processing in Call of Duty - http://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare
+bevy_core_pipeline/src/bloom/bloom.wgsl: // * [PBB] - Physically Based Bloom - https://learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom
+bevy_core_pipeline/src/bloom/bloom.wgsl: // http://graphicrants.blogspot.com/2013/12/tone-mapping.html
+bevy_core_pipeline/src/bloom/bloom.wgsl: // https://catlikecoding.com/unity/tutorials/advanced-rendering/bloom/#3.4
+bevy_core_pipeline/src/bloom/bloom.wgsl: // https://en.wikipedia.org/wiki/Rec._709
+bevy_core_pipeline/src/bloom/bloom.wgsl: // mention it anywhere: https://www.w3.org/TR/WGSL/#texturesample, but the fact that the offset
+bevy_core_pipeline/src/bloom/downsampling_pipeline.rs: // Precomputed values used when thresholding, see https://catlikecoding.com/unity/tutorials/advanced-rendering/bloom/#3.4
+bevy_core_pipeline/src/bloom/mod.rs: /// [`Bloom`] parameters on [Desmos graphing calculator](https://www.desmos.com/calculator/ncc8xbhzzl).
+bevy_core_pipeline/src/bloom/settings.rs: /// See <https://starlederer.github.io/bloom/> for a visualization of the parametric curve
+bevy_core_pipeline/src/bloom/settings.rs: /// See also <https://en.wikipedia.org/wiki/Bloom_(shader_effect)>.
+bevy_core_pipeline/src/contrast_adaptive_sharpening/robust_contrast_adaptive_sharpening.wgsl: // https://github.com/GPUOpen-Effects/FidelityFX-FSR2/blob/ea97a113b0f9cadf519fbcff315cc539915a3acd/src/ffx-fsr2-api/shaders/ffx_fsr1.h#L672
+bevy_core_pipeline/src/core_2d/main_transparent_pass_2d_node.rs: // https://github.com/bevyengine/bevy/issues/3776
+bevy_core_pipeline/src/core_3d/main_transparent_pass_3d_node.rs: // https://github.com/bevyengine/bevy/issues/3776
+bevy_core_pipeline/src/core_3d/mod.rs: // https://gpuopen.com/performance/#clears
+bevy_core_pipeline/src/deferred/node.rs: // Appears to be unsupported: https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.9
+bevy_core_pipeline/src/dof/dof.wgsl: // [1]: https://colinbarrebrisebois.com/2017/04/18/hexagonal-bokeh-blur-revisited-part-2-improved-2-pass-version/
+bevy_core_pipeline/src/dof/dof.wgsl: // [1]: https://en.wikipedia.org/wiki/Circle_of_confusion#Determining_a_circle_of_confusion_diameter_from_the_object_field
+bevy_core_pipeline/src/dof/dof.wgsl: // [circle of confusion]: https://en.wikipedia.org/wiki/Circle_of_confusion
+bevy_core_pipeline/src/dof/dof.wgsl: /// [focal length]: https://en.wikipedia.org/wiki/Focal_length
+bevy_core_pipeline/src/dof/mod.rs: //! [Depth of field]: https://en.wikipedia.org/wiki/Depth_of_field
+bevy_core_pipeline/src/dof/mod.rs: /// [depth of field]: https://en.wikipedia.org/wiki/Depth_of_field
+bevy_core_pipeline/src/dof/mod.rs: /// [image sensor format]: https://en.wikipedia.org/wiki/Image_sensor_format
+bevy_core_pipeline/src/dof/mod.rs: /// [Super 35]: https://en.wikipedia.org/wiki/Super_35
+bevy_core_pipeline/src/dof/mod.rs: /// [Wikipedia's article on *bokeh*]: https://en.wikipedia.org/wiki/Bokeh
+bevy_core_pipeline/src/dof/mod.rs: /// See <https://photo.stackexchange.com/a/97218>.
+bevy_core_pipeline/src/experimental/mip_generation/downsample_depth.wgsl: /// Based on FidelityFX SPD v2.1 https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/d7531ae47d8b36a5d4025663e731a47a38be882f/sdk/include/FidelityFX/gpu/spd/ffx_spd.h#L528
+bevy_core_pipeline/src/fxaa/fxaa.wgsl: // Cleaned version - https://github.com/kosua20/Rendu/blob/master/resources/common/shaders/screens/fxaa.frag
+bevy_core_pipeline/src/fxaa/fxaa.wgsl: // https://gist.github.com/kosua20/0c506b81b3812ac900048059d2383126
+bevy_core_pipeline/src/fxaa/fxaa.wgsl: // Tweaks by mrDIMAS - https://github.com/FyroxEngine/Fyrox/blob/master/src/renderer/shaders/fxaa_fs.glsl
+bevy_core_pipeline/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_core_pipeline/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_core_pipeline/src/oit/resolve/oit_resolve.wgsl: // https://github.com/gfx-rs/wgpu/issues/4416
+bevy_core_pipeline/src/oit/resolve/oit_resolve.wgsl: // see: https://en.wikipedia.org/wiki/Alpha_compositing
+bevy_core_pipeline/src/post_process/chromatic_aberration.wgsl: // <https://github.com/playdeadgames/publications/blob/master/INSIDE/rendering_inside_gdc2016.pdf>
+bevy_core_pipeline/src/post_process/mod.rs: /// [Chromatic aberration]: https://en.wikipedia.org/wiki/Chromatic_aberration
+bevy_core_pipeline/src/post_process/mod.rs: /// [Gjøl & Svendsen 2016]: https://github.com/playdeadgames/publications/blob/master/INSIDE/rendering_inside_gdc2016.pdf
+bevy_core_pipeline/src/skybox/mod.rs: /// be in units of [cd/m^2](https://en.wikipedia.org/wiki/Candela_per_square_metre).
+bevy_core_pipeline/src/skybox/mod.rs: /// See also <https://en.wikipedia.org/wiki/Skybox_(video_games)>.
+bevy_core_pipeline/src/smaa/mod.rs: //! [SMAA]: https://www.iryoku.com/smaa/
+bevy_core_pipeline/src/smaa/smaa.wgsl: *                         http://www.iryoku.com/smaa/
+bevy_core_pipeline/src/smaa/smaa.wgsl: *    http://iryoku.com/aacourse/downloads/13-Anti-Aliasing-Methods-in-CryENGINE-3.pdf
+bevy_core_pipeline/src/taa/mod.rs: /// [Currently](https://github.com/bevyengine/bevy/issues/8423), TAA cannot be used with [`bevy_render::camera::OrthographicProjection`].
+bevy_core_pipeline/src/taa/taa.wgsl: // Catmull-Rom filtering: https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1
+bevy_core_pipeline/src/taa/taa.wgsl: // http://behindthepixels.io/assets/files/TemporalAA.pdf
+bevy_core_pipeline/src/taa/taa.wgsl: // http://leiy.cc/publications/TAA/TAA_EG2020_Talk.pdf
+bevy_core_pipeline/src/taa/taa.wgsl: // https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING
+bevy_core_pipeline/src/taa/taa.wgsl: // https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING, slide 20
+bevy_core_pipeline/src/taa/taa.wgsl: // https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING, slide 27
+bevy_core_pipeline/src/taa/taa.wgsl: // https://github.com/playdeadgames/temporal/blob/master/Assets/Shaders/TemporalReprojection.shader
+bevy_core_pipeline/src/taa/taa.wgsl: // https://gpuopen.com/learn/optimized-reversible-tonemapper-for-resolve
+bevy_core_pipeline/src/taa/taa.wgsl: // https://hhoppe.com/supersample.pdf, section 4.1
+bevy_core_pipeline/src/taa/taa.wgsl: // https://www.elopezr.com/temporal-aa-and-the-quest-for-the-holy-trail
+bevy_core_pipeline/src/taa/taa.wgsl: // Ignoring corners: https://www.activision.com/cdn/research/Dynamic_Temporal_Antialiasing_and_Upsampling_in_Call_of_Duty_v4.pdf#page=68
+bevy_core_pipeline/src/taa/taa.wgsl: // Variance clipping: https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
+bevy_core_pipeline/src/taa/taa.wgsl: // YCoCg: https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING, slide 33
+bevy_core_pipeline/src/tonemapping/mod.rs: /// <https://github.com/h3r2tic/tony-mc-mapface>
+bevy_core_pipeline/src/tonemapping/mod.rs: /// <https://github.com/sobotka/AgX>
+bevy_core_pipeline/src/tonemapping/mod.rs: /// <https://github.com/TheRealMJP/BakingLab/blob/master/BakingLab/ACES.hlsl>
+bevy_core_pipeline/src/tonemapping/mod.rs: /// Color hues are preserved during compression, except for a deliberate [Bezold–Brücke shift](https://en.wikipedia.org/wiki/Bezold%E2%80%93Br%C3%BCcke_shift).
+bevy_core_pipeline/src/tonemapping/mod.rs: /// Little to no hue shifting. Subtle [Abney shifting](https://en.wikipedia.org/wiki/Abney_effect).
+bevy_core_pipeline/src/tonemapping/mod.rs: /// To avoid posterization, selective desaturation is employed, with care to avoid the [Abney effect](https://en.wikipedia.org/wiki/Abney_effect).
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // [ASC CDL]: https://en.wikipedia.org/wiki/ASC_CDL#Combined_Function
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // from https://64.github.io/tonemapping/
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // https://en.wikipedia.org/wiki/Rec._709
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // https://github.com/h3r2tic/tony-mc-mapface
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // https://github.com/MrLixm/AgXc
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // https://github.com/sobotka/AgX
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // https://github.com/TheRealMJP/BakingLab/blob/master/BakingLab/ACES.hlsl
+bevy_core_pipeline/src/tonemapping/tonemapping_shared.wgsl: // https://media.steampowered.com/apps/valve/2015/Alex_Vlachos_Advanced_VR_Rendering_GDC2015.pdf
+bevy_core_pipeline/src/upscaling/mod.rs: // See https://github.com/bevyengine/bevy/issues/14770 for more context.
+bevy_derive/src/lib.rs: /// [newtype]: https://doc.rust-lang.org/rust-by-example/generics/new_types.html
+bevy_derive/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_derive/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_diagnostic/src/lib.rs: //! This crate provides a straightforward solution for integrating diagnostics in the [Bevy game engine](https://bevyengine.org/).
+bevy_diagnostic/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_diagnostic/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_ecs/src/archetype.rs: /// [many-to-many relationship]: https://en.wikipedia.org/wiki/Many-to-many_(data_model)
+bevy_ecs/src/bundle.rs: // https://doc.rust-lang.org/reference/expressions.html#evaluation-order-of-operands
+bevy_ecs/src/bundle.rs: // TODO: Replace with `Vec::partition_dedup` once https://github.com/rust-lang/rust/issues/54279 is stabilized
+bevy_ecs/src/component.rs: // This would be resolved by https://github.com/rust-lang/rust/issues/123430
+bevy_ecs/src/component.rs: /// [`Exclusive`]: https://doc.rust-lang.org/nightly/std/sync/struct.Exclusive.html
+bevy_ecs/src/component.rs: /// [derivable trait]: https://doc.rust-lang.org/book/appendix-03-derivable-traits.html
+bevy_ecs/src/component.rs: /// [newtype pattern]: https://doc.rust-lang.org/book/ch19-03-advanced-traits.html#using-the-newtype-pattern-to-implement-external-traits-on-external-types
+bevy_ecs/src/component.rs: /// [orphan rule]: https://doc.rust-lang.org/book/ch10-02-traits.html#implementing-a-trait-on-a-type
+bevy_ecs/src/entity/hash.rs: // <https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/>
+bevy_ecs/src/entity/hash.rs: // For more see <https://abseil.io/about/design/swisstables#metadata-layout>
+bevy_ecs/src/entity/mod.rs: // See <https://github.com/rust-lang/rust/issues/106107>
+bevy_ecs/src/entity/mod.rs: // See <https://github.com/rust-lang/rust/issues/117800>
+bevy_ecs/src/entity/mod.rs: /// [generational index]: https://lucassardois.medium.com/generational-indices-guide-8e3c5f7fd594
+bevy_ecs/src/entity/mod.rs: /// [SemVer]: https://semver.org/
+bevy_ecs/src/event/collections.rs: /// [`add_event`](https://docs.rs/bevy/*/bevy/app/struct.App.html#method.add_event).
+bevy_ecs/src/event/collections.rs: /// [Example usage standalone.](https://github.com/bevyengine/bevy/blob/latest/crates/bevy_ecs/examples/events.rs)
+bevy_ecs/src/event/collections.rs: /// [Example usage.](https://github.com/bevyengine/bevy/blob/latest/examples/ecs/event.rs)
+bevy_ecs/src/event/collections.rs: /// If no [ordering](https://github.com/bevyengine/bevy/blob/main/examples/ecs/ecs_guide.rs)
+bevy_ecs/src/hierarchy.rs: // regression test for https://github.com/bevyengine/bevy/pull/19134
+bevy_ecs/src/hierarchy.rs: /// Sorts children [stably](https://en.wikipedia.org/wiki/Sorting_algorithm#Stability)
+bevy_ecs/src/hierarchy.rs: /// Sorts children [unstably](https://en.wikipedia.org/wiki/Sorting_algorithm#Stability)
+bevy_ecs/src/hierarchy.rs: This will cause inconsistent behaviors! See: https://bevyengine.org/learn/errors/b0004",
+bevy_ecs/src/identifier/mod.rs: // See <https://github.com/rust-lang/rust/issues/106107>
+bevy_ecs/src/identifier/mod.rs: // See <https://github.com/rust-lang/rust/issues/117800>
+bevy_ecs/src/lib.rs: // Regression test for: https://github.com/bevyengine/bevy/issues/6623
+bevy_ecs/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_ecs/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_ecs/src/never.rs: //! [`never_say_never`]: https://crates.io/crates/never_say_never
+bevy_ecs/src/never.rs: //! [never type fallback inference]: https://doc.rust-lang.org/edition-guide/rust-2024/never-type-fallback.html
+bevy_ecs/src/never.rs: //! Please read [issue #18778](https://github.com/bevyengine/bevy/issues/18778) for an explanation of why
+bevy_ecs/src/observer/mod.rs: // Fails prior to https://github.com/bevyengine/bevy/pull/15398
+bevy_ecs/src/observer/mod.rs: // Originally for https://github.com/bevyengine/bevy/issues/18452
+bevy_ecs/src/observer/mod.rs: // Regression test for https://github.com/bevyengine/bevy/issues/14467
+bevy_ecs/src/observer/mod.rs: // Regression test for https://github.com/bevyengine/bevy/issues/14961
+bevy_ecs/src/query/fetch.rs: // Compile test for https://github.com/bevyengine/bevy/pull/8030.
+bevy_ecs/src/query/fetch.rs: // Regression test for https://github.com/bevyengine/bevy/issues/8010.
+bevy_ecs/src/query/iter.rs: // See https://blog.plover.com/math/choose.html for implementation
+bevy_ecs/src/query/iter.rs: // See https://en.wikipedia.org/wiki/Binomial_coefficient
+bevy_ecs/src/query/mod.rs: // regression test for https://github.com/bevyengine/bevy/pull/8029
+bevy_ecs/src/reflect/entity_commands.rs: panic!("error[B0003]: Could not insert a reflected component (of type {type_path}) for entity {entity}, which {}. See: https://bevyengine.org/learn/errors/b0003",
+bevy_ecs/src/resource.rs: /// [`Exclusive`]: https://doc.rust-lang.org/nightly/std/sync/struct.Exclusive.html
+bevy_ecs/src/schedule/config.rs: /// [`configure_sets`]: https://docs.rs/bevy/latest/bevy/app/struct.App.html#method.configure_sets
+bevy_ecs/src/schedule/graph/graph_map.rs: //! [`petgraph`]: https://docs.rs/petgraph/0.6.5/petgraph/
+bevy_ecs/src/schedule/graph/mod.rs: /// [1]: https://doi.org/10.1016/0012-365X(93)90164-O
+bevy_ecs/src/schedule/graph/mod.rs: /// [1]: https://doi.org/10.1137/0204007
+bevy_ecs/src/schedule/graph/tarjan_scc.rs: /// [`petgraph`]: https://docs.rs/petgraph/0.6.5/petgraph/
+bevy_ecs/src/schedule/graph/tarjan_scc.rs: /// [`TarjanScc`]: https://docs.rs/petgraph/0.6.5/petgraph/algo/struct.TarjanScc.html
+bevy_ecs/src/schedule/graph/tarjan_scc.rs: /// [1]: https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
+bevy_ecs/src/schedule/graph/tarjan_scc.rs: /// [1]: https://homepages.ecs.vuw.ac.nz/~djp/files/P05.pdf
+bevy_ecs/src/schedule/graph/tarjan_scc.rs: /// [2]: https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
+bevy_ecs/src/schedule/mod.rs: #[ignore = "Known failing but fix is non-trivial: https://github.com/bevyengine/bevy/issues/4381"]
+bevy_ecs/src/schedule/mod.rs: // Related issue https://github.com/bevyengine/bevy/issues/9641
+bevy_ecs/src/schedule/schedule.rs: // regression test for https://github.com/bevyengine/bevy/issues/9114
+bevy_ecs/src/storage/blob_vec.rs: /// From <https://doc.rust-lang.org/beta/src/core/alloc/layout.rs.html>
+bevy_ecs/src/storage/table/mod.rs: /// [structure-of-arrays]: https://en.wikipedia.org/wiki/AoS_and_SoA#Structure_of_arrays
+bevy_ecs/src/storage/thin_array_ptr.rs: /// Perform a [`swap-remove`](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.swap_remove) and drop the removed value.
+bevy_ecs/src/storage/thin_array_ptr.rs: /// Perform a [`swap-remove`](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.swap_remove) and return the removed value.
+bevy_ecs/src/system/builder.rs: panic!("error[B0002]: FilteredResources in system {system_name} accesses resources(s){accesses} in a way that conflicts with a previous system parameter. Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002");
+bevy_ecs/src/system/builder.rs: panic!("error[B0002]: FilteredResourcesMut in system {system_name} accesses resources(s){accesses} in a way that conflicts with a previous system parameter. Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002");
+bevy_ecs/src/system/combinator.rs: // See https://github.com/bevyengine/bevy/issues/18796
+bevy_ecs/src/system/mod.rs: // https://github.com/bevyengine/bevy/issues/18778
+bevy_ecs/src/system/mod.rs: //! - [`()` (unit primitive type)](https://doc.rust-lang.org/stable/std/primitive.unit.html)
+bevy_ecs/src/system/mod.rs: expected = "error[B0001]: Query<EntityMut, ()> in system bevy_ecs::system::tests::assert_entity_mut_system_does_conflict::system accesses component(s) in a way that conflicts with a previous system parameter. Consider using `Without<T>` to create disjoint Queries or merging conflicting Queries into a `ParamSet`. See: https://bevyengine.org/learn/errors/b0001"
+bevy_ecs/src/system/mod.rs: expected = "error[B0001]: Query<EntityMut, ()> in system bevy_ecs::system::tests::assert_entity_ref_and_entity_mut_system_does_conflict::system accesses component(s) in a way that conflicts with a previous system parameter. Consider using `Without<T>` to create disjoint Queries or merging conflicting Queries into a `ParamSet`. See: https://bevyengine.org/learn/errors/b0001"
+bevy_ecs/src/system/mod.rs: expected = "error[B0001]: Query<EntityMut, ()> in system bevy_ecs::system::tests::assert_world_and_entity_mut_system_does_conflict_first::system accesses component(s) in a way that conflicts with a previous system parameter. Consider using `Without<T>` to create disjoint Queries or merging conflicting Queries into a `ParamSet`. See: https://bevyengine.org/learn/errors/b0001"
+bevy_ecs/src/system/mod.rs: expected = "error[B0001]: Query<EntityRef, ()> in system bevy_ecs::system::tests::assert_deferred_world_and_entity_ref_system_does_conflict_first::system accesses component(s) in a way that conflicts with a previous system parameter. Consider using `Without<T>` to create disjoint Queries or merging conflicting Queries into a `ParamSet`. See: https://bevyengine.org/learn/errors/b0001"
+bevy_ecs/src/system/query.rs: /// [autovectorization]: https://en.wikipedia.org/wiki/Automatic_vectorization
+bevy_ecs/src/system/query.rs: /// [binomial coefficient]: https://en.wikipedia.org/wiki/Binomial_coefficient
+bevy_ecs/src/system/system_param.rs: "error[B0002]: NonSend<{}> in system {} conflicts with a previous mutable resource access ({0}). Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002",
+bevy_ecs/src/system/system_param.rs: "error[B0002]: NonSendMut<{}> in system {} conflicts with a previous immutable resource access ({0}). Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002",
+bevy_ecs/src/system/system_param.rs: "error[B0002]: NonSendMut<{}> in system {} conflicts with a previous mutable resource access ({0}). Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002",
+bevy_ecs/src/system/system_param.rs: "error[B0002]: Res<{}> in system {} conflicts with a previous ResMut<{0}> access. Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002",
+bevy_ecs/src/system/system_param.rs: "error[B0002]: ResMut<{}> in system {} conflicts with a previous Res<{0}> access. Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002",
+bevy_ecs/src/system/system_param.rs: "error[B0002]: ResMut<{}> in system {} conflicts with a previous ResMut<{0}> access. Consider removing the duplicate access. See: https://bevyengine.org/learn/errors/b0002",
+bevy_ecs/src/system/system_param.rs: // Compile test for https://github.com/bevyengine/bevy/pull/2838.
+bevy_ecs/src/system/system_param.rs: // Compile test for https://github.com/bevyengine/bevy/pull/6867.
+bevy_ecs/src/system/system_param.rs: // Compile test for https://github.com/bevyengine/bevy/pull/6919.
+bevy_ecs/src/system/system_param.rs: // Compile test for https://github.com/bevyengine/bevy/pull/7001.
+bevy_ecs/src/system/system_param.rs: // Compile test for https://github.com/bevyengine/bevy/pull/9589.
+bevy_ecs/src/system/system_param.rs: // Compile tests for https://github.com/bevyengine/bevy/pull/6694.
+bevy_ecs/src/system/system_param.rs: // Compile tests for https://github.com/bevyengine/bevy/pull/6957.
+bevy_ecs/src/system/system_param.rs: // Regression test for https://github.com/bevyengine/bevy/issues/10207.
+bevy_ecs/src/system/system_param.rs: // Regression test for https://github.com/bevyengine/bevy/issues/1727.
+bevy_ecs/src/system/system_param.rs: // Regression test for https://github.com/bevyengine/bevy/issues/4200.
+bevy_ecs/src/system/system_param.rs: // Regression test for https://github.com/bevyengine/bevy/issues/7103.
+bevy_ecs/src/system/system_param.rs: // Regression test for https://github.com/bevyengine/bevy/issues/7447.
+bevy_ecs/src/system/system_param.rs: // Regression test for https://github.com/bevyengine/bevy/issues/8192.
+bevy_ecs/src/system/system_param.rs: panic!("error[B0001]: Query<{}, {}> in system {system_name} accesses component(s) {accesses}in a way that conflicts with a previous system parameter. Consider using `Without<T>` to create disjoint Queries or merging conflicting Queries into a `ParamSet`. See: https://bevyengine.org/learn/errors/b0001", ShortName(query_type), ShortName(filter_type));
+bevy_ecs/src/world/command_queue.rs: /// Originally identified as an issue in [#10676](https://github.com/bevyengine/bevy/issues/10676)
+bevy_ecs/src/world/deferred_world.rs: "Unable to send event `{}`\n\tEvent must be added to the app with `add_event()`\n\thttps://docs.rs/bevy/*/bevy/app/struct.App.html#method.add_event ",
+bevy_ecs/src/world/entity_ref.rs: // regression test for https://github.com/bevyengine/bevy/pull/7387
+bevy_ecs/src/world/entity_ref.rs: // regression test for https://github.com/bevyengine/bevy/pull/7805
+bevy_ecs/src/world/mod.rs: "Unable to send event `{}`\n\tEvent must be added to the app with `add_event()`\n\thttps://docs.rs/bevy/*/bevy/app/struct.App.html#method.add_event ",
+bevy_ecs/src/world/mod.rs: panic!("error[B0003]: Could not insert a bundle (of type `{}`) for entity {entity}, which {}. See: https://bevyengine.org/learn/errors/b0003", core::any::type_name::<B>(), self.entities.entity_does_not_exist_error_details(entity));
+bevy_ecs/src/world/mod.rs: panic!("error[B0003]: Could not insert a bundle (of type `{}`) for entity {first_entity}, which {}. See: https://bevyengine.org/learn/errors/b0003", core::any::type_name::<B>(), self.entities.entity_does_not_exist_error_details(first_entity));
+bevy_ecs/src/world/unsafe_world_cell.rs: // but CI complained in https://github.com/bevyengine/bevy/pull/17393
+bevy_encase_derive/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_encase_derive/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_gilrs/src/converter.rs: // GilRs to use the updated database: https://github.com/gabomdq/SDL_GameControllerDB
+bevy_gilrs/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_gilrs/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_gizmos/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_gizmos/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_gizmos/src/line_joints.wgsl: // Line thinness fade from https://acegikmo.com/shapes/docs/#anti-aliasing
+bevy_gizmos/src/lines.wgsl: // algorithm based on https://wwwtyro.net/2019/11/18/instanced-lines.html
+bevy_gizmos/src/lines.wgsl: // Line thinness fade from https://acegikmo.com/shapes/docs/#anti-aliasing
+bevy_gltf/src/assets.rs: /// See [the relevant glTF specification section](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-extras).
+bevy_gltf/src/assets.rs: /// See [the relevant glTF specification section](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-material).
+bevy_gltf/src/assets.rs: /// See [the relevant glTF specification section](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-mesh).
+bevy_gltf/src/assets.rs: /// See [the relevant glTF specification section](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-mesh-primitive).
+bevy_gltf/src/assets.rs: /// See [the relevant glTF specification section](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-node).
+bevy_gltf/src/assets.rs: /// See [the relevant glTF specification section](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-skin).
+bevy_gltf/src/assets.rs: /// The gltf root of the gltf asset, see <https://docs.rs/gltf/latest/gltf/struct.Gltf.html>. Only has a value when `GltfLoaderSettings::include_source` is true.
+bevy_gltf/src/lib.rs: //! The [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) defines the format of the glTF files.
+bevy_gltf/src/lib.rs: /// See [this section of the glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview)
+bevy_gltf/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_gltf/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_gltf/src/loader/extensions/khr_materials_anisotropy.rs: /// <https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md>
+bevy_gltf/src/loader/extensions/khr_materials_clearcoat.rs: /// <https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_clearcoat/README.md>
+bevy_gltf/src/loader/extensions/khr_materials_specular.rs: /// <https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_specular/README.md>
+bevy_gltf/src/loader/mod.rs: // <https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_specular#materials-with-reflectance-parameter>
+bevy_gltf/src/loader/mod.rs: // according to https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#instantiation,
+bevy_gltf/src/loader/mod.rs: // According to https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#morph-targets
+bevy_gltf/src/loader/mod.rs: // See https://github.com/bevyengine/bevy/issues/1924 for more details
+bevy_gltf/src/loader/mod.rs: // to avoid https://github.com/bevyengine/bevy/pull/2725
+bevy_gltf/src/loader/mod.rs: /// See [this section of the glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview)
+bevy_image/src/dds.rs: // https://learn.microsoft.com/fr-fr/windows/win32/direct3ddds/dx-graphics-dds-reference
+bevy_image/src/dds.rs: //! [DirectDraw Surface](https://en.wikipedia.org/wiki/DirectDraw_Surface) functionality.
+bevy_image/src/image.rs: // FIXME: https://github.com/rust-lang/rust/issues/129031
+bevy_image/src/image_texture_conversion.rs: // https://github.com/rust-lang/rust/issues/74985
+bevy_image/src/texture_atlas.rs: /// - [`animated sprite sheet example`](https://github.com/bevyengine/bevy/blob/latest/examples/2d/sprite_sheet.rs)
+bevy_image/src/texture_atlas.rs: /// - [`sprite animation event example`](https://github.com/bevyengine/bevy/blob/latest/examples/2d/sprite_animation.rs)
+bevy_image/src/texture_atlas.rs: /// - [`texture atlas example`](https://github.com/bevyengine/bevy/blob/latest/examples/2d/texture_atlas.rs)
+bevy_image/src/texture_atlas.rs: /// [Example usage animating sprite in response to an event.](https://github.com/bevyengine/bevy/blob/latest/examples/2d/sprite_animation.rs)
+bevy_image/src/texture_atlas.rs: /// [Example usage animating sprite.](https://github.com/bevyengine/bevy/blob/latest/examples/2d/sprite_sheet.rs)
+bevy_image/src/texture_atlas.rs: /// [Example usage loading sprite sheet.](https://github.com/bevyengine/bevy/blob/latest/examples/2d/texture_atlas.rs)
+bevy_input/src/button_input.rs: /// See Rust's [std::collections doc on performance](https://doc.rust-lang.org/std/collections/index.html#performance) for more details on the conventions used here.
+bevy_input/src/gamepad.rs: // https://gitlab.com/gilrs-project/gilrs/-/issues/153.
+bevy_input/src/gamepad.rs: // https://stackoverflow.com/a/929104
+bevy_input/src/keyboard.rs: // [1] http://www.w3.org/Consortium/Legal/copyright-software
+bevy_input/src/keyboard.rs: // https://www.w3.org/TR/2017/CR-uievents-code-20170601/
+bevy_input/src/keyboard.rs: // winit: https://github.com/rust-windowing/winit
+bevy_input/src/keyboard.rs: /// [`KeyboardEvent.code`]: https://w3c.github.io/uievents-code/#code-value-tables
+bevy_input/src/lib.rs: //! Input functionality for the [Bevy game engine](https://bevyengine.org/).
+bevy_input/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_input/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_input/src/mouse.rs: /// [`DeviceEvent::MouseMotion`]: https://docs.rs/winit/latest/winit/event/enum.DeviceEvent.html#variant.MouseMotion
+bevy_input/src/touch.rs: // See https://github.com/bevyengine/bevy/issues/12442
+bevy_input_focus/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_input_focus/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_internal/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_internal/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_log/src/lib.rs: // https://no-color.org/
+bevy_log/src/lib.rs: //! The macros provided for logging are reexported from [`tracing`](https://docs.rs/tracing),
+bevy_log/src/lib.rs: //! This crate provides logging functions and configuration for [Bevy](https://bevyengine.org)
+bevy_log/src/lib.rs: /// * Using [`android_log-sys`](https://crates.io/crates/android_log-sys) on Android,
+bevy_log/src/lib.rs: /// * Using [`tracing-subscriber`](https://crates.io/crates/tracing-subscriber) by default,
+bevy_log/src/lib.rs: /// * Using [`tracing-wasm`](https://crates.io/crates/tracing-wasm) in Wasm, logging
+bevy_log/src/lib.rs: /// [_compile time_ filters](https://docs.rs/log/#compile-time-filters)
+bevy_log/src/lib.rs: /// convention is documented at [no-color.org](https://no-color.org/).
+bevy_log/src/lib.rs: /// provided by the [`log`](https://crates.io/crates/log) crate.
+bevy_log/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_log/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_macro_utils/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_macro_utils/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_math/src/bounding/bounded3d/extrusion.rs: // Reference: http://iquilezles.org/articles/diskbbox/
+bevy_math/src/bounding/bounded3d/primitive_impls.rs: // Reference: http://iquilezles.org/articles/diskbbox/
+bevy_math/src/cubic_splines/mod.rs: // <https://xiaoxingchen.github.io/2020/03/02/bspline_in_so3/general_matrix_representation_for_bsplines.pdf>
+bevy_math/src/curve/easing.rs: // See <https://www.wolframalpha.com/input?i=solve+over+the+reals%3A+pow%282%2C+10-A%29+-+pow%282%2C+-A%29%3D+1>
+bevy_math/src/curve/easing.rs: /// [CSS step function specification]: https://developer.mozilla.org/en-US/docs/Web/CSS/easing-function/steps#description
+bevy_math/src/curve/easing.rs: /// [glss]: https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml
+bevy_math/src/isometry.rs: /// [Euclidean group]: https://en.wikipedia.org/wiki/Euclidean_group
+bevy_math/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_math/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_math/src/primitives/dim2.rs: // For more information see https://www.wolframalpha.com/input/?i=gauss-kummer+series
+bevy_math/src/primitives/dim2.rs: // Reference: https://en.wikipedia.org/wiki/Circumcircle#Cartesian_coordinates_2
+bevy_math/src/primitives/dim2.rs: /// Returns the [eccentricity](https://en.wikipedia.org/wiki/Eccentricity_(mathematics)) of the ellipse.
+bevy_math/src/primitives/dim3.rs: // Reference: https://gamedev.stackexchange.com/questions/60630/how-do-i-find-the-circumcenter-of-a-triangle-in-3d
+bevy_math/src/primitives/dim3.rs: /// [congruence]: https://en.wikipedia.org/wiki/Congruence_(geometry)
+bevy_math/src/primitives/serde.rs: //! <https://github.com/serde-rs/serde/issues/1937#issuecomment-812137971>
+bevy_math/src/sampling/shape_sampling.rs: // (See https://en.wikipedia.org/wiki/Lebesgue_measure#Properties — specifically, that
+bevy_math/src/sampling/shape_sampling.rs: // https://mathworld.wolfram.com/DiskPointPicking.html
+bevy_mesh/src/mesh.rs: /// [morph targets]: https://en.wikipedia.org/wiki/Morph_target_animation
+bevy_mesh/src/mesh.rs: /// and the [implementation of the built-in shapes](https://github.com/bevyengine/bevy/tree/main/crates/bevy_mesh/src/primitives).
+bevy_mesh/src/mesh.rs: /// In particular, [generate_custom_mesh](https://github.com/bevyengine/bevy/blob/main/examples/3d/generate_custom_mesh.rs)
+bevy_mesh/src/mesh.rs: /// You can see how it looks like [here](https://github.com/bevyengine/bevy/blob/main/assets/docs/Mesh.png),
+bevy_mesh/src/morph.rs: /// [morph targets]: https://en.wikipedia.org/wiki/Morph_target_animation
+bevy_mesh/src/primitives/dim3/capsule.rs: // code adapted from https://behreajj.medium.com/making-a-capsule-mesh-via-script-in-five-3d-environments-c2214abf02db
+bevy_mesh/src/primitives/dim3/sphere.rs: // Largely inspired from http://www.songho.ca/opengl/gl_sphere.html
+bevy_mesh/src/primitives/dim3/torus.rs: // code adapted from http://apparat-engine.blogspot.com/2013/04/procedural-meshes-torus.html
+bevy_mesh/src/vertex.rs: /// here](https://iquilezles.org/articles/normals/).
+bevy_mikktspace/src/generated.rs: //! <https://archive.blender.org/wiki/index.php/Dev:Shading/Tangent_Space_Normal_Maps>
+bevy_mikktspace/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_mikktspace/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_pbr/src/atmosphere/mod.rs: //! [Shadertoy]: https://www.shadertoy.com/view/slSXRW
+bevy_pbr/src/atmosphere/mod.rs: //! [Unreal Engine Implementation]: https://github.com/sebh/UnrealEngineSkyAtmosphere
+bevy_pbr/src/atmosphere/mod.rs: //! This plugin implements [Hillaire's 2020 paper](https://sebh.github.io/publications/egsr2020.pdf)
+bevy_pbr/src/cluster/assign.rs: // http://newq.net/dl/pub/s2015_practical.pdf
+bevy_pbr/src/cluster/assign.rs: // test -- based on https://bartwronski.com/2017/04/13/cull-that-cone/
+bevy_pbr/src/cluster/mod.rs: // http://advances.realtimerendering.com/s2016/Siggraph2016_idTech6.pdf
+bevy_pbr/src/cluster/mod.rs: // http://www.aortiz.me/2018/12/21/CG.html
+bevy_pbr/src/cluster/mod.rs: // https://efficientshading.com/2015/01/01/real-time-many-light-management-and-shadows-with-clustered-shading/
+bevy_pbr/src/deferred/pbr_deferred_functions.wgsl: // https://en.wikipedia.org/wiki/Rec._709
+bevy_pbr/src/deferred/pbr_deferred_types.wgsl: // https://github.com/gfx-rs/naga/issues/2006
+bevy_pbr/src/deferred/pbr_deferred_types.wgsl: // https://jcgt.org/published/0003/02/01/paper.pdf
+bevy_pbr/src/fog.rs: /// - <https://en.wikipedia.org/wiki/Visibility>
+bevy_pbr/src/fog.rs: /// - <https://www.biral.com/wp-content/uploads/2015/02/Introduction_to_visibility-v2-2.pdf>
+bevy_pbr/src/fog.rs: /// Configures the “classic” computer graphics [distance fog](https://en.wikipedia.org/wiki/Distance_fog) effect,
+bevy_pbr/src/lib.rs: // FIXME: Add an archetype invariant for this https://github.com/bevyengine/bevy/issues/1481.
+bevy_pbr/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_pbr/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_pbr/src/light/ambient_light.rs: /// [cd/m^2]: https://en.wikipedia.org/wiki/Candela_per_square_metre
+bevy_pbr/src/light/directional_light.rs: /// Shadows are produced via [cascaded shadow maps](https://developer.download.nvidia.com/SDK/10.5/opengl/src/cascaded_shadow_maps/doc/cascaded_shadow_maps.pdf).
+bevy_pbr/src/light/directional_light.rs: /// Source: [Wikipedia](https://en.wikipedia.org/wiki/Lux)
+bevy_pbr/src/light/mod.rs: /// [illuminance]: https://en.wikipedia.org/wiki/Illuminance
+bevy_pbr/src/light/mod.rs: /// [International System of Units]: https://en.wikipedia.org/wiki/International_System_of_Units
+bevy_pbr/src/light/mod.rs: /// [luminous flux]: https://en.wikipedia.org/wiki/Luminous_flux
+bevy_pbr/src/light/mod.rs: /// [method by Ignacio Castaño for *The Witness*]: https://web.archive.org/web/20230210095515/http://the-witness.net/news/2013/09/shadow-mapping-summary-part-1/
+bevy_pbr/src/light/mod.rs: /// [method by Jorge Jimenez for *Call of Duty: Advanced Warfare*]: https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/
+bevy_pbr/src/light/mod.rs: /// [Percentage Closer Filtering](https://developer.nvidia.com/gpugems/gpugems/part-ii-lighting-and-shadows/chapter-11-shadow-map-antialiasing).
+bevy_pbr/src/light/mod.rs: /// [visible light]: https://en.wikipedia.org/wiki/Visible_light
+bevy_pbr/src/light/mod.rs: /// For more information, see [wikipedia](https://en.wikipedia.org/wiki/Lumen_(unit))
+bevy_pbr/src/light/mod.rs: /// For more information, see [wikipedia](https://en.wikipedia.org/wiki/Lux)
+bevy_pbr/src/light/point_light.rs: /// Source: [Wikipedia](https://en.wikipedia.org/wiki/Lumen_(unit)#Lighting)
+bevy_pbr/src/light_probe/environment_map.rs: //! [artist-friendly UI]: https://github.com/pcwalton/gltf-ibl-sampler-egui
+bevy_pbr/src/light_probe/environment_map.rs: //! [glTF IBL Sampler]: https://github.com/KhronosGroup/glTF-IBL-Sampler
+bevy_pbr/src/light_probe/environment_map.rs: //! [several pre-filtered environment maps]: https://github.com/KhronosGroup/glTF-Sample-Environments
+bevy_pbr/src/light_probe/environment_map.rs: //! [split-sum approximation]: https://cdn2.unrealengine.com/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf
+bevy_pbr/src/light_probe/environment_map.rs: /// be in units of [cd/m^2](https://en.wikipedia.org/wiki/Candela_per_square_metre).
+bevy_pbr/src/light_probe/environment_map.rs: /// See also <https://google.github.io/filament/Filament.html#lighting/imagebasedlights/iblunit>.
+bevy_pbr/src/light_probe/environment_map.wgsl: // <https://google.github.io/filament/Filament.md.html#lighting/imagebasedlights/clearcoat>
+bevy_pbr/src/light_probe/environment_map.wgsl: // https://seblagarde.wordpress.com/wp-content/uploads/2015/07/course_notes_moving_frostbite_to_pbr_v32.pdf#page=70
+bevy_pbr/src/light_probe/environment_map.wgsl: // Multiscattering approximation: https://www.jcgt.org/published/0008/01/03/paper.pdf
+bevy_pbr/src/light_probe/environment_map.wgsl: // See: https://google.github.io/filament/Filament.html#specularocclusion
+bevy_pbr/src/light_probe/environment_map.wgsl: // Split-sum approximation for image based lighting: https://cdn2.unrealengine.com/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf
+bevy_pbr/src/light_probe/environment_map.wgsl: // Useful reference: https://bruop.github.io/ibl
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [*ambient cubes*]: https://advances.realtimerendering.com/s2006/Mitchell-ShadingInValvesSourceEngine.pdf
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [`bevy-baked-gi`]: https://github.com/pcwalton/bevy-baked-gi
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [baking tool]: https://docs.blender.org/manual/en/latest/render/eevee/render_settings/indirect_lighting.html
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [Blender]: http://blender.org/
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [Frostbite]: https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/gdc2018-precomputedgiobalilluminationinfrostbite.pdf#page=53
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [Mitchell 2006, slide 27]: https://advances.realtimerendering.com/s2006/Mitchell-ShadingInValvesSourceEngine.pdf#page=27
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [RGB9E5 texture format]: https://www.khronos.org/opengl/wiki/Small_Float_Formats#RGB9_E5
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [RGBA16F format]: https://www.khronos.org/opengl/wiki/Small_Float_Formats#Low-bitdepth_floats
+bevy_pbr/src/light_probe/irradiance_volume.rs: //! [spherical harmonics]: https://en.wikipedia.org/wiki/Spherical_harmonic_lighting
+bevy_pbr/src/light_probe/irradiance_volume.rs: /// be in units of [cd/m^2](https://en.wikipedia.org/wiki/Candela_per_square_metre).
+bevy_pbr/src/light_probe/irradiance_volume.rs: /// See also <https://google.github.io/filament/Filament.html#lighting/imagebasedlights/iblunit>.
+bevy_pbr/src/light_probe/irradiance_volume.wgsl: // https://advances.realtimerendering.com/s2006/Mitchell-ShadingInValvesSourceEngine.pdf
+bevy_pbr/src/light_probe/light_probe.wgsl: // TODO: Workaround for ICE in DXC https://github.com/microsoft/DirectXShaderCompiler/issues/6183
+bevy_pbr/src/lightmap/lightmap.wgsl: // https://advances.realtimerendering.com/s2021/jpatry_advances2021/index.html#/111/0/2
+bevy_pbr/src/lightmap/lightmap.wgsl: // https://developer.nvidia.com/gpugems/gpugems2/part-iii-high-quality-rendering/chapter-20-fast-third-order-texture-filtering
+bevy_pbr/src/lightmap/mod.rs: //! [`bevy-baked-gi`]: https://github.com/pcwalton/bevy-baked-gi
+bevy_pbr/src/lightmap/mod.rs: //! [The Lightmapper]: https://github.com/Naxela/The_Lightmapper
+bevy_pbr/src/lightmap/mod.rs: //! be baked in an external tool like [Blender](http://blender.org), for example
+bevy_pbr/src/meshlet/asset.rs: /// * Material shaders must not use builtin functions that automatically calculate derivatives <https://gpuweb.github.io/gpuweb/wgsl/#derivatives>.
+bevy_pbr/src/meshlet/cull_clusters.wgsl: // https://github.com/zeux/meshoptimizer/blob/1e48e96c7e8059321de492865165e9ef071bffba/demo/nanite.cpp#L115
+bevy_pbr/src/meshlet/cull_clusters.wgsl: // https://zeux.io/2023/01/12/approximate-projected-bounds
+bevy_pbr/src/meshlet/cull_clusters.wgsl: // TODO: Faster method from https://vkguide.dev/docs/gpudriven/compute_culling/#frustum-culling-function
+bevy_pbr/src/meshlet/from_mesh.rs: //       "Smallest enclosing balls of balls" http://www.inf.ethz.ch/personal/emo/DoctThesisFiles/fischer05.pdf
+bevy_pbr/src/meshlet/from_mesh.rs: // https://www.w3.org/TR/WGSL/#pack2x16snorm-builtin
+bevy_pbr/src/meshlet/from_mesh.rs: // METIS manual: https://github.com/KarypisLab/METIS/blob/e0f1b88b8efcb24ffa0ec55eabb78fbe61e58ae7/manual/manual.pdf
+bevy_pbr/src/meshlet/mod.rs: /// ![A render of the Stanford dragon as a `MeshletMesh`](https://raw.githubusercontent.com/bevyengine/bevy/main/crates/bevy_pbr/src/meshlet/meshlet_preview.png)
+bevy_pbr/src/meshlet/visibility_buffer_resolve.wgsl: // https://github.com/ConfettiFX/The-Forge/blob/9d43e69141a9cd0ce2ce2d2db5122234d3a2d5b5/Common_3/Renderer/VisibilityBuffer2/Shaders/FSL/vb_shading_utilities.h.fsl#L90-L150
+bevy_pbr/src/meshlet/visibility_buffer_resolve.wgsl: // https://www.jeremyong.com/graphics/2023/12/16/surface-gradient-bump-mapping/#surface-gradient-from-a-tangent-space-normal-vector-without-an-explicit-tangent-basis
+bevy_pbr/src/parallax.rs: /// [parallax mapping]: https://en.wikipedia.org/wiki/Parallax_mapping
+bevy_pbr/src/pbr_material.rs: // <https://google.github.io/filament/Material%20Properties.pdf>
+bevy_pbr/src/pbr_material.rs: // See <https://google.github.io/filament/Filament.html#materialsystem/parameterization/>
+bevy_pbr/src/pbr_material.rs: // TODO: include this in reflection somehow (maybe via remote types like serde https://serde.rs/remote-derive.html)
+bevy_pbr/src/pbr_material.rs: /// [parallax mapping]: https://en.wikipedia.org/wiki/Parallax_mapping
+bevy_pbr/src/pbr_material.rs: /// [this paper]: https://www.diva-portal.org/smash/get/diva2:831762/FULLTEXT01.pdf
+bevy_pbr/src/pbr_material.rs: /// [z-fighting]: https://en.wikipedia.org/wiki/Z-fighting
+bevy_pbr/src/pbr_material.rs: /// <https://google.github.io/filament/Material%20Properties.pdf>.
+bevy_pbr/src/pbr_material.rs: /// https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md
+bevy_pbr/src/pbr_material.rs: /// Implemented as a second, flipped [Lambertian diffuse](https://en.wikipedia.org/wiki/Lambertian_reflectance) lobe,
+bevy_pbr/src/pbr_material.rs: /// The [index of refraction](https://en.wikipedia.org/wiki/Refractive_index) of the material.
+bevy_pbr/src/prepass/mod.rs: // https://github.com/bevyengine/bevy/pull/8877
+bevy_pbr/src/prepass/prepass.wgsl: // See https://github.com/gfx-rs/naga/issues/2416
+bevy_pbr/src/render/fog.wgsl: // https://catlikecoding.com/unity/tutorials/rendering/part-14/
+bevy_pbr/src/render/fog.wgsl: // https://iquilezles.org/articles/fog/ (Atmospheric Fog and Scattering)
+bevy_pbr/src/render/fog.wgsl: // https://learn.microsoft.com/en-us/windows/win32/direct3d9/fog-formulas
+bevy_pbr/src/render/light.rs: // Cubemap faces are [+X, -X, +Y, -Y, +Z, -Z], per https://www.w3.org/TR/webgpu/#texture-view-creation
+bevy_pbr/src/render/light.rs: // for a point light. See https://google.github.io/filament/Filament.html#mjx-eqn-pointLightLuminousPower
+bevy_pbr/src/render/light.rs: // https://catlikecoding.com/unity/tutorials/custom-srp/point-and-spot-shadows/
+bevy_pbr/src/render/light.rs: // See https://github.com/bevyengine/bevy/pull/12052 - remove if support is added.
+bevy_pbr/src/render/light.rs: // See https://registry.khronos.org/vulkan/specs/1.2/html/chap16.html#_cube_map_face_selection
+bevy_pbr/src/render/mesh.rs: // See: https://www.khronos.org/opengl/wiki/Early_Fragment_Test
+bevy_pbr/src/render/mesh.rs: // See: https://www.w3.org/TR/webgpu/#depth-clipping and https://therealmjp.github.io/posts/shadow-maps/#disabling-z-clipping
+bevy_pbr/src/render/mesh.rs: /// See: <https://gpuweb.github.io/gpuweb/#limits>
+bevy_pbr/src/render/mesh.wgsl: // See https://github.com/gfx-rs/naga/issues/2416
+bevy_pbr/src/render/mesh.wgsl: // See https://github.com/gfx-rs/naga/issues/2416 .
+bevy_pbr/src/render/mesh_functions.wgsl: // http://www.mikktspace.com/
+bevy_pbr/src/render/morph.wgsl: // Due to https://gpuweb.github.io/gpuweb/wgsl/#texel-formats
+bevy_pbr/src/render/parallax_mapping.wgsl: // An implementation of parallax mapping, see https://en.wikipedia.org/wiki/Parallax_mapping
+bevy_pbr/src/render/parallax_mapping.wgsl: // Code derived from: https://web.archive.org/web/20150419215321/http://sunandblackcat.com/tipFullView.php?l=eng&topicid=28
+bevy_pbr/src/render/parallax_mapping.wgsl: // See https://stackoverflow.com/questions/56581141/direct3d11-gradient-instruction-used-in-a-loop-with-varying-iteration-forcing
+bevy_pbr/src/render/pbr_ambient.wgsl: // See: https://google.github.io/filament/Filament.html#specularocclusion
+bevy_pbr/src/render/pbr_fragment.wgsl: // <https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md#individual-lights>
+bevy_pbr/src/render/pbr_fragment.wgsl: // <https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_specular#materials-with-reflectance-parameter>
+bevy_pbr/src/render/pbr_fragment.wgsl: // https://bgolus.medium.com/anti-aliased-alpha-test-the-esoteric-alpha-to-coverage-8b177335ae4f
+bevy_pbr/src/render/pbr_functions.wgsl: // [1]: https://en.wikipedia.org/wiki/Ordered_dithering#Threshold_map
+bevy_pbr/src/render/pbr_functions.wgsl: // [mikktspace]: http://www.mikktspace.com/
+bevy_pbr/src/render/pbr_functions.wgsl: // <https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_clearcoat/README.md#emission>
+bevy_pbr/src/render/pbr_functions.wgsl: // http://www.mikktspace.com/
+bevy_pbr/src/render/pbr_functions.wgsl: // https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md#image-based-lighting
+bevy_pbr/src/render/pbr_functions.wgsl: // https://www.jeremyong.com/graphics/2023/12/16/surface-gradient-bump-mapping/#a-note-on-mikktspace-usage
+bevy_pbr/src/render/pbr_functions.wgsl: // See https://google.github.io/filament/Filament.html#materialsystem/parameterization/remapping
+bevy_pbr/src/render/pbr_lighting.wgsl: // <https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md#individual-lights>
+bevy_pbr/src/render/pbr_lighting.wgsl: // <https://google.github.io/filament/Filament.html#listing_clearcoatbrdf>
+bevy_pbr/src/render/pbr_lighting.wgsl: // <https://google.github.io/filament/Filament.html#listing_energycompensationimpl>
+bevy_pbr/src/render/pbr_lighting.wgsl: // <https://google.github.io/filament/Filament.html#materialsystem/clearcoatmodel/integrationinthesurfaceresponse>
+bevy_pbr/src/render/pbr_lighting.wgsl: // <https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile>.
+bevy_pbr/src/render/pbr_lighting.wgsl: // Based on https://google.github.io/filament/Filament.html#citation-walter07
+bevy_pbr/src/render/pbr_lighting.wgsl: // calculate attenuation based on filament formula https://google.github.io/filament/Filament.html#listing_glslpunctuallight
+bevy_pbr/src/render/pbr_lighting.wgsl: // https://google.github.io/filament/Filament.html#materialsystem/clearcoatmodel#toc4.9.1
+bevy_pbr/src/render/pbr_lighting.wgsl: // https://google.github.io/filament/Filament.html#materialsystem/diffusebrdf
+bevy_pbr/src/render/pbr_lighting.wgsl: // https://google.github.io/filament/Filament.html#materialsystem/specularbrdf
+bevy_pbr/src/render/pbr_lighting.wgsl: // https://google.github.io/filament/Filament.html#table_symbols
+bevy_pbr/src/render/pbr_lighting.wgsl: // https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
+bevy_pbr/src/render/pbr_lighting.wgsl: // intersects the light sphere. See https://github.com/bevyengine/bevy/issues/13318
+bevy_pbr/src/render/pbr_lighting.wgsl: // Note the two sqrt's, that may be slow on mobile, see https://google.github.io/filament/Filament.html#listing_approximatedspecularv
+bevy_pbr/src/render/pbr_lighting.wgsl: // see http://blog.selfshadow.com/publications/s2013-shading-course/karis/s2013_pbs_epic_notes_v2.pdf p14-16
+bevy_pbr/src/render/pbr_lighting.wgsl: // See https://google.github.io/filament/Filament.html#citation-burley12
+bevy_pbr/src/render/pbr_lighting.wgsl: // see https://google.github.io/filament/Filament.html#citation-schlick94
+bevy_pbr/src/render/pbr_lighting.wgsl: // see https://google.github.io/filament/Filament.html#lighting/occlusion
+bevy_pbr/src/render/pbr_lighting.wgsl: // see https://google.github.io/filament/Filament.html#listing_speculardfp16
+bevy_pbr/src/render/pbr_lighting.wgsl: // See https://google.github.io/filament/Filament.html#mjx-eqn-pointLightLuminanceEquation
+bevy_pbr/src/render/pbr_lighting.wgsl: // The derivation of this can be seen here: https://google.github.io/filament/Filament.html#mjx-eqn-pointLightLuminousPower
+bevy_pbr/src/render/pbr_transmission.wgsl: // https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare (slides 120-135)
+bevy_pbr/src/render/pbr_types.wgsl: // https://play.rust-lang.org/?version=stable&mode=debug&edition=2021&gist=7792f8dd6fc6a8d4d0b6b1776898a7f4
+bevy_pbr/src/render/pbr_types.wgsl: // You can find the alignment and sizes at <https://www.w3.org/TR/WGSL/#alignment-and-size>.
+bevy_pbr/src/render/rgb9e5.wgsl: // https://www.khronos.org/registry/OpenGL/extensions/EXT/EXT_texture_shared_exponent.txt
+bevy_pbr/src/render/shadow_sampling.wgsl: // <https://medium.com/@varunm100/soft-shadows-for-mobile-ar-9e8da2e6f4ba>
+bevy_pbr/src/render/shadow_sampling.wgsl: // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_standard_multisample_quality_levels?redirectedfrom=MSDN
+bevy_pbr/src/render/shadow_sampling.wgsl: // https://web.archive.org/web/20230210095515/http://the-witness.net/news/2013/09/shadow-mapping-summary-part-1
+bevy_pbr/src/render/shadow_sampling.wgsl: // https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare (slides 120-135)
+bevy_pbr/src/render/shadow_sampling.wgsl: // See: https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/
+bevy_pbr/src/render/utils.wgsl: // https://blog.demofox.org/2022/01/01/interleaved-gradient-noise-a-different-kind-of-low-discrepancy-sequence
+bevy_pbr/src/render/utils.wgsl: // https://jcgt.org/published/0003/02/01/paper.pdf
+bevy_pbr/src/render/utils.wgsl: // https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare (slides 120-135)
+bevy_pbr/src/render/utils.wgsl: // https://www.pcg-random.org
+bevy_pbr/src/render/utils.wgsl: // https://www.reedbeta.com/blog/hash-functions-for-gpu-rendering
+bevy_pbr/src/render/view_transformations.wgsl: /// https://www.w3.org/TR/webgpu/#coordinate-systems
+bevy_pbr/src/ssao/mod.rs: // https://www.shadertoy.com/view/3tB3z3
+bevy_pbr/src/ssao/preprocess_depth.wgsl: // Reference: https://research.nvidia.com/sites/default/files/pubs/2012-06_Scalable-Ambient-Obscurance/McGuire12SAO.pdf, section 2.2
+bevy_pbr/src/ssao/spatial_denoise.wgsl: // https://people.csail.mit.edu/sparis/bf_course/course_notes.pdf
+bevy_pbr/src/ssao/ssao.wgsl: // https://cdrinmatane.github.io/posts/ssaovb-code/
+bevy_pbr/src/ssao/ssao.wgsl: // https://github.com/cdrinmatane/SSRT3
+bevy_pbr/src/ssao/ssao.wgsl: // https://github.com/GameTechDev/XeGTAO/blob/0d177ce06bfa642f64d8af4de1197ad1bcb862d4/Source/Rendering/Shaders/XeGTAO.hlsli
+bevy_pbr/src/ssao/ssao.wgsl: // R2 sequence - http://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences
+bevy_pbr/src/ssao/ssao.wgsl: let sample_mip_level = clamp(log2(length(sample * view.viewport.zw)) - 3.3, 0.0, 5.0); // https://github.com/GameTechDev/XeGTAO#memory-bandwidth-bottleneck
+bevy_pbr/src/ssao/ssao.wgsl: s *= s; // https://github.com/GameTechDev/XeGTAO#sample-distribution
+bevy_pbr/src/ssao/ssao_utils.wgsl: // https://blog.selfshadow.com/publications/s2016-shading-course/activision/s2016_pbs_activision_occlusion.pdf#page=78
+bevy_pbr/src/ssr/mod.rs: // <https://gist.github.com/h3r2tic/9c8356bdaefbe80b1a22ae0aaee192db?permalink_comment_id=4552149#gistcomment-4552149>.
+bevy_pbr/src/ssr/raymarch.wgsl: //     Apache License, Version 2.0, (http://www.apache.org/licenses/LICENSE-2.0)
+bevy_pbr/src/ssr/raymarch.wgsl: //     MIT license (http://opensource.org/licenses/MIT)
+bevy_pbr/src/ssr/raymarch.wgsl: // https://gist.github.com/h3r2tic/9c8356bdaefbe80b1a22ae0aaee192db
+bevy_pbr/src/ssr/ssr.wgsl: // [1]: https://lettier.github.io/3d-game-shaders-for-beginners/screen-space-reflection.html
+bevy_pbr/src/volumetric_fog/mod.rs: //! [Henyey-Greenstein phase function]: https://www.pbr-book.org/4ed/Volume_Scattering/Phase_Functions#TheHenyeyndashGreensteinPhaseFunction
+bevy_pbr/src/volumetric_fog/mod.rs: //! [Scratchapixel]: https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/intro-volume-rendering.html
+bevy_pbr/src/volumetric_fog/mod.rs: //! [this blog post]: https://www.alexandre-pestana.com/volumetric-lights/
+bevy_pbr/src/volumetric_fog/volumetric_fog.wgsl: // [1]: https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/intro-volume-rendering.html
+bevy_pbr/src/volumetric_fog/volumetric_fog.wgsl: // [1]: https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/ray-marching-get-it-right.html
+bevy_pbr/src/volumetric_fog/volumetric_fog.wgsl: // [2]: http://www.alexandre-pestana.com/volumetric-lights/
+bevy_pbr/src/volumetric_fog/volumetric_fog.wgsl: // [2]: https://en.wikipedia.org/wiki/Beer%E2%80%93Lambert_law
+bevy_pbr/src/volumetric_fog/volumetric_fog.wgsl: // [2]: https://www.pbr-book.org/4ed/Volume_Scattering/Phase_Functions#TheHenyeyndashGreensteinPhaseFunction
+bevy_pbr/src/volumetric_fog/volumetric_fog.wgsl: // calculate attenuation based on filament formula https://google.github.io/filament/Filament.html#listing_glslpunctuallight
+bevy_picking/src/lib.rs: //! [examples](https://github.com/bevyengine/bevy/tree/main/examples/picking). You can read the next
+bevy_picking/src/mesh_picking/ray_cast/intersections.rs: // Source: https://www.scratchapixel.com/lessons/3d-basic-rendering/ray-tracing-rendering-a-triangle/moller-trumbore-ray-triangle-intersection
+bevy_platform/src/collections/hash_map.rs: /// [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
+bevy_platform/src/hash.rs: /// <https://github.com/bevyengine/bevy/pull/1268/files#r560918426>
+bevy_platform/src/lib.rs: //! [Bevy]: https://bevyengine.org/
+bevy_platform/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_platform/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_ptr/src/lib.rs: // Replace once https://github.com/rust-lang/rust/issues/96284 is stable.
+bevy_ptr/src/lib.rs: // TODO: use https://doc.rust-lang.org/std/ptr/struct.NonNull.html#method.with_addr once stabilized
+bevy_ptr/src/lib.rs: /// [ptr_add]: https://doc.rust-lang.org/std/primitive.pointer.html#method.add
+bevy_ptr/src/lib.rs: /// [ptr_offset]: https://doc.rust-lang.org/std/primitive.pointer.html#method.offset
+bevy_ptr/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_ptr/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_reflect/src/array.rs: /// [array-like]: https://doc.rust-lang.org/book/ch03-02-data-types.html#the-array-type
+bevy_reflect/src/array.rs: /// [limitation]: https://github.com/serde-rs/serde/issues/1937
+bevy_reflect/src/array.rs: /// [type-erasing]: https://doc.rust-lang.org/book/ch17-02-trait-objects.html
+bevy_reflect/src/enums/enum_trait.rs: /// [enum-like]: https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html
+bevy_reflect/src/func/info.rs: /// [unconstrained type parameters]: https://doc.rust-lang.org/error_codes/E0207.html
+bevy_reflect/src/func/into_function.rs: /// [unconstrained type parameters]: https://doc.rust-lang.org/error_codes/E0207.html
+bevy_reflect/src/func/into_function_mut.rs: /// [unconstrained type parameters]: https://doc.rust-lang.org/error_codes/E0207.html
+bevy_reflect/src/func/macros.rs: /// [here]: https://veykril.github.io/tlborm/decl-macros/building-blocks/counting.html#bit-twiddling
+bevy_reflect/src/func/mod.rs: //! [coherence issues]: https://doc.rust-lang.org/rustc/lints/listing/warn-by-default.html#coherence-leak-check
+bevy_reflect/src/func/mod.rs: //! [function overloading]: https://en.wikipedia.org/wiki/Function_overloading
+bevy_reflect/src/func/mod.rs: //! [lack of variadic generics]: https://poignardazur.github.io/2024/05/25/report-on-rustnl-variadics/
+bevy_reflect/src/func/mod.rs: //! [monomorphized]: https://en.wikipedia.org/wiki/Monomorphization
+bevy_reflect/src/func/mod.rs: //! [variadic functions]: https://en.wikipedia.org/wiki/Variadic_function
+bevy_reflect/src/func/reflect_fn.rs: /// [unconstrained type parameters]: https://doc.rust-lang.org/error_codes/E0207.html
+bevy_reflect/src/func/reflect_fn_mut.rs: /// [unconstrained type parameters]: https://doc.rust-lang.org/error_codes/E0207.html
+bevy_reflect/src/impls/std.rs: // https://github.com/rust-lang/rust/issues/81074. So we have to fake one by popping
+bevy_reflect/src/impls/std.rs: // https://github.com/serde-rs/serde/blob/3ffb86fc70efd3d329519e2dddfa306cc04f167c/serde/src/de/impls.rs#L1732
+bevy_reflect/src/lib.rs: //! [`bevy_math`]: https://docs.rs/bevy_math/latest/bevy_math/
+bevy_reflect/src/lib.rs: //! [`glam`]: https://docs.rs/glam/latest/glam/
+bevy_reflect/src/lib.rs: //! [`smallvec`]: https://docs.rs/smallvec/latest/smallvec/
+bevy_reflect/src/lib.rs: //! [`'static` lifetime]: https://doc.rust-lang.org/rust-by-example/scope/lifetime/static_lifetime.html#trait-bound
+bevy_reflect/src/lib.rs: //! [Bevy]: https://bevyengine.org/
+bevy_reflect/src/lib.rs: //! [introspection]: https://en.wikipedia.org/wiki/Type_introspection
+bevy_reflect/src/lib.rs: //! [object-safe]: https://doc.rust-lang.org/reference/items/traits.html#object-safety
+bevy_reflect/src/lib.rs: //! [orphan rule]: https://doc.rust-lang.org/book/ch10-02-traits.html#implementing-a-trait-on-a-type:~:text=But%20we%20can%E2%80%99t,implementation%20to%20use.
+bevy_reflect/src/lib.rs: //! [Reflection]: https://en.wikipedia.org/wiki/Reflective_programming
+bevy_reflect/src/lib.rs: //! [runtime cost]: https://doc.rust-lang.org/book/ch17-02-trait-objects.html#trait-objects-perform-dynamic-dispatch
+bevy_reflect/src/lib.rs: //! [the language feature for dyn upcasting coercion]: https://github.com/rust-lang/rust/issues/65991
+bevy_reflect/src/lib.rs: //! See the [dynamic types example](https://github.com/bevyengine/bevy/blob/latest/examples/reflection/dynamic_types.rs)
+bevy_reflect/src/lib.rs: /// - <https://github.com/bodil/smartstring/issues/7>
+bevy_reflect/src/lib.rs: /// - <https://github.com/pola-rs/polars/issues/14666>
+bevy_reflect/src/lib.rs: /// - <https://github.com/rust-lang/rust/issues/77143>
+bevy_reflect/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_reflect/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_reflect/src/list.rs: /// [list-like]: https://doc.rust-lang.org/book/ch08-01-vectors.html
+bevy_reflect/src/list.rs: /// [type-erasing]: https://doc.rust-lang.org/book/ch17-02-trait-objects.html
+bevy_reflect/src/map.rs: /// [map-like]: https://doc.rust-lang.org/book/ch08-03-hash-maps.html
+bevy_reflect/src/reflect.rs: // See this playground (https://play.rust-lang.org/?version=stable&mode=debug&edition=2021&gist=589064053f27bc100d90da89c6a860aa).
+bevy_reflect/src/remote.rs: /// [very unsafe]: https://doc.rust-lang.org/1.71.0/nomicon/transmutes.html
+bevy_reflect/src/serde/de/mod.rs: // Regression test for https://github.com/bevyengine/bevy/issues/12462
+bevy_reflect/src/set.rs: /// [set-like]: https://doc.rust-lang.org/stable/std/collections/struct.HashSet.html
+bevy_reflect/src/struct_trait.rs: /// [struct-like]: https://doc.rust-lang.org/book/ch05-01-defining-structs.html
+bevy_reflect/src/struct_trait.rs: /// [unit structs]: https://doc.rust-lang.org/book/ch05-01-defining-structs.html#unit-like-structs-without-any-fields
+bevy_reflect/src/tuple.rs: /// [tuple-like]: https://doc.rust-lang.org/book/ch03-02-data-types.html#the-tuple-type
+bevy_reflect/src/tuple_struct.rs: /// [tuple struct-like]: https://doc.rust-lang.org/book/ch05-01-defining-structs.html#using-tuple-structs-without-named-fields-to-create-different-types
+bevy_reflect_derive/src/lib.rs: /// [object-safe]: https://doc.rust-lang.org/reference/items/traits.html#object-safety
+bevy_render/src/alpha.rs: /// [alpha to coverage]: https://en.wikipedia.org/wiki/Alpha_to_coverage
+bevy_render/src/alpha.rs: /// [premultiplied](https://en.wikipedia.org/wiki/Alpha_compositing#Straight_versus_premultiplied).
+bevy_render/src/batching/gpu_preprocessing.rs: /// [a `wgpu` limitation]: https://github.com/gfx-rs/wgpu/issues/2471
+bevy_render/src/camera/camera.rs: // https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/d7531ae47d8b36a5d4025663e731a47a38be882f/docs/techniques/media/super-resolution-temporal/jitter-space.svg
+bevy_render/src/camera/camera.rs: /// [`Camera2d`]: https://docs.rs/bevy/latest/bevy/core_pipeline/core_2d/struct.Camera2d.html
+bevy_render/src/camera/camera.rs: /// [`Camera3d`]: https://docs.rs/bevy/latest/bevy/core_pipeline/core_3d/struct.Camera3d.html
+bevy_render/src/camera/camera.rs: /// [image sensor format]: https://en.wikipedia.org/wiki/Image_sensor_format
+bevy_render/src/camera/camera.rs: /// [Super 35]: https://en.wikipedia.org/wiki/Super_35
+bevy_render/src/camera/camera.rs: /// <https://en.wikipedia.org/wiki/Exposure_(photography)>
+bevy_render/src/camera/camera.rs: /// <https://en.wikipedia.org/wiki/Exposure_value#Tabulated_exposure_values>
+bevy_render/src/camera/camera.rs: /// <https://en.wikipedia.org/wiki/Film_speed>
+bevy_render/src/camera/camera.rs: /// <https://en.wikipedia.org/wiki/F-number>
+bevy_render/src/camera/camera.rs: /// <https://en.wikipedia.org/wiki/Shutter_speed>
+bevy_render/src/camera/camera.rs: /// <https://google.github.io/filament/Filament.md.html#imagingpipeline/physicallybasedcamera/exposure>
+bevy_render/src/camera/camera.rs: /// Calculate the [EV100](https://en.wikipedia.org/wiki/Exposure_value).
+bevy_render/src/camera/camera.rs: /// See <https://github.com/bevyengine/bevy/issues/11577> for details.
+bevy_render/src/color_operations.wgsl: // <https://en.wikipedia.org/wiki/HSL_and_HSV#From_RGB>
+bevy_render/src/color_operations.wgsl: // <https://en.wikipedia.org/wiki/HSL_and_HSV#HSV_to_RGB_alternative>
+bevy_render/src/diagnostic/mod.rs: /// add [`LogDiagnosticsPlugin`](bevy_diagnostic::LogDiagnosticsPlugin), or use [Tracy](https://github.com/bevyengine/bevy/blob/main/docs/profiling.md#tracy-renderqueue).
+bevy_render/src/diagnostic/tracy_gpu.rs: // Code copied from https://github.com/Wumpf/wgpu-profiler/blob/f9de342a62cb75f50904a98d11dd2bbeb40ceab8/src/tracy.rs
+bevy_render/src/diagnostic/tracy_gpu.rs: // Workaround for https://github.com/gfx-rs/wgpu/issues/6406
+bevy_render/src/experimental/occlusion_culling/mod.rs: /// https://medium.com/@mil_kru/two-pass-occlusion-culling-4100edcad501
+bevy_render/src/extract_component.rs: // TODO: https://github.com/rust-lang/rust/issues/29661
+bevy_render/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_render/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_render/src/maths.wgsl: // [1]: https://math.stackexchange.com/a/1849294
+bevy_render/src/maths.wgsl: // https://en.wikipedia.org/wiki/Affine_transformation#Groups
+bevy_render/src/maths.wgsl: // https://en.wikipedia.org/wiki/Vector_projection#Vector_projection_2
+bevy_render/src/mesh/components.rs: /// [`ColorMaterial`]: <https://docs.rs/bevy/latest/bevy/sprite/struct.ColorMaterial.html>
+bevy_render/src/mesh/components.rs: /// [`MeshMaterial2d`]: <https://docs.rs/bevy/latest/bevy/sprite/struct.MeshMaterial2d.html>
+bevy_render/src/mesh/components.rs: /// [`MeshMaterial3d`]: <https://docs.rs/bevy/latest/bevy/pbr/struct.MeshMaterial3d.html>
+bevy_render/src/mesh/components.rs: /// [`StandardMaterial`]: <https://docs.rs/bevy/latest/bevy/pbr/struct.StandardMaterial.html>
+bevy_render/src/primitives/mod.rs: /// Referenced from: [AABB Plane intersection](https://gdbooks.gitbooks.io/3dcollisions/content/Chapter2/static_aabb_plane.html)
+bevy_render/src/primitives/mod.rs: /// Referenced from: [Frustum Culling](https://learnopengl.com/Guest-Articles/2021/Scene/Frustum-Culling)
+bevy_render/src/render_resource/pipeline_cache.rs: // https://github.com/gfx-rs/wgpu/blob/trunk/wgpu-core/src/device/mod.rs#L449
+bevy_render/src/render_resource/storage_buffer.rs: /// [std430 alignment/padding requirements]: https://www.w3.org/TR/WGSL/#address-spaces-storage
+bevy_render/src/render_resource/uniform_buffer.rs: // See https://github.com/gfx-rs/wgpu/issues/7057 - remove if it's not needed anymore.
+bevy_render/src/render_resource/uniform_buffer.rs: /// [std140 alignment/padding requirements]: https://www.w3.org/TR/WGSL/#address-spaces-uniform
+bevy_render/src/renderer/mod.rs: "Unable to find a GPU! Make sure you have installed required drivers! For extra information, see: https://github.com/bevyengine/bevy/blob/latest/docs/linux_dependencies.md"
+bevy_render/src/renderer/mod.rs: // <https://github.com/gfx-rs/wgpu/issues/5488>
+bevy_render/src/renderer/mod.rs: // https://docs.rs/winit/0.29.9/wasm32-unknown-unknown/winit/window/struct.Window.html#method.pre_present_notify
+bevy_render/src/renderer/mod.rs: This is likely to be very slow. See https://bevyengine.org/learn/errors/b0006/"
+bevy_render/src/renderer/render_device.rs: // Test for https://github.com/bevyengine/bevy/issues/16992
+bevy_render/src/settings.rs: /// use [`ANGLE`](https://github.com/gfx-rs/wgpu#angle). This is because wgpu requires EGL to
+bevy_render/src/view/mod.rs: // <https://en.wikipedia.org/wiki/Standard_illuminant#D65_values>
+bevy_render/src/view/mod.rs: // from <https://en.wikipedia.org/wiki/LMS_color_space#Later_CIECAMs>:
+bevy_render/src/view/mod.rs: /// [ASC CDL]: https://en.wikipedia.org/wiki/ASC_CDL#Combined_Function
+bevy_render/src/view/mod.rs: /// [CAM16 standard matrix]: https://en.wikipedia.org/wiki/LMS_color_space
+bevy_render/src/view/mod.rs: /// [CIE 1931 XYZ]: https://en.wikipedia.org/wiki/CIE_1931_color_space
+bevy_render/src/view/mod.rs: /// [CIE 1931]: https://en.wikipedia.org/wiki/CIE_1931_color_space
+bevy_render/src/view/mod.rs: /// [CIE 1931]: https://en.wikipedia.org/wiki/CIE_1931_color_space#CIE_xy_chromaticity_diagram_and_the_CIE_xyY_color_space
+bevy_render/src/view/mod.rs: /// [D65 white point]: https://en.wikipedia.org/wiki/Standard_illuminant#D65_values
+bevy_render/src/view/mod.rs: /// [hue]: https://en.wikipedia.org/wiki/HSL_and_HSV#Formal_derivation
+bevy_render/src/view/mod.rs: /// [LMS color space]: https://en.wikipedia.org/wiki/LMS_color_space
+bevy_render/src/view/mod.rs: /// Component for configuring the number of samples for [Multi-Sample Anti-Aliasing](https://en.wikipedia.org/wiki/Multisample_anti-aliasing)
+bevy_render/src/view/visibility/mod.rs: // BLOCKED: https://github.com/rust-lang/rust/issues/31436
+bevy_render/src/view/window/mod.rs: // and https://github.com/gfx-rs/wgpu/issues/1218
+bevy_render/src/view/window/mod.rs: // see https://github.com/bevyengine/bevy/pull/5957
+bevy_render/src/view/window/mod.rs: ///   another alternative is to try to use [`ANGLE`](https://github.com/gfx-rs/wgpu#angle) and
+bevy_render_macros/src/as_bind_group.rs: // https://github.com/bevyengine/bevy/issues/16988.
+bevy_scene/src/dynamic_scene.rs: // Fails before the fix in https://github.com/bevyengine/bevy/pull/15405
+bevy_scene/src/dynamic_scene.rs: // Regression test for https://github.com/bevyengine/bevy/issues/14300
+bevy_scene/src/dynamic_scene.rs: /// [Rusty Object Notation (RON)]: https://crates.io/crates/ron
+bevy_scene/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_scene/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_sprite/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_sprite/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_sprite/src/texture_slice/slicer.rs: // TODO: Support `URect` and `UVec2` instead (See `https://github.com/bevyengine/bevy/pull/11698`)
+bevy_sprite/src/texture_slice/slicer.rs: /// See [9-sliced](https://en.wikipedia.org/wiki/9-slice_scaling) textures.
+bevy_state/src/lib.rs: //!   but are removed from the [`World`](bevy_ecs::prelude::World) if the source states aren't in the right state. See the [sub_states example](https://github.com/bevyengine/bevy/blob/latest/examples/state/sub_states.rs)
+bevy_state/src/lib.rs: //!   from a source state that defines multiple distinct menus. See the [computed state example](https://github.com/bevyengine/bevy/blob/latest/examples/state/computed_states.rs)
+bevy_state/src/lib.rs: //!   their own for many simple patterns. See the [states example](https://github.com/bevyengine/bevy/blob/latest/examples/state/states.rs)
+bevy_state/src/state/transitions.rs: /// [`PreStartup`]: https://docs.rs/bevy/latest/bevy/prelude/struct.PreStartup.html
+bevy_state/src/state/transitions.rs: /// [`PreUpdate`]: https://docs.rs/bevy/latest/bevy/prelude/struct.PreUpdate.html
+bevy_tasks/src/edge_executor.rs: // TODO: Create a more tailored replacement, possibly integrating [Fotre](https://github.com/NthTensor/Forte)
+bevy_tasks/src/edge_executor.rs: //! [`async_executor`]: https://github.com/smol-rs/async-executor
+bevy_tasks/src/edge_executor.rs: //! [`edge_executor`]: https://github.com/ivmarkov/edge-executor
+bevy_tasks/src/executor.rs: //! [`async-executor`]: https://crates.io/crates/async-executor
+bevy_tasks/src/executor.rs: //! [`edge-executor`]: https://crates.io/crates/edge-executor
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::all()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.all)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::any()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.any)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::by_ref()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.by_ref)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::chain()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.chain)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::cloned()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.cloned)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::collect()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.collect)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::copied()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.copied)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::count()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.count)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::cycle()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.cycle)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::filter()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.filter)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::filter_map()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.filter_map)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::flat_map()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.flat_map)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::flatten()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.flatten)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::fold()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.fold)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::for_each()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.for_each)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::fuse()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.fuse)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::inspect()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.inspect)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::last()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.last)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::map()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.map)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::max()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.max)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::max_by()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.max_by)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::max_by_key()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.max_by_key)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::min()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.min)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::min_by()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.min_by)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::min_by_key()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.min_by_key)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::nth()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.nth)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::partition()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.partition)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::position()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.position)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::product()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.product)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::size_hint()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.size_hint)
+bevy_tasks/src/iter/mod.rs: /// See [`Iterator::sum()`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.sum)
+bevy_tasks/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_tasks/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_text/src/font_atlas_set.rs: // See: https://github.com/pop-os/cosmic-text/issues/279
+bevy_text/src/pipeline.rs: // See https://github.com/bevyengine/bevy/pull/15037
+bevy_text/src/pipeline.rs: // See https://github.com/pop-os/cosmic-text/issues/343
+bevy_text/src/pipeline.rs: /// See [this dark magic](https://users.rust-lang.org/t/how-to-cache-a-vectors-capacity/94478/10).
+bevy_text/src/text.rs: /// Uses the [Unicode Line Breaking Algorithm](https://www.unicode.org/reports/tr14/).
+bevy_text/src/text2d.rs: // TODO: Support window-independent scaling: https://github.com/bevyengine/bevy/issues/5621
+bevy_text/src/text2d.rs: /// [Example usage.](https://github.com/bevyengine/bevy/blob/latest/examples/2d/text2d.rs)
+bevy_time/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_time/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_transform/src/commands.rs: // FIXME: Replace this closure with a `try` block. See: https://github.com/rust-lang/rust/issues/31436.
+bevy_transform/src/components/global_transform.rs: /// [transform_example]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/transform.rs
+bevy_transform/src/components/global_transform.rs: //Formula based on glam's implementation https://github.com/bitshifter/glam-rs/blob/2e4443e70c709710dfb25958d866d29b11ed3e2b/src/f32/affine3a.rs#L290
+bevy_transform/src/components/transform.rs: /// [`3d_rotation`]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/3d_rotation.rs
+bevy_transform/src/components/transform.rs: /// [`scale`]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/scale.rs
+bevy_transform/src/components/transform.rs: /// [`translations`]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/translation.rs
+bevy_transform/src/components/transform.rs: /// [transform_example]: https://github.com/bevyengine/bevy/blob/latest/examples/transforms/transform.rs
+bevy_transform/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_transform/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_ui/src/layout/mod.rs: /// bugfix test, see [#16288](https://github.com/bevyengine/bevy/pull/16288)
+bevy_ui/src/lib.rs: // FIXME: Add an archetype invariant for this https://github.com/bevyengine/bevy/issues/1481.
+bevy_ui/src/lib.rs: // See https://github.com/bevyengine/bevy/pull/11391 for more details.
+bevy_ui/src/lib.rs: //! This UI is laid out with the Flexbox and CSS Grid layout models (see <https://cssreference.io/flexbox/>)
+bevy_ui/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_ui/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_ui/src/picking_backend.rs: reason = "Known false positive with clippy: <https://github.com/rust-lang/rust-clippy/issues/13160>"
+bevy_ui/src/render/box_shadow.wgsl: // Approximates the Gauss error function: https://en.wikipedia.org/wiki/Error_function
+bevy_ui/src/ui_node.rs: /// - [A Complete Guide To CSS Grid](https://css-tricks.com/snippets/css/complete-guide-grid/) by CSS Tricks. This is detailed guide with illustrations and comprehensive written explanation of the different CSS Grid properties and how they work.
+bevy_ui/src/ui_node.rs: /// - [A Complete Guide To Flexbox](https://css-tricks.com/snippets/css/a-guide-to-flexbox/) by CSS Tricks. This is detailed guide with illustrations and comprehensive written explanation of the different Flexbox properties and how they work.
+bevy_ui/src/ui_node.rs: /// - [CSS Grid Garden](https://cssgridgarden.com/). An interactive tutorial/game that teaches the essential parts of CSS Grid in a fun engaging way.
+bevy_ui/src/ui_node.rs: /// - [Flexbox Froggy](https://flexboxfroggy.com/). An interactive tutorial/game that teaches the essential parts of Flexbox in a fun engaging way.
+bevy_ui/src/ui_node.rs: /// - [MDN: Basic Concepts of Flexbox](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_Flexible_Box_Layout/Basic_Concepts_of_Flexbox)
+bevy_ui/src/ui_node.rs: /// - [MDN: Basic Concepts of Grid Layout](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_Grid_Layout/Basic_Concepts_of_Grid_Layout)
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/align-content>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/align-items>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/align-self>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/aspect-ratio>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/border-radius>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/border-width>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/bottom>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/column-gap>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_Grid_Layout/Line-based_Placement_with_CSS_Grid>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/display>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/fit-content_function>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/flex-basis>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/flex-direction>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/flex-grow>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/flex-shrink>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/flex-wrap>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-auto-columns>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-auto-flow>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-auto-rows>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-column>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-row>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-template-columns>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/grid-template-rows>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/height>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/justify-content>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/justify-items>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/justify-self>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/left>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/margin>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/max-height>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/max-width>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/min-height>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/minmax>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/min-width>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/overflow>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/overflow-clip-margin>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/padding>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/position>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/repeat#auto-fill>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/repeat#auto-fit>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/repeat>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/right>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/row-gap>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/top>
+bevy_ui/src/ui_node.rs: /// <https://developer.mozilla.org/en-US/docs/Web/CSS/width>
+bevy_ui/src/ui_node.rs: /// See: <https://developer.mozilla.org/en-US/docs/Web/CSS/box-sizing>
+bevy_ui/src/ui_node.rs: /// Spec: <https://www.w3.org/TR/css3-grid-layout/#fr-unit>
+bevy_utils/src/default.rs: /// This is especially helpful when combined with ["struct update syntax"](https://doc.rust-lang.org/book/ch05-01-defining-structs.html#creating-instances-from-other-instances-with-struct-update-syntax).
+bevy_utils/src/lib.rs: //! [Bevy]: https://bevyengine.org/
+bevy_utils/src/lib.rs: /// Note that this only works for panics that [unwind](https://doc.rust-lang.org/nomicon/unwinding.html)
+bevy_utils/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_utils/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_utils/src/synccell.rs: //! [`std::sync::Exclusive`]: https://doc.rust-lang.org/nightly/std/sync/struct.Exclusive.html
+bevy_utils/src/synccell.rs: /// See [`Exclusive`](https://github.com/rust-lang/rust/issues/98407) for stdlib's upcoming implementation,
+bevy_utils/src/syncunsafecell.rs: //! [`std::cell::SyncUnsafeCell`]: https://doc.rust-lang.org/nightly/std/cell/struct.SyncUnsafeCell.html
+bevy_utils/src/syncunsafecell.rs: /// See [tracking issue](https://github.com/rust-lang/rust/issues/95439) for upcoming native impl,
+bevy_window/src/event.rs: /// [`WindowEvent::CursorMoved`]: https://docs.rs/winit/latest/winit/event/enum.WindowEvent.html#variant.CursorMoved
+bevy_window/src/event.rs: /// [`WindowEvent::Occluded`]: https://docs.rs/winit/latest/winit/event/enum.WindowEvent.html#variant.Occluded
+bevy_window/src/lib.rs: //! is part of the [`DefaultPlugins`](https://docs.rs/bevy/latest/bevy/struct.DefaultPlugins.html).
+bevy_window/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_window/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_window/src/raw_handle.rs: // https://github.com/rust-windowing/raw-window-handle/issues/59
+bevy_window/src/system_cursor.rs: // [1] http://www.w3.org/Consortium/Legal/copyright-software
+bevy_window/src/system_cursor.rs: // The original document is https://www.w3.org/TR/css-ui-3/#cursor.
+bevy_window/src/system_cursor.rs: // winit: https://github.com/rust-windowing/cursor-icon
+bevy_window/src/system_cursor.rs: /// [`window_settings`]: https://github.com/bevyengine/bevy/blob/latest/examples/window/window_settings.rs
+bevy_window/src/system_cursor.rs: /// `winit`, in turn, is based upon the [CSS3 UI spec](https://www.w3.org/TR/css-ui-3/#cursor).
+bevy_window/src/system_cursor.rs: /// Examples of all of these cursors can be found [here](https://www.w3schools.com/cssref/playit.php?filename=playcss_cursor&preval=crosshair).
+bevy_window/src/system_cursor.rs: /// This `enum` is simply a copy of a similar `enum` found in [`winit`](https://docs.rs/winit/latest/winit/window/enum.CursorIcon.html).
+bevy_window/src/window.rs: /// [`WindowAttributesExtIOS::with_prefers_home_indicator_hidden`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/ios/trait.WindowAttributesExtIOS.html#tymethod.with_prefers_home_indicator_hidden
+bevy_window/src/window.rs: /// [`WindowAttributesExtIOS::with_prefers_status_bar_hidden`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/ios/trait.WindowAttributesExtIOS.html#tymethod.with_prefers_status_bar_hidden
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_fullsize_content_view`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_fullsize_content_view
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_has_shadow`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_has_shadow
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_movable_by_window_background`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_movable_by_window_background
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_title_hidden`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_title_hidden
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_titlebar_buttons_hidden`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_titlebar_buttons_hidden
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_titlebar_hidden`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_titlebar_hidden
+bevy_window/src/window.rs: /// [`WindowAttributesExtMacOS::with_titlebar_transparent`]: https://docs.rs/winit/latest/x86_64-apple-darwin/winit/platform/macos/trait.WindowAttributesExtMacOS.html#tymethod.with_titlebar_transparent
+bevy_window/src/window.rs: /// For details about **`Windows`**'s window class names, see [About Window Classes](https://learn.microsoft.com/en-us/windows/win32/winmsg/about-window-classes).
+bevy_window/src/window.rs: /// For details about `WM_CLASS`, see the [X11 Manual Pages](https://www.x.org/releases/current/doc/man/man3/XAllocClassHint.3.xhtml).
+bevy_window/src/window.rs: /// For details about application ID conventions, see the [Desktop Entry Spec](https://specifications.freedesktop.org/desktop-entry-spec/desktop-entry-spec-latest.html#desktop-file-id).
+bevy_window/src/window.rs: /// https://docs.rs/wgpu/latest/wgpu/type.SurfaceConfiguration.html#structfield.desired_maximum_frame_latency
+bevy_window/src/window.rs: /// macOS transparent works with winit out of the box, so this issue might be related to: <https://github.com/gfx-rs/wgpu/issues/687>.
+bevy_window/src/window.rs: /// Sets whether this window recognizes [`DoubleTapGesture`](https://docs.rs/bevy/latest/bevy/input/gestures/struct.DoubleTapGesture.html)
+bevy_window/src/window.rs: /// Sets whether this window recognizes [`PanGesture`](https://docs.rs/bevy/latest/bevy/input/gestures/struct.PanGesture.html),
+bevy_window/src/window.rs: /// Sets whether this window recognizes [`PinchGesture`](https://docs.rs/bevy/latest/bevy/input/gestures/struct.PinchGesture.html)
+bevy_window/src/window.rs: /// Sets whether this window recognizes [`RotationGesture`](https://docs.rs/bevy/latest/bevy/input/gestures/struct.RotationGesture.html)
+bevy_window/src/window.rs: /// Uses the [CSS selector format](https://developer.mozilla.org/en-US/docs/Web/API/Document/querySelector).
+bevy_winit/src/lib.rs: //! [`DefaultPlugins`](https://docs.rs/bevy/latest/bevy/struct.DefaultPlugins.html).
+bevy_winit/src/lib.rs: html_favicon_url = "https://bevyengine.org/assets/icon.png"
+bevy_winit/src/lib.rs: html_logo_url = "https://bevyengine.org/assets/icon.png",
+bevy_winit/src/state.rs: //       while preserving the iOS fix in https://github.com/bevyengine/bevy/pull/11245
+bevy_winit/src/state.rs: // https://docs.rs/winit/latest/winit/platform/web/trait.EventLoopExtWebSys.html#tymethod.spawn_app
+bevy_winit/src/state.rs: // https://github.com/bevyengine/bevy/issues/17488
+bevy_winit/src/state.rs: // invisible window creation. https://github.com/bevyengine/bevy/issues/18027
+bevy_winit/src/state.rs: // per winit's docs on [Window::is_visible](https://docs.rs/winit/latest/winit/window/struct.Window.html#method.is_visible),
+bevy_winit/src/state.rs: // This is a temporary solution, full solution is mentioned here: https://github.com/bevyengine/bevy/issues/1343#issuecomment-770091684
+bevy_winit/src/state.rs: // TODO: This is a workaround for https://github.com/bevyengine/bevy/issues/17488
+bevy_winit/src/winit_monitors.rs: /// [13669]: https://github.com/bevyengine/bevy/pull/13669

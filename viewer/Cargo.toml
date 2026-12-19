@@ -6,12 +6,33 @@ description = "Brute Force viewers and playable demo from the original game arch
 # `cargo run` opens the character viewer; src/bin/play_*.rs are modules of bf_play, not programs
 default-run = "bf_viewer"
 autobins = false
+# Never published to crates.io. It also tells cargo-about that this crate is Reloaded's own, not a third
+# party's (tools/package/about.toml `private`, #817): its licence is the repository's LICENSE.
+publish = false
 
 [dependencies]
 # Pinned: Bevy changes its API every release; upgrade deliberately.
+# Bevy's default features are listed by hand, so that one of them can be left out: `tonemapping_luts`,
+# which builds three lookup tables into the exe (Tony McMapface, AgX and Blender's Filmic), two of them
+# with no licence we could find (#817, viewer/docs/release.md "The third-party notices"). Nothing of
+# Reloaded uses them: every camera draws with Tonemapping::None (level_scene::console_look; a Camera2d
+# has None of its own) or, in bf_viewer and glb_viewer, with Somewhat Boring Display Transform, which
+# needs no table (their CAMERA_TONEMAPPING; Bevy logs an error for a camera that asks for a table). The
+# list is Bevy 0.16.1's `default` less that one; `ktx2` and `zstd` are what `tonemapping_luts` turned on
+# besides the tables (`smaa_luts` turns them on in bevy_image as well), kept so the build is otherwise
+# the same. Check the list against Bevy's `default` at an upgrade.
 # pbr_specular_textures: skin alpha is a specular mask (KHR_materials_specular style)
 # jpeg: the menu background frames (../decompiled/movies/menuBack, from menuBack.bik)
-bevy = { version = "0.16.1", features = ["pbr_specular_textures", "wav", "jpeg"] }
+bevy = { version = "0.16.1", default-features = false, features = [
+    "std", "async_executor", "android-game-activity", "android_shared_stdcxx", "animation", "bevy_asset",
+    "bevy_audio", "bevy_color", "bevy_core_pipeline", "bevy_gilrs", "bevy_gizmos", "bevy_gltf",
+    "bevy_input_focus", "bevy_log", "bevy_mesh_picking_backend", "bevy_pbr", "bevy_picking", "bevy_render",
+    "bevy_scene", "bevy_sprite", "bevy_sprite_picking_backend", "bevy_state", "bevy_text", "bevy_ui",
+    "bevy_ui_picking_backend", "bevy_window", "bevy_winit", "custom_cursor", "default_font", "hdr",
+    "multi_threaded", "png", "smaa_luts", "sysinfo_plugin", "vorbis", "webgl2", "x11",
+    "ktx2", "zstd",
+    "pbr_specular_textures", "wav", "jpeg",
+] }
 flate2 = "1"
 tar = "0.4"
 
