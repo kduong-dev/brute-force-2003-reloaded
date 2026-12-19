@@ -38,9 +38,12 @@ Appendix A lists every campaign zone).
   e34's and e40's are what xemu read in the game's store (e40's ammo after its opening: 11mm 39,
   Sonic 199). A map without squad placements keeps Reloaded's own stock: the test map a full
   stack of every grenade type, the deathmatch maps no grenade (#842: the game's twenty deathmatch
-  types in objecttypes-dm.xml carry no Frag and the squad deathmatch types no grenade, #144, and
-  todo/206-phase take01's item boxes read "Medkit" throughout; until #842 Reloaded gave them 3
-  Frags of its own, so a deathmatch's grenades now come from the map's packs) and the
+  types in objecttypes-dm.xml carry no Frag, and todo/206-phase take01's item boxes read "Medkit"
+  throughout; 19 of the 20 squad deathmatch types carry no grenade either, #144, but the Shrike
+  Raiders' Hunter Lord, h_0959b0fc in objecttypes-sdm_shrike.xml line 46, carries 3 Sonic,
+  h_ec0bf28f, which todo/358-sdm-portraits take15 shows as "Sonic 3" at the start: Reloaded
+  doesn't give it yet, a follow-up; until #842 Reloaded gave every such map 3 Frags of its own, so
+  a deathmatch's grenades now come from the map's packs) and the
   controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
   game's twenty from their own inventories, objecttypes-dm.xml's `<item count="1"
   name="h_192d5337"/>` lines 44, 105, 164, 225, 286, 348, 408, 468, 529, 588, 648, 708, 769, 831,
@@ -149,5 +152,6 @@ the Medkit of the controlled character's type (#832) is then the item box's firs
   `BF_TEST_GRENADE_TYPE`). captures.md's sdm_e34 throw (`BF_TEST_GOTO=-44.4,15.5,-44.4,15.5
   BF_TEST_THROW=1.0,0.1 BF_TEST_INSTANT_KILL=0`, 90 frames) with `BF_TEST_INV=Frag:3` against main's exe
   without it: one frame differs at one pixel (frame 68, (459, 68)); main's exe with the hook and without
-  it, 0 frames; this build against itself, 0 (a difference between the two builds, not traced). A respawn
-  restocks the grenades from the start's, so after a death in such a run there are none again.
+  it, 0 frames; this build against itself, 0 (a difference between the two builds, not traced). A
+  death on sdm_e34 hands control to another member with the squad's store carried, so the Frags given
+  stay; a match's next round clears the store (`stocked`), and `BF_TEST_INV` applies again.

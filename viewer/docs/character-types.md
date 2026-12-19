@@ -826,7 +826,7 @@ Reloaded's own stock alone (three Frags, dropped since by #842: a deathmatch now
 grenade, as the game's), whatever its type carried. The rest of a type's inventory stays
 out of the store: the classes' campaign bases carry grenades of their own (the Corporal Stout's 6 Frags,
 the Supermutant's 5 Energy grenades, Edward Kingman's 5 Gas), which no deathmatch character of the game
-has. A squad deathmatch is as before: its types carry none. So a deathmatch as a class, or as any
+has. A squad deathmatch is as before: its types carry no Medkit. So a deathmatch as a class, or as any
 character, plays differently from main's on purpose: it starts with one Medkit beside the three Frags
 (a class's from its reloaded/dm type, a game character's from its own dm type); since #842 with the
 Medkit alone, the item box showing it first as take01's.

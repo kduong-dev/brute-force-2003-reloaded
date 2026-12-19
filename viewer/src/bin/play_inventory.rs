@@ -31,8 +31,10 @@
 //!    no). Those move with control as the rest of the inventory does (play.rs `squad_control`).
 //!  - **Where no placement starts the squad** (the test map's floor, the deathmatch maps) the
 //!    store is Reloaded's own: the test map a full stack of every grenade type; the deathmatch
-//!    maps no grenade (#842: the game's 20 deathmatch types carry none and the squad deathmatch
-//!    types none either, #144; todo/206-phase take01's item boxes read "Medkit" throughout) and
+//!    maps no grenade (#842: the game's 20 deathmatch types carry none, todo/206-phase take01's
+//!    item boxes read "Medkit" throughout; 19 of the 20 squad deathmatch types carry none either,
+//!    #144, but sdm_shrike's Hunter Lord h_0959b0fc carries 3 Sonic, h_ec0bf28f, which
+//!    todo/358-sdm-portraits take15 shows as "Sonic 3": Reloaded doesn't give it yet) and
 //!    the controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type,
 //!    the game's 20 and Reloaded's 15, none on a squad deathmatch type); and the reserve full
 //!    stacks of every ammo-type (play_ammo.rs). Grenades there come from the map's pickups
@@ -367,10 +369,12 @@ pub fn carried_stacks(p: &Player, game: &Game, reserve: &super::ammo::Reserve, k
 
 /// The squad's items, once the controlled character is loaded: its grenades (again after a
 /// respawn, play.rs `spawn_unit`, which empties them: a respawn starts with the start's), and once
-/// per squad its Medkits and other items (`Player::stocked`: a respawn keeps the Medkits taken). From the store where placements start the squad (`StartStore`); on the test
-/// map a full stack (stack-limit) of every grenade type; on a map without placements no grenade
-/// (#842, as the game's deathmatch types carry none) and the controlled character's type's Medkit (#832, `type_medkits`: a deathmatch type's one; a match's next round stocks it
-/// again, play_match.rs `next_round`). The first time, the item box's
+/// per squad its Medkits and other items (`Player::stocked`: a respawn keeps the Medkits taken).
+/// From the store where placements start the squad (`StartStore`); on the test map a full stack
+/// (stack-limit) of every grenade type; on a map without placements no grenade (#842, as the
+/// game's deathmatch types carry none; sdm_shrike's Hunter Lord's 3 Sonic not given yet) and the
+/// controlled character's type's Medkit (#832, `type_medkits`: a deathmatch type's one; a match's
+/// next round stocks it again, play_match.rs `next_round`). The first time, the item box's
 /// selection: the first listable stack in the store's order (the front's starts at none and
 /// FUN_0014db60 steps it to the first: #196 AC-04), its NEW flag cleared and every other stack's
 /// set (play_itembox.rs `ItemBox::start`, AC-22).
