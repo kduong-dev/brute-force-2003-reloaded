@@ -2645,7 +2645,8 @@ fn radar_knowledge(marks: &mut RadarMarks, player: &Player, squad: &Squad, dt: f
             marks.viewer_known.insert(sight[i].who, 0.0);
         }
     }
-    marks.viewer_known.retain(|w, t| *t < super::brain::FORGET && sight.iter().any(|s| s.who == *w && s.alive && s.team != player.team));
+    // (not of the player's side: another team, or No Allegiance's 7 in a deathmatch, #852)
+    marks.viewer_known.retain(|w, t| *t < super::brain::FORGET && sight.iter().any(|s| s.who == *w && s.alive && !super::damage::same_side(s.team, player.team)));
 }
 
 /// FUN_000b0670 / FUN_000b0770: how much a character `at` shows on the radar by its distance

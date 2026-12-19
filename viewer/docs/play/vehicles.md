@@ -5242,12 +5242,17 @@ descent, and only S (the pad's left trigger) braked the hummer.
   prompt back, nobody boarding), 125 (in again), 152 (out).
 * **The pad** (the same hummer, `BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VB="36,2.5;6,3.5" BF_TEST_KEYS="3.0,space" --test`, 75 frames):
   A at 2.5 and Space at 3.07 do nothing; X at 3.5 gets out at 3.60.
-* **The chopper by the new keys** (sdm_e10, `BF_START=9 BF_CAMERA_YAW=-2.48 BF_VEHICLE_LOG=1
-  BF_TEST_KEYS="0.5,w,0.7;1.6,e,0.6;3.0,space,4.0;7.3,ctrl,1.0;8.0,e;8.5,shift,8.0;17.0,e" --test`, 285 frames): walked to
-  `fv_chopper_2` by W and boarded by E's hold at 1.93; Space held from 3.07 lifts it off at 3.13 and climbs it at 8 m/s; Ctrl from
+* **The chopper by the new keys** (sdm_e10, `BF_START=9 BF_VEHICLE_LOG=1
+  BF_TEST_KEYS="0.5,s,0.7;1.6,e,0.6;3.0,space,4.0;7.3,ctrl,1.0;8.0,e;8.5,shift,8.0;17.0,e" --test`, 285 frames): walked to
+  `fv_chopper_2` by S and boarded by E's hold at 1.93; Space held from 3.07 lifts it off at 3.13 and climbs it at 8 m/s; Ctrl from
   7.33 to 8.33 does nothing, it hovers; E at 8.07 in the air: "Land the chopper to get out." (frame 123); Shift from 8.53 descends
   it at 6 m/s, slowing for the touch, landed at 15.07; E at 17.00 gets out at 17.07. Frames 22 to 270; the HUD's row: "[X] to get
-  out.", the triggers' "to climb." and "to descend.".
+  out.", the triggers' "to climb." and "to descend.". The recipe walked there by W, with `BF_CAMERA_YAW=-2.48`, until #852 turned
+  the start points to face down their -z, as the game's do: the chopper is behind start_point15 now, so S (the camera's yaw is
+  the point's at a start point, which `player_at_start` sets over `BF_CAMERA_YAW`: the -2.48 never applied, and is dropped). On
+  #852's build the new recipe logs main 0417746c's old one line for line from the boarding on, but for where the body was parked
+  ([-29.61, 16.87, -48.48], 0.50 m from the hull, against [-31.03, 16.60, -47.16], 1.09 m), and frames 123 and 270 show the same
+  rows.
 * **The pause menu's Space** (sdm_e10 with no `--test`, where the menu opens: `BF_START=9 BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2
   BF_PAUSE_LOG=1 BF_VEHICLE_LOG=1 BF_TEST_PAUSE="esc@3.0;key:space@4.5:0.8;key:space@7.0:1.0"`, 150 frames): the menu opens at
   3.07 on RESUME; Space at 4.53 accepts it (the clock let go at 4.60) and is held 0.8 s on into play: the chopper stays on its gear

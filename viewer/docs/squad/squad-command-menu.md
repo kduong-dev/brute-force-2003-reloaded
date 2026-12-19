@@ -323,7 +323,9 @@
     sim's clock, the view moving from frame 71, aboard with "[X] to get out." at 74), and the fresh
     press at 7.07 s got him out again. With `UseKey`
     nothing is used while E is held (frames 60-108 on foot under "Hold [X] to drive the hummer.")
-    and the fresh press boards (6.40 s on the sim's clock, the camera moving from frame 109). With a
+    and the fresh press boards (6.40 s on the sim's clock, the camera moving from frame 109). (Since
+    #852 turned the start points to face down their -z, the cursor starts the other way and the
+    accept lands on (11.6, 16.6, -54.7); the fresh press boards at 6.40 s as on main 0417746c.) With a
     gun lying in front instead of the hummer (`BF_TEST_GUN="L-Shot-50,1.5,0" BF_WEAPON_LOG=1` for
     the hummer's move): main's use key started the swap with no press (`tex starts the pickup` at
     3.80 s), `UseKey` at the fresh press (6.33 s). In both the two builds' frames first differ at

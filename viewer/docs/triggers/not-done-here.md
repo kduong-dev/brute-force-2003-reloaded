@@ -64,8 +64,6 @@
   once (#261). Still not done: an anim-trigger's AC_PAUSE / STOP / RESET_TIME, and the
   oscillating modes (2 and 5: no level uses them), read as forward or backward; a door's clips
   each run on a clock of its own since #262 (m01_a's gate plays its two leaves at x5.5 and x1).
-* The start points' facing (+z, arena.rs) hasn't been checked against footage; spawn-triggers
-  face -z (above).
 * Sound-triggers (#223):
   * The opening script's USER2s to router443 (6.575 s) and router441 (11.025 s) silence the lava
     pits after its lava shot (#222). Runs that don't play it (`BF_TEST_GOTO`, `BF_SCRIPT`) have

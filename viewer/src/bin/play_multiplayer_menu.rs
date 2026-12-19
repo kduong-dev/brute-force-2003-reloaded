@@ -51,7 +51,7 @@
 //! network" for "over System Link". The first button runs the local match (the game's sequence
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
 //! join page); HOST SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's
-//! SESSION NAME, SELECT MISSION, the rules page without BOT SQUADS, SELECT SQUAD in squad deathmatch,
+//! SESSION NAME, SELECT MISSION, the rules page without BOTS, SELECT SQUAD in squad deathmatch,
 //! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the session list (#789,
 //! play_join_menu.rs: the game's h_fa89ed70 / h_1e0bfe6b, the list, WAITING FOR PEERS as a client,
 //! JOIN). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
@@ -71,18 +71,26 @@
 //!    selected colour with its echo), each with its value spinner beside it (the value centred, the
 //!    selected row's between the spinner's arrows) and its description under them, and the legends.
 //!    The values are the game's (FUN_000efe40, FUN_000eff50: below); Left / Right step them and hold
-//!    at the ends, as the game's do. DEATHMATCH RULES has Reloaded's own third row, **BOT SQUADS:**
-//!    (NONE, 1 to 3, 1 by default; the product owner's D4 and their call on #785), made from TIME
-//!    LIMIT's items 40 lower, handed to `Rules::bots`: the squads of bots play_bots.rs puts up
-//!    against the player, so one player with bots may start (the game needs two players).
+//!    at the ends, as the game's do. DEATHMATCH RULES has Reloaded's own third row, **BOTS:** (NONE,
+//!    1 to 7; the product owner's D4 and their call on #785, a bot squad of four a value before #852),
+//!    made from TIME LIMIT's items 40 lower, handed to `Rules::bots`: the bots play_bots.rs puts up
+//!    against the player, one character each in the slots after the player's (#852), so one player
+//!    with bots may start (the game needs two players). Picking a map sets it to the map's own count
+//!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess).
 //!  * SELECT SQUAD (#420) is the game's page, drawn from its record since #786 (h_e13a3df2,
 //!    `M_SELECT_SQUAD`) as the rules pages are from theirs: the panel, the typed title, Team 1 and Team 2
 //!    (the record's buttons, the body font at 14 points, the selected one in its style's selected colour
 //!    with its echo), each team's squad in its spinner beside it (the selected row's between the arrows),
 //!    VS between them, each team's squad's picture (128 x 128, at the right) and the A Select / B Back
-//!    legends; its padlocks aren't drawn (a squad with a locked member's: #740). Up / Down move between
-//!    its rows, Left / Right change the row's squad (round the list), A goes on to the join page and B
-//!    back to the rules page.
+//!    legends. A squad with a member still locked (#740, FUN_000f2d50: each of its four through S.vt+0x154,
+//!    play_unlocks.rs `Unlocks::locked`; of a Reloaded squad, the members that are game characters,
+//!    `own_seat_characters`) has its picture greyed under its team's padlock (FUN_000f0270), and the page
+//!    opens with a team whose kept squad is locked on the list's first, Brute Force (FUN_000f1e60: take14
+//!    opens on Brute Force vs Brute Force; the game keeps no squad before the first change, 0x30b540, where
+//!    Reloaded's start is #420's Brute Force vs the Feral Hunting Pack: `Teams::default`). Up / Down move
+//!    between its rows, Left / Right change the row's squad (round the list), A goes on to the join page
+//!    (with either team's squad locked, the error sound and "Unlock all members to use squad.":
+//!    FUN_000f4380) and B back to the rules page.
 //!  * The join page (#786, #787) is the game's: JOIN CAMPAIGN's record (h_0130d4e8: the panel
 //!    h_e462c760, A Select and B Back) with the title by the mode (0xf2450: JOIN DEATHMATCH, JOIN SQUAD
 //!    DEATHMATCH) and its four quadrant menus (232 x 129, as JOIN CAMPAIGN's: play_campaign_menus.rs),
@@ -103,12 +111,14 @@
 //!    (own_types.rs `DEATHMATCH`: the classes, Edward Kingman ... Private Cogburn, but the V-Squad's
 //!    Confed Marine, whose deathmatch character is the game's own Confed Marine, #843, then the Feral
 //!    Meancast, the Lesser Priest and the Seer Slave, #832), the four squad slots values 0-3, the
-//!    other sixteen their game-options place 4-19 and Reloaded's 20-33; their padlocks are
-//!    #740's, not drawn; squad deathmatch: the team's squad's four, a member a teammate on the ready
-//!    line
+//!    other sixteen their game-options place 4-19 and Reloaded's 20-33; a game character still locked
+//!    (#740: S.vt+0x158 asks S.vt+0x154 in deathmatch, play_unlocks.rs `Unlocks::locked`; all but the
+//!    squad's four until their canisters are found) has its portrait greyed under the padlock,
+//!    FUN_000f0480, and its A refused, "This character is locked.", FUN_000f2e40; Reloaded's fourteen are
+//!    open until #848; squad deathmatch: the team's squad's four, a member a teammate on the ready line
 //!    has refused, "This character has been taken.", FUN_0007fa90, its portrait drawn disabled,
-//!    FUN_000f0480, the page opening on the first free one, FUN_000f2130; the character's picture over
-//!    the team's flag) and the ready line ("Controller %d is ready! Press START to begin!", or "Controller
+//!    FUN_000f0480; the page opening on the first character not refused, FUN_000f2130; the character's
+//!    picture over the team's flag) and the ready line ("Controller %d is ready! Press START to begin!", or "Controller
 //!    %d ready! ..." while every quadrant awake is ready: FUN_000f2700's lines, which the game works out
 //!    every frame, `ready_now`). Left / Right step the page's spinner (wrapping),
 //!    A (or START) goes on a page, B goes back a page, and B on Select Profile puts the quadrant to sleep;
@@ -117,9 +127,11 @@
 //!    START runs the game's checks (FUN_000f2c60, `start_check`): "Still waiting on players." while a
 //!    quadrant awake isn't ready, "Need at least two players to start." and "All players may not be on
 //!    the same team!" in a deathmatch, "One of the squads is empty." in a squad deathmatch, each refusal
-//!    with the error sound and its line queued on the status line for 4 s. One player ready starts the match,
+//!    with the error sound and its line queued on the status line for 4 s (a line shown is cut to 1 s once
+//!    another waits, FUN_000fdfa0: play_mission.rs `Console`, so a second refusal's line follows at once,
+//!    take15 of todo/27-saving-progress/). One player ready starts the match,
 //!    with their quadrant's choices and their profile put in force (Reloaded's rule: a deathmatch with
-//!    bot squads, a squad deathmatch against the AI squad; a deathmatch with no bot squads needs two, as
+//!    bots, a squad deathmatch against the AI squad; a deathmatch with no bots needs two, as
 //!    the game's); two to four open Reloaded's box ("Play with 2 to 4 players on one PC isn't available
 //!    yet.", `MembersBox`, A back to the page as it was), their roster kept in the `Menu` for #597 and
 //!    #607.
@@ -134,7 +146,11 @@
 //! squad's four (game-options' character names, or a Reloaded squad's class or preset member, with
 //! its select picture), and the member the player picks is the squad slot they play
 //! (`Rules::character`), the other three their squadmates. The other team is a squad of
-//! `Player`s on the team table's TEAM1, set to fight (play_bots.rs).
+//! `Player`s on the team table's TEAM1, set to fight (play_bots.rs). Each squad keeps the game
+//! deathmatch characters its members are (`SquadData::characters`), whose unlocks open it: a game
+//! squad's four, a Reloaded squad's members made from the game's (`own_seat_characters`: the presets'
+//! McTavish, Militia and the rest, by their select pictures, and the V-Squad's Confed Marine),
+//! Reloaded's own characters open.
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
 //! on that entry, `dm_type` and `sdm_type` the mode's panel on its button BF_MENU_PICK (0 the local
@@ -151,12 +167,13 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bf_viewer::bf::character::{GameCharacter, GameTeamColor, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
-use bf_viewer::bf::own_types::DEATHMATCH;
+use bf_viewer::bf::character_class::{ReloadedSquad, Who};
+use bf_viewer::bf::own_types::{game_dm_twin, DEATHMATCH};
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem, MenuStyle};
 
 use super::super::fonts;
-use super::super::mission::endmenu;
+use super::super::mission::{endmenu, Console};
 use super::super::profiles::{ProfileParams, Profiles, BUILT_IN_ROWS};
 use super::super::{AppState, Settings};
 use super::campaign::{self, CampaignMenus};
@@ -499,7 +516,7 @@ const I_RULE_LINE: u32 = 0xFDFB_E3CD;
 /// SCORE LIMIT's button (h_1545bf52, at (70, 160) on both pages).
 const I_SCORE_BUTTON: u32 = 0x1545_BF52;
 /// TIME LIMIT's button, spinner and description (h_0b0417b5 at (70, 200), h_f62780e7 at (320, 200),
-/// h_f4057fd3 at (74, 288)): Reloaded's BOT SQUADS row is made of copies of them (`with_bots`).
+/// h_f4057fd3 at (74, 288)): Reloaded's BOTS row is made of copies of them (`with_bots`).
 const I_TIME_BUTTON: u32 = 0x0B04_17B5;
 const I_TIME_SPINNER: u32 = 0xF627_80E7;
 const I_TIME_ABOUT: u32 = 0xF405_7FD3;
@@ -508,20 +525,21 @@ const I_TIME_ABOUT: u32 = 0xF405_7FD3;
 const ROW_PITCH: f32 = 40.0;
 /// The game's NO LIMIT (h_0e5c5893): SCORE LIMIT's first value (FUN_000efe40).
 const S_NO_LIMIT: u32 = 0x0E5C_5893;
-/// Reloaded's BOT SQUADS row (the product owner's D4; #420 first had one): its label, in the style
-/// of the game's "SCORE LIMIT:" and "TIME LIMIT:".
-const OWN_BOTS: &str = "BOT SQUADS:";
-/// BOT SQUADS' description, Reloaded's own, in the description box the other rows' share (two
-/// spaces between sentences, as the game's descriptions have them).
-const OWN_BOTS_ABOUT: &str = "Add squads of bots to the match.  Each squad of four fights you and every other squad.";
-/// BOT SQUADS' first value: no bots.
+/// Reloaded's BOTS row (the product owner's D4; #420 first had one, BOT SQUADS: until #852 made
+/// each bot one character): its label, in the style of the game's "SCORE LIMIT:" and "TIME LIMIT:".
+const OWN_BOTS: &str = "BOTS:";
+/// BOTS' description, Reloaded's own, in the description box the other rows' share (two spaces
+/// between sentences, as the game's descriptions have them): each bot plays a deathmatch character
+/// with No Allegiance (play_bots.rs `slot_bots`, #852).
+const OWN_BOTS_ABOUT: &str = "Add bots to the match.  Each one plays a character of its own and fights you and every other bot.";
+/// BOTS' first value: no bots.
 const OWN_NONE: &str = "NONE";
-/// The ids of Reloaded's own words on the BOT SQUADS row (hashes of the words: the string table
+/// The ids of Reloaded's own words on the BOTS row (hashes of the words: the string table
 /// hasn't them), which `setup_word` gives back as the words.
 const S_OWN_BOTS: u32 = h(OWN_BOTS);
 const S_OWN_BOTS_ABOUT: u32 = h(OWN_BOTS_ABOUT);
-/// The names of BOT SQUADS' button, spinner and description items (Reloaded's own, hashes of these
-/// names).
+/// The names of BOTS' button, spinner and description items (Reloaded's own, hashes of these
+/// names, kept from when the row was BOT SQUADS).
 const I_BOTS_BUTTON: u32 = h("reloaded bot squads button");
 const I_BOTS_SPINNER: u32 = h("reloaded bot squads spinner");
 const I_BOTS_ABOUT: u32 = h("reloaded bot squads description");
@@ -531,10 +549,12 @@ const TIMES: [u32; 12] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
 /// SCORE LIMIT's highest value (FUN_000efe40): 50 in deathmatch, 15 when the session's mode is
 /// squad deathmatch (h_efb18d28).
 const SCORE_MOST: [u32; 2] = [50, 15];
-/// The most bot squads BOT SQUADS offers: as many as play_bots.rs can put up (one a bot team).
-const BOTS_MOST: usize = crate::play_bots::SQUADS_MAX;
-/// BOT SQUADS' value as the front end starts: one squad, so a deathmatch started from the front end
-/// has someone to fight unless the row is set to NONE (the product owner's call on #785).
+/// The most bots BOTS offers: as many as a deathmatch puts up (play_bots.rs `BOTS_MOST`: the player
+/// manager's eight slots less the player's).
+const BOTS_MOST: usize = crate::play_bots::BOTS_MOST;
+/// BOTS' value as the front end starts: one bot, so a deathmatch started from the front end has
+/// someone to fight unless the row is set to NONE (the product owner's call on #785). Picking a map
+/// sets it to the map's own count (play_menu.rs `missions_input`, play_bots.rs `map_bots`).
 const BOTS_DEFAULT: usize = 1;
 
 /// SCORE LIMIT's values in `mode` (FUN_000efe40): NO LIMIT (0), then 5 to SCORE_MOST in fives.
@@ -547,17 +567,17 @@ fn scores(mode: usize) -> Vec<u32> {
 /// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, which the spinners' change
 /// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value).
 /// `Default` is the game's for the limits: the session starts them at 0 (FUN_00079e70), which shows
-/// NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOT SQUADS starts at
-/// BOTS_DEFAULT, one squad.
+/// NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOTS starts at
+/// BOTS_DEFAULT, one bot (then the map's own count, `map_bots`, once a map is picked).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Setup {
-    /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOT SQUADS (deathmatch's)
+    /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOTS (deathmatch's)
     pub row: usize,
     /// SCORE LIMIT's value: 0 NO LIMIT, else kills (points in squad deathmatch)
     pub score: u32,
     /// TIME LIMIT's minutes (0: none set, shown and played as the first value, 5:00)
     pub time: u32,
-    /// BOT SQUADS: how many (0 NONE)
+    /// BOTS: how many (0 NONE)
     pub bots: usize,
     /// when the row was selected (the menu's clock, play_menu.rs `menu_clock`): its label's echo
     /// runs from then, or from when the page opened, whichever is later; a value's change doesn't
@@ -574,7 +594,7 @@ impl Default for Setup {
 }
 
 impl Setup {
-    /// The rows of `mode`'s rules page: SCORE LIMIT and TIME LIMIT, and in deathmatch BOT SQUADS.
+    /// The rows of `mode`'s rules page: SCORE LIMIT and TIME LIMIT, and in deathmatch BOTS.
     pub fn rows(mode: usize) -> usize {
         if mode == 0 { 3 } else { 2 }
     }
@@ -591,7 +611,7 @@ impl Setup {
     }
 
     /// Row `row`'s value as its spinner says it: the game's NO LIMIT or a number; a time as m:00
-    /// (the game's "%d:00"); BOT SQUADS' NONE or a number.
+    /// (the game's "%d:00"); BOTS' NONE or a number.
     pub fn value(&self, mode: usize, row: usize, strings: &HashMap<u32, String>) -> String {
         match row {
             0 => match scores(mode)[self.score_at(mode)] {
@@ -606,10 +626,10 @@ impl Setup {
         }
     }
 
-    /// The limits and bot squads a map started from `mode`'s page plays by (play_match.rs,
+    /// The limits and bots a map started from `mode`'s page plays by (play_match.rs,
     /// play_bots.rs), what the spinners show; the squads and the member are the squad pages'
-    /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bot squads: its other team is the AI
-    /// squad. `bots` is whether the page offered BOT SQUADS (`shown_rows`): off on a host's page
+    /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bots: its other team is the AI
+    /// squad. `bots` is whether the page offered BOTS (`shown_rows`): off on a host's page
     /// (#788: D4 adds the row to a local match only), whose match has none whatever the row was left
     /// at by a local one.
     pub fn rules(&self, mode: usize, bots: bool) -> crate::match_rules::Rules {
@@ -659,7 +679,7 @@ impl Setup {
     }
 }
 
-/// A word of the rules pages: Reloaded's own on BOT SQUADS' row (its ids are hashes of the words),
+/// A word of the rules pages: Reloaded's own on BOTS' row (its ids are hashes of the words),
 /// the string table's for the rest.
 fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
     match id {
@@ -669,7 +689,7 @@ fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
     }
 }
 
-/// DEATHMATCH RULES with Reloaded's BOT SQUADS row under TIME LIMIT (D4): copies of TIME LIMIT's
+/// DEATHMATCH RULES with Reloaded's BOTS row under TIME LIMIT (D4): copies of TIME LIMIT's
 /// button and spinner a row lower (the record's pitch, SCORE LIMIT's button to TIME LIMIT's), and of
 /// its description in its place, each named and worded as Reloaded's own (`setup_word`); every
 /// other part (size, style, animations) is TIME LIMIT's. Each copy follows its original, so the
@@ -720,8 +740,8 @@ fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
         .collect()
 }
 
-/// The rows of `mode`'s rules page as it is shown: `Setup::rows`', but for a deathmatch's BOT SQUADS
-/// when `bots` is off (a host's page, #788: the product owner's D4 adds bot squads to a local match
+/// The rows of `mode`'s rules page as it is shown: `Setup::rows`', but for a deathmatch's BOTS
+/// when `bots` is off (a host's page, #788: the product owner's D4 adds bots to a local match
 /// only, and the game's own DEATHMATCH RULES has SCORE LIMIT and TIME LIMIT).
 fn shown_rows(mode: usize, bots: bool) -> usize {
     if bots { Setup::rows(mode) } else { Setup::rows(mode).min(2) }
@@ -776,11 +796,13 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 
 /// The rules page takes the frame's presses (see the module notes): Up / Down the row (the error
 /// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
-/// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch or
-/// the join page in deathmatch (a host's deathmatch WAITING FOR PEERS, #788; the error sound if the
+/// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch (each
+/// team on its kept squad if that is open, else the list's first: `Teams::open_squads`, by `locked`)
+/// or the join page in deathmatch (a host's deathmatch WAITING FOR PEERS, #788; the error sound if the
 /// mode has no map) and B back to SELECT MISSION, with no sound of its own. A host's DEATHMATCH
-/// RULES has no BOT SQUADS row (`shown_rows`).
-pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
+/// RULES has no BOTS row (`shown_rows`).
+pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32,
+                   locked: &dyn Fn(u32) -> bool) {
     let mode = mode_of(menu.kind);
     let rows = shown_rows(mode, menu.host.mode.is_none());
     let mut s = menu.setup;
@@ -801,6 +823,9 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
             // (deathmatch has no squads to pick: the game's sequence h_1609e51b goes on to JOIN, a
             // host's to WAITING FOR PEERS in JOIN's place, #788)
             if menu.kind != LEVEL_DEATHMATCH {
+                // (SELECT SQUAD's spinners filled as it opens, FUN_000f1e60: a locked squad kept falls
+                // back to the list's first)
+                menu.teams.open_squads(&assets.squads, locked);
                 menu.screen = Screen::Teams;
             } else if !super::host::peers_instead(menu, super::host::Mode::Deathmatch) {
                 // (its first quadrant the device that pressed A's, #787: a click's the keyboard's)
@@ -845,12 +870,17 @@ const I_VS: u32 = 0x1B7A_CD56;
 /// a team's squad changes (FUN_000f4320, the spinners' change): the squad's `<squad image>` (through the
 /// session's vtable +0x108, the record's +4).
 const I_SQUAD_PICTURES: [u32; 2] = [0xE6E5_E3AD, 0xFDEC_B217];
-/// The teams' padlocks (items h_0f75ee82 and h_e87d25e0), which FUN_000f0270 shows over a squad with a
-/// member whose character is still locked (FUN_000f2d50, each of the squad's four through the
-/// session's vtable +0x154; its picture is then disabled, and A says "Unlock all members to use
-/// squad.", h_1a12957e: FUN_000f4380). Reloaded's characters aren't locked (#740 brings the locks), so
-/// they aren't drawn.
+/// The teams' padlocks (items h_0f75ee82 and h_e87d25e0: texture h_eb0422cc, 64 x 64 at (430, 134) and
+/// (430, 276), over the pictures), which FUN_000f0270 shows over a squad with a member whose character is
+/// still locked (`usable`: FUN_000f2d50, each of the squad's four through the session's vtable +0x154; its
+/// picture is then disabled). take14: the padlock at x 880-968, y 270-393 of the 1280 x 960 frame for team
+/// 1 and y 555-678 for team 2 (the texture's drawn part, inside the items' boxes).
 const I_SQUAD_LOCKS: [u32; 2] = [0x0F75_EE82, 0xE87D_25E0];
+/// SELECT SQUAD's A with either team's squad locked (FUN_000f4380): "Unlock all members to use squad."
+/// (h_1a12957e), on the status line for 4 s (the menu system's +8 given no time: `STATUS_SECS`), with the
+/// error sound (S.vt+0x22c, h_fd890279). take14: the line 0.11-0.13 s after the press, 4.0 s, for either
+/// team (46.51 s: team 2's Shrike Raiders with team 1 on Brute Force).
+const S_SQUAD_LOCKED: u32 = 0x1A12_957E;
 
 /// A squad the front end's squad page offers, as the game data has it (#420, play_menu.rs
 /// `gather`): its name, the names of its four members and each one's portrait (in the game's own
@@ -865,6 +895,10 @@ pub struct SquadData {
     /// (`SquadMember::picture`); None where the data has none
     pub portraits: Vec<Option<u32>>,
     pub picture: Option<super::Rgba>,
+    /// each member's game deathmatch character (a game-options `archetype-name`), whose unlock the squad
+    /// needs (#740, `usable`): a game squad's four h_fed0689a (`GameSquad::members`, the names FUN_000f2d50
+    /// hands S.vt+0x154); a Reloaded squad's by `own_seat_characters`, None for Reloaded's own characters
+    pub characters: Vec<Option<u32>>,
 }
 
 /// A squad as the page draws it (play_menu.rs `install`): `SquadData` with its picture an image,
@@ -876,6 +910,35 @@ pub struct SquadRow {
     pub portraits: Vec<Option<u32>>,
     pub picture: Option<Handle<Image>>,
     pub picture_size: Vec2,
+    /// each member's game deathmatch character (`SquadData::characters`)
+    pub characters: Vec<Option<u32>>,
+}
+
+/// Whether a squad is open (FUN_000f2d50, the squad is usable): none of its members' game deathmatch
+/// characters (`SquadRow::characters`) is locked (`locked`: S.vt+0x154 on each of the four, play_unlocks.rs
+/// `CharacterCheat::locks`). The character cheat that opens every squad first (vt+0x160) is in `locked`:
+/// with it no member is locked (play_unlocks.rs's notes, #740). Brute Force is always open (its four are
+/// unlocked by the defaults).
+fn usable(squad: &SquadRow, locked: &dyn Fn(u32) -> bool) -> bool {
+    !squad.characters.iter().flatten().any(|&a| locked(a))
+}
+
+/// The game deathmatch characters a Reloaded squad's four seats are (`SquadData::characters`): its lock
+/// follows the game's rule (the product owner's decision of 2026-12-19: a Reloaded squad opens when all
+/// four of its members are unlocked, Reloaded's own characters counting as unlocked until they have
+/// canisters of their own, #848). A type of the game's squad libraries (a preset's `Who::Type`,
+/// "mctavish@mp_common/sdm_ferg") is the game-options character with its select picture (`Who::Type`'s
+/// `picture` is that character's `<character h_1b561f3f>`, `GameCharacter::picture`: the twenty
+/// characters' pictures are twenty different textures), so the match doesn't hang on a language's
+/// names; a class made from one is that type's twin (`own_types::game_dm_twin`: the V-Squad's Confed
+/// Marine, #843); Reloaded's own classes and tuned types are None, as is a picture no game-options
+/// character has (the cut roster's, `feral_meancast.tga`).
+pub fn own_seat_characters(squad: &ReloadedSquad, characters: &[GameCharacter]) -> Vec<Option<u32>> {
+    squad.seats().iter().map(|(who, _, _)| match who {
+        Who::Class(c) => game_dm_twin(c),
+        Who::Type { picture, .. } => characters.iter().find(|c| c.picture == *picture).map(|c| c.archetype),
+        Who::Tuned(_) => None,
+    }).collect()
 }
 
 /// The box a squad's portrait fits in on SELECT SQUAD: the record's picture items, 128 x 128 (the
@@ -940,7 +1003,10 @@ pub struct Teams {
 
 impl Default for Teams {
     /// The front end's start: team 1's squad Brute Force, team 2's the next; the player on team 1 (Blue
-    /// in deathmatch) as Tex (squad slot 3); the join page's quadrants asleep until it opens.
+    /// in deathmatch) as Tex (squad slot 3); the join page's quadrants asleep until it opens. The
+    /// squads are Reloaded's own (#420): the game's front-end controller (the static object at
+    /// 0x401060) starts with no squad for either team (its initialiser 0x30b540 zeroes +4 and +8), so
+    /// its first SELECT SQUAD is Brute Force vs Brute Force whatever is unlocked (`open_squads`).
     fn default() -> Self {
         Teams { row: 0, squads: [0, 1], team: 0, member: 3, since: 0.0, color: 0, seats: [Seat::ASLEEP; 4], lead: None, lit: 0 }
     }
@@ -993,6 +1059,28 @@ impl Teams {
         true
     }
 
+    /// Whether team `team`'s squad is open (`usable`); with no squad list, open (FUN_000f2d50 gives 1 when
+    /// the session has no record of the squad).
+    fn squad_open(&self, team: usize, squads: &[SquadRow], locked: &dyn Fn(u32) -> bool) -> bool {
+        self.squad(team % 2, squads).is_none_or(|s| usable(s, locked))
+    }
+
+    /// SELECT SQUAD opening (FUN_000f1e60, the item init 0xf49c0's fill of each team's spinner with the
+    /// team's kept squad, the front-end controller's +4 and +8): the list filled, the first add
+    /// selecting its first squad (FUN_0010c660), then the kept squad selected only if there is one and
+    /// it is open (FUN_000f2d50, FUN_0010c890). So a team whose squad is locked opens on the list's
+    /// first, Brute Force. Reloaded's start, Brute Force vs the Feral Hunting Pack (`Default`), opens
+    /// as Brute Force vs Brute Force by the unlocks' defaults, as take14 does; with the Feral Hunting
+    /// Pack open it stays (the game keeps no squad before the first change, so its first visit is
+    /// Brute Force vs Brute Force either way: `Default`).
+    pub fn open_squads(&mut self, squads: &[SquadRow], locked: &dyn Fn(u32) -> bool) {
+        for k in 0..TEAM_ROWS {
+            if !self.squad_open(k, squads, locked) {
+                self.squads[k] = 0;
+            }
+        }
+    }
+
     /// The picks held to the squad list (`BF_MENU_GO`, a list of one), and in squad deathmatch the
     /// member to the player's squad's members; a deathmatch keeps its character choice (a place in
     /// the character list, not a squad slot).
@@ -1011,11 +1099,15 @@ impl Teams {
 /// selected colour with its echo, born at `echo_from`), the typed title, VS in its normal colour,
 /// each team's spinner with its squad's name (the selected row's between the spinner's arrows), each
 /// team's squad's picture at its own size in its box (every squad has one: Reloaded's own for twelve
-/// of Reloaded's thirteen, #795), no padlocks (I_SQUAD_LOCKS) and the A Select / B
-/// Back legends; the first button's slide sound when it has just `opened`.
+/// of Reloaded's thirteen, #795), a squad with a member still locked (`usable`, by `locked`) greyed under
+/// its team's padlock (FUN_000f0270, I_SQUAD_LOCKS) and the A Select / B Back legends; the first button's
+/// slide sound when it has just `opened`. The game sets a team's picture and padlock as its squad
+/// changes (FUN_000f4320), so an unlock while the page is up shows at the next change (take17, take21);
+/// Reloaded's unlocks can't change on the front end, and it draws them as they are whenever the page is
+/// laid out, which comes to the same.
 #[allow(clippy::too_many_arguments)]
 pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, teams: &Teams, sfx: &Sfx, echo_from: f32,
-                   opened: bool) {
+                   opened: bool, locked: &dyn Fn(u32) -> bool) {
     let strings = &assets.strings;
     let Some(menu) = cm.menus.menus.get(&M_SELECT_SQUAD) else {
         eprintln!("menu: game-options has no menu h_{:08x}", M_SELECT_SQUAD);
@@ -1024,7 +1116,7 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
     let mut t = *teams;
     t.resolve(&assets.squads, true);
     let row = t.row % TEAM_ROWS;
-    // the panel (the squads' pictures have no texture of their own and the padlocks aren't drawn)
+    // the panel (the squads' pictures have no texture of their own; the padlocks come over the pictures)
     let panel = GameMenu { items: menu.items.iter().filter(|i| !I_SQUAD_LOCKS.contains(&i.name)).cloned().collect(), ..menu.clone() };
     let none = |_: u32| None;
     campaign::pictures(commands, screen, cm, &panel, menu.at, &none, None);
@@ -1032,7 +1124,19 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
         let (Some(item), Some(squad)) = (menu.items.iter().find(|i| i.name == name), t.squad(k, &assets.squads)) else { continue };
         if let Some(image) = &squad.picture {
             let at = menu.at + item.at + ((item.size - squad.picture_size) * 0.5).max(Vec2::ZERO);
-            campaign::picture(commands, screen, image, at, squad.picture_size, Color::WHITE, false, true);
+            // (FUN_000f0270: the picture enabled only for an open squad; it has no style, so a locked
+            // one's is the items' default disabled colour, 100 100 100 200: take14's darkened picture)
+            let tint = if usable(squad, locked) { Color::WHITE } else { super::host::DISABLED };
+            campaign::picture(commands, screen, image, at, squad.picture_size, tint, false, true);
+        }
+    }
+    // (FUN_000f0270: each team's padlock shown over its picture while its squad isn't open, FUN_000ef180;
+    // both at once when both teams' are locked, take14)
+    for (k, name) in I_SQUAD_LOCKS.into_iter().enumerate() {
+        let (Some(item), Some(squad)) = (menu.items.iter().find(|i| i.name == name), t.squad(k, &assets.squads)) else { continue };
+        if !usable(squad, locked) {
+            let one = GameMenu { items: vec![item.clone()], ..default() };
+            campaign::pictures(commands, screen, cm, &one, menu.at, &none, None);
         }
     }
     let hidden = campaign::buttons(commands, screen, cm, strings, menu, row, echo_from);
@@ -1062,10 +1166,13 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
 /// five, then Reloaded's thirteen: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
 /// filling them; a list of one takes the press silently, 0x10c479), the change sound; A on to the join
-/// page (FUN_000f4380: both teams' squads usable, which Reloaded's always are, `Teams::open_join`; a
-/// host's WAITING FOR PEERS, #788: the game's h_ef2b9292 has it after SELECT SQUAD), B back to the
-/// rules page.
-pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
+/// page (FUN_000f4380: both teams' squads open, `Teams::squad_open` by `locked`, checked at the press as
+/// take17 shows; `Teams::open_join`; a host's WAITING FOR PEERS, #788: the game's h_ef2b9292 has it after
+/// SELECT SQUAD), or with either team's squad locked "Unlock all members to use squad." on the status line
+/// (`console`, `STATUS_SECS`) and the error sound, the page staying as it was; B back to the rules page.
+#[allow(clippy::too_many_arguments)]
+pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32, console: &mut Console,
+                   locked: &dyn Fn(u32) -> bool) {
     let mut t = menu.teams;
     t.resolve(&assets.squads, true);
     t.row %= TEAM_ROWS;
@@ -1080,6 +1187,11 @@ pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
         }
     } else if asked.select {
         if assets.squads.is_empty() {
+            play(commands, sfx, SND_ERROR);
+        } else if !(0..TEAM_ROWS).all(|k| t.squad_open(k, &assets.squads, locked)) {
+            // (FUN_000f4380: the line through the menu system's +8 with no time, then S.vt+0x22c's
+            // h_fd890279, once)
+            console.say(&campaign::string(&assets.strings, S_SQUAD_LOCKED), STATUS_SECS);
             play(commands, sfx, SND_ERROR);
         } else {
             play(commands, sfx, SND_SELECT);
@@ -1211,6 +1323,11 @@ impl JoinPage {
 const S_PROFILE_HELD: u32 = 0xE5AA_AD1D;
 const S_TEAM_FULL: u32 = 0x0EEE_8A51;
 const S_CHARACTER_TAKEN: u32 = 0xED02_BE53;
+/// Select Character's A on a deathmatch character still locked (#740): "This character is locked."
+/// (h_f04087f4, FUN_000f2e40's line for S.vt+0x158's reason 2), with the error sound. take13 and take15 of
+/// todo/27-saving-progress/: the line 0.11-0.16 s after the press, 4.0 s (4.00-4.07 in all eight), at the
+/// status line's place (text x 144-459, y 765-788 of the 1280 x 960 frame) in its pale blue.
+const S_CHARACTER_LOCKED: u32 = 0xF040_87F4;
 /// The ready line's START checks' lines (FUN_000f2c60, `start_check`): "Still waiting on players."
 /// (h_e41e3614), "Need at least two players to start." (h_16f8a761), "All players may not be on the same
 /// team!" (h_f0aa3e49) and "One of the squads is empty." (h_1f9546c0).
@@ -1220,8 +1337,11 @@ const S_ONE_TEAM: u32 = 0xF0AA_3E49;
 const S_SQUAD_EMPTY: u32 = 0x1F95_46C0;
 /// How long a check's line stays on the status line: 0xff280 hands 0xff2c0 no time, which takes the
 /// menu system's settings+0x560, set by FUN_0019f960 from game-options' `<system-data>` h_e572609b
-/// ("4", line 202). (The game cuts a line to 1 s while more than one waits, FUN_000fdfa0: #799.)
-const STATUS_SECS: f32 = 4.0;
+/// ("4", line 202). A line shown is cut to 1 s once another waits (FUN_000fdfa0, play_mission.rs
+/// `Console`): a second A refused while the first's line is up shows its own line at once, for 4 s
+/// (take15: A at 17.33 s with the line up since 14.97, off at 17.50 and on again at 17.53 for 4.00 s). The
+/// character cheat's line is one too (play_campaign_menus.rs `profile_input`: take22, 4.00 s).
+pub(super) const STATUS_SECS: f32 = 4.0;
 /// A squad deathmatch team's most players: Select Team's A is refused when four other players have
 /// joined the team (FUN_000f2960, S.vt+0x164 = 0x7cc00 counting the other slots with the team bit
 /// 0x10 on that team). A console's four quadrants never reach it (three others at most): the game's
@@ -1385,13 +1505,16 @@ fn ready_now(t: &Teams) -> u32 {
 }
 
 /// An entry of the join page's team or character spinner: its words, its picture (a texture of
-/// `CampaignMenus::images`: a deathmatch team's flag, a character's portrait) and the choice it keeps
-/// (`Seat::color` or `Seat::team`; a character's choice, `Seat::member`).
+/// `CampaignMenus::images`: a deathmatch team's flag, a character's portrait), the choice it keeps
+/// (`Seat::color` or `Seat::team`; a character's choice, `Seat::member`) and whether it is a deathmatch
+/// character still locked (#740, `join_data`: S.vt+0x154; never a team, a squad deathmatch member or one
+/// of Reloaded's own).
 #[derive(Clone, Debug, PartialEq)]
 struct Entry {
     word: String,
     picture: Option<u32>,
     value: usize,
+    locked: bool,
 }
 
 /// The team spinner's entries. Deathmatch: its text entries in the data (h_17e9b6bd's: Blue, Red, Green,
@@ -1409,7 +1532,7 @@ fn team_entries(squad: bool, entries: &[u32], colors: &[GameTeamColor], teams: &
             if same {
                 word.push_str(&campaign::string(strings, S_TEAM_NUMBER[k]));
             }
-            Entry { word, picture: None, value: k }
+            Entry { word, picture: None, value: k, locked: false }
         }).collect();
     }
     let names: Vec<u32> = if entries.is_empty() { colors.iter().map(|c| c.name).collect() } else { entries.to_vec() };
@@ -1417,6 +1540,7 @@ fn team_entries(squad: bool, entries: &[u32], colors: &[GameTeamColor], teams: &
         word: campaign::string(strings, name),
         picture: colors.iter().find(|c| c.name == name).map(|c| c.flag).filter(|&f| f != 0),
         value: k,
+        locked: false,
     }).collect()
 }
 
@@ -1475,6 +1599,7 @@ fn character_entries(squad: bool, characters: &[GameCharacter], teams: &Teams, t
             picture: characters.iter().find(|c| !member.is_empty() && name_of(c) == *member).map(|c| c.picture).filter(|&p| p != 0)
                 .or_else(|| teams.portrait(team, squads, k)),
             value: k,
+            locked: false,
         }).collect();
     }
     let mut ours: Vec<Entry> = characters.iter().enumerate().filter_map(|(i, c)| {
@@ -1488,10 +1613,10 @@ fn character_entries(squad: bool, characters: &[GameCharacter], teams: &Teams, t
             Some(slot) => CHARACTERS[slot].to_string(),
             None => format!("h_{:08x}", c.archetype),
         });
-        Some(Entry { word, picture: Some(c.picture).filter(|&p| p != 0), value: slot.unwrap_or(i) })
+        Some(Entry { word, picture: Some(c.picture).filter(|&p| p != 0), value: slot.unwrap_or(i), locked: false })
     }).collect();
     if ours.is_empty() {
-        ours = CHARACTERS.iter().enumerate().map(|(k, n)| Entry { word: n.to_string(), picture: None, value: k }).collect();
+        ours = CHARACTERS.iter().enumerate().map(|(k, n)| Entry { word: n.to_string(), picture: None, value: k, locked: false }).collect();
     }
     // (Reloaded's own fourteen after the game-options characters, or after Reloaded's four
     // without them: each its own name, its select picture and the choice from `CLASS_CHOICE_FIRST`
@@ -1500,6 +1625,7 @@ fn character_entries(squad: bool, characters: &[GameCharacter], teams: &Teams, t
         word: d.name().to_string(),
         picture: Some(d.picture()).filter(|&p| p != 0),
         value: CLASS_CHOICE_FIRST + k,
+        locked: false,
     }));
     ours
 }
@@ -1538,20 +1664,38 @@ impl JoinData {
 
 /// The join page's spinners (see JoinData) from the data: the team spinner's text entries in Select
 /// Team's record and the `<team-color>` and `<character>` lists (`CampaignMenus`), the profiles, the
-/// squads.
+/// squads; in deathmatch each game character's lock (`locked`, by its type: `lock_characters`).
+#[allow(clippy::too_many_arguments)]
 fn join_data(cm: Option<&CampaignMenus>, profiles: Option<&Profiles>, teams: &Teams, squads: &[SquadRow], strings: &HashMap<u32, String>,
-             squad: bool) -> JoinData {
+             squad: bool, locked: &dyn Fn(u32) -> bool) -> JoinData {
     let (rows, in_force) = profile_rows(profiles, strings);
     let entries = cm.and_then(|cm| cm.menus.menus.get(&M_TEAM_PAGE))
         .and_then(|m| m.items.iter().find(|i| matches!(i.kind, ItemKind::Other(SPINNER))))
         .map(|i| i.entries.clone()).unwrap_or_default();
     let colors = cm.map_or(&[][..], |cm| cm.team_colors.as_slice());
     let characters = cm.map_or(&[][..], |cm| cm.characters.as_slice());
+    let mut lists = [0, 1].map(|team| character_entries(squad, characters, teams, team, squads, strings));
+    if !squad {
+        for list in &mut lists {
+            lock_characters(list, characters, locked);
+        }
+    }
     JoinData {
         profiles: rows,
         in_force,
         teams: team_entries(squad, &entries, colors, teams, squads, strings),
-        characters: [0, 1].map(|team| character_entries(squad, characters, teams, team, squads, strings)),
+        characters: lists,
+    }
+}
+
+/// Deathmatch's locks on its character entries (#740: S.vt+0x158 in deathmatch asks S.vt+0x154, 0x7faf0,
+/// `locked`): a game-options character's by its type (`deathmatch_character`: the four squad slots' mp_tex
+/// and the rest, the other sixteen's own), so all but Tex, Flint, Brutus and Hawk until their canisters are
+/// found. Reloaded's own fourteen (from `CLASS_CHOICE_FIRST` on) stay open until they have canisters of
+/// their own (#848, the product owner's decision of 2026-12-19); so do the fallback's four without the data.
+fn lock_characters(list: &mut [Entry], characters: &[GameCharacter], locked: &dyn Fn(u32) -> bool) {
+    for e in list {
+        e.locked = e.value < CLASS_CHOICE_FIRST && deathmatch_character(e.value, characters).is_some_and(locked);
     }
 }
 
@@ -1607,20 +1751,55 @@ fn team_full(t: &Teams, q: usize, team: usize) -> bool {
 
 /// Whether a squad deathmatch member is taken for quadrant `q` (S.vt+0x158 = FUN_0007fdb0 through
 /// FUN_0007fa90: another joined slot on the same team has chosen it, its character bit set: on the
-/// ready line). A deathmatch's characters are anyone's (S.vt+0x154 asks only for a padlock: #740).
+/// ready line). A deathmatch's characters are anyone's (its S.vt+0x158 asks only for the lock, `status`).
 fn member_taken(t: &Teams, q: usize, squad: bool, member: usize) -> bool {
     let me = t.seats[q];
     squad && t.seats.iter().enumerate().any(|(k, s)| k != q && s.awake() && s.page == JoinPage::Ready && s.mine() == me.mine()
         && s.member == Some(member))
 }
 
+/// What S.vt+0x158 (FUN_0007fdb0, by the session's mode) says of a character for a quadrant, the status
+/// Select Character draws and refuses by: free (0); taken by a teammate (1: squad deathmatch, FUN_0007fa90);
+/// locked (2: deathmatch, S.vt+0x154 = 0x7faf0). The campaign's (FUN_0007fba0) is play_campaign_menus.rs's,
+/// which refuses none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Status {
+    Free,
+    Taken,
+    Locked,
+}
+
+impl Status {
+    /// The line FUN_000f2e40 puts on the status line for A refused, by the reason (1 "This character has been
+    /// taken.", 2 "This character is locked."); None for a free character, which A takes.
+    fn line(self) -> Option<u32> {
+        match self {
+            Status::Free => None,
+            Status::Taken => Some(S_CHARACTER_TAKEN),
+            Status::Locked => Some(S_CHARACTER_LOCKED),
+        }
+    }
+}
+
+/// S.vt+0x158 for quadrant `q`'s character choice `member` (`Status`): in squad deathmatch taken or free
+/// (`member_taken`), in deathmatch locked or free (the entry's lock, `lock_characters`).
+fn status(t: &Teams, q: usize, data: &JoinData, squad: bool, member: usize) -> Status {
+    if squad {
+        if member_taken(t, q, squad, member) { Status::Taken } else { Status::Free }
+    } else if data.characters(&t.seats[q]).iter().any(|e| e.value == member && e.locked) {
+        Status::Locked
+    } else {
+        Status::Free
+    }
+}
+
 /// The character Select Character opens on (FUN_000f2130 as the page opens): the seat's own if the
-/// spinner has it and it isn't taken, else the first entry not taken (S.vt+0x158's test), else the
-/// seat's own as it was.
+/// spinner has it and S.vt+0x158 takes it (`status`: not taken, not locked), else the first entry it takes
+/// (FUN_0010c7d0), else the seat's own as it was.
 fn open_character(t: &Teams, q: usize, data: &JoinData, squad: bool) -> Option<usize> {
     let seat = t.seats[q];
     let list = data.characters(&seat);
-    let free = |m: usize| !member_taken(t, q, squad, m);
+    let free = |m: usize| status(t, q, data, squad, m) == Status::Free;
     seat.member.filter(|&m| list.iter().any(|e| e.value == m) && free(m))
         .or_else(|| list.iter().map(|e| e.value).find(|&m| free(m)))
         .or(seat.member)
@@ -1632,7 +1811,7 @@ fn open_character(t: &Teams, q: usize, data: &JoinData, squad: bool) -> Option<u
 /// start.") on two teams or more ("All players may not be on the same team!": FUN_000f23a0 counts the
 /// ready players' teams, each No Allegiance player one of their own); a squad deathmatch needs both
 /// teams ("One of the squads is empty."). Reloaded's own rule (the product owner's D4): one player ready
-/// starts a deathmatch with bot squads (`bots`, the rules page's BOT SQUADS) and a squad deathmatch,
+/// starts a deathmatch with bots (`bots`, the rules page's BOTS) and a squad deathmatch,
 /// against the other team's AI squad, as #786's did. Ok with the players ready, or the refusal's line.
 fn start_check(t: &Teams, squad: bool, bots: usize) -> Result<usize, u32> {
     let joined = t.seats.iter().filter(|s| s.awake()).count();
@@ -1727,7 +1906,8 @@ fn device_press(t: &mut Teams, device: Device, asked: &Asked, at: Option<usize>,
 /// spinners keep the wrap bit their constructor sets: only the rules pages' are cleared, 0xf49c0), and
 /// take the press silently with fewer than two entries (0x10c479); A (START is A here: play_menu.rs
 /// `input`) goes on a page after its check (a made profile another quadrant holds, a full team, a member
-/// a teammate has taken: refused with the game's line), or on the ready line runs the START checks
+/// a teammate has taken, a deathmatch character still locked: refused with the game's line), or on the
+/// ready line runs the START checks
 /// (`start_check`); B goes back a page, or to sleep from Select Profile. Up and Down do nothing: each page
 /// has one button.
 fn seat_press(t: &mut Teams, q: usize, asked: &Asked, data: &JoinData, squad: bool, bots: usize) -> JoinPress {
@@ -1763,13 +1943,20 @@ fn seat_press(t: &mut Teams, q: usize, asked: &Asked, data: &JoinData, squad: bo
                 JoinPress::On
             }
             JoinPage::Character if data.characters(&seat).is_empty() => JoinPress::Refused(None),
-            JoinPage::Character if seat.member.is_some_and(|m| member_taken(t, q, squad, m)) => JoinPress::Refused(Some(S_CHARACTER_TAKEN)),
             JoinPage::Character => {
+                // (FUN_000f2e40: S.vt+0x158 for the spinner's entry, FUN_0010c850; a character taken or
+                // locked refused with its line)
                 let first = data.characters(&seat).first().map(|e| e.value);
-                let s = &mut t.seats[q];
-                s.member = s.member.or(first);
-                s.page = s.page.next();
-                JoinPress::On
+                let member = seat.member.or(first);
+                match member.and_then(|m| status(t, q, data, squad, m).line()) {
+                    Some(line) => JoinPress::Refused(Some(line)),
+                    None => {
+                        let s = &mut t.seats[q];
+                        s.member = member;
+                        s.page = s.page.next();
+                        JoinPress::On
+                    }
+                }
             }
             JoinPage::Ready => match start_check(t, squad, bots) {
                 Ok(n) => JoinPress::Begin(n),
@@ -1825,9 +2012,11 @@ fn button_lines(commands: &mut Commands, screen: Entity, words: &str, corner: Ve
 
 /// The join page's four quadrants (232 x 129 at `campaign::QUADRANTS`, as JOIN CAMPAIGN's), each a seat's
 /// (`Teams::seats`). An awake one on its page: the page's pictures (the frame, the team's flag under the
-/// character's portrait; the padlock left out: Reloaded's characters aren't locked, #740), its button (the
-/// page's words, the ready line `Seat::line` with the quadrant's number), the profile's name and the
-/// spinner with its value between its arrows (`campaign::spinner`). A free one says "Press START to
+/// character's portrait, greyed for a character taken or locked, and on Select Character the padlock over
+/// a locked one: #740, FUN_000f0480), its button (the page's words, the ready line `Seat::line` with the
+/// quadrant's number), the profile's name and the spinner with its value between its arrows
+/// (`campaign::spinner`). The texts come over the pictures, the padlock's too: take13 at 42.8 s and 45.0 s
+/// show "Select Character" whole over it. A free one says "Press START to
 /// Join": lit, in its styles' own colours, for a device there without a quadrant (`Teams::lit`, the first
 /// free ones), else dim, its items in their styles' disabled colours (take01 31.5 s: FUN_000f37d0 enables a
 /// free quadrant's items, FUN_000ffd60, only for a pad that is there; the lit one is a reading of the
@@ -1860,12 +2049,17 @@ fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, a
         let flag = team_flag(cm, assets, t, seat, data, squad);
         let ready = campaign::string(strings, line).replace("%d", &(q + 1).to_string());
         let fill = |n: u32| if n == campaign::I_PORTRAIT { portrait } else { None };
-        // (a member a teammate has, its portrait disabled: FUN_000f0480, each frame on Select Character
-        // through FUN_000f2560, enables the picture only for a character S.vt+0x158 accepts; the picture
-        // has no style, so its disabled colour is the items' default, host::DISABLED)
-        let taken = page == JoinPage::Character && seat.member.is_some_and(|m| member_taken(t, q, squad, m));
-        // the pictures first, in the record's order
-        for item in menu.items.iter().filter(|i| i.name != campaign::I_LOCK) {
+        // (a member a teammate has or a character still locked, its portrait disabled: FUN_000f0480, each
+        // frame on Select Character through FUN_000f2560, enables the picture only for a character
+        // S.vt+0x158 accepts, and shows the padlock for one it says is locked; the picture has no style,
+        // so its disabled colour is the items' default, host::DISABLED: take16's Confed Marine, p90
+        // luminance 207 open and 81 locked)
+        let verdict = seat.member.filter(|_| page == JoinPage::Character).map_or(Status::Free, |m| status(t, q, data, squad, m));
+        // the pictures first, in the record's order: the frame, the flag, the portrait and the padlock
+        // (h_139b76d9: texture h_eb0422cc, 64 x 64 at (117, 32) of the quadrant, shown only for a
+        // locked character: take13's x 390-478, y 295-418 of the 1280 x 960 frame for the first
+        // quadrant, the texture's drawn part inside the item's box)
+        for item in menu.items.iter().filter(|i| i.name != campaign::I_LOCK || verdict == Status::Locked) {
             let ItemKind::Picture { piece, .. } = &item.kind else { continue };
             if item.name == I_FLAG {
                 if let (Some(image), Some(pc)) = (&flag, piece) {
@@ -1877,7 +2071,7 @@ fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, a
             let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
             let textured = piece.as_ref().is_some_and(|p| cm.images.contains_key(&p.texture));
             let tint = if !active && textured { style.disabled.map(campaign::rgba) } else { None };
-            let tint = if taken && item.name == campaign::I_PORTRAIT { Some(super::host::DISABLED) } else { tint };
+            let tint = if verdict != Status::Free && item.name == campaign::I_PORTRAIT { Some(super::host::DISABLED) } else { tint };
             campaign::pictures(commands, screen, cm, &one, origin, &fill, tint);
         }
         for item in &menu.items {
@@ -1921,9 +2115,12 @@ fn join_target(commands: &mut Commands, screen: Entity, at: Vec2, size: Vec2, t:
 /// matches use it: the panel, the title by the mode (0xf2450, typed as JOIN CAMPAIGN's), the four
 /// quadrants (`join_quadrants`) and the A Select and B Back legends; the mouse's targets: each quadrant
 /// (A, or a free one's waking), the spinners' arrows (Left / Right) and the legends. The record's items
-/// have no animations but the typed title, so the page opens without the slide sound.
+/// have no animations but the typed title, so the page opens without the slide sound. Deathmatch's
+/// characters are drawn with their locks as `locked` has them now (`lock_characters`: the game redraws
+/// Select Character's every frame, FUN_000f2560, so an unlock shows at once, take16).
+#[allow(clippy::too_many_arguments)]
 pub fn build_join(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, teams: &Teams, squad: bool,
-                  profiles: Option<&Profiles>) {
+                  profiles: Option<&Profiles>, locked: &dyn Fn(u32) -> bool) {
     let strings = &assets.strings;
     let Some(menu) = cm.menus.menus.get(&campaign::M_JOIN) else {
         eprintln!("menu: game-options has no menu h_{:08x}", campaign::M_JOIN);
@@ -1936,7 +2133,7 @@ pub fn build_join(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, a
     campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
     let mut t = *teams;
     t.resolve(&assets.squads, squad);
-    let data = join_data(Some(cm), profiles, &t, &assets.squads, strings, squad);
+    let data = join_data(Some(cm), profiles, &t, &assets.squads, strings, squad, locked);
     join_quadrants(commands, screen, cm, assets, &t, &data, squad);
     for (q, corner) in campaign::QUADRANTS.into_iter().enumerate() {
         join_target(commands, screen, corner, campaign::QUADRANT_SIZE, JoinTarget::Quadrant(q));
@@ -2044,7 +2241,8 @@ fn join_note(text: impl FnOnce() -> String) {
 /// asks, and the mouse's click, `click_press`) and acts on them: the change sound when a spinner moved,
 /// the select sound for a page's A or a quadrant woken, the error sound for an A refused with the game's
 /// line on the status line (`STATUS_SECS`), each refusal's queued as the game queues them (0xff2c0 adds a
-/// line with no check for one the same; the game's 1 s cut of a line while others wait is #799); out of
+/// line with no check for one the same; the line shown is cut to 1 s once another waits, FUN_000fdfa0:
+/// play_mission.rs `Console`), deathmatch's characters locked as `locked` says (`lock_characters`); out of
 /// the page to SELECT SQUAD (squad deathmatch) or the
 /// rules page (deathmatch), with no sound of its own; the START checks passed, one player starts the map
 /// picked on SELECT MISSION with their quadrant's choices and their profile put in force (as SELECT
@@ -2054,10 +2252,10 @@ fn join_note(text: impl FnOnce() -> String) {
 #[allow(clippy::too_many_arguments)]
 pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&[(Device, Asked)], Option<JoinTarget>), sfx: &Sfx, assets: &Assets2,
                   cm: Option<&CampaignMenus>, (keep, settings): (&mut ProfileParams, &mut ResMut<Settings>), next: &mut NextState<AppState>,
-                  squad: bool) {
+                  squad: bool, locked: &dyn Fn(u32) -> bool) {
     let mut t = menu.teams;
     t.resolve(&assets.squads, squad);
-    let data = join_data(cm, Some(&keep.profiles), &t, &assets.squads, &assets.strings, squad);
+    let data = join_data(cm, Some(&keep.profiles), &t, &assets.squads, &assets.strings, squad, locked);
     let bots = menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice())).bots;
     let mut presses: Vec<(Device, Asked, Option<usize>)> = pressed.iter().map(|(d, a)| (*d, a.clone(), None)).collect();
     if let Some((asked, at)) = click.and_then(|c| click_press(&t, c)) {
@@ -2203,7 +2401,7 @@ mod tests {
     /// The rules page's values are the game's (#785): SCORE LIMIT NO LIMIT then 5 to 50 in fives
     /// in deathmatch, to 15 in squad deathmatch (FUN_000efe40); TIME LIMIT 5:00 to 60:00 with no NO
     /// LIMIT (FUN_000eff50); and the session's zeros show NO LIMIT and 5:00 and play so, with one bot
-    /// squad (BOTS_DEFAULT, the product owner's call) unless BOT SQUADS is set to NONE.
+    /// (BOTS_DEFAULT, the product owner's call) unless BOTS is set to NONE.
     #[test]
     fn setup_choices_are_the_game_values() {
         assert_eq!(scores(0), [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]);
@@ -2224,12 +2422,12 @@ mod tests {
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 2));
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("50".to_string(), "60:00".to_string(), "2".to_string()));
-        // (a host's page has no BOT SQUADS row, #788: its match has none, whatever a local match left
+        // (a host's page has no BOTS row, #788: its match has none, whatever a local match left
         // the row at; the limits are the same)
         let r = s.rules(0, false);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 0));
         // (squad deathmatch: 50 isn't one of its values, so its spinner shows its first and that
-        // plays; it has no bot squads: its other team is the AI squad)
+        // plays; it has no bots: its other team is the AI squad)
         let r = s.rules(1, true);
         assert_eq!((s.value(1, 0, &strings), r.score_limit, r.bots), ("NO LIMIT".to_string(), None, 0));
         s.score = 15;
@@ -2237,8 +2435,9 @@ mod tests {
     }
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
-    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOT
-    /// SQUADS is deathmatch's third row, from NONE to SQUADS_MAX, starting at one.
+    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOTS is
+    /// deathmatch's third row, from NONE to BOTS_MOST (seven bots, #852), starting at BOTS_DEFAULT
+    /// (one, until a map is picked).
     #[test]
     fn the_rules_spinners_step_and_hold_at_their_ends() {
         let mut s = Setup::default();
@@ -2260,8 +2459,8 @@ mod tests {
             assert!(s.step(0, 1));
         }
         assert_eq!(s.bots, BOTS_MOST);
-        assert!(!s.step(0, 1), "BOT SQUADS holds at its most");
-        // (squad deathmatch has two rows: a row past them is TIME LIMIT's, BOT SQUADS left alone)
+        assert!(!s.step(0, 1), "BOTS holds at its most");
+        // (squad deathmatch has two rows: a row past them is TIME LIMIT's, BOTS left alone)
         let mut s = Setup { row: 2, score: 15, ..default() };
         assert!(s.step(1, 1));
         assert_eq!((s.time, s.bots), (10, BOTS_DEFAULT));
@@ -2317,14 +2516,14 @@ mod tests {
                    "Play up to 4 players on one PC, or up to 8 players over a network.");
     }
 
-    /// A host's DEATHMATCH RULES (#788) has the game's two rows, without Reloaded's BOT SQUADS; a local
+    /// A host's DEATHMATCH RULES (#788) has the game's two rows, without Reloaded's BOTS; a local
     /// one has the three; SQUAD DEATHMATCH RULES has two either way.
     #[test]
     fn a_hosts_deathmatch_rules_have_no_bot_squads() {
         assert_eq!((shown_rows(0, true), shown_rows(0, false), shown_rows(1, true), shown_rows(1, false)), (3, 2, 2, 2));
     }
 
-    /// DEATHMATCH RULES gains Reloaded's BOT SQUADS row (D4): TIME LIMIT's button and spinner a row
+    /// DEATHMATCH RULES gains Reloaded's BOTS row (D4): TIME LIMIT's button and spinner a row
     /// lower, its description in its place, after their originals, so the button is the third and
     /// its spinner the third row's; squad deathmatch's page is the record as it is.
     #[test]
@@ -2354,7 +2553,7 @@ mod tests {
         assert_eq!(spinner, Some(Vec2::new(320.0, 240.0)));
         let about = menu.items.iter().find(|i| i.name == I_BOTS_ABOUT);
         assert!(matches!(about.map(|i| (&i.kind, i.at)), Some((ItemKind::Text(id), at)) if *id == S_OWN_BOTS_ABOUT && at == Vec2::new(74.0, 288.0)));
-        assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS), "BOT SQUADS:");
+        assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS), "BOTS:");
     }
 
     /// The two squads pages' choices (#420): each team's squad from the menu's list, the team the
@@ -2363,7 +2562,7 @@ mod tests {
     fn the_squad_pages_pick_the_two_teams() {
         let row = |name: &str, members: &[&str]| SquadRow {
             name: name.into(), members: members.iter().map(|m| m.to_string()).collect(),
-            portraits: vec![], picture: None, picture_size: Vec2::ZERO,
+            portraits: vec![], picture: None, picture_size: Vec2::ZERO, characters: vec![],
         };
         let squads = vec![
             row("Brute Force", &["Tex", "Flint", "Brutus", "Hawk"]),
@@ -2397,7 +2596,8 @@ mod tests {
 
     /// A squad row of the menu's list, with no picture.
     fn squad_row(name: &str, members: &[&str]) -> SquadRow {
-        SquadRow { name: name.into(), members: members.iter().map(|m| m.to_string()).collect(), portraits: vec![], picture: None, picture_size: Vec2::ZERO }
+        SquadRow { name: name.into(), members: members.iter().map(|m| m.to_string()).collect(), portraits: vec![], picture: None, picture_size: Vec2::ZERO,
+                   characters: vec![] }
     }
 
     /// The squad list's first two squads as the data has them (game-options' `<squad>` entries: Brute
@@ -2626,7 +2826,7 @@ mod tests {
 
     /// A deathmatch player's way through the quadrant: Right on Select Profile to INVERTED, A (that row
     /// held), Left on Select Team round to No Allegiance, A, Right on Select Character from Tex to Flint,
-    /// A, A on the ready line begins (one player, with bot squads); then B back page by page, the profile
+    /// A, A on the ready line begins (one player, with bots); then B back page by page, the profile
     /// still held, to sleep, and B again out of the page; A there wakes the quadrant again with the player's
     /// choices. A spinner of one entry takes Left / Right silently, the pages without one ignore them, and a
     /// character spinner with no entries refuses A with no line.
@@ -2663,7 +2863,7 @@ mod tests {
         assert_eq!(press(&mut t, a()), JoinPress::On);
         assert_eq!((t.seats[0].page, ready_now(&t)), (JoinPage::Ready, S_READY_ONE), "one controller in a match: is ready!");
         assert_eq!(press(&mut t, right()), JoinPress::Nothing, "the ready line has no spinner");
-        assert_eq!(press(&mut t, a()), JoinPress::Begin(1), "one player, with bot squads");
+        assert_eq!(press(&mut t, a()), JoinPress::Begin(1), "one player, with bots");
         assert_eq!(t.seats[0].page, JoinPage::Ready);
         for page in [JoinPage::Character, JoinPage::Team, JoinPage::Profile] {
             assert_eq!(press(&mut t, b()), JoinPress::Back);
@@ -2685,6 +2885,151 @@ mod tests {
         t.seats[0].page = JoinPage::Character;
         assert_eq!(device_press(&mut t, Device::Keys, &a(), None, &one, false, 1).0, JoinPress::Refused(None));
         assert_eq!(t.seats[0].page, JoinPage::Character);
+    }
+
+    /// The unlocks' defaults (common's default-global-gameflags: the Brute Force squad's four true, the
+    /// rest false) as `Unlocks::locked` reads them: every game character locked but Tex, Flint, Brutus
+    /// and Hawk.
+    fn default_locks(a: u32) -> bool {
+        ![h("mp_tex"), h("mp_flint"), h("mp_brutus"), h("mp_hawk")].contains(&a)
+    }
+
+    /// Deathmatch's locks (#740): the sixteen game characters past the squad's four locked by their
+    /// types (`deathmatch_character`), Tex, Flint, Brutus and Hawk open, Reloaded's own fourteen open
+    /// until #848; with everything unlocked none; the list without the data none (no game character).
+    #[test]
+    fn deathmatch_locks_the_game_characters() {
+        let (characters, strings) = game_characters();
+        let squads = two_squads();
+        let t = Teams::default();
+        let mut dm = character_entries(false, &characters, &t, 0, &squads, &strings);
+        assert!(dm.iter().all(|e| !e.locked), "no lock before `lock_characters`");
+        lock_characters(&mut dm, &characters, &default_locks);
+        let shut: Vec<&str> = dm.iter().filter(|e| e.locked).map(|e| e.word.as_str()).collect();
+        assert_eq!(shut.len(), 16);
+        assert_eq!((shut[0], shut[15]), ("Confed Marine", "Hunter Lord"));
+        assert!(dm[..4].iter().all(|e| !e.locked), "the squad's four");
+        assert!(dm[CLASS_CHOICE_FIRST..].iter().all(|e| !e.locked), "Reloaded's own fourteen");
+        lock_characters(&mut dm, &characters, &|_| false);
+        assert!(dm.iter().all(|e| !e.locked), "everything unlocked");
+        let mut none = character_entries(false, &[], &t, 0, &squads, &strings);
+        lock_characters(&mut none, &[], &|_| true);
+        assert!(none.iter().all(|e| !e.locked), "without the data");
+    }
+
+    /// Select Character on a locked character (#740): its status Locked (its portrait greyed under the
+    /// padlock, FUN_000f0480); A refused with "This character is locked." each time (FUN_000f2e40), the page
+    /// and the pick kept; back and on again the page opens past it on the first open character, Tex
+    /// (FUN_000f2130); an open one (Reloaded's own Seer Slave, Left from Tex) goes on.
+    #[test]
+    fn a_locked_character_is_refused() {
+        let (characters, mut strings) = game_characters();
+        let (colors, entries, words) = game_teams();
+        strings.extend(words);
+        let squads = two_squads();
+        let mut t = Teams::default();
+        t.open_join(Device::Keys);
+        let mut lists = [0, 1].map(|k| character_entries(false, &characters, &t, k, &squads, &strings));
+        for list in &mut lists {
+            lock_characters(list, &characters, &default_locks);
+        }
+        let d = JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: team_entries(false, &entries, &colors, &t, &squads, &strings),
+                           characters: lists };
+        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, false, 1).0;
+        let (right, left, a, b) = (|| Asked { right: true, ..default() }, || Asked { left: true, ..default() },
+                                   || Asked { select: true, ..default() }, || Asked { back: true, ..default() });
+        assert_eq!((press(&mut t, a()), press(&mut t, a())), (JoinPress::On, JoinPress::On));
+        assert_eq!((t.seats[0].page, t.seats[0].member), (JoinPage::Character, Some(3)), "on Tex");
+        assert_eq!(status(&t, 0, &d, false, 3), Status::Free);
+        for _ in 0..4 {
+            assert_eq!(press(&mut t, right()), JoinPress::Changed);
+        }
+        assert_eq!(t.seats[0].member, Some(4), "the Confed Marine");
+        assert_eq!(status(&t, 0, &d, false, 4), Status::Locked);
+        assert_eq!(press(&mut t, a()), JoinPress::Refused(Some(S_CHARACTER_LOCKED)));
+        assert_eq!(press(&mut t, a()), JoinPress::Refused(Some(S_CHARACTER_LOCKED)), "again: another line");
+        assert_eq!((t.seats[0].page, t.seats[0].member), (JoinPage::Character, Some(4)), "the page and the pick kept");
+        assert_eq!(press(&mut t, b()), JoinPress::Back);
+        assert_eq!(press(&mut t, a()), JoinPress::On);
+        assert_eq!(t.seats[0].member, Some(3), "opened past the locked one on Tex");
+        assert_eq!(press(&mut t, left()), JoinPress::Changed);
+        assert_eq!(t.seats[0].member, Some(CLASS_CHOICE_FIRST + DEATHMATCH.len() - 1), "Left from Tex wraps to the Seer Slave");
+        assert_eq!(press(&mut t, a()), JoinPress::On);
+        assert_eq!(t.seats[0].page, JoinPage::Ready);
+        // (the lines by the reason: 1 taken, 2 locked; a squad deathmatch's characters aren't locked)
+        assert_eq!((Status::Free.line(), Status::Taken.line(), Status::Locked.line()), (None, Some(0xED02_BE53), Some(0xF040_87F4)));
+        assert_eq!(status(&t, 0, &d, true, 0), Status::Free);
+    }
+
+    /// SELECT SQUAD's locks (#740): a squad is open only with none of its members' game characters locked
+    /// (FUN_000f2d50: Brute Force open by the defaults, the Feral Hunting Pack not until all four of its are
+    /// unlocked, take17; a squad of Reloaded's own characters open); the page opens a team on its kept squad
+    /// only if that is open, else on the list's first (FUN_000f1e60: Brute Force vs Brute Force, take14);
+    /// with everything unlocked the kept squads stay; no squad list is open.
+    #[test]
+    fn a_squad_with_a_locked_member_is_locked() {
+        let mut squads = two_squads();
+        squads[0].characters = [h("mp_tex"), h("mp_brutus"), h("mp_hawk"), h("mp_flint")].map(Some).to_vec();
+        let feral = [0x086B_D9CC, 0xF917_0E8A, 0xE3A3_13C1, 0xE973_AF9E];
+        squads[1].characters = feral.map(Some).to_vec();
+        squads.push(SquadRow { characters: vec![None; 4], ..squad_row("Terrorist Cell", &["Terrorist", "Terrorist", "Subversive", "Subversive"]) });
+        assert!(usable(&squads[0], &default_locks) && !usable(&squads[1], &default_locks) && usable(&squads[2], &default_locks));
+        let three = |a: u32| default_locks(a) && !feral[..3].contains(&a);
+        assert!(!usable(&squads[1], &three), "three of four unlocked: still locked");
+        let four = |a: u32| default_locks(a) && !feral.contains(&a);
+        assert!(usable(&squads[1], &four));
+        let mut t = Teams::default();
+        assert!(t.squad_open(0, &squads, &default_locks) && !t.squad_open(1, &squads, &default_locks));
+        t.open_squads(&squads, &default_locks);
+        assert_eq!(t.squads, [0, 0], "Brute Force vs Brute Force");
+        let mut t = Teams { squads: [1, 2], ..default() };
+        t.open_squads(&squads, &default_locks);
+        assert_eq!(t.squads, [0, 2], "team 1's locked squad to the list's first, team 2's open one kept");
+        let mut t = Teams::default();
+        t.open_squads(&squads, &|_| false);
+        assert_eq!(t.squads, [0, 1], "everything unlocked: as kept");
+        assert!(Teams::default().squad_open(1, &[], &default_locks), "no squad list");
+    }
+
+    /// Reloaded's squads' locks (#740, the product owner's decision of 2026-12-19): each seat that is a
+    /// game character (a preset's McTavish, Militia ... found by its select picture, whatever the
+    /// characters' names; the V-Squad's Confed Marine, #843) needs that character unlocked, Reloaded's
+    /// own classes and tuned types never. By the defaults the Terrorist Cell, the Kingman Posse, the
+    /// Mutant Horde and The Red Hand are open, the other nine locked; with the sixteen unlocked all
+    /// thirteen are.
+    #[test]
+    fn reloaded_squads_need_their_game_characters() {
+        use bf_viewer::bf::character_class::RELOADED_SQUADS;
+        let (characters, _) = game_characters();
+        let pictures: std::collections::HashSet<u32> = characters.iter().map(|c| c.picture).collect();
+        assert_eq!(pictures.len(), 20, "a picture names one game character");
+        let mut open = vec![];
+        for s in &RELOADED_SQUADS {
+            let seats = own_seat_characters(s, &characters);
+            assert_eq!(seats.len(), 4, "{}", s.library());
+            for ((who, _, _), c) in s.seats().iter().zip(&seats) {
+                match who {
+                    Who::Type { .. } => assert!(c.is_some(), "{} of {}: a game character", who.name(), s.library()),
+                    Who::Tuned(_) => assert_eq!(*c, None, "{} of {}", who.name(), s.library()),
+                    Who::Class(k) => assert_eq!(*c, game_dm_twin(k), "{} of {}", who.name(), s.library()),
+                }
+            }
+            let row = SquadRow { characters: seats, ..squad_row(s.library(), &[]) };
+            if usable(&row, &default_locks) {
+                open.push(s.library());
+            }
+            assert!(usable(&row, &|_| false), "{}: everything unlocked", s.library());
+        }
+        assert_eq!(open, ["terrorist_cell", "kingman_posse", "mutant_horde", "red_hand"]);
+        let v_squad = RELOADED_SQUADS.iter().find(|s| s.library() == "v_squad").map(|s| own_seat_characters(s, &characters));
+        assert!(v_squad.is_some_and(|v| v.contains(&Some(0x048B_8580))), "the V-Squad's Confed Marine is the game's");
+        let clan = RELOADED_SQUADS.iter().find(|s| s.library() == "mctavish_clan").expect("the McTavish Clan");
+        assert_eq!(own_seat_characters(clan, &characters), [Some(0x1E04_E3D4), None, None, None], "McTavish and three of Reloaded's");
+        // (the names play no part: the same with no name strings at all, as in another language's file)
+        let unnamed: Vec<GameCharacter> = characters.iter().map(|c| GameCharacter { name: 0, ..c.clone() }).collect();
+        assert_eq!(own_seat_characters(clan, &unnamed), [Some(0x1E04_E3D4), None, None, None]);
+        // (a picture no game character has: no game character, so open)
+        assert!(own_seat_characters(clan, &[]).iter().all(Option::is_none));
     }
 
     /// A deathmatch pick beyond the four squad slots: Select Character steps the whole list (the 20
@@ -2912,7 +3257,7 @@ mod tests {
     }
 
     /// The ready line's START checks (FUN_000f2c60), each refusal its line, and Reloaded's one-player rule:
-    /// a deathmatch with bot squads and a squad deathmatch (against the AI squad) start with one.
+    /// a deathmatch with bots and a squad deathmatch (against the AI squad) start with one.
     #[test]
     fn the_ready_lines_start_checks() {
         let ready = |team: usize, color: usize| Seat { device: Some(Device::Keys), page: JoinPage::Ready, team, color, member: Some(0), ..Seat::ASLEEP };
@@ -2921,7 +3266,7 @@ mod tests {
             t.seats[..seats.len()].copy_from_slice(seats);
             t
         };
-        assert_eq!(start_check(&with(&[ready(0, 0)]), false, 1), Ok(1), "a deathmatch with bot squads");
+        assert_eq!(start_check(&with(&[ready(0, 0)]), false, 1), Ok(1), "a deathmatch with bots");
         assert_eq!(start_check(&with(&[ready(0, 0)]), false, 0), Err(S_TWO_PLAYERS), "a deathmatch with none");
         assert_eq!(start_check(&with(&[ready(0, 0)]), true, 0), Ok(1), "a squad deathmatch against the AI squad");
         let waiting = Seat { page: JoinPage::Team, ..ready(1, 1) };
@@ -2944,7 +3289,7 @@ mod tests {
     /// profile, team and character.
     #[test]
     fn two_players_get_ready() {
-        let tex = Entry { word: "Tex".into(), picture: None, value: 3 };
+        let tex = Entry { word: "Tex".into(), picture: None, value: 3, locked: false };
         let d = JoinData { profiles: vec!["DEFAULT".into(), "INVERTED".into()], in_force: 1, teams: vec![],
                            characters: [vec![tex.clone()], vec![tex]] };
         let a = Asked { select: true, ..default() };

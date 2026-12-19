@@ -40,6 +40,9 @@
 //!    choice, the game's Look Sensitivity being PROFILE OPTIONS', which it opened for a made profile only).
 //!  * Delete Profile of the profile in force leaves DEFAULT in force (the game's controller kept its id of a
 //!    profile gone; FUN_00101a30 then selects the last profile or the first row).
+//!  * A made profile's stats (#745, play_profile_stats.rs) are two more sections of its file, made with it
+//!    (`NewProfile`) and added to after every game the profile in force plays; SELECT PROFILE's panel shows
+//!    them.
 //!
 //! **Test hooks** (viewer/docs/saves.md): `BF_PROFILE_LOG=1` prints the profiles found at the start, the one in
 //! force and why, and each choice, new profile, save, delete and swap. `BF_AIM_INVERT=<bool>` (AIMING's hook
@@ -57,6 +60,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::mission::Console;
+use super::profile_stats::NewProfile;
 use super::saves::{self, GlobalData, Kind, ProfileOptions, ProfileSave, Record, Saves, BUILT_INS, MAX_PROFILES};
 use super::settings::{Env, Moved, Settings, Value};
 
@@ -285,7 +289,7 @@ fn put(settings: &mut ResMut<Settings>, options: ProfileOptions) {
 
 /// What the profiles' screens reach (one system parameter, so the front end's input system has them once,
 /// beside the OPTIONS screen's, which holds it: play_settings_menu.rs `OptionsParams`): the profiles, the
-/// saves, the install file's `GlobalData` and the status line.
+/// saves, the install file's `GlobalData`, the status line and the character cheat SELECT PROFILE's A sets.
 #[derive(SystemParam)]
 pub struct ProfileParams<'w> {
     /// the run's profiles
@@ -296,6 +300,9 @@ pub struct ProfileParams<'w> {
     pub global: ResMut<'w, GlobalData>,
     /// the status line ("Saving...")
     pub console: ResMut<'w, Console>,
+    /// the session's character cheat (#740, play_unlocks.rs: FUN_000f5510's GARNER check on SELECT
+    /// PROFILE's A); the versus pages read it from here too (play_menu.rs `input`)
+    pub cheat: ResMut<'w, super::unlocks::CharacterCheat>,
 }
 
 impl ProfileParams<'_> {
@@ -339,10 +346,12 @@ impl ProfileParams<'_> {
         Some(picked)
     }
 
-    /// ENTER NAME's DONE (FUN_00101ef0): the profile `name` made, its file created with DEFAULT's options
-    /// (0x7dbc0), in force and the last profile, "Saving..." for a second. Refused, in the game's words where it
-    /// has them: an empty name, a built-in's, a name a made profile has (by its file's name), one past the limit
-    /// (`saves::name_refusal`, then the store's own checks against the disk: `Saves::create`).
+    /// ENTER NAME's DONE (FUN_00101ef0): the profile `name` made, its file created with DEFAULT's options and
+    /// its two stats sections at zero (0x7dbc0 writes `profile`, `coop-playerstats` and `dm-playerstats`:
+    /// play_profile_stats.rs `NewProfile`, #745), in force and the last profile, "Saving..." for a second.
+    /// Refused, in the game's words where it has them: an empty name, a built-in's, a name a made profile has
+    /// (by its file's name), one past the limit (`saves::name_refusal`, then the store's own checks against the
+    /// disk: `Saves::create`).
     pub fn create(&mut self, name: &str, settings: &mut ResMut<Settings>, strings: &HashMap<u32, String>) -> Result<(), String> {
         let names = self.profiles.made_names();
         if let Some(words) = saves::name_refusal(Kind::Profile, name, &names) {
@@ -350,7 +359,7 @@ impl ProfileParams<'_> {
             return Err(words.to_string());
         }
         let profile = ProfileSave::new(name);
-        if let Err(why) = self.saves.create(&profile, &()) {
+        if let Err(why) = self.saves.create(&NewProfile::new(profile.clone()), &()) {
             self.profiles.note(|| format!("profiles: {name:?} isn't made: {why}"));
             return Err(why);
         }
