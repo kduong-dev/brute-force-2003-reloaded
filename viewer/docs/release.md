@@ -463,31 +463,45 @@ stop package.ps1, and then:
 * **an upgrade of Bevy**: check its default font is still Fira Mono in bevy_text, and its licence file
   at that version (`fira_mono_license.hbs`, and the version named in `notices.hbs`). Search the new
   version's crates in the build (`cargo tree` lists them; each in its own folder of cargo's registry,
-  .wgsl and .rs files under `src`), as "What Bevy carries from other projects" below did:
+  .wgsl and .rs files under `src`), as "What Bevy carries from other projects" below did, from the
+  repository's root:
 
   ```
   $f = Get-ChildItem "$env:USERPROFILE\.cargo\registry\src\*\bevy*-<version>\src" -Recurse -Include *.rs,*.wgsl
-  $f | Select-String -Pattern 'redistributions in binary form|copyright|licen[cs]|\bMIT\b|apache|\bBSD\b|\bzlib\b|public domain|based on|adapted from|copied from|taken from|inspired by|\bcredit|\boriginal(ly)?\b|\bport(s|ed|ing)?\b|\btweak|\bcleaned\b|\bderived\b|\bderivative\b|github\.com|githubusercontent\.com|gitlab\.com|bitbucket\.org|shadertoy\.com|sourceforge\.net|codeberg\.org|godbolt\.org|pastebin\.com'
-  $f | Select-String -CaseSensitive -Pattern '\b[Bb]y [A-Z][a-z]+ [A-Z][a-z]+'
+  $f | Select-String -Encoding utf8 -Pattern 'redistributions in binary form|copyright|licen[cs]|\bMIT\b|apache|\bBSD\b|\bzlib\b|public domain|based on|adapted from|copied from|taken from|inspired|\bcredit|\boriginal(ly)?\b|\bport(s|ed|ing)?\b|\btweak|\bcleaned\b|\bderived\b|\bderivative\b'
+  $f | Select-String -Encoding utf8 -CaseSensitive -Pattern '\b[Bb]y [A-Z][a-z]+ [A-Z][a-z]+'
+  $l = $f | Select-String -Encoding utf8 -Pattern 'https?://|www\.' | ForEach-Object { ($_.Path -replace '^.*\\(bevy[a-z0-9_]*)-[0-9][^\\]*\\', '$1\' -replace '\\', '/') + ': ' + $_.Line.Trim() } | Sort-Object -Unique -CaseSensitive
+  Compare-Object -CaseSensitive (Get-Content -Encoding utf8 tools\package\bevy_links.txt) $l | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject
   ```
 
-  (the second is a credit by name). A crate on a patch version of its own needs its folder added to the
-  first line: for 0.16.1 that is `bevy_color-0.16.2\src`, and the two give the 47 crates of the build,
-  971 files and 1,166 lines (checked against a Python script's search, the same lines). Read every hit
-  (most are ordinary words, and links to Bevy's own or to issues), and check each piece of code from
-  elsewhere, a shader or Rust (a mesh builder, say), against part 4: a new one needs its licence read
-  where its code is, which for a tutorial or a gist can be the author's repository under a licence of
-  its own (the capsule's is GPL-3.0, below), and its notice in `bevy_third_party.hbs` if the licence
-  asks for one in a binary. One with no licence, or one that asks for more than a notice (GPL, a
-  Creative Commons NC or SA licence), is the product owner's decision before the release. The first
-  search, without the links and `original`, `port`, `tweak`, `cleaned` and `derived`, missed FXAA's
-  credits (a gist link, "Cleaned version", "Tweaks by"). What of a piece the zip's exe holds is in the
+  The second line's words and the third's credit by name are read every time; the last two lines list
+  the lines with a link (`https?://` or `www.`, any site) that `tools/package/bevy_links.txt` doesn't
+  have, each as its crate's file and the line, without the version or the line number. A crate on a
+  patch version of its own needs its folder added to the first line: for 0.16.1 that is
+  `bevy_color-0.16.2\src`, and the two give the 47 crates of the build and 971 files: 932 lines of
+  words, 22 credits by name and 852 different link lines, the stored list's own (each checked against a
+  Python script's search: the same lines; with a line taken out of the stored list, the comparison names
+  that line and no other). Read every hit and every new link (most are ordinary words, links to
+  documentation, and Bevy's own), and check each piece of code from elsewhere, a shader or Rust (a mesh
+  builder, say), against part 4: a new one needs its licence read where its code is, which for a
+  tutorial or a gist can be the author's repository under a licence of its own (the capsule's is
+  GPL-3.0, below) or the site's terms (LearnOpenGL's code samples are CC BY-NC 4.0), and its notice in
+  `bevy_third_party.hbs` if the licence asks for one in a binary. One with no licence, or one that asks
+  for more than a notice (GPL, a Creative Commons NC, ND or SA licence), is the product owner's decision
+  before the release. Then write the new list over the old (UTF-8, no byte-order mark):
+  `[IO.File]::WriteAllLines("$PWD\tools\package\bevy_links.txt", [string[]]$l)`. The first search,
+  without the links and `original`, `port`, `tweak`, `cleaned` and `derived`, missed FXAA's credits (a
+  gist link, "Cleaned version", "Tweaks by"); the second, with the code hosts' links only and
+  `inspired by`, missed the UV sphere's ("Largely inspired from" songho.ca), LearnOpenGL's bloom and
+  Catlike Coding's threshold (links to their articles). What of a piece the zip's exe holds is in the
   release build, not the debug one, which keeps code nothing calls: search the zip's exe for a line of a
   shader, and for Rust read the symbols of a release build that keeps them
   (`cargo rustc --release --bin bf_play -- -C strip=none` in `viewer\`, then `nm --demangle` on the
-  exe). Check viewer/Cargo.toml's list of Bevy's features against the new version's `default` (all of it
-  but `tonemapping_luts`), and that no camera asks for a tone mapping with a table: Bevy logs "...
-  tonemapping requires the `tonemapping_luts` feature" for one, and it draws magenta.
+  exe), a type's own methods as well as its traits' (the sphere's `uv` and `ico` are its own: a count of
+  `MeshBuilder::build` missed them). Check viewer/Cargo.toml's list of Bevy's features against the new
+  version's `default` (all of it but `tonemapping_luts`), and that no camera asks for a tone mapping
+  with a table: Bevy logs "... tonemapping requires the `tonemapping_luts` feature" for one, and it
+  draws magenta.
 * **another MinGW-w64** (another GNU toolchain than WinLibs' GCC 16.2.0 with MinGW-w64 14.0.0): its
   `COPYING.MinGW-w64-runtime.txt` against `mingw_w64_runtime.hbs`.
 * **another cargo-about**: `AboutVersion` in package.ps1 and the commands here; make both targets'
@@ -554,9 +568,16 @@ projects inside their sources, mostly shaders that the exe holds as text. The bu
 had missed FXAA's credits, for every link to a code host (github.com, gist.github.com,
 raw.githubusercontent.com, gitlab.com, bitbucket.org, shadertoy.com, sourceforge.net, codeberg.org,
 godbolt.org, pastebin.com: 223 lines, 112 of them linking outside Bevy's own) and for `original`,
-`port`, `tweak`, `cleaned` and `derived`. The command under "When it needs a person" does both searches:
-1,166 lines in the 971 files. Every hit was read, and each upstream's licence read in its repository (at
-the commit Bevy names, where it names one, or else as it was when Bevy took the code), 2026-12-19:
+`port`, `tweak`, `cleaned` and `derived`: 1,166 lines in the 971 files. A second review found that this
+still missed code whose source is named only in words or by a link to another kind of site: the UV
+sphere's ("Largely inspired from" songho.ca), LearnOpenGL's bloom and Catlike Coding's soft threshold.
+So the last search took `inspired` and every line with a link (`https?://` or `www.`), whatever the
+site: 936 lines (852 different, linking 122 sites), every one read, with the code around each that could
+be someone else's. The command under "When it needs a person" makes both: the words (932 lines, and 22
+credits by name) and the list of the link lines, which `tools/package/bevy_links.txt` keeps so that an
+upgrade reads only the links that are new. Every hit was read, and each upstream's licence read where
+its code is (in its repository at the commit Bevy names, where it names one, or else as it was when Bevy
+took the code; on its site for an article), 2026-12-19:
 
 | What | Where in Bevy | From, and its licence | In the notices |
 |---|---|---|---|
@@ -570,6 +591,8 @@ the commit Bevy names, where it names one, or else as it was when Bevy took the 
 | SSRT3 | bevy_pbr `src/ssao/ssao.wgsl` | CDRIN's SSRT3: MIT | part 4 |
 | temporal reprojection | bevy_core_pipeline `src/taa/taa.wgsl` (three functions) | Playdead's `temporal`: MIT | part 4. Reloaded doesn't add Bevy's temporal anti-aliasing (it isn't one of Bevy's default plugins), so the release exe doesn't hold this shader, only the debug one |
 | the history's Catmull-Rom sampling | bevy_core_pipeline `src/taa/taa.wgsl` (lines 120-140) | MJP's gist c83b8c0f (`SampleTextureCatmullRom`), "licensed under the MIT license" of his gists (gist bc503b0b, "Copyright (c) 2019 MJP") | part 4; not in the release exe, as above |
+| the bloom's downsampling and upsampling | bevy_core_pipeline `src/bloom/bloom.wgsl` (`sample_input_13_tap`, `karis_average`, `sample_input_3x3_tent`; its plugin is always added) | "Physically Based Bloom" (2022), Alexander Christensen's guest article on Joey de Vries's LearnOpenGL: Bevy's WGSL keeps its GLSL's thirteen samples `a` to `m`, its weights, its Karis average and its first pass's five groups line for line, and says so ("This implementation matches the LearnOpenGL article"). LearnOpenGL's About page: "All code samples, unless explicitly stated otherwise, are licensed under the terms of the CC BY-NC 4.0 license", credited with Joey de Vries's name, the site or the article, and his Twitter handle | part 4, a credit with the licence's link; its non-commercial term is met, as Reloaded is free (the product owner's decision, below) |
+| the bloom's soft threshold | the same file (`soft_threshold`) and `src/bloom/settings.rs` (the knee's four values) | Catlike Coding's Bloom tutorial (Jasper Flick), section 3.4. The site's tutorial licence page: the tutorials' code is under MIT-0, "You do not have to include a license file" | none needed |
 | the ACES fit | bevy_core_pipeline `src/tonemapping/tonemapping_shared.wgsl` | Stephen Hill's fit as MJP's BakingLab has it: MIT | part 4 |
 | Somewhat Boring Display Transform | the same file | Tomasz Stachowiak's `neutral_tonemap`, from kajiya's `assets/shaders/inc/tonemap.hlsl` (Embark Studios; Bevy's port keeps its HLSL `#if 0` branch): MIT OR Apache-2.0 | part 4, kajiya's MIT licence |
 | Tony McMapface's lookup | the same file (the function; its table is left out, below) | Tomasz Stachowiak's tony-mc-mapface (909e51c): MIT OR Apache-2.0 | part 4, its MIT licence |
@@ -577,11 +600,15 @@ the commit Bevy names, where it names one, or else as it was when Bevy took the 
 | the thirteen-tap shadow filter | bevy_pbr `src/render/shadow_sampling.wgsl` (`sample_shadow_map_castano_thirteen`) | Ignacio Castaño's 2013 post for The Witness, which gives no licence and names MJP's shadow mapping sample ("OptimizedPCF", its `SampleShadowMapOptimizedPCF`, "The method used in The Witness") as where its code is: TheRealMJP/Shadows, MIT, "Copyright (c) 2016 MJP" | part 4, the Shadows sample's notice |
 | parallax mapping | bevy_pbr `src/render/parallax_mapping.wgsl` ("Code derived from") | Igor Dykhta's tutorial "Parallax Occlusion Mapping in GLSL" (Sun and Black Cat, 2013, read in the Internet Archive's copy Bevy links; the site says "© 2007-2014"): **no licence found** | part 4, a credit that says so |
 | the lighting's formulas and listings | bevy_pbr `src/render/pbr_lighting.wgsl` and the files around it (30 links to the document, in ten files) | Romain Guy's and Mathias Agopian's "Physically Based Rendering in Filament" (`docs_src/src_markdeep/Filament.md.html` in google/filament): Apache-2.0, no NOTICE file. Its GLSL listings (punctual lights, clear coat, energy compensation) are what the WGSL follows | part 4, a credit; Apache-2.0's text in part 2 |
-| the SSAO's Hilbert-curve table | bevy_pbr `src/ssao/mod.rs` (`hilbert_index`; in the exe, inlined in `SsaoPipelines::from_world`) | cites the Shadertoy shader `3tB3z3`: **not read**, as above. The function is the usual Hilbert-curve index (the `xy2d` of the curve's Wikipedia article) | open ("Not covered") |
+| the SSAO's Hilbert-curve table | bevy_pbr `src/ssao/mod.rs` (`hilbert_index`; in the exe, inlined in `SsaoPipelines::from_world`) | cites the Shadertoy shader `3tB3z3`, but its code is XeGTAO's `HilbertIndex` (`Source/Rendering/Shaders/XeGTAO.h` at 0d177ce: the same names and steps), which XeGTAO takes "From https://www.shadertoy.com/view/3tB3z3 - except we're using R2 here": MIT, Intel. The Shadertoy page states no licence (the product owner read it); the function is the textbook Hilbert-curve index (the `xy2d` of the curve's Wikipedia article) | part 4, named in XeGTAO's entry (the product owner's decision, 2026-12-19) |
 | the torus mesh | bevy_mesh `src/primitives/dim3/torus.rs` (only in the debug exe: nothing makes a torus, and the release exe has no code of it) | the Apparat engine's tutorial (2013); Bevy's change a3241b4 (2021) took it as "MIT licensed torus generation code" from github.com/SEilers/Apparat, which is gone | part 4, a credit; MIT's text in part 2 |
 | the capsule mesh | bevy_mesh `src/primitives/dim3/capsule.rs` (only in the debug exe: nothing makes a capsule mesh, and the release exe has none of the builder's code, only Bevy's reflection of the type, its name and fields) | "adapted from" Jeremy Behreandt's tutorial on Medium, which refused a script here: "Making a Capsule Mesh via Script in Five 3D Environments", as his repository behreajj/CreateCapsule names it ("Associated with the tutorial"). The repository holds the tutorial's code and is under **GPL-3.0**, from its first commit (2020-09-04), and Bevy's builder follows it line for line (its `capsule.gd`'s names: `vert_offset_north_hemi`, `theta_cartesian`, `rho_theta_cartesian`, `s_texture_cache`, and its comments). Bevy's review of the change (#1223) weighed the torus's and the icosphere's sources' licences, not this one | none: not in the release exe. Making a capsule mesh in Reloaded would put it in: **the product owner's decision first** ("Not covered") |
+| the UV sphere | bevy_mesh `src/primitives/dim3/sphere.rs` (`SphereMeshBuilder::uv`, "Largely inspired from") | songho.ca's OpenGL sphere tutorial (Song Ho Ahn), which the builder follows line for line; its licence not read | none needed: Reloaded's two editor markers (a light's bulb, a placed effect's marker) made UV spheres and now make icospheres (hexasphere's, part 2), so nothing calls `uv` and the release exe has none of its code (its symbols; the debug exe keeps it) |
+| the mesh ray cast's triangle test | bevy_picking `src/mesh_picking/ray_cast/intersections.rs` (`ray_triangle_intersection`, "Source:" Scratchapixel's Möller-Trumbore lesson) | the lesson's code, Scratchapixel's `raytri.cpp` (scratchapixel/scratchapixel-code at 1158dcc, 2022): Bevy's function is its Möller-Trumbore branch line for line, comments and all. That file's header: "Copyright (C) 2012 www.scratchapixel.com", under "the GNU General Public License ... either version 3 of the License, or (at your option) any later version": **GPL-3.0-or-later**. The file today (a26943c, 2024) has other code, under "CC BY-NC-ND 4.0". The algorithm is Möller's and Trumbore's (their 1997 paper) | none. **In the release exe** (`ray_mesh_intersection`): the editor's selection casts its rays with Bevy's `MeshRayCast`. The product owner's decision ("Not covered") |
+| the volumetric fog's ray march | bevy_pbr `src/volumetric_fog/volumetric_fog.wgsl` (the steps in `fragment`; its plugin is one that PbrPlugin adds, so the exe holds the shader as text) | the volume rendering lesson of Scratchapixel that the shader names as half its approach ("[1]"): the lesson's `raymarch-chap3.cpp` (scratchapixel-code at 1158dcc, "Copyright (C) 2022 www.scratchapixel.com", **GPL-3.0-or-later** as `raytri.cpp`). Bevy's loop has its `sample_attenuation` and `light_attenuation`, the same Beer's-law expressions, the same product for the light scattered in (the light, its attenuation, the density, the scattering, the phase, the transmittance, the step) and the same stop at 0.001, a few lines in a shader that is otherwise Bevy's (the shadow cascades, the density texture, the ambient light, the point and spot lights) | none. In the release exe as text: with the triangle test, the product owner's decision ("Not covered") |
 | a serde helper for arrays | bevy_math `src/primitives/serde.rs` ("based on this github comment") | MikailBag's comment on serde issue 1937 (2021): no licence | none: in neither exe (generic code nothing instantiates; no symbol of it) |
 | Tailwind's colours | bevy_color `src/palettes/tailwind.rs` | Tailwind CSS 3.4.1: MIT, its notice in the file | part 4. Nothing uses them, so none is in the exe (constants go in only where used) |
+| Oklab's conversions | bevy_color `src/oklaba.rs` | Björn Ottosson's Oklab post: "The code is available in public domain ... It is also available under an MIT licensee if you for some reason can't or don't want to use public domain software" | none needed (public domain) |
 | the names of the keys and the cursors | bevy_input `src/keyboard.rs`, bevy_window `src/system_cursor.rs` | two W3C specifications, through winit and cursor-icon: the W3C licence and short notices, in the files | part 4, both files' notices |
 | SMAA | bevy_core_pipeline `src/smaa/` (the shader and its two tables) | Jorge Jimenez and others: MIT with "no requirement that the copyright notice and permission be included in binary distributions" | part 4, a credit |
 | mikktspace | bevy_mikktspace `src/generated.rs` | Morten S. Mikkelsen's C: zlib, which asks for no notice in a binary | part 2 (the crate's Zlib) and a credit in part 4 |
@@ -589,26 +616,62 @@ the commit Bevy names, where it names one, or else as it was when Bevy took the 
 | the AgX and Blender Filmic tables | bevy_core_pipeline `src/tonemapping/luts/` | AgX's; Blender's Filmic, whose colour configuration names an `ocio-license.txt` that Blender's repository doesn't have at v2.80, v2.93.0, v3.0.0 or v3.6.0: **no licence found** | left out of the exe (below) |
 | Tony McMapface's table | the same folder | tony-mc-mapface: MIT OR Apache-2.0 | left out with the other two (the same feature) |
 
-Read and left out: references to papers, talks, specifications and articles for an idea or a formula
-(the temporal anti-aliasing's papers and talks, Jimenez's 2014 shadow filter from his slides, Inside's
-chromatic aberration from its talk, cone culling, the gizmos' lines, clustered shading, Valve's ambient
-cubes, the fog formulas, the colour conversions after Wikipedia, Bruce Lindbloom and the HWB paper,
+Read and left out: references to papers, talks, specifications and articles for an idea or a formula, no
+code of theirs to carry: the temporal anti-aliasing's papers and talks, Jimenez's 2014 shadow filter
+from his slides, Inside's chromatic aberration from its talk, clustered shading (Persson's sphere
+refinement), Valve's ambient cubes and screen-space dither, the fog formulas (Microsoft's, Catlike
+Coding's, Inigo Quilez's), the colour conversions after Wikipedia, Bruce Lindbloom and the HWB paper,
 Blender's compositor formulas for the colour grading, the spline matrices, Brian Karis's firefly
-reduction, the area lights' papers, Khronos's glTF specifications): no code of theirs to carry. Not in
-the exe: bevy_render's GPU profiling code copied from wgpu-profiler (behind `tracing-tracy`, which is
-off), bevy_tasks' vendored edge-executor (built only without `async_executor`, which is on), the meshlet
-code that cites meshoptimizer, METIS and The Forge (behind bevy_pbr's `meshlet`, off), the serde helper
-above, and Bevy's examples and tests. Code from a crate in the build (offset-allocator, glam, petgraph's
-graph map and Tarjan's algorithm in bevy_ecs, encase's MaxCapacityArray, hashbrown) is covered by that
-crate's licence in part 2; never_say_never's trick in bevy_ecs is types, no code. Checked in the exes
-(the zip's release exe and the debug `bf_play.exe` by their bytes, and the symbols of the debug exe and
-of a release build that keeps them): every shader above is in the release exe as text (its notice or
-credit line, or a line of it, found in the bytes) but the temporal anti-aliasing's, and no Tailwind
-colour name. The debug exe keeps code nothing calls, and the release build drops it: the debug exe has
-the temporal anti-aliasing's shader and all twenty of bevy_mesh's mesh builders (`build` among its
-symbols for the torus and the capsule too), the release exe only the rectangle's, the cuboid's and the
-plane's builders, and of the SSAO the pipeline that makes the Hilbert table
-(`SsaoPipelines::from_world`). The serde helper is in neither.
+reduction (its code in Bevy is LearnOpenGL's, above), the area lights' papers, Khronos's glTF
+specifications. Of the links the last search read, the same: the soft shadows', screen-space
+reflections' and depth of field's techniques, the volumetric fog's ray march through the shadow map
+(Alexandre Pestana's post; its steps are the table's), the Henyey-Greenstein phase (the PBR book,
+Scratchapixel) and Beer's law, the multiple-scattering and Frostbite image-lighting formulas, the
+octahedral normals (JCGT), the R1 and R2 sequences, the interleaved gradient noise, the
+alpha-to-coverage sharpening (Ben Golus), the lightmaps' bicubic weights (GPU Gems 2), the multi-bounce
+occlusion fit, the plane, frustum and box tests (gdbooks, LearnOpenGL's Frustum Culling: the textbook
+test, in glam's types), the circumcentre, Gram-Schmidt, the binomial coefficient, the linear remap, the
+disk sampling, easing and ellipse formulas (MathWorld, Wolfram Alpha), the focal length (a Photography
+Stack Exchange answer), the schedule graph's algorithms (the papers of Habib, Morvan and Rampon, of
+Johnson, and of Pearce), the gizmos' lines and their thinness fade (wwwtyro's and Freya Holmér's), and
+three short formulas whose names follow their source's: the spot lights' cone test (Bart Wronski's post,
+seven lines, no licence found), the Reinhard tone mappings (64.github.io's post, a line each, no licence
+found) and the PCG hash (three lines, from the paper "Hash Functions for GPU Rendering" as Nathan Reed's
+post gives it, under CC BY 4.0). The rest of the links are to documentation, specifications, Bevy's own
+pages and issues, and the tests' made-up addresses.
+
+Not in the exe: bevy_render's GPU profiling code copied from wgpu-profiler (behind `tracing-tracy`,
+which is off), bevy_tasks' vendored edge-executor (built only without `async_executor`, which is on),
+the meshlet code that cites meshoptimizer, METIS and The Forge (behind bevy_pbr's `meshlet`, off), the
+serde helper above, and Bevy's examples and tests. Code from a crate in the build (offset-allocator,
+glam, petgraph's graph map and Tarjan's algorithm in bevy_ecs, encase's MaxCapacityArray, hashbrown,
+Rust's own `Layout` code in bevy_ecs's `BlobVec`) is covered by that crate's licence in part 2 (Rust's
+in part 5); never_say_never's trick in bevy_ecs is types, no code; the macro-counting trick of the
+Little Book of Rust Macros in bevy_reflect is a macro, of which the exe holds only the numbers it
+counts. Checked in the exes (the zip's release exe and the debug `bf_play.exe` by their bytes, and the
+symbols of the debug exe and of a release build that keeps them): every shader above is in the release
+exe as text (its notice or credit line, or a line of it, found in the bytes) but the temporal
+anti-aliasing's, and no Tailwind colour name. The debug exe keeps code nothing calls, and the release
+build drops it: the debug exe has the temporal anti-aliasing's shader and all twenty of bevy_mesh's mesh
+builders (`build` among its symbols for the torus and the capsule too). Of those builders the release
+exe has the rectangle's, the cuboid's and the plane's `build` and the sphere's `ico` (its own method,
+not `build`: the icospheres of the shots' sparks, the muzzle flash, a grenade whose model is missing and
+the editor's markers), and since #817's third review round not the sphere's `uv`; of the SSAO, the
+pipeline that makes the Hilbert table (`SsaoPipelines::from_world`); of bevy_picking, the mesh ray cast
+(`ray_mesh_intersection`). The serde helper is in neither.
+
+The product owner's decisions on them (2026-12-19): the three with no licence found that the release exe
+holds (NVIDIA's FXAA 3.11, the parallax mapping, AgX) ship in the alpha, credited and listed in part 4
+as they are. LearnOpenGL's bloom code ships under CC BY-NC 4.0, credited in part 4 as the site asks
+(Joey de Vries's name and Twitter handle, the article's link), with the article's author and the
+licence's link: its non-commercial term is met because Reloaded is free (a release that is sold would
+not meet it). The site asks for "a copyright notice" too, but neither it nor the article gives one (the
+licence asks to keep one only where one is supplied), so the credit has the names, the links and what
+Bevy changed, as the licence's attribution terms ask, and no copyright line of our own making. Catlike
+Coding's threshold (MIT-0) and Oklab's conversions (public domain) need nothing. The SSAO's Hilbert
+table is credited through XeGTAO, whose code it is. The editor's two markers make icospheres, so that
+the UV sphere's code (songho.ca's) leaves the exe rather than be credited. Scratchapixel's GPL-3.0 code
+(the mesh ray cast's triangle test, the volumetric fog's ray march) is open ("Not covered").
 
 ### The tone-mapping tables left out (#817)
 
@@ -645,6 +708,19 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
 
 ### Not covered
 
+* **Scratchapixel's GPL-3.0 code** (the table above): bevy_picking's `ray_triangle_intersection` follows
+  Scratchapixel's `raytri.cpp`, whose header (the repository's copy of 2022, "Copyright (C) 2012") puts
+  it under GPL-3.0-or-later (the file was rewritten in 2024, as other code under CC BY-NC-ND 4.0), and
+  the release exe has it (`ray_mesh_intersection`): the editor's selection casts rays at the placed
+  things' meshes with Bevy's `MeshRayCast` (play_editor_select.rs). The test's algorithm is Möller's and
+  Trumbore's (their 1997 paper), which Scratchapixel's lines follow closely; Bevy's function is 25 lines
+  of code with Scratchapixel's comments. The volumetric fog's shader, which the exe holds as text
+  whatever Reloaded uses (Bevy builds its shaders in), has a few lines of the same site's volume
+  rendering lesson (`raymarch-chap3.cpp`, GPL-3.0-or-later) in its ray march: its names and its
+  Beer's-law expressions. Part 4 names neither. Whether these carry the files' licence, and what to do
+  (ship them under GPL-3.0's terms, ask Scratchapixel, have the editor pick with a triangle test of
+  Reloaded's own, which would take bevy_picking's out of the exe, or judge the fog's lines to be the
+  formulas they compute), is the product owner's decision before the release.
 * **The capsule mesh's GPL-3.0 code** (the table above): Bevy's `Capsule3dMeshBuilder` follows the code
   of a tutorial whose author publishes it under GPL-3.0. Nothing in Reloaded or in the plugins it adds
   makes a capsule mesh, and the release exe has none of the builder's code, so the zip carries none of
@@ -652,13 +728,12 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
   `.mesh()`) would put it in the exe: that is the product owner's decision first (ship it under
   GPL-3.0's terms, ask the author, or make the mesh another way). The release-exe check under "When it
   needs a person" shows whether it is in.
-* **Two Shadertoy shaders** (the table): the SSAO's Hilbert-curve table cites `3tB3z3`, and its code is
-  in the release exe; the atmosphere's documentation links `slSXRW`, a link only. Shadertoy answers a
-  script with a challenge page, and the other ways to them (Shadertoy's API, the Internet Archive's copy
-  of its terms) were refused by the agent's permission rules, so neither shader, nor the terms Shadertoy
-  puts on a shader that carries no licence of its own, was read here. Bevy's Hilbert function is the
-  common form of the index (Wikipedia's `xy2d`). A person with a browser can read them
-  (shadertoy.com/view/3tB3z3, /view/slSXRW, /terms) and settle it.
+* **The atmosphere's Shadertoy link** (the table): bevy_pbr's atmosphere documentation links the shader
+  `slSXRW`, a link with no code of it. Shadertoy answers a script with a challenge page, and the other
+  ways to it (Shadertoy's API, the Internet Archive's copy of Shadertoy's terms) were refused by the
+  agent's permission rules, so it wasn't read here. The SSAO's `3tB3z3`, which the round before left
+  here, is settled (the table): its code came through XeGTAO (MIT; part 4 names it), and the product
+  owner read the Shadertoy page, which states no licence.
 * Notices inside the source files of crates other than Bevy's: cargo-about takes whole licence files
   only, and part 4 comes from reading Bevy's crates (the sweep above), not the other crates' sources.
   winit and cursor-icon carry the same W3C notices as bevy_input and bevy_window (part 4 has them).
@@ -766,9 +841,11 @@ Reloaded with `BF_MUTE=1 BF_BACKGROUND=1`:
   the new shaders' lines in both exes (FXAA's three credit lines, Castaño's link, the parallax
   tutorial's link, the sub-UV functions, the Filament links); the temporal anti-aliasing's shader
   (Playdead's lines, the Catmull-Rom gist's link) in the debug exe only, as Reloaded doesn't add its
-  plugin; bevy_mesh's mesh builders twenty in the debug exe and three in the release build (the
-  rectangle's, the cuboid's, the plane's), so neither the torus's nor the capsule's;
-  `SsaoPipelines::from_world` and bevy_mikktspace in both; nothing of the serde helper in either.
+  plugin; bevy_mesh's mesh builders' `build` twenty in the debug exe and three in the release build (the
+  rectangle's, the cuboid's, the plane's), so neither the torus's nor the capsule's (the count missed
+  the sphere's `uv` and `ico`, which are its own methods, not `build`: both were in the release build,
+  the third review round, below); `SsaoPipelines::from_world` and bevy_mikktspace in both; nothing of
+  the serde helper in either.
 * The partial hash: on a test file with a byte-order mark and Windows line ends, the lines above give
   the hash Python gives for cargo-about's cut, with a `start` and without, and ReadAllText's text gives
   another; on lewton's LICENSE they give its checksum.
@@ -789,3 +866,46 @@ Reloaded with `BF_MUTE=1 BF_BACKGROUND=1`:
   reading takes real time.
 * `cargo build --bins`: no warning. `cargo test --lib`: 266 passed, 2 ignored (264 before main's merge,
   which brought two).
+
+#817's third review round (2026-12-19, build slot 1, on main's af5e5bea), every run of Reloaded with
+`BF_MUTE=1 BF_BACKGROUND=1`:
+
+* The search under "When it needs a person", with `inspired` and every link: its 932 lines of words, 22
+  credits by name and 936 lines with a link (852 different, to 122 sites), every one read with the code
+  around it, the same lines as a Python script's search. What they name was read where it is:
+  LearnOpenGL's bloom article and its About page (the site's licence), against Bevy's `bloom.wgsl`;
+  Catlike Coding's licence page (the tutorial itself not read: MIT-0 asks for nothing); Björn Ottosson's
+  Oklab post; Nathan Reed's post on hashes and his blog's licence; Bart Wronski's post on the spot
+  lights' cone and 64.github.io's on tone mapping (no licence on either); XeGTAO.h at 0d177ce; and
+  Scratchapixel's `raytri.cpp` and `raymarch-chap3.cpp` at 1158dcc and the file's rewrite (a26943c),
+  through GitHub's API, as Scratchapixel's site dropped the connection twice. Not read: songho.ca's
+  licence (the UV sphere's code left the exe) and the atmosphere's Shadertoy shader ("Not covered").
+* The editor's markers, this branch's debug exe against main's (`bf_main/bf_play_af5e5bea.exe`):
+  editor.md's "Verified" ("The markers' icosphere"), the same size and about the same outline from 1.2 m
+  and from 7.4 m, and every other pixel the same.
+* The exes: a release build that keeps its symbols (the command under "When it needs a person"), before
+  the change (77b392b7) and after: the sphere's `uv` and `ico` before, `ico` alone after (the shots'
+  sparks and the muzzle flash were icospheres already); of the other builders the rectangle's, the
+  cuboid's and the plane's `build`, as before; hexasphere's 31 symbols in both; bevy_picking's
+  `ray_mesh_intersection` in both, and in the debug exe, which keeps `uv` as well. The zip's exe by its
+  bytes: the bloom shader's `karis_average`, `sample_input_3x3_tent` and `soft_threshold`, with
+  LearnOpenGL's comment and Catlike Coding's link; the hash `rand_u` with Nathan Reed's link; the
+  parallax's and FXAA's credits; the volumetric fog's three Scratchapixel links; no temporal
+  anti-aliasing shader.
+* The release exe is 95,643,136 bytes, 236,032 more than the round before's, and its code (`.text`)
+  267,904 more: by the symbols' addresses, bevy_ecs's code is 279,088 bytes more, 617 of its functions
+  bigger and 236 smaller under the same names, 259,584 bytes of it in the system parameters'
+  `init_state`, which is the compiler inlining otherwise, not new code (why the change moved it there
+  was not traced); the UV sphere's 2,368 bytes are gone.
+* Both targets' files made with the command above: no warning; part 4 rendered exactly as
+  `bevy_third_party.hbs` has it, in both (37,787 characters, 744 lines).
+* `tools/package.ps1` end to end (GNU toolchain, release build): the notices written before the build
+  (367,591 bytes, 321 crates), then the zip, 32,100,594 bytes (30.6 MB), with the five files:
+  `BruteForceReloaded.exe` 95,643,136 bytes, `README.txt` 8,411, `LICENSE.txt` 1,083, `CHANGELOG.md`
+  8,234, `THIRD-PARTY-NOTICES.txt` 367,591. Unzipped: the notices have Windows line ends only (7,645
+  lines), no byte-order mark and the same text as cargo-about's; part 4 in them as the template has it.
+* `tools/package/bevy_links.txt` made by the command's write-back: 852 lines, the same as the Python
+  script's; with songho.ca's line taken out of a copy, the comparison names that line and no other.
+* Captures: sdm_e34 with `BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1` (the shots, their sparks and impacts),
+  200 frames, this branch's debug exe against main's: none differs.
+* `cargo build --bins`: no warning. `cargo test --lib`: 266 passed, 2 ignored.

@@ -4,9 +4,10 @@
   word as the Bevy crates in the build (0.16.1, bevy_color 0.16.2) reproduce it in the file named
   (without the comment marks) or, where Bevy only links the project (or a post that names it), as the
   project's licence file has it (at the commit Bevy names, where it names one, or else as it was when
-  Bevy took the code). Credits follow for work whose licence asks for no notice here or whose licence
-  we couldn't find. viewer/docs/release.md, "The third-party notices", says how they were found and
-  what to check at a Bevy upgrade. Put together from those files by a script, then read through.
+  Bevy took the code). Credits follow for work whose licence asks for no notice here, whose licence
+  text is in part 2, whose Creative Commons licence its link stands for, or whose licence we couldn't
+  find. viewer/docs/release.md, "The third-party notices", says how they were found and what to check
+  at a Bevy upgrade. Put together from those files by a script, then read through.
 --}}
 Bevy, the game engine the exe is built with, carries some work of other
 projects in its crates, mostly shaders: the exe holds their source text and has
@@ -219,8 +220,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
-XeGTAO 1.30, by Intel: Bevy's ambient occlusion (bevy_pbr, src/ssao/ssao.wgsl).
-XeGTAO's licence (LICENSE at 0d177ce, the commit Bevy names)
+XeGTAO 1.30, by Intel: Bevy's ambient occlusion (bevy_pbr, src/ssao/ssao.wgsl),
+and the Hilbert-curve table that src/ssao/mod.rs makes for it, whose code is
+XeGTAO's HilbertIndex (Source/Rendering/Shaders/XeGTAO.h; XeGTAO credits it to
+the Shadertoy shader 3tB3z3). XeGTAO's licence (LICENSE at 0d177ce, the commit
+Bevy names)
 -------------------------------------------------------------------------------
 
 MIT License
@@ -671,7 +675,7 @@ FITNESS FOR A PARTICULAR PURPOSE.
 -------------------------------------------------------------------------------
 
 Credited: their licences ask for no notice in a binary
--------------------------------------------------------
+------------------------------------------------------
 
   SMAA, by Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro
   and Diego Gutierrez: Bevy's anti-aliasing (bevy_core_pipeline,
@@ -684,7 +688,7 @@ Credited: their licences ask for no notice in a binary
   binary.
 
 Credited: under a licence whose text is in part 2
---------------------------------------------------
+-------------------------------------------------
 
   "Physically Based Rendering in Filament", by Romain Guy and Mathias Agopian
   (google.github.io/filament), part of Google's Filament
@@ -700,6 +704,22 @@ Credited: under a licence whose text is in part 2
   licensed; that repository is gone, so we couldn't read its copyright line.
   The MIT licence's text is in part 2. Reloaded makes no torus, and the exe
   leaves this code out.
+
+Credited: under a Creative Commons licence, which its link stands for
+---------------------------------------------------------------------
+
+  "Physically Based Bloom", by Alexander Christensen (2022), a guest article
+  on LearnOpenGL, by Joey de Vries (https://twitter.com/JoeyDeVriez):
+  https://learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom
+  Bevy's bloom (bevy_core_pipeline, src/bloom/bloom.wgsl) takes the article's
+  code: its thirteen-sample downsampling with the Karis average on the first
+  pass, and its 3x3 tent upsampling. LearnOpenGL's code samples are licensed
+  under the Creative Commons Attribution-NonCommercial 4.0 International
+  licence (CC BY-NC 4.0): https://creativecommons.org/licenses/by-nc/4.0/
+  Changed from the article: Bevy turned the GLSL into WGSL, picks the first
+  downsample's path with a shader definition instead of a switch, adds an
+  optional soft threshold after that pass, and spaces the samples by its own
+  scale (for anamorphic bloom) instead of a filter radius.
 
 No licence found
 ----------------
