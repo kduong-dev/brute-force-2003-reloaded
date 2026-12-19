@@ -36,8 +36,11 @@ Appendix A lists every campaign zone).
   | m09_a | Frag 10, Sonic 6, Energy 8, Light 4, Roller 6, Medkit 10, OrgSen 1 | 11mm 40, Sonic 200 (480 carried), Particle 200, Rail 200, Bio 200 (380) |
 
   e34's and e40's are what xemu read in the game's store (e40's ammo after its opening: 11mm 39,
-  Sonic 199). A map without squad placements keeps the demo's own stock: the test map a full
-  stack of every grenade type, the deathmatch maps 3 Frags (the sdm loadout is #144's) and the
+  Sonic 199). A map without squad placements keeps Reloaded's own stock: the test map a full
+  stack of every grenade type, the deathmatch maps no grenade (#842: the game's twenty deathmatch
+  types in objecttypes-dm.xml carry no Frag and the squad deathmatch types no grenade, #144, and
+  todo/206-phase take01's item boxes read "Medkit" throughout; until #842 Reloaded gave them 3
+  Frags of its own, so a deathmatch's grenades now come from the map's packs) and the
   controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the
   game's twenty from their own inventories, objecttypes-dm.xml's `<item count="1"
   name="h_192d5337"/>` lines 44, 105, 164, 225, 286, 348, 408, 468, 529, 588, 648, 708, 769, 831,
@@ -111,10 +114,40 @@ the Jax-iP. m09_a (`BF_SCRIPT=off "BF_TRIGGER_FIRE=trigger_letterbox92,12,0.05"`
 in the same place; Brutus's (`BF_CHARACTER=0 BF_TEST_ITEM_USE=1`) is red and grey with "Cannot
 use" over him, as take26 at 7 s. Regressions: the tutorial's "48 / 500" and "Frag 3"; e40's Frag
 thrown, 5 -> 4; e34's Medkit used at 50 HP, 6 -> 5 and healed; the test map's full stacks and its
-weapon switch (`BF_TEST_SWITCH=1.5`, the switch now `start_switch`); sdm_e34's 3 Frags and full
-stacks. After the kits' reorder (the review round): e34's box "Sonic 4" at the range spot, tiled
+weapon switch (`BF_TEST_SWITCH=1.5`, the switch now `start_switch`); sdm_e34's 3 Frags (until
+#842, below) and full stacks. After the kits' reorder (the review round): e34's box "Sonic 4" at the range spot, tiled
 beside take27's at 14 s; e16's and e23's first item Gas; the test map's kits Frag, Gas, Sonic,
 Energy, Light, Sentry, Roller; m14_c's Sentry (3, 3) before its Roller; m03_b, m03_c and m08_b
 with the full stacks (the stopgap), m02_b with its 11mm 40 and Cutter 75 alone. e40's opening with
 `BF_SOUND_LOG=1`: Hawk's and Brutus's toggles silent, Tex's ff820fda and, 0.65 s on, e1e97460,
 beside the opening's own `trigger_sound_weapon_select` (e1e97460 at 7.7 s).
+
+**No grenades at a deathmatch's start (#842).** `stock` gives a map without squad placements
+(outside the test map) no grenade, where it gave 3 Frags of Reloaded's own (`START_GRENADES`, gone);
+the Medkit of the controlled character's type (#832) is then the item box's first item. Verified
+(`BF_MUTE=1 BF_BACKGROUND=1 BF_INVENTORY_LOG=1`, 15 fps captures):
+* A deathmatch on mp1 by the front end's walk (`BF_MENU_PRESS="a@0.5;down@1.0;a@1.5;a@2.0;a@2.5;
+  a@3.0;a@3.5;a@4.0;a@4.5;"`, then k Rights 0.2 s apart from 5.0, A, START; `BF_TEST_GOTO=-15,-24,-15,-24`,
+  60 frames) as the game's Tex (k = 0) and as the class Edward Kingman (k = 20): "Tex: grenades [],
+  medkits 1 (Medkit), others []; the item box shows Medkit", the same for Kingman. Frame 59's item box
+  reads "Medkit" in red with no count, as take01's two boxes at 1.0 s (todo/206-phase); Reloaded's box
+  shows the Medkit's icon over the name, the game's split-screen box the name alone (the box's look is
+  #196's).
+* A squad deathmatch on sdm_e34 (`BF_MAP=sdm_e34`, 45 frames, and a match, `BF_MATCH=0.5,-,0,13,6`):
+  "grenades [], medkits 0 (-)", no item box.
+* The packs still give grenades (`BF_MAP=sdm_e34 BF_CHARACTER=3 BF_TEST_GOTO=-77.52,15.19,-78.3,11.4
+  BF_TEST_WALK=1 BF_TEST_GO_AT=2.0 BF_TEST_THROW=6.0,0.3 BF_PICKUP_LOG=1 BF_ITEM_LOG=1`, 150 frames,
+  the [grenade packs](../pickups/grenade-packs.md) recipe without its `BF_TEST_INV=Frag:0`): Gas 3,
+  6, 9 at 3.47, 3.60 and 4.07 s, the box "none -> grenade 1" with NEW, and the throw at 6.07 s takes
+  it to 8 (Tex's throw in frames 92 - 110).
+* Unchanged against main 1cf5116e's exe (`tools/capture_diff.py frames`, 60 frames each): e34's start
+  (`BF_MAP=e34 BF_TEST_GOTO=-6,-61,-6,-55`) and the test map (`--test BF_TEST_GOTO=0,0,0,-20`), 0
+  frames differ, the same stock in the log.
+* **A test run that throws on a deathmatch map** (the throw recipes of [grenades/](../grenades/README.md),
+  [testtools/captures.md](../testtools/captures.md) and others written before #842, on sdm_e34) now has
+  nothing to throw: give it the old 3 Frags with `BF_TEST_INV=Frag:3` (or a full stack of a type with
+  `BF_TEST_GRENADE_TYPE`). captures.md's sdm_e34 throw (`BF_TEST_GOTO=-44.4,15.5,-44.4,15.5
+  BF_TEST_THROW=1.0,0.1 BF_TEST_INSTANT_KILL=0`, 90 frames) with `BF_TEST_INV=Frag:3` against main's exe
+  without it: one frame differs at one pixel (frame 68, (459, 68)); main's exe with the hook and without
+  it, 0 frames; this build against itself, 0 (a difference between the two builds, not traced). A respawn
+  restocks the grenades from the start's, so after a death in such a run there are none again.

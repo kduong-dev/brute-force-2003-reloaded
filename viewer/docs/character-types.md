@@ -822,12 +822,14 @@ placement starts, outside the test map; a match's next round gives it again, pla
 `next_round`). That gives the game's twenty theirs as well, from their own inventory lines above: the
 Medkit goes to all 35 deathmatch types (the product owner's decision of 2026-12-19, after #832's review
 pointed out that it changes the game's characters too). On main a deathmatch character started with
-Reloaded's own stock alone (three Frags), whatever its type carried. The rest of a type's inventory stays
+Reloaded's own stock alone (three Frags, dropped since by #842: a deathmatch now starts with no
+grenade, as the game's), whatever its type carried. The rest of a type's inventory stays
 out of the store: the classes' campaign bases carry grenades of their own (the Corporal Stout's 6 Frags,
 the Supermutant's 5 Energy grenades, Edward Kingman's 5 Gas), which no deathmatch character of the game
 has. A squad deathmatch is as before: its types carry none. So a deathmatch as a class, or as any
 character, plays differently from main's on purpose: it starts with one Medkit beside the three Frags
-(a class's from its reloaded/dm type, a game character's from its own dm type).
+(a class's from its reloaded/dm type, a game character's from its own dm type); since #842 with the
+Medkit alone, the item box showing it first as take01's.
 
 What changed in play against main before #832, each on purpose: a member seated away from its type's
 own slot steps and dies with the seat's slot (every member takes its seat's skull and footsteps: the
@@ -986,7 +988,7 @@ the terrorists alone, some archives' or none.
     from the branch's other changes, not the Medkit (not traced further). The game's take01 at 1.0 s
     (todo/206-phase) has both item boxes reading "Medkit": the game's deathmatch characters start
     with it and no grenade, where Reloaded's start with the three Frags of its own stock first in the
-    box (not in this ticket).
+    box (not in this ticket: #842 dropped them).
   * **The review's findings** (#832's review of 9d68f4c8): a member whose loadout can't be held keeps
     its member type and seat and carries its fallback's guns (`a_dropped_loadout_keeps_the_seat`; with
     the shipped data no loadout is dropped). The build with the findings against the build before them

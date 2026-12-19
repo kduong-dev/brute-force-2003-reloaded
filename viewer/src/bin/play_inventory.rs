@@ -30,11 +30,14 @@
 //!    item box as their type's h_1852ab6c says (the OrgSen and the Hat yes, "Alien Technology"
 //!    no). Those move with control as the rest of the inventory does (play.rs `squad_control`).
 //!  - **Where no placement starts the squad** (the test map's floor, the deathmatch maps) the
-//!    demo keeps its own stock: the test map a full stack of every grenade type, the deathmatch
-//!    maps START_GRENADES Frags (their sdm types' loadout is #144's) and the controlled
-//!    character's type's Medkit (#832, `type_medkits`: one on each deathmatch type, the game's 20
-//!    and Reloaded's 15, none on a squad deathmatch type), and the reserve full stacks of every
-//!    ammo-type (play_ammo.rs).
+//!    store is Reloaded's own: the test map a full stack of every grenade type; the deathmatch
+//!    maps no grenade (#842: the game's 20 deathmatch types carry none and the squad deathmatch
+//!    types none either, #144; todo/206-phase take01's item boxes read "Medkit" throughout) and
+//!    the controlled character's type's Medkit (#832, `type_medkits`: one on each deathmatch type,
+//!    the game's 20 and Reloaded's 15, none on a squad deathmatch type); and the reserve full
+//!    stacks of every ammo-type (play_ammo.rs). Grenades there come from the map's pickups
+//!    (play_item_pickups.rs); a test run that throws on such a map gives itself some
+//!    (`BF_TEST_INV=Frag:3`, or `BF_TEST_GRENADE_TYPE=Frag` for a full stack).
 //!  - **What the items do.** The grenades and the Medkits as before (play_grenade.rs,
 //!    play_pickups.rs: the 60-point (5, 2) one too, an `Other` that heals). The OrgSen's use is
 //!    play_vision.rs's (#21: put on with its clip, taken off at the next press); the Hat's is
@@ -73,12 +76,6 @@ const IG_EXPLOSIVE: i64 = 3;
 /// 0x4a8ce4, todo/196 leads §2.3), `Player::medkits`.
 pub(super) const IG_HEAL: i64 = 5;
 const MEDKIT_INDEX: i64 = 0;
-/// The Frag (h_060f95f7): the deathmatch maps' start stock (START_GRENADES of them).
-const FRAG: u32 = 0x060F_95F7;
-/// Grenades carried at the start of a map whose squad no placement starts (the deathmatch maps:
-/// the sdm types' loadout carries none, #144): the demo's 3 Frags, as the tutorial's capture showed
-/// before #281 (its placement's own Frag 3).
-const START_GRENADES: i64 = 3;
 /// "Cannot use" (h_e784869e in the string table): what Brutus's skill (+0x1c, 0x13c160) posts
 /// for an item whose use type it refuses (#196 take26: Brutus with the OrgSen, LT pressed).
 const S_CANNOT_USE: u32 = 0xE784_869E;
@@ -300,7 +297,7 @@ fn start(mut commands: Commands, game: Res<GameData>, spawns: Option<Res<super::
                      s.items.iter().map(|&(k, n)| format!("{} {n}", name(k))).collect::<Vec<_>>().join(", "));
         }
         let source = if restored { format!("; the save game's store ({} items) and the remaining placements", saved.len()) }
-                     else if spawns.0.is_empty() { "; no squad placement: the demo's own stock".into() }
+                     else if spawns.0.is_empty() { "; no squad placement: Reloaded's own stock".into() }
                      else { String::new() };
         println!("inventory: the squad's store at the start ({} stacks{}): {}", stacks.len(), source,
                  stacks.iter().map(|s| format!("({}, {}) {} {}", s.group, s.index, name(s.kind), s.count)).collect::<Vec<_>>().join(", "));
@@ -371,9 +368,8 @@ pub fn carried_stacks(p: &Player, game: &Game, reserve: &super::ammo::Reserve, k
 /// The squad's items, once the controlled character is loaded: its grenades (again after a
 /// respawn, play.rs `spawn_unit`, which empties them: a respawn starts with the start's), and once
 /// per squad its Medkits and other items (`Player::stocked`: a respawn keeps the Medkits taken). From the store where placements start the squad (`StartStore`); on the test
-/// map a full stack (stack-limit) of every grenade type; on a map without placements
-/// START_GRENADES Frags (or of its first type without the Frag) and the controlled character's
-/// type's Medkit (#832, `type_medkits`: a deathmatch type's one; a match's next round stocks it
+/// map a full stack (stack-limit) of every grenade type; on a map without placements no grenade
+/// (#842, as the game's deathmatch types carry none) and the controlled character's type's Medkit (#832, `type_medkits`: a deathmatch type's one; a match's next round stocks it
 /// again, play_match.rs `next_round`). The first time, the item box's
 /// selection: the first listable stack in the store's order (the front's starts at none and
 /// FUN_0014db60 steps it to the first: #196 AC-04), its NEW flag cleared and every other stack's
@@ -393,14 +389,9 @@ pub fn stock(mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, test: O
     p.grenades = kits.0.iter().enumerate().map(|(i, k)| match (test.is_some(), store.placed) {
         (true, _) => k.def.stack_limit.max(1),
         (false, true) => store.grenades(&game.0, &k.def, !kits.0[..i].iter().any(|o| o.def.label.eq_ignore_ascii_case(&k.def.label))),
-        (false, false) => if k.def.name == FRAG { START_GRENADES } else { 0 },
+        // (a deathmatch map: none, #842; its pickups give them)
+        (false, false) => 0,
     }).collect();
-    // (a deathmatch map without the Frag: its first type)
-    if test.is_none() && !store.placed && !p.grenades.iter().any(|&n| n > 0) {
-        if let Some(n) = p.grenades.first_mut() {
-            *n = START_GRENADES;
-        }
-    }
     let log = std::env::var("BF_INVENTORY_LOG").is_ok();
     if !p.stocked {
         p.stocked = true;
