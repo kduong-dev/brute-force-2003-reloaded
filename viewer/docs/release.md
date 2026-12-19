@@ -604,8 +604,7 @@ took the code; on its site for an article), 2026-12-19:
 | the torus mesh | bevy_mesh `src/primitives/dim3/torus.rs` (only in the debug exe: nothing makes a torus, and the release exe has no code of it) | the Apparat engine's tutorial (2013); Bevy's change a3241b4 (2021) took it as "MIT licensed torus generation code" from github.com/SEilers/Apparat, which is gone | part 4, a credit; MIT's text in part 2 |
 | the capsule mesh | bevy_mesh `src/primitives/dim3/capsule.rs` (only in the debug exe: nothing makes a capsule mesh, and the release exe has none of the builder's code, only Bevy's reflection of the type, its name and fields) | "adapted from" Jeremy Behreandt's tutorial on Medium, which refused a script here: "Making a Capsule Mesh via Script in Five 3D Environments", as his repository behreajj/CreateCapsule names it ("Associated with the tutorial"). The repository holds the tutorial's code and is under **GPL-3.0**, from its first commit (2020-09-04), and Bevy's builder follows it line for line (its `capsule.gd`'s names: `vert_offset_north_hemi`, `theta_cartesian`, `rho_theta_cartesian`, `s_texture_cache`, and its comments). Bevy's review of the change (#1223) weighed the torus's and the icosphere's sources' licences, not this one | none: not in the release exe. Making a capsule mesh in Reloaded would put it in: **the product owner's decision first** ("Not covered") |
 | the UV sphere | bevy_mesh `src/primitives/dim3/sphere.rs` (`SphereMeshBuilder::uv`, "Largely inspired from") | songho.ca's OpenGL sphere tutorial (Song Ho Ahn), which the builder follows line for line; its licence not read | none needed: Reloaded's two editor markers (a light's bulb, a placed effect's marker) made UV spheres and now make icospheres (hexasphere's, part 2), so nothing calls `uv` and the release exe has none of its code (its symbols; the debug exe keeps it) |
-| the mesh ray cast's triangle test | bevy_picking `src/mesh_picking/ray_cast/intersections.rs` (`ray_triangle_intersection`, "Source:" Scratchapixel's Möller-Trumbore lesson) | the lesson's code, Scratchapixel's `raytri.cpp` (scratchapixel/scratchapixel-code at 1158dcc, 2022): Bevy's function is its Möller-Trumbore branch line for line, comments and all. That file's header: "Copyright (C) 2012 www.scratchapixel.com", under "the GNU General Public License ... either version 3 of the License, or (at your option) any later version": **GPL-3.0-or-later**. The file today (a26943c, 2024) has other code, under "CC BY-NC-ND 4.0". The algorithm is Möller's and Trumbore's (their 1997 paper) | none. **In the release exe** (`ray_mesh_intersection`): the editor's selection casts its rays with Bevy's `MeshRayCast`. The product owner's decision ("Not covered") |
-| the volumetric fog's ray march | bevy_pbr `src/volumetric_fog/volumetric_fog.wgsl` (the steps in `fragment`; its plugin is one that PbrPlugin adds, so the exe holds the shader as text) | the volume rendering lesson of Scratchapixel that the shader names as half its approach ("[1]"): the lesson's `raymarch-chap3.cpp` (scratchapixel-code at 1158dcc, "Copyright (C) 2022 www.scratchapixel.com", **GPL-3.0-or-later** as `raytri.cpp`). Bevy's loop has its `sample_attenuation` and `light_attenuation`, the same Beer's-law expressions, the same product for the light scattered in (the light, its attenuation, the density, the scattering, the phase, the transmittance, the step) and the same stop at 0.001, a few lines in a shader that is otherwise Bevy's (the shadow cascades, the density texture, the ambient light, the point and spot lights) | none. In the release exe as text: with the triangle test, the product owner's decision ("Not covered") |
+| the mesh ray cast's triangle test | bevy_picking `src/mesh_picking/ray_cast/intersections.rs` (`ray_triangle_intersection`, "Source:" Scratchapixel's Möller-Trumbore lesson) | the lesson's code, Scratchapixel's `raytri.cpp` (scratchapixel/scratchapixel-code at 1158dcc, 2022): Bevy's function is its Möller-Trumbore branch line for line, comments and all. That file's header: "Copyright (C) 2012 www.scratchapixel.com", under "the GNU General Public License ... either version 3 of the License, or (at your option) any later version": **GPL-3.0-or-later**. The file today (a26943c, 2024) has other code, under "CC BY-NC-ND 4.0". The algorithm is Möller's and Trumbore's (their 1997 paper) | none: **being replaced by #839**, the product owner's decision (below): the editor's selection gets a Möller-Trumbore test of Reloaded's own, written from the 1997 paper, in place of Bevy's `MeshRayCast`. Until #839 merges, the release exe has bevy_picking's (`ray_mesh_intersection`; "Not covered") |
 | a serde helper for arrays | bevy_math `src/primitives/serde.rs` ("based on this github comment") | MikailBag's comment on serde issue 1937 (2021): no licence | none: in neither exe (generic code nothing instantiates; no symbol of it) |
 | Tailwind's colours | bevy_color `src/palettes/tailwind.rs` | Tailwind CSS 3.4.1: MIT, its notice in the file | part 4. Nothing uses them, so none is in the exe (constants go in only where used) |
 | Oklab's conversions | bevy_color `src/oklaba.rs` | Björn Ottosson's Oklab post: "The code is available in public domain ... It is also available under an MIT licensee if you for some reason can't or don't want to use public domain software" | none needed (public domain) |
@@ -625,20 +624,27 @@ Blender's compositor formulas for the colour grading, the spline matrices, Brian
 reduction (its code in Bevy is LearnOpenGL's, above), the area lights' papers, Khronos's glTF
 specifications. Of the links the last search read, the same: the soft shadows', screen-space
 reflections' and depth of field's techniques, the volumetric fog's ray march through the shadow map
-(Alexandre Pestana's post; its steps are the table's), the Henyey-Greenstein phase (the PBR book,
-Scratchapixel) and Beer's law, the multiple-scattering and Frostbite image-lighting formulas, the
-octahedral normals (JCGT), the R1 and R2 sequences, the interleaved gradient noise, the
-alpha-to-coverage sharpening (Ben Golus), the lightmaps' bicubic weights (GPU Gems 2), the multi-bounce
-occlusion fit, the plane, frustum and box tests (gdbooks, LearnOpenGL's Frustum Culling: the textbook
-test, in glam's types), the circumcentre, Gram-Schmidt, the binomial coefficient, the linear remap, the
-disk sampling, easing and ellipse formulas (MathWorld, Wolfram Alpha), the focal length (a Photography
-Stack Exchange answer), the schedule graph's algorithms (the papers of Habib, Morvan and Rampon, of
-Johnson, and of Pearce), the gizmos' lines and their thinness fade (wwwtyro's and Freya Holmér's), and
-three short formulas whose names follow their source's: the spot lights' cone test (Bart Wronski's post,
+(Alexandre Pestana's post), the Henyey-Greenstein phase (the PBR book, Scratchapixel) and Beer's law,
+the multiple-scattering and Frostbite image-lighting formulas, the octahedral normals (JCGT), the R1 and
+R2 sequences, the interleaved gradient noise, the alpha-to-coverage sharpening (Ben Golus), the
+lightmaps' bicubic weights (GPU Gems 2), the multi-bounce occlusion fit, the plane, frustum and box
+tests (gdbooks, LearnOpenGL's Frustum Culling: the textbook test, in glam's types), the circumcentre,
+Gram-Schmidt, the binomial coefficient, the linear remap, the disk sampling, easing and ellipse formulas
+(MathWorld, Wolfram Alpha), the focal length (a Photography Stack Exchange answer), the schedule graph's
+algorithms (the papers of Habib, Morvan and Rampon, of Johnson, and of Pearce), the gizmos' lines and
+their thinness fade (wwwtyro's and Freya Holmér's), and three short formulas whose names follow their
+source's (formulas too, #817's last review agreed): the spot lights' cone test (Bart Wronski's post,
 seven lines, no licence found), the Reinhard tone mappings (64.github.io's post, a line each, no licence
 found) and the PCG hash (three lines, from the paper "Hash Functions for GPU Rendering" as Nathan Reed's
-post gives it, under CC BY 4.0). The rest of the links are to documentation, specifications, Bevy's own
-pages and issues, and the tests' made-up addresses.
+post gives it, under CC BY 4.0). The volumetric fog's ray march is left out on the same grounds, the
+product owner's decision (2026-12-19): the shader names Scratchapixel's volume rendering lesson as half
+its approach ("[1]"), and the lesson's code (`raymarch-chap3.cpp`, scratchapixel-code at 1158dcc,
+"Copyright (C) 2022 www.scratchapixel.com") is GPL-3.0-or-later, but what Bevy's loop shares with it is
+formulas, Beer's law, the single-scattering product (the light, its attenuation, the density, the
+scattering, the phase, the transmittance, the step) and the 0.001 cut-off, with two descriptive names
+(`sample_attenuation`, `light_attenuation`), in a shader that is otherwise Bevy's (the shadow cascades,
+the density texture, the ambient light, the point and spot lights): no notice. The rest of the links are
+to documentation, specifications, Bevy's own pages and issues, and the tests' made-up addresses.
 
 Not in the exe: bevy_render's GPU profiling code copied from wgpu-profiler (behind `tracing-tracy`,
 which is off), bevy_tasks' vendored edge-executor (built only without `async_executor`, which is on),
@@ -658,7 +664,7 @@ exe has the rectangle's, the cuboid's and the plane's `build` and the sphere's `
 not `build`: the icospheres of the shots' sparks, the muzzle flash, a grenade whose model is missing and
 the editor's markers), and since #817's third review round not the sphere's `uv`; of the SSAO, the
 pipeline that makes the Hilbert table (`SsaoPipelines::from_world`); of bevy_picking, the mesh ray cast
-(`ray_mesh_intersection`). The serde helper is in neither.
+(`ray_mesh_intersection`, until #839). The serde helper is in neither.
 
 The product owner's decisions on them (2026-12-19): the three with no licence found that the release exe
 holds (NVIDIA's FXAA 3.11, the parallax mapping, AgX) ship in the alpha, credited and listed in part 4
@@ -670,8 +676,11 @@ licence asks to keep one only where one is supplied), so the credit has the name
 Bevy changed, as the licence's attribution terms ask, and no copyright line of our own making. Catlike
 Coding's threshold (MIT-0) and Oklab's conversions (public domain) need nothing. The SSAO's Hilbert
 table is credited through XeGTAO, whose code it is. The editor's two markers make icospheres, so that
-the UV sphere's code (songho.ca's) leaves the exe rather than be credited. Scratchapixel's GPL-3.0 code
-(the mesh ray cast's triangle test, the volumetric fog's ray march) is open ("Not covered").
+the UV sphere's code (songho.ca's) leaves the exe rather than be credited. Of Scratchapixel's GPL-3.0
+code, the mesh ray cast's triangle test is being replaced by #839: the editor's selection gets a
+Möller-Trumbore test of Reloaded's own, written from the 1997 paper, in place of bevy_picking's
+`MeshRayCast`, and until #839 merges bevy_picking's copy is in the exe ("Not covered"). The volumetric
+fog's lines are formulas and need no notice ("Read and left out").
 
 ### The tone-mapping tables left out (#817)
 
@@ -708,19 +717,19 @@ Tony McMapface, AgX or Blender's Filmic draws magenta and logs "TonyMcMapFace to
 
 ### Not covered
 
-* **Scratchapixel's GPL-3.0 code** (the table above): bevy_picking's `ray_triangle_intersection` follows
-  Scratchapixel's `raytri.cpp`, whose header (the repository's copy of 2022, "Copyright (C) 2012") puts
-  it under GPL-3.0-or-later (the file was rewritten in 2024, as other code under CC BY-NC-ND 4.0), and
-  the release exe has it (`ray_mesh_intersection`): the editor's selection casts rays at the placed
-  things' meshes with Bevy's `MeshRayCast` (play_editor_select.rs). The test's algorithm is Möller's and
-  Trumbore's (their 1997 paper), which Scratchapixel's lines follow closely; Bevy's function is 25 lines
-  of code with Scratchapixel's comments. The volumetric fog's shader, which the exe holds as text
-  whatever Reloaded uses (Bevy builds its shaders in), has a few lines of the same site's volume
-  rendering lesson (`raymarch-chap3.cpp`, GPL-3.0-or-later) in its ray march: its names and its
-  Beer's-law expressions. Part 4 names neither. Whether these carry the files' licence, and what to do
-  (ship them under GPL-3.0's terms, ask Scratchapixel, have the editor pick with a triangle test of
-  Reloaded's own, which would take bevy_picking's out of the exe, or judge the fog's lines to be the
-  formulas they compute), is the product owner's decision before the release.
+* **Scratchapixel's ray-triangle test, until #839** (the table above): bevy_picking's
+  `ray_triangle_intersection` follows Scratchapixel's `raytri.cpp`, whose header (the repository's copy
+  of 2022, "Copyright (C) 2012") puts it under GPL-3.0-or-later (the file was rewritten in 2024, as
+  other code under CC BY-NC-ND 4.0); Bevy's function is 25 lines of code with Scratchapixel's comments.
+  The release exe has it (`ray_mesh_intersection`), as the editor's selection casts rays at the placed
+  things' meshes with Bevy's `MeshRayCast` (play_editor_select.rs), and part 4 doesn't name it. The
+  product owner's decision (2026-12-19): #839 gives the editor a Möller-Trumbore test of Reloaded's own,
+  written from Möller's and Trumbore's 1997 paper, in place of `MeshRayCast`, to take bevy_picking's
+  test out of the exe; until #839 merges, a zip carries bevy_picking's copy. #817's last review's view:
+  what reaches the exe is the paper's published algorithm, and the parts that are Scratchapixel's own
+  (the names, the comments, the culling order) don't survive compilation. When #839 is in, the
+  release-exe check under "When it needs a person" shows whether `ray_mesh_intersection` has left, and
+  this item goes. (The volumetric fog's lines from the same site are formulas: "Read and left out".)
 * **The capsule mesh's GPL-3.0 code** (the table above): Bevy's `Capsule3dMeshBuilder` follows the code
   of a tutorial whose author publishes it under GPL-3.0. Nothing in Reloaded or in the plugins it adds
   makes a capsule mesh, and the release exe has none of the builder's code, so the zip carries none of
