@@ -80,7 +80,7 @@ pub struct Rules {
     /// the bot squads the match puts up (play_bots.rs), 0 for none
     pub bots: usize,
     /// the two teams' squads: each a place in the front end's squad list (play_menu.rs
-    /// `Menu::squads`: the game's five, then Reloaded's ten; play_bots.rs `team_squad`), the
+    /// `Menu::squads`: the game's five, then Reloaded's thirteen; play_bots.rs `team_squad`), the
     /// player's team then the other's; None for no squad (a deathmatch: its join page picks the
     /// single character)
     pub squads: [Option<usize>; 2],

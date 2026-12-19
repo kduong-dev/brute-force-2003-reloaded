@@ -140,7 +140,10 @@ circles and the wedge), from the radar widget's code (FUN_000ae580 and the funct
   and red; and the Feral Meancast has no portrait in the data either (all its types: e06's, e10's and m01_a/b's),
   so its place shows Reloaded's own derived portrait, `demo_face_feral_meancast.tga`: a fitted 32 x 32 cut of the
   head in the select picture `feral_meancast.tga` (splash_screen's library), which `Game::feral_meancast_portraits`
-  gives every Feral Meancast type, see [character-types.md](../character-types.md) and [testtools/the-squad.md](../testtools/the-squad.md)), checked on the test map and
+  gives every Feral Meancast type; and the Seer Zealots' Lesser Priest and Seer Slave have none in the data
+  either (m02_a's h_e95d12ff and h_ec929d4c: `portrait none, skull none`), so their places show Reloaded's own
+  derived portraits `demo_face_lesser_priest.tga` and `demo_face_seer_slave.tga`, cut from their cut select
+  pictures `lesserpriest.tga` and `slave.tga` (splash_screen's library, 2026-12-19), see [character-types.md](../character-types.md) and [testtools/the-squad.md](../testtools/the-squad.md)), checked on the test map and
   on sdm_e34 ([testtools/verified.md](../testtools/verified.md)). FUN_000c3590 takes type+0x158 dead and type+0x154 alive and
   hides the widget when there is no texture, with no fallback by race, name or slot: so a type
   with a portrait and no skull (the tutorial's marines) leaves its place **blank** once dead; the

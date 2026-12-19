@@ -232,12 +232,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     FUN_000ee640), each team's squad's picture (`h_e6e5e3ad` at (398, 102) and `h_fdecb217` at
     (398, 244), 128 × 128 at their own size) and A Select / B Back. The game's rows are the body font
     at 14 points, smaller than the rules pages' 24-point labels: that is the record's (no take shows
-    the game's page). Each team is assigned one of fifteen squads: game-options' `<squad>` list, the
+    the game's page). Each team is assigned one of eighteen squads: game-options' `<squad>` list, the
     game's five squad deathmatch squads (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven,
-    Ferguson Platoon; the game's spinners list these, FUN_000f1e60), then Reloaded's ten (#795,
+    Ferguson Platoon; the game's spinners list these, FUN_000f1e60), then Reloaded's thirteen (#795,
     `character_class::RELOADED_SQUADS`: the class squads Terrorist Cell, Kingman Posse, Mutant Horde,
     V-Squad, then the presets McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, Feral
-    Outcast Pack, Feral Colonist Pack; play_menu.rs `gather`; a squad the string table has no name for
+    Outcast Pack, Feral Colonist Pack, Hunter Lodge, Shrike Assault Team, Seer Zealots; play_menu.rs `gather`; a squad the string table has no name for
     is `squad h_<id>`). The longest name, Feral Colonist Pack, fits between the spinner's arrows, and
     "Feral Colonist Pack (1)" between the join page's Team spinner's. Team 1 opens on Brute
     Force and Team 2 on Feral Hunting Pack; Up / Down move between the rows (the error sound at the
@@ -246,7 +246,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     select and open sounds, B back to the rules page. A team's picture is its squad's `<squad image>`
     (FUN_000f0270, which the spinners' change FUN_000f4320 calls), the Kingman Posse's the cut squad's
     group picture (h_19f9d1f0 of the front end's `splash_screen` library, fitted into the box), and
-    the other nine of Reloaded's their own (#795: the data has no picture for them; before, the
+    the other twelve of Reloaded's their own (#795: the data has no picture for them; before, the
     Terrorist Cell, the Mutant Horde and the V-Squad had none): its four members' select pictures stood
     in a row on a 128 x 128 square, as the game's group pictures stand theirs (`group_picture`,
     [character-types.md](character-types.md) "Reloaded's own squads").
@@ -303,12 +303,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       (FUN_000f1fb0 lists every `<character>`): **Tex, Flint, Brutus, Hawk, Confed Marine, Militia,
       Gunthar Ghent, McTavish, Feral Colonist, Feral Shaman, Feral Outcast, Outcast Shaman, Seer
       Follower, Seer Priest, Shadoon, Fire Hound, Shrike Hound, Shrike Soldier, Shrike Heavy, Hunter
-      Lord**, then Reloaded's twelve classes (`character_class::CLASSES`): **Edward Kingman,
-      Subversive, Red Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant,
-      Confed Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn** (without the game-options
-      data, Reloaded's four and then the classes), each with its portrait
-      (`h_1b561f3f`; the classes' their select pictures of splash_screen, the Red Hand's Reloaded's
-      own) over the team's flag, anyone's (the other sixteen and the classes are selectable; their
+      Lord**, then Reloaded's own fifteen deathmatch characters (own_types.rs `DEATHMATCH`, #832):
+      the twelve classes (`character_class::CLASSES`), **Edward Kingman, Subversive, Red Hand,
+      Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant, Confed Marine, Sgt.
+      Gonzales, Corporal Stout, Private Cogburn**, then **Feral Meancast, Lesser Priest, Seer
+      Slave** (without the game-options data, Reloaded's four and then its own), each with its
+      portrait (`h_1b561f3f`; Reloaded's own their select pictures of splash_screen, the three after
+      the classes the cut roster's `feral_meancast.tga`, `lesserpriest.tga` and `slave.tga`, the Red
+      Hand's Reloaded's own) over the team's flag, anyone's (the other sixteen and Reloaded's own are selectable; their
       padlocks are #740's, not drawn yet; the class "Confed Marine" is the V-Squad's, a second
       entry of that name beside the game-options one); squad
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
@@ -383,16 +385,25 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     skills that are built run through `own_type_skill` (the four slots' own, the Orbital Beam, the
     Air Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, and Wrath);
     the Seers' skill-set 10 and the Shrikes'/hounds' set 0 have no special skill yet. From value 20
-    on the spinner is Reloaded's classes (`CLASS_CHOICE_FIRST + k` for `CLASSES[k]`, 20-31), which
-    `deathmatch_character` resolves to the class's own type key (`Class::type_key`):
-    `load_match_squads` loads the class's base archive (a class's base is a campaign type; the
-    V-Squad's Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types
-    load as the Ferguson Platoon's do) and runs `Game::add_classes`, so the class type is made and
-    any gun of its the map lacks comes from `GUN_ARCHIVES`; `seat_deathmatch_type` plays it as the
-    player's own type at the class slot's HUD place, with the class's hit points, guns, skill
-    (Berserker, the Orbital Beam, the Cloak, the Supermutant's Ground Pound, the Molotov Mutant's
-    Self-Destruct, Corpse Eater for the Ugly and Filthy Mutants, the V-Squad's Orbital Beam), camera
-    and portrait. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
+    on the spinner is Reloaded's own (`CLASS_CHOICE_FIRST + k` for own_types.rs `DEATHMATCH[k]`,
+    20-34: the classes 20-31, the Feral Meancast 32, the Lesser Priest 33, the Seer Slave 34; #832),
+    which `deathmatch_character` resolves to its type key in "reloaded/dm" (`DmCharacter::type_key`:
+    a class's own, `Class::type_key`; `mp_feral_meancast`, `mp_lesser_priest`, `mp_seer_slave`):
+    `load_match_squads` loads its base's archive (a class's base is a campaign type; the V-Squad's
+    Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types load as the
+    Ferguson Platoon's do; the Feral Meancast's e06, the two Seers' m02_a) and runs
+    `Game::add_classes`, so the type is made and any gun of its the map lacks comes from
+    `GUN_ARCHIVES`; for the tuned three, whose bases carry the campaign enemies' camera, it loads
+    the `dm` types of their bodies too, which give them a player's camera (`load_camera_donors`:
+    the dm Feral Colonist's, Seer Priest's and Seer Follower's, character-types.md "Reloaded's own
+    types"). `seat_deathmatch_type` plays it as the player's own type at its HUD place (a class's
+    slot; the Feral Meancast's 3, the Lesser Priest's 2, the Seer Slave's 4), with its hit points,
+    guns, skill (Berserker, the Orbital Beam, the Cloak, the Supermutant's Ground Pound, the
+    Molotov Mutant's Self-Destruct, Corpse Eater for the Ugly and Filthy Mutants, the V-Squad's
+    Orbital Beam; the Feral Meancast's Tracking, the Seers' Phase), camera and portrait. The Feral
+    Meancast carries the Confed LZR-50 (the product owner's choice; the Feral Outcast Pack's keeps
+    its Sweeper V), the Lesser Priest and the Seer Slave their own Psionic Blasts, with the Seer
+    Zealots' 70 and 50 hit points. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
     and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N classes made)` and,
     for a picked class, `character type h_<key>: <name> (model)` beside the game characters'
     `squad type` lines. A squad deathmatch's member is the squad slot the player controls
@@ -2280,6 +2291,14 @@ Reloaded's ten on SELECT SQUAD and the join page were checked that way (#795; `B
 * Unit tests: `select_squad_steps_round_the_list` (fifteen), and
   `the_character_spinner_has_the_games_characters` (a member of no game-options character shows its
   row's portrait, its own team's whichever team the player has joined).
+
+Reloaded's three new presets' covers were checked the same way (2026-12-19; `BF_MUTE=1 BF_BACKGROUND=1`,
+1280 × 720 frames): `BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=<15|16|17>
+BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=240` shows Team 1's box with the Hunter Lodge's, the Shrike
+Assault Team's and the Seer Zealots' group pictures and their names between the spinner's arrows,
+and `BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=17 BF_MENU_PRESS="a@5;a@6"
+BF_MENU_SHOT_FRAME=480` the Seer Zealots' group picture and their four members' select pictures
+with "Lesser Priest" picked ([testtools/verified.md](testtools/verified.md)).
 
 **Deathmatch's 20 characters** (2026-12-18, the product owner's request: Select Character beyond
 Tex, Flint, Brutus and Hawk; `BF_MUTE=1 BF_BACKGROUND=1 BF_JOIN_LOG=1 BF_COMBAT_LOG=1`, 1280 × 720

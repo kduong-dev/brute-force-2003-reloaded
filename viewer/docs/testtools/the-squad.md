@@ -36,7 +36,7 @@
     and **dresses every fresh member of the slot**: the squad F5 makes (play_editor.rs `fresh_squad`), a
     campaign map's respawn, the flat floor's, and a type the squad menu puts in the slot in play, in the first
     slot of its inventory. The ammo is the squad's reserve of that ammo type (full stacks on the flat floor,
-    only what the squad carries on a campaign map). Reloaded's own six put a squad's loadout in place of
+    only what the squad carries on a campaign map). Reloaded's own nine put a squad's loadout in place of
     their members' type's own guns beside it (`Guns::squad_guns`, below).
   * Its data is its type's (play.rs `Player::data_slot`; the main game's squad members are their
     slots' types, so nothing changes there): a squad type in another's place is still itself
@@ -98,7 +98,7 @@
     played alone: the menu changes only the player's type, and refuses a member ("No squad here:
     the map is played alone"), in the editor's edit mode too.
   * **The predefined squads** (#339; `testsquad::presets`; the product owner's request, the data the
-    game's): the first six rows of the menu's list (the four class squads of #365 and #394 and Reloaded's own six of 2026-12-18 add ten after them, below: sixteen rows). The campaign squad (the demo's name for it:
+    game's): the first six rows of the menu's list (the four class squads of #365 and #394 and Reloaded's own nine of 2026-12-18 and 2026-12-19 add thirteen after them, below: nineteen rows). The campaign squad (the demo's name for it:
     common's Brutus, Flint, Hawk and Tex, each in its own place), then the five squads squad
     deathmatch offers, from game-options' character list h_f5a42d61: its `<squad name image
     h_fed0689a library-name>` entries (`Game::option_squads`; the parser FUN_00198d50), in the
@@ -136,13 +136,14 @@
     the character with the rule of the five squads' types applied (hit points by tier,
     damage-multiplier 1, the player flag, no vulnerabilities, radar-range 60, kill reward 0, a HUD
     slot with its skull and its footsteps, the cut face where the data has one; the V-Squad's Confed
-    Marine starts from the Ferguson Platoon's deathmatch type, sdm_ferg's h_fe5ef6c4), a type of its
-    own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse", "reloaded/mutant_horde" or
-    "reloaded/v_squad". Each sits in the place its **seat** names (`character_class::Seat`: the
-    squad's, not the class's: the Supermutant is at the right of both the Mutant Horde and the Kingman
-    Posse), which is its type's HUD slot as the real squads' members' is (`seat`); a character seated
-    in another squad's library is a type of its own with that slot, so its skull and footsteps follow
-    the seat (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's
+    Marine starts from the Ferguson Platoon's deathmatch type, sdm_ferg's h_fe5ef6c4), each seat a
+    member type of its own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse",
+    "reloaded/mutant_horde" or "reloaded/v_squad" (`mp_supermutant@mutant_horde`; #832, own_types.rs:
+    the class's own key, `mp_supermutant`, is its deathmatch type, in "reloaded/dm"). Each sits in the
+    place its **seat** names (`character_class::Seat`: the squad's, not the class's: the Supermutant is
+    at the right of both the Mutant Horde and the Kingman Posse), which is its member type's HUD slot as
+    the real squads' members' is (`seat`), so its skull and footsteps follow the seat
+    (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's
     top is the Molotov Mutant, #401; the V-Squad's top is the Confed Marine), so the player, who starts
     as Tex, becomes the boss, in the Horde the Molotov Mutant, or in the V-Squad the Confed Marine:
 
@@ -353,12 +354,13 @@
     * **On a squad deathmatch map** (`BF_MAP=sdm_e34`) the squad menu and `BF_TEST_SQUAD_PRESET` need
       `--test`: they are part of a test session, so `--test` with `BF_MAP=sdm_e34 BF_TEST_SQUAD_PRESET=...`.
 
-    **Reloaded's own six** (the product owner's request of 2026-12-18, `character_class::OWN_SQUADS`;
-    since #795 one list with the class squads, `character_class::RELOADED_SQUADS`, which the front
-    end's SELECT SQUAD and a match read too) follow the class squads, rows 10 to 15 of the menu's
-    list, in the same four places. Each is a
-    preset of types the data has (the campaign's, sdm_ferg's, sdm_bf's, sdm_feral's and e06's Feral
-    Meancast; the Terrorists, Subversives and Red Hands are the deathmatch classes of
+    **Reloaded's own nine** (the product owner's requests of 2026-12-18 and 2026-12-19,
+    `character_class::OWN_SQUADS`; since #795 one list with the class squads,
+    `character_class::RELOADED_SQUADS`, which the front end's SELECT SQUAD and a match read too)
+    follow the class squads, rows 10 to 18 of the menu's list, in the same four places. Each is a
+    preset of types the data has (the campaign's, sdm_ferg's, sdm_bf's, sdm_feral's, sdm_shrike's,
+    sdm_seers's, e06's Feral Meancast and m02_a's Lesser Priest and Seer Slave tuned; the
+    Terrorists, Subversives and Red Hands are the deathmatch classes of
     `character_class::SQUADS`), and each member carries the guns the request lists in its
     **loadout**: they take the place of its type's own guns (`enemy::State::weapons`, read by
     play.rs `inventory_of`). The request lists the members without places; they are seated in its
@@ -381,8 +383,14 @@
     | Ghent's Crew (`ghents_crew`, `ghent's crew`) | Terrorist (A10 Bioreactive) | Terrorist (MK-ASLT) | Terrorist (Sweeper V) | Gunthar Ghent (MK-ASLT) |
     | Feral Outcast Pack (`feral_outcast_pack`, `feral outcasts`) | Feral Meancast (Sweeper V) | Feral Outcast (Bower 20) | Feral Outcast (Feral Cutter) | Outcast Shaman (its type's own: Feral Cutter and RVG50 Minigun) |
     | Feral Colonist Pack (`feral_colonist_pack`, `feral colonists`) | Brutus (Feral Cutter in hand, Bower 20 on his back) | Feral Colonist (Feral Cutter) | Feral Colonist (Feral Cutter) | Feral Colonist (Feral Cutter) |
+    | Hunter Lodge (`hunter_lodge`, `lodge`) | Shrike Hound (its type's own: Breath Attack) | Shrike Hound (its type's own) | Shrike Hound (its type's own) | Hunter Lord (PU Cutter) |
+    | Shrike Assault Team (`shrike_assault_team`, `assault team`, `shrike assault`) | Shrike Soldier (Rail RVR) | Shrike Heavy (Rail CLVR) | Shrike Soldier (Jax-iR) | Shrike Heavy (Therm Sweeper) |
+    | Seer Zealots (`seer_zealots`, `zealots`) | Seer Follower (its type's own: Psionic Blast) | Lesser Priest (its type's own: Psionic Blast) | Seer Slave (its type's own: Psionic Blast) | Seer Priest (its type's own: Psionic Blast) |
 
-    * **The types** are the data's own: `mctavish@mp_common/sdm_ferg`, `militia@mp_common/sdm_ferg`
+    * **The types** (since #832 each member plays a member type of its own made from them, in
+      "reloaded/<library>" with its seat's HUD slot, skull and footsteps and its loadout:
+      `mctavish@mctavish_clan`, `militia@ferguson_militias:3`; [character-types.md](../character-types.md)
+      "Reloaded's own types") are the data's own: `mctavish@mp_common/sdm_ferg`, `militia@mp_common/sdm_ferg`
       and `gunthar ghent@mp_common/sdm_ferg` (80 hp each), `outcast shaman@mp_common/sdm_feral`
       (70), `feral outcast@mp_common/sdm_feral` and `feral colonist@mp_common/sdm_feral` (75),
       `brutus@mp_common/sdm_bf` (75: the deathmatch Brutus, as Brute Force's and the Feral Hunting
@@ -392,15 +400,40 @@
       (CSKILL_TRACKING 12, cost 10, recovery 1.1, max-stamina 100, the stamina update on, no
       sounds: the deathmatch McTavish's h_1e04e3d4 block; the product owner's request of
       2026-12-18), the rest of e06's type kept, in the archive `reloaded` and the pack's library
-      (`reloaded/feral_outcast_pack`; not a class, and left out of the NPC menu's type list).
+      (`reloaded/feral_outcast_pack`; not a class; listed in the NPC menu's type list under its
+      squad since #832, which also gives it a deathmatch type, `mp_feral_meancast`, with the Confed
+      LZR-50, the product owner's choice).
       `Game::add_classes` adds it beside the classes (`TunedType::apply`), so e06's type and the
-      campaign's other Feral Meancasts keep their own values. The Feral Meancast's type has no HUD portrait and no skull in
+      campaign's other Feral Meancasts keep their own values. The Seer Zealots' two campaign Seers
+      are tuned copies too (2026-12-19): **`lesser priest@seer_zealots`** (`LESSER_PRIEST_ZEALOT_TYPE`,
+      from m02_a's `lesser priest@m02_a` h_e95d12ff, 47 hp there: **70 hp**) and **`seer slave@seer_zealots`**
+      (`SEER_SLAVE_ZEALOT_TYPE`, from m02_a's `seer slave@m02_a` h_ec929d4c, 23 hp there: **50 hp**; the
+      70 and 50 are the product owner's choice of 2026-12-19, set against sdm_seers' Shadoon 95, Seer
+      Priest 85, Seer Follower 75 and Fire Hound 45, inside the deathmatch band 45 - 95), both in
+      `reloaded/seer_zealots`, each with **the Seers' Phase skill** (`PHASE_SEER`: CSKILL_PHASE 10,
+      the deathmatch Seer Priest's h_1a552c2a block, 16 / 1.07, max-stamina 100, no sounds;
+      Reloaded's own choice of block, the same for both, though the Seer Slave's body ms_follower
+      is the Seer Follower's, whose block is 12 / 0.8; the data's m02_a types have skill-set 0) and
+      Reloaded's own portrait cut from its cut select
+      picture: `demo_face_lesser_priest.tga` from `lesserpriest.tga` (h_e1555c19) and
+      `demo_face_seer_slave.tga` from `slave.tga` (h_e848500e), 32 x 32 cuts of the heads (columns
+      57 - 68, picture rows 8 - 24 and 8 - 28) enlarged into the 24 x 24 box (`picture_face`,
+      `fit_face_in`), `TunedType::face` giving them at load. The rest of each base type is kept
+      (model, motion set `ms_priest` / `ms_follower` whose teleport clips the Phase uses, the
+      Psionic Blast, the vulnerabilities); their member types take their seats' skulls (the right's
+      Flint's, the left's Hawk's, #832), and each has a deathmatch type too (`mp_lesser_priest`,
+      `mp_seer_slave`, Select Character's 33 and 34, #832). The Hunter Lodge's, the
+      Shrike Assault Team's and the Seer Zealots' other members are the data's sdm_shrike and
+      sdm_seers types: `hunter lord@mp_common/sdm_shrike` (80 hp), `shrike hound@mp_common/sdm_shrike`
+      (45), `shrike heavy@mp_common/sdm_shrike` (55), `shrike soldier@mp_common/sdm_shrike` (50),
+      `seer priest@mp_common/sdm_seers` (85, its own Phase) and `seer follower@mp_common/sdm_seers`
+      (75, its own Phase 12 / 0.8 and Psionic Blast). The Feral Meancast's type has no HUD portrait and no skull in
       the data (`portrait none, skull none` in `BF_DUMP_TYPES`, as all the Feral Meancast types
       have: e06's, e10's and m01_a/b's h_058ec9f0); Reloaded's own derives its portrait from the
       select picture `feral_meancast.tga` (`demo_face_feral_meancast.tga`, above), which
       `Game::feral_meancast_portraits` gives it at load (its tuned copy too), so its place on the
-      radar shows the face instead of a "?" (play_hud.rs `Face::Unknown`), and its skull stays
-      none (a dead one's place stays blank); the other members' types have their own portraits
+      radar shows the face instead of a "?" (play_hud.rs `Face::Unknown`); its member type takes its
+      seat's skull, Brutus's (#832; before, a dead one's place went blank); the other members' types have their own portraits
       (Feral Outcast h_16790c63, Outcast Shaman h_e62ae8d0, Feral Colonist h_fda07cb5, Brutus
       h_fdfb4331). The request's
       "Subversive", "Terrorist" and "Red Hand" are the deathmatch classes (`mp_subversive_marine`,
@@ -410,7 +443,12 @@
       Saryl-45 h_1c8e42e0 (30), Bower 20 h_fa9e169d (12), A10 Bioreactive h_08ae4782 (40), Sweeper V
       h_ed3f6b0c (a cannon, weapon-type 2, 8 a clip) and Feral Cutter h_1545a4e4 (30)
       (`character_class::RAIL_RVR`, `CONFED_LZR_23`, `A10_BIOREACTIVE`, `SWEEPER_V`,
-      `FERAL_CUTTER`). "No secondary" and "only feral cutters" are a one-gun list; the Outcast
+      `FERAL_CUTTER`); and the three of 2026-12-19: PU Cutter h_160ad066 (a cannon, weapon-type 2, 50
+      a clip), Therm Sweeper h_0781db47 (a cannon, 6) and Rail CLVR h_1b0310e6 (a cannon, 30)
+      (`PU_CUTTER`, `THERM_SWEEPER`, `RAIL_CLVR`; in `GUN_ARCHIVES`: mp1, mp4 and sdm_e34; the Jax-iR
+      and the Rail RVR are the McTavish Clan's guns again). The Hunter Lodge's three hounds and the
+      Seer Zealots' four have no loadout: their types' own guns (Breath Attack, Psionic Blast).
+      "No secondary" and "only feral cutters" are a one-gun list; the Outcast
       Shaman, its gun left open, keeps its type's own; Ghent's Crew's "(He can only carry cannons)"
       goes with the Sweeper V, the cannon (a member's gun is given whatever its type's
       `<limit-weapon>` says, as the gun list's is). A loadout's order is its inventory's: the first
@@ -426,22 +464,29 @@
       loadout, and "The type's own" there takes the loadout away too (`Guns::choose`: the slot is
       its type's own guns again). A map file keeps the loadouts as the `squad`'s `weapons` ([editor.md](../editor.md),
       "The map files"), restored on load (`Hook::SquadGuns`). In the NPC menu's list (N in play, and
-      the map editor's NPC tool) the six are listed after V-Squad, each member spawned with the
+      the map editor's NPC tool) the nine are listed after V-Squad, each member spawned with the
       squad's guns (`Preset::guns_in`, `npc_tool`'s `Spawn::loadout`; the editor's copies hold
-      them); `BF_TOOLS_LOG` lists each member with its guns in brackets ("3 McTavish h_fac6fa93
-      [Rail RVR]") and each spawn ("guns [Feral Cutter, Bower 20]").
+      them); `BF_TOOLS_LOG` lists each member with its guns in brackets and each spawn ("guns
+      [Feral Cutter, Bower 20]"). Since #832 the types part of the list has a group for each of
+      Reloaded's squads, "reloaded/<library>", its four member types as the squad has them, each with
+      its seat and guns ("Feral Meancast (reloaded/feral_outcast_pack, bottom, 75 hp) [Sweeper V]"),
+      and "reloaded/dm" with Reloaded's own fifteen deathmatch characters: one placed from there is the
+      squad's member, its loadout its type's own guns (play_testtools.rs `npc_list`).
     * **Their pictures and a match** (#795): every squad's row in the map editor's squad and NPC
       lists shows the squad's 128 x 128 picture (play_testsquad.rs `SquadPictures`: a `<squad image>`,
       the campaign squad Brute Force's, or Reloaded's own group picture of its members' select
       pictures, character-types.md "Reloaded's own squads"; the squad icon where the data has none),
       made once before the lists are, as a list's small picture and a grid's big one
-      (`BF_EDITOR_TOOL=0.5,squad BF_EDITOR_GRID=1.0,on`, `BF_EDITOR_SEARCH=1.2,pack`). All sixteen
-      predefined squads have theirs (`--edit BF_EDITOR_TOOL=0.5,squad`): the list's sixteen rows, the
-      last, the Feral Colonist Pack, under the panel's edge until the list scrolls
-      (`BF_EDITOR_SCROLL=2.0,4`, frame 44), and the grid's, three a row, the last seven (V-Squad to the
-      Feral Colonist Pack) on screen once it has scrolled six lines (`BF_EDITOR_GRID=1.0,on
-      BF_EDITOR_SCROLL="2.5,2;4.0,2;5.5,2;7.0,2;8.5,2"`, frame 95). The front end
-      offers the six on SELECT SQUAD after the class squads ([menu.md](../menu.md)), and a squad
+      (`BF_EDITOR_TOOL=0.5,squad BF_EDITOR_GRID=1.0,on`, `BF_EDITOR_SEARCH=1.2,pack`). All nineteen
+      predefined squads have theirs (`--edit BF_EDITOR_TOOL=0.5,squad`, 163 rows: the four slot rows
+      Brutus, Flint, Hawk and Tex, the nineteen predefined rows 4 - 22, then the types): the list at
+      frame 40 of `BF_EDITOR_SCROLL=2.0,4` shows the nineteen rows from the Campaign squad to the
+      Seer Zealots, each with its picture, and the grid, three a row, at frame 95 of
+      `BF_EDITOR_GRID=1.0,on BF_EDITOR_SCROLL="2.5,2;4.0,2;5.5,2;7.0,2;8.5,2"` shows the V-Squad,
+      the McTavish Clan and The Red Hand down to the Feral Colonist Pack, the Hunter Lodge and the
+      Shrike Assault Team, and at frame 132 of the same with the last scroll 1 notch (`...;8.5,1`)
+      the Seer Zealots alone on its grid row above the m01_a types. The front end
+      offers the nine on SELECT SQUAD after the class squads ([menu.md](../menu.md)), and a squad
       deathmatch plays them on either team with their loadouts (play_bots.rs `team_squad`,
       `TeamSquad::guns`; the other team's members are given them as the player's side's are), the
       player's side seated at the same places as here (play.rs `take_team`), each member its loadout
@@ -463,13 +508,13 @@
     squad's inventory kept), an empty slot's at its formation place round you, a member already
     there replaced where it stands. "Squad: Shrike Raiders (you're Hunter Lord now)" shows; on a map
     played alone (an arena) only your slot changes ("3 not put: played alone"); in edit
-    mode only the roster ("(when play starts)"). Reloaded's own six also put their guns on each
+    mode only the roster ("(when play starts)"). Reloaded's own nine also put their guns on each
     member (`Preset::guns`); a type put or a slot emptied takes the slot's loadout away. **The panel**
     (`testsquad::panel_text`) shows
     seven rows of the list (`ROWS`) in a window that stays put while the pick moves inside it and
     scrolls a row at a time past its edges (it opens with the first type, picked, at its foot: the
-    window shows the last six of the sixteen squads above it, since #365 and #394, the V-Squad and
-    Reloaded's own six added ten; the first ten are a scroll up away), and, with a squad picked, who goes in each place, two
+    window shows the last six of the nineteen squads above it, since #365 and #394, the V-Squad and
+    Reloaded's own nine added thirteen; the first thirteen are a scroll up away), and, with a squad picked, who goes in each place, two
     to a line in the slot rows' order ("Brutus: Shrike Soldier   Flint: Shrike Heavy" / "Hawk:
     Shrike Hound   Tex: Hunter Lord (you)"). It stays above the HUD's item box (its top at y 565 of
     720 at 1280 x 720) in every state: it starts 18% down the window, so it may take 26 lines of

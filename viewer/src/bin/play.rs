@@ -307,6 +307,34 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
     }
 }
 
+/// Loads, for the picked deathmatch character `kind` of Reloaded's own (own_types.rs `DEATHMATCH`)
+/// whose camera would be Reloaded's guess (`Game::player_camera`'s `CameraFit::Guess`), the types of
+/// mp_common's deathmatch library `dm` that give it a player's camera by the same rule
+/// (`character_class::camera_donor`: the same character, else the same body), with their models and
+/// guns as `load_type_assets` loads any type. Those are the tuned characters, the Feral Meancast, the
+/// Lesser Priest and the Seer Slave, whose campaign bases carry the enemies' `1.55 10 0`: in a squad
+/// deathmatch their squads' own types are loaded and give their member types a camera by body (the
+/// Feral Meancast the ferals' `3.4 7 0`, #795), and in a deathmatch nothing else of the same body is
+/// loaded. `dm` alone is enough: each of its twenty is the twin of one of the sdm libraries' twenty,
+/// with the same block. Nothing else of theirs plays: a deathmatch's bots are the squad's own types
+/// (play_bots.rs `spawn`), and only the types are loaded, no squad library's skill rates and
+/// damage-multiplier (`Game::load_squad_library`), so nothing the match reads by name changes. The
+/// keys loaded, none where the camera isn't a guess (a class has its own). Reloaded's own (#832).
+fn load_camera_donors(game: &mut Game, kind: u32) -> Vec<u32> {
+    use bf_viewer::bf::character_class::{camera_donor, CameraFit};
+    if game.player_camera(kind, 0.0).1 != CameraFit::Guess {
+        return vec![];
+    }
+    let Some(t) = game.character_types.get(&kind).cloned() else { return vec![] };
+    let before = game.character_type_order.len();
+    for (archive, r) in game.load_type_assets(&data_dir(), &["mp_common"], "en", |d| d.library == "dm" && camera_donor(&t, d)) {
+        if let Err(e) = r {
+            eprintln!("squads: no camera donors from {archive}: {e}");
+        }
+    }
+    game.character_type_order[before.min(game.character_type_order.len())..].to_vec()
+}
+
 /// Loads what the match's squads are made of (play_bots.rs `team_squad`), once the map is in. The
 /// game's own squads name the four types of their library in mp_common (game-options `<character
 /// h_fa8c572a>`), so those types are loaded with their models (`Game::load_type_assets` on
@@ -317,14 +345,18 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
 /// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
 /// (`Game::add_classes`); a base or a preset's member that is a squad deathmatch type of mp_common
 /// (the V-Squad's Confed Marine, "confed marine@mp_common/sdm_ferg"; the McTavish Clan's McTavish,
-/// the Feral Colonist Pack's Brutus) loads that squad library and its four types as for its option
-/// squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
-/// `character_class::FERAL_MEANCAST_PACK_TYPE`) its campaign archive, as a class's base does.
-/// Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// the Feral Colonist Pack's Brutus; the Hunter Lodge's and the Shrike Assault Team's four and the
+/// Seer Zealots' Seer Priest and Seer Follower) loads that squad library and its four types as for
+/// its option squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
+/// `character_class::FERAL_MEANCAST_PACK_TYPE`) and the Seer Zealots' Lesser Priest and Seer Slave
+/// (tuned copies of "lesser priest@m02_a" and "seer slave@m02_a", `LESSER_PRIEST_ZEALOT_TYPE` and
+/// `SEER_SLAVE_ZEALOT_TYPE`) their campaign archive, as a class's base does. Whatever still isn't
+/// there keeps its slot's own type (`team_squad`'s filter).
 /// A deathmatch's picked character (`Rules::character_type`) is loaded too: a game-options
 /// character's `mp_*` archetype is that one type of mp_common's deathmatch library `dm` (its data,
 /// model, weapons, motion set, chatter and sounds); one of Reloaded's own deathmatch characters
-/// (own_types.rs `DEATHMATCH`: a class's own type key, `Class::type_key`, or the Feral Meancast's)
+/// (own_types.rs `DEATHMATCH`: a class's own type key, `Class::type_key`, or a tuned one's: the
+/// Feral Meancast's, the Lesser Priest's, the Seer Slave's)
 /// has its base's archive or squad library loaded instead and `Game::add_classes` run, so it is made
 /// with the rest of Reloaded's types (`base_target`, the class squads' way), its guns loaded from
 /// `GUN_ARCHIVES` where the map lacks one. The player then plays either as its own type
@@ -366,8 +398,8 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
             }
         }
     }
-    // (the picked character: one of Reloaded's own, a class's or the Feral Meancast's, with its own
-    // guns, or a game-options character's dm type)
+    // (the picked character: one of Reloaded's own, a class's or a tuned one's, with its own guns,
+    // or a game-options character's dm type)
     let mut class_picked = false;
     let mut character_guns: Vec<u32> = vec![];
     let mut own_character: Option<u32> = None;
@@ -432,6 +464,9 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         let left = archive.map_or(vec![gun], |a| game.load_weapon_assets(&data_dir(), &[a], &[gun]));
         loaded.push((gun, of, if left.is_empty() { archive } else { None }));
     }
+    // (the picked character's camera, where it would be the guess: after the guns, so a gun the
+    // match needed comes from where it came before)
+    let donors = own_character.map_or(vec![], |kind| load_camera_donors(game, kind));
     if std::env::var("BF_COMBAT_LOG").is_ok() {
         println!("squads: {} libraries ({}), {} types, {} archives ({made_count} of Reloaded's own types made)", libraries.len(),
                  libraries.join(", "), types.len(), archives.len());
@@ -450,6 +485,10 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
             let t = game.character_type(kind);
             println!("character type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
                      if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
+        }
+        for &k in &donors {
+            println!("camera donor h_{k:08x}: {} of mp_common's {} (load_camera_donors)", game.type_label(k),
+                     game.character_type(k).map_or("?", |t| t.library.as_str()));
         }
         for (archive, r) in results {
             if let Err(e) = r {

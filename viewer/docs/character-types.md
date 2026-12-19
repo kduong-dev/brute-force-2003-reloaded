@@ -279,20 +279,24 @@ in its character list h_f5a42d61 beside the 20 deathmatch `<character>`s (`Game:
   of their own as any type of this page ("In play" above).
 
 In a deathmatch the joined player plays its picked character's own type, not its campaign type:
-Select Character lists all 20 game-options characters, then Reloaded's twelve classes
-(`character_class::CLASSES`), and the pick goes to `Rules::character_type`
+Select Character lists all 20 game-options characters, then Reloaded's own fifteen deathmatch
+characters (own_types.rs `DEATHMATCH`, #832: the twelve classes of `character_class::CLASSES`, then the
+Feral Meancast, the Lesser Priest and the Seer Slave), and the pick goes to `Rules::character_type`
 (`play_multiplayer_menu.rs` `deathmatch_character`, `play_menu.rs` `Menu::rules`). A game-options
 character's `archetype` (`mp_*`) is loaded by `play.rs` `load_match_squads` from mp_common's `dm`
-library; a class's choice (the spinner's values 20-31, `CLASS_CHOICE_FIRST` on) is its own type key
-(`Class::type_key`), for which `load_match_squads` loads the class's base archive (or its squad
-deathmatch library, for the V-Squad's Confed Marine) and calls `Game::add_classes`, making the class
-type. `seat_deathmatch_type` plays either as the player's own type (model, hit points, weapons,
+library; one of Reloaded's own (the spinner's values 20-34, `CLASS_CHOICE_FIRST` on) is its type key
+in "reloaded/dm" (`DmCharacter::type_key`: a class's own key, `Class::type_key`, or a tuned one's,
+`mp_feral_meancast`, `mp_lesser_priest`, `mp_seer_slave`), for which `load_match_squads` loads its
+base's archive (or its squad deathmatch library, for the V-Squad's Confed Marine) and calls
+`Game::add_classes`, making the type. Where that type's camera would be the guess (the tuned three,
+whose campaign bases carry the enemies' `1.55 10 0`) it also loads the `dm` types of the same body,
+which give it theirs (`load_camera_donors`; "Reloaded's own types" below). `seat_deathmatch_type` plays either as the player's own type (model, hit points, weapons,
 skill block, camera, footsteps, portrait and HUD slot h_072ab4af, `own_type` true). The four squad
 slots are spinner values 0-3 in `CHARACTERS` order (0 Brutus `mp_brutus`, 1 Flint `mp_flint`, 2 Hawk
 `mp_hawk`, 3 Tex `mp_tex`), so Tex, Flint, Brutus and Hawk in a deathmatch play their `dm` types
 too (70, 55, 75 and 50 hp; Tex's Berserker 6.5 / 1.2, Flint's Advanced Targeting, Brutus's Spirit
 of Vengar, Hawk's Stealth); the other sixteen take the spinner's values 4-19, and Reloaded's
-classes 20-31. `BF_CHARACTER` still overrides and keeps the campaign type. Of the `dm` types' skill
+own 20-34. `BF_CHARACTER` still overrides and keeps the campaign type. Of the `dm` types' skill
 blocks only those `own_type_skill` builds fire (the four slots' own, the Orbital Beam, the Air
 Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, Wrath); the Seers'
 set 10, the Feral Shaman's set 7 and the Shrikes'/hounds'/Hunter Lord's set 0 have no special skill
@@ -334,34 +338,36 @@ Not copied, because the rule's table doesn't list it: the sdm types' shared **AI
 Everything else is the base type's: model, clips, face block, chatter (#357's rule: no sdm chatter
 library exists for the cut characters), capsule, decals, death effect.
 
-**How one is made.** `Class::apply_seated(base, library, slot)` clones the base type and sets its key,
+**How one is made.** `Class::apply_seated(base, key, library, slot)` clones the base type and sets its key,
 archive `reloaded` (`CLASS_ARCHIVE`, the product owner's rename of `demo`, 2026-12-17: the map editor's NPC
 and squad lists show it as the place's prefix) and library (its squad's: the place reads "reloaded/terrorist_cell"), then
 the rule's columns and the class's own values (the slot goes in `footstep_type`, which is the footstep
-set too, and picks the skull; the camera block is the class's). `Game::add_classes` does that for each class in `CLASSES` whose base type
-is loaded with its model, and for each seat in another squad's library (below), after every type of the
+set too, and picks the skull; the camera block is the class's). `Game::add_classes` does that for each of
+Reloaded's own types whose base type is loaded with its model (own_types.rs `own_types`, #832: each class's
+deathmatch type in "reloaded/dm" and its member type in each squad that seats it, below), after every type of the
 data, so a name lookup without an archive still finds the data's first (the test map calls it after its
 types, `testmap::load_types`; `BF_DUMP_TYPES` calls it too). Nothing else changes: the NPC menu lists a
-class as "Edward Kingman (reloaded/terrorist_cell, 95 hp)" beside "Edward Kingman (m03_c, 311 hp)",
+class as "Edward Kingman (reloaded/dm, 95 hp)" beside "Edward Kingman (m03_c, 311 hp)",
 `BF_TEST_NPC` takes its key (`mp_edward_kingman`, `Game::find_character_type`), the squad menu puts it in
 a slot, and play reads its hit points, damage-multiplier, vulnerabilities, portrait and skull,
 footsteps, radar-range and speeds from the type as for any type (play.rs `spawn_unit`, play_damage.rs,
 play_hud.rs `Face`, `radar_reach`). The campaign types stay as they are: e23's Supermutant is still 669
-hp as an NPC. A class whose base isn't loaded (`BF_TEST_TYPES`) is skipped ("test map: 16 of 16
-deathmatch class types (#394)"; `BF_TESTMAP_LOG` says why).
+hp as an NPC. A class whose base isn't loaded (`BF_TEST_TYPES`) is skipped ("test map: 67 of 67 of
+Reloaded's own types (#394, #832)"; `BF_TESTMAP_LOG` says why).
 
 **Squads and seats** (`Squad`, `Seat`, `SQUADS`; play_testsquad.rs seats a preset by the types' slots).
-The slot belongs to the type, but the demo's own squads seat a character per squad: the Supermutant is at
-the right of both the Mutant Horde and the Kingman Posse (slot 2), his own type in the Horde and a type of
-his own in the Posse. A seat may also give another slot than the home one (none does since #667 seated the
-Ugly Mutant, at the bottom in both squads, where the Filthy, home the left, had sat). A class has one
-home squad (`Class::library`), whose member its own key's type is; in another squad the same character is
-a type of its own in that squad's library with the seat's slot, `<class key>@<library>`
-(`mp_supermutant@kingman_posse`), so its place, skull and footsteps all follow the seat, as in the game,
-whose squad libraries each hold their own type of every member with the slot in it. That makes sixteen
-types, one to a seat: the Terrorist Cell's four, the Mutant Horde's four and the V-Squad's four are the
-classes' own, the Kingman Posse's four are the seated ones (NPC menu: 144 entries, the 128 and these
-sixteen).
+The slot belongs to the type, but Reloaded's own squads seat a character per squad: the Supermutant is at
+the right of both the Mutant Horde and the Kingman Posse (slot 2). A seat may also give another slot than
+the home one (none of the class squads' does since #667 seated the Ugly Mutant, at the bottom in both
+squads, where the Filthy, home the left, had sat). Each squad has a member type of its own for each seat,
+in that squad's library with the seat's slot, `<class key>@<library>` (`mp_supermutant@mutant_horde`,
+`mp_supermutant@kingman_posse`), so its place, skull and footsteps all follow the seat, as in the game,
+whose squad libraries each hold their own type of every member with the slot in it; the class's own key
+(`mp_supermutant`) is its deathmatch type, in "reloaded/dm". Before #832 a class's own key was its
+member type in its home squad (`Class::library`) and only the Kingman Posse's four were seated types
+(sixteen types, NPC menu 144 entries); since #832 every squad of Reloaded's has its four, the presets'
+too, beside the fifteen deathmatch characters: 67 types, NPC menu 195 entries ("Reloaded's own types:
+reloaded/dm and reloaded/<squad>" below).
 
 **The twelve classes** (the Terrorist Cell's and the Mutant Horde's characters of #394, and the
 V-Squad's four of 2026-12-17, `character_class.rs`).
@@ -521,16 +527,19 @@ alone, not the classes or Reloaded's own tuned member types, which follow it: "1
 `BF_TOOLS_LOG=1` (each class squad's members with the class's values, then one line a value with
 where it came from: real, rule or guess, `Class::report`). #395 adds the cut characters the data
 has only pictures for (Feral Meancast, Lesser Priest, Seer Slave) as more `Class` consts by the
-same rule. Until then the Feral Outcast Pack of Reloaded's own six squads (2026-12-18,
+same rule. Until then the Feral Outcast Pack of Reloaded's own nine squads (2026-12-18 and 2026-12-19,
 [testtools/the-squad.md](testtools/the-squad.md)) uses **Reloaded's own tuned copy** of e06's
 `feral meancast@e06` (h_19d569c9), `feral meancast@feral_outcast_pack` (`TunedType`,
 `FERAL_MEANCAST_PACK_TYPE`): **75 hp** and **McTavish's Tracking skill** (CSKILL_TRACKING 12,
 cost 10, recovery 1.1, max-stamina 100, the stamina update on, no sounds: the deathmatch
 McTavish's block, objecttypes-dm.xml line 475), the rest of e06's type kept, in the archive
-`reloaded` and the pack's library (`reloaded/feral_outcast_pack`; not a class, and left out of
-the NPC menu's type list, which the presets carry), added by `Game::add_classes` beside the
-classes where the base type is loaded with its model. `BF_DUMP_TYPES` lists it in its own tuned
-member types section after the classes. The data's e06 type, e10's and m01_a/b's keep their own
+`reloaded` and the pack's library (`reloaded/feral_outcast_pack`, the pack's bottom seat, slot 3; not
+a class; the NPC menu lists it under its squad since #832), added by `Game::add_classes` beside the
+classes where the base type is loaded with its model. Its deathmatch type `mp_feral_meancast`
+(h_117c2935, Select Character's 32, #832) is the same tuning in "reloaded/dm" with the Confed
+LZR-50, e06's own gun, in place of the pack's Sweeper V: the product owner's choice
+(`FERAL_MEANCAST_DM`). `BF_DUMP_TYPES` lists both in its section of Reloaded's own types that
+aren't classes, after the classes. The data's e06 type, e10's and m01_a/b's keep their own
 hit points (e06's and e10's 37, m01_a/b's 41) and no skill. All the Feral Meancast types the
 data has (e06's, e10's h_ec828eed and m01_a/b's h_058ec9f0) have no portrait and no skull
 (`portrait none, skull none`). Reloaded's own derives their HUD portrait from the data's 128 x 128
@@ -543,22 +552,63 @@ the picture, `Game::load_derived_face_sources`). `Game::feral_meancast_portraits
 every loaded type labelled "Feral Meancast" (h_ff097f21) whose portrait is none (the tuned copy
 too; called beside `Game::add_classes` where types load: play.rs's match squads and
 `BF_DUMP_TYPES`, play_testmap.rs's `add_classes` wrapper), so the Feral Meancast's place on the
-radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`); its skull stays none, so a
-dead Feral Meancast's place is blank as before.
+radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`). The data's types keep their
+skull none, so a dead campaign Feral Meancast's place is blank; Reloaded's two take their slot's,
+Brutus's (#832: a member type takes its seat's, the deathmatch type the same slot).
+
+**The Seer Zealots' tuned types** (2026-12-19, [testtools/the-squad.md](testtools/the-squad.md)): the
+Seer Zealots preset's Lesser Priest and Seer Slave are Reloaded's own tuned copies of m02_a's
+campaign types (`TunedType`, `LESSER_PRIEST_ZEALOT_TYPE` and `SEER_SLAVE_ZEALOT_TYPE`), since the
+data's m02_a types have no skill and no portrait (`skill-set 0`, `portrait none, skull none`):
+
+- `lesser priest@seer_zealots` (from `lesser priest@m02_a`, h_e95d12ff, 47 hp there): **70 hp**
+  and **the Seers' Phase
+  skill** (CSKILL_PHASE 10, the deathmatch Seer Priest's h_1a552c2a numbers: cost 16, recovery
+  1.07, max-stamina 100, the stamina update on, no sounds; `PHASE_SEER`, objecttypes-dm.xml line
+  839) and Reloaded's own portrait `demo_face_lesser_priest.tga` (`LESSER_PRIEST_FACE`), cut from the
+  cut select picture `lesserpriest.tga` (h_e1555c19, splash_screen's);
+- `seer slave@seer_zealots` (from `seer slave@m02_a`, h_ec929d4c, 23 hp there): **50 hp** and the
+  same Phase block
+  (`PHASE_SEER`; Reloaded's own choice for it too, though its body ms_follower is the Seer
+  Follower's, whose block is cost 12, recovery 0.8) and Reloaded's own portrait
+  `demo_face_seer_slave.tga` (`SEER_SLAVE_FACE`), cut from `slave.tga` (h_e848500e, splash_screen's).
+
+The **70 and 50 hit points** are Reloaded's own, the product owner's choice of 2026-12-19 in place
+of the campaign types' 47 and 23: set against sdm_seers' own (mp_common/objecttypes-sdm_seers.xml:
+the Shadoon 95, the Seer Priest 85, the Seer Follower 75, the Fire Hound 45) and inside the deathmatch
+band (`HITPOINT_BAND`, 45 - 95): the Lesser Priest at the bottom of the standard tier (Tex's 70),
+under the Follower; the Seer Slave in the light tier (Hawk's and the Shrike Soldier's 50), the
+weakest of the humans, above the hounds' 45. The rest of the base types is kept (model, motion set
+`ms_priest` / `ms_follower`, speeds, the Psionic Blast and its ammo, the vulnerabilities), in the
+archive `reloaded` and the squad's library (`reloaded/seer_zealots`, the squad's right and left
+seats, slots 2 and 4; not classes; the NPC menu lists them under their squad since #832). Their
+deathmatch types `mp_lesser_priest` (h_f32ff55a) and `mp_seer_slave` (h_e1248570), Select
+Character's 33 and 34 (#832), are the same tunings in "reloaded/dm" with their own Psionic Blasts
+(m02_a's h_0e450a2e and h_e885930e, objecttypes-m02_a.xml lines 6128 and 6208: one weapon each,
+both "Psionic Blast"), at the same slots. The two faces are 32 x 32 cuts of the heads in the
+full-body select pictures (Lesser Priest: columns 57 - 68, picture rows 8 - 24; Seer Slave: the same
+columns, rows 8 - 28 with the neck), fitted into the portraits' 24 x 24 box **enlarged**
+(`picture_face`, `fit_face_in`: the heads' 12 x 17 and 12 x 21 texels are smaller than the box), the
+HUD loading splash_screen's textures for them as for the Feral Meancast's
+(`Game::load_derived_face_sources`; `DERIVED_FACES`, seven entries). Their cameras are the
+`Game::player_camera` body fits of `ms_priest` and `ms_follower` (3.5 m at 3 degrees and 4 m at 8,
+the deathmatch Seer Priest's and Seer Follower's). The campaign
+m02_a types keep their own values, and so do the other Seer Slaves (m04_a's h_f7114f00).
 
 ## Reloaded's own squads: one list, their pictures and cameras (#795)
 
-**One list.** Reloaded's ten squads are `character_class::RELOADED_SQUADS`: the four squads of classes
-(`SQUADS`: the Terrorist Cell, the Kingman Posse, the Mutant Horde, the V-Squad) and the six presets
+**One list.** Reloaded's thirteen squads are `character_class::RELOADED_SQUADS`: the four squads of classes
+(`SQUADS`: the Terrorist Cell, the Kingman Posse, the Mutant Horde, the V-Squad) and the nine presets
 (`OWN_SQUADS`: the McTavish Clan, The Red Hand, the Ferguson Militias, Ghent's Crew, the Feral Outcast
-Pack, the Feral Colonist Pack; [testtools/the-squad.md](testtools/the-squad.md)). The front end's SELECT
+Pack, the Feral Colonist Pack, the Hunter Lodge, the Shrike Assault Team and the Seer Zealots;
+[testtools/the-squad.md](testtools/the-squad.md)). The front end's SELECT
 SQUAD offers them after the game's five ([menu.md](menu.md)), a match plays them (play_bots.rs
 `team_squad`, each preset member with its loadout), and the test map's squad menu and NPC menu list them
 (play_testsquad.rs `presets`). Each squad lists its members in the HUD slots' order, the leader (Tex's
 place) first, then Flint's, Brutus's and Hawk's places (`OWN_PLACES`, `[3, 1, 0, 2]`, which is the squad
 menu's `SLOT_ORDER`): a class squad's seats are its slots 1 - 4 in that order, so a match seats every
 Reloaded squad at `OWN_PLACES` (play.rs `take_team`) where the game's own are seated by their types' HUD
-slots (`seat_squad`). A member (`SquadMember`) has its type (a class's seat, or a preset's type name), its
+slots (`seat_squad`). A member (`SquadMember`) has its type (a class's seat, a preset's type name, or a tuned type's key), its
 name on the front end's pages, its select picture, its loadout and what a match loads it from.
 
 **Names and select pictures** (`Class::name`, `Class::picture`; a preset's own members theirs): the menu's
@@ -579,6 +629,9 @@ hash to the textures' ids; the `why` of each class says which):
 | Red Hand | `reloaded_select_red_hand.tga` | **Reloaded's own** (below) |
 | McTavish, Militia, Gunthar Ghent, Outcast Shaman, Feral Outcast, Feral Colonist, Brutus | game-options' `<character>` pictures h_0a3fb84c, h_010973f3, h_1ef5bfa4, h_eb501d6b, h_0edcbc9a, h_17d993bd, h_f319e17d | the data's |
 | Feral Meancast | `feral_meancast.tga` h_10b1e538 | the data's (the cut roster's) |
+| Hunter Lord, Shrike Hound, Shrike Heavy, Shrike Soldier | game-options' `<character>` pictures h_020f7ffd, h_e39272cc, h_f16d2763, h_1cd92a67 | the data's (game-options-en.xml lines 83, 80, 82, 81) |
+| Seer Priest, Seer Follower | game-options' `<character>` pictures h_05ff4302, h_0f7b0488 | the data's (game-options-en.xml lines 77, 76) |
+| Lesser Priest, Seer Slave | `lesserpriest.tga` h_e1555c19, `slave.tga` h_e848500e | the data's (the cut roster's, the gallery's); their HUD portraits are Reloaded's own (above) |
 
 The Red Hand has no picture in the data: Reloaded's own is the Terrorist's (`terrorist.tga`) with his
 armour in the Red Hand's colours part by part (`red_hand_picture`), made by `Game::texture_rgba` when
@@ -613,7 +666,7 @@ hasn't that fault: below the helmet it reads red at the collar and tan at the ch
 hood and chest plate are, and is left as it was.
 
 **Squad pictures.** The data has a `<squad image>` for its own five and the cut Kingman Posse's group
-picture (h_19f9d1f0, splash_screen's); the other nine Reloaded squads have none, and before #795 SELECT
+picture (h_19f9d1f0, splash_screen's); the other twelve Reloaded squads have none, and before #795 SELECT
 SQUAD drew nothing for the Terrorist Cell, the Mutant Horde and the V-Squad. Each now has **Reloaded's
 own** group picture, `reloaded_squad_<library>.tga` (`ReloadedSquad::picture`, `squad_picture_name`),
 which `Game::texture_rgba` makes when asked for (`derived_picture`, `group_picture`): its four members'
@@ -623,18 +676,35 @@ the left and Flint's at the right, behind and higher (scale 0.78, their feet on 
 Brutus's place in the middle in front (0.88, their feet on the bottom row), the leader left of centre
 (`GROUP_LAYOUT`, a fit by eye: the select pictures' figures fill about 0.95 of their picture, so 95 and 107
 texels tall). The front end loads splash_screen's textures for them first (`Game::load_picture_sources`),
-and so do the map editor's squad lists.
+and so do the map editor's squad lists. The Hunter Lodge's, the Shrike Assault Team's and the Seer
+Zealots' pictures are the same group pictures of their members' select pictures (the two cut ones
+included), with no code of their own (`RELOADED_SQUADS`).
 
-**Skulls.** A dead member's place shows its type's skull: every class has its slot's, the presets' sdm
-types theirs; the Feral Meancast's types have none, so its place is blank when it dies (#342: the game's
-way with a type without one). Left so.
+**Skulls.** A dead member's place shows its type's skull. Before #832 every class had its slot's and the
+presets' sdm types theirs, while the Feral Meancast's types and the Seer Zealots' tuned copies kept the
+data's none, so their places went blank when they died (#342: the game's way with a type without one).
+Since #832 every member is a member type of its own with its seat's slot's skull (`OwnType::make`:
+`SKULLS[slot - 1]`, the sdm types' rule, FUN_00190330's skull h_00c51907 beside the slot h_072ab4af):
+the Feral Meancast's is Brutus's, the Lesser Priest's Flint's and the Seer Slave's Hawk's, and a member
+seated away from its type's own slot takes the seat's, as the class squads' seated types did before
+(McTavish, sdm_ferg's slot 2, at the McTavish Clan's top: Tex's skull and footsteps; the Hunter Lodge's
+hounds, sdm_shrike's slot 4, at the right and the bottom; three of The Red Hand's four). The data's types
+keep their own.
 
-**Cameras.** Every member of Reloaded's squads has a player's camera block but the Feral Meancast: the
-classes have the common `3.2 1 0` (above), the presets' sdm types their own (McTavish, the Militia and
-Gunthar Ghent 3.2 m at 1 degree, the Outcast Shaman, the Feral Outcast, the Feral Colonist and the sdm
-Brutus 3.4 m at 7). The Feral Meancast's e06 type has the campaign enemies' `1.55 10 0`, which played put
-its back across the lower half of the picture; it now takes the dm Feral Colonist's 3.4 m at 7 degrees, the
-same body's ([camera.md](camera.md), `Game::player_camera`). `BF_DUMP_TYPES` prints each type's walk offset
+**Cameras.** Every member of Reloaded's squads has a player's camera block: the classes have the common
+`3.2 1 0` (above), the presets' sdm types their own (McTavish, the Militia and Gunthar Ghent 3.2 m at 1
+degree, the Outcast Shaman, the Feral Outcast, the Feral Colonist and the sdm Brutus 3.4 m at 7, the
+Shrike Heavy and Soldier 3.2 m at 1, the Hunter Lord 4 m at 5, the Seer Priest 3.5 m at 3 and the Seer
+Follower 4 m at 8). The Feral Meancast's e06 type has the campaign enemies' `1.55 10 0`, which played put
+its back across the lower half of the picture; it takes the dm Feral Colonist's 3.4 m at 7 degrees, the
+same body's ([camera.md](camera.md), `Game::player_camera`); the Seer Zealots' tuned Lesser Priest and
+Seer Slave, m02_a's `1.55 10 0` too, take their bodies' (ms_priest and ms_follower: the dm Seer Priest's
+3.5 m at 3 and Seer Follower's 4 m at 8). A squad deathmatch has those donors loaded with the squads'
+types; a deathmatch as one of the three (Select Character's 32 - 34, #832) has nothing of their bodies
+loaded, so `load_match_squads` loads the `dm` types that give them theirs (`load_camera_donors`:
+`camera_donor`, the same test, on mp_common's `dm` library), and the deathmatch Feral Meancast gets the dm
+Feral Colonist's 3.4 m at 7, the Lesser Priest the dm Seer Priest's 3.5 m at 3 and the Seer Slave the dm
+Seer Follower's 4 m at 8, as their squads' member types do. `BF_DUMP_TYPES` prints each type's walk offset
 and which camera a player of it gets (`camera: offset-walk [1.55, 10.0, 0.0] | a player's: [3.4, 7.0, 0.0],
 the same body's (ms_feral_colonist): ...`).
 
@@ -643,13 +713,105 @@ lists and the follow camera), before #795 and after:
 
 | | Before | After |
 |---|---|---|
-| A squad's picture on SELECT SQUAD | the game's five and the Kingman Posse; none for the Terrorist Cell, the Mutant Horde, the V-Squad; the six presets not offered | all fifteen (Reloaded's own nine) |
+| A squad's picture on SELECT SQUAD | the game's five and the Kingman Posse; none for the Terrorist Cell, the Mutant Horde, the V-Squad; the nine presets not offered | all eighteen (Reloaded's own twelve) |
 | A member's portrait on Select Character | the game's five's members; none for a class squad's but the Confed Marine (by name) | every member: a Reloaded member's select picture |
 | A squad's row in the map editor's squad and NPC lists | the squad icon | its picture (play_testsquad.rs `SquadPictures`) |
-| The HUD portrait | every member (the Red Hand's, the mutants' and the Feral Meancast's Reloaded's own: #400, #401, and fe80d574 for the Feral Meancast) | the same |
-| The skull | every member but the Feral Meancast | the same |
+| The HUD portrait | every member (the Red Hand's, the mutants' and the Feral Meancast's Reloaded's own: #400, #401, and fe80d574 for the Feral Meancast; the Seer Zealots' Lesser Priest and Seer Slave Reloaded's own, 2026-12-19) | the same |
+| The skull | every member but the Feral Meancast and the Seer Zealots' Lesser Priest and Seer Slave | the same; since #832 every member (its seat's slot's) |
 | The figure in the editor's type lists (`Thumb::Character`) | every type | the same |
-| The follow camera | every member but the Feral Meancast | every member |
+| The follow camera | every member but the Feral Meancast (and the tuned Seer copies, 2026-12-19) | every member |
+
+## Reloaded's own types: reloaded/dm and reloaded/<squad> (#832)
+
+**The game's split.** Each of the game's 20 deathmatch characters is one type of mp_common's `dm` library
+(game-options' `<character archetype-name>`), and each of its five squad deathmatch squads has four types
+of its own in its `sdm_*` library (`<character h_fa8c572a>`), one to each HUD slot and none twice, so a
+character in both is two types (the dm McTavish h_1e04e3d4, sdm_ferg's h_fac6fa93). Paired by
+game-options, objecttypes-dm.xml and the five objecttypes-sdm_*.xml agree in hit points, HUD slot and
+skull, motion set, camera and skill, and differ in the guns and ammo they carry (10 of the 20: the dm
+Militia's MK-ASLT, sdm_ferg's Saryl-45), their chatter library (dm_ or sdm_, 19) and their AI block (all
+20). Every member of the game's squads is also one of Select Character's twenty.
+
+**Reloaded's** (`bf/own_types.rs`, made by `Game::add_classes` from `own_types`, where each one's base type
+is loaded with its model):
+
+- **reloaded/dm** (`DM_LIBRARY`): one type per deathmatch character of Reloaded's own, `DEATHMATCH`, the
+  join page's Select Character 20 - 34 after the game's twenty. The twelve classes, under their own keys
+  (`mp_edward_kingman` ...) at their home slots with their own guns (`Class::apply`), then three tuned
+  ones (`TunedDm`: a squad member's tuning with a slot and guns of its own): the Feral Meancast
+  `mp_feral_meancast` (the Feral Outcast Pack's tuning, slot 3, the Confed LZR-50, the product owner's
+  choice of 2026-12-19, `FERAL_MEANCAST_DM_GUN`), the Lesser Priest `mp_lesser_priest` and the Seer Slave
+  `mp_seer_slave` (the Seer Zealots' tunings, slots 2 and 4, their own Psionic Blasts). A deathmatch
+  character's guns are never a squad's loadout, as the game's dm types carry their own apart from their
+  sdm twins'.
+- **reloaded/<library>**: each of Reloaded's thirteen squads (`RELOADED_SQUADS`: the four class squads and
+  the nine presets) has a member type of its own for each of its four seats, with the seat's HUD slot (its
+  place round the radar, its skull `SKULLS[slot - 1]` and its footsteps), the guns the squad gives that
+  seat (a preset's loadout; a class squad's seat its class's own) and the member's tuning (a class's
+  rule and values, a preset's type of the data as it is, a tuned type's hit points and skill). It is
+  named `<who>@<library>` (`member_type_name`: a class's key, a type of the data's or a tuned type's name
+  before its `@`), with `:<slot>` after it where the squad seats the same character more than once: The
+  Red Hand's four are `mp_red_hand@red_hand:1` to `:4`, the Hunter Lodge's hounds `shrike hound@hunter_lodge:2`
+  to `:4`.
+
+Which characters get a deathmatch type is the game's rule: its 20 deathmatch characters are the 20
+members of its five squads, so every character a Reloaded squad seats has one, the game's own for a type
+of the game's squads (the McTavish Clan's McTavish has the dm McTavish) and one of Reloaded's for a class
+or a tuned type. That is why the Seer Zealots' Lesser Priest and Seer Slave are in reloaded/dm and on
+Select Character beside the Feral Meancast. The test `every_squad_character_has_a_deathmatch_type` names a
+squad's character with none.
+
+So 67 types: 15 in reloaded/dm and 52 member types. The map editor's NPC list and the test map's NPC menu
+list each group under its place ("reloaded/dm", "reloaded/hunter_lodge" ...; play_testtools.rs `npc_list`,
+which no longer leaves the tuned types out), each member type with its seat round the radar
+(`SLOT_WORDS`) and every one of Reloaded's own with its guns: "Militia (reloaded/ferguson_militias,
+left, 80 hp) [Saryl-45]". A preset's member placed from the list is the preset's member: its type carries the
+loadout, so the NPC spawns with the preset's gun and hit points.
+
+| Select Character | Key | Name | hp | Slot | Guns |
+|---|---|---|---|---|---|
+| 20 - 31 | the classes' own (`mp_edward_kingman` h_1b39dea1 ...) | the twelve classes | theirs | home | their own |
+| 32 | `mp_feral_meancast` h_117c2935 | Feral Meancast | 75 | 3 | Confed LZR-50 |
+| 33 | `mp_lesser_priest` h_f32ff55a | Lesser Priest | 70 | 2 | Psionic Blast (h_0e450a2e) |
+| 34 | `mp_seer_slave` h_e1248570 | Seer Slave | 50 | 4 | Psionic Blast (h_e885930e) |
+
+**The keys a saved map or the data had stay.** The classes' own keys are now their deathmatch types (a
+class placed on main is the same character, hit points and guns), the Kingman Posse's four
+(`<class key>@kingman_posse`) are its member types under the same names, and the tuned members' keys
+(`feral meancast@feral_outcast_pack` h_031a81b8, `lesser priest@seer_zealots` h_e3cbf5ae, `seer
+slave@seer_zealots` h_1f383b78) are their member types' names. The map editor saves an NPC by its type
+key (an `npc` entry's `type`, [editor.md](editor.md)), so a map saved before #832 loads its NPCs as before. The settings and the profiles keep no
+character or squad pick.
+
+**In a match.** A Reloaded squad plays its member types (play_bots.rs `team_squad`, `SquadMember::kind`
+`MemberKind::Key`), seated at `OWN_PLACES`. A member whose loadout has a gun its body can't hold
+(`gun_choice::gun_usable`) plays its fallback with its own guns (`SquadMember::fallback`): a class its
+deathmatch type, a type of the data that type, a tuned member its deathmatch type. A deathmatch as one of
+reloaded/dm loads its base and makes it (`load_match_squads`), and for the three tuned ones, whose
+campaign bases carry the enemies' camera, the `dm` types of the same body that give them a player's camera
+(`load_camera_donors`, `character_class::camera_donor`: the deathmatch Feral Meancast the dm Feral
+Colonist's 3.4 m at 7 degrees, the Lesser Priest the dm Seer Priest's 3.5 m at 3, the Seer Slave the dm
+Seer Follower's 4 m at 8, as their squads' member types get them in a squad deathmatch).
+
+What changed in play against main before #832, each on purpose: a member seated away from its type's
+own slot steps and dies with the seat's slot (Skulls above: McTavish at the McTavish Clan's top, Gunthar
+Ghent at Ghent's Crew's, the Outcast Shaman at the Feral Outcast Pack's, the Seer Priest at the Seer
+Zealots', three of The Red Hand's
+and of the Ferguson Militias' four, two of the Feral Colonist Pack's Colonists and of Ghent's Crew's
+Terrorists, one Subversive of the McTavish Clan, a Feral Outcast, two of the Hunter Lodge's hounds, the
+Shrike Assault Team's leading Heavy and second Soldier), the tuned members have their seat's skull, and
+Select Character has the three tuned characters. The squad deathmatch captures of all thirteen squads
+are frame for frame main's but for the Seer Zealots' health bar (the Seer Slave's 50 hp, the product
+owner's, where main had 23).
+
+**Declaring one.** A new preset is an `OwnSquad` in `OWN_SQUADS` and its `ReloadedSquad::Preset` in
+`RELOADED_SQUADS` (character_class.rs): that gives it its four member types, its group in the NPC list and
+its place in the menus, with no code here (the Hunter Lodge, the Shrike Assault Team and the Seer Zealots
+of 2026-12-19 got theirs so). A tuned member's `TunedType::key` is best named `<name>@<library>`, its
+member type's name. A member that is a class or a tuned type needs a deathmatch character: a class is in
+`DEATHMATCH` already; a new tuned type needs one `TunedDm` entry there (its key `mp_<name>`, the slot its
+squad seats it in, its guns). A new deathmatch character alone is one `DEATHMATCH` entry; Select
+Character lists it after the others.
 
 ## The test map's other types (#180)
 
@@ -703,17 +865,21 @@ the terrorists alone, some archives' or none.
   lacks it). Per placement: its archive, name, type (`UNRESOLVED` if no loaded type has it),
   resolved team (its own and its type's), position, weapons and drops.
   `BF_DUMP_TYPES=all` loads every archive of `data/` first (about 12 s), for the whole cast.
-  `BF_DUMP_TYPES_FAST=1` leaves the models unloaded. The demo's deathmatch classes (#394) whose base
+  `BF_DUMP_TYPES_FAST=1` leaves the models unloaded. Reloaded's deathmatch classes (#394) whose base
   types are loaded follow the totals, with the columns of the sdm types' rule each class and
-  squad deathmatch type doesn't satisfy ("Deathmatch classes (#394)" above); the totals line
-  counts the data's types alone. Each type's `camera:` line (#795) gives its walk offset and the
+  squad deathmatch type doesn't satisfy ("Deathmatch classes (#394)" above), then Reloaded's own
+  types that aren't classes (#832: the tuned deathmatch characters and the member types, each
+  with its base, hit points and slot); the totals line counts the data's types alone. Each type's `camera:` line (#795) gives its walk offset and the
   camera a player of it gets (its own, its character's, its body's or the guess: camera.md).
 * `BF_TEST_NPC=<s>,<character>,...` and the N menu take any loaded type (testtools.md): a squad
   name or 0-3, a display name (`shrike soldier`: the first loaded), `name@archive`
   (`shrike soldier@m09_a`) or `name@library` (mp_common's libraries: `shrike
   soldier@sdm_shrike`), a `<base name>` (`mp_brutus`) or `h_xxxxxxxx`. The menu lists them by
   name, where they're defined (`CharacterType::place`: the archive, `mp_common/dm` for
-  mp_common's, `reloaded/<squad>` for a deathmatch class, #394) and HP, with the key added to any two that still read the same. On `--test`
+  mp_common's, `reloaded/dm` for a deathmatch character of Reloaded's own and `reloaded/<squad>` for a
+  squad's member type, #394, #832) and HP, with a member type's seat after its place and the guns
+  each of Reloaded's own carries after the HP ("Militia (reloaded/ferguson_militias, left, 80 hp)
+  [Saryl-45]", #832), and the key added to any two that still read the same. On `--test`
   that's every type (128; `BF_TEST_TYPES`, above), each added one by the archive it came from
   (`red hand@e05`; `terrorist@m03_c` is m03_c's first Terrorist, h_11fe9c5e: its two read the
   same but for their key, which picks the other).
@@ -851,6 +1017,19 @@ the terrorists alone, some archives' or none.
 * The ready slots (`Motion::clip`): with the script's fallback the dump's totals are unchanged
   (the 30 missing clips are the data's); the slots it fills now show their script's clip on both
   sides, e.g. the Shrike Soldier's stand2crouch and the hounds' gas attacks.
+* **Reloaded's three more squads** (2026-12-19): the Hunter Lodge, the Shrike Assault Team and the
+  Seer Zealots are in `RELOADED_SQUADS` after the Feral Colonist Pack;
+  `every_reloaded_squad_has_a_picture`, `reloaded_squads_are_the_class_squads_then_the_presets` and
+  `the_own_squads_seat_their_members_by_their_places` pass, and the Seer Zealots' tuned types have
+  the Phase and their own faces
+  (`the_seer_zealots_lesser_priest_and_seer_slave_carry_the_phase_and_their_own_faces`,
+  `the_seer_zealots_faces_are_cut_from_the_cut_select_pictures_heads`); in the game the covers, HUD
+  portraits, the Phase in a squad deathmatch and the editor's lists were checked as
+  [testtools/verified.md](testtools/verified.md) gives them: the Hunter Lodge's, the Shrike Assault
+  Team's and the Seer Zealots' group pictures on SELECT SQUAD (squad places 15, 16 and 17) and in
+  the editor's squad list and grid, the four Seer portraits on the radar, the Phase on both tuned
+  types (stamina 100 -> 68.00), and the dump of the tuned types (`BF_DUMP_TYPES`) with the data's
+  own unchanged.
 
 ## Not done
 

@@ -61,13 +61,16 @@
 //!    seated by the squad's seat for it, which gives its type's HUD slot (the
 //!    place round the radar, the skull and the footsteps), the boss at the top (the Horde's is at the right, #401). The data has no seats
 //!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's); the V-Squad's three marines keep their campaign slots (2, 3 and 4) and the Confed Marine takes the free top one.
-//!    Six more of Reloaded's own follow them (the product owner's request of 2026-12-18,
-//!    `character_class::OWN_SQUADS`): the McTavish Clan, The Red Hand, Ferguson Militias, Ghent's
-//!    Crew, the Feral Outcast Pack and the Feral Colonist Pack. Each is a preset of types the data has
-//!    (campaign, sdm_ferg, sdm_bf, sdm_feral and e06's Feral Meancast; the Terrorists, Subversives
-//!    and Red Hands are the deathmatch classes) with the guns each member carries (`Preset::guns`): a
-//!    loadout in place of its type's own, kept in `Guns::squad_guns` (play_gun_choice.rs) and put on
-//!    the member's inventory (`enemy.weapons`, play.rs `inventory_of`). Reloaded's ten are one list,
+//!    Nine more of Reloaded's own follow them (the product owner's requests of 2026-12-18 and
+//!    2026-12-19, `character_class::OWN_SQUADS`): the McTavish Clan, The Red Hand, Ferguson
+//!    Militias, Ghent's Crew, the Feral Outcast Pack, the Feral Colonist Pack, the Hunter Lodge, the
+//!    Shrike Assault Team and the Seer Zealots. Each is a preset of types the data has (campaign,
+//!    sdm_ferg, sdm_bf, sdm_feral, sdm_shrike, sdm_seers, e06's Feral Meancast and m02_a's Lesser
+//!    Priest and Seer Slave tuned to carry the Phase; the Terrorists, Subversives and Red Hands are
+//!    the deathmatch classes) with the guns each member carries (`Preset::guns`): a loadout in
+//!    place of its type's own, kept in `Guns::squad_guns` (play_gun_choice.rs) and put on the
+//!    member's inventory (`enemy.weapons`, play.rs `inventory_of`). Reloaded's thirteen are one
+//!    list,
 //!    `character_class::RELOADED_SQUADS` (#795), which the front end's SELECT SQUAD and a match read
 //!    too (play_menu.rs `gather`, play_bots.rs `team_squad`), each member listed in the HUD slots'
 //!    order (the leader's, Tex's place, first: `OWN_PLACES`). In the map editor's lists each squad's
@@ -134,10 +137,10 @@ const ROWS: usize = 7;
 /// the gun list (play_gun_choice.rs).
 const GUN_BUTTON: usize = SQUAD + 1;
 
-/// A predefined squad (#339): the type each of the four slots holds and, for Reloaded's own six
+/// A predefined squad (#339): the type each of the four slots holds and, for Reloaded's own nine
 /// presets (`character_class::OWN_SQUADS`), the guns each member carries. The campaign squad, the
-/// five squad deathmatch squads of game-options and Reloaded's own ten (`character_class::
-/// RELOADED_SQUADS`: the four of deathmatch classes, #365, #394 and the V-Squad, and the six
+/// five squad deathmatch squads of game-options and Reloaded's own thirteen (`character_class::
+/// RELOADED_SQUADS`: the four of deathmatch classes, #365, #394 and the V-Squad, and the nine
 /// presets), as `presets` makes them from the loaded data.
 #[derive(Clone, Debug)]
 pub(super) struct Preset {
@@ -161,7 +164,7 @@ pub(super) struct Preset {
     /// data has four members, one for each place)
     pub(super) slots: [Option<u32>; SQUAD],
     /// the guns the slot's member carries in place of its type's own, by slot (a CHARACTERS
-    /// index): Reloaded's own six presets' loadouts (`character_class::OWN_SQUADS`); None for a
+    /// index): Reloaded's own nine presets' loadouts (`character_class::OWN_SQUADS`); None for a
     /// member of its type's own guns (`Preset::guns_in`)
     pub(super) guns: [Option<&'static [u32]>; SQUAD],
     /// its picture's texture (#795: 128 x 128, the squad's row's thumbnail in the map editor's lists,
@@ -448,10 +451,11 @@ fn seat(members: &[(u32, i64)]) -> [Option<u32>; SQUAD] {
 ///  - then Reloaded's own (`character_class::RELOADED_SQUADS`, the list SELECT SQUAD and a match read
 ///    too, #795): the four squads of deathmatch classes (#365, #394: the Terrorist Cell, the Kingman
 ///    Posse, the Mutant Horde and the V-Squad), each member the type of its seat (`Squad::type_key`:
-///    the class's own, or its seat in another squad's library), and the six presets (2026-12-18), each
-///    member the type the request names with the guns the request gives it (`Preset::guns`), every
-///    member at its place (`character_class::OWN_PLACES`: a class squad's seats in their HUD slots'
-///    order, a preset's in its places').
+///    the class's own, or its seat in another squad's library), and the nine presets (2026-12-18
+///    and 2026-12-19), each member the type the request names with the guns the request gives it
+///    (`Preset::guns`; its type's own where it gives none), every member at its place
+///    (`character_class::OWN_PLACES`: a class squad's seats in their HUD slots' order, a preset's
+///    in its places').
 ///
 /// Since #832 the type of each member of Reloaded's own is its seat's member type (`SquadMember::
 /// kind`, own_types.rs `own_types`: "mp_terrorist@ghents_crew:3"), which carries the seat's slot and
@@ -516,8 +520,9 @@ fn presets(game: &Game) -> Vec<Preset> {
 }
 
 /// The guns a predefined squad gives its members, in words ("Rail RVR Jax-iR MK-ASLT Confed
-/// LZR-23"), for the logs and the editor's lists' search words: Reloaded's own six's loadouts,
-/// empty for a squad of its members' type's own guns.
+/// LZR-23"), for the logs and the editor's lists' search words: Reloaded's own nine's loadouts,
+/// empty for a squad of its members' type's own guns (the Hunter Lodge's three hounds, the Seer
+/// Zealots' four).
 pub(super) fn gun_words(p: &Preset, weapons: &HashMap<u32, WeaponDef>) -> String {
     p.guns.iter().flatten().flat_map(|g| g.iter()).map(|&g| gun_choice::gun_label(weapons, Some(g))).collect::<Vec<_>>().join(" ")
 }
@@ -526,7 +531,7 @@ pub(super) fn gun_words(p: &Preset, weapons: &HashMap<u32, WeaponDef>) -> String
 /// case: "shrike raiders"), its library ("sdm_shrike", or "shrike" for short; "common" for the
 /// campaign's; "kingman_posse"; "v_squad") or an alias ("kingman", "monsters": #365's words; "cell",
 /// "posse", "v squad", "vsquad"; "mctavish", "red hand", "ghents crew", "feral outcasts", "feral
-/// colonists": Reloaded's own six), else
+/// colonists", "lodge", "assault team", "zealots": Reloaded's own nine), else
 /// the first whose name or an alias contains it ("campaign", "raiders", "horde", "monster").
 fn preset_named(list: &[Preset], s: &str) -> Option<usize> {
     let s = s.trim().to_ascii_lowercase();
@@ -1378,7 +1383,7 @@ mod tests {
 
     /// Reloaded's own squads as `presets` makes them (`character_class::RELOADED_SQUADS`, after the
     /// campaign squad), with the made-up members of `preset`: the four class squads, rows 1 - 4, then
-    /// the six presets, rows 5 - 10 (game-options' five are left out: the menu's rows 1 - 5 come from
+    /// the nine presets, rows 5 - 13 (game-options' five are left out: the menu's rows 1 - 5 come from
     /// the data).
     fn reloaded_presets() -> Vec<Preset> {
         let mut list = vec![preset("Campaign squad", "common")];
@@ -1406,11 +1411,11 @@ mod tests {
         assert_eq!(preset_named(&list, "mutants"), None);
     }
 
-    /// Reloaded's own six presets (2026-12-18) follow the class squads, rows 10 to 15 of the menu's
-    /// list (5 to 10 here), and a hook may name each by its name, its library or an alias (any case),
-    /// or a word of its name; number 16 (11 here) is none.
+    /// Reloaded's own nine presets (2026-12-18 and 2026-12-19) follow the class squads, rows 10 to
+    /// 18 of the menu's list (5 to 13 here), and a hook may name each by its name, its library or an
+    /// alias (any case), or a word of its name; number 19 (14 here) is none.
     #[test]
-    fn a_hook_names_the_own_six_squads_by_name_library_alias_or_a_word() {
+    fn a_hook_names_the_own_presets_by_name_library_alias_or_a_word() {
         let list = reloaded_presets();
         for (hook, row) in [("McTavish Clan", 5), ("mctavish clan", 5), ("mctavish_clan", 5), ("mctavish", 5), ("McTavish", 5),
                             ("The Red Hand", 6), ("red hand", 6), ("red_hand", 6), ("red", 6),
@@ -1418,10 +1423,13 @@ mod tests {
                             ("Ghent's Crew", 8), ("ghents crew", 8), ("ghent's crew", 8), ("ghents_crew", 8), ("ghent", 8), ("GHENTS", 8),
                             ("Feral Outcast Pack", 9), ("feral_outcast_pack", 9), ("feral outcasts", 9), ("outcast", 9), ("feral", 9),
                             ("Feral Colonist Pack", 10), ("feral_colonist_pack", 10), ("feral colonists", 10), ("colonist", 10), ("colonists", 10),
-                            ("6", 6), ("10", 10)] {
+                            ("Hunter Lodge", 11), ("hunter lodge", 11), ("hunter_lodge", 11), ("lodge", 11), ("hunter", 11),
+                            ("Shrike Assault Team", 12), ("shrike assault team", 12), ("shrike_assault_team", 12), ("assault team", 12), ("shrike assault", 12), ("assault", 12),
+                            ("Seer Zealots", 13), ("seer_zealots", 13), ("zealots", 13), ("zealot", 13),
+                            ("6", 6), ("10", 10), ("11", 11), ("13", 13)] {
             assert_eq!(preset_named(&list, hook), Some(row), "{hook}");
         }
-        assert_eq!(preset_named(&list, "11"), None);
+        assert_eq!(preset_named(&list, "14"), None);
     }
 
     /// The places Reloaded's squads list their members in (`character_class::OWN_PLACES`) are the

@@ -12,30 +12,36 @@
 //! Saryl-45), their chatter library (dm_ or sdm_, 19) and their AI block (all 20).
 //!
 //! **Reloaded's.** Its deathmatch characters (`DEATHMATCH`: the twelve classes, then the Feral
-//! Meancast) are a type each in "reloaded/dm" (`DM_LIBRARY`), under the class's own key
-//! (`mp_edward_kingman`), carrying its own guns (`Class::guns`, `extra_gun`; the Feral Meancast's
-//! `FERAL_MEANCAST_DM_GUN`) whatever a squad gives it. Each of its squads (character_class.rs
+//! Meancast, the Lesser Priest and the Seer Slave) are a type each in "reloaded/dm" (`DM_LIBRARY`),
+//! under the class's own key (`mp_edward_kingman`), carrying its own guns (`Class::guns`,
+//! `extra_gun`; the Feral Meancast's `FERAL_MEANCAST_DM_GUN`, the two Seers' Psionic Blasts)
+//! whatever a squad gives it. Each of its squads (character_class.rs
 //! `RELOADED_SQUADS`: the four squads of classes and the presets) has a member type of its own for
 //! each of its four seats in "reloaded/<library>" (`OwnType`, `own_types`), with the seat's slot
 //! (its place on the radar, its skull and its footsteps) and the guns the squad gives that seat,
 //! named `<who>@<library>`, or `<who>@<library>:<slot>` for a character the squad seats more than
 //! once (`member_type_name`). The Supermutant at the right of both the Mutant Horde and the Kingman
 //! Posse is so two member types, `mp_supermutant@mutant_horde` and `mp_supermutant@kingman_posse`,
-//! besides his deathmatch `mp_supermutant`; The Red Hand's four are `mp_red_hand@red_hand:1` to `:4`.
+//! besides his deathmatch `mp_supermutant`; The Red Hand's four are `mp_red_hand@red_hand:1` to `:4`,
+//! the Hunter Lodge's three Shrike Hounds `shrike hound@hunter_lodge:2` to `:4`.
 //! The keys the data or a saved map had before #832 stay: the classes' own (now their deathmatch
-//! types), the Kingman Posse's four (`<class key>@kingman_posse`) and the Feral Outcast Pack's
-//! Feral Meancast (`FERAL_MEANCAST_PACK_KEY`, h_031a81b8).
+//! types), the Kingman Posse's four (`<class key>@kingman_posse`) and the tuned members' (the Feral
+//! Outcast Pack's Feral Meancast, `FERAL_MEANCAST_PACK_KEY`, h_031a81b8; the Seer Zealots' Lesser
+//! Priest and Seer Slave, `LESSER_PRIEST_ZEALOT_KEY` and `SEER_SLAVE_ZEALOT_KEY`), each its member
+//! type's name.
 //!
 //! **Declaring one.** A new preset needs nothing here: an `OwnSquad` in `OWN_SQUADS` and its
 //! `ReloadedSquad::Preset` in `RELOADED_SQUADS` give it its four member types, its group in the map
-//! editor's NPC list and its place in the menus (a tuned member's `TunedType::key` is best named
-//! `<name>@<library>`, its member type's name, as the Feral Meancast's is). A new deathmatch
-//! character is one entry of `DEATHMATCH`: a `Class`, or a `TunedDm` (a tuning with a HUD slot and
-//! guns of its own).
+//! editor's NPC list and its place in the menus, as the Hunter Lodge, the Shrike Assault Team and
+//! the Seer Zealots got theirs (a tuned member's `TunedType::key` is best named `<name>@<library>`,
+//! its member type's name, as the Feral Meancast's and the two Seers' are, so the hooks' name for
+//! it is its type's). A new deathmatch character is one entry of `DEATHMATCH`: a `Class`, or a
+//! `TunedDm` (a tuning with a HUD slot and guns of its own).
 
 use super::character::Game;
 use super::character_class::{Class, MemberKind, Origin, ReloadedSquad, Seat, TunedType, Who, CLASS_ARCHIVE, COGBURN, CONFED_MARINE, FERAL_MEANCAST_PACK_TYPE,
-                             FILTHY, GONZALES, KINGMAN, MOLOTOV, RED_HAND, RELOADED_SQUADS, SKULLS, SQUADS, STOUT, SUBVERSIVE, SUPERMUTANT, TERRORIST, UGLY};
+                             FILTHY, GONZALES, KINGMAN, LESSER_PRIEST_ZEALOT_TYPE, MOLOTOV, RED_HAND, RELOADED_SQUADS, SEER_SLAVE_ZEALOT_TYPE, SKULLS, SQUADS,
+                             STOUT, SUBVERSIVE, SUPERMUTANT, TERRORIST, UGLY};
 use super::character_type::CharacterType;
 use super::hash::h;
 
@@ -119,6 +125,39 @@ pub const FERAL_MEANCAST_DM: TunedDm = TunedDm {
     ammo: None,
 };
 
+/// The Seer Zealots' Lesser Priest as a deathmatch character of Reloaded's own (#832, by
+/// `DEATHMATCH`'s rule: every character a Reloaded squad seats has a deathmatch type),
+/// `mp_lesser_priest` (h_f32ff55a, Reloaded's own name in the classes' `mp_<name>` style: the data
+/// has no deathmatch Lesser Priest, only m02_a's campaign type h_e95d12ff and the cut
+/// `lesserpriest.tga` picture). It takes the Seer Zealots' tuning, so it plays as the squad's does
+/// (m02_a's type with the Seers' Phase, Reloaded's own portrait and the product owner's 70 hp:
+/// character_class.rs `LESSER_PRIEST_ZEALOT_TYPE`), at the slot the squad seats it in, 2 (Flint's place at the right,
+/// his skull and footsteps; the data's type has slot 0 and no skull, objecttypes-m02_a.xml line
+/// 137), with its type's own gun, as the squad gives it none: the Psionic Blast h_0e450a2e
+/// (weapon-type 7, stringtable name h_f7e5426c, objecttypes-m02_a.xml line 6128).
+pub const LESSER_PRIEST_DM: TunedDm = TunedDm {
+    key: "mp_lesser_priest",
+    tuning: &LESSER_PRIEST_ZEALOT_TYPE,
+    slot: 2,
+    guns: None,
+    ammo: None,
+};
+
+/// The Seer Zealots' Seer Slave as a deathmatch character of Reloaded's own (#832, as
+/// `LESSER_PRIEST_DM`), `mp_seer_slave` (h_e1248570, Reloaded's own name: the data has only m02_a's
+/// campaign type h_ec929d4c and the cut `slave.tga` picture). It takes the Seer Zealots' tuning
+/// (character_class.rs `SEER_SLAVE_ZEALOT_TYPE`: the Phase, Reloaded's own portrait, the product
+/// owner's 50 hp), at the slot the squad seats it in, 4 (Hawk's place at the left; the data's type has slot 0
+/// and no skull, objecttypes-m02_a.xml line 201), with its type's own gun: its Psionic Blast
+/// h_e885930e (weapon-type 7, stringtable name h_f7e5426c, objecttypes-m02_a.xml line 6208).
+pub const SEER_SLAVE_DM: TunedDm = TunedDm {
+    key: "mp_seer_slave",
+    tuning: &SEER_SLAVE_ZEALOT_TYPE,
+    slot: 4,
+    guns: None,
+    ammo: None,
+};
+
 /// One of Reloaded's own deathmatch characters (`DEATHMATCH`).
 #[derive(Clone, Copy, Debug)]
 pub enum DmCharacter {
@@ -164,9 +203,16 @@ impl DmCharacter {
 
 /// Reloaded's own deathmatch characters, the join page's Select Character after the game's 20
 /// (play_multiplayer_menu.rs `CLASS_CHOICE_FIRST` on): the twelve classes in `CLASSES`' order, then
-/// the Feral Meancast (the product owner's request of 2026-12-19). Each is one type in
-/// "reloaded/dm". A new one is one entry here: a `Class`, or a `TunedDm`.
-pub const DEATHMATCH: [DmCharacter; 13] = [
+/// the Feral Meancast (the product owner's request of 2026-12-19), the Lesser Priest and the Seer
+/// Slave. Each is one type in "reloaded/dm". The rule is the game's: its 20 deathmatch characters
+/// are the 20 members of its five squads (each a type of `dm` with a twin in the squad's `sdm_*`
+/// library: the module notes), so every character a Reloaded squad seats has a deathmatch type,
+/// the game's own for a type of the game's squads (sdm_ferg's McTavish has the dm McTavish
+/// h_1e04e3d4) and one of these for a class or a tuned type of Reloaded's (the Feral Outcast Pack's
+/// Feral Meancast, the Seer Zealots' Lesser Priest and Seer Slave). A new one is one entry here: a
+/// `Class`, or a `TunedDm` (the test `every_squad_character_has_a_deathmatch_type` names a squad's
+/// character that has none).
+pub const DEATHMATCH: [DmCharacter; 15] = [
     DmCharacter::Class(&KINGMAN),
     DmCharacter::Class(&SUBVERSIVE),
     DmCharacter::Class(&RED_HAND),
@@ -180,6 +226,8 @@ pub const DEATHMATCH: [DmCharacter; 13] = [
     DmCharacter::Class(&STOUT),
     DmCharacter::Class(&COGBURN),
     DmCharacter::Tuned(&FERAL_MEANCAST_DM),
+    DmCharacter::Tuned(&LESSER_PRIEST_DM),
+    DmCharacter::Tuned(&SEER_SLAVE_DM),
 ];
 
 impl Who {
@@ -445,10 +493,11 @@ mod tests {
         }
     }
 
-    /// Select Character's own thirteen: the twelve classes in `CLASSES`' order, each its own key,
-    /// then the Feral Meancast, `mp_feral_meancast`, with the cut roster's picture.
+    /// Select Character's own fifteen: the twelve classes in `CLASSES`' order, each its own key,
+    /// then the Feral Meancast, `mp_feral_meancast`, with the cut roster's picture, and the Seer
+    /// Zealots' Lesser Priest and Seer Slave with theirs.
     #[test]
-    fn the_deathmatch_characters_are_the_twelve_classes_then_the_feral_meancast() {
+    fn the_deathmatch_characters_are_the_twelve_classes_then_the_tuned_ones() {
         for (d, c) in DEATHMATCH.iter().zip(CLASSES) {
             assert!(matches!(d, DmCharacter::Class(k) if k.key == c.key), "{}", c.key);
             assert_eq!((d.type_key(), d.name(), d.picture()), (c.type_key(), c.name, c.picture));
@@ -457,6 +506,28 @@ mod tests {
         assert_eq!((fm.key_name(), fm.type_key(), fm.name(), fm.picture()), ("mp_feral_meancast", 0x117C_2935, "Feral Meancast", 0x10B1_E538));
         // (the product owner's gun of 2026-12-19: the Confed LZR-50, e06's h_e5721941)
         assert_eq!((FERAL_MEANCAST_DM_GUN, FERAL_MEANCAST_DM.guns, FERAL_MEANCAST_DM.ammo), (0xE572_1941, Some(&[CONFED_LZR_50][..]), None));
+        let (priest, slave) = (DEATHMATCH[13], DEATHMATCH[14]);
+        assert_eq!((priest.key_name(), priest.type_key(), priest.name(), priest.picture()), ("mp_lesser_priest", 0xF32F_F55A, "Lesser Priest", 0xE155_5C19));
+        assert_eq!((slave.key_name(), slave.type_key(), slave.name(), slave.picture()), ("mp_seer_slave", 0xE124_8570, "Seer Slave", 0xE848_500E));
+        assert_eq!(DEATHMATCH.len(), 15);
+    }
+
+    /// The game's rule (`DEATHMATCH`): every character a Reloaded squad seats has a deathmatch type,
+    /// a class or a tuned type its own in "reloaded/dm", a type of the game's squad libraries the
+    /// game's own (its twin in mp_common's `dm`: the 20 squad types and the 20 deathmatch types are
+    /// the same characters).
+    #[test]
+    fn every_squad_character_has_a_deathmatch_type() {
+        for s in RELOADED_SQUADS {
+            for (who, _, _) in s.seats() {
+                let has = match who {
+                    Who::Class(c) => DEATHMATCH.iter().any(|d| matches!(d, DmCharacter::Class(k) if k.key == c.key)),
+                    Who::Tuned(t) => DEATHMATCH.iter().any(|d| matches!(d, DmCharacter::Tuned(k) if k.tuning.key == t.key)),
+                    Who::Type { kind, .. } => kind.contains("@mp_common/sdm_"),
+                };
+                assert!(has, "{} of {} has no deathmatch type: one `DEATHMATCH` entry gives it one", who.name(), s.library());
+            }
+        }
     }
 
     /// Every type Reloaded makes has a name and a key of its own: the thirteen deathmatch types,
@@ -491,6 +562,16 @@ mod tests {
         assert_eq!(h(FERAL_MEANCAST_PACK_KEY), 0x031A_81B8);
         let pack = own_type(h(FERAL_MEANCAST_PACK_KEY)).expect("the pack's Feral Meancast");
         assert_eq!((pack.library(), pack.slot(), pack.guns()), ("feral_outcast_pack", 3, Some(&[SWEEPER_V][..])));
+        for (key, slot) in [(LESSER_PRIEST_ZEALOT_KEY, 2), (SEER_SLAVE_ZEALOT_KEY, 4)] {
+            let own = own_type(h(key)).unwrap_or_else(|| panic!("{key}"));
+            assert_eq!((own.library(), own.slot(), own.guns(), own.tuned().map(|t| t.key)), ("seer_zealots", slot, None, Some(key)), "{key}");
+        }
+        // (the two Seers' deathmatch types, apart from their squad's)
+        for (key, tuning, slot) in [("mp_lesser_priest", LESSER_PRIEST_ZEALOT_KEY, 2), ("mp_seer_slave", SEER_SLAVE_ZEALOT_KEY, 4)] {
+            let own = own_type(h(key)).unwrap_or_else(|| panic!("{key}"));
+            assert!(matches!(own.of, OwnOf::Dm(DmCharacter::Tuned(_))), "{key}");
+            assert_eq!((own.library(), own.slot(), own.guns(), own.tuned().map(|t| t.key)), (DM_LIBRARY, slot, None, Some(tuning)), "{key}");
+        }
         assert!(own_type(h("mp_tex")).is_none());
     }
 
@@ -503,6 +584,19 @@ mod tests {
         assert_eq!(names(&ReloadedSquad::Preset(&RED_HAND_SQUAD)), ["mp_red_hand@red_hand:1", "mp_red_hand@red_hand:2", "mp_red_hand@red_hand:3", "mp_red_hand@red_hand:4"]);
         assert_eq!(names(&ReloadedSquad::Preset(&GHENTS_CREW)), ["gunthar ghent@ghents_crew", "mp_terrorist@ghents_crew:2", "mp_terrorist@ghents_crew:3", "mp_terrorist@ghents_crew:4"]);
         assert_eq!(names(&ReloadedSquad::Preset(&FERAL_OUTCAST_PACK)), ["outcast shaman@feral_outcast_pack", "feral outcast@feral_outcast_pack:2", "feral meancast@feral_outcast_pack", "feral outcast@feral_outcast_pack:4"]);
+        assert_eq!(names(&ReloadedSquad::Preset(&HUNTER_LODGE)), ["hunter lord@hunter_lodge", "shrike hound@hunter_lodge:2", "shrike hound@hunter_lodge:3", "shrike hound@hunter_lodge:4"]);
+        assert_eq!(names(&ReloadedSquad::Preset(&SHRIKE_ASSAULT_TEAM)), ["shrike heavy@shrike_assault_team:1", "shrike heavy@shrike_assault_team:2", "shrike soldier@shrike_assault_team:3",
+                                                                       "shrike soldier@shrike_assault_team:4"]);
+        assert_eq!(names(&ReloadedSquad::Preset(&SEER_ZEALOTS)), ["seer priest@seer_zealots", LESSER_PRIEST_ZEALOT_KEY, "seer follower@seer_zealots", SEER_SLAVE_ZEALOT_KEY]);
+        // (a tuned member's member type is named by its tuning's key, so the key the hooks and a
+        // saved map name it by is its type's)
+        for s in RELOADED_SQUADS {
+            for ((who, _, _), n) in s.seats().iter().zip(s.member_type_names()) {
+                if let Who::Tuned(t) = who {
+                    assert_eq!(t.key, n, "{}", s.library());
+                }
+            }
+        }
         // (a class squad's names are `Squad::type_name`'s)
         for s in SQUADS {
             assert_eq!(names(&ReloadedSquad::Classes(s)), s.members.map(|m| s.type_name(&m)).to_vec(), "{}", s.name);
@@ -537,9 +631,14 @@ mod tests {
         assert_eq!((militia.place().as_str(), militia.footstep_type, militia.skull, militia.hitpoints), ("reloaded/ferguson_militias", 4, h("skull_hawk.tga"), 300.0));
         assert_eq!((militia.weapons.clone(), militia.items.clone(), militia.label), (vec![SARYL_45], vec![(0xE8C6_7904, 5)], 7));
         assert!(militia.is_own() && !militia.is_class() && !militia.is_tuned());
-        // the Outcast Shaman keeps its type's guns (its preset gives none)
+        // the Outcast Shaman keeps its type's guns (its preset gives none), as the Hunter Lodge's
+        // hounds do; the Hunter Lord carries the PU Cutter at the top
         let shaman = own_type(h("outcast shaman@feral_outcast_pack")).expect("the pack's leader");
         assert_eq!((shaman.guns(), shaman.make(&base(0x3333)).weapons), (None, vec![CONFED_LZR_50]));
+        let hound = own_type(h("shrike hound@hunter_lodge:3")).expect("a hound").make(&base(0x5555));
+        assert_eq!((hound.footstep_type, hound.skull, hound.weapons.clone()), (3, h("skull_brutus.tga"), vec![CONFED_LZR_50]));
+        let lord = own_type(h("hunter lord@hunter_lodge")).expect("the lord").make(&base(0x6666));
+        assert_eq!((lord.place().as_str(), lord.footstep_type, lord.skull, lord.weapons.clone()), ("reloaded/hunter_lodge", 1, h("skull_tex.tga"), vec![PU_CUTTER]));
         // a class squad's seat: the Posse's Supermutant at the right, the class's own guns
         let posse = own_type(h("mp_supermutant@kingman_posse")).expect("the Posse's Supermutant").make(&base(0x4444));
         assert_eq!((posse.footstep_type, posse.skull, posse.weapons.clone()), (2, h("skull_flint.tga"), SUPERMUTANT.apply(&base(0x4444)).weapons));
@@ -567,8 +666,30 @@ mod tests {
         assert_eq!((e06.hitpoints, e06.weapons.clone()), (37.0, vec![CONFED_LZR_50]), "the data's type untouched");
     }
 
+    /// The deathmatch Lesser Priest and Seer Slave are the Seer Zealots' tunings (the Phase,
+    /// Reloaded's own portraits, the product owner's 70 and 50 hp) in "reloaded/dm" at their squad's
+    /// slots, with their types' own Psionic Blasts; the data's types keep theirs (47 and 23 hp).
+    #[test]
+    fn the_deathmatch_seers_are_the_seer_zealots_tunings_with_their_own_guns() {
+        let m02 = |key: u32, hp: f32, gun: u32| CharacterType { hitpoints: hp, weapons: vec![gun], items: vec![], portrait: 0, ..base(key) };
+        for (key, base_key, (hp, data_hp), gun, slot, skull, face) in [
+            ("mp_lesser_priest", 0xE95D_12FF, (70.0, 47.0), 0x0E45_0A2E, 2, "skull_flint.tga", LESSER_PRIEST_FACE),
+            ("mp_seer_slave", 0xEC92_9D4C, (50.0, 23.0), 0xE885_930E, 4, "skull_hawk.tga", SEER_SLAVE_FACE),
+        ] {
+            let data = m02(base_key, data_hp, gun);
+            let t = own_type(h(key)).unwrap_or_else(|| panic!("{key}")).make(&data);
+            assert_eq!((t.key, t.archive.as_str(), t.place().as_str()), (h(key), "reloaded", "reloaded/dm"), "{key}");
+            assert_eq!((t.hitpoints, t.footstep_type, t.skull, t.portrait, t.weapons.clone()), (hp, slot, h(skull), h(face), vec![gun]), "{key}");
+            let s = t.skill.as_ref().expect("its skill");
+            assert_eq!((s.skill_set, s.cost, s.recovery, s.stamina_update), (10, 16.0, 1.07, true), "{key}: the Phase");
+            assert!(t.is_own() && t.is_tuned() && !t.is_class(), "{key}");
+            assert_eq!((data.hitpoints, data.footstep_type, data.skull, data.portrait), (data_hp, 0, 0, 0), "{key}: the data's type untouched");
+        }
+    }
+
     /// `class_of` and `tuned_of` find every own type's class and tuning; a member falls back on a type
-    /// carrying its base's guns: a class's deathmatch type, the data's type, a tuned member's own.
+    /// carrying its own guns: a class's deathmatch type, the data's type, a tuned member's
+    /// deathmatch type.
     #[test]
     fn every_own_type_finds_its_class_or_tuning_and_each_member_its_fallback() {
         for t in own_types() {
@@ -579,7 +700,7 @@ mod tests {
         assert_eq!(clan.map(|m| m.fallback), [MemberKind::Named("mctavish@mp_common/sdm_ferg"), MemberKind::Key(TERRORIST.type_key()),
                                               MemberKind::Key(SUBVERSIVE.type_key()), MemberKind::Key(SUBVERSIVE.type_key())]);
         let pack = ReloadedSquad::Preset(&FERAL_OUTCAST_PACK).members();
-        assert_eq!(pack[2].fallback, pack[2].kind);
+        assert_eq!((pack[2].kind, pack[2].fallback), (MemberKind::Key(h(FERAL_MEANCAST_PACK_KEY)), MemberKind::Key(h("mp_feral_meancast"))));
         let cell = ReloadedSquad::Classes(&TERRORIST_CELL).members();
         assert_eq!(cell.map(|m| m.fallback), TERRORIST_CELL.members.map(|s| MemberKind::Key(s.class.type_key())));
         assert_eq!((slot_word(1), slot_word(3), slot_word(5)), ("top".to_string(), "bottom".to_string(), "slot 5".to_string()));

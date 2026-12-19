@@ -243,7 +243,10 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
 
 * `BF_TEST_VB=<vb>,<s>[,<hold s>][;...]`: holds a virtual button from that time (the game's
   clock) for that long (0.1 s by default, and at least the first frame from that time), as a pad
-  would; a press button counts its first frame.
+  would; a press button counts its first frame. Its first frame is the pad's press too
+  (`HintWorld::pad_press`, #826: the buttons read on the pad alone, apart from their keys, the
+  get-out's): `BF_TEST_VB=6,<s>` is the pad's X out of a hummer or a chopper, `BF_TEST_VB=36,<s>`
+  the pad's A off a turret (and out of nothing else since #826).
 * `BF_TEST_PANEL=<a|y>[,<open s>][;...]`: the n-th panel to show is closed with that button once
   it's been up that long (1 s by default; real time, or the capture's steps under `BF_CAPTURE`);
   the last entry stands for the panels after it.

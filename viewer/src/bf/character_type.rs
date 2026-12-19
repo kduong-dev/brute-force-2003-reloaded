@@ -677,7 +677,8 @@ impl CharacterType {
 
     /// Whether it is one of Reloaded's own types made from a type of the data with the product
     /// owner's hit points and skill (`character_class::TunedType`): the Feral Outcast Pack's Feral
-    /// Meancast, and the deathmatch Feral Meancast (#832, `character_class::tuned_of`).
+    /// Meancast and the Seer Zealots' Lesser Priest and Seer Slave, and their deathmatch types
+    /// (#832, `character_class::tuned_of`).
     pub fn is_tuned(&self) -> bool {
         self.is_own() && super::character_class::tuned_of(self.key).is_some()
     }
@@ -1275,10 +1276,10 @@ impl Game {
             out.push(format!("{classes} of Reloaded's own types made as classes (character_class.rs) and the {} deathmatch types of mp_common's dm and sdm libraries, with the columns of the rule each doesn't satisfy:", lines.len() - classes));
             out.extend(lines);
         }
-        // Reloaded's own types that aren't classes (#832, character_class.rs `OwnType`): the tuned
-        // ones (the product owner's hit points and skill on a type of the data: the Feral Meancasts)
-        // and the presets' member types of the data's types (its slot and the preset's guns), kept
-        // out of the data's totals
+        // Reloaded's own types that aren't classes (#832, own_types.rs `OwnType`): the tuned ones
+        // (the product owner's hit points and skill on a type of the data: the Feral Meancasts, the
+        // Lesser Priests and the Seer Slaves) and the presets' member types of the data's types (its
+        // slot and the preset's guns), kept out of the data's totals
         let own_lines: Vec<String> = self.character_type_order.iter().copied().filter_map(|k| {
             let t = &self.character_types[&k];
             let made = super::own_types::own_type(k).filter(|o| t.is_own() && o.class().is_none())?;
@@ -1288,7 +1289,7 @@ impl Game {
                 if made.squad().is_some() { "member" } else { "deathmatch" }, made.name, t.place(), self.type_label(k), made.base(), t.hitpoints, t.footstep_type))
         }).collect();
         if !own_lines.is_empty() {
-            out.push(format!("{} of Reloaded's own types that aren't classes (character_class.rs):", own_lines.len()));
+            out.push(format!("{} of Reloaded's own types that aren't classes (own_types.rs):", own_lines.len()));
             out.extend(own_lines);
         }
         // the squad's type against the tables keyed by its name: the same HP, damage factors,

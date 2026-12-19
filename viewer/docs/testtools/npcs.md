@@ -131,13 +131,14 @@
   * **Before one is spawned, in the editor** (#521): with the NPC menu open in edit mode a
     see-through copy of the type picked stands on the ground under the pointer, in the new NPC's
     idle pose with its first gun (a predefined squad's member the guns its squad lists, in place of
-    its type's own: play_testsquad.rs `Preset::guns_in`, Reloaded's own six of 2026-12-18; else the
+    its type's own: play_testsquad.rs `Preset::guns_in`, Reloaded's own nine presets of 2026-12-18
+    and 2026-12-19; else the
     gun the tool's "Gun" button has chosen, if one, #629), facing the way the click will spawn it (toward the controlled
     character's stand-in, turned 15 degrees a notch by the wheel over the world or the Turn buttons;
     the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
     goes when the menu closes or play starts. In play the menu has the same list (the predefined
     squads first: a squad's members spawn together in formation at the crosshair, `Preset::members`,
-    each with the guns its squad lists where it has a loadout (Reloaded's own six: `Preset::guns_in`),
+    each with the guns its squad lists where it has a loadout (Reloaded's own nine: `Preset::guns_in`),
     else its type's own; the log says "guns [Feral Cutter, Bower 20]" for one),
     the wheel picks, and a new NPC faces the controlled character ([editor.md](../editor.md) "The
     NPC's see-through copy").
@@ -168,7 +169,7 @@
     tool's "Gun:" button the gun of the slot picked, which the squad F5 makes holds ([editor.md](../editor.md)
     "The selection"). **Guess**: the hold pose, as a pickup's: a type the game never armed with that class (a
     Filthy Mutant with a cannon) holds it by its side. The first row of every list, "The type's own", takes the
-    choice back. **A predefined squad's loadout** (Reloaded's own six, 2026-12-18, `Guns::squad_guns`)
+    choice back. **A predefined squad's loadout** (Reloaded's own nine, 2026-12-18 and 2026-12-19, `Guns::squad_guns`)
     is the other way a slot's guns change: chosen with the squad ([the-squad.md](the-squad.md)), in place of
     the slot's member's type's own guns, until the slot is given one type or emptied; a gun the list
     gives the slot replaces slot 0 over it, and "The type's own" there takes the loadout away (the slot
@@ -181,18 +182,19 @@
     Militia, the Supermutants, the ferals, the Seers and the Shadoon, the Hunter Lord, the Fire
     Hounds, e34's, e40's and m14's Shrikes and the campaign's other copies of the marines,
     mutants and Brutus. The menu names each by the archive it came from (`Red Hand (e05, 31
-    hp)`), as `name@archive` does. Sixteen **deathmatch class types** (#394 and the V-Squad) follow them as types of their
-    own, a campaign type with the squad deathmatch types' rule applied (the V-Squad's Confed Marine from the
-    Ferguson Platoon's sdm_ferg type), listed by the place
-    "reloaded/terrorist_cell", "reloaded/mutant_horde", "reloaded/kingman_posse" or "reloaded/v_squad" (`Edward Kingman
-    (reloaded/terrorist_cell, 95 hp)` beside `Edward Kingman (m03_c, 311 hp)`) and taken by their keys:
-    the twelve classes (`mp_edward_kingman`, `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`,
-    `mp_supermutant`, `mp_mutant_molotov`, `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_vsquad_marine`,
-    `mp_sgt_gonzales`, `mp_corporal_stout`, `mp_private_cogburn`) and the Kingman
-    Posse's four seats, the same characters seated by its picture (`mp_edward_kingman@kingman_posse`,
-    `mp_supermutant@kingman_posse`, `mp_mutant_ugly@kingman_posse`, `mp_subversive_marine@kingman_posse`:
-    their slot, skull and footsteps are the Posse's seat's): [character-types.md](../character-types.md)
-    "Deathmatch classes (#394)". A squad type is that squad slot's character; any other is slot
+    hp)`), as `name@archive` does. **Reloaded's own 67 types** (#394, the V-Squad, #832) follow them as
+    types of their own (a class is a campaign type with the squad deathmatch types' rule applied, the
+    V-Squad's Confed Marine from the Ferguson Platoon's sdm_ferg type), listed by their place with each
+    one's guns, and a member type's seat after the place (`Edward Kingman (reloaded/dm, 95 hp) [Kman
+    Auto, Kman Auto]` beside `Edward Kingman (m03_c, 311 hp)`), and taken by their keys: the fifteen
+    deathmatch characters of "reloaded/dm", the twelve classes (`mp_edward_kingman`,
+    `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`, `mp_supermutant`, `mp_mutant_molotov`,
+    `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_vsquad_marine`, `mp_sgt_gonzales`, `mp_corporal_stout`,
+    `mp_private_cogburn`) and `mp_feral_meancast`, `mp_lesser_priest` and `mp_seer_slave`; and each of
+    Reloaded's thirteen squads' four member types of "reloaded/<library>", the seat's slot, skull and
+    footsteps and the squad's guns for it (`mp_edward_kingman@terrorist_cell`,
+    `mp_supermutant@kingman_posse`, `militia@ferguson_militias:3`, `feral meancast@feral_outcast_pack`):
+    [character-types.md](../character-types.md) "Deathmatch classes (#394)" and "Reloaded's own types". A squad type is that squad slot's character; any other is slot
     `OTHER`, with its own model, clips, face, HP, weapons, flesh and blood decals, and it takes
     damage by its type's factors, hit parts and damage-multiplier (play_damage.rs). It runs its
     type's own behaviour (#129, [enemies.md](../enemies.md)): the MOTION table's clips and the

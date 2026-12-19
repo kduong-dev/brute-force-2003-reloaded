@@ -657,8 +657,9 @@ pub(super) enum Hook {
     Teleport { camera: bool },
     NpcMenu,
     Close,
-    /// a key pressed as a keyboard presses it, for the frame (`press_keys`, BF_TEST_KEYS: #364)
-    Key(KeyCode),
+    /// a key pressed as a keyboard presses it (`press_keys`, BF_TEST_KEYS: #364): for the frame (None), or held down that long
+    /// (s, on the hooks' clock: #826's E held through a ride's start, the chopper's Space and Shift, the hummer's Space brake)
+    Key(KeyCode, Option<f32>),
     /// `character`: the type as the hook names it (see `npc_kind`); `at`: x, z, the height the
     /// ground is looked for under (None: 50 m over the controlled character) and the yaw it faces
     /// (the demo's, radians, from the hook's bearing: `bearing_yaw`; None: facing the controlled
@@ -820,10 +821,13 @@ impl std::fmt::Debug for FreeCam {
 ///  - BF_TEST_TELEPORT=<s>[,camera]: the left click in the free camera (teleport to the ground
 ///    under the crosshair); `camera`: the right click (under the camera).
 ///  - BF_TEST_NPC_MENU=<s>: N (the menu opens). BF_TEST_TOOL_CLOSE=<s>: Esc (a menu closes).
-///  - BF_TEST_KEYS=<s>,<key>: that key pressed at that time, as a keyboard presses it (#364:
+///  - BF_TEST_KEYS=<s>,<key>[,<hold s>]: that key pressed at that time, as a keyboard presses it (#364:
 ///    `key_named`, `press_keys`): the NPC menu's N, J, ;, ', Enter and Up / Down, the NPC keys
 ///    outside it, any other the tools read. Several entries, `;`-separated, make a sequence:
-///    `BF_TEST_KEYS="1,n;1.2,j;1.4,semicolon;1.6,quote;1.8,enter"`.
+///    `BF_TEST_KEYS="1,n;1.2,j;1.4,semicolon;1.6,quote;1.8,enter"`. With a hold (s, more than 0) the
+///    key stays down that long on the hooks' clock, pressed at its first frame alone, as a held key is
+///    (#826: `BF_TEST_KEYS="1,e,2"` holds E for 2 s, through a ride's start; `space` and `shift` held
+///    fly the chopper, `space` held brakes the hummer); without one it is let go the next frame.
 ///  - BF_TEST_NPC=<s>,<character>,<friend|enemy|neutral|team>,<dummy|fight|frozen>[+follow][,<x>,<z>[,<y>[,<bearing>[,<weapon>]]]]: spawn
 ///    one on the ground at x, z, or under the crosshair, facing the controlled character, or
 ///    `bearing` (degrees, the xemu watch logs' atan2(dz, dx): 0 faces +x, 90 faces +z; an empty y
@@ -985,6 +989,9 @@ pub(super) struct Script {
     steps: Vec<(f32, Hook)>,
     next: usize,
     pub(super) now: Vec<Hook>,
+    /// the hooks' clock at this frame's `run_script` (play_editor_freeze.rs `hooks_clock`): when a held key is let go (`press_keys`,
+    /// #826)
+    clock: f32,
 }
 
 impl Script {
@@ -1041,7 +1048,7 @@ pub(super) fn reset(mut tools: ResMut<Tools>, mut script: ResMut<Script>, mut hi
     npcs.0.clear();
     hits.0.clear();
     session.maps += 1;
-    *script = Script { steps: read_hooks(session.maps), next: 0, now: vec![] };
+    *script = Script { steps: read_hooks(session.maps), ..default() };
     if !script.steps.is_empty() {
         println!("test tools: {} hook steps: {:?}", script.steps.len(), script.steps);
     }
@@ -1137,8 +1144,9 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         add(num(&e, 0), Some(Hook::Close));
     }
     for e in entries("BF_TEST_KEYS") {
+        // (a hold more than 0 keeps it down that long, #826; none, or 0, is the frame's tap)
         match e.get(1).and_then(|k| key_named(k)) {
-            Some(k) => add(num(&e, 0), Some(Hook::Key(k))),
+            Some(k) => add(num(&e, 0), Some(Hook::Key(k, num(&e, 2).filter(|&h| h > 0.0)))),
             None => warn!("BF_TEST_KEYS: {:?} isn't a key it presses; skipped", e.get(1)),
         }
     }
@@ -1423,6 +1431,7 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
 pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
     script.now.clear();
     let now = super::editor_freeze::hooks_clock(&player);
+    script.clock = now;
     while let Some((at, hook)) = script.steps.get(script.next).cloned() {
         if now < at {
             break;
@@ -1487,16 +1496,29 @@ fn key_named(s: &str) -> Option<KeyCode> {
 /// run after bevy_input has cleared the frame's presses, so they never see one: BF_TEST_COMMAND
 /// drives the squad menu (play_squad_menu.rs). The editor's screen reads the keys after it
 /// (play_editor_screen.rs `screen_input`), so a hook's Up / Down move its list as the keyboard's do.
-pub(super) fn press_keys(script: Res<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
-    for k in held.drain(..) {
-        keys.release(k);
-    }
+/// A key with a hold (#826) stays down until the hooks' clock (`Script::clock`) reaches its press's
+/// time and the hold, pressed at its first frame alone, as a held key is; while the game's clock
+/// stands (the pause menu) it stays down. A key due again while it is down is let go and pressed in
+/// the same frame: a press again.
+pub(super) fn press_keys(script: Res<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<(KeyCode, Option<f32>)>>) {
+    // (the taps of the last frame, and the holds that are over, let go)
+    held.retain(|&(k, until)| {
+        let down = until.is_some_and(|u| script.clock < u);
+        if !down {
+            keys.release(k);
+        }
+        down
+    });
     for hook in &script.now {
-        if let Hook::Key(k) = hook {
+        if let Hook::Key(k, hold) = hook {
+            if let Some(i) = held.iter().position(|h| h.0 == *k) {
+                held.remove(i);
+                keys.release(*k);
+            }
             keys.press(*k);
-            held.push(*k);
+            held.push((*k, hold.map(|h| script.clock + h)));
             if std::env::var("BF_TOOLS_LOG").is_ok() {
-                println!("test tools: key {k:?} pressed");
+                println!("test tools: key {k:?} pressed{}", hold.map(|h| format!(", held {h} s")).unwrap_or_default());
             }
         }
     }
@@ -1688,9 +1710,10 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// them apart), and its key when two still read the same (as the object menu's entries).
 /// Reloaded's own types (#832, own_types.rs `own_types`: its deathmatch characters in "reloaded/dm",
 /// each of its squads' member types in "reloaded/<library>", the Feral Outcast Pack's Feral Meancast
-/// among them) are listed as their squads spawn them: with a member type's seat round the radar
-/// after the place and the guns each carries after the HP (`OwnWords`), so a squad's group lists
-/// its members as the squad has them (The Red Hand's two MK-ASLTs, at the right and the bottom).
+/// and the Seer Zealots' Lesser Priest and Seer Slave among them) are listed as their squads spawn
+/// them: with a member type's seat round the radar after the place and the guns each carries after
+/// the HP (`OwnWords`), so a squad's group lists its members as the squad has them (The Red Hand's
+/// two MK-ASLTs, at the right and the bottom).
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
     let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
@@ -1931,7 +1954,7 @@ struct Spawn {
 }
 
 /// The NPC menu's list in the map editor: the predefined squads first (play_testsquad.rs #339: the
-/// campaign squad, game-options' five squad deathmatch squads and Reloaded's ten, #795), under
+/// campaign squad, game-options' five squad deathmatch squads and Reloaded's thirteen, #795), under
 /// "squads", as the squad menu lists them (its name, and to search by where its types are, its
 /// library, its aliases and its members) with the NPCs a click spawns and the squad's picture
 /// (`pictures`: play_testsquad.rs `SquadPictures`, the squad icon where the data has none); then the
@@ -3471,7 +3494,7 @@ mod tests {
     fn a_hook_presses_a_key_for_one_frame() {
         let mut app = App::new();
         app.insert_resource(ButtonInput::<KeyCode>::default()).insert_resource(Script::default()).add_systems(Update, press_keys);
-        app.world_mut().resource_mut::<Script>().now = vec![Hook::Key(FOLLOW_KEY), Hook::Help];
+        app.world_mut().resource_mut::<Script>().now = vec![Hook::Key(FOLLOW_KEY, None), Hook::Help];
         app.update();
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(keys.just_pressed(FOLLOW_KEY) && keys.pressed(FOLLOW_KEY));
@@ -3483,9 +3506,43 @@ mod tests {
         assert!(!keys.pressed(FOLLOW_KEY) && !keys.just_pressed(FOLLOW_KEY));
         // (the same key again, later: a press once more)
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
-        app.world_mut().resource_mut::<Script>().now = vec![Hook::Key(FOLLOW_KEY)];
+        app.world_mut().resource_mut::<Script>().now = vec![Hook::Key(FOLLOW_KEY, None)];
         app.update();
         assert!(app.world().resource::<ButtonInput<KeyCode>>().just_pressed(FOLLOW_KEY));
+    }
+
+    /// A key a hook holds (#826) is pressed at its first frame, stays down, not pressed again, until the hooks' clock passes its
+    /// hold, and is let go then; a tap of another key meanwhile is let go the next frame as ever.
+    #[test]
+    fn a_hook_holds_a_key_for_its_time() {
+        let mut app = App::new();
+        app.insert_resource(ButtonInput::<KeyCode>::default()).insert_resource(Script::default()).add_systems(Update, press_keys);
+        // (the frame's step: the input systems' clear, the clock, what is due)
+        let step = |app: &mut App, clock: f32, now: Vec<Hook>| {
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+            let mut s = app.world_mut().resource_mut::<Script>();
+            (s.clock, s.now) = (clock, now);
+            app.update();
+        };
+        step(&mut app, 1.0, vec![Hook::Key(KeyCode::KeyE, Some(0.5)), Hook::Key(KeyCode::KeyQ, None)]);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(keys.just_pressed(KeyCode::KeyE) && keys.pressed(KeyCode::KeyE) && keys.just_pressed(KeyCode::KeyQ));
+        step(&mut app, 1.2, vec![]);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(keys.pressed(KeyCode::KeyE) && !keys.just_pressed(KeyCode::KeyE), "held, not pressed again");
+        assert!(!keys.pressed(KeyCode::KeyQ), "the tap let go");
+        step(&mut app, 1.45, vec![]);
+        assert!(app.world().resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyE));
+        step(&mut app, 1.5, vec![]);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(!keys.pressed(KeyCode::KeyE) && keys.just_released(KeyCode::KeyE), "the hold over");
+        // (due again while down: let go and pressed in the frame, a press again)
+        step(&mut app, 2.0, vec![Hook::Key(KeyCode::KeyE, Some(1.0))]);
+        step(&mut app, 2.5, vec![Hook::Key(KeyCode::KeyE, None)]);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(keys.just_pressed(KeyCode::KeyE) && keys.pressed(KeyCode::KeyE));
+        step(&mut app, 2.6, vec![]);
+        assert!(!app.world().resource::<ButtonInput<KeyCode>>().pressed(KeyCode::KeyE), "the tap's own: let go the next frame");
     }
 
     /// The messages say how an NPC is set: the old words, then "follow", and for one that isn't a
@@ -3639,7 +3696,7 @@ mod tests {
         }).sum()
     }
 
-    /// The NPC menu's panel in play ends above the HUD's item box in its worst state: sixteen squads
+    /// The NPC menu's panel in play ends above the HUD's item box in its worst state: nineteen squads
     /// with long names and long type labels (the window of nine rows with both headings, a label
     /// at 58 columns), the longest squad's name picked (its members on two lines, the click line
     /// wrapped) and the free camera's block above it (5 lines and the blank between): the panel's
@@ -3648,7 +3705,7 @@ mod tests {
     fn the_npc_menus_panel_in_play_ends_above_the_item_box() {
         use super::super::testsquad::{Preset, Row};
         let names = ["Feral Hunting Pack", "Ferguson Platoon"];
-        let squads: Vec<Preset> = (0..16).map(|i| Preset {
+        let squads: Vec<Preset> = (0..19).map(|i| Preset {
             name: names[i % 2].into(), place: "mp_common/sdm_feral".into(), library: "sdm_feral".into(), aliases: vec![],
             slots: [Some(1), Some(1), Some(1), Some(1)], guns: [None; SQUAD], picture: 0,
         }).collect();

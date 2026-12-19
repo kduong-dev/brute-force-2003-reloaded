@@ -183,6 +183,26 @@ fn player_camera_of(t: &CharacterType) -> Option<CameraOffsets> {
     t.camera.filter(|c| (CAMERA_BOOM_BAND.0..=CAMERA_BOOM_BAND.1).contains(&c.walk[0]))
 }
 
+/// Whether `d` is the same character as `t` by display name (`CharacterType::label`), the first of
+/// `Game::player_camera`'s donor tests.
+fn same_character(t: &CharacterType, d: &CharacterType) -> bool {
+    t.label != 0 && d.label == t.label
+}
+
+/// Whether `d` has the same body as `t` by motion set (`CharacterType::motion_set`: the same
+/// skeleton and clips, so the same head height), the second of `Game::player_camera`'s donor tests.
+fn same_body(t: &CharacterType, d: &CharacterType) -> bool {
+    t.motion_set != 0 && d.motion_set == t.motion_set
+}
+
+/// Whether `d` may give `t` a player's camera by `Game::player_camera`'s rule (#795): a deathmatch
+/// type of mp_common (`is_deathmatch`) or a class, with a player's block of its own, of the same
+/// character or the same body as `t`. For play.rs `load_camera_donors`, which loads such types of
+/// mp_common for a deathmatch character of Reloaded's own whose camera would be the guess (#832).
+pub fn camera_donor(t: &CharacterType, d: &CharacterType) -> bool {
+    (is_deathmatch(d) || d.is_class()) && player_camera_of(d).is_some() && (same_character(t, d) || same_body(t, d))
+}
+
 /// The High ROF Ammo item (objecttypes `<inventory>` entry with function-type 14 and ammo-type
 /// h_e5f51266 = 2, name h_02735ad0, stack-limit 600): the reserve of the Kman Auto and the
 /// MK-ASLT, which the sdm Hawk (h_fbea9513, objecttypes-sdm_bf.xml line 163), McTavish
@@ -273,9 +293,10 @@ pub const MK_ASLT: u32 = 0x0C3D_B625;
 pub const L_SHOT_75: u32 = 0xF146_91FC;
 pub const JAX_IR: u32 = 0xFA1E_9BC8;
 
-/// The guns Reloaded's own six squads carry (2026-12-18, `OWN_SQUADS`), besides the armed classes'
-/// above: each `Game::weapons` key as the data's entry gives it, with its weapon-type (1 rifle, 2
-/// cannon), ammo-type and clip (`WeaponDef`). Rail RVR h_054f7143 (1, ammo-type 5, 24 a clip);
+/// The guns Reloaded's own squads carry (2026-12-18, `OWN_SQUADS`; the three more of 2026-12-19:
+/// `PU_CUTTER`, `THERM_SWEEPER` and `RAIL_CLVR`), besides the armed classes' above: each
+/// `Game::weapons` key as the data's entry gives it, with its weapon-type (1 rifle, 2 cannon),
+/// ammo-type and clip (`WeaponDef`). Rail RVR h_054f7143 (1, ammo-type 5, 24 a clip);
 /// Confed LZR-23 h_197bfb0e (1, 11, 50; in the inventory of objecttypes-dm.xml's mp_tex and
 /// mp_brutus and its three ferals h_f9170e8a, h_e3a313c1 and h_e973af9e, and of sdm_bf's Tex
 /// h_fa6ca831; sdm_ferg's four carry only the Saryl-45 or the MK-ASLT); A10 Bioreactive h_08ae4782
@@ -283,12 +304,19 @@ pub const JAX_IR: u32 = 0xFA1E_9BC8;
 /// Ghent h_f0c4ef5b and one of its Terrorists h_0e23d66b carry it as their placements' weapon,
 /// levels-e16.xml, and it lies as a pickup on the sdm maps and mp1, mp3, mp6 and mp8); and Feral
 /// Cutter h_1545a4e4 (1, 7, 30; the first gun of sdm_feral's four; the m01_a copy h_1bb3c9c7 is the
-/// same and no type carries it).
+/// same and no type carries it). The guns of the Hunter Lodge, the Shrike Assault Team and the
+/// Seer Zealots (2026-12-19): PU Cutter h_160ad066 (2, a cannon: 7, 50; e40's objecttypes line
+/// 5572, stringtable name h_e3f5358d; no type of the data carries it in its inventory), Therm
+/// Sweeper h_0781db47 (2, a cannon: 10, 6; e34's line 5681, stringtable name h_f769da24) and Rail
+/// CLVR h_1b0310e6 (2, a cannon: 5, 30; m09_b's line 8865, stringtable name h_f2c24f14).
 pub const RAIL_RVR: u32 = 0x054F_7143;
 pub const CONFED_LZR_23: u32 = 0x197B_FB0E;
 pub const A10_BIOREACTIVE: u32 = 0x08AE_4782;
 pub const SWEEPER_V: u32 = 0xED3F_6B0C;
 pub const FERAL_CUTTER: u32 = 0x1545_A4E4;
+pub const PU_CUTTER: u32 = 0x160A_D066;
+pub const THERM_SWEEPER: u32 = 0x0781_DB47;
+pub const RAIL_CLVR: u32 = 0x1B03_10E6;
 
 /// An archive that defines each gun the armed classes carry (the `guns` of the five classes #421
 /// arms and of the V-Squad's three marines, and Kingman's Kman Auto `extra_gun`), for
@@ -302,9 +330,13 @@ pub const FERAL_CUTTER: u32 = 0x1545_A4E4;
 /// ferals', and sdm_bf's Tex's; the Cutter sdm_feral's four's), the Rail RVR is in every sdm and mp
 /// map but none of mp_common's (`mp1` the first by name), the Sweeper V in the sdm maps and mp1,
 /// mp3, mp6 and mp8 (`sdm_e34`, which the test map loads too), and the A10 Bioreactive in no
-/// multiplayer archive (`m02_a`, the test map's source of it).
+/// multiplayer archive (`m02_a`, the test map's source of it). Of the three guns of 2026-12-19:
+/// the PU Cutter is in mp1 (a multiplayer archive; mp2, mp3, mp8 and sdm_e01, sdm_e40 have it
+/// too), the Therm Sweeper in mp4 (no sdm map has it; e34, e40 and m09_b do), and the Rail CLVR
+/// in `sdm_e34` (which the test map loads too; mp1, mp2, mp3, mp4, mp6, mp7 and mp8 and the sdm
+/// maps e01, e10, e40, m03 and m07 have it as well; there is no mp5).
 /// Which archives define each: the extracted objecttypes files' `<base name>`s.
-pub const GUN_ARCHIVES: [(u32, &str); 13] = [
+pub const GUN_ARCHIVES: [(u32, &str); 16] = [
     (SARYL_45, "mp_common"),
     (BOWER_20, "mp_common"),
     (FOLEY_356, "mp_common"),
@@ -318,6 +350,9 @@ pub const GUN_ARCHIVES: [(u32, &str); 13] = [
     (RAIL_RVR, "mp1"),
     (SWEEPER_V, "sdm_e34"),
     (A10_BIOREACTIVE, "m02_a"),
+    (PU_CUTTER, "mp1"),
+    (THERM_SWEEPER, "mp4"),
+    (RAIL_CLVR, "sdm_e34"),
 ];
 
 /// Their ammo items, and what a class carries of each (guess: half the item's stack, about the
@@ -725,14 +760,23 @@ pub fn mutant_face(rgba: &[u8], width: usize, skin: Option<&SkinRamp>) -> Vec<u8
     fit_face(&px, w, rows)
 }
 
-/// Step 3 of `mutant_face`, shared with `feral_meancast_face`: fits the picture's opaque bounding
-/// box (its picture rows from the top) into the portraits' box, `MUTANT_FIT_WIDTH` x
-/// `MUTANT_FIT_HEIGHT` texels `MUTANT_FIT_TOP` rows below the top of a 32 x 32 picture, centred
-/// across it: scaled uniformly (aspect kept, never enlarged), bilinear on premultiplied colour, so
-/// the edge fades into the clear padding. `px` holds the picture's RGBA8 texels in library order
-/// (`width` a row, `rows` rows, the picture's bottom row first); an all-clear picture is returned
-/// as it is. See `MUTANT_FIT_WIDTH` for the measurements the box comes from.
+/// Step 3 of `mutant_face`, shared with `feral_meancast_face` and `picture_face`: fits the
+/// picture's opaque bounding box (its picture rows from the top) into the portraits' box,
+/// `MUTANT_FIT_WIDTH` x `MUTANT_FIT_HEIGHT` texels `MUTANT_FIT_TOP` rows below the top of a 32 x
+/// 32 picture, centred across it: scaled uniformly (aspect kept, never enlarged), bilinear on
+/// premultiplied colour, so the edge fades into the clear padding. `px` holds the picture's RGBA8
+/// texels in library order (`width` a row, `rows` rows, the picture's bottom row first); an
+/// all-clear picture is returned as it is. See `MUTANT_FIT_WIDTH` for the measurements the box
+/// comes from.
 fn fit_face(px: &[[u8; 4]], width: usize, rows: usize) -> Vec<u8> {
+    fit_face_in(px, width, rows, false)
+}
+
+/// `fit_face`'s fit, with `enlarge` true allowing the art to be scaled up into its box: a cut
+/// select picture's head is about 12 x 17 texels of 128, smaller than the 24 x 24 box, and
+/// `picture_face` enlarges it to fill the box as the portraits' art does. `fit_face`'s own calls
+/// keep art smaller than the box at its size.
+fn fit_face_in(px: &[[u8; 4]], width: usize, rows: usize, enlarge: bool) -> Vec<u8> {
     let w = width.max(1);
     let from_top = |i: usize| rows - 1 - i / w;
     let (mut x_lo, mut x_hi, mut y_lo, mut y_hi) = (usize::MAX, 0, usize::MAX, 0);
@@ -744,7 +788,8 @@ fn fit_face(px: &[[u8; 4]], width: usize, rows: usize) -> Vec<u8> {
         return px.iter().flatten().copied().collect();
     }
     let (bw, bh) = ((x_hi - x_lo + 1) as f32, (y_hi - y_lo + 1) as f32);
-    let scale = (MUTANT_FIT_WIDTH / bw).min(MUTANT_FIT_HEIGHT / bh).min(1.0);
+    let scale = (MUTANT_FIT_WIDTH / bw).min(MUTANT_FIT_HEIGHT / bh);
+    let scale = if enlarge { scale } else { scale.min(1.0) };
     // (the art's left edge lands so its box is centred across the texture)
     let left = (w as f32 - bw * scale) / 2.0;
     let at = |x: i64, y: i64| -> [f32; 4] {
@@ -845,6 +890,88 @@ pub fn feral_meancast_face(rgba: &[u8], width: usize) -> Vec<u8> {
     fit_face(&cut, 32, 32)
 }
 
+/// The Lesser Priest's HUD portrait, Reloaded's own derived texture (as the Feral Meancast's),
+/// **not one of the data's**: `Game::texture_rgba` makes it from `LESSER_PRIEST_FACE_SOURCE`
+/// (`lesser_priest_face`) when it is asked for, and the Seer Zealots' tuned Lesser Priest carries
+/// it as its portrait (`LESSER_PRIEST_ZEALOT_TYPE`). The data's m02_a Lesser Priest h_e95d12ff has
+/// `portrait none, skull none`, and no texture of the data is his face; the cut select picture is
+/// the only picture the data has of him. The name is Reloaded's own.
+pub const LESSER_PRIEST_FACE: &str = "demo_face_lesser_priest.tga";
+
+/// The data's cut select picture the Lesser Priest's portrait is cut from: `lesserpriest.tga`
+/// (h_e1555c19, 128 x 128, in splash_screen's library: the gallery's cut character, a bald man in
+/// a red-and-gold robe with his arms wide).
+pub const LESSER_PRIEST_FACE_SOURCE: &str = "lesserpriest.tga";
+
+/// The crop of `lesserpriest.tga` the Lesser Priest's portrait is cut from
+/// (`(column, picture row from the top, width, height)`): columns 51 - 76 and picture rows 5 - 24
+/// (26 x 20 texels), the head's own bounds columns 57 - 68 and rows 8 - 24 (12 x 17: a bald head,
+/// no neck above the collar, which widens from row 25); chosen by eye on the picture enlarged.
+const LESSER_PRIEST_CROP: (usize, usize, usize, usize) = (51, 5, 26, 20);
+
+/// The Lesser Priest's portrait, Reloaded's own derived image (`LESSER_PRIEST_FACE`), cut from
+/// the data's select picture `lesserpriest.tga` (`LESSER_PRIEST_FACE_SOURCE`, RGBA8 as
+/// `Game::texture_rgba` gives it, `width` texels a row, the picture's bottom row first): the
+/// bald head (`LESSER_PRIEST_CROP`, 12 x 17 texels of the 128), enlarged and fitted into the
+/// portraits' 24 x 24 box by `picture_face`.
+pub fn lesser_priest_face(rgba: &[u8], width: usize) -> Vec<u8> {
+    picture_face(rgba, width, LESSER_PRIEST_CROP)
+}
+
+/// The Seer Slave's HUD portrait, Reloaded's own derived texture, **not one of the data's**:
+/// `Game::texture_rgba` makes it from `SEER_SLAVE_FACE_SOURCE` (`seer_slave_face`) when it is
+/// asked for, and the Seer Zealots' tuned Seer Slave carries it as its portrait
+/// (`SEER_SLAVE_ZEALOT_TYPE`). The data's m02_a Seer Slave h_ec929d4c has `portrait none, skull
+/// none`; its cut select picture is the only picture the data has of it. The name is Reloaded's
+/// own.
+pub const SEER_SLAVE_FACE: &str = "demo_face_seer_slave.tga";
+
+/// The data's cut select picture the Seer Slave's portrait is cut from: `slave.tga` (h_e848500e,
+/// 128 x 128, in splash_screen's library: the gallery's cut character, the thin bald figure).
+pub const SEER_SLAVE_FACE_SOURCE: &str = "slave.tga";
+
+/// The crop of `slave.tga` the Seer Slave's portrait is cut from
+/// (`(column, picture row from the top, width, height)`): columns 51 - 76 and picture rows 5 - 28
+/// (26 x 24 texels), the head's columns 57 - 68 and rows 8 - 24 with the neck's rows 25 - 28
+/// (12 x 21); chosen by eye on the picture enlarged.
+const SEER_SLAVE_CROP: (usize, usize, usize, usize) = (51, 5, 26, 24);
+
+/// The Seer Slave's portrait, Reloaded's own derived image (`SEER_SLAVE_FACE`), cut from the
+/// data's select picture `slave.tga` (`SEER_SLAVE_FACE_SOURCE`, RGBA8 as `Game::texture_rgba`
+/// gives it, `width` texels a row, the picture's bottom row first): the head and neck
+/// (`SEER_SLAVE_CROP`, 12 x 21 texels of the 128), enlarged and fitted into the portraits'
+/// 24 x 24 box by `picture_face`.
+pub fn seer_slave_face(rgba: &[u8], width: usize) -> Vec<u8> {
+    picture_face(rgba, width, SEER_SLAVE_CROP)
+}
+
+/// The head of a cut select picture as a 32 x 32 HUD portrait (`lesser_priest_face`,
+/// `seer_slave_face`): `crop` is (column, picture row from the top, width, height) in the source
+/// picture; the crop is copied into a 32 x 32 tile in library order (texels beyond a smaller
+/// source left clear) and fitted into the portraits' 24 x 24 box by `fit_face_in` with
+/// enlargement, so a head smaller than the box fills it as the other portraits' art does,
+/// bilinear on premultiplied colour (its edge fades into the clear padding). Reloaded's own
+/// image, not the data's.
+fn picture_face(rgba: &[u8], width: usize, crop: (usize, usize, usize, usize)) -> Vec<u8> {
+    let w = width.max(1);
+    let rows = rgba.len() / 4 / w;
+    let (cx, top, cw, ch) = crop;
+    let (cw, ch) = (cw.min(32), ch.min(32));
+    let mut cut = vec![[0u8; 4]; 32 * 32];
+    for y in 0..ch {
+        let Some(sy) = rows.checked_sub(1 + top + y) else { continue };
+        for x in 0..cw {
+            let sx = cx + x;
+            if sx < w {
+                let si = (sy * w + sx) * 4;
+                // (the cut's row y from the bottom is picture row `top + y` from the top)
+                cut[(ch - 1 - y) * 32 + x] = [rgba[si], rgba[si + 1], rgba[si + 2], rgba[si + 3]];
+            }
+        }
+    }
+    fit_face_in(&cut, 32, 32, true)
+}
+
 /// A portrait Reloaded's own derives instead of the data keeping it: its texture name, the texture
 /// it is made from and that texture's library, its size and how (`Game::texture_rgba` makes it
 /// when it is asked for, the HUD caches it as an image like any face).
@@ -854,25 +981,30 @@ pub struct DerivedFace {
     /// the data's texture it is made from
     pub source: &'static str,
     /// the texture library (archive) `source` is in: "common" for the data's faces, "splash_screen"
-    /// for the select picture `feral_meancast.tga`, which only that library holds
-    /// (`Game::load_derived_face_sources` loads that library's textures for its source)
+    /// for the cut select pictures `feral_meancast.tga`, `lesserpriest.tga` and `slave.tga`, which
+    /// only that library holds (`Game::load_derived_face_sources` loads that library's textures for
+    /// its source)
     pub source_library: &'static str,
     /// the image's width and height in texels: 32 x 32, the portraits' box (play_hud.rs
-    /// `PORTRAIT_BOX`), whatever the source's size (`feral_meancast.tga` is a 128 x 128 picture)
+    /// `PORTRAIT_BOX`), whatever the source's size (the select pictures are 128 x 128)
     pub size: u32,
     /// the image: the source's RGBA8 and its width in texels, the picture's bottom row first
     pub make: fn(&[u8], usize) -> Vec<u8>,
 }
 
-/// The portraits Reloaded's own derives (#400, #401, and the Feral Meancast's of 2026-12-18): the
-/// Red Hand's from the Terrorist's, the three mutants' from the shared mutant face and the Feral
-/// Meancast's cut from `feral_meancast.tga`.
-pub const DERIVED_FACES: [DerivedFace; 5] = [
+/// The portraits Reloaded's own derives (#400, #401, the Feral Meancast's of 2026-12-18 and the
+/// Seer Zealots' Lesser Priest's and Seer Slave's of 2026-12-19): the Red Hand's from the
+/// Terrorist's, the three mutants' from the shared mutant face, the Feral Meancast's cut from
+/// `feral_meancast.tga`, and the Lesser Priest's and the Seer Slave's cut from their cut select
+/// pictures `lesserpriest.tga` and `slave.tga`.
+pub const DERIVED_FACES: [DerivedFace; 7] = [
     DerivedFace { name: RED_HAND_FACE, source: RED_HAND_FACE_SOURCE, source_library: "common", size: 32, make: red_hand_face },
     DerivedFace { name: MUTANT_FILTHY_FACE, source: MUTANT_FACE_SOURCE, source_library: "common", size: 32, make: |p, w| mutant_face(p, w, Some(&FILTHY_SKIN)) },
     DerivedFace { name: MUTANT_MOLOTOV_FACE, source: MUTANT_FACE_SOURCE, source_library: "common", size: 32, make: |p, w| mutant_face(p, w, Some(&MOLOTOV_SKIN)) },
     DerivedFace { name: MUTANT_UGLY_FACE, source: MUTANT_FACE_SOURCE, source_library: "common", size: 32, make: |p, w| mutant_face(p, w, None) },
     DerivedFace { name: FERAL_MEANCAST_FACE, source: FERAL_MEANCAST_FACE_SOURCE, source_library: "splash_screen", size: 32, make: feral_meancast_face },
+    DerivedFace { name: LESSER_PRIEST_FACE, source: LESSER_PRIEST_FACE_SOURCE, source_library: "splash_screen", size: 32, make: lesser_priest_face },
+    DerivedFace { name: SEER_SLAVE_FACE, source: SEER_SLAVE_FACE_SOURCE, source_library: "splash_screen", size: 32, make: seer_slave_face },
 ];
 
 /// The derived portrait whose texture has the name hash `name`, if it is one.
@@ -901,6 +1033,17 @@ pub const BERSERKER_DEMO: SkillOverride = SkillOverride { skill_set: 3, cost: 6.
 /// same): `skill-set="8"`, stamina-cost h_105c13aa 6, stamina-recovery h_f2a2beb9 1.5, `<sounds
 /// start-skill="" end-skill="">` (none) and max-stamina 100.
 pub const CLOAK_DEMO: SkillOverride = SkillOverride { skill_set: 8, cost: 6.0, recovery: 1.5, max_stamina: 100.0, sounds: Some((0, 0)) };
+
+/// The Seers' Phase, CSKILL_PHASE 10, as the deathmatch Seer Priest carries it (2026-12-19, the
+/// product owner's request that the Seer Zealots' Lesser Priest and Seer Slave have the teleport
+/// skill; the campaign's m02_a types h_e95d12ff and h_ec929d4c have skill-set 0):
+/// `mp_common/objecttypes-dm.xml` line 839, the combat-skill of the character entry whose `<base
+/// name="h_1a552c2a">` (sdm_seers' Seer Priest h_0126470f, objecttypes-sdm_seers.xml line 117,
+/// has the same): `skill-set="10"`, stamina-cost h_105c13aa 16, stamina-recovery h_f2a2beb9 1.07,
+/// `<sounds start-skill="" end-skill="">` (none) and max-stamina 100. The same numbers are
+/// `play_effect_skills.rs`'s `phase::PRIEST_COST` / `PRIEST_RECOVERY` (the game's give_defaults
+/// for CSKILL_PHASE; the Seer Follower's block is 12 / 0.8, the Shadoon's 25 / 1.67).
+pub const PHASE_SEER: SkillOverride = SkillOverride { skill_set: 10, cost: 16.0, recovery: 1.07, max_stamina: 100.0, sounds: Some((0, 0)) };
 
 /// The m03 Filthy Mutants' corpse eater, CSKILL_CORPSE_EATER 16, as the demo's Filthy and Ugly Mutant
 /// classes carry it (#210, demo-own: the product owner's design, 2026-11-09; the Ugly Mutant's too,
@@ -1512,10 +1655,11 @@ pub enum Who {
 }
 
 /// A type Reloaded's own makes from a type of the data for a member of one of its presets
-/// (`Who::Tuned`): the base type with `hitpoints` and `skill` in place of the base's, under its
-/// own key in the archive `CLASS_ARCHIVE` and its squad's library, the rest kept. `Game::add_classes`
-/// adds it beside the classes so the data's type keeps its own values (the data's Feral Meancasts
-/// keep their own hit points and no skill).
+/// (`Who::Tuned`): the base type with `hitpoints`, `face` (its portrait, where given) and `skill`
+/// in place of the base's, under its own key in the archive `CLASS_ARCHIVE` and its squad's
+/// library, the rest kept. `Game::add_classes` adds it beside the classes so the data's type keeps
+/// its own values (the data's Feral Meancasts keep their own hit points and no skill; m02_a's
+/// Lesser Priest and Seer Slave keep skill-set 0 and no portrait).
 #[derive(Clone, Copy, Debug)]
 pub struct TunedType {
     /// its key, as `Game::find_character_type` and the hooks name it: a name of Reloaded's own
@@ -1530,6 +1674,11 @@ pub struct TunedType {
     pub name: &'static str,
     /// its select picture's texture
     pub picture: u32,
+    /// its portrait's texture in place of the base's, where Reloaded's own gives it one (the
+    /// Seer Zealots' Lesser Priest and Seer Slave: `LESSER_PRIEST_FACE` and `SEER_SLAVE_FACE`, cut
+    /// from their cut select pictures); None for the base's portrait kept (the Feral Meancast's
+    /// derived face is given by `Game::feral_meancast_portraits`)
+    pub face: Option<&'static str>,
     /// its hit points in place of the base's
     pub hitpoints: f32,
     /// its skill in place of the base's (`SkillOverride`: the skill-set, cost, recovery,
@@ -1559,16 +1708,19 @@ fn apply_skill_override(t: &mut CharacterType, o: SkillOverride) {
 
 impl TunedType {
     /// The type it makes from `base`: the base cloned under its own key in `CLASS_ARCHIVE` and its
-    /// library, with its hit points and its skill in place of the base's (the stamina update on,
-    /// so a squad member drains and refills the stamina), the rest kept (its label, mesh, motion
-    /// set, speeds, camera, weapons, radar range and the other skill fields). The base is
-    /// untouched.
+    /// library, with its hit points, its portrait (`face`, where given) and its skill in place of
+    /// the base's (the stamina update on, so a squad member drains and refills the stamina), the
+    /// rest kept (its label, mesh, motion set, speeds, camera, weapons, radar range and the other
+    /// skill fields). The base is untouched.
     pub fn apply(&self, base: &CharacterType) -> CharacterType {
         let mut t = base.clone();
         t.key = h(self.key);
         t.archive = CLASS_ARCHIVE.to_string();
         t.library = self.library.to_string();
         t.hitpoints = self.hitpoints;
+        if let Some(face) = self.face {
+            t.portrait = h(face);
+        }
         if let Some(o) = self.skill {
             apply_skill_override(&mut t, o);
         }
@@ -1630,9 +1782,9 @@ impl OwnMember {
 }
 
 /// One of Reloaded's own presets: a squad of types the data has (or, for the Feral Outcast Pack's
-/// Feral Meancast, Reloaded's own tuned copy of e06's type), each with the guns it carries (the
-/// product owner's request of 2026-12-18, the squad menu's alone until #795 put them on SELECT
-/// SQUAD too).
+/// Feral Meancast and the Seer Zealots' Lesser Priest and Seer Slave, Reloaded's own tuned copy of
+/// a type of the data), each with the guns it carries (the product owner's requests of 2026-12-18
+/// and 2026-12-19, the squad menu's alone until #795 put them on SELECT SQUAD too).
 #[derive(Clone, Copy, Debug)]
 pub struct OwnSquad {
     /// its name as the request gives it (Reloaded's own: the data has no such squads)
@@ -1664,6 +1816,19 @@ const FERAL_OUTCAST_PICTURE: u32 = 0x0EDC_BC9A;
 const FERAL_COLONIST_PICTURE: u32 = 0x17D9_93BD;
 /// The game-options Brutus's select picture (mp_brutus's h_1b561f3f).
 const BRUTUS_PICTURE: u32 = 0xF319_E17D;
+/// The game-options Hunter Lord's select picture (game-options-en.xml line 83, its `<character>`'s
+/// h_1b561f3f).
+const HUNTER_LORD_PICTURE: u32 = 0x020F_7FFD;
+/// The game-options Shrike Hound's select picture (game-options-en.xml line 80, h_1b561f3f).
+const SHRIKE_HOUND_PICTURE: u32 = 0xE392_72CC;
+/// The game-options Shrike Heavy's select picture (game-options-en.xml line 82, h_1b561f3f).
+const SHRIKE_HEAVY_PICTURE: u32 = 0xF16D_2763;
+/// The game-options Shrike Soldier's select picture (game-options-en.xml line 81, h_1b561f3f).
+const SHRIKE_SOLDIER_PICTURE: u32 = 0x1CD9_2A67;
+/// The game-options Seer Priest's select picture (game-options-en.xml line 77, h_1b561f3f).
+const SEER_PRIEST_PICTURE: u32 = 0x05FF_4302;
+/// The game-options Seer Follower's select picture (game-options-en.xml line 76, h_1b561f3f).
+const SEER_FOLLOWER_PICTURE: u32 = 0x0F7B_0488;
 
 /// The McTavish Clan: McTavish (sdm_ferg's, 80 hp) with the Rail RVR; two Subversives, one with the
 /// Jax-iR and one with the MK-ASLT; a Terrorist with the Confed LZR-23. The request's Subversives
@@ -1745,6 +1910,7 @@ pub const FERAL_MEANCAST_PACK_TYPE: TunedType = TunedType {
     library: "feral_outcast_pack",
     name: "Feral Meancast",
     picture: h(FERAL_MEANCAST_FACE_SOURCE),
+    face: None,
     hitpoints: 75.0,
     skill: Some(SkillOverride { skill_set: 12, cost: 10.0, recovery: 1.1, max_stamina: 100.0, sounds: Some((0, 0)) }),
 };
@@ -1788,14 +1954,131 @@ pub const FERAL_COLONIST_PACK: OwnSquad = OwnSquad {
     ],
 };
 
-/// Reloaded's own six presets (the product owner's request of 2026-12-18, moved here from the test
-/// map's squad menu by #795, so SELECT SQUAD and a match read them too), by the request's member
-/// order (`OwnSquad`): a guess, the request giving no places, its order of members is the HUD's
-/// slots' order, its first the leader in Tex's place (the McTavish Clan and the Feral Colonist Pack
-/// seated otherwise, and two guns changed, as the product owner asked after the first pass; the
-/// Feral Outcast Pack's seating and one Feral Outcast's gun as they asked next: each squad's notes).
-/// Where the request leaves a member's type or gun open, the data's own.
-pub const OWN_SQUADS: [&OwnSquad; 6] = [&MCTAVISH_CLAN, &RED_HAND_SQUAD, &FERGUSON_MILITIAS, &GHENTS_CREW, &FERAL_OUTCAST_PACK, &FERAL_COLONIST_PACK];
+/// The sdm_shrike Hunter Lord, as the presets name it.
+const HUNTER_LORD: Who = Who::Type { kind: "hunter lord@mp_common/sdm_shrike", name: "Hunter Lord", picture: HUNTER_LORD_PICTURE };
+/// The sdm_shrike Shrike Hound.
+const SHRIKE_HOUND: Who = Who::Type { kind: "shrike hound@mp_common/sdm_shrike", name: "Shrike Hound", picture: SHRIKE_HOUND_PICTURE };
+/// The sdm_shrike Shrike Heavy.
+const SHRIKE_HEAVY: Who = Who::Type { kind: "shrike heavy@mp_common/sdm_shrike", name: "Shrike Heavy", picture: SHRIKE_HEAVY_PICTURE };
+/// The sdm_shrike Shrike Soldier.
+const SHRIKE_SOLDIER: Who = Who::Type { kind: "shrike soldier@mp_common/sdm_shrike", name: "Shrike Soldier", picture: SHRIKE_SOLDIER_PICTURE };
+/// The sdm_seers Seer Priest.
+const SEER_PRIEST: Who = Who::Type { kind: "seer priest@mp_common/sdm_seers", name: "Seer Priest", picture: SEER_PRIEST_PICTURE };
+/// The sdm_seers Seer Follower.
+const SEER_FOLLOWER: Who = Who::Type { kind: "seer follower@mp_common/sdm_seers", name: "Seer Follower", picture: SEER_FOLLOWER_PICTURE };
+
+/// The Hunter Lodge (the product owner's request of 2026-12-19): the Hunter Lord (sdm_shrike's,
+/// 80 hp) with the PU Cutter, and three Shrike Hounds (sdm_shrike's, 45 hp) with their type's
+/// own guns (the request gives them none: the hounds' Breath Attack). The request lists the
+/// Hunter Lord first, the leader at Tex's place, and the hounds after it at Flint's, Brutus's and
+/// Hawk's places.
+pub const HUNTER_LODGE: OwnSquad = OwnSquad {
+    name: "Hunter Lodge", library: "hunter_lodge", aliases: &["lodge"],
+    members: [
+        OwnMember { who: HUNTER_LORD, guns: Some(&[PU_CUTTER]) },
+        OwnMember { who: SHRIKE_HOUND, guns: None },
+        OwnMember { who: SHRIKE_HOUND, guns: None },
+        OwnMember { who: SHRIKE_HOUND, guns: None },
+    ],
+};
+
+/// The Shrike Assault Team (the product owner's request of 2026-12-19): two Shrike Heavies
+/// (sdm_shrike's, 55 hp), the first with the Therm Sweeper and the second with the Rail CLVR;
+/// two Shrike Soldiers (sdm_shrike's, 50 hp), the first with the Rail RVR and the second with the
+/// Jax-iR. The request's "Heavy Shrike" is the data's Shrike Heavy; in its order the Heavy with
+/// the Therm Sweeper is the leader at Tex's place and the other three sit at Flint's, Brutus's
+/// and Hawk's places.
+pub const SHRIKE_ASSAULT_TEAM: OwnSquad = OwnSquad {
+    name: "Shrike Assault Team", library: "shrike_assault_team", aliases: &["assault team", "shrike assault"],
+    members: [
+        OwnMember { who: SHRIKE_HEAVY, guns: Some(&[THERM_SWEEPER]) },
+        OwnMember { who: SHRIKE_HEAVY, guns: Some(&[RAIL_CLVR]) },
+        OwnMember { who: SHRIKE_SOLDIER, guns: Some(&[RAIL_RVR]) },
+        OwnMember { who: SHRIKE_SOLDIER, guns: Some(&[JAX_IR]) },
+    ],
+};
+
+/// The key of the Seer Zealots' Lesser Priest type, Reloaded's own: m02_a's `lesser priest@m02_a`
+/// with the Seers' Phase skill and Reloaded's own portrait, kept apart from the data's type.
+pub const LESSER_PRIEST_ZEALOT_KEY: &str = "lesser priest@seer_zealots";
+
+/// The Seer Zealots' Lesser Priest type (`LESSER_PRIEST_ZEALOT_KEY`): m02_a's `lesser priest@m02_a`
+/// (h_e95d12ff) with **the Seers' Phase skill** (CSKILL_PHASE 10, the deathmatch Seer Priest's
+/// h_1a552c2a numbers: cost 16, recovery 1.07, max-stamina 100, no sounds; `PHASE_SEER`), the
+/// product owner's request of 2026-12-19 (the campaign type has skill-set 0), and Reloaded's own
+/// portrait `LESSER_PRIEST_FACE` cut from its cut select picture (`lesserpriest.tga`; the data's
+/// type has `portrait none`). Its **70 hit points** are Reloaded's own, the product owner's choice
+/// of 2026-12-19 in place of the campaign type's 47: set against sdm_seers' own
+/// (mp_common/objecttypes-sdm_seers.xml: the Shadoon 95, the Seer Priest 85, the Seer Follower 75,
+/// the Fire Hound 45) and inside the deathmatch band (`HITPOINT_BAND`, 45 - 95), the bottom of the
+/// standard tier (Tex's 70), under the Follower. The rest of the base type is kept: its model,
+/// motion set (`ms_priest`, whose teleport clips the Phase uses), speeds, Psionic Blast and
+/// vulnerabilities.
+pub const LESSER_PRIEST_ZEALOT_TYPE: TunedType = TunedType {
+    key: LESSER_PRIEST_ZEALOT_KEY,
+    base: "lesser priest@m02_a",
+    library: "seer_zealots",
+    name: "Lesser Priest",
+    picture: h(LESSER_PRIEST_FACE_SOURCE),
+    face: Some(LESSER_PRIEST_FACE),
+    hitpoints: 70.0,
+    skill: Some(PHASE_SEER),
+};
+
+/// The key of the Seer Zealots' Seer Slave type, Reloaded's own: m02_a's `seer slave@m02_a` with
+/// the Seers' Phase skill and Reloaded's own portrait, kept apart from the data's type.
+pub const SEER_SLAVE_ZEALOT_KEY: &str = "seer slave@seer_zealots";
+
+/// The Seer Zealots' Seer Slave type (`SEER_SLAVE_ZEALOT_KEY`): m02_a's `seer slave@m02_a`
+/// (h_ec929d4c) with **the Seers' Phase skill** (`PHASE_SEER`: CSKILL_PHASE 10, cost 16, recovery
+/// 1.07, max-stamina 100, no sounds; Reloaded's own choice of block for it too, though its body
+/// ms_follower is the Seer Follower's, whose block is 12 / 0.8), the product owner's request of
+/// 2026-12-19 (the campaign type has skill-set 0), and Reloaded's own portrait `SEER_SLAVE_FACE` cut from the cut select
+/// picture `slave.tga` (`SEER_SLAVE_FACE_SOURCE`; the data's type has `portrait none`). Its **50
+/// hit points** are Reloaded's own, the product owner's choice of 2026-12-19 in place of the
+/// campaign type's 23: set against sdm_seers' own (the Shadoon 95, the Seer Priest 85, the Seer
+/// Follower 75, the Fire Hound 45) and inside the deathmatch band (`HITPOINT_BAND`, 45 - 95), the
+/// light tier (Hawk's and the Shrike Soldier's 50): the weakest of the humans, above the hounds'
+/// 45. The rest of the base type is kept: its model (h_094be47c, the thin seer), motion set
+/// (`ms_follower`, whose teleport clips the Phase uses), speeds, Psionic Blast and vulnerabilities.
+pub const SEER_SLAVE_ZEALOT_TYPE: TunedType = TunedType {
+    key: SEER_SLAVE_ZEALOT_KEY,
+    base: "seer slave@m02_a",
+    library: "seer_zealots",
+    name: "Seer Slave",
+    picture: h(SEER_SLAVE_FACE_SOURCE),
+    face: Some(SEER_SLAVE_FACE),
+    hitpoints: 50.0,
+    skill: Some(PHASE_SEER),
+};
+
+/// The Seer Zealots (the product owner's request of 2026-12-19): the Seer Priest (sdm_seers's, 85
+/// hp) and the Seer Follower (sdm_seers's, 75 hp), both with their type's own Phase skill
+/// (CSKILL_PHASE 10: the data's sdm_seers types carry it) and Psionic Blast, and the two campaign
+/// types of m02_a tuned to carry the Phase, Reloaded's own portraits and Reloaded's own hit points
+/// (the product owner's of 2026-12-19): the Lesser Priest (70 hp, the campaign's 47) and the Seer
+/// Slave (50 hp, the campaign's 23) (`LESSER_PRIEST_ZEALOT_TYPE`, `SEER_SLAVE_ZEALOT_TYPE`). The
+/// request gives no guns: each keeps its type's own. In its order the Seer Priest is the leader
+/// at Tex's place and the others sit at Flint's, Brutus's and Hawk's places.
+pub const SEER_ZEALOTS: OwnSquad = OwnSquad {
+    name: "Seer Zealots", library: "seer_zealots", aliases: &["zealots"],
+    members: [
+        OwnMember { who: SEER_PRIEST, guns: None },
+        OwnMember { who: Who::Tuned(&LESSER_PRIEST_ZEALOT_TYPE), guns: None },
+        OwnMember { who: SEER_FOLLOWER, guns: None },
+        OwnMember { who: Who::Tuned(&SEER_SLAVE_ZEALOT_TYPE), guns: None },
+    ],
+};
+
+/// Reloaded's own nine presets (the product owner's requests of 2026-12-18 and 2026-12-19, moved
+/// here from the test map's squad menu by #795, so SELECT SQUAD and a match read them too), by the
+/// request's member order (`OwnSquad`): a guess, the request giving no places, its order of
+/// members is the HUD's slots' order, its first the leader in Tex's place (the McTavish Clan and
+/// the Feral Colonist Pack seated otherwise, and two guns changed, as the product owner asked
+/// after the first pass; the Feral Outcast Pack's seating and one Feral Outcast's gun as they
+/// asked next: each squad's notes). Where the request leaves a member's type or gun open, the
+/// data's own.
+pub const OWN_SQUADS: [&OwnSquad; 9] = [&MCTAVISH_CLAN, &RED_HAND_SQUAD, &FERGUSON_MILITIAS, &GHENTS_CREW, &FERAL_OUTCAST_PACK, &FERAL_COLONIST_PACK, &HUNTER_LODGE, &SHRIKE_ASSAULT_TEAM, &SEER_ZEALOTS];
 
 /// One of Reloaded's own squads as the menus offer them after game-options' five
 /// (`RELOADED_SQUADS`): a squad of deathmatch classes (`Squad`: each member its seat's type, #394)
@@ -1809,9 +2092,10 @@ pub enum ReloadedSquad {
 /// Reloaded's own squads, the one list every menu reads after game-options' five (#795): the front
 /// end's SELECT SQUAD (play_menu.rs `gather`), a match's teams (play_bots.rs `team_squad`, play.rs
 /// `load_match_squads`) and the test map's squad menu (play_testsquad.rs `presets`): the four squads
-/// of classes, then the six presets (the product owner's "include all presets", 2026-12-18: they
-/// were the squad menu's alone).
-pub const RELOADED_SQUADS: [ReloadedSquad; 10] = [
+/// of classes, then the nine presets (the product owner's "include all presets", 2026-12-18: they
+/// were the squad menu's alone; the Hunter Lodge, the Shrike Assault Team and the Seer Zealots
+/// are 2026-12-19's).
+pub const RELOADED_SQUADS: [ReloadedSquad; 13] = [
     ReloadedSquad::Classes(&TERRORIST_CELL),
     ReloadedSquad::Classes(&KINGMAN_POSSE),
     ReloadedSquad::Classes(&MUTANT_HORDE),
@@ -1822,6 +2106,9 @@ pub const RELOADED_SQUADS: [ReloadedSquad; 10] = [
     ReloadedSquad::Preset(&GHENTS_CREW),
     ReloadedSquad::Preset(&FERAL_OUTCAST_PACK),
     ReloadedSquad::Preset(&FERAL_COLONIST_PACK),
+    ReloadedSquad::Preset(&HUNTER_LODGE),
+    ReloadedSquad::Preset(&SHRIKE_ASSAULT_TEAM),
+    ReloadedSquad::Preset(&SEER_ZEALOTS),
 ];
 
 /// The cut Kingman Posse's group picture (h_19f9d1f0, 128 x 128 in the front end's `splash_screen`
@@ -1855,8 +2142,10 @@ pub struct SquadMember {
     /// what a match loads it from (`OwnMember::source`: a class's base, else its kind)
     pub source: &'static str,
     /// the type it plays where its loadout can't be held (play_bots.rs `team_squad`), one carrying
-    /// its base's guns as a match played every member before #832: a class's deathmatch type, the
-    /// data's type; a tuned member's is its member type again (there is no other of its tuning)
+    /// its own guns as a match played every member before #832: a class's deathmatch type, the
+    /// data's type, a tuned member's deathmatch type (own_types.rs `DEATHMATCH`: its tuning with the
+    /// character's own guns, the Feral Meancast's Confed LZR-50, e06's type's own too), else its
+    /// member type again
     pub fallback: MemberKind,
 }
 
@@ -1902,14 +2191,15 @@ impl ReloadedSquad {
                 fallback: match s.members[i].who {
                     Who::Class(c) => MemberKind::Key(c.type_key()),
                     Who::Type { kind, .. } => MemberKind::Named(kind),
-                    Who::Tuned(_) => member_type(i),
+                    Who::Tuned(t) => super::own_types::DEATHMATCH.iter().find(|d| matches!(d, super::own_types::DmCharacter::Tuned(k) if k.tuning.key == t.key))
+                        .map_or(member_type(i), |d| MemberKind::Key(d.type_key())),
                 },
             }),
         }
     }
 
     /// Its picture's texture (128 x 128, SELECT SQUAD's box, as the game's `<squad image>`s are):
-    /// the cut Kingman Posse's group picture (`KINGMAN_POSSE_PICTURE`); for the other nine,
+    /// the cut Kingman Posse's group picture (`KINGMAN_POSSE_PICTURE`); for the other twelve,
     /// Reloaded's own group picture of its members' select pictures (`group_picture`, #795), named
     /// `reloaded_squad_<library>.tga` (`squad_picture_name`), the data having none.
     pub fn picture(&self) -> u32 {
@@ -2394,7 +2684,11 @@ impl Game {
     ///
     /// A player type is a deathmatch type of mp_common (`is_deathmatch`) or a class, with a player's
     /// block; the first of the load order that matches gives it (mp_common's twins agree: every
-    /// label and motion set of theirs has one camera).
+    /// label and motion set of theirs has one camera; `camera_donor` is the test). A squad
+    /// deathmatch loads its squads' types, so a Reloaded squad's tuned member finds its donor among
+    /// them; a deathmatch as one of Reloaded's own characters loads the donors its camera needs
+    /// (play.rs `load_camera_donors`, #832: the Feral Meancast's, the Lesser Priest's and the Seer
+    /// Slave's of `own_types::DEATHMATCH`).
     pub fn player_camera(&self, key: u32, head_height: f32) -> (CameraOffsets, CameraFit) {
         let Some(t) = self.character_types.get(&key) else { return (guessed_camera(head_height), CameraFit::Guess) };
         if let Some(own) = player_camera_of(t) {
@@ -2404,10 +2698,10 @@ impl Game {
             let d = &self.character_types[&k];
             (k != key && (is_deathmatch(d) || d.is_class()) && same(d)).then(|| player_camera_of(d).map(|c| (c, k))).flatten()
         });
-        if let Some((c, k)) = donor(&|d| t.label != 0 && d.label == t.label) {
+        if let Some((c, k)) = donor(&|d| same_character(t, d)) {
             return (c, CameraFit::Character(k));
         }
-        if let Some((c, k)) = donor(&|d| t.motion_set != 0 && d.motion_set == t.motion_set) {
+        if let Some((c, k)) = donor(&|d| same_body(t, d)) {
             return (c, CameraFit::Body(k));
         }
         (guessed_camera(head_height), CameraFit::Guess)
@@ -3083,12 +3377,13 @@ mod tests {
         assert_eq!(feral_meancast_face(&[], 0), vec![0u8; 32 * 32 * 4]);
         // the entry: named for Reloaded's own, cut from the select picture's library, 32 x 32 texels
         assert_eq!((FERAL_MEANCAST_FACE_SOURCE, h(FERAL_MEANCAST_FACE_SOURCE)), ("feral_meancast.tga", 0x10B1_E538));
-        assert_eq!(DERIVED_FACES.len(), 5);
+        assert_eq!(DERIVED_FACES.len(), 7);
         let d = derived_face(h(FERAL_MEANCAST_FACE)).expect("a derived face");
         assert_eq!((d.source, d.source_library, d.size), (FERAL_MEANCAST_FACE_SOURCE, "splash_screen", 32));
         assert!(FERAL_MEANCAST_FACE.starts_with("demo_face_feral_meancast"));
         assert!(DERIVED_FACES.iter().all(|f| f.size == 32));
         assert!(DERIVED_FACES[..4].iter().all(|f| f.source_library == "common"));
+        assert!(DERIVED_FACES[4..].iter().all(|f| f.source_library == "splash_screen"));
         // the data's Feral Meancast types ("Feral Meancast" h_ff097f21) take the face where they
         // have none; a type of another label, and one with a portrait of its own, keep theirs
         assert_eq!(FERAL_MEANCAST_LABEL, 0xFF09_7F21);
@@ -3160,6 +3455,122 @@ mod tests {
         game.add_classes_with(|_, _| true);
         assert_eq!(game.character_type_order, order);
         assert_eq!(made.iter().filter(|r| r.1.is_ok()).map(|r| r.0.as_str()).collect::<Vec<_>>(), ["mp_feral_meancast", FERAL_MEANCAST_PACK_KEY], "no class's base is loaded, only the tuned types are made");
+    }
+
+    /// The Seer Zealots' Lesser Priest and Seer Slave are Reloaded's own tuned copies of m02_a's
+    /// types: the Seer Priest's Phase skill (CSKILL_PHASE 10, cost 16, recovery 1.07, max-stamina
+    /// 100, the stamina update on, no sounds), Reloaded's own portraits cut from their cut select
+    /// pictures and the product owner's hit points (70 and 50, the campaign's 47 and 23), the rest
+    /// of the base types kept (radar range and the other skill fields); the data's types keep
+    /// skill-set 0, no portrait and their hit points, and a second add_classes adds nothing. Each is its seat's member type under its tuning's key (#832, own_types.rs
+    /// `member_type_name`: "lesser priest@seer_zealots"), with the seat's slot and its skull, as the
+    /// game's squad deathmatch types have theirs (the Lesser Priest at the right, Flint's place,
+    /// slot 2; the Seer Slave at the left, Hawk's, slot 4; the data's types have no skull).
+    #[test]
+    fn the_seer_zealots_lesser_priest_and_seer_slave_carry_the_phase_and_their_own_faces() {
+        let m02 = |key: u32, label: u32, hp: f32| CharacterType {
+            key, archive: "m02_a".into(), library: "m02_a".into(), label, hitpoints: hp, portrait: 0, skull: 0, player_type: false,
+            skill: Some(SkillData { skill_set: 0, max_stamina: 100.0, radar_range: 30.0, ..Default::default() }), ..campaign()
+        };
+        let mut game = Game::empty(crate::bf::bxml::SchemaSet::default());
+        game.add_character_type(m02(0xE95D_12FF, 0x1111_0001, 47.0));
+        game.add_character_type(m02(0xEC92_9D4C, 0x1111_0002, 23.0));
+        game.strings.insert(0x1111_0001, "Lesser Priest".into());
+        game.strings.insert(0x1111_0002, "Seer Slave".into());
+        // (the squad's members: the two sdm_seers types, then the two tuned copies)
+        let zealots = RELOADED_SQUADS[12].members();
+        assert_eq!(zealots.map(|m| m.name), ["Seer Priest", "Lesser Priest", "Seer Follower", "Seer Slave"]);
+        assert_eq!((zealots[1].kind, zealots[1].source), (MemberKind::Key(h(LESSER_PRIEST_ZEALOT_KEY)), "lesser priest@m02_a"));
+        assert_eq!((zealots[3].kind, zealots[3].source), (MemberKind::Key(h(SEER_SLAVE_ZEALOT_KEY)), "seer slave@m02_a"));
+        assert_eq!((zealots[1].picture, zealots[3].picture), (h(LESSER_PRIEST_FACE_SOURCE), h(SEER_SLAVE_FACE_SOURCE)));
+        assert_eq!((game.member_type(&zealots[1]), game.member_type(&zealots[3])), (None, None), "not added before add_classes");
+        // (the data's types are untouched; the tuned copies take the Phase and the faces)
+        game.add_classes_with(|_, _| true);
+        assert_eq!((game.member_type(&zealots[1]), game.member_type(&zealots[3])), (Some(h(LESSER_PRIEST_ZEALOT_KEY)), Some(h(SEER_SLAVE_ZEALOT_KEY))));
+        for (key, label, (hp, data_hp), face, base_key, slot) in [
+            (LESSER_PRIEST_ZEALOT_KEY, "Lesser Priest", (70.0, 47.0), LESSER_PRIEST_FACE, 0xE95D_12FF, 2),
+            (SEER_SLAVE_ZEALOT_KEY, "Seer Slave", (50.0, 23.0), SEER_SLAVE_FACE, 0xEC92_9D4C, 4),
+        ] {
+            let t = game.character_type(h(key)).unwrap_or_else(|| panic!("{key}"));
+            assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h(key), "reloaded", "seer_zealots", "reloaded/seer_zealots"), "{key}");
+            assert_eq!(game.strings.get(&t.label).map(String::as_str), Some(label), "{key}: its name kept");
+            assert_eq!((t.is_class(), t.is_tuned()), (false, true), "{key}");
+            assert_eq!((t.hitpoints, t.portrait, t.player_type), (hp, h(face), false), "{key}");
+            assert_eq!((t.footstep_type, t.skull), (slot, SKULLS[slot as usize - 1]), "{key}: its seat's slot and skull");
+            let s = t.skill.as_ref().expect("its skill block");
+            assert_eq!((s.skill_set, s.cost, s.recovery, s.max_stamina, t.max_stamina), (10, 16.0, 1.07, 100.0, 100.0), "{key}");
+            assert_eq!((s.stamina_update, s.radar_range, s.start_sound, s.end_sound), (true, 30.0, 0, 0), "{key}");
+            let base = game.character_type(base_key).unwrap();
+            assert_eq!((base.hitpoints, base.portrait, base.skill.as_ref().map(|s| (s.skill_set, s.stamina_update))), (data_hp, 0, Some((0, false))), "{key}: the data's own kept");
+            assert!((HITPOINT_BAND.0..=HITPOINT_BAND.1).contains(&t.hitpoints), "{key}: inside the deathmatch band");
+        }
+        assert_eq!(PHASE_SEER, SkillOverride { skill_set: 10, cost: 16.0, recovery: 1.07, max_stamina: 100.0, sounds: Some((0, 0)) });
+        // (a second add_classes makes no duplicate)
+        let order = game.character_type_order.clone();
+        game.add_classes_with(|_, _| true);
+        assert_eq!(game.character_type_order, order);
+    }
+
+    /// The Lesser Priest's and the Seer Slave's portraits are Reloaded's own: 32 x 32 texels cut
+    /// from the heads of their cut select pictures (`lesserpriest.tga`, `slave.tga`), enlarged into
+    /// the portraits' 24 x 24 box (their heads are 12 x 17 and 12 x 21 texels of 128), each named
+    /// for Reloaded's own and registered in splash_screen's library.
+    #[test]
+    fn the_seer_zealots_faces_are_cut_from_the_cut_select_pictures_heads() {
+        // (128 x 128 sources with opaque texels only in the box of columns `x` and picture rows `y`,
+        // from the top, in library order)
+        let source = |y: std::ops::RangeInclusive<usize>, x: std::ops::RangeInclusive<usize>| {
+            let mut src = vec![0u8; 128 * 128 * 4];
+            for r in y {
+                for c in x.clone() {
+                    let i = ((127 - r) * 128 + c) * 4;
+                    src[i..i + 4].copy_from_slice(&[c as u8, r as u8, 200, 255]);
+                }
+            }
+            src
+        };
+        let bbox = |face: &[u8]| {
+            let (mut x_lo, mut x_hi, mut y_lo, mut y_hi) = (usize::MAX, 0, usize::MAX, 0);
+            for y in 0..32 {
+                for x in 0..32 {
+                    if face[(y * 32 + x) * 4 + 3] > 0 {
+                        (x_lo, x_hi) = (x_lo.min(x), x_hi.max(x));
+                        (y_lo, y_hi) = (y_lo.min(31 - y), y_hi.max(31 - y));
+                    }
+                }
+            }
+            (x_lo, x_hi, y_lo, y_hi)
+        };
+        // (the Lesser Priest: the head 12 x 17, scaled by 24 / 17 = 1.41 to 17 x 24, centred: its
+        // solid art fills the 24 rows of the box and the fit's fade adds a row or two outside)
+        let lp = lesser_priest_face(&source(8..=24, 57..=68), 128);
+        assert_eq!(lp.len(), 32 * 32 * 4);
+        let (x_lo, x_hi, y_lo, y_hi) = bbox(&lp);
+        assert!(y_lo <= 3 && y_hi >= 26 && y_lo >= 1 && y_hi <= 28, "fills the 24 rows of the box: {y_lo} - {y_hi}");
+        assert!((17..=20).contains(&(x_hi - x_lo + 1)) && x_lo >= 4 && x_hi <= 27, "17 wide and centred: {x_lo} - {x_hi}");
+        assert!(!lp.chunks_exact(4).any(|p| p[3] > 0 && p[0] == 0 && p[1] == 0), "only the crop's texels");
+        // (the Seer Slave: head and neck 12 x 21, scaled by 24 / 21 = 1.14 to 14 x 24, centred)
+        let slave = seer_slave_face(&source(8..=28, 57..=68), 128);
+        assert_eq!(slave.len(), 32 * 32 * 4);
+        let (x_lo, x_hi, y_lo, y_hi) = bbox(&slave);
+        assert!(y_lo <= 3 && y_hi >= 26 && y_lo >= 1 && y_hi <= 28, "fills the 24 rows of the box: {y_lo} - {y_hi}");
+        assert!((13..=16).contains(&(x_hi - x_lo + 1)) && x_lo >= 7 && x_hi <= 24, "14 wide and centred: {x_lo} - {x_hi}");
+        // (nothing outside the crop is cut: the crops' picture rows are 5 - 24 and 5 - 28, columns 51 - 76)
+        assert_eq!(lesser_priest_face(&source(0..=4, 57..=68), 128), vec![0u8; 32 * 32 * 4]);
+        assert_eq!(lesser_priest_face(&source(25..=30, 57..=68), 128), vec![0u8; 32 * 32 * 4]);
+        assert_eq!(seer_slave_face(&source(29..=30, 57..=68), 128), vec![0u8; 32 * 32 * 4]);
+        assert_eq!(seer_slave_face(&source(8..=24, 40..=50), 128), vec![0u8; 32 * 32 * 4]);
+        // (smaller sources and none at all are clear)
+        assert_eq!(lesser_priest_face(&[], 0), vec![0u8; 32 * 32 * 4]);
+        assert_eq!(seer_slave_face(&[255u8; 8 * 4], 4), vec![0u8; 32 * 32 * 4]);
+        // (the entries)
+        assert_eq!((LESSER_PRIEST_FACE_SOURCE, h(LESSER_PRIEST_FACE_SOURCE)), ("lesserpriest.tga", 0xE155_5C19));
+        assert_eq!((SEER_SLAVE_FACE_SOURCE, h(SEER_SLAVE_FACE_SOURCE)), ("slave.tga", 0xE848_500E));
+        for (name, source) in [(LESSER_PRIEST_FACE, LESSER_PRIEST_FACE_SOURCE), (SEER_SLAVE_FACE, SEER_SLAVE_FACE_SOURCE)] {
+            let d = derived_face(h(name)).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!((d.source, d.source_library, d.size), (source, "splash_screen", 32));
+            assert!(name.starts_with("demo_face_") && name.ends_with(".tga"));
+        }
     }
 
     /// A data-less game holding the campaign Kingman as m03_c defines it (label string 7 "Edward
@@ -3343,14 +3754,15 @@ mod tests {
     }
 
 
-    /// The six presets' members sit at `OWN_PLACES`: Tex's place (the leader), then Flint's (1),
+    /// The nine presets' members sit at `OWN_PLACES`: Tex's place (the leader), then Flint's (1),
     /// Brutus's (0) and Hawk's (2). The request's order was the first seating; the McTavish Clan (the
     /// Terrorist at Flint's, the Subversive with the Jax-iR at Hawk's), the Feral Colonist Pack
     /// (Brutus at Brutus's, a Feral Colonist at Tex's) and the Feral Outcast Pack (the Feral Meancast
     /// at Brutus's, the Outcast Shaman at Tex's, the Feral Outcasts at Flint's and Hawk's) are
-    /// reseated as the product owner asked.
+    /// reseated as the product owner asked; the three presets of 2026-12-19 are in their request's
+    /// order.
     #[test]
-    fn the_own_six_squads_seat_their_members_by_their_places() {
+    fn the_own_squads_seat_their_members_by_their_places() {
         let placed = |s: &OwnSquad| {
             let mut slots = [None; 4];
             for (m, &p) in s.members.iter().zip(&OWN_PLACES) {
@@ -3359,8 +3771,12 @@ mod tests {
             slots
         };
         assert_eq!(OWN_PLACES, [3, 1, 0, 2]);
-        assert_eq!(OWN_SQUADS.map(|s| s.name), ["McTavish Clan", "The Red Hand", "Ferguson Militias", "Ghent's Crew", "Feral Outcast Pack", "Feral Colonist Pack"]);
-        assert_eq!(OWN_SQUADS.map(|s| s.library), ["mctavish_clan", "red_hand", "ferguson_militias", "ghents_crew", "feral_outcast_pack", "feral_colonist_pack"]);
+        assert_eq!(OWN_SQUADS.map(|s| s.name), ["McTavish Clan", "The Red Hand", "Ferguson Militias", "Ghent's Crew", "Feral Outcast Pack", "Feral Colonist Pack",
+                                               "Hunter Lodge", "Shrike Assault Team", "Seer Zealots"]);
+        assert_eq!(OWN_SQUADS.map(|s| s.library), ["mctavish_clan", "red_hand", "ferguson_militias", "ghents_crew", "feral_outcast_pack", "feral_colonist_pack",
+                                                 "hunter_lodge", "shrike_assault_team", "seer_zealots"]);
+        assert_eq!(OWN_SQUADS.map(|s| s.aliases), [&["mctavish"][..], &["red hand"][..], &[][..], &["ghents crew", "ghent's crew"][..], &["feral outcasts"][..],
+                                                  &["feral colonists"][..], &["lodge"][..], &["assault team", "shrike assault"][..], &["zealots"][..]]);
         // (by place: Brutus's, Flint's, Hawk's, Tex's)
         assert_eq!(placed(OWN_SQUADS[0]), [Some("mp_subversive_marine"), Some("mp_terrorist"), Some("mp_subversive_marine"), Some("mctavish@mp_common/sdm_ferg")]);
         assert_eq!(placed(OWN_SQUADS[1]), [Some("mp_red_hand"); 4]);
@@ -3382,16 +3798,24 @@ mod tests {
         assert_eq!(guns(OWN_SQUADS[3]), [Some(&[A10_BIOREACTIVE][..]), Some(&[MK_ASLT][..]), Some(&[SWEEPER_V][..]), Some(&[MK_ASLT][..])]);
         assert_eq!(guns(OWN_SQUADS[4]), [Some(&[SWEEPER_V][..]), Some(&[BOWER_20][..]), Some(&[FERAL_CUTTER][..]), None]);
         assert_eq!(guns(OWN_SQUADS[5]), [Some(&[FERAL_CUTTER, BOWER_20][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..])]);
+        // (the three of 2026-12-19: the Hunter Lodge's leader alone carries a gun; the Shrike Assault
+        // Team's four; the Seer Zealots keep their types' own)
+        assert_eq!(placed(OWN_SQUADS[6]), [Some("shrike hound@mp_common/sdm_shrike"), Some("shrike hound@mp_common/sdm_shrike"), Some("shrike hound@mp_common/sdm_shrike"), Some("hunter lord@mp_common/sdm_shrike")]);
+        assert_eq!(guns(OWN_SQUADS[6]), [None, None, None, Some(&[PU_CUTTER][..])]);
+        assert_eq!(placed(OWN_SQUADS[7]), [Some("shrike soldier@mp_common/sdm_shrike"), Some("shrike heavy@mp_common/sdm_shrike"), Some("shrike soldier@mp_common/sdm_shrike"), Some("shrike heavy@mp_common/sdm_shrike")]);
+        assert_eq!(guns(OWN_SQUADS[7]), [Some(&[RAIL_RVR][..]), Some(&[RAIL_CLVR][..]), Some(&[JAX_IR][..]), Some(&[THERM_SWEEPER][..])]);
+        assert_eq!(placed(OWN_SQUADS[8]), [Some("seer follower@mp_common/sdm_seers"), Some(LESSER_PRIEST_ZEALOT_KEY), Some(SEER_SLAVE_ZEALOT_KEY), Some("seer priest@mp_common/sdm_seers")]);
+        assert_eq!(guns(OWN_SQUADS[8]), [None; 4]);
     }
 
-    /// The one list (#795): the four class squads, then the six presets, each member in the HUD
+    /// The one list (#795): the four class squads, then the nine presets, each member in the HUD
     /// slots' order: a class squad's seats are in their slots' order 1 - 4, so its members' places
     /// are `OWN_PLACES` as a preset's are; a member's name and picture are its class's.
     #[test]
     fn reloaded_squads_are_the_class_squads_then_the_presets() {
         let names: Vec<String> = RELOADED_SQUADS.iter().map(|s| s.name(&std::collections::HashMap::new())).collect();
         assert_eq!(names, ["Terrorist Cell", "Kingman Posse", "Mutant Horde", "V-Squad", "McTavish Clan", "The Red Hand", "Ferguson Militias", "Ghent's Crew",
-                           "Feral Outcast Pack", "Feral Colonist Pack"]);
+                           "Feral Outcast Pack", "Feral Colonist Pack", "Hunter Lodge", "Shrike Assault Team", "Seer Zealots"]);
         // (the string table's name for the Posse where it has one)
         let strings = std::collections::HashMap::from([(0x0F3A_D7A9, "KINGMAN POSSE".to_string())]);
         assert_eq!(RELOADED_SQUADS[1].name(&strings), "KINGMAN POSSE");
@@ -3416,6 +3840,31 @@ mod tests {
         assert_eq!(clan.map(|m| m.source), ["mctavish@mp_common/sdm_ferg", "terrorist@m03_c", "subversive@m03_c", "subversive@m03_c"]);
         assert_eq!(clan[0].guns, Some(&[RAIL_RVR][..]));
         assert_eq!(clan[1].picture, TERRORIST.picture);
+        // (the three of 2026-12-19: each member its seat's member type, #832, falling back on the
+        // data's type; a tuned member on its deathmatch type, its tuning with its own guns)
+        let lodge = RELOADED_SQUADS[10].members();
+        assert_eq!(lodge.map(|m| m.kind), [MemberKind::Key(h("hunter lord@hunter_lodge")), MemberKind::Key(h("shrike hound@hunter_lodge:2")),
+                                           MemberKind::Key(h("shrike hound@hunter_lodge:3")), MemberKind::Key(h("shrike hound@hunter_lodge:4"))]);
+        assert_eq!(lodge.map(|m| m.fallback), [MemberKind::Named("hunter lord@mp_common/sdm_shrike"), MemberKind::Named("shrike hound@mp_common/sdm_shrike"),
+                                               MemberKind::Named("shrike hound@mp_common/sdm_shrike"), MemberKind::Named("shrike hound@mp_common/sdm_shrike")]);
+        assert_eq!(lodge.map(|m| m.name), ["Hunter Lord", "Shrike Hound", "Shrike Hound", "Shrike Hound"]);
+        assert_eq!(lodge.map(|m| m.guns), [Some(&[PU_CUTTER][..]), None, None, None]);
+        let assault = RELOADED_SQUADS[11].members();
+        assert_eq!(assault.map(|m| m.kind), [MemberKind::Key(h("shrike heavy@shrike_assault_team:1")), MemberKind::Key(h("shrike heavy@shrike_assault_team:2")),
+                                             MemberKind::Key(h("shrike soldier@shrike_assault_team:3")), MemberKind::Key(h("shrike soldier@shrike_assault_team:4"))]);
+        assert_eq!(assault.map(|m| m.fallback), [MemberKind::Named("shrike heavy@mp_common/sdm_shrike"), MemberKind::Named("shrike heavy@mp_common/sdm_shrike"),
+                                                 MemberKind::Named("shrike soldier@mp_common/sdm_shrike"), MemberKind::Named("shrike soldier@mp_common/sdm_shrike")]);
+        assert_eq!(assault.map(|m| m.name), ["Shrike Heavy", "Shrike Heavy", "Shrike Soldier", "Shrike Soldier"]);
+        assert_eq!(assault.map(|m| m.guns), [Some(&[THERM_SWEEPER][..]), Some(&[RAIL_CLVR][..]), Some(&[RAIL_RVR][..]), Some(&[JAX_IR][..])]);
+        let zealots = RELOADED_SQUADS[12].members();
+        assert_eq!(zealots.map(|m| m.kind), [MemberKind::Key(h("seer priest@seer_zealots")), MemberKind::Key(h(LESSER_PRIEST_ZEALOT_KEY)),
+                                             MemberKind::Key(h("seer follower@seer_zealots")), MemberKind::Key(h(SEER_SLAVE_ZEALOT_KEY))]);
+        assert_eq!(zealots.map(|m| m.fallback), [MemberKind::Named("seer priest@mp_common/sdm_seers"), MemberKind::Key(h("mp_lesser_priest")),
+                                                 MemberKind::Named("seer follower@mp_common/sdm_seers"), MemberKind::Key(h("mp_seer_slave"))]);
+        assert_eq!(zealots.map(|m| m.name), ["Seer Priest", "Lesser Priest", "Seer Follower", "Seer Slave"]);
+        assert_eq!(zealots.map(|m| m.source), ["seer priest@mp_common/sdm_seers", "lesser priest@m02_a", "seer follower@mp_common/sdm_seers", "seer slave@m02_a"]);
+        assert_eq!(zealots.map(|m| m.picture), [0x05FF_4302, 0xE155_5C19, 0x0F7B_0488, 0xE848_500E]);
+        assert!(zealots.iter().all(|m| m.guns.is_none()));
     }
 
     /// Each class's select picture: the cut roster's by name where the data keeps one (the names'
@@ -3436,7 +3885,7 @@ mod tests {
     }
 
     /// Every Reloaded squad has a picture: the Kingman Posse the data's group picture, the other
-    /// nine Reloaded's own group pictures of their members' select pictures, each its own name.
+    /// twelve Reloaded's own group pictures of their members' select pictures, each its own name.
     #[test]
     fn every_reloaded_squad_has_a_picture() {
         let pictures: Vec<u32> = RELOADED_SQUADS.iter().map(|s| s.picture()).collect();
@@ -3452,6 +3901,12 @@ mod tests {
         }
         // (the Feral Outcast Pack's: the Outcast Shaman, a Feral Outcast, the Feral Meancast, a Feral Outcast)
         assert_eq!(derived_picture(RELOADED_SQUADS[8].picture()), Some(DerivedPicture::Group([0xEB50_1D6B, 0x0EDC_BC9A, 0x10B1_E538, 0x0EDC_BC9A])));
+        // (the Hunter Lodge's: the Hunter Lord and three Shrike Hounds; the Shrike Assault Team's: two
+        // Shrike Heavies and two Shrike Soldiers; the Seer Zealots': the Seer Priest, the Lesser
+        // Priest, the Seer Follower and the Seer Slave, the last two from their cut select pictures)
+        assert_eq!(derived_picture(RELOADED_SQUADS[10].picture()), Some(DerivedPicture::Group([0x020F_7FFD, 0xE392_72CC, 0xE392_72CC, 0xE392_72CC])));
+        assert_eq!(derived_picture(RELOADED_SQUADS[11].picture()), Some(DerivedPicture::Group([0xF16D_2763, 0xF16D_2763, 0x1CD9_2A67, 0x1CD9_2A67])));
+        assert_eq!(derived_picture(RELOADED_SQUADS[12].picture()), Some(DerivedPicture::Group([0x05FF_4302, 0xE155_5C19, 0x0F7B_0488, 0xE848_500E])));
     }
 
     /// A 128 x 128 select picture of one colour, opaque in the box of columns `x` and picture rows
@@ -3574,5 +4029,25 @@ mod tests {
         let g = guessed_camera(1.645);
         assert!((g.walk[0] - 3.2).abs() < 0.01, "Flint's head gives Flint's boom: {:?}", g.walk);
         assert_eq!((g.dead, g.snipe), ([3.5, 5.0, 0.0], [0.001, 0.0, 0.0]));
+    }
+
+    /// `camera_donor`, the test play.rs `load_camera_donors` loads mp_common's types by (#832), is
+    /// `Game::player_camera`'s: a player type of the same character or the same body gives, and a
+    /// player type of neither, a campaign type of the same body and a deathmatch type whose block
+    /// isn't a player's don't.
+    #[test]
+    fn a_camera_donor_is_a_player_type_of_the_same_character_or_body() {
+        // (the deathmatch Feral Meancast's tuned type: a campaign block, label 41, the ferals' body 50)
+        let meancast = CharacterType { key: 10, archive: CLASS_ARCHIVE.into(), library: "dm".into(), label: 41, motion_set: 50,
+                                       camera: Some(campaign_camera()), ..Default::default() };
+        assert!(camera_donor(&meancast, &player_type(1, 40, 50, camera(3.4, 7.0, 3.5))), "the ferals' body");
+        assert!(camera_donor(&meancast, &player_type(2, 41, 70, CAMERA_COMMON)), "its character");
+        assert!(!camera_donor(&meancast, &player_type(3, 60, 70, CAMERA_COMMON)), "neither");
+        assert!(!camera_donor(&meancast, &player_type(4, 40, 50, campaign_camera())), "not a player's block");
+        let campaign = CharacterType { library: "e06".into(), archive: "e06".into(), ..player_type(5, 40, 50, camera(3.4, 7.0, 3.5)) };
+        assert!(!camera_donor(&meancast, &campaign), "a campaign type");
+        // (an unknown label or body matches nothing)
+        let blank = CharacterType { label: 0, motion_set: 0, ..meancast.clone() };
+        assert!(!camera_donor(&blank, &player_type(6, 0, 0, CAMERA_COMMON)));
     }
 }
