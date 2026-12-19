@@ -1307,8 +1307,8 @@ fn test_fall(p: &mut Player) {
 
 /// The rest of the squad (none in deathmatch): on a level whose spawn-triggers spawn its squad
 /// (`spawns`, #102), the members it has, each at its own spawn as `player_at_start` puts the
-/// leader (the tutorial has Tex alone); otherwise all four, in formation behind the start
-/// character.
+/// leader (the tutorial has Tex alone); otherwise all four, in formation ahead of the start
+/// character (`FORMATION`, turned to the start point's facing).
 fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns) -> Squad {
     if !spawns.0.is_empty() {
         let members = spawns.0.iter().filter(|s| s.slot != start).map(|s| {
@@ -1326,7 +1326,7 @@ fn squad_at_start(start: usize, deathmatch: bool, spawns: &triggers::SquadSpawns
         }).collect();
         return Squad(if deathmatch { vec![] } else { members });
     }
-    // the rest of the squad, in formation behind the start character
+    // the rest of the squad, in formation ahead of the start character (FORMATION)
     let origin = world::arena().and_then(|a| a.starts.get(std::env::var("BF_START").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0) % a.starts.len().max(1)).copied());
     squad_around(start, origin, deathmatch, spawns)
 }

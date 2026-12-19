@@ -188,17 +188,20 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   recipe driven by keys from a start point goes the other way: vehicles.md's "chopper by the new keys"
   (sdm_e10, `BF_START=9`) took W, which walked away from fv_chopper_2 after the change, and takes S
   now, boarding at 1.93 s as before (its `BF_CAMERA_YAW=-2.48` never applied: `player_at_start` gives
-  a start point's player the point's facing over it, so it is dropped). The squad's start turns with
-  the point too (`squad_around` stands it ahead of the leader, at half `FORMATION`'s spacing): on
-  sdm_e10 with `BF_START=10` the three now start on the leader's other side from the hummer, which
-  the hummer recipes put by "the squad's start beside the hummer's tail" (vehicles.md's, squad/heal.md's
-  "In a hummer's seat", squad/squad-command-menu.md's). They still board with the player (within
-  12 m), from farther and into other seats: with the hummer at (20.2, -23) (`BF_TEST_VEHICLE_ENTER=1.5`)
-  8.2 to 10.6 m from the hull, Brutus in front, Flint back left and Hawk back right, where main
-  0417746c's stood 0.4 to 1.6 m off, Hawk in front, Brutus and Flint behind; with the hummer by E's
-  placing 5.1 to 7.6 m (main's 0.4 to 0.5), two of the three swapped. That recipe's own events are
-  main's (aboard at 1.33 and 8.40, out at 5.13 and 10.13); the recipes that record a mate's seat, its
-  distance or the squad standing by the hummer record main's layout.
+  a start point's player the point's facing over it, so it is dropped). A run on an sdm map with
+  `BF_TEST_GOTO`, which sets the player's own place and facing, differs from an older baseline too:
+  `squad_at_start` still forms the squad round the turned start point, which shows only in the radar's
+  squad blips (sdm_e34 `BF_TEST_GOTO=0,0,0,-20`: 45 of 45 frames, #852's review). The squad's start
+  turns with the point too (`squad_around` stands it ahead of the leader, at half `FORMATION`'s
+  spacing): on sdm_e10 with `BF_START=10` the three now start on the leader's other side from the
+  hummer, which the hummer recipes put by "the squad's start beside the hummer's tail" (vehicles.md's,
+  squad/heal.md's "In a hummer's seat", squad/squad-command-menu.md's). They still board with the
+  player (within 12 m), from farther and into other seats: with the hummer at (20.2, -23)
+  (`BF_TEST_VEHICLE_ENTER=1.5`) 8.2 to 10.6 m from the hull, Brutus in front, Flint back left and Hawk
+  back right, where main 0417746c's stood 0.4 to 1.6 m off, Hawk in front, Brutus and Flint behind;
+  with the hummer by E's placing 5.1 to 7.6 m (main's 0.4 to 0.5), two of the three swapped. That
+  recipe's own events are main's (aboard at 1.33 and 8.40, out at 5.13 and 10.13); the recipes that
+  record a mate's seat, its distance or the squad standing by the hummer record main's layout.
 * **What still differs, and why.** *Entity ids*: bevy frees a screenshot's entity when the GPU's
   read-back of it arrives, which takes a varying time, and hands the id out again, so the ids of
   everything made after the first captured frame vary (with one screenshot, `BF_CAPTURE_EVERY=1000`,

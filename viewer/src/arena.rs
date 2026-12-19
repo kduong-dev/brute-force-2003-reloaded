@@ -171,7 +171,8 @@ pub struct Arena {
     tris: Vec<Tri>,
     /// the level's start points (position, facing yaw): a character placed on one faces down its
     /// `<ORIENTATION>`'s -z, the frame's third column negated, as the place call turns it
-    /// (FUN_001159c0: its look point 100 m along minus char+0x5e8 / +0x5f4 / +0x600; the cover
+    /// (FUN_001159c0: its look point 100 m along minus char+0x5c4 / +0x5d0 / +0x5dc, read at
+    /// 0x115a15, 0x115a07 and 0x1159f9; the decompiler's +0x5e8 / +0x5f4 / +0x600 are off; the cover
     /// points' facing and the spawn-triggers' are the same, bf/level.rs `CoverPoint::facing`,
     /// play_triggers.rs `yaw_of`). Before #852's test round this took +z, so every character
     /// started on a start point turned half round. todo/dm-bots' takes show the -z yaw's views:

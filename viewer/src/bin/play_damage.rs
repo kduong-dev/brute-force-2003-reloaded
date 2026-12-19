@@ -232,10 +232,10 @@ pub fn set_slots(on: bool) {
 /// already made with that key, which with the bit set answers none at once, so it makes a new one
 /// for every slot (FUN_0005d220) on the slot's side, which 0x89170 writes to the squad's +0xc. Two
 /// players of one colour are of one side (`same_side`: they let each other be), but not of one
-/// squad: a stray hit between them takes no FRIENDLY share. (Read in the disassembly; #852's test
-/// round read the hits between todo/dm-bots D5's two Blue players at about 0.94 of the full, which
-/// fits it and not the 0.7.) Everywhere else Reloaded's sides stand for its squads (#73's rule): the
-/// same team.
+/// squad: a stray hit between them takes no FRIENDLY share. (Read in the disassembly, and resting on
+/// it: todo/dm-bots D5 can't tell, its P2 made Blue by a memory edit after the slots were made, so
+/// the two were of separate squads under either reading.) Everywhere else Reloaded's sides stand for
+/// its squads (#73's rule): the same team.
 pub fn same_squad(a: Who, a_team: u8, b: Who, b_team: u8) -> bool {
     one_squad(a, a_team, b, b_team, SLOTS.load(std::sync::atomic::Ordering::Relaxed))
 }

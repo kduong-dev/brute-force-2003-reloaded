@@ -702,10 +702,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       player's is its slot + 7, 0x89142), which with the bit set answers none, so every slot gets a
       new squad (FUN_0005d220). Two players of one colour are of one side, not of one squad: a
       stray hit of one on the other takes the whole roll, and only a player's own blast takes the
-      squad's share (`damage::same_squad`, FUN_0004b9c0). Read in the code; #852's test round read
-      D5's hits between two Blue players at about 0.94 of the full, not 0.7. (#852's first build
-      gave each colour one squad, as 0x8ccd0 would without the bit; its review found the call at
-      0x890aa, which a search for the bit's `or` had missed.)
+      squad's share (`damage::same_squad`, FUN_0004b9c0). Read in the code, and resting on it:
+      todo/dm-bots D5 can't tell, its P2 made Blue by a memory edit after the slots were made, so
+      the two were of separate squads under either reading. (#852's first build gave each colour one
+      squad, as 0x8ccd0 would without the bit; its review found the call at 0x890aa, which a search
+      for the bit's `or` had missed.)
     * **The player** is slot 0, on its join page's team (`Rules::color`, `BF_TEAM`; Blue where bots
       are asked for and nothing names a team, the join page's first), its character the join page's.
     * **Bot k** is slot k (the game's slot k + 1), one character of the join page's Select
@@ -716,8 +717,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       guns, loaded from its base's archive as when the player picks it. `BF_BOTS`'s, else **drawn at
       random from all 34** (`pick_bots`; the product owner's decisions of 2026-12-19, Reloaded's own
       default until the bot page, #809): never the player's character, nor one `BF_BOTS` names, nor
-      one drawn already. No padlock (#740) keeps a bot from a character, the game's or Reloaded's
-      (the product owner's call until #848's canisters). On No Allegiance unless `BF_BOTS` names a
+      one drawn already. The draw ignores #740's character locks: a bot may play a character
+      Select Character shows the player under a padlock, the game's or Reloaded's (the product
+      owner's decision on #852, until #848's canisters). On No Allegiance unless `BF_BOTS` names a
       team. 1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), set to fight as the test
       map's NPCs do (the campaign brain is #854). A character not in the list, or whose type didn't
       load with a model, is left out with a line (`bots: bot <k>: ...`).
@@ -2069,7 +2071,7 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@
 # a deathmatch on mp1 with bots (#785): SCORE LIMIT 5, BOTS at its default (since #852 mp1's
 # three; one squad of four before); four kills credited, the player put beside start_point12, where
 # bot 1 starts (the test seed's Feral Shaman), firing at the nearest hostile: `match over: 5 kills in
-# 5.5 s (the score limit)`, back on SELECT MISSION (BF_BOTS_START=4, since #852: bot k on the map's
+# 6.1 s (the score limit)`, back on SELECT MISSION (BF_BOTS_START=4, since #852: bot k on the map's
 # point 3 + k in list order, bot 1 on start_point12; BF_BOTS_START=1 before, the squad's fourth there;
 # without it the bots start on their slots' points, start_point1-3, none in his sight)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_BOTS_START=4 \
@@ -2088,16 +2090,18 @@ BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRA
 # place draws seven with the test seed
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine;militia;gunthar ghent;mctavish" BF_GOAL_WATCH=1 \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# their teams (#852; the seven named as above): bots 4 and 7, the Confed Marine and McTavish, who
-# fight each other on No Allegiance from 0.53 s, both Blue (neither takes the other: bot 7 fights No
-# Allegiance's bot 6), then Blue and Red (they fight again); the player 5 m in front of bot 1, Flint,
-# he on Red and it on No Allegiance (it takes him at once; with `flint:red` first in BF_BOTS, bot 1
-# on Red, it doesn't; with BF_TEAM=none it does)
+# their teams (#852; the seven named as above, the watch every 0.5 s): bots 4 and 7, the Confed
+# Marine and McTavish. On No Allegiance (the recipe above with BF_GOAL_WATCH=0.5) the Confed Marine
+# takes McTavish from 0.53 s, and McTavish takes bot 6, Gunthar Ghent; both Blue, the Confed Marine
+# takes no one (McTavish still takes Gunthar Ghent); Blue and Red, it takes McTavish again. Then the
+# player 5 m in front of bot 1, Flint, he on Red and it on No Allegiance: it takes him at once and
+# hits him from 2.73 s, and the same with BF_TEAM=none; with `flint:red` first in BF_BOTS, bot 1 on
+# Red, it takes no one
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine:blue;militia;gunthar ghent;mctavish:blue" BF_TEAM=red \
   BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine:blue;militia;gunthar ghent;mctavish:red" BF_TEAM=green \
   BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine;militia;gunthar ghent;mctavish" BF_TEAM=red BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25 \
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine;militia;gunthar ghent;mctavish" BF_TEAM=red BF_TEST_GOTO=9.8,24.5,9.8,24.5,21 \
   BF_TEST_HEALTH=5000 BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # everyone on one team (#852): `bots: refused: "All players may not be on the same team!" (...)`, no bot
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -2840,13 +2844,16 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   brightened): on mp1 every bot stands on its point, start_point0 the player's own view down the
   corridor; on mp4 all but start_point6's Gunthar Ghent, under the leaves (a view from the side
   shows him by the log); on mp8 all seven, start_point4, 5 and 7 from closer or from the side.
-* **The teams** (mp1, seven bots, the watch every 0.5 s): all on No Allegiance, McTavish (bot 7)
-  takes the Confed Marine (bot 4) 23.9 m off from 0.53 s; both Blue (the player Red) neither takes
-  the other, and McTavish takes No Allegiance's Gunthar Ghent (bot 6) 41.2 m off; Blue and Red (the
-  player Green) McTavish takes the Confed Marine again. The player 5 m from bot 1
-  (`BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25`), he on Red and it on No Allegiance: Flint takes him
-  (`Squad(3)`) from the first frame; with bot 1 on Red it doesn't; with the player on No Allegiance
-  it does.
+* **The teams** (mp1, seven bots, the watch every 0.5 s; measured again on the review round's
+  build, below, merged with main bd43efb9): all on No Allegiance, the Confed Marine (bot 4) takes
+  McTavish (bot 7) 23.9 m off from 0.53 s, and McTavish takes Gunthar Ghent (bot 6) 40.9 m off;
+  both Blue (the player Red) the Confed Marine takes no one, and McTavish still takes No
+  Allegiance's Gunthar Ghent; Blue and Red (the player Green) the Confed Marine takes McTavish
+  again. The player 5.1 m in front of bot 1 (`BF_TEST_GOTO=9.8,24.5,9.8,24.5,21`), he on Red and it
+  on No Allegiance: Flint takes him (`Squad(3)`) from the first frame and hits him from 2.73 s (14
+  hits in 4 s, `BF_COMBAT_LOG=1`); with the player on No Allegiance the same; with bot 1 on Red it
+  takes no one and no hit comes. The first build, its starts facing half round, had McTavish take
+  the Confed Marine from 0.53 s, and the player in front of bot 1 at (-0.2, 24.4).
 * **One team refused**: `BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue` logs `bots: refused: "All
   players may not be on the same team!" (...)` and starts no bot; Blue and Red start two, and
   `flint:none` with the player on none one (No Allegiance is never one team). `BF_MATCH=0.5,-,2,1,2`
@@ -2878,12 +2885,16 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   Red Hand) and its own guns (Kman Auto x2, Psionic Blast, Psionic Blast, MNR-7 Bio, L-Shot-75,
   Confed LZR-50, Saryl-45), and starts each on its slot's point at the heights of the game's seven
   (the same `starts:` lines but the names). A view over each point (`BF_VIEW_AT`, frame 3) shows
-  all seven standing there. With the player on Red 5 m from bot 1 (`BF_TEAM=red
-  BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25`), Edward Kingman takes him from the first frame and hits him
-  from 2.6 s. In 5 s the seven take no one among themselves, where the game's seven on the same
-  points had McTavish on the Confed Marine from 0.53 s: their sight is their types' (#854's to
-  look at). Seven bots in turn then still took seven of the game's twenty: that build's 7-bot mp1
-  run's log was the one before, line for line but a hash map's print order (the draw below has
+  all seven standing there. With the player on Red 5 m in front of bot 1 (`BF_TEAM=red
+  BF_TEST_GOTO=9.8,24.5,9.8,24.5,21` since the review round's start facing, -0.2,24.4,-0.2,24.4,25
+  before), Edward Kingman takes him from the first frame and hits him from 2.6 s. That build found
+  the seven take no one among themselves in 5 s, where the game's seven on the same points had
+  McTavish on the Confed Marine from 0.53 s, and put it down to their types' sight (#854's). On the
+  turned starts (the review round's build merged with main bd43efb9, 60 frames) they take the pairs
+  the game's seven take: the Lesser Priest and the Feral Meancast each other from 0.00 s, and from
+  0.53 s the Lesser Priest, the Supermutant and the Feral Meancast take Red Hand, and Red Hand the
+  Feral Meancast. Seven bots in turn then still took seven of the game's twenty: that build's 7-bot
+  mp1 run's log was the one before, line for line but a hash map's print order (the draw below has
   replaced the turn).
 * **The draw** (the product owner's decision of 2026-12-19, all 34 at random; mp1, `BF_DEATHMATCH=1
   BF_MATCH=0.5,-,7`, 45 frames): two runs log `bots: the draw's seed 852 (a test run's (BF_CAPTURE),
@@ -2896,7 +2907,8 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   `BF_BOTS_SEED=6007397535785113584` drew the first one's seven again; none of the five logs leaves
   a bot out or warns. Through the front end the DM walk now starts the Feral Shaman, Brutus and the
   Seer Slave on start_point1-3 (the Seer Slave with its Psionic Blast), and #785's score-limit recipe
-  ends `match over: 5 kills in 5.5 s`, the player firing at the Feral Shaman beside start_point12.
+  ends `match over: 5 kills in 5.5 s`, the player firing at the Feral Shaman beside start_point12
+  (6.1 s on the review round's build below, back on SELECT MISSION all the same).
   sdm_e34's squad deathmatch (`BF_MATCH=0.5,-,0,1,2`) and e01, 45 frames each, against main
   0417746c: 0 differ. No run without a test marker was made (its window would open on the screen
   with the focus): that a real match draws with a fresh seed rests on `seed_of`'s and
@@ -2913,8 +2925,7 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
     from 1.27 s, each `roll ... x damage-multiplier 1.00 x Bip01 Spine2 1 x none (n 0) squad 1.00
     x type 8 1.00 =` its roll (4.94, 7.28, 5.54 ...), no `x own side` among them, and no shot of
     Flint's at the player; with Flint on Red the same rolls land without a share too (he dodges,
-    so other parts are struck). #852's test round read D5's hits between two Blue players at about
-    0.94 of the full, which fits.
+    so other parts are struck).
   * **The start facing.** A character placed on a start point faces down the point's -z
     (FUN_001159c0's look point: 100 m along minus the orientation's third column), not +z as
     before, so every start had turned half round. Checked at frame 20 against three takes' starts:
@@ -2945,12 +2956,15 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   * **Against main** (0417746c, `capture_diff.py frames`, 45 frames each): e01 0 differ; sdm_e34's
     squad deathmatch (`BF_MATCH=0.5,-,0,1,2`) and mp1's deathmatch (`BF_DEATHMATCH=1`) differ in
     every frame, their start views turned; mp1 with `BF_TEST_GOTO=-6.3,-27.69,0,-27.69,21`, which
-    sets its own facing, 0 differ. So every capture that starts on an mp or sdm map's start point
-    differs from main's (the view, and what the characters do from it), and a deathmatch's drawn
-    bots (the draw, above). A recipe driven by keys from a start point goes the other way:
-    vehicles.md's "chopper by the new keys" took W and takes S now, boarding at 1.93 s as before; the
-    hummer recipes on sdm_e10 that put the hummer by the squad's start find the squad on the
-    leader's other side ([captures.md](testtools/captures.md)).
+    sets its own facing, 0 differ (a deathmatch has no squad: on an sdm map a run with
+    `BF_TEST_GOTO` differs too, as `squad_at_start` forms the squad round the turned start point,
+    only in the radar's squad blips, sdm_e34 `BF_TEST_GOTO=0,0,0,-20` in 45 of 45 frames by #852's
+    review). So every capture that starts on an mp or sdm map's start point differs from main's (the
+    view, and what the characters do from it), and a deathmatch's drawn bots (the draw, above). A
+    recipe driven by keys from a start point goes the other way: vehicles.md's "chopper by the new
+    keys" took W and takes S now, boarding at 1.93 s as before; the hummer recipes on sdm_e10 that
+    put the hummer by the squad's start find the squad on the leader's other side
+    ([captures.md](testtools/captures.md)).
 * **Unit tests** (`cargo test --bin bf_play`: 1668 passed, 1 ignored; `cargo test --lib`: 277
   passed, 2 ignored): `play_damage`'s `a_deathmatchs_sides_follow_the_team_table` and
   `a_deathmatchs_players_are_each_a_squad` (the review round's: it was
@@ -2961,7 +2975,8 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   and `each_slot_starts_on_its_own_point` (with the review round's player 2.18 m under his
   point); `play_missile`'s `a_mirv_child_takes_no_allegiance_players_for_hostile`; `play_match`'s
   `a_no_allegiance_players_death_is_a_kill` and `bf_bots_lists_each_bots_character_and_team`.
-  `cargo build --bins` (`CARGO_INCREMENTAL=0`): 0 warnings.
+  `cargo build --bins` (`CARGO_INCREMENTAL=0`): 0 warnings. With main bd43efb9 merged in, the same
+  but 1683 passed in `bf_play` (#740's and #745's tests with them).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
