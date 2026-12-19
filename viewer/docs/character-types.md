@@ -975,6 +975,12 @@ the terrorists alone, some archives' or none.
   * `cargo build --bins` with no warnings; `cargo test --lib` 277 passed (2 ignored), `cargo test --bin
     bf_play` 1645 passed (1 ignored), among them `every_squad_character_has_a_deathmatch_type`,
     `the_v_squads_confed_marine_is_the_games_dm_confed_marine` and the spinner's.
+  * **The review round** (after merging main f20db2b0): `cargo test --bin bf_play` 1655 passed (1
+    ignored), with `the_npc_list_leaves_out_an_old_keys_copy`. On the test map,
+    `BF_TEST_SQUAD_SLOT="1.0,1,mp_vsquad_marine" BF_TEST_SQUAD_PICK="2.0,mp_vsquad_marine,1"` logs
+    "squad slot 2 (Flint's place): Confed Marine (reloaded/v_squad, top, 80 hp) [Saryl-45] (h_186ff89d)",
+    and the squad menu picks that row. `BF_DUMP_TYPES=all` marks the copy "(old key mp_vsquad_marine: a
+    copy of mp_vsquad_marine@v_squad, unlisted)", with no reloaded/dm Confed Marine.
 
 * **#832** (Reloaded's own types: reloaded/dm and reloaded/<squad>; `BF_MUTE=1 BF_BACKGROUND=1`, the
   branch's builds of 2026-12-19, the last after the merge with main af5e5bea):

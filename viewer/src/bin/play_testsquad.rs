@@ -836,9 +836,9 @@ fn label(kind: u32, types: &[(String, u32)], game: &Game) -> String {
 
 /// A type's name for a squad slot's label where the NPC menu's list hasn't it, and for the squad
 /// menu's log: `kind_name`. (Before #832 Reloaded's tuned member types were left out of the list and
-/// took their place and HP here; now every type of Reloaded's own is in it, `npc_list`, but an old
-/// key's copy of a member type, own_types.rs `OLD_KEYS`, #843: a slot holding `mp_vsquad_marine` is
-/// named here.)
+/// took their place and HP here; now every type of Reloaded's own is in it, `npc_list`. An old key's
+/// copy of a member type, own_types.rs `OLD_KEYS`, #843, isn't, but `label` names it by the member
+/// type it copies, `listed_key`, so it doesn't reach here either.)
 fn type_desc(kind: u32, game: &Game) -> String {
     kind_name(kind, game)
 }
