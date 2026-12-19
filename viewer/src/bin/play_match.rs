@@ -111,15 +111,17 @@ pub const TEAM_COLORS: [&str; 5] = ["Blue", "Red", "Green", "Yellow", "No Allegi
 pub const NO_ALLEGIANCE: usize = 4;
 
 /// The character a deathmatch bot plays (`Bot::pick`, #852), as play_bots.rs `slot_bots` finds it
-/// in game-options' `<character>` list (`Game::option_characters`, the join page's Select
-/// Character: the twenty dm characters, Tex first).
+/// among those a bot may play (`bot_characters`, the join page's Select Character: game-options'
+/// twenty dm characters, Tex first, then Reloaded's own fourteen, the product owner's decision of
+/// 2026-12-19).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pick {
     /// the next of the list's characters in turn, the player's own passed over (Reloaded's own
     /// default: a guess until the bot page, #809)
     #[default]
     Turn,
-    /// the list's character at this place (0 Tex .. 19 Hunter Lord)
+    /// the list's character at this place (0 Tex .. 19 Hunter Lord in game-options' order, then
+    /// Reloaded's own at Select Character's values, 20 Edward Kingman .. 33 Seer Slave)
     Place(usize),
     /// by a word: `name` is the hash of the word lowercased with its letters and digits alone
     /// ("shrikeheavy" for "Shrike Heavy"), matched against the characters' names; `key` the hash of
@@ -164,11 +166,12 @@ pub fn parse_color(word: &str) -> Option<usize> {
 
 /// `BF_BOTS="<character>:<team>;..."`, the test hook (#852): a deathmatch's bots, one entry each in
 /// slot order, at most `play_bots::BOTS_MOST` (those past it are left out, with a line). The
-/// character is a place in game-options' list (0 Tex .. 19 Hunter Lord), a name ("Shrike Heavy",
-/// "shrike_heavy"), a type key ("mp_tex"), or empty or `-` for the next in turn; the team is a
-/// place in `TEAM_COLORS` or its name (`parse_color`), No Allegiance where it is left out or can't
-/// be read. `"tex:blue;flint:blue;-:none"` is Tex and Flint on Blue and the next character in turn
-/// on No Allegiance.
+/// character is a place in the list a bot plays from (play_bots.rs `bot_characters`: 0 Tex .. 19
+/// Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer Slave), a name ("Shrike Heavy",
+/// "shrike_heavy", "Edward Kingman"), a type key ("mp_tex", "mp_lesser_priest"), or empty or `-`
+/// for the next in turn; the team is a place in `TEAM_COLORS` or its name (`parse_color`), No
+/// Allegiance where it is left out or can't be read. `"tex:blue;flint:blue;-:none"` is Tex and
+/// Flint on Blue and the next character in turn on No Allegiance.
 pub fn parse_bots(spec: &str) -> Vec<Bot> {
     let mut list = vec![];
     for entry in spec.split(';').map(str::trim).filter(|e| !e.is_empty()) {

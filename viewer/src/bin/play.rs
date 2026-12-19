@@ -372,9 +372,12 @@ fn load_camera_donors(game: &mut Game, kind: u32) -> Vec<u32> {
 /// loadout. The classes' own guns are loaded as before #832, when a class's base archive comes with
 /// the match or a class is picked: those of every class made then, the match's or not
 /// (play_missile.rs readies the effects of every gun that flies, so the guns loaded stay the ones
-/// the match loaded before). A deathmatch's bots (#852, `bots`: their types, game-options
-/// characters' `mp_*` archetypes, play_bots.rs `slot_bots`) load as the picked character's
-/// game-options type does, with their types' own guns where the map lacks one.
+/// the match loaded before). A deathmatch's bots (#852, `bots`: their types, play_bots.rs
+/// `slot_bots`) load as a picked character does: a game-options character's `mp_*` archetype as
+/// that type of `dm`, one of Reloaded's own (own_types.rs `DEATHMATCH`, the product owner's
+/// decision of 2026-12-19) by its base's archive and `Game::add_classes`; each with its type's own
+/// guns where the map lacks one, and listed under BF_COMBAT_LOG as `bot type h_<key>: <label>
+/// (model)` for one of Reloaded's own.
 pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules, bots: &[u32]) {
     use bf_viewer::bf::{character_class::{MemberKind, RELOADED_SQUADS}, own_types::own_type};
     let mut archives: Vec<&str> = vec![];
@@ -417,10 +420,16 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules, bots: &[u3
             None => types.push(kind),
         }
     }
-    // (the deathmatch's bots, each a game-options character's dm type: #852)
+    // (the deathmatch's bots, #852: a game-options character's dm type, or one of Reloaded's own
+    // deathmatch characters, whose base comes as a picked one's does)
     for &kind in bots {
-        if !types.contains(&kind) {
-            types.push(kind);
+        match own_type(kind) {
+            Some(own) => {
+                own_wanted = true;
+                add_source(game, own.base(), &mut archives, &mut libraries, &mut types);
+            }
+            None if !types.contains(&kind) => types.push(kind),
+            None => {}
         }
     }
     if archives.is_empty() && libraries.is_empty() && types.is_empty() && !own_wanted {
@@ -493,6 +502,17 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules, bots: &[u3
         if let Some(kind) = own_character {
             let t = game.character_type(kind);
             println!("character type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
+                     if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
+        }
+        let mut own_bots: Vec<u32> = vec![];
+        for &kind in bots.iter().filter(|&&k| own_type(k).is_some()) {
+            if !own_bots.contains(&kind) {
+                own_bots.push(kind);
+            }
+        }
+        for &kind in &own_bots {
+            let t = game.character_type(kind);
+            println!("bot type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
                      if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
         }
         for &k in &donors {

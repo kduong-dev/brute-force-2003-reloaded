@@ -570,14 +570,20 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       live; the flag that would give each slot a squad of its own (+0x44 bit 1) is never set.
     * **The player** is slot 0, on its join page's team (`Rules::color`, `BF_TEAM`; Blue where bots
       are asked for and nothing names a team, the join page's first), its character the join page's.
-    * **Bot k** is slot k (the game's slot k + 1), one character of game-options' twenty dm
-      characters (`Game::option_characters`, the join page's Select Character), with its type's guns:
-      `BF_BOTS`'s, else the next in the list's order that isn't the player's (Tex first; Reloaded's
-      own default, a guess until the bot page, #809), on No Allegiance unless `BF_BOTS` names a team.
-      1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), set to fight as the test map's
-      NPCs do (the campaign brain is #854). A character not in the list, or whose type didn't load
-      with a model, is left out with a line (`bots: bot <k>: ...`). Reloaded's own 14 dm characters
-      aren't offered to the bots.
+    * **Bot k** is slot k (the game's slot k + 1), one character of the join page's Select
+      Character (`play_bots.rs` `bot_characters`): game-options' twenty dm characters
+      (`Game::option_characters`, Tex first), each its `mp_*` type of `dm` with that type's guns, then
+      Reloaded's own fourteen (own_types.rs `DEATHMATCH`, Select Character's 20 - 33: the classes, the
+      Feral Meancast, the Lesser Priest and the Seer Slave), each its type in reloaded/dm with its own
+      guns, loaded from its base's archive as when the player picks it (the product owner's decision
+      of 2026-12-19). `BF_BOTS`'s, else the next in the list's order that isn't the player's or
+      another bot's by name (Tex first; Reloaded's own default, a guess until the bot page, #809):
+      seven bots in turn take seven of the game's twenty, so Reloaded's come by name or place. No
+      padlock (#740) keeps a bot from a character, the game's or Reloaded's (the product owner's call
+      until #848's canisters). On No Allegiance unless `BF_BOTS` names a team. 1 to 7 of them
+      (`BOTS_MOST`: the eight slots less the player's), set to fight as the test map's NPCs do (the
+      campaign brain is #854). A character not in the list, or whose type didn't load with a model,
+      is left out with a line (`bots: bot <k>: ...`).
     * **Where they start.** The player on start_point0 and bot k on start_point<k>, the table at
       0x3f7ef0 that the set-up 0x89230 walks beside the slots, each found by its name and stood on
       the floor under it (`put`): no formation places, as the game never stands a deathmatch
@@ -671,10 +677,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     and squads, `-` for none, so a match can be run without the front end (in a deathmatch on an
     arena, `BF_DEATHMATCH=1`, the third value is that many bots, one character each: [the
     deathmatch's characters](#dm-slots), #852); `BF_BOTS="<character>:<team>;..."` (#852) lists a
-    deathmatch's bots instead, slot by slot, at most seven: the character a place in game-options'
-    list (0 Tex .. 19 Hunter Lord), a name (`Shrike Heavy`, `shrike_heavy`), a type key (`mp_tex`) or
-    `-` for the next in turn, the team `blue`, `red`, `green`, `yellow`, `none` (No Allegiance) or 0
-    to 4, No Allegiance where it is left out (`"tex:blue;flint:blue;-:none"`); `BF_TEAM=<team>` is
+    deathmatch's bots instead, slot by slot, at most seven: the character a place in the list a bot
+    plays from (0 Tex .. 19 Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer Slave), a
+    name (`Shrike Heavy`, `shrike_heavy`, `Edward Kingman`), a type key (`mp_tex`, `mp_lesser_priest`)
+    or `-` for the next in turn, the team `blue`, `red`, `green`, `yellow`, `none` (No Allegiance) or
+    0 to 4, No Allegiance where it is left out (`"tex:blue;flint:blue;-:none"`); `BF_TEAM=<team>` is
     the player's team in such a match (Blue where there are bots and it isn't set);
     `BF_MATCH_KILLS=<kills>`
     credits the match that many at its start; `BF_BOTS_START=<n>` (#792) starts the bot squads and
@@ -1898,6 +1905,11 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_TEAM=red BF_TEST_GOTO=-0.2,24.4,-
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # everyone on one team (#852): `bots: refused: "All players may not be on the same team!" (...)`, no bot
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# Reloaded's own characters as bots (#852, the product owner's decision of 2026-12-19): seven, by name,
+# by type key and by place, each its type of reloaded/dm (`bot type h_<key>: ... (model)` under
+# BF_COMBAT_LOG) on its slot's point
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="edward kingman;mp_lesser_priest;33;supermutant;sgt. gonzales;feral meancast;red hand" \
+  BF_COMBAT_LOG=1 BF_GOAL_WATCH=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a squad deathmatch's rounds (#792; since #800 a round's end has its banner's 4 s before the next
 # round, so rounds 1 and 2 end at 1 s and 6 s, frames 14 and 90, and rounds 2 and 3 start at 5 s and
 # 10 s, frames 74 and 150; #792's record below has 1,2 and 45 frames): the log's `starts: round <n>:
@@ -2622,7 +2634,7 @@ frames at 15 fps, the recipes above; the footage is todo/dm-bots' takes D1 and F
 * **The footage's starts**: on mp1 the player's feet are at y 19.88 on start_point0 (-6.30,
   -27.69) and bot 1's at 19.88 on start_point1 (4.79, 24.46), D1's P1 and P2; on mp4 at 13.82 on
   (-45.98, -56.30) and 14.05 on (55.66, 44.68), F1b's. Bot 1 on mp1 faces 89°, D1's P2 1.55 rad.
-* **The frames over each point** (`BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27` and closer views, frame 19,
+* **The frames over each point** (`BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27` and closer views, frame 3,
   brightened): on mp1 every bot stands on its point, start_point0 the player's own view down the
   corridor; on mp4 all but start_point6's Gunthar Ghent, under the leaves (a view from the side
   shows him by the log); on mp8 all seven, start_point4, 5 and 7 from closer or from the side.
@@ -2653,10 +2665,26 @@ frames at 15 fps, the recipes above; the footage is todo/dm-bots' takes D1 and F
   line for line (`capture_diff.py state`), and main's exe against itself and this build against
   itself give 0; the cause isn't found (the two builds' settings differ: main's isn't
   incremental).
-* **Unit tests** (`cargo test --bin bf_play`: 1665 passed): `play_damage`'s
+* **Reloaded's own characters as bots** (the product owner's decision of 2026-12-19; the recipe
+  above, 60 frames, `BF_COMBAT_LOG=1 BF_GOAL_WATCH=1`): `BF_BOTS="edward kingman;mp_lesser_priest;33;
+  supermutant;sgt. gonzales;feral meancast;red hand"` loads six archives and makes Reloaded's types
+  (`squads: 0 libraries (), 0 types, 6 archives (42 of Reloaded's own types made)`), each bot's
+  `bot type h_<key>: <name> (model)` (h_1b39dea1 Edward Kingman, h_f32ff55a Lesser Priest, h_e1248570
+  Seer Slave, h_16122b66 Supermutant, h_184cf5ca Sgt. Gonzales, h_117c2935 Feral Meancast, h_ebefd26c
+  Red Hand) and its own guns (Kman Auto x2, Psionic Blast, Psionic Blast, MNR-7 Bio, L-Shot-75,
+  Confed LZR-50, Saryl-45), and starts each on its slot's point at the heights of the game's seven
+  (the same `starts:` lines but the names). A view over each point (`BF_VIEW_AT`, frame 3) shows
+  all seven standing there. With the player on Red 5 m from bot 1 (`BF_TEAM=red
+  BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25`), Edward Kingman takes him from the first frame and hits him
+  from 2.6 s. In 5 s the seven take no one among themselves, where the game's seven on the same
+  points had McTavish on the Confed Marine from 0.53 s: their sight is their types' (#854's to
+  look at). Seven bots in turn still take seven of the game's twenty: the 7-bot mp1 run's log is
+  the one before, line for line but a hash map's print order.
+* **Unit tests** (`cargo test --bin bf_play`: 1666 passed): `play_damage`'s
   `a_deathmatchs_sides_follow_the_team_table` and `a_deathmatchs_squads_are_its_colours`;
   `play_bots`'s `the_slots_points_are_the_games_table`, `a_maps_bots_are_its_recommended_most_less_one`,
   `a_match_all_on_one_team_is_refused`, `the_bots_take_the_characters_in_turn`,
+  `the_bots_play_reloadeds_own_characters_too`,
   `a_deathmatch_bot_is_one_character_of_its_type` and `each_slot_starts_on_its_own_point`;
   `play_match`'s `a_no_allegiance_players_death_is_a_kill` and
   `bf_bots_lists_each_bots_character_and_team`. `cargo build --bins`: 0 warnings.
