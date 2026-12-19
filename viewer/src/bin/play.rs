@@ -1532,6 +1532,9 @@ fn main() {
     bf_viewer::level_scene::plugin(&mut app);
     // the front end; its pictures and sounds come from the game data
     menu::plugin(&mut app);
+    // (the check for a newer release, #770: GitHub asked once a run on a thread, once the boot has read the
+    // game's files and no first-run setup is up, never in a test run; the title names a newer one)
+    update::plugin(&mut app);
     briefing::plugin(&mut app);
     // the font records and the mission flow (#226: the status line shows in every state)
     fonts::plugin(&mut app);
@@ -1868,6 +1871,9 @@ mod icon;
 /// What a release build adds (#765): the version's words, and the log file in the console's place.
 #[path = "play_release.rs"]
 mod release;
+/// The check for a newer release (#770): GitHub asked once a run, the title's line when one is out.
+#[path = "play_update.rs"]
+mod update;
 #[path = "play_video.rs"]
 mod video;
 #[path = "play_brightness.rs"]

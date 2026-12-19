@@ -1145,10 +1145,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
       LANGUAGE, and Reloaded's GAME FILES (#801). A tab without rows isn't shown, nor the strip with fewer
       than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510) and GAME FILES
-      (one row, Game Folder: the folder the game's files are read from, and A to copy them from the disc
-      into another through the first-run setup's pages, over the menu; [setup.md](setup.md) "OPTIONS' Game
-      Folder"). The strip has room for five tabs' words, so Game Folder moves before CONTROLS and LANGUAGE
-      get rows. Q / E (the pad's LB / RB) open the tab before or after,
+      (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the disc
+      into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS' Game
+      Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The strip has room for five
+      tabs' words, so GAME FILES' two rows move to another tab (or the words shrink) before CONTROLS and
+      LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -1362,6 +1363,7 @@ stepping its own value by one (the map carousel scrolling), sends `h_ebf26601` (
 | Body font | atlas h_e4e4d2f4 (glyphs from `!` on in reading order, two sizes; the first is used): `!` to `~`, boxes for the codes without a glyph, then Latin-1's `¡` to `ÿ` (counted back from the last) |
 | Copyright | the title's static text `h_e3603ae4` at (50, 418), 542 × 20, centred, style h_e76e1577: 153 209 251 at alpha 200, black outline, body font 12 pt |
 | Version | Reloaded's own, not the game's (#765, [release.md](release.md)): "v0.1.0 (alpha)" (`play_release.rs` `VERSION`, from the crate's version) on the title alone, its line right-aligned at 600 with its top at 444, under the copyright line's box (`VERSION_CORNER`), drawn as the copyright line is (the body font at its cap, 153 209 251 at alpha 200, outlined); the first-run setup's pages have it in the same corner, in their own font (play_setup_look.rs `draw`, [setup.md](setup.md) "The look") |
+| A newer release | Reloaded's own (#770, below): "v0.2.0 (alpha) is out: github.com/kduong-dev/brute-force-2003-reloaded/releases" on the title alone, the line under the version's, right-aligned at 600, drawn as it is (`play_menu.rs` `update_notice`), when GitHub lists a newer release and Check for Updates is on |
 | Button icons | atlas h_0b630034 (A, B, X, Y, L, R row) |
 | Colours | game-options' menu-style: words normal 30 110 150, selected 215 236 251; descriptions 153 209 251; every style's outline (`h_ed70ff4f`) black, drawn as a 1-unit outline plus drop shadow |
 | SELECT MISSION | the panel h_e462c760 (7 splash_screen textures at alpha 180, at (66, 50)); the carousel's arrow h_158f87c1 stretched to 20 × 128 (the right one mirrored); title 153 209 251 in the heading font, no outline, typed; map name 153 209 251 (body font 16 pt); recommended players (dm-data `h_0398b8bf` min/max, `Recommended for %d - %d players.`; none on the squad deathmatch maps), planet and description 148 198 149 (14 pt) |
@@ -1387,6 +1389,124 @@ ffmpeg -i "Brute Force/data/movies/menuBack.bik" -vf fps=15 -q:v 4 decompiled/mo
 #764, where Bevy's default image had shown it on white. A player's copy gets them from the import,
 which converts the disc's movies with the player's ffmpeg into `game\converted\movies\`:
 [import.md](import.md) "The movies", #764.)
+
+**A newer release** (#770, `play_update.rs`; Reloaded's own, the game had nothing like it). Once a run
+Reloaded asks GitHub whether a newer release is out, and the title says so under its version: "v0.2.0
+(alpha) is out: github.com/kduong-dev/brute-force-2003-reloaded/releases". It only tells: the player
+downloads the new release themselves.
+
+* **The request**: `GET https://api.github.com/repos/kduong-dev/brute-force-2003-reloaded/releases?per_page=20`,
+  the releases list, not `/releases/latest`, which skips pre-releases (the 0.x alphas are pre-releases,
+  #766). Its User-Agent is `BruteForceReloaded/<version>` (GitHub's API refuses a request without one),
+  with the API's `Accept` and `X-GitHub-Api-Version` headers, and nothing about the player: no id, no
+  cookie, no telemetry. It goes through **Windows' own HTTP client, WinHTTP** (`winhttp.dll`): the
+  system's TLS, certificate store and proxy settings, its nine calls declared in the module as
+  `play_release.rs` declares its kernel32 ones, so the check brings no crate and no licence into the
+  build (the reply's JSON is read with the crate's own reader, `bf_viewer::json`, #188's). Each step
+  (finding the server, connecting, sending, each read) may take 15 s (`TIMEOUT_MS`), and no read of the
+  reply's body starts more than 60 s after the request began (`REQUEST_LIMIT`, #770's review), so a
+  server trickling its reply a few bytes inside each read's limit is given up after a minute and one more
+  read (the reply's headers have WinHTTP's own limit for them all, 90 s by its documentation). A reply is
+  at most 4 MiB. Off Windows there is no client, and the log says so.
+* **The answer**: the listed releases that aren't drafts, each tag read as a semver version (a leading
+  `v` aside, a build's `+...` ignored, a tag that isn't one passed over: `Version`), the highest of them.
+  Newer than this build (viewer/Cargo.toml's version, `CARGO_PKG_VERSION`) gives the notice; the same,
+  older or none gives nothing. 0.1.0 < 0.1.1 < 0.2.0-rc.1 < 0.2.0 < 0.10.0. The notice's words give a 0.x
+  version "(alpha)", as the title's own version does.
+* **When**: in `PreUpdate`, the first frame OPTIONS' Check for Updates (`check_updates`, GAME FILES tab,
+  on by default: [settings.md](settings.md)) is on **once Reloaded has its game's files** (`ready`): past
+  the boot (`AppState::Boot`, whose screen, or the first-run setup in its place, is up until the boot has
+  read them) with no setup up. So as Reloaded starts, just after its boot screen, or later in the run
+  when the player turns it on. Once a run. **Nothing is asked while the first-run setup is up** (the
+  product owner's of 2026-12-19): its last page's tick box, Check for new releases when Reloaded starts,
+  sets the setting as the setup finishes ([setup.md](setup.md) "The pages", 6), and the check follows it
+  then; the log says once that it waits. **On a thread of its own that nothing waits for**: the title
+  comes in at once, with or without a network, and quitting doesn't wait for it. Turning the setting
+  off takes the title's line away.
+* **Never in a run that leaves the player's folders alone** (`play_settings.rs` `private_run`: a test run,
+  `BF_SETTINGS` set, a `BF_EDITOR_*` hook), unless `BF_UPDATE_CHECK=1`.
+* **On any failure** (no network, a refusal, GitHub's rate limit: unauthenticated, 60 requests an hour
+  from an address; a reply that doesn't read) one log line and nothing on screen.
+* **The notice** (`play_menu.rs` `update_notice`, after the screen's `build`, which takes it with the
+  title's other nodes when it lays the title out again): on the title alone, right-aligned at 600 under
+  the version's line, drawn as it is; it fades in with the title's words, or shows at once if the answer
+  comes later.
+* **Its log lines** (every run, on the console or the release's log file): "asking" when the request
+  goes, then one for the outcome (the counts and times vary; the last two are real runs' failures):
+
+  ```
+  update check: none in this run (BF_CAPTURE: a run that leaves the player's folders alone; BF_UPDATE_CHECK=1 asks all the same)
+  update check: off (OPTIONS' Check for Updates): nothing is asked
+  update check: waits until the first-run setup is done: nothing is asked while it is up
+  update check: asking https://api.github.com/repos/kduong-dev/brute-force-2003-reloaded/releases?per_page=20
+  update check: v0.2.0 (alpha) is out, this is v0.1.0 (alpha) (3 releases listed, after 0.41 s): the title says so
+  update check: nothing newer than v0.1.0 (alpha) (the newest is v0.1.0 (alpha); 1 release listed, after 0.38 s)
+  update check: no release out yet (0 releases listed, after 0.41 s)
+  update check: no release's tag is a version (2 releases listed, after 0.40 s)
+  update check: v0.2.0 (alpha) is out, this is v0.1.0 (alpha) (BF_UPDATE_FAKE, no request): the title says so
+  update check: failed after 0.03 s (sending the request: the server's name wasn't found: no network? (error 12007)): nothing is shown
+  update check: failed after 16.03 s (sending the request: no answer in time (error 12002)): nothing is shown
+  ```
+
+  A refusal reads "failed after ... (the server answered HTTP 403)" (GitHub's rate limit is a 403 or a
+  429), a reply that isn't a list of releases "(the reply isn't a list of releases)".
+* **Test hooks**: `BF_UPDATE_FAKE=<tag>` is the reply's newest tag, with no request, in any run (a capture
+  of the notice with `v0.2.0`, of none with `v0.1.0`); Check for Updates off still shows nothing.
+  `BF_UPDATE_CHECK=1` asks GitHub in a run that otherwise wouldn't (a test run, `BF_SETTINGS=none`), to
+  try the request end to end; the setting off still says no. `BF_UPDATE_HOST=<host>` asks that server
+  on the same path instead of api.github.com, for a failure on purpose (`nowhere.invalid` is found
+  nowhere; an address that doesn't answer, `10.255.255.1`, times out).
+* **How it was checked** (#770, `BF_MUTE=1 BF_BACKGROUND=1`, front end captures with `BF_CAPTURE` and
+  `BF_MENU_FRAMES`, the frames looked at, and compared with main's build before it, 107f46d, by
+  `capture_diff.py frames`):
+  * `BF_UPDATE_FAKE=v0.2.0`, `BF_MENU_PRESS=down@30`, 40 frames: the line under the version's,
+    right-aligned at 600, from y 464 to 475 (the version's 447 to 458, the copyright's 422 to 433; 5
+    units above the screen's bottom edge), x from 159; the frames differ from main's in that box alone.
+    `v0.1.0`, `0.0.9` (the same release, an older one) and no fake at all: 0 frames differ from main's.
+  * `BF_UPDATE_FAKE=v0.2.0`, `BF_MENU_PRESS=a@1.0;b@2.5;down@3.5`, 75 frames: the line leaves with the
+    title for the main menu and fades back in with the version's on the way back; the title laid out
+    again doesn't make it flicker.
+  * OPTIONS driven to GAME FILES' Check for Updates and Right (a scratch `BF_SETTINGS` file,
+    `BF_SETTINGS_LOG=1`, `BF_UPDATE_FAKE=v0.2.0`): the row ON with its description, then OFF; the log's
+    `game_files.check_updates true -> false`, the file's `[game_files]` `check_updates = false`, and
+    the title after it without the line. A run started with that file logs "off" and asks nothing, even
+    with `BF_UPDATE_CHECK=1`: its frames as main's.
+  * The real request, `BF_UPDATE_CHECK=1` (in captures, and with `BF_SETTINGS=none` and no capture):
+    "no release out yet (0 releases listed, after 0.38 s)" (0.32 to 0.41 s in four runs), the project
+    having no release yet. A real reply of a project with releases (bevyengine/bevy's, saved to a
+    scratch folder) read by `newest`, in a test not kept: 20 releases, the newest v0.20.1.
+  * Failures, `BF_UPDATE_HOST=nowhere.invalid` (error 12007 after 0.04 s) and `10.255.255.1` (error
+    12002 after 16 s, in a 40 s run; a shorter run quits before it, without waiting): the front end's
+    frames as main's in both, as with the setting off and with the real request. The time from the start
+    to the first menu frame was the same with the check asking GitHub, waiting on a server that doesn't
+    answer, and off: 4.1 to 4.6 s each (on a machine busy with other builds).
+  * A map straight away (`BF_MAP=sdm_e34`, 45 frames, the check's "none in this run"): 0 frames differ
+    from main's.
+  * **The first-run setup** (the product owner's change, after main's 6b5d9d7 was merged): the check waits
+    for it and its last page's tick box decides, in setup runs with `BF_UPDATE_CHECK=1` and a scratch
+    settings file: "waits until the first-run setup is done" as the setup came up, and "asking" only
+    after its Play and the boot, ticked; cleared, `check_updates = false` written and "off", nothing
+    asked ([setup.md](setup.md) "How it was checked", #770's tick box). The front end's captures and the
+    map's above, again against that merge's exe: 0 frames differ. play_update.rs's seventh test,
+    `it_waits_for_the_game_files`, holds the wait.
+  * **The reply's time limit** (#770's review, `REQUEST_LIMIT`): `the_reply_is_bounded` gives `read_body`
+    a reader and a clock of its own: a reply in two parts read whole; a byte every 14 s given up with "no
+    whole reply in 60 s" after the fifth read (70 s), no sixth begun; no read at all when the limit had
+    passed before the first; a reply past 4 MiB stopped; a read's error passed on. With it in, the real
+    request still read GitHub's reply ("no release out yet (0 releases listed, after 0.15 s)"), and the
+    front end's captures (with and without `BF_UPDATE_FAKE=v0.2.0`) and the map's: 0 frames differ from
+    the tick box's. `cargo test`: lib 264, bf_play 1620 (the setup's "Play without them" test among them,
+    [setup.md](setup.md) "How it was checked"), all passing.
+  * `tools/package.ps1` (the GNU toolchain's release build): its imports check passes, the exe's 23 DLLs
+    now with `WINHTTP.dll` and still none of the C runtime's or MinGW's. The packed exe, unzipped to a
+    scratch folder: `BF_UPDATE_CHECK=1` wrote "asking" and "no release out yet (0 releases listed, after
+    0.40 s)" to its `logs\latest.log`, and `BF_UPDATE_FAKE=v0.2.0` the notice, its 40 frames the same
+    as the debug build's. The MSVC target (the release workflow's, #766) wasn't built here: this machine
+    has no Windows SDK, whose `winhttp.lib` it links.
+  * `cargo test` (lib 264, bf_play 1610, all passing): play_update.rs's 6 (tags read as versions,
+    semver's order, the notice's words, the newest of a GitHub-shaped reply with drafts, odd tags and
+    escapes, only a newer release named, the User-Agent), and the settings' and OPTIONS' tests for the
+    new key and row (`game_files_has_check_for_updates`).
 
 Starting up, as the game does it (#381): the window opens at once on the boot screen while the game
 data is read on a thread (from the data folder [game-files.md](game-files.md) finds: `BF_DATA_DIR`,
