@@ -1213,7 +1213,9 @@ the terrorists alone, some archives' or none.
   other species' blood bundles, and every species' reactions and chatter checked against their
   own footage: the species tickets (#130-#134; the Shrikes' are #129's, enemies.md).
 * Spawning placements (#102), and placements' teams, AI and inventories in play.
-* Reloaded's own deathmatch characters as bots (#832): a deathmatch's bot squads play the campaign
-  squad's slot types (play_bots.rs `spawn`), not reloaded/dm's or the game's dm types.
+* Reloaded's own deathmatch characters as bots (#832): since #852 a deathmatch's bots play the
+  game's twenty dm characters (game-options' `<character>` list, their `mp_*` types with their
+  guns: play_bots.rs `slot_bots`, menu.md's deathmatch characters), not reloaded/dm's; the bot
+  squads of the other modes still play the campaign squad's slot types (play_bots.rs `spawn`).
 * The map editor's list labels cut a long name and gun short with "..." ("Shrike Hound
   [Breath..."; a grid tile's whole name is in the status bar on hover, editor.md).

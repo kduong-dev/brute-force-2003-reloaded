@@ -670,9 +670,10 @@ fn name(u: &Player) -> String {
 
 /// Whether a missile of side `side` takes a character of team `team` for hostile (the table at
 /// 0x3ffd80): the demo's teams, 0 (the squad, CONFEDERATION) and 1 (the enemies), are hostile to
-/// each other; NEUTRAL to neither.
+/// each other, and a deathmatch's No Allegiance players (7, hostile to itself, #852) to each other
+/// too (`damage::same_side`); NEUTRAL to neither.
 fn hostile(side: u8, team: u8) -> bool {
-    side != NEUTRAL && side != team
+    side != NEUTRAL && !damage::same_side(side, team)
 }
 
 /// FUN_002237c0: up to `count` living characters hostile to `side` (see `hostile`) within
@@ -1019,7 +1020,7 @@ fn launch_missiles(mut commands: Commands, mut player: ResMut<Player>, mut squad
         let wall = ray_hit(from, ray, 150.0).unwrap_or(150.0);
         let target = units.iter().filter(|u| !u.dead && u.who() != owner)
             .filter_map(|u| ray_body(from, ray, u, wall).map(|t| (t, u.who(), u.team))).min_by(|a, b| a.0.total_cmp(&b.0))
-            .filter(|x| x.2 != team).map(|x| x.1);
+            .filter(|x| !damage::same_side(x.2, team)).map(|x| x.1);
         let speed = def.bullet_speed.max(1e-3);
         let start = def.range / speed;
         let dir = l.dir.normalize_or(Vec3::NEG_Z);

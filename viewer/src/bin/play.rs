@@ -372,8 +372,10 @@ fn load_camera_donors(game: &mut Game, kind: u32) -> Vec<u32> {
 /// loadout. The classes' own guns are loaded as before #832, when a class's base archive comes with
 /// the match or a class is picked: those of every class made then, the match's or not
 /// (play_missile.rs readies the effects of every gun that flies, so the guns loaded stay the ones
-/// the match loaded before).
-pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
+/// the match loaded before). A deathmatch's bots (#852, `bots`: their types, game-options
+/// characters' `mp_*` archetypes, play_bots.rs `slot_bots`) load as the picked character's
+/// game-options type does, with their types' own guns where the map lacks one.
+pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules, bots: &[u32]) {
     use bf_viewer::bf::{character_class::{MemberKind, RELOADED_SQUADS}, own_types::own_type};
     let mut archives: Vec<&str> = vec![];
     let mut libraries: Vec<String> = vec![];
@@ -413,6 +415,12 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
                 own_character = Some(kind);
             }
             None => types.push(kind),
+        }
+    }
+    // (the deathmatch's bots, each a game-options character's dm type: #852)
+    for &kind in bots {
+        if !types.contains(&kind) {
+            types.push(kind);
         }
     }
     if archives.is_empty() && libraries.is_empty() && types.is_empty() && !own_wanted {
@@ -455,6 +463,7 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         .chain(loadouts.iter().map(|&w| (w, "loadout")))
         .chain(character_guns.iter().map(|&w| (w, "character")))
         .chain(members.iter().flat_map(carried).map(|w| (w, "member")))
+        .chain(bots.iter().flat_map(carried).map(|w| (w, "bot")))
         .filter(|&(w, _)| !game.weapons.contains_key(&w)).collect();
     missing.sort_unstable();
     missing.dedup_by_key(|m| m.0);
@@ -1030,6 +1039,18 @@ fn seat_deathmatch_type(game: &Game, player: &mut Player, kind: u32) {
     player.character = place;
 }
 
+/// The deathmatch type keys of the character the player plays, for play_bots.rs `slot_bots` to
+/// pass over when it hands the bots their characters in turn (#852): its picked character's type
+/// (`Rules::character_type`, unless BF_CHARACTER starts it as a squad slot), else its squad slot's
+/// `mp_<name>` (mp_common's `dm` type of that character, as the join page's choices 0..3 name them:
+/// play_multiplayer_menu.rs `SLOT_TYPES`).
+fn own_keys(rules: &match_rules::Rules) -> Vec<u32> {
+    match rules.character_type.filter(|_| std::env::var("BF_CHARACTER").is_err()) {
+        Some(kind) => vec![kind],
+        None => vec![bf_viewer::bf::hash::h(&format!("mp_{}", CHARACTERS[start_character(rules.character)]))],
+    }
+}
+
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
@@ -1047,18 +1068,38 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(difficulty);
     // (the test map of a test session: its own start squad, below)
     let test_map = test && map == editor::TEST_LEVEL;
-    // (the front end's bot squads: play_bots.rs; only a multiplayer map's match has them, and
-    // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
     let multiplayer = damage::multiplayer_map(&game, &map);
-    let bot_squads = if multiplayer { rules.bots } else { 0 };
+    // (a deathmatch on an arena played by match rules, #852: its characters are slots, the player
+    // on its join page team's side and each bot one character on its slot's start point, the team
+    // table alone saying who fights whom: play_bots.rs `slot_bots`, `start_slots`)
+    let slots = deathmatch && testworld::arena(&game, &map) && (rules.bots > 0 || rules.color.is_some());
+    // (the bot squads anywhere else: play_bots.rs; only a multiplayer map's match has them, and
+    // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
+    let bot_squads = if multiplayer && !slots { rules.bots } else { 0 };
+    // (a deathmatch's bots, their characters loaded with the match's types below; none where the
+    // game's START check would refuse the match: everyone on one team, FUN_000f23a0)
+    let color = rules.color.unwrap_or(0);
+    let mut bots = if slots { play_bots::slot_bots(&game, &rules, &own_keys(&rules)) } else { vec![] };
+    if play_bots::refused(color, &bots) {
+        let why = game.strings.get(&play_bots::ONE_TEAM).cloned().unwrap_or_else(|| "All players may not be on the same team!".into());
+        println!("bots: refused: \"{why}\" (the START check, FUN_000f2c60 and FUN_000f23a0: you and all {} bots on {}): no bots", bots.len(),
+                 match_rules::TEAM_COLORS[color.min(match_rules::NO_ALLEGIANCE)]);
+        bots.clear();
+    }
+    // (a deathmatch of slots has no squads: BF_MATCH's fourth and fifth values are left out)
+    let squads = if slots { [None, None] } else { rules.squads };
+    if slots && rules.squads.iter().any(Option::is_some) {
+        println!("bots: a deathmatch has no squads: the match's squads {:?} are left out", rules.squads);
+    }
     // (the squad page's two teams, from the squad list: game-options' <squad> entries, then
     // Reloaded's own: play_bots.rs `team_squad`; a mission's map plays the campaign squad, as it
     // always did)
     // (a Reloaded squad's classes are campaign types the map hasn't: their archives load here, before
     // the types are picked)
-    load_match_squads(&mut game, &rules);
-    let team = rules.squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
-    let enemy = rules.squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
+    let bot_types: Vec<u32> = bots.iter().map(|b| b.kind).collect();
+    load_match_squads(&mut game, &match_rules::Rules { squads, ..rules }, &bot_types);
+    let team = squads[0].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
+    let enemy = squads[1].filter(|_| multiplayer).and_then(|p| play_bots::team_squad(&game, p));
     if std::env::var("BF_COMBAT_LOG").is_ok() {
         for (n, members) in [("team 1", &team), ("team 2", &enemy)] {
             if let Some(m) = members {
@@ -1086,6 +1127,11 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
             seat_deathmatch_type(&game, &mut player, kind);
         }
     }
+    // (a deathmatch's player on its team's side, #852: the join page's colour + 3, No Allegiance 7;
+    // 0x89080 at 0x8913a)
+    if slots {
+        player.team = damage::deathmatch_side(color);
+    }
     let mut squad = squad_at_start(start, deathmatch, &spawns);
     // (the player's side's member numbers before the radar seats them below: a match's team points
     // go by them; None where the player is alone or a test hook or spawn-trigger put it:
@@ -1095,6 +1141,7 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         take_team(&game, members, &mut player, &mut squad);
     }
     damage::set_bot_match(bot_squads > 0 || enemy.is_some());
+    damage::set_slots(slots);
     // (the other team's squad and the bot squads, then where every squad starts: each together,
     // the squads apart, #792: play_bots.rs `start_match`; kept for a squad deathmatch's rounds,
     // play_match.rs `next_round`)
@@ -1103,6 +1150,13 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         added.push(play_bots::spawn_enemy(&mut squad, members, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE));
     }
     added.extend(play_bots::spawn(&mut squad, bot_squads));
+    // (a deathmatch's bots, each on its slot's point and the player on start_point0, #852: the player
+    // stays where a test hook put it)
+    if slots {
+        let made = play_bots::spawn_slots(&game, &mut squad, &bots);
+        let hooked = std::env::var("BF_START").is_ok() || test_goto().is_some();
+        play_bots::start_slots(&mut player, &mut squad, &made, !hooked);
+    }
     let start = if added.is_empty() {
         play_bots::MatchStart::default()
     } else {
@@ -7361,8 +7415,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 continue;
             }
             // (a level character shot at by another side knows its shooter if it knows no enemy:
-            // EVT_SHOT_AT_NO_ENEMIES, play_brain.rs)
-            if m.team != team {
+            // EVT_SHOT_AT_NO_ENEMIES, play_brain.rs; two No Allegiance players are of no one side,
+            // #852: `damage::same_side`)
+            if !damage::same_side(m.team, team) {
                 brain::attacked(m, shooter, false);
             }
             // (under the game's one DODGE cooldown, play_squad_hit.rs `shot_at`, #471's review)
@@ -7420,7 +7475,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // squad member's AI gets EVT_SHOT_AT (#318: its mode's personality may grant combat)
             let (by, by_team, struck) = (squad.0[k].who(), squad.0[k].team, hit.map(|h| h.0));
             for (j, m) in squad.0.iter_mut().enumerate() {
-                if j == k || struck == Some(j + 1) || m.dead || (m.brain.is_none() && !m.in_squad()) || m.team == by_team {
+                if j == k || struck == Some(j + 1) || m.dead || (m.brain.is_none() && !m.in_squad()) || damage::same_side(m.team, by_team) {
                     continue;
                 }
                 let chest = m.position + Vec3::Y * (GROUND + m.height + 1.0);

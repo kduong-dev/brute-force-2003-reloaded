@@ -201,16 +201,20 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       likely keeps the 50 there, but that is an inference, not traced: its session is built once
       (FUN_00079e70, its one caller at 0x684af in the app's start-up), and no reset of the session's
       rules on a change of mode was found.
-    * **BOT SQUADS:** (the product owner's D4: Reloaded's own row, deathmatch only, as #420 first
-      had): under TIME LIMIT, its button at (70, 240) and its spinner at (320, 240), copies of TIME
-      LIMIT's items (their styles and animations) a row lower, its description in theirs; **NONE**,
-      1, 2, 3 (`play_bots.rs` `SQUADS_MAX`), **1 by default** (`BOTS_DEFAULT`, the product owner's
-      call on #785: a deathmatch from the front end has someone to fight unless the row is set to
-      NONE; the first round had NONE); its description "Add squads of bots to
-      the match.  Each squad of four fights you and every other squad." It is handed to
-      `Rules::bots`: that many squads of four bots on TEAM1-TEAM3 (`play_bots.rs` `spawn`, logged
-      `bots: squad <n> of <bots>: 4 characters on team <t>`), so one player with bots may start (the
-      game needs two players). Squad deathmatch has no such row: its other team is the AI squad.
+    * **BOTS:** (the product owner's D4: Reloaded's own row, deathmatch only, as #420 first had;
+      **BOT SQUADS:** until #852, when a value was a squad of four): under TIME LIMIT, its button at
+      (70, 240) and its spinner at (320, 240), copies of TIME LIMIT's items (their styles and
+      animations) a row lower, its description in theirs; **NONE**, 1 to 7 (`play_bots.rs`
+      `BOTS_MOST`: the player manager's eight slots less the player's). Picking a map on SELECT
+      MISSION sets it to **the map's own count**, the most players its record recommends less one
+      (`play_bots.rs` `map_bots`, #852: mp1 3; mp2, mp6, mp7 and mp8 5; mp3 and mp4 7; Reloaded's own
+      default, a guess until the bot page, #809); it starts at 1 before any map is picked
+      (`BOTS_DEFAULT`, the product owner's call on #785: a deathmatch from the front end has someone to
+      fight unless the row is set to NONE). Its description: "Add bots to the match.  Each one plays a
+      character of its own and fights you and every other bot." It is handed to `Rules::bots`: that
+      many bots, each one character in a slot of its own ([the deathmatch's characters](#dm-slots)
+      below), so one player with bots may start (the game needs two players). Squad deathmatch has
+      no such row: its other team is the AI squad.
     * The page opens on SCORE LIMIT from SELECT MISSION (0x100d10: the first selectable item) and
       keeps its row coming back from SELECT SQUAD or the join page. A selected label's echo runs
       from when its row was selected: a value's change doesn't start it again. Its rows have no
@@ -344,9 +348,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       (FUN_000ff280: game-options' `<system-data>` `h_e572609b`, "4", line 202, through FUN_0019f960),
       every refusal its own line, the same line again too (0xff2c0 makes a new record with no check),
       each after those waiting (the game cuts a line to 1 s while others wait, FUN_000fdfa0: #799). **Reloaded's rule** (the product owner's D4): one player ready
-      starts a deathmatch with bot squads and a squad deathmatch, against the other team's AI squad,
-      as #786's did, with the quadrant's choices and its profile put in force; a deathmatch with BOT
-      SQUADS NONE needs two, as the game's. **Two to four ready** open Reloaded's box
+      starts a deathmatch with bots and a squad deathmatch, against the other team's AI squad,
+      as #786's did, with the quadrant's choices and its profile put in force; a deathmatch with BOTS
+      NONE needs two, as the game's (a deathmatch's bots are each No Allegiance, so one player with
+      bots is never one team: #852). **Two to four ready** open Reloaded's box
       (`MembersBox`): the game's message box `h_0ec41ef2` alone over the background, "Attention",
       **"Play with 2 to 4 players on one PC isn't available yet."** (Reloaded's words, for review), A
       Accept alone, back to the page as it was with the select sound; the players (quadrant, device,
@@ -440,9 +445,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     clock runs on the app's frame time while a multiplayer map plays, through the pause menu and
     squad deathmatch's banners too (#800: the game's time limit is the wall clock's, FUN_00088250),
     but not while the LOADING cover is up; under `BF_CAPTURE` it counts the simulation's steps
-    instead (it stands while a menu holds the game's clock), so that captures repeat (#240). A **kill** is a character of
-    another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
-    kill record, so it counts for the player's side whoever fired: a stand-in, a guess); in a
+    instead (it stands while a menu holds the game's clock), so that captures repeat (#240). A **kill** is a character not
+    of the player's side (`damage::same_side`: another team, `Player::team`, or in a deathmatch
+    another player on No Allegiance, whose side 7 the team table makes hostile to itself, #852) that
+    was alive at the last frame and isn't now, the player's own death never (Reloaded keeps no kill
+    record, so it counts for the player's side whoever fired: a stand-in, a guess; each kill to its
+    killer is #853's); in a
     deathmatch, at either limit the match ends, the front end on that map's SELECT MISSION, with the
     line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`
     (squad deathmatch's score is its rounds and its end has a banner first: [the rounds](#sdm-rounds)
@@ -457,9 +465,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     deathmatch a **round** ends when a team has nobody left, and its banner, its 4 s and the next
     round follow ([the rounds](#sdm-rounds) below; a deathmatch has no round). A map
     started any other way (`BF_MAP`, the test tools, the map editor) has no rules, and a mission's
-    map never sees them (`damage::multiplayer_map`). The rules page's BOT SQUADS (deathmatch) and
-    `BF_MATCH`'s bot squads (a match started without the front end) add one to three squads of bots
-    (`play_bots.rs` `spawn`), on TEAM1-TEAM3.
+    map never sees them (`damage::multiplayer_map`). The rules page's BOTS (deathmatch) and
+    `BF_MATCH`'s third value or `BF_BOTS` (a match started without the front end) add bots: in a
+    deathmatch on an arena, one character in each slot after the player's, on the side its team
+    gives it, the team table alone saying who fights whom ([the deathmatch's characters](#dm-slots)
+    below, #852: no added hostility there); on any other multiplayer map (`BF_MATCH`'s bot squads in
+    a squad deathmatch, an arena played without the deathmatch flag) one to three squads of four
+    (`play_bots.rs` `spawn`), on TEAM1-TEAM3, with the hostility above.
   * <a id="sdm-rounds"></a>**Squad deathmatch's rounds** (#800; `play_match.rs` `update` in its own
     schedule, `MatchUpdate`, before `PostUpdate`; `play_round_banner.rs`; `play_round_hummers.rs`;
     the game's squad deathmatch update 0x88320; the takes and the spec in todo/800-sdm-round):
@@ -537,6 +549,57 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       <n> lying guns, <n> gas clouds, <n> Energy bolts, <n> Sonic rings and hits, <n> damage areas, <n>
       body effects` and, on a hummer map, `match: <hummer> (object <n>) is put back where it was
       placed, ...`.
+  * <a id="dm-slots"></a>**The deathmatch's characters** (#852, `play_bots.rs` `slot_bots`,
+    `spawn_slots`, `start_slots`; `play_damage.rs` `deathmatch_side`, `same_squad`, `same_side`;
+    todo/dm-bots leads §1.2, §1.4, §1.7): a deathmatch on an arena (mp1-mp8, `testworld::arena`)
+    played with a match's rules (the front end's DEATHMATCH, or `BF_DEATHMATCH=1` with bots from
+    `BF_MATCH` or `BF_BOTS`, or a team from `BF_TEAM`) has its players as the game makes them, one
+    character to a slot, and no squads (`BF_MATCH`'s fourth and fifth values are left out, with a
+    line):
+    * **Sides.** The game's set-up (0x89080, the deathmatch mode's vtable 0x3a219c +0xc) walks the
+      player manager's eight slots: each player's side is its join page team + 3 (0x8913a: Blue 3,
+      Red 4, Green 5, Yellow 6, No Allegiance 7), and the team table (0x3ffd80) says who fights whom:
+      3-6 each hostile to the others and to 7, 7 hostile to every side, its own too, no colour to
+      itself. So two Blue bots don't fight each other, and a No Allegiance bot fights everyone. The
+      bot squads' added hostility (`damage::set_bot_match`, `bots_hostile`) is off in such a match.
+    * **Squads.** The player maker (FUN_0008cbc0) gives a slot the squad of the first slot with its
+      team key (0x8ccd0 through FUN_0008b010; the key is the team, and a No Allegiance player's is
+      its slot + 7, 0x89142), else a new one (FUN_0005d220): one squad per colour, each No
+      Allegiance player a squad of its own. Their hits on each other do the squad's share of the
+      damage, as the squad's do (`damage::same_squad`, FUN_0004b9c0). Read in the code, not seen
+      live; the flag that would give each slot a squad of its own (+0x44 bit 1) is never set.
+    * **The player** is slot 0, on its join page's team (`Rules::color`, `BF_TEAM`; Blue where bots
+      are asked for and nothing names a team, the join page's first), its character the join page's.
+    * **Bot k** is slot k (the game's slot k + 1), one character of game-options' twenty dm
+      characters (`Game::option_characters`, the join page's Select Character), with its type's guns:
+      `BF_BOTS`'s, else the next in the list's order that isn't the player's (Tex first; Reloaded's
+      own default, a guess until the bot page, #809), on No Allegiance unless `BF_BOTS` names a team.
+      1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), set to fight as the test map's
+      NPCs do (the campaign brain is #854). A character not in the list, or whose type didn't load
+      with a model, is left out with a line (`bots: bot <k>: ...`). Reloaded's own 14 dm characters
+      aren't offered to the bots.
+    * **Where they start.** The player on start_point0 and bot k on start_point<k>, the table at
+      0x3f7ef0 that the set-up 0x89230 walks beside the slots, each found by its name and stood on
+      the floor under it (`put`): no formation places, as the game never stands a deathmatch
+      character anywhere but on a start point (before #852 three of a bot squad's four stood on
+      formation places 1.7 to 5.8 m round its first point on every arena but mp3, checked against the
+      floor only by `push_out` and `stand_y`: the likely cause of the bad starts, leads §4.2). A point the
+      map lacks, or one someone already stands on (the player put there by `BF_START` or
+      `BF_TEST_GOTO`, which keep the player where they put it), gives way to the free point farthest
+      from everyone placed (0x8d530's respawn rule, Reloaded's own use of it here). Every arena has
+      start_point0-7.
+    * **One team.** A match whose players, two or more, are all on one team is refused, as the game's
+      START check refuses it (FUN_000f2c60, FUN_000f23a0: h_f0aa3e49 "All players may not be on the
+      same team!"): no bot is put up, with the line `bots: refused: "All players may not be on the
+      same team!" (...)`. The front end's bots are each No Allegiance, so only `BF_BOTS` with
+      `BF_TEAM` asks for one.
+    * The log: `starts: you (Blue): side 3, start_point0 (0), its slot's point; feet at y 19.88, the
+      point's 20.88 (-1.00)`, `starts: bot 1 (Flint, No Allegiance): side 7, start_point1 (1), its
+      slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
+      `starts: the characters <d> m apart at the least (<a> and <b>)`. A start point stands about
+      1 m over its floor: a feet height more than 1 m under the point is a lower floor there.
+    * Not yet: the respawn and each kill to its killer (#853), the bots' campaign brain (#854), the
+      bot page (#809), split screen (#606).
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list
@@ -567,9 +630,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       points than squads starts the rest on the farthest point again, in formation round it.
     * **The player** otherwise starts where it always has, on the map's first point (on an mp map
       start_point0, where the game's deathmatch puts its player 1: 0x89230's table at 0x3f7ef0),
-      its squad in formation round it: alone in a deathmatch, with its squad on an mp map (no team
-      points), and where `BF_START`, `BF_TEST_GOTO` or a squad spawn-trigger puts it; the other
-      squads spread from there.
+      its squad in formation round it: alone in a deathmatch without a match's rules, with its squad
+      on an mp map (no team points), and where `BF_START`, `BF_TEST_GOTO` or a squad spawn-trigger
+      puts it; the other squads spread from there. A deathmatch with a match's rules starts its
+      characters on their slots' points instead ([the deathmatch's characters](#dm-slots) above).
     * **The rounds** (`next_round`, `play_bots.rs` `start_round`): a squad deathmatch's next round
       starts the squads it makes again by the same plan, the sides swapped every other round where
       the player's squad took its team's points, as the game's next round swaps them (FUN_00088980
@@ -604,12 +668,21 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
     Pack's squad against the Shrike Raiders', the squad page's rows from 0: `0.5,-,0,0,1` is Brute
     Force's against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
-    and squads, `-` for none, so a match can be run without the front end; `BF_MATCH_KILLS=<kills>`
+    and squads, `-` for none, so a match can be run without the front end (in a deathmatch on an
+    arena, `BF_DEATHMATCH=1`, the third value is that many bots, one character each: [the
+    deathmatch's characters](#dm-slots), #852); `BF_BOTS="<character>:<team>;..."` (#852) lists a
+    deathmatch's bots instead, slot by slot, at most seven: the character a place in game-options'
+    list (0 Tex .. 19 Hunter Lord), a name (`Shrike Heavy`, `shrike_heavy`), a type key (`mp_tex`) or
+    `-` for the next in turn, the team `blue`, `red`, `green`, `yellow`, `none` (No Allegiance) or 0
+    to 4, No Allegiance where it is left out (`"tex:blue;flint:blue;-:none"`); `BF_TEAM=<team>` is
+    the player's team in such a match (Blue where there are bots and it isn't set);
+    `BF_MATCH_KILLS=<kills>`
     credits the match that many at its start; `BF_BOTS_START=<n>` (#792) starts the bot squads and
     the other team's squad as before #792, on the map's points in list order from point n on (the
     bot squads first, the other team's after them), and the player's side where it started then,
     for the recipes written before #792 that put the player beside the bots (`BF_BOTS_START=1`;
-    a squad deathmatch's rounds then start as before #792 too); `BF_MATCH_ROUND=<s>[@0|@1|@tie][,...]`
+    a squad deathmatch's rounds then start as before #792 too; a deathmatch's bots, #852: bot k on
+    the map's point n + k - 1 in list order); `BF_MATCH_ROUND=<s>[@0|@1|@tie][,...]`
     (#792, #800) ends round n at the n-th time of the match's clock with nobody dead, through the
     banner, its 4 s and the next round as a wipe does, credited to team 1 (the default: the game's
     debug byte 0x469b28 credits team 1 with everyone alive, take11 and take12), team 0 (`@0`) or
@@ -660,9 +733,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     for its join code too (letters and digits there, D3).
   * Then the mode's own pages: SELECT MISSION, the rules page and, in squad deathmatch, SELECT SQUAD;
     the campaign's SELECT CAMPAIGN (New Campaign's ENTER NAME), SELECT DIFFICULTY and SELECT MISSION
-    when its campaign has the list. **A host's DEATHMATCH RULES has no BOT SQUADS row** (D4 adds
-    bots to a local match only): SCORE LIMIT and TIME LIMIT, the game's page, and its rules carry no
-    bot squads whatever a local match left the row at (`Setup::rules`). The last page's A
+    when its campaign has the list. **A host's DEATHMATCH RULES has no BOTS row** (BOT SQUADS before
+    #852; D4 adds bots to a local match only): SCORE LIMIT and TIME LIMIT, the game's page, and its
+    rules carry no bots whatever a local match left the row at (`Setup::rules`). The last page's A
     (DEATHMATCH RULES', SELECT SQUAD's, SELECT DIFFICULTY's or SELECT MISSION's, and the replay
     question's) opens WAITING FOR PEERS in the join page's place.
   * **WAITING FOR PEERS** (`h_e3366b5d`) from its record, as the code fills it on the host
@@ -1041,7 +1114,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     keyboard's repeats aren't read: Backspace takes one letter a press too; a Y held from opening
     it had typed a "y"). The sounds are the other screens': move, select, change, error, the
     title's typing clicks, the slide as the menu opens.
-  * A session opened from it has no match's rules (`Rules::default()`: no limits, no bot squads, no
+  * A session opened from it has no match's rules (`Rules::default()`: no limits, no bots, no
     squads of SELECT SQUAD's). #193's session was handed the MULTIPLAYER screens' rules, which the
     test map never reads but a multiplayer level imported would have played by.
 * **The campaign path** (#226, `play_campaign_menus.rs`): CAMPAIGN TYPE, SELECT PROFILE, SELECT
@@ -1723,7 +1796,7 @@ BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;a@7.3;a@12.5;a@15.7;a@18.3;a@27.8" BF_MENU_FRAM
 # EDITOR (two downs) > TEST LEVEL (three downs, #309), the map editor, back to the editor's menu
 # on TEST LEVEL after 130 frames, B to the main menu, then MULTIPLAYER > DEATHMATCH's first arena
 # through DEATHMATCH TYPE, DEATHMATCH RULES and JOIN DEATHMATCH (#785 added the panel's A, and the
-# match has BOT SQUADS' default, one squad of bots; #786's join page takes four A's; the presses'
+# match has BOTS' default, since #852 the map's own count, three bots on mp1; #786's join page takes four A's; the presses'
 # clock runs in the menu and LOADING only, and the editor's LOADING takes about 11 s of it: the
 # second set waits it out)
 BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;down@4.0;down@4.5;a@5.5;b@25;up@26;a@27;a@28;a@29;a@30;a@31;a@32;a@33;a@34;a@35" \
@@ -1742,8 +1815,9 @@ BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;x@5.5;n@7.0;delete@8
 # screenshots of the editor's menu's screens (BF_MENU_PICK: the entry, the ground, the saved map, the level)
 BF_MENU_SCREEN=editor_delete BF_MENU_PICK=3 BF_MENU_SHOT=delete.png BF_MAPS_DIR=<a scratch folder> BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # MULTIPLAYER > DEATHMATCH > DEATHMATCH TYPE's local match > the first arena (mp1) through
-# DEATHMATCH RULES and JOIN DEATHMATCH (#420; #785 added the panel's A and B, and the match has BOT
-# SQUADS' default since #785, one squad of bots: the log's `bots: squad 1 of 1`; #786's join page
+# DEATHMATCH RULES and JOIN DEATHMATCH (#420; #785 added the panel's A and B, and the match has BOTS'
+# default: since #852 the map's own count, three bots on mp1, the log's `starts: bot 1 (Flint, No
+# Allegiance): side 7, start_point1 (1), its slot's point; ...` to `bot 3 (Hawk, ...)`; #786's join page
 # takes four A's: Select Profile, Select Team, Select Character, the ready line), back to its SELECT
 # MISSION after 70 map frames (10 captured, after the warm-up), then B back through the panel, the
 # submenu and the main menu to the title
@@ -1781,10 +1855,11 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;p2:st
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;p2:start@9.5;p2:a@10.0;p2:left@10.5;p2:a@11.0;p2:a@11.5;p2:start@12.0;a@13.0;a@13.5;a@14.0;start@16.5" \
   BF_MENU_FRAMES=310 BF_CAPTURE=cap BF_JOIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a made profile held and one player with no bots (#787; a scratch saves folder with
-# profiles/SARGE.toml, `version = 1`, `[player-profile]`, `name = "SARGE"`): BOT SQUADS to NONE, the
+# profiles/SARGE.toml, `version = 1`, `[player-profile]`, `name = "SARGE"`, and no install.toml, which a
+# match started with SARGE writes): BOTS to NONE (three Lefts since #852: picking mp1 sets it to 3), the
 # first player takes SARGE; device 2 wakes, Right twice to SARGE, A ("Custom profile already
 # selected."), B to sleep; the first player ready, START ("Need at least two players to start.")
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;down@7.0;left@7.5;a@8.5;right@9.5;right@10.0;a@10.5;p2:start@11.0;p2:right@11.5;p2:right@12.0;p2:a@12.5;p2:b@13.5;a@14.0;a@14.5;start@17.0" \
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;down@7.0;left@7.5;left@7.8;left@8.1;a@8.5;right@9.5;right@10.0;a@10.5;p2:start@11.0;p2:right@11.5;p2:right@12.0;p2:a@12.5;p2:b@13.5;a@14.0;a@14.5;start@17.0" \
   BF_MENU_FRAMES=330 BF_CAPTURE=cap BF_JOIN_LOG=1 BF_SAVES_DIR=<the scratch folder> BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the panels and the rules pages (#785): DEATHMATCH TYPE's HOST SESSION box (B does nothing, A
 # closes it), JOIN SESSION's, back to the local match, B to the submenu; SQUAD DEATHMATCH TYPE,
@@ -1794,20 +1869,35 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;down@7.0;left@7.5
 # open their pages, so the presses after the panel's land elsewhere)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@9.5;a@10.5;up@11.5;up@12.0;b@13.0;down@14.0;a@15.0;a@16.0;a@17.0;right@18.0;right@18.5;right@19.0;right@19.5;down@20.0;left@20.5;right@21.0;down@21.5;b@22.5;b@23.5;b@24.5;b@25.5" \
   BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# a deathmatch on mp1 with one bot squad (#785): SCORE LIMIT 5, BOT SQUADS at its default, 1; four
-# kills credited, the player put beside the squad's fourth start point firing at the nearest
-# hostile: the log's `bots: squad 1 of 1` and `match over: 5 kills in ... s (the score limit)`, back
-# on SELECT MISSION (BF_BOTS_START=1, since #792: the bots on the points after the player's, as
-# they started then; without it they start on the point farthest from him, start_point3)
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_BOTS_START=1 \
+# a deathmatch on mp1 with bots (#785): SCORE LIMIT 5, BOTS at its default (since #852 mp1's
+# three; one squad of four before); four kills credited, the player put beside start_point12, where
+# bot 1 starts, firing at the nearest hostile: `match over: 5 kills in 5.1 s (the score limit)`, back
+# on SELECT MISSION (BF_BOTS_START=4, since #852: bot k on the map's point 3 + k in list order, bot 1
+# on start_point12; BF_BOTS_START=1 before, the squad's fourth there; without it the bots start on
+# their slots' points, start_point1-3, none in his sight)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_BOTS_START=4 \
   BF_MATCH_KILLS=4 BF_TEST_WARP="2,me,10,-18,-125,22" BF_TEST_AIM_HOSTILE=3 BF_TEST_HEALTH=5000 BF_MENU_FRAMES=330 \
   BF_CAPTURE=cap BF_CAPTURE_EVERY=5 BF_CAPTURE_FRAMES=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # where the squads start (#792): the log's `starts:` lines and the least distance between two squads,
-# on any multiplayer map: a deathmatch with three bot squads, then a squad deathmatch (the Feral
+# on any multiplayer map: a deathmatch with three bots (since #852 one character each on
+# start_point1-3; three bot squads of four before), then a squad deathmatch (the Feral
 # Hunting Pack's squad against the Shrike Raiders': the squad page's rows 1 and 2, Brute Force's
 # row 0); BF_SIGHT_LOG=1 shows who sees whom from the start
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,3 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the deathmatch's characters (#852): seven bots, each on its slot's point, the watch's places each
+# second (the same on mp2, mp4, mp7 and mp8); BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27 looks down on a point
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_GOAL_WATCH=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# their teams (#852): bots 4 and 7, who fight each other on No Allegiance from 0.53 s, both Blue
+# (neither takes the other: bot 7 fights No Allegiance's bot 6), then Blue and Red (they fight again);
+# the player 5 m in front of bot 1, he on Red and it on No Allegiance (it takes him at once; with
+# `BF_BOTS="-:red;-;-;-;-;-;-"` in place of BF_MATCH, bot 1 on Red, it doesn't; with BF_TEAM=none it does)
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="-;-;-;-:blue;-;-;-:blue" BF_TEAM=red BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="-;-;-;-:blue;-;-;-:red" BF_TEAM=green BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_TEAM=red BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25 BF_TEST_HEALTH=5000 BF_GOAL_WATCH=0.5 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# everyone on one team (#852): `bots: refused: "All players may not be on the same team!" (...)`, no bot
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a squad deathmatch's rounds (#792; since #800 a round's end has its banner's 4 s before the next
 # round, so rounds 1 and 2 end at 1 s and 6 s, frames 14 and 90, and rounds 2 and 3 start at 5 s and
 # 10 s, frames 74 and 150; #792's record below has 1,2 and 45 frames): the log's `starts: round <n>:
@@ -2518,6 +2608,58 @@ frames):
   `the_character_spinner_has_the_games_characters` pins the 35 entries: values 32 - 34 with the
   pictures h_10b1e538, h_e1555c19 and h_e848500e and the types `mp_feral_meancast`,
   `mp_lesser_priest` and `mp_seer_slave`, with the data and without.
+
+The deathmatch's characters were checked that way (#852; `BF_MUTE=1 BF_BACKGROUND=1`, 1280 × 720
+frames at 15 fps, the recipes above; the footage is todo/dm-bots' takes D1 and F1b):
+* **Each on its slot's point** (seven bots, `BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_GOAL_WATCH=1`, 60
+  frames, on mp1, mp2, mp4, mp7 and mp8): the `starts:` lines put the player on start_point0 and
+  bot k on start_point<k>, x and z the point's, no one in formation round another. The feet stand
+  1.00 m under the point's y (to 0.05 m) on 30 of the 40 points; under the other ten the floor lies
+  0.66 to 2.18 m down (mp4's start_point4 and mp2's start_point6 the two ends), and the feet are on
+  it. The watch's heights hold to 0.000 m over the run's 5 s but where the fight moves a character
+  (mp4's Militia knocked down, mp2's Gunthar Ghent dizzy, mp4's Gunthar Ghent put 0.43 m out of the
+  log beside start_point6 on the first frame, his feet 0.15 m up the slope, then dodging).
+* **The footage's starts**: on mp1 the player's feet are at y 19.88 on start_point0 (-6.30,
+  -27.69) and bot 1's at 19.88 on start_point1 (4.79, 24.46), D1's P1 and P2; on mp4 at 13.82 on
+  (-45.98, -56.30) and 14.05 on (55.66, 44.68), F1b's. Bot 1 on mp1 faces 89°, D1's P2 1.55 rad.
+* **The frames over each point** (`BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27` and closer views, frame 19,
+  brightened): on mp1 every bot stands on its point, start_point0 the player's own view down the
+  corridor; on mp4 all but start_point6's Gunthar Ghent, under the leaves (a view from the side
+  shows him by the log); on mp8 all seven, start_point4, 5 and 7 from closer or from the side.
+* **The teams** (mp1, seven bots, the watch every 0.5 s): all on No Allegiance, McTavish (bot 7)
+  takes the Confed Marine (bot 4) 23.9 m off from 0.53 s; both Blue (the player Red) neither takes
+  the other, and McTavish takes No Allegiance's Gunthar Ghent (bot 6) 41.2 m off; Blue and Red (the
+  player Green) McTavish takes the Confed Marine again. The player 5 m from bot 1
+  (`BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25`), he on Red and it on No Allegiance: Flint takes him
+  (`Squad(3)`) from the first frame; with bot 1 on Red it doesn't; with the player on No Allegiance
+  it does.
+* **One team refused**: `BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue` logs `bots: refused: "All
+  players may not be on the same team!" (...)` and starts no bot; Blue and Red start two, and
+  `flint:none` with the player on none one (No Allegiance is never one team). `BF_MATCH=0.5,-,2,1,2`
+  logs the match's squads left out (`a deathmatch has no squads`) and starts two bots.
+* **Through the front end** (the DM walk recipe, #420's presses): mp1's rules page shows BOTS: 3
+  (the map's recommended 4 less one), and the match starts Flint, Brutus and Hawk on
+  start_point1-3, the player Blue on start_point0. #785's score-limit recipe ends `match over: 5
+  kills in 5.1 s` with `BF_BOTS_START=4` (bot 1 on start_point12, beside the player; main's, with
+  `BF_BOTS_START=1`, 8.7 s); with `BF_BOTS_START=1` the bots stand on start_point1, 10 and 11 and no
+  kill comes in 60 s. #787's profile recipe on fresh saves, three Lefts, gives
+  main's join sequence with its one Left (p2 refused h_e5aaad1d, then p1 refused h_16f8a761); 44 of
+  its 330 frames differ, all on the rules page (BOTS and its values), the rest are main's.
+* **Against main** (0417746c, `capture_diff.py frames`, 45 frames): sdm_e34's squad deathmatch
+  (`BF_MATCH=0.5,-,0,1,2`), the same with a bot squad (`0.5,-,1,1,2`) and e01's campaign: 0 differ.
+  mp1 with `BF_DEATHMATCH=1` and no match, and with `BF_MATCH=0.5,-,1` and no flag (neither a
+  deathmatch of slots: the one has no match, the other no deathmatch): 1 frame differs, frame 5
+  by one pixel at (366, 300), (1, 1, 1) against (0, 0, 0). `BF_STATE_LOG`'s states are the same
+  line for line (`capture_diff.py state`), and main's exe against itself and this build against
+  itself give 0; the cause isn't found (the two builds' settings differ: main's isn't
+  incremental).
+* **Unit tests** (`cargo test --bin bf_play`: 1665 passed): `play_damage`'s
+  `a_deathmatchs_sides_follow_the_team_table` and `a_deathmatchs_squads_are_its_colours`;
+  `play_bots`'s `the_slots_points_are_the_games_table`, `a_maps_bots_are_its_recommended_most_less_one`,
+  `a_match_all_on_one_team_is_refused`, `the_bots_take_the_characters_in_turn`,
+  `a_deathmatch_bot_is_one_character_of_its_type` and `each_slot_starts_on_its_own_point`;
+  `play_match`'s `a_no_allegiance_players_death_is_a_kill` and
+  `bf_bots_lists_each_bots_character_and_team`. `cargo build --bins`: 0 warnings.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside

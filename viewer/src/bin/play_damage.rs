@@ -18,7 +18,9 @@
 //!     the campaign squad, 1 for the Shrikes and the deathmatch squad) x the `Damage` of the bone
 //!     whose hit part was struck (`struck_bone`: the head x5, or x3 for Brutus and the hounds;
 //!     upper arms x0.8; forearms and calves x0.5; the rest x1). Then x0.7 when the shooter and
-//!     the victim are both the squad's (FUN_0004b9c0), the shooter's own blast included. Not for
+//!     the victim are both the squad's (FUN_0004b9c0), the shooter's own blast included (in a
+//!     deathmatch of slots, #852, the players of a colour are one squad, a No Allegiance player a
+//!     squad alone: `same_squad`). Not for
 //!     a turret's bolt or ray (`Hit::share`, #494): FUN_0004b9c0 wants two characters, a bolt's
 //!     attacker is the turret object (FUN_0022bac0, 0x22bb84-0x22bb96) and a ray's is null
 //!     (FUN_00230040 writes 0 to hit+0x34, 0x23018d-0x230194), which FUN_0022c4d0 passes over
@@ -186,20 +188,74 @@ impl Difficulty {
 /// The bot squads' teams (play_bots.rs): the table's TEAM1-TEAM3.
 pub const BOT_TEAMS: [u8; 3] = [3, 4, 5];
 
+/// The side a deathmatch player joins on its team colour (0x89080 at 0x8913a: the slot's
+/// `<team-color>` place + 3, written to its squad's +0xc at 0x89170): Blue 3, Red 4, Green 5,
+/// Yellow 6, the table's TEAM1-TEAM4; and No Allegiance, the list's fifth (place 4), 7, the
+/// table's PC_NO_TEAM, hostile to every row, its own too (0x89142 hands the player maker slot + 7
+/// for its team then, but the side stays 7). A place past the list's five is No Allegiance's.
+pub fn deathmatch_side(color: usize) -> u8 {
+    3 + color.min(4) as u8
+}
+
 /// Whether a bot match is on (`set_bot_match`), which `hostile` reads: false on every map without
 /// bots, a mission's too, so the table is read as it is there.
 static BOT_MATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Sets `BOT_MATCH`, as each map starts (play.rs `begin_play`): true only on a multiplayer map
-/// whose rules put bot squads up (play_bots.rs).
+/// whose rules put bot squads up (play_bots.rs), not in a deathmatch whose bots are slots (#852:
+/// there the table alone says who fights whom).
 pub fn set_bot_match(on: bool) {
     BOT_MATCH.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a deathmatch's characters are slots (#852, `set_slots`), which `same_squad` reads:
+/// false on every other map and match.
+static SLOTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets `SLOTS`, as each map starts (play.rs `begin_play`): true only for a deathmatch on an arena
+/// played by match rules (play_bots.rs `start_slots`: the player and its bots each a slot).
+pub fn set_slots(on: bool) {
+    SLOTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether two characters are in one squad, as FUN_0004b9c0 asks it for the FRIENDLY share
+/// (FUN_0005beb0: one in the other's squad, char+0x59c), Melee's own-squad factor (FUN_00123430)
+/// and Vengar's sweep (play_vengar.rs): `a` and `b` by who they are (`Player::who`) and their teams.
+/// In a deathmatch whose characters are slots (`SLOTS`, #852) the players of one colour share a
+/// squad and each No Allegiance player has one alone (a character and itself: its own blast), as
+/// the game makes them: its set-up (0x89080) hands the player maker (FUN_0008cbc0, the player
+/// manager's vtable +0x5c) each slot's team, the colour's place, but slot + 7 for No Allegiance
+/// (0x89142-0x89148), which the slot's record keeps at +8 (FUN_0008a130); FUN_0008b010 then gives
+/// the new slot the squad (+0x28) of a slot already made whose +8 is the same (the manager's vtable
+/// +0x20, 0x8ccd0: slots 1 to 8, unless the manager's +0x44 bit 1, which its constructor clears at
+/// 0x8c02b and nothing found sets), else makes one (FUN_0005d220) on the slot's side, which 0x89170
+/// writes to the squad's +0xc. (Read in the disassembly, not seen live.) Everywhere else Reloaded's
+/// sides stand for its squads (#73's rule): the same team.
+pub fn same_squad(a: Who, a_team: u8, b: Who, b_team: u8) -> bool {
+    one_squad(a, a_team, b, b_team, SLOTS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// `same_squad` with `slots` standing for `SLOTS` (the tests' way in: the switch is the process's).
+fn one_squad(a: Who, a_team: u8, b: Who, b_team: u8, slots: bool) -> bool {
+    if slots { a == b || same_side(a_team, b_team) } else { a_team == b_team }
+}
+
+/// Whether characters on `team` and `other` are of one side, friends that let each other be: the
+/// same team, one the table doesn't make hostile to itself. Row 7 of 0x3ffd80 (PC_NO_TEAM, No
+/// Allegiance) is hostile to itself, so two No Allegiance players are foes, as FUN_000f23a0 counts
+/// each one a team of its own (#852). What Reloaded read as `team == other` before #852 (the
+/// shots' near misses, the radar's hostiles, the missiles' targets, the match's kills): the same
+/// on every team but 7.
+pub fn same_side(team: u8, other: u8) -> bool {
+    team == other && !hostile(team, team)
 }
 
 /// The demo's bot rule: in a bot match the squad's team and a bot squad's are hostile, which the
 /// game's table doesn't say — it has no row between team 0 and teams 3-5 (the table's
 /// TEAM1-TEAM3, "hostile to each other", not to the squad). Everything that asks `hostile` reads
-/// it: the crosshair's lock, the radar's colours, the brains' and NPCs' targets, and damage.
+/// it: the crosshair's lock, the radar's colours, the brains' and NPCs' targets, and damage. Not in
+/// a deathmatch whose bots are slots (#852): the player there is on a deathmatch side of its own
+/// (`deathmatch_side`), and the table's rows 3-7 say it all.
 fn bots_hostile(team: u8, other: u8, on: bool) -> bool {
     on && ((team == SQUAD_TEAM && BOT_TEAMS.contains(&other)) || (other == SQUAD_TEAM && BOT_TEAMS.contains(&team)))
 }
@@ -226,12 +282,13 @@ pub fn footage_squad_step(game: &Game) -> f32 {
     game.difficulty_settings.map_or(1.0, |v| Difficulty { n: v[FOOTAGE], name: MENU[FOOTAGE] }.step(SQUAD_TEAM))
 }
 
-/// FUN_0004b9c0's share for a hit by a character shooter on `shooter_team` on a victim on
-/// `victim_team`: FRIENDLY when both are the squad's. The demo's sides stand for the squads: the
-/// same team (the test map's NPCs of a side are taken as one squad). #73's rule. A turret's hit
-/// takes none of it (`Hit::share`).
-pub fn friendly(shooter_team: u8, victim_team: u8) -> f32 {
-    if shooter_team == victim_team { FRIENDLY } else { 1.0 }
+/// FUN_0004b9c0's share for a hit by a character shooter `shooter` on `shooter_team` on a victim
+/// `victim` on `victim_team`: FRIENDLY when both are in one squad (`same_squad`: the same team, the
+/// test map's NPCs of a side taken as one squad, #73's rule; in a deathmatch of slots the same
+/// colour, a No Allegiance player only on itself, #852). A turret's hit takes none of it
+/// (`Hit::share`).
+pub fn friendly(shooter: Who, shooter_team: u8, victim: Who, victim_team: u8) -> f32 {
+    if same_squad(shooter, shooter_team, victim, victim_team) { FRIENDLY } else { 1.0 }
 }
 
 /// The victim's hit parts: its type's motion set's `<collision>` bones and their `Damage`
@@ -696,11 +753,12 @@ impl Hit {
         self
     }
 
-    /// Dealt by `who`, on `shooter_team`: x FRIENDLY on a victim of the same side (`friendly`),
-    /// unless the hit is a turret's (`share`).
+    /// Dealt by `who`, on `shooter_team`: x FRIENDLY on a victim of the same squad (`friendly`: the
+    /// same side; in a deathmatch of slots the same colour, a No Allegiance player only on itself,
+    /// #852), unless the hit is a turret's (`share`).
     pub fn by(mut self, who: Who, shooter_team: u8, victim: &Player) -> Self {
         self.by = Some(who);
-        self.friendly = friendly(shooter_team, victim.team);
+        self.friendly = friendly(who, shooter_team, victim.who(), victim.team);
         self
     }
 
@@ -867,5 +925,41 @@ mod tests {
         assert_eq!(held.share(), FRIENDLY);
         // (a grenade's own rules, `source`: no share, as before)
         assert_eq!(Hit::new(10.0, "roll", 0).source(Who::Squad(0)).share(), 1.0);
+    }
+
+    /// #852: a deathmatch player's side is its colour's place + 3 (0x8913a), No Allegiance 7; the
+    /// table makes the four colours foes of each other and of 7, and 7 a foe of itself; one colour's
+    /// players are of one side, two No Allegiance players aren't (FUN_000f23a0 counts each a team).
+    #[test]
+    fn a_deathmatchs_sides_follow_the_team_table() {
+        let [blue, red, green, yellow, none] = [0, 1, 2, 3, 4].map(deathmatch_side);
+        assert_eq!([blue, red, green, yellow, none], [3, 4, 5, 6, 7]);
+        assert_eq!(deathmatch_side(9), 7, "past the list: No Allegiance's");
+        for a in [blue, red, green, yellow] {
+            assert!(!hostile(a, a) && same_side(a, a), "side {a} lets its own be");
+            assert!(hostile(a, none) && hostile(none, a), "side {a} and No Allegiance fight");
+            for b in [blue, red, green, yellow].into_iter().filter(|&b| b != a) {
+                assert!(hostile(a, b) && !same_side(a, b), "sides {a} and {b} fight");
+            }
+        }
+        assert!(hostile(none, none) && !same_side(none, none), "No Allegiance fights No Allegiance");
+        // (what Reloaded's old `team == other` said holds on every other team)
+        assert!(same_side(0, 0) && same_side(1, 1) && !same_side(0, 1));
+    }
+
+    /// #852: in a deathmatch of slots the players of one colour share a squad (0x8ccd0 hands a new
+    /// slot the squad of one with its team) and each No Allegiance player is a squad alone (its team
+    /// slot + 7), so a Blue player's shot on another takes the FRIENDLY share, a No Allegiance
+    /// player's on another doesn't, and its own blast does (`one_squad` with the switch on);
+    /// elsewhere the same side is one squad, as #73's rule has it.
+    #[test]
+    fn a_deathmatchs_squads_are_its_colours() {
+        let (me, other) = (Who::Npc(1, 7), Who::Npc(2, 8));
+        assert!(one_squad(me, 3, other, 3, true), "two Blue players: one squad");
+        assert!(!one_squad(me, 3, other, 4, true), "Blue and Red: two");
+        assert!(!one_squad(me, 7, other, 7, true), "two No Allegiance players: two squads");
+        assert!(one_squad(me, 7, me, 7, true), "a No Allegiance player and its own blast");
+        assert!(one_squad(me, 3, other, 3, false), "elsewhere: the same side is one squad");
+        assert!(!one_squad(me, 3, other, 4, false));
     }
 }
