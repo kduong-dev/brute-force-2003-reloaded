@@ -142,6 +142,9 @@ pub const PICK_HOOK: &str = "BF_TEST_PICK";
 /// `Brute Force Reloaded.lnk` instead of the player's desktop, so a test run makes the shortcut
 /// in a scratch folder and never on the real desktop. Without it a test run makes no shortcut.
 pub const DESKTOP_HOOK: &str = "BF_TEST_DESKTOP";
+/// `BF_TEST_REPLACE=yes|no` (#849): answers the "replace the existing desktop shortcut?" question in a
+/// test run (with `BF_TEST_DESKTOP` set), so both answers can be checked without a message box.
+pub const REPLACE_HOOK: &str = "BF_TEST_REPLACE";
 /// `BF_TEST_WINGET=<program>`: run in winget's place, with winget's arguments, by "Install with winget".
 /// The program is run itself, without a window: not through `winget_line`'s cmd.exe and `start /wait`,
 /// whose console window would open on the screen of whoever is at the PC during an agent's run, and wait
@@ -1977,7 +1980,7 @@ impl Setup {
                 // press, #834, and as it opened when it wasn't pressed)
                 self.keep_updates(world);
                 // (the icon file and the desktop shortcut of the first-run setup, #849)
-                self.finish_extras();
+                self.finish_extras(world);
                 self.booting = true;
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
@@ -2081,7 +2084,7 @@ impl Setup {
     /// makes no desktop shortcut on the player's desktop (`BF_TEST_DESKTOP` names a scratch
     /// folder for one) and leaves an existing shortcut of that name as it is; a player's run asks
     /// first (message box, `super::icon::ask_replace`).
-    fn finish_extras(&self) {
+    fn finish_extras(&self, world: &mut World) {
         let Some((folder, _)) = &self.folder else { return };
         let ico = match super::icon::write_ico(folder) {
             Ok(path) => {
@@ -2113,8 +2116,21 @@ impl Setup {
                 return;
             }
         };
-        // (a test run opens no dialog: an existing shortcut there is kept; a player's run asks)
-        let ask = || !self.private && super::icon::ask_replace();
+        // (a test run opens no dialog: an existing shortcut there is kept, or BF_TEST_REPLACE answers;
+        // a player's run asks in a box owned by Reloaded's window)
+        let replace = match std::env::var(REPLACE_HOOK).ok().as_deref().map(str::trim) {
+            Some("yes") => Some(true),
+            Some("no") => Some(false),
+            _ => None,
+        };
+        let owner = super::icon::window_owner(world);
+        let ask = || {
+            if let Some(yes) = replace {
+                println!("setup: replace the desktop shortcut: {} ({REPLACE_HOOK})", if yes { "yes" } else { "no" });
+                return yes;
+            }
+            !self.private && super::icon::ask_replace(owner)
+        };
         match super::icon::create_shortcut(&desktop, &exe, ico.as_deref(), ask) {
             Ok(Some(lnk)) => println!("setup: desktop shortcut {}", game_dir::shown(&lnk)),
             Ok(None) => println!("setup: a desktop shortcut of that name is already there: left as it is"),
@@ -2850,8 +2866,8 @@ impl Setup {
         // the setting's own tab)
         if current.is_none() {
             c.actions.push(Button::new(UPDATES, "Check for new releases when Reloaded starts").tick_box(self.updates).enabled(!self.booting));
-            c.after.push((Look::Note, "Reloaded asks GitHub once each start, and sends it only Reloaded's version. You can change this later in \
-                                       OPTIONS, GAME FILES.".into()));
+            c.after.push((Look::Note, "\"Check for new releases when Reloaded starts\" asks GitHub once each start, and sends it only \
+                                       Reloaded's version. You can change it later in OPTIONS, GAME FILES.".into()));
             // (#849: the second tick box of the first-run setup's last page, ticked at first)
             c.actions.push(Button::new(SHORTCUT, "Create a desktop shortcut").tick_box(self.shortcut).enabled(!self.booting));
         }
@@ -3192,7 +3208,7 @@ mod tests {
         assert_eq!(page.actions.iter().find(|b| b.id == SHORTCUT).map(|b| (b.label.as_str(), b.tick, b.enabled)),
                    Some(("Create a desktop shortcut", Some(true), true)), "{:?}", page.actions);
         assert_eq!(tick(&page), Some((Some(true), true)), "{:?}", page.actions);
-        assert!(page.after.iter().any(|(l, t)| *l == Look::Note && t.contains("only Reloaded's version") && t.contains("OPTIONS, GAME FILES")), "{:?}", page.after);
+        assert!(page.after.iter().any(|(l, t)| *l == Look::Note && t.contains("only Reloaded's version") && t.contains("OPTIONS, GAME FILES") && t.contains("Check for new releases")), "{:?}", page.after);
         assert_eq!(way_on(&page.nav), Some(PLAY), "START still plays");
         assert_eq!(setup.default_focus(&page), Some(PLAY), "Enter still plays");
         setup.updates = false;

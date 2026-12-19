@@ -22,6 +22,7 @@ the same way: "The order" below):
 <the exe's folder>\
   bf_play.exe
   game\
+    BruteForceReloaded.ico     the setup's icon file (#849), written on Play from the game's picture
     default.xbe                the disc's (the P8 bump maps' normal palette, the boot screen's pictures)
     data\common.tgz            and every other data\*.tgz: the levels (56 in all on the PAL disc)
     data\sounds\               the *.xwb banks (the levels' sounds, the music)
@@ -182,6 +183,9 @@ with no system of its own. OPTIONS' Game Folder puts it up over the menu through
   setup's chosen folder and `game\` beside the exe, as the lookup's second place and as the folder the
   import writes. A test imports into a scratch folder with it (or with the exe copied into one), never
   beside a build slot's exe. Empty is unset.
+* `BF_TEST_DESKTOP=<folder>` and `BF_TEST_REPLACE=yes|no` (#849, `play_setup.rs` `DESKTOP_HOOK`,
+  `REPLACE_HOOK`): where the setup's last-page Play puts the desktop shortcut (never the real
+  desktop in a test) and the answer to its replace question: [setup.md](setup.md), "Test hooks".
 * `BF_TEST_DROP=<path>` and `BF_IMPORT_SHOTS=<folder>` (#763): an image dropped on the setup, and the
   setup saved as it goes: [import.md](import.md), "Test hooks". The setup's own (`BF_TEST_SETUP`,
   `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`, `BF_TEST_SETUP_FAIL`) and `BF_SAVES_DIR` for the chosen folder:

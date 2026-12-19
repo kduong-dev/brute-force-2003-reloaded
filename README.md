@@ -44,13 +44,14 @@ also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the 
    zip's `README.txt`. To put the game's files in another folder later: OPTIONS, GAME FILES, Game
    Folder (it copies them there from your disc again).
 
-The setup's last page has two tick boxes, both ticked at first: "Check for new releases when Reloaded starts"
-and "Create a desktop shortcut" (#849: it writes the game's icon picture from your own files as
-`BruteForceReloaded.ico` into the game folder and puts `Brute Force Reloaded.lnk` on the desktop, asking
-before replacing one of that name; the window also takes that picture as its icon once the files are in).
-While it is ticked, Reloaded asks GitHub once each start, once it has the game's files (never while the
+The setup's last page has two tick boxes, both ticked at first. "Check for new releases when Reloaded
+starts" (#770) makes Reloaded ask GitHub once each start, once it has the game's files (never while the
 setup is up), whether a newer release is out (the request carries its version and nothing about the
-player), and the title screen says so if one is; it downloads nothing. OPTIONS, GAME FILES, Check for
+player), and the title screen says so if one is; it downloads nothing. "Create a desktop shortcut"
+(#849) makes Play write the game's icon picture from your own files as `BruteForceReloaded.ico` into
+the game folder, and, while this box is ticked, put `Brute Force Reloaded.lnk` on the desktop, asking
+before replacing one of that name. The window also takes that picture as its icon once the files are
+in, whether this box is ticked or not. OPTIONS, GAME FILES, Check for
 Updates changes it later ([viewer/docs/menu.md](viewer/docs/menu.md) "A newer release").
 
 Found a bug? Open an [issue](https://github.com/kduong-dev/brute-force-2003-reloaded/issues), say what

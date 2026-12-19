@@ -68,19 +68,17 @@ again copies nothing that is already there, and an import that was stopped
 goes on from where it stopped.
 
 
-
-
 The desktop shortcut
-----------------------
+--------------------
 
 The setup's last page has a tick box, "Create a desktop shortcut",
 ticked at first. On Play it writes the game's icon picture (from your
 disc's own files) as BruteForceReloaded.ico into the game's folder and
 puts a shortcut, Brute Force Reloaded.lnk, on your desktop that starts
 Reloaded with that icon. If a shortcut of that name is already on the
-desktop, Reloaded asks before replacing it. Without the shortcut ticked
-(or before the game's files are imported) the window has Windows'
-default icon.
+desktop, Reloaded asks before replacing it. Before the game's files are
+imported the window has Windows' default icon; after that it has the game's
+picture, whether the box is ticked or not.
 
 
 The movies
