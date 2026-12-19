@@ -345,6 +345,23 @@ turn, at game-options' `<console-text>` place (72, 378) in style h_f57d9843 (153
 black shadow, the body font at 12 points). It shows over everything in every state: the front
 end, a briefing, a map.
 
+**The cut** (#740, the rule #799 asked for; FUN_000fdfa0, run by the menu system's update 0xfe0b0
+with the step's time; play_mission.rs `Console::step`): the line shown counts up its time each
+update, and its limit is its own time while it is alone, but 1 s (`CUT_SECS`, the 1.0 at
+[0x3a4f78], 0xfe038-0xfe054) while another waits behind it, whether its own is longer or shorter.
+At its limit it goes, and the next comes up at the following update, so one update passes with no
+line. A line queued behind one that has been up for a second or more takes its place at once
+(take15 of todo/27-saving-progress/: a second A's "This character is locked." 2.4 s into the
+first's 4 s, the first off at 17.50 s and the second on at 17.53 for its own 4 s), and a short line
+with another behind it stays its second: the zone end's "Saving..." of 0.5 s (the DNA unlocks,
+FUN_0007ba50) shows 1 s with "Saving Campaign..." waiting, as take12's mission end shows its three
+lines a second each. A line said with none up shows at once for its whole time (4 s is 61 frames
+of a capture's 15 a second, as before the cut: the steps' sum in f32 falls just short of 4 at the
+60th). Checked: play_mission.rs `the_status_line_cuts_a_line_while_others_wait`, and a capture of
+JOIN DEATHMATCH's locks ([menu.md](menu.md) "The locks", its recipe there): the first A's line up
+from menu frame 172, the second A at frame 208 takes it off in that frame, and the new one is up
+from 209 to 269.
+
 ## Test hooks
 
 * `BF_MISSION_LOG=1`: the mode's flags, the countdown, the fades, the status line, the end

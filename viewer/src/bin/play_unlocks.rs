@@ -3,8 +3,20 @@
 //! the console's own, `unlocked/characters/<type>` (h_1d604469/h_f2389f68: common's
 //! default-global-gameflags.xmb, 26 bools, mp_tex, mp_flint, mp_brutus and mp_hawk true and the rest false),
 //! in the file `t:\global-gameflags`. Reloaded keeps them in the install file's `[global-gameflags]`
-//! (play_saves.rs `GlobalFlags`; the product owner's decision 1 of 2026-12-13: per install). Where an
-//! unlock counts (the deathmatch character pages, SELECT SQUAD's padlocks) is #740's.
+//! (play_saves.rs `GlobalFlags`; the product owner's decision 1 of 2026-12-13: per install).
+//!
+//! **Where an unlock counts** (#740, `Unlocks::locked`: S.vt+0x154, 0x7faf0): JOIN DEATHMATCH's Select
+//! Character (a locked character's portrait greyed under the padlock, A refused with "This character is
+//! locked.") and SELECT SQUAD (a squad with a locked member greyed under its padlock, A refused with "Unlock
+//! all members to use squad."): play_multiplayer_menu.rs. Squad deathmatch's Select Character and the
+//! campaign's JOIN don't ask (S.vt+0x158 by the mode, FUN_0007fdb0). Reloaded's own fourteen deathmatch
+//! characters aren't locked until they have canisters of their own (#848). The game's character cheat isn't
+//! done (the product owner's decision for #740): S+0x5bc bit 5, which 0x7faf0 tests first, set to whether
+//! the profile chosen is named GARNER (FUN_000f5510, from SELECT PROFILE's A, FUN_000f55b0, and its return
+//! after New Profile, 0xf6732). It wasn't seen working: GARNER typed as a new profile's name on either path
+//! gave no box and left the bit clear (todo/27-saving-progress/ take18, take19, which didn't press A on the
+//! GARNER row after; why the return's check didn't fire isn't traced). `BF_TEST_UNLOCK=all` opens
+//! everything instead, as the bit does when set by hand (take20, take21).
 //!
 //! **As Reloaded starts** (`plugin`, after play_saves.rs's): the defaults from common.tgz, then the install
 //! file's unlocks over them (`Saves::load`, once: the game read `t:\global-gameflags` once, at its start,
@@ -185,6 +197,18 @@ impl Unlocks {
                 }
             }
         }
+    }
+
+    /// Whether the deathmatch character `archetype` (a game-options `<character archetype-name>`, mp_tex) is
+    /// still locked: S.vt+0x154 (0x7faf0) gives 2, locked, unless its flag `unlocked/characters/<archetype>`
+    /// (the path it builds from [0x402040] h_1d604469, [0x402044] h_f2389f68 and the type, found with
+    /// FUN_000782c0 in the install's tree, vt+0x214) reads true as a bool (FUN_00077e40); a path the tree
+    /// hasn't is locked too (`setne; dec; and 2` gives 2 for "not found"). The character cheat it tests first
+    /// (vt+0x160, S+0x5bc bit 5) isn't done (the module notes). Reloaded's own rule: with no defaults
+    /// (common.tgz couldn't be read, so the tree is empty) nothing is locked, where the game's rule would lock
+    /// every character, Tex too.
+    pub fn locked(&self, archetype: u32) -> bool {
+        self.defaults.is_some() && !self.record.flags.value(&[CHARACTERS[0], CHARACTERS[1], archetype]).is_some_and(|v| v.as_bool())
     }
 
     /// The value of the flag an item type's first update and pickup use (FUN_00146370): a global-database
@@ -405,6 +429,24 @@ mod tests {
         // (a path the unlocks haven't: nothing, no panic)
         unlocks.picked(&ItemType { gameflag: [CHARACTERS.as_slice(), &[0x1234_5678]].concat(), ..canister() }, "Tex", 3.0);
         assert_eq!(unlocks.record.flags.records(&[]).len(), 3);
+    }
+
+    /// 0x7faf0's lock: a character whose flag is true is open, false or missing locked; a pickup opens
+    /// its character at once; `all` opens every one; without the defaults nothing is locked (Reloaded's
+    /// own rule).
+    #[test]
+    fn the_locks() {
+        let mut saves = Saves::new(&env(None, &[]));
+        let mut unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(None, &[]));
+        assert!(!unlocks.locked(h("mp_tex")));
+        assert!(unlocks.locked(CONFED_MARINE) && unlocks.locked(h("mp_mutant")));
+        assert!(unlocks.locked(0x1234_5678), "a character the tree hasn't is locked");
+        unlocks.picked(&canister(), "Tex", 1.6);
+        assert!(!unlocks.locked(CONFED_MARINE));
+        let all = Unlocks::new(&mut saves, Ok(tree()), &env(None, &[(TEST_HOOK, "all")]));
+        assert!([h("mp_tex"), CONFED_MARINE, h("mp_mutant")].iter().all(|&a| !all.locked(a)));
+        let none = Unlocks::new(&mut saves, Err("no common.tgz".into()), &env(None, &[]));
+        assert!(!none.locked(CONFED_MARINE) && !none.locked(0x1234_5678));
     }
 
     /// BF_TEST_UNLOCK: by hash, by name, `all`; an unknown one sets nothing.
