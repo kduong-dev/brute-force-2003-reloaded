@@ -2899,7 +2899,11 @@ folder.
      pieces', the ground textures' and the liquids', read on threads) and the sky and the music it asked for
      are taken by their hooks and up (their own messages had come after "Loaded" and replaced it three frames
      on: #188's review), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map "unknown
-     things": 11 problems (on the console)` and a console line each (the first 50, then how many more). A
+     things": 11 problems (on the console)` and a console line each (the first 50, then how many more); a
+     release build, which has no console, names its log there instead, `(in logs\latest.log beside
+     bf_play.exe)` (play_editor_maps.rs `loaded_line`, play_release.rs `said_where`: #833's review), cut
+     with "..." where the bar's right part is too narrow for it (`status_room`, `fit`: 499 px at 1280 wide,
+     short of the exe's name, `beside BruteFor...` with the release zip's; whole from about 1600 wide). A
      load gives up waiting after 60 s of the map's clock and reports what wasn't made.
 
   The loaded map's name is the level tool's "now:" line's, and Ctrl+S saves it back under it. A capture's

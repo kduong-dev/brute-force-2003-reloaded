@@ -29,7 +29,8 @@ same pages later, to copy the files into another folder ("OPTIONS' Game Folder",
    goes on from where it stopped.
 6. **Ready to play:** what was copied, what is missing and how to add it later, and a tick box, ticked:
    **Check for new releases when Reloaded starts** (it asks GitHub once each start, sending only
-   Reloaded's version; OPTIONS, GAME FILES changes it later). Play starts the game.
+   Reloaded's version; a press is kept at once, however the setup is left; OPTIONS, GAME FILES changes it
+   later). Play starts the game.
 
 A start that doesn't find the files in the folder the setup noted (a drive unplugged, the folder moved or
 deleted) names that folder on the first page, with **Look again** beside Next. To put the files in another
@@ -90,13 +91,22 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      setup keeps to the product owner's decision;
    * a refusal in the import's own words, in orange: not an Xbox disc image, an Xbox disc but not Brute
      Force ("it is BLiNX: The Time Sweeper (title id 4D530013)"), compressed, part of a split image, a
-     folder with no `default.xbe`; then "Choose another image or folder." Next stays off.
+     folder with no `default.xbe`; then "Choose another image or folder." Next stays off. A check that
+     met an error Reloaded didn't expect (its thread panicked: `Job`) is refused as "Reloaded can't read
+     it", the disc, and "Reloaded met an error it didn't expect (said on the console)" (`unexpected`; a
+     release build's names its log, below: "An error Reloaded didn't expect").
 3. **Where the game's files go** (`folder_page`): the folder in its box, what it is ("The usual place: a
    folder named game beside Reloaded.", "A new folder, Brute Force, in the one you chose, which holds other
    things.", the one an earlier setup chose), **Browse...** and **Use the usual place** (when the folder
    isn't it). A folder picked that holds other things gets a `Brute Force` folder of its own in it
    (`game_folder_in`: an empty folder, one that doesn't exist yet, or one with a copy in it is used as it
-   is). The folder is looked at on a thread (`survey`, for the disc chosen) and the page says:
+   is). When that `Brute Force` folder is there already (`How::Picked`'s `there`, looked at as the folder
+   is picked), the page says so: "The Brute Force folder in the one you chose is there already: the game's
+   files go into it, and the rest of what it holds is left as it is." (#828: it said "A new folder" of it
+   too). That is what the copy does there (import.md "Importing again"): what an earlier copy of the same
+   disc left whole is kept, the disc's other files are copied over any of the same name, the files an
+   earlier copy of another disc left that this one hasn't are taken away, and nothing else is touched. The
+   folder is looked at on a thread (`survey`, for the disc chosen) and the page says:
    * "Space needed: about 3.40 GB (the game's files 1.17 GB, the movies 1.60 GB, the Game Demos launcher
      0.64 GB). Free on the drive: 101.20 GB." (`space_lines`: the import's plan there, with what an
      earlier copy left counted out, and the movies' and launcher's plans), then "Reloaded can write here,
@@ -120,6 +130,24 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      #801's review: a probe in the nearest folder that is there refused `C:\` (Windows lets a user make
      folders there, not files), so `C:\Brute Force`, or a noted `C:\Games\Brute Force` after `C:\Games`
      was deleted, was refused with "Access is denied".
+   * a look that met an error Reloaded didn't expect (the survey's thread panicked: `Refusal::Failed`):
+     "Reloaded couldn't look at that folder" in orange, the error ("Reloaded met an error it didn't expect
+     (said on the console)"), and "Choose another folder, or choose this one again to look again.", Next
+     off. The refusal is kept for that disc and folder until the disc or the folder is chosen again, the
+     same one too (#829: the survey's answer was dropped, the page looked again the next frame and said
+     "Checking the folder..." without end, a panic each time).
+
+   Until the survey answers, the page says "Checking the folder..." (and while the disc is still being
+   checked: the survey waits for it). A survey is kept for the disc as it was chosen (`Survey::source`,
+   `surveyed`), not as its check names it: a copy's `data` folder chosen as the disc checks as the copy's
+   root, the folder above it (import.md "For a player"), and a survey kept for that root never matched the
+   disc chosen, so the page looked at the folder again as each look ended (925 times in a 40-second run
+   of main's exe, below) and said "Checking the folder..." without end, Next off. A survey goes with the
+   choice of the disc as with the folder's (`choose_disc`, `choose_folder`): a disc chosen again, the same
+   one too (a drop, Browse), is checked again and the folder looked at again once it has checked. Before
+   #833's review the same disc chosen again kept the last survey, a refusal for one that panicked, or one
+   from before a copy into that folder, whose space needed the copy had made stale (an image dropped on
+   the last page after a whole copy, Next: "the game's files 1.17 GB" still to copy).
 4. **Movies and demos** (`ffmpeg_page`): why ffmpeg is needed and about how long the conversions take
    ("about 4 more minutes (40 movies, 24 parts of the launcher)", at `FRAME_RATE` and `DEMO_RATE`). ffmpeg
    is looked for as movies.rs `find` does (beside the exe, PATH, the PATH Windows has now, winget's Links
@@ -179,9 +207,13 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    focus, the keys, the pad and the mouse reach it as any button (Tab or the arrows to it, then Enter,
    Space, A or a click ticks or clears it; the focus starts on Play, so Enter still plays). It is ticked
    as the settings' `game_files.check_updates` is when the setup opens: on, the setting's default, unless
-   the player's settings say off. **Play keeps it** in that setting (`keep_updates`; the settings file
-   writes it in a player's run, [settings.md](settings.md)), and its buttons are off with the rest while
-   the boot runs.
+   the player's settings say off. **Each press keeps it** in that setting at once (`keep_updates`, #834),
+   and Play keeps it again: in a player's run the settings file writes a change at once (or when the
+   second since its last write is up) and once more as Reloaded exits ([settings.md](settings.md),
+   `WRITE_EVERY`), so the box holds however the page is left: Play, or the window closed (Esc and B do
+   nothing on this page: it has no Back, and its legend leaves them out, "The look" below). Before #834
+   only Play kept it, and a box cleared before the window was closed was lost, the next start asking
+   GitHub. Its buttons are off with the rest while the boot runs.
    **Nothing is asked while the setup is up**: the check for a newer release waits until the boot has
    read the game's files and no setup is up (play_update.rs `ready`, [menu.md](menu.md) "A newer
    release"), then follows the setting, so a cleared box asks nothing. "Play without them" on the copy
@@ -189,13 +221,35 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    setup that ends in the game passes the box (#770's review: it went straight into the game, the setting
    left at its default). The page then says what was copied, "The conversion was cancelled: what was
    converted so far is kept, and the game goes on without the rest." (or "stopped on an error (said on
-   the console)"), and "To convert the rest later, drop your disc image on bf_play.exe: Reloaded copies
-   nothing it has already, and converts what is missing." OPTIONS' Game Folder's last page has no tick box:
-   the setting is on the tab it was opened from.
+   the console)", below), and "To convert the rest later, drop your disc image on bf_play.exe: Reloaded
+   copies nothing it has already, and converts what is missing." **Without ffmpeg** that line gives way to
+   the ffmpeg one, which then ends "and converts what is missing." (#833: the page said to drop the disc
+   image twice, once in each): the movies or the launcher waiting for ffmpeg, "To add them later, install
+   ffmpeg (winget ...), then drop your disc image on bf_play.exe: Reloaded copies nothing it has already,
+   and converts what is missing." A conversion that stopped before its movies' part could say there was
+   no ffmpeg (an error as it began, or a cancel then) has no ffmpeg line, so where the setup found none
+   the line on the rest says it: "To convert the rest later, install ffmpeg (winget ...), then drop your
+   disc image on bf_play.exe: ..." (#833's review: it said the drop alone, which without ffmpeg makes only
+   the launcher's parts that need none). OPTIONS' Game Folder's last page has no tick box: the setting is
+   on the tab it was opened from.
 
 **`BF_DATA_DIR` naming a folder without the files** has no setup: the run reads only that folder, so the
 page is the trouble's words ("Brute Force Reloaded can't find the game's files", game-files.md) with
 Quit, and no step squares.
+
+### An error Reloaded didn't expect
+
+A bug (a panic on the disc check's, the folder survey's or the import's thread) is said on the page in
+Reloaded's own words, which send the player to the error's own: "(said on the console)" in a debug build.
+A release build has no console (#765: its lines go to `logs\latest.log` beside the exe, release.md "The
+log"), so there the words name that file (play_release.rs `said_where`, #833): "Reloaded met an error it
+didn't expect (said in logs\latest.log beside bf_play.exe)" on the disc and folder pages (`unexpected`),
+"The conversion stopped on an error (said in logs\latest.log beside bf_play.exe): ..." on the last page,
+and "Reloaded met something it didn't expect, said in logs\latest.log beside bf_play.exe." under "The
+import stopped on an error" on the copy page (play_import.rs `panicked`). The file is the one the run
+opened: `latest-<pid>.log` when `latest.log` couldn't be renamed away, its whole path when it is in
+`%LOCALAPPDATA%\BruteForceReloaded\logs` (an exe in a folder that can't be written), and the exe by its
+own name; a release run with no log file says neither.
 
 ### The bar and the time left
 
@@ -221,7 +275,11 @@ holds above the legends). A on the row (or a click on its value) opens the setup
 
 * It opens on **Where the game's files go**, the folder in use named ("The game's files are in this folder
   now:"), with the disc chosen from that folder's import manifest (`import.toml`'s `source`) when that
-  image or folder is still there; else on **Your Brute Force disc**, whose Back is **Back to OPTIONS**. Use
+  image or folder is still there; else on **Your Brute Force disc**, whose Back is **Back to OPTIONS**.
+  When the check of the manifest's disc refuses it (the image there now isn't Brute Force, say, or the
+  check met an error), the setup goes on to **Your Brute Force disc**, which says why, its Back **Back to
+  OPTIONS** (`poll`, #829: the folder page stayed, and once a folder was chosen it said "Checking the
+  folder..." without end, as the survey waits for a disc that checked). Use
   the usual place shows only when the usual place isn't the folder in use, doesn't hold it and isn't in it
   (`offers_usual`, #825's review: with the files in `game\Brute Force` it was offered, and always refused
   as holding them).
@@ -311,7 +369,9 @@ are in `common.tgz`, the file the setup is there to copy. The panel has the shap
 screen in the menus' footage (menu.md): a light blue title bar with a dark notch at its left, the title
 in light letters with a dark edge, a dark blue body, a light blue strip down its right and along its
 bottom, the button legend under it ("Enter or (A): choose   Esc or (B): back   Tab, the arrows or the
-d-pad: move"). The colours are the front end's blues (the selected word's 215 236 251, the descriptions'
+d-pad: move"; without "Esc or (B): back" on a page where they have nothing to press: the last page, and
+the first with the files there, whose Play now stands where Quit was, `Content::back`, #833's review).
+The colours are the front end's blues (the selected word's 215 236 251, the descriptions'
 153 209 251), its INFO green for a good check, #763's amber for a warning, and Reloaded's own orange for a
 refusal. The text is in Windows' own fonts from `%WINDIR%\Fonts`: Bahnschrift for the title (the nearest
 of Windows' to the game's square title letters), Segoe UI for the rest and its semibold for the buttons;
@@ -326,7 +386,8 @@ a sentence beside it doesn't break mid-word. Reloaded's version ("v0.1.0 (alpha)
 
 * **Keyboard:** Tab and Shift+Tab, or the arrows, move the focus (the arrows by rows: the body's buttons,
   then the bottom row); Enter or Space presses the button in focus; Esc or Backspace is Back (Cancel on
-  the copy page, which asks, Keep copying on its question, Quit on the first).
+  the copy page, which asks, Keep copying on its question, Quit on the first; nothing on a page with none
+  of those, the last, whose legend leaves them out: play_setup.rs `BACKS`).
 * **Pad:** the d-pad moves the focus, A presses, B is Back, START is the page's way on (Next, Use it
   anyway, Continue without, Play, Back to OPTIONS, Keep copying on the copy's question), and never Cancel
   or Cancel the copy (`way_on`: during the copy START does nothing; #801's review).
@@ -409,12 +470,138 @@ already (an image named first: the game starts with them, #763's review).
   anyway).
 * `BF_SAVES_DIR=<folder>` (saves.md): where a test's setup notes its folder, and where its next run reads
   it. Without it a test run notes nothing.
+* `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`, #833, #829): a panic on purpose, as a bug would
+  make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
+  `survey` the folder's, `copy` the import before it copies, `convert` the import once the files are in,
+  before the movies and the launcher. Every time, or with `:<times>` its first that many times only
+  (`survey:1`: the page after a refusal, the folder chosen again, #833's review). So a test sees the words
+  the pages have for an error Reloaded didn't expect (above), in a debug build and in a release build,
+  which names its log. Another part, or a `<times>` that isn't a whole number, ends the run with 1 as the
+  setup comes up, saying the parts' names; empty is unset. A test run's marker.
 
 The setup's first page is drawn by the setup's 10th frame on most runs, but not every time: #762's
 screen came out black at its 10th frame now and then, and this setup's "can't read" page was black at
 its 10th and 14th frames once on a busy machine (drawn at its 16th), so shots and steps wait for the 20th.
 
 ## How it was checked
+
+### #834, #833, #828 and #829 (before v0.1.0)
+
+The branch on main's af5e5bea (#770 merged), against main's exe (`bf_play_af5e5bea.exe`). Every run with
+`BF_MUTE=1 BF_BACKGROUND=1`, the exes copied into scratch folders, scratch `APPDATA` and `LOCALAPPDATA`
+per run and `BF_TEST_FREE=50000000000`; where a page names a path, main's exe and this one ran in turn
+from one folder under one run name, so their pictures compare pixel by pixel. The PAL image
+(`D:\Emulators\Xbox\ISO\Brute Force.iso`, read only) named on the command line, dropped (`drop:`) or
+picked (`BF_TEST_PICK`); the game's files a scratch folder filled by `--import` of it with main's exe
+(173 files), and a hard-linked copy of that without its `converted` folder where a run converts.
+
+* `cargo build --bins`: no warnings (and `cargo build --release --bin bf_play` for the release words).
+  `cargo test -q`: the library's 266 (2 ignored) and bf_play's 1636 (1 ignored) pass. New:
+  `the_tick_box_is_kept_at_once`, `the_rest_said_once`, `the_brute_force_folder_there`,
+  `the_folder_page_never_waits_for_nothing` and `an_error_says_where_it_is_said` (play_setup.rs),
+  `a_panic_says_where_it_is_said` (play_import.rs), `where_it_is_said` (play_release.rs);
+  `the_folders_refused` takes `Refusal::Failed` too. `the_folder_page_never_waits_for_nothing` fails
+  without the survey's new key (its survey kept for the copy's root).
+* **#834, the box kept at once.** The PAL image named, the files there (`BF_GAME_DIR`), `BF_SETTINGS` a
+  scratch file with `BF_SETTINGS_LOG=1`: `click:next@checked;click:next@surveyed;click:next@no-ffmpeg;
+  click:next;shot:done@done;click:updates@done;shot:cleared@done`, then the window closed as its close
+  button closes it: `WM_CLOSE` posted to the window titled "Brute Force Reloaded" (PowerShell's
+  `CloseMainWindow` reaches winit's hidden event window instead, and the run goes on). Main's exe: the box
+  cleared, the window closed, the run ended (174 ms) and no settings file was written: the choice was
+  lost. This one: "settings: t 0.59: game_files.check_updates true -> false", the file written at once
+  (`[game_files]` `check_updates = false`) and "update check: off ... nothing is asked"; closed, the run
+  ended in 197 ms with that file. A second start with it: "update check: off". Cleared, then ticked
+  again: the second change written once the second since the first write was up (t 1.74: the file holds
+  the default's comment line, `# check_updates = true`); closed straight after the tick, within that
+  second, the exit's write had it (t 1.03, the same line). The pages are main's to the pixel, ticked and
+  cleared.
+* **#833, the log named.** `BF_TEST_SETUP_FAIL=check`, `survey`, `copy` and `convert`, the panic's message
+  in the run's lines each time. The debug exe: "Reloaded can't read it", the image and "Reloaded met an
+  error it didn't expect (said on the console)" on the disc page; "Reloaded couldn't look at that
+  folder" with the same line on the folder page; "The import stopped on an error", "Reloaded met
+  something it didn't expect, said on the console. ..." on the copy page (main's words); after Play
+  without them, "The conversion stopped on an error (said on the console): ..." and "To convert the rest
+  later, ..." on the last page. The release exe (copied into a scratch folder as bf_play.exe): the same
+  four pages saying "said in logs\latest.log beside bf_play.exe", and that file beside the exe held each
+  panic's message ("BF_TEST_SETUP_FAIL=check: a panic on purpose, for a test", after the place in
+  play_setup.rs it was made).
+* **#833, one drop.** The files there without `converted`, no ffmpeg: `...;click:next;
+  click:cancel@demos;click:stop@demos;shot:cancelled@stopped;click:play@stopped;shot:done@done;quit`
+  (the launcher's parts that need no ffmpeg cancelled). Main's last page: "The conversion was cancelled
+  ...", "To convert the rest later, drop your disc image on bf_play.exe: ...", the movies' amber line,
+  then "To add them later, install ffmpeg (...), then drop your disc image on bf_play.exe: ... converts
+  them." This one: the cancelled line, the movies' line, and one "To add them later, ..., and converts
+  what is missing." The copy page before it is main's to the pixel, and so is the last page with ffmpeg
+  (`BF_FFMPEG` imageio-ffmpeg's 7.1, the movies' conversion cancelled), whose "To convert the rest later"
+  stays.
+* **#828.** A folder picked that holds `notes.txt` and a `Brute Force` folder: main's said "A new folder,
+  Brute Force, in the one you chose, which holds other things."; this one "The Brute Force folder in the
+  one you chose is there already: the game's files go into it, and the rest of what it holds is left as
+  it is." (42,268 pixels differ, all in the page's lines from that one down). One that holds only
+  `notes.txt`, and an empty one: main's to the pixel.
+* **#829, reproduced and gone.** OPTIONS' Game Folder (`BF_MENU_PRESS` to GAME FILES, A) over files whose
+  manifest names BLiNX's image (`D:\Emulators\Xbox\ISO\Blinx - The Time Sweeper.iso`, read only): main's
+  opened on the folder page, the check refused the disc ("That isn't Brute Force", in the log only), and
+  with a folder picked the page said "Checking the folder..." until the run ended at its 720th frame,
+  Next off. This one goes to the disc page, "That isn't Brute Force" and why, with Back to OPTIONS (which
+  went back to the GAME FILES tab) and Next off; the PAL image picked there, Next, a folder picked:
+  "Reloaded can write here, and the drive has the room.", Next on. `BF_TEST_SETUP_FAIL=survey`: the
+  folder page's refusal (above), and two panics in 600 frames, one for each folder chosen (the usual
+  place, then the one picked). A copy's `data` folder dropped as the disc (the scratch copy's): main's
+  exe surveyed the usual place 925 times in a 40-second run, never idle, so `BF_TEST_SETUP`'s Next never
+  came; this one surveyed it once, then Next, "Reloaded can write here ...", Next on.
+* **Unchanged pages**, main's to the pixel: the welcome; the disc page with the PAL image checked; the
+  folder page (the usual place); the ffmpeg page (none found); the last page after a whole copy without
+  ffmpeg, ticked and cleared; Game Folder's folder page and a folder picked on it; Play without them with
+  ffmpeg (above). The front end (`BF_MENU_FRAMES=40`) and `BF_MAP=sdm_e34` (45 frames) against main's exe:
+  0 frames differ (`tools/capture_diff.py`).
+* **Not checked:** the close button pressed by hand (the posted `WM_CLOSE` is what it sends); a release
+  run whose log is `latest-<pid>.log` or under `%LOCALAPPDATA%` (`where_it_is_said` only); the words with
+  the release zip's exe name (`BruteForceReloaded.exe`), seen only as bf_play.exe.
+
+### #833's review: the disc chosen again, the editor's line, the last page's words (before v0.1.0)
+
+The branch's 2e74731b with the review's changes, against 2e74731b's own exe, every run as above
+(`BF_MUTE=1 BF_BACKGROUND=1`, the exes in scratch folders, scratch `APPDATA` and `LOCALAPPDATA`,
+`BF_TEST_FREE`), the PAL image named on the command line, then dropped again (`drop:`, read only).
+
+* `cargo build --bins`: no warnings. `cargo test -q`: the library's 266 (2 ignored) and bf_play's 1640 (1
+  ignored) pass. New: `the_disc_chosen_again_is_looked_at_again`, `the_fail_hook_reads` and
+  `the_legend_says_esc_where_it_presses` (play_setup.rs), `the_loaded_line` (play_editor_maps.rs);
+  `the_rest_said_once` takes a conversion stopped without ffmpeg before its movies' part. The first fails
+  without `choose_disc`'s change ("the survey goes with the disc's choice").
+* **A survey that panicked, the disc chosen again.** `click:next@checked;click:next@refused;
+  shot:refused;drop:<image>;click:next@checked;shot:again@folder;quit`. With `BF_TEST_SETUP_FAIL=survey`
+  2e74731b's exe panicked once: the refusal stayed on the folder page after the same image was dropped
+  and checked again, and nothing looked at the folder again. This one panicked twice, the second time in
+  the new look, which refused again. With `survey:1` (the first look's panic alone): one panic, and the
+  new look found "173 files to copy" and "Reloaded can write here, and the drive has the room.", Next on.
+* **A whole copy, the disc chosen again.** `BF_GAME_DIR` an empty scratch folder, no ffmpeg:
+  `click:next@checked;click:next@surveyed;shot:before;click:next@no-ffmpeg;click:next;shot:done@done;
+  drop:<image>;click:next@checked;shot:after@folder;quit`. Both exes copied the 173 files. 2e74731b's
+  folder page then still said "Space needed: about 3.40 GB (the game's files 1.17 GB, the movies 1.60 GB,
+  the Game Demos launcher 0.64 GB)", the survey from before the copy (no new one in the log); this one
+  looked again: "All 173 files are there already: nothing to copy", and "about 2.19 GB (the game's files
+  0.00 GB, the movies 1.60 GB, the Game Demos launcher 0.59 GB)". The folder page before the copy is
+  2e74731b's to the pixel, and the last page differs only in the copy's time (247 pixels).
+* **The editor's line.** `--edit` with `BF_TEST_MAP_FILE` a map whose sky isn't there (one problem), 40
+  frames: `Loaded map "one problem": 1 problem (on the console)` on the status bar, 2e74731b's frames to
+  the pixel (0 of 40 differ).
+* **The last page without ffmpeg, its conversion stopped.** `BF_TEST_SETUP_FAIL=convert`, `BF_GAME_DIR` an
+  empty scratch folder, no ffmpeg: `click:next@checked;click:next@surveyed;click:next@no-ffmpeg;click:next;
+  shot:failed@failed;click:play;shot:done@done;quit`. The files in (173 in 16.1 s), the panic, "The copy
+  stopped" with Back, Copy again and Play without them, its legend as before; then the last page: "The
+  conversion stopped on an error (said on the console): ...", and "To convert the rest later, install
+  ffmpeg (winget install --id Gyan.FFmpeg --exact --source winget), then drop your disc image on
+  bf_play.exe: Reloaded copies nothing it has already, and converts what is missing.", where 2e74731b's
+  (in the first round's run, the files there already) said "To convert the rest later, drop your disc
+  image on bf_play.exe: ...". Its legend "Enter or (A): choose   Tab, the arrows or the d-pad: move",
+  where 2e74731b's said "Esc or (B): back" too. The first page with the files there (that folder,
+  `BF_GAME_DIR`, and the image named): Play now and Next, and the legend without Esc and B, which press
+  nothing there either.
+* **Not checked:** the editor's line in a release build on screen (`the_loaded_line` alone; at 1280 wide
+  the bar cuts it short of the exe's name, editor.md); OPTIONS' Game Folder's last page drawn (its
+  legend by `the_legend_says_esc_where_it_presses` alone).
 
 ### #770's tick box (the product owner's change)
 

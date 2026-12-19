@@ -27,7 +27,10 @@
 //!    handles its parent gave it: its lines go where they did (nowhere, for a run Explorer started);
 //!  * once the file is open, whatever handles the parent passed are replaced, a pipe or a file
 //!    included: a game whose parent stops reading a pipe would block on it, and one whose pipe closes
-//!    would panic in `println!`.
+//!    would panic in `println!`;
+//!  * a page that says Reloaded met an error names the file the error's own words are in (`said_where`,
+//!    #833: "said in logs\latest.log beside bf_play.exe", where a debug build says "on the console"): the
+//!    first-run setup's (play_setup.rs `Job`, its last page) and the import's (play_import.rs `panicked`).
 //!
 //! Bevy's log writes its colours as ANSI codes unless `NO_COLOR` is set, so `start_log` sets it when
 //! the lines go to the file. **`--import`** (play_import.rs `console`) is the exception: its lines are
@@ -110,16 +113,45 @@ pub fn own_log(pid: u32) -> String {
 /// Opens this run's log in `dir` (made if it isn't there): the last run's `LATEST` renamed
 /// `PREVIOUS` first (over the one before), then a new `LATEST`. A log is never opened over another
 /// (`create_new`): when `LATEST` is still there (the rename refused, say a program holds `PREVIOUS`
-/// open, or another Reloaded made it in between) the run writes `own_log` beside it instead. None if
-/// the folder can't be written.
-pub fn open(dir: &Path) -> Option<std::fs::File> {
+/// open, or another Reloaded made it in between) the run writes `own_log` beside it instead. With the
+/// file's path (`said_where` names it); None if the folder can't be written.
+pub fn open(dir: &Path) -> Option<(std::fs::File, PathBuf)> {
     std::fs::create_dir_all(dir).ok()?;
     let latest = dir.join(LATEST);
     if latest.exists() {
         let _ = std::fs::rename(&latest, dir.join(PREVIOUS));
     }
-    let new = |path: PathBuf| std::fs::OpenOptions::new().write(true).create_new(true).open(path).ok();
+    let new = |path: PathBuf| std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok().map(|f| (f, path));
     new(latest).or_else(|| new(dir.join(own_log(std::process::id()))))
+}
+
+/// The log file `start_log` opened (`open`'s path), in a release build on Windows: set once, first thing in
+/// `main`, and read by the pages that send the player to what Reloaded said (`said_where`, #833).
+static LOG_FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Where this run's lines go, in a few words for a page's sentence ("... (said in logs\latest.log beside
+/// bf_play.exe)"): a page that says Reloaded met an error points the player at the error's own words there
+/// (#833: a release build has no console, play.rs's `windows_subsystem`, so "said on the console" sent
+/// them nowhere). `where_said` of the log `start_log` opened, the exe, and whether the run has a console:
+/// a debug build (`cargo run`'s, every agent's and test's run), and a build elsewhere than Windows.
+pub fn said_where() -> Option<String> {
+    let exe = std::env::current_exe().ok();
+    where_said(LOG_FILE.get().map(PathBuf::as_path), exe.as_deref(), cfg!(debug_assertions) || !cfg!(windows))
+}
+
+/// `said_where` for a run whose log file is `log` (None: none was opened) and whose exe is `exe`: "in" the
+/// log named from the exe's folder when it is in it ("in logs\latest.log beside bf_play.exe", `own_log`'s
+/// name when the run has that one), else "in" its whole path (%LOCALAPPDATA%'s, the exe's folder being one
+/// Reloaded can't write); with no log, "on the console" when the run has one (`console`), else None: a
+/// release build that found nowhere to write its log said its lines where its parent sent them, nowhere
+/// for a run Explorer started. Reloaded's own words.
+fn where_said(log: Option<&Path>, exe: Option<&Path>, console: bool) -> Option<String> {
+    let Some(log) = log else { return console.then(|| "on the console".to_string()) };
+    let beside = exe.and_then(|e| Some((e.parent()?, e.file_name()?))).and_then(|(dir, name)| Some((log.strip_prefix(dir).ok()?, name)));
+    Some(match beside {
+        Some((file, exe)) => format!("in {} beside {}", file.display(), exe.to_string_lossy()),
+        None => format!("in {}", log.display()),
+    })
 }
 
 /// The kernel32 calls the log needs, declared here rather than pulling in a Windows bindings crate (as
@@ -162,7 +194,9 @@ mod win32 {
         let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf));
         let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
         let private = super::super::settings::private_run(&super::super::settings::Env::current()).is_some();
-        let Some(mut file) = super::places(exe_dir.as_deref(), local.as_deref(), private).iter().find_map(|d| super::open(d)) else { return };
+        let Some((mut file, path)) = super::places(exe_dir.as_deref(), local.as_deref(), private).iter().find_map(|d| super::open(d)) else { return };
+        // (the pages that send the player to what Reloaded said name this file: `said_where`, #833)
+        let _ = super::LOG_FILE.set(path);
         let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let _ = writeln!(file, "{}", super::header(seconds));
         // (no colour codes in a file: bevy_log's fmt layer reads NO_COLOR when its plugin is built;
@@ -273,11 +307,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bf_play_release_test_{}", std::process::id())).join(LOGS);
         let _ = std::fs::remove_dir_all(&dir);
         {
-            let mut first = open(&dir).expect("the first run's log");
+            let (mut first, path) = open(&dir).expect("the first run's log");
+            assert_eq!(path, dir.join(LATEST));
             writeln!(first, "first").unwrap();
         }
         {
-            let mut second = open(&dir).expect("the second run's log");
+            let (mut second, _) = open(&dir).expect("the second run's log");
             writeln!(second, "second").unwrap();
         }
         assert_eq!(std::fs::read_to_string(dir.join(PREVIOUS)).unwrap().trim(), "first");
@@ -286,12 +321,37 @@ mod tests {
         std::fs::remove_file(dir.join(PREVIOUS)).unwrap();
         std::fs::create_dir(dir.join(PREVIOUS)).unwrap();
         {
-            let mut third = open(&dir).expect("the third run's log");
+            let (mut third, path) = open(&dir).expect("the third run's log");
+            assert_eq!(path, dir.join(own_log(std::process::id())), "the path is the file's own");
             writeln!(third, "third").unwrap();
         }
         assert_eq!(std::fs::read_to_string(dir.join(LATEST)).unwrap().trim(), "second");
         assert_eq!(std::fs::read_to_string(dir.join(own_log(std::process::id()))).unwrap().trim(), "third");
         assert_eq!(own_log(1234), "latest-1234.log");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// Where a page says Reloaded's lines are (#833): a release build's log named from the exe's folder
+    /// (`logs\latest.log`, or the run's own log), or whole when it is elsewhere (%LOCALAPPDATA%'s); the
+    /// console with no log in a run that has one (a debug build's); nothing for a release build that
+    /// opened no log.
+    #[test]
+    fn where_it_is_said() {
+        let exe = Path::new(r"C:\Games\Brute Force Reloaded\bf_play.exe");
+        assert_eq!(where_said(None, Some(exe), true).as_deref(), Some("on the console"));
+        assert_eq!(where_said(None, Some(exe), false), None, "a release build with no log");
+        if !cfg!(windows) {
+            return;
+        }
+        let beside = Path::new(r"C:\Games\Brute Force Reloaded").join(LOGS);
+        let said = |log: &Path| where_said(Some(log), Some(exe), false);
+        assert_eq!(said(&beside.join(LATEST)).as_deref(), Some(r"in logs\latest.log beside bf_play.exe"));
+        assert_eq!(said(&beside.join(own_log(42))).as_deref(), Some(r"in logs\latest-42.log beside bf_play.exe"), "the run's own log");
+        assert_eq!(where_said(Some(&beside.join(LATEST)), Some(exe), true).as_deref(), Some(r"in logs\latest.log beside bf_play.exe"),
+                   "a log is named whether or not there is a console");
+        let local = Path::new(r"C:\Users\p\AppData\Local\BruteForceReloaded\logs\latest.log");
+        assert_eq!(said(local).as_deref(), Some(r"in C:\Users\p\AppData\Local\BruteForceReloaded\logs\latest.log"), "elsewhere: its whole path");
+        assert_eq!(where_said(Some(local), None, false).as_deref(), Some(r"in C:\Users\p\AppData\Local\BruteForceReloaded\logs\latest.log"),
+                   "no exe known");
     }
 }
