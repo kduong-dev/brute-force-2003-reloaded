@@ -289,7 +289,7 @@ fn put(settings: &mut ResMut<Settings>, options: ProfileOptions) {
 
 /// What the profiles' screens reach (one system parameter, so the front end's input system has them once,
 /// beside the OPTIONS screen's, which holds it: play_settings_menu.rs `OptionsParams`): the profiles, the
-/// saves, the install file's `GlobalData` and the status line.
+/// saves, the install file's `GlobalData`, the status line and the character cheat SELECT PROFILE's A sets.
 #[derive(SystemParam)]
 pub struct ProfileParams<'w> {
     /// the run's profiles
@@ -300,6 +300,9 @@ pub struct ProfileParams<'w> {
     pub global: ResMut<'w, GlobalData>,
     /// the status line ("Saving...")
     pub console: ResMut<'w, Console>,
+    /// the session's character cheat (#740, play_unlocks.rs: FUN_000f5510's GARNER check on SELECT
+    /// PROFILE's A); the versus pages read it from here too (play_menu.rs `input`)
+    pub cheat: ResMut<'w, super::unlocks::CharacterCheat>,
 }
 
 impl ProfileParams<'_> {
