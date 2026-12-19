@@ -49,12 +49,54 @@ links can't be walked: they join two teleporter pads' warp destinations (54.9-10
 mp1, mp2, mp3 and mp6), run off a ledge, go through a rock, or end in the air. Reloaded's bots
 (#852, #854, #810) need a route from any start point to any other that a character can walk, so as
 an arena starts (play_nav.rs `start`, on the maps play_testworld.rs `arena` names: mp1-mp8, by the
-game's level list) Reloaded leaves out the data's links a character can't walk (`Graph::prune`)
-and links the points off the big component in (`Graph::patch`), both with play_nav.rs `walkable` as
-the test on the level's own collision. The level's data isn't changed, only the graph built from
-it; every link added is Reloaded's own. The squad deathmatch maps, the missions and Reloaded's own
-maps keep the data's graph: BF_ROUTE_LOG has no patch line on them, and their frames are the same
-as before (verified.md).
+game's level list) Reloaded adds walk points of its own where the ground has a way the data's
+points have no link along (`OWN_POINTS`: mp2's ramp), leaves out the data's links a character
+can't walk (`Graph::prune`), and links the points off the big component in (`Graph::patch`), the
+last two with play_nav.rs `walkable` as the test on the level's own collision. The level's data
+isn't changed, only the graph built from it; every point and link added is Reloaded's own. The
+squad deathmatch maps, the missions and Reloaded's own maps keep the data's graph: BF_ROUTE_LOG has
+no patch line on them, and their frames are the same as before (verified.md).
+
+* **Reloaded's own walk points** (play_nav.rs `OWN_POINTS`, added with `Graph::push` before the
+  prune), in a table by map, on the arenas only. They are placed from the level's floor grid
+  (`Arena::floor_at` every 0.5 m), not taken from the game's data: plain world points
+  (h_f95afb93) with no radius, 0.45 m over their floors (PATCH_OWN_OVER, where the data's stand),
+  named `reloaded_<map>_<n>`, each with its links both ways (to a level point by name, or to the
+  map's own point before it), Reloaded's own like the points. The prune tests their links like
+  the data's, with the body's walk too (below), and the patch links the pieces off the big
+  component to them as to the level's points. Each has the no-skip bit (`WorldPoint::NO_SKIP`, the
+  one the data's points get from a non-empty h_ed6a7490): the walk's look-ahead skip (FUN_00026d80)
+  is never taken from or to one, so a walk keeps to the way they mark. BF_ROUTE_LOG lists them with
+  their links ("Reloaded's own walk points") and names them in its lines.
+  - **mp2's ramp**, four of them down its middle, in a chain from h_19b2adb7 (-18.9, 43.2, 0.9):
+    reloaded_mp2_1 (-18.1, 43.0, 4.0), reloaded_mp2_2 (-17.9, 42.4, 9.0), reloaded_mp2_3
+    (-18.1, 39.0, 13.5), reloaded_mp2_4 (-18.6, 36.2, 18.0). mp2's plateau (y 42-43, with
+    start_point0, 4, 10 and 13) meets the rest of the map only by a narrow ramp: a tongue of the
+    plateau from z 3.5 to 9, then down to y 36 at z 18, 34 degrees on average and 45 on its steepest
+    half metre, walkable from x -19.1 to -17.1 (at z 9.3 to 9.8 from x -18.6: a face drops to the
+    west of it, and the ground ends at x -16.6 to the east), with a crease of steep slivers on its
+    west side (no floor at x -19.1 to -20.1, z 14.3 to 16.3) and a slope of 50-58 degrees west of
+    it down to the basin (the floor grid). The data has no point on it or in line with it: the
+    nearest at its foot, h_07656217 (-19.8, 35.8, 20.7), is 21.2 m from the nearest at its top,
+    h_19b2adb7. The data joins the plateau to the rest only by links the prune leaves out: two
+    between pads' warp destinations (h_0bbccc9b - h_10b59d21, 79.3 m; h_19b2adb7 - h_fdd63814,
+    59.5 m), which don't warp a deathmatch character yet
+    ([subject-relays.md](../triggers/subject-relays.md)), and a chain through a rock
+    (h_02a2562b - h_0ba566bd, the object h_ec8afbd8). Without the four points 11 of mp2's 15 start
+    points had no route to the plateau's (the first version, which kept the data's links, had all 15
+    in the big component, and its walks stood against the rock or on a pad). The patch links the
+    ground round the foot to the lower two in its first round, 12 links: seven both ways
+    (h_07656217, 3.0 m, h_14dd4f10, h_1fd28ade and h_16d5ba48 to reloaded_mp2_4; h_14dd4f10,
+    h_0e625281 and h_1dda7f86 to reloaded_mp2_3) and five one way down from reloaded_mp2_4
+    (start_point3, h_0ddcebf2, h_0e625281, h_0fd41eaa, h_e6c6c388), whose ways up the test refuses
+    at the foot's west side: a step of 0.9-1.0 m (from h_0ddcebf2, h_0e625281 and h_e6c6c388, at
+    (-19.5, 19.8), (-20.2, 18.1) and (-20.3, 18.6)), the object h_1653f7df there holding the body
+    (from start_point3, at (-21.0, 19.5)), or no floor in the crease (from h_0fd41eaa, at
+    (-20.0, 16.1)); the routes up go by the seven both ways. Before the chain the patch linked each
+    of the four to h_19b2adb7 itself, and the lower two's links went along the ramp's west side, where the route
+    test's character walking up was held by the crease and slid off down the slope; before the
+    no-skip bit its walks up skipped reloaded_mp2_3 for reloaded_mp2_2 straight up that slope from
+    h_0e625281.
 
 * **The prune** (`Graph::prune`): each of the data's links between two points that take part
   (`joins`: listed points, below), one way as the data stores it, goes through the test, and the
@@ -78,10 +120,16 @@ as before (verified.md).
   component when another link brings a route back (the log's `+ a -> b`, `+ a <- b`).
 * **Rounds.** The first round links into the big component as the prune leaves it. Then the big
   component is found again, and the next round links to the points the last one brought in, so a
-  piece that only reaches another piece joins through it. It ends when a round brings in nothing.
-  Only listed points take part (`listed`: not the patrol points, which have no links). A graph whose
-  big component has no plain world point has no walk graph to join: mp4, whose 25 points are start,
-  cover and direction points, gets nothing (#851).
+  piece that only reaches another piece joins through it. When a round brings in nothing, a round
+  of the second step (Reloaded's own) takes the pieces still off the big component: each of their
+  points links by the same rule to the points of the other pieces off it (the log's `..., piece to
+  piece`), so a start point with no way into the big component joins the ground round it, and two
+  pieces that each have a way one way only, one in and one out, join it through each other. The
+  first step goes on from what that brings in, and it all ends when neither adds a link. A link the
+  second step refuses isn't why a point is off the big component: "left off" gives the nearest the
+  first step refused. Only listed points take part (`listed`: not the patrol points, which have no
+  links). A graph whose big component has no plain world point has no walk graph to join: mp4,
+  whose 25 points are start, cover and direction points, gets nothing (#851).
 * **The test** (`walkable`): whether a character can walk the link the way it goes, or why not.
   - A floor under each end (`Arena::floor_at` for the AI, from STEP_UP over the point; where it
     finds none, the lowest of the ledge grace's ring round it), with a world point no more than
@@ -127,6 +175,22 @@ as before (verified.md).
     FUN_00026d80 takes the point's own radius after the corner's 0.6, so the rule holds the walk at
     the point for as long as FUN_00026a50's 0.8 m corridor is blocked. Without the test mp2's patch
     linked start_point0 where its corridor is blocked, and every walk from it stood there for good.
+  - For the patch's links and Reloaded's own (not the data's, which the prune tests without it), the
+    body's walk (`body_walk`): the walker's body steered straight at the far end 0.2 m at a time
+    (PATCH_STEP, the walk's spacing) and moved as the movement moves a character: each step swept
+    level against the walls (`Arena::move_body`, its walls from STEP_UP over the feet to
+    BODY_HEIGHT, as play.rs `walls` sweeps every character's move), the feet put on the floor there,
+    a step up taken only where the body rises clear of the walls (`Arena::clear`, the ground loop's
+    hold, #285). It must come within CORNER_RADIUS (0.6 m) of the far end on its floor; a step that
+    makes no headway, a drop past LEDGE_PROBE_DROP, no floor, a step up into a wall or three times
+    the steps the way takes refuse it. The walk's floors and the corridor's rays follow the straight
+    line and miss what the body meets beside it: on mp2's ramp the route test's character, walking
+    up links the rest of the test passed, was held by the steep slivers of its collision on the west
+    side (BF_HELD_LOG: "held ... short ... by body 3 (object 44)", at (-18.9, 14.9) and
+    (-19.5, 12.2)), slid along them down the slope to the west and stood there for good: 3 of 6 walks
+    up to start_point0. With the body's walk the prune would leave out 10 more of the seven arenas'
+    data links (3 on mp2, 1 on mp3, 2 on mp6, 3 on mp7, 1 on mp8) and keep every start point where
+    it is (a diagnostic build's count); the prune is left as it was.
 * **mp8's doors** are open while it tests, and put back as they were after (`Doors`): the arena's
   ten anim-trigger doors open as it starts (FIRST_UPDATE, signal 13), two of them 1.6 m from
   start_point6 and start_point7, and four more open from the plate-detectors before them (signals
@@ -136,7 +200,8 @@ as before (verified.md).
 What it does (`BF_DEATHMATCH=1 BF_MAP=<map> BF_ROUTE_LOG=2 BF_CAPTURE_FRAMES=1`; the pieces are the
 both-ways count, the big one the strong one):
 
-The prune (the data's links one way each, between the points that take part, and its pieces):
+The prune (the data's links one way each, between the points that take part, and its pieces; the
+eight one-way links of mp2's own walk points, which it passes, aren't counted):
 
 | Map | The data's links (pieces) | Left out | Why |
 |---|---|---|---|
@@ -148,64 +213,75 @@ The prune (the data's links one way each, between the points that take part, and
 | mp7 | 1014 (24: 119, 34, 25, 21, 16, 4, ...) | 98 | 88 the corridor, 6 a slide surface, 2 a drop, 2 the walk's end |
 | mp8 | 3998 (29: 510, 21, 20, 3, 2, ...) | 898 | 752 an end in the air (its two grids over the pits), 63 the corridor, 34 the walk's end, 33 a step, 14 no floor under an end, 2 a slide surface |
 
-The patch, on what the prune leaves (the time is the prune's and the patch's together, once as the map
-starts, on this machine):
+The patch, on what the prune leaves (mp2's pieces with its own four walk points, its plateau's 38;
+the time is the prune's and the patch's together, once as the map starts, on this machine):
 
-| Map | Pieces then | Big one | Links added: both ways, one way (rounds) | Refused | Pieces after | Big one after | Start points in it | Time |
+| Map | Pieces then | Big one | Links added: both ways, one way; piece to piece (rounds) | Refused | Pieces after | Big one after | Start points in it | Time |
 |---|---|---|---|---|---|---|---|---|
-| mp1 | 11 (146, 64, 15, 2, 2, 1, ...) | 146 | 17, 1 (6) | 1859 | 3 (233, 1, 1) | 233 | 16 of 16 | 162 ms |
-| mp2 | 24 (44, 34, 31, then 21 single points) | 34 | 13, 2 (2) | 190 | 20 (44, 38, 31, then 17 single points) | 38 | 4 of 15 | 23 ms |
-| mp3 | 27 (163, 4, 2, 2, 1, ...) | 163 | 49, 5 (2) | 1249 | 8 (182, 4, 2, 2, 1, 1, 1, 1) | 182 | 16 of 16 | 92 ms |
-| mp6 | 5 (206, 1, 1, 1, 1) | 206 | 5, 0 (2) | 94 | 2 (209, 1) | 209 | 16 of 16 | 55 ms |
-| mp7 | 28 (119, 34, 24, 19, 15, 4, ...) | 119 | 58, 3 (3) | 1031 | 15 (165, 24, 19, 15, 4, 1, ...) | 165 | 12 of 16 | 134 ms |
-| mp8 | 88 (424, 30, 20, 20, 2, ...) | 424 | 89, 0 (5) | 7664 | 63 (493, 30, 1, ...) | 493 | 16 of 16 | 615 ms |
+| mp1 | 11 (146, 64, 15, 2, 2, 1, ...) | 146 | 17, 1; 0 (6) | 1859 | 3 (233, 1, 1) | 233 | 16 of 16 | 176 ms |
+| mp2 | 24 (44, 38, 31, then 21 single points) | 38 | 60, 27; 0 (6) | 584 | 5 (130, 1, 1, 1, 1) | 130 | 15 of 15 | 61 ms |
+| mp3 | 27 (163, 4, 2, 2, 1, ...) | 163 | 51, 5; 2 (3) | 1261 | 7 (182, 4, 3, 2, 1, 1, 1) | 182 | 16 of 16 | 103 ms |
+| mp6 | 5 (206, 1, 1, 1, 1) | 206 | 5, 0; 0 (2) | 94 | 2 (209, 1) | 209 | 16 of 16 | 58 ms |
+| mp7 | 28 (119, 34, 24, 19, 15, 4, ...) | 119 | 93, 6; 38 (4) | 1188 | 8 (165, 25, 21, 17, 6, 1, 1, 1) | 165 | 12 of 16 | 215 ms |
+| mp8 | 88 (424, 30, 20, 20, 2, ...) | 424 | 89, 0; 0 (5) | 8950 | 63 (493, 30, 1, ...) | 493 | 16 of 16 | 715 ms |
 
-What it leaves off (its "left off" lines):
-* **mp2 off its plateau**, 92 points with 11 of its 15 start points: all of the map but the plateau
-  (y 43) with start_point0, 4, 10 and 13 (see "Not done"). 75 of the 92 have no point of the big
-  component within 20 m. The nearest links of the others drop 8.8-8.9 m (from the high ground
-  between start_point7 and start_point14, y 58-63), step 3.6-7.3 m up or end 3.2-8.7 m under the
-  plateau's points (from the basin round start_point8, y 33-35), cross a gap with no floor (2), meet
-  the rock h_ec8afbd8, or end in the air (h_10ac3707, 2.0 m over its floor).
-* **mp7's three raised floors**, a teleporter pad on each (72 points): the west one (x -57 to -38,
-  y 36) with start_point1 and start_point5, the east one (x 3 to 57, y 36) with start_point2, and the
-  top platform (y 42) with start_point15. The ways down from the west and east floors cross slide
-  surfaces of 36-63 degrees (21 points' nearest links) or gaps with no floor (8); the top platform
-  stands 13 m over the ground (23 points); 20 have nothing within 20 m. The west floor meets the
-  ground by a slope of some 54 degrees at x -43..-38, z -1.5..1.0, and the links tried down it meet
-  slide surfaces of 56-57 degrees at (-43.9, 0.0) and (-41.4, -3.7); the east floor's one way up on
-  foot has slide surfaces of 46-61 degrees, which slid the route test's character back down before
-  the slide test.
+What it leaves off (its "left off" lines, with the nearest link into the big component the first
+step tried):
+* **mp7's three raised floors**, a teleporter pad on each (72 points, with four start points: see
+  "Not done"): the west one (x -57 to -38, y 36) with start_point1 and start_point5, the east one
+  (x 3 to 57, y 36) with start_point2, and the top platform (y 42) with start_point15. The ways down
+  from the west and east floors cross slide surfaces of 36-63 degrees (21 points' nearest links) or
+  gaps with no floor (8); the top platform stands 13 m over the ground (23 points, their walks
+  ending 12.8-13.7 m over the far end's floor); 20 have nothing within 20 m. The west floor meets
+  the ground by a slope of some 54 degrees at x -43..-38, z -1.5..1.0, and the links tried down it
+  meet slide surfaces of 56-57 degrees at (-43.9, 0.0) and (-41.4, -3.7); the east floor's one way
+  up on foot has slide surfaces of 46-61 degrees, which slid the route test's character back down
+  before the slide test. The second step joins them by floor (38 links), into pieces of 25 (the
+  east floor), 21 (the top platform), 17 and 6 (the west floor's south part and its north end) and
+  three single points.
 * **mp8's 91**: 51 points of its two grids at y 19.4 over the pits (an end in the air); 31 on a
   lower floor at y 15.5, under the deck at y 19.6 (x 30 to 49, z 3 to 34: a piece of 30 and one
   on its own), whose nearest links end 4.1 m under the deck's points or step 3.9-4.0 m up; and nine
   single points by an object or a blocker (h_e71f9616, h_e7eafa3d, h_09ef5f11 ...).
 * **mp3's twelve** on raised edges (y 33.6-37.3: steps of 0.9 m up, and of 6-7 m to the points
-  below them), one by the object h_ee18a680 and one in the air.
+  below them), one by the object h_ee18a680 and one in the air. The second step links three of
+  them at y 36 to each other (h_033956e1, h_0a3e6677, h_132c7ab8), which leaves pieces of 4, 3 and
+  2 and three single points.
+* **mp2's four**, none a start point: h_04bb49c3 and h_f4a83003 against an object (h_ecea5344,
+  h_13e73fc1), h_0ba566bd by the rock h_ec8afbd8, h_10ac3707 in the air (2.0 m over its floor).
 * **mp1's two and mp6's one**, against an object or a blocker (their corridors meet it 0.1 m along):
   mp1's h_e39c4dfc (the object h_1861881a) and h_146db9b9 (h_e70c4c03, at head height), mp6's
   h_fbf761ad (a blocker of h_041cf6ff).
 
-Every start point off the big component is on its own, with no link in or out (the log's "off it"):
-the data links none on mp2, mp3 and mp7, and the patch links into the big component only.
-bf_level's `BF_ROUTE` reads the data's graph unpatched (the test is bf_play's).
+The start points off the big component are mp7's four, each in a piece of its floor's points (the
+log's "off it"): the data links no start point on mp2, mp3 and mp7, and the second step links them
+to the pieces round them. bf_level's `BF_ROUTE` reads the data's graph unpatched (the test, the
+own points and the patch are bf_play's).
 
 ### Not done
 
-* **mp2 off its plateau.** The data joins mp2's plateau (y 43) to the rest of the map only by links
-  the prune leaves out: two between pads' warp destinations (h_0bbccc9b - h_10b59d21, 79.3 m;
-  h_19b2adb7 - h_fdd63814, 59.5 m), which don't warp a deathmatch character yet
-  ([subject-relays.md](../triggers/subject-relays.md)), and a chain through a rock
-  (h_02a2562b - h_0ba566bd, the object h_ec8afbd8). On foot the plateau's one way down is a narrow
-  ramp (x -19.1 to -17.1, z 2 to 18, down to some 36 m) with no point on it or in line with it, so
-  no straight link follows it: 11 of the 15 start points have no route to any other
-  (the first version, which kept the data's links, had all 15 in the big component, and its walks
-  stood against the rock or on a pad). The pads in deathmatch (to be their own ticket) would join it
-  the game's way; on foot it would need points of Reloaded's own on the ramp, and a patch that joins
-  the pieces off the big component to each other (the pieces off the plateau, of 44 and 31 points,
-  stay apart, and the start points there unlinked).
-* **mp7's raised floors** stay off (above) until the pads warp a deathmatch character (the same
-  ticket).
+* **mp7's four start points on its raised floors** can't join the big component (12 of its 16 are
+  in it): the ground doesn't let a character walk between the raised floors and the rest of the
+  map, only the teleporter pads do, and the pads don't warp a deathmatch character yet
+  ([subject-relays.md](../triggers/subject-relays.md); the pads in deathmatch are to be their own
+  ticket). The second step joins each to the floor round it, so each is in a piece of its floor's
+  points; the nearest link into the big component the first step tried, and why it refused it:
+  - start_point1 (-38.1, 36.6, 52.0), the west floor's north end, in a piece of 6: to start_point7
+    (-24.1, 29.8, 46.9), 16.4 m, a slide surface of 62 degrees on the way at (-33.9, 50.4);
+  - start_point5 (-42.5, 36.5, 8.5), the west floor's south part, in a piece of 17: to h_e128d4a0
+    (-33.2, 29.5, 6.9), 11.7 m, no floor on the way at (-36.1, 7.4), the floor's edge;
+  - start_point2 (36.7, 36.5, 29.9), the east floor, in a piece of 25: to h_12e586b4
+    (23.8, 29.2, 18.9), 18.5 m, a slide surface of 36 degrees on the way at (28.7, 23.1);
+  - start_point15 (-5.6, 42.7, 12.8), the top platform, in a piece of 21: to h_ffcdf3af
+    (-8.9, 29.1, 11.3), 14.1 m, the walk ends 13.0 m over the far end's floor (the platform stands
+    13 m over the ground).
+  The west floor's two pieces don't join each other either: the links tried between its north end
+  and the rest meet objects (h_fcca17e4, h_e3ed1157, h_078984f4), slide surfaces of 54-62 degrees
+  or a drop of 4.9 m.
+* **Reloaded's own walk points are placed by hand**, from the floor grid, not found by a search of
+  the ground: an arena whose data leaves out a way on foot needs its own entry in `OWN_POINTS`. mp2
+  is the only one that needed one (every other arena's start points join, but mp7's above, whose
+  floors have no way on foot to join).
 * **The route hook's falls**, not the graph's: BF_TEST_ROUTE drives the controlled character, which
   has no drop stop (play.rs gives `ledge_ahead`'s stop only to a character the AI steers), and the
   walk's look-ahead skip (FUN_00026d80) looks for walls only, so a skip can cut a corner over an
@@ -215,9 +291,20 @@ bf_level's `BF_ROUTE` reads the data's graph unpatched (the test is bf_play's).
   and 6) were on routes over data links the prune leaves out, which now go round: mp1's
   h_1de51485 - h_e08025c4 (a drop of 7.1 m at (8.4, -9.0), where the walkway bends round
   h_f130fd9b) and mp3's h_e2b7bb9f - h_ebfd554f (7.1 and 9.4 m).
-* **A bot at a seam.** The test holds the walker up with the ledge grace where `floor_at` finds
-  nothing (`grace`), as the controlled character's movement does, but play.rs holds a character the
-  AI steers wherever `floor_at` finds no floor under its middle ("no floor under it"), without the
-  grace: on the arenas' seams (mp2's, above) a bot could be held on a link the test passed. The
-  game's fall start (FUN_0012b950) gives every character the grace. Not seen yet: the route hook
-  walks the controlled character.
+* **A crack at mp2's ramp foot**, the movement's, not the graph's: a sliver of the collision
+  0.5-1.0 m deep at the foot, west of its middle, by the object h_1653f7df (the floor grid's low cells
+  along x -20.1 to -20.6, z 17 to 22, at y 34.9-35.1 among 35.5). The route test's walk up from
+  start_point5 turns from h_07656217 to reloaded_mp2_4 within ARRIVE (2 m) of it, at (-20.5, 21.9),
+  drops its middle into the crack at (-19.75, 34.80, 20.56) and stands there for good, held at the
+  crack's sides: play.rs finds the floor under a character down its middle
+  (`floor_at`), so it falls into a crack narrower than its body, and the step-up hold (`Arena::clear`,
+  #285) refuses the small step out (the body would rise into the crack's sides). The other five
+  walks up cross it. The links into reloaded_mp2_4 from the west that the test refuses for a step of
+  0.9-1.0 m meet it, at (-19.5, 19.8) to (-20.3, 18.1).
+* **A bot at a seam** (#854's). The test holds the walker up with the ledge grace where `floor_at`
+  finds nothing (`grace`), as the controlled character's movement does, but play.rs holds a
+  character the AI steers wherever `floor_at` finds no floor under its middle ("no floor under
+  it"), without the grace: on the arenas' seams (mp2's, above) a bot could be held on a link the
+  test passed. The game's fall start (FUN_0012b950) gives every character the grace; giving it to
+  the characters the AI steers is #854's. Not seen yet: the route hook walks the controlled
+  character.

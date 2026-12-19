@@ -82,13 +82,15 @@
   filmed (with three friends standing at the ramp's top a fourth mutant is pushed about and held until the stuck rule fires, 20.5 s in the #563 run, [ledge-stop.md](ledge-stop.md)). e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
   a friend doesn't apply to it.
 * The deathmatch arenas' prune and patch (#850; [graph.md](graph.md), its "Not done" has the
-  details). mp2's plateau, with 4 of its 15 start points, is cut off from the rest of the map once
-  the data's links between pads' warp destinations and through a rock are left out: on foot its one
-  way down is a narrow ramp with no point on it, so mp2's 11 other start points have no route.
-  mp7's three raised floors, each reached by a teleporter pad, stay off (start_point1, 2, 5 and
-  15). The pads don't warp a deathmatch character yet
-  ([subject-relays.md](../triggers/subject-relays.md)); teleporter pads in deathmatch are to be their
-  own ticket. BF_TEST_ROUTE's character has no drop stop, so a look-ahead skip can take it off a
-  walkway's edge (mp1's walk to start_point3): the hook's limit, not the graph's. A character the AI
-  steers has no ledge grace in play.rs, so a bot could be held at a seam of the collision on a link
-  the walk test passed. bf_level's `BF_ROUTE` reads the graph unpatched.
+  details). mp7's three raised floors, each reached by a teleporter pad, stay off the big component
+  (start_point1, 2, 5 and 15, each joined only to its own floor's points): the pads don't warp a
+  deathmatch character yet ([subject-relays.md](../triggers/subject-relays.md)); teleporter pads in
+  deathmatch are to be their own ticket. mp2's ramp down from its plateau has walk points of
+  Reloaded's own (`OWN_POINTS`), placed by hand from the floor grid: another arena whose data leaves
+  out a way on foot would need its own. BF_TEST_ROUTE's character has no drop stop, so a look-ahead
+  skip can take it off a walkway's edge (mp1's walk to start_point3): the hook's limit, not the
+  graph's. A character the AI steers has no ledge grace in play.rs, so a bot could be held at a seam
+  of the collision on a link the walk test passed (#854's). A character's middle drops into a crack
+  at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there (the route test's walk up
+  from start_point5): the movement's, not the graph's. bf_level's `BF_ROUTE` reads the graph
+  unpatched.

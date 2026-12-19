@@ -9,16 +9,19 @@
 //! `patch_arena`, `Graph::prune`, `Graph::patch`): the game's AI never walks those points, there
 //! being none in a deathmatch, some of the data's links can't be walked, and the data leaves start
 //! points and pieces off the big component (no start point linked on mp2, mp3 and mp7, mp7 in 24
-//! pieces). The data's links that `walkable` refuses on the level's collision are left out, and
-//! the points off the big component are linked in, each way on its own, where it finds a character
-//! can walk the link. mp4 has no walk graph to link into (#851).
+//! pieces). Reloaded's own walk points go in with their links where the ground has a way no
+//! straight link between the data's points follows (`OWN_POINTS`: mp2's ramp), the data's links
+//! that `walkable` refuses on the level's collision are left out, and the points off the big
+//! component are linked in, each way on its own, where it finds a character can walk the link (and
+//! its body gets there, `body_walk`, for the patch's links and Reloaded's own); pieces that can't
+//! reach it are joined to each other. mp4 has no walk graph to link into (#851).
 //!
 //! Test hooks:
 //!  * BF_ROUTE_LOG=1: the graph at the map's start (its points, links, one-way links), on a
 //!    deathmatch arena the patch (each of the data's links it left out and why, with a count by
-//!    why; the components before and after, each link added and which ways, each point left off and
-//!    why, the start points in the big component and the pieces the others are in; =2 every link it
-//!    refused too), each
+//!    why; Reloaded's own walk points; the components before and after, each link added, which ways
+//!    and whether piece to piece, each point left off and why, the start points in the big component
+//!    and the pieces the others are in; =2 every link it refused too), each
 //!    waypoint trigger's change to a point, and for the BF_TEST_ROUTE walk each plan (from where,
 //!    the character's own point, the destination, the route's points and their names, the
 //!    entry dropped, the search's cost), the own point's changes, and each step of the walk that
@@ -36,6 +39,7 @@
 //!    to 1 m indoors.
 
 use bf_viewer::bf::hash::h;
+use bf_viewer::bf::level::WorldPoint;
 use bf_viewer::bf::nav::{self, Dest, Graph, NoRoute, OwnChange, OwnPoint, Route, Walker};
 
 use super::*;
@@ -126,8 +130,8 @@ fn start(mut nav: ResMut<Nav>, map: Res<MapLevel>, mut test: ResMut<RouteTest>, 
     // deathmatch maps, the missions and Reloaded's own maps keep the data's graph)
     let arena = matches!((&current, &game), (Some(m), Some(d)) if testworld::arena(&d.0, &m.0));
     let objects: &[bf_viewer::bf::level::Placement] = map.0.as_ref().map_or(&[], |l| &l.objects);
-    if let (true, Some(g)) = (arena, graph.as_mut()) {
-        patch_arena(g, objects, doors.as_deref(), log);
+    if let (true, Some(g), Some(m)) = (arena, graph.as_mut(), &current) {
+        patch_arena(g, &m.0, objects, doors.as_deref(), log);
     }
     *nav = Nav { graph, log };
     *test = RouteTest::default();
@@ -140,6 +144,79 @@ fn log_graph(g: &Graph, what: &str) {
     let no_skip = g.nodes.iter().filter(|n| n.state & nav::NO_SKIP != 0).count();
     println!("{what}: {} points, {links} links ({one_way} one way), {no_skip} with h_ed6a7490 (no look-ahead skip)", g.nodes.len());
 }
+
+/// A link of one of Reloaded's own walk points (`OwnWalkPoint`), both ways: to a point of the level's,
+/// by its name, or to one of the map's own points before it, by its number (from 1).
+#[derive(Clone, Copy)]
+enum OwnWalkLink {
+    Level(u32),
+    Own(usize),
+}
+
+/// One of Reloaded's own walk points (`OWN_POINTS`): where it is (x, the floor's y, z) and its links,
+/// both ways (`OwnWalkLink`), Reloaded's own like the point.
+struct OwnWalkPoint {
+    at: [f32; 3],
+    links: &'static [OwnWalkLink],
+}
+
+/// Reloaded's own walk points on the deathmatch arenas (#850), by map (the zone's name): where the
+/// ground has a way a character walks and the data has no point on it or in line with it, so no
+/// straight link from the data's points follows it. Placed from the level's floor grid
+/// (`Arena::floor_at` every 0.5 m: Reloaded's own measure, not the game's data), each with the floor
+/// there; `own_points` stands each PATCH_OWN_OVER over its floor. `patch_arena` adds them as plain
+/// world points with their links, which the prune tests like the data's (with the body's walk,
+/// `body_walk`, as Reloaded's own), and the patch links the pieces off the big component to them as
+/// to the level's points.
+/// - mp2: its plateau (y 42-43) meets the rest of the map only by a narrow ramp: a tongue of the
+///   plateau from z 3.5 to 9, then down to y 36 at z 18 (34 degrees on average, 45 on its steepest
+///   half metre), walkable from x -19.1 to -17.1 (at z 9.3 to 9.8 from x -18.6: a face drops to the
+///   west of it, and the ground ends at x -16.6 to the east), with a crease of steep slivers on its
+///   west side (no floor at x -19.1 to -20.1, z 14.3 to 16.3). The data joined the two only by links
+///   between its pads' warp destinations and a chain through a rock, which the prune leaves out, and
+///   the nearest of its points at the ramp's foot, h_07656217 (-19.8, 35.8, 20.7), is 21.2 m from the
+///   nearest at its top, h_19b2adb7: four points down the ramp's middle, from the plateau's edge to
+///   its foot, in a chain from h_19b2adb7. Linked by the patch instead, each to h_19b2adb7, the lower
+///   two went along the ramp's west side, where the route test's character walking up was held and
+///   slid off down the slope (3 of 6 walks up to start_point0).
+const OWN_POINTS: &[(&str, &[OwnWalkPoint])] = &[
+    ("mp2", &[
+        OwnWalkPoint { at: [-18.1, 42.6, 4.0], links: &[OwnWalkLink::Level(0x19B2_ADB7)] },
+        OwnWalkPoint { at: [-17.9, 41.9, 9.0], links: &[OwnWalkLink::Own(1)] },
+        OwnWalkPoint { at: [-18.1, 38.6, 13.5], links: &[OwnWalkLink::Own(2)] },
+        OwnWalkPoint { at: [-18.6, 35.8, 18.0], links: &[OwnWalkLink::Own(3)] },
+    ]),
+];
+
+/// How high (m) Reloaded's own walk points (`OWN_POINTS`) stand over their floors: the data's world
+/// points stand 0.4-0.5 m over theirs (nav/route.md). Reloaded's own.
+const PATCH_OWN_OVER: f32 = 0.45;
+
+/// Reloaded's own walk points for `map` (`OWN_POINTS`): each a plain world point (h_f95afb93) named
+/// `reloaded_<map>_<n>` (from 1), PATCH_OWN_OVER over its floor, valid, with no radius of its own,
+/// its flags as the data's points have them (bits 13-15, FUN_00059b60's bit 14 among them; no iD),
+/// and its links by name, one way as the level's are read (`patch_arena` adds the way back); and
+/// its name. Each has `WorldPoint::NO_SKIP`, the bit the data's points get from a non-empty
+/// h_ed6a7490 (175 of the tutorial's): the walk's look-ahead skip (FUN_00026d80, nav.rs
+/// `Walker::step`) is never taken from or to one, so a walk keeps to the way they mark. Without it
+/// the route test's character walking up to mp2's plateau skipped reloaded_mp2_3 from h_0e625281
+/// (the corridor on, its rays, clear) and went straight up the 50-58 degree slope west of the ramp,
+/// where its body was held and it stood for good; and from h_0ddcebf2 it skipped h_07656217 to
+/// reloaded_mp2_4 across a crack in the collision at the ramp's foot (about (-20.0, 20.2), a hole
+/// some 0.5 m deep it can't step out of: "a step up 0.13 m into a wall"). Reloaded's own.
+fn own_points(map: &str) -> Vec<(String, WorldPoint)> {
+    let flags = 0xffff_0000 | WorldPoint::BIT_13 | WorldPoint::BIT_14 | WorldPoint::BIT_15;
+    let own = |k: usize| format!("reloaded_{map}_{k}");
+    OWN_POINTS.iter().filter(|(m, _)| *m == map).flat_map(|(_, at)| at.iter().enumerate()).map(|(k, p)| {
+        let ([x, floor, z], name) = (p.at, own(k + 1));
+        let links = p.links.iter().map(|l| match *l { OwnWalkLink::Level(n) => n, OwnWalkLink::Own(j) => h(&own(j)) }).collect();
+        let at = Vec3::new(x, floor + PATCH_OWN_OVER, z);
+        (name.clone(), WorldPoint { name: h(&name), kind: WORLD_POINT, at, flags, radius: -1.0, links, state: WorldPoint::VALID | WorldPoint::NO_SKIP, cover: None })
+    }).collect()
+}
+
+/// A plain world point's type (h_ff8051ee's h_f95afb93, FUN_000ee070's kind 0: bf/nav.rs `kind_of`).
+const WORLD_POINT: u32 = 0xF95A_FB93;
 
 /// The patch's corridor (#850): its rays this high (m) over the floor, a little over a step
 /// (STEP_UP, 0.5 m), so the riser of a step the walk may take isn't met as a wall; the data's world
@@ -178,10 +255,13 @@ const PATCH_END_OVER: f32 = 2.0;
 ///  - no step into a liquid that burns (play_liquids.rs `steps_into_burning`, the AI's);
 ///  - at `from`, if its own radius is over 0.7 (most of the mp maps' start points: 0.75 or 1), the
 ///    walk's corner corridor on to `to` clear (`nav::held_for_good`), or a route through it would be
-///    held there for good.
+///    held there for good;
+///  - with `body` (the patch's links and those of Reloaded's own walk points; the prune tests the
+///    data's without it): the walker's body steered to `to` and moved as the movement moves a
+///    character, its sweep against the walls and its step up clear of them (`body_walk`).
 ///
 /// `objects` (the level's) name what a ray meets, for the log.
-fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from: &nav::Node, to: &nav::Node) -> Result<(), String> {
+fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from: &nav::Node, to: &nav::Node, body: bool) -> Result<(), String> {
     let end = |n: &nav::Node| a.floor_at(n.at.x, n.at.z, n.at.y + STEP_UP, world::Mover::Ai).or_else(|| grace(a, n.at.xz(), f32::MIN, n.at.y + STEP_UP)).map(|f| f.0);
     let (Some(fa), Some(fb)) = (end(from), end(to)) else {
         return Err("no floor under an end".into());
@@ -226,7 +306,63 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
         return Err(format!("the corner rule would hold a walk for good at its start, with its own radius {:.2} (FUN_00026a50's corridor, 0.8 m \
                             either side, is blocked)", from.radius));
     }
-    Ok(())
+    match body.then(|| body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb))).flatten() {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
+/// How far (m) the patch's test moves the walker's body in a step (`body_walk`): half LEDGE_PROBE[0],
+/// the walk's own spacing (`walk`). Reloaded's own.
+const PATCH_STEP: f32 = 0.2;
+
+/// Why the walker's body doesn't get from `from` to `to` (#850, the patch's test, `walkable`), or
+/// None: steered straight at `to` a PATCH_STEP at a time, as the route walk steers, and moved as the
+/// movement moves a character: each step swept level against the walls (`Arena::move_body`, its
+/// walls from STEP_UP over the feet to BODY_HEIGHT, as play.rs `walls` sweeps every character's move,
+/// after FUN_00153810's sweep), the feet then put on the floor there (`Arena::floor_at` for the AI,
+/// from STEP_UP over them, else the ledge grace, `grace`), and a step up taken only where the body
+/// rises clear of the walls (`Arena::clear`, play.rs's ground loop's hold, #285). It gets there
+/// within nav::CORNER_RADIUS (0.6 m, the least radius a walk takes a point at) on the far end's
+/// floor (within STEP_UP of it); it doesn't get there when a step makes no headway (held), it walks
+/// off more than LEDGE_PROBE_DROP (2.75 m, where the AI's drop probe stops it) or onto no floor, a
+/// step up would raise it into a wall, or it hasn't arrived in three times the steps the way takes
+/// (sliding along a wall). The walk's floors and its corridor's rays follow the straight line and
+/// miss walls the body meets beside it: on mp2's ramp the route test's character was held by its
+/// collision's steep slivers going up links the rest of the test passed (BF_HELD_LOG: "held ...
+/// short ... by body 3 (object 44)", at (-18.9, 14.9) and (-19.5, 12.2)), and slid along them down
+/// the slope to the west, where it stood for good. Reloaded's own: the game sweeps a capsule up the
+/// slope with the move (FUN_0012cd10), and its routes have no such test.
+fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> Option<String> {
+    let who = world::Mover::Ai;
+    let (mut at, mut feet) = (from, fa);
+    let steps = 3 * (from.distance(to) / PATCH_STEP).ceil() as usize + 10;
+    for _ in 0..steps {
+        let left = to - at;
+        if left.length() <= nav::CORNER_RADIUS {
+            return ((feet - fb).abs() > STEP_UP).then(|| format!("the body gets there {:.1} m {} the far end's floor", (feet - fb).abs(),
+                                                                 if feet < fb { "under" } else { "over" }));
+        }
+        let want = at + left.normalize() * left.length().min(PATCH_STEP);
+        let next = a.move_body(at, want, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+        if next.distance(at) < 0.1 * at.distance(want) {
+            let by = a.holding(next, Some(want), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+            let by = by.first().map_or("nothing it touches".to_string(), |&b| body_label(objects, a.body_kind(b)));
+            return Some(format!("the body is held on the way by {by}, at ({:.1}, {:.1})", next.x, next.y));
+        }
+        let top = feet + STEP_UP;
+        let Some((g, _, _)) = a.floor_at(next.x, next.y, top, who).or_else(|| grace(a, next, feet, top)) else {
+            return Some(format!("the body walks onto no floor, at ({:.1}, {:.1})", next.x, next.y));
+        };
+        if feet - g > LEDGE_PROBE_DROP {
+            return Some(format!("the body walks off a drop of {:.1} m, at ({:.1}, {:.1})", feet - g, next.x, next.y));
+        }
+        if g > feet + 1e-3 && !a.clear(next, BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, who) {
+            return Some(format!("a step up {:.2} m would raise the body into a wall, at ({:.1}, {:.1})", g - feet, next.x, next.y));
+        }
+        (at, feet) = (next, g);
+    }
+    Some(format!("the body doesn't get there: it slides along a wall, {:.1} m from it at ({:.1}, {:.1})", at.distance(to), at.x, at.y))
 }
 
 /// The ground walked from `from` to `to` (#850, the patch's test, `walkable`), each a place and the
@@ -309,30 +445,39 @@ fn slides_down(n: Vec3) -> bool {
 /// log: the terrain, a placed object (its name and type, `Level::objects`), a blocker or a hinter
 /// (of an object, if part of one).
 fn met(objects: &[bf_viewer::bf::level::Placement], hit: Option<(f32, world::BodyKind)>) -> String {
-    let name = |o: u32| objects.get(o as usize).map_or(format!("#{o}"), |o| format!("h_{:08x} (type h_{:08x})", o.name, o.kind));
     let Some((d, k)) = hit else { return "something".into() };
-    let what = match k {
+    format!("{} {d:.1} m along", body_label(objects, k))
+}
+
+/// A collision body for the patch's log (`met`, `body_walk`): the terrain, a placed object (its
+/// name and type, `Level::objects`), a blocker or a hinter (of an object, if part of one).
+fn body_label(objects: &[bf_viewer::bf::level::Placement], k: world::BodyKind) -> String {
+    let name = |o: u32| objects.get(o as usize).map_or(format!("#{o}"), |o| format!("h_{:08x} (type h_{:08x})", o.name, o.kind));
+    match k {
         world::BodyKind::Terrain => "the terrain".to_string(),
         world::BodyKind::Object(o) => format!("the object {}", name(o)),
         world::BodyKind::Blocker(o) => o.map_or("a blocker".to_string(), |o| format!("a blocker of {}", name(o))),
         world::BodyKind::Hinter(o) => o.map_or("a hinter".to_string(), |o| format!("a hinter of {}", name(o))),
         world::BodyKind::Other => "something".to_string(),
-    };
-    format!("{what} {d:.1} m along")
+    }
 }
 
-/// A deathmatch arena's graph patched (#850, `Graph::prune` then `Graph::patch`, each with
-/// `walkable` on the level's collision), and with BF_ROUTE_LOG what it did: each of the data's
-/// links it left out and why (a link left out both ways for one reason on one line), with a count by
-/// why; the components before, each link added and which ways, what it couldn't join and why, and
-/// the graph after (with BF_ROUTE_LOG=2 every link it refused too). The level's data isn't changed,
-/// only this graph.
+/// A deathmatch arena's graph patched (#850): Reloaded's own walk points for `map` added with their
+/// links both ways (`OWN_POINTS`), then `Graph::prune` and `Graph::patch`, each with `walkable` on the
+/// level's collision: the prune's for the data's links without the body's walk (`body_walk`: with
+/// it, it left out 10 more of the seven arenas' data links and kept every start point where it
+/// was), for Reloaded's own links and the patch's with it; and with
+/// BF_ROUTE_LOG what it did: each link it left out and why (a link left out both ways for one reason
+/// on one line), with a count by why; the own points and their links; the components before, each
+/// link added, which ways and whether between two pieces off the big component, what it couldn't
+/// join and why, and the graph after (with BF_ROUTE_LOG=2 every link it refused too). The level's
+/// data isn't changed, only this graph.
 /// The doors' leaves are open while it tests, and as they were after (`Doors`): the arena's doors
 /// open as a match starts or as someone comes to them, and the map starts with them shut. Only
 /// mp8 has any: ten open at FIRST_UPDATE (their anim-triggers' signal 13), four from the
 /// plate-detectors before them (signals 50 and 42, through routers); two of the ten stand 1.6 m
 /// from start_point6 and start_point7, eight in two rows of four (x -34.5 and x 25-29).
-fn patch_arena(g: &mut Graph, objects: &[bf_viewer::bf::level::Placement], doors: Option<&Doors>, log: bool) {
+fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placement], doors: Option<&Doors>, log: bool) {
     let Some(a) = world::arena() else { return };
     let level = std::env::var("BF_ROUTE_LOG").ok().map_or(0, |v| v.trim().parse().unwrap_or(1));
     let sizes = |s: &[usize]| s.iter().take(8).map(|n| n.to_string()).collect::<Vec<_>>().join(", ") + if s.len() > 8 { ", ..." } else { "" };
@@ -351,8 +496,20 @@ fn patch_arena(g: &mut Graph, objects: &[bf_viewer::bf::level::Placement], doors
     let clock = std::time::Instant::now();
     let data = (g.nodes.iter().filter(|n| nav::joins(n)).map(|n| n.links.iter().filter(|&&k| nav::joins(&g.nodes[k as usize])).count()).sum::<usize>(),
                 g.components().1);
-    let dropped = g.prune(|from, to| walkable(&a, objects, from, to));
-    let p = g.patch(|from, to| walkable(&a, objects, from, to));
+    let own: Vec<(String, u32)> = own_points(map).iter().map(|(name, p)| (name.clone(), g.push(p))).collect();
+    // (their links both ways: `push` makes each one way, as the level's are read)
+    for &(_, i) in &own {
+        for j in g.nodes[i as usize].links.clone() {
+            if !g.nodes[j as usize].links.contains(&i) {
+                g.nodes[j as usize].links.push(i);
+            }
+        }
+    }
+    // (the data's links tested without the body's walk, Reloaded's own with it: `walkable`)
+    let mine: std::collections::HashSet<u32> = own.iter().map(|&(_, i)| g.nodes[i as usize].name).collect();
+    let dropped = g.prune(|from, to| walkable(&a, objects, from, to, mine.contains(&from.name) || mine.contains(&to.name)));
+    let own_links: Vec<Vec<u32>> = own.iter().map(|&(_, i)| g.nodes[i as usize].links.clone()).collect();
+    let p = g.patch(|from, to| walkable(&a, objects, from, to, true));
     for (i, &open) in was.iter().enumerate() {
         a.set_door_open(i, open);
     }
@@ -376,13 +533,21 @@ fn patch_arena(g: &mut Graph, objects: &[bf_viewer::bf::level::Placement], doors
     for d in dropped.iter().filter(|d| !(pair(d) && d.to < d.from)) {
         println!("  x {} {} {}: {:.1} m, {}", point_label(g, d.from), if pair(d) { "<->" } else { "->" }, point_label(g, d.to), d.length, d.why);
     }
+    if !own.is_empty() {
+        // (each with its own links as the prune left them)
+        let linked = |l: &[u32]| l.iter().map(|&j| point_label(g, j).split(" (").next().unwrap_or("").to_string()).collect::<Vec<_>>().join(", ");
+        println!("route patch: Reloaded's own walk points (OWN_POINTS, from the floor grid, not the game's), each with its links: {}",
+                 own.iter().zip(&own_links).map(|(&(_, i), l)| format!("{} to {}", point_label(g, i), linked(l))).collect::<Vec<_>>().join("; "));
+    }
     let both = p.links.iter().filter(|l| l.out && l.back).count();
-    println!("route patch: {} components then ({}), the big one {} points both ways; {} links added ({both} both ways, {} one way) in {} rounds, \
-              {} refused; in {ms:.0} ms in all",
+    let pieces = p.links.iter().filter(|l| l.pieces).count();
+    println!("route patch: {} components then ({}), the big one {} points both ways; {} links added ({both} both ways, {} one way; {pieces} of them \
+              between two pieces off the big one) in {} rounds, {} refused; in {ms:.0} ms in all",
              p.before.len(), sizes(&p.before), p.big, p.links.len(), p.links.len() - both, p.rounds, p.refusals.len());
     for l in &p.links {
         let way = match (l.out, l.back) { (true, true) => "<->", (true, false) => "->", _ => "<-" };
-        println!("  + {} {way} {}: {:.1} m, round {}", point_label(g, l.from), point_label(g, l.to), l.length, l.round);
+        println!("  + {} {way} {}: {:.1} m, round {}{}", point_label(g, l.from), point_label(g, l.to), l.length, l.round,
+                 if l.pieces { ", piece to piece" } else { "" });
     }
     if level >= 2 {
         for (from, to, d, why) in &p.refusals {
@@ -417,11 +582,13 @@ fn patch_arena(g: &mut Graph, objects: &[bf_viewer::bf::level::Placement], doors
 
 /// A point for the patch's log: a start point by its name (`start_point<n>`, the names the
 /// deathmatch's slots take, 0x3f7ef0's, or the squad deathmatch's `start_point<team><member>`),
-/// any other by its hash; and its place.
+/// one of Reloaded's own walk points by its (`reloaded_<map>_<n>`, `OWN_POINTS`), any other by its
+/// hash; and its place.
 fn point_label(g: &Graph, i: u32) -> String {
     let n = &g.nodes[i as usize];
+    let own = || OWN_POINTS.iter().flat_map(|(m, at)| (1..=at.len()).map(move |k| format!("reloaded_{m}_{k}"))).find(|s| h(s) == n.name);
     let named = (n.kind == nav::kind::START).then(|| (0..100).map(|k| format!("start_point{k}")).chain((0..10).map(|k| format!("start_point0{k}")))
-        .find(|s| h(s) == n.name)).flatten();
+        .find(|s| h(s) == n.name)).flatten().or_else(|| (n.kind == nav::kind::WORLD).then(own).flatten());
     let name = named.unwrap_or_else(|| format!("h_{:08x}", n.name));
     format!("{name} ({:.1}, {:.1}, {:.1})", n.at.x, n.at.y, n.at.z)
 }

@@ -5,10 +5,12 @@
 * `BF_ROUTE_LOG=1` (bf_play): the graph at the map's start (points, links, one-way links, no-skip
   points), on a deathmatch arena the prune and the patch (#850, [graph.md](graph.md): the data's
   links and its pieces; each of its links left out, `x a -> b: length, why` (`x a <-> b` for a link
-  left out both ways for the same why), with a count by why; the pieces then, counted both ways,
+  left out both ways for the same why), with a count by why; Reloaded's own walk points
+  (`OWN_POINTS`, named `reloaded_<map>_<n>` in every line); the pieces then, counted both ways,
   and the big strong one; each link added and which ways, `+ a <-> b: length, round` (a the point
-  off the big component; `+ a -> b` only the way from it, `+ a <- b` only the way into it); each
-  point it left off, with the big component's nearest point and its nearest link tried and why;
+  off the big component; `+ a -> b` only the way from it, `+ a <- b` only the way into it;
+  `, piece to piece` for one the second step made between two pieces off it); each point it left
+  off, with the big component's nearest point and the nearest link into it the patch tried and why;
   the graph after, and how many start points are in the big component, and the piece each of the
   others is in; `=2` also every link the patch's test refused, `- a -> b: length, why`), each
   waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from where, the own point,
@@ -90,10 +92,12 @@ BF_ROUTE="-49.9,43.0;2.0,-15.2" cargo run --bin bf_level -- sdm_e34
 BF_ROUTE_COST=1 BF_ROUTE="-60,-70;-10,-20" cargo run --bin bf_level -- e34
 # Tex walks the yard's route, seen from above (bf_play)
 BF_MAP=tutorial BF_TEST_GOTO=48.7,-14.1,48.7,-14.1 BF_TEST_ROUTE=73.1,-44.6 BF_ROUTE_LOG=1 BF_CAMERA_YAW=0 BF_CAMERA_PITCH=-1.0 BF_CAMERA_DISTANCE=16 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=300 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# and up from sdm_e34's valley to its high ground
+BF_MAP=sdm_e34 BF_TEST_GOTO=-49.9,43.0,-49.9,43.0 BF_TEST_ROUTE=2.0,-15.2 BF_ROUTE_LOG=1 BF_CAMERA_PITCH=-0.6 BF_CAMERA_DISTANCE=10 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=360 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a deathmatch arena's prune and patch (#850): the data's links left out, the links added, what it left off, the start points in it
 BF_DEATHMATCH=1 BF_MAP=mp7 BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a walk over a patched arena: mp3's start_point0 to start_point3 (h_ed785dfa), up the ramp at x -2 to the walkway
 BF_DEATHMATCH=1 BF_MAP=mp3 BF_TEST_GOTO=-30.34,-3.01,-30.34,-3.01,37.25 BF_TEST_ROUTE=h_ed785dfa BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# and up from sdm_e34's valley to its high ground
-BF_MAP=sdm_e34 BF_TEST_GOTO=-49.9,43.0,-49.9,43.0 BF_TEST_ROUTE=2.0,-15.2 BF_ROUTE_LOG=1 BF_CAMERA_PITCH=-0.6 BF_CAMERA_DISTANCE=10 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=360 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# up mp2's ramp over Reloaded's own walk points: start_point3 to start_point0 (h_f6710c40) on the plateau, with what holds the body
+BF_DEATHMATCH=1 BF_MAP=mp2 BF_TEST_GOTO=-25.0,21.9,-25.0,21.9,37.5 BF_TEST_ROUTE=h_f6710c40 BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
