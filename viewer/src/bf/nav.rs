@@ -11,8 +11,8 @@
 //!    world's one list at world+0x110), its links (h_e3439383) one way each, as the data lists
 //!    them (FUN_0020d220 adds no reverse), and the run-time flags of its +0x28 (`VALID`, `AVOID`
 //!    ...). A waypoint trigger's `set-valid` sets or clears a point's `VALID` (FUN_00202ba0,
-//!    `Graph::waypoint`); links never change once a map plays (a deathmatch arena's patch adds
-//!    its own as it starts, below).
+//!    `Graph::waypoint`); links never change once a map plays (a deathmatch arena's patch changes
+//!    them as it starts, below).
 //!  - **The search** (`Graph::search`, FUN_00059000): A* forward from the start along each
 //!    point's own links. A binary heap on f; g grows by twice the link's 3D length, truncated to
 //!    whole numbers at each step (the game keeps g through `cvttss2si`); h is the 3D distance to
@@ -40,12 +40,13 @@
 //!    of the first link at each step that lies within a cone of a direction from where it
 //!    started, until the legs add to over a length: the 7 m away from a target that ATTACK_FALLBACK
 //!    and MOVE_BACK walk, the 3 m MOVE_LATERAL's strafe.
-//!  - **The deathmatch arenas' patch** (`Graph::patch`, #850, Reloaded's own): the game's AI never
-//!    walks an mp map's points (there is none in a deathmatch), and they leave start points and
-//!    pieces off the big component; the patch links them into it at the map's start, both ways,
-//!    where the caller's test (bf_play's play_nav.rs, on the level's collision) says a character
-//!    can walk the link, after FUN_00059f70's rule for a temporary point (the nearest first, up to
-//!    6, 25 degrees apart).
+//!  - **The deathmatch arenas' patch** (`Graph::prune`, `Graph::patch`, #850, Reloaded's own): the
+//!    game's AI never walks an mp map's points (there is none in a deathmatch), some of their links
+//!    can't be walked, and they leave start points and pieces off the big component. At the map's
+//!    start the data's links the caller's test refuses (bf_play's play_nav.rs, on the level's
+//!    collision) are left out of the graph, and the points off the big component are linked into it,
+//!    each way where the test says a character can walk it, after FUN_00059f70's rule for a
+//!    temporary point (the nearest first, up to 6, 25 degrees apart).
 //!
 //! The corridor ray (FUN_0004ce30) is the caller's (`Clear`): the world's ray against the
 //! terrain, placed geometry and the blockers, which passes through liquids (object type 22,
@@ -965,26 +966,30 @@ pub const PATCH_LINKS: usize = 6;
 /// passes over a point within 25 degrees (FUN_0005a6e0's angle) of a link its temporary has made.
 pub const PATCH_SPREAD: f32 = 25.0;
 
-/// A link the patch added (#850), both ways: the point it was made from (off the big component
-/// then), the point it goes to (on it), the length (m, 3D) and the round that made it (1: into the
-/// big component as the data has it; 2 on: into a piece the round before joined to it).
+/// A link the patch added (#850): the point it was made from (off the big component then), the
+/// point it goes to (on it), the length (m, 3D), the round that made it (1: into the big component
+/// as the prune left it; 2 on: into a piece the round before joined to it), and which ways it added:
+/// `from` -> `to` (`out`), `to` -> `from` (`back`), each where the test passed it and the graph
+/// hadn't it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PatchLink {
     pub from: u32,
     pub to: u32,
     pub length: f32,
     pub round: u32,
+    pub out: bool,
+    pub back: bool,
 }
 
 /// A point the patch left off the big component (#850): the nearest point of the big component as
 /// the patch left it (its node, its distance, 3D; None when it has no listed point), and the
-/// nearest of the links the test refused it, with why (None: no point of it ever came within
-/// `PATCH_REACH`).
+/// nearest of the links the test refused it, with why and whether it was the way into the point
+/// (None: no point of it ever came within `PATCH_REACH`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Left {
     pub point: u32,
     pub nearest: Option<(u32, f32)>,
-    pub refused: Option<(u32, f32, String)>,
+    pub refused: Option<(u32, f32, String, bool)>,
 }
 
 /// What the patch did (`Graph::patch`, #850), for BF_ROUTE_LOG.
@@ -1006,6 +1011,24 @@ pub struct Patch {
     pub left: Vec<Left>,
     /// the rounds run (the last joined nothing)
     pub rounds: u32,
+}
+
+/// One of the data's links the arenas' patch leaves out (#850, `Graph::prune`): the point it goes
+/// from and the one it goes to (one way, as the data stores it), its length (m, 3D) and why the test
+/// refused it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dropped {
+    pub from: u32,
+    pub to: u32,
+    pub length: f32,
+    pub why: String,
+}
+
+/// Whether a point takes part in the arenas' patch (#850, `Graph::prune`, `Graph::patch`): a listed
+/// point (`listed`: not a patrol point, which has no links and is walked as a chain) of a kind the
+/// factory makes.
+pub fn joins(node: &Node) -> bool {
+    node.kind != 0xff && listed(node.kind)
 }
 
 impl Graph {
@@ -1112,29 +1135,65 @@ impl Graph {
         (raw.iter().map(|&c| number[c as usize]).collect(), by.iter().map(|&c| found[c as usize].0).collect())
     }
 
+    /// Whether the graph has a walk graph for the arenas' patch to work on (#850): its big component,
+    /// the largest strong one (`strong`), has a plain world point (kind 0). mp4's 25 points are
+    /// start, cover and direction points, and it has none (#851).
+    pub fn walk_graph(&self) -> bool {
+        let (strong, _) = self.strong();
+        self.nodes.iter().zip(&strong).any(|(node, &c)| c == 0 && node.kind == kind::WORLD)
+    }
+
+    /// The deathmatch arenas' first step (#850, Reloaded's own): the data's links between two points
+    /// that take part (`joins`) and that `test` refuses, left out of the graph, one way at a time as
+    /// the data stores them (the level's data isn't changed, only this graph built from it); what it
+    /// left out, in the nodes' order and each node's links' order. The game never walks an arena's
+    /// points, and some of their links can't be walked: they cross a gap between two teleporter pads'
+    /// warp destinations, which don't warp a deathmatch character, run off a ledge, meet a rock, or
+    /// end in the air (mp8's grids over its two pits; viewer/docs/nav/graph.md). A route over one
+    /// falls, stalls or stands on a pad. `patch` then joins what this cuts off.
+    pub fn prune(&mut self, mut test: impl FnMut(&Node, &Node) -> Result<(), String>) -> Vec<Dropped> {
+        let mut out = vec![];
+        for i in 0..self.nodes.len() {
+            if !joins(&self.nodes[i]) {
+                continue;
+            }
+            let mut keep = Vec::with_capacity(self.nodes[i].links.len());
+            for &k in &self.nodes[i].links {
+                let (from, to) = (&self.nodes[i], &self.nodes[k as usize]);
+                match joins(to).then(|| test(from, to)) {
+                    Some(Err(why)) => out.push(Dropped { from: i as u32, to: k, length: from.at.distance(to.at), why }),
+                    _ => keep.push(k),
+                }
+            }
+            self.nodes[i].links = keep;
+        }
+        out
+    }
+
     /// The deathmatch arenas' patch (#850, Reloaded's own: the game never walks their points, there
     /// being no AI in a deathmatch, and they leave start points and whole pieces off the big
-    /// component; viewer/docs/nav/graph.md): the points off the big component linked into it, both
-    /// ways, where `test` says a character can walk the link (bf_play's play_nav.rs `walkable`, on
-    /// the level's own collision: nothing of it is in the data). The big component is the largest
-    /// strong one (`strong`'s 0: the points a route reaches from any of them and back), so a piece
-    /// the data's one-way links only lead out of is joined too.
+    /// component; viewer/docs/nav/graph.md): the points off the big component linked into it where
+    /// `test` says a character can walk the link (bf_play's play_nav.rs `walkable`, on the level's
+    /// own collision: nothing of it is in the data), each way on its own, as the test walks a link
+    /// one way and the search follows links one way. The big component is the largest strong one
+    /// (`strong`'s 0: the points a route reaches from any of them and back), so a piece the data's
+    /// one-way links only lead out of is joined too.
     ///
     /// It runs in rounds. Each point off the big component, in the nodes' order, takes the points
     /// the round links to (the big component's in the first round; after it, those the round before
     /// brought into it) within PATCH_REACH, nearest first (of two as near, the first node), and
-    /// links to each that `test` passes, up to PATCH_LINKS from it in all and none within
-    /// PATCH_SPREAD of one it made: FUN_00059f70's rule for a temporary point, which takes a place
-    /// with no point into the graph. After a round the big component is found again, so a piece
-    /// that only reaches another piece joins through it. It ends when a round brings in nothing.
-    /// Only listed points take part (`listed`: no patrol points, which have no links and are walked
-    /// as chains). A graph whose big component has no plain world point (kind 0) has no walk graph
-    /// to join (mp4, #851): nothing is done (`Patch::skipped`).
+    /// links to each, and from each, as far as `test` passes the link (a way the graph has already
+    /// isn't tested), up to PATCH_LINKS points from it in all and none within PATCH_SPREAD of one it
+    /// linked: FUN_00059f70's rule for a temporary point, which takes a place with no point into the
+    /// graph. After a round the big component is found again, so a piece that only reaches another
+    /// piece joins through it. It ends when a round brings in nothing. Only listed points take part
+    /// (`listed`: no patrol points, which have no links and are walked as chains). A graph whose big
+    /// component has no plain world point (kind 0) has no walk graph to join (mp4, #851): nothing is
+    /// done (`Patch::skipped`).
     pub fn patch(&mut self, mut test: impl FnMut(&Node, &Node) -> Result<(), String>) -> Patch {
         let before = self.components().1;
         let n = self.nodes.len();
         let mut out = Patch { before, ..Default::default() };
-        let joins = |node: &Node| node.kind != 0xff && listed(node.kind);
         let (strong, sizes) = self.strong();
         out.big = sizes.first().copied().unwrap_or(0);
         let Some(root) = (0..n).find(|&i| strong[i] == 0) else { return out };
@@ -1143,10 +1202,11 @@ impl Graph {
             out.skipped = true;
             return out;
         }
-        let mut fresh: Vec<u32> = (0..n as u32).filter(|&i| main[i as usize] && joins(&self.nodes[i as usize])).collect();
-        // (the links each point has made, as directions, for the spread; the nearest refusal)
+        let ends = |main: &[bool], nodes: &[Node]| -> Vec<u32> { (0..n as u32).filter(|&i| main[i as usize] && joins(&nodes[i as usize])).collect() };
+        let mut fresh = ends(&main, &self.nodes);
+        // (the points each point has linked, as directions, for the spread; the nearest refusal)
         let mut made: Vec<Vec<Vec3>> = vec![vec![]; n];
-        let mut refused: Vec<Option<(u32, f32, String)>> = vec![None; n];
+        let mut refused: Vec<Option<(u32, f32, String, bool)>> = vec![None; n];
         let spread = PATCH_SPREAD.to_radians();
         while !fresh.is_empty() {
             out.rounds += 1;
@@ -1161,28 +1221,32 @@ impl Graph {
                     if made[p].len() >= PATCH_LINKS {
                         break;
                     }
-                    let to = self.nodes[q as usize].at;
-                    let dir = to - at;
+                    let dir = self.nodes[q as usize].at - at;
                     if made[p].iter().any(|m| m.angle_between(dir) < spread) {
                         continue;
                     }
-                    match test(&self.nodes[p], &self.nodes[q as usize]) {
-                        Ok(()) => {
-                            // (both ways; a one-way link of the data's the other way round kept as it is)
-                            for (a, b) in [(p, q as usize), (q as usize, p)] {
-                                if !self.nodes[a].links.contains(&(b as u32)) {
-                                    self.nodes[a].links.push(b as u32);
+                    // (each way the graph hasn't, tested on its own; a link of the data's kept as it is)
+                    let mut added = [false; 2];
+                    for (k, (a, b)) in [(p, q as usize), (q as usize, p)].into_iter().enumerate() {
+                        if self.nodes[a].links.contains(&(b as u32)) {
+                            continue;
+                        }
+                        match test(&self.nodes[a], &self.nodes[b]) {
+                            Ok(()) => {
+                                self.nodes[a].links.push(b as u32);
+                                added[k] = true;
+                            }
+                            Err(why) => {
+                                if refused[p].as_ref().is_none_or(|r| d < r.1) {
+                                    refused[p] = Some((q, d, why.clone(), k == 1));
                                 }
+                                out.refusals.push((a as u32, b as u32, d, why));
                             }
-                            made[p].push(dir);
-                            out.links.push(PatchLink { from: p as u32, to: q, length: d, round: out.rounds });
                         }
-                        Err(why) => {
-                            if refused[p].as_ref().is_none_or(|r| d < r.1) {
-                                refused[p] = Some((q, d, why.clone()));
-                            }
-                            out.refusals.push((p as u32, q, d, why));
-                        }
+                    }
+                    if added.contains(&true) {
+                        made[p].push(dir);
+                        out.links.push(PatchLink { from: p as u32, to: q, length: d, round: out.rounds, out: added[0], back: added[1] });
                     }
                 }
             }
@@ -1192,7 +1256,7 @@ impl Graph {
             fresh = (0..n as u32).filter(|&i| now[i as usize] && !main[i as usize] && joins(&self.nodes[i as usize])).collect();
             main = now;
         }
-        let ends: Vec<u32> = (0..n as u32).filter(|&i| main[i as usize] && joins(&self.nodes[i as usize])).collect();
+        let ends = ends(&main, &self.nodes);
         for p in (0..n).filter(|&p| !main[p] && joins(&self.nodes[p])) {
             let at = self.nodes[p].at;
             let nearest = ends.iter().map(|&q| (q, self.nodes[q as usize].at.distance(at))).min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
@@ -2252,12 +2316,30 @@ mod tests {
     #[test]
     fn the_patch_lists_what_it_cant_join() {
         let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2]), point(2, 4.0, 0.0, &[1]), start_point(3, 0.0, 5.0), start_point(4, 0.0, -30.0)]);
-        let p = g.patch(|a: &Node, _: &Node| if a.at.z > 0.0 { Err("blocked".into()) } else { Ok(()) });
+        let p = g.patch(|a: &Node, b: &Node| if a.at.z.max(b.at.z) > 0.0 { Err("blocked".into()) } else { Ok(()) });
         assert!(p.links.is_empty());
-        assert_eq!(p.left, [Left { point: 2, nearest: Some((0, 5.0)), refused: Some((0, 5.0, "blocked".into())) },
+        assert_eq!(p.left, [Left { point: 2, nearest: Some((0, 5.0)), refused: Some((0, 5.0, "blocked".into(), false)) },
                             Left { point: 3, nearest: Some((0, 30.0)), refused: None }]);
-        assert_eq!(p.refusals.len(), 2, "both points of the big component, within reach of the first start point");
+        assert_eq!(p.refusals.len(), 4, "both points of the big component, each way, within reach of the first start point");
         assert_eq!(g.components().1, [2, 1, 1], "the graph as it was");
+    }
+
+    /// #850: the patch tests each way on its own and adds the ones that pass: a start point 2 m up
+    /// whose test refuses a climb of more than half a metre links down to the two points below it,
+    /// one way, and both ways to the one at its own height, through which a route comes back up.
+    #[test]
+    fn the_patch_links_each_way_on_its_own() {
+        let high = |name: u32, x: f32, z: f32, links: &[u32]| WorldPoint { at: Vec3::new(x, 2.0, z), ..point(name, x, z, links) };
+        let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2, 4]), point(2, 4.0, 0.0, &[1]), WorldPoint { kind: 0x1BAF_DC0D, ..high(3, 2.0, 3.0, &[]) },
+                                 high(4, 2.0, 9.0, &[1])]);
+        let p = g.patch(|a: &Node, b: &Node| if b.at.y > a.at.y + 0.5 { Err("a step".into()) } else { Ok(()) });
+        let made: Vec<(u32, bool, bool)> = p.links.iter().map(|l| (g.nodes[l.to as usize].name, l.out, l.back)).collect();
+        assert_eq!(made, [(1, true, false), (2, true, false), (4, true, true)], "down to the two below, one way; both ways at its height");
+        assert!(!g.nodes[0].links.contains(&2) && !g.nodes[1].links.contains(&2), "no way up from below");
+        assert_eq!(p.refusals.len(), 2);
+        assert!(p.left.is_empty());
+        assert_eq!(g.strong().1, [4]);
+        assert!(g.search(Start::Point(1), 2, None).is_some(), "up by the point at its height");
     }
 
     /// #850: the strong components follow the links one way: a piece a one-way link only leaves is
@@ -2309,5 +2391,20 @@ mod tests {
         let p = g.patch(walkable);
         assert!(p.skipped && p.links.is_empty() && p.left.is_empty());
         assert!(g.nodes[2].links.is_empty());
+    }
+
+    /// #850: the prune leaves out the links the test refuses, one way at a time as the data stores
+    /// them, and keeps the others: a gap past x 10, which every link to or from the third point
+    /// crosses.
+    #[test]
+    fn the_prune_leaves_out_the_links_the_test_refuses() {
+        let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2, 3]), point(2, 4.0, 0.0, &[1, 3]), point(3, 30.0, 0.0, &[1, 2])]);
+        let dropped = g.prune(|a: &Node, b: &Node| if a.at.x.max(b.at.x) > 10.0 { Err("a gap".into()) } else { Ok(()) });
+        let pairs: Vec<(u32, u32)> = dropped.iter().map(|d| (g.nodes[d.from as usize].name, g.nodes[d.to as usize].name)).collect();
+        assert_eq!(pairs, [(1, 3), (2, 3), (3, 1), (3, 2)]);
+        assert_eq!(dropped[0], Dropped { from: 0, to: 2, length: 30.0, why: "a gap".into() });
+        assert_eq!((g.nodes[0].links.as_slice(), g.nodes[1].links.as_slice()), ([1].as_slice(), [0].as_slice()));
+        assert!(g.nodes[2].links.is_empty());
+        assert_eq!(g.components().1, [2, 1]);
     }
 }

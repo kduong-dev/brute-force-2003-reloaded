@@ -11,9 +11,10 @@ characters' goals walk them too ("The enemies on routes", `src/bin/play_goals.rs
 fallback from a target too close walks a route of another kind, the link walk ("The link walk",
 `Graph::away`, `src/bin/play_fallback.rs`); since the fourth (#337) a cutscene's 105 walk is the brain's route walk on the
 event's points ("The script walks", `src/bin/play_script_walk.rs`). The Move To cursor's filter takes a point's valid bit from the graph
-([squad.md](../squad/README.md)). Since #850 a deathmatch arena's graph is patched as the map starts: the
-data leaves start points and pieces off it, and Reloaded links them in on the level's collision
-(its own links, [graph.md](graph.md)).
+([squad.md](../squad/README.md)). Since #850 a deathmatch arena's graph is pruned and patched as the map
+starts: the data's links a character can't walk are left out, and the start points and pieces the
+data leaves off are linked in, both on the level's collision (Reloaded's own links,
+[graph.md](graph.md)).
 
 Everything is read from default.xbe (static, not run): the route request FUN_000416a0, the search
 FUN_00059000, the own point's upkeep FUN_0014f860, the walk FUN_00025730 / FUN_00026d80, the
