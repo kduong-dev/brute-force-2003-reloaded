@@ -18,8 +18,8 @@
 //!    draws (`text_entry::field_char`: its apostrophe drawn as the font's acute accent). The game's
 //!    trailing space is left off. An empty name puts the default back (Reloaded's own: the game's
 //!    keyboard refuses an empty name with a box about saved files, 0x10d870).
-//!  * DEATHMATCH RULES without Reloaded's BOT SQUADS row (D4 adds it to a local match only), and the
-//!    host's rules without bot squads (play_multiplayer_menu.rs `Setup::rules`).
+//!  * DEATHMATCH RULES without Reloaded's BOTS row (D4 adds it to a local match only), and the
+//!    host's rules without bots (play_multiplayer_menu.rs `Setup::rules`).
 //!
 //! **WAITING FOR PEERS** (h_e3366b5d) is drawn from its record as the code fills it on the host
 //! (FUN_000f3520, called as the page opens): the panel, the title, the host's console picture, which

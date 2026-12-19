@@ -317,7 +317,9 @@ const ABOUT: Color = Color::srgb_u8(153, 209, 251);
 const WHITE: Color = Color::WHITE;
 const OUTLINE: Color = Color::srgb(0.62, 0.86, 1.0);
 
-/// One map: archive, name, recommended players (deathmatch), planet, description, preview.
+/// One map: archive, name, recommended players (deathmatch), planet, description, preview, and the
+/// most players its level record recommends (dm-data h_0398b8bf's second number, `CampaignLevel::
+/// players`; 0 on the squad deathmatch maps), which a deathmatch's bots default to less one (#852).
 struct Map {
     file: String,
     title: String,
@@ -325,6 +327,7 @@ struct Map {
     planet: String,
     text: String,
     preview: Option<Handle<Image>>,
+    most: usize,
 }
 
 /// The front end's screens.
@@ -344,7 +347,7 @@ enum Screen {
     /// or SQUAD DEATHMATCH TYPE, the local match, HOST SESSION and JOIN SESSION
     MatchType,
     /// the mode's rules page (#420, #785, play_multiplayer_menu.rs `Setup`): the game's DEATHMATCH
-    /// RULES or SQUAD DEATHMATCH RULES, its score and time limits (and Reloaded's BOT SQUADS in
+    /// RULES or SQUAD DEATHMATCH RULES, its score and time limits (and Reloaded's BOTS in
     /// deathmatch), after SELECT MISSION (the map first)
     Setup,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
@@ -429,11 +432,11 @@ enum FolderSetup {
 
 impl Menu {
     /// The rules a map started from the multiplayer screens plays by (play_match.rs): the limits
-    /// the rules page set (and, in a local deathmatch, its bot squads: a host's page has no BOT
-    /// SQUADS row, #788), the character the player plays as (`Rules::character`, and in deathmatch
-    /// its picked character's own type from `characters`: a game-options character's `mp_*` type or
-    /// a Reloaded class's type key, `Rules::character_type`), and,
-    /// in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
+    /// the rules page set (and, in a local deathmatch, its bots: a host's page has no BOTS row,
+    /// #788), the character the player plays as (`Rules::character`, and in deathmatch its picked
+    /// character's own type from `characters`: a game-options character's `mp_*` type or a Reloaded
+    /// class's type key, `Rules::character_type`, and the team it joined, `Rules::color`, #852),
+    /// and, in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
     /// list when the map starts).
     fn rules(&self, characters: &[GameCharacter]) -> crate::match_rules::Rules {
         let mut rules = self.setup.rules(multiplayer::mode_of(self.kind), self.host.mode.is_none());
@@ -447,6 +450,8 @@ impl Menu {
         // first, the other team's second, whichever team they joined on the join page)
         rules.squads = if self.kind == LEVEL_DEATHMATCH {
             rules.character_type = multiplayer::deathmatch_character(t.member, characters);
+            // (the team the player joined, which its side is, #852: play_damage.rs `deathmatch_side`)
+            rules.color = Some(t.color);
             [None, None]
         } else {
             let (mine, other) = if t.team % 2 == 1 { (t.squads[1], t.squads[0]) } else { (t.squads[0], t.squads[1]) };
@@ -580,8 +585,8 @@ pub struct MenuData {
     demos: demos::DemosData,
 }
 type Rgba = (u32, u32, Vec<u8>);
-/// a map of the menu: file, title, players, planet, text, preview
-type Row = (String, String, String, String, String, Option<Rgba>);
+/// a map of the menu: file, title, players, planet, text, preview, the most players recommended
+type Row = (String, String, String, String, String, Option<Rgba>, usize);
 
 /// Gather the front end's data (see MenuData).
 pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
@@ -597,7 +602,7 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
         // "Recommended for %d - %d players." (none on the squad deathmatch maps: 0 0)
         let players = if hi > 0 { s(game, S_RECOMMENDED).replacen("%d", &lo.to_string(), 1).replacen("%d", &hi.to_string(), 1) } else { String::new() };
         let px = rgba(game, preview);
-        maps.entry(kind).or_default().push((file, title, players, planet, s(game, about).trim().to_string(), px));
+        maps.entry(kind).or_default().push((file, title, players, planet, s(game, about).trim().to_string(), px, hi.max(0) as usize));
     }
     let (logo, atlas, arrow) = (rgba(game, LOGO), rgba(game, FONT_ATLAS), rgba(game, ARROW));
     let ring: Vec<_> = RING.iter().filter_map(|&t| rgba(game, t)).collect();
@@ -633,7 +638,9 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     // classes are made from, so their labels aren't there) with its select picture, and each squad
     // with its picture (`ReloadedSquad::picture`: the Kingman Posse's the cut squad's group picture,
     // the other twelve Reloaded's own, which `Game::texture_rgba` makes from the select pictures of
-    // splash_screen, loaded here first: `Game::load_picture_sources`)
+    // splash_screen, loaded here first: `Game::load_picture_sources`). Each keeps the game deathmatch
+    // characters its members are, whose unlocks open it (#740: a game squad's four, a Reloaded squad's
+    // members made from the game's, `multiplayer::own_seat_characters`)
     game.load_picture_sources(data_dir);
     let (option, option_squads) = (game.option_characters.clone(), game.option_squads.clone());
     let character_of = |a: u32| option.iter().find(|c| c.archetype == a);
@@ -642,7 +649,8 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
         let name = if name.is_empty() { format!("squad h_{:08x}", squad.name) } else { name };
         let members = squad.members.iter().map(|&a| character_of(a).map_or_else(String::new, |c| strings.get(&c.name).cloned().unwrap_or_default())).collect();
         let portraits = squad.members.iter().map(|&a| character_of(a).map(|c| c.picture).filter(|&p| p != 0)).collect();
-        multiplayer::SquadData { name, members, portraits, picture: rgba(game, squad.image) }
+        let characters = squad.members.iter().map(|&a| Some(a)).collect();
+        multiplayer::SquadData { name, members, portraits, picture: rgba(game, squad.image), characters }
     }).collect();
     for s in &bf_viewer::bf::character_class::RELOADED_SQUADS {
         let members = s.members();
@@ -651,6 +659,7 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
             members: members.iter().map(|m| m.name.to_string()).collect(),
             portraits: members.iter().map(|m| Some(m.picture)).collect(),
             picture: rgba(game, s.picture()),
+            characters: multiplayer::own_seat_characters(s, &option),
         });
     }
     let campaign = campaign::gather(game);
@@ -668,8 +677,8 @@ pub fn install(world: &mut World, data: MenuData) {
     let image = |images: &mut Assets<Image>, (w, h, px): (u32, u32, Vec<u8>)| images.add(Image::new(
         Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, px,
         TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default()));
-    let maps = maps.into_iter().map(|(k, v)| (k, v.into_iter().map(|(file, title, players, planet, text, px)| Map {
-        file, title, players, planet, text, preview: px.map(|p| image(&mut images, p)),
+    let maps = maps.into_iter().map(|(k, v)| (k, v.into_iter().map(|(file, title, players, planet, text, px, most)| Map {
+        file, title, players, planet, text, preview: px.map(|p| image(&mut images, p)), most,
     }).collect())).collect();
     let font = match atlas {
         Some((w, h, px)) => {
@@ -698,7 +707,8 @@ pub fn install(world: &mut World, data: MenuData) {
             let k = (multiplayer::SQUAD_PICTURE.x / w as f32).min(multiplayer::SQUAD_PICTURE.y / h as f32);
             Vec2::new(w as f32 * k, h as f32 * k)
         });
-        multiplayer::SquadRow { name: s.name, members: s.members, portraits: s.portraits, picture: s.picture.map(|p| image(&mut images, p)), picture_size: size }
+        multiplayer::SquadRow { name: s.name, members: s.members, portraits: s.portraits, picture: s.picture.map(|p| image(&mut images, p)), picture_size: size,
+                                characters: s.characters }
     }).collect();
     let assets = Assets2 {
         squads, maps, strings, font, body, buttons, button_rects,
@@ -1163,9 +1173,15 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
         menu.pick.insert(kind, to);
         play(commands, sfx, SND_CHANGE);
     } else if asked.select {
-        // (the map picked: on to its rules page, then its squads: #420, #785)
+        // (the map picked: on to its rules page, then its squads: #420, #785; a deathmatch's BOTS row
+        // at the map's own count, #852: play_bots.rs `map_bots`)
         play(commands, sfx, SND_SELECT);
         menu.setup.row = 0;
+        if kind == LEVEL_DEATHMATCH {
+            if let Some(m) = assets.maps.get(&kind).and_then(|m| m.get(at)) {
+                menu.setup.bots = crate::play_bots::map_bots(m.most);
+            }
+        }
         menu.screen = Screen::Setup;
     } else if asked.back {
         // (the mode's panel these maps are of, but on the host's path)
@@ -1183,8 +1199,13 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
          assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>, items: Query<(&Interaction, &Item), Changed<Interaction>>,
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
-         mut editor: editor_menu::EditorParams, demos: Option<Res<demos::Demos>>) {
+         // (the two grouped: `input` is at Bevy's 16-parameter limit)
+         mut editor: editor_menu::EditorParams, (demos, unlocks): (Option<Res<demos::Demos>>, Option<Res<super::unlocks::Unlocks>>)) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
+    // (the versus pages' locks, #740: a game deathmatch character still locked, by its type, unless the
+    // character cheat is on, SELECT PROFILE's GARNER; nothing without the unlocks)
+    let cheat = *opts.profiles().0.cheat;
+    let locked = |a: u32| cheat.locks(unlocks.as_deref(), a);
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
     // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists.
     // HOST SESSION's SESSION NAME (#788) and JOIN SESSION's ENTER CODE (#789) type as the rename does
@@ -1320,7 +1341,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             return;
         }
         let squad = menu.kind != LEVEL_DEATHMATCH;
-        multiplayer::join_input(&mut commands, &mut menu, (&pressed, join_click), &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad);
+        multiplayer::join_input(&mut commands, &mut menu, (&pressed, join_click), &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad,
+                                &locked);
         return;
     }
     if menu.screen == Screen::Options {
@@ -1456,8 +1478,12 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             let (keep, _) = opts.profiles();
             multiplayer::panel_input(&mut commands, &mut menu, &asked, &sfx, &assets, path.cm(), &keep.profiles)
         }
-        Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
-        Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
+        Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time), &locked),
+        Screen::Teams => {
+            // (its A's refusal goes on the status line, #740)
+            let (keep, _) = opts.profiles();
+            multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time), &mut keep.console, &locked)
+        }
         // (taken above, a device at a time: #787)
         Screen::Members => {}
         Screen::MembersBox => multiplayer::players_box_input(&mut commands, &mut menu, &asked, &sfx),
@@ -2179,16 +2205,19 @@ fn update_notice(mut commands: Commands, menu: Option<Res<Menu>>, ui: Option<Res
 }
 
 /// Lay the current screen out again when the menu changes (and the OPTIONS screen and PROFILE
-/// OPTIONS when the settings do: their rows show them). SELECT PROFILE's rows and JOIN CAMPAIGN's
-/// profile name are the profiles' (#744, play_profiles.rs), and SELECT PROFILE's stats panel the selected
-/// profile's saved stats (#745, play_profile_stats.rs: read here as the screen opens and as the selection
-/// moves).
+/// OPTIONS when the settings do: their rows show them; the match's join page when the unlocks do, #740).
+/// SELECT PROFILE's rows and JOIN CAMPAIGN's profile name are the profiles' (#744, play_profiles.rs), and
+/// SELECT PROFILE's stats panel the selected profile's saved stats (#745, play_profile_stats.rs: read here
+/// as the screen opens and as the selection moves); SELECT SQUAD's and the join page's locks the unlocks'
+/// (play_unlocks.rs `Unlocks::locked`), open with the character cheat (`CharacterCheat::locks`).
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
-         // (the two grouped: `build` is at Bevy's 16-parameter limit)
-         video: Option<Res<super::video::Video>>, (clocks, preview_clock): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>),
+         video: Option<Res<super::video::Video>>,
+         // (the four grouped: `build` is at Bevy's 16-parameter limit)
+         (clocks, preview_clock, unlocks, cheat): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>, Option<Res<super::unlocks::Unlocks>>,
+                                                   Option<Res<super::unlocks::CharacterCheat>>),
          (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
          (mut saves, global, profiles, mut type_state, mut panel): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
                                                                    Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>,
@@ -2204,9 +2233,16 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
     let sheet = matches!(menu.screen, Screen::Options | Screen::Campaign(campaign::Step::ProfileOptions));
-    if !menu.is_changed() && !(sheet && settings_changed) {
+    // (the match's join page shows the unlocks and the character cheat as they are, #740: the game redraws
+    // Select Character's locks every frame, FUN_000f2560; neither changes while the page is up, the cheat
+    // only on SELECT PROFILE's A, so this is for when something does)
+    let unlocked = menu.screen == Screen::Members
+        && (unlocks.as_ref().is_some_and(|u| u.is_changed()) || cheat.as_ref().is_some_and(|c| c.is_changed()));
+    if !menu.is_changed() && !(sheet && settings_changed) && !unlocked {
         return;
     }
+    let cheat = cheat.as_deref().copied().unwrap_or_default();
+    let locked = |a: u32| cheat.locks(unlocks.as_deref(), a);
     // a new screen opens (its items slide and fade in)
     let was_demos = last.is_some_and(|l| l.0 == Screen::Demos);
     let came_from = last.map(|l| l.0);
@@ -2292,7 +2328,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         Screen::Setup => {
             if let Some(cm) = cm.as_deref() {
                 // (the selected row's echo runs from when it was selected or the page opened; a host's
-                // DEATHMATCH RULES has no BOT SQUADS row, #788)
+                // DEATHMATCH RULES has no BOTS row, #788)
                 multiplayer::build_setup(&mut commands, screen, cm, &assets.strings, &sfx, &menu.setup, multiplayer::mode_of(menu.kind),
                                          menu.host.mode.is_none(), menu.setup.since.max(clock.opened), opened);
             }
@@ -2316,12 +2352,12 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
             if let Some(cm) = cm.as_deref() {
                 // (#786: drawn from its record as the rules pages are; the selected row's echo runs from
                 // when it was selected or the page opened)
-                multiplayer::build_teams(&mut commands, screen, cm, &assets, &menu.teams, &sfx, menu.teams.since.max(clock.opened), opened);
+                multiplayer::build_teams(&mut commands, screen, cm, &assets, &menu.teams, &sfx, menu.teams.since.max(clock.opened), opened, &locked);
             }
         }
         Screen::Members => {
             if let Some(cm) = cm.as_deref() {
-                multiplayer::build_join(&mut commands, screen, cm, &assets, &menu.teams, menu.kind != LEVEL_DEATHMATCH, profiles.as_deref());
+                multiplayer::build_join(&mut commands, screen, cm, &assets, &menu.teams, menu.kind != LEVEL_DEATHMATCH, profiles.as_deref(), &locked);
             }
         }
         Screen::MembersBox => {
@@ -3406,7 +3442,7 @@ mod tests {
     fn the_map_carousel_takes_the_wheel() {
         fn assets() -> Assets2 {
             let map = |file: &str| Map { file: file.into(), title: file.into(), players: String::new(), planet: String::new(),
-                                          text: String::new(), preview: None };
+                                          text: String::new(), preview: None, most: 4 };
             let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1"), map("mp2"), map("mp3")]),
                                                 (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e34"), map("sdm_e10")])].into();
             let font = || AtlasFont::new(Handle::default(), HashMap::new());
@@ -3474,7 +3510,7 @@ mod tests {
             assert_eq!(rules.character_type, want, "deathmatch member {member}");
             assert_eq!(rules.character, Some(member % 4));
             assert_eq!(rules.squads, [None, None]);
-            assert_eq!(rules.bots, 1, "the rules page's default bot squads");
+            assert_eq!(rules.bots, 1, "the rules page's default bots");
         }
         menu.teams.member = 7;
         assert_eq!(menu.rules(&[]).character_type, None, "no data: the slot's campaign type");

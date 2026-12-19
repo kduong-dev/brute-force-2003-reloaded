@@ -169,7 +169,15 @@ pub struct ShotHit {
 pub struct Arena {
     cells: HashMap<(i32, i32), Vec<u32>>,
     tris: Vec<Tri>,
-    /// the level's start points (position, facing yaw)
+    /// the level's start points (position, facing yaw): a character placed on one faces down its
+    /// `<ORIENTATION>`'s -z, the frame's third column negated, as the place call turns it
+    /// (FUN_001159c0: its look point 100 m along minus char+0x5c4 / +0x5d0 / +0x5dc, read at
+    /// 0x115a15, 0x115a07 and 0x1159f9; the decompiler's +0x5e8 / +0x5f4 / +0x600 are off; the cover
+    /// points' facing and the spawn-triggers' are the same, bf/level.rs `CoverPoint::facing`,
+    /// play_triggers.rs `yaw_of`). Before #852's test round this took +z, so every character
+    /// started on a start point turned half round. todo/dm-bots' takes show the -z yaw's views:
+    /// D1 mp1's two starts looking down their corridors to the carved walls at +x, F1b mp4's the
+    /// hill and the bush, S1 sdm_e34's start_point00 the rocky path to the ruin (menu.md's record)
     pub starts: Vec<(Vec3, f32)>,
     /// each start point's name (`Placement::name`), in `starts`' order: what the game looks a
     /// start point up by (FUN_0008b130), a squad deathmatch's team points among them
@@ -1336,7 +1344,8 @@ impl Arena {
         for (i, o) in level.objects.iter().enumerate() {
             if o.tag == h("start-point") {
                 let p = o.transform.w_axis.truncate();
-                let f = o.transform.z_axis.truncate();
+                // (facing down its -z: `starts`)
+                let f = -o.transform.z_axis.truncate();
                 a.starts.push((p, (-f.x).atan2(-f.z)));
                 a.start_names.push(o.name);
             }
