@@ -266,7 +266,7 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   | sdm_e34, `BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1` | 45, 54 (of 200; max mean 0.018) | 0, 0 (of 200) |
   | sdm_e34, `BF_TEST_GOTO=0,0,0,0 BF_TEST_EXPLOSION=1` | 146, 144 (of 200; max mean 0.084) | 0, 0 (of 200) |
   | tutorial, `BF_TEST_GOTO=44,91,34.4,94.3` | 1, 2 (of 300) | 0, 0 (of 300) |
-  | sdm_e34, `BF_TEST_GOTO=-44.4,15.5,-44.4,15.5 BF_TEST_THROW=1.0,0.1 BF_TEST_INSTANT_KILL=0` | 86, 90 (of 200; max mean 0.019) | 0, 0 (of 200) |
+  | sdm_e34, `BF_TEST_GOTO=-44.4,15.5,-44.4,15.5 BF_TEST_THROW=1.0,0.1 BF_TEST_INSTANT_KILL=0` (since #842 add `BF_TEST_INV=Frag:3`: sdm_e34 starts with no grenade) | 86, 90 (of 200; max mean 0.019) | 0, 0 (of 200) |
   | the test map, `--test` | 0, 0 (of 150) | 0, 0 (of 150) |
   | tutorial mine field, `BF_NO_SQUAD=1 BF_TEST_GOTO=92.6,-68.6,92.6,-80 BF_TEST_GO_AT=100` | 0, 0 (of 150) | 0, 0 (of 150) |
   | tutorial first patrol, `BF_TEST_GOTO=89,-55,89,-55 BF_TRIGGER_FIRE=trigger_router_spawn_first_patrol,USER1,1` | 1, 0 (of 300) | 0, 0 (of 300) |

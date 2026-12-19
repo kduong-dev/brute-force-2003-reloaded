@@ -1,6 +1,12 @@
 *Part of [grenades/](README.md), the former page `grenades.md`.*
 
-Test hooks (with `BF_TEST_GOTO`, on the test map or a map):
+Test hooks (with `BF_TEST_GOTO`, on the test map or a map). A deathmatch map (sdm_e34, mp1 ...)
+starts with no grenade since #842 ([play/items.md](../play/items.md)), so a throw there needs
+`BF_TEST_INV=Frag:3` (the 3 Frags those maps started with before #842, which the sdm_e34 recipes
+below were written with) or `BF_TEST_GRENADE_TYPE`; the test map still carries a full stack of every
+type. The same goes for `BF_TEST_DROP` (play_gas.rs `test_drop` sets off the selected grenade type,
+so with none carried it does nothing); `BF_TEST_EXPLOSION` is unaffected (with no grenade selected it
+sets off the first type, the Frag).
 * `BF_TEST_GRENADE_TYPE=<label>` (any case, e.g. `Sonic`) selects that type at the start,
   giving a stack of it if none is carried.
 * `BF_TEST_THROW=<s>[,<hold s>][,<s>,<hold s>...]` holds G from s for hold s (default

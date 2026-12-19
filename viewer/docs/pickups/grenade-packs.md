@@ -49,7 +49,8 @@
   grenade type the map's kits lack (the Light's off m09_b) isn't taken.
 * **Verified** (`BF_MAP=sdm_e34 BF_CHARACTER=3 BF_TEST_INV=Frag:0 BF_TEST_GOTO=-77.52,15.19,
   -78.3,11.4 BF_TEST_WALK=1 BF_TEST_GO_AT=2.0 BF_PICKUP_LOG=1 BF_ITEM_LOG=1`, 330 frames at 15
-  fps; `BF_TEST_INV=Frag:0` takes the demo's start Frags away, as the takes' squad had none):
+  fps; `BF_TEST_INV=Frag:0` takes the demo's start Frags away, as the takes' squad had none; since
+  #842 a deathmatch starts with none and the hook changes nothing, [play/items.md](../play/items.md)):
   taken at 3.47, 3.60 and 4.07 s, "3x" -> "6x" -> "9x Gas Grenades" on one line, the box
   selecting Gas at 3.47 s with NEW (the log: "none -> grenade 1", "NEW on grenade 1"), the same
   as take04's 3.7-5.5 s frames; the first pack back at 13.47 s and taken: 10, the other two full.
