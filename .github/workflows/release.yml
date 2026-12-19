@@ -1,0 +1,152 @@
+# The release workflow (#766, of the release epic #44): a pushed version tag vX.Y.Z publishes
+# "Brute Force Reloaded vX.Y.Z (alpha)" as a pre-release with no manual step, and a manual run
+# (workflow_dispatch) is a dry run that uploads the zip and the checksums as artifacts and
+# publishes nothing (a real v* tag publishes at once, so the dry run is how the workflow is
+# tested: the product owner's decision on #44 and #766).
+#
+# What it does, all on windows-latest with stable MSVC:
+#   1. checks the tag is "v" + viewer/Cargo.toml's version;
+#   2. installs cargo-about 0.9.3 (cached), which tools/package.ps1 needs for THIRD-PARTY-NOTICES.txt;
+#   3. runs tools/package.ps1 -Target x86_64-pc-windows-msvc: release build (optimised, stripped,
+#      thin LTO, static C runtime from .cargo/config.toml; RUSTFLAGS stays unset so it isn't
+#      replaced), checks the exe, writes the zip in the runner's temp folder;
+#   4. writes SHA256SUMS.txt (sha256sum's format) beside the zip;
+#   5. reads the tag's section of CHANGELOG.md as the release notes, failing if there is none;
+#   6. on a tag: gh release create --prerelease --title "Brute Force Reloaded vX.Y.Z (alpha)" with
+#      the zip and SHA256SUMS.txt attached; on a manual run: uploads both as workflow artifacts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup default stable-x86_64-pc-windows-msvc
+          rustc -vV
+
+      # cargo-about 0.9.3 (the version package.ps1 checks for) takes about two minutes to build;
+      # the cache keeps the exe between runs. On a miss the step installs it.
+      - name: cargo-about 0.9.3
+        id: about
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:USERPROFILE '.cargo\bin\cargo-about.exe'
+          $version = if (Test-Path -LiteralPath $bin) { (& $bin --version) -join ' ' } else { '' }
+          if ($version -eq 'cargo-about 0.9.3') {
+            Write-Host 'cargo-about 0.9.3 is cached'
+            "installed=cached" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "installed=fresh" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+      - uses: actions/cache@v4
+        if: steps.about.outputs.installed != 'cached'
+        with:
+          path: ~/.cargo/bin/cargo-about.exe
+          key: cargo-about-0.9.3-windows-x64
+      - name: Install cargo-about
+        if: steps.about.outputs.installed != 'cached'
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:USERPROFILE '.cargo\bin\cargo-about.exe'
+          $version = if (Test-Path -LiteralPath $bin) { (& $bin --version) -join ' ' } else { '' }
+          if ($version -ne 'cargo-about 0.9.3') {
+            cargo install cargo-about --locked --features cli --version 0.9.3
+          }
+          (& $bin --version) -join ' '
+
+      # The version (viewer/Cargo.toml's, by cargo metadata, as package.ps1 reads it) and the tag
+      # check: a pushed tag must be "v" + that version, or the run stops before any build.
+      - name: Check the tag
+        id: version
+        shell: pwsh
+        run: |
+          $meta = & cargo metadata --format-version 1 --no-deps --manifest-path viewer/Cargo.toml | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed with $LASTEXITCODE" }
+          $version = @($meta.packages | Where-Object { $_.name -eq 'bf_viewer' })[0].version
+          if (-not $version) { throw "viewer/Cargo.toml names no bf_viewer version" }
+          $event = '${{ github.event_name }}'
+          $tag = '${{ github.ref_name }}'
+          Write-Host "viewer/Cargo.toml's version: $version; event: $event; tag: $tag"
+          if ($event -eq 'push' -and $tag -ne "v$version") {
+            throw "tag $tag doesn't match viewer/Cargo.toml's version ($version): bump the version and the changelog, then tag v$version"
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # The release build and the zip, in the runner's temp folder (outside the repository).
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'package'
+          $zip = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -OutDir $out -Target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "package.ps1 failed with $LASTEXITCODE" }
+          $zip = @($zip | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) | Select-Object -Last 1
+          if (-not $zip) { throw "package.ps1 didn't name the zip" }
+          Write-Host "zip: $zip"
+          $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sums = Join-Path $out 'SHA256SUMS.txt'
+          [System.IO.File]::WriteAllText($sums, "$sha  $(Split-Path -Leaf $zip)`n", (New-Object System.Text.UTF8Encoding $false))
+          Write-Host (Get-Content -LiteralPath $sums -Raw)
+          "zip=$zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "sums=$sums" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # The tag's section of CHANGELOG.md ("## [X.Y.Z] - YYYY-MM-DD" up to the next heading or
+      # link reference) as the release notes; the run fails when there is none (#767's layout).
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $text = [System.IO.File]::ReadAllText((Join-Path $PWD 'CHANGELOG.md'), [System.Text.Encoding]::UTF8)
+          $pattern = "(?ms)^## \[" + [regex]::Escape($version) + "\] - \d{4}-\d{2}-\d{2}\r?\n.*?(?=^## \[|^\[[^\]]+\]:|\z)"
+          $match = [regex]::Match($text, $pattern)
+          if (-not $match.Success) {
+            throw "CHANGELOG.md has no '## [$version] - <date>' section: write the release's entry first (viewer/docs/release.md, `"The changelog`")"
+          }
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          $section = ($match.Value.TrimEnd() -replace "`r`n", "`n") + "`n"
+          [System.IO.File]::WriteAllText($notes, $section, (New-Object System.Text.UTF8Encoding $false))
+          Write-Host $section
+          "notes=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # A manual run publishes nothing: it uploads what a release would carry, to look at.
+      - name: Upload the dry run's artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BruteForceReloaded-v${{ steps.version.outputs.version }}-dry-run
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.sums }}
+            ${{ steps.notes.outputs.notes }}
+          if-no-files-found: error
+
+      # A pushed v* tag publishes the pre-release at once (the product owner's decision on #44).
+      - name: Publish the release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $tag = 'v' + $version
+          $title = "Brute Force Reloaded v$version (alpha)"
+          gh release create $tag '${{ steps.package.outputs.zip }}' '${{ steps.package.outputs.sums }}' `
+            --prerelease --title $title --notes-file '${{ steps.notes.outputs.notes }}'
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed with $LASTEXITCODE" }

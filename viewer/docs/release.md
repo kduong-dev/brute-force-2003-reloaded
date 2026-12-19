@@ -10,7 +10,8 @@ calls itself. The product owner's decisions behind it (2026-12-13, #44): the pla
 imported on first run into a folder beside the exe ([import.md](import.md)); Windows x64 only for the
 first release; the release exe has no console window and writes its log to a file; releases are named
 "Brute Force Reloaded vX.Y.Z (alpha)" (0.x); ffmpeg isn't bundled. Publishing a release from a tag is
-the CI ticket's (#766), and the release notes are `CHANGELOG.md` (#767, "The changelog" below).
+the release workflow's (`.github/workflows/release.yml`, #766, "CI and the release workflow" below),
+and the release notes are `CHANGELOG.md` (#767, "The changelog" below).
 
 ## For a player
 
@@ -143,6 +144,77 @@ again, and the LTO link).
   the nearer file winning over the same key in the root's, but arrays, `rustflags` among them, joined
   from both. Started outside the repository (`--manifest-path` alone), cargo reads neither of them,
   only the machine-wide `%CARGO_HOME%\config.toml` (this machine's sccache setting).
+
+## CI and the release workflow (#766, of the release epic #44)
+
+Two workflows in `.github/workflows/`, both on `windows-latest` with the stable **MSVC** toolchain
+(`stable-x86_64-pc-windows-msvc`: the release zip's target, whose static C runtime the repository's
+`.cargo/config.toml` sets; no GNU `dlltool`, which fails on paths with spaces, and the standard
+GitHub runners are free for a public repository).
+
+### `ci.yml`
+
+Every push to `main` and every pull request, from `viewer/` (where cargo finds the repository's
+`.cargo/config.toml`):
+
+* `cargo build --bins --locked --target x86_64-pc-windows-msvc` with **no warnings**: the step adds
+  `-D warnings` through `--config 'target.x86_64-pc-windows-msvc.rustflags=["-C",
+  "target-feature=+crt-static", "-D", "warnings"]'` rather than a `RUSTFLAGS` variable, which would
+  replace the config's `+crt-static` and turn the static C runtime off (cargo takes the variable or
+  the config, never both); a warning fails the build. `Swatinem/rust-cache` keeps cargo's cache
+  between runs;
+* `cargo clippy --bins --locked --target x86_64-pc-windows-msvc -- -W clippy::all`: **report-only at
+  first** (`continue-on-error: true`): the lints show in the log and as annotations but don't fail
+  the job until the code is cleaned up;
+* `cargo test --locked --lib` and `cargo test --locked --bin bf_play`: the tests that need no game
+  data. A fresh clone has none, and the tests that need it skip themselves (the suite passes on a
+  checkout without `Brute Force/` or `decompiled/`, as the workflow's own checkout is; `build.rs`
+  leaves the exe without its icon there).
+
+### `release.yml`
+
+On `push: tags: ['v*']` with `permissions: contents: write`, and as a manual **dry run**
+(`workflow_dispatch`):
+
+1. the toolchain, stable MSVC; then **cargo-about 0.9.3** (the version `package.ps1` requires), built
+   once with `cargo install cargo-about --locked --features cli --version 0.9.3` and kept between
+   runs in `actions/cache` (`~/.cargo/bin/cargo-about.exe`);
+2. **the tag check**: the version is `viewer/Cargo.toml`'s (`cargo metadata`, as `package.ps1` reads
+   it), and on a tag push the tag must be `v` + that version, or the run stops before the build;
+3. **the package**: `powershell -ExecutionPolicy Bypass -File tools/package.ps1 -OutDir
+   <runner temp>\package -Target x86_64-pc-windows-msvc` (the script runs cargo in `viewer/`; the
+   checkout on a runner has no `decompiled/`, so the release build has no icon either way). No
+   `RUSTFLAGS` variable is set anywhere in the workflow: it would replace the config's
+   `+crt-static`, and `package.ps1`'s imports check fails an exe that links the dynamic C runtime.
+   The zip's path is the script's last output line;
+4. **`SHA256SUMS.txt`** beside the zip in the runner's temp folder, `sha256sum`'s format: the zip's
+   lower-case SHA-256, two spaces, the zip's file name, one line, UTF-8 without a byte-order mark,
+   LF;
+5. **the release notes**: the tag's section of `CHANGELOG.md`, from `## [X.Y.Z] - YYYY-MM-DD` up to
+   the next `## [` heading or link reference; the run fails when the section is there under no other
+   name (`The changelog`, below, says what a release's entry is);
+6. a **manual run** (`workflow_dispatch`) ends here: it uploads the zip, `SHA256SUMS.txt` and the
+   notes as the workflow artifact `BruteForceReloaded-v<version>-dry-run` and publishes nothing;
+7. a **tag push** runs `gh release create v<version> <zip> <SHA256SUMS.txt> --prerelease --title
+   "Brute Force Reloaded v<version> (alpha)" --notes-file <notes>` with the run's token: the release
+   is published at once (not a draft), a pre-release, with the zip and the checksums attached and
+   the changelog section as its notes (the product owner's decisions on #44 and #766).
+
+**A `v*` tag publishes at once**, so a test must never push one: the workflow is tested with the
+manual dry run. Pushing the first tag is the product owner's call.
+
+### How a release is made
+
+1. Bump `viewer/Cargo.toml`'s `version`; move `CHANGELOG.md`'s `## [Unreleased]` entries under
+   `## [X.Y.Z] - <date>` and update the link references (`The changelog`, below); update the root
+   README's Download section (the zip's name) and the version's words if the stage changed;
+2. merge to `main`, then push the tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z` (no manual
+   release step after it);
+3. watch the run: the tag check, the package and the publish. A tag that doesn't match the version,
+   or a missing changelog section, fails before anything is published.
+
+To try the workflow without publishing, run **Release** from the Actions tab (**Run workflow** on
+`main`): the artifact holds what the release would carry.
 
 ## The log
 
@@ -419,9 +491,10 @@ the zip (step 3 of "Building the zip"). It has five parts:
 * cargo-about reads the crates through `cargo metadata`, which wants every crate of `Cargo.lock`
   downloaded, the other platforms' too, where a build downloads only its own: on a fresh machine the
   first run downloads them (hence `--locked`, not `--frozen` or `--offline`).
-* **For the release workflow (#766, not landed):** the job runs package.ps1, which makes the notices in
+* **For the release workflow (#766):** the job runs package.ps1, which makes the notices in
   the same run as the build, from the same `Cargo.lock`; it needs cargo-about installed first (the
-  command above, about 2 minutes, or a cached `~/.cargo/bin/cargo-about.exe`).
+  command above, about 2 minutes, or a cached `~/.cargo/bin/cargo-about.exe`, which `release.yml`
+  keeps with `actions/cache`).
 
 ### When it needs a person
 
@@ -976,3 +1049,27 @@ left out of viewer/Cargo.toml's Bevy features:
   the feature was on (793 symbols of `mesh_picking`), none of it either.
 * `cargo build --bins`: no warning. `cargo test --lib`: 276 passed, 2 ignored; `cargo test --bin
   bf_play`: 1,654 passed, 1 ignored (with main's #832 and the setup batch).
+
+#766's branch (a fresh clone, no `Brute Force/`, no `decompiled/`; GNU toolchain, target folder
+`C:/Users/Kevin/.cargo/target/bf_freebuff`):
+
+* the two workflows parse as YAML (Python's `yaml.safe_load`), with the events, permissions and
+  jobs named above;
+* the release workflow's PowerShell pieces run locally against the checkout: `cargo metadata`
+  gives version 0.1.0; the tag check accepts `v0.1.0` and refuses another tag; the changelog
+  pattern finds `## [0.1.0] - 2026-12-19`'s section (8,217 bytes, from its heading to just before
+  the link references, ending at the Known issues' last line) and finds nothing for a version that
+  isn't there;
+* `cargo test --locked --lib`: 277 passed, 2 ignored, and `cargo test --locked --bin bf_play`:
+  1,663 passed, 1 ignored, in the fresh clone: the workflow's two test commands, and they pass
+  without game data;
+* `cargo build --bins --locked` in the clone: no warnings (the CI build's `-D warnings` through
+  `--config` was not run on MSVC here).
+
+Not checked here (both need a push to GitHub, which the branch does not make):
+
+* a CI run on `windows-latest` with stable MSVC: the `--config` rustflags override with
+  `+crt-static`, the clippy step, the tests there;
+* the release workflow: the MSVC release build and `package.ps1` on it (no MSVC linker was tried
+  here; "Not checked here" above already says the MSVC build is untested), the cargo-about cache,
+  the dry run's artifact and the publish (`gh release create`).
