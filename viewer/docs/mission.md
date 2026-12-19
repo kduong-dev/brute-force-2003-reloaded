@@ -291,7 +291,10 @@ name):
   end: the campaign saved for the next mission's first zone (#741, [campaign.md](campaign.md) "Saved
   campaigns"), then, if it wrote, the DNA unlocks (#739:
   [pickups/dna-canisters.md](pickups/dna-canisters.md)); the view cut to the level's end camera, the
-  letterbox in at once and a 1 s fade from black (FUN_001092e0).
+  letterbox in at once and a 1 s fade from black (FUN_001092e0). A mission title card still up (a
+  level-over in the level's first 16 s) is hidden from then on (#755, Reloaded's own: by the code the
+  game's would go on under the screen and show through its title band; [cutscenes.md](cutscenes.md)
+  "The mission title card", "Under the end screen").
 * **Its buttons**: A, X or Y while it counts finishes the count first (FUN_001091f0, then
   FUN_001090e0 with a 1 s step: the icons still to come show at once), Y turning the page all
   the same (0x1079a5, #761); and once every number is done the update puts the clocks at their

@@ -755,6 +755,29 @@ credits** of the level, cut down to its title. Read from the code (leads in `tod
   (`Game::hud_title_card`) is false. Nor while the OPTIONS screen is up over the paused game: `step` hides
   its window by `HudHidden::settings`, its clock held with the pause (#514: [play/pause-menu.md](play/pause-menu.md)
   "The items", "The HUD goes under the screen").
+* **Under the end screen (#755).** A level-over in the card's first 16 s (a hook's, a quick death)
+  opens the end screen ([mission.md](mission.md) "The end screen") with the card still up. Its title
+  line then sat behind the screen's title band (y 68-110, the style's fill 153 209 251 at 100 of
+  255), "Hunting for Shadoon" showing through it beside MISSION SUCCESSFUL. **By the code the game
+  keeps it there:** the HUD's update runs in every world update (FUN_000d9a20 calls FUN_000b8e30 at
+  0xd9db0, and its FUN_000b9040 updates the card's root with no condition), and the world goes on
+  under the end screen, whose menu h_e8e14fcf isn't modal (game-options `is-modal` h_e219211e
+  "false", so the pause rule 0x100a90 asks no pause); the card's root keeps the view manager's first
+  view (FUN_000b8e30's first step) and is drawn with no on-screen test (FUN_000b88e0), as it is
+  under every cutscene camera, in the world's render before the screen fade and the menus
+  (0x7c580). So the game's card would count on and show through the band until its 16 s are up.
+  No take films the case. Reloaded hides it instead, the ticket's acceptance ("the
+  end screen is never covered by the title card"): from the frame the end screen is up
+  (`mission::MissionMode::menu_open`), `step` hides the card's window for the rest of the level
+  (`window_visibility`), its clock running on unseen. Until then nothing changes: the card fades to
+  black with the world under the level's end fade, as before. `step` runs after the mission flow's
+  `frame` (play_mission.rs), which opens the screen, so the card is gone in the screen's first
+  frame. That order has one more effect: the card's clock now takes the same frames as the flow's
+  clock. Before #755 `step` could run ahead of the LOADING cover's release in its frame
+  (play_warmup.rs `wait`, which lets the held clock go mid-frame) and miss that frame's time, so on
+  a level that starts while a capture runs (a Clone Squad restart, the next zone) the card ran one
+  frame (1/15 s) behind the flow's clock; a capture's first level was the same either way (its cover
+  goes during the warm-up).
 * **The credits roll never shows.** The `<group>` credits ("Directed By: Mark Tucker", the
   tutorial's six) are parsed and the widget has the code to roll them 7 s after the title, but
   FUN_000b6730 sets the group index to INT_MAX, so no credits line ever appears (18-20 s of the
@@ -762,8 +785,10 @@ credits** of the level, cut down to its title. Read from the code (leads in `tod
 
 Hooks: `BF_TITLE_LOG=1` prints at a level's start the card's lines (text, x, y under 90) and the
 mission and chapter they came from (or why there's no card), then the clock at each phase change
-with the alpha and the bars; `BF_TITLE_AT=<s>` starts the card's clock at s (5 shows it full from
-the first frame).
+with the alpha and the bars, and where the card was when the end screen hid it (`title card: the
+end screen is up: hidden for the rest of the level (Full at 13.07 s, alpha 1.00)`, the clock as the
+frame began, or `(gone)`);
+`BF_TITLE_AT=<s>` starts the card's clock at s (5 shows it full from the first frame).
 
 Checked against take03 (the tutorial's opening, 10.0 s), take12 (m01_a, 588.0 s) and #196 take27
 (e34, 3.0 s), the demo's frames from `BF_MAP=<map> BF_CAPTURE=...` at 1280 x 720 and the same
@@ -780,6 +805,31 @@ frames against the take's 0.14 / 0.33 / 0.52). With it, the ink's alpha at every
 of the fade in is 0.10 / 0.24 / 0.40 / 0.54 / 0.69 / 0.84 / 1.0 and of the fade out 0.85 / 0.71 /
 0.57 / 0.42 / 0.28 / 0.13 / 0.03: linear in a second, as the takes'. M01_b's own start shows
 "Rescue Brutus / Chapter 2"; `sdm_e34` (a multiplayer level) none; `BF_NO_HUD=1` none.
+
+The end screen's hide (#755), before and after it, 15 captured frames a second, every third saved:
+
+```sh
+BF_MAP=m02_c "BF_TRIGGER_FIRE=h_00923cd1,0,10;h_09950c47,0,10;h_156ac3c9,15,10.2;h_e60f8796,8,12" \
+  BF_TITLE_LOG=1 BF_MISSION_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=285 BF_CAPTURE_EVERY=3 \
+  BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+```
+
+(the objectives set and m02_c's level-over h_e60f8796 fired at 12 s, as #295's playthrough did): the
+level-over at 12.13 s, the end screen at 13.13 s with the card full. Before, "Hunting for Shadoon /
+Chapter 3" shows through the title band from the screen's first frame to its fade out at 16 s;
+after, it's gone from that frame on. `capture_diff.py frames` of the two: 14 of 95 frames differ,
+frames 198-237 only, all inside the card's box (x 777-1049, y 141-202 of 1280 x 720), and none
+before the end screen (the card in play at 12.0 s and under the end fade at 12.8 s are the same).
+The same run with every frame saved (201): frames 0-195 the same, 195 the end fade's black, 196 the
+screen's first frame, with the card under the band before and none after. The squad's death
+(mission.md's recipe with `BF_TITLE_LOG=1`: the tutorial, Tex killed at 3 s, SQUAD KILLED at 6.67 s
+with the card full, Clone Squad, the restarted level the same again; 450 frames, every third): 75
+of 150 frames differ, all in the card's box, 99-237 and 381-447 the two end screens without the
+card, and 342-354 the restarted level's card fading in a frame earlier (the order above; from full,
+357, the same). Unchanged, pixel for pixel against the build before it: m02_c's and the tutorial's
+starts (85 frames each, through 17 s: the card's whole fade in, 10 s and fade out, the tutorial's
+under the letterbox), the same level-over at 17 s, the card gone before the end screen (110
+frames), and #514's OPTIONS screen over e34 (100 frames: the card gone under it, back after).
 
 ## Warps
 
