@@ -4,7 +4,7 @@
 (the release profile), `.cargo/config.toml` (the MSVC target's C runtime), `viewer/build.rs` (no icon in
 a release build) and in bf_play `src/bin/play_release.rs` (the version's words and the log file),
 `src/bin/play_background.rs` (the window's title), `src/bin/play_menu.rs` and
-`src/bin/play_game_files.rs` (where the version shows). What a player downloads, and what the exe in it
+`src/bin/play_setup_look.rs` (where the version shows). What a player downloads, and what the exe in it
 calls itself. The product owner's decisions behind it (2026-12-13, #44): the player's disc image is
 imported on first run into a folder beside the exe ([import.md](import.md)); Windows x64 only for the
 first release; the release exe has no console window and writes its log to a file; releases are named
@@ -31,9 +31,9 @@ BruteForceReloaded\
 * Start `BruteForceReloaded.exe`: no console window opens, only the game's, titled **Brute Force
   Reloaded**. The exe isn't signed, so SmartScreen may stop it the first time ("More info", then "Run
   anyway"). It needs a DirectX 12 or Vulkan GPU (wgpu's primary backends on Windows).
-* The first run has no game files: the game files' screen asks for the disc image (game-files.md,
-  import.md). Its bottom-right corner says the version, **v0.1.0 (alpha)**; so does the title screen's,
-  under the copyright line.
+* The first run has no game files: the first-run setup's pages take the player from the disc image to
+  the game ([setup.md](setup.md); import.md). Their bottom-right corner says the version, **v0.1.0
+  (alpha)**; so does the title screen's, under the copyright line.
 * The log, for bug reports: `logs\latest.log` beside the exe, and the run before's in
   `logs\previous.log` ("The log" below; `logs\latest-<pid>.log` when the last one couldn't be moved
   aside).
@@ -66,11 +66,14 @@ worktree sets it to its build slot, CLAUDE.md). The script:
 4. checks the exe is a Windows program, not a console one (the PE optional header's Subsystem is 2,
    `IMAGE_SUBSYSTEM_WINDOWS_GUI`);
 5. reads the exe's imports (the import and delay-load directories' DLL names), prints them, and fails if
-   one is a C runtime's or MinGW's DLL that a fresh Windows doesn't have: `VCRUNTIME*`, `MSVCP*`,
-   `api-ms-win-crt-*` (the dynamic MSVC C runtime: the static one is off), `libgcc_s*`, `libwinpthread*`
-   or `libstdc++*`. **For the release workflow (#766):** a `RUSTFLAGS` variable set in CI replaces the
-   `.cargo/config.toml`'s `+crt-static` (cargo takes one or the other), and this check is what stops
-   that exe; keep `RUSTFLAGS` unset there, or put `-C target-feature=+crt-static` in it;
+   one says the C runtime is linked as DLLs: the Visual C++ runtime's `VCRUNTIME*` and `MSVCP*` (the
+   Visual C++ Redistributable's, which a fresh Windows doesn't have), the Universal CRT's
+   `api-ms-win-crt-*` sets (Windows 10 and 11 have those, but an exe imports them only with the dynamic
+   MSVC C runtime, `VCRUNTIME140.dll` with them: the static one is off; #765's review), or MinGW's
+   `libgcc_s*`, `libwinpthread*` or `libstdc++*`. **For the release workflow (#766):** a `RUSTFLAGS`
+   variable set in CI replaces the `.cargo/config.toml`'s `+crt-static` (cargo takes one or the other),
+   and this check is what stops that exe; keep `RUSTFLAGS` unset there, or put
+   `-C target-feature=+crt-static` in it;
 6. writes the zip with .NET's `ZipArchive`, each file as `BruteForceReloaded/<name>` (forward slashes:
    Windows PowerShell 5.1's `Compress-Archive` writes backslashes, which other unzippers keep in the name);
 7. reads the zip back and fails unless it holds exactly the four files; prints them, the zip's size and
@@ -136,7 +139,12 @@ again, and the LTO link).
 * the run before's log is renamed `logs\previous.log` (over the one before it), so a crash's log
   survives one start after it. No log is ever opened over another (`create_new`): when `latest.log` is
   still there after the rename (refused: a program holds `previous.log` open, say), the run writes
-  `logs\latest-<pid>.log` beside it (`own_log`, the process's id), the last run's log left whole;
+  `logs\latest-<pid>.log` beside it (`own_log`, the process's id), the last run's log left whole. A
+  second Reloaded started while one runs doesn't make one: std opens the log with `FILE_SHARE_DELETE`
+  and its rename replaces a file that is open, so the second run renames the first's `latest.log` to
+  `previous.log` while the first still writes it, and writes its own `latest.log` (a third at once
+  would replace that `previous.log`: #825 checked `open`'s steps in a scratch program, three logs held
+  open);
 * `NO_COLOR=1` is set first, so Bevy's log writes no ANSI colour codes into the file (bevy_log 0.16 reads
   it as its plugin is built);
 * once the file is open, whatever handles the parent passed are replaced, a pipe or a file included: a
@@ -175,14 +183,19 @@ it).
 * The version's words, **v0.1.0 (alpha)** (`play_release.rs` `VERSION`): "v", `CARGO_PKG_VERSION`
   (viewer/Cargo.toml's `version`, which the `v*` tag must match, #766) and the stage the product owner
   gave the 0.x releases. Shown:
-  * on the game files' screen, in its bottom-right corner: right-aligned at 600 (the message's right
-    edge), its top at 444 on the 640 x 480 screen, in the screen's grey note style (Bevy's default
-    font, 11; `play_game_files.rs` `VERSION_TOP`). Kept to one constant and one line there, for the
-    first-run setup ticket (#801), which replaces that screen;
+  * on the first-run setup's pages (#801, which took the place of the game files' screen), in the
+    bottom-right corner where the title has it: right-aligned at 600, its top at 444 on the 640 x 480
+    screen (`play_menu.rs` `VERSION_CORNER`), in the title's colour for it (153 209 251 at alpha 200)
+    with a black shadow, in the pages' Segoe UI at 11.5 (`play_setup_look.rs` `draw`, `VERSION_COLOR`,
+    `VERSION_SIZE`: the game's fonts are in `common.tgz`, the file the setup is there to copy;
+    setup.md, "The look");
   * on the title screen, in the same corner (`play_menu.rs` `VERSION_CORNER`, 600 and 444), under the
     copyright line and drawn as it is: the game's body font at its 8.5 cap, its colour (153 209 251 at
     alpha 200), outlined. The title alone: the main menu has none;
-  * as the log's first line.
+  * as the log's first line, and as `--import`'s first line on the console ("Brute Force Reloaded
+    v0.1.0 (alpha): importing the disc's files", `play_import.rs` `said_start`: #765's review). The
+    import's manifest, `import.toml`, keeps the crate's version alone (`reloaded = "0.1.0"`,
+    `import.rs` `VERSION`), a value for a later Reloaded to read rather than words for the player.
 
 ## The changelog (#767)
 

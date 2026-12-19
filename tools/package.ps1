@@ -145,13 +145,15 @@ foreach ($table in @(@{ Directory = 1; Size = 20; Name = 12 }, @{ Directory = 13
 $bytes = $null
 Write-Host ("Imports: " + (($Imports | Sort-Object -Unique) -join ', '))
 
-# None of the C runtime's or MinGW's DLLs, which a fresh Windows doesn't have: the MSVC C runtime
-# (VCRUNTIME*, MSVCP*, and the Universal CRT's api-ms-win-crt-* sets that come with them) means the
-# static C runtime is off (a RUSTFLAGS variable replaces .cargo\config.toml's, #766), and MinGW's
-# libgcc_s*, libwinpthread* or libstdc++* a GNU toolchain linking them dynamically.
+# No C runtime linked as DLLs. The Visual C++ runtime's VCRUNTIME* and MSVCP* (the Visual C++
+# Redistributable's, which a fresh Windows doesn't have) mean the static C runtime is off (a RUSTFLAGS
+# variable replaces .cargo\config.toml's, #766). So do the Universal CRT's api-ms-win-crt-* sets: Windows
+# 10 and 11 have those, but an exe imports them only with the dynamic C runtime, VCRUNTIME140.dll with
+# them. MinGW's libgcc_s*, libwinpthread* or libstdc++* (none of them Windows') mean a GNU toolchain
+# linking its runtime dynamically.
 $runtime = @($Imports | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|libgcc_s|libwinpthread|libstdc\+\+)' })
 if ($runtime.Count) {
-    throw "$Exe imports $($runtime -join ', '), which a fresh Windows doesn't have: link the C runtime statically (.cargo\config.toml's crt-static, and no RUSTFLAGS over it)"
+    throw "$Exe imports $($runtime -join ', '): its C runtime is linked as DLLs, and a fresh Windows lacks some of them (VCRUNTIME140.dll, MinGW's). Link the C runtime statically (.cargo\config.toml's crt-static, and no RUSTFLAGS over it)"
 }
 
 # The zip: each file as BruteForceReloaded/<name>, its entries named with forward slashes (Windows
