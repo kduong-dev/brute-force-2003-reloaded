@@ -173,6 +173,13 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      trails), a Molotov's flame from the character and the simulation's time its bottle is shown at
      (each bottle a mutant lifts plays another flame), a body's spin from the number of bodies made
      before it.
+* **A deathmatch's bots are drawn with a fixed seed in a test run** (#852, `play_bots.rs` `draw_seed`):
+  the bots' characters are drawn at random from all 34 (the product owner's decision), and a real match
+  draws with a seed of its own, so its bots differ each match; a capture, or a run with any other test
+  marker (`play_settings.rs` `test_run`: `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG`, any
+  `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` hook), draws with `TEST_SEED` (852), so its bots are the same
+  every run. The log's `bots: the draw's seed <n> (...)` line says which; `BF_BOTS_SEED=<n>` draws with
+  another seed, `BF_BOTS_SEED=fresh` as a real match does ([menu.md](../menu.md#dm-slots)).
 * **What still differs, and why.** *Entity ids*: bevy frees a screenshot's entity when the GPU's
   read-back of it arrives, which takes a varying time, and hands the id out again, so the ids of
   everything made after the first captured frame vary (with one screenshot, `BF_CAPTURE_EVERY=1000`,

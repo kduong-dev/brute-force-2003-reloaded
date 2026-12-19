@@ -572,18 +572,28 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       are asked for and nothing names a team, the join page's first), its character the join page's.
     * **Bot k** is slot k (the game's slot k + 1), one character of the join page's Select
       Character (`play_bots.rs` `bot_characters`): game-options' twenty dm characters
-      (`Game::option_characters`, Tex first), each its `mp_*` type of `dm` with that type's guns, then
+      (`Game::option_characters`, Tex first), each its `mp_*` type of `dm` with that type's guns, or
       Reloaded's own fourteen (own_types.rs `DEATHMATCH`, Select Character's 20 - 33: the classes, the
       Feral Meancast, the Lesser Priest and the Seer Slave), each its type in reloaded/dm with its own
-      guns, loaded from its base's archive as when the player picks it (the product owner's decision
-      of 2026-12-19). `BF_BOTS`'s, else the next in the list's order that isn't the player's or
-      another bot's by name (Tex first; Reloaded's own default, a guess until the bot page, #809):
-      seven bots in turn take seven of the game's twenty, so Reloaded's come by name or place. No
-      padlock (#740) keeps a bot from a character, the game's or Reloaded's (the product owner's call
-      until #848's canisters). On No Allegiance unless `BF_BOTS` names a team. 1 to 7 of them
-      (`BOTS_MOST`: the eight slots less the player's), set to fight as the test map's NPCs do (the
-      campaign brain is #854). A character not in the list, or whose type didn't load with a model,
-      is left out with a line (`bots: bot <k>: ...`).
+      guns, loaded from its base's archive as when the player picks it. `BF_BOTS`'s, else **drawn at
+      random from all 34** (`pick_bots`; the product owner's decisions of 2026-12-19, Reloaded's own
+      default until the bot page, #809): never the player's character, nor one `BF_BOTS` names, nor
+      one drawn already. No padlock (#740) keeps a bot from a character, the game's or Reloaded's
+      (the product owner's call until #848's canisters). On No Allegiance unless `BF_BOTS` names a
+      team. 1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), set to fight as the test
+      map's NPCs do (the campaign brain is #854). A character not in the list, or whose type didn't
+      load with a model, is left out with a line (`bots: bot <k>: ...`).
+    * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
+      match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
+      run), so its bots differ each match. A test run (a capture, or `BF_BACKGROUND`,
+      `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` hook:
+      play_settings.rs `test_run`) always draws with `TEST_SEED`, 852, so its bots are the same every
+      run and its captures repeat (#240): with the player on Tex (a `BF_MAP` run's and the join page's
+      first), three bots are the Feral Shaman, Brutus and the Seer Slave, five add Shadoon and the
+      Molotov Mutant, seven Edward Kingman and the Hunter Lord. `BF_BOTS_SEED=<n>` draws with seed n
+      (a real match's log gives its seed, to draw its bots again), `BF_BOTS_SEED=fresh` as a real
+      match does. Reloaded has no seed of a match to take it from: its other random streams are seeded
+      with fixed numbers or from the simulation ([testtools/captures.md](testtools/captures.md)).
     * **Where they start.** The player on start_point0 and bot k on start_point<k>, the table at
       0x3f7ef0 that the set-up 0x89230 walks beside the slots, each found by its name and stood on
       the floor under it (`put`): no formation places, as the game never stands a deathmatch
@@ -600,8 +610,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       same team!" (...)`. The front end's bots are each No Allegiance, so only `BF_BOTS` with
       `BF_TEAM` asks for one.
     * The log: `starts: you (Blue): side 3, start_point0 (0), its slot's point; feet at y 19.88, the
-      point's 20.88 (-1.00)`, `starts: bot 1 (Flint, No Allegiance): side 7, start_point1 (1), its
-      slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
+      point's 20.88 (-1.00)`, `starts: bot 1 (Feral Shaman, No Allegiance): side 7, start_point1 (1),
+      its slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
       `starts: the characters <d> m apart at the least (<a> and <b>)`. A start point stands about
       1 m over its floor: a feet height more than 1 m under the point is a lower floor there.
     * Not yet: the respawn and each kill to its killer (#853), the bots' campaign brain (#854), the
@@ -680,9 +690,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     deathmatch's bots instead, slot by slot, at most seven: the character a place in the list a bot
     plays from (0 Tex .. 19 Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer Slave), a
     name (`Shrike Heavy`, `shrike_heavy`, `Edward Kingman`), a type key (`mp_tex`, `mp_lesser_priest`)
-    or `-` for the next in turn, the team `blue`, `red`, `green`, `yellow`, `none` (No Allegiance) or
-    0 to 4, No Allegiance where it is left out (`"tex:blue;flint:blue;-:none"`); `BF_TEAM=<team>` is
-    the player's team in such a match (Blue where there are bots and it isn't set);
+    or `-` for one drawn at random, the team `blue`, `red`, `green`, `yellow`, `none` (No Allegiance)
+    or 0 to 4, No Allegiance where it is left out (`"tex:blue;flint:blue;-:none"`); `BF_TEAM=<team>`
+    is the player's team in such a match (Blue where there are bots and it isn't set);
+    `BF_BOTS_SEED=<n>` seeds the draw of its bots' characters (`fresh` for a real match's own: [the
+    draw's seed](#dm-slots));
     `BF_MATCH_KILLS=<kills>`
     credits the match that many at its start; `BF_BOTS_START=<n>` (#792) starts the bot squads and
     the other team's squad as before #792, on the map's points in list order from point n on (the
@@ -1823,11 +1835,11 @@ BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;x@5.5;n@7.0;delete@8
 BF_MENU_SCREEN=editor_delete BF_MENU_PICK=3 BF_MENU_SHOT=delete.png BF_MAPS_DIR=<a scratch folder> BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # MULTIPLAYER > DEATHMATCH > DEATHMATCH TYPE's local match > the first arena (mp1) through
 # DEATHMATCH RULES and JOIN DEATHMATCH (#420; #785 added the panel's A and B, and the match has BOTS'
-# default: since #852 the map's own count, three bots on mp1, the log's `starts: bot 1 (Flint, No
-# Allegiance): side 7, start_point1 (1), its slot's point; ...` to `bot 3 (Hawk, ...)`; #786's join page
-# takes four A's: Select Profile, Select Team, Select Character, the ready line), back to its SELECT
-# MISSION after 70 map frames (10 captured, after the warm-up), then B back through the panel, the
-# submenu and the main menu to the title
+# default: since #852 the map's own count, three bots on mp1, drawn with the test seed: the log's
+# `starts: bot 1 (Feral Shaman, No Allegiance): side 7, start_point1 (1), its slot's point; ...` to
+# `bot 3 (Seer Slave, ...)`; #786's join page takes four A's: Select Profile, Select Team, Select
+# Character, the ready line), back to its SELECT MISSION after 70 map frames (10 captured, after the
+# warm-up), then B back through the panel, the submenu and the main menu to the title
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;a@10.5;b@18;b@19;b@20;b@21" BF_TEST_BACK=70 \
   BF_MENU_FRAMES=360 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the same through SQUAD DEATHMATCH (one more down in the submenu, and SELECT SQUAD after SQUAD
@@ -1878,10 +1890,10 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@
   BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a deathmatch on mp1 with bots (#785): SCORE LIMIT 5, BOTS at its default (since #852 mp1's
 # three; one squad of four before); four kills credited, the player put beside start_point12, where
-# bot 1 starts, firing at the nearest hostile: `match over: 5 kills in 5.1 s (the score limit)`, back
-# on SELECT MISSION (BF_BOTS_START=4, since #852: bot k on the map's point 3 + k in list order, bot 1
-# on start_point12; BF_BOTS_START=1 before, the squad's fourth there; without it the bots start on
-# their slots' points, start_point1-3, none in his sight)
+# bot 1 starts (the test seed's Feral Shaman), firing at the nearest hostile: `match over: 5 kills in
+# 5.5 s (the score limit)`, back on SELECT MISSION (BF_BOTS_START=4, since #852: bot k on the map's
+# point 3 + k in list order, bot 1 on start_point12; BF_BOTS_START=1 before, the squad's fourth there;
+# without it the bots start on their slots' points, start_point1-3, none in his sight)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_BOTS_START=4 \
   BF_MATCH_KILLS=4 BF_TEST_WARP="2,me,10,-18,-125,22" BF_TEST_AIM_HOSTILE=3 BF_TEST_HEALTH=5000 BF_MENU_FRAMES=330 \
   BF_CAPTURE=cap BF_CAPTURE_EVERY=5 BF_CAPTURE_FRAMES=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -1893,16 +1905,22 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,3 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the deathmatch's characters (#852): seven bots, each on its slot's point, the watch's places each
-# second (the same on mp2, mp4, mp7 and mp8); BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27 looks down on a point
-BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_GOAL_WATCH=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# their teams (#852): bots 4 and 7, who fight each other on No Allegiance from 0.53 s, both Blue
-# (neither takes the other: bot 7 fights No Allegiance's bot 6), then Blue and Red (they fight again);
-# the player 5 m in front of bot 1, he on Red and it on No Allegiance (it takes him at once; with
-# `BF_BOTS="-:red;-;-;-;-;-;-"` in place of BF_MATCH, bot 1 on Red, it doesn't; with BF_TEAM=none it does)
-BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="-;-;-;-:blue;-;-;-:blue" BF_TEAM=red BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="-;-;-;-:blue;-;-;-:red" BF_TEAM=green BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_TEAM=red BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25 BF_TEST_HEALTH=5000 BF_GOAL_WATCH=0.5 \
+# second (the same on mp2, mp4, mp7 and mp8); BF_VIEW_AT=<x>,<y+10>,<z+15>,0,-27 looks down on a point.
+# BF_BOTS names the seven the record below has (bots in turn before the draw); BF_MATCH=0.5,-,7 in its
+# place draws seven with the test seed
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine;militia;gunthar ghent;mctavish" BF_GOAL_WATCH=1 \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# their teams (#852; the seven named as above): bots 4 and 7, the Confed Marine and McTavish, who
+# fight each other on No Allegiance from 0.53 s, both Blue (neither takes the other: bot 7 fights No
+# Allegiance's bot 6), then Blue and Red (they fight again); the player 5 m in front of bot 1, Flint,
+# he on Red and it on No Allegiance (it takes him at once; with `flint:red` first in BF_BOTS, bot 1
+# on Red, it doesn't; with BF_TEAM=none it does)
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine:blue;militia;gunthar ghent;mctavish:blue" BF_TEAM=red \
+  BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine:blue;militia;gunthar ghent;mctavish:red" BF_TEAM=green \
+  BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk;confed marine;militia;gunthar ghent;mctavish" BF_TEAM=red BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25 \
+  BF_TEST_HEALTH=5000 BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # everyone on one team (#852): `bots: refused: "All players may not be on the same team!" (...)`, no bot
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # Reloaded's own characters as bots (#852, the product owner's decision of 2026-12-19): seven, by name,
@@ -2622,7 +2640,10 @@ frames):
   `mp_lesser_priest` and `mp_seer_slave`, with the data and without.
 
 The deathmatch's characters were checked that way (#852; `BF_MUTE=1 BF_BACKGROUND=1`, 1280 × 720
-frames at 15 fps, the recipes above; the footage is todo/dm-bots' takes D1 and F1b):
+frames at 15 fps, the recipes above; the footage is todo/dm-bots' takes D1 and F1b). Until the draw
+(below) the bots took the characters in turn, so the first six bullets' bots 1-7 are Flint, Brutus,
+Hawk, the Confed Marine, the Militia, Gunthar Ghent and McTavish: the recipes of the first five now
+name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes give with the draw:
 * **Each on its slot's point** (seven bots, `BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_GOAL_WATCH=1`, 60
   frames, on mp1, mp2, mp4, mp7 and mp8): the `starts:` lines put the player on start_point0 and
   bot k on start_point<k>, x and z the point's, no one in formation round another. The feet stand
@@ -2678,13 +2699,30 @@ frames at 15 fps, the recipes above; the footage is todo/dm-bots' takes D1 and F
   BF_TEST_GOTO=-0.2,24.4,-0.2,24.4,25`), Edward Kingman takes him from the first frame and hits him
   from 2.6 s. In 5 s the seven take no one among themselves, where the game's seven on the same
   points had McTavish on the Confed Marine from 0.53 s: their sight is their types' (#854's to
-  look at). Seven bots in turn still take seven of the game's twenty: the 7-bot mp1 run's log is
-  the one before, line for line but a hash map's print order.
-* **Unit tests** (`cargo test --bin bf_play`: 1666 passed): `play_damage`'s
+  look at). Seven bots in turn then still took seven of the game's twenty: that build's 7-bot mp1
+  run's log was the one before, line for line but a hash map's print order (the draw below has
+  replaced the turn).
+* **The draw** (the product owner's decision of 2026-12-19, all 34 at random; mp1, `BF_DEATHMATCH=1
+  BF_MATCH=0.5,-,7`, 45 frames): two runs log `bots: the draw's seed 852 (a test run's (BF_CAPTURE),
+  ...)` and start the same seven, the Feral Shaman, Brutus, the Seer Slave, Shadoon, the Molotov
+  Mutant, Edward Kingman and the Hunter Lord (three of them Reloaded's), each on its slot's point,
+  and `capture_diff.py frames` finds 0 of the 45 differ. With `BF_BOTS_SEED=fresh` two runs drew
+  with seeds 6007397535785113584 (the Seer Follower, McTavish, the Shrike Soldier, Sgt. Gonzales,
+  Flint, the Supermutant and Hawk) and 15726243281043084364 (the Militia, Corporal Stout, the Feral
+  Meancast, the Subversive, the Feral Outcast, the Supermutant and the Lesser Priest), and
+  `BF_BOTS_SEED=6007397535785113584` drew the first one's seven again; none of the five logs leaves
+  a bot out or warns. Through the front end the DM walk now starts the Feral Shaman, Brutus and the
+  Seer Slave on start_point1-3 (the Seer Slave with its Psionic Blast), and #785's score-limit recipe
+  ends `match over: 5 kills in 5.5 s`, the player firing at the Feral Shaman beside start_point12.
+  sdm_e34's squad deathmatch (`BF_MATCH=0.5,-,0,1,2`) and e01, 45 frames each, against main
+  0417746c: 0 differ. No run without a test marker was made (its window would open on the screen
+  with the focus): that a real match draws with a fresh seed rests on `seed_of`'s and
+  `fresh_seed`'s test and on `BF_BOTS_SEED=fresh`, which takes the same path.
+* **Unit tests** (`cargo test --bin bf_play`: 1667 passed): `play_damage`'s
   `a_deathmatchs_sides_follow_the_team_table` and `a_deathmatchs_squads_are_its_colours`;
   `play_bots`'s `the_slots_points_are_the_games_table`, `a_maps_bots_are_its_recommended_most_less_one`,
-  `a_match_all_on_one_team_is_refused`, `the_bots_take_the_characters_in_turn`,
-  `the_bots_play_reloadeds_own_characters_too`,
+  `a_match_all_on_one_team_is_refused`, `the_bots_draw_their_characters`,
+  `a_draw_repeats_with_its_seed_and_varies_without`, `the_bots_play_reloadeds_own_characters_too`,
   `a_deathmatch_bot_is_one_character_of_its_type` and `each_slot_starts_on_its_own_point`;
   `play_match`'s `a_no_allegiance_players_death_is_a_kill` and
   `bf_bots_lists_each_bots_character_and_team`. `cargo build --bins`: 0 warnings.

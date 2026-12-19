@@ -22,12 +22,15 @@
 //!    "reloaded/dm" with its own guns: the product owner's decision of 2026-12-19). It is set to
 //!    fight as a test map NPC (the test map's NPC fight below), on `start_point<k>`
 //!    (`start_slots`: its feet on the floor under the point), on the side of its team
-//!    (`Rules::bot_list`). Reloaded's own defaults until the bot page (#809), a guess: the map's
-//!    recommended most players less one (`map_bots`), each No Allegiance, the characters in the
-//!    list's order (the game's twenty, then Reloaded's fourteen), the player's own and those a
-//!    hook names passed over. No padlock (#740) keeps a bot from a character, the game's or
-//!    Reloaded's: the product owner's call until #848's canisters. A slot whose point the map
-//!    lacks or someone stands on takes the farthest free point (`farthest`). No formation places.
+//!    (`Rules::bot_list`). Reloaded's own defaults until the bot page (#809): the map's recommended
+//!    most players less one (`map_bots`, a guess), each No Allegiance, each character drawn at
+//!    random from all 34 (the product owner's decision of 2026-12-19: `pick_bots`), no character
+//!    twice and none the player plays or a hook names. The draw is seeded (`draw_seed`): a real
+//!    match draws afresh each time; a capture or a run with a test hook always draws with
+//!    `TEST_SEED`, so its bots are the same every run (#240); `BF_BOTS_SEED` pins a seed. No
+//!    padlock (#740) keeps a bot from a character, the game's or Reloaded's: the product owner's
+//!    call until #848's canisters. A slot whose point the map lacks or someone stands on takes the
+//!    farthest free point (`farthest`). No formation places.
 //!  - **Who fights whom** is the team table's (0x3ffd80, `damage::hostile`): the colours fight each
 //!    other and No Allegiance, No Allegiance fights everyone, two bots on one colour let each other
 //!    be. Reloaded's squad-and-bots rule (`damage::bots_hostile`) is off. A colour's players are one
@@ -121,8 +124,10 @@
 //! A deathmatch's (#852): with `BF_DEATHMATCH=1` on an arena, `BF_MATCH`'s third value is that many
 //! bots, each the default (`"0.5,-,7"`: seven); `BF_BOTS="<character>:<team>;..."` lists them, a
 //! character and a team each (play_match.rs `parse_bots`: `"tex:blue;flint:blue;-:none"`;
-//! `"edward kingman;mp_lesser_priest;33"` three of Reloaded's own, by name, type key and place); and
-//! `BF_TEAM=<team>` is the player's (`parse_color`: blue, red, green, yellow, none, or 0 to 4).
+//! `"edward kingman;mp_lesser_priest;33"` three of Reloaded's own, by name, type key and place);
+//! `BF_TEAM=<team>` is the player's (`parse_color`: blue, red, green, yellow, none, or 0 to 4); and
+//! `BF_BOTS_SEED=<n>` seeds the draw of the bots a hook leaves to chance (`SEED_HOOK`: the log's
+//! `bots: the draw's seed ...` line gives a match's, to draw it again), `fresh` for a real match's.
 //! `BF_START` and `BF_TEST_GOTO` keep the player where they put it; `BF_BOTS_START=<n>` puts bot k on
 //! the map's point n + k - 1 in list order, as `place` puts the old recipes' bots.
 
@@ -185,8 +190,8 @@ impl SlotBot {
     }
 }
 
-/// The characters a deathmatch bot may play (#852), in the order the turn takes them, each its
-/// type's key and its name: game-options' `<character>` list (`Game::option_characters`, the join
+/// The characters a deathmatch bot may play (#852), in Select Character's order, each its type's
+/// key and its name: game-options' `<character>` list (`Game::option_characters`, the join
 /// page's twenty, Tex first: its `mp_*` archetype, the data's string for its name), then Reloaded's
 /// own fourteen (own_types.rs `DEATHMATCH`, Select Character's values 20 - 33 after the game's:
 /// `DmCharacter::type_key`, its type in "reloaded/dm", and `DmCharacter::name`), the product
@@ -200,46 +205,144 @@ pub fn bot_characters(game: &Game) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// `BF_BOTS_SEED=<n>`, the test hook (#852): the seed of a deathmatch's draw of its bots'
+/// characters (`draw_seed`), a number (decimal, or hex after `0x`) to pin a draw, as the log's
+/// `bots: the draw's seed <n> ...` line gives a match's; `fresh` draws as a real match does (a seed
+/// of its own each match), in a capture or a test run too.
+pub const SEED_HOOK: &str = "BF_BOTS_SEED";
+
+/// The draw's seed in a test run (`draw_seed`): Reloaded's own number (the ticket's), the same in
+/// every capture and every run with a test hook, so that their bots repeat (#240,
+/// viewer/docs/testtools/captures.md).
+pub const TEST_SEED: u64 = 852;
+
+/// Where a match's draw of its bots' characters got its seed (#852, `draw_seed`), for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seeded {
+    /// `BF_BOTS_SEED`'s number
+    Hook,
+    /// a test run's `TEST_SEED`: the variable that makes the run one (play_settings.rs `test_run`)
+    Test(String),
+    /// a real match's own (`fresh_seed`), or `BF_BOTS_SEED=fresh`'s
+    Fresh,
+}
+
+impl Seeded {
+    /// How the log's `bots: the draw's seed` line says where `seed` came from.
+    pub fn describe(&self, seed: u64) -> String {
+        match self {
+            Seeded::Hook => format!("{SEED_HOOK}'s"),
+            Seeded::Test(why) => format!("a test run's ({why}), the same every run; {SEED_HOOK}=<n> draws with another"),
+            Seeded::Fresh => format!("this match's own; {SEED_HOOK}={seed} draws the same bots again"),
+        }
+    }
+}
+
+/// The seed of this match's draw of its bots' characters (#852: `pick_bots`), and where it came
+/// from. `BF_BOTS_SEED`'s number where it is set; `TEST_SEED` in a test run (play_settings.rs
+/// `test_run`: `BF_CAPTURE`, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`,
+/// `BF_MENU_*` or `BF_END_*` hook), so its bots are the same every run; else a seed of the match's
+/// own (`fresh_seed`), so each real match draws its bots afresh. Reloaded has no seed of a match
+/// to take it from: every other random stream is seeded with a fixed number or from the simulation
+/// (play_determinism.rs).
+pub fn draw_seed() -> (u64, Seeded) {
+    let hook = std::env::var(SEED_HOOK).ok();
+    seed_of(hook.as_deref(), settings::test_run(&settings::Env::current()), fresh_seed)
+}
+
+/// `draw_seed`'s rule: `hook` `BF_BOTS_SEED`'s value, `test` why this is a test run (if it is one),
+/// `fresh` the maker of a match's own seed. A value it can't read is left out, with a line.
+fn seed_of(hook: Option<&str>, test: Option<String>, fresh: impl FnOnce() -> u64) -> (u64, Seeded) {
+    if let Some(v) = hook.map(str::trim).filter(|v| !v.is_empty()) {
+        if v.eq_ignore_ascii_case("fresh") {
+            return (fresh(), Seeded::Fresh);
+        }
+        let n = match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+            Some(hex) => u64::from_str_radix(hex, 16).ok(),
+            None => v.parse::<u64>().ok(),
+        };
+        match n {
+            Some(n) => return (n, Seeded::Hook),
+            None => eprintln!("{SEED_HOOK}: {v} isn't a number (or fresh): left out"),
+        }
+    }
+    match test {
+        Some(why) => (TEST_SEED, Seeded::Test(why)),
+        None => (fresh(), Seeded::Fresh),
+    }
+}
+
+/// A real match's own seed (`draw_seed`): the system clock's nanoseconds, mixed with how many seeds
+/// this run has made before (so two matches in one run differ on a coarse clock too), through
+/// `Draw`'s mixing.
+fn fresh_seed() -> u64 {
+    static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    Draw(now ^ made.wrapping_mul(0xD1B5_4A32_D192_ED03)).next()
+}
+
+/// The random numbers of a draw (#852, `pick_bots`): splitmix64 (Steele, Lea and Flood's
+/// generator, Java's `SplittableRandom`), whose numbers follow from its seed alone. Reloaded's own
+/// choice: the game draws no bots.
+struct Draw(u64);
+
+impl Draw {
+    /// The next number.
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number below `n` (above 0): the next number's top 32 bits scaled to `n`.
+    fn below(&mut self, n: usize) -> usize {
+        (((self.next() >> 32) * n as u64) >> 32) as usize
+    }
+}
+
 /// The bots `rules` asks for in a deathmatch (#852): `Rules::bots` of them (BOTS_MOST at most), bot
 /// k (from 1) by `Rules::bot_list[k - 1]`, each one of the characters a bot may play
-/// (`bot_characters`: the game's twenty, then Reloaded's fourteen; `pick_bots`), its team the
-/// entry's. The bots' types are loaded with the map's match (`load_match_squads`) before they are
-/// made (`spawn_slots`).
-pub fn slot_bots(game: &Game, rules: &match_rules::Rules, mine: &[u32]) -> Vec<SlotBot> {
+/// (`bot_characters`: the game's twenty, then Reloaded's fourteen), those left to chance drawn with
+/// `seed` (`draw_seed`, `pick_bots`), its team the entry's. The bots' types are loaded with the
+/// map's match (`load_match_squads`) before they are made (`spawn_slots`).
+pub fn slot_bots(game: &Game, rules: &match_rules::Rules, mine: &[u32], seed: u64) -> Vec<SlotBot> {
     if rules.bots > BOTS_MOST {
         println!("bots: {} asked for, {BOTS_MOST} at most (the player manager's eight slots, the player's the first)", rules.bots);
     }
-    pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine)
+    pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine, seed)
 }
 
 /// `slot_bots`' picks from `list` (`bot_characters`' keys and names), bot k (from 1) by `asked[k -
-/// 1]`: its character by place, by name or type key, or the next in turn (`Pick::Turn`: the list in
-/// its order, passing over the player's own character, `mine` its type keys, and those the other
-/// bots are given by name or place, so that no two share one while the list lasts: Reloaded's own
-/// rule, a guess until the bot page, #809). A bot whose character isn't in the list is left out,
-/// with a line.
-fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32]) -> Vec<SlotBot> {
+/// 1]`: its character by place, by name or type key, or drawn at random (`Pick::Draw`: the product
+/// owner's decision of 2026-12-19) with `seed` from the list's characters that no one has yet: not
+/// the player's own (`mine`, its type keys), nor one another bot is given by name or place, nor
+/// one drawn for a bot before it. With none left (a list shorter than the bots), any but the
+/// player's. A bot whose character isn't in the list is left out, with a line.
+fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], seed: u64) -> Vec<SlotBot> {
     use match_rules::Pick;
-    // (each bot's character by place or name first, so the turn passes over them)
+    // (each bot's character by place or name first, so the draw leaves them out)
     let given: Vec<Option<usize>> = asked.iter().map(|bot| match bot.pick {
-        Pick::Turn => None,
+        Pick::Draw => None,
         Pick::Place(p) => (p < list.len()).then_some(p),
         Pick::Named { name, key } => list.iter().position(|(k, word)| *k == key || h(&match_rules::letters(word)) == name),
     }).collect();
-    let taken: Vec<u32> = mine.iter().copied().chain(given.iter().flatten().map(|&p| list[p].0)).collect();
-    let mut turn = 0;
+    let mut taken: Vec<u32> = mine.iter().copied().chain(given.iter().flatten().map(|&p| list[p].0)).collect();
+    let mut draw = Draw(seed);
     let mut out = vec![];
     for (k, (bot, given)) in asked.iter().zip(given).enumerate() {
         let slot = k + 1;
         let place = match bot.pick {
-            Pick::Turn => {
-                // (the next not taken; with every one taken, the next that isn't the player's)
-                let after = |free: &dyn Fn(usize) -> bool| (0..list.len()).map(|n| (turn + n) % list.len()).find(|&p| free(p));
-                let next = after(&|p| !taken.contains(&list[p].0)).or_else(|| after(&|p| !mine.contains(&list[p].0)));
-                if let Some(p) = next {
-                    turn = p + 1;
+            Pick::Draw => {
+                let free: Vec<usize> = (0..list.len()).filter(|&p| !taken.contains(&list[p].0)).collect();
+                let pool = if free.is_empty() { (0..list.len()).filter(|&p| !mine.contains(&list[p].0)).collect() } else { free };
+                let drawn = (!pool.is_empty()).then(|| pool[draw.below(pool.len())]);
+                if let Some(p) = drawn {
+                    taken.push(list[p].0);
                 }
-                next
+                drawn
             }
             _ => given,
         };
@@ -1471,82 +1574,121 @@ mod tests {
         game
     }
 
-    /// #852: the bots take game-options' characters in turn, passing over the player's, each No
-    /// Allegiance by default; a hook's entries pick by place, by name or by type key, with their
-    /// teams; an entry with no such character is left out; seven at most.
-    #[test]
-    fn the_bots_take_the_characters_in_turn() {
-        use match_rules::{Bot, Pick, Rules, NO_ALLEGIANCE};
-        let game = characters(&["Tex", "Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish", "Shrike Heavy"]);
-        let rules = Rules { bots: 3, ..default() };
-        let bots = slot_bots(&game, &rules, &[h("mp_tex")]);
-        assert_eq!(bots.iter().map(|b| (b.slot, b.name.as_str(), b.color)).collect::<Vec<_>>(),
-                   [(1, "Flint", NO_ALLEGIANCE), (2, "Brutus", NO_ALLEGIANCE), (3, "Hawk", NO_ALLEGIANCE)], "Tex, the player's, passed over");
-        assert_eq!(bots[0].kind, h("mp_flint"));
-        let bots = slot_bots(&game, &Rules { bots: 2, ..default() }, &[h("mp_brutus")]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Tex", "Flint"]);
-        let mut rules = Rules { bots: 5, ..default() };
-        rules.bot_list[..5].copy_from_slice(&match_rules::parse_bots("8:red;shrike_heavy:blue;mp_militia;-;99"));
-        let bots = slot_bots(&game, &rules, &[h("mp_tex")]);
-        assert_eq!(bots.iter().map(|b| (b.slot, b.name.as_str(), b.color)).collect::<Vec<_>>(),
-                   [(1, "Shrike Heavy", 1), (2, "Shrike Heavy", 0), (3, "Militia", NO_ALLEGIANCE), (4, "Flint", NO_ALLEGIANCE)],
-                   "a place, a name, a type key, the first in turn; place 99 left out, its slot's number kept by none");
-        let mut rules = Rules { bots: 3, ..default() };
-        rules.bot_list[..3].copy_from_slice(&match_rules::parse_bots("-;flint:blue;-"));
-        let bots = slot_bots(&game, &rules, &[h("mp_tex")]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Brutus", "Flint", "Hawk"],
-                   "the turn passes over a character another bot is given");
-        let short = [(h("mp_tex"), "Tex".to_string()), (h("mp_flint"), "Flint".to_string())];
-        let bots = pick_bots(&short, &[Bot { pick: Pick::Turn, color: 2 }; 3], &[h("mp_tex")]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Flint", "Flint", "Flint"],
-                   "past the list's end, the characters again, never the player's");
-        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Turn, color: 2 }; BOTS_MOST], ..default() }, &[]);
-        assert_eq!(bots.len(), BOTS_MOST, "seven at most");
-        assert!(bots.iter().all(|b| b.color == 2));
-        assert!(pick_bots(&[], &[Bot::default(); 2], &[]).is_empty(), "no list: no bots");
-        let bots = slot_bots(&characters(&[]), &Rules { bots: 2, ..default() }, &[]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Edward Kingman", "Subversive"],
-                   "no game-options list: Reloaded's own alone");
+    /// The game-options list's twenty, in the data's order (Tex first), as `characters` names them.
+    const TWENTY: [&str; 20] = ["Tex", "Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish", "Feral Colonist",
+                                "Feral Shaman", "Feral Outcast", "Outcast Shaman", "Seer Follower", "Seer Priest", "Shadoon", "Fire Hound",
+                                "Shrike Hound", "Shrike Soldier", "Shrike Heavy", "Hunter Lord"];
+
+    /// The bots' characters' names, in slot order.
+    fn names(bots: &[SlotBot]) -> Vec<String> {
+        bots.iter().map(|b| b.name.clone()).collect()
     }
 
-    /// #852, the product owner's decision of 2026-12-19: after the game's twenty the bots play
-    /// Reloaded's own fourteen (own_types.rs `DEATHMATCH`, Select Character's values 20 - 33), in
-    /// turn, by name, by type key or by place, the player's own and those another bot is given
-    /// passed over as the game's are; no padlock leaves one out.
+    /// #852: the bots' characters are drawn at random, each No Allegiance by default: never the
+    /// player's, never one another bot is given by place or name, never one twice; a hook's entries
+    /// pick by place, by name or by type key, with their teams; an entry with no such character is
+    /// left out; seven at most.
+    #[test]
+    fn the_bots_draw_their_characters() {
+        use match_rules::{Bot, Pick, Rules, NO_ALLEGIANCE};
+        let game = characters(&["Tex", "Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish", "Shrike Heavy"]);
+        for seed in 0..200 {
+            let bots = slot_bots(&game, &Rules { bots: 7, ..default() }, &[h("mp_tex")], seed);
+            assert_eq!(bots.iter().map(|b| (b.slot, b.color)).collect::<Vec<_>>(), (1..=7).map(|k| (k, NO_ALLEGIANCE)).collect::<Vec<_>>());
+            let mut drawn = names(&bots);
+            assert!(!drawn.contains(&"Tex".to_string()), "the player's Tex is never drawn: {drawn:?}");
+            drawn.sort();
+            drawn.dedup();
+            assert_eq!(drawn.len(), 7, "no character twice (seed {seed})");
+        }
+        let mut rules = Rules { bots: 5, ..default() };
+        rules.bot_list[..5].copy_from_slice(&match_rules::parse_bots("8:red;shrike_heavy:blue;mp_militia;-;99"));
+        for seed in 0..200 {
+            let bots = slot_bots(&game, &rules, &[h("mp_tex")], seed);
+            assert_eq!(bots[..3].iter().map(|b| (b.slot, b.name.as_str(), b.color)).collect::<Vec<_>>(),
+                       [(1, "Shrike Heavy", 1), (2, "Shrike Heavy", 0), (3, "Militia", NO_ALLEGIANCE)], "a place, a name, a type key");
+            assert_eq!(bots.len(), 4, "place 99 left out, its slot's number kept by none");
+            assert_eq!((bots[3].slot, bots[3].color), (4, NO_ALLEGIANCE));
+            assert!(!["Tex", "Shrike Heavy", "Militia"].contains(&bots[3].name.as_str()), "the draw leaves out the player's and the named: {}", bots[3].name);
+        }
+        let short = [(h("mp_tex"), "Tex".to_string()), (h("mp_flint"), "Flint".to_string())];
+        let bots = pick_bots(&short, &[Bot { pick: Pick::Draw, color: 2 }; 3], &[h("mp_tex")], TEST_SEED);
+        assert_eq!(names(&bots), ["Flint", "Flint", "Flint"], "with none left, any but the player's");
+        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Draw, color: 2 }; BOTS_MOST], ..default() }, &[], TEST_SEED);
+        assert_eq!(bots.len(), BOTS_MOST, "seven at most");
+        assert!(bots.iter().all(|b| b.color == 2));
+        assert!(pick_bots(&[], &[Bot::default(); 2], &[], TEST_SEED).is_empty(), "no list: no bots");
+        let bots = slot_bots(&characters(&[]), &Rules { bots: 2, ..default() }, &[], TEST_SEED);
+        assert!(bots.len() == 2 && bots.iter().all(|b| bf_viewer::bf::own_types::DEATHMATCH.iter().any(|d| d.type_key() == b.kind)),
+                "no game-options list: Reloaded's own alone: {:?}", names(&bots));
+    }
+
+    /// #852: a draw is its seed's. The same seed draws the same bots, and a test run's seed is always
+    /// `TEST_SEED`, so two runs with the same hooks give the same bots (#240); a real match draws with
+    /// a seed of its own, a new one each match, so its bots vary; `BF_BOTS_SEED` pins a seed.
+    #[test]
+    fn a_draw_repeats_with_its_seed_and_varies_without() {
+        use match_rules::Rules;
+        let game = characters(&TWENTY);
+        let draw = |seed: u64| slot_bots(&game, &Rules { bots: 7, ..default() }, &[h("mp_tex")], seed).iter().map(|b| b.kind).collect::<Vec<_>>();
+        // (a test run: TEST_SEED whatever made it one)
+        let test = |why: &str| seed_of(None, Some(why.to_string()), || panic!("a test run makes no seed of its own"));
+        assert_eq!(test("BF_CAPTURE"), (TEST_SEED, Seeded::Test("BF_CAPTURE".into())));
+        assert_eq!(test("BF_MENU_PRESS").0, TEST_SEED);
+        assert_eq!(draw(TEST_SEED), draw(TEST_SEED), "two runs with the same hooks: the same bots");
+        // (the hook: a number, decimal or hex, over a test run's; `fresh` a real match's; anything else left out)
+        assert_eq!(seed_of(Some("1234"), None, || 0), (1234, Seeded::Hook));
+        assert_eq!(seed_of(Some(" 0x4D2 "), Some("BF_CAPTURE".into()), || 0), (1234, Seeded::Hook));
+        assert_eq!(seed_of(Some("fresh"), Some("BF_CAPTURE".into()), || 77), (77, Seeded::Fresh));
+        assert_eq!(seed_of(Some("purple"), Some("BF_CAPTURE".into()), || 0).0, TEST_SEED);
+        // (a real match: a seed of its own, another each match, and other seeds draw other bots)
+        assert_eq!(seed_of(None, None, || 99), (99, Seeded::Fresh));
+        let (a, b) = (fresh_seed(), fresh_seed());
+        assert_ne!(a, b, "two matches in one run draw with two seeds");
+        assert_ne!(draw(a), draw(b));
+        let lineups: std::collections::HashSet<Vec<u32>> = (0..50).map(draw).collect();
+        assert_eq!(lineups.len(), 50, "fifty seeds, fifty line-ups");
+    }
+
+    /// #852, the product owner's decisions of 2026-12-19: the bots play Reloaded's own fourteen as
+    /// well as the game's twenty (own_types.rs `DEATHMATCH`, Select Character's values 20 - 33),
+    /// drawn from all 34 or given by name, by type key or by place; the player's own is left out
+    /// of the draw whichever it is; no padlock leaves one out.
     #[test]
     fn the_bots_play_reloadeds_own_characters_too() {
         use bf_viewer::bf::own_types::DEATHMATCH;
         use match_rules::{Rules, NO_ALLEGIANCE};
-        let twenty = ["Tex", "Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish", "Feral Colonist",
-                      "Feral Shaman", "Feral Outcast", "Outcast Shaman", "Seer Follower", "Seer Priest", "Shadoon", "Fire Hound",
-                      "Shrike Hound", "Shrike Soldier", "Shrike Heavy", "Hunter Lord"];
-        let game = characters(&twenty);
+        let game = characters(&TWENTY);
         let list = bot_characters(&game);
         assert_eq!(list.len(), 34, "the game's twenty, then Reloaded's fourteen");
         for (i, d) in DEATHMATCH.iter().enumerate() {
             assert_eq!(list[20 + i], (d.type_key(), d.name().to_string()), "Select Character's value {}", 20 + i);
         }
         assert_eq!((list[20].1.as_str(), list[33].1.as_str()), ("Edward Kingman", "Seer Slave"));
-        // (seven in turn where the data has its twenty: the game's, Tex the player's passed over)
-        let bots = slot_bots(&game, &Rules { bots: 7, ..default() }, &[h("mp_tex")]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(),
-                   ["Flint", "Brutus", "Hawk", "Confed Marine", "Militia", "Gunthar Ghent", "McTavish"]);
+        let own = |b: &SlotBot| DEATHMATCH.iter().any(|d| d.type_key() == b.kind);
+        // (a test run's seven with the player on Tex: three of Reloaded's among them)
+        let seven = |mine: u32, seed: u64| slot_bots(&game, &Rules { bots: 7, ..default() }, &[mine], seed);
+        let bots = seven(h("mp_tex"), TEST_SEED);
+        assert_eq!(names(&bots), ["Feral Shaman", "Brutus", "Seer Slave", "Shadoon", "Molotov Mutant", "Edward Kingman", "Hunter Lord"]);
+        assert_eq!(bots.iter().filter(|b| own(b)).count(), 3);
+        // (300 seeds: every one of the 34 but the player's drawn, one of Reloaded's in 296 of the sevens)
+        let mut drawn = std::collections::HashSet::new();
+        let mut with_own = 0;
+        for seed in 0..300 {
+            let bots = seven(h("mp_tex"), seed);
+            drawn.extend(bots.iter().map(|b| b.kind));
+            with_own += usize::from(bots.iter().any(own));
+        }
+        assert_eq!((drawn.len(), with_own), (33, 296));
+        assert!((0..300).all(|seed| seven(h("mp_edward_kingman"), seed).iter().all(|b| b.kind != h("mp_edward_kingman"))),
+                "the player's Edward Kingman is never drawn");
         // (by name, by type key and by place, with their teams)
         let mut rules = Rules { bots: 4, ..default() };
         rules.bot_list[..4].copy_from_slice(&match_rules::parse_bots("edward kingman:red;mp_lesser_priest;33:blue;Sgt. Gonzales"));
-        let bots = slot_bots(&game, &rules, &[h("mp_tex")]);
+        let bots = slot_bots(&game, &rules, &[h("mp_tex")], TEST_SEED);
         assert_eq!(bots.iter().map(|b| (b.name.as_str(), b.kind, b.color)).collect::<Vec<_>>(),
                    [("Edward Kingman", h("mp_edward_kingman"), 1), ("Lesser Priest", h("mp_lesser_priest"), NO_ALLEGIANCE),
                     ("Seer Slave", h("mp_seer_slave"), 0), ("Sgt. Gonzales", h("mp_sgt_gonzales"), NO_ALLEGIANCE)]);
-        // (the turn goes on from the game's into Reloaded's, passing over the player's and a named one)
-        let game = characters(&["Tex", "Flint"]);
-        let mut rules = Rules { bots: 5, ..default() };
-        rules.bot_list[..5].copy_from_slice(&match_rules::parse_bots("-;-;subversive;-;-"));
-        let bots = slot_bots(&game, &rules, &[h("mp_tex")]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Flint", "Edward Kingman", "Subversive", "Red Hand", "Terrorist"]);
-        let bots = slot_bots(&game, &Rules { bots: 3, ..default() }, &[h("mp_edward_kingman")]);
-        assert_eq!(bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Tex", "Flint", "Subversive"],
-                   "the player's Edward Kingman passed over");
     }
 
     /// #852: each bot is one character of its type on its side, set to fight, a number of its own

@@ -116,10 +116,11 @@ pub const NO_ALLEGIANCE: usize = 4;
 /// 2026-12-19).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pick {
-    /// the next of the list's characters in turn, the player's own passed over (Reloaded's own
-    /// default: a guess until the bot page, #809)
+    /// one drawn at random from the list's characters that no one else plays (the product owner's
+    /// decision of 2026-12-19: all 34; play_bots.rs `pick_bots`, its seed `draw_seed`), Reloaded's
+    /// own default until the bot page (#809)
     #[default]
-    Turn,
+    Draw,
     /// the list's character at this place (0 Tex .. 19 Hunter Lord in game-options' order, then
     /// Reloaded's own at Select Character's values, 20 Edward Kingman .. 33 Seer Slave)
     Place(usize),
@@ -130,7 +131,7 @@ pub enum Pick {
 }
 
 /// A deathmatch bot as the match asks for it (`Rules::bot_list`, #852): its character and the team
-/// it joins, a place in `TEAM_COLORS`. `Default`: the next character in turn on No Allegiance,
+/// it joins, a place in `TEAM_COLORS`. `Default`: a character drawn at random on No Allegiance,
 /// Reloaded's own defaults (a guess, the product owner's call, until the bot page, #809).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bot {
@@ -140,7 +141,7 @@ pub struct Bot {
 
 impl Default for Bot {
     fn default() -> Self {
-        Bot { pick: Pick::Turn, color: NO_ALLEGIANCE }
+        Bot { pick: Pick::Draw, color: NO_ALLEGIANCE }
     }
 }
 
@@ -169,9 +170,10 @@ pub fn parse_color(word: &str) -> Option<usize> {
 /// character is a place in the list a bot plays from (play_bots.rs `bot_characters`: 0 Tex .. 19
 /// Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer Slave), a name ("Shrike Heavy",
 /// "shrike_heavy", "Edward Kingman"), a type key ("mp_tex", "mp_lesser_priest"), or empty or `-`
-/// for the next in turn; the team is a place in `TEAM_COLORS` or its name (`parse_color`), No
-/// Allegiance where it is left out or can't be read. `"tex:blue;flint:blue;-:none"` is Tex and
-/// Flint on Blue and the next character in turn on No Allegiance.
+/// for one drawn at random (`Pick::Draw`); the team is a place in `TEAM_COLORS` or its name
+/// (`parse_color`), No Allegiance where it is left out or can't be read.
+/// `"tex:blue;flint:blue;-:none"` is Tex and Flint on Blue and a character drawn at random on No
+/// Allegiance.
 pub fn parse_bots(spec: &str) -> Vec<Bot> {
     let mut list = vec![];
     for entry in spec.split(';').map(str::trim).filter(|e| !e.is_empty()) {
@@ -182,7 +184,7 @@ pub fn parse_bots(spec: &str) -> Vec<Bot> {
         let (character, team) = entry.split_once(':').unwrap_or((entry, ""));
         let character = character.trim();
         let pick = if character.is_empty() || character == "-" {
-            Pick::Turn
+            Pick::Draw
         } else if let Ok(n) = character.parse::<usize>() {
             Pick::Place(n)
         } else {
@@ -885,7 +887,7 @@ mod tests {
         assert_eq!(Rules::parse("0.5,10,2").color, None, "no team: BF_TEAM's, or Blue with bots, is `from_env`'s");
     }
 
-    /// #852: BF_BOTS names each bot's character (in turn, a place, a name or a type key) and team
+    /// #852: BF_BOTS names each bot's character (drawn, a place, a name or a type key) and team
     /// (a colour, a place or none), No Allegiance where it says none or can't be read, seven at most;
     /// the teams read as the join page's places, in any case.
     #[test]
@@ -895,10 +897,10 @@ mod tests {
         assert_eq!(list.len(), 7);
         assert_eq!(list[0], Bot { pick: Pick::Named { name: h("tex"), key: h("tex") }, color: 0 });
         assert_eq!(list[1], Bot { pick: Pick::Place(17), color: 1 });
-        assert_eq!(list[2], Bot { pick: Pick::Turn, color: NO_ALLEGIANCE });
+        assert_eq!(list[2], Bot { pick: Pick::Draw, color: NO_ALLEGIANCE });
         assert_eq!(list[3], Bot { pick: Pick::Named { name: h("shrikeheavy"), key: h("shrike heavy") }, color: NO_ALLEGIANCE }, "no team: No Allegiance");
         assert_eq!(list[4], Bot { pick: Pick::Named { name: h("mpflint"), key: h("mp_flint") }, color: 3 });
-        assert_eq!(list[5], Bot { pick: Pick::Turn, color: 2 });
+        assert_eq!(list[5], Bot { pick: Pick::Draw, color: 2 });
         assert_eq!(list[6].color, NO_ALLEGIANCE, "a team it can't read: No Allegiance");
         assert_eq!(parse_bots("1;2;3;4;5;6;7;8;9").len(), play_bots::BOTS_MOST, "seven at most");
         assert!(parse_bots("").is_empty() && parse_bots(" ; ").is_empty());

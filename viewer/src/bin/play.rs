@@ -1060,7 +1060,7 @@ fn seat_deathmatch_type(game: &Game, player: &mut Player, kind: u32) {
 }
 
 /// The deathmatch type keys of the character the player plays, for play_bots.rs `slot_bots` to
-/// pass over when it hands the bots their characters in turn (#852): its picked character's type
+/// leave out of the draw of the bots' characters (#852): its picked character's type
 /// (`Rules::character_type`, unless BF_CHARACTER starts it as a squad slot), else its squad slot's
 /// `mp_<name>` (mp_common's `dm` type of that character, as the join page's choices 0..3 name them:
 /// play_multiplayer_menu.rs `SLOT_TYPES`).
@@ -1096,10 +1096,18 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // (the bot squads anywhere else: play_bots.rs; only a multiplayer map's match has them, and
     // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
     let bot_squads = if multiplayer && !slots { rules.bots } else { 0 };
-    // (a deathmatch's bots, their characters loaded with the match's types below; none where the
-    // game's START check would refuse the match: everyone on one team, FUN_000f23a0)
+    // (a deathmatch's bots, their characters loaded with the match's types below; those left to
+    // chance drawn with this match's seed, the same in every test run, #852: play_bots.rs
+    // `draw_seed`; none where the game's START check would refuse the match: everyone on one team,
+    // FUN_000f23a0)
     let color = rules.color.unwrap_or(0);
-    let mut bots = if slots { play_bots::slot_bots(&game, &rules, &own_keys(&rules)) } else { vec![] };
+    let mut bots = if slots && rules.bots > 0 {
+        let (seed, seeded) = play_bots::draw_seed();
+        println!("bots: the draw's seed {seed} ({})", seeded.describe(seed));
+        play_bots::slot_bots(&game, &rules, &own_keys(&rules), seed)
+    } else {
+        vec![]
+    };
     if play_bots::refused(color, &bots) {
         let why = game.strings.get(&play_bots::ONE_TEAM).cloned().unwrap_or_else(|| "All players may not be on the same team!".into());
         println!("bots: refused: \"{why}\" (the START check, FUN_000f2c60 and FUN_000f23a0: you and all {} bots on {}): no bots", bots.len(),
