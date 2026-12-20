@@ -471,6 +471,10 @@ fn respawn(time: Res<Time>, mut slots: ResMut<Slots>, player: Option<ResMut<Play
     // FUN_0008a2b0, each slot in turn: its dead character made again once it has lain dead over
     // RESPAWN_WAIT, on 0x8d530's point, measured from the others where they are now (one made again
     // before it in this frame where it was put)
+    // The clock a remade character starts from: the latest at the frame's start, before the dead
+    // player's clock below takes this frame's dt (the living step theirs later, in Update), so a
+    // respawn never puts one character a frame ahead (#853's review)
+    let latest = squad.0.iter().map(|u| u.sim_time).fold(player.sim_time, f32::max);
     for k in 0..slots.list.len() {
         let who = slots.list[k].who;
         let at = slots.list[k].bot.as_ref().and_then(|_| squad.0.iter().position(|u| u.who() == who));
@@ -494,7 +498,6 @@ fn respawn(time: Res<Time>, mut slots: ResMut<Slots>, player: Option<ResMut<Play
             Some(_) => squad.0.iter().find(|u| u.who() == s.who).map(|u| (feet(u), s.name.clone())),
         }).collect();
         let places: Vec<Vec3> = others.iter().map(|o| o.0).collect();
-        let latest = squad.0.iter().map(|u| u.sim_time).fold(player.sim_time, f32::max);
         let (body, point, member) = match (&slots.list[k].bot, at) {
             (Some(b), Some(i)) => {
                 let body = remake_bot(&mut squad.0[i], b, latest, nav.graph.as_mut(), &mut commands);
