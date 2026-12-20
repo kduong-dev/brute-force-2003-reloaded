@@ -1444,13 +1444,20 @@ fn snapshot_entities(mut commands: Commands, all: Query<Entity>) {
     commands.insert_resource(Before(all.iter().collect()));
 }
 
-/// Leaving a map: clean up its state and collision. Map roots go in despawn_map_entities, and
-/// a screenshot on its way (BF_CAPTURE) is left to finish, with its observer (the
+/// What a map's end may remove (`despawn_map`): every entity but the window, a screenshot on its
+/// way (BF_CAPTURE) with its observer, and a pad's entity (`GamepadSettings`, #863).
+#[allow(clippy::type_complexity)]
+type MapEntities<'w, 's> = Query<'w, 's, (Entity, Option<&'static ChildOf>),
+    (Without<Window>, Without<GamepadSettings>, Without<bevy::render::view::screenshot::Screenshot>,
+     Without<bevy::ecs::observer::Observer>)>;
+
+/// Leaving a map: remove everything it spawned (its roots; children go with them, `despawn_map`), and its
+/// collision. A screenshot on its way (BF_CAPTURE) is left to finish, with its observer (the
 /// save to disk): the renderer marks it done a frame later, and panicked when it was gone, and
 /// without the observer the last frame before the test tools' level switch wasn't saved (#116).
 /// The screenshot and its observer go by themselves once it's saved.
 #[allow(clippy::type_complexity)]
-fn end_play(mut commands: Commands,
+fn end_play(mut commands: Commands, before: Option<Res<Before>>, all: MapEntities,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
             mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
@@ -1473,6 +1480,7 @@ fn end_play(mut commands: Commands,
     vehicle_sound::leave_map(&mut hum);
     // (and the choppers' flights, #562: play_chopper.rs)
     chopper::leave_map(&mut fleet);
+    despawn_map(&mut commands, before.as_deref(), &all);
     world::Arena::uninstall();
     commands.insert_resource(ClearColor(Color::BLACK));
     if let Ok(mut w) = cursor.single_mut() {
@@ -1481,14 +1489,15 @@ fn end_play(mut commands: Commands,
     }
 }
 
-/// Remove the map's roots. Pads can first appear during a map, and gilrs keeps their entity
-/// IDs across disconnects. GamepadSettings stays on those entities even when Gamepad is removed.
-#[allow(clippy::type_complexity)]
-fn despawn_map_entities(mut commands: Commands, before: Option<Res<Before>>,
-    all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<GamepadSettings>,
-        Without<bevy::render::view::screenshot::Screenshot>, Without<bevy::ecs::observer::Observer>)>) {
-    let new = |e: Entity| !before.as_ref().is_some_and(|b| b.0.contains(&e));
-    for (e, parent) in &all {
+/// Removes the roots of what the map spawned: every entity not in its `Before` snapshot whose
+/// parent is (children go with their root). A pad's entity is kept (#863): bevy_gilrs spawns a
+/// pad first plugged in during a map after the snapshot, and keeps its gilrs id's entity across
+/// an unplug (gilrs_system.rs, the Connected event's `get_entity`), so a removed one left that pad
+/// dead for the rest of the run; `GamepadSettings` stays on the entity after a disconnect removes
+/// `Gamepad`.
+fn despawn_map(commands: &mut Commands, before: Option<&Before>, all: &MapEntities) {
+    let new = |e: Entity| !before.is_some_and(|b| b.0.contains(&e));
+    for (e, parent) in all.iter() {
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
             commands.entity(e).despawn();
         }
@@ -1881,7 +1890,7 @@ fn main() {
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
         .add_systems(OnEnter(AppState::Playing), (snapshot_entities, setup).chain())
-        .add_systems(OnExit(AppState::Playing), (end_play, despawn_map_entities).chain())
+        .add_systems(OnExit(AppState::Playing), end_play)
         .add_systems(Update, (spawn_player, read_input.run_if(not(editing())), squad_control, doors, update_player, play_sounds,
                                follow_camera.run_if(not(editing())), update_weapons, move_tracers, projectiles, update_hud, slide_dust, capture)
             .chain().run_if(playing.clone()))
@@ -11608,7 +11617,9 @@ mod tests {
         let disconnected = world.spawn(GamepadSettings::default()).id();
         let map = world.spawn_empty().id();
 
-        world.run_system_once(despawn_map_entities).unwrap();
+        world.run_system_once(|mut commands: Commands, before: Option<Res<Before>>, all: MapEntities| {
+            despawn_map(&mut commands, before.as_deref(), &all)
+        }).unwrap();
 
         assert!(world.get_entity(existing).is_ok());
         assert!(world.get::<GamepadSettings>(connected).is_some());

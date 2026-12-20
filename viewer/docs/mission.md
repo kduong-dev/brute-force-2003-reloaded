@@ -224,11 +224,11 @@ out of black.
 
 ## A mission's end
 
-At a map's end, end_play removes the map's entities. Windows, pending screenshots and their
+At a map's end, end_play removes the map's entities (`despawn_map`). Windows, pending screenshots and their
 observers stay, as do pad entities with GamepadSettings (#863). A pad first connected in play
 therefore keeps its entity ID for gilrs on the next map, even if it was unplugged. The teardown
-test covers pads created after the snapshot. A private flat, sdm_e34, flat, sdm_e10, flat run
-with BF_TOOLS_LOG reported 0 of its own at each switch. All 240 captured frames matched main.
+test covers pads created after the snapshot. A run over flat, sdm_e34, flat, sdm_e10 and flat
+(`BF_TEST_LEVEL`, `BF_TOOLS_LOG=1`) reported 0 of its own at each switch, and its 240 captured frames matched main's.
 
 * **The campaign mode** (FUN_00089a50, vtable 0x3a21fc; made with each mission level,
   FUN_000d6490): its +0x24 flags (bit 0 the level is over, bit 1 the squad is dead, bit 2 a
