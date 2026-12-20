@@ -25,10 +25,11 @@
 //!   B           the game's Black: the Medkit shortcut (play_itembox.rs)
 //!   E (hold)    use (a gate's wall panel)
 //!   M           next ground surface (footstep / landing sounds)
-//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match)
+//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match);
+//!               in a match, the score board (play_score_board.rs)
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
-//!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
+//!   Backspace / I   in a mission, the objectives menu (the game's BACK; play_objectives.rs)
 //!   Esc         the pause menu (the game's START; play_pause_menu.rs)
 //!
 //! Movement is root motion: each frame the character moves by exactly what the playing clip's
@@ -1077,6 +1078,7 @@ fn own_keys(rules: &match_rules::Rules) -> Vec<u32> {
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
+    score_board::begin(commands);
     let LoadedMap { mut game, level, deathmatch, map, test } = map;
     // (the front end's match rules, from its rules page, and this match's clock: play_match.rs;
     // none from any other way of starting a map)
@@ -1497,6 +1499,7 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>, all: MapEntitie
     // to the made profile's saved stats, "Saving...", #745, play_profile_stats.rs: the game's 0x7d6e0)
     let (mode, world) = stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
     profile_stats::after_game(&mut after, mode, &world, game.as_deref().map(|g| &g.0), stats.logging());
+    score_board::end(&mut commands);
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
     // (a turret the player runs is left with the map: play_turret_control.rs)
@@ -1922,6 +1925,7 @@ fn main() {
         // end in another after the match's, which must be in place first; last, so the others' systems are added as
         // they were)
         .add_plugins(slots::plugin)
+        .add_plugins(score_board::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -2177,6 +2181,8 @@ mod triggers;
 mod flags;
 #[path = "play_objectives.rs"]
 mod objectives;
+#[path = "play_score_board.rs"]
+mod score_board;
 #[path = "play_script.rs"]
 mod script;
 #[path = "play_script_body.rs"]
@@ -2783,8 +2789,8 @@ const LEAVE_CONFIRM: f32 = 2.0;
 /// Leaving a map for the front end: Backspace in a test session (the test map's or the map
 /// editor's, play_editor.rs), where only a second press within LEAVE_CONFIRM s leaves, so a
 /// stray key doesn't throw away what was built, and the `BF_TEST_BACK` hook in any map. In a
-/// campaign mission, a deathmatch or a squad deathmatch Backspace does nothing (the product
-/// owner's call of 2026-12-16): the pause menu's QUIT and the end screen's Quit are the ways
+/// campaign mission Backspace opens objectives, and in a match it opens the score board.
+/// The pause menu's QUIT and the end screen's Quit are the ways
 /// out. The map editor opened from the front end's EDITOR (#193, `editor::FromMenu`) goes back
 /// to the main menu on EDITOR (its session ends there: play_editor.rs `leave_for_menu`). A
 /// campaign mission (the mission flow is running, `mission::MissionMode::active`) goes to the
@@ -2802,7 +2808,7 @@ fn back_to_menu(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<AppS
     }
     let test = std::env::var("BF_TEST_BACK").ok().and_then(|v| v.parse::<u32>().ok()) == Some(*frames);
     let now = time.elapsed_secs();
-    // (Backspace leaves a test session alone: in a campaign mission or a match it does nothing)
+    // (Backspace leaves a test session; objectives and the score board read it elsewhere)
     let mut leave = test_map.is_some() && keys.just_pressed(KeyCode::Backspace);
     if leave && !armed.is_some_and(|at| now - at < LEAVE_CONFIRM) {
         leave = false;

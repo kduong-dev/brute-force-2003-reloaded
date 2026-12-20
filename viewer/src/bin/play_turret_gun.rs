@@ -428,6 +428,9 @@ pub fn plugin(app: &mut App) {
 /// BF_TEST_MOUSE's move is the mouse's whether it's captured or not.
 fn controls(pad: &Pad, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, motion: &AccumulatedMouseMotion,
             captured: bool, was: bool, pads: &Query<&Gamepad>) -> Controls {
+    if super::score_board::is_open() {
+        return Controls::default();
+    }
     let mut left = held(&pad.hooks[0], now);
     let mut right = held(&pad.hooks[1], now);
     let mut trigger = held(&pad.hooks[2], now).x;

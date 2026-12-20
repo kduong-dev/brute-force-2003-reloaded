@@ -2,8 +2,8 @@
 
 Reloaded counts the player's kills, deaths, shots fired, shots that hit, score and time played as
 `default.xbe` counts them (`play_stats.rs`; the research is todo/214-stats-counting/leads.md, the
-functions are in [code-map/stats.md](code-map/stats.md) and their areas' files). Nothing shows them
-during play, in the game either: their readers are SELECT PROFILE's panel (#745, done: each made
+functions are in [code-map/stats.md](code-map/stats.md) and their areas' files). The [match score board](play/score-board.md) (#808) shows score, kills and
+deaths during play. Other readers are SELECT PROFILE's panel (#745, done: each made
 profile's stats are saved after every game and the panel shows them, [saves.md](saves.md) "Profile
 stats"), RECORDS (#216) and a deathmatch's results (#217). Until those come, `BF_STATS_LOG` is the
 readout of a game's own (the product owner's call). The stats' **score** is not the **cash** the end

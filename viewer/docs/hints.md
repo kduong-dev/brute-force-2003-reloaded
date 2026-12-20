@@ -206,7 +206,7 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   | 17 | START (press) | G | Escape | Start |
   | 34 | right stick click (press) | "Click Right thumbstick" | right mouse (captured) | right stick |
   | 36 | A (press) | A | Space | A |
-  | 62 | BACK (press) | H | I | Back |
+  | 62 | BACK (press) | H | Backspace / I | Back |
   | 63 | Black (held) | J | B | right shoulder (xemu's Black) |
 
   B is the demo's Black, also its Medkit shortcut (#196, [play.md](play.md) **The item box and
