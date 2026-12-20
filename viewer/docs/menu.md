@@ -501,8 +501,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       B goes back a page (the front-end controller's B, 0xf5d60: the ready line to Select Character,
       then Select Team, Select Profile) and B on Select Profile puts the quadrant to sleep, "Press
       START to Join" again (the device unjoined, FUN_000f3830, FUN_001021a0). B from a device without
-      a quadrant leaves the page for SELECT SQUAD (squad deathmatch) or the rules page (deathmatch)
-      only when every quadrant is asleep, as the game's (FUN_000f3960); with one awake it does
+      a quadrant leaves the page for SELECT SQUAD (squad deathmatch), the BOTS page (a deathmatch with
+      bots, #809: `join_input`'s leave checks `shows_bots`) or the rules page (a deathmatch with BOTS at
+      NONE) only when every quadrant is asleep, as the game's (FUN_000f3960); with one awake it does
       nothing. The mouse is the keyboard's device (`click_press`): a click on its own quadrant or the
       A legend is A, on a free quadrant while it has none wakes that one, on its own quadrant's spinner
       arrows Left / Right, on the B legend B; a click on another device's quadrant does nothing.
@@ -1745,8 +1746,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   (#309) also Delete / the pad's X (delete the saved map picked; not R) and Y (rename it) on LOAD
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
-  name, Esc back). The mouse points and clicks (on the main menu, the MULTIPLAYER submenu, SELECT
-  MISSION's carousel, the campaign path's screens, OPTIONS and the map editor's menu); its wheel
+  name, Esc back). On a deathmatch's BOTS page (#809) also Q / E / LB / RB (its columns, character,
+  team and difficulty, round at the ends). The mouse points and clicks (on the main menu, the
+  MULTIPLAYER submenu, SELECT MISSION's carousel, the campaign path's screens, OPTIONS and the map
+  editor's menu; not on the BOTS page); its wheel
   scrolls SELECT MISSION's carousel (up previous, down next), OPTIONS' tabs with more rows than
   fit, and the editor's lists. No menu reads the left stick (the game's do: found in #507).
 
@@ -2038,7 +2041,7 @@ too); `BF_MENU_SCREEN=demos` shows an empty launcher where B returns to the titl
 When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TEST_GOTO`, …) is
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
-`BF_MENU_SCREEN=title|main|multiplayer|dm_type|sdm_type|setup|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
+`BF_MENU_SCREEN=title|main|multiplayer|dm_type|sdm_type|setup|bots|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
 `editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`, or HOST
 SESSION's `host_name|peers`, #788, or JOIN SESSION's `sessions|join_code|join_peers`, #789) with
@@ -2049,7 +2052,9 @@ the MULTIPLAYER submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `dm_type` and `sdm_ty
 panel (#785, DEATHMATCH TYPE / SQUAD DEATHMATCH TYPE): 0 the local match, 1 HOST SESSION, 2 JOIN
 SESSION; `setup`, `teams` and `members`, the
 match's screens (#420: its rules page, 0 DEATHMATCH RULES, 1 SQUAD DEATHMATCH RULES, its two teams'
-squads, its member; `BF_MENU_SQUAD=<n>` picks TEAM 1's squad); `dm` and `sdm`, SELECT MISSION of the
+squads, its member; `BF_MENU_SQUAD=<n>` picks TEAM 1's squad); `bots`, a local deathmatch's BOTS
+page (#809) with n bots, 1 to 7 (7 without a pick), on BOT 1's character, its rows as they start
+(RANDOM, No Allegiance, HARD); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
 `editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
 .. 4 LANGUAGE, 5 GAME FILES; a tab without rows gives the first with); the map editor's menu (#309):
@@ -2245,15 +2250,14 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@
   BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a deathmatch on mp1 with bots (#785): SCORE LIMIT 5, BOTS at its default (since #852 mp1's
 # three; one squad of four before); four kills credited, the player put beside start_point12, where
-# bot 1 starts (the test seed's Feral Shaman), firing at the nearest hostile: `match over: 5 kills in
-# 6.1 s (the score limit)`, back on SELECT MISSION (since #853 the slots' lines: the kill at 6.07 s,
-# `the top score 5, Blue's (...) (the score limit): a 0.5 s fade to black`, `match over: the top score
-# 5, Blue's (...) in 6.6 s (the score limit): back to the menu`; BF_BOTS_START=4, since #852: bot k on the map's
+# bot 1 starts (the test seed's Feral Shaman), firing at the nearest hostile: the slots' lines (#853),
+# `match: t 4.87: you (Blue) killed bot 1 (Feral Shaman, No Allegiance): ...`, `match: t 4.87: the top
+# score 5, Blue's (...) (the score limit): a 0.5 s fade to black`, `match over: the top score 5,
+# Blue's (...) in 5.4 s (the score limit): back to the menu`, back on SELECT MISSION (main a0bed710's
+# build and #809's alike, their map frames the same); BF_BOTS_START=4, since #852: bot k on the map's
 # point 3 + k in list order, bot 1 on start_point12; BF_BOTS_START=1 before, the squad's fourth there;
 # without it the bots start on their slots' points, start_point1-3, none in his sight; since #809 the
-# rules page's A opens the BOTS page, whose A, at 8.5 s, goes on to the join page; main a0bed710's
-# build and #809's both give the top score at 4.87 s and `match over: ... in 5.4 s`, their map frames
-# the same)
+# rules page's A opens the BOTS page, whose A, at 8.5 s, goes on to the join page)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5;a@12.5" BF_BOTS_START=4 \
   BF_MATCH_KILLS=4 BF_TEST_WARP="2,me,10,-18,-125,22" BF_TEST_AIM_HOSTILE=3 BF_TEST_HEALTH=5000 BF_MENU_FRAMES=345 \
   BF_CAPTURE=cap BF_CAPTURE_EVERY=5 BF_CAPTURE_FRAMES=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play

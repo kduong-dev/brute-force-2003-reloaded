@@ -42,7 +42,9 @@
 //!
 //! Keys: arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back (Esc at
 //! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
-//! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
+//! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on a
+//! deathmatch's BOTS page Q / E, LB / RB its columns (#809, play_multiplayer_menu.rs `bots_input`),
+//! and on the editor's CREATE LEVEL a level's grounds at a time (#309); on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs), and
 //! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc); on JOIN SESSION's list Y / the pad's Y
@@ -1051,8 +1053,9 @@ fn play_movie(time: Res<Time>, movie: Option<ResMut<Movie>>, mut images: ResMut<
 }
 
 /// What the player asked for this frame (`start`: the pad's START, which JOIN CAMPAIGN tells from
-/// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507;
-/// `wheel`: the mouse wheel's turns, SELECT MISSION's carousel), and on which device (#787).
+/// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507,
+/// the two tab keys also the BOTS page's columns, #809, and CREATE LEVEL's grounds, #309; `wheel`:
+/// the mouse wheel's turns, SELECT MISSION's carousel), and on which device (#787).
 #[derive(Default, PartialEq, Clone, Debug)]
 struct Asked {
     /// the device that asked (#787, play_menu_devices.rs): the first this frame that asked something
@@ -1071,7 +1074,9 @@ struct Asked {
     /// the pad's X, R on the keys (D5): the OPTIONS screen's "Reset to defaults"; on the map editor's
     /// menu the pad's X alone (LOAD LEVEL's delete, whose key is Delete: `delete`, #309)
     x: bool,
-    /// the pad's LB / RB, Q / E on the keys: the OPTIONS screen's tab before / after
+    /// the pad's LB / RB, Q / E on the keys: the OPTIONS screen's tab before / after, the BOTS page's
+    /// column before / after (#809, play_multiplayer_menu.rs `bots_input`) and CREATE LEVEL's level of
+    /// grounds before / after (#309, play_editor_menu.rs)
     tab_prev: bool,
     tab_next: bool,
     /// the map editor's menu's (#309, play_editor_menu.rs): the pad's Y and the Y key (LOAD LEVEL's
