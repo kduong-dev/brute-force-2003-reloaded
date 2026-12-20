@@ -334,15 +334,27 @@ pub fn let_go(m: &mut Player, graph: Option<&mut Graph>) {
 }
 
 /// `let_go` for a test map NPC or a bot squad's member that doesn't follow, called for it every frame (play.rs
-/// `update_player`): only once its follow was on (its goal started, or a cover point claimed), so that a route its own
-/// goals planned since, the fight's approach and pursuit (play_goals.rs `npc_fight`, #336), lasts from one frame to the
-/// next. `let_go` dropped any route, and each frame the goal planned it again (#854: on mp2 the Molotov Mutant from
-/// start_point5 planned GOAL_PURSUE 419 times in 22 s); a new route forgets the corner its walk is held at
-/// (FUN_00026d80's corner rule, `nav::Walker::step`: the hold ends within CORNER_RADIUS of the point, which the next
-/// frame's route never reached, as its first step held it again), so the walk never passed the corner.
+/// `update_player`). For one of a type of its own (`Player::own_type`, which its drive moves: play_enemies.rs) only once
+/// its follow was on (its goal started, or a cover point claimed), so that a route its own goals planned since, the
+/// fight's approach and pursuit (play_goals.rs `npc_fight`, #336), lasts from one frame to the next. `let_go` dropped any
+/// route, and each frame the goal planned it again (#854: on mp2 the Molotov Mutant from start_point5 planned
+/// GOAL_PURSUE 419 times in 22 s, as an NPC before the bots had brains); a new route forgets the corner its walk is held
+/// at (FUN_00026d80's corner rule, `nav::Walker::step`: the hold ends within CORNER_RADIUS of the point, which the next
+/// frame's route never reached, as its first step held it again), so the walk never passed the corner. While its route
+/// lasts the way it faces is kept as the one it stands facing once the route is done (`Npc::face`), as the frame's
+/// `let_go` kept it before.
+///
+/// One of the squad's four types lets go every frame as before: no drive moves it (play_goals.rs `go`: a squad type's
+/// walk moves nothing), so a route it kept would hold it in the walk, standing, until the stuck rule put it on the
+/// route's point (FUN_000425b0: #854's first round put sdm_e34's bot-squad Brutus 3.1 m onto Hawk); with the route
+/// dropped its fight stands and fires (`npc_fight`'s `Stands`).
 pub fn let_go_followed(m: &mut Player, graph: Option<&mut Graph>) {
-    if m.follow.started || m.follow.claimed.is_some() {
+    if m.follow.started || m.follow.claimed.is_some() || !m.own_type() {
         let_go(m, graph);
+    } else if m.router.walker.is_some() {
+        if let Some(n) = m.npc.as_mut() {
+            n.face = m.yaw;
+        }
     }
 }
 
@@ -1285,21 +1297,37 @@ mod tests {
         assert!(m.follow.unclaim.is_empty());
     }
 
-    /// `let_go_followed` (#854): an NPC that never followed keeps the route its own fight planned (play_goals.rs
-    /// `npc_fight`), which `let_go` would drop, so the walk goes on to the next frame with its corner; one whose
-    /// follow had started lets go as `let_go` does, its cover point given up, and then has nothing to let go of.
+    /// `let_go_followed` (#854): an NPC of a type of its own that never followed keeps the route its own fight planned
+    /// (play_goals.rs `npc_fight`), which `let_go` would drop, so the walk goes on to the next frame with its corner, the
+    /// way it faces kept as the one it stands facing after; one whose follow had started lets go as `let_go` does, its
+    /// cover point given up, and then has nothing to let go of. One of the squad's four types, which no drive moves,
+    /// lets go of any route every frame (#854's review: kept, it held sdm_e34's bot-squad Brutus until the stuck rule
+    /// put it on its route's point).
     #[test]
     fn an_npc_that_never_followed_keeps_the_route_its_fight_planned() {
+        // (the Feral Colonist, a type of its own: sdm_feral's h_01208936)
+        const OWN: u32 = 0x0120_8936;
         let pts = [point(1, PLAIN, 0.0, 0.0, &[2, 5]), point(2, PLAIN, -8.0, 0.0, &[1, 5]), point(5, COVER, -8.0, 3.0, &[1, 2])];
         let mut g = Graph::new(&pts);
         let mut m = npc(0, 1, Vec3::new(-8.5, 0.0, 0.0), false);
+        m.kind = OWN;
+        assert!(m.own_type());
         m.router.walker = Some(nav::Walker::default());
+        m.yaw = 1.25;
         let_go_followed(&mut m, Some(&mut g));
         assert!(m.router.walker.is_some(), "its own route lasts");
+        assert_eq!(m.npc.map(|n| n.face), Some(1.25), "the way it goes, the way it stands after");
         let_go(&mut m, Some(&mut g));
         assert!(m.router.walker.is_none(), "where `let_go` drops any route");
+        // (a squad type's: dropped every frame, as `let_go` drops it)
+        let mut m = npc(0, 1, Vec3::new(-8.5, 0.0, 0.0), false);
+        assert!(!m.own_type());
+        m.router.walker = Some(nav::Walker::default());
+        let_go_followed(&mut m, Some(&mut g));
+        assert!(m.router.walker.is_none(), "no drive walks a squad type's route");
         // (one that followed and doesn't now: its route and cover point let go, once)
         let mut m = npc(0, 1, Vec3::new(-8.5, 0.0, 0.0), true);
+        m.kind = OWN;
         m.follow.started = true;
         m.follow.state = State::FindCover;
         update(&mut m, &leader(Vec3::ZERO, Some(0)), &[], Some(&mut g));

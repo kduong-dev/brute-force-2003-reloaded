@@ -24,8 +24,8 @@ GOAL_HIDE_SLOPPY with the event 93 an attack goal posts about a target it can ne
 event-triggers and the exit events of scripted goals (#450: "Event-trigger filters" below), and what a calm enemy does between
 fights, GOAL_IDLE_VARY's pauses, look-arounds, crouches and walks home and about, and the idle clips that open the muzzle line
 (#620: "GOAL_IDLE_VARY" below). A deathmatch's bots run the same brain since #854, Reloaded's own (the game's
-deathmatch has no AI): [bots.md](bots.md), with the fixes they needed, a brainless NPC's route kept from frame to frame
-and the ledge grace for every character the AI steers. The squad's
+deathmatch has no AI), with no home: [bots.md](bots.md), with the fixes they needed, a brainless NPC's route kept from
+frame to frame (but a squad type's, which no drive walks) and the ledge grace for every character the AI steers. The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.

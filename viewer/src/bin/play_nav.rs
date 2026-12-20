@@ -428,9 +428,9 @@ fn walk(a: &world::Arena, (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> Res
 /// it, no more than GRACE_DROP under `feet` (f32::MIN at an end, where no walk came from). The arenas'
 /// ground has places `floor_at` finds nothing on, in lines, seams of its collision: on a 0.5 m grid
 /// of mp2's ground, a row of four along z 26.3 at x -17.6 to -16.1 (the ground at 35.0-35.4 m round
-/// it) and a diagonal one from (-34.1, 20.3) to (-31.6, 21.8). play.rs gives the grace to a
-/// character the AI doesn't steer; one it steers is held where `floor_at` finds nothing, so a bot
-/// could stop at a seam the test passes (viewer/docs/nav/graph.md, "Not done").
+/// it) and a diagonal one from (-34.1, 20.3) to (-31.6, 21.8). The test walks with the grace as
+/// play.rs gives it to every character since #854 (the ground loop's `here` and `floor`), so a
+/// character the AI steers walks a seam the test passes (viewer/docs/nav/ledge-stop.md).
 fn grace(a: &world::Arena, at: Vec2, feet: f32, top: f32) -> Option<(f32, Vec3, u8)> {
     a.floor_around(at.x, at.y, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, world::Mover::Ai)
 }

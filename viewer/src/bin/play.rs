@@ -7718,9 +7718,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let who = world::Mover::of(u.controlled);
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
             // (with the ledge grace, as the floor below gives it to everyone: FUN_0012b950 probes its capsule for every
-            // character, so one the AI steers over a seam or a crack narrower than its body stands on the floor round its
-            // middle instead of being held with "no floor under it", #854: a bot on a link the route test passed, which
-            // walks with the grace, play_nav.rs `grace`)
+            // character, so one the AI steers over a seam of the collision stands on the floor round its middle instead
+            // of being held with "no floor under it", #854: a bot on a link the route test passed, which walks with the
+            // grace, play_nav.rs `grace`. A crack isn't such a place: `floor_at` finds its bottom)
             let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who)
                 .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who)).flatten());
             let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));

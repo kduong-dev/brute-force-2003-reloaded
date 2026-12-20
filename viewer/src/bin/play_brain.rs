@@ -1806,44 +1806,58 @@ pub fn personality_of(game: &Game, named: u32, ty: Option<&CharacterType>) -> (u
 ///    h_145901da), so those take `default`. Its hit reactions draw from it too (`Player::enemy`'s, play_enemies.rs).
 ///    The game gives a squad type's fresh brain FOLLOW (FUN_00016ff0, brain+0x58 = 1 at 0x17d26); a bot has no squad
 ///    to follow, so it runs FREEWILL, Reloaded's own.
-///  - **Its home** is its own world point where it stands now (0x17bf0: brain+0x1ec = char+0x24c; the point found in
-///    the level's graph at its first step, `home_node`), its leash on (0x17c0b: brain+0x21c bit 1) with no bound (a
-///    squad brain's home radii, brain+0x214 and +0x218, set to FLT_MAX at 0x17d2d-0x17d3a). So it never walks home for
-///    being far from it, and walks back there, as a level character does, after a fight that began with a shot from an
-///    enemy it didn't know (`attacked`: EVT_RETURN_HOME, `default`'s GOAL_RETURN_HOME), at a walk (`home_mode`: no
-///    spawn-trigger gives it a `locomotion`).
+///  - **No home**, Reloaded's own (the product owner's call on #854's review). The game's squad brain takes the
+///    character's own world point as its home (0x17bf0: brain+0x1ec = char+0x24c), but the game's deathmatch has no AI
+///    to give a bot's home a use, and with one a bot ambushed was sent back to its start point once the fight was over
+///    (`attacked`: EVT_RETURN_HOME, `default`'s GOAL_RETURN_HOME) and one that idled walked back there (GOAL_IDLE_VARY's
+///    walk home). So the brain starts as GOAL_HOME_POINT_CLEAR leaves one (`home_gone`, `home_point_clear`): `home_node`
+///    finds none, a shot from an enemy it didn't know sends it nowhere, a walk home GOAL_IDLE_VARY draws is refused,
+///    and nothing tests the home area (EVT_PAST_HOME_AREA, PURSUE's leash: FUN_00023630 answers inside with no home).
+///    Its leash is the squad brain's all the same, on (0x17c0b: brain+0x21c bit 1) and unbounded (its radii,
+///    brain+0x214 and +0x218, set to FLT_MAX at 0x17d2d-0x17d3a). A respawn's new brain has none either.
 ///  - **It follows no one** (`Brain::follows`: its side is its team's in the match, not the player's squad), its sight
 ///    is its type's (no placement: `Sensor::set`), its accuracy its type's h_12a04758 with no placement bonus
 ///    (`shots::ACCURACY_BONUS`), and it holds no grenades (the deathmatch types carry none: its throw goal has nothing
 ///    until a hook gives some, BF_TEST_GRENADES).
 ///
-/// Returns what took the place of a personality its type names that isn't there (`personality_of`), for the caller's
-/// line. A respawn that makes the bot again gives it a fresh brain by calling this again (#853).
+/// Returns what took the place of a personality its type names that isn't there (`personality_of`; `BY_HOOK` when
+/// BF_TEST_PERSONALITY gave it one), for the caller's line. A respawn that makes the bot again gives it a fresh brain by
+/// calling this again once it stands on its new point (#853, play_slots.rs `respawn`).
 pub fn bot(m: &mut Player, game: &Game, ty: &CharacterType, label: String) -> Option<&'static str> {
     let named = ty.ai.personalities[Mode::Freewill.index()];
-    let (personality, how) = personality_of(game, named, Some(ty));
-    // (BF_TEST_PERSONALITY: another one, as for a level character)
-    let personality = test_personality(&label).unwrap_or(personality);
+    let (found, how) = personality_of(game, named, Some(ty));
+    // (BF_TEST_PERSONALITY: another one, as for a level character; what took a missing one's place is then the hook's)
+    let hooked = test_personality(&label);
+    let personality = hooked.unwrap_or(found);
+    let how = how.map(|how| if hooked.is_some() { BY_HOOK } else { how });
     m.enemy.personality = personality;
     m.enemy.ai = None;
     m.sensor.set(Some(ty), None);
     let feet = m.position + Vec3::Y * GROUND;
     let leash = goals::Leash { on: true, at: None, radius: f32::MAX, height: f32::MAX };
     let b = Brain {
-        label, personality, home: Some(feet), go_home: false, home_mode: home_mode(0), home_name: 0, home_node: None, home_gone: false,
+        label, personality, home: None, go_home: false, home_mode: home_mode(0), home_name: 0, home_node: None, home_gone: true,
         home_refused: false, home_stands: false, leash, base: None, refused: vec![], follows: false, accuracy: ty.ai.accuracy,
         gun_bonus: shots::ACCURACY_BONUS, target: None, seen_about: None, posted: None, lost: None, attacked: None, learned: vec![],
         cover: cover::Cover::default(), first_known: false,
     };
     if log_on() {
-        println!("t={:.2} brain {}: a deathmatch bot's (#854): home its own point at ({:.1}, {:.1}, {:.1}), leash unbounded (a squad brain's, \
-                  FUN_00017b60), sight {} m, field of view {} deg, accuracy {}%, gun bonus {}, personality h_{personality:08x} (FREEWILL{})",
-                 m.sim_time, b.label, feet.x, feet.y, feet.z, m.sensor.vision, m.sensor.fov, b.accuracy, b.gun_bonus,
-                 match how { Some(how) => format!(": its type's h_{named:08x} isn't in personality.xml, {how} in its place"), None => String::new() });
+        let source = match (hooked, how) {
+            (Some(_), _) => format!(", {BY_HOOK} in place of its type's h_{named:08x}"),
+            (None, Some(how)) => format!(": its type's h_{named:08x} isn't in personality.xml, {how} in its place"),
+            (None, None) => String::new(),
+        };
+        println!("t={:.2} brain {}: a deathmatch bot's (#854) at ({:.1}, {:.1}, {:.1}): no home (Reloaded's own), leash unbounded (a squad \
+                  brain's, FUN_00017b60), sight {} m, field of view {} deg, accuracy {}%, gun bonus {}, personality h_{personality:08x} (FREEWILL{source})",
+                 m.sim_time, b.label, feet.x, feet.y, feet.z, m.sensor.vision, m.sensor.fov, b.accuracy, b.gun_bonus);
     }
     m.brain = Some(Box::new(b));
     how
 }
+
+/// What `bot` says took the place of a personality-freewill personality.xml lacks when BF_TEST_PERSONALITY names the
+/// bot: the hook's, not FUN_00018390's `default`.
+pub const BY_HOOK: &str = "BF_TEST_PERSONALITY's";
 
 /// BF_TEST_PERSONALITY=<name>,<h_xxxxxxxx>[;...] (#389): a level character whose brain is named `name` (its spawn's
 /// copy name as BF_BRAIN_LOG prints it; contains, any case) runs that personality from its spawn, its hit reactions
@@ -3920,9 +3934,10 @@ mod tests {
     }
 
     /// #854: a deathmatch bot's brain is a squad type's set-up (FUN_00017b60) in FREEWILL: its type's personality, `default`
-    /// in place of one personality.xml lacks (its hit reactions' too), its home its own point where it stands, the leash on
-    /// and unbounded (a squad brain's FLT_MAX radii), following no one, its type's sight and accuracy with no placement bonus.
-    /// It then runs as a level character's brain does: with a contact known its EVT_ENEMY_SEEN draws `default`'s attack goal.
+    /// in place of one personality.xml lacks (its hit reactions' too), no home (Reloaded's own: as GOAL_HOME_POINT_CLEAR
+    /// leaves a brain, so nothing sends it home), the leash on and unbounded (a squad brain's FLT_MAX radii), following no
+    /// one, its type's sight and accuracy with no placement bonus. It then runs as a level character's brain does: with a
+    /// contact known its EVT_ENEMY_SEEN draws `default`'s attack goal.
     #[test]
     fn a_deathmatch_bots_brain_is_a_squad_types_set_up_in_freewill() {
         use bf_viewer::bf::personality::{EventEntry, Personality};
@@ -3933,7 +3948,8 @@ mod tests {
         }] });
         let ty = dm_type(0x1459_01da);
         let mut m = Player::new(OTHER);
-        m.kind = 0x0e49_fda4;
+        // (the deathmatch Hunter Lord, h_e49fda49)
+        m.kind = 0xe49f_da49;
         m.team = 7;
         m.npc = Some(testtools::Npc { id: 7, fight: true, face: 0.0, follow: false });
         m.position = Vec3::new(3.0, 10.0, -4.0);
@@ -3943,12 +3959,20 @@ mod tests {
         let b = m.brain.as_mut().expect("a brain");
         assert_eq!(b.personality(), DEFAULT_PERSONALITY);
         assert!(!b.follows(), "it follows no one");
-        assert_eq!(b.home, Some(m.position + Vec3::Y * GROUND), "its home where it stands");
-        assert!(!b.go_home && b.home_name == 0, "not sent home; its own point is the home");
+        assert!(b.home.is_none() && b.home_gone && b.home_name == 0 && !b.go_home, "no home, and not sent to one");
+        // (its own world point where it stands, which a level character's brain would take as its home)
+        let pts = [bf_viewer::bf::level::WorldPoint { name: 1, kind: 0xF95A_FB93, at: Vec3::new(3.0, 10.0, -4.0), flags: 0xffff_4000, radius: -1.0,
+                                                      links: vec![], state: bf_viewer::bf::nav::VALID, cover: None }];
+        let g = bf_viewer::bf::nav::Graph::new(&pts);
+        let mut here = Player::new(OTHER);
+        here.router.own.point = Some(0);
+        let b = m.brain.as_mut().expect("a brain");
+        assert_eq!(b.home_node(&here, &g), None, "its own point isn't taken as the home");
         assert!(b.leash.on, "the leash on (0x17c0b)");
-        b.leash.at = b.home;
+        assert!(b.leash.inside(Vec3::new(5000.0, 900.0, -5000.0)), "with no home the leash holds anywhere (FUN_00023630)");
+        b.leash.at = Some(Vec3::new(3.0, 10.0, -4.0));
         assert!(b.leash.inside(Vec3::new(5000.0, 900.0, -5000.0)) && b.leash.margin(Vec3::new(5000.0, 900.0, -5000.0)) > 1e30,
-                "unbounded: FLT_MAX across and high");
+                "and unbounded: FLT_MAX across and high");
         assert_eq!((b.accuracy, b.gun_bonus), (40.0, shots::ACCURACY_BONUS), "its type's accuracy, no placement bonus");
         assert_eq!((m.sensor.vision, m.sensor.fov), (62.5, 90.0), "its type's sight");
         // (the player 20 m off, a contact known: EVT_ENEMY_SEEN draws DEBUG1, the cover goals' with no cover point to start)
