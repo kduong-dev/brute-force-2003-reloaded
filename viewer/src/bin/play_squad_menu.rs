@@ -680,7 +680,7 @@ fn takes(open: bool, cursor: bool, cutscene: bool, under: bool) -> Takes {
 /// none of them (`read_buttons`).
 fn menu_input(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut pads: Query<&mut Gamepad>, player: Res<Player>,
               mut menu: ResMut<SquadMenu>, mut input: ResMut<MenuInput>) {
-    read_buttons(&mut keys, &mut mouse, &mut pads, &player, &mut menu, &mut input, paused_by_other(PAUSE_SQUAD), script::in_cutscene());
+    read_buttons(&mut keys, &mut mouse, &mut pads, &player, &mut menu, &mut input, paused_by_other(PAUSE_SQUAD) || super::score_board::is_open(), script::in_cutscene());
 }
 
 /// `menu_input`'s frame, given whether another menu holds the game's clock (`under`) and whether

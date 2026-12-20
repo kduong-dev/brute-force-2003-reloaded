@@ -805,7 +805,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       over 0.5 s, and once it's black the match ends as any deathmatch does (play_match.rs
       `end_match`). D6 (the score limit 1): the darkening from 0.2 s after the kill, black by 0.5 s,
       BLUE WINS's results at 0.6 s with the match going on behind them (its respawns too). The
-      results screen is #217's, the score board #808's.
+      results screen is #217's. The [live score board](play/score-board.md) is #808's.
     * **Its schedules**: the respawns in `SlotsRespawn` (at the frame's start, before `Update`), the
       credit and the end in `SlotsUpdate` (after `MatchUpdate`, in the frame of the death), each a
       schedule of its own so that no other schedule's order moves (`BF_SCHEDULE_DUMP`); the match's

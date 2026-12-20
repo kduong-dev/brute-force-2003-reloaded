@@ -55,7 +55,7 @@
 //!    cutscene bit (nobody is hurt, nobody fires) and fades to black over 0.5 s
 //!    (`match_rules::END_FADE`), and once the fade is done play_match.rs `end_match` takes the game
 //!    to the front end (D6: BLUE WINS's results 0.6 s after the kill, the match going on behind
-//!    them, its respawns too; the results screen is #217's, the score board #808's).
+//!    them, its respawns too; the live score board is play_score_board.rs, #808. The results screen is #217's).
 //!
 //! **Not done**: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
 //! play_cash_display.rs's notes), the results screen and dm-matches-won (FUN_00089880 at the score

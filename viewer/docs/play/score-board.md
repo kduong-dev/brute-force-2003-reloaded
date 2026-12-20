@@ -8,7 +8,7 @@ the end fade and on leaving the map. A dead player can open it.
 
 In a mission Backspace, I or pad Back opens the
 [objectives](../campaign.md#the-mission-objectives-menu) instead. I remains
-a second key. Neither menu opens in a test session.
+a second key. Backspace leaves a test session instead. I still opens objectives in a campaign zone.
 
 ## Display
 
@@ -34,7 +34,7 @@ of open time.
 `BF_TEST_SCORE=<s>[,<open s>[,<key>]]` opens the board at the player's
 clock time. The duration defaults to 2 s. The simulated closing key is
 backspace by default, or escape, pad-back or pad-b. `BF_SCORE_LOG=1`
-prints each fill, refill and close. These are private test hooks.
+prints each fill, refill and close.
 
 For captures set `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch
 `BF_SAVES_DIR`, the supplied `BF_DATA_DIR`, and a scratch `BF_CAPTURE`
@@ -51,7 +51,7 @@ repeatability.
 
 ## Verification
 
-The private mp1 capture used `BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk"
+The mp1 capture used `BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk"
 BF_TEST_SCORE=1,3,backspace BF_SCORE_LOG=1
 BF_TEST_HURT="tex,1000:by=npc1,2"`. At 2.00 s the bot received the score;
 the board showed it at the 2.07 s refill. The 80-frame capture saved every
@@ -72,7 +72,27 @@ BF_TEST_SCORE=1,2,pad-b BF_MOVE_LOG=1` held the player near
 the player reached (-3.13, -27.70) at 3.53 s.
 
 The same 45-frame mp1 deathmatch capture without `BF_TEST_SCORE` was
-compared with origin/main, built in the Codex target from a detached
-worktree. `capture_diff.py frames` reported 0 of 45 pictures different.
-All four build and test commands in AGENTS.md were run. The captures used
-private runs with the settings and saves isolated as described above.
+compared with origin/main, built from a detached worktree. `capture_diff.py frames` reported 0 of 45 pictures different.
+The build and test commands passed. The captures used the isolated settings and saves described above.
+
+With BF_SCHEDULE_DUMP=1, all 32 schedules in main at c2ce3dbb had the same
+system order on this branch. ScoreUpdate was the only new schedule. With the
+board unopened, the #853 mp1 deathmatch recipe (BF_TEST_HURT="tex,1000:by=npc1,3,12")
+matched main in all 300 frames. The #800 sdm_e34 recipe
+(BF_MATCH=0.4,3,0,0,1, BF_TEST_HURT="0,1000,2;1,1000,2;2,1000,2;3,1000,2",
+BF_MATCH_ROUND="100,10@0,16@tie") matched all 427 frames captured before
+the match ended. Both comparisons used capture_diff.py frames.
+
+On sdm_e10 the hummer was entered at 1.00 s and W held from 1.5 to 8.5 s.
+With BF_TEST_SCORE=3,3,escape and BF_VEHICLE_LOG=1, throttle was 1 at 2.93 s,
+0 from the board fill at 3.13 s through the close at 6.20 s, and 1 again
+at 6.27 s. The hummer coasted from 9.34 to 3.49 m/s during the board.
+On sdm_e34, Move To was up before BF_TEST_SCORE=2.2,4,escape. The
+BF_TEST_COMMAND cancel and accept at 3.5 and 4 did nothing, and cancel
+at 8 was received after the board closed at 6.33 s. With
+BF_MATCH_ROUND=3,6 and BF_TEST_SCORE=1,4,escape, the board closed at
+3.07 s and frame 45 showed only the round banner.
+
+The tutorial hint chain with BF_TEST_PAUSE="key:i@29;key:enter@31"
+logged VB 62 held. In a campaign test session with the opening script off,
+Backspace did nothing to objectives and I opened them.
