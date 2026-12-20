@@ -129,7 +129,9 @@ hummer and aims and fires a turret, but doesn't control you on foot yet.
     V                special skill on / off
     1 2 3 4          play as Brutus, Flint, Hawk or Tex
     1-4 (hold)       squad commands for that member
+    Backspace        objectives in a mission, score board in a match
     I                the mission's objectives
+    Escape / pad B   close the score board
     P                first-person view on / off (Reloaded's own: the game
                      has none)
     Esc              pause menu (with the settings)

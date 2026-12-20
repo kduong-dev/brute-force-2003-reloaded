@@ -1,7 +1,7 @@
 //! The player's stats (#214; viewer/docs/stats.md): kills, deaths, shots fired, shots that hit,
 //! score and time played, counted as default.xbe counts them (todo/214-stats-counting leads; the
-//! code map's viewer/docs/code-map/stats.md). Nothing shows them during play, in the game either: the
-//! readers are SELECT PROFILE's panel (#745), RECORDS (#216) and the deathmatch's results (#217).
+//! code map's viewer/docs/code-map/stats.md). The match score board (#808) shows score, kills and deaths during play. Other readers are
+//! SELECT PROFILE's panel (#745), RECORDS (#216) and the deathmatch's results (#217).
 //!
 //! **The record.** The game keeps one stats object per player slot (slot+0x2c, made with the slot by
 //! FUN_0008b010; the object FUN_0008dc50): a record of nine fields (`Field`: score, kills, deaths,

@@ -2020,7 +2020,7 @@ impl Blocks<'_> {
 
     /// Which of the driver's controls are held this frame (see `Blocks`); a chopper's pilot's too (#562, play_chopper.rs `controls`).
     pub(super) fn held(&self) -> Held {
-        if script::in_cutscene() || self.menu.up() {
+        if script::in_cutscene() || super::score_board::is_open() || self.menu.up() {
             Held::All
         } else if self.flying() {
             Held::Player

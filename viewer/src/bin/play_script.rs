@@ -222,7 +222,7 @@ pub fn blocks_input(p: &Player) -> bool {
 /// ends the ride (play_vehicles.rs `End::Body`); a cutscene, a script's hold, a body out of the world and a turret
 /// the player runs stop them as they stop its controls.
 pub fn blocks_orders(p: &Player) -> bool {
-    in_cutscene() || p.held || p.absent || super::turret_control::connected()
+    in_cutscene() || super::score_board::is_open() || p.held || p.absent || super::turret_control::connected()
 }
 
 /// Whether the level's start has run (play_triggers.rs `run`'s first frame: `level_started`);
@@ -774,7 +774,7 @@ pub(super) fn step(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, s
             // BF_SCRIPT_LOG: the player's controls going off or coming back (last frame's)
             let off = blocks_input(player);
             if cs.log && cs.controls_off != Some(off) {
-                let why = [(in_cutscene(), "the cutscene bit"), (player.held, "held"), (player.absent, "not in the world"),
+                let why = [(in_cutscene(), "the cutscene bit"), (super::score_board::is_open(), "score board"), (player.held, "held"), (player.absent, "not in the world"),
                            (super::turret_control::connected(), "on a turret"), (super::vehicles::parks(player), "in a vehicle"),
                            (super::vehicle_riders::rides(player), "riding in a vehicle"),
                            (super::vehicle_seated::lying(player), "lying limp, thrown out of a vehicle")]
