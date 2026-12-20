@@ -152,8 +152,9 @@ Where Reloaded keeps things
   in the setup (noted in the saves' install.toml; OPTIONS, GAME FILES shows
   it).
 * The log: logs\latest.log beside the exe, and the run before it in
-  logs\previous.log. When the last log can't be moved aside (another program
-  has it open), a run writes its own, logs\latest-<number>.log, instead.
+  logs\previous.log when the last log could be moved. A concurrent copy, or
+  one whose last log is held open by another program, writes its own
+  logs\latest-<number>.log. These logs remain until you remove them.
   (If Reloaded's folder can't be written, they are in
   %LOCALAPPDATA%\BruteForceReloaded\logs instead.)
 * Settings: %APPDATA%\BruteForceReloaded\settings.toml.
@@ -185,10 +186,10 @@ Reporting a bug
 
 Open an issue at
 https://github.com/kduong-dev/brute-force-2003-reloaded/issues
-saying what you did and what happened, and attach logs\latest.log from
-Reloaded's folder (or logs\previous.log, if Reloaded was started again since).
-Attach a logs\latest-<number>.log only if it is newer than latest.log:
-Reloaded never deletes those, so an older one is from an earlier run.
+saying what you did and what happened, and attach the logs\latest*.log or
+logs\previous.log whose first line gives the process ID and start time of
+that run. A copy's own log uses its process ID as the number. A reused ID may
+have an extra number in the filename.
 
 
 Licence
