@@ -3354,6 +3354,9 @@ player's character. RANDOM excludes it and other selected characters. START
 refuses a match with everyone on the same colour, using the game's
 "All players may not be on the same team!" line.
 
+The column headings are centred over their respective spinners so the labels
+stay within the panel and have room between columns.
+
 The panel and styles come from the rules and squad/profile records. The
 seven-row arrangement is the analyst's proposed layout in #809. The existing
 BF_BOTS hook also accepts a third field, for example

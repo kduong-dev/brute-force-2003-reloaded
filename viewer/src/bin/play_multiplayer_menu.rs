@@ -3477,7 +3477,11 @@ pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, s
     let spinner_style = 0xF6C5_2BD1;
     for (x, w, id, fallback) in [(128.0, 196.0, 0xFD27_288E, "Character"), (330.0, 140.0, 0x103B_C1DC, "Team"),
                                 (476.0, 104.0, 0xED42_78D9, "Difficulty")] {
-        draw(commands, &item(x, 90.0, w, label_style), &word(strings, id, fallback), false);
+        // The profile label style is right-aligned. Centre these headings over their spinners.
+        let mut style = cm.menus.styles.get(&label_style).cloned().unwrap_or_default();
+        style.align.0 = 2;
+        endmenu::text_item(commands, screen, Vec2::ZERO, &item(x, 90.0, w, label_style), &style,
+                           &word(strings, id, fallback), None, 0.0);
     }
     let names = bot_names(cm, strings);
     for (k, bot) in page.rows.iter().take(count.min(BOTS_MOST)).enumerate() {
