@@ -89,12 +89,15 @@
   Reloaded's own (`OWN_POINTS`), placed by hand from the floor grid: another arena whose data leaves
   out a way on foot would need its own. BF_TEST_ROUTE's character has no drop stop, so a look-ahead
   skip can take it off a walkway's edge (mp1's walk to start_point3): the hook's limit, not the
-  graph's. A character the AI steers has no ledge grace in play.rs, so a bot could be held at a seam
-  of the collision on a link the walk test passed (#854's). A character's middle drops into a crack
+  graph's. A character the AI steers has the ledge grace in play.rs since #854, so a bot isn't held at
+  a seam of the collision on a link the walk test passed. A character's middle drops into a crack
   at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there (the route test's walk up
-  from start_point5): the movement's, not the graph's. A bot that plans its pursuit's route again
-  every frame (#852's bots, on main too) never gets past a corner point, whose rule takes two
-  steps: mp2's Molotov Mutant in a seven-bot match stands at h_fa005356 (the bots' brain, #854's).
+  from start_point5): the movement's, not the graph's (no bot met it in #854's seven-bot runs). A
+  route planned again every frame never got past a corner point, whose rule takes two steps (mp2's
+  Molotov Mutant stood at h_fa005356): fixed in #854, the route kept from frame to frame. #850's patch
+  tests a corridor's sides at 0.4 m where the walk's corner rule tests 0.8 m, so a patched link can
+  end at a corner where the rule fires; with the route kept, such a hold lasts under a second
+  ([brain/bots.md](../brain/bots.md)).
   Routes go over the pads: every arena direction point stands in its pad's plate (two of mp6's
   within 0.12 m of it), the patch adds 21 links to or from them and mp2's ramp chain hangs off one
   (h_19b2adb7), harmless while the pads don't warp a deathmatch character, a warp mid-route once

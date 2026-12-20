@@ -313,7 +313,8 @@ pub fn npc_follows(u: &Player, leader: &Player) -> bool {
 /// (FUN_00020a10, as `Follow::restart` reads it), so its cover point is given up and the goal
 /// starts again if it follows once more; its route dropped (`Router::drop_route`: the bits it set
 /// on the level's points cleared); and it stands facing the way it faced. Nothing to do once it's
-/// done, so it is cheap to call each frame for every NPC that doesn't follow.
+/// done, so it is cheap to call each frame (a rider in the player's hummer, play.rs `update_player`).
+/// Any route is dropped, the follow's or not: an NPC that doesn't follow takes `let_go_followed`.
 pub fn let_go(m: &mut Player, graph: Option<&mut Graph>) {
     if !(m.follow.started || m.follow.claimed.is_some() || m.router.walker.is_some()) {
         return;
@@ -329,6 +330,19 @@ pub fn let_go(m: &mut Player, graph: Option<&mut Graph>) {
     }
     if log_on() {
         println!("t {:.2}: {}: no longer follows: its route dropped, its cover point given up", m.sim_time, unit_name(m));
+    }
+}
+
+/// `let_go` for a test map NPC or a bot squad's member that doesn't follow, called for it every frame (play.rs
+/// `update_player`): only once its follow was on (its goal started, or a cover point claimed), so that a route its own
+/// goals planned since, the fight's approach and pursuit (play_goals.rs `npc_fight`, #336), lasts from one frame to the
+/// next. `let_go` dropped any route, and each frame the goal planned it again (#854: on mp2 the Molotov Mutant from
+/// start_point5 planned GOAL_PURSUE 419 times in 22 s); a new route forgets the corner its walk is held at
+/// (FUN_00026d80's corner rule, `nav::Walker::step`: the hold ends within CORNER_RADIUS of the point, which the next
+/// frame's route never reached, as its first step held it again), so the walk never passed the corner.
+pub fn let_go_followed(m: &mut Player, graph: Option<&mut Graph>) {
+    if m.follow.started || m.follow.claimed.is_some() {
+        let_go(m, graph);
     }
 }
 
@@ -1269,6 +1283,32 @@ mod tests {
         m.follow.unclaim.clear();
         let_go(&mut m, Some(&mut g));
         assert!(m.follow.unclaim.is_empty());
+    }
+
+    /// `let_go_followed` (#854): an NPC that never followed keeps the route its own fight planned (play_goals.rs
+    /// `npc_fight`), which `let_go` would drop, so the walk goes on to the next frame with its corner; one whose
+    /// follow had started lets go as `let_go` does, its cover point given up, and then has nothing to let go of.
+    #[test]
+    fn an_npc_that_never_followed_keeps_the_route_its_fight_planned() {
+        let pts = [point(1, PLAIN, 0.0, 0.0, &[2, 5]), point(2, PLAIN, -8.0, 0.0, &[1, 5]), point(5, COVER, -8.0, 3.0, &[1, 2])];
+        let mut g = Graph::new(&pts);
+        let mut m = npc(0, 1, Vec3::new(-8.5, 0.0, 0.0), false);
+        m.router.walker = Some(nav::Walker::default());
+        let_go_followed(&mut m, Some(&mut g));
+        assert!(m.router.walker.is_some(), "its own route lasts");
+        let_go(&mut m, Some(&mut g));
+        assert!(m.router.walker.is_none(), "where `let_go` drops any route");
+        // (one that followed and doesn't now: its route and cover point let go, once)
+        let mut m = npc(0, 1, Vec3::new(-8.5, 0.0, 0.0), true);
+        m.follow.started = true;
+        m.follow.state = State::FindCover;
+        update(&mut m, &leader(Vec3::ZERO, Some(0)), &[], Some(&mut g));
+        assert!(m.follow.claimed == Some(2) && m.router.walker.is_some());
+        let_go_followed(&mut m, Some(&mut g));
+        assert!(m.router.walker.is_none() && m.follow.claimed.is_none() && !m.follow.started);
+        m.router.walker = Some(nav::Walker::default());
+        let_go_followed(&mut m, Some(&mut g));
+        assert!(m.router.walker.is_some(), "a route planned after the let-go lasts");
     }
 
     /// A follower taken off the map (#364) gives up its cover point and route at once: no `sync`

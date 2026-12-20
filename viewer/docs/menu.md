@@ -720,8 +720,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       one drawn already. The draw ignores #740's character locks: a bot may play a character
       Select Character shows the player under a padlock, the game's or Reloaded's (the product
       owner's decision on #852, until #848's canisters). On No Allegiance unless `BF_BOTS` names a
-      team. 1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), set to fight as the test
-      map's NPCs do (the campaign brain is #854). A character not in the list, or whose type didn't
+      team. 1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), each fighting with a level
+      character's brain since #854 (in FREEWILL, its home its start point: [brain/bots.md](brain/bots.md),
+      where it was checked; a test map NPC's fight before). A character not in the list, or whose type didn't
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
@@ -754,8 +755,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       its slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
       `starts: the characters <d> m apart at the least (<a> and <b>)`. A start point stands about
       1 m over its floor: a feet height more than 1 m under the point is a lower floor there.
-    * Not yet: the respawn and each kill to its killer (#853), the bots' campaign brain (#854), the
-      bot page (#809), split screen (#606).
+    * Not yet: the respawn and each kill to its killer (#853), the bot page (#809), split screen
+      (#606).
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list
