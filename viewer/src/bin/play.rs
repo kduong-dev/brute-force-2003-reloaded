@@ -1188,13 +1188,19 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     added.extend(play_bots::spawn(&mut squad, bot_squads));
     // (a deathmatch's bots, each on its slot's point and the player on start_point0, #852: the player
     // stays where a test hook put it)
-    if slots {
+    let made = if slots {
         let made = play_bots::spawn_slots(&game, &mut squad, &bots);
         let hooked = std::env::var("BF_START").is_ok() || test_goto().is_some();
         play_bots::start_slots(&mut player, &mut squad, &made, !hooked);
-        // (each one's brain, its home where it now stands, #854)
+        // (each one's brain once it stands there, #854)
         play_bots::give_brains(&game, &mut squad, &made);
-    }
+        made
+    } else {
+        vec![]
+    };
+    // (its slots, the player's and each bot's: their respawns and records, #853, play_slots.rs; none on
+    // any other map)
+    commands.insert_resource(slots::Slots::begin(slots, &player, &squad, &made));
     let start = if added.is_empty() {
         play_bots::MatchStart::default()
     } else {
@@ -1861,6 +1867,10 @@ fn main() {
         .add_plugins(match_rules::plugin)
         // (flying a chopper, #562: in the ride's schedule; last, so the others' systems are added as they were)
         .add_plugins(chopper::plugin)
+        // (a deathmatch's slots, #853: their respawns in a schedule of their own at the frame's start, their credit and
+        // end in another after the match's, which must be in place first; last, so the others' systems are added as
+        // they were)
+        .add_plugins(slots::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1882,6 +1892,8 @@ fn main() {
 
 #[path = "play_match.rs"]
 pub(crate) mod match_rules;
+#[path = "play_slots.rs"]
+mod slots;
 #[path = "play_round_banner.rs"]
 mod round_banner;
 #[path = "play_round_hummers.rs"]
@@ -8461,8 +8473,10 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
             u.vaporise = Some((u.position, cause.by, u.max_health, cause.slot));
         }
         // the stats' kill, score and death (FUN_00125f40, from the CBT_DEAD handler FUN_00115f90 at
-        // 0x116028: a vaporise's too, #214, play_stats.rs)
+        // 0x116028: a vaporise's too, #214, play_stats.rs), and a deathmatch's slots' (#853,
+        // play_slots.rs)
         stats::died(u, cause);
+        slots::died(u, cause);
         // the death's lines (FUN_00125f40): its cry, an enemy's from its type's chatter library
         // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs).
         // A vaporised body says none, as #147 read it: the vaporise's effect lists no sound and the

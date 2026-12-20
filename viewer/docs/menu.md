@@ -582,12 +582,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     of the player's side (`damage::same_side`: another team, `Player::team`, or in a deathmatch
     another player on No Allegiance, whose side 7 the team table makes hostile to itself, #852) that
     was alive at the last frame and isn't now, the player's own death never (Reloaded keeps no kill
-    record, so it counts for the player's side whoever fired: a stand-in, a guess; each kill to its
-    killer is #853's); in a
+    record on these maps, so it counts for the player's side whoever fired: a stand-in, a guess); in a
     deathmatch, at either limit the match ends, the front end on that map's SELECT MISSION, with the
     line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`
     (squad deathmatch's score is its rounds and its end has a banner first: [the rounds](#sdm-rounds)
-    below). Under `BF_CAPTURE` without `BF_MENU_PRESS`
+    below; a deathmatch of slots, its players one character each, credits each death to its slots
+    by the game's rules, reads the score limit off its top score and ends after a 0.5 s fade, its
+    line naming that score: [the respawn and the score](#dm-score) below, #853). Under `BF_CAPTURE`
+    without `BF_MENU_PRESS`
     the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
     picked, on the team table's TEAM1 (3), set to fight: they start on team 1's start points (below),
@@ -755,8 +757,69 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       its slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
       `starts: the characters <d> m apart at the least (<a> and <b>)`. A start point stands about
       1 m over its floor: a feet height more than 1 m under the point is a lower floor there.
-    * Not yet: the respawn and each kill to its killer (#853), the bot page (#809), split screen
-      (#606).
+    * Not yet: the bot page (#809), split screen (#606).
+  * <a id="dm-score"></a>**The respawn and the score** (#853, `play_slots.rs`; `play_bots.rs`
+    `respawn_on`; todo/dm-bots leads §1.4-1.5 and the takes D2a-D6, the issue's comments for the
+    score): a deathmatch of slots ([the deathmatch's characters](#dm-slots) above) keeps a record
+    for each slot (score, kills, deaths: the player's slot 0, bot k's slot k) and makes its
+    characters again, as the game's player manager does:
+    * **The respawn** (FUN_0008a2b0, each slot's update, `RESPAWN_WAIT`): a slot's character that
+      has lain dead over 6.0 s (the float at 0x414d9c, written once by the start-up code at 0x1ea469
+      and read at 0x8a3a0 alone) is made again (FUN_0008acb0 -> FUN_0008ada0). The player's: a fresh
+      character of its type at full health, its store emptied, so its type's Medkit and the start's
+      reserve come back as its body is made (`inventory::stock`, `ammo::Reserve::restock`), its clips
+      full, and a new follow camera cut behind it; a bot's as the match made it (`play_bots.rs`
+      `slot_bot`), with a fresh brain once it stands on its point (`give_brain`, #854:
+      [brain/bots.md](brain/bots.md)). No effect on the way in (the teleport-in, FUN_0008a000,
+      names none on an mp map). The slots go in order at each frame's start (`SlotsRespawn`, before
+      `Update`), so the frame that shows the new character runs it: in a capture the 91st frame after
+      the death's (6.07 s at 15 frames a second, 6.02 s at 60). The takes' ten respawns took
+      5.86-6.05 s on the game's clock from the dead bit to the new character (D2a's first 5.97 s,
+      D2b's 6.05 and 5.89, D3's 5.96 and 5.87: notes.md and D3's events).
+    * **Where** (the player manager's 0x8d530, FUN_0008d690): the start point whose nearest other
+      slot's character is the farthest, in 3D, a dead one's body counted and the respawning slot's
+      own left out; a later point in the map's list only when strictly farther; none left out for
+      someone standing on it. The takes' ten respawns land where it says (mp1: start_point14 with
+      the other player on start_point1, start_point3 with it on start_point0, start_point1 with it on
+      start_point14: D2a, D2b, D3).
+    * **The old body** stays where it fell for 2.0 s after the respawn, then goes (`BODY_STAYS`:
+      FUN_0008ada0 caps its vanish timer at 2.0, and FUN_0011bd00 fades a dead character out over 2.0 s
+      in a match); its slide's dust goes at once. Reloaded draws no fade: the body is whole until it
+      goes. D2a's third kill: the old body still on the ledge 0.5-0.9 s after the respawn.
+    * **The view**: the player's death camera (play_deathcam.rs) until the respawn, no countdown or
+      prompt, then the cut to the new character with its HUD and control back (D2a, D2b).
+    * **The credit** (FUN_00125f40, from the death's CBT_DEAD handler: `stats::death_counts`, the
+      rules the player's profile record keeps, for every slot): a hostile's kill +1 kill and +1 score
+      to the killer's slot (D2a; two No Allegiance players are hostile to each other, D4); a kill of
+      one's own colour's teammate -1 and no kill (D5); one's own hand -1 (D3's rocket); a death with
+      no attacker -1 (a fall, a liquid, `BF_TEST_DIE`: D3's fall); the victim's slot +1 death each
+      time. The killer's slot is its character's (a bot is the same NPC after its respawn), else the
+      player's where the record carries his slot and names no character (his turret's).
+    * **The score** (FUN_00089770, FUN_00089830): a colour's team adds its players' scores up, a No
+      Allegiance player scores alone; the top score is the best of them, never under 0.
+    * **The end** (the deathmatch mode's update 0x893d0, then the world's end step FUN_000e0410): the
+      top score at the score limit, else the match's clock at the time limit, puts the match over in
+      the frame of the kill; every menu shuts, the cutscene bit is set, the picture fades to black
+      over 0.5 s, and once it's black the match ends as any deathmatch does (play_match.rs
+      `end_match`). D6 (the score limit 1): the darkening from 0.2 s after the kill, black by 0.5 s,
+      BLUE WINS's results at 0.6 s with the match going on behind them (its respawns too). The
+      results screen is #217's, the score board #808's.
+    * **Its schedules**: the respawns in `SlotsRespawn` (at the frame's start, before `Update`), the
+      credit and the end in `SlotsUpdate` (after `MatchUpdate`, in the frame of the death), each a
+      schedule of its own so that no other schedule's order moves (`BF_SCHEDULE_DUMP`); the match's
+      clock stays play_match.rs's, which leaves a deathmatch of slots' score and end alone
+      (`damage::slots`).
+    * The log: `match: t <s>: <killer> killed <victim>[, one of its own side]: <each count, its new
+      total> (FUN_00125f40); scores: <each colour's sum (its players' own), each No Allegiance
+      player's>` (`<victim> died by its own hand`, `died of a fall, no killer`, `died with no
+      killer`), `match: t <s>: <who> respawns <s> s after its death, on start_point<n> (<list
+      number>), <d> m from <who>, the nearest other character`, and at the end `match: t <s>: the top
+      score <n>, <whose> (<scores>) (the score limit|the time limit): a 0.5 s fade to black, then the
+      match's end` before play_match.rs's `match over: the top score ... in <s> s (...): back to the
+      menu`. The clock counts the map's frames (`Slots::clock`).
+    * Not yet: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
+      play_cash_display.rs's notes), the green name marker D2a's victim sees, the old body's fade,
+      dm-matches-won and the results (#217).
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list
@@ -839,7 +902,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `BF_BOTS_SEED=<n>` seeds the draw of its bots' characters (`fresh` for a real match's own: [the
     draw's seed](#dm-slots));
     `BF_MATCH_KILLS=<kills>`
-    credits the match that many at its start; `BF_BOTS_START=<n>` (#792) starts the bot squads and
+    credits the match that many at its start (in a deathmatch of slots the player's slot that many
+    kills and that score, #853); `BF_BOTS_START=<n>` (#792) starts the bot squads and
     the other team's squad as before #792, on the map's points in list order from point n on (the
     bot squads first, the other team's after them), and the player's side where it started then,
     for the recipes written before #792 that put the player beside the bots (`BF_BOTS_START=1`;
@@ -2072,7 +2136,9 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@
 # a deathmatch on mp1 with bots (#785): SCORE LIMIT 5, BOTS at its default (since #852 mp1's
 # three; one squad of four before); four kills credited, the player put beside start_point12, where
 # bot 1 starts (the test seed's Feral Shaman), firing at the nearest hostile: `match over: 5 kills in
-# 6.1 s (the score limit)`, back on SELECT MISSION (BF_BOTS_START=4, since #852: bot k on the map's
+# 6.1 s (the score limit)`, back on SELECT MISSION (since #853 the slots' lines: the kill at 6.07 s,
+# `the top score 5, Blue's (...) (the score limit): a 0.5 s fade to black`, `match over: the top score
+# 5, Blue's (...) in 6.6 s (the score limit): back to the menu`; BF_BOTS_START=4, since #852: bot k on the map's
 # point 3 + k in list order, bot 1 on start_point12; BF_BOTS_START=1 before, the squad's fourth there;
 # without it the bots start on their slots' points, start_point1-3, none in his sight)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_BOTS_START=4 \
@@ -2111,6 +2177,41 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint:blue;hawk:blue" BF_TEAM=blue BF_CAPTUR
 # BF_COMBAT_LOG) on its slot's point
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="edward kingman;mp_lesser_priest;33;supermutant;sgt. gonzales;feral meancast;red hand" \
   BF_COMBAT_LOG=1 BF_GOAL_WATCH=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the respawn and the score (#853): the player killed by bot 1 at 3 s and 12 s (`by=npc1`), the death
+# camera to frame 135 and the cut to start_point14 at frame 136, the second respawn at 18.07 s
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk" BF_TEST_HURT="tex,1000:by=npc1,3,12" \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=300 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the respawn's kit (#853): through the front end as the game's Tex, his clips at 20 (BF_TEST_CLIP), killed
+# at 3 s: the Medkit and the reserve again at the respawn (the inventory's and the reserve's lines), the
+# clip 80 at frame 136
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_MENU_FRAMES=330 \
+  BF_TEST_HURT="tex,1000:by=npc1,3" BF_TEST_CLIP=20 BF_INVENTORY_LOG=1 BF_AMMO_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=160 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the credit (#853): the player's own hand at 2 s and a fall at 10 s (-1 each); a Blue bot killing the Blue
+# player (-1, no kill); the No Allegiance player shooting a No Allegiance bot (+1 and +1 at 6.60 s), its
+# respawn at 12.67 s and its old body gone 2.0 s after (frame 219)
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk" BF_TEST_HURT="tex,1000:by=tex,2;tex,1000:fall,10" \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=250 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint:blue;hawk:red" BF_TEAM=blue BF_TEST_HURT="tex,1000:by=npc1,3" \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;brutus;hawk" BF_TEAM=none BF_TEST_WARP="0.5,me,9.8,24.5,90,21" \
+  BF_TEST_AIM_HOSTILE=1 BF_TEST_HEALTH=5000 BF_CAPTURE=cap BF_CAPTURE_FRAMES=240 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the end (#853): the score limit 2 with one kill credited, the kill at 6.60 s, black at frame 106, the end at
+# 7.1 s; the time limit (6 s) with bot 1 at 1
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH="5,2" BF_MATCH_KILLS=1 BF_BOTS="flint;brutus;hawk" BF_TEAM=red \
+  BF_TEST_WARP="0.5,me,9.8,24.5,90,21" BF_TEST_AIM_HOSTILE=1 BF_TEST_HEALTH=5000 BF_CAPTURE=cap BF_CAPTURE_FRAMES=200 \
+  BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH="0.1" BF_BOTS="flint" BF_TEST_HURT="tex,1000:by=npc1,2" BF_CAPTURE=cap \
+  BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# where (#853): one bot, the Shrike Heavy as in D2a, the player killed at 2 s: the bot on start_point1 (its
+# own), on start_point14 (BF_BOTS_START=6) and on start_point0 (BF_BOTS_START=0, the player put on
+# start_point14 by BF_TEST_GOTO): the player respawns on start_point14, start_point1 and start_point3
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="shrike heavy" BF_TEST_HURT="tex,1000:by=npc1,2" BF_CAPTURE=cap BF_CAPTURE_EVERY=10 \
+  BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="shrike heavy" BF_BOTS_START=6 BF_TEST_HURT="tex,1000:by=npc1,2" BF_CAPTURE=cap \
+  BF_CAPTURE_EVERY=10 BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="shrike heavy" BF_BOTS_START=0 BF_TEST_GOTO=-51.25,-46.49,-51.25,-46.49,36 \
+  BF_TEST_HURT="tex,1000:by=npc1,2" BF_CAPTURE=cap BF_CAPTURE_EVERY=10 BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a squad deathmatch's rounds (#792; since #800 a round's end has its banner's 4 s before the next
 # round, so rounds 1 and 2 end at 1 s and 6 s, frames 14 and 90, and rounds 2 and 3 start at 5 s and
 # 10 s, frames 74 and 150; #792's record below has 1,2 and 45 frames): the log's `starts: round <n>:
@@ -2978,6 +3079,51 @@ name them in `BF_BOTS`, and the draw's bullet has what the front end's recipes g
   `a_no_allegiance_players_death_is_a_kill` and `bf_bots_lists_each_bots_character_and_team`.
   `cargo build --bins` (`CARGO_INCREMENTAL=0`): 0 warnings. With main bd43efb9 merged in, the same
   but 1683 passed in `bf_play` (#740's and #745's tests with them).
+
+The respawn and the score were checked that way (#853; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`
+and a scratch `BF_SAVES_DIR`, 1280 × 720 frames at 15 fps, the recipes above; the footage is
+todo/dm-bots' D2a-D6 and their notes, measured with the game's watch where it has one):
+* **The respawn**: the player killed by bot 1 at 3 s lies under the death camera to frame 135 (no
+  HUD, no countdown) and is on start_point14 at frame 136, alive at full health with his HUD and
+  his gun, 91 frames after the death's: `you (Blue) respawns 6.07 s after its death, on
+  start_point14 (6), 64.9 m from bot 2 (Brutus, No Allegiance), the nearest other character`; the
+  second death at 12 s again 6.07 s. Before the respawn went to the frame's start (`SlotsRespawn`),
+  frame 135 showed the HUD's empty frame over the death camera's last view. With `BF_TEST_GOTO`
+  driving him toward (0, 0) he runs up the steps from start_point14 from frame 137 (control back at
+  the new place); his first frame there looks into the vines, as the autopilot turns the camera
+  toward its goal on the cut's frame, which has no wall test (FUN_000702a0's cut, play_camera.rs).
+* **The kit** (the front end's deathmatch as the game's Tex): `inventory: Tex's type carries 1
+  Medkit (h_192d5337): its store's at a deathmatch start (#832)` and the same reserve line again at
+  the respawn; the clip set to 20 before the death is 80 at frame 136, the reserve 600 (Reloaded's
+  stopgap of full stacks; D2a's Tex comes back with 80 and 160).
+* **The credit**: bot 1 killing the player `kills +1 (1), score +1 (1)`, his `deaths +1 (1)`; his
+  own hand `score -1 (-1), deaths +1 (1)`, then the fall `score -1 (-2), deaths +1 (2)` (D3: S-1
+  then S-2); Blue Flint killing the Blue player `, one of its own side: bot 1 (Flint, Blue) score
+  -1 (-1)`, no kill, `scores: Blue -1 (you (Blue) 0, bot 1 (Flint, Blue) -1), Red 0` (D5: S-1 K0);
+  the No Allegiance player shooting No Allegiance Flint `kills +1 (1), score +1 (1)` (D4: S1 K1).
+  Flint respawns at 12.67 s on start_point14 and his old body, in the player's view, is there to
+  frame 218 and gone at 219, 30 frames after the respawn's.
+* **Where**: with the Shrike Heavy on start_point1, start_point14 and start_point0, the player
+  respawns on start_point14 (91.9 m from it), start_point1 (91.6 m) and start_point3 (60.6 m): D2a's
+  three respawns and D3's.
+* **The end**: the score limit 2 (one kill credited) reached by the player's kill at 6.60 s: the
+  `the top score 2, Red's (...) (the score limit): a 0.5 s fade to black` line, the picture darkening
+  from frame 99 and black at frame 106, then `match over: ... in 7.1 s (the score limit): the capture
+  ends here` (D6: darkening 0.2 s after the kill, black by 0.5 s, the results at 0.6 s); #785's
+  recipe back on SELECT MISSION, `... in 6.6 s (the score limit): back to the menu`; the time limit
+  of 6 s at 6.07 s, `the top score 1, bot 1 (Flint, No Allegiance)'s (...) (the time limit)`.
+* **Captures repeat**: the first recipe run twice, 300 of 300 frames the same and the same lines; the
+  No Allegiance kill and Flint's respawn twice, 240 of 240.
+* **Against main** (7e4660be's build, `capture_diff.py frames`): sdm_e34's squad deathmatch start
+  (`BF_MATCH=0.5,-,0,1,2`, 45 frames), its rounds and end (#800's recipe with the four deaths and
+  `BF_MATCH_ROUND="100,10@0,16@tie"`, 430 frames, every third) and mp1 with a bot squad and no
+  deathmatch flag (`BF_MATCH=0.05,-,1`, 45 frames): 0 differ in all, and the same `match` lines.
+* **Unit tests** (`cargo test --lib --bin bf_play`: 1697 passed, 1 ignored in `bf_play`, 295 passed,
+  2 ignored in the library; `cargo build --bins` and the test build with `-D warnings`, 0 warnings): `play_slots`'s
+  `each_death_is_credited_by_the_games_rules`, `the_players_turret_kill_is_his`,
+  `a_colour_team_adds_its_scores_up`, `the_respawn_comes_once_six_seconds_are_over`,
+  `the_respawn_point_is_the_one_farthest_from_the_others` and `a_dead_character_comes_back_afresh`;
+  `play_stats`'s `the_death_rules` with a slot's kill of another slot and a slot's own death.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside

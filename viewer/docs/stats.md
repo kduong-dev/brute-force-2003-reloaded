@@ -82,6 +82,14 @@ squad's team, **V** the victim's; the table is the team table 0x3ffd80 (`damage:
 | a deathmatch: he kills a rival (two of teams 3-6) | kills +1, score +1 |
 | a turret's ray he runs kills an enemy (its record names no attacker, the slot set) | kills +1, score +1, the global record alone |
 
+A deathmatch of slots (#853, play_slots.rs `Slots::credit`; [menu.md](menu.md#dm-score)) keeps a
+score, kills and deaths for each of its slots by the same rules (`stats::death_counts`), its bots
+each a slot of Reloaded's own (the game's AI has none): the record's slot is the attacking
+character's, the victim's its own, and `Death::own_slot` says the two are one (for the player's own
+record, both his). A bot that kills him counts kills +1 and score +1 to its slot, a teammate's kill
+of one's own colour -1, and so on as the table, for every slot. The player's record here counts
+what it always has.
+
 ## Per level, and the running totals
 
 A slot lives for one world (a level load: a zone, a match, a restart; leads §3.2). At the world's
