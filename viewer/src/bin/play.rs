@@ -25,7 +25,8 @@
 //!   B           the game's Black: the Medkit shortcut (play_itembox.rs)
 //!   E (hold)    use (a gate's wall panel)
 //!   M           next ground surface (footstep / landing sounds)
-//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match)
+//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match);
+//!               in a match, the score board (play_score_board.rs)
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
 //!   Backspace / I   in a mission, the objectives menu (the game's BACK; play_objectives.rs)
