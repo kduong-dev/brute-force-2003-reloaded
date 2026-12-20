@@ -19,8 +19,8 @@
 //!    character of the join page's Select Character (`bot_characters`, `slot_bots`): a game-options
 //!    `<character>`'s dm type (mp_common's `dm` library, with that type's guns) or, after the
 //!    game's twenty, one of Reloaded's own fourteen (own_types.rs `DEATHMATCH`, its type in
-//!    "reloaded/dm" with its own guns: the product owner's decision of 2026-12-19). It is set to
-//!    fight as a test map NPC (the test map's NPC fight below), on `start_point<k>`
+//!    "reloaded/dm" with its own guns: the product owner's decision of 2026-12-19). It fights with
+//!    a level character's brain (#854, `give_brain`, below), on `start_point<k>`
 //!    (`start_slots`: its feet on the floor under the point), on the side of its team
 //!    (`Rules::bot_list`). Reloaded's own defaults until the bot page (#809): the map's recommended
 //!    most players less one (`map_bots`, a guess), each No Allegiance, each character drawn at
@@ -40,9 +40,19 @@
 //!    each No Allegiance player a team of its own: `refused`), as the join page does; the front
 //!    end's bots are No Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for one, and the map
 //!    then starts with no bots.
+//!  - **Its brain** (#854, `give_brain`, play_brain.rs `bot`): the game's deathmatch runs no AI
+//!    (todo/dm-bots/leads.md §1.1), so a bot runs the campaign brain a level character runs
+//!    (play_brain.rs `think`: its sight and contacts, its personality's goals, the attack goals'
+//!    approach, cover, fallback and throws, its calls for help and what it hears), made as the game
+//!    makes a squad type's brain (FUN_00017b60), its leash on with no bound, in FREEWILL with its
+//!    type's personality-freewill, `default` where personality.xml lacks it (FUN_00018390; six of the
+//!    game's twenty types, each with a `bots:` line). It has no home (Reloaded's own: the game's squad
+//!    brain takes its own point as one, and a bot walked back to where it started after a fight) and
+//!    follows no one. `BF_GOAL_WATCH` shows its goals, `BF_BRAIN_LOG` its brain.
 //!  - The log's `starts:` lines name each character's point and give its feet's height against the
 //!    point's. A bot's respawn and the kill credit are play_slots.rs's (#853: `slot_bot` makes it
-//!    again, `respawn_on` puts it on the game's respawn point), its brain #854's.
+//!    again, `respawn_on` puts it on the game's respawn point), and `give_brain` gives the respawned
+//!    bot a fresh brain there (#854).
 //!
 //! Reloaded's own, not the game's: a multiplayer map places no opponents (mp1's and sdm_e40's only
 //! characters are the squad's four), and #420 traced no AI opponents in the game's own match. A
@@ -93,7 +103,10 @@
 //!    starts where it stood at the match's start.
 //!  - **What it does**: `npc_fight` walks it in to its gun's range and `npc_ai` aims and fires at
 //!    a hostile in its sight (its type's sight distance and field of view), as a test map NPC set
-//!    to fight: a squad stands where it starts until one of them sees an enemy.
+//!    to fight: a squad stands where it starts until one of them sees an enemy. Since #854 the route
+//!    the approach or pursuit of one of a type of its own plans lasts from frame to frame
+//!    (play_follow.rs `let_go_followed`); one of the squad's four types, which no drive walks, drops
+//!    it each frame as before, and stands and fires.
 //!
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
@@ -388,8 +401,9 @@ pub fn refused(mine: usize, bots: &[SlotBot]) -> bool {
 /// (`SlotBot::kind`, with its type's guns: `inventory_of`), on its team's side
 /// (`damage::deathmatch_side`), set to fight as a test map NPC (`testtools::Npc`, its number its
 /// slot; its own random stream, seeded as the test tools seed theirs), a type of its own (not a
-/// squad slot: `squad_of`). A bot whose type didn't load with its model is left out, with a line.
-/// Returns where each one made is in `squad`, with its bot.
+/// squad slot: `squad_of`), with no brain yet: `begin_play` gives each one its brain (`give_brains`)
+/// once `start_slots` has put it on its point. A bot whose type didn't load with its model is left
+/// out, with a line. Returns where each one made is in `squad`, with its bot.
 pub fn spawn_slots(game: &Game, squad: &mut Squad, bots: &[SlotBot]) -> Vec<(usize, SlotBot)> {
     let mut made = vec![];
     for b in bots {
@@ -403,8 +417,33 @@ pub fn spawn_slots(game: &Game, squad: &mut Squad, bots: &[SlotBot]) -> Vec<(usi
     made
 }
 
+/// Gives the deathmatch's bots their brains (#854, `begin_play` once `start_slots` has put them on
+/// their points; `bots` where they are in `squad`): `give_brain` for each.
+pub fn give_brains(game: &Game, squad: &mut Squad, bots: &[(usize, SlotBot)]) {
+    for (i, b) in bots {
+        give_brain(game, &mut squad.0[*i], b);
+    }
+}
+
+/// Bot `b`'s brain (#854, play_brain.rs `bot`: a level character's, in FREEWILL, with no home), `p`
+/// the bot as `spawn_slots` made it, on its point. Where its type names a personality-freewill that
+/// personality.xml lacks (six of the game's twenty: mp_tex, the Confed Marine, the Feral Colonist,
+/// the Feral Outcast, the Outcast Shaman and the Hunter Lord), a line says what took its place
+/// (FUN_00018390: `default`; `BF_TEST_PERSONALITY`'s where the hook names the bot). A respawn that
+/// makes the bot again (#853, play_slots.rs `respawn`) calls this again once it has put it on its
+/// point.
+pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
+    let Some(ty) = game.character_type(b.kind) else { return };
+    if let Some(how) = brain::bot(p, game, ty, b.label()) {
+        let by = if how == brain::BY_HOOK { "" } else { " (FUN_00018390)" };
+        println!("bots: {}: its type's FREEWILL personality h_{:08x} isn't in personality.xml: {how} (h_{:08x}) in its place{by}",
+                 b.label(), ty.ai.personalities[brain::Mode::Freewill.index()], p.enemy.personality);
+    }
+}
+
 /// Bot `b` as `spawn_slots` makes it, before its body (`spawn_player` gives it that, its weapons
-/// and clips); its respawn makes it so again (play_slots.rs `respawn`, #853).
+/// and clips) and its brain (`give_brain`, once it stands on its point); its respawn makes it so
+/// again (play_slots.rs `respawn`, #853), its brain given again there.
 pub(super) fn slot_bot(b: &SlotBot) -> Player {
     let mut p = Player::new(squad_of(b.kind));
     p.kind = b.kind;
@@ -1741,6 +1780,38 @@ mod tests {
         let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE });
         assert_eq!(none.team, 7, "No Allegiance: side 7");
         assert_ne!(none.rng, b.rng, "a random stream of its own");
+    }
+
+    /// #854: each bot gets a level character's brain once it stands on its point, in FREEWILL (its type's
+    /// personality-freewill), following no one; a type whose FREEWILL personality personality.xml lacks (the Hunter
+    /// Lord's h_145901da) runs `default`; a bot whose type isn't loaded gets none. (Its lack of a home and its leash:
+    /// play_brain.rs's `a_deathmatch_bots_brain_is_a_squad_types_set_up_in_freewill`.)
+    #[test]
+    fn each_deathmatch_bot_gets_a_brain_in_freewill() {
+        use bf_viewer::bf::character_type::{CharacterType, TypeAi};
+        use bf_viewer::bf::personality::Personality;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let of = |freewill: u32| CharacterType {
+            player_type: true,
+            ai: TypeAi { personalities: [freewill, 0x169b_2725, 0, 0, 0, 0], vision_range: 50.0, half_fov: 90.0, accuracy: 50.0, ..Default::default() },
+            ..Default::default()
+        };
+        let (brutus, lord, freewill) = (h("mp_brutus"), h("mp_hunter_lord"), 0xee0b_b6d4);
+        game.character_types.insert(brutus, of(freewill));
+        game.character_types.insert(lord, of(0x1459_01da));
+        game.personalities.insert(freewill, Personality { parent: 0, events: vec![] });
+        game.personalities.insert(brain::DEFAULT_PERSONALITY, Personality { parent: 0, events: vec![] });
+        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE };
+        let made = vec![(0, bot(2, brutus)), (1, bot(7, lord)), (2, bot(3, h("mp_nobody")))];
+        let mut squad = Squad(made.iter().map(|(_, b)| slot_bot(b)).collect());
+        give_brains(&game, &mut squad, &made);
+        let b = squad.0[0].brain.as_deref().expect("a brain");
+        assert_eq!((b.personality(), squad.0[0].enemy.personality), (freewill, freewill), "its type's FREEWILL");
+        assert!(!b.follows(), "it follows no one");
+        assert_eq!(b.label(), "bot 2 (b2, No Allegiance)", "named in the log as the `starts:` lines name it");
+        assert_eq!(squad.0[1].brain.as_deref().map(|b| b.personality()), Some(brain::DEFAULT_PERSONALITY), "`default` for one missing");
+        assert!(squad.0[2].brain.is_none(), "no type, no brain");
+        assert!(squad.0.iter().all(|p| p.npc.is_some_and(|n| n.fight && !n.follow)), "still fighting NPCs, as play.rs dispatches them");
     }
 
     /// An arena's start points as mp1 lists them: start_point0, 1, then 10 to 15, then 2 to 9 (the

@@ -17,7 +17,10 @@ the move is undone (the whole of it until #539, now only its part over the edge,
 0.3 of the move or more is along it, below; [steep-ground.md](../maps/steep-ground.md), #264:
 without the stop m09_a's followers walked off the start platform down a 72 degree face into the
 liquid). The stop has two siblings in the same
-place, held whole as before: no floor under the step, and a liquid that burns ahead. The game's AI has no such
+place, held whole as before: no floor under the step (since #854 with the ledge grace, as the
+controlled character's: a floor within 0.8 x BODY_RADIUS (0.32 m) of its middle and no more than
+GRACE_DROP (0.1 m, Reloaded's own bound) under its feet holds it, [brain/bots.md](../brain/bots.md)),
+and a liquid that burns ahead. The game's AI has no such
 refusal: FUN_00115b00's verdict is thrown away by its only caller, the feelers (FUN_00018c40), which
 read the height change only, to tilt their rays; what keeps its characters off a cliff is the
 route over the world points, and for an object's floor (a ramp, a platform: a record of kind 2,

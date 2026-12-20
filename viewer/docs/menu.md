@@ -722,8 +722,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       one drawn already. The draw ignores #740's character locks: a bot may play a character
       Select Character shows the player under a padlock, the game's or Reloaded's (the product
       owner's decision on #852, until #848's canisters). On No Allegiance unless `BF_BOTS` names a
-      team. 1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), set to fight as the test
-      map's NPCs do (the campaign brain is #854). A character not in the list, or whose type didn't
+      team. 1 to 7 of them (`BOTS_MOST`: the eight slots less the player's), each fighting with a level
+      character's brain since #854 (in FREEWILL, with no home: [brain/bots.md](brain/bots.md),
+      where it was checked; a test map NPC's fight before). A character not in the list, or whose type didn't
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
@@ -756,7 +757,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       its slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
       `starts: the characters <d> m apart at the least (<a> and <b>)`. A start point stands about
       1 m over its floor: a feet height more than 1 m under the point is a lower floor there.
-    * Not yet: the bots' campaign brain (#854), the bot page (#809), split screen (#606).
+    * Not yet: the bot page (#809), split screen (#606).
   * <a id="dm-score"></a>**The respawn and the score** (#853, `play_slots.rs`; `play_bots.rs`
     `respawn_on`; todo/dm-bots leads §1.4-1.5 and the takes D2a-D6, the issue's comments for the
     score): a deathmatch of slots ([the deathmatch's characters](#dm-slots) above) keeps a record
@@ -768,7 +769,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       character of its type at full health, its store emptied, so its type's Medkit and the start's
       reserve come back as its body is made (`inventory::stock`, `ammo::Reserve::restock`), its clips
       full, and a new follow camera cut behind it; a bot's as the match made it (`play_bots.rs`
-      `slot_bot`, where #854's brain attaches). No effect on the way in (the teleport-in, FUN_0008a000,
+      `slot_bot`), with a fresh brain once it stands on its point (`give_brain`, #854, no home
+      either: [brain/bots.md](brain/bots.md)). No effect on the way in (the teleport-in, FUN_0008a000,
       names none on an mp map). The slots go in order at each frame's start (`SlotsRespawn`, before
       `Update`), so the frame that shows the new character runs it: in a capture the 91st frame after
       the death's (6.07 s at 15 frames a second, 6.02 s at 60). The takes' ten respawns took

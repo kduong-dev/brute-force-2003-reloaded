@@ -156,13 +156,13 @@ no patch line on them, and their frames are the same as before (verified.md).
     within STEP_UP of the far end's floor, not under a point on a rock or a walkway, nor on a walkway
     over one on the ground. Where `floor_at` finds no floor under the middle, the ledge grace holds
     the walker up (`grace`: FUN_0012b950's probe, a floor within 0.8 x BODY_RADIUS round the place,
-    no more than GRACE_DROP, 0.1 m, under the feet, as play.rs gives it to a character the AI
-    doesn't steer): the arenas' ground has seams `floor_at` finds nothing on (on a 0.5 m grid of mp2's,
-    a row of four along z 26.3 at x -17.6 to -16.1 and a diagonal from (-34.1, 20.3) to
-    (-31.6, 21.8)); without the grace the prune refused 43 of mp2's data links for want of a floor,
-    with it 5. The first version looked for each floor from over the straight line between the
-    ends' floors: it took a floor under a walkway the walker would stay on, and refused a slope that
-    bends.
+    no more than GRACE_DROP, 0.1 m, under the feet, as play.rs gives it to every character since
+    #854, the ground loop's `here` and `floor`): the arenas' ground has seams `floor_at` finds
+    nothing on (on a 0.5 m grid of mp2's, a row of four along z 26.3 at x -17.6 to -16.1 and a
+    diagonal from (-34.1, 20.3) to (-31.6, 21.8)); without the grace the prune refused 43 of mp2's
+    data links for want of a floor, with it 5. The first version looked for each floor from over
+    the straight line between the ends' floors: it took a floor under a walkway the walker would
+    stay on, and refused a slope that bends.
   - No slide surface on the way steep enough to take a character down it (`slides_down`, by
     play.rs `slide`'s rule, FUN_0012c020 / FUN_0012bc60), at each of the walk's floors: on
     slide-flagged ground a walker's slide starts within a quarter of a second, and its first move
@@ -332,14 +332,14 @@ own points and the patch are bf_play's).
   into a wall"). The other five walks up cross it, start_point1's over the same last points. The
   links into reloaded_mp2_4 from the west that the test refuses for a step of 0.9-1.0 m meet it, at
   (-19.5, 19.8) to (-20.3, 18.1).
-* **A bot at a seam** (#854's). The test holds the walker up with the ledge grace where `floor_at`
-  finds nothing (`grace`), as the controlled character's movement does, but play.rs holds a
-  character the AI steers wherever `floor_at` finds no floor under its middle ("no floor under
-  it"), without the grace: on the arenas' seams (mp2's, above) a bot could be held on a link the
-  test passed. The game's fall start (FUN_0012b950) gives every character the grace; giving it to
-  the characters the AI steers is #854's. Not seen yet: the route hook walks the controlled
-  character.
-* **A bot held at a corner by its own goal** (the bots' brain, #854's). #852's bots plan their
+* **A bot at a seam** (done in #854). The test holds the walker up with the ledge grace where `floor_at`
+  finds nothing (`grace`), as the controlled character's movement does, but play.rs held a
+  character the AI steers wherever `floor_at` found no floor under its middle ("no floor under
+  it"), without the grace: on mp2 seven bots were held 148 times in 60 s at four places on their
+  routes. The game's fall start (FUN_0012b950) gives every character the grace, and since #854
+  play.rs does too: none is held there ([brain/bots.md](../brain/bots.md)).
+* **A bot held at a corner by its own goal** (done in #854: the route kept from frame to frame,
+  play_follow.rs `let_go_followed`, [brain/bots.md](../brain/bots.md)). #852's bots plan their
   pursuit's route again nearly every frame (play_goals.rs `pursue_start`, GOAL_PURSUE's start, not
   its walk's end; on main too, where mp6's bots plan 71-85 routes each in 10 s), and each plan is
   a fresh walk, while the walk's corner rule takes two steps (FUN_00026d80: the corner point found
@@ -347,4 +347,9 @@ own points and the patch are bf_play's).
   every frame at a corner point never gets past it: in a seven-bot match on mp2
   (`BF_MATCH=0.5,-,7`) the Molotov Mutant, from start_point5, stands at h_fa005356 from 1.9 s to
   the run's end at 21.4 s (300 frames), held at the corner 298 times, where the route test's walk
-  over the same points goes on. On main's graph it had no route at all.
+  over the same points goes on. On main's graph it had no route at all. The cause was play.rs's NPC
+  branch, whose `follow::let_go` dropped the route every frame; since #854 the Molotov Mutant is held
+  at h_fa005356 at 3.07 s, reaches it at 3.27 s and goes on, and no corner holds a bot over 0.94 s in that run (up to 1.6 s on the seven arenas in #854's second round, [brain/bots.md](../brain/bots.md)).
+  (The bots have brains now, which keep their routes; the NPC branch's let-go keeps the routes of a
+  brainless NPC of a type of its own, and drops a squad type's every frame as before: no drive walks
+  it.)
