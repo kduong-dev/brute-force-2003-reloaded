@@ -16,13 +16,18 @@
 //!    `BF_CAPTURE` it counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at
 //!    captured frame 91, and the clock stops while any holder has the frame, the cover too), so the
 //!    frames of a capture are the same from run to run (#240).
-//!  - **Deathmatch's score** is the kills: a character not of the player's side
+//!  - **A deathmatch of slots** (on an arena, its characters each a slot: play_bots.rs
+//!    `slot_bots`, #852) keeps its score, its limit and its end in play_slots.rs (#853): each death
+//!    credited to its slots by the game's rules (FUN_00125f40), a colour team's scores added up, the
+//!    match over at the top score or the time limit (0x893d0), then the world's end step's 0.5 s fade
+//!    to black (`END_FADE`) and `end_match`. Its clock is this module's (`update`).
+//!  - **Any other deathmatch's score** is the kills: a character not of the player's side
 //!    (`damage::same_side`: another team, `Player::team`, or in a deathmatch any other player on No
 //!    Allegiance, whose side 7 is hostile to itself, #852) that was alive at the last frame and isn't
-//!    now counts for the player's side whoever fired it, a stand-in (#420 traced none of the game's
-//!    own score; the kill credit is #853's), the player's own death never. `BF_MATCH_KILLS` (the test
-//!    hook) credits kills at the start, so a score limit can be reached with no enemy to kill it.
-//!    At a limit the match ends at once (`end_match`).
+//!    now counts for the player's side whoever fired it, a stand-in, the player's own death never.
+//!    `BF_MATCH_KILLS` (the test hook) credits kills at the start, so a score limit can be reached
+//!    with no enemy to kill it (in a deathmatch of slots, the player's slot's score and kills). At a
+//!    limit that match ends at once (`end_match`).
 //!  - **Squad deathmatch's score is rounds won**, a count per team (the mode's +0xb0 / +0xb4): a
 //!    round ends on the update a team has nobody alive (FUN_00088a20), the other team is credited
 //!    one round (FUN_00088ac0), both when both teams are wiped in the same update (a tie,
@@ -291,9 +296,11 @@ const BANNER_TIME: f32 = 4.0;
 /// and back to 50 % at +0.50-0.60 s, 97 % at +0.97-1.08 s, in nine takes.
 const RESTART_FADE: f32 = 1.0;
 /// The match end's fade to black (s): the world's end step FUN_000e0410 calls FUN_00069780(ECX 1,
-/// 0.5 s) at 0xe0494 once the mode reports the match over (+0xa4 bit 2). #800 spec §5: black
-/// 0.48-0.57 s after the banner goes (take06, 08, 09, 10).
-const END_FADE: f32 = 0.5;
+/// 0.5 s) at 0xe0494 once the mode reports the match over (+0xa4 bit 2; the deathmatch mode's +0x28
+/// bit 1, play_slots.rs). #800 spec §5: black 0.48-0.57 s after the banner goes (take06, 08, 09,
+/// 10); todo/dm-bots D6: the picture darkening 0.2 s after the kill (sampled every 0.1 s) and black
+/// by 0.5 s, BLUE WINS on it 0.6 s after.
+pub(super) const END_FADE: f32 = 0.5;
 /// What is left of a countdown that counts as run out: a capture's 60 steps of 1/15 s add up to a
 /// hair under 4.0 in f32.
 const RUN_OUT: f32 = 1e-4;
@@ -317,7 +324,8 @@ enum Phase {
 pub struct Match {
     /// how long it has run (s, the app's frame time: see the module notes)
     pub clock: f32,
-    /// the player's side's kills (deathmatch's score)
+    /// the player's side's kills (deathmatch's score; a deathmatch of slots keeps its scores in
+    /// play_slots.rs `Slots`, this one standing at `BF_MATCH_KILLS`'s)
     pub kills: u32,
     /// each character living at the last frame and its team, so a death is seen once
     alive: HashMap<Who, u8>,
@@ -551,14 +559,15 @@ fn one_line(text: &str) -> String {
 }
 
 /// The match's end (deathmatch at a limit; squad deathmatch once its last banner and fade are
-/// over): one line in the log, `match over: <what> in <s> s (<why>): ...` (a deathmatch's as before
-/// #800: `3 kills`, `the score limit`), then the front end on that map's SELECT MISSION (`menu::Return`:
-/// the results screen is #217's). Under `BF_CAPTURE` (without `BF_MENU_PRESS`, which captures the
-/// front end) the capture ends instead: the front end would save nothing and the process would stay
-/// open (#432); the frame after is the first the capture leaves out (`CAPTURE_END`, play.rs: it
-/// stands in for `BF_CAPTURE_FRAMES`, so `capture` stops saving and quits after its idle frames).
-fn end_match(state: &mut Match, what: String, why: String, map: &CurrentMap, mode: Option<&Mode>, commands: &mut Commands,
-             next: &mut NextState<AppState>) {
+/// over; a deathmatch of slots once its fade is, play_slots.rs): one line in the log, `match over:
+/// <what> in <s> s (<why>): ...` (a deathmatch's as before #800: `3 kills`, `the score limit`), then
+/// the front end on that map's SELECT MISSION (`menu::Return`: the results screen is #217's). Under
+/// `BF_CAPTURE` (without `BF_MENU_PRESS`, which captures the front end) the capture ends instead: the
+/// front end would save nothing and the process would stay open (#432); the frame after is the first
+/// the capture leaves out (`CAPTURE_END`, play.rs: it stands in for `BF_CAPTURE_FRAMES`, so `capture`
+/// stops saving and quits after its idle frames).
+pub(super) fn end_match(state: &mut Match, what: String, why: String, map: &CurrentMap, mode: Option<&Mode>, commands: &mut Commands,
+                        next: &mut NextState<AppState>) {
     state.over = true;
     let capturing = std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err();
     println!("match over: {what} in {:.1} s ({why}): {}", state.clock, if capturing { "the capture ends here" } else { "back to the menu" });
@@ -596,8 +605,9 @@ fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
 /// The match's clock and its kills each frame, and a deathmatch's end at a limit, in `Update` where
 /// the whole match ran before #800 (its place there keeps that schedule's order, `BF_SCHEDULE_DUMP`;
 /// testtools/captures.md). Squad deathmatch's rounds, banners and end are `rounds`'s, after it in
-/// the frame. With no rules (and no two teams), on a map that isn't a multiplayer one, or once the
-/// match has ended, it does nothing.
+/// the frame; a deathmatch of slots has the clock alone from here, its scores and end being
+/// play_slots.rs's (#853). With no rules (and no two teams), on a map that isn't a multiplayer one,
+/// or once the match has ended, it does nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>, mode: Option<Res<Mode>>,
                      player: Option<Res<Player>>, squad: Option<Res<Squad>>, mut state: ResMut<Match>, mut commands: Commands,
@@ -619,6 +629,11 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     } else {
         time.delta_secs()
     };
+    // (a deathmatch of slots, #853: each death credited to its slots, the top score against the limit
+    // and the match's end are play_slots.rs's, after the frame's deaths; the clock stays this one)
+    if damage::slots() {
+        return;
+    }
     state.kills += state.deaths(&player, Some(&squad));
     if rounds {
         return;

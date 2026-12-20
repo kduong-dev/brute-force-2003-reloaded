@@ -220,6 +220,12 @@ pub fn set_slots(on: bool) {
     SLOTS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether the map plays a deathmatch whose characters are slots (`SLOTS`): play_slots.rs credits
+/// its deaths and respawns its characters (#853), and play_match.rs leaves its score and end to it.
+pub fn slots() -> bool {
+    SLOTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether two characters are in one squad, as FUN_0004b9c0 asks it for the FRIENDLY share
 /// (FUN_0005beb0: one in the other's squad, char+0x59c), Melee's own-squad factor (FUN_00123430)
 /// and Vengar's sweep (play_vengar.rs): `a` and `b` by who they are (`Player::who`) and their teams.
@@ -237,7 +243,7 @@ pub fn set_slots(on: bool) {
 /// the two were of separate squads under either reading.) Everywhere else Reloaded's sides stand for
 /// its squads (#73's rule): the same team.
 pub fn same_squad(a: Who, a_team: u8, b: Who, b_team: u8) -> bool {
-    one_squad(a, a_team, b, b_team, SLOTS.load(std::sync::atomic::Ordering::Relaxed))
+    one_squad(a, a_team, b, b_team, slots())
 }
 
 /// `same_squad` with `slots` standing for `SLOTS` (the tests' way in: the switch is the process's).
