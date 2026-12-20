@@ -126,6 +126,9 @@ try {
     # accept, a clarification whose file changed, a crate named there that isn't in the build), and any of
     # those stops the package: the notices would be missing a crate's terms.
     $Notices = Join-Path $meta.target_directory 'THIRD-PARTY-NOTICES.txt'
+    # cargo-about writes into the target folder, which a fresh checkout (the release workflow's) doesn't
+    # have yet: the notices are written before anything is built.
+    New-Item -ItemType Directory -Force -Path $meta.target_directory | Out-Null
     $aboutSays = @(Invoke-Program 'cargo' @('about', '--version'))
     if ($LASTEXITCODE -ne 0) {
         throw "cargo-about isn't installed; the notices need it: cargo install cargo-about --locked --features cli --version $AboutVersion"
