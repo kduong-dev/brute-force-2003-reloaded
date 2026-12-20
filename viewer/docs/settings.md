@@ -1090,3 +1090,9 @@ write, and the push after the close `pitch 0.000, AIMING INVERTED`; the file has
   the same pictures. **No system of the screen's in the game's schedules** (#514's review): every schedule main has
   keeps main's order (`BF_SCHEDULE_DUMP=1`), each recipe above captures as it did before the move, and e34's fight with
   no menu opened is main's to the frame.
+
+## Pad connections across maps (#863)
+
+A pad plugged in during a map keeps its entity when the map ends. Its GamepadSettings remains
+after unplugging, so gilrs can send the reconnect to the same entity on a later map. The map-end
+unit test checks both connected and disconnected pad entities.

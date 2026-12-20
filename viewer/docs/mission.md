@@ -224,6 +224,12 @@ out of black.
 
 ## A mission's end
 
+At a map's end, end_play removes the map's entities (`despawn_map`). Windows, pending screenshots and their
+observers stay, as do pad entities with GamepadSettings (#863). A pad first connected in play
+therefore keeps its entity ID for gilrs on the next map, even if it was unplugged. The teardown
+test covers pads created after the snapshot. A run over flat, sdm_e34, flat, sdm_e10 and flat
+(`BF_TEST_LEVEL`, `BF_TOOLS_LOG=1`) reported 0 of its own at each switch, and its 240 captured frames matched main's.
+
 * **The campaign mode** (FUN_00089a50, vtable 0x3a21fc; made with each mission level,
   FUN_000d6490): its +0x24 flags (bit 0 the level is over, bit 1 the squad is dead, bit 2 a
   restart asked, bit 4 its countdown not run yet) and +0x20 the squad-dead countdown, 3.0 s. Its
@@ -344,6 +350,18 @@ The menu system's queue of texts (FUN_000fdd80; 0xff280 / 0xff2c0), each shown f
 turn, at game-options' `<console-text>` place (72, 378) in style h_f57d9843 (153 209 251, a
 black shadow, the body font at 12 points). It shows over everything in every state: the front
 end, a briefing, a map.
+
+A direct `BF_MAP` or `--test` start enters Playing before Startup. The first map's snapshot
+therefore precedes the status line and other startup entities. #859 adds the entities made by
+the startup schedules to that snapshot, keeping them across map exits while leaving the first
+map removable. A front-end start has no snapshot during Startup. The startup snapshot unit
+test checks both cases.
+
+For the screen check, the review used a scratch saves folder with a made profile as `last_profile`
+and `BF_MAP=e34 BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79
+BF_TEST_PAUSE="esc@4;row:quit@4.5;a@5;a@5.5" BF_MENU_PRESS=x@60 BF_MENU_FRAMES=60
+BF_CAPTURE_FRAMES=300`. The returned menu showed "Saving..." in frames 000-005. Console
+logging alone cannot establish that the text was drawn.
 
 **The cut** (#740, the rule #799 asked for; FUN_000fdfa0, run by the menu system's update 0xfe0b0
 with the step's time; play_mission.rs `Console::step`): the line shown counts up its time each
