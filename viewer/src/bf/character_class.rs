@@ -1065,7 +1065,7 @@ pub const CORPSE_EATER_DEMO: SkillOverride = SkillOverride { skill_set: 16, cost
 pub const GROUND_POUND_DEMO: SkillOverride = SkillOverride { skill_set: 17, cost: 6.0, recovery: 1.5, max_stamina: 100.0, sounds: None };
 
 /// The Red Hand, the Terrorist Cell's heavy fighter: e05's campaign type (31 hp; e13's 128, the
-/// tutorial's 23), with hit points 55 (rule: the light-armoured tier, the Shrike Heavy's), home
+/// tutorial's 23), with hit points 75 (Reloaded's own, the product owner's choice of 2026-12-20, Brutus's tier), home
 /// slot 3, Brutus's place at the bottom (rule: the heavy fighter's), Tex's speeds (rule), the
 /// Saryl-45 with 100 Particle Ammo (guess: demo-own, the product owner's request of 2026-11-09, in
 /// place of the base's Confed LZR-23) and the demo's own derived portrait `RED_HAND_FACE` (#400: the data has
@@ -1077,7 +1077,7 @@ pub const RED_HAND: Class = Class {
     key: "mp_red_hand",
     base: "red hand@e05",
     library: "terrorist_cell",
-    hitpoints: 55.0,
+    hitpoints: 75.0,
     slot: 3,
     face: Some(RED_HAND_FACE),
     name: "Red Hand",
@@ -1091,7 +1091,7 @@ pub const RED_HAND: Class = Class {
     why: &[
         ("name", Origin::Guess, "mp_red_hand h_ebefd26c: the demo's, the data has no cut name for it"),
         ("gun", Origin::Guess, "the Saryl-45 h_1c8e42e0 and 100 Particle Ammo h_fc0d262e, in place of the base type's Confed LZR-23 (which has no ammo item): demo-own, the product owner's request of 2026-11-09"),
-        ("hitpoints", Origin::Rule, "55: the light-armoured tier, the Shrike Heavy's"),
+        ("hitpoints", Origin::Rule, "75: Reloaded's own, the product owner's choice of 2026-12-20, Brutus's tier for the Terrorist Cell's heavy fighter"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has none for the Red Hand): face_terrorist.tga h_0be444b1 with everything below the helmet recoloured to the Red Hand's own tan and red (its skin texture h_e2aebd26, `red_hand_face`, made when the texture is asked for), except the Terrorist's own skin under the visor, kept as it is (#402)"),
         ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Red Hand has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
@@ -1101,7 +1101,7 @@ pub const RED_HAND: Class = Class {
 };
 
 /// The Terrorist, the Terrorist Cell's grunt: m03_c's campaign type (25 hp, the lowest of the
-/// three), with hit points 50 (rule: the grunt tier, Hawk's and the Shrike Soldier's), home slot 2,
+/// three), with hit points 65 (Reloaded's own, the product owner's choice of 2026-12-20, between Hawk's 50 and Tex's 70), home slot 2,
 /// Flint's place at the right (guess: the product owner's seat, #400, which swapped the two cut
 /// troopers' seats), face_terrorist.tga (real: a cut face), Tex's
 /// speeds (rule) and the MK-ASLT with 120 High ROF Ammo (guess: demo-own, the product owner's
@@ -1114,7 +1114,7 @@ pub const TERRORIST: Class = Class {
     key: "mp_terrorist",
     base: "terrorist@m03_c",
     library: "terrorist_cell",
-    hitpoints: 50.0,
+    hitpoints: 65.0,
     slot: 2,
     face: Some("face_terrorist.tga"),
     name: "Terrorist",
@@ -1128,7 +1128,7 @@ pub const TERRORIST: Class = Class {
     why: &[
         ("name", Origin::Real, "mp_terrorist h_03589fbb: the cut roster's unlock flag"),
         ("gun", Origin::Guess, "the MK-ASLT h_0c3db625 and 120 High ROF Ammo h_02735ad0, in place of the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4 it had by the product owner's request of 2026-11-09 (and the base type's Confed LZR-23, which has no ammo item): demo-own, the product owner's request of 2026-12-17; 120 is the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's High ROF Ammo count, the rule's, as Kingman's"),
-        ("hitpoints", Origin::Rule, "50: the grunt tier, Hawk's and the Shrike Soldier's"),
+        ("hitpoints", Origin::Rule, "65: Reloaded's own, the product owner's choice of 2026-12-20, between Hawk's 50 and Tex's 70; 65 is not a game tier"),
         ("face", Origin::Real, "face_terrorist.tga h_0be444b1: a cut face in common's textures"),
         ("skill", Origin::Guess, "Gunthar Ghent's Cloak, CSKILL_CLOAK 8, cost 6, recovery 1.5, max-stamina 100, no sounds: demo-own, the product owner's request (#205), the dm Gunthar Ghent's skill. The game's Terrorist has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
@@ -1178,7 +1178,7 @@ pub const SUPERMUTANT: Class = Class {
 };
 
 /// The Molotov Mutant, the Mutant Horde's specialist: e23's campaign type (55 hp), with hit
-/// points 55 (rule: the specialist tier, Flint's; a self-destruct type is spent on use), home
+/// points 65 (Reloaded's own, the product owner's choice of 2026-12-20, between Flint's 55 and Tex's 70), home
 /// slot 1, Tex's place at the top (guess: the product owner's seat, #401; #394 had it at the right,
 /// where #365 put it), the demo's own derived mutant face `MUTANT_MOLOTOV_FACE` (#401: the data has
 /// one mutant face, `face_mutant.tga`, shared and boxed in black), the skill
@@ -1195,7 +1195,7 @@ pub const MOLOTOV: Class = Class {
     key: "mp_mutant_molotov",
     base: "molotov mutant@e23",
     library: "mutant_horde",
-    hitpoints: 55.0,
+    hitpoints: 65.0,
     slot: 1,
     face: Some(MUTANT_MOLOTOV_FACE),
     name: "Molotov Mutant",
@@ -1208,7 +1208,7 @@ pub const MOLOTOV: Class = Class {
     skill: None,
     why: &[
         ("name", Origin::Guess, "mp_mutant_molotov h_02f7069a: the demo's, the cut roster names two of the three mutants at most"),
-        ("hitpoints", Origin::Rule, "55: the specialist tier, Flint's"),
+        ("hitpoints", Origin::Rule, "65: Reloaded's own, the product owner's choice of 2026-12-20, between Flint's 55 and Tex's 70; 65 is not a game tier"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has one mutant face for all three, face_mutant.tga h_fc5f519f, with an opaque black box): that face with the box cleared, recoloured from the skin texture h_fe8edd48 of its model's material h_09083c5f (e23, the hair and fur, tan and cream; the Filthy's model and textures are the same, so the choice of this texture over his h_1ac02ad3 is the demo's, to tell the two apart), fitted to the slot (`mutant_face`, made when the texture is asked for)"),
         ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's, kept (built as the product owner's design for a player, #211: a lit bottle held in his left hand, put away by a press, a lunge, 500 FLAME to himself and a cloud within 5 m of a hostile; the game's version is AI-only). **The class's cloud is an instant kill**: demo-own, the product owner's request of 2026-12-17 (play_molotov_mutant.rs `lethal_blast`: play_effects.rs `area_damage` gives the cloud's ticks `enemies::lethal` in place of 78 FLAME a second; the campaign types keep the game's cloud)"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
@@ -2038,12 +2038,8 @@ pub const SEER_SLAVE_ZEALOT_KEY: &str = "seer slave@seer_zealots";
 /// 1.07, max-stamina 100, no sounds; Reloaded's own choice of block for it too, though its body
 /// ms_follower is the Seer Follower's, whose block is 12 / 0.8), the product owner's request of
 /// 2026-12-19 (the campaign type has skill-set 0), and Reloaded's own portrait `SEER_SLAVE_FACE` cut from the cut select
-/// picture `slave.tga` (`SEER_SLAVE_FACE_SOURCE`; the data's type has `portrait none`). Its **50
-/// hit points** are Reloaded's own, the product owner's choice of 2026-12-19 in place of the
-/// campaign type's 23: set against sdm_seers' own (the Shadoon 95, the Seer Priest 85, the Seer
-/// Follower 75, the Fire Hound 45) and inside the deathmatch band (`HITPOINT_BAND`, 45 - 95), the
-/// light tier (Hawk's and the Shrike Soldier's 50): the weakest of the humans, above the hounds'
-/// 45. The rest of the base type is kept: its model (h_094be47c, the thin seer), motion set
+/// picture `slave.tga` (`SEER_SLAVE_FACE_SOURCE`; the data's type has `portrait none`). Its **65 hit points** are Reloaded's own, the product owner's choice of 2026-12-20,
+/// between Hawk's 50 and Tex's 70. 65 is not a game tier. The campaign type has 23. The rest of the base type is kept: its model (h_094be47c, the thin seer), motion set
 /// (`ms_follower`, whose teleport clips the Phase uses), speeds, Psionic Blast and vulnerabilities.
 pub const SEER_SLAVE_ZEALOT_TYPE: TunedType = TunedType {
     key: SEER_SLAVE_ZEALOT_KEY,
@@ -2052,7 +2048,7 @@ pub const SEER_SLAVE_ZEALOT_TYPE: TunedType = TunedType {
     name: "Seer Slave",
     picture: h(SEER_SLAVE_FACE_SOURCE),
     face: Some(SEER_SLAVE_FACE),
-    hitpoints: 50.0,
+    hitpoints: 65.0,
     skill: Some(PHASE_SEER),
 };
 
@@ -2061,7 +2057,7 @@ pub const SEER_SLAVE_ZEALOT_TYPE: TunedType = TunedType {
 /// (CSKILL_PHASE 10: the data's sdm_seers types carry it) and Psionic Blast, and the two campaign
 /// types of m02_a tuned to carry the Phase, Reloaded's own portraits and Reloaded's own hit points
 /// (the product owner's of 2026-12-19): the Lesser Priest (70 hp, the campaign's 47) and the Seer
-/// Slave (50 hp, the campaign's 23) (`LESSER_PRIEST_ZEALOT_TYPE`, `SEER_SLAVE_ZEALOT_TYPE`). The
+/// Slave (65 hp, the campaign's 23) (`LESSER_PRIEST_ZEALOT_TYPE`, `SEER_SLAVE_ZEALOT_TYPE`). The
 /// request gives no guns: each keeps its type's own. In its order the Seer Priest is the leader
 /// at Tex's place and the others sit at Flint's, Brutus's and Hawk's places.
 pub const SEER_ZEALOTS: OwnSquad = OwnSquad {
@@ -3174,17 +3170,17 @@ mod tests {
 
     #[test]
     fn the_classes_are_the_product_owners() {
-        // (hit points by the owner's choice of 2026-11-07, the home seats by the rule: the boss at slot 1, but the Mutant
+        // (hit points by the owner's choices, most recently 2026-12-20, the home seats by the rule: the boss at slot 1, but the Mutant
         // Horde's the owner's, #401: the Molotov Mutant at the top, the Supermutant at the right; the V-Squad's four
         // (2026-12-17) keep the marines' 90 hp and the Confed Marine's 80, in their seats' slots)
         let table: Vec<(&str, f32, i64, Option<&str>)> = CLASSES.iter().map(|c| (c.key, c.hitpoints, c.slot, c.face)).collect();
         assert_eq!(table, vec![
             ("mp_edward_kingman", 95.0, 1, Some("face_kingman.tga")),
             ("mp_subversive_marine", 70.0, 4, Some("face_subversive.tga")),
-            ("mp_red_hand", 55.0, 3, Some("demo_face_red_hand.tga")),
-            ("mp_terrorist", 50.0, 2, Some("face_terrorist.tga")),
+            ("mp_red_hand", 75.0, 3, Some("demo_face_red_hand.tga")),
+            ("mp_terrorist", 65.0, 2, Some("face_terrorist.tga")),
             ("mp_supermutant", 95.0, 2, Some("face_supermutant.tga")),
-            ("mp_mutant_molotov", 55.0, 1, Some("demo_face_mutant_molotov.tga")),
+            ("mp_mutant_molotov", 65.0, 1, Some("demo_face_mutant_molotov.tga")),
             ("mp_mutant_ugly", 75.0, 3, Some("demo_face_mutant_ugly.tga")),
             ("mp_mutant_filthy", 70.0, 4, Some("demo_face_mutant_filthy.tga")),
             ("mp_vsquad_marine", 80.0, 1, Some("face_marine.tga")),
@@ -3216,11 +3212,11 @@ mod tests {
     #[test]
     fn the_squads_are_the_product_owners_rosters_and_seats() {
         let roster = |s: &Squad| s.members.iter().map(|m| (m.class.key, m.slot, m.class.hitpoints)).collect::<Vec<_>>();
-        assert_eq!(roster(&TERRORIST_CELL), vec![("mp_edward_kingman", 1, 95.0), ("mp_terrorist", 2, 50.0), ("mp_red_hand", 3, 55.0), ("mp_subversive_marine", 4, 70.0)]);
+        assert_eq!(roster(&TERRORIST_CELL), vec![("mp_edward_kingman", 1, 95.0), ("mp_terrorist", 2, 65.0), ("mp_red_hand", 3, 75.0), ("mp_subversive_marine", 4, 70.0)]);
         // the Posse's picture: Kingman top, the Supermutant right, the haired Ugly Mutant bottom (#667), the Subversive left
         assert_eq!(roster(&KINGMAN_POSSE), vec![("mp_edward_kingman", 1, 95.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_ugly", 3, 75.0), ("mp_subversive_marine", 4, 70.0)]);
         // the Horde's ring (#401, the owner's): the Molotov Mutant top, the Supermutant right, the Ugly bottom, the Filthy left
-        assert_eq!(roster(&MUTANT_HORDE), vec![("mp_mutant_molotov", 1, 55.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_ugly", 3, 75.0), ("mp_mutant_filthy", 4, 70.0)]);
+        assert_eq!(roster(&MUTANT_HORDE), vec![("mp_mutant_molotov", 1, 65.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_ugly", 3, 75.0), ("mp_mutant_filthy", 4, 70.0)]);
         assert_eq!(MUTANT_HORDE.members.map(|m| m.origin), [Origin::Guess, Origin::Guess, Origin::Rule, Origin::Rule]);
         // the V-Squad: the campaign's three marines at their own HUD slots (Gonzales 2, Stout 3, Cogburn 4), the
         // Ferguson Platoon's Confed Marine at Tex's place (1), the one slot free
@@ -3475,7 +3471,7 @@ mod tests {
     /// The Seer Zealots' Lesser Priest and Seer Slave are Reloaded's own tuned copies of m02_a's
     /// types: the Seer Priest's Phase skill (CSKILL_PHASE 10, cost 16, recovery 1.07, max-stamina
     /// 100, the stamina update on, no sounds), Reloaded's own portraits cut from their cut select
-    /// pictures and the product owner's hit points (70 and 50, the campaign's 47 and 23), the rest
+    /// pictures and the product owner's hit points (70 and 65, the campaign's 47 and 23), the rest
     /// of the base types kept (radar range and the other skill fields); the data's types keep
     /// skill-set 0, no portrait and their hit points, and a second add_classes adds nothing. Each is its seat's member type under its tuning's key (#832, own_types.rs
     /// `member_type_name`: "lesser priest@seer_zealots"), with the seat's slot and its skull, as the
@@ -3504,7 +3500,7 @@ mod tests {
         assert_eq!((game.member_type(&zealots[1]), game.member_type(&zealots[3])), (Some(h(LESSER_PRIEST_ZEALOT_KEY)), Some(h(SEER_SLAVE_ZEALOT_KEY))));
         for (key, label, (hp, data_hp), face, base_key, slot) in [
             (LESSER_PRIEST_ZEALOT_KEY, "Lesser Priest", (70.0, 47.0), LESSER_PRIEST_FACE, 0xE95D_12FF, 2),
-            (SEER_SLAVE_ZEALOT_KEY, "Seer Slave", (50.0, 23.0), SEER_SLAVE_FACE, 0xEC92_9D4C, 4),
+            (SEER_SLAVE_ZEALOT_KEY, "Seer Slave", (65.0, 23.0), SEER_SLAVE_FACE, 0xEC92_9D4C, 4),
         ] {
             let t = game.character_type(h(key)).unwrap_or_else(|| panic!("{key}"));
             assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h(key), "reloaded", "seer_zealots", "reloaded/seer_zealots"), "{key}");

@@ -304,6 +304,15 @@ set 10, the Feral Shaman's set 7 and the Shrikes'/hounds'/Hunter Lord's set 0 ha
 yet. Every class's skill block is one `own_type_skill` builds (Berserker, the Orbital Beam, the
 Cloak, Ground Pound, the Molotov Mutant's Self-Destruct, Corpse Eater).
 
+## Hit points for the four rebalanced characters (#862)
+
+The product owner's choice of 2026-12-20 gives the Red Hand 75 hp, Brutus's tier, for the Terrorist
+Cell's heavy fighter. The Molotov Mutant has 65 hp, between Flint's 55 and Tex's 70. The Terrorist
+and Seer Slave have 65 hp, between Hawk's 50 and Tex's 70. 65 is not a game tier. These are
+Reloaded's own values. Select Character, deathmatch bots and squad deathmatch members use the same
+tuning. The unit tests check the constructed deathmatch and squad types and leave the campaign
+types intact.
+
 ## Deathmatch classes (#394)
 
 The shipped game's 20 deathmatch characters each have a multiplayer type of their own (mp_common's
@@ -570,18 +579,17 @@ data's m02_a types have no skill and no portrait (`skill-set 0`, `portrait none,
   1.07, max-stamina 100, the stamina update on, no sounds; `PHASE_SEER`, objecttypes-dm.xml line
   839) and Reloaded's own portrait `demo_face_lesser_priest.tga` (`LESSER_PRIEST_FACE`), cut from the
   cut select picture `lesserpriest.tga` (h_e1555c19, splash_screen's);
-- `seer slave@seer_zealots` (from `seer slave@m02_a`, h_ec929d4c, 23 hp there): **50 hp** and the
+- `seer slave@seer_zealots` (from `seer slave@m02_a`, h_ec929d4c, 23 hp there): **65 hp** and the
   same Phase block
   (`PHASE_SEER`; Reloaded's own choice for it too, though its body ms_follower is the Seer
   Follower's, whose block is cost 12, recovery 0.8) and Reloaded's own portrait
   `demo_face_seer_slave.tga` (`SEER_SLAVE_FACE`), cut from `slave.tga` (h_e848500e, splash_screen's).
 
-The **70 and 50 hit points** are Reloaded's own, the product owner's choice of 2026-12-19 in place
+The **70 and 65 hit points** are Reloaded's own, the product owner's choices of 2026-12-19 and 2026-12-20 in place
 of the campaign types' 47 and 23: set against sdm_seers' own (mp_common/objecttypes-sdm_seers.xml:
 the Shadoon 95, the Seer Priest 85, the Seer Follower 75, the Fire Hound 45) and inside the deathmatch
 band (`HITPOINT_BAND`, 45 - 95): the Lesser Priest at the bottom of the standard tier (Tex's 70),
-under the Follower; the Seer Slave in the light tier (Hawk's and the Shrike Soldier's 50), the
-weakest of the humans, above the hounds' 45. The rest of the base types is kept (model, motion set
+under the Follower; the Seer Slave between Hawk's 50 and Tex's 70. 65 is not a game tier. The rest of the base types is kept (model, motion set
 `ms_priest` / `ms_follower`, speeds, the Psionic Blast and its ammo, the vulnerabilities), in the
 archive `reloaded` and the squad's library (`reloaded/seer_zealots`, the squad's right and left
 seats, slots 2 and 4; not classes; the NPC menu lists them under their squad since #832). Their
@@ -861,7 +869,7 @@ Terrorists, one Subversive of the McTavish Clan, a Feral Outcast, two of the Hun
 Shrike Assault Team's leading Heavy and second Soldier), the tuned members have their seat's skull,
 Select Character has the three tuned characters, and every deathmatch character, the game's twenty and
 Reloaded's fifteen (fourteen since #843), starts with one Medkit (The Medkit, above). The squad deathmatch captures of all thirteen squads
-are frame for frame main's but for the Seer Zealots' health bar (the Seer Slave's 50 hp, the product
+at #832 were frame for frame main's but for the Seer Zealots' health bar (the Seer Slave's 50 hp, the product
 owner's, where main had 23).
 
 **Declaring one.** A new preset is an `OwnSquad` in `OWN_SQUADS` and its `ReloadedSquad::Preset` in
