@@ -59,7 +59,8 @@ desktop shortcut" (#849) makes Play write the game's icon picture from your own 
 takes that picture as its icon once the files are in, whether this box is ticked or not.
 
 Found a bug? Open an [issue](https://github.com/kduong-dev/brute-force-2003-reloaded/issues), say what
-you did and what happened, and attach `logs\latest.log` from Reloaded's folder.
+you did and what happened, and attach the `logs\latest*.log` or `logs\previous.log` whose first
+line gives the process ID and start time of the run.
 
 ## Getting started
 
@@ -170,7 +171,8 @@ movies and launcher in `game\converted\` beside the exe instead, which the impor
   a C runtime DLL a fresh Windows lacks. Never a file of the game's: the release exe doesn't even
   carry the icon a debug build takes from the game's picture.
 * The release exe has **no console window**: what it would print goes to `logs\latest.log` beside
-  the exe (the run before's kept as `previous.log`), and its window is titled "Brute Force
+  the exe (an inactive log can move to `previous.log`, concurrent copies use `latest-<number>.log`),
+  and its window is titled "Brute Force
   Reloaded", with the version ("v0.1.0 (alpha)") in the title screen's corner. A debug build
   (`cargo run`) keeps its console.
 * **CI and releases** (`.github/workflows/ci.yml` and `release.yml`, #766;

@@ -41,7 +41,8 @@ BruteForceReloaded\
   the game ([setup.md](setup.md); import.md). Their bottom-right corner says the version, **v0.1.0
   (alpha)**; so does the title screen's, under the copyright line.
 * The log, for bug reports: `logs\latest.log` beside the exe, and the run before's in
-  `logs\previous.log` ("The log" below). Concurrent copies use `logs\latest-<pid>.log`,
+  `logs\previous.log` ("The log" below) when the last log could be moved. Concurrent copies
+  and copies whose last log is held by another program use `logs\latest-<pid>.log`,
   with a number added if that name already exists.
 
 The exe keeps the name `bf_play` in the source and in every build (the docs, the scripts and the agents'
@@ -245,15 +246,19 @@ To try the workflow without publishing, run **Release** from the Actions tab (**
   **`logs\latest.log` beside the exe**: Reloaded's own lines (`println!`, `eprintln!`), Bevy's log (its
   `LogPlugin` writes to stderr: the GPU, the window, warnings) and a panic's message. std looks the handle
   up at every write, so everything after the call lands there;
-* the file starts with one line, `Brute Force Reloaded v0.1.0 (alpha): the log of a run started
-  2026-12-18 21:30:05 UTC`;
+* the file starts with the version, UTC start time and process ID, for example
+  `Brute Force Reloaded v0.1.0 (alpha): the log of a run started 2026-12-18 21:30:05 UTC (PID 1234)`;
+  these identify the run for a bug report even when copies start in the same second;
 * an inactive `latest.log` is renamed `logs\previous.log` (over the one before), so a crash's
   log survives one start after it. On Windows the open log omits `FILE_SHARE_DELETE`, so a
   concurrent copy cannot rename it. That copy writes `logs\latest-<pid>.log` beside it
   (`own_log`, the process's id). If the name exists from an earlier run with the same id, a
   numbered suffix is added. No log is opened over another (`create_new`). Per-copy logs remain
   until the player removes them. The same fallback applies when another program prevents the
-  rename. #827 checked three open logs in a Windows unit test and simultaneous scratch runs;
+  rename. On a quick restart the old process may still hold its log open, so `previous.log` can
+  be older than the immediately preceding run. The first line identifies each file's run.
+  #827 checked two and three simultaneous scratch runs, a held log, a crash and a reused ID.
+  The copies kept their own logs, and the held log stayed in place;
 * `NO_COLOR=1` is set first, so Bevy's log writes no ANSI colour codes into the file (bevy_log 0.16 reads
   it as its plugin is built);
 * once the file is open, whatever handles the parent passed are replaced, a pipe or a file included: a
