@@ -655,8 +655,8 @@ player's), bounded by `BF_MENU_FRAMES` or `BF_CAPTURE_FRAMES`, each run on the f
   `BF_MENU_PRESS="a@0.5;a@2.0;down@3.0;a@3.5" BF_MOVIES_SKIP=1,2,3,4,5,6 BF_SCRIPT=off
   BF_TEST_PAUSE="esc@4;row:quit@4.5;a@5;a@5.5" BF_MENU_FRAMES=175`): the tutorial's quit adds its 4.07 s to
   PLAYER001's campaign stats, and the main menu comes back with "Saving..." on the status line for 16 frames
-  (menu frames 121 to 136, the first 16 of the return), where take10's quit on DEFAULT shows none. A
-  `BF_MAP` run doesn't show it: the status line goes with its first map (the note below).
+  (menu frames 121 to 136, the first 16 of the return), where take10's quit on DEFAULT shows none.
+  A direct start also shows it after #859 (the note below).
 * **A match's end** (`BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`, the quit at 9.5 s): 17 shots
   and 8.07 s into `[dm-playerstats]`, with Tex's lines; `[coop-playerstats]` as it was.
 * **DEFAULT and INVERTED** (two copies of that folder, `last_profile` each; e34 and sdm_e34 with fire and the
@@ -687,11 +687,10 @@ while it is enabled), not from a take that sits on another screen for longer; th
 panel's own random number's, which matches both takes but not a console that has drawn other random
 numbers first. A test session saving nothing is Reloaded's own rule.
 
-**Found, not in scope**: a `BF_MAP` run takes its map's snapshot (play.rs `Before`, at `OnEnter(Playing)`)
-before `Startup`'s entities exist (10 entities against a front-end run's 20), so `end_play` despawns the
-status line (play_mission.rs `spawn_console`, a `Startup` entity) with the first map: after it nothing on
-the status line shows in that run (a quit's "Saving...", a zone's "Saving Campaign..."). A run that comes in
-from the front end keeps it.
+**Direct starts** (#859): for `BF_MAP` and `--test`, the first map snapshot predates `Startup`.
+The startup schedules' new entities join that snapshot, so the status line and other startup
+entities survive each map exit. See [mission.md](mission.md) "The status line" for the screen
+check.
 
 ## Test hooks
 

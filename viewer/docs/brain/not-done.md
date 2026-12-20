@@ -6,6 +6,12 @@
   [alert.md](alert.md) ("Not done, or a guess"): the stand-up from a crouch's timing, the first steps a frame late at
   15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
 
+* A deathmatch bot's brain (#854): what isn't, or was found on the way, is listed on [bots.md](bots.md) ("Not done, or
+  found on the way"): the corner width of #850's patch, mp2's ramp-foot crack and mp1's walkway skip (not met), a target
+  swapped every frame where a muzzle corridor flickers (the pair table's schedule, below), mp6's Shadoon held at a
+  bridge's edge after a dodge, one ledge grace width for every type (the game's is 0.8 x the type's radius), and
+  difficulty, roaming, healing and pickups (#809, #810).
+
 * The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)
   ("Not done"): the view's turn toward GOAL_ATTACK's look, IDLE's turn to open space, an IDLE with no point and an ATTACK
   with a record object (#235), the dormancy (#660), the run up m01_a's ramps 15% fast.

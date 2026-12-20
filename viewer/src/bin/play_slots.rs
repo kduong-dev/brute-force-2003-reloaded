@@ -28,9 +28,10 @@
 //!    so `inventory::stock` gives its type's Medkit again and `ammo::Reserve::restock` the start's
 //!    reserve as the body is made (D2a: the Minigun's clip 80, the reserve 160, Medkit x1, the gun
 //!    it held not carried over), full health, and a new follow camera (`camera::Rig::default`: the
-//!    view cuts behind it, D2a). A bot's: `play_bots::slot_bot`, as the match made it (#854's brain
-//!    attaches to what that makes). The respawn is at the frame's start (`SlotsRespawn`), so that
-//!    frame's `spawn_player` gives either its body and the frame shows it.
+//!    view cuts behind it, D2a). A bot's: `play_bots::slot_bot`, as the match made it, and once it
+//!    stands on its point a new brain (`play_bots::give_brain`, #854: brain/bots.md). The respawn
+//!    is at the frame's start (`SlotsRespawn`), so that frame's `spawn_player` gives either its
+//!    body and the frame shows it.
 //!  - **The old body** stays where it fell for `BODY_STAYS` after the respawn, then goes; its slide
 //!    dust goes at once. Its ragdoll and pose stand as the death left them (the ragdoll is the
 //!    character's, which is made anew).
@@ -446,13 +447,14 @@ fn update(mut slots: ResMut<Slots>, (rules, map, mode, state): (Option<Res<match
 
 /// A deathmatch of slots at the frame's start (see the module notes): the match's clock for the
 /// log, the old bodies' time, and each slot whose character has lain dead over `RESPAWN_WAIT` made
-/// again on its point, in slot order. Nothing on any other map (`Slots::list` empty).
+/// again on its point, in slot order, a bot given a new brain there from its type (`data`, the
+/// game's data). Nothing on any other map (`Slots::list` empty).
 fn respawn(time: Res<Time>, mut slots: ResMut<Slots>, player: Option<ResMut<Player>>, squad: Option<ResMut<Squad>>, mut commands: Commands,
-           (mut reserve, mut nav, mut hits): (ResMut<ammo::Reserve>, ResMut<nav::Nav>, ResMut<AiHits>)) {
+           (mut reserve, mut nav, mut hits, data): (ResMut<ammo::Reserve>, ResMut<nav::Nav>, ResMut<AiHits>, Option<Res<GameData>>)) {
     if slots.list.is_empty() {
         return;
     }
-    let (Some(mut player), Some(mut squad)) = (player, squad) else { return };
+    let (Some(mut player), Some(mut squad), Some(data)) = (player, squad, data) else { return };
     let slots = &mut *slots;
     let dt = frame_dt(&time);
     slots.clock += dt;
@@ -501,7 +503,11 @@ fn respawn(time: Res<Time>, mut slots: ResMut<Slots>, player: Option<ResMut<Play
         let (body, point, member) = match (&slots.list[k].bot, at) {
             (Some(b), Some(i)) => {
                 let body = remake_bot(&mut squad.0[i], b, latest, nav.graph.as_mut(), &mut commands);
-                (body, play_bots::respawn_on(&mut squad.0[i], &places, world::Body::Character), i + 1)
+                let point = play_bots::respawn_on(&mut squad.0[i], &places, world::Body::Character);
+                // (FUN_0008ada0: its brain new, FUN_00017b60, given once it stands on its new point,
+                // #854)
+                play_bots::give_brain(&data.0, &mut squad.0[i], b);
+                (body, point, i + 1)
             }
             _ => {
                 let body = remake_player(&mut player, latest, nav.graph.as_mut(), &mut commands);

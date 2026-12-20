@@ -55,6 +55,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::{
+    app::{MainScheduleOrder, PostStartup, PreStartup},
+    ecs::schedule::ScheduleLabel,
     audio::{AudioPlayer, AudioSource, PlaybackSettings},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     math::Affine2,
@@ -1192,6 +1194,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         let made = play_bots::spawn_slots(&game, &mut squad, &bots);
         let hooked = std::env::var("BF_START").is_ok() || test_goto().is_some();
         play_bots::start_slots(&mut player, &mut squad, &made, !hooked);
+        // (each one's brain once it stands there, #854)
+        play_bots::give_brains(&game, &mut squad, &made);
         made
     } else {
         vec![]
@@ -1437,15 +1441,42 @@ fn test_target(m: &mut Player) {
 #[derive(Resource, Default)]
 struct Before(std::collections::HashSet<Entity>);
 
+/// The map's initial snapshot precedes Startup on a direct start (#859).
 fn snapshot_entities(mut commands: Commands, all: Query<Entity>) {
     commands.insert_resource(Before(all.iter().collect()));
+}
+
+/// The schedule just before PreStartup, after the initial state transition (#859).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct StartupBegins;
+
+/// The schedule just after PostStartup, once startup's entities exist (#859).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct StartupEnds;
+
+/// Entities present before Startup, so the first map is excluded from its additions (#859).
+#[derive(Resource)]
+struct BeforeStartup(std::collections::HashSet<Entity>);
+
+/// Record the first map and other existing entities before the startup schedules (#859).
+fn startup_begins(mut commands: Commands, all: Query<Entity>) {
+    commands.insert_resource(BeforeStartup(all.iter().collect()));
+}
+
+/// Keep startup's new entities across map exits without keeping the first map (#859).
+fn startup_ends(mut commands: Commands, from: Res<BeforeStartup>, before: Option<ResMut<Before>>, all: Query<Entity>) {
+    if let Some(mut before) = before {
+        before.0.extend(all.iter().filter(|e| !from.0.contains(e)));
+    }
+    commands.remove_resource::<BeforeStartup>();
 }
 
 /// Leaving a map: remove everything it spawned (its roots; children go with them), and its
 /// collision. A screenshot on its way (BF_CAPTURE) is left to finish, with its observer (the
 /// save to disk): the renderer marks it done a frame later, and panicked when it was gone, and
 /// without the observer the last frame before the test tools' level switch wasn't saved (#116).
-/// The screenshot and its observer go by themselves once it's saved.
+/// The screenshot and its observer go by themselves once it's saved. Startup's entities join
+/// the first map's snapshot before play continues, so they survive its exit too (#859).
 #[allow(clippy::type_complexity)]
 fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
@@ -1681,6 +1712,12 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(AmbientLight { brightness: 220.0, ..default() })
         .init_state::<AppState>();
+    // Direct starts enter Playing before Startup. Bracket the startup schedules so only their
+    // additions join the map's snapshot (#859), leaving the first map itself removable.
+    let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+    order.insert_startup_before(PreStartup, StartupBegins);
+    order.insert_startup_after(PostStartup, StartupEnds);
+    app.add_systems(StartupBegins, startup_begins).add_systems(StartupEnds, startup_ends);
     // (the settings as the file, the environment and the defaults made them; the saving system when
     // there is a file to write)
     settings::install(&mut app, config);
@@ -7342,8 +7379,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let fights = m.npc.is_some_and(|n| n.fight);
             orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, nav.graph.as_mut());
         } else if m.npc.is_some() {
-            // (an NPC that followed and doesn't now stands where it is: `follow::let_go`)
-            follow::let_go(m, nav.graph.as_mut());
+            // (an NPC that followed and doesn't now stands where it is: `follow::let_go`; one of a type of its own
+            // that never followed keeps the routes its fight plans from frame to frame, a squad type's are
+            // let go every frame as before, #854)
+            follow::let_go_followed(m, nav.graph.as_mut());
             // (#336) one set to fight closes in on its enemy as the attack goals' approach does
             // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires; a hostile
             // turret's EVT_TURRET goal runs for it as for a brain (#619)
@@ -7701,8 +7740,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let feet = u.position.y + GROUND + u.height.max(0.0);
             u.sliding -= dt;
             // a character the AI steers (a follower, an enemy, a cutscene's walk; not one a fall or a
-            // slide is carrying) keeps to ground with a floor under its middle, as before
-            // #264 (a steep face is as the edge of the map), and stops at a drop ahead
+            // slide is carrying) keeps to ground with a floor under its middle or within its ledge
+            // grace (since #854), as before #264 (a steep face is as the edge of the map), and stops at a drop ahead
             // (`ledge_ahead`), where the game's routes keep its AI off a drop (#264: m09_a's
             // followers walked off the start's platform down a 72-degree face, ~30 m into the
             // liquid). The demo's stand-in for the routes; the game's AI has no refusal of its own.
@@ -7716,8 +7755,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // The probe leaves alone one on a slide-flagged floor or building up a slide there,
             // which the game's slide should take down it (e40's Shrikes at (-12.9, 56.7))
             let who = world::Mover::of(u.controlled);
-            let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who);
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
+            // (with the ledge grace, as the floor below gives it to everyone: FUN_0012b950 probes its capsule for every
+            // character, so one the AI steers over a seam of the collision stands on the floor round its middle instead
+            // of being held with "no floor under it", #854: a bot on a link the route test passed, which walks with the
+            // grace, play_nav.rs `grace`. A crack isn't such a place: `floor_at` finds its bottom)
+            let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who)
+                .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who)).flatten());
             let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
             // (#692) one standing where a hole was cut in the map editor's ground, with no floor where it stood, falls through
@@ -7768,10 +7812,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // hole in the level's collision, which the game would let them fall through: #292,
             // maps/holes.md "Holes", not applied pending #296). A rock's steep flank under the
             // body's middle more than a step over that floor is ground too steep to stand on as
-            // well (#285, `Arena::flank_below`; not for one the AI steers, which keeps to floors)
+            // well (#285, `Arena::flank_below`; not for one the AI steers, which keeps to floors).
+            // The grace holds one the AI steers too since #854 (`here` above)
             let top = feet + STEP_UP;
             let floor = a.floor_at(u.position.x, u.position.z, top, who)
-                .or_else(|| (!steered).then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who)).flatten());
+                .or_else(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who));
             let flank = if steered { None } else {
                 a.flank_below(u.position.x, u.position.z, top, who).filter(|f| floor.is_none_or(|g| f.0 > g.0 + STEP_UP))
             };
@@ -11581,6 +11626,33 @@ fn dump_weapons(game: &Game) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A direct start keeps startup's entities after the first map, while the map itself stays
+    /// outside the snapshot. A front-end start has no map snapshot during Startup (#859).
+    #[test]
+    fn startup_entities_join_only_an_existing_map_snapshot() {
+        for direct in [true, false] {
+            let mut app = App::new();
+            let map = app.world_mut().spawn_empty().id();
+            if direct {
+                app.insert_resource(Before::default());
+            }
+            app.add_systems(Startup, |mut commands: Commands| { commands.spawn_empty(); });
+            let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+            order.insert_startup_before(PreStartup, StartupBegins);
+            order.insert_startup_after(PostStartup, StartupEnds);
+            app.add_systems(StartupBegins, startup_begins).add_systems(StartupEnds, startup_ends);
+            app.update();
+            assert!(!app.world().contains_resource::<BeforeStartup>());
+            if direct {
+                let before = app.world().resource::<Before>();
+                assert!(!before.0.contains(&map), "the first map remains removable");
+                assert_eq!(before.0.len(), 1, "the startup entity is kept");
+            } else {
+                assert!(!app.world().contains_resource::<Before>());
+            }
+        }
+    }
 
     /// #270 (FUN_0012cd10, FUN_0012b630): the jump the demo flies (JUMP_TAKE_OFF's parabola)
     /// passes through the heights the game's own steps give, 18 dt^2 (2 cm) over them: each step
