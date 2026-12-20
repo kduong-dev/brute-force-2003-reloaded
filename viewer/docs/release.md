@@ -41,8 +41,8 @@ BruteForceReloaded\
   the game ([setup.md](setup.md); import.md). Their bottom-right corner says the version, **v0.1.0
   (alpha)**; so does the title screen's, under the copyright line.
 * The log, for bug reports: `logs\latest.log` beside the exe, and the run before's in
-  `logs\previous.log` ("The log" below; `logs\latest-<pid>.log` when the last one couldn't be moved
-  aside).
+  `logs\previous.log` ("The log" below). Concurrent copies use `logs\latest-<pid>.log`,
+  with a number added if that name already exists.
 
 The exe keeps the name `bf_play` in the source and in every build (the docs, the scripts and the agents'
 runs name it), and `tools/package.ps1` renames it in the zip. Nothing at run time depends on the exe's
@@ -247,15 +247,13 @@ To try the workflow without publishing, run **Release** from the Actions tab (**
   up at every write, so everything after the call lands there;
 * the file starts with one line, `Brute Force Reloaded v0.1.0 (alpha): the log of a run started
   2026-12-18 21:30:05 UTC`;
-* the run before's log is renamed `logs\previous.log` (over the one before it), so a crash's log
-  survives one start after it. No log is ever opened over another (`create_new`): when `latest.log` is
-  still there after the rename (refused: a program holds `previous.log` open, say), the run writes
-  `logs\latest-<pid>.log` beside it (`own_log`, the process's id), the last run's log left whole. A
-  second Reloaded started while one runs doesn't make one: std opens the log with `FILE_SHARE_DELETE`
-  and its rename replaces a file that is open, so the second run renames the first's `latest.log` to
-  `previous.log` while the first still writes it, and writes its own `latest.log` (a third at once
-  would replace that `previous.log`: #825 checked `open`'s steps in a scratch program, three logs held
-  open);
+* an inactive `latest.log` is renamed `logs\previous.log` (over the one before), so a crash's
+  log survives one start after it. On Windows the open log omits `FILE_SHARE_DELETE`, so a
+  concurrent copy cannot rename it. That copy writes `logs\latest-<pid>.log` beside it
+  (`own_log`, the process's id). If the name exists from an earlier run with the same id, a
+  numbered suffix is added. No log is opened over another (`create_new`). Per-copy logs remain
+  until the player removes them. The same fallback applies when another program prevents the
+  rename. #827 checked three open logs in a Windows unit test and simultaneous scratch runs;
 * `NO_COLOR=1` is set first, so Bevy's log writes no ANSI colour codes into the file (bevy_log 0.16 reads
   it as its plugin is built);
 * once the file is open, whatever handles the parent passed are replaced, a pipe or a file included: a

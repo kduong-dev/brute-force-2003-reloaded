@@ -17,7 +17,8 @@
 //!  * `logs\latest.log` beside the exe (`LOGS`, `LATEST`), the run before's kept as
 //!    `logs\previous.log` (`PREVIOUS`): a crash's log survives one start after it. A log is never
 //!    written over: when the last one can't be moved aside, this run's is `logs\latest-<pid>.log`
-//!    (`own_log`). Beside the exe because the player's copy of the game is there too (`game\`,
+//!    (`own_log`, with a suffix for a reused id). Open logs deny delete sharing on Windows.
+//!    Beside the exe because the player's copy of the game is there too (`game\`,
 //!    game_dir.rs), the folder Reloaded writes to by design (the import refuses one it can't write),
 //!    and a bug report names one folder;
 //!  * if that folder can't be written (an exe left under Program Files), in
@@ -110,19 +111,45 @@ pub fn own_log(pid: u32) -> String {
     format!("latest-{pid}.log")
 }
 
-/// Opens this run's log in `dir` (made if it isn't there): the last run's `LATEST` renamed
-/// `PREVIOUS` first (over the one before), then a new `LATEST`. A log is never opened over another
-/// (`create_new`): when `LATEST` is still there (the rename refused, say a program holds `PREVIOUS`
-/// open, or another Reloaded made it in between) the run writes `own_log` beside it instead. With the
-/// file's path (`said_where` names it); None if the folder can't be written.
+/// Creates a new log without allowing its name to be moved or deleted while it is open.
+/// Windows' default file sharing permits deletion, including renaming, of an open file.
+fn new_log(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE.
+        options.share_mode(1 | 2);
+    }
+    options.open(path)
+}
+
+/// Opens this run's log in `dir` (made if it isn't there). An inactive `LATEST` is renamed
+/// `PREVIOUS` first. An open log cannot be renamed on Windows, so another run gets `own_log`
+/// beside it. A reused process ID gets a numbered suffix if that name is already there.
+/// With the file's path (`said_where` names it); None if the folder can't be written.
 pub fn open(dir: &Path) -> Option<(std::fs::File, PathBuf)> {
     std::fs::create_dir_all(dir).ok()?;
     let latest = dir.join(LATEST);
     if latest.exists() {
         let _ = std::fs::rename(&latest, dir.join(PREVIOUS));
     }
-    let new = |path: PathBuf| std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok().map(|f| (f, path));
-    new(latest).or_else(|| new(dir.join(own_log(std::process::id()))))
+    if let Ok(file) = new_log(&latest) {
+        return Some((file, latest));
+    }
+    let pid = std::process::id();
+    let mut path = dir.join(own_log(pid));
+    for suffix in 0..=u32::MAX {
+        match new_log(&path) {
+            Ok(file) => return Some((file, path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                path = dir.join(format!("latest-{pid}-{suffix}.log"));
+            }
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// The log file `start_log` opened (`open`'s path), in a release build on Windows: set once, first thing in
@@ -329,6 +356,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join(own_log(std::process::id()))).unwrap().trim(), "third");
         assert_eq!(own_log(1234), "latest-1234.log");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// Three open logs keep their names and contents until their writers close them (Windows).
+    #[cfg(windows)]
+    #[test]
+    fn concurrent_logs_keep_their_names() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("bf_release_concurrent_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut first, first_path) = open(&dir).unwrap();
+        let (mut second, second_path) = open(&dir).unwrap();
+        let (mut third, third_path) = open(&dir).unwrap();
+        assert_eq!(first_path, dir.join(LATEST));
+        assert_ne!(first_path, second_path);
+        assert_ne!(first_path, third_path);
+        assert_ne!(second_path, third_path);
+        writeln!(first, "first").unwrap();
+        writeln!(second, "second").unwrap();
+        writeln!(third, "third").unwrap();
+        drop((first, second, third));
+        for (path, text) in [(first_path, "first"), (second_path, "second"), (third_path, "third")] {
+            assert_eq!(std::fs::read_to_string(path).unwrap().trim(), text);
+        }
+        assert!(!dir.join(PREVIOUS).exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Where a page says Reloaded's lines are (#833): a release build's log named from the exe's folder
