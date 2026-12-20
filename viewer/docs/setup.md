@@ -68,8 +68,10 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      again." or "The folder is there, but the game's files aren't in it now. If you put them back, press
      Look again."; then Next to set them up again. Quit, **Look again** (in focus: the boot reads again,
      and this page comes back if they still aren't there) and Next. Not with `BF_GAME_DIR` set (its own
-     folder is the lookup's then). The page looks at the folder each frame it is up (`gone`), so files
-     put back while it is up are seen at once: "The game's files look to be back", "Reloaded reads them
+     folder is the lookup's then). The page looks at the folder on a worker
+     (`GoneCheck`), at most once a second and with only one look under way. It keeps the last answer
+     while the disk is slow, and says "Checking the folder..." until the first answer. Files
+     put back while it is up are seen on a later look: "The game's files look to be back", "Reloaded reads them
      from this folder:", the folder, and "The game's files look to be in it again: press Look again." in
      green (#825: before, it went on saying the folder was there without them). "Look to be" (#825's
      review): the page sees only their key file, `data\common.tgz`, which may not read; Look again's boot
@@ -869,3 +871,21 @@ Windows Terminal, so even a console made on a hidden desktop could open on the s
 started; a fresh Windows account (`%APPDATA%` without `BruteForceReloaded`); a copy to
 another physical drive (the picked folders were on C:, the room check's drive is the folder's own); a
 mouse by hand (the hook sets the `Interaction` the cursor sets).
+
+### #830 (the missing folder)
+
+The Look again page now draws from the last answer of a background look. It starts at most one
+look per second, even if a share never answers. Each start prints "setup: checking the missing game
+folder". The boot behind Look again still reads the files. `a_slow_missing_folder_does_not_block_the_page`
+holds a worker open while drawing the page a thousand times, then releases it and checks the new
+answer. `the_folder_gone` checks the messages for missing and restored folders.
+
+In a private run with a scratch install file, `BF_TEST_SETUP=shot:missing@60;shot:back@900;quit@1100`
+showed the missing folder, then the green message after a scratch `data/common.tgz` was created.
+The log showed six checks over the run. A second bounded run with the install file naming
+`\\192.0.2.1\missing\game` reached the page and quit at frame 600. The address is reserved for
+documentation. The slow-worker test covers a check that does not answer during drawing.
+The setup navigation `click:next@welcome;click:browse-folder@disc;shot:refused@refused;quit` with
+`BF_TEST_SETUP_FAIL=check:1` and a scratch `BF_TEST_PICK` reached the refusal. These runs used
+scratch saves, APPDATA and LOCALAPPDATA with BF_MUTE and BF_BACKGROUND set to 1 and BF_SETTINGS
+set to none.
