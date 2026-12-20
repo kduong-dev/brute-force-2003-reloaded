@@ -28,7 +28,7 @@ menu text comes out garbled, and it was never played to a map), and no US disc h
 also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the converted movies.
 It also needs a graphics card with DirectX 12 or Vulkan and **2 GB of video memory recommended**:
 the largest levels measured use about 950 MB at their peak, so a 1 GB card has almost no headroom
-(not every map was measured; 1 GB is an estimate as the minimum, and a memory figure is in
+(not every map was measured; 1 GB is an estimate as the minimum, and the measured figures are in
 [viewer/docs/gpu-failure.md](viewer/docs/gpu-failure.md)).
 
 1. Download `BruteForceReloaded-v0.1.0-windows-x64.zip` and unzip it somewhere you can write to, such

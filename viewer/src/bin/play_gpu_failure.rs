@@ -2,7 +2,7 @@
 //!
 //! On an adapter with too little video memory (Windows Sandbox with its vGPU off: "Microsoft Basic
 //! Render Driver", 511 MB, where every level died within about 5.6 s, #845) wgpu reports the failure
-//! as an uncaptured device error; on Vulkan a buffer that won't fit arrives as `Error::Validation`
+//! as an uncaptured device error; a buffer that won't fit arrives as `Error::Validation`
 //! with "Not enough memory left." in its source chain, and wgpu 24's default handler for one panics
 //! in the render thread ("wgpu error: ... Not enough memory left."), Bevy sees the render thread gone
 //! and asks for an error exit, and `main` ignores the exit: the window closed with code 0 and nothing
@@ -16,7 +16,9 @@
 //! panics, with wgpu's own words. The words and the exit code are Reloaded's own (#845).
 //!
 //! Test hook: `BF_TEST_GPU_OOM=1` allocates one 512 GiB buffer after `Startup`, which Vulkan refuses
-//! at once, so the failure can be checked on a PC that has enough memory (#845's review).
+//! at once, so the failure can be checked on a PC that has enough memory (#845's review). Vulkan
+//! only: DX12 caps a buffer at 2 GiB, so there the request panics in wgpu's validation with exit
+//! code 101 before the handler sees an out-of-memory error.
 
 use bevy::prelude::*;
 use bevy::render::renderer::RenderDevice;
@@ -28,6 +30,7 @@ pub const EXIT_CODE: i32 = 1;
 /// Test hook: `BF_TEST_GPU_OOM` allocates one 512 GiB buffer after `Startup`, which the driver refuses
 /// at once on Vulkan, to trigger the out-of-memory failure on a PC that has enough memory (#845's
 /// review). A `BF_TEST_*` hook, so the run is a private run: no box, just the log line and exit code 1.
+/// Vulkan only: on DX12 (a 2 GiB buffer cap) the request panics with exit code 101 instead.
 pub const OOM_HOOK: &str = "BF_TEST_GPU_OOM";
 
 /// Adds the system that installs the device's handlers: at the first `Startup`, once

@@ -37,13 +37,13 @@ the wgpu device (through `RenderDevice::wgpu_device`):
   the bare arm, and also walks the source chain for the words "Not enough memory left."
   (`is_out_of_memory`). For a validation error the log line starts from its source, not wgpu's
   whole "Validation Error" text (`describe`). Any other uncaptured error still panics with
-  wgpu's own words ("wgpu error: {err}
-", wgpu 24's `default_error_handler`): a validation or
+  wgpu's own words ("wgpu error: {err}\n", wgpu 24's `default_error_handler`): a validation or
   internal error is a bug to see, not this ticket's case;
 * **`Device::set_device_lost_callback`**: a lost device calls `fail(Failure::Lost, &message)`,
   except `DeviceLostReason::Destroyed`. wgpu 24 reports `Destroyed` only after an explicit
   `Device::destroy()`, which Bevy 0.16 never calls: dropping the device calls no callback, so a
   normal quit is not a failure.
+
 `fail` is what the player meets:
 
 * **the log** names the failure: `graphics: out of memory: <detail>` or
@@ -70,7 +70,7 @@ of showing a second box.
 
 The handlers are always installed. `BF_TEST_GPU_OOM=1` is the one test hook: after `Startup`,
 `install` allocates one 512 GiB buffer, which the driver refuses at once on Vulkan, so the failure
-can be checked on a PC that has enough memory. On other platforms than Windows the log line and
+can be checked on a PC that has enough memory. (Vulkan only: DX12 caps a buffer at 2 GiB, so there the request itself panics in wgpu's validation with exit code 101 before the handler sees an out-of-memory error). On other platforms than Windows the log line and
 the exit code are the same; the message box is Windows' alone (as the game is, for now).
 
 ## What is not covered
@@ -87,9 +87,11 @@ not every map was measured:
 
 | Map | Peak |
 |---|---|
+| m05_c | 616 MB |
 | sdm_e34 | 620 MB |
 | e01 | 623 MB |
 | tutorial | 646 MB |
+| m02_c | 664 MB |
 | e05 | 670 MB |
 | e40 | 686 MB |
 | m09_a | 824 MB |
