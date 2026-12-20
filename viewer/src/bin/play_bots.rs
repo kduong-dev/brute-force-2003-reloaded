@@ -21,11 +21,14 @@
 //!    game's twenty, one of Reloaded's own fourteen (own_types.rs `DEATHMATCH`, its type in
 //!    "reloaded/dm" with its own guns: the product owner's decision of 2026-12-19). It fights with
 //!    a level character's brain (#854, `give_brain`, below), on `start_point<k>`
-//!    (`start_slots`: its feet on the floor under the point), on the side of its team
-//!    (`Rules::bot_list`). Reloaded's own defaults until the bot page (#809): the map's recommended
-//!    most players less one (`map_bots`, a guess), each No Allegiance, each character drawn at
+//!    (`start_slots`: its feet on the floor under the point), on the side of its team, at its own
+//!    difficulty (below). Each bot is a row of the front end's BOTS page (#809, play_multiplayer_menu.rs
+//!    `BotPage`: its character, RANDOM or one of the 34, its team and its difficulty) or a `BF_BOTS`
+//!    entry (`Rules::bot_list`). Reloaded's own defaults, where the page's rows start: the map's
+//!    recommended most players less one (`map_bots`, a guess), each No Allegiance, each RANDOM: drawn at
 //!    random from all 34 (the product owner's decision of 2026-12-19: `pick_bots`), no character
-//!    twice and none the player plays or a hook names. The draw is seeded (`draw_seed`): a real
+//!    twice and none the player plays or another bot is given. A bot given a character on the page may
+//!    play the player's own (the product owner's decision of 2026-12-20). The draw is seeded (`draw_seed`): a real
 //!    match draws afresh each time; a capture or a run with a test hook always draws with
 //!    `TEST_SEED`, so its bots are the same every run (#240); `BF_BOTS_SEED` pins a seed. No
 //!    padlock (#740) keeps a bot from a character, the game's or Reloaded's: the product owner's
@@ -37,9 +40,20 @@
 //!    alone (`damage::same_squad`): only the shooter's own blast takes the FRIENDLY share; a hit on
 //!    anyone else, a player of its own colour too, takes none.
 //!  - **The START check** refuses a match whose players are all one team (FUN_000f23a0 counting
-//!    each No Allegiance player a team of its own: `refused`), as the join page does; the front
-//!    end's bots are No Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for one, and the map
-//!    then starts with no bots.
+//!    each No Allegiance player a team of its own: `refused`), as the join page does. The join page's
+//!    START counts the BOTS page's bots with the player since #809 (play_multiplayer_menu.rs
+//!    `start_check`), so a match from the front end never gets this far; `BF_BOTS` with `BF_TEAM` can
+//!    still ask for one, and the map then starts with no bots.
+//!  - **Its difficulty** (#809, `match_rules::BotDifficulty`): STANDARD, HARD or BRUTAL, the n of
+//!    game-options' `<difficulty-settings>` (`easy` -4, `normal` 0, `hard` 4; `match_rules::levels`, the
+//!    [-4, 0, 4] fallback without them), which `slot_bot` puts on the bot (`Player::bot_difficulty`) and
+//!    the brain takes for the bot's accuracy in the match's n's place (FUN_00024ae0, play_brain.rs
+//!    `accuracy_at`: the type's `<ai>` accuracy h_12a04758 / 100 plus 0.05 n, halved when positive,
+//!    within half and one and a half of it: 0.30, 0.50 and 0.60 for the game's twenty). That is all
+//!    the game's difficulty changes in its AI. The damage step keeps the match's n
+//!    (`damage::Difficulty`: 0x125600 steps by the victim's team). A bot no level was set for (a
+//!    `BF_MATCH` bot, a `BF_BOTS` entry without a third field) plays at the match's n. `give_brains`
+//!    prints a `bots:` line for each bot: its level, its n, its accuracy and where each came from.
 //!  - **Its brain** (#854, `give_brain`, play_brain.rs `bot`): the game's deathmatch runs no AI
 //!    (todo/dm-bots/leads.md §1.1), so a bot runs the campaign brain a level character runs
 //!    (play_brain.rs `think`: its sight and contacts, its personality's goals, the attack goals'
@@ -136,9 +150,11 @@
 //! #800), to look at where they start without a fight.
 //!
 //! A deathmatch's (#852): with `BF_DEATHMATCH=1` on an arena, `BF_MATCH`'s third value is that many
-//! bots, each the default (`"0.5,-,7"`: seven); `BF_BOTS="<character>:<team>;..."` lists them, a
-//! character and a team each (play_match.rs `parse_bots`: `"tex:blue;flint:blue;-:none"`;
-//! `"edward kingman;mp_lesser_priest;33"` three of Reloaded's own, by name, type key and place);
+//! bots, each the default (`"0.5,-,7"`: seven); `BF_BOTS="<character>:<team>[:<difficulty>];..."` lists
+//! them, a character, a team and (#809) a difficulty each (play_match.rs `parse_bots`:
+//! `"tex:blue;flint:blue;-:none"`; `"edward kingman;mp_lesser_priest;33"` three of Reloaded's own, by
+//! name, type key and place; `"tex:blue:brutal;flint:red:standard"`, the difficulty the menu's word or
+//! a level's n, -4, 0 or 4, the match's where it is left out);
 //! `BF_TEAM=<team>` is the player's (`parse_color`: blue, red, green, yellow, none, or 0 to 4); and
 //! `BF_BOTS_SEED=<n>` seeds the draw of the bots a hook leaves to chance (`SEED_HOOK`: the log's
 //! `bots: the draw's seed ...` line gives a match's, to draw it again), `fresh` for a real match's.
@@ -166,7 +182,8 @@ pub const BOTS_MOST: usize = 7;
 /// is picked, play_menu.rs `missions_input`): the most players its level record recommends
 /// (dm-data h_0398b8bf, `CampaignLevel::players`, "Recommended for %d - %d players.": mp1 4; mp2,
 /// mp6, mp7 and mp8 6; mp3 and mp4 8) less the player's slot, 1 to BOTS_MOST. Reloaded's own
-/// default, a guess (the product owner's call) until the bot page (#809).
+/// default, a guess (the product owner's call); the BOTS page (#809) then shows that many of its
+/// rows, the others kept as they were.
 pub fn map_bots(most: usize) -> usize {
     most.saturating_sub(1).clamp(1, BOTS_MOST)
 }
@@ -194,6 +211,10 @@ pub struct SlotBot {
     pub name: String,
     /// its team, a place in `match_rules::TEAM_COLORS` (its side `damage::deathmatch_side`)
     pub color: usize,
+    /// its own difficulty (#809, its row's `Bot::difficulty`) and that level's n (`match_rules::levels`:
+    /// game-options' `<difficulty-settings>`, or the [-4, 0, 4] fallback), which `slot_bot` puts on the
+    /// bot; None for the match's n
+    pub difficulty: Option<(match_rules::BotDifficulty, i64)>,
 }
 
 impl SlotBot {
@@ -320,13 +341,14 @@ impl Draw {
 /// The bots `rules` asks for in a deathmatch (#852): `Rules::bots` of them (BOTS_MOST at most), bot
 /// k (from 1) by `Rules::bot_list[k - 1]`, each one of the characters a bot may play
 /// (`bot_characters`: the game's twenty, then Reloaded's fourteen), those left to chance drawn with
-/// `seed` (`draw_seed`, `pick_bots`), its team the entry's. The bots' types are loaded with the
-/// map's match (`load_match_squads`) before they are made (`spawn_slots`).
+/// `seed` (`draw_seed`, `pick_bots`), its team and its difficulty the entry's (the difficulty's n
+/// the data's, `match_rules::levels`). The bots' types are loaded with the map's match
+/// (`load_match_squads`) before they are made (`spawn_slots`).
 pub fn slot_bots(game: &Game, rules: &match_rules::Rules, mine: &[u32], seed: u64) -> Vec<SlotBot> {
     if rules.bots > BOTS_MOST {
         println!("bots: {} asked for, {BOTS_MOST} at most (the player manager's eight slots, the player's the first)", rules.bots);
     }
-    pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine, seed)
+    pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine, seed, match_rules::levels(game))
 }
 
 /// `slot_bots`' picks from `list` (`bot_characters`' keys and names), bot k (from 1) by `asked[k -
@@ -334,8 +356,10 @@ pub fn slot_bots(game: &Game, rules: &match_rules::Rules, mine: &[u32], seed: u6
 /// owner's decision of 2026-12-19) with `seed` from the list's characters that no one has yet: not
 /// the player's own (`mine`, its type keys), nor one another bot is given by name or place, nor
 /// one drawn for a bot before it. With none left (a list shorter than the bots), any but the
-/// player's. A bot whose character isn't in the list is left out, with a line.
-fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], seed: u64) -> Vec<SlotBot> {
+/// player's. A bot whose character isn't in the list is left out, with a line. Each keeps its own
+/// entry's team and difficulty, the difficulty's n its level's among `levels` (`[easy, normal,
+/// hard]`), so a bot left out moves no other bot's.
+fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], seed: u64, levels: [i64; 3]) -> Vec<SlotBot> {
     use match_rules::Pick;
     // (each bot's character by place or name first, so the draw leaves them out)
     let given: Vec<Option<usize>> = asked.iter().map(|bot| match bot.pick {
@@ -364,7 +388,8 @@ fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], s
             println!("bots: bot {slot}: no such character among the {} a bot may play (the game's and Reloaded's own): left out", list.len());
             continue;
         };
-        out.push(SlotBot { slot, kind: *kind, name: name.clone(), color: bot.color.min(match_rules::NO_ALLEGIANCE) });
+        out.push(SlotBot { slot, kind: *kind, name: name.clone(), color: bot.color.min(match_rules::NO_ALLEGIANCE),
+                           difficulty: bot.difficulty.map(|d| (d, d.n(levels))) });
     }
     out
 }
@@ -390,9 +415,10 @@ pub fn teams_of(colors: impl IntoIterator<Item = usize>) -> usize {
 pub const ONE_TEAM: u32 = 0xF0AA_3E49;
 
 /// Whether the game's START check refuses a deathmatch of the player on `mine` and `bots` (#852):
-/// two or more players all on one team (`teams_of`, `ONE_TEAM`). The front end's bots are each No
-/// Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for such a match; `begin_play` then puts
-/// no bot up.
+/// two or more players all on one team (`teams_of`, `ONE_TEAM`). The join page refuses such a match
+/// from the front end at START (play_multiplayer_menu.rs `start_check`, which counts the BOTS page's
+/// bots since #809), so only `BF_BOTS` with `BF_TEAM` gets here with one; `begin_play` then puts no
+/// bot up.
 pub fn refused(mine: usize, bots: &[SlotBot]) -> bool {
     !bots.is_empty() && teams_of(std::iter::once(mine).chain(bots.iter().map(|b| b.color))) < 2
 }
@@ -418,11 +444,36 @@ pub fn spawn_slots(game: &Game, squad: &mut Squad, bots: &[SlotBot]) -> Vec<(usi
 }
 
 /// Gives the deathmatch's bots their brains (#854, `begin_play` once `start_slots` has put them on
-/// their points; `bots` where they are in `squad`): `give_brain` for each.
-pub fn give_brains(game: &Game, squad: &mut Squad, bots: &[(usize, SlotBot)]) {
+/// their points; `bots` where they are in `squad`): `give_brain` for each, with the line of its
+/// difficulty first (#809, `difficulty_line`; `matched` the match's difficulty, which a bot with no
+/// level of its own plays at). Once a match: a respawn gives the bot its brain again but no line.
+pub fn give_brains(game: &Game, squad: &mut Squad, bots: &[(usize, SlotBot)], matched: &damage::Difficulty) {
     for (i, b) in bots {
+        let accuracy = game.character_type(b.kind).map(|t| t.ai.accuracy);
+        println!("bots: {}", difficulty_line(b, accuracy, game.difficulty_settings.is_some(), matched));
         give_brain(game, &mut squad.0[*i], b);
     }
+}
+
+/// The `bots:` line of bot `b`'s difficulty (#809), after its label: its level and n and where they
+/// came from, the BOTS page's or `BF_BOTS`' level (game-options' `<difficulty-settings>` value in its
+/// place, `from_data`, else the [-4, 0, 4] fallback: `match_rules::levels`), or the match's
+/// (`matched`, `damage::Difficulty`: its name, "none" on a multiplayer map, a level's word under
+/// `BF_DIFFICULTY`, "set" for its number); then the accuracy that gives its brain (`accuracy` its
+/// type's `<ai>` h_12a04758, %, as play_brain.rs `bot` makes `Brain::accuracy`; `accuracy_at` with no
+/// player's squad, FUN_00024ae0). "bot 1 (Tex, Blue): STANDARD, n -4 (game-options difficulty-settings
+/// easy), accuracy 0.30 (its type's 50%, FUN_00024ae0)".
+fn difficulty_line(b: &SlotBot, accuracy: Option<f32>, from_data: bool, matched: &damage::Difficulty) -> String {
+    let (level, n) = match b.difficulty {
+        Some((d, n)) if from_data => (format!("{}, n {n} (game-options difficulty-settings {})", d.label(), d.data_name()), n),
+        Some((d, n)) => (format!("{}, n {n} (the [-4, 0, 4] fallback: game-options has no difficulty-settings)", d.label()), n),
+        None => (format!("the match's difficulty, n {} ({})", matched.n, matched.name), matched.n),
+    };
+    let aim = match accuracy {
+        Some(a) => format!("accuracy {:.2} (its type's {a}%, FUN_00024ae0)", brain::accuracy_at(a, n, false)),
+        None => "no type: no accuracy".to_string(),
+    };
+    format!("{}: {level}, {aim}", b.label())
 }
 
 /// Bot `b`'s brain (#854, play_brain.rs `bot`: a level character's, in FREEWILL, with no home), `p`
@@ -442,11 +493,13 @@ pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
 }
 
 /// Bot `b` as `spawn_slots` makes it, before its body (`spawn_player` gives it that, its weapons
-/// and clips) and its brain (`give_brain`, once it stands on its point); its respawn makes it so
-/// again (play_slots.rs `respawn`, #853), its brain given again there.
+/// and clips) and its brain (`give_brain`, once it stands on its point), its own difficulty's n on it
+/// (`Player::bot_difficulty`, #809: None, the match's, where it has no level); its respawn makes it
+/// so again (play_slots.rs `respawn`, #853), its brain given again there and its level kept.
 pub(super) fn slot_bot(b: &SlotBot) -> Player {
     let mut p = Player::new(squad_of(b.kind));
     p.kind = b.kind;
+    p.bot_difficulty = b.difficulty.map(|(_, n)| n);
     p.team = damage::deathmatch_side(b.color);
     let id = b.slot as u32;
     p.npc = Some(testtools::Npc { id, fight: true, face: 0.0, follow: false });
@@ -1632,7 +1685,7 @@ mod tests {
         assert_eq!(teams_of([0, 1, 0]), 2);
         assert_eq!(teams_of([NONE, NONE]), 2, "two No Allegiance players are two teams");
         assert_eq!(teams_of([0, NONE, 0]), 2);
-        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), color };
+        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), color, difficulty: None };
         assert!(refused(0, &[bot(0), bot(0)]), "everyone on Blue");
         assert!(!refused(0, &[bot(0), bot(1)]));
         assert!(!refused(0, &[bot(NONE)]), "a No Allegiance bot against a Blue player");
@@ -1691,12 +1744,12 @@ mod tests {
             assert!(!["Tex", "Shrike Heavy", "Militia"].contains(&bots[3].name.as_str()), "the draw leaves out the player's and the named: {}", bots[3].name);
         }
         let short = [(h("mp_tex"), "Tex".to_string()), (h("mp_flint"), "Flint".to_string())];
-        let bots = pick_bots(&short, &[Bot { pick: Pick::Draw, color: 2 }; 3], &[h("mp_tex")], TEST_SEED);
+        let bots = pick_bots(&short, &[Bot { pick: Pick::Draw, color: 2, difficulty: None }; 3], &[h("mp_tex")], TEST_SEED, match_rules::LEVELS_FALLBACK);
         assert_eq!(names(&bots), ["Flint", "Flint", "Flint"], "with none left, any but the player's");
-        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Draw, color: 2 }; BOTS_MOST], ..default() }, &[], TEST_SEED);
+        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Draw, color: 2, difficulty: None }; BOTS_MOST], ..default() }, &[], TEST_SEED);
         assert_eq!(bots.len(), BOTS_MOST, "seven at most");
         assert!(bots.iter().all(|b| b.color == 2));
-        assert!(pick_bots(&[], &[Bot::default(); 2], &[], TEST_SEED).is_empty(), "no list: no bots");
+        assert!(pick_bots(&[], &[Bot::default(); 2], &[], TEST_SEED, match_rules::LEVELS_FALLBACK).is_empty(), "no list: no bots");
         let bots = slot_bots(&characters(&[]), &Rules { bots: 2, ..default() }, &[], TEST_SEED);
         assert!(bots.len() == 2 && bots.iter().all(|b| bf_viewer::bf::own_types::DEATHMATCH.iter().any(|d| d.type_key() == b.kind)),
                 "no game-options list: Reloaded's own alone: {:?}", names(&bots));
@@ -1774,12 +1827,53 @@ mod tests {
     /// (its slot), no squad slot.
     #[test]
     fn a_deathmatch_bot_is_one_character_of_its_type() {
-        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), color: 1 });
+        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), color: 1, difficulty: None });
         assert_eq!((b.kind, b.team, b.npc.map(|n| (n.id, n.fight, n.follow))), (h("mp_shrike_heavy"), 4, Some((3, true, false))));
         assert!(!b.in_squad() && b.own_type(), "a type of its own, not a squad slot");
-        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE });
+        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE, difficulty: None });
         assert_eq!(none.team, 7, "No Allegiance: side 7");
         assert_ne!(none.rng, b.rng, "a random stream of its own");
+        assert_eq!((b.bot_difficulty, none.bot_difficulty), (None, None), "no level: the match's n");
+        let brutal = slot_bot(&SlotBot { slot: 2, kind: h("mp_flint"), name: "Flint".into(), color: 0, difficulty: Some((match_rules::BotDifficulty::Brutal, 4)) });
+        assert_eq!(brutal.bot_difficulty, Some(4), "its level's n on it, for its accuracy");
+        assert_eq!(Player::new(3).bot_difficulty, None, "every other character: none");
+    }
+
+    /// #809: each bot keeps its own row's difficulty (its level and the data's n for it), whatever
+    /// the draw does or a bot left out before it; the n is game-options' value in the level's place,
+    /// the [-4, 0, 4] fallback without the data; a row with none has none (the match's).
+    #[test]
+    fn each_bot_keeps_its_rows_difficulty() {
+        use match_rules::{BotDifficulty::{Brutal, Hard, Standard}, Rules};
+        let mut game = characters(&TWENTY);
+        let mut rules = Rules { bots: 5, ..default() };
+        rules.bot_list[..5].copy_from_slice(&match_rules::parse_bots("-:none:brutal;99:red:standard;tex:blue:hard;-;flint::-4"));
+        let bots = slot_bots(&game, &rules, &[h("mp_hawk")], TEST_SEED);
+        assert_eq!(bots.iter().map(|b| (b.slot, b.difficulty)).collect::<Vec<_>>(),
+                   [(1, Some((Brutal, 4))), (3, Some((Hard, 0))), (4, None), (5, Some((Standard, -4)))], "slot 2 left out, the rest their own");
+        assert_eq!((bots[1].name.as_str(), bots[3].name.as_str()), ("Tex", "Flint"));
+        game.difficulty_settings = Some([-6, 1, 8]);
+        let bots = slot_bots(&game, &rules, &[h("mp_hawk")], TEST_SEED);
+        assert_eq!(bots.iter().map(|b| b.difficulty.map(|d| d.1)).collect::<Vec<_>>(), [Some(8), Some(1), None, Some(-6)], "the data's n");
+        let made = slot_bot(&bots[0]);
+        assert_eq!(made.bot_difficulty, Some(8));
+    }
+
+    /// #809: the `bots:` line of each bot's difficulty names its level, its n and their source (the
+    /// data's level, the fallback without the data, or the match's), and the accuracy that gives its
+    /// type's (FUN_00024ae0).
+    #[test]
+    fn each_bots_difficulty_line_says_where_it_came_from() {
+        use match_rules::BotDifficulty::{Brutal, Standard};
+        let bot = |difficulty| SlotBot { slot: 1, kind: h("mp_tex"), name: "Tex".into(), color: 0, difficulty };
+        let none = damage::Difficulty { n: 0, name: "none" };
+        assert_eq!(difficulty_line(&bot(Some((Standard, -4))), Some(50.0), true, &none),
+                   "bot 1 (Tex, Blue): STANDARD, n -4 (game-options difficulty-settings easy), accuracy 0.30 (its type's 50%, FUN_00024ae0)");
+        assert_eq!(difficulty_line(&bot(Some((Brutal, 4))), Some(70.0), false, &none),
+                   "bot 1 (Tex, Blue): BRUTAL, n 4 (the [-4, 0, 4] fallback: game-options has no difficulty-settings), accuracy 0.80 (its type's 70%, FUN_00024ae0)");
+        assert_eq!(difficulty_line(&bot(None), Some(50.0), true, &damage::Difficulty { n: 4, name: "BRUTAL" }),
+                   "bot 1 (Tex, Blue): the match's difficulty, n 4 (BRUTAL), accuracy 0.60 (its type's 50%, FUN_00024ae0)");
+        assert_eq!(difficulty_line(&bot(None), None, true, &none), "bot 1 (Tex, Blue): the match's difficulty, n 0 (none), no type: no accuracy");
     }
 
     /// #854: each bot gets a level character's brain once it stands on its point, in FREEWILL (its type's
@@ -1801,10 +1895,10 @@ mod tests {
         game.character_types.insert(lord, of(0x1459_01da));
         game.personalities.insert(freewill, Personality { parent: 0, events: vec![] });
         game.personalities.insert(brain::DEFAULT_PERSONALITY, Personality { parent: 0, events: vec![] });
-        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE };
+        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let made = vec![(0, bot(2, brutus)), (1, bot(7, lord)), (2, bot(3, h("mp_nobody")))];
         let mut squad = Squad(made.iter().map(|(_, b)| slot_bot(b)).collect());
-        give_brains(&game, &mut squad, &made);
+        give_brains(&game, &mut squad, &made, &damage::Difficulty { n: 0, name: "none" });
         let b = squad.0[0].brain.as_deref().expect("a brain");
         assert_eq!((b.personality(), squad.0[0].enemy.personality), (freewill, freewill), "its type's FREEWILL");
         assert!(!b.follows(), "it follows no one");
@@ -1827,7 +1921,7 @@ mod tests {
     fn each_slot_starts_on_its_own_point() {
         let points = arena();
         let (starts, names) = arena_of(&points);
-        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE };
+        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let at = |name: &str| points.iter().find(|p| p.name == h(name)).map(|p| p.at.xz()).unwrap();
         let mut player = Player::new(3);
         player.position = Vec3::new(500.0, 0.0, 0.0);

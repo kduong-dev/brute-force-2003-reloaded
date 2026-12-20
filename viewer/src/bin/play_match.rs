@@ -7,7 +7,9 @@
 //!
 //! The rules page is the game's own since #785 (DEATHMATCH RULES h_f7b53d0d, SQUAD DEATHMATCH RULES
 //! h_ff959b89, with the game's values: FUN_000efe40, FUN_000eff50) but for Reloaded's BOTS row
-//! (BOT SQUADS before #852). What the match does with them:
+//! (BOT SQUADS before #852); in a local deathmatch with bots Reloaded's own BOTS page follows it
+//! (#809, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty, `Bot`). What
+//! the match does with them:
 //!  - **The clock** runs on the app's frame time while a multiplayer map plays, through the pause
 //!    menu, the other menus and the round banners, and stands only while the LOADING cover is up:
 //!    the squad deathmatch mode's time limit is wall-clock time from its first update, intermissions
@@ -91,8 +93,10 @@ pub struct Rules {
     /// squads of four (play_bots.rs `spawn`)
     pub bots: usize,
     /// a deathmatch's bots in slot order (bot k, the game's slot k + 1, starts on
-    /// `start_point<k>`): each one's character and team (`Bot`). `BF_BOTS`'s; the front end's and
-    /// `BF_MATCH`'s are each the default (`Bot::default`). Those past `bots` aren't played
+    /// `start_point<k>`): each one's character, team and difficulty (`Bot`). A local deathmatch's
+    /// from the front end are the BOTS page's rows (#809, play_menu.rs `Menu::rules`: a row whose
+    /// difficulty was never changed plays the HARD it shows); `BF_BOTS`'s are its entries; `BF_MATCH`'s
+    /// are each the default (`Bot::default`). Those past `bots` aren't played
     pub bot_list: [Bot; play_bots::BOTS_MOST],
     /// whether `bots` and `bot_list` are `BF_BOTS`'s (`from_env`): a deathmatch's list, which a map
     /// that isn't a deathmatch on an arena takes as bot squads, saying so (play.rs `begin_play`,
@@ -126,8 +130,8 @@ pub const NO_ALLEGIANCE: usize = 4;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pick {
     /// one drawn at random from the list's characters that no one else plays (the product owner's
-    /// decision of 2026-12-19: all 34; play_bots.rs `pick_bots`, its seed `draw_seed`), Reloaded's
-    /// own default until the bot page (#809)
+    /// decision of 2026-12-19: all 34; play_bots.rs `pick_bots`, its seed `draw_seed`): the BOTS
+    /// page's RANDOM (#809) and where its rows start, Reloaded's own default
     #[default]
     Draw,
     /// the list's character at this place (0 Tex .. 19 Hunter Lord in game-options' order, then
@@ -139,18 +143,109 @@ pub enum Pick {
     Named { name: u32, key: u32 },
 }
 
-/// A deathmatch bot as the match asks for it (`Rules::bot_list`, #852): its character and the team
-/// it joins, a place in `TEAM_COLORS`. `Default`: a character drawn at random on No Allegiance,
-/// Reloaded's own defaults (a guess, the product owner's call, until the bot page, #809).
+/// The three difficulty levels where game-options has no `<difficulty-settings>` (`levels`): the values
+/// the data holds, `easy` -4, `normal` 0, `hard` 4 (game-options-en.xml lines 6-8), as the campaign
+/// menus fall back to them (play_campaign_menus.rs `CampaignData::difficulties`).
+pub const LEVELS_FALLBACK: [i64; 3] = [-4, 0, 4];
+
+/// The game's three difficulty levels' n, `[easy, normal, hard]`: game-options' `<difficulty-settings>`
+/// (`Game::difficulty_settings`, the game options object's +0x50, +0x54, +0x58: FUN_00208bb0,
+/// FUN_00106b10), or `LEVELS_FALLBACK` where the data has none.
+pub fn levels(game: &Game) -> [i64; 3] {
+    game.difficulty_settings.unwrap_or(LEVELS_FALLBACK)
+}
+
+/// A deathmatch bot's own difficulty (#809), the BOTS page's third column and `BF_BOTS`' third field:
+/// the game's three levels in SELECT DIFFICULTY's order and words (FUN_000f13c0's buttons h_087c40bb,
+/// h_e4969005 and h_10839388, labelled STANDARD h_f7567dbb, HARD h_eafe233e and BRUTAL h_efa9ae88: the
+/// product owner's decision of 2026-12-20), each the n of game-options' `<difficulty-settings>` in its
+/// place (`levels`: `easy` -4, `normal` 0, `hard` 4), as SELECT DIFFICULTY stores them. A bot's n reaches
+/// its accuracy alone (FUN_00024ae0, the AI's only reader of the difficulty: play_brain.rs `accuracy_at`),
+/// never the damage step, which keeps the match's (`damage::Difficulty`: 0x125600 steps a hit by its
+/// victim's team, so a bot's own n there would step the colours and No Allegiance opposite ways).
+/// `Default` is HARD, n 0: what a match plays at (`Difficulty::for_session`'s "none" on a multiplayer
+/// map), so a page left at it plays as before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BotDifficulty {
+    /// STANDARD (h_f7567dbb, "For the novice"): the data's `easy`, n -4
+    Standard,
+    /// HARD (h_eafe233e): the data's `normal`, n 0
+    #[default]
+    Hard,
+    /// BRUTAL (h_efa9ae88): the data's `hard`, n 4
+    Brutal,
+}
+
+impl BotDifficulty {
+    /// The three in SELECT DIFFICULTY's order (FUN_000f13c0's buttons, top to bottom): the BOTS page's
+    /// spinner steps through them in this order.
+    pub const ALL: [Self; 3] = [Self::Standard, Self::Hard, Self::Brutal];
+
+    /// Its place in `ALL` and in `levels` (`[easy, normal, hard]`): 0, 1 or 2.
+    pub fn place(self) -> usize {
+        match self {
+            Self::Standard => 0,
+            Self::Hard => 1,
+            Self::Brutal => 2,
+        }
+    }
+
+    /// Its word's id in the string table: SELECT DIFFICULTY's labels (STANDARD h_f7567dbb, HARD
+    /// h_eafe233e, BRUTAL h_efa9ae88), which the BOTS page shows.
+    pub fn word_id(self) -> u32 {
+        [0xF756_7DBB, 0xEAFE_233E, 0xEFA9_AE88][self.place()]
+    }
+
+    /// Its word as the English string table has it (`word_id`'s), for the log and where the data lacks
+    /// the string.
+    pub fn label(self) -> &'static str {
+        ["STANDARD", "HARD", "BRUTAL"][self.place()]
+    }
+
+    /// The name of its level in the data (game-options' `<difficulty-settings>` attributes `easy`,
+    /// `normal` and `hard`), for the log: a bot's HARD is the data's `normal`.
+    pub fn data_name(self) -> &'static str {
+        ["easy", "normal", "hard"][self.place()]
+    }
+
+    /// Its n among `levels` (`[easy, normal, hard]`, the data's or `LEVELS_FALLBACK`).
+    pub fn n(self, levels: [i64; 3]) -> i64 {
+        levels[self.place()]
+    }
+
+    /// `BF_BOTS`' third field (`parse_bots`): the menu's word, standard, hard or brutal in any case
+    /// (`BF_DIFFICULTY`'s words: hard is HARD, n 0, not the data's `hard`), or the data's n of a level,
+    /// -4, 0 or 4 (`LEVELS_FALLBACK`). None for anything else, the data's `easy` and `normal` too.
+    fn parse(s: &str) -> Option<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        if let Ok(n) = s.parse::<i64>() {
+            return LEVELS_FALLBACK.iter().position(|&v| v == n).map(|k| Self::ALL[k]);
+        }
+        Self::ALL.into_iter().find(|d| d.label().eq_ignore_ascii_case(&s))
+    }
+}
+
+/// A deathmatch bot as the match asks for it (`Rules::bot_list`, #852, #809): its character, the team
+/// it joins (a place in `TEAM_COLORS`) and its own difficulty. `Default` (a `BF_MATCH` bot, `BF_BOTS`'
+/// fields left out, a BOTS page row as it starts): a character drawn at random on No Allegiance,
+/// Reloaded's own defaults (the product owner's calls on #852), at the match's difficulty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bot {
+    /// its character (`Pick::Draw`: RANDOM)
     pub pick: Pick,
+    /// its team, a place in `TEAM_COLORS`
     pub color: usize,
+    /// its own difficulty, which its accuracy takes (`BotDifficulty`); None plays at the match's n
+    /// (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set): a `BF_MATCH` bot and a `BF_BOTS` entry
+    /// with no third field. The front end fills a BOTS page row's None with the HARD the page shows
+    /// (play_menu.rs `Menu::rules`)
+    pub difficulty: Option<BotDifficulty>,
 }
 
 impl Default for Bot {
+    /// RANDOM on No Allegiance, at the match's difficulty (see `Bot`).
     fn default() -> Self {
-        Bot { pick: Pick::Draw, color: NO_ALLEGIANCE }
+        Bot { pick: Pick::Draw, color: NO_ALLEGIANCE, difficulty: None }
     }
 }
 
@@ -174,15 +269,18 @@ pub fn parse_color(word: &str) -> Option<usize> {
     TEAM_COLORS.iter().position(|c| letters(c) == w)
 }
 
-/// `BF_BOTS="<character>:<team>;..."`, the test hook (#852): a deathmatch's bots, one entry each in
-/// slot order, at most `play_bots::BOTS_MOST` (those past it are left out, with a line). The
-/// character is a place in the list a bot plays from (play_bots.rs `bot_characters`: 0 Tex .. 19
-/// Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer Slave), a name ("Shrike Heavy",
-/// "shrike_heavy", "Edward Kingman"), a type key ("mp_tex", "mp_lesser_priest"), or empty or `-`
-/// for one drawn at random (`Pick::Draw`); the team is a place in `TEAM_COLORS` or its name
-/// (`parse_color`), No Allegiance where it is left out or can't be read.
+/// `BF_BOTS="<character>:<team>[:<difficulty>];..."`, the test hook (#852; the difficulty #809): a
+/// deathmatch's bots, one entry each in slot order, at most `play_bots::BOTS_MOST` (those past it are
+/// left out, with a line). The character is a place in the list a bot plays from (play_bots.rs
+/// `bot_characters`: 0 Tex .. 19 Hunter Lord, then Reloaded's own, 20 Edward Kingman .. 33 Seer
+/// Slave), a name ("Shrike Heavy", "shrike_heavy", "Edward Kingman"), a type key ("mp_tex",
+/// "mp_lesser_priest"), or empty or `-` for one drawn at random (`Pick::Draw`); the team is a place in
+/// `TEAM_COLORS` or its name (`parse_color`), No Allegiance where it is left out or can't be read; the
+/// difficulty is the menu's word, standard, hard or brutal, or the data's n of a level, -4, 0 or 4
+/// (`BotDifficulty::parse`: hard is HARD, n 0, as `BF_DIFFICULTY=hard` is), and where it is left out,
+/// empty or can't be read (with a line) the bot plays at the match's n (`Bot::difficulty` None).
 /// `"tex:blue;flint:blue;-:none"` is Tex and Flint on Blue and a character drawn at random on No
-/// Allegiance.
+/// Allegiance; `"tex:blue:brutal;flint:red:-4"` Tex on Blue at BRUTAL and Flint on Red at STANDARD.
 pub fn parse_bots(spec: &str) -> Vec<Bot> {
     let mut list = vec![];
     for entry in spec.split(';').map(str::trim).filter(|e| !e.is_empty()) {
@@ -190,7 +288,16 @@ pub fn parse_bots(spec: &str) -> Vec<Bot> {
             eprintln!("BF_BOTS: at most {} bots: {entry} and the rest left out", play_bots::BOTS_MOST);
             break;
         }
-        let (character, team) = entry.split_once(':').unwrap_or((entry, ""));
+        let mut fields = entry.split(':');
+        let character = fields.next().unwrap_or("");
+        let team = fields.next().unwrap_or("");
+        let level = fields.next().unwrap_or("").trim();
+        let difficulty = if level.is_empty() { None } else {
+            BotDifficulty::parse(level).or_else(|| {
+                eprintln!("BF_BOTS: {level} isn't a difficulty (standard, hard, brutal, or the levels' n -4, 0, 4): the match's");
+                None
+            })
+        };
         let character = character.trim();
         let pick = if character.is_empty() || character == "-" {
             Pick::Draw
@@ -206,7 +313,7 @@ pub fn parse_bots(spec: &str) -> Vec<Bot> {
                 NO_ALLEGIANCE
             }),
         };
-        list.push(Bot { pick, color });
+        list.push(Bot { pick, color, difficulty });
     }
     list
 }
@@ -482,6 +589,9 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, s
         hide::dead(m, graph.as_deref_mut());
         let mut fresh = testsquad::fresh(m.character, m.kind, m, false);
         fresh.npc = m.npc;
+        // (a bot's own difficulty goes with it, #809; no character a squad deathmatch's round makes
+        // has one today: only a deathmatch's slot bots do, made again by play_slots.rs)
+        fresh.bot_difficulty = m.bot_difficulty;
         fresh.enemy.weapons = m.enemy.weapons.clone();
         fresh.sim_time = clock;
         take_body(m, commands);
@@ -915,12 +1025,12 @@ mod tests {
         use bf_viewer::bf::hash::h;
         let list = parse_bots("tex:blue; 17:Red ;-:none;Shrike Heavy;mp_flint:3;:green;x:purple");
         assert_eq!(list.len(), 7);
-        assert_eq!(list[0], Bot { pick: Pick::Named { name: h("tex"), key: h("tex") }, color: 0 });
-        assert_eq!(list[1], Bot { pick: Pick::Place(17), color: 1 });
-        assert_eq!(list[2], Bot { pick: Pick::Draw, color: NO_ALLEGIANCE });
-        assert_eq!(list[3], Bot { pick: Pick::Named { name: h("shrikeheavy"), key: h("shrike heavy") }, color: NO_ALLEGIANCE }, "no team: No Allegiance");
-        assert_eq!(list[4], Bot { pick: Pick::Named { name: h("mpflint"), key: h("mp_flint") }, color: 3 });
-        assert_eq!(list[5], Bot { pick: Pick::Draw, color: 2 });
+        assert_eq!(list[0], Bot { pick: Pick::Named { name: h("tex"), key: h("tex") }, color: 0, difficulty: None });
+        assert_eq!(list[1], Bot { pick: Pick::Place(17), color: 1, difficulty: None });
+        assert_eq!(list[2], Bot { pick: Pick::Draw, color: NO_ALLEGIANCE, difficulty: None });
+        assert_eq!(list[3], Bot { pick: Pick::Named { name: h("shrikeheavy"), key: h("shrike heavy") }, color: NO_ALLEGIANCE, difficulty: None }, "no team: No Allegiance");
+        assert_eq!(list[4], Bot { pick: Pick::Named { name: h("mpflint"), key: h("mp_flint") }, color: 3, difficulty: None });
+        assert_eq!(list[5], Bot { pick: Pick::Draw, color: 2, difficulty: None });
         assert_eq!(list[6].color, NO_ALLEGIANCE, "a team it can't read: No Allegiance");
         assert_eq!(parse_bots("1;2;3;4;5;6;7;8;9").len(), play_bots::BOTS_MOST, "seven at most");
         assert!(parse_bots("").is_empty() && parse_bots(" ; ").is_empty());
@@ -957,5 +1067,33 @@ mod tests {
         let limited = Rules { time_limit: Rules::minutes(15), score_limit: Some(10), ..default() };
         assert!(limited.any());
         assert_eq!(limited.time_limit, Some(900.0));
+    }
+
+    /// #809: BF_BOTS' third field is a bot's difficulty, the menu's word in any case or a level's n
+    /// (-4, 0, 4), the match's where it is left out, empty or can't be read: the data's `easy` and
+    /// `normal` are no words of it, and `hard` is HARD, n 0 (as BF_DIFFICULTY's), not the data's
+    /// `hard` (n 4, BRUTAL). Each level's n is game-options' value in its place, the fallback's
+    /// without the data, and its accuracy for a type of 50 % (FUN_00024ae0) the leads' 0.30, 0.50,
+    /// 0.60; 60 % and 70 % (four of Reloaded's own) 0.40 / 0.60 / 0.70 and 0.50 / 0.70 / 0.80.
+    #[test]
+    fn bf_bots_third_field_is_a_bots_difficulty() {
+        use BotDifficulty::{Brutal, Hard, Standard};
+        let bots = parse_bots("tex:blue:standard;flint:red:HARD;-:none:Brutal;1:green:-4;2;3::4;4:red: 0 ");
+        assert_eq!(bots.iter().map(|b| b.difficulty).collect::<Vec<_>>(),
+                   [Some(Standard), Some(Hard), Some(Brutal), Some(Standard), None, Some(Brutal), Some(Hard)]);
+        assert_eq!((bots[0].color, bots[5].color), (0, NO_ALLEGIANCE), "the team still the second field, empty No Allegiance");
+        let odd = parse_bots("tex:blue:easy;tex:blue:normal;tex:blue:2;tex:blue:-;tex:blue:");
+        assert!(odd.iter().all(|b| b.difficulty.is_none()), "the data's names, another n, a dash, empty: the match's");
+        assert_eq!(Bot::default().difficulty, None, "BF_MATCH's bots: the match's");
+        assert_eq!(BotDifficulty::default(), Hard, "a match's n 0");
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        assert_eq!(levels(&game), LEVELS_FALLBACK, "no difficulty-settings: the fallback");
+        assert_eq!(BotDifficulty::ALL.map(|d| d.n(levels(&game))), [-4, 0, 4]);
+        game.difficulty_settings = Some([-5, 1, 6]);
+        assert_eq!(BotDifficulty::ALL.map(|d| d.n(levels(&game))), [-5, 1, 6], "the data's, in place");
+        let at = |a: f32| BotDifficulty::ALL.map(|d| (brain::accuracy_at(a, d.n(LEVELS_FALLBACK), false) * 100.0).round() as i32);
+        assert_eq!([at(50.0), at(60.0), at(70.0)], [[30, 50, 60], [40, 60, 70], [50, 70, 80]]);
+        assert_eq!(BotDifficulty::ALL.map(BotDifficulty::word_id), [0xF756_7DBB, 0xEAFE_233E, 0xEFA9_AE88]);
+        assert_eq!(BotDifficulty::ALL.map(|d| (d.label(), d.data_name())), [("STANDARD", "easy"), ("HARD", "normal"), ("BRUTAL", "hard")]);
     }
 }

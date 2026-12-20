@@ -541,7 +541,7 @@ mod tests {
     /// A deathmatch's slots: the player on `sides[0]`, bot k on `sides[k]` (a Tex each, NPC k).
     fn slots(sides: &[u8]) -> Slots {
         let list = sides.iter().enumerate().map(|(k, &side)| Slot {
-            bot: (k > 0).then(|| play_bots::SlotBot { slot: k, kind: squad_type(3), name: format!("bot {k}"), color: (side - 3) as usize }),
+            bot: (k > 0).then(|| play_bots::SlotBot { slot: k, kind: squad_type(3), name: format!("bot {k}"), color: (side - 3) as usize, difficulty: None }),
             who: if k == 0 { Who::Squad(3) } else { Who::Npc(k as u32, squad_type(3)) },
             side,
             name: if k == 0 { "you".to_string() } else { format!("bot {k}") },
@@ -687,7 +687,7 @@ mod tests {
         assert!(!player.dead && player.health == player.max_health, "alive at full health");
         assert!(player.medkits == 0 && !player.stocked && player.grenades.is_empty(), "the store emptied: `stock` gives the kit again");
         assert_eq!((player.team, player.character, player.sim_time, player.cam_pitch), (3, 3, 9.5, 0.0));
-        let b = play_bots::SlotBot { slot: 2, kind: squad_type(1), name: "Brutus".into(), color: match_rules::NO_ALLEGIANCE };
+        let b = play_bots::SlotBot { slot: 2, kind: squad_type(1), name: "Brutus".into(), color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let mut old = play_bots::slot_bot(&b);
         (old.dead, old.health, old.sim_time) = (true, 0.0, 3.0);
         assert_eq!(remake_bot(&mut old, &b, 9.5, None, &mut commands), None);

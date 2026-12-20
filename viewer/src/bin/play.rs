@@ -1197,8 +1197,9 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         let made = play_bots::spawn_slots(&game, &mut squad, &bots);
         let hooked = std::env::var("BF_START").is_ok() || test_goto().is_some();
         play_bots::start_slots(&mut player, &mut squad, &made, !hooked);
-        // (each one's brain once it stands there, #854)
-        play_bots::give_brains(&game, &mut squad, &made);
+        // (each one's brain once it stands there, #854, and the line of its difficulty, #809: its own
+        // level's n, or the match's)
+        play_bots::give_brains(&game, &mut squad, &made, &difficulty);
         made
     } else {
         vec![]
@@ -3933,6 +3934,13 @@ struct Shot {
 
 #[derive(Resource)]
 struct Player {
+    /// a deathmatch bot's own difficulty n (#809: its BOTS page row's or `BF_BOTS` entry's level, the n
+    /// of game-options' `<difficulty-settings>` for it, put on by play_bots.rs `slot_bot` and kept by its
+    /// respawn and a round's remake), which its accuracy takes in the match's n's place (`update_player`'s
+    /// `brain::think`, play_brain.rs `accuracy_of`: FUN_00024ae0, the AI's only reader of the
+    /// difficulty). Never the damage step's, which stays `damage::Difficulty`'s. None for every other
+    /// character and for a bot no level was set for: the match's n
+    bot_difficulty: Option<i64>,
     /// the state carried from the previous zone's save, applied at the first `spawn_unit`
     carry: Option<CarrySpawn>,
     /// the saved inventory selection pair (group, index) for `play_inventory.rs` `stock` to use
@@ -4550,7 +4558,7 @@ fn who_name(who: Who, game: &Game) -> String {
 impl Player {
     fn new(character: usize) -> Self {
         Self {
-            character, kind: squad_type(character), name: String::new(), loaded: None, position: Vec3::ZERO, yaw: 0.0, layers: vec![], gait: Gait::Idle,
+            bot_difficulty: None, character, kind: squad_type(character), name: String::new(), loaded: None, position: Vec3::ZERO, yaw: 0.0, layers: vec![], gait: Gait::Idle,
             action: Action::None, action_left: 0.0, on_all_fours: false,
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
@@ -7382,7 +7390,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             script::held_step(m);
             script_walk::step(m, nav.graph.as_mut(), &mates, dt);
         } else if m.brain.is_some() {
-            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
+            // (a deathmatch bot's own difficulty in the match's place, #809: `think` takes the n for the
+            // accuracy alone, FUN_00024ae0)
+            let accuracy_n = m.bot_difficulty.unwrap_or(difficulty.n);
+            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, accuracy_n, nav.graph.as_mut(), &leads, &profiles, kits);
             // (#265: a joined member's brain drives the body by `testtools::npc_ai` in the goals that aren't the follow's, and that
             // takes the character's NPC state, which the brain makes where it finds none: the member goes on being one of the squad)
             if m.joined {
