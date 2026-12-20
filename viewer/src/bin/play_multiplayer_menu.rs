@@ -830,7 +830,13 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
             } else if !super::host::peers_instead(menu, super::host::Mode::Deathmatch) {
                 // (its first quadrant the device that pressed A's, #787: a click's the keyboard's)
                 menu.teams.open_join(asked.device.unwrap_or(Device::Keys));
-                menu.screen = Screen::Members;
+                if s.bots > 0 && menu.host.mode.is_none() {
+                    menu.bot_page.row = 0;
+                    menu.bot_page.column = 0;
+                    menu.screen = Screen::Bots;
+                } else {
+                    menu.screen = Screen::Members;
+                }
             }
         } else {
             play(commands, sfx, SND_ERROR);
@@ -2275,11 +2281,22 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
                 }
             }
             JoinPress::Leave => {
-                menu.screen = if squad { Screen::Teams } else { Screen::Setup };
+                menu.screen = if squad { Screen::Teams } else if menu.setup.bots > 0 && menu.host.mode.is_none() {
+                    Screen::Bots
+                } else { Screen::Setup };
                 break;
             }
             JoinPress::Begin(1) => {
                 let Some(seat) = q.map(|q| t.seats[q]) else { continue };
+                if !squad && bots > 0 {
+                    let rules = menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice()));
+                    let colors = std::iter::once(seat.color).chain(rules.bot_list[..bots].iter().map(|b| b.color));
+                    if crate::play_bots::teams_of(colors) < 2 {
+                        play(commands, sfx, SND_ERROR);
+                        keep.console.say(&campaign::string(&assets.strings, S_ONE_TEAM), STATUS_SECS);
+                        continue;
+                    }
+                }
                 let kind = menu.kind;
                 let maps = assets.maps.get(&kind);
                 let at = menu.pick.get(&kind).copied().unwrap_or(0) % maps.map_or(1, |m| m.len().max(1));
@@ -3378,4 +3395,104 @@ mod tests {
         assert_eq!((menu.screen, menu.kind, menu.match_type), (Screen::MatchType, LEVEL_SQUAD_DEATHMATCH, PANEL_LOCAL));
         assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
+}
+
+/// The local deathmatch's BOTS page (#809). Choices survive the next match.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BotPage {
+    /// The seven possible rows, including those currently hidden by the count.
+    pub rows: [super::super::match_rules::Bot; BOTS_MOST],
+    /// The visible bot and column under the cursor.
+    pub row: usize,
+    /// Character, team or difficulty.
+    pub column: usize,
+}
+
+/// The page's character names in the same order as play_bots::bot_characters.
+fn bot_names(cm: &CampaignMenus, strings: &HashMap<u32, String>) -> Vec<String> {
+    cm.characters.iter().map(|c| strings.get(&c.name).cloned().unwrap_or_else(|| format!("h_{:08x}", c.archetype)))
+        .chain(DEATHMATCH.iter().map(|d| d.name().to_string())).collect()
+}
+
+/// The three spinners take the selected row's value, wrapping at the ends.
+pub fn bots_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: Option<&CampaignMenus>) {
+    use super::super::match_rules::{BotDifficulty, Pick, TEAM_COLORS};
+    let p = &mut menu.bot_page;
+    let count = menu.setup.bots.min(BOTS_MOST);
+    if asked.back {
+        menu.screen = Screen::Setup;
+    } else if asked.select {
+        menu.teams.open_join(asked.device.unwrap_or(Device::Keys));
+        menu.screen = Screen::Members;
+        play(commands, sfx, SND_SELECT);
+        play(commands, sfx, SND_OPEN);
+    } else if count > 0 {
+        if campaign::step_pick(commands, sfx, &mut p.row, count, asked) {
+            return;
+        }
+        if asked.tab_prev || asked.tab_next {
+            p.column = (p.column + if asked.tab_prev { 2 } else { 1 }) % 3;
+            play(commands, sfx, SND_CHANGE);
+        } else if asked.left || asked.right {
+            let d = if asked.left { -1 } else { 1 };
+            let bot = &mut p.rows[p.row.min(count - 1)];
+            let step = |at: usize, n: usize| (at as isize + d).rem_euclid(n as isize) as usize;
+            match p.column {
+                0 => {
+                    let n = cm.map_or(DEATHMATCH.len(), |c| c.characters.len() + DEATHMATCH.len()) + 1;
+                    let at = match bot.pick { Pick::Place(i) => (i + 1).min(n - 1), _ => 0 };
+                    bot.pick = match step(at, n) { 0 => Pick::Draw, i => Pick::Place(i - 1) };
+                }
+                1 => bot.color = step(bot.color.min(TEAM_COLORS.len() - 1), TEAM_COLORS.len()),
+                _ => {
+                    let at = BotDifficulty::ALL.iter().position(|d| *d == bot.difficulty.unwrap_or_default()).unwrap_or(1);
+                    bot.difficulty = Some(BotDifficulty::ALL[step(at, 3)]);
+                }
+            }
+            play(commands, sfx, SND_CHANGE);
+        }
+    }
+}
+
+/// Draw the BOTS page with the rules panel and the game's profile option styles. The row
+/// positions are the analyst's proposed layout for #809.
+pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>,
+                  page: &BotPage, count: usize) {
+    use super::super::match_rules::{Pick, TEAM_COLORS};
+    let Some(base) = cm.menus.menus.get(&MODES[0].rules) else { return };
+    campaign::pictures(commands, screen, cm, base, base.at, &|_| None, None);
+    let item = |x: f32, y: f32, w: f32, style: u32| MenuItem {
+        kind: ItemKind::Text(0), name: 0, style, at: Vec2::new(x, y),
+        size: Vec2::new(w, 20.0), anims: vec![], entries: vec![],
+    };
+    let draw = |commands: &mut Commands, it: &MenuItem, word: &str, selected: bool| {
+        let mut style = cm.menus.styles.get(&it.style).cloned().unwrap_or_default();
+        if selected { style.color = style.selected.or(style.color); }
+        endmenu::text_item(commands, screen, Vec2::ZERO, it, &style, word, None, 0.0);
+    };
+    let mut title = item(90.0, 50.0, 484.0, 0x189B_1AE9);
+    title.size.y = 38.0;
+    draw(commands, &title, "BOTS", false);
+    let label_style = 0xF043_0E46;
+    let spinner_style = 0xF6C5_2BD1;
+    for (x, w, id, fallback) in [(128.0, 196.0, 0xFD27_288E, "Character"), (330.0, 140.0, 0x103B_C1DC, "Team"),
+                                (476.0, 104.0, 0xED42_78D9, "Difficulty")] {
+        draw(commands, &item(x, 90.0, w, label_style), &word(strings, id, fallback), false);
+    }
+    let names = bot_names(cm, strings);
+    for (k, bot) in page.rows.iter().take(count.min(BOTS_MOST)).enumerate() {
+        let y = 116.0 + 26.0 * k as f32;
+        draw(commands, &item(70.0, y, 52.0, label_style), &format!("BOT {}", k + 1), k == page.row);
+        let character = match bot.pick {
+            Pick::Place(i) => names.get(i).map(String::as_str).unwrap_or("RANDOM"),
+            _ => "RANDOM",
+        };
+        let words = [character, TEAM_COLORS[bot.color.min(4)], bot.difficulty.unwrap_or_default().label()];
+        for (col, (x, w)) in [(128.0, 196.0), (330.0, 140.0), (476.0, 104.0)].into_iter().enumerate() {
+            let it = item(x, y, w, spinner_style);
+            campaign::spinner(commands, screen, cm, Vec2::ZERO, &it, words[col], k == page.row && col == page.column);
+        }
+    }
+    // The proposed description box has no text specified in #809.
+    legends(commands, screen, cm, strings, base);
 }

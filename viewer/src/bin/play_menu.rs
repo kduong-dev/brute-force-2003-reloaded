@@ -350,6 +350,8 @@ enum Screen {
     /// RULES or SQUAD DEATHMATCH RULES, its score and time limits (and Reloaded's BOTS in
     /// deathmatch), after SELECT MISSION (the map first)
     Setup,
+    /// The local deathmatch's per-bot choices (#809).
+    Bots,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
     Teams,
     /// the join page (#786, #787, play_multiplayer_menu.rs `build_join`): JOIN DEATHMATCH or JOIN SQUAD
@@ -388,6 +390,8 @@ struct Menu {
     match_type: usize,
     /// the rules page's choices (#420, #785), kept across screens
     setup: multiplayer::Setup,
+    /// Choices kept until the front end quits (#809).
+    bot_page: multiplayer::BotPage,
     /// SELECT SQUAD's and the join page's choices (#420, #786, #787), kept across screens
     teams: multiplayer::Teams,
     /// the players of the last join page that had two to four ready (#787, play_multiplayer_menu.rs
@@ -440,6 +444,12 @@ impl Menu {
     /// list when the map starts).
     fn rules(&self, characters: &[GameCharacter]) -> crate::match_rules::Rules {
         let mut rules = self.setup.rules(multiplayer::mode_of(self.kind), self.host.mode.is_none());
+        if self.kind == LEVEL_DEATHMATCH && self.host.mode.is_none() {
+            rules.bot_list = self.bot_page.rows;
+            for bot in &mut rules.bot_list {
+                bot.difficulty.get_or_insert(Default::default());
+            }
+        }
         let t = &self.teams;
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
         // (deathmatch picks one character and puts no squad up against the player: its choice is a
@@ -1387,7 +1397,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
         // (the DEL key deletes on SELECT PROFILE / SELECT CAMPAIGN too: it is X, Delete Profile /
         // Delete Campaign there, as the mouse legend's X is; the editor's menus keep delete)
         delete_as_x(profile, slot, &mut asked);
-        (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && (profile || slot), false, false);
+        (asked.x, asked.tab_prev, asked.tab_next) =
+            (asked.x && (profile || slot), asked.tab_prev && menu.screen == Screen::Bots, asked.tab_next && menu.screen == Screen::Bots);
         let y = profile || join::takes_y(menu.screen);
         (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && y, false, false, asked.erase && typing, asked.done && typing);
         if !typing {
@@ -1478,6 +1489,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             let (keep, _) = opts.profiles();
             multiplayer::panel_input(&mut commands, &mut menu, &asked, &sfx, &assets, path.cm(), &keep.profiles)
         }
+        Screen::Bots => multiplayer::bots_input(&mut commands, &mut menu, &asked, &sfx, path.cm()),
         Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time), &locked),
         Screen::Teams => {
             // (its A's refusal goes on the status line, #740)
@@ -2094,6 +2106,9 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     commands.insert_resource(Movie { frames: media.frames.clone(), clock: 0.0, shown: 0, image: movie_image, fps: MOVIE_FPS, looping: true });
     // (the main menu opens on its first entry, CAMPAIGN: take01 at 2 s)
     let mut menu = Menu { screen: Screen::Title, main: 0, kind: LEVEL_SQUAD_DEATHMATCH, pick: HashMap::new(), ..default() };
+    if let Some(old) = old.as_deref() {
+        menu.bot_page.rows = old.bot_page.rows;
+    }
     if let Some(Return { map: Some(map), deathmatch, .. }) = ret.as_deref() {
         // back from a map: its SELECT MISSION (Back from there goes to the mode's panel, #785, then
         // the MULTIPLAYER submenu on that map's mode, then the main menu on MULTIPLAYER: #310). The
@@ -2323,6 +2338,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
             if let Some(cm) = cm.as_deref() {
                 multiplayer::build_panel(&mut commands, screen, cm, &assets.strings, &sfx, multiplayer::mode_of(menu.kind), menu.match_type,
                                          clock.now, opened);
+            }
+        }
+        Screen::Bots => {
+            if let Some(cm) = cm.as_deref() {
+                multiplayer::build_bots(&mut commands, screen, cm, &assets.strings, &menu.bot_page, menu.setup.bots);
             }
         }
         Screen::Setup => {
@@ -2760,6 +2780,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::MatchType => Screen::Multiplayer,
         Screen::Missions => Screen::MatchType,
         Screen::Setup => Screen::Missions,
+        Screen::Bots => Screen::Setup,
         Screen::Teams => Screen::Setup,
         Screen::Members => Screen::Teams,
         Screen::MembersBox => Screen::Members,
@@ -3095,10 +3116,16 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
         let device = devices::menus_device(std::env::var("BF_MENU_PRESS").is_ok());
         if *frames == 5 && go && menu.screen == Screen::Setup {
             // (deathmatch has no squad page: its join page's one character is the pick)
-            menu.screen = if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
+            menu.screen = if menu.kind == LEVEL_DEATHMATCH && menu.setup.bots > 0 && menu.host.mode.is_none() {
+                Screen::Bots
+            } else if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
             if menu.screen == Screen::Members {
                 menu.teams.open_join(device);
             }
+        }
+        if *frames == 6 && go && menu.screen == Screen::Bots {
+            menu.screen = Screen::Members;
+            menu.teams.open_join(device);
         }
         if *frames == 6 && go && menu.screen == Screen::Teams {
             menu.screen = Screen::Members;

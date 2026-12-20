@@ -1971,6 +1971,7 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
 /// character of a squad a player controls skips the difficulty step) and with the step for a test
 /// map NPC.
 pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
+    let n = u.bot_difficulty.unwrap_or(n);
     match u.brain.as_ref() {
         Some(b) => accuracy_at(b.accuracy, n, b.follows),
         None => accuracy_at(game.character_type(u.kind).map_or(0.0, |t| t.ai.accuracy), n, u.in_squad()),
@@ -3204,7 +3205,7 @@ impl Brain {
 /// 0), within half and one and a half of a / 100, at most 1. A character of a squad a player
 /// controls (`players`: the world's +0xbec object's vtable +0x7c, 0x8d9f0, counts the players
 /// whose squad it is) takes a / 100 as it is: the marines following Tex.
-fn accuracy_at(a: f32, n: i64, players: bool) -> f32 {
+pub(super) fn accuracy_at(a: f32, n: i64, players: bool) -> f32 {
     let a = a * 0.01;
     if players {
         return a;

@@ -139,6 +139,48 @@ pub enum Pick {
     Named { name: u32, key: u32 },
 }
 
+/// A deathmatch bot's difficulty, in the game's SELECT DIFFICULTY order (#809).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BotDifficulty {
+    /// game-options' easy setting.
+    Standard,
+    /// game-options' normal setting, the match default.
+    #[default]
+    Hard,
+    /// game-options' hard setting.
+    Brutal,
+}
+
+impl BotDifficulty {
+    /// The game's three settings, in menu order.
+    pub const ALL: [Self; 3] = [Self::Standard, Self::Hard, Self::Brutal];
+
+    /// The setting's displayed word.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "STANDARD",
+            Self::Hard => "HARD",
+            Self::Brutal => "BRUTAL",
+        }
+    }
+
+    /// The game's difficulty number, from game-options or the campaign's fallback.
+    pub fn number(self, game: &Game) -> i64 {
+        let i = match self { Self::Standard => 0, Self::Hard => 1, Self::Brutal => 2 };
+        game.difficulty_settings.unwrap_or([-4, 0, 4])[i]
+    }
+
+    /// A test hook's word or number, in the game's order.
+    fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "standard" | "easy" | "-4" => Some(Self::Standard),
+            "hard" | "normal" | "0" => Some(Self::Hard),
+            "brutal" | "4" => Some(Self::Brutal),
+            _ => None,
+        }
+    }
+}
+
 /// A deathmatch bot as the match asks for it (`Rules::bot_list`, #852): its character and the team
 /// it joins, a place in `TEAM_COLORS`. `Default`: a character drawn at random on No Allegiance,
 /// Reloaded's own defaults (a guess, the product owner's call, until the bot page, #809).
@@ -146,11 +188,13 @@ pub enum Pick {
 pub struct Bot {
     pub pick: Pick,
     pub color: usize,
+    /// Its own setting, or None to use the match's difficulty.
+    pub difficulty: Option<BotDifficulty>,
 }
 
 impl Default for Bot {
     fn default() -> Self {
-        Bot { pick: Pick::Draw, color: NO_ALLEGIANCE }
+        Bot { pick: Pick::Draw, color: NO_ALLEGIANCE, difficulty: None }
     }
 }
 
@@ -190,7 +234,16 @@ pub fn parse_bots(spec: &str) -> Vec<Bot> {
             eprintln!("BF_BOTS: at most {} bots: {entry} and the rest left out", play_bots::BOTS_MOST);
             break;
         }
-        let (character, team) = entry.split_once(':').unwrap_or((entry, ""));
+        let mut fields = entry.split(':');
+        let character = fields.next().unwrap_or("");
+        let team = fields.next().unwrap_or("");
+        let level = fields.next().unwrap_or("").trim();
+        let difficulty = if level.is_empty() { None } else {
+            BotDifficulty::parse(level).or_else(|| {
+                eprintln!("BF_BOTS: {level} isn't a difficulty (standard, hard, brutal or -4, 0, 4): match difficulty");
+                None
+            })
+        };
         let character = character.trim();
         let pick = if character.is_empty() || character == "-" {
             Pick::Draw
@@ -206,7 +259,7 @@ pub fn parse_bots(spec: &str) -> Vec<Bot> {
                 NO_ALLEGIANCE
             }),
         };
-        list.push(Bot { pick, color });
+        list.push(Bot { pick, color, difficulty });
     }
     list
 }
@@ -482,6 +535,7 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, s
         hide::dead(m, graph.as_deref_mut());
         let mut fresh = testsquad::fresh(m.character, m.kind, m, false);
         fresh.npc = m.npc;
+        fresh.bot_difficulty = m.bot_difficulty;
         fresh.enemy.weapons = m.enemy.weapons.clone();
         fresh.sim_time = clock;
         take_body(m, commands);
@@ -915,12 +969,12 @@ mod tests {
         use bf_viewer::bf::hash::h;
         let list = parse_bots("tex:blue; 17:Red ;-:none;Shrike Heavy;mp_flint:3;:green;x:purple");
         assert_eq!(list.len(), 7);
-        assert_eq!(list[0], Bot { pick: Pick::Named { name: h("tex"), key: h("tex") }, color: 0 });
-        assert_eq!(list[1], Bot { pick: Pick::Place(17), color: 1 });
-        assert_eq!(list[2], Bot { pick: Pick::Draw, color: NO_ALLEGIANCE });
-        assert_eq!(list[3], Bot { pick: Pick::Named { name: h("shrikeheavy"), key: h("shrike heavy") }, color: NO_ALLEGIANCE }, "no team: No Allegiance");
-        assert_eq!(list[4], Bot { pick: Pick::Named { name: h("mpflint"), key: h("mp_flint") }, color: 3 });
-        assert_eq!(list[5], Bot { pick: Pick::Draw, color: 2 });
+        assert_eq!(list[0], Bot { pick: Pick::Named { name: h("tex"), key: h("tex") }, color: 0, difficulty: None });
+        assert_eq!(list[1], Bot { pick: Pick::Place(17), color: 1, difficulty: None });
+        assert_eq!(list[2], Bot { pick: Pick::Draw, color: NO_ALLEGIANCE, difficulty: None });
+        assert_eq!(list[3], Bot { pick: Pick::Named { name: h("shrikeheavy"), key: h("shrike heavy") }, color: NO_ALLEGIANCE, difficulty: None }, "no team: No Allegiance");
+        assert_eq!(list[4], Bot { pick: Pick::Named { name: h("mpflint"), key: h("mp_flint") }, color: 3, difficulty: None });
+        assert_eq!(list[5], Bot { pick: Pick::Draw, color: 2, difficulty: None });
         assert_eq!(list[6].color, NO_ALLEGIANCE, "a team it can't read: No Allegiance");
         assert_eq!(parse_bots("1;2;3;4;5;6;7;8;9").len(), play_bots::BOTS_MOST, "seven at most");
         assert!(parse_bots("").is_empty() && parse_bots(" ; ").is_empty());
@@ -957,5 +1011,24 @@ mod tests {
         let limited = Rules { time_limit: Rules::minutes(15), score_limit: Some(10), ..default() };
         assert!(limited.any());
         assert_eq!(limited.time_limit, Some(900.0));
+    }
+}
+
+#[cfg(test)]
+mod bot_difficulty_tests {
+    use super::*;
+
+    /// The hook uses the game's labels and numbers, and leaves omitted settings to the match.
+    #[test]
+    fn difficulty_fields_follow_game_order() {
+        let bots = parse_bots("tex:blue:standard;flint:red:hard;-:none:brutal;1:green:-4;2;3::4");
+        assert_eq!(bots.iter().map(|b| b.difficulty).collect::<Vec<_>>(),
+                   [Some(BotDifficulty::Standard), Some(BotDifficulty::Hard), Some(BotDifficulty::Brutal),
+                    Some(BotDifficulty::Standard), None, Some(BotDifficulty::Brutal)]);
+        let game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        assert_eq!(BotDifficulty::ALL.map(|d| d.number(&game)), [-4, 0, 4]);
+        let actual = BotDifficulty::ALL.map(|d| brain::accuracy_at(50.0, d.number(&game), false));
+        assert!((actual[0] - 0.30).abs() < 0.0001 && (actual[1] - 0.50).abs() < 0.0001
+                && (actual[2] - 0.60).abs() < 0.0001);
     }
 }

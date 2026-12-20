@@ -194,6 +194,8 @@ pub struct SlotBot {
     pub name: String,
     /// its team, a place in `match_rules::TEAM_COLORS` (its side `damage::deathmatch_side`)
     pub color: usize,
+    /// The requested difficulty and its game-options number, None for the match setting.
+    pub difficulty: Option<(match_rules::BotDifficulty, i64)>,
 }
 
 impl SlotBot {
@@ -326,7 +328,11 @@ pub fn slot_bots(game: &Game, rules: &match_rules::Rules, mine: &[u32], seed: u6
     if rules.bots > BOTS_MOST {
         println!("bots: {} asked for, {BOTS_MOST} at most (the player manager's eight slots, the player's the first)", rules.bots);
     }
-    pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine, seed)
+    let mut bots = pick_bots(&bot_characters(game), &rules.bot_list[..rules.bots.min(BOTS_MOST)], mine, seed);
+    for b in &mut bots {
+        b.difficulty = rules.bot_list[b.slot - 1].difficulty.map(|d| (d, d.number(game)));
+    }
+    bots
 }
 
 /// `slot_bots`' picks from `list` (`bot_characters`' keys and names), bot k (from 1) by `asked[k -
@@ -364,7 +370,7 @@ fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], s
             println!("bots: bot {slot}: no such character among the {} a bot may play (the game's and Reloaded's own): left out", list.len());
             continue;
         };
-        out.push(SlotBot { slot, kind: *kind, name: name.clone(), color: bot.color.min(match_rules::NO_ALLEGIANCE) });
+        out.push(SlotBot { slot, kind: *kind, name: name.clone(), color: bot.color.min(match_rules::NO_ALLEGIANCE), difficulty: None });
     }
     out
 }
@@ -434,6 +440,10 @@ pub fn give_brains(game: &Game, squad: &mut Squad, bots: &[(usize, SlotBot)]) {
 /// point.
 pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
     let Some(ty) = game.character_type(b.kind) else { return };
+    if let Some((d, n)) = b.difficulty {
+        let a = brain::accuracy_at(ty.ai.accuracy, n, false);
+        println!("bots: {}: {} n {n} (game-options difficulty-settings), accuracy {a:.2} (type {}%, FUN_00024ae0)", b.label(), d.label(), ty.ai.accuracy);
+    }
     if let Some(how) = brain::bot(p, game, ty, b.label()) {
         let by = if how == brain::BY_HOOK { "" } else { " (FUN_00018390)" };
         println!("bots: {}: its type's FREEWILL personality h_{:08x} isn't in personality.xml: {how} (h_{:08x}) in its place{by}",
@@ -447,6 +457,7 @@ pub fn give_brain(game: &Game, p: &mut Player, b: &SlotBot) {
 pub(super) fn slot_bot(b: &SlotBot) -> Player {
     let mut p = Player::new(squad_of(b.kind));
     p.kind = b.kind;
+    p.bot_difficulty = b.difficulty.map(|(_, n)| n);
     p.team = damage::deathmatch_side(b.color);
     let id = b.slot as u32;
     p.npc = Some(testtools::Npc { id, fight: true, face: 0.0, follow: false });
@@ -1632,7 +1643,7 @@ mod tests {
         assert_eq!(teams_of([0, 1, 0]), 2);
         assert_eq!(teams_of([NONE, NONE]), 2, "two No Allegiance players are two teams");
         assert_eq!(teams_of([0, NONE, 0]), 2);
-        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), color };
+        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), color, difficulty: None };
         assert!(refused(0, &[bot(0), bot(0)]), "everyone on Blue");
         assert!(!refused(0, &[bot(0), bot(1)]));
         assert!(!refused(0, &[bot(NONE)]), "a No Allegiance bot against a Blue player");
@@ -1691,9 +1702,9 @@ mod tests {
             assert!(!["Tex", "Shrike Heavy", "Militia"].contains(&bots[3].name.as_str()), "the draw leaves out the player's and the named: {}", bots[3].name);
         }
         let short = [(h("mp_tex"), "Tex".to_string()), (h("mp_flint"), "Flint".to_string())];
-        let bots = pick_bots(&short, &[Bot { pick: Pick::Draw, color: 2 }; 3], &[h("mp_tex")], TEST_SEED);
+        let bots = pick_bots(&short, &[Bot { pick: Pick::Draw, color: 2, difficulty: None }; 3], &[h("mp_tex")], TEST_SEED);
         assert_eq!(names(&bots), ["Flint", "Flint", "Flint"], "with none left, any but the player's");
-        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Draw, color: 2 }; BOTS_MOST], ..default() }, &[], TEST_SEED);
+        let bots = slot_bots(&game, &Rules { bots: 12, bot_list: [Bot { pick: Pick::Draw, color: 2, difficulty: None }; BOTS_MOST], ..default() }, &[], TEST_SEED);
         assert_eq!(bots.len(), BOTS_MOST, "seven at most");
         assert!(bots.iter().all(|b| b.color == 2));
         assert!(pick_bots(&[], &[Bot::default(); 2], &[], TEST_SEED).is_empty(), "no list: no bots");
@@ -1774,10 +1785,10 @@ mod tests {
     /// (its slot), no squad slot.
     #[test]
     fn a_deathmatch_bot_is_one_character_of_its_type() {
-        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), color: 1 });
+        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), color: 1, difficulty: None });
         assert_eq!((b.kind, b.team, b.npc.map(|n| (n.id, n.fight, n.follow))), (h("mp_shrike_heavy"), 4, Some((3, true, false))));
         assert!(!b.in_squad() && b.own_type(), "a type of its own, not a squad slot");
-        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE });
+        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE, difficulty: None });
         assert_eq!(none.team, 7, "No Allegiance: side 7");
         assert_ne!(none.rng, b.rng, "a random stream of its own");
     }
@@ -1801,7 +1812,7 @@ mod tests {
         game.character_types.insert(lord, of(0x1459_01da));
         game.personalities.insert(freewill, Personality { parent: 0, events: vec![] });
         game.personalities.insert(brain::DEFAULT_PERSONALITY, Personality { parent: 0, events: vec![] });
-        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE };
+        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let made = vec![(0, bot(2, brutus)), (1, bot(7, lord)), (2, bot(3, h("mp_nobody")))];
         let mut squad = Squad(made.iter().map(|(_, b)| slot_bot(b)).collect());
         give_brains(&game, &mut squad, &made);
@@ -1827,7 +1838,7 @@ mod tests {
     fn each_slot_starts_on_its_own_point() {
         let points = arena();
         let (starts, names) = arena_of(&points);
-        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE };
+        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let at = |name: &str| points.iter().find(|p| p.name == h(name)).map(|p| p.at.xz()).unwrap();
         let mut player = Player::new(3);
         player.position = Vec3::new(500.0, 0.0, 0.0);

@@ -165,3 +165,11 @@ the switch plays one: by the game's level list).
 in Brutus's place: "Shrike Soldier -> ...", play.rs `who_name` by the roster's types, #302).
 `BF_ENEMY_LOG=1` prints an enemy's MOTION table, its hit
 reactions' draws, its motions and drives, its stamina shield and its death line (enemies.md).
+
+## Deathmatch bot difficulty (#809)
+
+`BF_BOTS="<character>:<team>:<difficulty>;..."` extends the existing bot
+list. Use standard, hard or brutal, or -4, 0 or 4. An empty or omitted third
+field uses the match difficulty. For example `BF_BOTS="flint:red:standard;tex:blue:brutal"`.
+The bots log prints each explicit setting, its number and its type's accuracy.
+Use BF_MENU_PRESS's tab_prev/tab_next for LB/RB on the BOTS page.

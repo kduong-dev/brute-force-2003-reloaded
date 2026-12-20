@@ -231,5 +231,20 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   FUN_0001ab90, EVT_HEALTH_LOW's GOAL_HEAL) runs for the squad's brainless members alone, and the
   walk-over pickups take only the squad's (play_pickups.rs, `in_squad`): a bot neither uses a medkit
   nor takes a gun, ammo or a medkit off the floor.
-* **No difficulty** (H, #809), and it doesn't roam or hunt when it sees no one (E, #810): it stands in
+* **Difficulty** is described below (#809). It does not roam or hunt when it sees no one (E, #810): it stands in
   its base goal.
+
+## A bot's difficulty (#809)
+
+The local deathmatch's BOTS page gives each bot STANDARD, HARD or BRUTAL.
+The setting uses game-options' difficulty-settings in order, with the campaign's
+fallback [-4, 0, 4] when absent. HARD is the default. Only the accuracy passed to
+the brain and the accuracy used for cover threat scores change. The match's
+difficulty remains in force for damage and other systems. Bots retain their
+setting on respawn. The squad deathmatch's other team has no setting here.
+
+The existing accuracy calculation applies the game's step and clamps it to
+half and one and a half times the type's accuracy, at most 1. For the game's
+50% types the results are 0.30, 0.50 and 0.60. The bots log prints the setting,
+number and calculated accuracy from the type. The unit tests cover the mapping
+and the hook's parsing.

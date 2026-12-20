@@ -718,7 +718,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       Feral Meancast, the Lesser Priest and the Seer Slave), each its type in reloaded/dm with its own
       guns, loaded from its base's archive as when the player picks it. `BF_BOTS`'s, else **drawn at
       random from all 34** (`pick_bots`; the product owner's decisions of 2026-12-19, Reloaded's own
-      default until the bot page, #809): never the player's character, nor one `BF_BOTS` names, nor
+      default on the bot page, #809): never the player's character, nor one `BF_BOTS` names, nor
       one drawn already. The draw ignores #740's character locks: a bot may play a character
       Select Character shows the player under a padlock, the game's or Reloaded's (the product
       owner's decision on #852, until #848's canisters). On No Allegiance unless `BF_BOTS` names a
@@ -750,8 +750,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * **One team.** A match whose players, two or more, are all on one team is refused, as the game's
       START check refuses it (FUN_000f2c60, FUN_000f23a0: h_f0aa3e49 "All players may not be on the
       same team!"): no bot is put up, with the line `bots: refused: "All players may not be on the
-      same team!" (...)`. The front end's bots are each No Allegiance, so only `BF_BOTS` with
-      `BF_TEAM` asks for one.
+      same team!" (...)`. The BOTS page or `BF_BOTS` with `BF_TEAM` can put everyone on one colour.
     * The log: `starts: you (Blue): side 3, start_point0 (0), its slot's point; feet at y 19.88, the
       point's 20.88 (-1.00)`, `starts: bot 1 (Feral Shaman, No Allegiance): side 7, start_point1 (1),
       its slot's point; feet at y ..., the point's ... (...); 53.3 m from you (Blue)` for each bot, and
@@ -3339,3 +3338,26 @@ movies, then the title (briefing.md).
 The arenas Chamber (mp2), Ammo Depot (mp3) and Cavern of Fire (sdm_m07) are built from objects
 alone, with no terrain mesh. Their rooms are lit by the
 level's point lights (see Point lights below).
+
+## BOTS page (#809)
+
+On a local deathmatch with BOTS above zero, A on DEATHMATCH RULES opens
+BOTS. Up/Down selects a bot, LB/RB selects Character, Team or Difficulty,
+and Left/Right changes the value. A opens JOIN DEATHMATCH and B returns
+to the rules. B on the join page returns to BOTS. With no bots the page is
+skipped. A host's rules have no BOTS page.
+
+Each row starts at RANDOM, No Allegiance and HARD. The rows survive matches
+until Reloaded quits, including rows hidden by a smaller count. Picking a map
+sets the count to that map's count. An explicit character may match the
+player's character. RANDOM excludes it and other selected characters. START
+refuses a match with everyone on the same colour, using the game's
+"All players may not be on the same team!" line.
+
+The panel and styles come from the rules and squad/profile records. The
+seven-row arrangement is the analyst's proposed layout in #809. The existing
+BF_BOTS hook also accepts a third field, for example
+`BF_BOTS="flint:red:standard;tex:blue:brutal"`. The words standard, hard and
+brutal correspond to -4, 0 and 4. An omitted field uses the match setting.
+The log reports the number and accuracy for an explicit setting. See
+[brain/bots.md](brain/bots.md) for the source of the accuracy.
