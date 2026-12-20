@@ -183,7 +183,7 @@ pub const LESSER_PRIEST_DM: TunedDm = TunedDm {
 /// `LESSER_PRIEST_DM`: Select Character's last), `mp_seer_slave` (h_e1248570, Reloaded's own name:
 /// the data has only m02_a's campaign type h_ec929d4c and the cut `slave.tga` picture). It takes the
 /// Seer Zealots' tuning (character_class.rs `SEER_SLAVE_ZEALOT_TYPE`: the Phase, Reloaded's own
-/// portrait, the product owner's 50 hp), at the slot the squad seats it in, 4 (Hawk's place at the
+/// portrait, the product owner's 65 hp as of 2026-12-20, between Hawk's 50 and Tex's 70; 65 is not a game tier), at the slot the squad seats it in, 4 (Hawk's place at the
 /// left, his skull and footsteps; a guess taken from the Seer Zealots' seating, as the Lesser
 /// Priest's: the data's type has slot 0 and no skull, objecttypes-m02_a.xml line 201), with its type's
 /// own gun: its Psionic Blast h_e885930e (weapon-type 7, stringtable name h_f7e5426c,
@@ -776,6 +776,24 @@ mod tests {
         }
     }
 
+    /// The product owner's #862 hit points reach both deathmatch and squad types through the same
+    /// tuning.
+    #[test]
+    fn the_rebalanced_types_have_their_own_hit_points_in_both_modes() {
+        for (dm, squad, hp) in [
+            ("mp_red_hand", "mp_red_hand@terrorist_cell", 75.0),
+            ("mp_mutant_molotov", "mp_mutant_molotov@mutant_horde", 65.0),
+            ("mp_terrorist", "mp_terrorist@terrorist_cell", 65.0),
+            ("mp_seer_slave", "seer slave@seer_zealots", 65.0),
+        ] {
+            let data = base(0x1111);
+            for key in [dm, squad] {
+                let t = own_type(h(key)).unwrap_or_else(|| panic!("{key}")).make(&data);
+                assert_eq!(t.hitpoints, hp, "{key}");
+            }
+        }
+    }
+
     /// A member type is the member made at its seat: the seat's slot, footsteps and skull, the
     /// squad's loadout for it, and the rest its class's or its type's; the deathmatch type of the
     /// same class keeps its own guns.
@@ -835,7 +853,7 @@ mod tests {
     }
 
     /// The deathmatch Lesser Priest and Seer Slave are the Seer Zealots' tunings (the Phase,
-    /// Reloaded's own portraits, the product owner's 70 and 50 hp) in "reloaded/dm" at their squad's
+    /// Reloaded's own portraits, the product owner's 70 and 65 hp) in "reloaded/dm" at their squad's
     /// slots, with their types' own Psionic Blasts and a deathmatch type's one Medkit; the data's
     /// types keep theirs (47 and 23 hp, no Medkit).
     #[test]
@@ -843,7 +861,7 @@ mod tests {
         let m02 = |key: u32, hp: f32, gun: u32| CharacterType { hitpoints: hp, weapons: vec![gun], items: vec![], portrait: 0, ..base(key) };
         for (key, base_key, (hp, data_hp), gun, slot, skull, face) in [
             ("mp_lesser_priest", 0xE95D_12FF, (70.0, 47.0), 0x0E45_0A2E, 2, "skull_flint.tga", LESSER_PRIEST_FACE),
-            ("mp_seer_slave", 0xEC92_9D4C, (50.0, 23.0), 0xE885_930E, 4, "skull_hawk.tga", SEER_SLAVE_FACE),
+            ("mp_seer_slave", 0xEC92_9D4C, (65.0, 23.0), 0xE885_930E, 4, "skull_hawk.tga", SEER_SLAVE_FACE),
         ] {
             let data = m02(base_key, data_hp, gun);
             let t = own_type(h(key)).unwrap_or_else(|| panic!("{key}")).make(&data);

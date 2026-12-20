@@ -121,7 +121,7 @@ player makes in two steps, the second by the enemy.
   too, where the Orbital Beam's target point comes from the aim). Its damage is #200's: 78 FLAME a second from
   the spawn for 1 s within 7 m of the point, x (1 - d / 7), to everyone whose root node is in range, **friend
   or foe, the mutant's squad included**, at their own difficulty step (STANDARD: the squad x0.6, enemies
-  x1.4) and factors. He is dead on the spot (55 HP, the class's: no FLAME factor, the campaign type's x0.5 is
+  x1.4) and factors. He is dead on the spot (65 HP, the class's: no FLAME factor, the campaign type's x0.5 is
   stripped by the rule, 500 x 0.6 = 300), and the clip's 0.73 s switches the skill off.
 * **The Mutant Horde class's cloud is an instant kill** (**demo-own**, the product owner's request of
   2026-12-17; `SkillKind::lethal_blast`, play_molotov_mutant.rs): the cloud is still the game's effect

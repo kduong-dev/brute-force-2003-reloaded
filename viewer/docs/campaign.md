@@ -141,7 +141,8 @@ during a cutscene (FUN_0008c8c0 opens no menu while the world's cutscene bit is 
 FUN_0008c8c0, is a step of the world update, which stands under their pause; the Squad Command
 menu also turns the player's game input off, BACK's binding with it, FUN_000c11f0, where the item
 list's second input lock keeps it on, FUN_000ac080: #440; #319: the pad's BACK closing the Squad
-Command menu opens nothing); Backspace or I (or the pad's Back). Backspace or I again, Enter, Space, or the
+Command menu opens nothing); Backspace or I (or the pad's Back; in a test session only I, since Backspace
+leaves the map there: the product owner's call of 2026-12-20). Backspace or I again, Enter, Space, or the
 pad's A or B close it. The game's clock
 stops under it (take04: the clock held at 60275 from the press at 62.6 s to the B at 74.5 s), so
 the demo's does: `frame_dt` is 0 (nothing in the world moves: characters, triggers' timers,
