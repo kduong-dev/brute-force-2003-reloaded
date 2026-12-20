@@ -322,17 +322,12 @@ impl Console {
     }
 }
 
-/// The status line's root survives map cleanup, including a direct-map start whose snapshot
-/// precedes Startup.
-#[derive(Component)]
-pub(super) struct StatusLine;
-
 /// The status line's node, made at the start so that it outlives every state's own parts: a
 /// window-wide root with the game's 4:3 screen in it and the line's text.
 fn spawn_console(mut commands: Commands, mut console: ResMut<Console>) {
     let root = commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                       justify_content: JustifyContent::Center, ..default() }, GlobalZIndex(CONSOLE_Z),
-                               Name::new("status line"), StatusLine)).id();
+                               Name::new("status line"))).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(root))).id();
     let text = commands.spawn((fonts::record_text("", CONSOLE_AT.x, CONSOLE_AT.y, &BODY12, vec![CONSOLE_COLOUR], Some(Color::BLACK), Across::Left),
                                ChildOf(screen))).id();
