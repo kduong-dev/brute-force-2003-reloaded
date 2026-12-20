@@ -26,6 +26,10 @@ Reloaded needs your own copy of the game: an image of the Brute Force disc (an `
 European (PAL) disc is supported.** A Japan/Asia disc imports with a warning but isn't supported (its
 menu text comes out garbled, and it was never played to a map), and no US disc has been tested. It
 also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the converted movies.
+It also needs a graphics card with DirectX 12 or Vulkan and **2 GB of video memory recommended**:
+the largest levels measured use about 950 MB at their peak, so a 1 GB card has almost no headroom
+(not every map was measured; 1 GB is an estimate as the minimum, and the measured figures are in
+[viewer/docs/gpu-failure.md](viewer/docs/gpu-failure.md)).
 
 1. Download `BruteForceReloaded-v0.1.0-windows-x64.zip` and unzip it somewhere you can write to, such
    as `C:\Games`: not `C:\Program Files`, and not your Documents either, which OneDrive may sync.

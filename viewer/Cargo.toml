@@ -41,6 +41,11 @@ bevy = { version = "0.16.1", default-features = false, features = [
 ] }
 flate2 = "1"
 tar = "0.4"
+# The graphics device's error and lost-device hooks (#845, play_gpu_failure.rs): `on_uncaptured_error`
+# and `set_device_lost_callback` take wgpu's own types, which bevy_render doesn't re-export. The same
+# version Bevy 0.16.1 builds with (Cargo.lock), and no features of its own (default-features = false),
+# so Bevy's feature set is unchanged.
+wgpu = { version = "24", default-features = false }
 
 # BF_BACKGROUND (play_background.rs) shows its window through user32 and needs the HWND bevy's
 # RawHandleWrapper holds; the same version bevy and winit already use.
