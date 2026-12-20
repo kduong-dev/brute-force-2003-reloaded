@@ -41,7 +41,8 @@
 //!    end's bots are No Allegiance, so only `BF_BOTS` with `BF_TEAM` can ask for one, and the map
 //!    then starts with no bots.
 //!  - The log's `starts:` lines name each character's point and give its feet's height against the
-//!    point's. A bot's respawn and the kill credit are #853's, its brain #854's.
+//!    point's. A bot's respawn and the kill credit are play_slots.rs's (#853: `slot_bot` makes it
+//!    again, `respawn_on` puts it on the game's respawn point), its brain #854's.
 //!
 //! Reloaded's own, not the game's: a multiplayer map places no opponents (mp1's and sdm_e40's only
 //! characters are the squad's four), and #420 traced no AI opponents in the game's own match. A
@@ -403,8 +404,8 @@ pub fn spawn_slots(game: &Game, squad: &mut Squad, bots: &[SlotBot]) -> Vec<(usi
 }
 
 /// Bot `b` as `spawn_slots` makes it, before its body (`spawn_player` gives it that, its weapons
-/// and clips).
-fn slot_bot(b: &SlotBot) -> Player {
+/// and clips); its respawn makes it so again (play_slots.rs `respawn`, #853).
+pub(super) fn slot_bot(b: &SlotBot) -> Player {
     let mut p = Player::new(squad_of(b.kind));
     p.kind = b.kind;
     p.team = damage::deathmatch_side(b.color);
@@ -1230,6 +1231,33 @@ fn put(b: &mut Player, spot: Spot, starts: &[(Vec3, f32)], body: world::Body) {
     if let Some(npc) = b.npc.as_mut() {
         npc.face = yaw;
     }
+}
+
+/// Where a deathmatch slot's character made again stands (play_slots.rs `respawn`, #853): the point
+/// `respawn_on_points` picks on the map's start points (`map_points`). None on a map with none.
+pub(super) fn respawn_on(b: &mut Player, others: &[Vec3], body: world::Body) -> Option<(usize, String, Vec3)> {
+    let (starts, names) = map_points();
+    respawn_on_points(b, others, body, &starts, &names)
+}
+
+/// Puts `b` on the start point a deathmatch player respawns on, its feet on the floor under it and
+/// facing its way (`put`; `body` the floors it stands on): the player manager's 0x8d530, which
+/// FUN_0008b190 asks once a slot's record names no point (a deathmatch's record has its name
+/// cleared after the first spawn): of every start point of the map's list, the one whose nearest
+/// other slot's character is the farthest (FUN_0008d690's squared distance in x, y and z to each
+/// slot's character but the respawning one's own, a dead one's body too: `others`, their feet), a
+/// later point only when strictly farther, the first with nobody else; none is left out for
+/// someone standing on it (`farthest` with no point used). The point's number, its name for the log
+/// and where it is; None with no start points (`starts`, named `names`), `b` left where it was made.
+pub(super) fn respawn_on_points(b: &mut Player, others: &[Vec3], body: world::Body, starts: &[(Vec3, f32)], names: &[u32])
+                                -> Option<(usize, String, Vec3)> {
+    if starts.is_empty() {
+        return None;
+    }
+    let points = points_of(starts, names);
+    let n = farthest(&points, &vec![false; points.len()], others);
+    put(b, Spot::On(n), starts, body);
+    Some((n, point_label(points[n].name), points[n].at))
 }
 
 #[cfg(test)]
