@@ -520,7 +520,13 @@ file named `\\192.0.2.1\missing\game`. Each run used scratch saves, APPDATA and 
 
 Timestamped stdout on the second UNC run showed welcome at 22.69 s, NoDrive at 22.97 s, Next acting in the same frame, Back in 32 ms,
 and quit to process exit taking 125 ms. The matching local control
-reached welcome at 1.19 s. Startup times include graphics and other boot work. The pending shot
+reached welcome at 1.19 s. The 21 s before welcome are not boot work: they are the dead share's
+first check, made on the main thread at startup (before Bevy's first log line; it happens on main too).
+Windows then answers checks on that host at once for about 30 s, so this run's page never met a slow
+look. The tester's runs did: on a TEST-NET share each new check costs 21 s about every 30 s; main's
+page froze the window three times in 200 s (frame 5400 at 51.85 s, frame 5700 at 74.38 s), while this
+branch kept drawing about 200 frames a second through a 21 s stuck look, acted on 41 Next/Back clicks
+in 8-15 ms, and quit in 0.23 s with the look still stuck. The pending shot
 already showed NoDrive, even with ffmpeg lookup limited to a missing scratch file. This run did not
 capture "Checking the folder..."; the slow-worker test covers that state. The missed shot showed
 "Reloaded looked again: they still aren't there." Timestamp observations were polled every 20 ms.
