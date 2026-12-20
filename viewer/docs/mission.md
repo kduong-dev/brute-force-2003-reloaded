@@ -345,6 +345,18 @@ turn, at game-options' `<console-text>` place (72, 378) in style h_f57d9843 (153
 black shadow, the body font at 12 points). It shows over everything in every state: the front
 end, a briefing, a map.
 
+A direct `BF_MAP` or `--test` start enters Playing before Startup. The first map's snapshot
+therefore precedes the status line and other startup entities. #859 adds the entities made by
+the startup schedules to that snapshot, keeping them across map exits while leaving the first
+map removable. A front-end start has no snapshot during Startup. The startup snapshot unit
+test checks both cases.
+
+For the screen check, the review used a scratch saves folder with a made profile as `last_profile`
+and `BF_MAP=e34 BF_SCRIPT=off BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79
+BF_TEST_PAUSE="esc@4;row:quit@4.5;a@5;a@5.5" BF_MENU_PRESS=x@60 BF_MENU_FRAMES=60
+BF_CAPTURE_FRAMES=300`. The returned menu showed "Saving..." in frames 000-005. Console
+logging alone cannot establish that the text was drawn.
+
 **The cut** (#740, the rule #799 asked for; FUN_000fdfa0, run by the menu system's update 0xfe0b0
 with the step's time; play_mission.rs `Console::step`): the line shown counts up its time each
 update, and its limit is its own time while it is alone, but 1 s (`CUT_SECS`, the 1.0 at [0x3a4f78],

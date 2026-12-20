@@ -55,6 +55,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::{
+    app::{MainScheduleOrder, PostStartup, PreStartup},
+    ecs::schedule::ScheduleLabel,
     audio::{AudioPlayer, AudioSource, PlaybackSettings},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     math::Affine2,
@@ -1439,15 +1441,42 @@ fn test_target(m: &mut Player) {
 #[derive(Resource, Default)]
 struct Before(std::collections::HashSet<Entity>);
 
+/// The map's initial snapshot precedes Startup on a direct start (#859).
 fn snapshot_entities(mut commands: Commands, all: Query<Entity>) {
     commands.insert_resource(Before(all.iter().collect()));
+}
+
+/// The schedule just before PreStartup, after the initial state transition (#859).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct StartupBegins;
+
+/// The schedule just after PostStartup, once startup's entities exist (#859).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct StartupEnds;
+
+/// Entities present before Startup, so the first map is excluded from its additions (#859).
+#[derive(Resource)]
+struct BeforeStartup(std::collections::HashSet<Entity>);
+
+/// Record the first map and other existing entities before the startup schedules (#859).
+fn startup_begins(mut commands: Commands, all: Query<Entity>) {
+    commands.insert_resource(BeforeStartup(all.iter().collect()));
+}
+
+/// Keep startup's new entities across map exits without keeping the first map (#859).
+fn startup_ends(mut commands: Commands, from: Res<BeforeStartup>, before: Option<ResMut<Before>>, all: Query<Entity>) {
+    if let Some(mut before) = before {
+        before.0.extend(all.iter().filter(|e| !from.0.contains(e)));
+    }
+    commands.remove_resource::<BeforeStartup>();
 }
 
 /// Leaving a map: remove everything it spawned (its roots; children go with them), and its
 /// collision. A screenshot on its way (BF_CAPTURE) is left to finish, with its observer (the
 /// save to disk): the renderer marks it done a frame later, and panicked when it was gone, and
 /// without the observer the last frame before the test tools' level switch wasn't saved (#116).
-/// The screenshot and its observer go by themselves once it's saved.
+/// The screenshot and its observer go by themselves once it's saved. Startup's entities join
+/// the first map's snapshot before play continues, so they survive its exit too (#859).
 #[allow(clippy::type_complexity)]
 fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
@@ -1683,6 +1712,12 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(AmbientLight { brightness: 220.0, ..default() })
         .init_state::<AppState>();
+    // Direct starts enter Playing before Startup. Bracket the startup schedules so only their
+    // additions join the map's snapshot (#859), leaving the first map itself removable.
+    let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+    order.insert_startup_before(PreStartup, StartupBegins);
+    order.insert_startup_after(PostStartup, StartupEnds);
+    app.add_systems(StartupBegins, startup_begins).add_systems(StartupEnds, startup_ends);
     // (the settings as the file, the environment and the defaults made them; the saving system when
     // there is a file to write)
     settings::install(&mut app, config);
@@ -11588,6 +11623,33 @@ fn dump_weapons(game: &Game) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A direct start keeps startup's entities after the first map, while the map itself stays
+    /// outside the snapshot. A front-end start has no map snapshot during Startup (#859).
+    #[test]
+    fn startup_entities_join_only_an_existing_map_snapshot() {
+        for direct in [true, false] {
+            let mut app = App::new();
+            let map = app.world_mut().spawn_empty().id();
+            if direct {
+                app.insert_resource(Before::default());
+            }
+            app.add_systems(Startup, |mut commands: Commands| { commands.spawn_empty(); });
+            let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+            order.insert_startup_before(PreStartup, StartupBegins);
+            order.insert_startup_after(PostStartup, StartupEnds);
+            app.add_systems(StartupBegins, startup_begins).add_systems(StartupEnds, startup_ends);
+            app.update();
+            assert!(!app.world().contains_resource::<BeforeStartup>());
+            if direct {
+                let before = app.world().resource::<Before>();
+                assert!(!before.0.contains(&map), "the first map remains removable");
+                assert_eq!(before.0.len(), 1, "the startup entity is kept");
+            } else {
+                assert!(!app.world().contains_resource::<Before>());
+            }
+        }
+    }
 
     /// #270 (FUN_0012cd10, FUN_0012b630): the jump the demo flies (JUMP_TAKE_OFF's parabola)
     /// passes through the heights the game's own steps give, 18 dt^2 (2 cm) over them: each step
