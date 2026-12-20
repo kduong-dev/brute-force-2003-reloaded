@@ -1693,7 +1693,8 @@ fn main() {
     // `GlobalData`; no system)
     campaign_saves::plugin(&mut app);
     background::plugin(&mut app);
-    // (the window's icon, the splash_screen picture embedded in the exe: build.rs, play_icon.rs)
+    // (the window's icon: the exe's splash_screen picture resource in a local build (build.rs), else
+    // the game's picture h_10198036 read from the imported files: play_icon.rs, #849)
     icon::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);

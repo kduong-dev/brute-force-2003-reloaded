@@ -223,6 +223,13 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   *A hummer's death scene* (#559, m08_b's ride kill, 130 frames) comes out in two versions that differ at four pixels (1 pixel in each of four
   frames, 7 to 9 levels), 4 runs of 8 each, with every `state` line the same and a frozen state drawn the same every time: not traced,
   with the recipe and what was ruled out in [play/vehicles.md](../play/vehicles.md#vehicles-7-a-hummers-damage-and-death-559) (Verified, "Open").
+* **A change to the crate's dependencies** can shift a capture by single pixels with no game code
+  changed (#849: adding the `windows` crate as a direct dependency, with its features, moved one pixel
+  on 7 to 10 of 60 mp1 deathmatch frames, by up to 9 of 255; main's code with only the branch's
+  `Cargo.toml` and `Cargo.lock` moved the same pixels, the guess being that another dependency set
+  orders the engine's systems slightly differently). A feature of a dependency doesn't show in
+  `Cargo.lock`, so compare a branch that changes `viewer/Cargo.toml` against main built with the
+  branch's `Cargo.toml` and `Cargo.lock`, not against main's stored exe.
 * **Checking a build repeats.** Two captures of the same build and hooks, then:
   ```sh
   python tools/capture_diff.py frames <dir_a> <dir_b> [--list] [--save <dir>]

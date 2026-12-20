@@ -138,6 +138,13 @@ pub const SETUP_HOOK: &str = "BF_TEST_SETUP";
 /// `BF_TEST_PICK=<path>[|<path>...]`: what each Browse picks, in turn, in place of Windows' dialog; an
 /// empty one is the dialog cancelled.
 pub const PICK_HOOK: &str = "BF_TEST_PICK";
+/// `BF_TEST_DESKTOP=<folder>` (#849): where the setup's "Create a desktop shortcut" puts
+/// `Brute Force Reloaded.lnk` instead of the player's desktop, so a test run makes the shortcut
+/// in a scratch folder and never on the real desktop. Without it a test run makes no shortcut.
+pub const DESKTOP_HOOK: &str = "BF_TEST_DESKTOP";
+/// `BF_TEST_REPLACE=yes|no` (#849): answers the "replace the existing desktop shortcut?" question in a
+/// test run (with `BF_TEST_DESKTOP` set), so both answers can be checked without a message box.
+pub const REPLACE_HOOK: &str = "BF_TEST_REPLACE";
 /// `BF_TEST_WINGET=<program>`: run in winget's place, with winget's arguments, by "Install with winget".
 /// The program is run itself, without a window: not through `winget_line`'s cmd.exe and `start /wait`,
 /// whose console window would open on the screen of whoever is at the PC during an agent's run, and wait
@@ -292,8 +299,11 @@ const KEEP: &str = "keep";
 const AGAIN: &str = "again";
 /// see `QUIT`: the last page's tick box, Check for new releases when Reloaded starts (#770, `Setup::updates`)
 const UPDATES: &str = "updates";
+/// The last page's tick box, Create a desktop shortcut (#849, `Setup::shortcut`): ticked at
+/// first; on Play it makes `Brute Force Reloaded.lnk` on the desktop (`finish_extras`).
+const SHORTCUT: &str = "shortcut";
 /// Every button's id, for BF_TEST_SETUP's check of its steps.
-const IDS: [&str; 15] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN, UPDATES];
+const IDS: [&str; 16] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN, UPDATES, SHORTCUT];
 /// The buttons Esc, Backspace and the pad's B press (`Setup::act`), the first of them the page has that is on:
 /// Keep copying on the copy's question, Cancel on the copy (which asks), Back, Quit on the first page. A page
 /// with none of them, on or off, has a legend without those keys (`Setup::content`, look.rs `LEGEND_NO_BACK`):
@@ -1254,6 +1264,10 @@ pub struct Setup {
     /// the player's settings say off), and kept in them by Play (`keep_updates`). The check for a newer
     /// release waits until the setup is done (play_update.rs `step`), so it follows the tick
     updates: bool,
+    /// the last page's tick box, Create a desktop shortcut (#849; not on OPTIONS' Game Folder's):
+    /// ticked at first; on Play (`finish_extras`) it makes `Brute Force Reloaded.lnk` on the
+    /// desktop pointing at the exe with the `.ico` the setup writes into the game folder
+    shortcut: bool,
     /// BF_DATA_DIR is set and names a folder without the game's files, or with files that didn't read: the
     /// setup can't fill it (the copy goes into the game's folder, which that run doesn't read), so the
     /// first page says the trouble's own words (`message_of`), and Quit
@@ -1445,7 +1459,7 @@ impl Setup {
             shots: std::env::var_os(SHOTS_HOOK).map(|dir| Shots { dir: PathBuf::from(dir), count: 0, waiting: VecDeque::new(), next: game_files::SHOT_FRAME,
                                                                    last: None, quit: None }),
             press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, again: None,
-            leaving: None, updates: true, message,
+            leaving: None, updates: true, shortcut: true, message,
         };
         println!("setup: up ({}){}", match &setup.came {
             Came::Missing => "no game files".to_string(),
@@ -1965,6 +1979,8 @@ impl Setup {
                 // (the last page's tick box in the settings as the setup finishes, #770: there since its last
                 // press, #834, and as it opened when it wasn't pressed)
                 self.keep_updates(world);
+                // (the icon file and the desktop shortcut of the first-run setup, #849)
+                self.finish_extras(world);
                 self.booting = true;
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
@@ -1977,6 +1993,12 @@ impl Setup {
                 self.updates = !self.updates;
                 println!("setup: Check for new releases when Reloaded starts: {}", if self.updates { "ticked" } else { "cleared" });
                 self.keep_updates(world);
+            }
+            // (the last page's second tick box, #849: ticked or cleared; it is kept in the setup until
+            // Play, and Play makes the shortcut when it is ticked. Esc and B leave nothing on this page)
+            (Page::Done, SHORTCUT) if !change => {
+                self.shortcut = !self.shortcut;
+                println!("setup: Create a desktop shortcut: {}", if self.shortcut { "ticked" } else { "cleared" });
             }
             // (a folder that went missing, looked for again: the boot runs again, the page saying so with its
             // buttons off (`content`), and the setup comes back with the same page, and that it looked, if
@@ -2052,6 +2074,69 @@ impl Setup {
         }
         println!("setup: Check for new releases when Reloaded starts {}: the settings' game_files.check_updates = {}",
                  if self.updates { "ticked" } else { "cleared" }, self.updates);
+    }
+
+    /// The first-run setup's last page, on Play (#849): writes the game's icon picture as
+    /// `BruteForceReloaded.ico` into the game folder (`super::icon::write_ico`) and, when the
+    /// "Create a desktop shortcut" box (`shortcut`) is ticked, makes `Brute Force Reloaded.lnk`
+    /// on the desktop pointing at the exe, starting in its folder, with that `.ico` as its icon.
+    /// It never stops Play: what couldn't be done is said on the console. A test run (`private`)
+    /// makes no desktop shortcut on the player's desktop (`BF_TEST_DESKTOP` names a scratch
+    /// folder for one) and leaves an existing shortcut of that name as it is unless
+    /// `BF_TEST_REPLACE=yes` answers the question; a player's run asks first (message box,
+    /// `super::icon::ask_replace`).
+    fn finish_extras(&self, world: &mut World) {
+        let Some((folder, _)) = &self.folder else { return };
+        let ico = match super::icon::write_ico(folder) {
+            Ok(path) => {
+                println!("setup: wrote {} (the icon picture h_10198036, six sizes or those it holds)", game_dir::shown(&path));
+                Some(path)
+            }
+            Err(why) => {
+                println!("setup: no icon file: {why}");
+                None
+            }
+        };
+        if !self.shortcut {
+            println!("setup: Create a desktop shortcut: cleared, no shortcut made");
+            return;
+        }
+        let desktop = match std::env::var_os(DESKTOP_HOOK) {
+            Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+            _ if self.private => None,
+            _ => super::icon::desktop_folder(),
+        };
+        let Some(desktop) = desktop else {
+            println!("setup: no desktop shortcut (a test run without {DESKTOP_HOOK}, or Windows named no desktop folder)");
+            return;
+        };
+        let exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(e) => {
+                println!("setup: no desktop shortcut: the exe's path: {e}");
+                return;
+            }
+        };
+        // (a test run opens no dialog: an existing shortcut there is kept, or BF_TEST_REPLACE answers;
+        // a player's run asks in a box owned by Reloaded's window)
+        let replace = match std::env::var(REPLACE_HOOK).ok().as_deref().map(str::trim) {
+            Some("yes") => Some(true),
+            Some("no") => Some(false),
+            _ => None,
+        };
+        let owner = super::icon::window_owner(world);
+        let ask = || {
+            if let Some(yes) = replace {
+                println!("setup: replace the desktop shortcut: {} ({REPLACE_HOOK})", if yes { "yes" } else { "no" });
+                return yes;
+            }
+            !self.private && super::icon::ask_replace(owner)
+        };
+        match super::icon::create_shortcut(&desktop, &exe, ico.as_deref(), ask) {
+            Ok(Some(lnk)) => println!("setup: desktop shortcut {}", game_dir::shown(&lnk)),
+            Ok(None) => println!("setup: a desktop shortcut of that name is already there: left as it is"),
+            Err(why) => println!("setup: no desktop shortcut: {why}"),
+        }
     }
 
     /// The keyboard's and the pads' asks this frame (`acts`), and the mouse's (`look::mouse`).
@@ -2782,8 +2867,10 @@ impl Setup {
         // the setting's own tab)
         if current.is_none() {
             c.actions.push(Button::new(UPDATES, "Check for new releases when Reloaded starts").tick_box(self.updates).enabled(!self.booting));
-            c.after.push((Look::Note, "Reloaded asks GitHub once each start, and sends it only Reloaded's version. You can change this later in \
-                                       OPTIONS, GAME FILES.".into()));
+            c.after.push((Look::Note, "\"Check for new releases when Reloaded starts\" asks GitHub once each start, and sends it only \
+                                       Reloaded's version. You can change it later in OPTIONS, GAME FILES.".into()));
+            // (#849: the second tick box of the first-run setup's last page, ticked at first)
+            c.actions.push(Button::new(SHORTCUT, "Create a desktop shortcut").tick_box(self.shortcut).enabled(!self.booting));
         }
         if self.booting {
             c.after.push((Look::Note, "Starting the game...".into()));
@@ -3117,9 +3204,12 @@ mod tests {
         let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Missing, None, None);
         setup.go(Page::Done);
         let tick = |c: &Content| c.actions.iter().find(|b| b.id == UPDATES).map(|b| (b.tick, b.enabled));
+        // (#849: the second tick box, Create a desktop shortcut, ticked at first too)
         let page = setup.content();
+        assert_eq!(page.actions.iter().find(|b| b.id == SHORTCUT).map(|b| (b.label.as_str(), b.tick, b.enabled)),
+                   Some(("Create a desktop shortcut", Some(true), true)), "{:?}", page.actions);
         assert_eq!(tick(&page), Some((Some(true), true)), "{:?}", page.actions);
-        assert!(page.after.iter().any(|(l, t)| *l == Look::Note && t.contains("only Reloaded's version") && t.contains("OPTIONS, GAME FILES")), "{:?}", page.after);
+        assert!(page.after.iter().any(|(l, t)| *l == Look::Note && t.contains("only Reloaded's version") && t.contains("OPTIONS, GAME FILES") && t.contains("Check for new releases")), "{:?}", page.after);
         assert_eq!(way_on(&page.nav), Some(PLAY), "START still plays");
         assert_eq!(setup.default_focus(&page), Some(PLAY), "Enter still plays");
         setup.updates = false;
@@ -3134,12 +3224,16 @@ mod tests {
         setup.booting = true;
         let booting = setup.content();
         assert_eq!(tick(&booting), Some((Some(true), false)), "off while the boot runs");
+        assert_eq!(booting.actions.iter().find(|b| b.id == SHORTCUT).map(|b| (b.tick, b.enabled)),
+                   Some((Some(true), false)), "off while the boot runs too");
         assert!(booting.after.last().is_some_and(|(_, t)| t == "Starting the game..."), "{:?}", booting.after);
         let folder = std::env::temp_dir().join(format!("bf_setup_tick_{}", std::process::id()));
         let mut change = Setup::new(Entity::PLACEHOLDER, Came::Change { current: folder }, None, None);
         change.go(Page::Done);
         let last = change.content();
         assert_eq!(tick(&last), None, "OPTIONS' Game Folder: no tick box");
+        assert_eq!(last.actions.iter().find(|b| b.id == SHORTCUT).map(|b| (b.tick, b.enabled)), None,
+                   "OPTIONS' Game Folder: no shortcut box either");
         assert!(!last.after.iter().any(|(_, t)| t.contains("GitHub")), "{:?}", last.after);
     }
 

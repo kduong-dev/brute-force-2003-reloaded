@@ -16,4 +16,6 @@ pub mod glare;
 pub mod arena;
 pub mod ale_fx;
 pub mod digest;
+// The game's icon picture as pixels and .ico files (#849): build.rs and the runtime icon.
+pub mod icon_art;
 pub mod json;
