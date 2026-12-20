@@ -11,7 +11,7 @@
 //!     tested with; the room; ffmpeg) and what the setup does. When the boot found files that don't read,
 //!     it says so first; when an image was named and the game's files are there, it offers to play. When
 //!     the saves' install file names a folder and the files aren't in it (`Came::Gone`: #801's review, an
-//!     unplugged drive), it names that folder and what is wrong with it, with Look again (the boot reads
+//!     unplugged drive), it names that folder and what is wrong with it (a background look, #830), with Look again (the boot reads
 //!     again, "Looking for the game's files..." and the buttons off while it does, then that it looked
 //!     when they still aren't there: #825) beside Next.
 //!  2. **The disc**: Browse for an image (.iso) or for a folder the disc was copied into (Windows' own
@@ -210,7 +210,7 @@ const SUBFOLDER: &str = "Brute Force";
 /// How often the ffmpeg page looks for ffmpeg again while it isn't there (Reloaded's own: a winget install
 /// takes longer, and a look is a few file checks when there's nothing to find).
 const RECHECK: Duration = Duration::from_secs(3);
-/// How often the missing folder is checked while its page is up (Reloaded's choice).
+/// How often the missing folder is checked (#830, Reloaded's choice: a look can take several file checks).
 const GONE_RECHECK: Duration = Duration::from_secs(1);
 /// The copy's rate before it has been timed, in bytes a second (a fit: the slowest seen, #763's first
 /// import from the PAL image here, 63 MB/s: import.md).
@@ -1142,20 +1142,20 @@ enum GoneLook {
     Files,
 }
 
-/// Looks at the folder as the page used to do while drawing it.
+/// Looks for the folder and its key file (#830, the lookup's own test of a copy: its key file, game_dir.rs).
 fn look_gone(folder: &Path) -> GoneLook {
     if folder.join(DATA).join(KEY).is_file() {
         GoneLook::Files
     } else if folder.is_dir() {
         GoneLook::NoFiles
-    } else if folder.ancestors().filter(|a| !a.as_os_str().is_empty()).any(|a| a.is_dir()) {
+    } else if folder.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).any(|a| a.is_dir()) {
         GoneLook::NoFolder
     } else {
         GoneLook::NoDrive
     }
 }
 
-/// The missing-folder page's last answer and its next look, if under way.
+/// The missing-folder page's last answer and its next look, if under way (#830).
 #[derive(Default)]
 struct GoneCheck {
     /// the last answer, absent until the first look ends
@@ -1170,7 +1170,6 @@ impl GoneCheck {
     /// Starts at most one look at a time, and no more often than GONE_RECHECK.
     fn start(&mut self, now: Instant, work: impl FnOnce() -> GoneLook + Send + 'static) {
         if self.job.is_none() && self.started.is_none_or(|t| now.duration_since(t) >= GONE_RECHECK) {
-            println!("setup: checking the missing game folder");
             self.started = Some(now);
             self.job = Some(Job::start(work));
         }
@@ -1181,7 +1180,12 @@ impl GoneCheck {
         if let Some(answer) = self.job.as_ref().and_then(Job::take) {
             self.job = None;
             match answer {
-                Ok(look) => self.answer = Some(look),
+                Ok(look) => {
+                    if self.answer != Some(look) {
+                        println!("setup: the missing game folder: {look:?}");
+                    }
+                    self.answer = Some(look);
+                }
                 Err(why) => println!("setup: the missing-folder check failed: {why}"),
             }
         }
@@ -1386,7 +1390,15 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
                 setup.moment("missed");
             }
         }
-        setup.gone_check = GoneCheck::default();
+        if matches!((&setup.came, &came), (Came::Gone { folder: a }, Came::Gone { folder: b }) if a == b) {
+            // (the boot contradicted a key file that looked present; keep any look still under way, #830)
+            if setup.gone_check.answer == Some(GoneLook::Files) {
+                setup.gone_check.answer = None;
+            }
+            setup.gone_check.started = None;
+        } else {
+            setup.gone_check = GoneCheck::default();
+        }
         setup.came = came;
         setup.message = message_of(trouble);
         setup.copy = None;
@@ -1606,7 +1618,7 @@ impl Setup {
     }
 
     /// Whether nothing is under way that a page waits on: a check, a survey, a dialog, the first look for
-    /// ffmpeg, winget.
+    /// ffmpeg, winget. The missing-folder look never holds up input or scripted steps (#830).
     fn idle(&self) -> bool {
         self.check.is_none() && self.surveying.is_none() && self.picking.is_none() && (self.ffmpeg.is_some() || self.looking.is_none())
             && !matches!(self.winget, Some(Winget::Running(_)))
@@ -1708,7 +1720,7 @@ impl Setup {
     }
 
     /// The answers that have come: the disc's check, the folder's survey, the look for ffmpeg, a dialog,
-    /// winget; and the copy's status, with its moments, the last page once it is done.
+    /// winget, the missing-folder look (#830), and the copy's status, with its moments, the last page once it is done.
     fn poll(&mut self) {
         self.gone_check.poll();
         if let Some(answer) = self.check.as_ref().and_then(Job::take) {
@@ -1839,7 +1851,7 @@ impl Setup {
 
     /// The work a page needs that isn't under way: the folder's survey once the disc has checked (for the
     /// disc and folder chosen now), and a look for ffmpeg again every `RECHECK` while the ffmpeg page waits
-    /// for one.
+    /// for one. The missing-folder page looks again at most once per second (#830).
     fn start_work(&mut self) {
         if let Came::Gone { folder } = &self.came {
             if self.page == Page::Welcome && !self.booting {
@@ -2957,7 +2969,8 @@ impl Setup {
 /// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
 /// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
 /// it isn't there, or it is there without the files; or, the page being drawn again as things change, that
-/// the files look to be there again: #825, where it said they weren't. "Look to be": the page sees only
+/// the files look to be there again: #825, where it said they weren't. `look` is the last background answer
+/// (#830), or None while the first look waits ("Checking the folder..."). "Look to be": the page sees only
 /// their key file, which may not read, #825's review; Look again's boot reads it), Look again (the boot
 /// reads again, the page saying so with its buttons off while it does, `Setup::content`, and this page
 /// comes back if they still aren't there, `missed` then saying that it looked: #825; the focus starts on
@@ -2976,7 +2989,7 @@ fn gone(folder: &Path, look: Option<GoneLook>, missed: bool, c: &mut Content) {
         Some(GoneLook::Files) => (Look::Good, "The game's files look to be in it again: press Look again.".into()),
         Some(GoneLook::NoFiles) => (Look::Warn, "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".into()),
     });
-    if missed && look.is_some() && !back {
+    if missed && !back {
         c.lines.push((Look::Note, "Reloaded looked again: they still aren't there.".into()));
     }
     c.lines.push((Look::Text, "Or set them up again: Next takes you through choosing your Brute Force disc (an .iso image, or a folder you \
@@ -3250,7 +3263,8 @@ mod tests {
         let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Gone { folder: PathBuf::from("missing") }, None, None);
         for _ in 0..1000 {
             check.poll();
-            check.start(now + GONE_RECHECK, || panic!("a second look must not start"));
+            check.start(now + GONE_RECHECK, || GoneLook::NoDrive);
+            assert_eq!(check.started, Some(now), "no second look started");
             setup.gone_check.answer = check.answer;
             assert_eq!(setup.content().title, "The game's files aren't there");
         }
@@ -3262,10 +3276,40 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(check.answer, Some(GoneLook::Files));
-        check.start(now, || panic!("a look must wait for the interval"));
+        check.start(now, || GoneLook::NoDrive);
         assert!(check.job.is_none());
         setup.gone_check.answer = check.answer;
         assert_eq!(setup.content().title, "The game's files look to be back");
+    }
+
+    /// The page starts and receives a look only on Welcome, even when the first answer is pending (#830).
+    #[test]
+    fn the_missing_folder_is_looked_at_on_welcome() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_look_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Gone { folder: dir.join("moved") }, None, None);
+        setup.go(Page::Welcome);
+        let pending = setup.content();
+        assert!(pending.lines.iter().any(|(_, t)| t == "Checking the folder..."));
+        setup.again = Some(Again::Missed);
+        assert!(setup.content().lines.iter().any(|(_, t)| t == "Reloaded looked again: they still aren't there."));
+        setup.start_work();
+        assert!(setup.gone_check.job.is_some(), "Welcome starts the look");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while setup.gone_check.answer.is_none() && Instant::now() < deadline {
+            setup.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(setup.gone_check.answer, Some(GoneLook::NoFolder));
+        setup.gone_check = GoneCheck::default();
+        setup.go(Page::Disc);
+        setup.start_work();
+        assert!(setup.gone_check.job.is_none(), "Disc does not start a look");
+        setup.go(Page::Welcome);
+        setup.booting = true;
+        setup.start_work();
+        assert!(setup.gone_check.job.is_none(), "a boot does not start a look");
+        let _ = std::fs::remove_dir(&dir);
     }
 
     /// Look again's busy state (#825): while its boot runs the page says it is looking, Look again says

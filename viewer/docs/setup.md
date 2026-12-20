@@ -80,8 +80,8 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      none of its buttons can be pressed, as the last page's Play while its boot runs (`Again::Looking`): a
      second press can't start a second boot, nor Next a page the first boot's answer would undo. When the
      files are back, the title comes in; when they still aren't there, the page comes back saying
-     "Reloaded looked again: they still aren't there." under what is wrong (`Again::Missed`): that boot
-     comes back at once (a frame or two), and the page would look as it did before the press. (The buttons
+     "Reloaded looked again: they still aren't there." under what is wrong (`Again::Missed`), as soon as
+     the boot returns, even while the folder look is pending (#830). (The buttons
      were off during a boot before #825 too, under "Starting the game...", `Setup::content`; #825 gave Look
      again its own words, and the line after.)
 2. **Your Brute Force disc** (`disc_page`): the chosen disc in a box ("No disc chosen yet"), **Browse for
@@ -498,6 +498,33 @@ its 10th and 14th frames once on a busy machine (drawn at its 16th), so shots an
 
 ## How it was checked
 
+### #830 (the missing folder)
+
+The Look again page draws from the last answer of a background look. It starts at most one
+look per second. A share that never answers holds its one look, and no more are started. The log
+prints the answer only when it changes. Look again keeps the answer and any pending look for the
+same folder. Its missed line shows as soon as the boot returns. A Files answer is cleared if the boot
+found no files.
+
+`cargo build --bins --locked` passed without warnings. Both test-profile `cargo rustc` checks passed
+with `-D warnings`. `cargo test --locked --lib --bin bf_play` passed the library's 295 (2 ignored)
+and bf_play's 1703 (1 ignored). `a_slow_missing_folder_does_not_block_the_page` holds a worker open
+while drawing a thousand times. `the_missing_folder_is_looked_at_on_welcome` checks starting and
+polling the look, including the pending and missed messages. `the_folder_gone` checks restored files.
+
+The first round's scratch runs showed a restored key file appearing in the page and a refusal with
+`BF_TEST_SETUP_FAIL=check:1`. In round two, the exe was copied into a scratch folder and the install
+file named `\\192.0.2.1\missing\game`. Each run used scratch saves, APPDATA and LOCALAPPDATA,
+`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none` and BF_IMPORT_SHOTS. The steps were
+`shot:pending@welcome;click:next@welcome;shot:disc@disc;click:back@disc;shot:back@welcome;click:look-again;shot:missed@missed;quit`.
+
+Timestamped stdout on the second UNC run showed welcome at 22.69 s, NoDrive at 22.97 s, Next acting in the same frame, Back in 32 ms,
+and quit to process exit taking 125 ms. The matching local control
+reached welcome at 1.19 s. Startup times include graphics and other boot work. The pending shot
+already showed NoDrive, even with ffmpeg lookup limited to a missing scratch file. This run did not
+capture "Checking the folder..."; the slow-worker test covers that state. The missed shot showed
+"Reloaded looked again: they still aren't there." Timestamp observations were polled every 20 ms.
+
 ### #834, #833, #828 and #829 (before v0.1.0)
 
 The branch on main's af5e5bea (#770 merged), against main's exe (`bf_play_af5e5bea.exe`). Every run with
@@ -871,21 +898,3 @@ Windows Terminal, so even a console made on a hidden desktop could open on the s
 started; a fresh Windows account (`%APPDATA%` without `BruteForceReloaded`); a copy to
 another physical drive (the picked folders were on C:, the room check's drive is the folder's own); a
 mouse by hand (the hook sets the `Interaction` the cursor sets).
-
-### #830 (the missing folder)
-
-The Look again page now draws from the last answer of a background look. It starts at most one
-look per second, even if a share never answers. Each start prints "setup: checking the missing game
-folder". The boot behind Look again still reads the files. `a_slow_missing_folder_does_not_block_the_page`
-holds a worker open while drawing the page a thousand times, then releases it and checks the new
-answer. `the_folder_gone` checks the messages for missing and restored folders.
-
-In a private run with a scratch install file, `BF_TEST_SETUP=shot:missing@60;shot:back@900;quit@1100`
-showed the missing folder, then the green message after a scratch `data/common.tgz` was created.
-The log showed six checks over the run. A second bounded run with the install file naming
-`\\192.0.2.1\missing\game` reached the page and quit at frame 600. The address is reserved for
-documentation. The slow-worker test covers a check that does not answer during drawing.
-The setup navigation `click:next@welcome;click:browse-folder@disc;shot:refused@refused;quit` with
-`BF_TEST_SETUP_FAIL=check:1` and a scratch `BF_TEST_PICK` reached the refusal. These runs used
-scratch saves, APPDATA and LOCALAPPDATA with BF_MUTE and BF_BACKGROUND set to 1 and BF_SETTINGS
-set to none.
