@@ -607,6 +607,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     below, #852: no added hostility there); on any other multiplayer map (`BF_MATCH`'s bot squads in
     a squad deathmatch, an arena played without the deathmatch flag) one to three squads of four
     (`play_bots.rs` `spawn`), on TEAM1-TEAM3, with the hostility above.
+  * The [live score board](play/score-board.md) shows the teams' rounds won while playing.
   * <a id="sdm-rounds"></a>**Squad deathmatch's rounds** (#800; `play_match.rs` `update` in its own
     schedule, `MatchUpdate`, before `PostUpdate`; `play_round_banner.rs`; `play_round_hummers.rs`;
     the game's squad deathmatch update 0x88320; the takes and the spec in todo/800-sdm-round):
@@ -757,6 +758,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       `starts: the characters <d> m apart at the least (<a> and <b>)`. A start point stands about
       1 m over its floor: a feet height more than 1 m under the point is a lower floor there.
     * Not yet: the bots' campaign brain (#854), the bot page (#809), split screen (#606).
+  * The [live score board](play/score-board.md) shows each slot's score and deaths during play.
   * <a id="dm-score"></a>**The respawn and the score** (#853, `play_slots.rs`; `play_bots.rs`
     `respawn_on`; todo/dm-bots leads §1.4-1.5 and the takes D2a-D6, the issue's comments for the
     score): a deathmatch of slots ([the deathmatch's characters](#dm-slots) above) keeps a record

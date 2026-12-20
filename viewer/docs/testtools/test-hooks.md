@@ -2,6 +2,10 @@
 
 ## Test hooks
 
+The [match score board](../play/score-board.md) accepts `BF_TEST_SCORE=<s>[,<open s>[,<key>]]`
+and `BF_SCORE_LOG=1`. The key is backspace, escape, pad-back or pad-b. The hook opens once
+at the player's clock time and closes after the duration (2 s by default).
+
 **Reading the recipes.** A recipe written `--test BF_X=1 BF_Y=2` (as in many of the docs' verification notes) means the `--test` flag plus **environment variables** `BF_X=1` and `BF_Y=2` set for the run, not command-line arguments: `BF_X=1 BF_Y=2 cargo run -q --bin bf_play -- --test`. A `BF_*` word given as an argument is silently ignored, and the run goes on without the hook.
 
 Lamps (#272): `BF_TEST_LAMP=<x>,<y>,<z>,<range>,<r>,<g>,<b>[;...]` puts a lamp (a bevy point

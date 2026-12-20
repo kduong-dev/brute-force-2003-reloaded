@@ -204,7 +204,7 @@ const BINDINGS: [Binding; 16] = [
     Binding { vb: 17, press: true, glyph: Glyph::Icon('G'), keys: &[KeyCode::Escape], mouse: None, pads: &[GamepadButton::Start] },
     Binding { vb: 34, press: true, glyph: Glyph::Word(0x1327_F9ED), keys: &[], mouse: Some(MouseButton::Right), pads: &[GamepadButton::RightThumb] },
     Binding { vb: 36, press: true, glyph: Glyph::Icon('A'), keys: &[KeyCode::Space], mouse: None, pads: &[GamepadButton::South] },
-    Binding { vb: 62, press: true, glyph: Glyph::Icon('H'), keys: &[KeyCode::KeyI], mouse: None, pads: &[GamepadButton::Select] },
+    Binding { vb: 62, press: true, glyph: Glyph::Icon('H'), keys: &[KeyCode::Backspace], mouse: None, pads: &[GamepadButton::Select] },
     Binding { vb: 63, press: false, glyph: Glyph::Icon('J'), keys: &[KeyCode::KeyB], mouse: None, pads: &[GamepadButton::RightTrigger] },
 ];
 

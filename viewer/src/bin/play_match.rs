@@ -598,7 +598,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Whether `rules` play squad deathmatch's rounds: both teams' squads, and not the deathmatch mode.
-fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
+pub(super) fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
     rules.squads.iter().all(Option::is_some) && mode.is_none_or(|m| !m.deathmatch)
 }
 

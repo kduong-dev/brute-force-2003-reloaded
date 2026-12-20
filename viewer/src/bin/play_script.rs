@@ -222,7 +222,7 @@ pub fn blocks_input(p: &Player) -> bool {
 /// ends the ride (play_vehicles.rs `End::Body`); a cutscene, a script's hold, a body out of the world and a turret
 /// the player runs stop them as they stop its controls.
 pub fn blocks_orders(p: &Player) -> bool {
-    in_cutscene() || p.held || p.absent || super::turret_control::connected()
+    in_cutscene() || super::score_board::is_open() || p.held || p.absent || super::turret_control::connected()
 }
 
 /// Whether the level's start has run (play_triggers.rs `run`'s first frame: `level_started`);

@@ -28,7 +28,7 @@
 //!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match)
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
-//!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
+//!   Backspace / I   in a mission, the objectives menu (the game's BACK; play_objectives.rs)
 //!   Esc         the pause menu (the game's START; play_pause_menu.rs)
 //!
 //! Movement is root motion: each frame the character moves by exactly what the playing clip's
@@ -1777,6 +1777,7 @@ fn main() {
         .add_plugins(stealth::plugin)
         .add_plugins(flags::plugin)
         .add_plugins(objectives::plugin)
+        .add_plugins(score_board::plugin)
         .add_plugins(triggers::plugin)
         .add_plugins(triggers::sounds::plugin)
         .add_plugins(script::plugin)
@@ -2124,6 +2125,8 @@ mod triggers;
 mod flags;
 #[path = "play_objectives.rs"]
 mod objectives;
+#[path = "play_score_board.rs"]
+mod score_board;
 #[path = "play_script.rs"]
 mod script;
 #[path = "play_script_body.rs"]

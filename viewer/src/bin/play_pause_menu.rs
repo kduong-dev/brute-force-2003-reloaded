@@ -1090,7 +1090,7 @@ pub fn plugin(app: &mut App) {
         // the squad menu, the tutorial's panels, the hint lines' buttons and the objectives menu
         // are all ordered before the objectives' `ObjectivesControls`)
         .add_systems(PreUpdate, hold.before(InputSystem).run_if(in_state(AppState::Playing)))
-        .add_systems(PreUpdate, input.after(InputSystem).after(ObjectivesControls).run_if(in_state(AppState::Playing)))
+        .add_systems(PreUpdate, input.after(InputSystem).after(ObjectivesControls).after(super::score_board::ScoreControls).run_if(in_state(AppState::Playing)))
         .add_systems(Update, (animate, probe, leave).run_if(in_state(AppState::Playing)));
 }
 
