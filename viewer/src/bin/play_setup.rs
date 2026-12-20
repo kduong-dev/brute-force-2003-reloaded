@@ -11,7 +11,7 @@
 //!     tested with; the room; ffmpeg) and what the setup does. When the boot found files that don't read,
 //!     it says so first; when an image was named and the game's files are there, it offers to play. When
 //!     the saves' install file names a folder and the files aren't in it (`Came::Gone`: #801's review, an
-//!     unplugged drive), it names that folder and what is wrong with it, with Look again (the boot reads
+//!     unplugged drive), it names that folder and what is wrong with it (a background look, #830), with Look again (the boot reads
 //!     again, "Looking for the game's files..." and the buttons off while it does, then that it looked
 //!     when they still aren't there: #825) beside Next.
 //!  2. **The disc**: Browse for an image (.iso) or for a folder the disc was copied into (Windows' own
@@ -210,6 +210,8 @@ const SUBFOLDER: &str = "Brute Force";
 /// How often the ffmpeg page looks for ffmpeg again while it isn't there (Reloaded's own: a winget install
 /// takes longer, and a look is a few file checks when there's nothing to find).
 const RECHECK: Duration = Duration::from_secs(3);
+/// How often the missing folder is checked (#830, Reloaded's choice: a look can take several file checks).
+const GONE_RECHECK: Duration = Duration::from_secs(1);
 /// The copy's rate before it has been timed, in bytes a second (a fit: the slowest seen, #763's first
 /// import from the PAL image here, 63 MB/s: import.md).
 const COPY_RATE: f64 = 60e6;
@@ -1127,6 +1129,69 @@ enum Again {
     Missed,
 }
 
+/// What the missing-folder page last found on the disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GoneLook {
+    /// no part of the folder's path is there
+    NoDrive,
+    /// some parent is there, but the folder isn't
+    NoFolder,
+    /// the folder is there without the key file
+    NoFiles,
+    /// the key file is there (the boot still has to read it)
+    Files,
+}
+
+/// Looks for the folder and its key file (#830, the lookup's own test of a copy: its key file, game_dir.rs).
+fn look_gone(folder: &Path) -> GoneLook {
+    if folder.join(DATA).join(KEY).is_file() {
+        GoneLook::Files
+    } else if folder.is_dir() {
+        GoneLook::NoFiles
+    } else if folder.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).any(|a| a.is_dir()) {
+        GoneLook::NoFolder
+    } else {
+        GoneLook::NoDrive
+    }
+}
+
+/// The missing-folder page's last answer and its next look, if under way (#830).
+#[derive(Default)]
+struct GoneCheck {
+    /// the last answer, absent until the first look ends
+    answer: Option<GoneLook>,
+    /// the look under way, even if the disk never answers
+    job: Option<Job<GoneLook>>,
+    /// when the last look started
+    started: Option<Instant>,
+}
+
+impl GoneCheck {
+    /// Starts at most one look at a time, and no more often than GONE_RECHECK.
+    fn start(&mut self, now: Instant, work: impl FnOnce() -> GoneLook + Send + 'static) {
+        if self.job.is_none() && self.started.is_none_or(|t| now.duration_since(t) >= GONE_RECHECK) {
+            self.started = Some(now);
+            self.job = Some(Job::start(work));
+        }
+    }
+
+    /// Keeps the last answer while a look is under way, and retries after a panic.
+    fn poll(&mut self) {
+        if let Some(answer) = self.job.as_ref().and_then(Job::take) {
+            self.job = None;
+            match answer {
+                Ok(look) => {
+                    if self.answer != Some(look) {
+                        println!("setup: the missing game folder: {look:?}");
+                    }
+                    self.answer = Some(look);
+                }
+                Err(why) => println!("setup: the missing-folder check failed: {why}"),
+            }
+        }
+    }
+}
+
 /// Whether the choice of a folder was kept for the next start (`remember`), for the last page.
 #[derive(Clone, Debug, PartialEq)]
 enum Remembered {
@@ -1257,6 +1322,8 @@ pub struct Setup {
     booting: bool,
     /// the first page's Look again (`Came::Gone`): its boot under way, or come back without the files
     again: Option<Again>,
+    /// the missing-folder page's last disk check and any check under way
+    gone_check: GoneCheck,
     /// what `run` hands play_menu.rs this frame (the boot, or the start with the files there)
     leaving: Option<Screen>,
     /// the last page's tick box, Check for new releases when Reloaded starts (#770; not on OPTIONS' Game
@@ -1322,6 +1389,15 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
             if setup.again.is_some() {
                 setup.moment("missed");
             }
+        }
+        if matches!((&setup.came, &came), (Came::Gone { folder: a }, Came::Gone { folder: b }) if a == b) {
+            // (the boot contradicted a key file that looked present; keep any look still under way, #830)
+            if setup.gone_check.answer == Some(GoneLook::Files) {
+                setup.gone_check.answer = None;
+            }
+            setup.gone_check.started = None;
+        } else {
+            setup.gone_check = GoneCheck::default();
         }
         setup.came = came;
         setup.message = message_of(trouble);
@@ -1458,7 +1534,7 @@ impl Setup {
             stepped: game_files::SHOT_FRAME, seen: Vec::new(),
             shots: std::env::var_os(SHOTS_HOOK).map(|dir| Shots { dir: PathBuf::from(dir), count: 0, waiting: VecDeque::new(), next: game_files::SHOT_FRAME,
                                                                    last: None, quit: None }),
-            press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, again: None,
+            press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, again: None, gone_check: GoneCheck::default(),
             leaving: None, updates: true, shortcut: true, message,
         };
         println!("setup: up ({}){}", match &setup.came {
@@ -1542,7 +1618,7 @@ impl Setup {
     }
 
     /// Whether nothing is under way that a page waits on: a check, a survey, a dialog, the first look for
-    /// ffmpeg, winget.
+    /// ffmpeg, winget. The missing-folder look never holds up input or scripted steps (#830).
     fn idle(&self) -> bool {
         self.check.is_none() && self.surveying.is_none() && self.picking.is_none() && (self.ffmpeg.is_some() || self.looking.is_none())
             && !matches!(self.winget, Some(Winget::Running(_)))
@@ -1644,8 +1720,9 @@ impl Setup {
     }
 
     /// The answers that have come: the disc's check, the folder's survey, the look for ffmpeg, a dialog,
-    /// winget; and the copy's status, with its moments, the last page once it is done.
+    /// winget, the missing-folder look (#830), and the copy's status, with its moments, the last page once it is done.
     fn poll(&mut self) {
+        self.gone_check.poll();
         if let Some(answer) = self.check.as_ref().and_then(Job::take) {
             self.check = None;
             let source = self.source.clone().unwrap_or_default();
@@ -1774,8 +1851,14 @@ impl Setup {
 
     /// The work a page needs that isn't under way: the folder's survey once the disc has checked (for the
     /// disc and folder chosen now), and a look for ffmpeg again every `RECHECK` while the ffmpeg page waits
-    /// for one.
+    /// for one. The missing-folder page looks again at most once per second (#830).
     fn start_work(&mut self) {
+        if let Came::Gone { folder } = &self.came {
+            if self.page == Page::Welcome && !self.booting {
+                let folder = folder.clone();
+                self.gone_check.start(Instant::now(), move || look_gone(&folder));
+            }
+        }
         if self.surveyed().is_none() && self.surveying.is_none() && !self.copying() {
             if let (Some(report), Some(source), Some((folder, _))) = (self.checked(), &self.source, &self.folder) {
                 let (report, folder) = (report.clone(), folder.clone());
@@ -2480,7 +2563,7 @@ impl Setup {
     /// unplugged drive) has a page of its own (`gone`).
     fn welcome(&self, c: &mut Content) {
         if let Came::Gone { folder } = &self.came {
-            return gone(folder, self.again == Some(Again::Missed), c);
+            return gone(folder, self.gone_check.answer, self.again == Some(Again::Missed), c);
         }
         let files = disc::KNOWN[0].bytes;
         let made = MOVIES_BYTES + DEMOS_BYTES;
@@ -2886,27 +2969,25 @@ impl Setup {
 /// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
 /// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
 /// it isn't there, or it is there without the files; or, the page being drawn again as things change, that
-/// the files look to be there again: #825, where it said they weren't. "Look to be": the page sees only
+/// the files look to be there again: #825, where it said they weren't. `look` is the last background answer
+/// (#830), or None while the first look waits ("Checking the folder..."). "Look to be": the page sees only
 /// their key file, which may not read, #825's review; Look again's boot reads it), Look again (the boot
 /// reads again, the page saying so with its buttons off while it does, `Setup::content`, and this page
 /// comes back if they still aren't there, `missed` then saying that it looked: #825; the focus starts on
 /// it, `default_focus`, as the page says to press it), and Next to set them up again. Reloaded's own words.
-fn gone(folder: &Path, missed: bool, c: &mut Content) {
-    // (the lookup's own test of a copy: its key file, game_dir.rs)
-    let back = folder.join(DATA).join(KEY).is_file();
+fn gone(folder: &Path, look: Option<GoneLook>, missed: bool, c: &mut Content) {
+    // (the lookup's key file may be there without reading correctly)
+    let back = look == Some(GoneLook::Files);
     c.title = if back { "The game's files look to be back" } else { "The game's files aren't there" }.into();
     let reads = if back { "Reloaded reads them from this folder:" } else { "Reloaded reads them from this folder, and can't find them there now:" };
     c.lines.push((Look::Text, reads.into()));
     c.lines.push((Look::Path, game_dir::shown(folder)));
-    let drive = folder.ancestors().filter(|a| !a.as_os_str().is_empty()).any(|a| a.is_dir());
-    c.lines.push(if !drive {
-        (Look::Warn, "Its drive isn't there. If it is a drive you unplugged, plug it in, then press Look again.".to_string())
-    } else if !folder.is_dir() {
-        (Look::Warn, "That folder isn't there now: it was moved, renamed or deleted. If you moved it back, press Look again.".to_string())
-    } else if back {
-        (Look::Good, "The game's files look to be in it again: press Look again.".to_string())
-    } else {
-        (Look::Warn, "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".to_string())
+    c.lines.push(match look {
+        None => (Look::Note, "Checking the folder...".into()),
+        Some(GoneLook::NoDrive) => (Look::Warn, "Its drive isn't there. If it is a drive you unplugged, plug it in, then press Look again.".into()),
+        Some(GoneLook::NoFolder) => (Look::Warn, "That folder isn't there now: it was moved, renamed or deleted. If you moved it back, press Look again.".into()),
+        Some(GoneLook::Files) => (Look::Good, "The game's files look to be in it again: press Look again.".into()),
+        Some(GoneLook::NoFiles) => (Look::Warn, "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".into()),
     });
     if missed && !back {
         c.lines.push((Look::Note, "Reloaded looked again: they still aren't there.".into()));
@@ -3139,7 +3220,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("empty")).unwrap();
         let page = |folder: &Path, missed: bool| {
             let mut c = Content::default();
-            gone(folder, missed, &mut c);
+            gone(folder, Some(look_gone(folder)), missed, &mut c);
             c
         };
         let empty = page(&dir.join("empty"), false);
@@ -3166,6 +3247,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A slow disk look leaves the page responsive and keeps its last answer until the worker replies.
+    #[test]
+    fn a_slow_missing_folder_does_not_block_the_page() {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let mut check = GoneCheck { answer: Some(GoneLook::NoFolder), ..Default::default() };
+        let now = Instant::now();
+        check.start(now, move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            GoneLook::Files
+        });
+        entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Gone { folder: PathBuf::from("missing") }, None, None);
+        for _ in 0..1000 {
+            check.poll();
+            check.start(now + GONE_RECHECK, || GoneLook::NoDrive);
+            assert_eq!(check.started, Some(now), "no second look started");
+            setup.gone_check.answer = check.answer;
+            assert_eq!(setup.content().title, "The game's files aren't there");
+        }
+        assert!(check.job.is_some());
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while check.job.is_some() && Instant::now() < deadline {
+            check.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(check.answer, Some(GoneLook::Files));
+        check.start(now, || GoneLook::NoDrive);
+        assert!(check.job.is_none());
+        setup.gone_check.answer = check.answer;
+        assert_eq!(setup.content().title, "The game's files look to be back");
+    }
+
+    /// The page starts and receives a look only on Welcome, even when the first answer is pending (#830).
+    #[test]
+    fn the_missing_folder_is_looked_at_on_welcome() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_look_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Gone { folder: dir.join("moved") }, None, None);
+        setup.go(Page::Welcome);
+        let pending = setup.content();
+        assert!(pending.lines.iter().any(|(_, t)| t == "Checking the folder..."));
+        setup.again = Some(Again::Missed);
+        assert!(setup.content().lines.iter().any(|(_, t)| t == "Reloaded looked again: they still aren't there."));
+        setup.start_work();
+        assert!(setup.gone_check.job.is_some(), "Welcome starts the look");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while setup.gone_check.answer.is_none() && Instant::now() < deadline {
+            setup.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(setup.gone_check.answer, Some(GoneLook::NoFolder));
+        setup.gone_check = GoneCheck::default();
+        setup.go(Page::Disc);
+        setup.start_work();
+        assert!(setup.gone_check.job.is_none(), "Disc does not start a look");
+        setup.go(Page::Welcome);
+        setup.booting = true;
+        setup.start_work();
+        assert!(setup.gone_check.job.is_none(), "a boot does not start a look");
+        let _ = std::fs::remove_dir(&dir);
+    }
+
     /// Look again's busy state (#825): while its boot runs the page says it is looking, Look again says
     /// "Looking..." and no button can be pressed (so a second press can't start a second boot, nor Next
     /// a page the boot's answer would undo), as the last page's Play while its boot runs; then, when the
@@ -3176,6 +3322,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("bf_setup_again_{}", std::process::id())).join("not there");
         let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Gone { folder }, None, None);
         setup.go(Page::Welcome);
+        setup.gone_check.answer = Some(GoneLook::NoFolder);
         let before = setup.content();
         assert!(before.buttons().all(|b| b.enabled), "{:?}", before.nav);
         setup.booting = true;
