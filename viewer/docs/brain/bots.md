@@ -231,20 +231,75 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   FUN_0001ab90, EVT_HEALTH_LOW's GOAL_HEAL) runs for the squad's brainless members alone, and the
   walk-over pickups take only the squad's (play_pickups.rs, `in_squad`): a bot neither uses a medkit
   nor takes a gun, ammo or a medkit off the floor.
-* **Difficulty** is described below (#809). It does not roam or hunt when it sees no one (E, #810): it stands in
-  its base goal.
+* **It doesn't roam or hunt when it sees no one** (E, #810): it stands in its base goal. (Its
+  difficulty, H, is #809's: [a bot's difficulty](#a-bots-difficulty-809) below.)
 
 ## A bot's difficulty (#809)
 
-The local deathmatch's BOTS page gives each bot STANDARD, HARD or BRUTAL.
-The setting uses game-options' difficulty-settings in order, with the campaign's
-fallback [-4, 0, 4] when absent. HARD is the default. Only the accuracy passed to
-the brain and the accuracy used for cover threat scores change. The match's
-difficulty remains in force for damage and other systems. Bots retain their
-setting on respawn. The squad deathmatch's other team has no setting here.
+Each deathmatch bot aims at a level of its own: STANDARD, HARD or BRUTAL, the BOTS page's third column
+(menu.md, the BOTS page) or `BF_BOTS`' third field (`"tex:blue:brutal"`). The game's deathmatch has no
+bots, so a bot's level is Reloaded's own idea (#809, the product owner's decisions of 2026-12-20); what
+a level does is the game's difficulty, applied to the one bot.
 
-The existing accuracy calculation applies the game's step and clamps it to
-half and one and a half times the type's accuracy, at most 1. For the game's
-50% types the results are 0.30, 0.50 and 0.60. The bots log prints the setting,
-number and calculated accuracy from the type. The unit tests cover the mapping
-and the hook's parsing.
+* **The levels** are game-options' `<difficulty-settings>` (h_ffc1becb, game-options-en.xml lines 6-8:
+  `easy` -4, `normal` 0, `hard` 4), in SELECT DIFFICULTY's order and with its words: STANDARD
+  (h_f7567dbb) n -4, HARD (h_eafe233e) n 0, BRUTAL (h_efa9ae88) n 4 (play_match.rs `BotDifficulty`,
+  `levels`; todo/809-bot-setup/leads.md §1.1, §1.8). Without the record, the [-4, 0, 4] the campaign
+  menus fall back on too (`LEVELS_FALLBACK`, `CampaignMenus::difficulties`). HARD is the page's default:
+  n 0, what a match played at before, so an untouched page aims as before.
+* **It changes the accuracy only.** The session's difficulty getter (0x7c720, vtable +0x234) has ten
+  call sites, and the AI's one is FUN_00024ae0, the accuracy: the type's percent (h_12a04758, or the
+  placement's) / 100, plus 0.05 n (halved when positive), held within half and one and a half of that
+  base, at most 1 (code-map damage-and-combat.md, `FUN_00024ae0` and `0x7c720`; play_brain.rs
+  `accuracy_at`). No sight, hearing, perception, reaction or fire timing reads the difficulty
+  (leads.md §1.2, §1.5). So a bot's n stands in for the match's at FUN_00024ae0's two callers: each
+  shot's miss (FUN_00024c00: play.rs `update_player` hands `think` `Player::bot_difficulty`, else the
+  match's n) and the threat score the cover goals read (FUN_0004a3a0: `accuracy_of`). Every deathmatch
+  type of mp_common has 50 %: 0.30, 0.50 and 0.60 at STANDARD, HARD and BRUTAL (a base of 60 % gives
+  0.40 / 0.60 / 0.70, 70 % 0.50 / 0.70 / 0.80). A character of a squad a player controls skips the step
+  (0x8d9f0); no bot is one.
+* **Damage keeps the match's n.** The damage step (0x125600, its getter call at 0x12566d) steps every
+  hit by x (1 - 0.1n) or x (1 + 0.1n) by the victim's row of the team table 0x3ffd80: No Allegiance
+  (PC_NO_TEAM, row 7) takes 1 - 0.1n, the colours Blue..Yellow (rows 3-6) 1 + 0.1n (leads.md §1.6). A
+  bot's own n there would make a STANDARD Blue bot harder to kill and a STANDARD No Allegiance one
+  easier, so play_damage.rs keeps `damage::Difficulty` (the match's: n 0 on a multiplayer map) for
+  every hit, a bot's too. The getter's other readers (a death's cash, the score trigger, the end screen
+  and the objectives page, the level scripts' condition) have nothing to do with a bot.
+* **Where it is kept**: `Rules::bot_list` (play_match.rs `Bot::difficulty`, None for no level);
+  play_bots.rs `pick_bots` puts each bot's level and its n on its `SlotBot` from its own row, and
+  `slot_bot` the n on the bot (`Player::bot_difficulty`), which its respawn (play_slots.rs `respawn`,
+  #853) makes again from the same `SlotBot`; a round's restart (play_match.rs `next_round`) carries
+  it from the old character to the new.
+* **No level** (a `BF_MATCH` bot, a `BF_BOTS` entry with no third field): the match's n
+  (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set). The front end's bots always have one:
+  `Menu::rules` gives a row never changed the HARD its page shows. So with `BF_DIFFICULTY` set, a
+  front-end deathmatch's bots play their rows' levels (HARD, n 0, unless changed) where before #809
+  they played `BF_DIFFICULTY`'s n; a hook's bots without a level still play it.
+* **The log**: as the match starts, one `bots:` line for each bot (play_bots.rs `give_brains`,
+  `difficulty_line`): its level, its n and where they came from, and the accuracy that gives its type.
+  `BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="tex:blue:standard;flint:red:brutal;-;hawk:green:0;edward
+  kingman:none:hard"`:
+
+  ```
+  bots: bot 1 (Tex, Blue): STANDARD, n -4 (game-options difficulty-settings easy), accuracy 0.30 (its type's 50%, FUN_00024ae0)
+  bots: bot 2 (Flint, Red): BRUTAL, n 4 (game-options difficulty-settings hard), accuracy 0.60 (its type's 50%, FUN_00024ae0)
+  bots: bot 3 (Feral Outcast, No Allegiance): the match's difficulty, n 0 (none), accuracy 0.50 (its type's 50%, FUN_00024ae0)
+  bots: bot 4 (Hawk, Green): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%, FUN_00024ae0)
+  bots: bot 5 (Edward Kingman, No Allegiance): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%, FUN_00024ae0)
+  ```
+
+  With `BF_DIFFICULTY=brutal` and `BF_BOTS="tex:blue:standard;-;hawk:green"` bot 1 keeps its STANDARD
+  (0.30) and bots 2 and 3 play the match's: `the match's difficulty, n 4 (BRUTAL), accuracy 0.60`.
+  Without the record a level's line says `(the [-4, 0, 4] fallback: game-options has no
+  difficulty-settings)`.
+* **Not done**: the squad deathmatch's other team has no level (the ticket's out of scope); nothing
+  shows a bot's level in the match.
+* **How it was verified** (#809): the two hook runs above, their lines read; a front-end run through
+  the BOTS page (menu.md's BOTS page, its recipe), whose `bots:` lines give each row's level; the unit
+  tests play_match.rs `bf_bots_third_field_is_a_bots_difficulty` (the words and numbers, the aliases
+  refused), play_bots.rs `each_bot_keeps_its_rows_difficulty` (`pick_bots` by row, `slot_bot`'s n),
+  `each_bots_difficulty_line_says_where_it_came_from` (the data's, the fallback, the match's, no type)
+  and `a_deathmatch_bot_is_one_character_of_its_type`, and play_menu.rs
+  `the_bots_pages_rows_are_the_matchs_bots` (`Menu::rules`' HARD for an unset row). Whether a BRUTAL
+  bot hits more often than a STANDARD one over a match wasn't measured: the accuracy is the game's
+  rule, and the shots' draw against it is #854's.

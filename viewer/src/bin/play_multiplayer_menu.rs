@@ -50,8 +50,9 @@
 //! NETWORK PLAY for SINGLE XBOX CONSOLE and SYSTEM LINK, and the host and join descriptions "over a
 //! network" for "over System Link". The first button runs the local match (the game's sequence
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
-//! join page); HOST SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's
-//! SESSION NAME, SELECT MISSION, the rules page without BOTS, SELECT SQUAD in squad deathmatch,
+//! join page; Reloaded's BOTS page before the join page in a deathmatch with bots, #809); HOST
+//! SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's SESSION NAME,
+//! SELECT MISSION, the rules page without BOTS, SELECT SQUAD in squad deathmatch,
 //! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the session list (#789,
 //! play_join_menu.rs: the game's h_fa89ed70 / h_1e0bfe6b, the list, WAITING FOR PEERS as a client,
 //! JOIN). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
@@ -63,8 +64,10 @@
 //! **The match's screens** (#420, #785, #786), in the order the game's own do (a capture of its SQUAD
 //! DEATHMATCH flow, docs/menu.md; the sequences h_1609e51b and h_eb78e16e): SELECT MISSION first (the
 //! map), then the mode's rules page, then SELECT SQUAD in squad deathmatch (two teams, each assigned
-//! one of the game's squad deathmatch squads: Brute Force, Ferguson Platoon and the rest), then the
-//! join page, JOIN DEATHMATCH or JOIN SQUAD DEATHMATCH (the player's profile, team and character).
+//! one of the game's squad deathmatch squads: Brute Force, Ferguson Platoon and the rest) or, in a
+//! local deathmatch with bots, Reloaded's own BOTS page (#809: each bot's character, team and
+//! difficulty), then the join page, JOIN DEATHMATCH or JOIN SQUAD DEATHMATCH (the player's profile,
+//! team and character).
 //!  * The rules page (#785) is the game's DEATHMATCH RULES (h_f7b53d0d) or SQUAD DEATHMATCH RULES
 //!    (h_ff959b89), drawn from its record: the panel (h_e462c760), the typed title, the rule line,
 //!    SCORE LIMIT: and TIME LIMIT: (right-aligned in their boxes, the selected one in its style's
@@ -76,7 +79,19 @@
 //!    made from TIME LIMIT's items 40 lower, handed to `Rules::bots`: the bots play_bots.rs puts up
 //!    against the player, one character each in the slots after the player's (#852), so one player
 //!    with bots may start (the game needs two players). Picking a map sets it to the map's own count
-//!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess).
+//!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess). With BOTS at 1 or more,
+//!    A goes on to the BOTS page in a local deathmatch (`shows_bots`); with NONE, to the join page.
+//!  * The BOTS page (#809, `BotPage`) is Reloaded's own (the game has no bots): DEATHMATCH RULES'
+//!    panel and legends, the title BOTS, and a row for each bot BOTS shows, "BOT 1" to "BOT 7" with its
+//!    character (RANDOM, then the join page's list: game-options' twenty and Reloaded's fourteen),
+//!    its team (the join page's Blue, Red, Green, Yellow and No Allegiance) and its difficulty (SELECT
+//!    DIFFICULTY's words STANDARD, HARD and BRUTAL, the game-options levels n -4, 0 and 4), under the
+//!    string table's column heads, in the game's styles (`build_bots`); a row starts RANDOM, No
+//!    Allegiance, HARD. Up / Down pick the bot, Q / E (LB / RB) the column, Left / Right the value
+//!    (round the list), A goes on to the join page and B back to the rules page; a line says which
+//!    keys switch the columns. The rows are kept until changed or Reloaded quits, through every match
+//!    (the product owner's decisions of 2026-12-20), and `Menu::rules` hands the rows BOTS shows to
+//!    the match as `Rules::bot_list` (play_bots.rs puts them up: each bot's accuracy at its own level).
 //!  * SELECT SQUAD (#420) is the game's page, drawn from its record since #786 (h_e13a3df2,
 //!    `M_SELECT_SQUAD`) as the rules pages are from theirs: the panel, the typed title, Team 1 and Team 2
 //!    (the record's buttons, the body font at 14 points, the selected one in its style's selected colour
@@ -122,8 +137,9 @@
 //!    %d ready! ..." while every quadrant awake is ready: FUN_000f2700's lines, which the game works out
 //!    every frame, `ready_now`). Left / Right step the page's spinner (wrapping),
 //!    A (or START) goes on a page, B goes back a page, and B on Select Profile puts the quadrant to sleep;
-//!    B from a device without a quadrant leaves the page, back to SELECT SQUAD (squad deathmatch) or the
-//!    rules page (deathmatch), only with every quadrant asleep (FUN_000f3960). On the ready line A or
+//!    B from a device without a quadrant leaves the page, back to SELECT SQUAD (squad deathmatch), the
+//!    BOTS page (a local deathmatch with bots, #809) or the rules page (a deathmatch without), only with
+//!    every quadrant asleep (FUN_000f3960). On the ready line A or
 //!    START runs the game's checks (FUN_000f2c60, `start_check`): "Still waiting on players." while a
 //!    quadrant awake isn't ready, "Need at least two players to start." and "All players may not be on
 //!    the same team!" in a deathmatch, "One of the squads is empty." in a squad deathmatch, each refusal
@@ -132,9 +148,10 @@
 //!    take15 of todo/27-saving-progress/). One player ready starts the match,
 //!    with their quadrant's choices and their profile put in force (Reloaded's rule: a deathmatch with
 //!    bots, a squad deathmatch against the AI squad; a deathmatch with no bots needs two, as
-//!    the game's); two to four open Reloaded's box ("Play with 2 to 4 players on one PC isn't available
-//!    yet.", `MembersBox`, A back to the page as it was), their roster kept in the `Menu` for #597 and
-//!    #607.
+//!    the game's; since #809 one player whose bots all wear the player's colour gets "All players may
+//!    not be on the same team!", the bots counted as players); two to four open Reloaded's box ("Play
+//!    with 2 to 4 players on one PC isn't available yet.", `MembersBox`, A back to the page as it was),
+//!    their roster kept in the `Menu` for #597 and #607.
 //! The choices are kept in the `Menu` across screens, and `start_loading` hands them to the match as
 //! `match_rules::Rules` (play_match.rs runs them, play_bots.rs puts the other team and the bots up);
 //! the deathmatch team colour is kept for when the match plays by it (nothing reads it yet).
@@ -154,8 +171,9 @@
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
 //! on that entry, `dm_type` and `sdm_type` the mode's panel on its button BF_MENU_PICK (0 the local
-//! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `teams` and `members` those screens (`members`:
-//! the join page on Select Profile); BF_MENU_PRESS drives them (with BF_CAPTURE: menu_NNN.png), its
+//! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `bots`, `teams` and `members` those screens
+//! (`bots`: the BOTS page with BF_MENU_PICK bots, 7 by default, #809; `members`: the join page on Select
+//! Profile); BF_MENU_PRESS drives them (with BF_CAPTURE: menu_NNN.png), its
 //! `p2:` to `p4:` presses a simulated pad's each (#787); BF_JOIN_LOG=1 prints each join page press with
 //! its device, its quadrant and what it did, and the roster of two to four players ready.
 //!
@@ -178,7 +196,7 @@ use super::super::profiles::{ProfileParams, Profiles, BUILT_IN_ROWS};
 use super::super::{AppState, Settings};
 use super::campaign::{self, CampaignMenus};
 use super::devices::Device;
-use super::{play, Asked, Assets2, Item, Menu, Screen, Sfx, MAIN, MULTIPLAYER, SND_CHANGE, SND_ERROR, SND_OPEN, SND_SELECT, SND_SLIDE};
+use super::{play, Asked, Assets2, Item, Menu, Screen, Sfx, MAIN, MULTIPLAYER, SND_CHANGE, SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE};
 
 /// DEATHMATCH's word: the label of the first button of the game's own DEATHMATCH panel
 /// (game-options h_1854a812, at (80, 152)), one line as CAMPAIGN TYPE's buttons are (the main
@@ -797,10 +815,12 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// The rules page takes the frame's presses (see the module notes): Up / Down the row (the error
 /// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
 /// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch (each
-/// team on its kept squad if that is open, else the list's first: `Teams::open_squads`, by `locked`)
-/// or the join page in deathmatch (a host's deathmatch WAITING FOR PEERS, #788; the error sound if the
-/// mode has no map) and B back to SELECT MISSION, with no sound of its own. A host's DEATHMATCH
-/// RULES has no BOTS row (`shown_rows`).
+/// team on its kept squad if that is open, else the list's first: `Teams::open_squads`, by `locked`),
+/// in a local deathmatch to Reloaded's BOTS page while BOTS is 1 or more (#809, `shows_bots`: on its
+/// first bot's character) or the join page with NONE, a host's deathmatch to WAITING FOR PEERS (#788;
+/// the error sound if the mode has no map), and B back to SELECT MISSION, with no sound of its own. A
+/// host's DEATHMATCH RULES has no BOTS row (`shown_rows`). The page keeps its row whichever page it is
+/// come back to from.
 pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32,
                    locked: &dyn Fn(u32) -> bool) {
     let mode = mode_of(menu.kind);
@@ -828,13 +848,14 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
                 menu.teams.open_squads(&assets.squads, locked);
                 menu.screen = Screen::Teams;
             } else if !super::host::peers_instead(menu, super::host::Mode::Deathmatch) {
-                // (its first quadrant the device that pressed A's, #787: a click's the keyboard's)
-                menu.teams.open_join(asked.device.unwrap_or(Device::Keys));
-                if s.bots > 0 && menu.host.mode.is_none() {
-                    menu.bot_page.row = 0;
-                    menu.bot_page.column = 0;
+                if shows_bots(menu) {
+                    // (Reloaded's BOTS page between the rules page and JOIN, #809: on its first bot's
+                    // character each time the rules page opens it; its rows are kept)
+                    (menu.bot_page.row, menu.bot_page.column) = (0, 0);
                     menu.screen = Screen::Bots;
                 } else {
+                    // (its first quadrant the device that pressed A's, #787: a click's the keyboard's)
+                    menu.teams.open_join(asked.device.unwrap_or(Device::Keys));
                     menu.screen = Screen::Members;
                 }
             }
@@ -850,6 +871,252 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
 /// A string of the string table (the game's), or `fallback` where the data has none.
 fn word(strings: &HashMap<u32, String>, id: u32, fallback: &str) -> String {
     strings.get(&id).filter(|w| !w.is_empty()).cloned().unwrap_or_else(|| fallback.to_string())
+}
+
+// ---- the BOTS page (#809): each bot's character, team and difficulty ----
+
+/// The BOTS page's title, Reloaded's own word (the string table has no "BOTS": the ticket's leads),
+/// drawn whole in the place and style of DEATHMATCH RULES' typed title (its static text in style
+/// h_189b1ae9 at (90, 50), 484 x 38): the page doesn't type it in as the game's pages do.
+const OWN_BOTS_TITLE: &str = "BOTS";
+/// A row's label, Reloaded's own word with the bot's number, "BOT 1" to "BOT 7" (the string table has
+/// no "BOT"; its "PLAYER %d", h_1bf1c03d, is for players).
+const OWN_BOT: &str = "BOT";
+/// The character spinner's first value, Reloaded's own word: a character drawn as the match starts
+/// (`Pick::Draw`, play_bots.rs `pick_bots`: one no one else plays, never the player's own, the product
+/// owner's decision of 2026-12-20).
+const OWN_RANDOM: &str = "RANDOM";
+/// The page's line of help, Reloaded's own words (the lead's suggestion on #809, for the product owner
+/// to judge): the keys that move between the columns, which no legend says (the record's legends are A
+/// Select and B Back). Q / E are the keyboard's LB / RB in the front end (play_menu.rs `input`).
+const OWN_BOTS_KEYS: &str = "Q / E (LB / RB): switch columns";
+/// The column heads, the string table's words (h_fd27288e "Character", h_103bc1dc "Team", h_ed4278d9
+/// "Difficulty"; the ticket's leads), each with its word as the fallback where the data has none.
+const S_BOTS_HEADS: [(u32, &str); 3] = [(0xFD27_288E, "Character"), (0x103B_C1DC, "Team"), (0xED42_78D9, "Difficulty")];
+/// The rows' labels' style: SELECT SQUAD's row labels' (h_f0430e46: its Team 1 and Team 2 at (70, 190)
+/// and (70, 270), 92 x 20; PROFILE OPTIONS' rows' too), the body font at 14 points, right-aligned and
+/// centred down, 30 110 150 (the selected bot's 167 217 255) with a black edge.
+const STYLE_BOT_LABEL: u32 = 0xF043_0E46;
+/// The column heads' style: the rules pages' rule line's (h_1abb17bc, `I_RULE_LINE`), the body font at
+/// 14 points, centred, in its normal colour 30 110 150 with a black edge, as the rule line is drawn.
+const STYLE_BOT_HEAD: u32 = 0x1ABB_17BC;
+/// The values' style: the join page's quadrant spinners' (h_e6eafcd9: Select Profile's h_017c025b,
+/// Select Team's h_17e9b6bd and Select Character's h_f39f1075, each at (4, 98) 224 x 20 in its 232 x
+/// 129 quadrant), the style the game shows a player's team and character in: SELECT SQUAD's spinner
+/// style h_f6c52bd1 at 12 points, 30 110 150, the selected value 167 217 255 between the arrows
+/// h_158f87c1. At 14 points the three columns' longest words with their arrows don't fit the panel's
+/// width (`BOTS_COLUMNS`).
+const STYLE_BOT_VALUE: u32 = 0xE6EA_FCD9;
+/// The page's rows, Reloaded's own layout in DEATHMATCH RULES' panel ((66, 50) 518 x 366; the
+/// record's items run from x 70 to 532: the rule line 70 + 462, the spinners 320 + 210; its picture's
+/// inside from x 68 to 536.7 beside the rows): bot k's row
+/// at y BOTS_TOP + BOTS_PITCH k, BOTS_ROW_HIGH high (the quadrant spinners' 20), seven rows ending at
+/// y 296 above the help line; the heads a row higher at BOTS_HEAD_Y, under the line of the panel's
+/// title band (y ~100 on screen; the rule line's box starts at 118).
+const BOTS_TOP: f32 = 132.0;
+const BOTS_PITCH: f32 = 24.0;
+const BOTS_ROW_HIGH: f32 = 20.0;
+const BOTS_HEAD_Y: f32 = 106.0;
+/// The labels' box (x, width), Reloaded's own: "BOT 7" is 46 wide at 14 points (`fonts::BODY14`),
+/// right-aligned to x 118, two left of the first column, so the labels start 4 in from the panel's
+/// inner edge (x 68 on screen).
+const BOTS_LABEL: (f32, f32) = (72.0, 46.0);
+/// The three columns' boxes (x, width), Reloaded's own: character, team and difficulty side by side
+/// from x 120 to 536, the right band of the panel's picture starting at x 536.7 beside the rows (a
+/// still of the page). Each is its longest word at 12 points (`fonts::BODY12`: Edward Kingman 110, No
+/// Allegiance 90, STANDARD 72) and `ARROW_ROOM` at each side (158, 138, 120), so a selected value
+/// never runs under its arrows (`the_bots_page_fits_its_words`).
+const BOTS_COLUMNS: [(f32, f32); 3] = [(120.0, 110.0 + 2.0 * ARROW_ROOM), (278.0, 90.0 + 2.0 * ARROW_ROOM), (416.0, 72.0 + 2.0 * ARROW_ROOM)];
+/// The room a selected spinner's arrow takes at its box's edge: h_158f87c1 is 32 x 32 with its ink 3 to
+/// 23 in from the side the spinner's draw (0x10c490) puts at the edge (`campaign::spinner`), and one
+/// more to keep the words off it.
+const ARROW_ROOM: f32 = 24.0;
+/// The help line's box: PROFILE OPTIONS' description box ((74, 308) 456 x 64, record h_edfe1721) in
+/// the descriptions' style (`STYLE_ABOUT`, h_15405823: the body font at 12 points, 153 209 251 with a
+/// black edge, from the top left), under the rows.
+const BOTS_KEYS_AT: Vec2 = Vec2::new(74.0, 308.0);
+const BOTS_KEYS_SIZE: Vec2 = Vec2::new(456.0, 64.0);
+/// The page's columns: character, team and difficulty.
+const BOTS_COLUMN_COUNT: usize = 3;
+
+/// The BOTS page's state (#809), kept in the `Menu`: the seven bots' rows (`match_rules::Bot`: a
+/// character, a team and a difficulty), of which the rules page's BOTS shows the first `Setup::bots`,
+/// and the bot and column the keys are on. The rows are kept from match to match until changed or
+/// Reloaded quits (the product owner's decision of 2026-12-20: play_menu.rs `open_menu` carries them
+/// into the next front end's `Menu`), a map pick's BOTS count showing more or fewer of them; the bot and
+/// column start again on BOT 1's character each time the rules page opens the page.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BotPage {
+    /// the seven rows, those BOTS doesn't show kept as they were; each starts as `Bot::default()`:
+    /// RANDOM, No Allegiance and no difficulty set, which the page shows as HARD and `Menu::rules`
+    /// plays as HARD
+    pub rows: [crate::match_rules::Bot; BOTS_MOST],
+    /// the bot the keys are on (0 is BOT 1)
+    pub row: usize,
+    /// the column the keys are on: 0 the character, 1 the team, 2 the difficulty
+    pub column: usize,
+}
+
+/// Whether the rules page's A opens the BOTS page (#809), and the join page's B goes back to it: a
+/// local deathmatch (a host's has no BOTS row, #788) with BOTS at 1 or more.
+pub(super) fn shows_bots(menu: &Menu) -> bool {
+    menu.kind == LEVEL_DEATHMATCH && menu.host.mode.is_none() && menu.setup.bots > 0
+}
+
+/// How many characters the character spinner offers after RANDOM: play_bots.rs `bot_characters`'
+/// list, game-options' twenty (`CampaignMenus::characters`, the data's `<character>` list) and
+/// Reloaded's own fourteen (`DEATHMATCH`).
+fn bot_choices(cm: Option<&CampaignMenus>) -> usize {
+    cm.map_or(0, |cm| cm.characters.len()) + DEATHMATCH.len()
+}
+
+/// Left / Right (`d` -1 or 1) on a bot's `column`, round its list at the ends (Reloaded's own wrap, as
+/// SELECT SQUAD's and the join page's spinners go round; the rules page's spinners hold at theirs): the
+/// character through RANDOM and the `characters` of `bot_choices`, the team through Blue, Red, Green,
+/// Yellow and No Allegiance, the difficulty through STANDARD, HARD and BRUTAL (an unset one is HARD).
+fn step_bot(bot: &mut crate::match_rules::Bot, column: usize, d: isize, characters: usize) {
+    use crate::match_rules::{BotDifficulty, Pick, TEAM_COLORS};
+    let step = |at: usize, n: usize| (at as isize + d).rem_euclid(n.max(1) as isize) as usize;
+    match column {
+        0 => {
+            let n = characters + 1;
+            let at = match bot.pick {
+                Pick::Place(i) => (i + 1).min(n - 1),
+                _ => 0,
+            };
+            bot.pick = match step(at, n) {
+                0 => Pick::Draw,
+                i => Pick::Place(i - 1),
+            };
+        }
+        1 => bot.color = step(bot.color.min(TEAM_COLORS.len() - 1), TEAM_COLORS.len()),
+        _ => {
+            let at = bot.difficulty.unwrap_or_default().place();
+            bot.difficulty = Some(BotDifficulty::ALL[step(at, BotDifficulty::ALL.len())]);
+        }
+    }
+}
+
+/// The BOTS page takes the frame's presses (#809, the product owner's decisions of 2026-12-20): Up /
+/// Down the bot (the move sound, the error sound at the ends: `campaign::step_pick`), Q / E (LB / RB)
+/// the column, round at the ends with the move sound (as OPTIONS' Q / E step its tabs,
+/// play_settings_menu.rs `open_tab`), Left / Right the selected value (`step_bot`, the change sound),
+/// A on to the join page with the select and open sounds (its first quadrant the device that pressed
+/// A's, as the rules page's A opens it with no bots) and B back to the rules page with no sound of its own (as the
+/// rules page's B to SELECT MISSION). Only the bots BOTS shows can be picked.
+pub fn bots_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: Option<&CampaignMenus>) {
+    if asked.back {
+        menu.screen = Screen::Setup;
+        return;
+    }
+    if asked.select {
+        menu.teams.open_join(asked.device.unwrap_or(Device::Keys));
+        menu.screen = Screen::Members;
+        play(commands, sfx, SND_SELECT);
+        play(commands, sfx, SND_OPEN);
+        return;
+    }
+    let count = menu.setup.bots.min(BOTS_MOST);
+    if count == 0 {
+        return;
+    }
+    let p = &mut menu.bot_page;
+    p.row = p.row.min(count - 1);
+    if campaign::step_pick(commands, sfx, &mut p.row, count, asked) {
+        return;
+    }
+    if asked.tab_prev || asked.tab_next {
+        p.column = (p.column + if asked.tab_prev { BOTS_COLUMN_COUNT - 1 } else { 1 }) % BOTS_COLUMN_COUNT;
+        play(commands, sfx, SND_MOVE);
+    } else if asked.left || asked.right {
+        step_bot(&mut p.rows[p.row], p.column, if asked.left { -1 } else { 1 }, bot_choices(cm));
+        play(commands, sfx, SND_CHANGE);
+    }
+}
+
+/// The BOTS page's words for its values: the characters in play_bots.rs `bot_characters`' order (the
+/// data's names for game-options' twenty, `DmCharacter::name` for Reloaded's fourteen), the join page's
+/// team words (Select Team's spinner's entries, `team_entries`) and the difficulty words (SELECT
+/// DIFFICULTY's: `BotDifficulty::word_id`), each with Reloaded's words where the data has none.
+struct BotWords {
+    characters: Vec<String>,
+    teams: Vec<String>,
+    levels: [String; 3],
+}
+
+impl BotWords {
+    /// The words from the menus' data and the string table.
+    fn of(cm: &CampaignMenus, strings: &HashMap<u32, String>) -> Self {
+        use crate::match_rules::{BotDifficulty, TEAM_COLORS};
+        let characters = cm.characters.iter().map(|c| strings.get(&c.name).cloned().unwrap_or_else(|| format!("h_{:08x}", c.archetype)))
+            .chain(DEATHMATCH.iter().map(|d| d.name().to_string())).collect();
+        let entries = cm.menus.menus.get(&M_TEAM_PAGE)
+            .and_then(|m| m.items.iter().find(|i| matches!(i.kind, ItemKind::Other(SPINNER))))
+            .map(|i| i.entries.clone()).unwrap_or_default();
+        let listed: Vec<String> = team_entries(false, &entries, &cm.team_colors, &Teams::default(), &[], strings).into_iter().map(|e| e.word).collect();
+        let teams = if listed.len() == TEAM_COLORS.len() { listed } else { TEAM_COLORS.iter().map(|w| w.to_string()).collect() };
+        let levels = BotDifficulty::ALL.map(|d| word(strings, d.word_id(), d.label()));
+        BotWords { characters, teams, levels }
+    }
+
+    /// `bot`'s value in `column` as its spinner shows it.
+    fn value(&self, bot: &crate::match_rules::Bot, column: usize) -> String {
+        use crate::match_rules::Pick;
+        match column {
+            0 => match bot.pick {
+                Pick::Place(i) => self.characters.get(i).cloned().unwrap_or_else(|| OWN_RANDOM.to_string()),
+                _ => OWN_RANDOM.to_string(),
+            },
+            1 => self.teams[bot.color.min(NO_ALLEGIANCE)].clone(),
+            _ => self.levels[bot.difficulty.unwrap_or_default().place()].clone(),
+        }
+    }
+}
+
+/// One static text of the BOTS page in its box: style `style_id`'s font, alignment and edge, in its
+/// selected colour when `selected`, else its normal one (a static text is enabled, so drawn in
+/// `color-normal`, as the rule line is: `I_RULE_LINE`).
+#[allow(clippy::too_many_arguments)]
+fn bots_text(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, style_id: u32, at: Vec2, size: Vec2, words: &str, selected: bool) {
+    let style = cm.menus.styles.get(&style_id).cloned().unwrap_or_default();
+    let colour = if selected { style.selected.or(style.color) } else { style.color };
+    let item = MenuItem { kind: ItemKind::Text(0), name: 0, style: style_id, at, size, anims: vec![], entries: vec![] };
+    endmenu::text_item(commands, screen, Vec2::ZERO, &item, &style, words, colour.map(|c| vec![campaign::rgba(c)]), 0.0);
+}
+
+/// Draw the BOTS page (#809), Reloaded's own layout of the game's pieces (no game page has rows of three
+/// spinners: the ticket's leads): DEATHMATCH RULES' panel and legends (A Select, B Back) from its record,
+/// the title (`OWN_BOTS_TITLE`) in the record's title's place and style, the column heads, and a row
+/// for each of the `count` bots BOTS shows: its label (the selected bot's lit) and its three values,
+/// the selected one between its spinner's arrows (`campaign::spinner`); then the help line. Nothing
+/// slides or fades in, and the title isn't typed.
+pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &BotPage, count: usize) {
+    let Some(base) = cm.menus.menus.get(&M_DM_RULES) else {
+        eprintln!("menu: game-options has no menu h_{M_DM_RULES:08x}");
+        return;
+    };
+    campaign::pictures(commands, screen, cm, base, base.at, &|_| None, None);
+    if let Some(title) = base.items.iter().find(|i| matches!(i.kind, ItemKind::Text(_)) && i.style == campaign::STYLE_TYPED) {
+        bots_text(commands, screen, cm, title.style, base.at + title.at, title.size, OWN_BOTS_TITLE, false);
+    }
+    for ((x, w), (id, fallback)) in BOTS_COLUMNS.into_iter().zip(S_BOTS_HEADS) {
+        bots_text(commands, screen, cm, STYLE_BOT_HEAD, Vec2::new(x, BOTS_HEAD_Y), Vec2::new(w, BOTS_ROW_HIGH), &word(strings, id, fallback), false);
+    }
+    let words = BotWords::of(cm, strings);
+    let count = count.min(BOTS_MOST);
+    let row = page.row.min(count.saturating_sub(1));
+    for (k, bot) in page.rows.iter().take(count).enumerate() {
+        let y = BOTS_TOP + BOTS_PITCH * k as f32;
+        let (x, w) = BOTS_LABEL;
+        bots_text(commands, screen, cm, STYLE_BOT_LABEL, Vec2::new(x, y), Vec2::new(w, BOTS_ROW_HIGH), &format!("{OWN_BOT} {}", k + 1), k == row);
+        for (column, (x, w)) in BOTS_COLUMNS.into_iter().enumerate() {
+            let item = MenuItem { kind: ItemKind::Other(SPINNER), name: 0, style: STYLE_BOT_VALUE, at: Vec2::new(x, y), size: Vec2::new(w, BOTS_ROW_HIGH),
+                                  anims: vec![], entries: vec![] };
+            campaign::spinner(commands, screen, cm, Vec2::ZERO, &item, &words.value(bot, column), k == row && column == page.column);
+        }
+    }
+    bots_text(commands, screen, cm, STYLE_ABOUT, BOTS_KEYS_AT, BOTS_KEYS_SIZE, OWN_BOTS_KEYS, false);
+    legends(commands, screen, cm, strings, base);
 }
 
 // ---- SELECT SQUAD (#420; drawn from its record since #786) ----
@@ -1817,9 +2084,15 @@ fn open_character(t: &Teams, q: usize, data: &JoinData, squad: bool) -> Option<u
 /// start.") on two teams or more ("All players may not be on the same team!": FUN_000f23a0 counts the
 /// ready players' teams, each No Allegiance player one of their own); a squad deathmatch needs both
 /// teams ("One of the squads is empty."). Reloaded's own rule (the product owner's D4): one player ready
-/// starts a deathmatch with bots (`bots`, the rules page's BOTS) and a squad deathmatch,
-/// against the other team's AI squad, as #786's did. Ok with the players ready, or the refusal's line.
-fn start_check(t: &Teams, squad: bool, bots: usize) -> Result<usize, u32> {
+/// starts a deathmatch with bots and a squad deathmatch, against the other team's AI squad, as #786's
+/// did. `bots` are the deathmatch's bots' teams (places in `TEAM_COLORS`: the BOTS page's, #809; none
+/// with BOTS at NONE or on a host's page): one player with bots passes the team check only if the
+/// player and the bots make two teams or more, as FUN_000f23a0 counts players (play_bots.rs
+/// `teams_of`), so one player whose bots all wear the player's colour gets "All players may not be on
+/// the same team!" here rather than a match with no bots (play_bots.rs `refused`). Two players or
+/// more are checked as the game checks them, the bots aside. Ok with the players ready, or the
+/// refusal's line.
+fn start_check(t: &Teams, squad: bool, bots: &[usize]) -> Result<usize, u32> {
     let joined = t.seats.iter().filter(|s| s.awake()).count();
     let ready: Vec<&Seat> = t.seats.iter().filter(|s| s.awake() && s.page == JoinPage::Ready).collect();
     if joined != ready.len() {
@@ -1837,7 +2110,13 @@ fn start_check(t: &Teams, squad: bool, bots: usize) -> Result<usize, u32> {
     }
     let sides = teams.len() + alone;
     match (squad, ready.len()) {
-        (false, 1) if bots > 0 => Ok(1),
+        (false, 1) if !bots.is_empty() => {
+            if crate::play_bots::teams_of(std::iter::once(ready[0].color).chain(bots.iter().copied())) < 2 {
+                Err(S_ONE_TEAM)
+            } else {
+                Ok(1)
+            }
+        }
         (false, n) if n < 2 => Err(S_TWO_PLAYERS),
         (false, _) if sides <= 1 => Err(S_ONE_TEAM),
         (true, 1) => Ok(1),
@@ -1886,8 +2165,8 @@ impl JoinPress {
 /// (`seat_press`); without one, A (or START) wakes the first free quadrant (or `at`, a free quadrant the
 /// mouse clicked) and B leaves the page when no quadrant is awake (FUN_000f3960: "Press START to Join"'s
 /// B leaves JOIN only with no player joined; with one, it does nothing). The quadrant it pressed on comes
-/// with it.
-fn device_press(t: &mut Teams, device: Device, asked: &Asked, at: Option<usize>, data: &JoinData, squad: bool, bots: usize)
+/// with it. `bots` are the deathmatch's bots' teams, for the START checks (`start_check`).
+fn device_press(t: &mut Teams, device: Device, asked: &Asked, at: Option<usize>, data: &JoinData, squad: bool, bots: &[usize])
                 -> (JoinPress, Option<usize>) {
     if let Some(q) = t.seat_of(device) {
         return (seat_press(t, q, asked, data, squad, bots), Some(q));
@@ -1914,9 +2193,9 @@ fn device_press(t: &mut Teams, device: Device, asked: &Asked, at: Option<usize>,
 /// `input`) goes on a page after its check (a made profile another quadrant holds, a full team, a member
 /// a teammate has taken, a deathmatch character still locked: refused with the game's line), or on the
 /// ready line runs the START checks
-/// (`start_check`); B goes back a page, or to sleep from Select Profile. Up and Down do nothing: each page
-/// has one button.
-fn seat_press(t: &mut Teams, q: usize, asked: &Asked, data: &JoinData, squad: bool, bots: usize) -> JoinPress {
+/// (`start_check`, with the bots' teams `bots`); B goes back a page, or to sleep from Select Profile. Up
+/// and Down do nothing: each page has one button.
+fn seat_press(t: &mut Teams, q: usize, asked: &Asked, data: &JoinData, squad: bool, bots: &[usize]) -> JoinPress {
     let lead = t.seats[q].device == t.lead;
     let press = if asked.left || asked.right {
         let seat = &mut t.seats[q];
@@ -2248,9 +2527,10 @@ fn join_note(text: impl FnOnce() -> String) {
 /// the select sound for a page's A or a quadrant woken, the error sound for an A refused with the game's
 /// line on the status line (`STATUS_SECS`), each refusal's queued as the game queues them (0xff2c0 adds a
 /// line with no check for one the same; the line shown is cut to 1 s once another waits, FUN_000fdfa0:
-/// play_mission.rs `Console`), deathmatch's characters locked as `locked` says (`lock_characters`); out of
-/// the page to SELECT SQUAD (squad deathmatch) or the
-/// rules page (deathmatch), with no sound of its own; the START checks passed, one player starts the map
+/// play_mission.rs `Console`), deathmatch's characters locked as `locked` says (`lock_characters`), the
+/// START checks counting the BOTS page's bots' teams (#809, `start_check`); out of the page to SELECT SQUAD
+/// (squad deathmatch), the BOTS page (a local deathmatch with bots, `shows_bots`) or the rules page (a
+/// deathmatch without), with no sound of its own; the START checks passed, one player starts the map
 /// picked on SELECT MISSION with their quadrant's choices and their profile put in force (as SELECT
 /// PROFILE's A does, `ProfileParams::choose`: the game's FUN_00102210 installs the record with the
 /// pressing slot's profile), and two to four open Reloaded's box (`MembersBox`), their roster kept in
@@ -2262,13 +2542,15 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
     let mut t = menu.teams;
     t.resolve(&assets.squads, squad);
     let data = join_data(cm, Some(&keep.profiles), &t, &assets.squads, &assets.strings, squad, locked);
-    let bots = menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice())).bots;
+    // (the bots' teams for the START checks: the BOTS page's rows the count shows, #809)
+    let rules = menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice()));
+    let bots: Vec<usize> = rules.bot_list.iter().take(rules.bots).map(|b| b.color.min(NO_ALLEGIANCE)).collect();
     let mut presses: Vec<(Device, Asked, Option<usize>)> = pressed.iter().map(|(d, a)| (*d, a.clone(), None)).collect();
     if let Some((asked, at)) = click.and_then(|c| click_press(&t, c)) {
         presses.push((Device::Keys, asked, at));
     }
     for (device, asked, at) in presses {
-        let (press, q) = device_press(&mut t, device, &asked, at, &data, squad, bots);
+        let (press, q) = device_press(&mut t, device, &asked, at, &data, squad, &bots);
         join_note(|| format!("{} {} on quadrant {}", device.describe(), press.describe(), q.map_or("none".into(), |q| (q + 1).to_string())));
         match press {
             JoinPress::Nothing | JoinPress::Back | JoinPress::Asleep => {}
@@ -2281,22 +2563,11 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
                 }
             }
             JoinPress::Leave => {
-                menu.screen = if squad { Screen::Teams } else if menu.setup.bots > 0 && menu.host.mode.is_none() {
-                    Screen::Bots
-                } else { Screen::Setup };
+                menu.screen = if squad { Screen::Teams } else if shows_bots(menu) { Screen::Bots } else { Screen::Setup };
                 break;
             }
             JoinPress::Begin(1) => {
                 let Some(seat) = q.map(|q| t.seats[q]) else { continue };
-                if !squad && bots > 0 {
-                    let rules = menu.rules(cm.map_or(&[], |cm| cm.characters.as_slice()));
-                    let colors = std::iter::once(seat.color).chain(rules.bot_list[..bots].iter().map(|b| b.color));
-                    if crate::play_bots::teams_of(colors) < 2 {
-                        play(commands, sfx, SND_ERROR);
-                        keep.console.say(&campaign::string(&assets.strings, S_ONE_TEAM), STATUS_SECS);
-                        continue;
-                    }
-                }
                 let kind = menu.kind;
                 let maps = assets.maps.get(&kind);
                 let at = menu.pick.get(&kind).copied().unwrap_or(0) % maps.map_or(1, |m| m.len().max(1));
@@ -2352,6 +2623,11 @@ pub fn players_box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked
 mod tests {
     use super::*;
     use bf_viewer::bf::character_class::{CLASSES, CONFED_MARINE};
+
+    /// A deathmatch's bots' teams for the join page's START checks (`start_check`): one No Allegiance
+    /// bot (BOTS' default row), or none (BOTS at NONE, a squad deathmatch).
+    const ONE_BOT: &[usize] = &[NO_ALLEGIANCE];
+    const NO_BOTS: &[usize] = &[];
 
     /// An item of a CAMPAIGN TYPE-like menu.
     fn item(name: u32, style: u32, kind: ItemKind, anims: &[u32]) -> MenuItem {
@@ -2862,7 +3138,7 @@ mod tests {
             characters: [0, 1].map(|k| character_entries(false, &characters, t, k, &squads, &strings)),
         };
         let d = data(&t);
-        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, false, 1).0;
+        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, false, ONE_BOT).0;
         let (right, left, a, b) = (|| Asked { right: true, ..default() }, || Asked { left: true, ..default() },
                                    || Asked { select: true, ..default() }, || Asked { back: true, ..default() });
         assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((2, 0)), "on the profile in force");
@@ -2898,9 +3174,9 @@ mod tests {
         assert_eq!(press(&mut t, Asked { up: true, ..default() }), JoinPress::Nothing);
         // (one profile: Left / Right silent; no characters: A refused on Select Character, with no line)
         let one = JoinData { profiles: vec!["DEFAULT".into()], characters: [vec![], vec![]], ..data(&t) };
-        assert_eq!(device_press(&mut t, Device::Keys, &right(), None, &one, false, 1).0, JoinPress::Nothing);
+        assert_eq!(device_press(&mut t, Device::Keys, &right(), None, &one, false, ONE_BOT).0, JoinPress::Nothing);
         t.seats[0].page = JoinPage::Character;
-        assert_eq!(device_press(&mut t, Device::Keys, &a(), None, &one, false, 1).0, JoinPress::Refused(None));
+        assert_eq!(device_press(&mut t, Device::Keys, &a(), None, &one, false, ONE_BOT).0, JoinPress::Refused(None));
         assert_eq!(t.seats[0].page, JoinPage::Character);
     }
 
@@ -2952,7 +3228,7 @@ mod tests {
         }
         let d = JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: team_entries(false, &entries, &colors, &t, &squads, &strings),
                            characters: lists };
-        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, false, 1).0;
+        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, false, ONE_BOT).0;
         let (right, left, a, b) = (|| Asked { right: true, ..default() }, || Asked { left: true, ..default() },
                                    || Asked { select: true, ..default() }, || Asked { back: true, ..default() });
         assert_eq!((press(&mut t, a()), press(&mut t, a())), (JoinPress::On, JoinPress::On));
@@ -3074,12 +3350,12 @@ mod tests {
         let d = JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: team_entries(false, &entries, &colors, &t, &squads, &strings),
                            characters: [0, 1].map(|k| character_entries(false, &characters, &t, k, &squads, &strings)) };
         let a = Asked { select: true, ..default() };
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Profile");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Team");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "Select Profile");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "Select Team");
         assert_eq!(t.seats[0].page, JoinPage::Character);
         assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((34, 7)), "McTavish, the eighth entry");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "to the ready line");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::Begin(1));
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "to the ready line");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::Begin(1));
         assert_eq!(t.member, 7);
         assert_eq!(deathmatch_character(t.member, &characters), Some(0x1E04_E3D4));
         assert_eq!(roster_line(&roster(&t, &d, false), &d, false).split(' ').next_back(), Some("McTavish"));
@@ -3091,11 +3367,11 @@ mod tests {
         t.open_join(Device::Keys);
         let d = JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: team_entries(false, &entries, &colors, &t, &squads, &strings),
                            characters: [0, 1].map(|k| character_entries(false, &characters, &t, k, &squads, &strings)) };
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Profile");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "Select Team");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "Select Profile");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "Select Team");
         assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((34, 22)), "Red Hand, the 23rd entry");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::On, "to the ready line");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1).0, JoinPress::Begin(1));
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "to the ready line");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::Begin(1));
         assert_eq!(t.member, class);
         assert_eq!(deathmatch_character(t.member, &characters), Some(CLASSES[2].type_key()));
         assert_eq!(deathmatch_character(t.member, &characters), Some(h("mp_red_hand")));
@@ -3107,11 +3383,11 @@ mod tests {
         let right = Asked { right: true, ..default() };
         let mut seen = vec![t.seats[0].member.unwrap()];
         for _ in 1..d.characters[0].len() {
-            assert_eq!(device_press(&mut t, Device::Keys, &right, None, &d, false, 1).0, JoinPress::Changed);
+            assert_eq!(device_press(&mut t, Device::Keys, &right, None, &d, false, ONE_BOT).0, JoinPress::Changed);
             seen.push(t.seats[0].member.unwrap());
         }
         assert_eq!(seen, d.characters[0].iter().map(|e| e.value).collect::<Vec<_>>());
-        assert_eq!(device_press(&mut t, Device::Keys, &right, None, &d, false, 1).0, JoinPress::Changed);
+        assert_eq!(device_press(&mut t, Device::Keys, &right, None, &d, false, ONE_BOT).0, JoinPress::Changed);
         assert_eq!(t.seats[0].member, Some(3), "round to Tex again");
     }
 
@@ -3126,7 +3402,7 @@ mod tests {
         t.seats[0].page = JoinPage::Team;
         let d = JoinData { profiles: vec![], in_force: 0, teams: team_entries(true, &[], &[], &t, &squads, &strings),
                            characters: [0, 1].map(|k| character_entries(true, &characters, &t, k, &squads, &strings)) };
-        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, true, 0).0;
+        let press = |t: &mut Teams, asked: Asked| device_press(t, Device::Keys, &asked, None, &d, true, NO_BOTS).0;
         assert_eq!(join_spinner(&t.seats[0], &d, true, true), Some((2, 0)));
         assert_eq!(press(&mut t, Asked { right: true, ..default() }), JoinPress::Changed);
         assert_eq!((t.team, t.member), (1, 3), "team 2, the member held to the squad's four");
@@ -3158,7 +3434,7 @@ mod tests {
         assert_eq!(click(&t, JoinTarget::Quadrant(3)), Some((true, false, false, false, Some(3))));
         let d = JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: vec![], characters: [vec![], vec![]] };
         let (asked, at) = click_press(&t, JoinTarget::Quadrant(3)).expect("a free quadrant");
-        assert_eq!(device_press(&mut t, Device::Keys, &asked, at, &d, false, 1), (JoinPress::Woke, Some(3)));
+        assert_eq!(device_press(&mut t, Device::Keys, &asked, at, &d, false, ONE_BOT), (JoinPress::Woke, Some(3)));
         assert_eq!(t.seats[3].device, Some(Device::Keys));
     }
 
@@ -3174,29 +3450,29 @@ mod tests {
         let mut t = Teams { color: 2, ..default() };
         t.open_join(Device::Hook(1));
         for (n, dev) in [2u8, 3, 4].into_iter().enumerate() {
-            assert_eq!(device_press(&mut t, Device::Hook(dev), &a, None, &d, false, 1), (JoinPress::Woke, Some(n + 1)));
+            assert_eq!(device_press(&mut t, Device::Hook(dev), &a, None, &d, false, ONE_BOT), (JoinPress::Woke, Some(n + 1)));
         }
         assert_eq!(t.seats.map(|s| s.color), [2, 0, 1, 3], "the menus' player's Green kept; then Blue, Red, Yellow");
         assert_eq!(join_spinner(&t.seats[1], &d, false, false), Some((2, 0)), "a fresh slot's DEFAULT");
         assert_eq!(join_spinner(&t.seats[0], &d, false, true), Some((2, 1)), "the menus' player's profile in force");
-        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, 1), (JoinPress::Nothing, None), "no quadrant free");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT), (JoinPress::Nothing, None), "no quadrant free");
         // (a device's presses are its own quadrant's)
-        assert_eq!(device_press(&mut t, Device::Hook(3), &right, None, &d, false, 1), (JoinPress::Changed, Some(2)));
+        assert_eq!(device_press(&mut t, Device::Hook(3), &right, None, &d, false, ONE_BOT), (JoinPress::Changed, Some(2)));
         assert_eq!((t.seats[2].row, t.seats[1].row, t.seats[3].row), (Some(1), None, None));
-        assert_eq!(device_press(&mut t, Device::Hook(3), &b, None, &d, false, 1), (JoinPress::Asleep, Some(2)));
+        assert_eq!(device_press(&mut t, Device::Hook(3), &b, None, &d, false, ONE_BOT), (JoinPress::Asleep, Some(2)));
         assert_eq!(t.seats[2], Seat::ASLEEP);
-        assert_eq!(device_press(&mut t, Device::Hook(3), &b, None, &d, false, 1), (JoinPress::Nothing, None), "others are awake");
+        assert_eq!(device_press(&mut t, Device::Hook(3), &b, None, &d, false, ONE_BOT), (JoinPress::Nothing, None), "others are awake");
         // (the mouse wakes the free quadrant clicked)
-        assert_eq!(device_press(&mut t, Device::Keys, &a, Some(2), &d, false, 1), (JoinPress::Woke, Some(2)));
+        assert_eq!(device_press(&mut t, Device::Keys, &a, Some(2), &d, false, ONE_BOT), (JoinPress::Woke, Some(2)));
         for dev in [Device::Hook(1), Device::Hook(2), Device::Keys, Device::Hook(4)] {
-            assert_eq!(device_press(&mut t, dev, &b, None, &d, false, 1).0, JoinPress::Asleep);
+            assert_eq!(device_press(&mut t, dev, &b, None, &d, false, ONE_BOT).0, JoinPress::Asleep);
         }
-        assert_eq!(device_press(&mut t, Device::Hook(3), &b, None, &d, false, 1), (JoinPress::Leave, None));
+        assert_eq!(device_press(&mut t, Device::Hook(3), &b, None, &d, false, ONE_BOT), (JoinPress::Leave, None));
         // (squad deathmatch: each new player on the team with fewer, team 1 when they're even)
         let mut t = Teams::default();
         t.open_join(Device::Keys);
         for dev in 2..=4 {
-            device_press(&mut t, Device::Hook(dev), &a, None, &d, true, 0);
+            device_press(&mut t, Device::Hook(dev), &a, None, &d, true, NO_BOTS);
         }
         assert_eq!(t.seats.map(|s| s.team), [0, 1, 0, 1]);
     }
@@ -3211,24 +3487,24 @@ mod tests {
         let (p1, p2) = (Device::Hook(1), Device::Hook(2));
         let mut t = Teams::default();
         t.open_join(p1);
-        device_press(&mut t, p2, &a, None, &d, false, 1);
+        device_press(&mut t, p2, &a, None, &d, false, ONE_BOT);
         (t.seats[0].row, t.seats[1].row) = (Some(2), Some(2));
-        assert_eq!(device_press(&mut t, p1, &a, None, &d, false, 1).0, JoinPress::On);
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, 1).0, JoinPress::Refused(Some(S_PROFILE_HELD)));
+        assert_eq!(device_press(&mut t, p1, &a, None, &d, false, ONE_BOT).0, JoinPress::On);
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, ONE_BOT).0, JoinPress::Refused(Some(S_PROFILE_HELD)));
         assert_eq!((t.seats[1].page, t.seats[1].profile), (JoinPage::Profile, None));
-        device_press(&mut t, p1, &b, None, &d, false, 1);
+        device_press(&mut t, p1, &b, None, &d, false, ONE_BOT);
         assert_eq!((t.seats[0].page, t.seats[0].profile), (JoinPage::Profile, Some(2)));
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, 1).0, JoinPress::Refused(Some(S_PROFILE_HELD)), "held back on Select Profile");
-        device_press(&mut t, p1, &b, None, &d, false, 1);
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, ONE_BOT).0, JoinPress::Refused(Some(S_PROFILE_HELD)), "held back on Select Profile");
+        device_press(&mut t, p1, &b, None, &d, false, ONE_BOT);
         assert_eq!(t.seats[0], Seat::ASLEEP);
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, 1).0, JoinPress::On, "free once its quadrant sleeps");
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "free once its quadrant sleeps");
         // (the built-ins: anyone's)
         let mut t = Teams::default();
         t.open_join(p1);
-        device_press(&mut t, p2, &a, None, &d, false, 1);
+        device_press(&mut t, p2, &a, None, &d, false, ONE_BOT);
         (t.seats[0].row, t.seats[1].row) = (Some(1), Some(1));
-        assert_eq!(device_press(&mut t, p1, &a, None, &d, false, 1).0, JoinPress::On);
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, 1).0, JoinPress::On);
+        assert_eq!(device_press(&mut t, p1, &a, None, &d, false, ONE_BOT).0, JoinPress::On);
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, ONE_BOT).0, JoinPress::On);
         assert_eq!(S_PROFILE_HELD, 0xE5AA_AD1D);
     }
 
@@ -3247,29 +3523,29 @@ mod tests {
         let data = |t: &Teams, squad: bool| JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: team_entries(squad, &[], &[], t, &squads, &strings),
                                                      characters: [0, 1].map(|k| character_entries(squad, &characters, t, k, &squads, &strings)) };
         let d = data(&t, true);
-        device_press(&mut t, p2, &a, None, &d, true, 0);
+        device_press(&mut t, p2, &a, None, &d, true, NO_BOTS);
         // (Tex, Brute Force's first, on the ready line for team 1; the second player on team 1 too)
         t.seats[0] = Seat { page: JoinPage::Ready, member: Some(0), ..t.seats[0] };
         t.seats[1] = Seat { page: JoinPage::Team, team: 0, ..t.seats[1] };
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, true, 0).0, JoinPress::On);
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, true, NO_BOTS).0, JoinPress::On);
         assert_eq!(t.seats[1].member, Some(1), "Select Character opens on the first member free: Brutus");
         t.seats[1].member = Some(0);
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, true, 0).0, JoinPress::Refused(Some(S_CHARACTER_TAKEN)));
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, true, NO_BOTS).0, JoinPress::Refused(Some(S_CHARACTER_TAKEN)));
         assert_eq!(t.seats[1].page, JoinPage::Character);
         t.seats[1].team = 1;
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, true, 0).0, JoinPress::On, "team 2's first is another squad's");
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, true, NO_BOTS).0, JoinPress::On, "team 2's first is another squad's");
         // (deathmatch: one character for any number of players)
         let d = data(&t, false);
         t.seats[0] = Seat { page: JoinPage::Ready, member: Some(3), ..t.seats[0] };
         t.seats[1] = Seat { page: JoinPage::Character, member: Some(3), ..t.seats[1] };
-        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, 1).0, JoinPress::On);
+        assert_eq!(device_press(&mut t, p2, &a, None, &d, false, ONE_BOT).0, JoinPress::On);
         // (three others on a team: not full; the game's limit is four)
         let on = Seat { device: Some(p1), page: JoinPage::Ready, ..Seat::ASLEEP };
         t.seats = [on, Seat { device: Some(p2), ..on }, Seat { device: Some(Device::Hook(3)), page: JoinPage::Character, ..on },
                    Seat { device: Some(Device::Hook(4)), page: JoinPage::Team, ..on }];
         assert!(!team_full(&t, 3, 0));
         let d = data(&t, true);
-        assert_eq!(device_press(&mut t, Device::Hook(4), &a, None, &d, true, 0).0, JoinPress::On);
+        assert_eq!(device_press(&mut t, Device::Hook(4), &a, None, &d, true, NO_BOTS).0, JoinPress::On);
         assert_eq!((TEAM_MOST, S_TEAM_FULL, S_CHARACTER_TAKEN), (4, 0x0EEE_8A51, 0xED02_BE53));
     }
 
@@ -3283,21 +3559,53 @@ mod tests {
             t.seats[..seats.len()].copy_from_slice(seats);
             t
         };
-        assert_eq!(start_check(&with(&[ready(0, 0)]), false, 1), Ok(1), "a deathmatch with bots");
-        assert_eq!(start_check(&with(&[ready(0, 0)]), false, 0), Err(S_TWO_PLAYERS), "a deathmatch with none");
-        assert_eq!(start_check(&with(&[ready(0, 0)]), true, 0), Ok(1), "a squad deathmatch against the AI squad");
+        assert_eq!(start_check(&with(&[ready(0, 0)]), false, ONE_BOT), Ok(1), "a deathmatch with bots");
+        assert_eq!(start_check(&with(&[ready(0, 0)]), false, NO_BOTS), Err(S_TWO_PLAYERS), "a deathmatch with none");
+        assert_eq!(start_check(&with(&[ready(0, 0)]), true, NO_BOTS), Ok(1), "a squad deathmatch against the AI squad");
         let waiting = Seat { page: JoinPage::Team, ..ready(1, 1) };
-        assert_eq!(start_check(&with(&[ready(0, 0), waiting]), false, 1), Err(S_WAITING));
-        assert_eq!(start_check(&with(&[waiting, ready(0, 0)]), true, 0), Err(S_WAITING));
-        assert_eq!(start_check(&with(&[ready(0, 0), ready(0, 1)]), false, 0), Ok(2), "Blue and Red");
-        assert_eq!(start_check(&with(&[ready(0, 2), ready(0, 2)]), false, 1), Err(S_ONE_TEAM), "both Green, bots or not");
-        assert_eq!(start_check(&with(&[ready(0, 4), ready(0, 4)]), false, 0), Ok(2), "No Allegiance: each a team of their own");
-        assert_eq!(start_check(&with(&[ready(0, 0), ready(1, 0)]), true, 0), Ok(2));
-        assert_eq!(start_check(&with(&[ready(1, 0), ready(1, 3)]), true, 0), Err(S_SQUAD_EMPTY));
-        assert_eq!(start_check(&with(&[ready(0, 0), ready(0, 1), ready(1, 2), ready(1, 3)]), true, 0), Ok(4));
+        assert_eq!(start_check(&with(&[ready(0, 0), waiting]), false, ONE_BOT), Err(S_WAITING));
+        assert_eq!(start_check(&with(&[waiting, ready(0, 0)]), true, NO_BOTS), Err(S_WAITING));
+        assert_eq!(start_check(&with(&[ready(0, 0), ready(0, 1)]), false, NO_BOTS), Ok(2), "Blue and Red");
+        assert_eq!(start_check(&with(&[ready(0, 2), ready(0, 2)]), false, ONE_BOT), Err(S_ONE_TEAM), "both Green, bots or not");
+        assert_eq!(start_check(&with(&[ready(0, 4), ready(0, 4)]), false, NO_BOTS), Ok(2), "No Allegiance: each a team of their own");
+        assert_eq!(start_check(&with(&[ready(0, 0), ready(1, 0)]), true, NO_BOTS), Ok(2));
+        assert_eq!(start_check(&with(&[ready(1, 0), ready(1, 3)]), true, NO_BOTS), Err(S_SQUAD_EMPTY));
+        assert_eq!(start_check(&with(&[ready(0, 0), ready(0, 1), ready(1, 2), ready(1, 3)]), true, NO_BOTS), Ok(4));
+        // (#809: one player's bots count in the team check, by the BOTS page's teams)
+        let blue = with(&[ready(0, 0)]);
+        assert_eq!(start_check(&blue, false, &[0, 0]), Err(S_ONE_TEAM), "Blue with two Blue bots: one team");
+        assert_eq!(start_check(&blue, false, &[0, 1]), Ok(1), "a Red bot makes two");
+        assert_eq!(start_check(&blue, false, &[NO_ALLEGIANCE]), Ok(1), "a No Allegiance bot is a team of its own");
+        assert_eq!(start_check(&with(&[ready(0, NO_ALLEGIANCE)]), false, &[NO_ALLEGIANCE]), Ok(1), "so is a No Allegiance player");
+        assert_eq!(start_check(&with(&[Seat { page: JoinPage::Character, ..ready(0, 0) }]), false, &[0]), Err(S_WAITING), "waiting comes first");
         assert_eq!((S_WAITING, S_TWO_PLAYERS, S_ONE_TEAM, S_SQUAD_EMPTY), (0xE41E_3614, 0x16F8_A761, 0xF0AA_3E49, 0x1F95_46C0));
         // (BF_JOIN_LOG names a refusal's line by its id)
         assert_eq!((JoinPress::Refused(Some(S_WAITING)).describe(), JoinPress::Begin(2).describe()), ("Refused(h_e41e3614)".into(), "Begin(2)".into()));
+        assert_eq!(JoinPress::Refused(Some(S_ONE_TEAM)).describe(), "Refused(h_f0aa3e49)");
+    }
+
+    /// The ready line's START with one player whose bots all wear the player's colour (#809): a refusal,
+    /// "All players may not be on the same team!", as BF_JOIN_LOG names it, the player staying on the
+    /// ready line; with one bot on another team the same press begins the match.
+    #[test]
+    fn one_player_and_bots_on_one_team_are_refused() {
+        let (characters, mut strings) = game_characters();
+        let (colors, entries, words) = game_teams();
+        strings.extend(words);
+        let squads = two_squads();
+        let mut t = Teams::default();
+        t.open_join(Device::Keys);
+        let d = JoinData { profiles: vec!["DEFAULT".into()], in_force: 0, teams: team_entries(false, &entries, &colors, &t, &squads, &strings),
+                           characters: [0, 1].map(|k| character_entries(false, &characters, &t, k, &squads, &strings)) };
+        let a = Asked { select: true, ..default() };
+        for page in ["Select Profile", "Select Team", "Select Character"] {
+            assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, ONE_BOT).0, JoinPress::On, "{page}");
+        }
+        let blue = t.seats[0].color;
+        let press = device_press(&mut t, Device::Keys, &a, None, &d, false, &[blue, blue]).0;
+        assert_eq!(press.describe(), "Refused(h_f0aa3e49)");
+        assert_eq!(t.seats[0].page, JoinPage::Ready, "still on the ready line");
+        assert_eq!(device_press(&mut t, Device::Keys, &a, None, &d, false, &[blue, (blue + 1) % NO_ALLEGIANCE]).0, JoinPress::Begin(1));
     }
 
     /// Two players to the ready line: the ready lines say "is ready!" while one is, "ready!" once both
@@ -3312,17 +3620,17 @@ mod tests {
         let a = Asked { select: true, ..default() };
         let mut t = Teams::default();
         t.open_join(Device::Hook(1));
-        device_press(&mut t, Device::Hook(2), &a, None, &d, false, 0);
+        device_press(&mut t, Device::Hook(2), &a, None, &d, false, NO_BOTS);
         for dev in [1, 2] {
             for _ in 0..3 {
-                assert_eq!(device_press(&mut t, Device::Hook(dev), &a, None, &d, false, 0).0, JoinPress::On);
+                assert_eq!(device_press(&mut t, Device::Hook(dev), &a, None, &d, false, NO_BOTS).0, JoinPress::On);
             }
             assert_eq!(ready_now(&t), if dev == 1 { S_READY_ONE } else { S_READY_ALL }, "after device {dev}'s ready line");
         }
         let mut three = t;
-        assert_eq!(device_press(&mut three, Device::Hook(3), &a, None, &d, false, 0).0, JoinPress::Woke);
+        assert_eq!(device_press(&mut three, Device::Hook(3), &a, None, &d, false, NO_BOTS).0, JoinPress::Woke);
         assert_eq!(ready_now(&three), S_READY_ONE, "a third awake, not ready: is ready! again");
-        assert_eq!(device_press(&mut t, Device::Hook(1), &a, None, &d, false, 0).0, JoinPress::Begin(2));
+        assert_eq!(device_press(&mut t, Device::Hook(1), &a, None, &d, false, NO_BOTS).0, JoinPress::Begin(2));
         let players = roster(&t, &d, false);
         let got: Vec<(usize, Device, usize, usize, usize)> = players.iter().map(|p| (p.quadrant, p.device, p.profile, p.team, p.member)).collect();
         assert_eq!(got, [(0, Device::Hook(1), 1, 0, 3), (1, Device::Hook(2), 0, 1, 3)], "the menus' player on INVERTED, in force");
@@ -3395,108 +3703,104 @@ mod tests {
         assert_eq!((menu.screen, menu.kind, menu.match_type), (Screen::MatchType, LEVEL_SQUAD_DEATHMATCH, PANEL_LOCAL));
         assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
-}
 
-/// The local deathmatch's BOTS page (#809). Choices survive the next match.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct BotPage {
-    /// The seven possible rows, including those currently hidden by the count.
-    pub rows: [super::super::match_rules::Bot; BOTS_MOST],
-    /// The visible bot and column under the cursor.
-    pub row: usize,
-    /// Character, team or difficulty.
-    pub column: usize,
-}
-
-/// The page's character names in the same order as play_bots::bot_characters.
-fn bot_names(cm: &CampaignMenus, strings: &HashMap<u32, String>) -> Vec<String> {
-    cm.characters.iter().map(|c| strings.get(&c.name).cloned().unwrap_or_else(|| format!("h_{:08x}", c.archetype)))
-        .chain(DEATHMATCH.iter().map(|d| d.name().to_string())).collect()
-}
-
-/// The three spinners take the selected row's value, wrapping at the ends.
-pub fn bots_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: Option<&CampaignMenus>) {
-    use super::super::match_rules::{BotDifficulty, Pick, TEAM_COLORS};
-    let p = &mut menu.bot_page;
-    let count = menu.setup.bots.min(BOTS_MOST);
-    if asked.back {
-        menu.screen = Screen::Setup;
-    } else if asked.select {
-        menu.teams.open_join(asked.device.unwrap_or(Device::Keys));
-        menu.screen = Screen::Members;
-        play(commands, sfx, SND_SELECT);
-        play(commands, sfx, SND_OPEN);
-    } else if count > 0 {
-        if campaign::step_pick(commands, sfx, &mut p.row, count, asked) {
-            return;
-        }
-        if asked.tab_prev || asked.tab_next {
-            p.column = (p.column + if asked.tab_prev { 2 } else { 1 }) % 3;
-            play(commands, sfx, SND_CHANGE);
-        } else if asked.left || asked.right {
-            let d = if asked.left { -1 } else { 1 };
-            let bot = &mut p.rows[p.row.min(count - 1)];
-            let step = |at: usize, n: usize| (at as isize + d).rem_euclid(n as isize) as usize;
-            match p.column {
-                0 => {
-                    let n = cm.map_or(DEATHMATCH.len(), |c| c.characters.len() + DEATHMATCH.len()) + 1;
-                    let at = match bot.pick { Pick::Place(i) => (i + 1).min(n - 1), _ => 0 };
-                    bot.pick = match step(at, n) { 0 => Pick::Draw, i => Pick::Place(i - 1) };
-                }
-                1 => bot.color = step(bot.color.min(TEAM_COLORS.len() - 1), TEAM_COLORS.len()),
-                _ => {
-                    let at = BotDifficulty::ALL.iter().position(|d| *d == bot.difficulty.unwrap_or_default()).unwrap_or(1);
-                    bot.difficulty = Some(BotDifficulty::ALL[step(at, 3)]);
-                }
-            }
-            play(commands, sfx, SND_CHANGE);
-        }
-    }
-}
-
-/// Draw the BOTS page with the rules panel and the game's profile option styles. The row
-/// positions are the analyst's proposed layout for #809.
-pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>,
-                  page: &BotPage, count: usize) {
-    use super::super::match_rules::{Pick, TEAM_COLORS};
-    let Some(base) = cm.menus.menus.get(&MODES[0].rules) else { return };
-    campaign::pictures(commands, screen, cm, base, base.at, &|_| None, None);
-    let item = |x: f32, y: f32, w: f32, style: u32| MenuItem {
-        kind: ItemKind::Text(0), name: 0, style, at: Vec2::new(x, y),
-        size: Vec2::new(w, 20.0), anims: vec![], entries: vec![],
-    };
-    let draw = |commands: &mut Commands, it: &MenuItem, word: &str, selected: bool| {
-        let mut style = cm.menus.styles.get(&it.style).cloned().unwrap_or_default();
-        if selected { style.color = style.selected.or(style.color); }
-        endmenu::text_item(commands, screen, Vec2::ZERO, it, &style, word, None, 0.0);
-    };
-    let mut title = item(90.0, 50.0, 484.0, 0x189B_1AE9);
-    title.size.y = 38.0;
-    draw(commands, &title, "BOTS", false);
-    let label_style = 0xF043_0E46;
-    let spinner_style = 0xF6C5_2BD1;
-    for (x, w, id, fallback) in [(128.0, 196.0, 0xFD27_288E, "Character"), (330.0, 140.0, 0x103B_C1DC, "Team"),
-                                (476.0, 104.0, 0xED42_78D9, "Difficulty")] {
-        // The profile label style is right-aligned. Centre these headings over their spinners.
-        let mut style = cm.menus.styles.get(&label_style).cloned().unwrap_or_default();
-        style.align.0 = 2;
-        endmenu::text_item(commands, screen, Vec2::ZERO, &item(x, 90.0, w, label_style), &style,
-                           &word(strings, id, fallback), None, 0.0);
-    }
-    let names = bot_names(cm, strings);
-    for (k, bot) in page.rows.iter().take(count.min(BOTS_MOST)).enumerate() {
-        let y = 116.0 + 26.0 * k as f32;
-        draw(commands, &item(70.0, y, 52.0, label_style), &format!("BOT {}", k + 1), k == page.row);
-        let character = match bot.pick {
-            Pick::Place(i) => names.get(i).map(String::as_str).unwrap_or("RANDOM"),
-            _ => "RANDOM",
+    /// The BOTS page's keys (#809): Up / Down the bot among those BOTS shows (held at the ends), Q / E
+    /// (LB / RB) the column round its three, Left / Right the value round its list (the character
+    /// through RANDOM and the list, the team through the five, the difficulty through STANDARD, HARD
+    /// and BRUTAL, an unset one being HARD), B back to the rules page and A on to the join page (its
+    /// first quadrant the pressing device's), the rows kept throughout.
+    #[test]
+    fn the_bots_page_takes_its_keys() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::match_rules::{BotDifficulty, Pick};
+        let press = |world: &mut World, asked: Asked| {
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<super::super::Sfx>| {
+                bots_input(&mut commands, &mut menu, &asked, &sfx, None)
+            }).expect("bots_input");
+            world.resource::<Menu>().bot_page
         };
-        let words = [character, TEAM_COLORS[bot.color.min(4)], bot.difficulty.unwrap_or_default().label()];
-        for (col, (x, w)) in [(128.0, 196.0), (330.0, 140.0), (476.0, 104.0)].into_iter().enumerate() {
-            let it = item(x, y, w, spinner_style);
-            campaign::spinner(commands, screen, cm, Vec2::ZERO, &it, words[col], k == page.row && col == page.column);
-        }
+        let mut world = World::new();
+        world.insert_resource(Menu { screen: Screen::Bots, kind: LEVEL_DEATHMATCH, setup: Setup { bots: 2, ..default() }, ..default() });
+        world.insert_resource(super::super::Sfx::default());
+        // (no menus' data: the character list is Reloaded's fourteen)
+        let last = DEATHMATCH.len() - 1;
+        assert_eq!(press(&mut world, Asked { left: true, ..default() }).rows[0].pick, Pick::Place(last), "RANDOM round to the last");
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].pick, Pick::Draw, "and back to RANDOM");
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].pick, Pick::Place(0));
+        let page = press(&mut world, Asked { tab_next: true, ..default() });
+        assert_eq!((page.row, page.column), (0, 1), "E: the team");
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].color, 0, "No Allegiance round to Blue");
+        assert_eq!(press(&mut world, Asked { left: true, ..default() }).rows[0].color, NO_ALLEGIANCE);
+        assert_eq!(press(&mut world, Asked { tab_prev: true, ..default() }).column, 0, "Q: the character");
+        assert_eq!(press(&mut world, Asked { tab_prev: true, ..default() }).column, 2, "Q round to the difficulty");
+        assert_eq!(press(&mut world, Asked { tab_next: true, ..default() }).column, 0, "E round to the character");
+        press(&mut world, Asked { tab_prev: true, ..default() });
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Brutal), "HARD, unset, to BRUTAL");
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Standard), "round to STANDARD");
+        // (BOTS shows two: Down to BOT 2 and held there; its own value changes, BOT 1's kept)
+        assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 1);
+        assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 1, "held at the last bot shown");
+        let page = press(&mut world, Asked { left: true, ..default() });
+        assert_eq!((page.rows[1].difficulty, page.rows[0].difficulty), (Some(BotDifficulty::Standard), Some(BotDifficulty::Standard)));
+        assert_eq!(page.rows[2], Default::default(), "a row BOTS doesn't show is untouched");
+        let page = press(&mut world, Asked { back: true, ..default() });
+        assert_eq!(world.resource::<Menu>().screen, Screen::Setup, "B: the rules page");
+        assert_eq!(page.rows[0].pick, Pick::Place(0), "the rows kept");
+        world.resource_mut::<Menu>().screen = Screen::Bots;
+        press(&mut world, Asked { select: true, device: Some(Device::Hook(2)), ..default() });
+        let menu = world.resource::<Menu>();
+        assert_eq!(menu.screen, Screen::Members, "A: the join page");
+        assert_eq!(menu.teams.seats[0].device, Some(Device::Hook(2)), "its first quadrant the pressing device's");
+        assert!(menu.teams.seats[1..].iter().all(|s| !s.awake()));
     }
-    // The proposed description box has no text specified in #809.
-    legends(commands, screen, cm, strings, base);
+
+    /// The BOTS page shows after the rules page only in a local deathmatch with BOTS at 1 or more
+    /// (`shows_bots`): not with NONE, not on a host's page, not in squad deathmatch.
+    #[test]
+    fn the_bots_page_is_a_local_deathmatchs_with_bots() {
+        let local = || Menu { kind: LEVEL_DEATHMATCH, setup: Setup { bots: 3, ..default() }, ..default() };
+        assert!(shows_bots(&local()));
+        assert!(!shows_bots(&Menu { setup: Setup { bots: 0, ..default() }, ..local() }), "BOTS at NONE");
+        assert!(!shows_bots(&Menu { kind: LEVEL_SQUAD_DEATHMATCH, ..local() }));
+        let mut host = local();
+        host.host.mode = Some(super::super::host::Mode::Deathmatch);
+        assert!(!shows_bots(&host), "a host's match has no bots (#788)");
+    }
+
+    /// The BOTS page's layout fits its words (#809): the columns side by side inside the panel (x 70 to
+    /// 536, short of the picture's right band at 536.7), each value at 12 points with an
+    /// arrow's room at both sides: every character a bot may play (Reloaded's fourteen here; the data's
+    /// twenty are shorter, the longest Outcast Shaman), RANDOM, every team word and every difficulty
+    /// word; the labels and heads at 14 points in their boxes, the help line in its box, and seven rows
+    /// above it.
+    #[test]
+    fn the_bots_page_fits_its_words() {
+        use crate::match_rules::{BotDifficulty, TEAM_COLORS};
+        let fits = |words: &[String], width: f32, record: &fonts::Record, room: f32| {
+            for w in words {
+                assert!(record.measure(w) + 2.0 * room <= width, "{w} ({}) in {width}", record.measure(w));
+            }
+        };
+        let characters: Vec<String> = DEATHMATCH.iter().map(|d| d.name().to_string())
+            .chain(["Outcast Shaman", "Confed Marine", "Gunthar Ghent", OWN_RANDOM].map(String::from)).collect();
+        let teams: Vec<String> = TEAM_COLORS.iter().map(|w| w.to_string()).collect();
+        let levels: Vec<String> = BotDifficulty::ALL.iter().map(|d| d.label().to_string()).collect();
+        let [character, team, level] = BOTS_COLUMNS;
+        fits(&characters, character.1, &fonts::BODY12, ARROW_ROOM);
+        fits(&teams, team.1, &fonts::BODY12, ARROW_ROOM);
+        fits(&levels, level.1, &fonts::BODY12, ARROW_ROOM);
+        assert_eq!(fonts::BODY12.measure("Edward Kingman"), 110.0, "the longest");
+        for ((x, w), (_, head)) in BOTS_COLUMNS.into_iter().zip(S_BOTS_HEADS) {
+            assert!(fonts::BODY14.measure(head) <= w, "{head}");
+            assert!(x >= BOTS_LABEL.0 + BOTS_LABEL.1, "{head}: right of the labels");
+        }
+        assert!(BOTS_COLUMNS.windows(2).all(|c| c[0].0 + c[0].1 <= c[1].0), "side by side");
+        assert!(BOTS_LABEL.0 >= 70.0 && level.0 + level.1 <= 536.0, "inside the panel");
+        assert!(fonts::BODY14.measure(&format!("{OWN_BOT} {BOTS_MOST}")) <= BOTS_LABEL.1);
+        assert!(fonts::BODY12.measure(OWN_BOTS_KEYS) <= BOTS_KEYS_SIZE.x);
+        assert!(BOTS_HEAD_Y + BOTS_ROW_HIGH <= BOTS_TOP);
+        assert!(BOTS_TOP + BOTS_PITCH * (BOTS_MOST - 1) as f32 + BOTS_ROW_HIGH <= BOTS_KEYS_AT.y, "seven rows above the help line");
+        assert!(BOTS_KEYS_AT.y + BOTS_KEYS_SIZE.y <= 410.0, "the help line above the legends");
+        assert_eq!((STYLE_BOT_LABEL, STYLE_BOT_HEAD, STYLE_BOT_VALUE, STYLE_ABOUT), (0xF043_0E46, 0x1ABB_17BC, 0xE6EA_FCD9, 0x1540_5823));
+    }
 }

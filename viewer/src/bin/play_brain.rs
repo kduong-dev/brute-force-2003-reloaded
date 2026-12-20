@@ -1969,7 +1969,8 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
 /// `profiles`, FUN_0004a3a0): its brain's (`accuracy_at` on the placement's or its type's
 /// percent), else its type's h_12a04758 by the same rule, taken as it is for one of the squad (a
 /// character of a squad a player controls skips the difficulty step) and with the step for a test
-/// map NPC.
+/// map NPC. At the match's `n`, or a deathmatch bot's own (`Player::bot_difficulty`, #809), as
+/// `think` takes it for the bot's shots.
 pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
     let n = u.bot_difficulty.unwrap_or(n);
     match u.brain.as_ref() {
@@ -3204,7 +3205,8 @@ impl Brain {
 /// FUN_00024ae0: the accuracy (0-1) from its percent `a` at difficulty `n`: + 0.05 n (halved above
 /// 0), within half and one and a half of a / 100, at most 1. A character of a squad a player
 /// controls (`players`: the world's +0xbec object's vtable +0x7c, 0x8d9f0, counts the players
-/// whose squad it is) takes a / 100 as it is: the marines following Tex.
+/// whose squad it is) takes a / 100 as it is: the marines following Tex. (Also play_bots.rs's log
+/// of a deathmatch bot's difficulty, #809, and the tests of its levels.)
 pub(super) fn accuracy_at(a: f32, n: i64, players: bool) -> f32 {
     let a = a * 0.01;
     if players {
