@@ -340,6 +340,13 @@ name):
 
 ## The status line
 
+A direct `BF_MAP` or `--test` start enters Playing before Startup. Its map snapshot therefore
+doesn't include the status line, which Startup creates. Map cleanup keeps the status-line root
+and its children explicitly (#859). A front-end start creates the line before entering Playing,
+so its snapshot already includes it. Checked with `BF_MISSION_LOG=1` across a map exit and
+with matching front-end captures against main.
+
+
 The menu system's queue of texts (FUN_000fdd80; 0xff280 / 0xff2c0), each shown for its time in
 turn, at game-options' `<console-text>` place (72, 378) in style h_f57d9843 (153 209 251, a
 black shadow, the body font at 12 points). It shows over everything in every state: the front

@@ -687,11 +687,9 @@ while it is enabled), not from a take that sits on another screen for longer; th
 panel's own random number's, which matches both takes but not a console that has drawn other random
 numbers first. A test session saving nothing is Reloaded's own rule.
 
-**Found, not in scope**: a `BF_MAP` run takes its map's snapshot (play.rs `Before`, at `OnEnter(Playing)`)
-before `Startup`'s entities exist (10 entities against a front-end run's 20), so `end_play` despawns the
-status line (play_mission.rs `spawn_console`, a `Startup` entity) with the first map: after it nothing on
-the status line shows in that run (a quit's "Saving...", a zone's "Saving Campaign..."). A run that comes in
-from the front end keeps it.
+**The status line after a direct map** (#859): `end_play` keeps the status-line root when the
+first `BF_MAP` snapshot predates `Startup`. A scratch profile and `BF_TEST_BACK` showed the quit's
+"Saving..." on the returned menu. See [mission.md](mission.md) "The status line".
 
 ## Test hooks
 

@@ -1442,7 +1442,9 @@ fn snapshot_entities(mut commands: Commands, all: Query<Entity>) {
 /// The screenshot and its observer go by themselves once it's saved.
 #[allow(clippy::type_complexity)]
 fn end_play(mut commands: Commands, before: Option<Res<Before>>,
-            all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
+            // The status line is made at Startup, which follows the first Playing entry under BF_MAP.
+            // Keeping its root also keeps its screen and text children.
+            all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<mission::StatusLine>, Without<bevy::render::view::screenshot::Screenshot>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
