@@ -544,7 +544,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     Orbital Beam; the Feral Meancast's Tracking, the Seers' Phase), camera and portrait. The Feral
     Meancast carries the Confed LZR-50 (the product owner's choice; the Feral Outcast Pack's keeps
     its Sweeper V), the Lesser Priest and the Seer Slave their own Psionic Blasts, with the Seer
-    Zealots' 70 and 50 hit points. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
+    Zealots' 70 and 65 hit points. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
     and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N of Reloaded's own
     types made)` (`Game::add_classes`: each of own_types.rs `own_types` whose base loaded; "squads: 0
     libraries (), 0 types, 1 archives (6 of Reloaded's own types made)" for the Feral Meancast on
