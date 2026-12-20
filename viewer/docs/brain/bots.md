@@ -267,9 +267,9 @@ a level does is the game's difficulty, applied to the one bot.
   and the objectives page, the level scripts' condition) have nothing to do with a bot.
 * **Where it is kept**: `Rules::bot_list` (play_match.rs `Bot::difficulty`, None for no level);
   play_bots.rs `pick_bots` puts each bot's level and its n on its `SlotBot` from its own row, and
-  `slot_bot` the n on the bot (`Player::bot_difficulty`), which its respawn (play_slots.rs `respawn`,
-  #853) makes again from the same `SlotBot`; a round's restart (play_match.rs `next_round`) carries
-  it from the old character to the new.
+  `slot_bot` the n on the bot (`Player::bot_difficulty`), which its respawn (play_slots.rs
+  `respawn` and `remake_bot`, #853) makes again from the same `SlotBot`; a round's restart
+  (play_match.rs `next_round`) carries it from the old character to the new.
 * **No level** (a `BF_MATCH` bot, a `BF_BOTS` entry with no third field): the match's n
   (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set). The front end's bots always have one:
   `Menu::rules` gives a row never changed the HARD its page shows. So with `BF_DIFFICULTY` set, a
@@ -294,8 +294,11 @@ a level does is the game's difficulty, applied to the one bot.
   difficulty-settings)`.
 * **Not done**: the squad deathmatch's other team has no level (the ticket's out of scope); nothing
   shows a bot's level in the match.
-* **How it was verified** (#809): the two hook runs above, their lines read; a front-end run through
-  the BOTS page (menu.md's BOTS page, its recipe), whose `bots:` lines give each row's level; the unit
+* **How it was verified** (#809): the two hook runs above, their lines read; the front end's run
+  through the BOTS page (menu.md's recipe for the page's keys, the match at `BF_DIFFICULTY=standard`):
+  `bots: bot 1 (Seer Slave, Blue): BRUTAL, n 4 (...), accuracy 0.60`, bot 2 BRUTAL and bots 3-7 HARD,
+  n 0, accuracy 0.50, their rows' levels and not the match's; every front-end recipe's bots `HARD, n
+  0` with the page untouched (menu.md, the BOTS page's checks); the unit
   tests play_match.rs `bf_bots_third_field_is_a_bots_difficulty` (the words and numbers, the aliases
   refused), play_bots.rs `each_bot_keeps_its_rows_difficulty` (`pick_bots` by row, `slot_bot`'s n),
   `each_bots_difficulty_line_says_where_it_came_from` (the data's, the fallback, the match's, no type)
