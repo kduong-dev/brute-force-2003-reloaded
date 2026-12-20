@@ -23,7 +23,7 @@ contact it stood where it started).
     EVT_RETURN_HOME: five times on three arenas in #854's first round, each from its home already), and
     one that idled walked back there (GOAL_IDLE_VARY's walk home: mp8's Seer Slave from 9.7 s to 20 s,
     five points back toward its start). The brain starts as GOAL_HOME_POINT_CLEAR (0x36e40) leaves
-    one (`home_gone`): a shot sends it nowhere, IDLE_VARY's walk home is refused (its PAUSE follows),
+    one (`home_gone`): a shot sends it nowhere, IDLE_VARY's walk home is refused (it draws again, and pauses after 64 refusals),
     and nothing tests the home area (FUN_00023630 answers inside with no home: EVT_PAST_HOME_AREA,
     GOAL_PURSUE's start). A respawn's new brain has none either.
   * **Its leash** is the squad brain's all the same: on (0x17c0b: brain+0x21c bit 1) with no bound
@@ -180,7 +180,12 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   of 0.43 m (a run's frame) that took her middle past the edge; with the grace a floor within 0.32 m of
   her middle holds her up, the move goes, and the next is held, as the hold undoes whole moves. The
   0.43 m is that move, not the grace's width (hers would be 0.24 m in the game, 0.8 x her type's
-  radius).
+  radius). The same grace moves two more holds, too small to see (the round-2 tester's runs): m03_a's
+  end script (`BF_SCRIPT=m03_a_end,1`, 100 frames) differs from 4.67 s in 24 pictures by a few pixels at
+  the frame's top, Hawk, Brutus and Flint held about 0.45 m further on at the end's ledge (Hawk at z
+  145.92 against 146.40); and sdm_e34's test NPCs set to fight (`BF_TEST_NPC` Shrikes) differ from
+  7.67 s in 67 of 90 pictures by about 60 px of radar blips, the squad's holds on the slope near (6, -9)
+  down from 372 to 104.
 * **Unit tests**: play_brain.rs `a_missing_personality_falls_back_to_the_types_own_then_default` and
   `a_deathmatch_bots_brain_is_a_squad_types_set_up_in_freewill` (the set-up with no home, its own point
   not taken for one, and `think` drawing the attack goal for a contact), play_bots.rs
@@ -198,8 +203,9 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
 * **mp2's ramp-foot crack** (-19.75, 20.56) wasn't met: the Molotov Mutant walked h_07656217 and
   h_ee91855a at the ramp's foot from 9.2 s to 26.9 s and climbed the ramp. The grace doesn't cover a
   crack (`floor_at` finds its bottom).
-* **mp1's look-ahead skip over the walkway's ledge** wasn't met as a fall: no bot fell on any arena (the
-  goal watch's heights), and the drop-ahead stops were 1 to 27 a bot in 60 s in the first round,
+* **mp1's look-ahead skip over the walkway's ledge** wasn't met as a fall: no bot fell past the drop stop's 2.75 m on any arena (the
+  goal watch's heights; in the round-2 tester's 120 s mp1 run the Molotov Mutant stepped off 0.8 m and 2.0 m
+  ledges at 41.8 s and 52.7 s, under it), and the drop-ahead stops were 1 to 27 a bot in 60 s in the first round,
   standing at an edge with moves of millimetres while it fires (mp1's Brutus at (8.2, -13.0), Edward
   Kingman at (2.8, 20.7)). With #853's respawns mp1's Molotov Mutant, made again at 17.9 s, was held at
   the walkway's edge 173 times from 32.8 s to 46.4 s, at (2.21, 20.83) and (4.84, 20.29), its moves a run

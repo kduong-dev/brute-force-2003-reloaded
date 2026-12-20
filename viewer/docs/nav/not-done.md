@@ -96,7 +96,7 @@
   route planned again every frame never got past a corner point, whose rule takes two steps (mp2's
   Molotov Mutant stood at h_fa005356): fixed in #854, the route kept from frame to frame. #850's patch
   tests a corridor's sides at 0.4 m where the walk's corner rule tests 0.8 m, so a patched link can
-  end at a corner where the rule fires; with the route kept, such a hold lasts under a second
+  end at a corner where the rule fires; with the route kept, such a hold lasts at most 1.6 s
   ([brain/bots.md](../brain/bots.md)).
   Routes go over the pads: every arena direction point stands in its pad's plate (two of mp6's
   within 0.12 m of it), the patch adds 21 links to or from them and mp2's ramp chain hangs off one

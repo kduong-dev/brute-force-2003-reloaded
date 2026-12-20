@@ -349,7 +349,7 @@ own points and the patch are bf_play's).
   the run's end at 21.4 s (300 frames), held at the corner 298 times, where the route test's walk
   over the same points goes on. On main's graph it had no route at all. The cause was play.rs's NPC
   branch, whose `follow::let_go` dropped the route every frame; since #854 the Molotov Mutant is held
-  at h_fa005356 at 3.07 s, reaches it at 3.27 s and goes on, and no corner holds a bot over 0.94 s.
+  at h_fa005356 at 3.07 s, reaches it at 3.27 s and goes on, and no corner holds a bot over 0.94 s in that run (up to 1.6 s on the seven arenas in #854's second round, [brain/bots.md](../brain/bots.md)).
   (The bots have brains now, which keep their routes; the NPC branch's let-go keeps the routes of a
   brainless NPC of a type of its own, and drops a squad type's every frame as before: no drive walks
   it.)

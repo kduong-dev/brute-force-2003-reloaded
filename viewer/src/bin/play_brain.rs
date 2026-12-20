@@ -4,8 +4,8 @@
 //! function cited is in viewer/docs/code-map/ai.md, "AI"). The squad's own AI (play.rs `squad_ai`)
 //! and the test map's NPCs (play_testtools.rs `npc_ai`) have no brain, but see by the same sensor
 //! (`Sensor`, `glance`; #197). A deathmatch's bots (play_bots.rs) have one since #854 (`bot`: a
-//! squad type's set-up in FREEWILL, its home its start point, Reloaded's own use of the brain, as
-//! the game's deathmatch runs no AI).
+//! squad type's set-up in FREEWILL with no home, the product owner's call of 2026-12-20; Reloaded's own
+//! use of the brain, as the game's deathmatch runs no AI).
 //!
 //!  - **The spawn** gives the brain its home (FUN_000dfd90 -> FUN_00017b60, then FUN_002096e0 ->
 //!    FUN_00018510): the spawn-trigger's `home-point`; without one, its world point h_131de144,

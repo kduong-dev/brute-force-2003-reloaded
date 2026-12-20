@@ -9,7 +9,8 @@
 * A deathmatch bot's brain (#854): what isn't, or was found on the way, is listed on [bots.md](bots.md) ("Not done, or
   found on the way"): the corner width of #850's patch, mp2's ramp-foot crack and mp1's walkway skip (not met), a target
   swapped every frame where a muzzle corridor flickers (the pair table's schedule, below), mp6's Shadoon held at a
-  bridge's edge after a dodge, and the respawn, difficulty and roaming (#853, #809, #810).
+  bridge's edge after a dodge, one ledge grace width for every type (the game's is 0.8 x the type's radius), and
+  difficulty, roaming, healing and pickups (#809, #810).
 
 * The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)
   ("Not done"): the view's turn toward GOAL_ATTACK's look, IDLE's turn to open space, an IDLE with no point and an ATTACK

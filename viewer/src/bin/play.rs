@@ -7341,8 +7341,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let fights = m.npc.is_some_and(|n| n.fight);
             orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, nav.graph.as_mut());
         } else if m.npc.is_some() {
-            // (an NPC that followed and doesn't now stands where it is: `follow::let_go`, once, so the routes its fight
-            // plans since are walked on from frame to frame, #854)
+            // (an NPC that followed and doesn't now stands where it is: `follow::let_go`; one of a type of its own
+            // that never followed keeps the routes its fight plans from frame to frame, a squad type's are
+            // let go every frame as before, #854)
             follow::let_go_followed(m, nav.graph.as_mut());
             // (#336) one set to fight closes in on its enemy as the attack goals' approach does
             // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires; a hostile
