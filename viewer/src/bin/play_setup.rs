@@ -2082,8 +2082,9 @@ impl Setup {
     /// on the desktop pointing at the exe, starting in its folder, with that `.ico` as its icon.
     /// It never stops Play: what couldn't be done is said on the console. A test run (`private`)
     /// makes no desktop shortcut on the player's desktop (`BF_TEST_DESKTOP` names a scratch
-    /// folder for one) and leaves an existing shortcut of that name as it is; a player's run asks
-    /// first (message box, `super::icon::ask_replace`).
+    /// folder for one) and leaves an existing shortcut of that name as it is unless
+    /// `BF_TEST_REPLACE=yes` answers the question; a player's run asks first (message box,
+    /// `super::icon::ask_replace`).
     fn finish_extras(&self, world: &mut World) {
         let Some((folder, _)) = &self.folder else { return };
         let ico = match super::icon::write_ico(folder) {

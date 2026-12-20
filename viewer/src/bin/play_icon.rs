@@ -175,16 +175,16 @@ pub fn write_ico(game_folder: &Path) -> Result<PathBuf, String> {
 /// known folder `FOLDERID_Desktop` (so a OneDrive-redirected desktop is the right one). None
 /// when the system doesn't name it.
 pub fn desktop_folder() -> Option<PathBuf> {
-    // (under cargo test never the developer's real desktop: #849's review)
-    #[cfg(test)]
-    {
+    // (under cargo test never the developer's real desktop: #849's review. cfg!, not #[cfg], so
+    // the Windows calls stay compiled and used in the test build, which CI builds with no warnings)
+    if cfg!(test) {
         return None;
     }
-    #[cfg(all(not(test), windows))]
+    #[cfg(windows)]
     {
         win32::desktop_folder()
     }
-    #[cfg(all(not(test), not(windows)))]
+    #[cfg(not(windows))]
     {
         None
     }
@@ -238,16 +238,15 @@ pub fn create_shortcut(desktop: &Path, exe: &Path, ico: Option<&Path>, ask: impl
 /// On other platforms, false (kept); under cargo test, false too, so a test never shows a box
 /// (the review's guard).
 pub fn ask_replace(owner: Option<isize>) -> bool {
-    #[cfg(test)]
-    {
-        let _ = owner;
+    // (cfg!, not #[cfg]: as in desktop_folder)
+    if cfg!(test) {
         return false;
     }
-    #[cfg(all(not(test), windows))]
+    #[cfg(windows)]
     {
         win32::ask_replace(owner)
     }
-    #[cfg(all(not(test), not(windows)))]
+    #[cfg(not(windows))]
     {
         let _ = owner;
         false
