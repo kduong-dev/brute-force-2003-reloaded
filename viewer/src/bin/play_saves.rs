@@ -43,16 +43,19 @@
 //! build's) is said and **kept**: written back as it was (settings.toml's `Extra` rule). Each warning is said
 //! once a run, however often its file is read.
 //!
-//! **A file that is there but can't be read** (a folder in its place, no permission, another program
-//! holding it: os error 32; no `version` line, a later build's version, more than 1 MiB) is said once, in
+//! **A file that is there but can't be read** (a folder in its place, no permission, no `version` line,
+//! a later build's version, more than 1 MiB) is said once, in
 //! the game's words where they fit ("Unable to load unlocked character progress.", h_0e57e2bf; "Unable to
 //! load "%s".", h_1fc24bea). **When a load can't read it, or a list at the file's first read of the run,
-//! the run never writes it** (`Saves::unreadable`, `Reader`): it knows nothing of what the file holds, as
+//! the run never writes it, except for a lock when no defaults were used** (`Saves::unreadable`, `Reader`): it knows
+//! nothing of what the file holds, as
 //! settings.toml's rule has it, and as the game kept its global data (0x7b5f0, the S.vt+0x1ec save, writes
 //! `t:\global-data` only once FUN_0007b710 has read it at the start: session+0x5bd bit 3). A load's caller may
 //! play on from the defaults (the game's B: go on without saving), and that run never saves them over the
 //! file, whatever read it well before. A save's own read that fails, and a list's after the file's first,
-//! refuse that save and mark nothing. `Saves::delete` may still remove a marked file: the game's answer A to
+//! refuse that save and mark nothing. Windows sharing and lock violations (32 and 33) are retried
+//! three times, 25 ms apart. If they persist, a load marks the file only when its caller uses defaults
+//! (`load_or_mark_defaults`); otherwise it reports the failure and marks nothing. `Saves::delete` may still remove a marked file: the game's answer A to
 //! its message is to delete the file and start from the defaults (FUN_0007bd70).
 //!
 //! **Writing**: the whole file at once, through a temporary file renamed over the old one (play_settings.rs
@@ -978,7 +981,7 @@ impl Record for GameFiles {
 /// run, `Saves::load`): the lookup has `game` beside the exe and the developers' places then.
 pub fn start() -> Saves {
     let mut saves = Saves::new(&Env::current());
-    if let Some(files) = saves.load::<GameFiles>(INSTALL, &()).ok().flatten() {
+    if let Some(files) = saves.load_or_mark_defaults::<GameFiles>(INSTALL, &()).ok().flatten() {
         if let Some(folder) = &files.folder {
             saves.note(|| format!("saves: the game's files are looked for first in {} (the install file's [{GAME_FILES}])", folder.display()));
         }
@@ -1423,14 +1426,21 @@ fn file_key(kind: Kind, path: &Path) -> FileKey {
     (kind, stem_of(path).to_lowercase())
 }
 
+/// Whether an OS error is a Windows sharing or lock violation. Other systems reuse these numbers.
+fn save_lock(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33))
+}
+
 /// Who reads a save file (`Saves::read_doc`): it decides whether a read that fails marks the file, so that
 /// the run never writes it (`Saves::unreadable`; the module notes).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Reader {
-    /// `Saves::load`: a failure always marks the file, whatever read it well before (a list, the survey,
+    /// `Saves::load`: a non-lock failure marks the file, whatever read it well before (a list, the survey,
     /// another record's load of the install file): its caller may play on from the defaults, and those must
     /// never be saved over the file
     Load,
+    /// A load whose caller uses the defaults on failure, so even a lock must mark the file.
+    LoadDefaults,
     /// `Saves::list` and `Saves::count`: a failure marks the file only at its first read of the run, as the
     /// game's start read its files (FUN_0007b8f0, FUN_0007aa00); a later one gives the reason only (the file
     /// isn't listed, and nothing of it is taken)
@@ -1560,7 +1570,7 @@ impl Saves {
         }
         let first = self.tried.insert(key);
         let mark = match reader {
-            Reader::Load => true,
+            Reader::Load | Reader::LoadDefaults => true,
             Reader::List => first,
             Reader::Save => false,
         };
@@ -1570,9 +1580,22 @@ impl Saves {
         if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > MAX_FILE as u64) {
             return Err(self.refuse(path, kind, "more than 1 MiB: not a save file of Reloaded's".into(), mark));
         }
-        match read_file(path, "saves") {
+        // A Windows sharing or lock violation can be brief. Wait at most three times for 25 ms
+        // (Reloaded's own choice), then let the caller decide whether to use defaults.
+        let mut disk = read_file(path, "saves");
+        for _ in 0..3 {
+            if !matches!(&disk, OnDisk::Unreadable(e) if save_lock(e)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            disk = read_file(path, "saves");
+        }
+        match disk {
             OnDisk::Missing => Ok(None),
-            OnDisk::Unreadable(why) => Err(self.refuse(path, kind, why, mark)),
+            OnDisk::Unreadable(why) => {
+                let mark = if save_lock(&why) { reader == Reader::LoadDefaults } else { mark };
+                Err(self.refuse(path, kind, why.to_string(), mark))
+            }
             OnDisk::Text(text, notes) => {
                 let mut warn = Warnings::new(path);
                 for note in notes {
@@ -1700,12 +1723,23 @@ impl Saves {
 
     /// The save of this kind (`R::KIND`) and name, read over its defaults: None if there is no such file (or
     /// no folder: a test run), or if its name is a built-in profile's (said once: `Kind::reserved`); the
-    /// reason if the file can't be read (said once, `refuse`), and then **the run never writes that file**,
-    /// whatever read it well before (`Reader::Load`): the caller may play on from the defaults (the game's B),
+    /// reason if the file can't be read (said once, `refuse`). Except for a lock, **the run never writes
+    /// that file**, whatever read it well before (`Reader::Load`): the caller may play on from the defaults (the game's B),
     /// and a save of them over the file is refused. Its name is the file's (`disk_name`: on Windows `bob`
     /// finds `BOB`'s file). What doesn't read in it is said once a run (`Warnings`), and a section this build
     /// doesn't know is said and kept.
     pub fn load<R: Record>(&mut self, name: &str, defaults: &R::Defaults) -> Result<Option<R>, String> {
+        self.load_as::<R>(name, defaults, Reader::Load)
+    }
+
+    /// Loads a record when the caller will use its defaults on failure. A lock that outlasts the
+    /// retries marks the file too, so those defaults cannot overwrite its contents.
+    pub fn load_or_mark_defaults<R: Record>(&mut self, name: &str, defaults: &R::Defaults) -> Result<Option<R>, String> {
+        self.load_as::<R>(name, defaults, Reader::LoadDefaults)
+    }
+
+    /// Reads a record using the caller's rule for a failed load.
+    fn load_as<R: Record>(&mut self, name: &str, defaults: &R::Defaults, reader: Reader) -> Result<Option<R>, String> {
         let path = match self.path(R::KIND, name) {
             Ok(path) => path,
             Err(why) => {
@@ -1713,7 +1747,7 @@ impl Saves {
                 return Ok(None);
             }
         };
-        let Some((file, mut warn)) = self.read_doc(&path, R::KIND, Reader::Load)? else {
+        let Some((file, mut warn)) = self.read_doc(&path, R::KIND, reader)? else {
             self.note(|| format!("saves: {}: not there", path.display()));
             return Ok(None);
         };
@@ -1918,7 +1952,7 @@ pub fn plugin(app: &mut App, mut saves: Saves) {
     if saves.log {
         saves.survey(&super::data_dir());
     }
-    let global = saves.load::<GlobalData>(INSTALL, &()).ok().flatten().unwrap_or_default();
+    let global = saves.load_or_mark_defaults::<GlobalData>(INSTALL, &()).ok().flatten().unwrap_or_default();
     app.insert_resource(saves).insert_resource(global);
 }
 
@@ -2368,28 +2402,6 @@ mod tests {
         assert!(saves.load::<CampaignSave>("LATER", &t).unwrap().is_some());
     }
 
-    /// Another program holding the install file open with no sharing as the run first reads it (os error 32),
-    /// and letting go before the save: the run still doesn't write it, and the next run reads it as it was
-    /// (Windows).
-    #[cfg(windows)]
-    #[test]
-    fn a_file_held_open_as_it_is_read_is_not_written() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let dir = scratch("held");
-        let path = dir.0.join("install.toml");
-        let held = "version = 1\n[global-data]\nlast_profile = \"P1\"\n";
-        std::fs::write(&path, held).unwrap();
-        let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
-        let mut saves = saves_in(&dir.0);
-        let err = saves.load::<GlobalData>(INSTALL, &()).unwrap_err();
-        drop(lock);
-        assert!(err.contains("os error 32"), "{err}");
-        assert!(saves.save(&GlobalData::default(), &()).is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), held);
-        let again = saves_in(&dir.0).load::<GlobalData>(INSTALL, &()).unwrap().unwrap();
-        assert_eq!(again.last_profile.as_deref(), Some("P1"));
-    }
-
     /// A save's own read that fails (another program holding the file as the save reads it, os error 32), and a
     /// list's after the file's first, refuse that save with the reason and mark nothing: once the file is let
     /// go the save writes (Windows).
@@ -2418,47 +2430,48 @@ mod tests {
         assert_eq!(saves.load::<CampaignSave>("C1", &t).unwrap().unwrap().flags.value(&[h("campaign"), h("difficulty-setting")]), Some(FlagValue::Int(4)));
     }
 
-    /// A load that fails after the file's first read marks it all the same (R2-1): the list reads the profile
-    /// well, the load after the pick finds it held (os error 32), the caller plays on from the defaults, and
-    /// a save of them is refused after the file is let go. It is left as it was; the next run reads it.
-    /// The same for the install file, read by the `GlobalData` load and then the `GlobalFlags` one (Windows).
+    /// A profile locked during selection can be loaded and saved after release without losing its options.
+    /// This scratch recipe uses only the test folder and Windows' exclusive sharing mode.
     #[cfg(windows)]
     #[test]
-    fn a_failed_load_marks_the_file_after_a_good_read() {
+    fn profile_lock_scratch_recipe() {
         use std::os::windows::fs::OpenOptionsExt;
-        let t = tree();
-        let dir = scratch("held_at_load");
+        let dir = scratch("profile_lock");
         let mut saves = saves_in(&dir.0);
         let mut player = ProfileSave::new("P1");
         player.options.aim_invert = !player.options.aim_invert;
         saves.create(&player, &()).unwrap();
         let path = dir.0.join("profiles/P1.toml");
-        let text = std::fs::read_to_string(&path).unwrap();
-        let mut saves = saves_in(&dir.0);
-        assert_eq!(saves.list(Kind::Profile).names, ["P1"], "the list reads it well");
+        assert_eq!(saves.list(Kind::Profile).names, ["P1"]);
         let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
         let err = saves.load::<ProfileSave>("P1", &()).unwrap_err();
         assert!(err.contains("os error 32"), "{err}");
-        assert_eq!(said(&saves, "this run doesn't write it"), 1, "{:?}", saves.said);
+        assert!(saves.unreadable.is_empty());
         drop(lock);
-        let err = saves.save(&ProfileSave::new("P1"), &()).unwrap_err();
-        assert!(err.contains("couldn't be read this run"), "{err}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the player's file is as it was");
-        assert!(saves.unreadable.contains_key(&file_key(Kind::Profile, &path)), "{:?}", saves.unreadable);
-        assert_eq!(saves_in(&dir.0).load::<ProfileSave>("P1", &()), Ok(Some(player)), "the next run reads it");
+        let mut selected = saves.load::<ProfileSave>("P1", &()).unwrap().unwrap();
+        assert_eq!(selected, player);
+        selected.options.aim_invert = !selected.options.aim_invert;
+        saves.save(&selected, &()).unwrap();
+        assert_eq!(saves.load::<ProfileSave>("P1", &()).unwrap(), Some(selected));
+    }
 
-        let install = dir.0.join("install.toml");
+    /// Using defaults after a locked load protects the whole file even after the lock is released.
+    #[cfg(windows)]
+    #[test]
+    fn defaults_after_a_locked_load_protect_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = tree();
+        let dir = scratch("locked_defaults");
         let mut saves = saves_in(&dir.0);
         saves.save(&GlobalData { last_profile: Some("P1".into()), ..GlobalData::default() }, &()).unwrap();
-        let text = std::fs::read_to_string(&install).unwrap();
-        let mut saves = saves_in(&dir.0);
-        assert_eq!(saves.load::<GlobalData>(INSTALL, &()).unwrap().unwrap().last_profile.as_deref(), Some("P1"));
-        let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&install).unwrap();
-        assert!(saves.load::<GlobalFlags>(INSTALL, &t).unwrap_err().contains("os error 32"));
+        let path = dir.0.join("install.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
+        assert!(saves.load_or_mark_defaults::<GlobalFlags>(INSTALL, &t).unwrap_err().contains("os error 32"));
         drop(lock);
         assert!(saves.save(&GlobalFlags::new(&t), &t).unwrap_err().contains("couldn't be read this run"));
         assert!(saves.save(&GlobalData::default(), &()).unwrap_err().contains("couldn't be read this run"));
-        assert_eq!(std::fs::read_to_string(&install).unwrap(), text, "the install file is as it was");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
     /// A file's marks are by its name in any case, as Windows finds it: a list that can't read `camp.toml`

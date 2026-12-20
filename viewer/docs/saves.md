@@ -170,7 +170,7 @@ keys are found in any case, `-` and `_` alike.
   can't at the run's first read of it: the run knows nothing of what the file holds, as settings.toml's
   rule has it, and as the game kept its global data (0x7b5f0 writes `t:\global-data` only once FUN_0007b710
   has read it at the session's start, session+0x5bd bit 3). Such a file is: a folder in its place, no
-  permission, another program holding it open with no sharing (os error 32), a file of no `version` line
+  permission, a file of no `version` line
   (not a save file), of a later version (a later build may write its files another way), of a version that
   isn't a number, or of more than 1 MiB (a save is a few kB; reading its start would lose the rest at the
   next save). It isn't listed: the list's messages hold the game's words for it, for a screen to show as
@@ -182,7 +182,16 @@ keys are found in any case, `-` and `_` alike.
 * **A save's own read that fails, and a list's after the file's first** (another program holding it for a
   moment), give the reason and mark nothing: the save is refused with it, the list leaves the file out with
   its message, and a later save may write. (A load's failure marks the file whenever it comes: its caller
-  may have taken the defaults in its place.)
+  may have taken the defaults in its place. Windows locks are handled as described below.)
+* **Windows sharing and lock violations (os errors 32 and 33)** are retried three times, 25 ms
+  apart. If the lock remains, a load or list reports the failure and marks nothing. A caller that
+  uses defaults on failure calls `load_or_mark_defaults`, which marks the file so no record in it
+  can be saved this run. A later save can otherwise read the file and write its own section.
+  The 75 ms retry budget is Reloaded's own choice. On Windows, `cargo test --locked --bin
+  bf_play profile_lock_scratch_recipe` exercises selection and saving with an exclusive lock in
+  a temporary saves folder. The companion `defaults_after_a_locked_load_protect_the_file` test
+  checks that defaults cannot overwrite the file.
+
 * UTF-16 (Notepad's "Unicode") is read and said, and written as UTF-8 at the next save (play_settings.rs
   `read_file`).
 

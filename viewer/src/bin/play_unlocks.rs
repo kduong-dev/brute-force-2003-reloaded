@@ -177,7 +177,7 @@ impl Unlocks {
         };
         let (record, from) = match &defaults {
             None => (GlobalFlags::new(&GameFlags::default()), "nothing: the defaults couldn't be read".to_string()),
-            Some(tree) => match saves.load::<GlobalFlags>(INSTALL, tree) {
+            Some(tree) => match saves.load_or_mark_defaults::<GlobalFlags>(INSTALL, tree) {
                 Ok(Some(record)) => (record, "the install file's, over common's default-global-gameflags.xmb".to_string()),
                 Ok(None) if saves.folder().is_none() => (GlobalFlags::new(tree), "the defaults (common's default-global-gameflags.xmb): the run has no saves folder".to_string()),
                 Ok(None) => (GlobalFlags::new(tree), "the defaults (common's default-global-gameflags.xmb): no install file yet".to_string()),
