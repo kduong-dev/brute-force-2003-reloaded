@@ -1487,7 +1487,7 @@ mod tests {
         // Ferguson Platoon's Confed Marine at Tex's place (1)
         assert_eq!(by_place(&character_class::V_SQUAD),
                    named(["mp_corporal_stout@v_squad", "mp_sgt_gonzales@v_squad", "mp_private_cogburn@v_squad", "mp_vsquad_marine@v_squad"]));
-        // the hit points are the owner's (2026-11-07), by seat top, right, bottom, left (#400 moved the troopers):
+        // the hit points are the owner's choices through 2026-12-20, by seat top, right, bottom, left (#400 moved the troopers):
         // 95 / 65 / 75 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy), (#401 moved the Horde's boss to the right) 65 / 95 / 75 / 70 and the V-Squad's 80 / 90 / 90 / 90
         let hp = |s: &character_class::Squad| s.members.iter().map(|m| m.class.hitpoints).collect::<Vec<_>>();
         assert_eq!(hp(&character_class::TERRORIST_CELL), vec![95.0, 65.0, 75.0, 70.0]);

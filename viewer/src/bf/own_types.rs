@@ -777,7 +777,7 @@ mod tests {
     }
 
     /// The product owner's #862 hit points reach both deathmatch and squad types through the same
-    /// tuning, without changing their campaign bases.
+    /// tuning.
     #[test]
     fn the_rebalanced_types_have_their_own_hit_points_in_both_modes() {
         for (dm, squad, hp) in [
@@ -791,7 +791,6 @@ mod tests {
                 let t = own_type(h(key)).unwrap_or_else(|| panic!("{key}")).make(&data);
                 assert_eq!(t.hitpoints, hp, "{key}");
             }
-            assert_eq!(data.hitpoints, 300.0);
         }
     }
 

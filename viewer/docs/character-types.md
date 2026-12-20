@@ -304,15 +304,6 @@ set 10, the Feral Shaman's set 7 and the Shrikes'/hounds'/Hunter Lord's set 0 ha
 yet. Every class's skill block is one `own_type_skill` builds (Berserker, the Orbital Beam, the
 Cloak, Ground Pound, the Molotov Mutant's Self-Destruct, Corpse Eater).
 
-## Hit points for the four rebalanced characters (#862)
-
-The product owner's choice of 2026-12-20 gives the Red Hand 75 hp, Brutus's tier, for the Terrorist
-Cell's heavy fighter. The Molotov Mutant has 65 hp, between Flint's 55 and Tex's 70. The Terrorist
-and Seer Slave have 65 hp, between Hawk's 50 and Tex's 70. 65 is not a game tier. These are
-Reloaded's own values. Select Character, deathmatch bots and squad deathmatch members use the same
-tuning. The unit tests check the constructed deathmatch and squad types and leave the campaign
-types intact.
-
 ## Deathmatch classes (#394)
 
 The shipped game's 20 deathmatch characters each have a multiplayer type of their own (mp_common's
@@ -330,7 +321,7 @@ the loaded data (below).
 
 | Column | A campaign enemy | The 20 sdm types (`BF_DUMP_TYPES=all`) | A class |
 |---|---|---|---|
-| `hitpoints` | 21 - 90000 | tiers in 45 - 95 (45 the hounds, 50 - 55 the light ones, 70 - 80 the standard ones, 85 the Priest, 95 the Shadoon) | its own tier of the band |
+| `hitpoints` | 21 - 90000 | tiers in 45 - 95 (45 the hounds, 50 - 55 the light ones, 70 - 80 the standard ones, 85 the Priest, 95 the Shadoon) | usually a tier of the band; three use the owner's 65 |
 | damage-multiplier | 1 (the squad 0.62) | 1; the Shrike Hound 1.8 | 1 |
 | player flag h_e78efbb2 | false | true | true |
 | HUD slot h_072ab4af, also the footstep set | 0 | 1 - 4, once per squad (`footstep_type`); the member steps with its slot's footsteps, Tex's, Flint's, Brutus's or Hawk's (play.rs `spawn_unit` reads the type's `footstep_type`, `step_player` plays `surface.footsteps[footstep_type]`) | its seat's slot: its place round the radar, its skull and its footsteps, as the sdm types' |
@@ -399,10 +390,10 @@ Berserker, the Subversive's and the Red Hand's Orbital Beam, the Terrorist's Clo
 |---|---|---|---|---|---|---|---|
 | Edward Kingman (`mp_edward_kingman`, real: the cut roster's flag h_1b39dea1; also in the Posse) | m03_c (311 hp) | 95 rule | 1, Tex's (top) | `face_kingman.tga` real | kept 0 / 1.41 / 4.53 / 6.2 guess | **3 CSKILL_TEX, Tex's Berserker / 6.5 / 1.2, his start and end sounds, max-stamina 100: demo-own guess** (#407: the product owner's request, the deathmatch Tex's numbers, objecttypes-dm.xml line 51, `<base name="mp_tex">`, not the campaign Tex's 2.2 / 1.8; in place of the campaign type's 5 CSKILL_KINGMAN / 3 / 1.5, the briefcase of #201, built for the campaign types: [skills/kingman.md](skills/kingman.md)) | Kman Auto, 5 Gas grenades real; 120 High ROF Ammo rule (count guess); **a second Kman Auto in the second weapon slot (two of the same gun in the inventory), on the same High ROF Ammo: demo-own guess, against his data** (#407: his `<limit-weapon one="0 8" two="8 8">`, objecttypes-m03_c.xml line 71, has slot 1 take pistols and slot 2 take nothing, so a gun in slot 2 is the demo's, which `spawn_unit` allows because it doesn't check `slot_classes`), switched between as usual, no dual wield; in berserk it is held in his left hand and his left arm is posed as the mirror of his right (demo-own: only Tex's model has a SECOND_HAND and berserk clips; `play_mirror_arm.rs`), across his torso's plane while the arms hang, swing or run and the aim's while they aim; **a holster on each side of his hips and each pistol its side's own (#410): slot 1 on the right hip and in the right hand, slot 2 on the left hip and in the left hand, aimed and fired left-handed with his arms exchanged; a swap is side to side (the hand in use holsters at its own hip, the other draws from its own), the berserk's second gun comes from its own hip into its own hand, with no pop** (demo-own, #409 and #410: his model has no stow hardpoints and his motion set no draw; `play_holster.rs`, `play_reach.rs`); **a pickup replaces the pistol in his hand** (demo-own, #410: his data sends every pickup to slot 1) |
 | Subversive (`mp_subversive_marine`, real: h_1f330430; also in the Posse) | m03_c (36) | 70 rule | 4, Hawk's (left; guess, #400) | `face_subversive.tga` real | Tex's 3 / 3.6 / 7.8 / 8.5 rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Bower 20, 40 Shotgun Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23; 40 is the sdm Mauler's Shotgun Ammo count, the rule's) |
-| Red Hand (`mp_red_hand`, guess: no cut name) | e05 (31) | 55 rule | 3, Brutus's (bottom) | `demo_face_red_hand.tga`: the demo's own, `face_terrorist.tga` with the armour below the helmet in the Red Hand's tan and red and the Terrorist's own skin under the visor kept (#402), made at load, guess (the data has none) | Tex's rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Saryl-45, 100 Particle Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
-| Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 50 rule | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | **8 CSKILL_CLOAK, Gunthar Ghent's Cloak / 6 / 1.5, max-stamina 100, no sounds: demo-own guess** (#205: the product owner's request, the deathmatch Gunthar Ghent's numbers, objecttypes-dm.xml line 415, [his Cloak](skills/ghents-cloak.md); the campaign type has skill-set 0, cost 3, recovery 1.5) | **MK-ASLT, 120 High ROF Ammo (guess: the product owner's request of 2026-12-17, in place of the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4 it had by the request of 2026-11-09 and the base's Confed LZR-23; the MK-ASLT is h_0c3db625, e16's objecttypes-e16.xml line 6096, ammo-type 2; 120 is the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's High ROF Ammo count, the rule's)** |
+| Red Hand (`mp_red_hand`, guess: no cut name) | e05 (31) | 75 rule | 3, Brutus's (bottom) | `demo_face_red_hand.tga`: the demo's own, `face_terrorist.tga` with the armour below the helmet in the Red Hand's tan and red and the Terrorist's own skin under the visor kept (#402), made at load, guess (the data has none) | Tex's rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Saryl-45, 100 Particle Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
+| Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 65 guess | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | **8 CSKILL_CLOAK, Gunthar Ghent's Cloak / 6 / 1.5, max-stamina 100, no sounds: demo-own guess** (#205: the product owner's request, the deathmatch Gunthar Ghent's numbers, objecttypes-dm.xml line 415, [his Cloak](skills/ghents-cloak.md); the campaign type has skill-set 0, cost 3, recovery 1.5) | **MK-ASLT, 120 High ROF Ammo (guess: the product owner's request of 2026-12-17, in place of the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4 it had by the request of 2026-11-09 and the base's Confed LZR-23; the MK-ASLT is h_0c3db625, e16's objecttypes-e16.xml line 6096, ammo-type 2; 120 is the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's High ROF Ammo count, the rule's)** |
 | Supermutant (`mp_supermutant`, real: the cut flag; also in the Posse) | e23 (669) | 95 rule | 2, Flint's (right; the product owner's, #401) | `face_supermutant.tga` real | kept 0 / 2.3 / 5 / 7 guess | **17 CSKILL_BOSS_SUPERMUTANT / 6 / 1.5, max-stamina 100: cost demo-own guess** (#212: the product owner's choice, 2026-11-09, where the campaign type's 1 a second left the bar still; recovery real; [the pound](skills/ground-pound.md)) | MNR-7 Bio, 5 Energy grenades, death effect h_e19a8348 real; 60 Bio Ammo rule (count guess) |
-| Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 55 rule | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real; built (#211: [the bottle, the lunge and the burst](skills/molotov-mutant.md), the player's design); **its Self-Destruct's cloud is an instant kill:** demo-own guess, the product owner's request of 2026-12-17 (the campaign types' cloud keeps the game's 78 FLAME a second) | Confed LZR-10, 2 Gas grenades real |
+| Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 65 guess | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real; built (#211: [the bottle, the lunge and the burst](skills/molotov-mutant.md), the player's design); **its Self-Destruct's cloud is an instant kill:** demo-own guess, the product owner's request of 2026-12-17 (the campaign types' cloud keeps the game's 78 FLAME a second) | Confed LZR-10, 2 Gas grenades real |
 | Ugly Mutant (`mp_mutant_ugly`, guess; also in the Posse, #667) | e23 (55) | 75 rule | 3, Brutus's (bottom) | `demo_face_mutant_ugly.tga` guess (demo-derived: the shared face in its own colours, box cleared) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's request of 2026-11-09, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md), as the Filthy Mutant's) | Foley 356 Tact, 25 11mm Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
 | Filthy Mutant (`mp_mutant_filthy`, guess) | e23 (55) | 70 rule | 4, Hawk's (left) | `demo_face_mutant_filthy.tga` guess (demo-derived: box cleared, recoloured from the head skin h_1ac02ad3) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's design, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md)) | Jax-iP, 100 Sonic Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
 | Confed Marine (`mp_vsquad_marine`, guess: "mp_confed_marine" is the data's `mp_` name of the Confed Marine, h_048b8580, the dm type's own key, so the class takes the squad's name) | the Ferguson Platoon's squad deathmatch type h_fe5ef6c4 (sdm_ferg, 80 hp) | 80 real | 1, Tex's (top; guess: the one place free beside the marines' own 2, 3 and 4) | `face_marine.tga` real (the sdm_ferg type's portrait h_f6754bb8, the name recovered by hashing) | kept 3 / 3.6 / 7.8 / 8.5 real | 9 CSKILL_ORBITAL_BEAM / 55 / 2.3, max-stamina 100 real (the sdm_ferg type's block) | Saryl-45, 60 Particle Ammo real |
@@ -426,10 +417,20 @@ deathmatch types' do. Standing on sdm_e34, Kingman and the Supermutant are frame
 
 | Squad (library) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
 |---|---|---|---|---|
-| Terrorist Cell (`terrorist_cell`, demo-own: #365's "Kingman's squad") | Red Hand 55 | Terrorist 50 | Subversive 70 | Edward Kingman 95 |
+| Terrorist Cell (`terrorist_cell`, demo-own: #365's "Kingman's squad") | Red Hand 75 | Terrorist 65 | Subversive 70 | Edward Kingman 95 |
 | Kingman Posse (`kingman_posse`, the data's name h_0f3ad7a9) | Ugly Mutant 75 | Supermutant 95 | Subversive 70 | Edward Kingman 95 |
-| Mutant Horde (`mutant_horde`, demo-own: #365's "Monsters") | Ugly Mutant 75 | Supermutant 95 | Filthy Mutant 70 | Molotov Mutant 55 |
+| Mutant Horde (`mutant_horde`, demo-own: #365's "Monsters") | Ugly Mutant 75 | Supermutant 95 | Filthy Mutant 70 | Molotov Mutant 65 |
 | V-Squad (`v_squad`, Reloaded's own, 2026-12-17: the campaign V-squad's marines and the Ferguson Platoon's Confed Marine) | Corporal Stout 90 | Sgt. Gonzales 90 | Private Cogburn 90 | Confed Marine 80 |
+
+## Hit points for the four rebalanced characters (#862)
+
+The product owner's choice of 2026-12-20
+gives the Red Hand 75 hp, Brutus's tier, for the Terrorist Cell's heavy fighter. The Molotov Mutant
+has 65 hp, between Flint's 55 and Tex's 70. The Terrorist and Seer Slave have 65 hp, between Hawk's
+50 and Tex's 70. 65 is not a game tier. These are Reloaded's own values. Select Character,
+deathmatch bots and squad deathmatch members use the same tuning. The presets change too. McTavish
+Clan's Terrorist goes from 50 to 65, The Red Hand's four Red Hands from 55 to 75, and Ghent's Crew's
+three Terrorists from 50 to 65.
 
 The V-Squad's three marines are the campaign's V-squad members (`common/campaign-bf.xmb`'s
 `<h_1f45a087>`: e01's Sgt. Gonzales h_ef8787e4 and Private Cogburn h_f48ed65e, e05's Corporal Stout
@@ -808,7 +809,7 @@ loadout, so the NPC spawns with the preset's gun and hit points.
 | 20 - 30 | the classes' own (`mp_edward_kingman` h_1b39dea1 ...) | the classes but the V-Squad's Confed Marine (#843) | theirs | home | their own |
 | 31 | `mp_feral_meancast` h_117c2935 | Feral Meancast | 75 | 3 | Confed LZR-50 |
 | 32 | `mp_lesser_priest` h_f32ff55a | Lesser Priest | 70 | 2 | Psionic Blast (h_0e450a2e) |
-| 33 | `mp_seer_slave` h_e1248570 | Seer Slave | 50 | 4 | Psionic Blast (h_e885930e) |
+| 33 | `mp_seer_slave` h_e1248570 | Seer Slave | 65 | 4 | Psionic Blast (h_e885930e) |
 | - | `mp_vsquad_marine` h_186ff89d | Confed Marine (unlisted, #843) | 80 | 1 | the class's Saryl-45 |
 
 **The keys a saved map or the data had stay.** The classes' own keys are now their deathmatch types (a
@@ -954,6 +955,10 @@ the terrorists alone, some archives' or none.
 * `BF_TEST_TYPES=all|terrorists|none|<archive>,...` (testtools.md): the test map's other types.
 
 ## Verified
+
+* **#862** The unit test `the_rebalanced_types_have_their_own_hit_points_in_both_modes` checks the
+  constructed deathmatch and squad types. The four required Cargo build and test commands passed
+  with no warnings. The 90-frame `e01` comparison against main had zero differences.
 
 * **#843** (the V-Squad's Confed Marine off Select Character and out of reloaded/dm; `BF_MUTE=1
   BF_BACKGROUND=1`, the branch's build of 2026-12-19 against main 1cf5116e's exe):

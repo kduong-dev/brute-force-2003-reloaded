@@ -94,8 +94,8 @@ pub const RADAR_RANGE: f32 = 60.0;
 /// library, found by name hash: h_fe6fa2af, h_18343e47, h_19da7869, h_17bd5b5c.
 pub const SKULLS: [u32; 4] = [h("skull_tex.tga"), h("skull_flint.tga"), h("skull_brutus.tga"), h("skull_hawk.tga")];
 
-/// The band the hit points of the 20 sdm types fall in (45 the two hounds, 95 the Shadoon): a
-/// class is a tier inside it. `rule_gaps` checks it.
+/// The band the hit points of the 20 sdm types fall in (45 the two hounds, 95 the Shadoon). Most
+/// classes take a tier inside it, and three use the product owner's own 65 hp. `rule_gaps` checks it.
 pub const HITPOINT_BAND: (f32, f32) = (45.0, 95.0);
 
 /// Tex's speeds (crouch walk, walk, run, dash: `<h_14708eb2 h_113d3e3c>` of the sdm Ferguson
@@ -1101,7 +1101,7 @@ pub const RED_HAND: Class = Class {
 };
 
 /// The Terrorist, the Terrorist Cell's grunt: m03_c's campaign type (25 hp, the lowest of the
-/// three), with hit points 65 (Reloaded's own, the product owner's choice of 2026-12-20, between Hawk's 50 and Tex's 70), home slot 2,
+/// three), with hit points 65 (Reloaded's own, the product owner's choice of 2026-12-20, between Hawk's 50 and Tex's 70; 65 is not a game tier), home slot 2,
 /// Flint's place at the right (guess: the product owner's seat, #400, which swapped the two cut
 /// troopers' seats), face_terrorist.tga (real: a cut face), Tex's
 /// speeds (rule) and the MK-ASLT with 120 High ROF Ammo (guess: demo-own, the product owner's
@@ -1128,7 +1128,7 @@ pub const TERRORIST: Class = Class {
     why: &[
         ("name", Origin::Real, "mp_terrorist h_03589fbb: the cut roster's unlock flag"),
         ("gun", Origin::Guess, "the MK-ASLT h_0c3db625 and 120 High ROF Ammo h_02735ad0, in place of the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4 it had by the product owner's request of 2026-11-09 (and the base type's Confed LZR-23, which has no ammo item): demo-own, the product owner's request of 2026-12-17; 120 is the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's High ROF Ammo count, the rule's, as Kingman's"),
-        ("hitpoints", Origin::Rule, "65: Reloaded's own, the product owner's choice of 2026-12-20, between Hawk's 50 and Tex's 70; 65 is not a game tier"),
+        ("hitpoints", Origin::Guess, "65: Reloaded's own, the product owner's choice of 2026-12-20, between Hawk's 50 and Tex's 70; 65 is not a game tier"),
         ("face", Origin::Real, "face_terrorist.tga h_0be444b1: a cut face in common's textures"),
         ("skill", Origin::Guess, "Gunthar Ghent's Cloak, CSKILL_CLOAK 8, cost 6, recovery 1.5, max-stamina 100, no sounds: demo-own, the product owner's request (#205), the dm Gunthar Ghent's skill. The game's Terrorist has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
@@ -1178,7 +1178,7 @@ pub const SUPERMUTANT: Class = Class {
 };
 
 /// The Molotov Mutant, the Mutant Horde's specialist: e23's campaign type (55 hp), with hit
-/// points 65 (Reloaded's own, the product owner's choice of 2026-12-20, between Flint's 55 and Tex's 70), home
+/// points 65 (Reloaded's own, the product owner's choice of 2026-12-20, between Flint's 55 and Tex's 70; 65 is not a game tier), home
 /// slot 1, Tex's place at the top (guess: the product owner's seat, #401; #394 had it at the right,
 /// where #365 put it), the demo's own derived mutant face `MUTANT_MOLOTOV_FACE` (#401: the data has
 /// one mutant face, `face_mutant.tga`, shared and boxed in black), the skill
@@ -1208,7 +1208,7 @@ pub const MOLOTOV: Class = Class {
     skill: None,
     why: &[
         ("name", Origin::Guess, "mp_mutant_molotov h_02f7069a: the demo's, the cut roster names two of the three mutants at most"),
-        ("hitpoints", Origin::Rule, "65: Reloaded's own, the product owner's choice of 2026-12-20, between Flint's 55 and Tex's 70; 65 is not a game tier"),
+        ("hitpoints", Origin::Guess, "65: Reloaded's own, the product owner's choice of 2026-12-20, between Flint's 55 and Tex's 70; 65 is not a game tier"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has one mutant face for all three, face_mutant.tga h_fc5f519f, with an opaque black box): that face with the box cleared, recoloured from the skin texture h_fe8edd48 of its model's material h_09083c5f (e23, the hair and fur, tan and cream; the Filthy's model and textures are the same, so the choice of this texture over his h_1ac02ad3 is the demo's, to tell the two apart), fitted to the slot (`mutant_face`, made when the texture is asked for)"),
         ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's, kept (built as the product owner's design for a player, #211: a lit bottle held in his left hand, put away by a press, a lunge, 500 FLAME to himself and a cloud within 5 m of a hostile; the game's version is AI-only). **The class's cloud is an instant kill**: demo-own, the product owner's request of 2026-12-17 (play_molotov_mutant.rs `lethal_blast`: play_effects.rs `area_damage` gives the cloud's ticks `enemies::lethal` in place of 78 FLAME a second; the campaign types keep the game's cloud)"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
@@ -2056,8 +2056,8 @@ pub const SEER_SLAVE_ZEALOT_TYPE: TunedType = TunedType {
 /// hp) and the Seer Follower (sdm_seers's, 75 hp), both with their type's own Phase skill
 /// (CSKILL_PHASE 10: the data's sdm_seers types carry it) and Psionic Blast, and the two campaign
 /// types of m02_a tuned to carry the Phase, Reloaded's own portraits and Reloaded's own hit points
-/// (the product owner's of 2026-12-19): the Lesser Priest (70 hp, the campaign's 47) and the Seer
-/// Slave (65 hp, the campaign's 23) (`LESSER_PRIEST_ZEALOT_TYPE`, `SEER_SLAVE_ZEALOT_TYPE`). The
+/// (the product owner's choices of 2026-12-19 and 2026-12-20): the Lesser Priest (70 hp, the
+/// campaign's 47) and the Seer Slave (65 hp, the campaign's 23) (`LESSER_PRIEST_ZEALOT_TYPE`, `SEER_SLAVE_ZEALOT_TYPE`). The
 /// request gives no guns: each keeps its type's own. In its order the Seer Priest is the leader
 /// at Tex's place and the others sit at Flint's, Brutus's and Hawk's places.
 pub const SEER_ZEALOTS: OwnSquad = OwnSquad {
@@ -3205,7 +3205,7 @@ mod tests {
             assert!(class_of(c.type_key()).is_some_and(|k| k.key == c.key));
         }
         assert!(class_of(h("mp_tex")).is_none());
-        // the hit points are tiers of the sdm types' band
+        // most hit points are sdm tiers; the owner's three 65 hp choices are inside the band
         assert!(CLASSES.iter().all(|c| (HITPOINT_BAND.0..=HITPOINT_BAND.1).contains(&c.hitpoints)));
     }
 

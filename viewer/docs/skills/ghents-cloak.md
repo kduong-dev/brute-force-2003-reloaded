@@ -22,7 +22,7 @@ default.xbe (the rows are in [code-map/skills-and-stamina.md](../code-map/skills
 |---|---|---|---|
 | Gunthar Ghent h_1dc1aa6d | deathmatch (objecttypes-dm.xml, the `<combat-skill>` at line 415) | 80 | 6 / 1.5 |
 | Gunthar Ghent h_e714d929 | the Ferguson Platoon (sdm_ferg, line 235) | 80 | 6 / 1.5 |
-| the demo's **Terrorist** (`mp_terrorist`) | the Terrorist Cell ([character-types.md](../character-types.md)) | 50 | 6 / 1.5 |
+| the demo's **Terrorist** (`mp_terrorist`) | the Terrorist Cell ([character-types.md](../character-types.md)) | 65 | 6 / 1.5 |
 
 Their `<sounds start-skill end-skill>` are empty (the skill plays no sound), and each type's HUD slot is 4
 (Hawk's place). The last row is **not the game's**: the product owner asked (#205, 2026-11-08) that the test
