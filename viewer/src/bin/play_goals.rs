@@ -850,7 +850,7 @@ fn turn_log(m: &Player, aim: Aim, level: i32, way: Vec2, mt: Option<i64>, back: 
 /// dropped every frame, so a run asked of it (the approach's, ATTACK_VARY's RUN_LATERAL / RUN_BACK,
 /// the fallback's, the cover walk's: play_cover.rs `walk`) never moved it.
 pub fn run_stand_in(m: &Player, mt: i64) -> i64 {
-    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
+    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.has(mt));
     if mt == enemies::MT_RUN && !has(enemies::MT_RUN) && has(enemies::MT_WALK) { enemies::MT_WALK } else { mt }
 }
 

@@ -1095,6 +1095,12 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // (the test map of a test session: its own start squad, below)
     let test_map = test && map == editor::TEST_LEVEL;
     let multiplayer = damage::multiplayer_map(&game, &map);
+    // (the limits and bots the match starts by, for the log: the rules page's, or BF_MATCH's; #883)
+    if multiplayer && (rules.score_limit.is_some() || rules.time_limit.is_some()) {
+        println!("match: rules: score limit {}, time limit {}, {} bot(s)",
+                 rules.score_limit.map_or_else(|| "none".into(), |s| s.to_string()),
+                 rules.time_limit.map_or_else(|| "none".into(), |t| format!("{t} s")), rules.bots);
+    }
     // (a deathmatch on an arena played by match rules, #852: its characters are slots, the player
     // on its join page team's side and each bot one character on its slot's start point, the team
     // table alone saying who fights whom: play_bots.rs `slot_bots`, `start_slots`)
@@ -1230,6 +1236,9 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(Mode { deathmatch });
     commands.insert_resource(SoundCache::default());
     commands.insert_resource(TestDied::default());
+    // (#928) the world's pair table starts empty on each map: its characters come in on the first pass
+    // (play_pair_table.rs)
+    commands.insert_resource(pair_table::PairTable::default());
     // (BF_TEST_SQUAD_HP's entries run again on each map, as BF_TEST_DIE's does)
     heal::new_map();
 }
@@ -1934,6 +1943,9 @@ fn main() {
         // after the score board's, which must be in place first; added after the kill message's, so that
         // `ResultsUpdate` runs right after `ScoreUpdate` and the kill line's schedule stays the frame's last)
         .add_plugins(results::plugin)
+        // (the world's pair table for the deathmatch bots' sight, #928: its resource alone, no system; its pass runs in
+        // `update_player`, before the brains)
+        .add_plugins(pair_table::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1957,6 +1969,8 @@ fn main() {
 pub(crate) mod match_rules;
 #[path = "play_slots.rs"]
 mod slots;
+#[path = "play_pair_table.rs"]
+mod pair_table;
 #[path = "play_kill_message.rs"]
 mod kill_message;
 #[path = "play_round_banner.rs"]
@@ -3154,8 +3168,9 @@ struct Clips {
     /// (rp_*, raised and pointing ahead, used while aiming or firing)
     slots: [SlotClips; 2],
     /// a level enemy's general-idle and cautious-idle MOTIONs' clips, which its idle pick takes while it stands (#620,
-    /// play_idle_pick.rs; `enemies::table_clips`)
-    idle: idle_pick::Clips,
+    /// play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
+    /// `Sc_w2_` idles)
+    idle: [idle_pick::Clips; 2],
     /// the motion set's special motions, where it has them (Tex's berserk set, Flint's sniper set;
     /// see `SpecialClips`)
     special: Option<SpecialClips>,
@@ -7154,7 +7169,8 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 
 #[allow(clippy::too_many_arguments)]
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
-                 mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>), mut saw: Local<HashMap<Who, bool>>,
+                 mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>),
+                 (mut saw, mut pairs): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>),
                  test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
@@ -7262,6 +7278,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // controlled character's the nearest hostile it sees
     let mut held = vec![(0, (!player.dead).then(|| nearest_hostile(&player, 0, &sight)).flatten().map(|(i, _)| sight[i].who))];
     let frozen = editor_freeze::on();
+    // (#928) the world's pair table's pass on its 30 Hz ticks, before the brains, as the world update runs it
+    // (FUN_00057a30 at 0xd9b37) ahead of the characters' AI: the deathmatch bots' rays and muzzle lines are its
+    // entries' bits (play_pair_table.rs; it holds nothing on a map with no bot, and stands with the editor's freeze)
+    if !frozen {
+        let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
+        pairs.run(&units, &sight, dt, clock);
+    }
     for (slot, m) in squad.0.iter_mut().enumerate() {
         // (#192) the map editor's freeze: no character's AI runs while the world stands (no sight, goal or aim, and none of
         // their random draws, which ran on at dt 0 and left an NPC with no target a different run of numbers after it), so
@@ -7310,7 +7333,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // (its sensor, play_brain.rs: its sight distance, field of view and contacts, #197; a
         // level character's brain keeps its target among them, the rest fire at the nearest seen)
         // (`toward`: with nothing to fire at, where a brainless AI turns to, a contact's last place)
-        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &profiles, &game.0, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
+        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &profiles, &game.0, &pairs, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
         // (#540) the sense step's turret pass after its sight scan (FUN_00044480 -> FUN_00044030): a hostile turret within
         // 50 m whose ray is clear is a contact, allows combat and posts EVT_TURRET (play_turret_contacts.rs; the list is the
         // turrets' schedule's, the last frame's)
@@ -8591,6 +8614,10 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
                  u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)), u.health);
     }
     if u.health <= 0.0 {
+        // (a Molotov Mutant's death by his own Self-Destruct: credited to the hostile mutant whose
+        // lunge met his, or his own, which takes no point off in a deathmatch: #884, #885, Reloaded's
+        // own rules, play_molotov_mutant.rs `credit`)
+        let cause = molotov::credit(u, cause);
         u.dead = true;
         u.death_push = push;
         u.killer = cause.by;
@@ -10535,6 +10562,27 @@ fn paused() -> bool {
 /// Whether the LOADING cover is still over the map (see PAUSE_LOADING): a capture waits for it.
 fn loading_cover() -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_LOADING != 0
+}
+
+/// The menus under which a match's clock stands where one human plays, each by its bit of PAUSED and
+/// its name for the log: the pause menu, the item list (B held) and squad deathmatch's Squad Command
+/// menu. Reloaded's own rule (#881, the product owner's of 2026-12-20 and 2026-12-22; play_match.rs
+/// `stopping_menu`). The other holders are none of a match's (the campaign's objectives menu and
+/// tutorial panels, the map editor's and a capture's freezes) or stand the match's clock by a rule of
+/// their own (the LOADING cover, play_match.rs `clock_step`).
+const MATCH_MENUS: [(u32, &str); 3] =
+    [(PAUSE_MENU, "the pause menu"), (PAUSE_ITEMS, "the item list"), (PAUSE_SQUAD, "the Squad Command menu")];
+
+/// The menu of MATCH_MENUS that `bits` of PAUSED show holding the game's clock, by its name (the
+/// table's first where more than one does); None with none of them up.
+fn match_menu(bits: u32) -> Option<&'static str> {
+    MATCH_MENUS.iter().find(|(bit, _)| bits & bit != 0).map(|&(_, name)| name)
+}
+
+/// The match's menu holding the game's clock now (`match_menu`): each holds its bit while the world
+/// stands under it. The match's clock stands with it (play_match.rs `update`, #881).
+fn match_menu_holding() -> Option<&'static str> {
+    match_menu(PAUSED.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Whether a holder other than `by` (a PAUSE_ bit) has the game's clock stopped.

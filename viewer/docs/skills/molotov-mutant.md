@@ -158,6 +158,46 @@ player makes in two steps, the second by the enemy.
   in it (control passes 0.5 s after the pick, `SELECT_TIME`, so the swap lands in the clip's 0.73 s only for a pick made
   from 0.5 s before the lunge starts to 0.23 s after it).
 
+### What a match credits
+
+**Reloaded's own rules** (the product owner's of 2026-12-20, and of 2026-12-23 for when two meet): the game's Molotov
+Mutant is AI-only and never plays a deathmatch, where FUN_00125f40 would take a point off a death by one's own hand (the
+500 FLAME's has no attacker, 0x12614b) and give the other side nothing for it.
+
+* **A Self-Destruct takes no point off (#884).** A Molotov Mutant's death by his own Self-Destruct in a deathmatch
+  takes no point off him; it counts on his Deaths, and his cloud's kills are his as any (+1 each, a teammate's -1).
+  Every other death by one's own hand (a rocket, a grenade, a fall, a liquid) stays -1, and so does every other
+  character's. A squad deathmatch's lone Self-Destruct counts as before: its score is its rounds.
+* **Two that meet get each other's kill (#885), in a deathmatch and a squad deathmatch.** When one hostile mutant's
+  bottle bursts while another is still in his lunge (begun, his burst at 0.70 s of the 0.73 s clip not yet come, or
+  coming in the same frame) **within 7 m** of him, each one's death by his own Self-Destruct is credited as the other's
+  kill: each +1 score, +1 kill and +1 death, and the kill line names the other. 7 m is the cloud's reach, measured as
+  the cloud measures it (strictly under, root node to root node, as they stand at the burst: `meet`, `MEET_REACH`), and
+  two lunges begun up to 0.70 s apart can meet.
+  * **Not in his lunge, and so meeting nobody:** a mutant only holding his bottle (the AI's mutants always hold
+    theirs, so counting FUN_0013dc90's burst at a death would give every mutant another's blast killed that one's
+    death as a kill too), one whose lunge a hit reaction cut short, one shot dead in it (his bottle bursts where he
+    falls, FUN_0013dc90's), and one whose burst has come. A lunge is the AI's toggle or the player's trigger. That a
+    mutant shot dead in his lunge is no longer in it is **this code's reading** of the product owner's rule, which
+    doesn't say.
+  * Teammates never meet; the match's score then follows the game's rules (a teammate killed is -1 for the killer, his
+    own death is no point off).
+  * A mutant who meets more than one is paired with the nearest in time (the lunges' starts), then in place, so it is
+    not always mutual: one mutant can be credited with two and another with none. This tie-break is **this code's
+    reading** too: the product owner's rule doesn't say which one.
+  * Where the two lunges began apart, the earlier one's cloud (the Mutant Horde class's, as the bots' is, kills at
+    once) takes the later one before his own burst: that death is the earlier one's plain kill, so only one log line
+    says "(Self-Destructs together)", and each still scores +1.
+
+How it is wired: `let_go` marks the lunge's record (`Skill::lunge`) burst, and `self_burst`'s 500 FLAME and the cloud's
+ticks on its owner carry `OwnBurst::Own` in the killing record (`EffectSpawn::self_destruct`). `watch_foes` counts each
+lunge's age; on a frame a burst is due, the lunges are paired in a match at the end of the skills' frame
+(play_skills.rs `update_skills`, `meet_bursts`, `meet`), ahead of both of the burst's damages (`self_burst`'s and the
+cloud's, both ordered after the skills' frame), so whichever kills him first the death is credited. `credit`, at
+the death (play.rs `take_hit`), rewrites the record's attacker to the partner, so the slots' score (play_slots.rs),
+the player's stats (play_stats.rs `death_counts`, `Death::own_burst`) and the kill line follow. The `match:` log says
+"died by its own hand (Self-Destruct: no point off)" and "<a> killed <b> (Self-Destructs together)".
+
 **The name.** The game's class names nothing (0x2bf0a0 returns 0). The string table has one skill name for
 this idea, "Self-Destruct" (h_01fdf1ca), which is CSKILL_SELF_DESTRUCT 11's (vtable 0x39c870, whose only
 method is its name, 0x13ef10: a class no character has), and the demo shows it on the HUD while the bottle is
@@ -207,8 +247,9 @@ and takes it away when he no longer does.
 ### Keys and test hooks
 
 * V, or `BF_TEST_SKILL=<s>[,<s>...]`; `BF_SKILL_LOG=1` prints the toggles and their refusals, the bottle lit,
-  put away or fizzled, the lunge's start and its burst, the damage to himself, the target point (Own) and the
-  half-second stamina lines; `BF_DAMAGE_LOG=1` the cloud's ticks, `BF_COMBAT_LOG=1` the hit's factors.
+  put away or fizzled, the lunge's start and its burst, the lunges that met in a match ("its lunge met that of ...",
+  with how far apart, #885), the damage to himself, the target point (Own) and the half-second stamina lines;
+  `BF_DAMAGE_LOG=1` the cloud's ticks, `BF_COMBAT_LOG=1` the hit's factors.
 * **The class**: `BF_TEST_SQUAD_PRESET="0.3,mutant_horde"` (the Mutant Horde: the Molotov Mutant is slot 1, the
   player's; the Ugly, the Supermutant and the Filthy Mutant the squad), or `BF_TEST_SQUAD_SLOT="0.3,me,
   mp_mutant_molotov"`. The campaign types (`molotov mutant@e23`, h_f0c5e50e, and e01's, m03_a's and m03_b's, the
@@ -352,6 +393,55 @@ Molotov Mutant (55 HP):
   the class's own clock, the 21st frame of 30 Hz), the motion that takes the lunge, the death's cloud only with the bottle in his hand,
   the campaign type's stamina update set on the character's copy of its data (and another skill's left as its type has
   it), and the hand-over's press taking the put-away with a hostile in reach; the block read in `bf/character.rs`.
+
+### Verified (#884, #885)
+
+`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none` and a scratch `BF_SAVES_DIR`, 15 fps captures, `BF_SKILL_LOG=1
+BF_STATS_LOG=1 BF_KILL_LOG=1`; main (6cf0e02e) beside:
+
+* **Two mutant bots** (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="molotov mutant:red:standard;molotov mutant:blue:standard"
+  BF_TEAM=green`; no skill hook, they run at each other): both toggle at 11.40 s and burst at 12.13 s, "its lunge met
+  that of NPC .., 3.55 m and 0.00 s apart", each "<the other> killed <it> (Self-Destructs together)": kills +1, score
+  +1, deaths +1 (main: each "died with no killer", score -1).
+* **Lunges 0.40 s apart** (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="molotov mutant:red:standard;molotov
+  mutant:red:standard;molotov mutant:blue:standard;molotov mutant:none:standard;flint:blue:standard;hawk:green:standard;brutus:none:standard"
+  BF_TEAM=yellow`, 2350 frames): bot 3 starts his lunge at 8.47 s and bot 2 at 8.87 s; at bot 3's burst (9.20 s) "its
+  lunge met that of NPC 3, 3.17 m and 0.40 s apart" and "bot 2 killed bot 3 (Self-Destructs together)". bot 3's cloud
+  kills bot 2 in the same frame, before his own burst ("bot 3 killed bot 2"), and bot 2's bottle takes the Hawk where
+  he falls; each mutant +1 from the other. At 125.47 s two lunges started together meet each other while a third,
+  started 0.40 s later and 4.95 m from one of them, meets that one, and dies by its cloud.
+* **A lone Self-Destruct** (one bot, `BF_TEST_NPC_SKILL=1,3`, then `BF_TEST_HURT="npc1,1000:by=npc1,12;npc1,1000:fall,20"`):
+  at 3.80 s "died by its own hand (Self-Destruct: no point off)", deaths +1, the score 0; its own hit at 12 s and the
+  fall at 20 s take a point each (main: all three take one).
+* **A blast that kills two** (`bf_play --test`, `BF_BOTS="molotov mutant:red:standard" BF_TEAM=blue
+  BF_TEST_GOTO=0.8,24.5,0.8,24.5,21.5 BF_TEST_NPC=0.2,tex,enemy,frozen,6.8,24.5`: the player 4 m from the bot, a
+  frozen enemy 2 m off on its other side): the bot's score ends at 2, its own death no point off (main: 1).
+* **The player alone** (`BF_BOTS="brutus:red:standard" BF_TEAM=blue BF_TEST_GOTO=0.8,24.5,0.8,24.5,21.5
+  BF_TEST_GIVE_SKILL=20 BF_TEST_SKILL=0.3`, 4 m from the bot): the burst at 1.20 s, score 0, deaths 1, in the match
+  and in the player's record (main: score -1).
+* **The player and a bot** (`BF_BOTS="molotov mutant:red:standard" BF_TEAM=blue BF_TEST_GIVE_SKILL=20
+  BF_TEST_SKILL=1.0`, the bottle held until the bot comes): both burst at 19.27 s, 4.30 m apart, each +1; the player's
+  record kills 1, score 1, deaths 1; "Molotov Mutant killed DEFAULT." and the bot's name in green. The kill line comes
+  up over the fading "Self-Destruct" label for a few frames (main too: a death with any skill on).
+* **A squad deathmatch** (`BF_MAP=sdm_e34 BF_MATCH=5,-,0,7,7 BF_BOTS_START=3 BF_CHARACTER=0 BF_TEST_SKILL=0.1`, the
+  Mutant Horde against itself): the player's mutant and the enemy's meet at the burst (1.53 s, 4.61 m), the player's
+  record kills 1 (main: 0), the round the enemy's as on main. Against the Feral Hunting Pack (`..,7,1`) the lone burst
+  counts as on main (a point off, and one for each teammate its cloud takes).
+* **Long free-for-alls** (2250 frames, `BF_TEAM=blue`, no difficulty given to the bots): with four mutants on four
+  sides and three riflemen on No Allegiance the two meetings (112.07 and 140.40 s) credit each other and the other
+  mutant bursts, most of them with a kill, take no point off; with seven `molotov mutant:none` there are 24 meetings,
+  all pairs, 23 of them 0.00 s apart and one 0.20 s apart, where the earlier one's cloud takes the later before his
+  burst (12.80 s: one line "(Self-Destructs together)", both +1).
+* **Unchanged**: the `state` lines are main's (`tools/capture_diff.py state`, entity ids aside, which vary between
+  runs: [captures.md](../testtools/captures.md)) for a deathmatch without mutants (`flint;brutus;hawk;tex`, 750
+  frames), for two AI mutants on the test map (`--test`, 300 frames) and for a squad deathmatch without mutants (600
+  frames); `BF_SCHEDULE_DUMP` is main's to the system.
+* Unit tests: `molotov`'s `a_lunge_still_under_way_within_seven_metres_meets_a_burst`,
+  `only_a_lunge_under_way_is_paired_at_a_burst`, `a_self_destruct_that_met_anothers_is_the_others_kill` and the lunge's
+  record in `a_hostile_within_five_metres_brings_the_lunge` and
+  `a_lunge_cut_short_is_the_players_hold_and_the_ais_off`; `slots`' `a_self_destruct_takes_no_point_off` (with the
+  blast's two kills: +2) and `self_destructs_together_are_each_others_kills`; `stats`' `the_death_rules`;
+  `effect_skills`' `the_spawner_places_its_effects`.
 
 ### Open and not done
 

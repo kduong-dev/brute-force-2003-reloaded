@@ -19,6 +19,10 @@
   `BF_TEST_AI_THROW`, `BF_TEST_GRENADIER`, `BF_TEST_PERSONALITY`: `hunter lord` is enough) take a bot too;
   `BF_TEST_PUT`, which wants the whole name and splits its entries at commas, can't name one. `BF_SIGHT_LOG=1`
   prints the corridor lines for the squad's AI and the NPCs the same way.
+* `BF_PAIR_LOG=1` (#928): the world's pair table of a deathmatch's bots, on the player's clock (a frame ahead of the
+  brain log's `t=`): each character coming into the table or leaving it, each test (the pair, due or the soonest
+  entry's, what it cast, the muzzle lines, the next time and its interval) and the table's size once a second
+  ([pair-table.md](pair-table.md)).
 * `BF_TEST_AIM_HOSTILE=<s>`: from that time the controlled character's camera turns onto the
   nearest living hostile it can see (within 120 m, nothing of the world in between: its chest,
   else its head over cover) and it aims and fires at it: the takes' aim helper

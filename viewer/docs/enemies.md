@@ -40,7 +40,16 @@ and the default.xbe functions in [code-map.md](code-map.md).
 
 * **Clips by motion type.** The type's motion set's MOTION table, each motion type's clips by
   FUN_00130c50's rule (`Motion::clip`: `Sc_w1_` + the script, or with the gun up the
-  ready-script). Its gait's clips come from the table too: the idle is the sequence's default
+  ready-script), and since #888 `Sc_w2_` + the script as well: the game plays the clip of the
+  stance char+0x5b0 names (FUN_00150420, FUN_00150670), which the gun in hand sets by the type's
+  pickup mode ([play/weapons.md](play/weapons.md), "Every type by its own mode"), so a feral
+  holding a cannon walks, idles, falls and dodges in its `Sc_w2_` clips. Only ms_brutus,
+  ms_feral_colonist, ms_flint, ms_hawk and ms_tex have them; on the other 17 sets a MOTION's
+  stance 2 is its stance 1: the game's own where its script names its clip in full (prefix-type
+  0, as the jumps and the slides do), Reloaded's own for the rest, whose stance-2 slots the game
+  would leave empty, though no type of the data reaches stance 2 on them (the ignored test
+  `stance_two_resolves_as_stance_one_in_the_data`). Its gait's clips come from the table too, each stance
+  set from its stance (`table_clips`): the idle is the sequence's default
   motion (idle_stop: what a spawned enemy stands in; take 01's frozen Heavy at 4 m stands in its
   pose, the gun low across the body) and rp_idle with the gun up; since #620 a level enemy with a brain
   goes on from the default motion at its 0.2 s end to the sequence's general-idle, or the look-around
@@ -300,7 +309,7 @@ whose arm chains aren't empty, turn as before.
   x k, 288 with under 65 degrees to go, 720 beyond 90; `avoid::body_turn`) to where the clip carries it; at the goal
   it lets go and slides to a stop. A motion that plays once (a
   reaction, a dodge) plays through in place. A hit cuts the drive short.
-* `BF_ENEMY_LOG=1`: an enemy's MOTION table at spawn (and since #620 its three idle MOTIONs' transition and next-motion), each hit's damage record and event, the
+* `BF_ENEMY_LOG=1`: an enemy's MOTION table at spawn (since #888 followed by a line marked `w2` for each MOTION whose stance-2 clips differ: the five two-stance sets'; and since #620 its three idle MOTIONs' transition and next-motion), each hit's damage record and event, the
   personality's draw and refusals, the motions as they start and end, the drive every half
   second (position, speed, facing), the stamina shield, the death line picked (and how many of
   the set weren't said yet).

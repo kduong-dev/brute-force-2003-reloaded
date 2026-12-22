@@ -63,8 +63,10 @@ are for #925.
 
 A Replay, like the pause menu's RESTART, plays the same bots, those left to chance too: it draws them
 with the last match's seed (`menu::restart_match`, `play_bots::replay_draw`; the product owner's
-decision of 2026-12-22). The front end keeps the setup, the teams and the roster (`menu::Resume`) for X
-and Y.
+decision of 2026-12-22). The front end keeps the teams and the roster (`menu::Resume`) for X and Y; the
+rules page's choices (the limits and BOTS) are kept on every way back, these two among them, until
+Reloaded quits: Reloaded's own rule, as the game resets its limits each time a rules page opens
+(#883, [menu.md](../menu.md)).
 
 ## Counters
 
@@ -133,7 +135,7 @@ All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` 
 | Y | `y@1.5` | JOIN DEATHMATCH on Select Character, about 0.55 s after (D6b 0.57) |
 | B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the cut, 4 black frames (0.27 s; take07's stands 0.20 s, 31.200 to 31.383, #925), the main menu on CAMPAIGN |
 | RESTART keeps the bots | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,-,7 BF_BOTS_SEED=fresh BF_TEST_PAUSE="esc@3;row:restart@4;a@5;a@6"` | both matches draw with one seed, the same seven bots (the second's line says it is the restarted match's) |
-| a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;right@10;a@10.5;a@11.5;a@12.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1 BF_MENU_FRAMES=360` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
+| a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;right@9;a@9.5;a@10.5;a@11.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1 BF_MENU_FRAMES=360` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
 | the same, then X | the same walk plus `;a@19`, `BF_RESULTS_PRESS=x@1 BF_MENU_FRAMES=360` | SELECT MISSION on Arena, and A there shows the rules page as set: SCORE LIMIT 5 (the default is NO LIMIT), TIME 5:00, BOTS 3 |
 
 A match that doesn't end is the game's as before: against main 2e7707fa (with #569's burst gate and

@@ -7,17 +7,27 @@
 //!
 //! The rules page is the game's own since #785 (DEATHMATCH RULES h_f7b53d0d, SQUAD DEATHMATCH RULES
 //! h_ff959b89, with the game's values: FUN_000efe40, FUN_000eff50) but for Reloaded's BOTS row
-//! (BOT SQUADS before #852); in a local deathmatch with bots Reloaded's own BOTS page follows it
-//! (#809, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty, `Bot`). What
-//! the match does with them:
-//!  - **The clock** runs on the app's frame time while a multiplayer map plays, through the pause
-//!    menu, the other menus and the round banners, and stands only while the LOADING cover is up:
-//!    the squad deathmatch mode's time limit is wall-clock time from its first update, intermissions
-//!    included (FUN_00088250: KeTickCount), and the product owner's decision of #800 takes it so for
-//!    both modes. Not the game's `Player::sim_time`, which also stops with the world. Under
-//!    `BF_CAPTURE` it counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at
-//!    captured frame 91, and the clock stops while any holder has the frame, the cover too), so the
-//!    frames of a capture are the same from run to run (#240).
+//! (BOT SQUADS before #852); in a local deathmatch with bots the BOTS row opens Reloaded's own BOTS
+//! page (#809, #874, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty,
+//! `Bot`). What the match does with them:
+//!  - **The clock** runs on the app's frame time while a multiplayer map plays (`clock_step`), through
+//!    the round banners, and stands while the LOADING cover is up: the squad deathmatch mode's time
+//!    limit is wall-clock time from its first update, intermissions included (FUN_00088250:
+//!    KeTickCount), and the product owner's decision of #800 takes it so for both modes. **With one
+//!    human it stands under the match's menus too**, as the world does: the pause menu, the item list
+//!    and squad deathmatch's Squad Command menu (`MATCH_MENUS`). Reloaded's own rule (#881, the product
+//!    owner's of 2026-12-20 and 2026-12-22): the game has no one-player deathmatch (its START refuses a
+//!    deathmatch with fewer than two ready players, and a squad deathmatch whose players are all one
+//!    team: FUN_000f2c60), so no pause of its own ever froze a match it was timing. With two or more
+//!    humans those menus leave it running, the game's rule (a pause needs one player: 0x100a90);
+//!    Reloaded has one human until #597 / #867 (`humans`). Nothing is kept from one open to the next, so
+//!    opening a menu over and over adds up to no drift. Not the game's `Player::sim_time`, whose steps
+//!    are capped at 0.1 s where this one counts a long frame whole. Under `BF_CAPTURE` it counts the
+//!    capture's steps instead (`frame_dt`: a 6 s time limit ends at captured frame 91, and the clock
+//!    stops while any holder has the frame, the cover too), so the frames of a capture are the same from
+//!    run to run (#240). The log has a line as a menu stops it and as it goes on, naming the menu
+//!    (`match: the clock stops at <s> s: the item list`), a match that ends or is left under one among
+//!    them (`go_on`).
 //!  - **A deathmatch of slots** (on an arena, its characters each a slot: play_bots.rs
 //!    `slot_bots`, #852) keeps its score, its limit and its end in play_slots.rs (#853): each death
 //!    credited to its slots by the game's rules (FUN_00125f40), a colour team's scores added up, the
@@ -95,8 +105,8 @@ pub struct Rules {
     /// a deathmatch's bots in slot order (bot k, the game's slot k + 1, starts on
     /// `start_point<k>`): each one's character, team and difficulty (`Bot`). A local deathmatch's
     /// from the front end are the BOTS page's rows (#809, play_menu.rs `Menu::rules`: a row whose
-    /// difficulty was never changed plays the HARD it shows); `BF_BOTS`'s are its entries; `BF_MATCH`'s
-    /// are each the default (`Bot::default`). Those past `bots` aren't played
+    /// difficulty was never changed plays the STANDARD it shows, #874); `BF_BOTS`'s are its entries;
+    /// `BF_MATCH`'s are each the default (`Bot::default`). Those past `bots` aren't played
     pub bot_list: [Bot; play_bots::BOTS_MOST],
     /// whether `bots` and `bot_list` are `BF_BOTS`'s (`from_env`): a deathmatch's list, which a map
     /// that isn't a deathmatch on an arena takes as bot squads, saying so (play.rs `begin_play`,
@@ -163,14 +173,14 @@ pub fn levels(game: &Game) -> [i64; 3] {
 /// its accuracy alone (FUN_00024ae0, the AI's only reader of the difficulty: play_brain.rs `accuracy_at`),
 /// never the damage step, which keeps the match's (`damage::Difficulty`: 0x125600 steps a hit by its
 /// victim's team, so a bot's own n there would step the colours and No Allegiance opposite ways).
-/// `Default` is HARD, n 0: what a match plays at (`Difficulty::for_session`'s "none" on a multiplayer
-/// map), so a page left at it plays as before.
+/// `Default` is STANDARD, n -4: what the BOTS page shows, and `Menu::rules` plays, for a row never
+/// changed (the product owner's choice on #874: untouched bots aim worse than at the match's own n 0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BotDifficulty {
     /// STANDARD (h_f7567dbb, "For the novice"): the data's `easy`, n -4
+    #[default]
     Standard,
     /// HARD (h_eafe233e): the data's `normal`, n 0
-    #[default]
     Hard,
     /// BRUTAL (h_efa9ae88): the data's `hard`, n 4
     Brutal,
@@ -237,8 +247,8 @@ pub struct Bot {
     pub color: usize,
     /// its own difficulty, which its accuracy takes (`BotDifficulty`); None plays at the match's n
     /// (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set): a `BF_MATCH` bot and a `BF_BOTS` entry
-    /// with no third field. The front end fills a BOTS page row's None with the HARD the page shows
-    /// (play_menu.rs `Menu::rules`)
+    /// with no third field. The front end fills a BOTS page row's None with the STANDARD the page shows
+    /// (play_menu.rs `Menu::rules`, #874)
     pub difficulty: Option<BotDifficulty>,
 }
 
@@ -429,8 +439,11 @@ enum Phase {
 /// The match in progress on a multiplayer map.
 #[derive(Resource, Default)]
 pub struct Match {
-    /// how long it has run (s, the app's frame time: see the module notes)
+    /// how long it has run (s, the app's frame time less what a match's menu held: see the module notes)
     pub clock: f32,
+    /// the menu that has the clock stopped (`stopping_menu`), as the last frame left it, so the log says
+    /// each stop and go once
+    stopped: Option<&'static str>,
     /// the player's side's kills (deathmatch's score; a deathmatch of slots keeps its scores in
     /// play_slots.rs `Slots`, this one standing at `BF_MATCH_KILLS`'s)
     pub kills: u32,
@@ -459,6 +472,14 @@ impl Match {
     pub fn new() -> Match {
         let credited = std::env::var("BF_MATCH_KILLS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
         Match { kills: credited, round: 1, ..Match::default() }
+    }
+
+    /// Says in the log that the clock goes on where a menu had it (`stopped`), once: `how` is what let
+    /// it go, the menu closing or the match ending or being left under it (#881).
+    pub(super) fn go_on(&mut self, how: &str) {
+        if let Some(menu) = self.stopped.take() {
+            println!("match: the clock goes on at {:.2} s: {menu}{how}", self.clock);
+        }
     }
 
     /// Takes the round's banner down, if one is up: at its countdown's end, before the next one opens,
@@ -705,6 +726,37 @@ pub fn plugin(app: &mut App) {
     app.add_systems(MatchUpdate, rounds.run_if(in_state(AppState::Playing)));
 }
 
+/// How many humans play the match: one, the player, in every match there is today (its bots are no
+/// humans). More come with #597 (up to four players, local versus in v0.5.0), who take slots among the
+/// bots' (#867): their count is to come from there, for the match menus' rule (`stopping_menu`).
+fn humans() -> usize {
+    1
+}
+
+/// The menu that stops the match's clock, of the match's menu holding the game's (`menu`,
+/// `match_menu_holding`: the pause menu, the item list, Squad Command), with `humans` playing: with
+/// one it does, as it stops the world (Reloaded's own rule, #881, the product owner's of 2026-12-20
+/// and 2026-12-22: the game has no one-player deathmatch to take one from, FUN_000f2c60). With two or
+/// more none does and the clock runs on, the game's rule: a modal menu pauses only with one player
+/// (0x100a90), and the time limits count the wall clock (FUN_00088250, 0x89403: KeTickCount).
+fn stopping_menu(menu: Option<&'static str>, humans: usize) -> Option<&'static str> {
+    menu.filter(|_| humans <= 1)
+}
+
+/// This frame's step of the match's clock (s, see the module notes): under BF_CAPTURE (`capture`,
+/// `frame_dt`) the simulation's own step, which is 0 whatever holds the game's clock, the match's
+/// menus and the LOADING cover among them, so a capture's frames are the same from run to run (#240);
+/// live the app's frame time `wall`, which stands under the LOADING `cover` (#800) and while a menu
+/// has the clock `stopped` (`stopping_menu`), and runs on through everything else, the banners and
+/// intermissions too.
+fn clock_step(capture: Option<f32>, wall: f32, cover: bool, stopped: bool) -> f32 {
+    match capture {
+        Some(sim) => sim,
+        None if cover || stopped => 0.0,
+        None => wall,
+    }
+}
+
 /// Whether `rules` play squad deathmatch's rounds: both teams' squads, and not the deathmatch mode.
 pub(super) fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
     rules.squads.iter().all(Option::is_some) && mode.is_none_or(|m| !m.deathmatch)
@@ -721,21 +773,32 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
                      player: Option<Res<Player>>, squad: Option<Res<Squad>>, mut state: ResMut<Match>, mut commands: Commands) {
     let (Some(rules), Some(data), Some(map)) = (rules, data, map) else { return };
     let rounds = squad_rounds(&rules, mode.as_deref());
-    if !(rules.any() || rounds) || state.over || !damage::multiplayer_map(&data.0, &map.0) {
+    if !(rules.any() || rounds) || !damage::multiplayer_map(&data.0, &map.0) {
+        return;
+    }
+    if state.over {
+        // (ended under a menu, a QUIT from the pause menu among them: no later frame counts the clock,
+        // so the log says it goes on here, #881)
+        if state.stopped.is_some() {
+            state.go_on(", the match over");
+        }
         return;
     }
     let (Some(player), Some(squad)) = (player, squad) else { return };
     // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
     // and the warm-up take, whose number differs from run to run, #240. Live, the wall clock, through
-    // the pause menu and squad deathmatch's banners too (#800: the game's time limit is the wall
-    // clock's, FUN_00088250), but not while the LOADING cover is up)
-    state.clock += if std::env::var("BF_CAPTURE").is_ok() {
-        frame_dt(&time)
-    } else if loading_cover() {
-        0.0
-    } else {
-        time.delta_secs()
-    };
+    // squad deathmatch's banners too (#800: the game's time limit is the wall clock's, FUN_00088250),
+    // but not while the LOADING cover is up, nor, with one human, under a match's menu, #881)
+    let stops = stopping_menu(match_menu_holding(), humans());
+    // (a line in the log as a menu stops it and as it lets go, naming the menu)
+    match (state.stopped, stops) {
+        (None, Some(menu)) => println!("match: the clock stops at {:.2} s: {menu}", state.clock),
+        (Some(_), None) => state.go_on(" closed"),
+        _ => {}
+    }
+    state.stopped = stops;
+    let capture = std::env::var("BF_CAPTURE").is_ok().then(|| frame_dt(&time));
+    state.clock += clock_step(capture, time.delta_secs(), loading_cover(), stops.is_some());
     // (a deathmatch of slots, #853: each death credited to its slots, the top score against the limit
     // and the match's end are play_slots.rs's, after the frame's deaths; the clock stays this one)
     if damage::slots() {
@@ -1057,6 +1120,55 @@ mod tests {
         assert_eq!(time_only.reached(2.0, 0), Some(End::Time));
     }
 
+    /// #881: live, with one human each of the match's menus stops its clock as it stops the world (the
+    /// pause menu, the item list, Squad Command), with two or more none does; the other holders of the
+    /// game's clock are no match's menu; the LOADING cover stops it whoever plays, and every other frame
+    /// counts its time, the banners and intermissions too (nothing holds the clock under them). Under
+    /// BF_CAPTURE it counts the simulation's step, which is 0 already while anything holds the game's clock.
+    #[test]
+    fn a_match_menu_stops_the_clock_with_one_human() {
+        let live = |cover, menu, humans| clock_step(None, 0.25, cover, stopping_menu(menu, humans).is_some());
+        for (bit, name) in [(PAUSE_MENU, "the pause menu"), (PAUSE_ITEMS, "the item list"), (PAUSE_SQUAD, "the Squad Command menu")] {
+            let menu = match_menu(bit);
+            assert_eq!(menu, Some(name));
+            assert_eq!(stopping_menu(menu, 1), menu, "one human under {name}");
+            assert_eq!(live(false, menu, 1), 0.0, "one human under {name}");
+            assert_eq!(live(false, menu, 2), 0.25, "two humans under {name}: the game's rule, the clock runs on");
+        }
+        for bits in [0, PAUSE_OBJECTIVES, PAUSE_PANELS, PAUSE_LOADING, PAUSE_FREEZE, PAUSE_EDITOR] {
+            assert_eq!(match_menu(bits), None, "{bits}: no match's menu");
+        }
+        assert_eq!(match_menu(PAUSE_ITEMS | PAUSE_LOADING), Some("the item list"));
+        assert_eq!(live(false, None, 1), 0.25, "a frame of play, a banner's too");
+        assert_eq!(live(true, None, 1), 0.0, "the LOADING cover");
+        assert_eq!(live(true, None, 2), 0.0, "the cover whoever plays");
+        for (cover, stopped) in [(false, false), (false, true), (true, true)] {
+            assert_eq!(clock_step(Some(0.0625), 0.25, cover, stopped), 0.0625, "a capture counts its own step");
+        }
+        assert_eq!(clock_step(Some(0.0), 0.25, false, true), 0.0, "which is 0 under a hold");
+    }
+
+    /// #881: a menu open n seconds puts a time limit's end n seconds back where there is one human (here
+    /// 3 s on frames of 1/8 s: 24 frames), opened once or over and over (nothing is kept from one open to
+    /// the next), and doesn't move it where there are two.
+    #[test]
+    fn a_pause_of_n_seconds_ends_a_timed_match_n_seconds_later() {
+        let rules = Rules { time_limit: Some(2.0), ..default() };
+        let ends_at = |held: &dyn Fn(u32) -> bool, humans| {
+            let mut clock = 0.0;
+            (1..200).find(|&frame| {
+                let menu = held(frame).then_some("the item list");
+                clock += clock_step(None, 0.125, false, stopping_menu(menu, humans).is_some());
+                rules.reached(clock, 0).is_some()
+            })
+        };
+        assert_eq!(ends_at(&|_| false, 1), Some(16), "no pause: 2 s of frames");
+        assert_eq!(ends_at(&|f| (5..29).contains(&f), 1), Some(40), "3 s of pause, 3 s later");
+        // (eight opens of 3 frames, a frame of play after each: 24 frames held again)
+        assert_eq!(ends_at(&|f| (5..37).contains(&f) && (f - 5) % 4 != 3, 1), Some(40), "in eight opens, as late");
+        assert_eq!(ends_at(&|f| (5..29).contains(&f), 2), Some(16), "two humans: the pause changes nothing");
+    }
+
     /// A limit in minutes is seconds; no rules, no limit; a character alone sets no limit.
     #[test]
     fn rules_are_what_the_screen_set() {
@@ -1085,7 +1197,7 @@ mod tests {
         let odd = parse_bots("tex:blue:easy;tex:blue:normal;tex:blue:2;tex:blue:-;tex:blue:");
         assert!(odd.iter().all(|b| b.difficulty.is_none()), "the data's names, another n, a dash, empty: the match's");
         assert_eq!(Bot::default().difficulty, None, "BF_MATCH's bots: the match's");
-        assert_eq!(BotDifficulty::default(), Hard, "a match's n 0");
+        assert_eq!(BotDifficulty::default(), Standard, "an untouched BOTS page row's, n -4 (#874)");
         let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
         assert_eq!(levels(&game), LEVELS_FALLBACK, "no difficulty-settings: the fallback");
         assert_eq!(BotDifficulty::ALL.map(|d| d.n(levels(&game))), [-4, 0, 4]);

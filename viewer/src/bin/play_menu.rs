@@ -49,8 +49,9 @@
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs), and
 //! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc); on JOIN SESSION's list Y / the pad's Y
 //! (Enter Code) and its ENTER CODE's typing (#789); the mouse picks and clicks (the main menu, the
-//! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
-//! the editor's menu), and its wheel scrolls SELECT MISSION's carousel (up previous, down next)
+//! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS,
+//! the editor's menu, and, #874, the BOTS page and DEATHMATCH RULES' BOTS row), and its wheel scrolls SELECT
+//! MISSION's carousel (up previous, down next)
 //! and the editor's lists. Each press carries its device (#787, play_menu_devices.rs): the keyboard
 //! and the mouse are one, each pad another. The pages before the match join pages take any device's,
 //! as one; the join pages take each device's on a quadrant of its own (play_multiplayer_menu.rs
@@ -64,7 +65,10 @@
 //! a direction with a held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); a press
 //! with `p<n>:` before it (n 1 to 4, `p2:start@9.5`) is device n's, a simulated pad, and one without
 //! is device 1's (#787: the join pages give each device its quadrant; the devices there are those the
-//! hook names, no others, so runs on any machine see the same; play_menu_devices.rs); with BF_CAPTURE=<dir>
+//! hook names, no others, so runs on any machine see the same; play_menu_devices.rs); `point=<x>:<y>`
+//! and `click=<x>:<y>` (#874) point and click the mouse at that pixel of the window, as of a captured
+//! frame (1280 x 720), on the topmost target there, as the mouse's own do (BF_BACKGROUND drops the
+//! mouse's events; OPTIONS takes its mouse itself, so they don't reach it); with BF_CAPTURE=<dir>
 //! each menu frame is saved as menu_NNN.png (a fixed 1/15 s step a frame), and the run goes on
 //! through a briefing (its brief_NNN.png) into the map (its frame_NNN.png, BF_CAPTURE_FRAMES of
 //! them, then it quits); BF_MENU_FRAMES=<n> quits after n menu frames.
@@ -353,7 +357,7 @@ enum Screen {
     /// deathmatch), after SELECT MISSION (the map first)
     Setup,
     /// Reloaded's BOTS page (#809, play_multiplayer_menu.rs `BotPage`): each bot's character, team
-    /// and difficulty, between DEATHMATCH RULES and JOIN DEATHMATCH in a local deathmatch with bots
+    /// and difficulty, opened from DEATHMATCH RULES' BOTS row (#874), on to JOIN DEATHMATCH
     Bots,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
     Teams,
@@ -391,7 +395,8 @@ struct Menu {
     multi: usize,
     /// the mode's panel's button (#785: `multiplayer::PANEL_LOCAL`, `PANEL_HOST`, `PANEL_JOIN`)
     match_type: usize,
-    /// the rules page's choices (#420, #785), kept across screens
+    /// the rules page's choices (#420, #785), kept across screens and, until Reloaded quits, across
+    /// matches (#883: `open_menu` carries them into each new `Menu`)
     setup: multiplayer::Setup,
     /// the BOTS page's rows and the bot and column it is on (#809); its rows are kept until changed or
     /// Reloaded quits (`open_menu` carries them into each new `Menu`), its bot and column aren't
@@ -442,18 +447,19 @@ impl Menu {
     /// The rules a map started from the multiplayer screens plays by (play_match.rs): the limits
     /// the rules page set (and, in a local deathmatch, its bots: a host's page has no BOTS row,
     /// #788; each bot's character, team and difficulty from the BOTS page's rows, #809, a row whose
-    /// difficulty was never changed playing the HARD the page shows), the character the player plays
-    /// as (`Rules::character`, and in deathmatch its picked
-    /// character's own type from `characters`: a game-options character's `mp_*` type or a Reloaded
-    /// class's type key, `Rules::character_type`, and the team it joined, `Rules::color`, #852),
-    /// and, in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
-    /// list when the map starts).
+    /// difficulty was never changed playing the STANDARD the page shows, #874), the character the
+    /// player plays as (`Rules::character`, and in deathmatch its picked character's own type from
+    /// `characters`: a game-options character's `mp_*` type or a Reloaded class's type key,
+    /// `Rules::character_type`, and the team it joined, `Rules::color`, #852), and, in squad
+    /// deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad list when the
+    /// map starts).
     fn rules(&self, characters: &[GameCharacter]) -> crate::match_rules::Rules {
         let mut rules = self.setup.rules(multiplayer::mode_of(self.kind), self.host.mode.is_none());
         if self.kind == LEVEL_DEATHMATCH && self.host.mode.is_none() {
             rules.bot_list = self.bot_page.rows;
-            // (a front-end bot always has a level of its own: an unset row's is the page's HARD, n 0,
-            // whatever BF_DIFFICULTY makes the match's n; only BF_MATCH / BF_BOTS bots play the match's)
+            // (a front-end bot always has a level of its own: an unset row's is the page's STANDARD,
+            // n -4 (#874), whatever BF_DIFFICULTY makes the match's n; only BF_MATCH / BF_BOTS bots
+            // play the match's)
             for bot in &mut rules.bot_list {
                 bot.difficulty.get_or_insert(Default::default());
             }
@@ -573,6 +579,10 @@ enum Item {
     /// something of the match's join page (#787, play_multiplayer_menu.rs `JoinTarget`): a quadrant, a
     /// quadrant's spinner arrow, a legend
     JoinSeat(multiplayer::JoinTarget),
+    /// DEATHMATCH RULES' BOTS row (#874, its label's box: play_multiplayer_menu.rs `click_bots_row`)
+    BotsRow,
+    /// something of the BOTS page (#874, play_multiplayer_menu.rs `BotsTarget`): a bot's value, a legend
+    Bots(multiplayer::BotsTarget),
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -806,14 +816,17 @@ struct Press {
 
 /// BF_MENU_PRESS's presses (see the module notes): those to come, in the hook's order; the directions
 /// held now, each with its device and until when; the clock since the menu's first opening (the menu's:
-/// real time, or the capture's steps); and the devices the hook presses with (#787: 1, and each device
-/// its prefixes name), which stand for the devices plugged in on the join page (`devices::present`).
+/// real time, or the capture's steps); the devices the hook presses with (#787: 1, and each device
+/// its prefixes name), which stand for the devices plugged in on the join page (`devices::present`); and
+/// this frame's `point=` or `click=` (#874), for `input` to take: where, in window pixels, and whether
+/// it clicks.
 #[derive(Resource, Default)]
 struct Presses {
     left: std::collections::VecDeque<Press>,
     holding: Vec<(u8, String, f32)>,
     clock: Option<f32>,
     devices: Vec<u8>,
+    pointer: Option<(Vec2, bool)>,
 }
 
 impl Presses {
@@ -870,6 +883,19 @@ impl Presses {
         devices
     }
 
+    /// A `point=<x>:<y>` or `click=<x>:<y>` press's place, in window pixels, and whether it clicks
+    /// (#874); None where it isn't one or doesn't read.
+    fn pointed(key: &str) -> Option<(Vec2, bool)> {
+        let (what, at) = key.split_once('=')?;
+        let click = match what {
+            "point" => false,
+            "click" => true,
+            _ => return None,
+        };
+        let (x, y) = at.split_once(':')?;
+        Some((Vec2::new(x.trim().parse().ok()?, y.trim().parse().ok()?), click))
+    }
+
     /// The presses due by the clock this frame, as their devices' asks in the frame (one press a
     /// frame, as a pad's come), and the directions the hook's devices hold down now (a press with a
     /// time held: from its frame for that long).
@@ -902,6 +928,10 @@ impl Presses {
                 "erase" => asked.erase = true,
                 "done" => asked.done = true,
                 text if text.starts_with(TYPE) => asked.typed.push_str(&text[TYPE.len()..]),
+                text if text.starts_with("point=") || text.starts_with("click=") => match Presses::pointed(text) {
+                    Some(at) => self.pointer = Some(at),
+                    None => eprintln!("menu: BF_MENU_PRESS: no place \"{text}\""),
+                },
                 other => eprintln!("menu: BF_MENU_PRESS: no key \"{other}\""),
             }
             if hold > 0.0 {
@@ -1195,12 +1225,13 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
         play(commands, sfx, SND_CHANGE);
     } else if asked.select {
         // (the map picked: on to its rules page, then its squads: #420, #785; a deathmatch's BOTS row
-        // at the map's own count, #852: play_bots.rs `map_bots`)
+        // at the map's own count, or at the player's once they've changed it: #852, #883,
+        // play_multiplayer_menu.rs `Setup::map_picked`)
         play(commands, sfx, SND_SELECT);
         menu.setup.row = 0;
         if kind == LEVEL_DEATHMATCH {
             if let Some(m) = assets.maps.get(&kind).and_then(|m| m.get(at)) {
-                menu.setup.bots = crate::play_bots::map_bots(m.most);
+                menu.setup.map_picked(m.most);
             }
         }
         menu.screen = Screen::Setup;
@@ -1212,12 +1243,26 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
     }
 }
 
+/// The mouse target under the window pixel `at`, for BF_MENU_PRESS's `point=` and `click=` (#874:
+/// BF_BACKGROUND drops the mouse's events, and the window's cursor isn't the hook's to move): of the
+/// targets whose box holds it (the node's size about its `GlobalTransform`, both in window pixels) the
+/// one drawn on top (`ComputedNode::stack_index`), as the UI's focus finds the mouse's
+/// (bevy_ui's `ui_focus_system`): the join page's arrows over its quadrants.
+fn target_under<'a>(targets: impl Iterator<Item = (&'a Item, &'a ComputedNode, &'a GlobalTransform)>, at: Vec2) -> Option<Item> {
+    targets.filter(|(_, node, transform)| Rect::from_center_size(transform.translation().truncate(), node.size()).contains(at))
+        .max_by_key(|(_, node, _)| node.stack_index())
+        .map(|(item, _, _)| *item)
+}
+
 /// The frame's presses (keys, pads, the mouse, BF_MENU_PRESS) on the screen shown: every device's
 /// together, but on the match's join page, which takes each device's apart (#787,
 /// play_menu_devices.rs).
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(Entity, &Gamepad)>, menu: Option<ResMut<Menu>>,
-         assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>, items: Query<(&Interaction, &Item), Changed<Interaction>>,
+         assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>,
+         // (the mouse's targets, grouped: `input` is at Bevy's 16-parameter limit; the second query is the
+         // hook's `point=` and `click=`, `target_under`)
+         (items, targets): (Query<(&Interaction, &Item), Changed<Interaction>>, Query<(&Item, &ComputedNode, &GlobalTransform), With<Button>>),
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
          // (the two grouped: `input` is at Bevy's 16-parameter limit)
@@ -1268,21 +1313,29 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     }
     asked.up |= notches > 0;
     asked.down |= notches < 0;
-    // the mouse: pointing picks (when it moves), clicking selects
-    let moved = cursor.read().count() > 0;
+    // the mouse: pointing picks (when it moves), clicking selects; BF_MENU_PRESS's `point=` and
+    // `click=` are both, at the target under their place (#874), with a line where there is none
+    let hooked = presses.pointer.take().and_then(|(at, click)| {
+        let item = target_under(targets.iter(), at);
+        if item.is_none() {
+            eprintln!("menu: BF_MENU_PRESS: no target under {}={}:{}", if click { "click" } else { "point" }, at.x, at.y);
+        }
+        item.map(|item| (item, click))
+    });
+    let moved = cursor.read().count() > 0 || matches!(hooked, Some((_, false)));
+    let mouse = items.iter().filter_map(|(interaction, item)| {
+        let click = *interaction == Interaction::Pressed;
+        (click || (moved && *interaction == Interaction::Hovered)).then_some((*item, click))
+    });
     // (a click on the join page's quadrants, arrows and legends: the keyboard and mouse's, #787)
     let mut join_click = None;
-    for (interaction, item) in &items {
-        let click = *interaction == Interaction::Pressed;
-        if !click && !(moved && *interaction == Interaction::Hovered) {
-            continue;
-        }
-        if let (Item::Editor(t), Screen::Editor(_)) = (*item, menu.screen) {
+    for (item, click) in mouse.chain(hooked) {
+        if let (Item::Editor(t), Screen::Editor(_)) = (item, menu.screen) {
             // (the map editor's menu's own: what a point or a click does there, #309)
             editor_menu::point(&mut commands, &mut menu, &sfx, t, click, &mut asked);
             continue;
         }
-        if let (Item::Campaign(t), Screen::Campaign(_)) = (*item, menu.screen) {
+        if let (Item::Campaign(t), Screen::Campaign(_)) = (item, menu.screen) {
             // (the campaign path's screens: what a point or a click does there,
             // play_campaign_menus.rs `point`)
             let cm = path.cm();
@@ -1292,7 +1345,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             campaign::follow_slot(&mut menu, &path);
             continue;
         }
-        if let (Item::JoinSeat(t), Screen::Members) = (*item, menu.screen) {
+        if let (Item::JoinSeat(t), Screen::Members) = (item, menu.screen) {
             // (the matches' join page, #786, #787: a click on a quadrant, a spinner's arrows or the
             // legends, the keyboard and mouse's press there: play_multiplayer_menu.rs `join_input`)
             if click {
@@ -1300,31 +1353,46 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             }
             continue;
         }
-        if let (Item::Host(_) | Item::Campaign(_), Screen::Host(_)) = (*item, menu.screen) {
+        if let (Item::BotsRow, Screen::Setup) = (item, menu.screen) {
+            // (DEATHMATCH RULES' BOTS row, #874: a click picks it and, with bots, is A)
+            if click {
+                multiplayer::click_bots_row(&mut commands, &mut menu, &sfx, &mut asked, menu_clock(&time));
+            }
+            continue;
+        }
+        if let (Item::Bots(t), Screen::Bots) = (item, menu.screen) {
+            // (the BOTS page's values and legends, #874: play_multiplayer_menu.rs `bots_point`; a hover
+            // on the value picked already leaves the menu as it is)
+            if click || !multiplayer::bots_still(&menu, t) {
+                multiplayer::bots_point(&mut commands, &mut menu, &sfx, path.cm(), t, click, &mut asked);
+            }
+            continue;
+        }
+        if let (Item::Host(_) | Item::Campaign(_), Screen::Host(_)) = (item, menu.screen) {
             // (HOST SESSION's pages, #788: SESSION NAME's keys, the legends, the boxes' legends:
             // play_host_menu.rs `point`)
-            host::point(&mut commands, &mut menu, &sfx, *item, click, &mut asked, path.cm());
+            host::point(&mut commands, &mut menu, &sfx, item, click, &mut asked, path.cm());
             continue;
         }
-        if let (Item::Join(_) | Item::Campaign(_), Screen::Join(_)) = (*item, menu.screen) {
+        if let (Item::Join(_) | Item::Campaign(_), Screen::Join(_)) = (item, menu.screen) {
             // (JOIN SESSION's pages, #789: the list's rows, ENTER CODE's keys, the legends, the boxes'
             // legends: play_join_menu.rs `point`)
-            join::point(&mut commands, &mut menu, &sfx, *item, click, &mut asked, path.cm());
+            join::point(&mut commands, &mut menu, &sfx, item, click, &mut asked, path.cm());
             continue;
         }
-        if let (Item::Demos(i), Screen::Demos) = (*item, menu.screen) {
+        if let (Item::Demos(i), Screen::Demos) = (item, menu.screen) {
             if let Some(d) = demos.as_deref() {
                 demos::point(&mut commands, &mut menu, d, i, click, moved, &mut asked, menu_clock(&time));
             }
             continue;
         }
-        if let (Item::DemosPopup, Screen::Demos) = (*item, menu.screen) {
+        if let (Item::DemosPopup, Screen::Demos) = (item, menu.screen) {
             if click {
                 asked.select = true;
             }
             continue;
         }
-        match (*item, menu.screen) {
+        match (item, menu.screen) {
             (Item::Main(i), Screen::Main) if i != menu.main => {
                 menu.main = i;
                 play(&mut commands, &sfx, SND_MOVE);
@@ -2141,10 +2209,17 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         // (the BOTS page's rows are kept until changed or Reloaded quits: the product owner's decision of
         // 2026-12-20 on #809)
         menu.bot_page.rows = old.bot_page.rows;
-        // (a match's results screen and its restarts keep the match's choices, #217: the game's session
-        // keeps them)
+        // (and so are the rules page's limits and BOTS' count, on every way back, one record for both
+        // modes, until Reloaded quits: #883. Reloaded's own rule, the product owner's of 2026-12-20 and
+        // 2026-12-22: the game doesn't keep them, as each open of a rules page writes NO LIMIT and 5:00
+        // back into its match rules (the fills FUN_000efe40 / FUN_000eff50, through the change handlers
+        // FUN_000efcd0 at 0xefd28 and FUN_000efd40 at 0xefd98). Nothing saves them: a run's first menu
+        // has the defaults)
+        menu.setup = old.setup;
+        // (a match's results screen and its restarts keep the match's other choices too, #217: the game's
+        // session keeps them)
         if resume.is_some() || load.as_deref().is_some_and(|l| l.rules.is_some()) {
-            (menu.setup, menu.teams, menu.kind, menu.multi, menu.match_type) = (old.setup, old.teams, old.kind, old.multi, old.match_type);
+            (menu.teams, menu.kind, menu.multi, menu.match_type) = (old.teams, old.kind, old.multi, old.match_type);
             menu.pick = old.pick.clone();
             menu.roster = old.roster.clone();
         }
@@ -2152,8 +2227,8 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     if let Some(Return { map: Some(map), deathmatch, .. }) = ret.as_deref() {
         // back from a map: its SELECT MISSION (Back from there goes to the mode's panel, #785, then
         // the MULTIPLAYER submenu on that map's mode, then the main menu on MULTIPLAYER: #310). The
-        // match screens' choices start again from their defaults (a new `Menu`), but for the BOTS
-        // page's rows and a results screen's `Resume` (above). It's spent: a
+        // match screens' choices start again from their defaults (a new `Menu`), but for the rules
+        // page's choices, the BOTS page's rows and a results screen's `Resume` (above). It's spent: a
         // later way into the menu that leaves nothing (a campaign's last briefing, play_briefing.rs
         // `Then::Menu`) must open on the title, not on this map's list again
         commands.remove_resource::<Return>();
@@ -2806,9 +2881,9 @@ struct Clock {
 /// SELECT CAMPAIGN's message box (#741) to SELECT CAMPAIGN. None for the title (its B quits) and LOADING
 /// (no input). The mode's panel (#785) goes back to the MULTIPLAYER submenu and its box to it, SELECT
 /// MISSION to the panel. JOIN SQUAD DEATHMATCH's B goes to SELECT SQUAD in a squad deathmatch, and in a
-/// deathmatch (it has no squad page) to Reloaded's BOTS page with bots (#809) or straight to the rules
-/// page without; its parent here is SELECT SQUAD, whose own is the rules page, and the BOTS page is its
-/// second (`bots_parent`), whose own is the rules page too, so the rules page is an ancestor every way.
+/// deathmatch (it has no squad page) straight to the rules page, with bots too (#874); its parent here
+/// is SELECT SQUAD, whose own is the rules page, so the rules page is an ancestor either way. Reloaded's
+/// BOTS page's B goes to the rules page.
 /// HOST SESSION's pages
 /// (#788) have theirs in play_host_menu.rs (`host::b_target`; the shared screens' second parents on
 /// that path are `host::parent`'s, which `stepped_back` walks too), JOIN SESSION's (#789) in
@@ -2839,12 +2914,6 @@ fn b_target(screen: Screen) -> Option<Screen> {
     })
 }
 
-/// A screen's second parent on a local deathmatch with bots (#809): the join page's B goes back to
-/// the BOTS page there (play_multiplayer_menu.rs `shows_bots`), not to SELECT SQUAD (`b_target`).
-fn bots_parent(screen: Screen) -> Option<Screen> {
-    (screen == Screen::Members).then_some(Screen::Bots)
-}
-
 /// Whether opening `to` from `from` (the screen shown before, none at the menu's first) is a step
 /// back: `to` is an ancestor of `from` through the B targets (`b_target`). It is decided from the
 /// menu tree, not from the screens opened so far, so a front end entered part-way down (a run
@@ -2852,13 +2921,12 @@ fn bots_parent(screen: Screen) -> Option<Screen> {
 /// forward as one entered at the title does: B there is a step back, and A on the main menu
 /// afterwards a step forward. On HOST SESSION's path (#788) some screens have a second parent
 /// (`host::parent`: SELECT PROFILE's the mode's panel, SELECT MISSION's and SELECT CAMPAIGN's
-/// SESSION NAME), and the join page has the BOTS page as one (`bots_parent`, #809), so the ancestors
-/// are every tree's (a screen is seen once).
+/// SESSION NAME), so the ancestors are every tree's (a screen is seen once).
 fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
     let mut left: Vec<Screen> = from.into_iter().collect();
     let mut seen: Vec<Screen> = vec![];
     while let Some(at) = left.pop() {
-        for up in [b_target(at), host::parent(at), bots_parent(at)].into_iter().flatten() {
+        for up in [b_target(at), host::parent(at)].into_iter().flatten() {
             if up == to {
                 return true;
             }
@@ -3037,8 +3105,8 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// session list, `join_code` ENTER CODE and `join_peers` WAITING FOR PEERS as a client of the list's
 /// first session, for the mode n as HOST SESSION's, and BF_TEST_SESSIONS the list's sessions).
 /// BF_MENU_GO plays the selected map (on `multiplayer`, `dm_type`, `sdm_type` or `setup`: the mode's
-/// first, through its rules page, a deathmatch's BOTS page with bots and the join page), or, on EDITOR,
-/// opens the map editor on the test map (the
+/// first, through its rules page and the join page, the BOTS page left as it is, #874; on `bots`: on
+/// from that page through the join page), or, on EDITOR, opens the map editor on the test map (the
 /// editor menu's TEST LEVEL).
 #[allow(clippy::too_many_arguments)]
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
@@ -3180,19 +3248,13 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
         }
         // (the join page opens with its first quadrant the menus' device's: #787)
         let device = devices::menus_device(std::env::var("BF_MENU_PRESS").is_ok());
-        if *frames == 5 && go && menu.screen == Screen::Setup {
-            // (deathmatch has no squad page: its join page's one character is the pick; with bots the
-            // BOTS page comes first, #809)
-            menu.screen = if multiplayer::shows_bots(&menu) {
-                Screen::Bots
-            } else if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
+        if *frames == 5 && go && matches!(menu.screen, Screen::Setup | Screen::Bots) {
+            // (deathmatch has no squad page: its join page's one character is the pick; BF_MENU_SCREEN=bots'
+            // BOTS page, a deathmatch's, goes on from here too)
+            menu.screen = if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
             if menu.screen == Screen::Members {
                 menu.teams.open_join(device);
             }
-        }
-        if *frames == 6 && go && menu.screen == Screen::Bots {
-            menu.screen = Screen::Members;
-            menu.teams.open_join(device);
         }
         if *frames == 6 && go && menu.screen == Screen::Teams {
             menu.screen = Screen::Members;
@@ -3296,11 +3358,10 @@ mod tests {
 
     /// The steps back (#507 finding 4, the review's round 3): B up the menu tree is a step back,
     /// any other open a step forward. Along the campaign path and back; the deathmatch pages, whose
-    /// JOIN goes back to the rules page past the squad page, or to the BOTS page with bots (#809: the
-    /// rules page's A to BOTS and BOTS' A to JOIN forward, JOIN's B to BOTS and BOTS' B to the rules
-    /// page back); SELECT MISSION back to the mode's panel (#785), the MULTIPLAYER submenu and the
-    /// main menu, then the submenu again forward; JOIN SESSION's list a step forward, B from it a step
-    /// back (#789).
+    /// JOIN goes back to the rules page past the squad page, with bots too (#874: the BOTS row's A to
+    /// BOTS and BOTS' A to JOIN forward, BOTS' B to the rules page back); SELECT MISSION back to the
+    /// mode's panel (#785), the MULTIPLAYER submenu and the main menu, then the submenu again forward;
+    /// JOIN SESSION's list a step forward, B from it a step back (#789).
     #[test]
     fn b_up_the_menu_tree_is_a_step_back() {
         use campaign::Step;
@@ -3311,12 +3372,12 @@ mod tests {
                      (Screen::Campaign(Step::Slot), true), (Screen::Campaign(Step::Profile), true), (Screen::Campaign(Step::Type), true),
                      (Screen::Campaign(Step::Profile), false), (Screen::Campaign(Step::Type), true), (Screen::Main, true),
                      (Screen::Multiplayer, false), (Screen::MatchType, false), (Screen::Missions, false), (Screen::Setup, false),
-                     (Screen::Bots, false), (Screen::Members, false), (Screen::Bots, true), (Screen::Setup, true), (Screen::Bots, false),
+                     (Screen::Bots, false), (Screen::Setup, true), (Screen::Bots, false), (Screen::Members, false), (Screen::Setup, true),
                      (Screen::Members, false), (Screen::Setup, true), (Screen::Teams, false),
                      (Screen::Members, false), (Screen::Teams, true), (Screen::Members, false), (Screen::Setup, true), (Screen::Missions, true),
                      (Screen::MatchType, true), (list, false), (Screen::MatchType, true), (Screen::Multiplayer, true),
                      (Screen::Main, true), (Screen::Options, false), (Screen::Main, true), (Screen::Multiplayer, false)]);
-        assert_eq!((b_target(Screen::Bots), bots_parent(Screen::Members), bots_parent(Screen::Bots)), (Some(Screen::Setup), Some(Screen::Bots), None));
+        assert_eq!(b_target(Screen::Bots), Some(Screen::Setup));
     }
 
     /// SELECT PROFILE's own screens (#744): New Profile's ENTER NAME and PROFILE OPTIONS each a step forward,
@@ -3491,6 +3552,38 @@ mod tests {
         assert_eq!((rights, held_frames, selects), (1, 4, 1));
     }
 
+    /// BF_MENU_PRESS's `point=` and `click=` (#874): their places read as window pixels, a place that
+    /// doesn't read none; a press's place is kept for the frame it comes due in, a key's none.
+    #[test]
+    fn the_hooks_points_and_clicks() {
+        assert_eq!(Presses::pointed("point=425:254"), Some((Vec2::new(425.0, 254.0), false)));
+        assert_eq!(Presses::pointed("click= 12.5 : 7 "), Some((Vec2::new(12.5, 7.0), true)));
+        assert_eq!(["click=425", "click=a:b", "tap=1:2", "click", "a"].map(Presses::pointed), [None; 5]);
+        let mut p = Presses { left: Presses::parse("point=10:20@0.25;a@0.5;click=30:40@0.75;click=x@1"), ..Presses::default() };
+        let mut taken = vec![];
+        for _ in 0..12 {
+            let mut frame = devices::Frame::default();
+            p.due(0.125, &mut frame);
+            taken.extend(p.pointer.take());
+        }
+        assert_eq!(taken, [(Vec2::new(10.0, 20.0), false), (Vec2::new(30.0, 40.0), true)]);
+    }
+
+    /// The target the hook's pixel is on (#874, `target_under`): the topmost of those whose box holds it,
+    /// none outside them all.
+    #[test]
+    fn the_hooks_pixel_finds_the_top_target() {
+        let node = |w: f32, h: f32, stack_index: u32| ComputedNode { size: Vec2::new(w, h), stack_index, ..default() };
+        let at = |x: f32, y: f32| GlobalTransform::from_translation(Vec3::new(x, y, 0.0));
+        // (a quadrant with an arrow on top of its left edge, as the join page's)
+        let targets = [(Item::JoinSeat(multiplayer::JoinTarget::Quadrant(0)), node(200.0, 100.0, 1), at(100.0, 50.0)),
+                       (Item::JoinSeat(multiplayer::JoinTarget::Arrow(0, true)), node(20.0, 20.0, 2), at(10.0, 50.0))];
+        let under = |x: f32, y: f32| target_under(targets.iter().map(|(i, n, t)| (i, n, t)), Vec2::new(x, y));
+        assert!(matches!(under(10.0, 50.0), Some(Item::JoinSeat(multiplayer::JoinTarget::Arrow(0, true)))), "the arrow, on top");
+        assert!(matches!(under(120.0, 90.0), Some(Item::JoinSeat(multiplayer::JoinTarget::Quadrant(0)))));
+        assert!(under(250.0, 50.0).is_none() && under(100.0, 120.0).is_none());
+    }
+
     /// BF_MENU_PRESS's devices (#787): `p2:` .. `p4:` before a press (in any case) name its device, none
     /// or `p1:` device 1; another prefix names none (left in the key, which doesn't read). The hook's
     /// devices are 1 and those its presses name. Each press, and each held direction, is its own device's
@@ -3574,13 +3667,14 @@ mod tests {
         assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 1, Asked { back: true, ..default() }).1, Screen::MatchType, "B back to the mode's panel");
     }
 
-    /// DEATHMATCH RULES' A (#809): a local deathmatch with BOTS at 1 or more goes on to the BOTS page on
-    /// BOT 1's character, its rows as they were and no quadrant woken yet; with NONE straight to the join
-    /// page, its first quadrant the pressing device's; squad deathmatch to SELECT SQUAD as before.
+    /// DEATHMATCH RULES' A (#874): on the BOTS row of a local deathmatch with BOTS at 1 or more, on to the
+    /// BOTS page on BOT 1's character, its rows as they were and no quadrant woken yet; on the other
+    /// rows, or with NONE, straight to the join page, its first quadrant the pressing device's; squad
+    /// deathmatch to SELECT SQUAD as before.
     #[test]
-    fn the_rules_pages_a_opens_the_bots_page() {
+    fn only_the_bots_rows_a_opens_the_bots_page() {
         use crate::match_rules::Pick;
-        let run = |kind: u32, bots: usize| {
+        let run = |kind: u32, bots: usize, row: usize| {
             use bevy::ecs::system::RunSystemOnce;
             let map = |file: &str| Map { file: file.into(), title: file.into(), players: String::new(), planet: String::new(),
                                           text: String::new(), preview: None, most: 4 };
@@ -3588,7 +3682,7 @@ mod tests {
             let font = || AtlasFont::new(Handle::default(), HashMap::new());
             let mut world = World::new();
             let mut menu = Menu { screen: Screen::Setup, kind, ..default() };
-            menu.setup.bots = bots;
+            (menu.setup.bots, menu.setup.row) = (bots, row);
             (menu.bot_page.row, menu.bot_page.column) = (2, 1);
             menu.bot_page.rows[0].pick = Pick::Place(5);
             world.insert_resource(menu);
@@ -3602,14 +3696,18 @@ mod tests {
             let menu = world.resource::<Menu>();
             (menu.screen, (menu.bot_page.row, menu.bot_page.column), menu.bot_page.rows[0].pick, menu.teams.seats[0].device)
         };
-        assert_eq!(run(LEVEL_DEATHMATCH, 3), (Screen::Bots, (0, 0), Pick::Place(5), None), "BOTS on BOT 1's character, its rows kept");
-        assert_eq!(run(LEVEL_DEATHMATCH, 0), (Screen::Members, (2, 1), Pick::Place(5), Some(Device::Hook(2))), "NONE: the join page");
-        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 3).0, Screen::Teams, "squad deathmatch: SELECT SQUAD");
+        assert_eq!(run(LEVEL_DEATHMATCH, 3, 2), (Screen::Bots, (0, 0), Pick::Place(5), None), "the BOTS page on BOT 1's character, its rows kept");
+        for row in 0..2 {
+            assert_eq!(run(LEVEL_DEATHMATCH, 3, row), (Screen::Members, (2, 1), Pick::Place(5), Some(Device::Hook(2))), "row {row}: the join page");
+        }
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, 2), (Screen::Members, (2, 1), Pick::Place(5), Some(Device::Hook(2))), "NONE: the join page");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 3, 2).0, Screen::Teams, "squad deathmatch: SELECT SQUAD");
     }
 
     /// The match's bots from the BOTS page (#809, `Menu::rules`): a local deathmatch hands on the rows
-    /// BOTS shows, a set difficulty as set and an unset one as the HARD the page shows (n 0, whatever
-    /// BF_DIFFICULTY makes the match's); a host's deathmatch has no bots, and its rows aren't filled.
+    /// BOTS shows, a set difficulty as set and an unset one as the STANDARD the page shows (n -4, #874,
+    /// whatever BF_DIFFICULTY makes the match's); a host's deathmatch has no bots, and its rows aren't
+    /// filled.
     #[test]
     fn the_bots_pages_rows_are_the_matchs_bots() {
         use crate::match_rules::{Bot, BotDifficulty, Pick};
@@ -3620,7 +3718,7 @@ mod tests {
         let rules = menu.rules(&[]);
         assert_eq!(rules.bots, 2);
         assert_eq!(rules.bot_list[0], brutal);
-        assert_eq!(rules.bot_list[1], Bot { difficulty: Some(BotDifficulty::Hard), ..Bot::default() }, "unset: HARD");
+        assert_eq!(rules.bot_list[1], Bot { difficulty: Some(BotDifficulty::Standard), ..Bot::default() }, "unset: STANDARD");
         assert!(rules.bot_list.iter().all(|b| b.difficulty.is_some()), "every row has a level of its own");
         assert_eq!(menu.bot_page.rows[1].difficulty, None, "the page's row itself stays unset");
         menu.host.mode = Some(host::Mode::Deathmatch);
@@ -3708,5 +3806,129 @@ mod tests {
         // (the next way in leaves nothing behind)
         world.run_system_once(open_menu).expect("open_menu");
         assert_eq!(world.resource::<Menu>().screen, Screen::Title);
+    }
+
+    /// #883: A on a deathmatch map sets BOTS to the map's own count until the player has changed it,
+    /// then keeps theirs, NONE included (play_multiplayer_menu.rs `Setup::map_picked`); a squad
+    /// deathmatch map leaves BOTS as it was.
+    #[test]
+    fn a_map_pick_takes_the_maps_bots_until_they_are_changed() {
+        use bevy::ecs::system::RunSystemOnce;
+        let run = |kind: u32, bots: usize, changed: bool| {
+            let map = |file: &str| Map { file: file.into(), title: file.into(), players: String::new(), planet: String::new(),
+                                          text: String::new(), preview: None, most: 4 };
+            let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1")]), (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e34")])].into();
+            let font = || AtlasFont::new(Handle::default(), HashMap::new());
+            let mut world = World::new();
+            let mut menu = Menu { screen: Screen::Missions, kind, ..default() };
+            (menu.setup.bots, menu.setup.bots_changed) = (bots, changed);
+            world.insert_resource(menu);
+            world.insert_resource(Sfx::default());
+            world.insert_resource(Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                            button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] });
+            let asked = Asked { select: true, ..default() };
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, assets: Res<Assets2>| {
+                missions_input(&mut commands, &mut menu, &asked, &sfx, &assets);
+            }).expect("missions_input");
+            let menu = world.resource::<Menu>();
+            assert_eq!(menu.screen, Screen::Setup);
+            menu.setup.bots
+        };
+        assert_eq!(run(LEVEL_DEATHMATCH, 1, false), 3, "mp1's own: its recommended four less the player");
+        assert_eq!(run(LEVEL_DEATHMATCH, 6, true), 6, "the player's number, past the map's own");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, true), 0, "NONE kept");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 6, false), 6, "no BOTS in squad deathmatch");
+    }
+
+    /// #883: the rules page's limits and BOTS' count are kept until Reloaded quits, through every way
+    /// back to the front end: each one's new `Menu` has the last one's (the BOTS page's rows too,
+    /// #809), and a match started then plays them. A run's first `Menu` has the game's defaults.
+    #[test]
+    fn the_rules_are_kept_from_menu_to_menu() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::match_rules::Pick;
+        let font = || AtlasFont::new(Handle::default(), HashMap::new());
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(NextState::<super::super::AppState>::default());
+        world.insert_resource(super::super::Settings::default());
+        world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
+        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                        squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
+        world.run_system_once(open_menu).expect("open_menu");
+        assert_eq!(world.resource::<Menu>().setup, multiplayer::Setup::default(), "a run's first menu");
+        // (what the rules page and the BOTS page set)
+        {
+            let mut menu = world.resource_mut::<Menu>();
+            menu.setup = multiplayer::Setup { score: 25, time: 15, bots: 5, bots_changed: true, ..default() };
+            menu.bot_page.rows[0].pick = Pick::Place(3);
+        }
+        let map = || Some("mp1".into());
+        type Way = fn(&mut World, Option<String>);
+        let ways: [(&str, Way); 8] = [
+            ("a QUIT, to SELECT MISSION", |w, map| w.insert_resource(Return { map, deathmatch: true, main: false, editor: false })),
+            ("the results' B and the end screen's Quit", |w, _| w.insert_resource(Return { map: None, deathmatch: true, main: true, editor: false })),
+            ("the results' X", |w, map| {
+                w.insert_resource(Resume { join: None });
+                w.insert_resource(Return { map, deathmatch: true, main: false, editor: false });
+            }),
+            ("the results' Y", |w, map| {
+                w.insert_resource(Resume { join: Some(None) });
+                w.insert_resource(Return { map, deathmatch: true, main: false, editor: false });
+            }),
+            ("the map editor", |w, _| w.insert_resource(Return { map: None, deathmatch: false, main: false, editor: true })),
+            ("the credits", |w, _| w.insert_resource(FromCredits)),
+            ("a Game Demos video", |w, _| w.insert_resource(FromDemos)),
+            ("a briefing's end, nothing left behind", |_, _| {}),
+        ];
+        for (way, leave) in ways {
+            leave(&mut world, map());
+            world.run_system_once(open_menu).expect("open_menu");
+            let menu = world.resource::<Menu>();
+            assert_eq!((menu.setup.score, menu.setup.time, menu.setup.bots, menu.setup.bots_changed), (25, 15, 5, true), "{way}");
+            assert_eq!(menu.bot_page.rows[0].pick, Pick::Place(3), "{way}");
+        }
+        let mut menu = world.resource_mut::<Menu>();
+        menu.kind = LEVEL_DEATHMATCH;
+        let rules = menu.rules(&[]);
+        assert_eq!((rules.score_limit, rules.time_limit, rules.bots), (Some(25), Some(900.0), 5), "the next match plays them");
+    }
+
+    /// #883: and through a front end that is only the way to a map (`LoadNext`): a match's restart (the
+    /// results screen's Replay, the pause menu's RESTART; `restart_match`), whose match plays the rules it
+    /// brings, and a load that brings none (`load_next`: a briefing's end, a Clone Squad). The map named
+    /// isn't one. Each load thread is left to itself and its result is never read: without the
+    /// game's data it fails at once; with it, it reads common's and the default level's data, clears
+    /// the shared arena (which no test installs) and hands back the flat floor.
+    #[test]
+    fn the_rules_are_kept_through_a_load() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::match_rules::{Pick, Rules};
+        let font = || AtlasFont::new(Handle::default(), HashMap::new());
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(NextState::<super::super::AppState>::default());
+        world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
+        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                        squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
+        let restart = Rules { score_limit: Some(5), time_limit: Some(60.0), ..default() };
+        for (way, rules) in [("a restart", Some(restart)), ("a load with no rules", None)] {
+            let mut menu = Menu { kind: LEVEL_DEATHMATCH, ..default() };
+            menu.setup = multiplayer::Setup { score: 25, time: 15, bots: 5, bots_changed: true, ..default() };
+            menu.bot_page.rows[0].pick = Pick::Place(3);
+            menu.pick.insert(LEVEL_DEATHMATCH, 2);
+            world.insert_resource(menu);
+            world.insert_resource(LoadNext { map: "no_such_map".into(), deathmatch: rules.is_some(), rules });
+            world.run_system_once(open_menu).expect("open_menu");
+            let menu = world.resource::<Menu>();
+            assert_eq!(menu.screen, Screen::Loading, "{way}");
+            assert_eq!((menu.setup.score, menu.setup.time, menu.setup.bots, menu.setup.bots_changed), (25, 15, 5, true), "{way}");
+            assert_eq!(menu.bot_page.rows[0].pick, Pick::Place(3), "{way}");
+            // (the match's other choices are a restart's alone, #217)
+            let others = (menu.kind, menu.pick.get(&LEVEL_DEATHMATCH).copied());
+            assert_eq!(others, if rules.is_some() { (LEVEL_DEATHMATCH, Some(2)) } else { (LEVEL_SQUAD_DEATHMATCH, None) }, "{way}");
+            // (the rules the map is loaded with: a restart's own, else the front end's screens')
+            assert_eq!(*world.resource::<Rules>(), rules.unwrap_or_else(|| menu.rules(&[])), "{way}");
+        }
     }
 }

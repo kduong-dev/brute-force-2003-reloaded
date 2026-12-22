@@ -102,8 +102,10 @@ place) and a prefix-type. `Motion::clip` resolves a slot as FUN_00130c50 does:
 * clips are found by the name's hash in the animation set.
 
 The game builds 48 clips per MOTION this way (two slots x script and ready-script x two
-stances x six suffixes). The demo's locomotion still picks its clips by fixed names
-(`pick_clips`, play.rs); the table is for the species tickets and the dump.
+stances x six suffixes). The squad's four pick their clips by fixed names (`pick_clips`,
+play.rs); every other type takes its gait, its idles, its drive and its reactions from the table,
+at both stances since #888 (play_enemies.rs `motions` and `table_clips`;
+[play/weapons.md](play/weapons.md), "Every type by its own mode").
 
 Over the whole cast, 30 of the MOTION clips resolve to nothing, all of them the data's:
 ms_mutant2's MT_SURPRISE has prefix-type 1 with a whole clip name as its script
