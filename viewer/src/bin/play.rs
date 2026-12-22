@@ -7270,8 +7270,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // third entry)
     let leads: Vec<follow::Lead> = std::iter::once(&*player).chain(squad.0.iter()).map(follow::Lead::of).collect();
     // (#384) the same characters as the cover goals' threat score reads them (play_cover.rs:
-    // FUN_0004a3a0's gun, accuracy and target), their hips the sight list's (#244)
-    let profiles = cover::profiles(&player, &squad.0, &game.0, difficulty.n, &sight);
+    // FUN_0004a3a0's gun, accuracy and target), their hips the sight list's (#244); each brain's
+    // target brought up to its pick in the loop below as it runs (#868, `cover::retarget`)
+    let mut profiles = cover::profiles(&player, &squad.0, &game.0, difficulty.n, &sight);
     let follow_mates = follow::mates(&player, &squad.0);
     // each one's target this frame, for the squad's broadcast (play_brain.rs `broadcast`): the
     // controlled character's the nearest hostile it sees
@@ -7333,6 +7334,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // level character's brain keeps its target among them, the rest fire at the nearest seen)
         // (`toward`: with nothing to fire at, where a brainless AI turns to, a contact's last place)
         let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &profiles, &game.0, &pairs, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
+        // (#868) its pick's target in its profile at once, so the brains after it in this loop read it in their threat
+        // scores and those before it have read the old, as the game's brains run one after another (FUN_000d9770 calls each
+        // one's AI update at 0xd97b5, the pick inside it, FUN_000377b0 at 0x37833; FUN_0004a3a0 reads the target as it
+        // stands, FUN_00049ca0): play_cover.rs `retarget`. A brainless character's profile has no target to bring up
+        if m.brain.is_some() {
+            cover::retarget(&mut profiles, slot + 1, m.who(), brain::target(m));
+        }
         // (#540) the sense step's turret pass after its sight scan (FUN_00044480 -> FUN_00044030): a hostile turret within
         // 50 m whose ray is clear is a contact, allows combat and posts EVT_TURRET (play_turret_contacts.rs; the list is the
         // turrets' schedule's, the last frame's)

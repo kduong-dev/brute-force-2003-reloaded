@@ -17,13 +17,15 @@
 //!    the second's to the first) and the time to its next test (+0x18). The game keeps them sorted by the
 //!    two objects' +4, the lower first (FUN_00056d50's key, FUN_000581f0's lower bound, FUN_00057d20's
 //!    insert), and an object's +4 is its name's hash (FUN_000da6f0 finds a level object by its name hash
-//!    on it, FUN_000da8f0 names an object's follow camera `follow_cam_%X` of it, a sound-trigger's is its
-//!    name's: code-map/cutscenes.md, sound.md), so the table is in the order of the names' hashes.
+//!    on it, code-map/cutscenes.md; FUN_000da8f0 names an object's follow camera `follow_cam_%X` of the
+//!    object's +4 and gives the camera that name's hash, FUN_002383b0, as its own +4, code-map/camera.md; a
+//!    sound-trigger's is its name's, code-map/sound.md), so the table is in the order of the names' hashes.
 //!    **Reloaded's own:** the id is the order a character's life came into the table (`Object::id`: the
 //!    player, then the bots in slot order at the match's start, a respawn after them all), the deathmatch
 //!    characters' names not being read (nor whether a respawn keeps its name, and so its place). The order
-//!    decides which due entries a pass tests first when more than PER_PASS are due (the cursor's walk) and
-//!    which entry the soonest-entry rule takes on a tie.
+//!    decides which due entries a pass tests first when more than PER_PASS are due (the cursor's walk), each
+//!    tested entry's place n in its pass and so its stagger (rand x n x 0.0867 s, below), and which entry the
+//!    soonest-entry rule takes on a tie.
 //!  - **A character comes into the world** (the match's start, a respawn: FUN_0008ada0 adds the new
 //!    character's pairs at 0x8aebd, and FUN_0008b300 at 0x8b3e5, before its brain's set-up at 0x8aecf):
 //!    FUN_00056fe0 inserts a pair with each character already there (`sync`). A new entry is untested,
@@ -62,10 +64,14 @@
 //!    0xd90a6-0xd90b4), where the bots play. No brain of Reloaded's is dormant, and the table holds the
 //!    living alone, so the first two never come. **Reloaded's own:** the player counts as a brain that is
 //!    never alerted and has no target (its sensor is cleared every frame, play.rs `update_player`), so its
-//!    pairs with a calm bot run at 1.5 s. The game's player has a brain (FUN_0008ada0 -> FUN_00017b60) whose
-//!    state in a fight isn't traced: the off-update runs the alert step for a brain a player drives
-//!    (0x1a2fd), so it may be alerted, and its pairs with calm bots would then run at 0.5333 s. A brainless
-//!    character (the squad's AI, a test map NPC) counts as one with its sensor's alert state.
+//!    pairs with a bot run at 1.5 s while the bot is calm, 0.0833 s while the bot's target is the player and
+//!    0.5333 s otherwise. The game's player has a brain (FUN_0008ada0 -> FUN_00017b60) whose state in a fight
+//!    isn't traced: a brain that is off runs the off-update (its vtable +8, 0x1a220, from FUN_000d9770 at
+//!    0xd97e1), whose alert step (FUN_00047730 at 0x1a305, on brain+0x770: 0x1a2fd) runs for a living
+//!    character (0x1a254) with an own world point (char+0x24c, 0x1a25e), a squad brain (+0x3c4 bit 8,
+//!    0x1a26c-0x1a275: every deathmatch type is a squad type) and a human player driving it (FUN_00112800,
+//!    0x1a27b-0x1a284); so the player may be alerted, and its pairs with calm bots would then run at 0.5333 s.
+//!    A brainless character (the squad's AI, a test map NPC) counts as one with its sensor's alert state.
 //!  - **The test** (FUN_000577c0): FUN_00057610 each way (the watcher knows the other: a contact; it isn't
 //!    refused: FUN_0004d140, in its field of view or out of its reach; it has it in reach: its sight
 //!    distance x FUN_000481c0 x the other's visibility), and the ray is cast (FUN_00057730) when either
@@ -81,7 +87,9 @@
 //!    So a contact's bits, and the target pick that reads them (`pick`, the game's chain since #547),
 //!    change only on a frame where the pair was tested or the contact went in or out of reach; the threat
 //!    order a squad type picks by (`cover::threat`'s bands and its x1.5 for a contact whose target is the
-//!    bot) changes with no test, as in the game.
+//!    bot) changes with no test, as in the game, the contacts' targets read as they stand when the bot's
+//!    brain runs: the brains before it in the frame's loop have picked, those after it not yet (#868,
+//!    play_cover.rs `retarget`; FUN_000d9770 runs the brains one after another).
 //!
 //! **Reloaded's own:** the objects' ids, by the order the characters came in where the game's key is their
 //! name hash, and so the entries' order (above); the player as a calm brain with no target (above); the
@@ -188,9 +196,10 @@ struct Facts {
 
 impl Facts {
     /// The facts of `u`, the controlled character when `controlled`: in the world and alive (`in_world`),
-    /// its brain a bot's (`is_bot`), its sensor's alert state (brain+0x770: the player's is 0) and its
-    /// brain's target (`brain::target`; none without a brain); named by its brain's label, else "you (...)"
-    /// or its own name.
+    /// its brain a bot's (`is_bot`), its sensor's alert state (brain+0x770; the player's is 0, its sensor being
+    /// cleared every frame: Reloaded's own, the module notes' "the player counts as a brain") and its brain's
+    /// target (`brain::target`; none without a brain); named by its brain's label, else "you (...)" or its own
+    /// name.
     fn of(u: &Player, controlled: bool) -> Facts {
         let name = match u.brain.as_ref() {
             Some(b) => b.label().to_string(),
@@ -488,12 +497,13 @@ impl PairTable {
 
 #[cfg(test)]
 impl PairTable {
-    /// A table of one pair for the reading's tests (play_brain.rs: `Sensor::scan_by`, `Sensor::lines_by`): `me` its
-    /// first end and `other` its second, the ray bit `ray`, `me`'s own muzzle bit `mine` (None: no test has set it) and
-    /// the other's none.
-    pub(super) fn stub(me: Who, other: Who, ray: bool, mine: Option<Muzzle>) -> PairTable {
+    /// A table of one pair for the reading's tests (play_brain.rs: `Sensor::scan_by`, `Sensor::lines_by`): `first` its
+    /// first end (the lower id) and `second` its second, the ray bit `ray`, bit 1 `ab` (the first's muzzle line to the
+    /// second) and bit 2 `ba` (the second's to the first), None while no test has set it. A bot is either end, by the
+    /// ids' order, so the reading is tested from both (#928's review).
+    pub(super) fn stub(first: Who, second: Who, ray: bool, ab: Option<Muzzle>, ba: Option<Muzzle>) -> PairTable {
         let mut t = PairTable::default();
-        t.entries.push(Entry { a: Object { who: me, id: 1 }, b: Object { who: other, id: 2 }, ray, ab: mine, ba: None, due: 1.0 });
+        t.entries.push(Entry { a: Object { who: first, id: 1 }, b: Object { who: second, id: 2 }, ray, ab, ba, due: 1.0 });
         t
     }
 }

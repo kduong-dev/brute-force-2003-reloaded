@@ -42,6 +42,15 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
   "The muzzle corridor" below), or the target unseen over 10 s. A new target has an EVT_ENEMY_SEEN
   posted about it (the attack goal's event: the running one ends and is drawn afresh); a target given
   up leaves the brain with none until a contact's lines clear ([alert-and-the-fight.md](alert-and-the-fight.md)).
+  **The threat reads the targets in the brains' order** (#868): the x1.5 for a contact whose target is the brain
+  asking (FUN_0004a3a0 through FUN_00049ca0) reads that contact's target as it stands when the brain runs, so the
+  brains before it in the frame's loop have made this frame's pick and those after it not yet, as the game's brains
+  run one after another, each its whole AI update (FUN_000d9770, the AI update at 0xd97b5; the pick inside it at
+  0x37833). Reloaded's loop is the squad list's order (a deathmatch's bots by slot), and each brain's profile takes
+  its new target right after its sense step (`cover::retarget`, play.rs `update_player`); the game's list is the
+  order the brains were set up in (FUN_000de540 puts each at the end). Before #868 every brain read the targets
+  from the frame's start, and two squad-type bots each between the other and a third swapped every frame in step
+  (each took the other while the other's target was it, the third while it wasn't: [pair-table.md](pair-table.md)).
   Before #547 the demo took the nearest seen contact (one whose line wasn't blocked 3.75 s first) and
   always had a target while it knew one. **A departure**: the shooter a brain is told of (`attacked`) becomes a
   contact marked as seen once, so the pick takes it once its lines clear, wherever the brain faces; the game's

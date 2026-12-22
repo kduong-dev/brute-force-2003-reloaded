@@ -3547,32 +3547,51 @@ mod tests {
     /// them clear: with no table the scan sees the other. With the pair's ray bit 0 and no muzzle bit set (a new
     /// entry, untested: FUN_00056d50) it sees nobody, and the other, a contact, has its ray blocked and its muzzle
     /// line `Why::Untested`; with the ray bit set and the muzzle bit saying clear it is seen, its ray clear and its line
-    /// the pair's bit, BF_TEST_MUZZLE_CUT's cut over it. Out of reach (FUN_0004d140, measured now) the bits count for
-    /// nothing: neither seen nor its ray clear.
+    /// the pair's bit, BF_TEST_MUZZLE_CUT's cut over it. From the pair's second end (a bot is either, by the ids' order:
+    /// #928's review) it reads the same ray bit and its own direction's bit 2, not the other's bit 1. A pair whose ray a
+    /// later test found blocked keeps its muzzle bits (FUN_00057570 runs only on a clear ray): nobody seen, the ray
+    /// blocked, the muzzle line the bit kept. Out of reach (FUN_0004d140, measured now) the bits count for nothing:
+    /// neither seen nor its ray clear.
     #[test]
     fn a_bots_sense_step_reads_its_pairs_bits() {
         let mut m = Player::new(0);
         m.team = 7;
         let at = |z: f32| vec![Seen { team: 7, ..body(0, 0.0, 0.0) }, Seen { team: 7, ..body(1, 0.0, z) }];
         let (me, other) = (Who::Squad(0), Who::Squad(1));
+        let (clear, blocked) = (Muzzle::stub(true), Muzzle::stub(false));
         let sight = at(-6.0);
         assert_eq!(m.sensor.scan_by(&m, 0, &sight, None).len(), 1, "no table: the ray is cast, and clear");
-        let untested = pair_table::PairTable::stub(me, other, false, None);
+        let untested = pair_table::PairTable::stub(me, other, false, None, None);
         assert!(m.sensor.scan_by(&m, 0, &sight, Some(&untested)).is_empty(), "an untested pair's ray bit is 0: nobody seen");
         assert!(m.sensor.remember(other, sight[1].hips));
         let l = m.sensor.lines_by(&m, 0, &sight, &[], false, Some(&untested));
         assert_eq!(l.len(), 1, "the contact is looked at");
         assert!(l[0].reach && !l[0].ray, "in reach, the pair's ray bit 0");
         assert_eq!(l[0].fresh, Some(Muzzle { clear: false, why: Why::Untested }), "no test has set its muzzle bit: blocked");
-        let tested = pair_table::PairTable::stub(me, other, true, Some(Muzzle::stub(true)));
+        let tested = pair_table::PairTable::stub(me, other, true, Some(clear), Some(blocked));
         let seen = m.sensor.scan_by(&m, 0, &sight, Some(&tested));
         assert_eq!(seen.iter().map(|&(i, _)| i).collect::<Vec<_>>(), vec![1], "the ray bit set: seen");
         let l = m.sensor.lines_by(&m, 0, &sight, &seen, false, Some(&tested));
         assert!(l[0].ray, "the ray is the pair's bit");
-        assert_eq!(l[0].fresh, Some(Muzzle::stub(true)), "the muzzle line is the pair's bit for its own direction");
+        assert_eq!(l[0].fresh, Some(clear), "the muzzle line is the pair's bit for its own direction, bit 1 from the first end");
         m.sensor.cut = true;
         assert_eq!(m.sensor.lines_by(&m, 0, &sight, &seen, false, Some(&tested))[0].fresh, Some(Muzzle { clear: false, why: Why::Cut }), "the staging's cut over it");
         m.sensor.cut = false;
+        // (the bot the pair's second end: the ray bit the same, its own direction bit 2)
+        let second = pair_table::PairTable::stub(other, me, true, Some(blocked), Some(clear));
+        let seen2 = m.sensor.scan_by(&m, 0, &sight, Some(&second));
+        assert_eq!(seen2.iter().map(|&(i, _)| i).collect::<Vec<_>>(), vec![1], "the second end sees by the pair's ray bit");
+        let l = m.sensor.lines_by(&m, 0, &sight, &seen2, false, Some(&second));
+        assert!(l[0].ray, "the second end's ray is the pair's bit");
+        assert_eq!(l[0].fresh, Some(clear), "the second end's muzzle line is bit 2, not the first's bit 1");
+        assert!(m.sensor.scan_by(&m, 0, &sight, Some(&pair_table::PairTable::stub(other, me, false, Some(clear), Some(clear)))).is_empty(),
+                "the second end: the ray bit 0, nobody seen");
+        // (a later test found the ray blocked: the muzzle bits kept, the ray read blocked)
+        let dark = pair_table::PairTable::stub(me, other, false, Some(clear), Some(clear));
+        assert!(m.sensor.scan_by(&m, 0, &sight, Some(&dark)).is_empty(), "the ray bit 0: nobody seen");
+        let l = m.sensor.lines_by(&m, 0, &sight, &[], false, Some(&dark));
+        assert!(l[0].reach && !l[0].ray, "in reach, the ray blocked");
+        assert_eq!(l[0].fresh, Some(clear), "the muzzle bit as the last clear ray's test left it");
         let far = at(-30.0);
         assert!(m.sensor.scan_by(&m, 0, &far, Some(&tested)).is_empty(), "out of reach: not seen, whatever the bit");
         let l = m.sensor.lines_by(&m, 0, &far, &[], false, Some(&tested));
