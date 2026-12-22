@@ -218,21 +218,28 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   the walkway's edge 173 times from 32.8 s to 46.4 s, at (2.21, 20.83) and (4.84, 20.29), its moves a run
   off the edge: its GOAL_PURSUE and ATTACK_MOLOTOV took targets on the ground below in turn, each a new
   route over the edge (the target swap below), until it slid along the edge and went on. No fall.
-* **A target that changes every frame** (a follow-up, with #244). mp8's Hunter Lord planned 112 routes
-  in 60 s, and mp6's Shadoon at 16.7-17.7 s one a frame: the muzzle corridor to one of two contacts is
-  clear one frame and blocked the next, so the target pick (FUN_0004ab70) swaps them and each swap
-  posts EVT_ENEMY_SEEN and starts the attack goal again. The game reads the ray and the muzzle bit on
+* **A target that changes every frame** (a follow-up, with #244; done since #928 and #868). mp8's Hunter
+  Lord planned 112 routes in 60 s, and mp6's Shadoon at 16.7-17.7 s one a frame: the muzzle corridor to one
+  of two contacts is clear one frame and blocked the next, so the target pick (FUN_0004ab70) swaps them and
+  each swap posts EVT_ENEMY_SEEN and starts the attack goal again. The game reads the ray and the muzzle bit on
   its pair table's schedule ([not-done.md](not-done.md), #244: every 0.083 s x 1-1.7 with a target),
   not every frame; the bots mostly stand and fire through it. **Since #928 the bots read that table**
   ([pair-table.md](pair-table.md)): in mp1's 60 s (the first recipe above) their targets changed 52 times
   against main's 341, two of them a frame after the last change (main's 214) and none back to the one
   before within 0.2 s (main's 192); what changes them now is a pair's test (38), a contact found, given or
   forgotten (10) and the squad type's threat order with no line changed (4). In longer matches some swaps
-  back remain (180 s: mp1 37 against main's 233, mp3 69 against 48), nearly all two bots swapping every
-  frame in step on the threat order with their lines clear, likely from the `cover::profiles` snapshot taken
-  before the brains run (#868's area; pair-table.md). The walkway's case itself
-  (the Molotov Mutant held at its edge, 32.8-46.4 s) no longer comes in main's run of this recipe, whose
-  respawns fall at other times; in that window main's bots changed targets 34 times, the table's 12.
+  back remained, nearly all two bots swapping every frame in step on the threat order with their lines clear
+  (180 s: mp3's Brutus and the Hunter Lord, 36 changes each in 2.4 s), because every brain read the others'
+  targets from the frame's start. **Since #868** each brain's threat reads them as the brains before it in the
+  frame's loop (in Reloaded's own order, the bots' slots) left them, as the game's brains run one after another
+  (FUN_000d9770; [sight-and-contacts.md](sight-and-contacts.md), "The target"): no such burst comes, and the swaps
+  back within 0.2 s in 180 s fell from 37 to 1 on mp1, 69 to 0 on mp3, 12 to 1 on mp6 and 3 to 2 on mp7, the bots
+  fighting as hard ([pair-table.md](pair-table.md), "What it shows", with the recipe). The walkway's case itself (the
+  Molotov Mutant held at its edge, 32.8-46.4 s, before #928) no longer comes in this recipe's run, whose
+  respawns fall at other times since #928; in that window the bots changed targets 34 times before the table,
+  12 with it. #868 changes nothing in this recipe's 60 s but four threat figures in the cover goals' log (a
+  target's x1.5 for a pick made earlier in the same frame; each verdict the same in this run, though such an x1.5
+  can tip DEBUG1's take-cover test: [pair-table.md](pair-table.md), "Verified for #868").
 * **Held at a bridge's edge after a dodge** (mp6's Shadoon, found in #854; now #869's, [held at an
   edge](#held-at-an-edge-869) below). In #854's first round mp6's Shadoon dodged
   (DODGE_LEFT) at 29.0 s to the east edge of the bridge at (-25.4, 35.0), its points down the middle at
