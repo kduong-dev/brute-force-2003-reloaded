@@ -108,7 +108,8 @@
 //! point off in a deathmatch (play_stats.rs `death_counts`), and counts on its Deaths as any. A
 //! mutant who isn't in his lunge at the burst meets nothing: one only holding his bottle
 //! (FUN_0013dc90's burst at his death), one whose lunge a hit reaction cut short, one shot dead in
-//! it, one whose burst has come.
+//! it, one whose burst has come. (The tie-break among several, and taking a mutant shot dead in his
+//! lunge as no longer in it, are how this code reads the product owner's rule: it says neither.)
 //!
 //! Test hooks: `BF_TEST_SQUAD_PRESET="0.3,mutant_horde"` (the Molotov Mutant is slot 1, the player's)
 //! or `BF_TEST_SQUAD_SLOT="0.3,me,molotov mutant@e23"`, `BF_TEST_GIVE_SKILL=20` (the cost 3 and
@@ -314,10 +315,15 @@ fn meet(list: &mut [Lunger]) {
     }
 }
 
-/// #885's meeting on a frame a burst is due (`self_burst`, before its damage, so that the death it
-/// deals is credited): the lunges under way or bursting through `meet`, back onto their characters.
+/// #885's meeting on a frame a burst is due, at the end of the skills' frame (play_skills.rs
+/// `update_skills`, in a match): the lunges under way or bursting go through `meet` and back onto their
+/// characters. It is ahead of both damages a burst deals (`self_burst`'s 500 FLAME and the cloud's ticks,
+/// both ordered after the skills' frame), so the death either deals is credited, whichever comes first.
 /// With `log` (BF_SKILL_LOG) each new partner is named, with how far apart the two were.
-fn meet_bursts(player: &mut Player, squad: &mut Squad, log: bool) {
+pub(super) fn meet_bursts(player: &mut Player, squad: &mut Squad, log: bool) {
+    if !std::iter::once(&*player).chain(squad.0.iter()).any(|u| u.skill.self_damage.is_some()) {
+        return;
+    }
     // (with each lunge's place among the player and the squad. Under way: its clip's events still to
     // come, which a hit reaction and the death drop)
     let (places, mut list): (Vec<usize>, Vec<Lunger>) = std::iter::once(&*player).chain(squad.0.iter()).enumerate()
@@ -755,12 +761,10 @@ fn watch_foes(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squ
 /// shooter's factors), so a kill by it is shoved straight up with the up-kick merged at the cap
 /// (play_ragdoll.rs `death_shoves`, the code map's FUN_00223160 row: #366), his corpse thrown as the
 /// footage shows it (take02 7.13 s: the body in the middle of the fireball, limbs out). In a match the
-/// lunges meet first (`meet_bursts`, #885), so that a death by the burst is credited to the mutant met.
+/// lunges have met already, at the end of the skills' frame (`meet_bursts`, #885), so that a death by
+/// the burst is credited to the mutant met.
 fn self_burst(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<damage::Difficulty>) {
     let log = std::env::var("BF_SKILL_LOG").is_ok();
-    if (damage::slots() || damage::bot_match()) && std::iter::once(&*player).chain(squad.0.iter()).any(|u| u.skill.self_damage.is_some()) {
-        meet_bursts(&mut player, &mut squad, log);
-    }
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let Some((amount, kind)) = u.skill.self_damage.take() else { continue };
         if u.dead {
@@ -1321,6 +1325,53 @@ mod tests {
             meet(&mut second);
             assert_eq!(second[1].lunge.met.map(|m| m.who), Some(who(then)), "{age}");
             assert_eq!(second[0].lunge.met.map(|m| m.who), Some(who(1)), "0's burst is past: 2 can't meet him");
+        }
+    }
+
+    /// #885: what `meet_bursts` pairs at a burst: a mutant still in his lunge (alive, his clip's events to
+    /// come), or bursting in the same frame with them run out; not one who is dead, whose events have run
+    /// out, or who has no lunge's record.
+    #[test]
+    fn only_a_lunge_under_way_is_paired_at_a_burst() {
+        // (a mutant in his lunge, `age` s in, `x` m along; its clip's events to come)
+        let lunging = |character: usize, team: u8, x: f32, age: f32| {
+            let mut u = mutant();
+            (u.character, u.team, u.position) = (character, team, Vec3::new(x, 0.0, 0.0));
+            u.skill.lunge = Some(Lunge { age, burst: false, slot: false, met: None });
+            u.skill.events = Some(skills::PoseEvents::new(vec![(BURST_AT, EV_BURST), (END_AT, skills::EV_TOGGLE_SKILL)]));
+            u
+        };
+        let burst = |u: &mut Player| {
+            let mut k = u.skill.kind.take().unwrap();
+            assert!(k.event(u, EV_BURST));
+        };
+        // (the other mutant of each case, as the burst finds him, and whether the two meet)
+        let cases: [(&str, fn(&mut Player), bool); 5] = [
+            ("under way", |_| {}, true),
+            ("bursting in the same frame, his events run out", |v| {
+                v.skill.self_damage = Some((SELF_FLAME, DTYPE_FLAME));
+                v.skill.lunge.iter_mut().for_each(|l| l.burst = true);
+                v.skill.events = None;
+            }, true),
+            ("dead", |v| v.dead = true, false),
+            ("his events run out", |v| v.skill.events = None, false),
+            ("no record", |v| v.skill.lunge = None, false),
+        ];
+        for (what, leave, met) in cases {
+            let mut me = lunging(3, 3, 0.0, 0.7);
+            burst(&mut me);
+            let mut other = lunging(0, 4, 1.0, 0.3);
+            leave(&mut other);
+            // (a third of the squad with no lunge ahead of him, so that each record goes back to its own)
+            let mut bystander = mutant();
+            (bystander.character, bystander.team) = (1, 4);
+            let (mine, his) = (me.who(), other.who());
+            let mut squad = Squad(vec![bystander, other]);
+            meet_bursts(&mut me, &mut squad, false);
+            let partner = |u: &Player| u.skill.lunge.and_then(|l| l.met).map(|m| m.who);
+            assert_eq!(partner(&me), met.then_some(his), "{what}");
+            assert_eq!(partner(&squad.0[1]), met.then_some(mine), "{what}");
+            assert!(squad.0[0].skill.lunge.is_none(), "{what}: the bystander's");
         }
     }
 

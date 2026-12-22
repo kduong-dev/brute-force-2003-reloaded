@@ -2419,6 +2419,12 @@ pub fn update_skills(time: Res<Time>, mut player: ResMut<Player>, mut squad: Res
         step(m, &mut env, dt);
         follow_cloak(m, dt);
     }
+    // a match's Molotov Mutants whose lunges meet at this frame's bursts (#885, play_molotov_mutant.rs): here,
+    // at the end of the skills' frame, because both of a burst's damages are pinned after it (`self_burst`'s
+    // and the cloud's ticks, `fire_effects` then the scenery's step), so either death is credited
+    if damage::slots() || damage::bot_match() {
+        molotov::meet_bursts(&mut player, &mut squad, log);
+    }
     // the stamina of each, every half second
     let t = player.sim_time;
     if log && (t * 2.0).floor() > (*last_log * 2.0).floor() {

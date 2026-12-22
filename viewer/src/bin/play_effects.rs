@@ -1117,8 +1117,9 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // the record FUN_0021ade0 builds (FUN_00222f60's, no flags): its attacker (+0x14) the
             // effect's owner (+0xcc), a skill's character or a breaking object's killer (#492),
             // else none, and its slot (+0x1c) the effect's +0xd4 (#214). A Self-Destruct's cloud on
-            // its own character (who survived its 500 FLAME, or whom the cloud reached before it)
-            // is marked so, for the match's credit (#884, #885, play_molotov_mutant.rs)
+            // its own character is marked so, for the match's credit (#884, #885,
+            // play_molotov_mutant.rs): whether it finds him a survivor of the 500 FLAME or gets to
+            // him first (no edge orders this system against `self_burst`), his death is credited alike
             let own_burst = if a.self_destruct && a.owner == Some(u.who()) { molotov::OwnBurst::Own } else { molotov::OwnBurst::No };
             let cause = chatter::Cause { by: a.owner, slot: a.slot, own_burst, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());

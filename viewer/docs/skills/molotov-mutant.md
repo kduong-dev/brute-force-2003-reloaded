@@ -177,21 +177,26 @@ Mutant is AI-only and never plays a deathmatch, where FUN_00125f40 would take a 
   * **Not in his lunge, and so meeting nobody:** a mutant only holding his bottle (the AI's mutants always hold
     theirs, so counting FUN_0013dc90's burst at a death would give every mutant another's blast killed that one's
     death as a kill too), one whose lunge a hit reaction cut short, one shot dead in it (his bottle bursts where he
-    falls, FUN_0013dc90's), and one whose burst has come. A lunge is the AI's toggle or the player's trigger.
+    falls, FUN_0013dc90's), and one whose burst has come. A lunge is the AI's toggle or the player's trigger. That a
+    mutant shot dead in his lunge is no longer in it is **this code's reading** of the product owner's rule, which
+    doesn't say.
   * Teammates never meet; the match's score then follows the game's rules (a teammate killed is -1 for the killer, his
     own death is no point off).
   * A mutant who meets more than one is paired with the nearest in time (the lunges' starts), then in place, so it is
-    not always mutual: one mutant can be credited with two and another with none.
+    not always mutual: one mutant can be credited with two and another with none. This tie-break is **this code's
+    reading** too: the product owner's rule doesn't say which one.
   * Where the two lunges began apart, the earlier one's cloud (the Mutant Horde class's, as the bots' is, kills at
     once) takes the later one before his own burst: that death is the earlier one's plain kill, so only one log line
     says "(Self-Destructs together)", and each still scores +1.
 
 How it is wired: `let_go` marks the lunge's record (`Skill::lunge`) burst, and `self_burst`'s 500 FLAME and the cloud's
 ticks on its owner carry `OwnBurst::Own` in the killing record (`EffectSpawn::self_destruct`). `watch_foes` counts each
-lunge's age; on a frame a burst is due, `self_burst` first pairs the lunges in a match (`meet_bursts`, `meet`);
-`credit`, at the death (play.rs `take_hit`), rewrites the record's attacker to the partner, so the slots' score
-(play_slots.rs), the player's stats (play_stats.rs `death_counts`, `Death::own_burst`) and the kill line follow. The
-`match:` log says "died by its own hand (Self-Destruct: no point off)" and "<a> killed <b> (Self-Destructs together)".
+lunge's age; on a frame a burst is due, the lunges are paired in a match at the end of the skills' frame
+(play_skills.rs `update_skills`, `meet_bursts`, `meet`), ahead of both of the burst's damages (`self_burst`'s and the
+cloud's, both ordered after the skills' frame), so whichever kills him first the death is credited. `credit`, at
+the death (play.rs `take_hit`), rewrites the record's attacker to the partner, so the slots' score (play_slots.rs),
+the player's stats (play_stats.rs `death_counts`, `Death::own_burst`) and the kill line follow. The `match:` log says
+"died by its own hand (Self-Destruct: no point off)" and "<a> killed <b> (Self-Destructs together)".
 
 **The name.** The game's class names nothing (0x2bf0a0 returns 0). The string table has one skill name for
 this idea, "Self-Destruct" (h_01fdf1ca), which is CSKILL_SELF_DESTRUCT 11's (vtable 0x39c870, whose only
@@ -432,10 +437,11 @@ BF_STATS_LOG=1 BF_KILL_LOG=1`; main (6cf0e02e) beside:
   frames), for two AI mutants on the test map (`--test`, 300 frames) and for a squad deathmatch without mutants (600
   frames); `BF_SCHEDULE_DUMP` is main's to the system.
 * Unit tests: `molotov`'s `a_lunge_still_under_way_within_seven_metres_meets_a_burst`,
-  `a_self_destruct_that_met_anothers_is_the_others_kill` and the lunge's record in
-  `a_hostile_within_five_metres_brings_the_lunge` and `a_lunge_cut_short_is_the_players_hold_and_the_ais_off`; `slots`'
-  `a_self_destruct_takes_no_point_off` (with the blast's two kills: +2) and `self_destructs_together_are_each_others_kills`;
-  `stats`' `the_death_rules`; `effect_skills`' `the_spawner_places_its_effects`.
+  `only_a_lunge_under_way_is_paired_at_a_burst`, `a_self_destruct_that_met_anothers_is_the_others_kill` and the lunge's
+  record in `a_hostile_within_five_metres_brings_the_lunge` and
+  `a_lunge_cut_short_is_the_players_hold_and_the_ais_off`; `slots`' `a_self_destruct_takes_no_point_off` (with the
+  blast's two kills: +2) and `self_destructs_together_are_each_others_kills`; `stats`' `the_death_rules`;
+  `effect_skills`' `the_spawner_places_its_effects`.
 
 ### Open and not done
 
