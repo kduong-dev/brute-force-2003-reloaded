@@ -16,9 +16,27 @@ pickup mode (`<limit-weapon h_fb08d4c6>`, the one that also chooses a picked-up 
 
 | Character | pickup mode | the set |
 |---|---|---|
-| Flint, Hawk | 1 | the slot's: slot 1 `Sc_w1_*`, slot 2 `Sc_w2_*` |
-| Brutus, Tex | 2, 3 | the gun's class (its `weapon-type`, WTYPE 0 pistol, 1 rifle, 2 cannon): `Sc_w2_*` for a cannon, `Sc_w1_*` for any other |
+| Flint, Hawk (and their deathmatch and squad deathmatch types) | 1 | the slot's: slot 1 `Sc_w1_*`, slot 2 `Sc_w2_*` |
+| Brutus, Tex (and theirs), the ferals | 2, 3 | the gun's class (its `weapon-type`, WTYPE 0 pistol, 1 rifle, 2 cannon): `Sc_w2_*` for a cannon, `Sc_w1_*` for any other |
 | any other type | 0, 4 | `Sc_w1_*` |
+
+**Every type by its own mode (#888).** The squad's four find their clips by name (play.rs
+`pick_clips`). Every other type, the deathmatch and squad deathmatch types, the campaign's
+ferals and Reloaded's own, finds them in its motion set's MOTION table, and since #888 at both
+stances (play_enemies.rs `motions`): FUN_00130c50 builds each MOTION's clips per stance, and
+FUN_00150420 and FUN_00150670 play the one char+0x5b0 names (the clip slot suffix + 6 x
+(char+0x5b0 - 1), 0x150510 and 0x15075b). So the gait's two stance sets (`table_clips`), the
+idle pick's idles (`Clips::idle`, play_idle_pick.rs), the AI's drive and its knockdowns,
+stuns, dodges and dives (`steer`, `start_once`) and the editor's standing pose (play_npc_ghost.rs
+`idles`) all follow the gun in hand. Only five motion sets have `Sc_w2_*` clips: ms_brutus,
+ms_feral_colonist, ms_flint, ms_hawk and ms_tex. On the other 17, a MOTION's stance 2 is its
+stance 1 (Reloaded's own fallback: the game would find those slots empty, but no type of the
+data reaches stance 2 on them), so those types are as before. Before #888 every type of its own
+took stance 1's clips into both sets: the deathmatch Hawk held her Bower 20 in her pistol's
+pose and Flint her Foley in her rifle's, and mp_tex, the squad deathmatch Tex and the cannon
+ferals (Ship Graveyard's Meancasts, the Outcast Shamans of Seers on the Bayou) carried their
+cannons as rifles. The unarmed set (`clips.loco`) stays stance 1's: the draw gives stance 1
+with no gun (FUN_00123fa0, 0x12419e).
 
 So Brutus holds his rifle-class Bower 20 in his rifle stance, like the Feral Cutter, though it's
 his second weapon, and a rifle Tex picks up into his cannon's slot is held as a rifle (#297: the
@@ -96,3 +114,49 @@ the test map (`--test`), with it:
 * Brutus (#52's recreation: the LZR-50 to slot 2 after the switch), Flint (an LZR-10 to slot 2)
   and Hawk (a Saryl-23 to slot 1), each with two Qs after: their guns' hardpoints and stances as
   before (each slot on its own, Flint's and Hawk's by the slot, Brutus's by the class).
+
+Checked (#888, **Every type by its own mode** above) against main's 6cf0e02e, with `BF_MUTE=1
+BF_BACKGROUND=1 BF_SETTINGS=none`:
+
+* the stance sets' clips, by the "slot 1 clips" and "slot 2 clips" lines of the spawn log:
+  * a deathmatch (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="flint;hawk;tex;brutus;feral colonist"`, 3
+    frames): main gave each of these bots stance 1's clips in both sets. Now slot 2's set is the
+    `Sc_w2_*` one, the clip indices of #888's leads (carry idle, walk, run, dash, back walk, back
+    run / ready idle, walk, run): Hawk 93, 116, 111, 81, 65, 64 / 108, 110, 109; Flint 93, 115, 111,
+    81, 67, 66 / 108, 110, 109; Tex 108, 130, 126, 94, 80, 79 / 123, 125, 124; Brutus and the Feral
+    Colonist 108, 136, 128, 88, 74, 73 / 125, 127, 126. Slot 1's lines are unchanged;
+  * a squad deathmatch (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,0,1`, 3 frames): the same for Brute
+    Force's four and the Feral Hunting Pack's four;
+  * e06's Meancast (`--test BF_MAP=e06 BF_TEST_NPC="1,h_f2dc336e,neutral,frozen,-112.4,93.6,,168"
+    BF_ENEMY_LOG=1`): its LZR-50 in stance set 2, which is now Brutus's 108, 136, 128, 88, 74, 73 /
+    125, 127, 126, and its MOTION table logged with the `w2` lines;
+* the pose, in captures:
+  * a line-up of frozen NPCs on the test map (`--test BF_TEST_GOTO=0,8,0,8 BF_TEST_FREECAM=0.5,0,1.3,5.2,0,-4
+    BF_NO_HUD=1`, four `BF_TEST_NPC` at x -3, -1, 1, 3, z 0, 30 frames; `BF_START_WEAPON=1` for the
+    second guns). With their second guns, the deathmatch Hawk holds her Bower 20 two-handed across
+    her body and Flint her Foley one-handed at her side, as the campaign Hawk holds her LZR-23 and
+    Flint her LZR-10 (main: the other way round). mp_tex's Minigun and the Feral Colonist's are low
+    in both hands (main: chest high, in the rifle set). Hawk's Foley, Flint's MK-ASLT, the feral's
+    Bower 20 and Tex's LZR-23 are unchanged;
+  * each bot standing at its start in a deathmatch (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_TEAM=blue
+    BF_BOTS="<name>:red" BF_TEST_HEALTH=9999 BF_NO_HUD=1 BF_VIEW_AT=8.6,21.7,24.46,90,-10`, 60
+    frames): the same changes;
+  * mp_tex controlled, seen from behind (`--test BF_MAP=mp1 BF_TEST_SQUAD_SLOT="0.3,me,mp_tex"
+    BF_NO_HUD=1`, 60 frames): both arms out to the Minigun at his hips, as the deathmatch Tex on
+    his Minigun in todo/dm-bots/D2a-respawn-p1-kills-p2-x3.mp4 (P2's half, 5.0 s); main's hung his
+    left arm down at his side. The deathmatch player that `BF_CHARACTER` picks plays the squad's
+    Tex (`pick_clips`) and is unchanged;
+  * e06's Meancast (the recipe above with `BF_NO_HUD=1 BF_VIEW_AT=-115.82,30.1,94.33,-78,-10`, 330
+    frames, every third saved): its LZR-50 low in both hands, in place of chest high;
+  * the editor's pictures (`--edit BF_EDITOR_TOOL=0.3,npcs BF_EDITOR_SEARCH=0.5,<text>
+    BF_EDITOR_THUMBS=1.2,<folder>`): the five Meancasts, mp_tex and the squad deathmatch Tex now
+    stand in their cannon carry; the campaign Tex and the 25 Shrike rows are the same pictures as
+    main's;
+* nothing else, frame for frame (`tools/capture_diff.py frames`, and `state` on `BF_STATE_LOG=1
+  BF_STATE_ALL=1` logs, which cover the characters off the screen): e34 with its fight
+  (`BF_MAP=e34 BF_TEST_WARP="11,me,-6,-61,0" BF_TEST_HEALTH=5000`, 450 frames, every third saved:
+  0 of 150 differ; 600 frames, 623 state lines the same), the tutorial (450 frames, every third: 0 of
+  150), a deathmatch with seven bots on single-stance sets (`BF_BOTS="confed marine;militia;gunthar
+  ghent;mctavish;shadoon;hunter lord;shrike heavy"`: 0 of 200 pictures, 623 state lines the same),
+  e06's 13 s opening (the frames before the Meancast's) and the controlled campaign Tex in a
+  deathmatch; `BF_SCHEDULE_DUMP=1`, sorted, the same lines as main's.

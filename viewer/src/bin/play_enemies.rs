@@ -7,10 +7,15 @@
 //! (viewer/docs/code-map/README.md).
 //!
 //!  - **Its motions** (`Motions`): the type's motion set's MOTION table, each motion type's clips
-//!    by FUN_00130c50's rule (`Motion::clip`: the script, or with the gun up its ready-script; the
-//!    w1_ stance, enemies holding one gun). Its gait's clips come from the table too
-//!    (`table_clips`): the default motion (idle_stop) and rp_idle, walk / rp_walk, the run (the
-//!    hf's rp_run: it has no relaxed one), the dash, the back steps and the walking side steps.
+//!    by FUN_00130c50's rule (`Motion::clip`: the script, or with the gun up its ready-script), in
+//!    both stances, `w1_` and `w2_` (#888): the game builds both and plays the one char+0x5b0 names
+//!    (FUN_00150420, FUN_00150670), which FUN_0011aa20 sets from the gun in hand by the type's
+//!    pickup mode (play.rs `stance_for`, `stance_of`). Its gait's clips come from the table too
+//!    (`table_clips`), each stance set from its own stance: the default motion (idle_stop) and
+//!    rp_idle, walk / rp_walk, the run (the hf's rp_run: it has no relaxed one), the dash, the back
+//!    steps and the walking side steps; so do the drive's and the reactions' (`steer`,
+//!    `start_once`). Only five motion sets have `Sc_w2_` clips (ms_brutus, ms_feral_colonist,
+//!    ms_flint, ms_hawk, ms_tex); every other set's stance 2 is its stance 1.
 //!  - **Moving by its type's speeds** (FUN_0012c6c0): the motion type picks one of `speeds`
 //!    (crouch walk, walk, run, dash), the ground velocity eases toward it (4.5 a second, 7 slowing
 //!    down: 0x3c05b8 / 0x3c05bc), and a walking clip plays at that speed over its own (at most
@@ -121,11 +126,12 @@ const ARRIVE: f32 = 0.15;
 /// A character's MOTION table resolved to its clips (see the module notes), built at spawn.
 #[derive(Default, Debug)]
 pub struct Motions {
-    /// per motion type, its MOTIONs in the file's order
-    by_type: HashMap<i64, Vec<MotionClips>>,
+    /// per stance (0 the `Sc_w1_` clips, char+0x5b0 = 1; 1 the `Sc_w2_` clips, char+0x5b0 = 2: the
+    /// stance sets of play.rs `stance_for`), per motion type, its MOTIONs in the file's order
+    by_type: [HashMap<i64, Vec<MotionClips>>; 2],
 }
 
-/// One MOTION's clips: [slot 0, slot 1] x [script, ready-script] (`Motion::clip`, w1_ stance), as
+/// One MOTION's clips in one stance: [slot 0, slot 1] x [script, ready-script] (`Motion::clip`), as
 /// indices into the model's clips; the second slot is `stunned2`, `knockdown2`. And whether it
 /// loops, and the direction its root moves over the clip (model space, -Z forward; None when it
 /// stays put): the way its clip carries the body, which a drive turns the body by.
@@ -137,75 +143,125 @@ pub struct MotionClips {
 }
 
 impl Motions {
-    /// The clip of motion type `mt` (its first MOTION's), slot `variant`, the ready-script's when
-    /// `ready` (the script's when that one has none), and its MOTION.
-    pub fn clip(&self, mt: i64, variant: usize, ready: bool) -> Option<(usize, &MotionClips)> {
-        let m = self.by_type.get(&mt)?.first()?;
+    /// The clip of motion type `mt` (its first MOTION's) in stance set `stance` (0 `Sc_w1_`, 1
+    /// `Sc_w2_`: FUN_00150420 and FUN_00150670 take the clip slot 6 x (char+0x5b0 - 1) on, 0x150510,
+    /// 0x15075b), slot `variant`, the ready-script's when `ready` (the script's when that one has
+    /// none), and its MOTION.
+    pub fn clip(&self, mt: i64, stance: usize, variant: usize, ready: bool) -> Option<(usize, &MotionClips)> {
+        let m = self.by_type[stance.min(1)].get(&mt)?.first()?;
         let slot = &m.clips[variant.min(1)];
         let c = if ready { slot[1].or(slot[0]) } else { slot[0].or(slot[1]) }?;
         Some((c, m))
     }
 
-    /// How many slots of motion type `mt` have a clip (1 or 2: `stunned` and `stunned2`).
+    /// Whether the type has a clip for motion type `mt`: what the goals ask before they drive a
+    /// motion (play_cover.rs `fallback`, play_fallback.rs `facing_mt` and `picked_mt`, play_goals.rs
+    /// `run_stand_in`). The game's type flags come from the MOTION table whatever the stance
+    /// (FUN_00130c50), so stance 1's answer; it is stance 2's too, as every clip of the five
+    /// two-stance sets resolves in both (#888's scan of the data's 22 sets).
+    pub fn has(&self, mt: i64) -> bool {
+        self.clip(mt, 0, 0, true).is_some()
+    }
+
+    /// How many slots of motion type `mt` have a clip (1 or 2: `stunned` and `stunned2`), stance 1's
+    /// (FUN_00150670's draw is the LCG modulo the MOTION's count of scripts, MOTION+0x253, which no
+    /// stance changes; 0x15079d).
     pub fn slots(&self, mt: i64) -> usize {
-        self.by_type.get(&mt).and_then(|v| v.first()).map_or(0, |m| m.clips.iter().filter(|s| s.iter().any(|c| c.is_some())).count())
+        self.by_type[0].get(&mt).and_then(|v| v.first()).map_or(0, |m| m.clips.iter().filter(|s| s.iter().any(|c| c.is_some())).count())
     }
 }
 
-/// The MOTION table of type `t` resolved against `model`'s clips (see `Motions`); empty without
-/// its motion set.
+/// The MOTION table of type `t` resolved against `model`'s clips (see `Motions`), in both stances as
+/// FUN_00130c50 builds it (its 48 clips per MOTION: two alternatives x script and ready-script x `w1_`
+/// and `w2_` x six suffixes; the suffix "" here); empty without its motion set. A MOTION that has no
+/// clip at all in stance 2 takes its stance-1 clips there: **Reloaded's own**. The game leaves those
+/// slots empty and plays nothing from one (FUN_00150420 0x150573, FUN_00150670 0x15081c test the slot),
+/// but no type of the data reaches stance 2 on a set without `Sc_w2_` clips (the 146 records on those
+/// sets are of pickup modes 0 and 4, which always give stance 1: FUN_0011aa20), and #888's scan of
+/// the data's 22 motion sets found every MOTION clip of the five two-stance sets in both stances and
+/// none in stance 2 on the other 17 (ms_shadoon_head's stance-less `Sc_head_idle` aside, the same clip
+/// in both). So a type on a single-stance set has the same table in both, as before #888, whatever
+/// stance one of Reloaded's own types might give it.
 pub fn motions(model: &Character, game: &Game, t: &CharacterType) -> Motions {
     let mut out = Motions::default();
     let Some(ms) = game.motion_sets.get(&t.motion_set) else { return out };
     let has = |c: u32| model.anims.iter().any(|a| a.name == c);
+    let heading = |c: Option<usize>| c.and_then(|c| {
+        let d = model.anims[c].duration;
+        let r = locomotion::root_position(model, game, c, d * 0.999) - locomotion::root_position(model, game, c, 0.0);
+        (Vec2::new(r.x, r.z).length() > 0.05).then(|| (-r.x).atan2(-r.z))
+    });
     for m in &ms.motions {
-        let clip = |v: usize, ready: bool| m.clip(v, ready, 1, 0, has).and_then(|n| model.anim_by_name(&n));
-        let clips = [[clip(0, false), clip(0, true)], [clip(1, false), clip(1, true)]];
-        let heading = |c: Option<usize>| c.and_then(|c| {
-            let d = model.anims[c].duration;
-            let r = locomotion::root_position(model, game, c, d * 0.999) - locomotion::root_position(model, game, c, 0.0);
-            (Vec2::new(r.x, r.z).length() > 0.05).then(|| (-r.x).atan2(-r.z))
-        });
-        let heading = [heading(clips[0][1].or(clips[0][0])), heading(clips[0][0].or(clips[0][1]))];
-        out.by_type.entry(m.motion_type).or_default().push(MotionClips { clips, looping: m.looping, heading });
+        // (the stance's clips, `Motion::clip`'s stance 1 for `w1_` and 2 for `w2_`)
+        let resolve = |stance: usize| {
+            let clip = |v: usize, ready: bool| m.clip(v, ready, stance, 0, has).and_then(|n| model.anim_by_name(&n));
+            let clips = [[clip(0, false), clip(0, true)], [clip(1, false), clip(1, true)]];
+            let heading = [heading(clips[0][1].or(clips[0][0])), heading(clips[0][0].or(clips[0][1]))];
+            MotionClips { clips, looping: m.looping, heading }
+        };
+        let w1 = resolve(1);
+        let w2 = stance_two(resolve(2), &w1);
+        out.by_type[0].entry(m.motion_type).or_default().push(w1);
+        out.by_type[1].entry(m.motion_type).or_default().push(w2);
     }
     // BF_ENEMY_LOG: the table, each clip with its length, own speed (h_f9628571), root travel
-    // over the clip and its heading
+    // over the clip and its heading; then each MOTION whose stance-2 clips differ (`w2`: the five
+    // two-stance sets', #888)
     if std::env::var("BF_ENEMY_LOG").is_ok() {
-        let mut types: Vec<&i64> = out.by_type.keys().collect();
+        let mut types: Vec<&i64> = out.by_type[0].keys().collect();
         types.sort();
-        for mt in types {
-            for mc in &out.by_type[mt] {
-                let show = |c: Option<usize>| c.map_or("-".to_string(), |c| {
-                    let a = &model.anims[c];
-                    let r = locomotion::root_position(model, game, c, a.duration * 0.999) - locomotion::root_position(model, game, c, 0.0);
-                    format!("{c} {:.2}s speed {:?} root ({:.2}, {:.2}) {:.2} m", a.duration, a.move_speed.map(|s| (s * 100.0).round() / 100.0), r.x, r.z,
-                            Vec2::new(r.x, r.z).length())
-                });
-                println!("type h_{:08x} {mt:2} {:<22} script {} | ready {} | 2nd {} / {} | loop {} heading {:?}", t.key, mt_name(*mt), show(mc.clips[0][0]),
-                         show(mc.clips[0][1]), show(mc.clips[1][0]), show(mc.clips[1][1]), mc.looping, mc.heading.map(|h| h.map(|h| h.to_degrees().round())));
+        let show = |c: Option<usize>| c.map_or("-".to_string(), |c| {
+            let a = &model.anims[c];
+            let r = locomotion::root_position(model, game, c, a.duration * 0.999) - locomotion::root_position(model, game, c, 0.0);
+            format!("{c} {:.2}s speed {:?} root ({:.2}, {:.2}) {:.2} m", a.duration, a.move_speed.map(|s| (s * 100.0).round() / 100.0), r.x, r.z,
+                    Vec2::new(r.x, r.z).length())
+        });
+        let line = |mt: i64, mc: &MotionClips, stance: &str| {
+            println!("type h_{:08x} {mt:2} {:<22}{stance} script {} | ready {} | 2nd {} / {} | loop {} heading {:?}", t.key, mt_name(mt), show(mc.clips[0][0]),
+                     show(mc.clips[0][1]), show(mc.clips[1][0]), show(mc.clips[1][1]), mc.looping, mc.heading.map(|h| h.map(|h| h.to_degrees().round())));
+        };
+        for &mt in &types {
+            for mc in &out.by_type[0][mt] {
+                line(*mt, mc, "");
+            }
+        }
+        for &mt in &types {
+            for (w1, w2) in out.by_type[0][mt].iter().zip(&out.by_type[1][mt]) {
+                if w1.clips != w2.clips {
+                    line(*mt, w2, " w2");
+                }
             }
         }
     }
     out
 }
 
+/// A MOTION's clips in stance set 2 (`w2`, `Motion::clip`'s stance 2), or its stance-1 clips (`w1`) where
+/// it has none at all in stance 2: Reloaded's own fallback for the 17 single-stance sets (`motions`).
+fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
+    if w2.clips.iter().flatten().any(Option::is_some) { w2 } else { w1.clone() }
+}
+
 /// The gait clips of a character of type `OTHER` from its MOTION table (`motions`), over what
-/// `pick_clips` found by the squad's names: per stance slot, the carried set from the scripts and
-/// the ready set from the ready-scripts. The idle is the sequence's default motion (idle_stop,
+/// `pick_clips` found by the squad's names: per stance slot, from that stance's clips (#888: slot
+/// k + 1's set from stance k + 1, as the game plays the MOTION's clip of the stance char+0x5b0 names,
+/// FUN_00150420 and FUN_00150670; before, both slots took stance 1's, so a deathmatch Hawk held her
+/// Bower 20 in her pistol's pose), the carried set from the scripts and the ready set from the
+/// ready-scripts. The idle is the sequence's default motion (idle_stop,
 /// FUN_00130c50's type+0x2b8: what a spawned enemy stands in; the takes' frozen Heavy stands in its
 /// pose, gun low across the body, take 01 at 35 s), the ready one its ready-script (rp_idle). (The
 /// squad's idle is its general idle, idle_general.) An unalerted enemy's other idle MOTIONs, general-idle
-/// and cautious-idle (the look-around), are `clips.idle`, which the idle pick takes at the default motion's
-/// end (play_idle_pick.rs, #620).
+/// and cautious-idle (the look-around), are `clips.idle`, per stance too, which the idle pick takes at the
+/// default motion's end (play_idle_pick.rs, #620).
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
-/// plays). A motion the table lacks keeps `pick_clips`' choice.
+/// plays). A motion the table lacks keeps `pick_clips`' choice. The unarmed set (`clips.loco`) is
+/// stance 1's: with no gun the draw gives stance 1 (FUN_00123fa0 at 0x12419e).
 pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterType) {
-    let idle = |ready: bool| table_idle(m, game, t, ready);
-    let get = |mt: i64, ready: bool| m.clip(mt, 0, ready).map(|c| c.0);
-    for slot in clips.slots.iter_mut() {
+    for (stance, slot) in clips.slots.iter_mut().enumerate() {
+        let idle = |ready: bool| table_idle(m, game, t, stance, ready);
+        let get = |mt: i64, ready: bool| m.clip(mt, stance, 0, ready).map(|c| c.0);
         for (set, ready) in [(&mut slot.carry, false), (&mut slot.rp, true)] {
             set.idle = idle(ready).or(set.idle);
             set.walk = get(MT_WALK, ready).or(set.walk);
@@ -219,9 +275,12 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
             slot.rp_side[k] = get(mt, true).or(slot.rp_side[k]);
         }
     }
-    // (the sequence's other idle MOTIONs, by their names: the pick takes them at its clips' ends, play_idle_pick.rs)
+    // (the sequence's other idle MOTIONs, by their names, per stance: the pick takes them at its clips' ends, play_idle_pick.rs)
     if let Some(ms) = game.motion_sets.get(&t.motion_set) {
-        clips.idle = idle_pick::Clips { general: motion_clip(m, ms, ms.general_idle, false), cautious: motion_clip(m, ms, ms.cautious_idle, false) };
+        clips.idle = [0, 1].map(|stance| idle_pick::Clips {
+            general: motion_clip(m, ms, ms.general_idle, stance, false),
+            cautious: motion_clip(m, ms, ms.cautious_idle, stance, false),
+        });
         // BF_ENEMY_LOG: the three idle MOTIONs' `transition` (s) and next-motion, which the pick's blend would follow
         if std::env::var("BF_ENEMY_LOG").is_ok() {
             for (what, name) in [("default", ms.default_motion), ("general-idle", ms.general_idle), ("cautious-idle", ms.cautious_idle)] {
@@ -231,32 +290,34 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
             }
         }
     }
-    clips.loco.idle = idle(false).or(clips.loco.idle);
-    clips.loco.walk = get(MT_WALK, false).or(clips.loco.walk);
-    clips.loco.run = get(MT_RUN, false).or(clips.loco.run);
-    clips.loco.walk_back = get(MT_BACKSTEP, false).or(clips.loco.walk_back);
-    clips.loco.run_back = get(MT_BACKPEDAL, false).or(clips.loco.run_back);
+    let get = |mt: i64| m.clip(mt, 0, 0, false).map(|c| c.0);
+    clips.loco.idle = table_idle(m, game, t, 0, false).or(clips.loco.idle);
+    clips.loco.walk = get(MT_WALK).or(clips.loco.walk);
+    clips.loco.run = get(MT_RUN).or(clips.loco.run);
+    clips.loco.walk_back = get(MT_BACKSTEP).or(clips.loco.walk_back);
+    clips.loco.run_back = get(MT_BACKPEDAL).or(clips.loco.run_back);
 }
 
-/// The idle of a character of type `OTHER` from its MOTION table (`motions`; `table_clips`' idle):
-/// its sequence's default motion by its MOTION name, else MT_IDLE's first; the ready-script's for
-/// `ready` (the script's when that one has none). Also the editor's standing pose (play_npc_ghost.rs
-/// `idles`, #521).
-pub fn table_idle(m: &Motions, game: &Game, t: &CharacterType, ready: bool) -> Option<usize> {
+/// The idle of a character of type `OTHER` from its MOTION table (`motions`; `table_clips`' idle) in
+/// stance set `stance` (0 `Sc_w1_`, 1 `Sc_w2_`): its sequence's default motion by its MOTION name, else
+/// MT_IDLE's first; the ready-script's for `ready` (the script's when that one has none). Also the
+/// editor's standing pose (play_npc_ghost.rs `idles`, #521), in its first gun's stance (#888).
+pub fn table_idle(m: &Motions, game: &Game, t: &CharacterType, stance: usize, ready: bool) -> Option<usize> {
     let ms = game.motion_sets.get(&t.motion_set);
     let default = ms.map_or(0, |ms| ms.default_motion);
-    let named = ms.and_then(|ms| motion_clip(m, ms, default, ready));
-    named.or(m.clip(MT_IDLE, 0, ready).map(|c| c.0))
+    let named = ms.and_then(|ms| motion_clip(m, ms, default, stance, ready));
+    named.or(m.clip(MT_IDLE, stance, 0, ready).map(|c| c.0))
 }
 
-/// The clip of the MOTION called `name` in motion set `ms` (the file's first of that name), slot 0: its script's, or its
-/// ready-script's for `ready` (the script's when that one has none). The sequence's three idle MOTIONs are found by it
-/// (`table_idle`: the default motion; `table_clips`: the general and the cautious idle, #620).
-pub fn motion_clip(m: &Motions, ms: &MotionSet, name: u32, ready: bool) -> Option<usize> {
+/// The clip of the MOTION called `name` in motion set `ms` (the file's first of that name) in stance set `stance` (0
+/// `Sc_w1_`, 1 `Sc_w2_`), slot 0: its script's, or its ready-script's for `ready` (the script's when that one has none).
+/// The sequence's three idle MOTIONs are found by it (`table_idle`: the default motion; `table_clips`: the general and
+/// the cautious idle, #620).
+pub fn motion_clip(m: &Motions, ms: &MotionSet, name: u32, stance: usize, ready: bool) -> Option<usize> {
     let i = ms.motions.iter().position(|x| x.name == name)?;
     let mt = ms.motions[i].motion_type;
     let k = ms.motions[..i].iter().filter(|x| x.motion_type == mt).count();
-    let c = m.by_type.get(&mt)?.get(k)?;
+    let c = m.by_type[stance.min(1)].get(&mt)?.get(k)?;
     if ready { c.clips[0][1].or(c.clips[0][0]) } else { c.clips[0][0].or(c.clips[0][1]) }
 }
 
@@ -907,12 +968,15 @@ fn reaction(mt: i64) -> bool {
 /// Q2). A reaction sets the cooldowns (`KNOCKDOWN_COOLDOWNS`, `STUN_COOLDOWNS`). The game turns the
 /// clip by char+0x434 + pi (0x150845); that char+0x434 is the hit's way is the analyst's guess, so
 /// a reaction faces the shooter first (`react`). The MOTION's blend-in (`transition`,
-/// 0.2 s hf, 0.25 s lf) is the demo's 0.2 s crossfade (FADE).
+/// 0.2 s hf, 0.25 s lf) is the demo's 0.2 s crossfade (FADE). The clip is the stance's of the gun in
+/// hand (`stance_of`: FUN_00150670 reads char+0x5b0, 0x15075b; #888), so a feral holding a cannon
+/// falls in its `Sc_w2_` knock-down.
 fn start_once(u: &mut Player, l: &Loaded, mt: i64, log: bool) {
     let slots = l.motions.slots(mt).max(1);
     let v = u.random(slots);
     let ready = u.enemy.drive.is_none_or(|d| d.ready);
-    let Some((clip, _)) = l.motions.clip(mt, v, ready).or(l.motions.clip(mt, 0, ready)) else {
+    let stance = stance_of(l, u.weapon);
+    let Some((clip, _)) = l.motions.clip(mt, stance, v, ready).or(l.motions.clip(mt, stance, 0, ready)) else {
         if log {
             println!("t={:.2} {}: no clip for {}", u.sim_time, unit_name(u), mt_name(mt));
         }
@@ -948,10 +1012,12 @@ fn start_once(u: &mut Player, l: &Loaded, mt: i64, log: bool) {
 /// The drive's frame: its motion's clip (looping, or once), the body turned (the game's step:
 /// `avoid::body_turn`, #444) to where the clip carries it along the way to the goal, and the
 /// velocity eased toward the motion type's speed that way (FUN_0012c6c0). At the goal it lets go:
-/// the motion turns IDLE at once and the body slides to a stop (B1: ~0.8 s).
+/// the motion turns IDLE at once and the body slides to a stop (B1: ~0.8 s). The clip, and the
+/// heading it carries the body in, are the stance's of the gun in hand (`stance_of`: FUN_00150670
+/// reads char+0x5b0, 0x15075b; #888).
 fn steer(u: &mut Player, l: &Loaded, t: Option<&CharacterType>, d: Drive, dt: f32, log: bool) {
     let Some(t) = t else { return };
-    let Some((clip, mc)) = l.motions.clip(d.mt, 0, d.ready) else {
+    let Some((clip, mc)) = l.motions.clip(d.mt, stance_of(l, u.weapon), 0, d.ready) else {
         if log {
             println!("t={:.2} {}: no clip for {}: drive dropped", u.sim_time, unit_name(u), mt_name(d.mt));
         }
@@ -1213,5 +1279,28 @@ mod tests {
         assert_eq!(next_due(&mut st.queued, None).map(|q| q.2), Some(Some(2.0)));
         assert_eq!(next_due(&mut st.queued, None).map(|q| q.2), Some(Some(1.0)));
         assert!(next_due(&mut st.queued, None).is_none());
+    }
+
+    /// #888: a MOTION's stance-2 clips are its own where it has any (the five two-stance sets'), its stance-1 clips
+    /// where it has none (the other 17 sets'); `Motions::clip` reads the stance set asked for, `has` and `slots`
+    /// stance 1's.
+    #[test]
+    fn stance_two_clips_or_stance_one() {
+        let clips = |c: [[Option<usize>; 2]; 2]| MotionClips { clips: c, looping: true, heading: [None; 2] };
+        let w1 = clips([[Some(1), Some(2)], [Some(3), None]]);
+        let w2 = stance_two(clips([[Some(11), Some(12)], [None, None]]), &w1);
+        assert_eq!(w2.clips, [[Some(11), Some(12)], [None, None]], "its own, the empty second slot kept");
+        assert_eq!(stance_two(clips([[None; 2]; 2]), &w1).clips, w1.clips, "none in stance 2: stance 1's");
+        let mut m = Motions::default();
+        m.by_type[0].insert(MT_KNOCKDOWN, vec![w1]);
+        m.by_type[1].insert(MT_KNOCKDOWN, vec![w2]);
+        assert_eq!(m.clip(MT_KNOCKDOWN, 0, 0, false).map(|c| c.0), Some(1));
+        assert_eq!(m.clip(MT_KNOCKDOWN, 1, 0, false).map(|c| c.0), Some(11));
+        assert_eq!(m.clip(MT_KNOCKDOWN, 1, 0, true).map(|c| c.0), Some(12), "the ready-script's");
+        assert_eq!(m.clip(MT_KNOCKDOWN, 2, 0, true).map(|c| c.0), Some(12), "a stance past two: the second set");
+        assert!(m.clip(MT_KNOCKDOWN, 1, 1, false).is_none(), "stance 2's second slot is empty");
+        assert_eq!(m.clip(MT_KNOCKDOWN, 0, 1, true).map(|c| c.0), Some(3), "no ready-script there: the script's");
+        assert!(m.has(MT_KNOCKDOWN) && !m.has(MT_DIZZY));
+        assert_eq!(m.slots(MT_KNOCKDOWN), 2, "stance 1's count");
     }
 }

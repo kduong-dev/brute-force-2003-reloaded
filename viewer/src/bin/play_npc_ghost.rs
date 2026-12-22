@@ -103,21 +103,24 @@ pub(super) fn standing(game: &Game, kind: u32, chosen: Option<u32>, loadout: Opt
 /// `Sc_w2_`, `pick_clips`' two) `idle_general`, else `Sc_w1_idle_general`, else the most upright
 /// still clip (`locomotion::pick`, which reads every clip: 3 to 11 ms a model in the thumbnails' log,
 /// most of a standing pose's time, so only when the names aren't there); a type of no squad's MOTION
-/// table's idle over them (`enemies::table_idle`). A stance past the two has the idle.
+/// table's idle over them (`enemies::table_idle`), the stance's own for the carried one (#888: a
+/// feral holding its LZR-50 stands in its `Sc_w2_` idle, as `table_clips` gives its stance set 2) and
+/// stance 1's for the idle (the unarmed set's, `clips.loco`). A stance past the two has the idle.
 fn idles(model: &Character, game: &Game, ty: Option<&bf_viewer::bf::character_type::CharacterType>, other: bool, stance: usize)
          -> (Option<usize>, Option<usize>) {
     let named = |n: &str| model.anim_by_name(n);
-    let table = match (other, ty) {
-        (true, Some(t)) => enemies::table_idle(&enemies::motions(model, game, t), game, t, false),
+    let motions = match (other, ty) {
+        (true, Some(t)) => Some((enemies::motions(model, game, t), t)),
         _ => None,
     };
+    let table = |stance: usize| motions.as_ref().and_then(|(m, t)| enemies::table_idle(m, game, t, stance, false));
     let picked = std::cell::OnceCell::new();
     let base = || named("Sc_w1_idle_general").or_else(|| *picked.get_or_init(|| locomotion::pick(&locomotion::stats(model, game)).idle));
     let carried = match ["Sc_w1_", "Sc_w2_"].get(stance) {
-        Some(pre) => table.or_else(|| named(&format!("{pre}idle_general"))).or_else(&base),
-        None => table.or_else(&base),
+        Some(pre) => table(stance).or_else(|| named(&format!("{pre}idle_general"))).or_else(&base),
+        None => table(0).or_else(&base),
     };
-    (carried, table.or_else(&base))
+    (carried, table(0).or_else(&base))
 }
 
 /// `model`'s geosets skinned into a pose given as world matrices (each vertex by its joints' world
