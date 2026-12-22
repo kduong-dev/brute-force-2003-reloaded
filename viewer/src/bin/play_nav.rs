@@ -265,8 +265,8 @@ fn ground_grid(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], g:
 /// The state of the walk grid's points (#851, `push_grid`, `grid_node`): valid, with the no-skip bit
 /// (`WorldPoint::NO_SKIP`, as Reloaded's own walk points have it, `own_points`), so the walk's
 /// look-ahead skip (FUN_00026d80, nav.rs `Walker::step`: the next plain point taken at once when the
-/// 0.8 m corridor from the character to the one after is clear) is never taken from or to one, and a
-/// walk keeps to the links the grid tested. Without it the route test's walk from start_point12 to
+/// 0.8 m corridor from the character to the one after is clear) is never taken from or to one, so no
+/// skip takes a walk off the links the grid tested. Without it the route test's walk from start_point12 to
 /// start_point11 skipped the grid's point at (-24, -20) from the one at (-24, -16) (the corridor's
 /// rays clear) and went straight at the boardwalk's ramp (object 117) near (-21, -21), where its body
 /// was held for good: the four routes from start_point12 and start_point3 to start_point11 and
@@ -346,7 +346,7 @@ const PATCH_END_OVER: f32 = 2.0;
 /// refuses) or one the patch would add (`Graph::patch`, each way on its own): whether a character
 /// can walk from point `from` to point `to` on the level's own collision, or why not:
 ///  - a floor under each end (`point_floor`: `Arena::floor_at` for the AI, from STEP_UP over the
-///    point, from COVER_UNDER over a cover point; where it finds none, the lowest of the ledge grace's
+///    point, and for a cover point where that finds nothing from COVER_UNDER; where it finds none, the lowest of the ledge grace's
 ///    ring round it, `grace`), a world point no more than PATCH_END_OVER over it;
 ///  - the ground walked from end to end (`walk`): no step up a character can't take, no drop it
 ///    doesn't walk off, no slide surface that takes it down;

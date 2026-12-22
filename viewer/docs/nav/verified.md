@@ -666,7 +666,8 @@
   entries: grid points, the cover point h_0c7b862d and start_point14), with no fall, slide or hold
   on the way (start_point6's walker is held against the object beside it for 0.13 s after the
   route's end); the corner rule holds a walk to 0.6 m at 0-11 points, its rays meeting the ground's
-  rises between points (which stand 0.45 m over their floors), and the look-ahead skips 2-10. The
+  rises between points (which stand 0.45 m over their floors), and the look-ahead skips 2-10 (the first version; with the no-skip bit none, and the seven
+  routes take 10.1-24.9 s at 30 fps). The
   frames (every 75th) show the walker on the ground across the jungle's mossy hills and hollows.
   Seven bots (`BF_MAP=mp4 BF_DEATHMATCH=1 BF_MATCH=2,-,7`, [brain/bots.md](../brain/bots.md)'s first
   recipe, 900 frames): 37 routes planned, none refused, two kills, where main's bots plan none (7

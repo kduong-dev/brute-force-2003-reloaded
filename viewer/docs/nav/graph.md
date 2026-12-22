@@ -406,7 +406,7 @@ alone ("Not done" below).
   links one way each as it tested them. As the own walk points they have the no-skip bit
   (`GRID_STATE`): the walk's look-ahead skip (FUN_00026d80: the next plain point taken at once
   when the corridor from the character to the one after is clear) is never taken from or to one,
-  so a walk keeps to the links the grid tested. Without it (the grid's first version) the walks
+  so no skip takes a walk off the links the grid tested. Without it (the grid's first version) the walks
   from start_point12 and start_point3 to start_point11 and start_point15 skipped the point at
   (-24, -20) from the one at (-24, -16), the corridor's rays clear, and went straight at a
   boardwalk ramp (object 117, h_12cf3fc9, of type h_fd3a04ab) near (-21, -21), where the body was
@@ -454,7 +454,7 @@ point with the points it links to, and each refusal):
   every start and cover point.
 * Routes walked (`BF_TEST_ROUTE`, the mp4 recipes in [test-hooks.md](test-hooks.md)): from
   start_point0 to each of start_point1-7, all seven to the route's end, within 2 m of the point, in
-  10.3-24.2 s. Every route between two start points (#851's review: 240, 45 s each at 30 fps): 220
+  10.1-24.9 s at 30 fps with the no-skip bit (the first version, at 15 fps and skipping, 10.3-24.2 s). Every route between two start points (#851's review: 240, 45 s each at 30 fps): 220
   reach the end (the grid's first version 216); 15 start on start_point6, which holds the player
   ("Not done"), and 5 stick at a boardwalk ramp, object 120 ("Not done"). A seven-bot match's
   bots plan and walk routes over it, where main's found none, and hunt over it (#810,
@@ -473,7 +473,7 @@ point with the points it links to, and each refusal):
   character on the ground over or under it; ATTACK_COVER measures it across, and nothing reads its
   height.
 * **mp4's two direction points in the air** stay off the graph (above); nothing walks to them.
-* **The walk leaves a point off the link the grid tested** (found in #851's review; the shared
+* **The walk leaves a point off the link the grid tested** (#920, found in #851's review; the shared
   walk, as mp3's walks past its object 50 on main). The grid tests each link from its point
   (`walkable`), and the walk (FUN_00026d80, nav.rs `Walker::step`) leaves a point from wherever
   it reaches it: within 2 m (ARRIVE), or 0.6 m where the corner rule holds it (CORNER_RADIUS), and
@@ -486,7 +486,7 @@ point with the points it links to, and each refusal):
   reaches its end). A fix is the walk's (every arena's) or the test's (#850's, shared); one the
   grid alone could make, a radius of its own on its points (a walk then reaches one within it, and
   no corner rule runs under 0.7 m), isn't tried.
-* **start_point6 holds the player** (found in #851's review; on main too, and the walk graph's
+* **start_point6 holds the player** (#919, found in #851's review; on main too, and the walk graph's
   doing nothing there). A tube 2.6 m thick in object 164's mesh (of type h_fccc1fb0, open, 135 m
   across) leans over the point, its underside some 1.8-2.0 m over the ground, so Reloaded's body
   (one cylinder for everyone, 0.4 m in radius and 1.9 m tall, `BODY_RADIUS`, `BODY_HEIGHT`)
