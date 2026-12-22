@@ -7905,6 +7905,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     None => {
                         u.position.x = u.prev_xz.x;
                         u.position.z = u.prev_xz.y;
+                        // (#869: a deathmatch bot held at one spot that way is put on along its route after a while,
+                        // play_routes.rs `drop_held`: the stop is Reloaded's own, and the stuck rule is too slow out of it)
+                        if u.brain.as_ref().is_some_and(|b| b.is_bot()) {
+                            routes::drop_held(u, nav.graph.as_ref(), moved, dt);
+                        }
                         continue;
                     }
                 }

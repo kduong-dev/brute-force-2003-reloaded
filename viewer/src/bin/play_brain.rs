@@ -1765,7 +1765,8 @@ impl Brain {
     }
 
     /// Whether it is a deathmatch bot's brain (`Brain::bot`): the world's pair table takes the bots' pairs and their
-    /// sense step reads it (#928, play_pair_table.rs).
+    /// sense step reads it (#928, play_pair_table.rs), and the drop stop's way out is a bot's alone (play_routes.rs
+    /// `drop_held`, #869).
     pub fn is_bot(&self) -> bool {
         self.bot
     }
