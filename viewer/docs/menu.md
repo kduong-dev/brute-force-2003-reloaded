@@ -644,10 +644,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     again (play_match.rs `next_round`).
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
     clock runs on the app's frame time while a multiplayer map plays, through squad deathmatch's
-    banners (#800: the game's time limit is the wall clock's, FUN_00088250) and the other menus'
-    pauses, but not while the LOADING cover is up, **nor, with one human, while the pause menu is up**
-    (#881, Reloaded's own rule: the game has no one-player deathmatch; with two or more humans, none
-    until #597, it runs on as the game's does: [play/pause-menu.md](play/pause-menu.md)); under
+    banners (#800: the game's time limit is the wall clock's, FUN_00088250), but not while the
+    LOADING cover is up, **nor, with one human, while the pause menu, the item list or squad
+    deathmatch's Squad Command menu is up** (#881, Reloaded's own rule: the game has no one-player
+    deathmatch, its START wants two ready players, FUN_000f2c60; with two or more humans, none until
+    #597, it runs on as the game's does: [play/pause-menu.md](play/pause-menu.md)); under
     `BF_CAPTURE` it counts the simulation's steps instead (it stands while a menu holds the game's
     clock), so that captures repeat (#240). A **kill** is a character not
     of the player's side (`damage::same_side`: another team, `Player::team`, or in a deathmatch
@@ -2764,10 +2765,11 @@ frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes 
 * **The hummer** (play/vehicles.md, "Back where it was placed at a new round"): on sdm_e10, wrecked
   or burning before the round's end, whole and repaired where it was placed after the cut, with no
   fire or smoke left.
-* **The pause menu and the match clock** (#881), live (no capture: a capture's clock is the
-  simulation's, which the pause menu stops; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
-  BF_PAUSE_LOG=1 BF_WARMUP_LOG=1`, each output line stamped with the wall clock, the times from the
-  LOADING cover's end; before #881 the clock ran on under the menu, as #800 left it):
+* **The match's clock under the menus** (#881), live (no capture: a capture's clock is the
+  simulation's, which every menu that holds the game's clock stops already; `BF_MUTE=1
+  BF_BACKGROUND=1 BF_SETTINGS=none BF_PAUSE_LOG=1 BF_WARMUP_LOG=1`, each output line stamped with
+  the wall clock, the times from the LOADING cover's end; before #881 the clock ran on under the
+  menus, as #800 left it). The pause menu:
   * a 10 s pause in a 30 s deathmatch (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-
     BF_BOTS="flint;brutus" BF_TEST_PAUSE="look:0@1;esc@10;esc@20"`): `match: the clock stops at
     10.00 s: the pause menu` and `... goes on at 10.00 s: the pause menu closed`, the time limit 40.0 s
@@ -2785,6 +2787,22 @@ frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes 
     reached, the menu shuts, the fade and TIE GAME's results follow. Captures are main's (146 frames of
     that run, 310 of the 5 s pause `esc@3;esc@8` on a 12 s deathmatch, 220 of squad deathmatch's pause
     QUIT: 0 differ), and `BF_SCHEDULE_DUMP=1` sorted is main's on sdm_e34 and mp1 (781 lines each).
+
+  The item list, Squad Command and the end of a match under a menu, the same way (times from the
+  LOADING cover's end, against main's 6cf0e02e with the same hooks, `BF_ITEM_LOG=1` or
+  `BF_SQUAD_MENU_LOG=1`):
+  * B held 10.25 s in that 30 s deathmatch (`BF_TEST_ITEM_INPUT=3:tab:10.25`): `match: the clock
+    stops at 3.26 s: the item list`, goes on 10.0 s later at 3.26 s, the match over 40.5 s after the
+    cover (main 30.5);
+  * the list opened ten times for 1 s each, no bots (`"3:tab:1.25;5:tab:1.25;...;21:tab:1.25"`): each
+    stop and go at the same clock value, 10.05 s held in all, the end 40.0 s after the cover (main
+    30.0);
+  * Squad Command open 10 s (`BF_MAP=sdm_e34 BF_MATCH=0.2,5,0,0,1
+    BF_TEST_COMMAND="3:brutus:0.4;13:back"`): `TIME IS UP` 22.07 s after the cover (main 12.00);
+  * four opens of 2 s (`BF_MATCH=0.3,...`, `"2:brutus:0.4;4:back;6:brutus:0.4;...;16:back"`): 8.25 s
+    held in all, `TIME IS UP` 26.25 s after the cover (main 18.01);
+  * QUIT and RESTART from the pause menu (`BF_TEST_PAUSE="esc@3;row:quit@4;a@5;a@6"`, `row:restart`):
+    `... the clock goes on at 3.01 s: the pause menu, the match over` and `..., the match left`.
 * **The cutscene bit outside squad deathmatch** (m04_c's `m04_c_shield1down`, its 122 at 4.07 s and its
   123 at 6.00 s; `BF_MAP=m04_c BF_SCRIPT=m04_c_shield1down,4 BF_SHOT_LOG=1 BF_SCRIPT_LOG=1
   BF_CAPTURE_FRAMES=150`):

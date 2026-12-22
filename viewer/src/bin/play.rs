@@ -10532,11 +10532,25 @@ fn loading_cover() -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_LOADING != 0
 }
 
-/// Whether the pause menu has the game's clock stopped (see PAUSE_MENU): from the first frame the
-/// world stands under it to the last, the bit being taken and given back at a frame's start
-/// (play_pause_menu.rs `hold`). The match's clock stands with it (play_match.rs `clock_step`, #881).
-fn pause_menu_holds() -> bool {
-    PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_MENU != 0
+/// The menus under which a match's clock stands where one human plays, each by its bit of PAUSED and
+/// its name for the log: the pause menu, the item list (B held) and squad deathmatch's Squad Command
+/// menu. Reloaded's own rule (#881, the product owner's of 2026-12-20 and 2026-12-22; play_match.rs
+/// `stopping_menu`). The other holders are none of a match's (the campaign's objectives menu and
+/// tutorial panels, the map editor's and a capture's freezes) or stand the match's clock by a rule of
+/// their own (the LOADING cover, play_match.rs `clock_step`).
+const MATCH_MENUS: [(u32, &str); 3] =
+    [(PAUSE_MENU, "the pause menu"), (PAUSE_ITEMS, "the item list"), (PAUSE_SQUAD, "the Squad Command menu")];
+
+/// The menu of MATCH_MENUS that `bits` of PAUSED show holding the game's clock, by its name (the
+/// table's first where more than one does); None with none of them up.
+fn match_menu(bits: u32) -> Option<&'static str> {
+    MATCH_MENUS.iter().find(|(bit, _)| bits & bit != 0).map(|&(_, name)| name)
+}
+
+/// The match's menu holding the game's clock now (`match_menu`): each holds its bit while the world
+/// stands under it. The match's clock stands with it (play_match.rs `update`, #881).
+fn match_menu_holding() -> Option<&'static str> {
+    match_menu(PAUSED.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Whether a holder other than `by` (a PAUSE_ bit) has the game's clock stopped.
