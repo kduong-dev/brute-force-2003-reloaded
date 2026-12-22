@@ -1809,6 +1809,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   OPTIONS does. The rules marked the game's below are read from its code: no footage shows a held
   key on these screens. Reloaded's timer is OPTIONS' own (`play_settings_menu.rs` `step_timer`,
   `repeat_wait`, `StepTimer`); play_menu.rs `input` applies it to what each screen takes.
+  * **OPTIONS' holds** (#882): OPTIONS and PROFILE OPTIONS keep their own timer but read the same armed
+    holds, so a key left down from before the menu saw it pressed (W held from a credits skip) no longer
+    steps them until it is pressed again; main stepped at once. A direction pressed as one and held into
+    OPTIONS steps as before. "Another screen starts the timer again" is read for a page that opens; a
+    page come back to with B may in the game keep its timer (FUN_000ff130, FUN_000fe6a0), not traced.
   * **Where**: every front-end screen but OPTIONS and PROFILE OPTIONS, which step their own timer:
     DEATHMATCH RULES' and SQUAD DEATHMATCH RULES' SCORE LIMIT, TIME LIMIT and BOTS (Left / Right) and
     their rows; the BOTS page's values and bots; SELECT MISSION's carousel; the campaign path's lists
