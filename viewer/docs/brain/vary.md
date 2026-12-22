@@ -19,7 +19,9 @@ the attack check's burst gate FUN_00024950 ([code-map.md](../code-map/ai.md), "A
 weight, never drawn).
 
 * **The fire and pause timers.** Before it fires, the attack check (FUN_00024f80, past its reasons 1, 2, 0,
-  4 and 5) asks its burst gate FUN_00024950. In ATTACK_COVER and DEBUG1's cover half the gate sets the
+  4 and 5) asks its burst gate FUN_00024950 (since #569 for every goal and every AI character, its page
+  [burst-gate.md](burst-gate.md); inside a window ATTACK_VARY now fires at the gun's own cadence, where it had
+  `ai_fire`'s random bursts). In ATTACK_COVER and DEBUG1's cover half the gate sets the
   brain's fire timer (brain+0x398) to the type's `<ai>` h_03a79b6a (2 s on the Red Hand and every mutant),
   stops the pause timer (brain+0x3a8) and fires; ATTACK_FALLBACK's update sets the fire timer to 1 s and
   stops the pause timer every frame (0x317a8-0x317ce); within 60 m the goals 5, 7, 14, 15 and 43 fire
@@ -47,8 +49,11 @@ weight, never drawn).
   behaviour dropped. The set-up (FUN_0002ced0 with FUN_0002cd20): the entry's goals by weight
   (FUN_00054c40), the drawn goal's seconds into whichever timer runs (the fire timer first), the gun
   lowered for a fire-false draw, the character stood up, and the goal's start; one that refuses is struck
-  out and the draw made again, STAND_STILL with nothing left (the last drawn goal's seconds stay in the
-  timer: take01's fire-false STAND of 1 s at 47.1 s, RUN_LATERAL and DODGE_SHORT refused). ATTACK_VARY's
+  out and the draw made again, down to the entry's first weight-0 goal in the entry's order (FUN_00054c40's
+  fallback; until #569 `EventEntry::draw` took the lowest id), and STAND_STILL with nothing left, for the
+  seconds of the entry's first quick-goal record (FUN_0003a920 asked for goal 0: `default`'s fire-false
+  DODGE_SHORT 1 s, take01's fire-false STAND of 1 s at 47.1 s, RUN_LATERAL and DODGE_SHORT refused; until
+  #569 the last struck goal's seconds stayed: 1 s there only when DODGE_SHORT was struck last). ATTACK_VARY's
   start (FUN_0002c9d0) drops both behaviours (holder+0x4ac / +0x4b0); the timers are the brain's and stay.
   **The state** is holder+0x4a8, which is brain+0x4e8 (FUN_0002d710's switch at 0x2d92b reads
   `[holder+0x4a8]`; the watch reads 1, 2, 5, 7 and 10 there while brain+0x4a8 stays 0): 1 the approach,

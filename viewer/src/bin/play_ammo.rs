@@ -12,9 +12,16 @@
 //!    14 = IFSET_AMMO_BOX, whose h_e5f51266 is the ammo-type; see `stack_limits`).
 //!  - **Automatic reload.** When the fire loop (FUN_0022f2a0)
 //!    finds the clip empty as the cooldown runs out with the trigger held, FUN_002327f0 calls the
-//!    character's FUN_00120d40, which moves the rounds out of the reserve (FUN_0022daf0) and
-//!    starts the reload motion; letting go of the trigger on an empty clip starts it too
-//!    (measured: the L-Shot's reserve drops 0.07 s after the release, todo/61 take01 and take03).
+//!    character's FUN_00120d40 (0x232883), which moves the rounds out of the reserve (FUN_0022daf0) and
+//!    starts the reload motion. For the controlled character letting go of the trigger on an empty clip
+//!    starts it too: the player controller reloads an empty gun in hand on any frame its trigger reads
+//!    0.2 or less (0x134a73-0x134a9e; measured: the L-Shot's reserve drops 0.07 s after the release,
+//!    todo/61 take01 and take03). **An AI character has that empty cycle alone** (#569, todo/569-ai-burst-gate
+//!    spec, answer 3: no AI code sends CT_RELOAD_WEAPON or has a reload goal, and of FUN_00120d40's five
+//!    callers only 0x232883 is open to it), so a clip emptied as the burst gate closes its window stays
+//!    empty through the pause and reloads at the next window's first fire frame with the cooldown out,
+//!    after the raise (take01, take03 and take05 Hawk: the reload under way 0.2-0.3 s into the window).
+//!    A script's CT_RELOAD_WEAPON (0x1220c7, play_script.rs) reloads anyone.
 //!    play.rs's `step_player` plays the reload clip and fills the clip at its magazine-in event.
 //!    R reloads early, as the game's X does when tapped (let go before its hold time, or with
 //!    nothing to hold it for: the player controller 0x1332a0 calls FUN_00120d40 at 0x134c9d); R
@@ -25,6 +32,9 @@
 //!  - **Recharging clips.** A gun with an ammo-regen (h_1d1e0e9c: the LZRs) never reloads; its
 //!    clip gains a round every ammo-regen seconds while it isn't full and its cooldown is out
 //!    (FUN_0022ebc0), stowed or not, by its own cooldown (`Charge`). The HUD shows "N Regen".
+//!    A character that isn't of a squad type has it filled to the clip size by its attack check
+//!    each frame the burst gate lets a shot through (#569, FUN_00024f80 at 0x25219-0x25243,
+//!    `top_up`), so an enemy's LZR never runs dry while it fires.
 //!
 //! Test hooks: BF_TEST_RESERVE=<n> starts every ammo-type's reserve at n; BF_TEST_AMMO=<ammo-type
 //! or ammo item name>:<n>[,...] then sets those (held to the stack limits: #18's takes start the
@@ -37,9 +47,9 @@
 //! BF_TEST_CROUCH_KEY=<s>[,<s>...] presses the
 //! crouch key (Z) once at each time (play.rs's crouch; its toggle, where BF_TEST_CROUCH holds
 //! it; both are lost while the skill says the character isn't free to act); BF_AMMO_LOG prints
-//! the reserve, each reload, dry shot, recharged round and the switch hint. (BF_TEST_KNOCK, which
-//! threw the player down, is retired with the demo's knock-down: the game never knocks a squad
-//! member down, #471; `test_trigger` says so once if it is set.)
+//! the reserve, each reload, dry shot, recharged round, top-up and the switch hint.
+//! (BF_TEST_KNOCK, which threw the player down, is retired with Reloaded's own knock-down: the
+//! game never knocks a squad member down, #471; `test_trigger` says so once if it is set.)
 //!
 //! **A gun in the second hand** (Tex's berserk, play_skills.rs): the character's reload,
 //! FUN_00120d40, does nothing while the inventory holds one (it returns at once, before the
@@ -365,11 +375,13 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
     // their own (the demo's choice)
     let npc = u.npc.is_some();
     let carried = if def.ammo_regen > 0.0 { 0 } else if npc { size } else { reserve.get(def.ammo_type) };
-    // FUN_002327f0 runs when the cooldown is out with the trigger held; FUN_00121170's action 4
-    // at the release (the measured reload starts)
+    // FUN_002327f0 runs when the cooldown is out with the trigger held (FUN_00120d40 at 0x232883);
+    // for the controlled character the release too, the player controller's reload of an empty gun
+    // on a trigger at 0.2 or less (0x134a73-0x134a9e: the measured reload starts). An AI has the
+    // empty cycle alone (#569, the module's notes), so its reload waits for its next window's fire
     // (the empty cycle itself runs in the fire loop's game frames, play_shots.rs)
     let empty = u.fire_state.take_empty(0);
-    let empty_cycle = clip == 0 && (!u.fire || empty);
+    let empty_cycle = clip == 0 && (empty || (u.controlled && !u.fire));
     if !busy && carried > 0 && clip < size && (empty_cycle || u.reload_wanted) {
         // FUN_0022daf0: the rounds leave the reserve now (the HUD's reserve drops at the start);
         // the clip shows 0 until the magazine-in event
@@ -496,7 +508,61 @@ fn recharge(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad
     }
 }
 
+/// The attack check's top-up of a recharging gun (#569; FUN_00024f80 at 0x25219-0x25243): on each check that gets past
+/// the burst gate, the gun in hand and the line (its reasons 6, 7 and 9), a brain that isn't a squad brain (brain+0x3c4
+/// bit 8 clear: FUN_00016ff0 sets it for a type with h_e78efbb2, `CharacterType::player_type`, whichever side it is on)
+/// has the clip of the gun its shot uses (weapon+0x1f8) set to the gun's clip size (data+0xe4) when the gun has an
+/// ammo-regen (data+0x14c, h_1d1e0e9c, not 0.0). So an enemy's LZR never runs dry while it fires: its clip is full before
+/// each shot and one round down after it (todo/385-vary-stand take01 / take02: the ledge Ugly's clip 30 -> 29 -> 30), and
+/// only `recharge` fills it in a pause. A squad type's guns recharge by `recharge` alone. Called by play_vary.rs `answer`
+/// when the gate lets the shot through: its callers ask with a target the character sees (reason 9's bits), and a
+/// character without its model or a gun in hand is left as it is (reason 7). `squad`: the brain's bit 8. The gun is the one
+/// in hand (no AI holds a gun in the second hand, Tex's berserk, which the game's flag picks at 0x251d2-0x25213), and an
+/// infinite gun (a clip size below 0, the natural weapons) keeps its clip. BF_AMMO_LOG prints each top-up.
+pub fn top_up(u: &mut Player, squad: bool) {
+    let w = u.weapon;
+    let Some(def) = u.loaded.as_ref().and_then(|l| l.weapons.get(w)).map(|g| &g.def) else { return };
+    let (regen, size) = (def.ammo_regen, def.ammo);
+    if !u.holding {
+        return;
+    }
+    let Some(a) = u.ammo.get_mut(w) else { return };
+    if let Some(full) = topped_up(a[0], size, regen, squad) {
+        a[0] = full;
+        if std::env::var("BF_AMMO_LOG").is_ok() {
+            let label = u.loaded.as_ref().and_then(|l| l.weapons.get(w)).map_or("", |g| g.def.label.as_str());
+            println!("t={:.2} {} weapon {w} topped up to {size} by the attack check ({label}, FUN_00024f80)", u.sim_time, unit_name(u));
+        }
+    }
+}
+
+/// `top_up`'s rule (FUN_00024f80 at 0x25219-0x25243): the clip a gun holding `clip` rounds, of clip size `size` (data+0xe4)
+/// and ammo-regen `regen` (data+0x14c), has after an attack check that got past the gate, in a squad brain (`squad`,
+/// brain+0x3c4 bit 8) or not: the clip size for a recharging gun of a brain without the bit; None where the clip stays as
+/// it is (a squad brain's, a gun with no ammo-regen, an infinite gun's clip size below 0, or a clip already full).
+fn topped_up(clip: i64, size: i64, regen: f32, squad: bool) -> Option<i64> {
+    (!squad && regen != 0.0 && size >= 0 && clip != size).then_some(size)
+}
+
 /// The pickup name's time runs out.
 fn tick_name(time: Res<Time>, mut name: ResMut<HeldName>) {
     name.0 = (name.0 - frame_dt(&time)).max(0.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The attack check's top-up (`topped_up`, FUN_00024f80 at 0x25219-0x25243) on e34's Shrike Soldier's Confed LZR-23
+    /// (objecttypes-e34.xml: ammo-count 50, h_1d1e0e9c 1.25 s a round): an enemy's charge is full again at each check the
+    /// gate lets through, a squad brain's isn't, and a gun that reloads or never empties is left alone.
+    #[test]
+    fn the_attack_check_tops_an_enemys_charge_up() {
+        assert_eq!(topped_up(0, 50, 1.25, false), Some(50));
+        assert_eq!(topped_up(49, 50, 1.25, false), Some(50), "one shot down, full again at the next check");
+        assert_eq!(topped_up(50, 50, 1.25, false), None, "full already");
+        assert_eq!(topped_up(0, 50, 1.25, true), None, "a squad brain's recharges by the timer alone");
+        assert_eq!(topped_up(0, 30, 0.0, false), None, "a gun with no ammo-regen reloads");
+        assert_eq!(topped_up(-1, -1, 1.25, false), None, "an infinite gun keeps its clip");
+    }
 }

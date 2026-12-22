@@ -143,11 +143,12 @@ pub fn name(goal: i64) -> &'static str {
     }
 }
 
-/// FUN_0003a920 for GOAL_IDLE_VARY's draw: the seconds of the entry's first quick goal whose goal is 0 (or none given) or the drawn
-/// behaviour `goal`, by that goal alone (the hash isn't tested; the data's are all h_ed46a645). None when that quick goal gives no
+/// FUN_0003a920 for GOAL_IDLE_VARY's draw (`EventEntry::quick_value`): the seconds of the entry's first quick goal whose goal is 0
+/// (or none given) or the drawn behaviour `goal`, by that goal alone (the hash isn't tested; the data's are all h_ed46a645), the
+/// list's first for a goal of 0 (an entry with no goal to draw; #569 read the function whole). None when that quick goal gives no
 /// value, or there is none.
 fn seconds_of(e: &EventEntry, goal: i64) -> Option<f32> {
-    e.quick.iter().find(|q| q.goal.is_none_or(|g| g == 0 || g == goal)).and_then(|q| q.value)
+    e.quick_value(goal)
 }
 
 /// FUN_00027ed0's draw at its steps 4 and 5: the entry's goal by `unit` (FUN_00054c40, `EventEntry::draw`), **drawn once more when

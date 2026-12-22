@@ -460,12 +460,12 @@ fn mode_dodges(m: &Player) -> bool {
     !matches!(m.command.mode, brain::Mode::Guard | brain::Mode::MoveOut)
 }
 
-/// Whether `m`'s asked dodge (`Player::dodge_request`) is one the demo plays and whose DODGE cooldown ticks: an AI
-/// squad member's (`tick`, from `update_player`) and a brain unit following the leader's (`vary::Vary::ai_step` in
-/// `think`, before its follower branch), both of which `squad_ai` plays. Any other unit keeps main's behaviour: an
-/// enemy's brain (its request is one nothing plays; its own dodges are ATTACK_VARY's and the brain's) and a test map
-/// NPC (a following one's request is played by `squad_ai` too, through `orders::think`, but nothing ticks its
-/// cooldown: `npc_fight`'s `ai_step` runs for the other NPCs only).
+/// Whether `m`'s asked dodge (`Player::dodge_request`) is one Reloaded plays and whose DODGE cooldown it is held to: an AI
+/// squad member's and a brain unit following the leader's, both of which `squad_ai` plays (their cooldown ticks in
+/// `vary::ai_step`: from `update_player` for the four since #569, from the brain's `think` before its follower branch). Any
+/// other unit keeps main's behaviour: an enemy's brain (its request is one nothing plays; its own dodges are ATTACK_VARY's
+/// and the brain's) and a test map NPC (a following one's request is played by `squad_ai` too, through `orders::think`,
+/// with no cooldown test: its cooldown ticks, `ai_step` running for every NPC since #569, but no near miss starts it).
 pub fn plays_dodge(m: &Player) -> bool {
     match &m.brain {
         Some(b) => b.follows(),
@@ -483,9 +483,9 @@ pub fn plays_dodge(m: &Player) -> bool {
 /// the member is held in place (no AI runs on it to play it), isn't standing (`standing`, as the hit's start: a
 /// kneeling member gets no cartwheel, so the ask must not burn the cooldown, which a near miss no longer stands it
 /// up through the dodge key for) or is on Stand Ground or Move To (`mode_dodges`: those modes play none). Any other
-/// unit, an enemy's brain (held by a script or not) or a test map NPC (a following one's request is played, but
-/// nothing ticks its cooldown), keeps main's draw, with no cooldown and no held test, so its random stream is as
-/// before #471. None too when one is already asked. Some(left) when it asks.
+/// unit, an enemy's brain (held by a script or not) or a test map NPC (a following one's request is played, with no
+/// cooldown test), keeps main's draw, with no cooldown and no held test, so its random stream is as before #471. None
+/// too when one is already asked. Some(left) when it asks.
 pub fn shot_at(m: &mut Player, odds: usize) -> Option<bool> {
     let ticked = plays_dodge(m);
     if m.dodge_request.is_some() || (ticked && (m.held_in_place || m.goals.vary.dodge_cool > 0.0 || !standing(m) || !mode_dodges(m))) {
@@ -500,12 +500,6 @@ pub fn shot_at(m: &mut Player, odds: usize) -> Option<bool> {
         vary::dodge_sent(m);
     }
     Some(left)
-}
-
-/// One frame (`dt` s) of an AI squad member's DODGE cooldown (brain+0x104, on the brain's timer list: the
-/// AI update FUN_0001afe0 ticks it at 0x1b0d7; `vary::Vary::ai_step` for the brains).
-pub fn tick(u: &mut Player, dt: f32) {
-    u.goals.vary.dodge_cool = (u.goals.vary.dodge_cool - dt).max(0.0);
 }
 
 /// GOAL_DIVE's start for AI squad member `u` (play.rs `step_player`, from EVT_GRENADE_NEAR): the DODGE cooldown
@@ -523,6 +517,12 @@ pub fn dived(u: &mut Player) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One frame (`dt` s) of the AI update's timers on `u` with no type (`vary::Vary::ai_step`, which the four run from
+    /// `update_player` since #569): the DODGE cooldown (brain+0x104, ticked at 0x1b0d7) counted down; no type, no pause.
+    fn tick(u: &mut Player, dt: f32) {
+        u.goals.vary.ai_step(None, dt);
+    }
 
     /// The squad modes' damage entries as the data has them (personality.xml: FOLLOW h_169b2725's 13 at
     /// 20.2, NOOP 2 : DODGE 1, and 35 at 15, DODGE alone; WINGMAN's 13 DODGE 1 : NOOP 4, 35 DODGE 1 : NOOP 2;

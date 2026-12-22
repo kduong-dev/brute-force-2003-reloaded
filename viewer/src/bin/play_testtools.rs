@@ -2447,7 +2447,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
 /// at `target` (a hostile in sight, from play_brain.rs `glance`: its type's sight distance and
 /// field of view, or its placement's) with the squad AI's `ai_fire`; with nothing to fire at,
 /// one set to fight turns to `toward` (a known enemy's last place: one that shot it from behind).
-pub(super) fn npc_ai(m: &mut Player, target: Option<Vec3>, toward: Option<Vec3>, dt: f32) {
+pub(super) fn npc_ai(m: &mut Player, target: Option<Vec3>, toward: Option<Vec3>) {
     let Some(npc) = m.npc else { return };
     m.move_input = Vec2::ZERO;
     m.sprint = false;
@@ -2469,7 +2469,7 @@ pub(super) fn npc_ai(m: &mut Player, target: Option<Vec3>, toward: Option<Vec3>,
     // `toward`, play_brain.rs `glance`)
     let turned = npc.fight && target.is_none() && toward.is_some_and(|p| super::face_toward(m, p));
     m.aim = target.is_some() || turned;
-    ai_fire(m, target, dt);
+    ai_fire(m, target);
 }
 
 /// The object menu's entries (see `Catalogue`).

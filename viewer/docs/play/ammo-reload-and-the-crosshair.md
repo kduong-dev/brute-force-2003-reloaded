@@ -53,7 +53,12 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
   delays the next round and the switch back doesn't, as in the takes (LZR-50 20.996 → 23.202 s
   with Y at 21.83; LZR-23 21.512 → 23.419 with Y at 21.7). The demo's own 0.1 s after a switch
   and 0.2 s gun raise don't touch it. This rule came in ahead of the LZR batch so an emptied
-  LZR refills.
+  LZR refills. **An enemy's never runs dry while it fires** (#569, `top_up`): the attack check
+  sets the clip of a recharging gun to its size on each check past the burst gate for a
+  character not of a squad type (FUN_00024f80 at 0x25219-0x25243), so the clip reads full
+  before each of its shots and only the timer above refills it in a pause; a squad type's gun,
+  the four's and a squad-type bot's, has the timer alone
+  ([brain/burst-gate.md](../brain/burst-gate.md)).
 * **The panel's count and its red** (#408: FUN_000cbdd0, and the row's update 0xcb970 and draw
   0xcbbd0, [code-map/hud.md](../code-map/hud.md)). `play_hud.rs`: `ammo_text`, `infinite_clip`,
   `blink_step`, `AmmoBlink`, `tick_ammo_blink`, and the panel's two images `HudGen::panel`.
@@ -119,9 +124,16 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
     as the rows' offsets in their panel, not checked against a take).
 * **Automatic reload**, as in the game: on an empty clip the reload
   starts when the fire cooldown runs out with the trigger held (FUN_0022f2a0 → FUN_002327f0 →
-  the character's FUN_00120d40), or when the trigger is let go (measured: Brutus's Bower tapped
-  dry reloads 0.13 s after its last shot, not at its 1 s cooldown; the game's L-Shot 0.07 s after
-  the release). The rounds leave the reserve at once (the takes: the reserve drops at the start),
+  the character's FUN_00120d40, at 0x232883), or, for the controlled character, when the trigger is
+  let go (the player controller's reload of an empty gun on a trigger at 0.2 or less,
+  0x134a73-0x134a9e; measured: Brutus's Bower tapped dry reloads 0.13 s after its last shot, not at
+  its 1 s cooldown; the game's L-Shot 0.07 s after the release). **An AI character has the empty
+  cycle alone** (#569, todo/569-ai-burst-gate spec code answer 3: no AI code asks for a reload, and
+  of FUN_00120d40's five callers only 0x232883 is open to it): a clip emptied as the burst gate
+  closes its window stays empty through the pause and is reloaded at the next window's first fire
+  frame, after the raise's in-time (take01, take03 and take05 Hawk: the window's first round 1.8 s
+  late; [brain/burst-gate.md](../brain/burst-gate.md)). Before #569 an AI reloaded as its fire
+  stopped, as the controlled character does at the release. The rounds leave the reserve at once (the takes: the reserve drops at the start),
   the clip reads 0 on the red panel until the reload clip's magazine-in event (Brutus 0.93 s,
   Tex 1.1-1.2 s; the takes 1.0-1.3 s). A reload drops out of the scope (FUN_00120d40 calls
   FUN_001249b0 first; medium confidence that its flag is the scope).
@@ -212,6 +224,6 @@ test tools' input gate, so they work under `BF_TEST_FREECAM` too (the gate drops
 and `BF_TEST_FIRE`'s input, which `read_input` takes; #227 made that order explicit after a
 new system flipped it);
 `BF_AMMO_LOG=1` prints the reserve, each reload, dry shot (and the second hand's), recharged
-round and the hint, and (#408) each weapon slot's panel going red and going white again, with the
+round, the attack check's top-up (#569) and the hint, and (#408) each weapon slot's panel going red and going white again, with the
 slot's gun and clip: "t=2.07 weapon panel goes red (weapon 0 iKhan-GPL, clip 3 of 16)". Every slot is
 logged, the one not in hand too (`BF_TEST_CLIP` sets every gun's clip).

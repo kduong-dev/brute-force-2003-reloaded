@@ -238,13 +238,13 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if special_use::think(m, dt, graph.as_deref_mut()) {
         return;
     }
-    if toggle_skill(m, dt) {
+    if toggle_skill(m) {
         return;
     }
     // (#329) GOAL_HEAL_SAFE on top through its toggle path, after the toggle: its update does the use (play_heal.rs
     // `machine`, before this), and it neither moves nor fires
     if heal::holds(m) {
-        hold(m, dt);
+        hold(m);
         return;
     }
     if let Some(personality) = turret_personality(m, game) {
@@ -255,6 +255,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         // (#619: a dummy that follows runs no goal of EVT_TURRET's; one it ran as a fighter ends)
         turret_contacts::let_go(m);
     }
+    // (#569) the attack check's burst gate, FUN_00024950, by the squad's stand-in for the attack goal its mode would run
+    // (play_vary.rs `stand_in`, Reloaded's own: Stand Ground fires always, Move To on the type's 3 s / 2 s, Cover Me and Fire
+    // At Will in windows drawn from the mode's personality with 2 s pauses); a target it refuses is turned to, not fired at
+    let label = unit_name(m);
+    let (target, toward) = vary::stand_in(m, game, target, toward, &label, dt);
     match m.command.mode {
         Mode::Guard => guard(m, dt, target, toward),
         Mode::MoveOut => move_out(m, dt, target, toward, graph),
@@ -271,7 +276,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
 
 /// What `order_goal` ran for a joined member this frame, so that its brain draws the aim's miss
 /// (play_brain.rs `aim`, FUN_00024c00) on the shots of the mode's goal alone (#643's review).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum OrderGoal {
     /// nothing: FOLLOW or WINGMAN, whose follow the brain runs (its base goal GOAL_WINGMAN_FOLLOW)
     Follow,
@@ -280,16 +285,17 @@ pub(super) enum OrderGoal {
     /// it is, as it does after its follow's turret goal, and as the four's `think` does
     Turret,
     /// GUARD's hold (`guard`) or MOVE_OUT's walk to the point (`move_out`), firing at the brain's
-    /// target: the brain aims those shots, as it aims its follow's
-    Mode,
+    /// target as the burst gate leaves it (play_vary.rs `stand_in`, #569): the brain aims those shots,
+    /// as it aims its follow's
+    Mode(Option<Vec3>),
 }
 
 /// The goal of Stand Ground or Move To for a joined member `m` (#643: the tutorial's marines),
 /// which its level brain's follower branch runs in place of its follow (play_brain.rs `think`,
 /// after the brain's timers and an ai-trigger's goals): in GUARD the hold (`guard`), in MOVE_OUT
 /// the walk to the point (`move_out`), firing at `target` and turning to `toward` as `gate` left
-/// them, the route over `graph` as the four's (`OrderGoal::Mode`: the brain aims the shots after
-/// it). EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret comes first (`OrderGoal::Turret`), by
+/// them, the route over `graph` as the four's (`OrderGoal::Mode`, with the target the burst gate let it fire at, #569: the
+/// brain aims the shots after it). EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret comes first (`OrderGoal::Turret`), by
 /// the mode's personality as `think` draws it (`personality_of`: the guard personality h_155e52d6
 /// has the entry, the moveout one h_0f69b8b2 none); `label` the brain's, for its log.
 /// `OrderGoal::Follow` in FOLLOW and WINGMAN, whose follow the brain runs as before.
@@ -312,11 +318,13 @@ pub(super) fn order_goal(m: &mut Player, dt: f32, target: Option<Vec3>, toward: 
     if turret_contacts::squad_goal(m, personality_of(m, game), game, Some(label), dt) {
         return OrderGoal::Turret;
     }
+    // (#569: the burst gate by the squad's stand-in, as the four's `think` asks it)
+    let (target, toward) = vary::stand_in(m, game, target, toward, label, dt);
     match m.command.mode {
         Mode::Guard => guard(m, dt, target, toward),
         _ => move_out(m, dt, target, toward, graph),
     }
-    OrderGoal::Mode
+    OrderGoal::Mode(target)
 }
 
 /// GUARD (Stand Ground): GOAL_IDLE_VARY where it stands, its one pause PAUSE_CROUCH (the guard
@@ -345,7 +353,7 @@ fn guard(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>) {
     m.face_yaw = Some(m.yaw);
     let turned = target.is_none() && toward.is_some_and(|p| face_toward(m, p));
     m.aim = target.is_some() || turned;
-    ai_fire(m, target, dt);
+    ai_fire(m, target);
     m.switch_pressed = false;
     m.reload_pressed = false;
     m.throw_held = false;
@@ -442,18 +450,18 @@ pub fn toggle_goal(m: &mut Player) -> bool {
 /// (FUN_000377b0) runs the top goal alone, and this one neither moves nor fires, so while it runs
 /// the member stands where it is (`hold`), kneeling still if it knelt (take18's Hawk: motion state
 /// 6 from the order to the switch), its mode's goal waiting under it. True while it runs.
-fn toggle_skill(m: &mut Player, dt: f32) -> bool {
+fn toggle_skill(m: &mut Player) -> bool {
     if !toggle_goal(m) {
         return false;
     }
-    hold(m, dt);
+    hold(m);
     true
 }
 
 /// A goal that neither moves nor fires (GOAL_TOGGLE_COMBAT_SKILL's, GOAL_SPECIAL's while its use
 /// runs: play_special_use.rs, #145): no move, no fire, the posture as it is (`crouch_wanted` left),
 /// facing as it faces; the idle pause's clock left where the mode's goal had it.
-pub(super) fn hold(m: &mut Player, dt: f32) {
+pub(super) fn hold(m: &mut Player) {
     m.move_input = Vec2::ZERO;
     m.sprint = false;
     m.walk = false;
@@ -465,7 +473,7 @@ pub(super) fn hold(m: &mut Player, dt: f32) {
     m.cam_pitch = 0.0;
     m.face_yaw = Some(m.yaw);
     m.aim = false;
-    ai_fire(m, None, dt);
+    ai_fire(m, None);
     m.switch_pressed = false;
     m.reload_pressed = false;
     m.throw_held = false;
@@ -572,7 +580,7 @@ pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut P
     m.face_yaw = Some(m.cam_yaw);
     let turned = target.is_none() && toward.is_some_and(|p| face_toward(m, p));
     m.aim = target.is_some() || turned;
-    ai_fire(m, target, dt);
+    ai_fire(m, target);
     let held = to.is_none() || routes::shore(m, way, dt);
     if held {
         m.move_input = Vec2::ZERO;
@@ -1125,19 +1133,18 @@ mod tests {
     /// unchanged. A dead member or one without a skill takes none.
     #[test]
     fn toggle_ability_sends_until_the_skill_switches() {
-        let dt = 1.0 / 15.0;
         let mut brutus = with_skill(0, 1);
         brutus.move_input = Vec2::ONE;
         assert!(toggle_ability(&mut brutus, 0.0));
         assert_eq!(brutus.command.toggle, Some(false));
         for _ in 0..3 {
-            assert!(toggle_skill(&mut brutus, dt));
+            assert!(toggle_skill(&mut brutus));
             assert!(std::mem::take(&mut brutus.skill.ordered), "the toggle sent every frame till it switches");
             assert_eq!(brutus.move_input, Vec2::ZERO);
         }
         // (play_skills.rs's step carries it out: on)
         brutus.skill.on = true;
-        assert!(!toggle_skill(&mut brutus, dt));
+        assert!(!toggle_skill(&mut brutus));
         assert!(!brutus.skill.ordered && brutus.command.toggle.is_none());
         assert_eq!(brutus.command.mode, Mode::Follow);
         // off again the same way, the state kept on
@@ -1155,18 +1162,17 @@ mod tests {
     /// Hawk kneeling from the order to the switch).
     #[test]
     fn toggle_ability_stands_tex_and_flint_up_first() {
-        let dt = 1.0 / 15.0;
         for (character, skill_set, stands) in [(3, 3, true), (1, 2, true), (2, 4, false), (0, 1, false)] {
             let mut u = with_skill(character, skill_set);
             u.crouch_wanted = true;
             u.action = Action::Crouched;
             assert!(toggle_ability(&mut u, 0.0));
             assert_eq!(u.crouch_wanted, !stands, "{character}: the posture");
-            assert!(toggle_skill(&mut u, dt));
+            assert!(toggle_skill(&mut u));
             assert_eq!(u.skill.ordered, !stands, "{character}: a command while kneeling");
             u.skill.ordered = false;
             u.action = Action::None;
-            assert!(toggle_skill(&mut u, dt));
+            assert!(toggle_skill(&mut u));
             assert!(u.skill.ordered, "{character}: standing, the command");
         }
     }

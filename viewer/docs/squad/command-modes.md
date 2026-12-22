@@ -12,7 +12,7 @@
   | (none: the start) | 1 FOLLOW | `h_169b2725` | 75 WINGMAN_FOLLOW | the follow (**The follow**, above); combat allowed |
   | Cover Me (A) | 1 FOLLOW | `h_169b2725` | 75 WINGMAN_FOLLOW | the same follow, holding fire until an event allows it |
   | Fire At Will (B) | 4 WINGMAN | `h_ea20a17d` | 75 WINGMAN_FOLLOW | the follow at WINGMAN's distances; fires at what it sees |
-  | Stand Ground (Y) | 3 GUARD | `h_155e52d6` | 2 IDLE_VARY | kneels where it stands, holds, fires from there once allowed |
+  | Stand Ground (Y) | 3 GUARD | `h_155e52d6` | 2 IDLE_VARY | kneels where it stands, holds, fires from there once allowed (always, no pause: #569) |
   | Move To (X, then the cursor) | 5 MOVE_OUT | `h_0f69b8b2` | 72 MOVE_OUT | runs a route to the point (#335), then Stand Ground with e635ecc6 |
 
   * **The start.** The brain's set-up (0x16ff0-0x17734) puts a squad type in FOLLOW and sets
@@ -42,6 +42,17 @@
     grant; a running grant's run-out clears it, and the next step sets it again. Its EVT_TURRET
     draws GOAL_ATTACK_GUARD in FOLLOW, WINGMAN and GUARD; MOVE_OUT has no entry, so a member
     moving out is allowed combat but takes no goal on the turret until its point, in GUARD.
+  * **When a member fires** (#569, [brain/burst-gate.md](../brain/burst-gate.md)): past its skill's hold, the muzzle
+    corridor and allow_combat, the attack check's burst gate (FUN_00024950) decides, asked by the goal the mode's
+    EVT_ENEMY_SEEN entry would draw (`vary::stand_in`, Reloaded's own: the squad runs no attack goals). **Stand Ground**
+    fires always (a squad brain in GUARD; take02: no pause in 21-23 s); **Move To** in windows of its type's own 3 s with
+    2 s pauses (ATTACK_MOVE_OUT, the timer branch; at its point, GUARD, always); **Cover Me** in ATTACK_VARY's windows,
+    drawn from FOLLOW's fire-true entry (3 s, now and then 5 s), with 2 s pauses; **Fire At Will** in DEBUG1's vary half,
+    windows of 2 or 4 s at even odds (WINGMAN's draw) with 2 s pauses; on a turret's ATTACK_GUARD within 60 m, always.
+    The windows count only frames that reach the gate (a blocked line or no grant stops them); the pauses count on
+    regardless. No behaviour is played in them (no strafe, crouch or dodge: the follow, the hold or the walk go on), and
+    a member in a pause keeps turned to its target, gun up, holding fire. Until #569 every mode fired in `ai_fire`'s
+    random bursts after a 0.2-0.8 s delay.
   * **Fire At Will** (WINGMAN) keeps the follow, closer: FUN_00020b10's WINGMAN set (8, 10, 7, 7,
     4 m against FOLLOW's 1.4 times it), no cover points (its chase holds within d2), and combat
     allowed for as long as the mode lasts. Its first follower would walk to a route point ahead of

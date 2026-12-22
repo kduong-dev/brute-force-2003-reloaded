@@ -150,6 +150,12 @@ impl State {
             _ => "HIDE: hidden",
         })
     }
+
+    /// The goal that runs (brain+0x44), GOAL_HIDE or GOAL_HIDE_SLOPPY, None when neither: the burst gate tells them apart
+    /// (#569: HIDE is one of FUN_00024950's near goals, HIDE_SLOPPY isn't; play_brain.rs `think`).
+    pub fn goal(&self) -> Option<i64> {
+        self.goal.as_ref().map(|g| g.id)
+    }
 }
 
 /// What a frame of `run` asks of the brain (play_brain.rs `think`, as play_alert.rs `Out`).

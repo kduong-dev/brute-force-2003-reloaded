@@ -1744,7 +1744,11 @@ during a player's session too, where Turrets 6's stood still.
   mode 1; it never paths toward the turret) and runs the attack check (FUN_00024f80) at **34 degrees** (0x42080000):
   reason 0 the skill's hold, 4 the entry's muzzle bit, 5 allow_combat, 9 seen with the ray, 10 a blast gun's least
   distance (the shot step's for every AI, `missile::lob_holds`), 11 the turret within 34 degrees of the look. The
-  burst gate (6) lets this goal fire always within 60 m (FUN_00024950).
+  burst gate (6) lets this goal fire always within 60 m (FUN_00024950); beyond 60 m it takes the timer branch on the
+  type's own values. Since #569 the module asks it between reasons 5 and 9 (`reaches_gate`, then `vary::fires` with goal
+  14 and the turret's origin, then `past_gate`; [brain/burst-gate.md](../brain/burst-gate.md)): a squad brain in GUARD
+  fires always at any distance, and a refused frame holds the fire with the goal kept and the gun lowered (`Act::paused`:
+  the squad's `hold_up` doesn't raise it again).
 * **Its aim point is the turret's bounding sphere's centre, with no miss**: FUN_00024f80 gives a character (class 3)
   FUN_00024c00's miss and anything else FUN_00022bc0's centre (its origin without one) with the miss zeroed
   (0x253e5-0x25447), and hands the point to the gun (FUN_0022dc60, 0x25480).
@@ -1783,11 +1787,12 @@ ray was its contact, allow_combat was set and its EVT_TURRET was posted, and not
   it can use) the goals over it run while it holds a turret (`turret_contacts::holds`) and the goal runs on the calm path.
   The goal's start gives up the NPC's walk, its approach and its route; the NPC stands, turns to the turret (`Npc::face`),
   the gun up, and fires at the sphere's centre when the attack check passes, with no miss (the shot is `ai_fire`'s, as a
-  member's). It **knows an enemy by a turret contact with its ray clear**, as a brain does (the contact walk counts a
-  kind-5 entry with its ray bit as it counts a character, FUN_000447b0): a near miss on one that holds only a turret is
-  EVT_SHOT_AT for its goal machine (`brain::attacked`), taken at its next step over the goal, and a turret's bolt on one of
-  its own type (not the squad's four, whose `play_squad_hit.rs` has read it so since #549) is EVT_DAMAGE_LIGHT or _HEAVY, not
-  EVT_DAMAGED_NO_ENEMIES's stun or knock-down (`enemies::knows_an_enemy`). A dummy keeps no enemy.
+  member's, through the burst gate since #569). It **knows an enemy by a turret contact with its ray clear**, as a brain
+  does (the contact walk counts a kind-5 entry with its ray bit as it counts a character, FUN_000447b0): a near miss on
+  one that holds only a turret is EVT_SHOT_AT for its goal machine (`brain::attacked`), taken at its next step over the
+  goal, and a turret's bolt on one of its own type (not the squad's four, whose `play_squad_hit.rs` has read it so since
+  #549) is EVT_DAMAGE_LIGHT or _HEAVY, not EVT_DAMAGED_NO_ENEMIES's stun or knock-down (`enemies::knows_an_enemy`). A
+  dummy keeps no enemy.
 * **Its personality** is the one the game's brain would run (`goals::npc_turret_personality`, the same for a standing NPC and
   for a following one, `orders::turret_personality`): the game runs FOLLOW for a squad type's fresh brain and FREEWILL for any
   other (FUN_00016ff0). So a **squad type** (the type's flag h_e78efbb2, `player_type`: the 47 types that name a FOLLOW
@@ -1982,6 +1987,16 @@ BF_TURRET_LOG=1 BF_SCENERY_LOG=1`, Tex on the turret's platform and the two foll
   but the two reworded restart lines ("a hit reaction runs over its attack goal: its end ..."), and its 15 frames are
   the same. No staging put a near miss on a brain while a turret was its only enemy (h_0319f0f0 is, for 0.87 s from
   13.53 s, until it sees Squad(3)): the take at the next step is the test's.
+* **The burst gate** (#569, [brain/burst-gate.md](../brain/burst-gate.md)): until #569 the fire came in `ai_fire`'s
+  bursts (0.4 to 1.3 s on, 0.25 to 0.95 s off), Reloaded's own for every goal, where the game's burst gate lets
+  ATTACK_GUARD fire always within 60 m, so the members' fire on a turret was thinner than the game's: from the first
+  hit to the break on e05, 4.6 to 6.4 s in the runs above (16 to 21 hits), about 5.8 s in take24 (48.4 HP at 9.75 s,
+  gone at 15.56 s). Now the gate decides: within 60 m the goal fires always, its timers untouched, at the gun's own
+  cadence. On take24's staging (the recipe above, 600 frames, `BF_AI_LOG=1 BF_SHOT_LOG=1`) Brutus takes the turret at
+  40.4 m (20.60 s) and Hawk at 38.1 m (25.87 s), both on the gate's near branch for goal 14; the first hit at 21.40 s,
+  the break at 27.13 s (**5.73 s**, 22 hits; take24 about 5.8 s, takes 06/07 of todo/569-ai-burst-gate 4.0-4.1 and
+  3.5-3.6 gt), the longest stretch without a hit 1.07 s. Main's exe (e26521bf) on the same run: the break at 27.80 s,
+  6.40 s from the first hit (21 hits), with stretches of 1.40 and 1.67 s between `ai_fire`'s bursts.
 
 What differs from the game, the demo's own:
 * The demo's pair table holds only the characters hostile to the turret's current team (Turrets 6): a pair new after
@@ -1993,10 +2008,6 @@ What differs from the game, the demo's own:
   0x31943) isn't made: the demo's calls name a character. An enemy whose gun can't reach the turret takes no goal and
   posts no EVT_DEBUG1 about it (the game's starts the goal, posts 93 and fails in its first update; 93 draws HIDE in
   `default`).
-* The fire comes in `ai_fire`'s bursts (0.4 to 1.3 s on, 0.25 to 0.95 s off), the demo's for every goal, where the
-  game's burst gate lets ATTACK_GUARD fire always within 60 m, so the members' fire on a turret can be thinner than
-  the game's. From the first hit to the break on e05: 4.6 to 6.4 s in the runs above (16 to 21 hits), about 5.8 s in
-  take24 (48.4 HP at 9.75 s, gone at 15.56 s).
 * The update's walk of a route under way (brain+0x934, FUN_00026d80 mode 3) and its turn to the brain's own target
   when the goal record has +0x88 bit 13 (a scripted goal's flag) aren't modelled: the goal stands, as take24's
   members did, and ends with its turret.

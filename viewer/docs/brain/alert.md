@@ -263,9 +263,10 @@ answers.md §13 correct them.)
   the run is asked), and the back-step phase lasts longer (0.46 s against take06's 0.24 s): the view's turn from the
   enemy is the code's 162 degrees a second; why take06's is shorter isn't read.
 * **The alert overlay's look** isn't filmed (the spec's shot list); the clip is the game's own.
-* **The attack check's pass** (brain+0x784) is the demo's round fired; the burst gate and the angle are the demo's
-  `ai_fire`. A fresh brain reads "fired within 5 s" (+0x784 starts at 0, 0x16bbb) and goes 1 -> 2 -> 1 in its first
-  seconds: the code's.
+* **The attack check's pass** (brain+0x784) is a round fired in Reloaded; the angle is Reloaded's own `ai_fire`, the
+  burst gate the game's since #569 (state 0 asks it with GOAL_ALERT's id: the timer branch, [burst-gate.md](burst-gate.md)).
+  A fresh brain reads "fired within 5 s" (+0x784 starts at 0, 0x16bbb) and goes 1 -> 2 -> 1 in its first seconds: the
+  code's.
 * **The cautious idle** (char+0x578 = 20 in alert states 1-3 and in the quick goal) is modelled since #620
   (`Sensor::idle_cautious`, set by `alert_step` and `cautious_start`: an enemy in an alert state with no target looks around at its next
   idle clip's end, [idle-vary.md](idle-vary.md); a PAUSE still zeroes it after the alert step, as the game's order has it; damage to a
