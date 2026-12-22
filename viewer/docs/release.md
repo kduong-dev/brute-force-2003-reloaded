@@ -33,6 +33,13 @@ BruteForceReloaded\
 * Unzip it somewhere the player can write, such as `C:\Games`: not under `C:\Program Files`, and not
   in Documents, which OneDrive may sync (the import puts over 3 GB beside the exe, in `game\`:
   [game-files.md](game-files.md)). The log goes in `logs\` there too.
+* The free space the player's README (`tools/package/README.txt`) and the repository's `README.md`
+  ask for, **about 3.4 GB**, is the setup's first page's figure (#846), which is computed
+  (`play_setup.rs` `welcome`): the PAL disc's files (`import.rs` `KNOWN`, 1,169,186,390 bytes) plus
+  the planned room for the movies and the launcher (`MOVIES_BYTES` 1.60 GB, `DEMOS_BYTES` 0.64 GB),
+  3,409,186,390 bytes in all, said to a tenth ([setup.md](setup.md)). The exe (about 0.1 GB) isn't
+  in the sum: it is already on the drive when the setup says it, and the game's folder may be on
+  another. Change the two READMEs when the sum changes.
 * Start `BruteForceReloaded.exe`: no console window opens, only the game's, titled **Brute Force
   Reloaded**. The exe isn't signed, so SmartScreen may stop it the first time ("More info", then "Run
   anyway"). It needs a DirectX 12 or Vulkan GPU with at least 1 GB of video memory (an estimate;
