@@ -231,14 +231,15 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   back remained, nearly all two bots swapping every frame in step on the threat order with their lines clear
   (180 s: mp3's Brutus and the Hunter Lord, 36 changes each in 2.4 s), because every brain read the others'
   targets from the frame's start. **Since #868** each brain's threat reads them as the brains before it in the
-  frame's loop left them, as the game's brains run one after another (FUN_000d9770;
-  [sight-and-contacts.md](sight-and-contacts.md), "The target"): no such burst comes, and the swaps back within
-  0.2 s in 180 s fell from 37 to 1 on mp1, 69 to 0 on mp3, 12 to 1 on mp6 and 3 to 2 on mp7, the bots fighting
-  as hard ([pair-table.md](pair-table.md), "What it shows", with the recipe). The walkway's case itself (the
+  frame's loop (in Reloaded's own order, the bots' slots) left them, as the game's brains run one after another
+  (FUN_000d9770; [sight-and-contacts.md](sight-and-contacts.md), "The target"): no such burst comes, and the swaps
+  back within 0.2 s in 180 s fell from 37 to 1 on mp1, 69 to 0 on mp3, 12 to 1 on mp6 and 3 to 2 on mp7, the bots
+  fighting as hard ([pair-table.md](pair-table.md), "What it shows", with the recipe). The walkway's case itself (the
   Molotov Mutant held at its edge, 32.8-46.4 s, before #928) no longer comes in this recipe's run, whose
   respawns fall at other times since #928; in that window the bots changed targets 34 times before the table,
   12 with it. #868 changes nothing in this recipe's 60 s but four threat figures in the cover goals' log (a
-  target's x1.5 for a pick made earlier in the same frame, the verdict the same).
+  target's x1.5 for a pick made earlier in the same frame; each verdict the same in this run, though such an x1.5
+  can tip DEBUG1's take-cover test: [pair-table.md](pair-table.md), "Verified for #868").
 * **Held at a bridge's edge after a dodge** (a follow-up). In #854's first round mp6's Shadoon dodged
   (DODGE_LEFT) at 29.0 s to the east edge of the bridge at (-25.4, 35.0), its points down the middle at
   x -28.5, and its approach's moves from there went on pointing off the edge ("no floor under it",

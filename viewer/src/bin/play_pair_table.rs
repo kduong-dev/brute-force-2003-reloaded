@@ -506,6 +506,21 @@ impl PairTable {
         t.entries.push(Entry { a: Object { who: first, id: 1 }, b: Object { who: second, id: 2 }, ray, ab, ba, due: 1.0 });
         t
     }
+
+    /// A table of every pair among `whos` (their ids in the list's order), each pair's ray bit set and both its muzzle
+    /// lines clear, as tests that found every line clear would leave it: for a sense step's tests whose bots see each
+    /// other (play_brain.rs `a_bots_sense_step_puts_its_pick_in_the_profiles`, #868's review).
+    pub(super) fn all_clear(whos: &[Who]) -> PairTable {
+        let mut t = PairTable::default();
+        let clear = Some(Muzzle::stub(true));
+        for (i, &a) in whos.iter().enumerate() {
+            for (j, &b) in whos.iter().enumerate().skip(i + 1) {
+                t.entries.push(Entry { a: Object { who: a, id: i as u32 + 1 }, b: Object { who: b, id: j as u32 + 1 }, ray: true, ab: clear, ba: clear,
+                                       due: 1.0 });
+            }
+        }
+        t
+    }
 }
 
 /// Whether BF_PAIR_LOG is set: the tests, the comings and goings and the size line (see the module notes).

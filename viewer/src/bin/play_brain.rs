@@ -2070,8 +2070,10 @@ pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
 /// Since #547 the target is the game's pick (`pick`), which reads the characters' threat (`profiles`,
 /// FUN_0004a3a0) for a squad type. Since #928 a deathmatch bot's sight ray and muzzle lines are the world's pair
 /// table's bits (`pairs`, play_pair_table.rs: FUN_00043000 reads them, FUN_00057a30's schedule renews them), every
-/// other brain's cast this frame as before.
-pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profile], game: &Game, pairs: &pair_table::PairTable, dt: f32) -> Option<(usize, f32)> {
+/// other brain's cast this frame as before. Since #868 the pick goes into `m`'s own entry of `profiles` (`me`, the
+/// list being in the sight list's order) as soon as it is made (`cover::retarget`), so the brains that sense after
+/// it in the frame's loop read it in their threat scores, as the game's brains read brain+0xa0 as it stands.
+pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &mut [cover::Profile], game: &Game, pairs: &pair_table::PairTable, dt: f32) -> Option<(usize, f32)> {
     let mut b = m.brain.take()?;
     // (#620) a new frame for GOAL_IDLE_VARY: whether its update ran in the last one tells whether its start is due
     // (play_idle_vary.rs `next_frame`)
@@ -2166,6 +2168,10 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profi
     // whose ray and muzzle line are clear (a squad type's: the most threatening one identified), else the target it had
     // unless it gives it up; EVT_ENEMY_SEEN posted about a new one, the lost target's events from the give-up
     pick(m, &mut b, sight, profiles, game);
+    // (#868) the pick in its own profile at once: FUN_000377b0 stores it as brain+0xa0 (0x37838-0x37859), which the
+    // brains after it in FUN_000d9770's loop read through FUN_00049ca0 (play_cover.rs `retarget`; the order of
+    // Reloaded's loop is its own, the squad list's)
+    cover::retarget(profiles, me, m.who(), b.target);
     // what it fires at: the target, seen now, within the gun's reach (the shot's own; the attack
     // check doesn't test it, FUN_00024f80); `fire_gate` reads its muzzle line after
     let range = ai_range(m);
@@ -3596,6 +3602,53 @@ mod tests {
         assert!(m.sensor.scan_by(&m, 0, &far, Some(&tested)).is_empty(), "out of reach: not seen, whatever the bit");
         let l = m.sensor.lines_by(&m, 0, &far, &[], false, Some(&tested));
         assert!(!l[0].reach && !l[0].ray, "out of reach: the ray isn't clear");
+    }
+
+    /// #868's review: a bot's sense step puts its pick in its own profile at once (`sense` -> `cover::retarget`), so a
+    /// brain that senses after it on the same list reads it in its threat scores. play_cover.rs
+    /// `the_brains_read_each_others_picks_in_their_order`'s three, as deathmatch bots of a squad type whose pairs' lines
+    /// are all clear: B and H 40 m apart, S between them 20 m from each, the Ugly's gun all round, B on H and H on S as
+    /// the frame starts. B senses first and takes S (H's target isn't B: H 0.30, S 0.33); H, on the same list, reads B
+    /// on S and takes S too. On the frame's start's list H takes B (0.45: B's target is H, x1.5), as before #868.
+    #[test]
+    fn a_bots_sense_step_puts_its_pick_in_the_profiles() {
+        let dt = 1.0 / 15.0;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let kind = 0x0abc_def1;
+        game.character_types.insert(kind, dm_type(0x1459_01da));
+        let xs = [-20.0, 20.0, 0.0];
+        let sight: Vec<Seen> = xs.iter().enumerate().map(|(i, &x)| Seen { team: 7, ..body(i, x, 0.0) }).collect();
+        let (b, h, s) = (sight[0].who, sight[1].who, sight[2].who);
+        let pairs = pair_table::PairTable::all_clear(&[b, h, s]);
+        // (bot i of the sight list, knowing the other two, identified, and holding `held`)
+        let bot_at = |i: usize, held: Who| {
+            let mut m = Player::new(i);
+            (m.kind, m.team, m.position) = (kind, 7, Vec3::new(xs[i], 0.0, 0.0));
+            bot(&mut m, &game, &dm_type(0x1459_01da), format!("bot {i}"));
+            for k in (0..3).filter(|&k| k != i) {
+                m.sensor.remember(sight[k].who, sight[k].hips);
+            }
+            for c in &mut m.sensor.contacts {
+                c.identified = true;
+            }
+            if let Some(br) = m.brain.as_mut() {
+                (br.target, br.seen_about) = (Some(held), Some(held));
+            }
+            m
+        };
+        let start = vec![cover::Profile::stub(b, sight[0].hips, Some(h)), cover::Profile::stub(h, sight[1].hips, Some(s)),
+                         cover::Profile::stub(s, sight[2].hips, None)];
+        // (the loop's order: B, then H, on one list)
+        let mut profiles = start.clone();
+        let (mut bm, mut hm) = (bot_at(0, h), bot_at(1, s));
+        sense(&mut bm, 0, &sight, &mut profiles, &game, &pairs, dt);
+        assert_eq!((target(&bm), profiles[0].target()), (Some(s), Some(s)), "B takes S, and its profile says so at once");
+        sense(&mut hm, 1, &sight, &mut profiles, &game, &pairs, dt);
+        assert_eq!((target(&hm), profiles[1].target()), (Some(s), Some(s)), "H reads B on S: no x1.5 on B, S's 0.33 wins");
+        // (H on the frame's start's list, where B is still on H)
+        let mut hm = bot_at(1, s);
+        sense(&mut hm, 1, &sight, &mut start.clone(), &game, &pairs, dt);
+        assert_eq!(target(&hm), Some(b), "read from the frame's start, H takes B");
     }
 
     /// #244, FUN_0004cfd0's ray on the flat test floor (no arena here: its pillars, 0.6 m across and

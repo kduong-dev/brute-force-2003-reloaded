@@ -114,9 +114,10 @@ would put them on the table too).
   the third while it wasn't: Brutus on the Hunter Lord and the Hunter Lord on Shadoon, the next frame Brutus on
   Shadoon and the Hunter Lord on Brutus, and round again. The game's brains run one after another, each its
   whole AI update, the pick among it (FUN_000d9770, the AI update at 0xd97b5), and FUN_0004a3a0 reads a target as
-  it stands (FUN_00049ca0); since #868 each brain's profile takes its new target right after its sense step
-  (`cover::retarget`, play.rs `update_player`), so a brain reads the picks the brains before it in the loop made
-  this frame. Brutus, before the Hunter Lord in the loop, takes Shadoon; the Hunter Lord then sees no x1.5 on
+  it stands (FUN_00049ca0); since #868 each brain's sense step puts its pick in its profile at once (`brain::sense`
+  -> `cover::retarget`), so a brain reads the picks the brains before it in the loop made this frame (the loop's
+  order Reloaded's own, the squad list's: the bots by slot; the game's list is in its brains' set-up order, not
+  traced for them). Brutus, before the Hunter Lord in the loop, takes Shadoon; the Hunter Lord then sees no x1.5 on
   Brutus and takes Shadoon too, and it holds. In the 180 s runs (the recipe below; main 10e1ec62 against #868):
 
   | | mp1 | mp3 | mp6 | mp7 |
@@ -129,7 +130,8 @@ would put them on the table too).
   | deaths | 37, 36 | 37, 37 | 39, 42 | 16, 16 |
   | rounds the bots fired | 323, 313 | 410, 441 | 404, 420 | 315, 324 |
 
-  Each run is main's to the frame until the first pick that reads a pick of the same frame, and parts from
+  Each run is main's to the frame until the first pick that reads a pick of the same frame (its log differs
+  sooner only in the cover goals' lines, three times in DEBUG1's verdict: "Verified for #868" below), and parts from
   there: on mp3 at 26.53 s Edward Kingman takes the Hunter Lord, and the Hunter Lord, after him in the loop,
   takes Kingman in that frame where main's took him a frame later (mp1 at 80.87 s, mp6 at 33.73 s the same with
   the Seer Slave and Shadoon; mp7 at 136.00 s Edward Kingman takes the Seer Slave a frame sooner, Shadoon having
@@ -140,8 +142,8 @@ would put them on the table too).
   when a pair test blocks the line to the contact just taken, which the game's rule allows (no hold). mp3's
   pair at 139.67 s shows the order's other side: Brutus takes the Hunter Lord, and the Hunter Lord, seeing it in
   the same frame, takes Brutus; the two hold each other 5.1 s. On the 60 s recipe below #868 changes nothing but
-  four threat figures of the cover goals' log (a target's x1.5 for a pick made earlier in that frame, the
-  verdict the same).
+  four threat figures of the cover goals' log (a target's x1.5 for a pick made earlier in that frame; every
+  verdict the same in that run, though such an x1.5 can tip one: below).
 * **The bots fight on.** 11 deaths in the run (main's 10: the runs part after the first second), 137 hits (main's
   122), the Hunter Lord, Edward Kingman and Brutus landing them as on main; the routes planned
   fell from 264 to 118 and the attack goal's EVT_DEBUG1 (CANT_ATTACK) posts from 1744 to 242, each target swap
@@ -231,9 +233,18 @@ BF_MAP=mp3 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1 BF_PAIR
   (BF_COMBAT_LOG); **deaths** are the pair log's `leaves the table` lines, the player's among them. A life's
   first target counts as a change; a death ends a bot's run of changes.
 * The 60 s recipe above gives main's run of it but for four threat figures of the cover goals' log (GOAL_DEBUG1's
-  "its target's" and "the sum", x1.5 where the bot's target had picked the bot earlier in the frame; the verdict
-  the same): 52 changes, 2 one frame after the last, none back within 0.2 s, 137 hits, 11 deaths, 118 routes,
-  its six pictures main's.
+  "its target's" and "the sum", x1.5 where the bot's target had picked the bot earlier in the frame; each verdict
+  the same in this run): 52 changes, 2 one frame after the last, none back within 0.2 s, 137 hits, 11 deaths, 118
+  routes, its six pictures main's.
+* Before its first differing pick each 3-minute run's brain log is main's but for the cover goals' lines: DEBUG1's
+  threat figures (6 lines on mp1 and on mp3, 5 on mp7, none on mp6) and three times its take-cover verdict
+  (FUN_00036970, `cover::outnumbered`: the target's threat over twice the bot's own at 25 m), each from "not hurt
+  or outnumbered" to outnumbered: mp7 at 10.07 s Edward Kingman (his target's threat 0.55 -> 0.83 against twice
+  0.38), mp3 at 18.13 s Edward Kingman (0.75 -> 1.12 against twice 0.38) and mp1 at 76.93 s the Hunter Lord (1.00
+  -> 1.50 against twice 0.73). Each then called for help at the cover pick (EVT_ALARM_CLOSE_RANGE, which told
+  nobody), found no cover point to be had and ran ATTACK_VARY as on main, so the frames stayed main's. With a
+  cover point in reach the pick would have sent the bot to it (FUN_0002f270's rule, [cover.md](cover.md)): none of
+  these runs had one to show it.
 * Close up (the last two recipes, whose brain logs are the 3-minute runs' line for line to their ends): on main,
   from frame 1998 (133.27 s) to 2031 (135.47 s), Brutus's target and the Hunter Lord's flip every frame in step
   (Brutus: the Hunter Lord, Shadoon, the Hunter Lord ...; the Hunter Lord: Shadoon, Brutus ...), and Brutus's
@@ -245,11 +256,13 @@ BF_MAP=mp3 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1 BF_PAIR
   rounds and lands 3 hits, the Hunter Lord 21 and 21.
 * Unit tests: play_cover.rs `the_brains_read_each_others_picks_in_their_order` (two bots and a third with the
   Ugly's gun: read from the frame's start they swap in step every frame, read in the loop's order they settle
-  on the third at the first frame); play_brain.rs `a_bots_sense_step_reads_its_pairs_bits` now reads from the
+  on the third at the first frame); play_brain.rs `a_bots_sense_step_puts_its_pick_in_the_profiles` (the same
+  three as deathmatch bots through `sense` on one profiles list: the second reads the first's pick of the frame,
+  and on the frame's start's list takes the other bot); `a_bots_sense_step_reads_its_pairs_bits` now reads from the
   pair's second end too (its own direction's bit 2, not the first's bit 1) and a pair whose ray a later test
   found blocked (nobody seen, the muzzle bit kept).
 * No regressions: the schedules (`BF_SCHEDULE_DUMP=1` on mp1, 781 lines sorted) are main's line for line
-  (`retarget` is a call in `update_player`'s loop). The campaign's recipes above (e34's guards, 750 frames; the
+  (`retarget` is a call in the sense step). The campaign's recipes above (e34's guards, 750 frames; the
   tutorial's first patrol, 645 frames) and sdm_e34's bot squads (900 frames), with `BF_STATE_LOG=1` and every
   10th frame captured, are main's frame for frame (75, 65 and 90 pictures), their state lines main's but for the
   entity ids (and e34's lights' order, which bevy sorts by them), their logs line for line but for the route
@@ -257,3 +270,5 @@ BF_MAP=mp3 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1 BF_PAIR
   enemies fight the squad's AI and the player, which have no brain); sdm_e34's bot squads have brains on both
   sides, and in its 60 s no pick or threat came out otherwise. A level whose brains fight each other (two hostile
   sides of brains, a joined member) reads the targets in the loop's order too since #868, as the game's do.
+  With `retarget` moved from `update_player`'s loop into the sense step (#868's review), mp3's 3-minute run (the
+  recipe above) gives the earlier build's log byte for byte.

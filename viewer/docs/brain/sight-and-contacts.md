@@ -46,11 +46,15 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
   asking (FUN_0004a3a0 through FUN_00049ca0) reads that contact's target as it stands when the brain runs, so the
   brains before it in the frame's loop have made this frame's pick and those after it not yet, as the game's brains
   run one after another, each its whole AI update (FUN_000d9770, the AI update at 0xd97b5; the pick inside it at
-  0x37833). Reloaded's loop is the squad list's order (a deathmatch's bots by slot), and each brain's profile takes
-  its new target right after its sense step (`cover::retarget`, play.rs `update_player`); the game's list is the
-  order the brains were set up in (FUN_000de540 puts each at the end). Before #868 every brain read the targets
-  from the frame's start, and two squad-type bots each between the other and a third swapped every frame in step
-  (each took the other while the other's target was it, the third while it wasn't: [pair-table.md](pair-table.md)).
+  0x37833). Each brain's sense step puts its pick in its profile at once (`brain::sense` -> `cover::retarget`).
+  **Reloaded's own:** the loop's order, the squad list's (a deathmatch's bots by slot); the game's list is the order
+  its brains were set up in (FUN_000de540 puts each at the end), not traced for these characters. Before #868 every
+  brain read the targets from the frame's start, and two squad-type bots each between the other and a third swapped
+  every frame in step (each took the other while the other's target was it, the third while it wasn't:
+  [pair-table.md](pair-table.md)). GOAL_DEBUG1's take-cover test (FUN_00036970, `cover::outnumbered`: its target's
+  threat against twice its own) reads the same list, so a contact that picked the brain earlier in the frame can tip
+  its verdict to cover: three times in pair-table.md's 180 s runs, each with no cover point to be had, so the bot
+  ran ATTACK_VARY as on main ([cover.md](cover.md), DEBUG1).
   Before #547 the demo took the nearest seen contact (one whose line wasn't blocked 3.75 s first) and
   always had a target while it knew one. **A departure**: the shooter a brain is told of (`attacked`) becomes a
   contact marked as seen once, so the pick takes it once its lines clear, wherever the brain faces; the game's
