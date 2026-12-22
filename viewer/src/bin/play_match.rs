@@ -7,9 +7,9 @@
 //!
 //! The rules page is the game's own since #785 (DEATHMATCH RULES h_f7b53d0d, SQUAD DEATHMATCH RULES
 //! h_ff959b89, with the game's values: FUN_000efe40, FUN_000eff50) but for Reloaded's BOTS row
-//! (BOT SQUADS before #852); in a local deathmatch with bots Reloaded's own BOTS page follows it
-//! (#809, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty, `Bot`). What
-//! the match does with them:
+//! (BOT SQUADS before #852); in a local deathmatch with bots the BOTS row opens Reloaded's own BOTS
+//! page (#809, #874, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty,
+//! `Bot`). What the match does with them:
 //!  - **The clock** runs on the app's frame time while a multiplayer map plays (`clock_step`), through
 //!    the round banners, and stands while the LOADING cover is up: the squad deathmatch mode's time
 //!    limit is wall-clock time from its first update, intermissions included (FUN_00088250:
@@ -105,8 +105,8 @@ pub struct Rules {
     /// a deathmatch's bots in slot order (bot k, the game's slot k + 1, starts on
     /// `start_point<k>`): each one's character, team and difficulty (`Bot`). A local deathmatch's
     /// from the front end are the BOTS page's rows (#809, play_menu.rs `Menu::rules`: a row whose
-    /// difficulty was never changed plays the HARD it shows); `BF_BOTS`'s are its entries; `BF_MATCH`'s
-    /// are each the default (`Bot::default`). Those past `bots` aren't played
+    /// difficulty was never changed plays the STANDARD it shows, #874); `BF_BOTS`'s are its entries;
+    /// `BF_MATCH`'s are each the default (`Bot::default`). Those past `bots` aren't played
     pub bot_list: [Bot; play_bots::BOTS_MOST],
     /// whether `bots` and `bot_list` are `BF_BOTS`'s (`from_env`): a deathmatch's list, which a map
     /// that isn't a deathmatch on an arena takes as bot squads, saying so (play.rs `begin_play`,
@@ -173,14 +173,14 @@ pub fn levels(game: &Game) -> [i64; 3] {
 /// its accuracy alone (FUN_00024ae0, the AI's only reader of the difficulty: play_brain.rs `accuracy_at`),
 /// never the damage step, which keeps the match's (`damage::Difficulty`: 0x125600 steps a hit by its
 /// victim's team, so a bot's own n there would step the colours and No Allegiance opposite ways).
-/// `Default` is HARD, n 0: what a match plays at (`Difficulty::for_session`'s "none" on a multiplayer
-/// map), so a page left at it plays as before.
+/// `Default` is STANDARD, n -4: what the BOTS page shows, and `Menu::rules` plays, for a row never
+/// changed (the product owner's choice on #874: untouched bots aim worse than at the match's own n 0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BotDifficulty {
     /// STANDARD (h_f7567dbb, "For the novice"): the data's `easy`, n -4
+    #[default]
     Standard,
     /// HARD (h_eafe233e): the data's `normal`, n 0
-    #[default]
     Hard,
     /// BRUTAL (h_efa9ae88): the data's `hard`, n 4
     Brutal,
@@ -247,8 +247,8 @@ pub struct Bot {
     pub color: usize,
     /// its own difficulty, which its accuracy takes (`BotDifficulty`); None plays at the match's n
     /// (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set): a `BF_MATCH` bot and a `BF_BOTS` entry
-    /// with no third field. The front end fills a BOTS page row's None with the HARD the page shows
-    /// (play_menu.rs `Menu::rules`)
+    /// with no third field. The front end fills a BOTS page row's None with the STANDARD the page shows
+    /// (play_menu.rs `Menu::rules`, #874)
     pub difficulty: Option<BotDifficulty>,
 }
 
@@ -1197,7 +1197,7 @@ mod tests {
         let odd = parse_bots("tex:blue:easy;tex:blue:normal;tex:blue:2;tex:blue:-;tex:blue:");
         assert!(odd.iter().all(|b| b.difficulty.is_none()), "the data's names, another n, a dash, empty: the match's");
         assert_eq!(Bot::default().difficulty, None, "BF_MATCH's bots: the match's");
-        assert_eq!(BotDifficulty::default(), Hard, "a match's n 0");
+        assert_eq!(BotDifficulty::default(), Standard, "an untouched BOTS page row's, n -4 (#874)");
         let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
         assert_eq!(levels(&game), LEVELS_FALLBACK, "no difficulty-settings: the fallback");
         assert_eq!(BotDifficulty::ALL.map(|d| d.n(levels(&game))), [-4, 0, 4]);

@@ -454,8 +454,9 @@ a level does is the game's difficulty, applied to the one bot.
   `easy` -4, `normal` 0, `hard` 4), in SELECT DIFFICULTY's order and with its words: STANDARD
   (h_f7567dbb) n -4, HARD (h_eafe233e) n 0, BRUTAL (h_efa9ae88) n 4 (play_match.rs `BotDifficulty`,
   `levels`; todo/809-bot-setup/leads.md §1.1, §1.8). Without the record, the [-4, 0, 4] the campaign
-  menus fall back on too (`LEVELS_FALLBACK`, `CampaignMenus::difficulties`). HARD is the page's default:
-  n 0, what a match played at before, so an untouched page aims as before.
+  menus fall back on too (`LEVELS_FALLBACK`, `CampaignMenus::difficulties`). STANDARD is the page's
+  default (#874, the product owner's choice; HARD, n 0, what a match played at before, until then): n
+  -4, so bots nobody set up aim worse than at the match's own n 0.
 * **It changes the accuracy only.** The session's difficulty getter (0x7c720, vtable +0x234) has ten
   call sites, and the AI's one is FUN_00024ae0, the accuracy: the type's percent (h_12a04758, or the
   placement's) / 100, plus 0.05 n (halved when positive), held within half and one and a half of that
@@ -481,9 +482,9 @@ a level does is the game's difficulty, applied to the one bot.
   (play_match.rs `next_round`) carries it from the old character to the new.
 * **No level** (a `BF_MATCH` bot, a `BF_BOTS` entry with no third field): the match's n
   (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set). The front end's bots always have one:
-  `Menu::rules` gives a row never changed the HARD its page shows. So with `BF_DIFFICULTY` set, a
-  front-end deathmatch's bots play their rows' levels (HARD, n 0, unless changed) where before #809
-  they played `BF_DIFFICULTY`'s n; a hook's bots without a level still play it.
+  `Menu::rules` gives a row never changed the STANDARD its page shows (#874). So with `BF_DIFFICULTY`
+  set, a front-end deathmatch's bots play their rows' levels (STANDARD, n -4, unless changed) where
+  before #809 they played `BF_DIFFICULTY`'s n; a hook's bots without a level still play it.
 * **The log**: as the match starts, one `bots:` line for each bot (play_bots.rs `give_brains`,
   `difficulty_line`): its level, its n and where they came from, and the accuracy that gives its type.
   `BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="tex:blue:standard;flint:red:brutal;-;hawk:green:0;edward
@@ -504,14 +505,15 @@ a level does is the game's difficulty, applied to the one bot.
 * **Not done**: the squad deathmatch's other team has no level (the ticket's out of scope); nothing
   shows a bot's level in the match.
 * **How it was verified** (#809): the two hook runs above, their lines read; the front end's run
-  through the BOTS page (menu.md's recipe for the page's keys, the match at `BF_DIFFICULTY=standard`):
-  `bots: bot 1 (Seer Slave, Blue): BRUTAL, n 4 (...), accuracy 0.60`, bot 2 BRUTAL and bots 3-7 HARD,
-  n 0, accuracy 0.50, their rows' levels and not the match's; every front-end recipe's bots `HARD, n
-  0` with the page untouched (menu.md, the BOTS page's checks); the unit
-  tests play_match.rs `bf_bots_third_field_is_a_bots_difficulty` (the words and numbers, the aliases
-  refused), play_bots.rs `each_bot_keeps_its_rows_difficulty` (`pick_bots` by row, `slot_bot`'s n),
-  `each_bots_difficulty_line_says_where_it_came_from` (the data's, the fallback, the match's, no type)
-  and `a_deathmatch_bot_is_one_character_of_its_type`, and play_menu.rs
-  `the_bots_pages_rows_are_the_matchs_bots` (`Menu::rules`' HARD for an unset row). Whether a BRUTAL
-  bot hits more often than a STANDARD one over a match wasn't measured: the accuracy is the game's
-  rule, and the shots' draw against it is #854's.
+  through the BOTS page (menu.md's recipe for the page's keys as it was then, HARD the page's default,
+  the match at `BF_DIFFICULTY=standard`): `bots: bot 1 (Seer Slave, Blue): BRUTAL, n 4 (...), accuracy
+  0.60`, bot 2 BRUTAL and bots 3-7 HARD, n 0, accuracy 0.50, their rows' levels and not the match's;
+  every front-end recipe's bots `HARD, n 0` with the page untouched (menu.md, the BOTS page's checks);
+  the unit tests play_match.rs `bf_bots_third_field_is_a_bots_difficulty` (the words and numbers, the
+  aliases refused), play_bots.rs `each_bot_keeps_its_rows_difficulty` (`pick_bots` by row, `slot_bot`'s
+  n), `each_bots_difficulty_line_says_where_it_came_from` (the data's, the fallback, the match's, no
+  type) and `a_deathmatch_bot_is_one_character_of_its_type`, and play_menu.rs
+  `the_bots_pages_rows_are_the_matchs_bots` (`Menu::rules`' level for an unset row, STANDARD since
+  #874). Whether a BRUTAL bot hits more often than a STANDARD one over a match wasn't measured: the
+  accuracy is the game's rule, and the shots' draw against it is #854's. That untouched rows play
+  STANDARD, and that rows set on the page win, was checked for #874 (menu.md, the BOTS page's checks).
