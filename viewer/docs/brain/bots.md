@@ -234,6 +234,35 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
 * **It doesn't roam or hunt when it sees no one** (E, #810): it stands in its base goal. (Its
   difficulty, H, is #809's: [a bot's difficulty](#a-bots-difficulty-809) below.)
 
+## A bot's name (#887)
+
+`src/bin/play_bots.rs` (`SlotBot::display_name`, `number_bots`, `spawn_slots`), `src/bin/play_slots.rs`
+(`Slot::display_name`). The game's deathmatch has no bots, and names its players by their profiles, so a
+bot's name is Reloaded's own, the product owner's rule of 2026-12-20 in place of #808's PLAYER 2 to
+PLAYER 8.
+
+* **The name** is the character's, as Select Character and the BOTS page show it (`bot_characters`:
+  game-options' string for the game's twenty, `DmCharacter::name` for Reloaded's fourteen). Where two or
+  more of the match's bots play the same character each is numbered in slot order, "Feral Shaman (1)",
+  "Feral Shaman (2)"; a character one bot plays has no number. The player keeps the profile's name and
+  isn't counted, so a bot playing the player's own character has no number for it. Two characters never
+  share a name (the 34 are all different), so no two bots go by one name.
+* **When** it is decided: once the draw is done and the bots are made (`spawn_slots` numbers the bots it
+  makes, so one left out, its type not loaded, takes no number), so a RANDOM row is named by the
+  character drawn for it. It holds for the match: a respawned bot keeps it.
+* **Where it shows**: the [score board](../play/score-board.md)'s rows, through
+  play_slots.rs `Slot::display_name`, the one function for a slot's name (the kill message, #886, is to
+  call it). The log's `starts:`, `bots:`, `match:` and brain lines name a bot `bot <slot> (<name>,
+  <team>)` with that name, `bot 3 (Feral Shaman (2), Red)`; `BF_TEST_PERSONALITY` matches it by
+  substring, as before.
+* **A squad deathmatch's** squads, the player's and the bot squads, have no slots: their members keep
+  their own names, as before.
+* **How it was verified** (#887): the unit tests play_bots.rs `bots_are_numbered_where_a_character_repeats`,
+  `drawn_bots_are_numbered_after_the_draw`, `the_players_own_character_is_not_counted` and
+  `a_left_out_bot_takes_no_number`, play_slots.rs `a_slots_name_is_the_profiles_or_its_characters` and
+  play_score_board.rs `rows_name_slots_by_their_characters`; the captures are on the
+  [score board](../play/score-board.md#verification) page.
+
 ## A bot's difficulty (#809)
 
 Each deathmatch bot aims at a level of its own: STANDARD, HARD or BRUTAL, the BOTS page's third column
