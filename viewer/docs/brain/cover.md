@@ -31,7 +31,9 @@ default, 60 at least) and their bits (`enable-left`, `enable-right`, h_18ed19af,
   x2/3 for an accuracy max under 80, x1.25 for bullet-type 2, x1.5 when its target is the brain
   scoring it, then by the distance (x1.5 and at least 0.5 under 15 m, x1.1 at 15-35, x0.75 over 50;
   other bands with a scope). An e23 Ugly scores itself 0.33 at 25 m and Tex 1.50, the first patrol's
-  Red Hand 0.08 against 1.10: against Tex every one is outnumbered.
+  Red Hand 0.08 against 1.10: against Tex every one is outnumbered. The x1.5 reads a character's target as
+  the brains before this one in the frame's loop left it, so one that picked the brain earlier in the same
+  frame can tip the verdict ([sight-and-contacts.md](sight-and-contacts.md), "The target", #868).
 * **The pick** (FUN_0002f270 at 0.75-30 m): a target is needed, within the held gun's reach when
   it's seen with a clear ray. The flood from the character's own point through the links within
   30 m takes the first cover point that is valid, not claimed, not the one held, 0.75-30 m from
