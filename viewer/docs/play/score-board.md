@@ -60,8 +60,10 @@ BF_BOTS="feral shaman;brutus;feral shaman;private cogburn;private cogburn;moloto
 BF_TEST_SCORE=1,3,backspace BF_SCORE_LOG=1 BF_TEST_HURT="tex,1000:by=npc1,2"`. The board read
 DEFAULT, Feral Shaman (1), Brutus, Feral Shaman (2), Private Cogburn (1), Private Cogburn (2),
 Molotov Mutant and Tex (the player's own character, no number), and at 2.07 s put Feral Shaman (1)
-first for its kill. The longest names, Edward Kingman, Molotov Mutant, Feral Colonist, Gunthar
-Ghent, Corporal Stout and Shrike Soldier with their numbers, stay clear of the score column. A
+first for its kill. The widest name of the 34 is Edward Kingman's ((1) to (7) end at the same x); the tester's
+measure: about 28 px at 1280x720 to a 1-digit score, 18 to a 2-digit one, and about 5 px (3 units of
+640x480) to a 3-digit one, which only a match with no score limit reaches (scores are right-aligned,
+so a longer one grows toward the name). A
 board frame of the same recipe on main differs from the branch's in the name column alone, the recipe
 without `BF_TEST_SCORE` gives the same 45 pictures on both, and the sdm_e34 squad deathmatch board
 (`BF_MATCH="0.5,-,1,1,2"`) the same pictures, `bots:`, `starts:` and board lines.

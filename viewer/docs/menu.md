@@ -832,7 +832,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       #809 a line for each bot's level, as it gets its brain: `bots: bot 1 (Feral Shaman, No
       Allegiance): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%,
       FUN_00024ae0)`, or `the match's difficulty, n <n> (<its name>)` for a bot with no level of its
-      own ([brain/bots.md](brain/bots.md)).
+      own ([brain/bots.md](brain/bots.md)). A character more than one bot plays is numbered in these
+      labels, `bot 3 (Feral Shaman (2), Red)` ([brain/bots.md](brain/bots.md#a-bots-name-887)).
     * Not yet: split screen (#606). The BOTS page is #809's (above).
   * The [live score board](play/score-board.md) shows each slot's score and deaths during play.
   * <a id="dm-score"></a>**The respawn and the score** (#853, `play_slots.rs`; `play_bots.rs`

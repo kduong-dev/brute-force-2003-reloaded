@@ -106,7 +106,7 @@ const RUN_OUT: f32 = 1e-4;
 /// Reloaded's numbering, the game's slot n + 1), its character, side and record.
 #[derive(Clone, Debug)]
 pub(super) struct Slot {
-    /// the bot that plays it, as `play_bots::slot_bots` made it, to make it again (None: the player's)
+    /// the bot that plays it, as `play_bots::spawn_slots` numbered it, to make it again (None: the player's)
     pub bot: Option<play_bots::SlotBot>,
     /// its character's identity (`Player::who`): the player's squad slot, a bot's NPC number (its
     /// slot) and type, the same after a respawn
