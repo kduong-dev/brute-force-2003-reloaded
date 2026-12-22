@@ -3168,8 +3168,9 @@ struct Clips {
     /// (rp_*, raised and pointing ahead, used while aiming or firing)
     slots: [SlotClips; 2],
     /// a level enemy's general-idle and cautious-idle MOTIONs' clips, which its idle pick takes while it stands (#620,
-    /// play_idle_pick.rs; `enemies::table_clips`)
-    idle: idle_pick::Clips,
+    /// play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
+    /// `Sc_w2_` idles)
+    idle: [idle_pick::Clips; 2],
     /// the motion set's special motions, where it has them (Tex's berserk set, Flint's sniper set;
     /// see `SpecialClips`)
     special: Option<SpecialClips>,

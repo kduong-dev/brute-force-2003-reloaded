@@ -173,8 +173,10 @@ const LOADS_AT_ONCE: usize = 16;
 const HOLD_FRAMES: u32 = 900;
 /// The cache's version: part of its folder's name, so a change to how the pictures look (the view, the
 /// lights, the size, the materials, the textures, the pose, the blank check) starts a new cache; the
-/// folder's stamp follows only the data files, so such a change must raise it. 1: #521's.
-const VERSION: u32 = 1;
+/// folder's stamp follows only the data files, so such a change must raise it. 1: #521's. 2: #888's,
+/// a type of its own whose first gun is held in stance 2 (mp_tex's Minigun, the cannon ferals' LZR-50)
+/// stands in its `Sc_w2_` idle (play_npc_ghost.rs `idles`).
+const VERSION: u32 = 2;
 /// The background (sRGB): a dark neutral slate, under the screen's blue text; also the browser's
 /// place-holder while a picture is made (play_editor_screen.rs `slot_picture`). The demo's.
 pub(super) const BACKGROUND: [u8; 3] = [50, 55, 64];
