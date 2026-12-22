@@ -2277,6 +2277,8 @@ mod vary;
 mod idle_vary;
 #[path = "play_bot_hunt.rs"]
 mod bot_hunt;
+#[path = "play_bot_close.rs"]
+mod bot_close;
 #[path = "play_idle_pick.rs"]
 mod idle_pick;
 #[path = "play_restart.rs"]

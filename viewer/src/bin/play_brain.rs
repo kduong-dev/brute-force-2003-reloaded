@@ -578,8 +578,9 @@ pub struct Brain {
     /// whatever its goal made of it (#389)
     first_known: bool,
     /// a deathmatch bot's brain (#810, `bot`; Reloaded's own, as the bot's brain is): its base goal gives way to the hunt
-    /// and the roam once it has been calm a while (play_bot_hunt.rs), and GOAL_IDLE_VARY's 60 s lock is off for it. Nothing
-    /// marked a bot before (`home_gone` is GOAL_HOME_POINT_CLEAR's too)
+    /// and the roam once it has been calm a while (play_bot_hunt.rs), GOAL_IDLE_VARY's 60 s lock is off for it, and a fight
+    /// that can do nothing gives way to the close-in (play_bot_close.rs, #914). Nothing marked a bot before (`home_gone` is
+    /// GOAL_HOME_POINT_CLEAR's too)
     bot: bool,
 }
 
@@ -1900,6 +1901,8 @@ pub fn personality_of(game: &Game, named: u32, ty: Option<&CharacterType>) -> (u
 ///  - **It hunts** (#810, Reloaded's own, `Brain::bot`): after 3 s of calm its base goal gives way to the hunt for the
 ///    nearest hostile, or a roam to a start point when there's no one to hunt (play_bot_hunt.rs, `calm`), and
 ///    GOAL_IDLE_VARY's 60 s crouch for good is off for it (play_idle_vary.rs `update`).
+///  - **It closes in** (#914, Reloaded's own): standing with a target it can't fire at, its attack goal gives way to a walk to
+///    it on a route with no budget (play_bot_close.rs, `think`).
 ///
 /// Returns what took the place of a personality its type names that isn't there (`personality_of`; `BY_HOOK` when
 /// BF_TEST_PERSONALITY gave it one), for the caller's line. A respawn that makes the bot again gives it a fresh brain by
@@ -2848,6 +2851,21 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             let started = goals::Foe::of(m, who, everyone).is_some_and(|f| goals::draw_lost(m, graph.as_deref_mut(), game, b.personality, event, &f, &b.leash, &b.label));
             if !started {
                 m.goals.end_chase();
+            }
+        }
+        // (#914, play_bot_close.rs: Reloaded's own, a deathmatch bot's only) a fight that can do nothing, its target one the bot has
+        // stood a while unable to fire at: the attack goal erased and the bot walked to it on a route with no budget, the frame
+        // its own
+        if let Some(g) = graph.as_deref_mut().filter(|_| b.bot) {
+            let about = foe.filter(|_| b.seen_about.is_some());
+            if bot_close::update(m, g, &mut b.cover, about, target, guard, &b.label, dt) {
+                npc.face = m.yaw;
+                m.npc = Some(npc);
+                testtools::npc_ai(m, None, None);
+                // (not while a skill's motion holds it, #374, as the fight's walks)
+                m.aim = !skills::holds_still(m);
+                m.brain = Some(b);
+                return;
             }
         }
         // nothing of the fight queued (#547: no target, its lines never clear since it was given up, and no REPOSITION or PURSUE

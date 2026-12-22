@@ -198,11 +198,12 @@ fn arrival(g: &Graph, p: u32) -> f32 {
     if own > 0.0 { own } else { nav::ARRIVE }
 }
 
-/// The roam's draw (decision 8, logged): one of the map's start points (the graph's valid `<start-point>` nodes, kind 1), the
+/// The roam's draw (decision 8, logged; a bot's close-in with no route to its target draws it too, play_bot_close.rs, #914):
+/// one of the map's start points (the graph's valid `<start-point>` nodes, kind 1), the
 /// ones `m` stands within the arrival radius of left out (`arrival`: a route there would end at once), drawn with its draws
 /// (`Player::random`); one whose route is refused is struck out and another drawn. Its node, its route started; None when
 /// none is left.
-fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
+pub(super) fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
     let here = m.position;
     let mut left: Vec<u32> = (0..g.nodes.len() as u32)
         .filter(|&i| g.nodes[i as usize].kind == nav::kind::START && g.valid(i) && g.nodes[i as usize].at.xz().distance(here.xz()) > arrival(g, i)).collect();

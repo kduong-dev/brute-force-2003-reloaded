@@ -150,6 +150,9 @@ takes the post a frame later, `alarm::hear`, so its take is the next step's, the
 time, (3) beyond reach with the hide refused the guard stands, fires nothing and restarts each step. What the body does in the
 gap between the pop and the next start (the base goal's one update) is unfilmed and not modelled: the demo keeps it standing.
 
+A deathmatch bot is the exception: since #914, one that has stood so for 5 s is walked to its target instead (Reloaded's
+own, [bots.md](bots.md#a-fight-with-nothing-to-do-914)). The campaign's characters stand as the game does.
+
 ### Test hooks
 
 * `BF_BRAIN_LOG=1` or `BF_ALARM_LOG=1`: each post (with its site), the queue's take, the start (the point, its distance, the route, the

@@ -156,8 +156,8 @@ const BUDGET_HIGH: f32 = 10.0;
 const BUDGET_HIGH_FACTOR: f32 = 1.2;
 /// FUN_0002e800's timer at a route taken (FUN_000124f0(4.0), 0x40800000): the approach plans again
 /// when it has run out, or its route is over (FUN_0002e9c0 at 0x2f02e-0x2f046: its +0x350 bits 0
-/// and 1, FUN_00012620).
-const REPLAN: f32 = 4.0;
+/// and 1, FUN_00012620). A bot's close-in plans its route again on it too (play_bot_close.rs).
+pub(super) const REPLAN: f32 = 4.0;
 /// A route over the budget, or none: the target's contact entry +0x80 bit 6 with +0x84 = 2.0
 /// (0x40000000, FUN_0002e490 / FUN_0002e9c0): FUN_00023ee0 refuses the approach meanwhile.
 const UNREACHABLE: f32 = 2.0;
@@ -260,6 +260,9 @@ pub struct Goals {
     /// a deathmatch bot's hunt and roam, which take its base goal's place once it has been calm a while (#810,
     /// play_bot_hunt.rs)
     pub hunt: bot_hunt::Hunt,
+    /// a deathmatch bot's close-in: the walk to a target its fight can do nothing against, in the attack goal's place
+    /// (#914, play_bot_close.rs)
+    pub close: bot_close::CloseIn,
     /// the goals pushed over the attack goal (EVT_SHOT_AT's GOAL_DODGE, the hit reactions) and the
     /// attack goal's start again under them (#385, #405, play_restart.rs)
     pub pushed: restart::State,
@@ -357,6 +360,9 @@ impl Goals {
             "PURSUE"
         } else if self.pursuit == Pursuit::Reposition {
             "REPOSITION_LOS_TO_TGT"
+        } else if let Some(n) = self.close.name() {
+            // (#914: a deathmatch bot's in its attack goal's place)
+            n
         } else if self.attack.is_some() {
             match self.approach {
                 Approach::On => "attack: approach",
