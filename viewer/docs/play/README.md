@@ -50,6 +50,7 @@
 * [The in-game pause menu: Esc, its rows, the pulse, the boxes, what stands still (#40); SETTINGS, the OPTIONS screen over the paused game (#514); AIMING off the menu, and the mouse (#760)](pause-menu.md)
 * [Radar (#228)](radar.md)
 * [The cash display (#176): the popups that rise above the radar (a kill's green "+ 780", an objective's "+ 3000", another's pale blue, a squad member's dark red "- 3000"): the ring of 15, the merge, the rise and the fade, the two low first frames](cash-display.md)
+* [The deathmatch's kill message (#886): "<killer> killed <victim>." on the dead player's HUD (the first hint line, reused), the victim's name rising for the killer (green, or pale blue for his squad's kill), and the deathmatch's lower popup place; `BF_KILL_LOG`](kill-message.md)
 * [Keeping non-finite numbers out of the UI (#349)](ui-guard.md)
 * [Ammo, reload and the crosshair (#114)](ammo-reload-and-the-crosshair.md)
 * [Items: the squad's starting inventory (#281)](items.md)

@@ -210,7 +210,7 @@ the zone asked for takes in its missing members' places (+0xf0, 0x80ff0) that no
 START and at a mission's end they are take01's and take12's as before, whatever is written (take12
 shows no 0.5 s line at the mission's end).
 
-**A saved campaign played.** A on its row reads the file (`Saves::load` over default-gameflags), and
+**A saved campaign played.** A on its row reads the file (`Saves::load_unless_locked` over default-gameflags, #860), and
 START plays it: its flags as they were saved (`Campaign::start`), at the mission and zone SELECT
 MISSION took (`campaign_saves::start_level_for`, FUN_000f4c00: the chosen mission's own zone when the
 save's `RESUME_ZONE` is one of its zones, else its first; the resumed mission when the list is passed),
@@ -552,8 +552,8 @@ the frames looked at:
 ## Not done here, or not known
 
 * **The cash display** (#176) is done ([play/cash-display.md](play/cash-display.md)); not done there: the
-  deathmatch's kill message (the victim's name through the same container) and the split-screen
-  sizes. (Done in #492: a turret killed by an AI squad member shows as another's, #233's take24's
+  split-screen sizes. (The deathmatch's kill message, the victim's name through the same container,
+  is #886's: [play/kill-message.md](play/kill-message.md). Done in #492: a turret killed by an AI squad member shows as another's, #233's take24's
   pale "+ 600", and so do kills by a turret's bolt; a chain the player set off is his.)
 * **Carrying the flags to the next mission**: take12 shows Cogburn's and Stout's flags back to 0
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them

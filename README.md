@@ -25,7 +25,9 @@ has, and what is known not to work yet, is in [CHANGELOG.md](CHANGELOG.md).
 Reloaded needs your own copy of the game: an image of the Brute Force disc (an `.iso`). **Only the
 European (PAL) disc is supported.** A Japan/Asia disc imports with a warning but isn't supported (its
 menu text comes out garbled, and it was never played to a map), and no US disc has been tested. It
-also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the converted movies.
+also needs about 3.4 GB free where the game's files go, not counting Reloaded itself (about 0.1 GB):
+the setup's estimate of 1.17 GB copied from the disc and about 2.2 GB of movies and demos converted
+from it.
 It also needs a graphics card with DirectX 12 or Vulkan and **2 GB of video memory recommended**:
 the largest levels measured use about 950 MB at their peak, so a 1 GB card has almost no headroom
 (not every map was measured; 1 GB is an estimate as the minimum, and the measured figures are in

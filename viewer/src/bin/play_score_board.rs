@@ -40,8 +40,6 @@ const COLOURS: [Color; 3] = [
     Color::WHITE,
     Color::srgb(251.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0),
 ];
-/// The player name format h_1bf1c03d (FUN_0008b820 and FUN_0008b800).
-const PLAYER_NAME: u32 = 0x1BF1_C03D;
 /// The empty rank and team headers h_f1dc8628 and h_0c07b477 (0xfa9f0).
 const RANK_HEADER: u32 = 0xF1DC_8628;
 /// The empty team header h_0c07b477 (0xfa9f0).
@@ -67,7 +65,7 @@ pub fn is_open() -> bool {
 /// One player slot's numbers and display name.
 #[derive(Clone, Debug)]
 struct Row {
-    /// The profile name or PLAYER n.
+    /// The slot's name (`slots::Slot::display_name`: the profile's, or a bot's character's, #887).
     name: String,
     /// The slot's own score.
     score: i32,
@@ -213,11 +211,12 @@ pub(super) fn input(ctx: &mut Controls, keys: &mut ButtonInput<KeyCode>, mouse: 
 }
 
 /// The ranked rows, sorted stably by score (FUN_000f9510 and FUN_000f9580). A built-in profile keeps its own name in Reloaded,
-/// as chosen by the product owner; the game would use PLAYER n for a built-in.
-fn rows(slots: &slots::Slots, stats: &stats::Stats, profile: &str, player_format: &str, squad: bool) -> Vec<(usize, Row)> {
+/// as chosen by the product owner; the game would use PLAYER n for a built-in. A bot's row is its character's name,
+/// numbered where it repeats (#887, the product owner's; the game has no bots: `slots::Slot::display_name`).
+fn rows(slots: &slots::Slots, stats: &stats::Stats, profile: &str, squad: bool) -> Vec<(usize, Row)> {
     let list = if !squad && !slots.list.is_empty() {
         slots.list.iter().map(|s| Row {
-            name: slot_name(s.bot.as_ref().map(|b| b.slot), profile, player_format),
+            name: s.display_name(profile),
             score: s.score, kills: s.kills, deaths: s.deaths, own: s.bot.is_none(),
         }).collect::<Vec<_>>()
     } else {
@@ -225,11 +224,6 @@ fn rows(slots: &slots::Slots, stats: &stats::Stats, profile: &str, player_format
         vec![Row { name: profile.to_string(), score: s.score, kills: s.kills, deaths: s.deaths, own: true }]
     };
     ranked(list)
-}
-
-/// A slot's displayed name, using the game's PLAYER %d string for bots.
-fn slot_name(bot: Option<usize>, profile: &str, player_format: &str) -> String {
-    bot.map_or_else(|| profile.to_string(), |slot| player_format.replace("%d", &(slot + 1).to_string()))
 }
 
 /// Sort by score, preserving slot order on ties, and assign competition ranks (0xf99a0).
@@ -337,8 +331,7 @@ fn draw(mut commands: Commands, mut board: ResMut<Board>, data: Res<GameData>, s
     board.root = Some(root);
     let squad = id == SDM;
     let profile = profiles::Profiles::shown_name(profiles.current(), &game.strings);
-    let player_format = game.strings.get(&PLAYER_NAME).map_or("", String::as_str);
-    let rows = rows(&slots, &stats, &profile, player_format, squad);
+    let rows = rows(&slots, &stats, &profile, squad);
     let teams = if squad {
         team_lines(state.as_ref().map_or([0; 2], |m| m.rounds), rules.as_ref().map_or([None; 2], |r| r.squads),
                    |i| round_banner::squad_name(game, i))
@@ -389,11 +382,22 @@ fn draw(mut commands: Commands, mut board: ResMut<Board>, data: Res<GameData>, s
 mod tests {
     use super::*;
 
-    /// Slot names use the bot's slot number and the local profile's displayed name.
+    /// #887: the rows' names are the profile's and each bot's character, numbered where two bots play
+    /// it; the player's own character takes no number.
     #[test]
-    fn names_follow_slots() {
-        assert_eq!(slot_name(None, "DEFAULT", "PLAYER %d"), "DEFAULT");
-        assert_eq!(slot_name(Some(3), "DEFAULT", "PLAYER %d"), "PLAYER 4");
+    fn rows_name_slots_by_their_characters() {
+        let bot = |slot: usize, name: &str| play_bots::SlotBot {
+            slot, kind: squad_type(0), name: name.into(), number: None, color: match_rules::NO_ALLEGIANCE, difficulty: None,
+        };
+        let mut bots = [bot(1, "Flint"), bot(2, "Tex"), bot(3, "Flint")];
+        play_bots::number_bots(&mut bots);
+        let squad = Squad(bots.iter().map(play_bots::slot_bot).collect());
+        let made: Vec<_> = bots.iter().cloned().enumerate().collect();
+        // (the player plays Tex, as bot 2 does)
+        let slots = slots::Slots::begin(true, &Player::new(0), &squad, &made);
+        let shown = rows(&slots, &stats::Stats::default(), "DEFAULT", false);
+        assert_eq!(shown.iter().map(|(_, r)| (r.name.as_str(), r.own)).collect::<Vec<_>>(),
+                   [("DEFAULT", true), ("Flint (1)", false), ("Tex", false), ("Flint (2)", false)]);
     }
 
     /// Ties keep slot order and skip ranks, including below zero.

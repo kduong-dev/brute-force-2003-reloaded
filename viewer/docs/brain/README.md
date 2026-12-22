@@ -28,7 +28,8 @@ by the goal that runs, for the brains, the squad and the riders alike (#569: "Th
 A deathmatch's bots run the same brain since #854, Reloaded's own (the game's deathmatch has no AI), with no home:
 [bots.md](bots.md), with the fixes they needed, a brainless NPC's route kept from
 frame to frame (but a squad type's, which no drive walks) and the ledge grace for every character the AI steers; since #809
-each bot aims at a level of its own (its accuracy, FUN_00024ae0, at STANDARD, HARD or BRUTAL). The squad's
+each bot aims at a level of its own (its accuracy, FUN_00024ae0, at STANDARD, HARD or BRUTAL), and since #810 a calm bot
+hunts the nearest hostile, or roams to a start point when there's no one to hunt. The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) keep their own moves (since #569 their fire goes through the
 burst gate as the brains' does); the hit reactions, death and blood
@@ -73,7 +74,7 @@ spawn with; the marines' mode isn't read yet.
 * [Scripted goals at a point: m01_a's escort (#655)](scripted-points.md)
 * [Event-trigger filters and scripted-goal exits (#450)](event-filters.md)
 * [GOAL_IDLE_VARY: a calm enemy's pauses, look-arounds, crouches and walks (#620)](idle-vary.md)
-* [A deathmatch bot's brain (#854)](bots.md), and its difficulty (#809)
+* [A deathmatch bot's brain (#854)](bots.md), its name (#887), its hunt and roam (#810), and its difficulty (#809)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)

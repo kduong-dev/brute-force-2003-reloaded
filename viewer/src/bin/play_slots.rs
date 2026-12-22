@@ -57,10 +57,11 @@
 //!    to the front end (D6: BLUE WINS's results 0.6 s after the kill, the match going on behind
 //!    them, its respawns too; the live score board is play_score_board.rs, #808. The results screen is #217's).
 //!
-//! **Not done**: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
-//! play_cash_display.rs's notes), the results screen and dm-matches-won (FUN_00089880 at the score
-//! limit, FUN_00089960 at the time limit: #217), the old body's 2.0 s fade (`BODY_STAYS`), and the
-//! green name marker over a dead player's killer (D2a).
+//! **The kill message** ("%s killed %s." on the dead player's HUD, the victim's name rising for the
+//! killer) is play_kill_message.rs's (#886).
+//!
+//! **Not done**: the results screen and dm-matches-won (FUN_00089880 at the score limit, FUN_00089960
+//! at the time limit: #217), and the old body's 2.0 s fade (`BODY_STAYS`).
 //!
 //! The log (always, as the `starts:` lines): a line per death, `match: t <s>: <what happened>:
 //! <each count, its new total> (FUN_00125f40); scores: <each team's and No Allegiance player's>`,
@@ -69,9 +70,9 @@
 //! end `match: t <s>: <the top score> (the score limit|the time limit): a 0.5 s fade to black,
 //! then the match's end`, then play_match.rs's `match over: ...`. Test hooks: none of their own:
 //! a deathmatch of slots (`BF_DEATHMATCH=1` on an arena with `BF_BOTS` or `BF_MATCH`'s bots, or
-//! `BF_TEAM`), its deaths by `BF_TEST_DIE`, `BF_TEST_FALL`, `BF_TEST_HURT` (`by=npc<k>` names bot
-//! k, the player's own name his own hand) and the bots' fight, `BF_MATCH_KILLS=<n>` the player's
-//! slot's score and kills at the start.
+//! `BF_TEAM`), its deaths by `BF_TEST_DIE`, `BF_TEST_FALL`, `BF_TEST_HURT` (`npc<k>` as the victim,
+//! or `by=npc<k>`, names bot k; `by=` the player's own name his own hand) and the bots' fight,
+//! `BF_MATCH_KILLS=<n>` the player's slot's score and kills at the start.
 
 use std::sync::Mutex;
 
@@ -106,14 +107,15 @@ const RUN_OUT: f32 = 1e-4;
 /// Reloaded's numbering, the game's slot n + 1), its character, side and record.
 #[derive(Clone, Debug)]
 pub(super) struct Slot {
-    /// the bot that plays it, as `play_bots::slot_bots` made it, to make it again (None: the player's)
+    /// the bot that plays it, as `play_bots::spawn_slots` numbered it, to make it again (None: the player's)
     pub bot: Option<play_bots::SlotBot>,
     /// its character's identity (`Player::who`): the player's squad slot, a bot's NPC number (its
     /// slot) and type, the same after a respawn
     who: Who,
     /// its side (`damage::deathmatch_side`: its team's colour + 3, No Allegiance 7)
     pub side: u8,
-    /// its name in the log: "you (Blue)", "bot 1 (Flint, No Allegiance)" (`SlotBot::label`)
+    /// its name in the log: "you (Blue)", "bot 1 (Flint, No Allegiance)" (`SlotBot::label`, which
+    /// names a bot as `display_name` does); the screen's is `display_name`
     pub name: String,
     /// its record's score, kills and deaths (the slot's stats, FUN_00125f40's fields 0, 1 and 2)
     pub score: i32,
@@ -121,6 +123,15 @@ pub(super) struct Slot {
     pub deaths: i32,
     /// how long its character has lain dead (s; the slot's +0x34)
     wait: f32,
+}
+
+impl Slot {
+    /// Its name as the screen shows it (#887): the player's `profile`'s name (`Profiles::shown_name`),
+    /// a bot's its character's, numbered where another bot plays the same (`SlotBot::display_name`).
+    /// The score board's rows read it (play_score_board.rs), and the kill message (play_kill_message.rs, #886).
+    pub(super) fn display_name(&self, profile: &str) -> String {
+        self.bot.as_ref().map_or_else(|| profile.to_string(), play_bots::SlotBot::display_name)
+    }
 }
 
 /// A deathmatch of slots' slots and what they keep across frames (`begin`, from play.rs
@@ -197,8 +208,9 @@ impl Slots {
         Slots { list, ..default() }
     }
 
-    /// The slot whose character `who` is (its place in `list`).
-    fn of(&self, who: Who) -> Option<usize> {
+    /// The slot whose character `who` is (its place in `list`): the credit's (below) and the kill
+    /// message's (play_kill_message.rs, #886).
+    pub(super) fn of(&self, who: Who) -> Option<usize> {
         self.list.iter().position(|s| s.who == who)
     }
 
@@ -541,7 +553,7 @@ mod tests {
     /// A deathmatch's slots: the player on `sides[0]`, bot k on `sides[k]` (a Tex each, NPC k).
     fn slots(sides: &[u8]) -> Slots {
         let list = sides.iter().enumerate().map(|(k, &side)| Slot {
-            bot: (k > 0).then(|| play_bots::SlotBot { slot: k, kind: squad_type(3), name: format!("bot {k}"), color: (side - 3) as usize, difficulty: None }),
+            bot: (k > 0).then(|| play_bots::SlotBot { slot: k, kind: squad_type(3), name: format!("bot {k}"), number: None, color: (side - 3) as usize, difficulty: None }),
             who: if k == 0 { Who::Squad(3) } else { Who::Npc(k as u32, squad_type(3)) },
             side,
             name: if k == 0 { "you".to_string() } else { format!("bot {k}") },
@@ -561,6 +573,18 @@ mod tests {
     /// (score, kills, deaths) of each slot.
     fn records(s: &Slots) -> Vec<(i32, i32, i32)> {
         s.list.iter().map(|x| (x.score, x.kills, x.deaths)).collect()
+    }
+
+    /// #887: a slot's name on the screen: the player's profile's, a bot's its character's, numbered
+    /// where another bot plays the same.
+    #[test]
+    fn a_slots_name_is_the_profiles_or_its_characters() {
+        let mut s = slots(&[3, 4, 3]);
+        let bot = s.list[1].bot.as_mut().expect("a bot's slot");
+        (bot.name, bot.number) = ("Feral Shaman".into(), Some(2));
+        let bot = s.list[2].bot.as_mut().expect("a bot's slot");
+        (bot.name, bot.number) = ("Edward Kingman".into(), None);
+        assert_eq!(s.list.iter().map(|x| x.display_name("DEFAULT")).collect::<Vec<_>>(), ["DEFAULT", "Feral Shaman (2)", "Edward Kingman"]);
     }
 
     /// The footage's rules on the slots (todo/dm-bots; the issue's corrections): a hostile's kill
@@ -687,7 +711,7 @@ mod tests {
         assert!(!player.dead && player.health == player.max_health, "alive at full health");
         assert!(player.medkits == 0 && !player.stocked && player.grenades.is_empty(), "the store emptied: `stock` gives the kit again");
         assert_eq!((player.team, player.character, player.sim_time, player.cam_pitch), (3, 3, 9.5, 0.0));
-        let b = play_bots::SlotBot { slot: 2, kind: squad_type(1), name: "Brutus".into(), color: match_rules::NO_ALLEGIANCE, difficulty: None };
+        let b = play_bots::SlotBot { slot: 2, kind: squad_type(1), name: "Brutus".into(), number: None, color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let mut old = play_bots::slot_bot(&b);
         (old.dead, old.health, old.sim_time) = (true, 0.0, 3.0);
         assert_eq!(remake_bot(&mut old, &b, 9.5, None, &mut commands), None);

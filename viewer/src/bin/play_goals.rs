@@ -257,6 +257,9 @@ pub struct Goals {
     pub vary: vary::Vary,
     /// GOAL_IDLE_VARY's behaviours: the draw, its dwell timer, the 60 s lock (#620, play_idle_vary.rs)
     pub idle: idle_vary::IdleVary,
+    /// a deathmatch bot's hunt and roam, which take its base goal's place once it has been calm a while (#810,
+    /// play_bot_hunt.rs)
+    pub hunt: bot_hunt::Hunt,
     /// the goals pushed over the attack goal (EVT_SHOT_AT's GOAL_DODGE, the hit reactions) and the
     /// attack goal's start again under them (#385, #405, play_restart.rs)
     pub pushed: restart::State,
@@ -375,6 +378,9 @@ impl Goals {
             "RETURN_HOME"
         } else if self.chain.is_some() {
             "PATROL"
+        } else if let Some(n) = self.hunt.name() {
+            // (#810: a deathmatch bot's in its base goal's place)
+            n
         } else {
             "-"
         }
@@ -2122,7 +2128,7 @@ fn stand_npc(m: &mut Player) {
 /// EVT_TURRET's GOAL_ATTACK_GUARD on a turret while it has the frame, which isn't one of them: #540,
 /// play_turret_contacts.rs `watch_target`), where it is, its own point, its route's entry and length,
 /// its target and how far (for the turret goal its turret, from the root node to the turret's
-/// origin), its pace level.
+/// origin; for a deathmatch bot's hunt its hunt's, #810), its pace level.
 fn watch(player: Res<Player>, squad: Res<Squad>, nav: Res<super::nav::Nav>, mut next: Local<f32>) {
     let Some(every) = std::env::var("BF_GOAL_WATCH").ok().and_then(|v| v.parse::<f32>().ok()).filter(|&v| v > 0.0) else { return };
     let now = player.sim_time;
@@ -2140,7 +2146,8 @@ fn watch(player: Res<Player>, squad: Res<Squad>, nav: Res<super::nav::Nav>, mut 
         // (#540: EVT_TURRET's GOAL_ATTACK_GUARD while it has the frame, its target the turret)
         let turret = turret_contacts::watch_target(m);
         let goal = if turret.is_some() { "ATTACK_GUARD (a turret, EVT_TURRET)" } else { m.goals.now() };
-        let foe = turret.map_or_else(|| m.goals.foe.map_or("-".to_string(), |(w, d)| format!("{w:?} {d:.1} m")),
+        // (#810: a deathmatch bot's hunt shows its target)
+        let foe = turret.map_or_else(|| m.goals.hunt.watch().or(m.goals.foe).map_or("-".to_string(), |(w, d)| format!("{w:?} {d:.1} m")),
                                      |(name, d)| format!("turret h_{name:08x} {d:.1} m"));
         let motion = m.enemy.motion.map_or("-", |p| enemies::mt_name(p.mt));
         // (the drive's motion, the walk or run a goal's move asks: play_enemies.rs `Drive`)

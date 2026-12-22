@@ -796,7 +796,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       `BF_BOTS`' third field, else the match's (a `BF_MATCH` bot). 1 to 7 of them (`BOTS_MOST`: the
       eight slots less the player's), each fighting with a level
       character's brain since #854 (in FREEWILL, with no home: [brain/bots.md](brain/bots.md),
-      where it was checked; a test map NPC's fight before). A character not in the list, or whose type didn't
+      where it was checked; a test map NPC's fight before), and with no one in sight hunting the nearest
+      enemy, or roaming to a start point, since #810 (the same page). A character not in the list, or whose type didn't
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
@@ -832,7 +833,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       #809 a line for each bot's level, as it gets its brain: `bots: bot 1 (Feral Shaman, No
       Allegiance): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%,
       FUN_00024ae0)`, or `the match's difficulty, n <n> (<its name>)` for a bot with no level of its
-      own ([brain/bots.md](brain/bots.md)).
+      own ([brain/bots.md](brain/bots.md)). A character more than one bot plays is numbered in these
+      labels, `bot 3 (Feral Shaman (2), Red)` ([brain/bots.md](brain/bots.md#a-bots-name-887)).
     * Not yet: split screen (#606). The BOTS page is #809's (above).
   * The [live score board](play/score-board.md) shows each slot's score and deaths during play.
   * <a id="dm-score"></a>**The respawn and the score** (#853, `play_slots.rs`; `play_bots.rs`
@@ -894,9 +896,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       score <n>, <whose> (<scores>) (the score limit|the time limit): a 0.5 s fade to black, then the
       match's end` before play_match.rs's `match over: the top score ... in <s> s (...): back to the
       menu`. The clock counts the map's frames (`Slots::clock`).
-    * Not yet: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
-      play_cash_display.rs's notes), the green name marker D2a's victim sees, the old body's fade,
-      dm-matches-won and the results (#217).
+    * **The kill message** (#886, [play/kill-message.md](play/kill-message.md)): "%s killed %s." on
+      the dead player's HUD, and the victim's name rising for the killer (green). The line is not in
+      the cash display's container (it is the HUD's first hint line, reused), and the green name of
+      D2a is the killer's half (P1's view), not a marker over the victim.
+    * Not yet: the old body's fade, dm-matches-won and the results (#217).
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list

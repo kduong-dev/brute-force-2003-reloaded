@@ -6,6 +6,80 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+The second alpha: deathmatch against bots. The arenas now fill up with bots that fight with the
+campaign's own AI, come back when they die, and keep score.
+
+### Added
+
+#### Deathmatch against bots
+
+- Up to seven bots in a deathmatch, each with its own character and team. They fight the way the
+  campaign's enemies do: they take cover, strafe, throw grenades, and come running when they hear
+  gunfire.
+- Bots don't stand around. When nothing is happening they go looking for the nearest enemy, and when
+  there's no one left to fight they roam the arena.
+- A **Bots** page after Deathmatch Rules. Pick each bot's character (or leave it to chance), its team
+  and its difficulty: Standard, Hard or Brutal, which, as in the original, change how well it aims.
+  Your choices are kept between matches.
+- Players and bots come back 6 seconds after they die, at the start point farthest from everyone
+  else, with full health and their character's own kit.
+- Every kill is credited to whoever made it, team scores are added up, and reaching the score limit
+  ends the match.
+- **The score board.** Press Backspace (or Back on a pad) during a deathmatch or squad deathmatch to
+  see the live score: ranks, score, deaths and kills, and each team's rounds. In a campaign mission,
+  Backspace also opens the objectives.
+- Bots are named by the character they play, such as "Feral Shaman", with a number where two bots
+  play the same character: "Feral Shaman (1)" and "Feral Shaman (2)".
+- When you die in a match, "Flint killed PLAYER 2." shows on your screen until you come back, and
+  whoever made the kill sees your name rise as a green popup, as in the original.
+- Bots find their way around the arenas.
+
+#### Profiles and unlocks
+
+- Your profile keeps its campaign and deathmatch stats, added up at the end of every mission and
+  match, and shows them on Select Profile. The Default and Inverted profiles aren't saved, as in the
+  original.
+- Locked characters and squads show a padlock on the deathmatch and squad deathmatch pages. A squad
+  opens once all its members are unlocked.
+- The original's GARNER profile cheat, which unlocks every character for the session.
+
+#### Setup and Windows
+
+- The setup's last page can put a Brute Force Reloaded shortcut on your desktop, with the game's own
+  icon.
+- If your graphics card runs out of memory or stops responding, Reloaded now tells you what to try
+  instead of closing without a word.
+
+### Changed
+
+- Four characters are tougher in deathmatch and in the squads that use them: the Red Hand has 75
+  health, and the Molotov Mutant, the Terrorist and the Seer Slave have 65. This is Reloaded's own
+  balance; the campaign is unchanged.
+
+### Fixed
+
+- The README and the setup now agree on the free space needed: about 3.4 GB for the game's files.
+- A save file held for a moment by another program (a backup tool, an antivirus scan, a sync client)
+  no longer stops that profile or campaign from saving for the rest of the session.
+- A gamepad plugged in during a map stopped working once the map ended.
+- Running two copies of Reloaded at once lost one copy's log. Each copy now keeps a log of its own.
+- When the game's files were on a network drive that couldn't be reached, the window froze for about
+  20 seconds at a time.
+- Starting the test map with `--test` lost the status line and the mouse pointer after leaving the
+  first map.
+
+### Known issues
+
+- **Only the European (PAL) disc is supported.** A Japanese/Asian disc imports with a warning, but its
+  menu text comes out garbled. US discs haven't been tested.
+- English only, for both text and voices.
+- On foot, you play with a keyboard and mouse. A gamepad works in the menus, the hummer and turrets,
+  but not on foot yet.
+- No online play, and no split-screen yet. Matches are you against bots.
+- The exe isn't signed, so Windows SmartScreen warns you the first time: click "More info", then
+  "Run anyway".
+- On one arena, bots can't reach the raised floors that only its jump pads lead to.
+
 ## [0.1.0] - 2026-12-19
 
 The first alpha. Brute Force Reloaded is an unofficial fan rebuild of Brute Force (Digital Anvil,

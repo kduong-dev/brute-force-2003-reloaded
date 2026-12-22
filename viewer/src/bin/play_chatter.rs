@@ -97,9 +97,9 @@
 //! (a wait over, a sound started or skipped, a cut-off, a response, a mute) and the queue after
 //! each; `BF_CHATTER_CHANCE=<percent>`
 //! sets every line's chance (100: each one passes the roll); `BF_TEST_HURT=<character>,<amount>
-//! [:fall][:bio][:by=<who>],<s>[,<s>...][;...]` hits that squad member for `amount` at those times
-//! (the trainer's `hit`, shot list A1; `:fall` a landing's record; `:bio` a type-3, BIOREACTIVE,
-//! hit); `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]` has
+//! [:fall][:bio][:by=<who>],<s>[,<s>...][;...]` hits that squad member (or `npc<n>`)
+//! for `amount` at those times (the trainer's `hit`, shot list A1; `:fall` a landing's record; `:bio`
+//! a type-3, BIOREACTIVE, hit); `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]` has
 //! a character say a sound on its voice at a time, with no gate (`Chatter::test_speak`: the
 //! lip-sync's test). `BF_SKILL_CHATTER` (play_skills.rs) and `BF_TEST_HEALED` (play_pickups.rs)
 //! set their own lines' chance.
@@ -1875,6 +1875,8 @@ fn tag_label(tag: u32, ctx: &Ctx) -> String {
 /// test map NPC's: no). A `character` that names no squad character names a level character by its
 /// brain's name (BF_BRAIN_LOG's, a spawn copy's: `h_e5ae25fd`, any case; #655), the way BF_TEST_PUT
 /// does: m01_a's colonists and NPC Brutus, killed as the takes' trainer `hit` killed them.
+/// `npc<n>` as the `character` is the character with that NPC number (#886: a deathmatch's bot `n`,
+/// or a squad deathmatch's enemy, so a squad member's kill of one can be staged).
 fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, mut done: Local<Vec<(usize, u32)>>) {
     let Ok(v) = std::env::var("BF_TEST_HURT") else { return };
     let t = player.sim_time;
@@ -1916,18 +1918,25 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
                 Some((a, friendly)) => Cause { by: Some(a), friendly, ..cause },
                 None => cause,
             };
+            // (a victim `npc<n>`: the character with that NPC number, a deathmatch's bot or a squad
+            // deathmatch's enemy, as `by=npc<n>` names an attacker, #886)
+            let numbered = name.strip_prefix("npc").and_then(|i| i.parse::<u32>().ok());
             let u = match who {
                 Some(c) if player.character == c && player.in_squad() => Some(&mut *player),
                 Some(c) => squad.0.iter_mut().find(|m| m.character == c && m.in_squad()),
-                // (a level character by its brain's name, #655)
-                None => squad.0.iter_mut().find(|m| m.brain.as_ref().is_some_and(|b| b.label().eq_ignore_ascii_case(name))),
+                // (else a level character by its brain's name, #655)
+                None => squad.0.iter_mut().find(|m| match numbered {
+                    Some(id) => m.npc.is_some_and(|x| x.id == id),
+                    None => m.brain.as_ref().is_some_and(|b| b.label().eq_ignore_ascii_case(name)),
+                }),
             };
             if who.is_none() && u.as_ref().is_none_or(|u| u.dead) {
                 println!("t={t:6.2} BF_TEST_HURT: no living squad member or level character named {name}");
             }
             if let Some(u) = u.filter(|u| !u.dead) {
                 if who.is_none() {
-                    println!("t={t:6.2} BF_TEST_HURT hits the level character {name} for {amount} ({:.0} hp before)", u.health);
+                    let what = if numbered.is_some() { "character" } else { "the level character" };
+                    println!("t={t:6.2} BF_TEST_HURT hits {what} {name} for {amount} ({:.0} hp before)", u.health);
                 }
                 if std::env::var("BF_CHATTER_LOG").is_ok() {
                     println!("t={t:6.2} chatter: BF_TEST_HURT hits {} for {amount}{}{}", unit_name(u), if cause.landing { " (a fall's)" } else { "" },
