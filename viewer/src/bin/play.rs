@@ -10532,6 +10532,13 @@ fn loading_cover() -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_LOADING != 0
 }
 
+/// Whether the pause menu has the game's clock stopped (see PAUSE_MENU): from the first frame the
+/// world stands under it to the last, the bit being taken and given back at a frame's start
+/// (play_pause_menu.rs `hold`). The match's clock stands with it (play_match.rs `clock_step`, #881).
+fn pause_menu_holds() -> bool {
+    PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_MENU != 0
+}
+
 /// Whether a holder other than `by` (a PAUSE_ bit) has the game's clock stopped.
 fn paused_by_other(by: u32) -> bool {
     PAUSED.load(std::sync::atomic::Ordering::Relaxed) & !by != 0

@@ -20,7 +20,8 @@
 //!
 //! **What stands still** (FUN_00068d20 paused): the whole world update, which `frame_dt` has at 0
 //! with the clock held (the characters, the AI, the effects, the timers, the doors, a grenade's
-//! fuse, the match's clock), the HUD's update (`hud_step`, the squad-switch chevrons' clock too:
+//! fuse, and with one human the match's clock, play_match.rs `clock_step`, #881: with two or more it
+//! runs on), the HUD's update (`hud_step`, the squad-switch chevrons' clock too:
 //! play_hud.rs `AppClock`), the player controller's (it returns at once under a modal menu,
 //! 0x1332b8-0x1332cc: `modal_pause()` in play.rs, so a grenade's charge and the item section stand
 //! and a button still held reads again at the close, and pausing mid-charge doesn't throw it), the

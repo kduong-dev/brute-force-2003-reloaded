@@ -10,14 +10,20 @@
 //! (BOT SQUADS before #852); in a local deathmatch with bots Reloaded's own BOTS page follows it
 //! (#809, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty, `Bot`). What
 //! the match does with them:
-//!  - **The clock** runs on the app's frame time while a multiplayer map plays, through the pause
-//!    menu, the other menus and the round banners, and stands only while the LOADING cover is up:
-//!    the squad deathmatch mode's time limit is wall-clock time from its first update, intermissions
-//!    included (FUN_00088250: KeTickCount), and the product owner's decision of #800 takes it so for
-//!    both modes. Not the game's `Player::sim_time`, which also stops with the world. Under
-//!    `BF_CAPTURE` it counts the capture's steps instead (`frame_dt`: a 6 s time limit ends at
-//!    captured frame 91, and the clock stops while any holder has the frame, the cover too), so the
-//!    frames of a capture are the same from run to run (#240).
+//!  - **The clock** runs on the app's frame time while a multiplayer map plays (`clock_step`), through
+//!    the round banners and the other menus (the item list, the Squad Command menu), and stands while
+//!    the LOADING cover is up: the squad deathmatch mode's time limit is wall-clock time from its first
+//!    update, intermissions included (FUN_00088250: KeTickCount), and the product owner's decision of
+//!    #800 takes it so for both modes. **With one human it stands under the pause menu too**, as the
+//!    world does: Reloaded's own rule (#881, the product owner's of 2026-12-20), as the game has no
+//!    one-player deathmatch, so its pause never froze a match it was timing. With two or more humans
+//!    the pause menu leaves it running, the game's rule (a pause needs one player: 0x100a90);
+//!    Reloaded has one human until #597 / #867 (`humans`). Not the game's `Player::sim_time`, which
+//!    also stops with every other menu that holds the game. Under `BF_CAPTURE` it counts the capture's
+//!    steps instead (`frame_dt`: a 6 s time limit ends at captured frame 91, and the clock stops while
+//!    any holder has the frame, the cover too), so the frames of a capture are the same from run to
+//!    run (#240). The log has a line as the pause menu stops it and as it lets go (`match: the clock
+//!    stops at <s> s: the pause menu`).
 //!  - **A deathmatch of slots** (on an arena, its characters each a slot: play_bots.rs
 //!    `slot_bots`, #852) keeps its score, its limit and its end in play_slots.rs (#853): each death
 //!    credited to its slots by the game's rules (FUN_00125f40), a colour team's scores added up, the
@@ -429,8 +435,11 @@ enum Phase {
 /// The match in progress on a multiplayer map.
 #[derive(Resource, Default)]
 pub struct Match {
-    /// how long it has run (s, the app's frame time: see the module notes)
+    /// how long it has run (s, the app's frame time less what the pause menu held: see the module notes)
     pub clock: f32,
+    /// the pause menu stops the clock (`pause_stops_clock`), as the last frame left it, so the log says
+    /// each stop and go once
+    stopped: bool,
     /// the player's side's kills (deathmatch's score; a deathmatch of slots keeps its scores in
     /// play_slots.rs `Slots`, this one standing at `BF_MATCH_KILLS`'s)
     pub kills: u32,
@@ -705,6 +714,36 @@ pub fn plugin(app: &mut App) {
     app.add_systems(MatchUpdate, rounds.run_if(in_state(AppState::Playing)));
 }
 
+/// How many humans play the match: one, the player, in every match there is today (its bots are no
+/// humans). More come with #597 (up to four players, local versus in v0.5.0), who take slots among the
+/// bots' (#867): their count is to come from there, for the pause menu's rule (`pause_stops_clock`).
+fn humans() -> usize {
+    1
+}
+
+/// Whether the pause menu, holding the game's clock (`paused`, `pause_menu_holds`), stops the match's
+/// too, with `humans` playing: with one it does, as it stops the world (Reloaded's own rule, #881, the
+/// product owner's of 2026-12-20: the game has no one-player deathmatch to take one from). With two or
+/// more the clock runs on, the game's rule: a modal menu pauses only with one player (0x100a90), and
+/// the time limits count the wall clock (FUN_00088250, 0x89403: KeTickCount).
+fn pause_stops_clock(paused: bool, humans: usize) -> bool {
+    paused && humans <= 1
+}
+
+/// This frame's step of the match's clock (s, see the module notes): under BF_CAPTURE (`capture`,
+/// `frame_dt`) the simulation's own step, which is 0 whatever holds the game's clock, the pause menu
+/// and the LOADING cover among them, so a capture's frames are the same from run to run (#240); live
+/// the app's frame time `wall`, which stands under the LOADING `cover` (#800) and under the pause menu
+/// (`paused`) where there is one human (`pause_stops_clock`), and runs on through everything else, the
+/// banners and intermissions too.
+fn clock_step(capture: Option<f32>, wall: f32, cover: bool, paused: bool, humans: usize) -> f32 {
+    match capture {
+        Some(sim) => sim,
+        None if cover || pause_stops_clock(paused, humans) => 0.0,
+        None => wall,
+    }
+}
+
 /// Whether `rules` play squad deathmatch's rounds: both teams' squads, and not the deathmatch mode.
 pub(super) fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
     rules.squads.iter().all(Option::is_some) && mode.is_none_or(|m| !m.deathmatch)
@@ -727,15 +766,18 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     let (Some(player), Some(squad)) = (player, squad) else { return };
     // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
     // and the warm-up take, whose number differs from run to run, #240. Live, the wall clock, through
-    // the pause menu and squad deathmatch's banners too (#800: the game's time limit is the wall
-    // clock's, FUN_00088250), but not while the LOADING cover is up)
-    state.clock += if std::env::var("BF_CAPTURE").is_ok() {
-        frame_dt(&time)
-    } else if loading_cover() {
-        0.0
-    } else {
-        time.delta_secs()
-    };
+    // squad deathmatch's banners too (#800: the game's time limit is the wall clock's, FUN_00088250),
+    // but not while the LOADING cover is up, nor, with one human, under the pause menu, #881)
+    let (paused, players) = (pause_menu_holds(), humans());
+    // (a line in the log as the pause menu stops it and as it lets go)
+    let stops = pause_stops_clock(paused, players);
+    if stops != state.stopped {
+        state.stopped = stops;
+        let how = if stops { "stops" } else { "goes on" };
+        println!("match: the clock {how} at {:.2} s: the pause menu{}", state.clock, if stops { "" } else { " closed" });
+    }
+    let capture = std::env::var("BF_CAPTURE").is_ok().then(|| frame_dt(&time));
+    state.clock += clock_step(capture, time.delta_secs(), loading_cover(), paused, players);
     // (a deathmatch of slots, #853: each death credited to its slots, the top score against the limit
     // and the match's end are play_slots.rs's, after the frame's deaths; the clock stays this one)
     if damage::slots() {
@@ -1055,6 +1097,42 @@ mod tests {
         let time_only = Rules { time_limit: Some(2.0), ..default() };
         assert_eq!(time_only.reached(1.99, 99), None, "no score limit");
         assert_eq!(time_only.reached(2.0, 0), Some(End::Time));
+    }
+
+    /// #881: live, with one human the pause menu stops the match's clock as it stops the world, with two or
+    /// more it doesn't; the LOADING cover stops it whoever plays, and every other frame counts its time, the
+    /// banners and intermissions too (nothing holds the clock under them). Under BF_CAPTURE it counts the
+    /// simulation's step, which is 0 already while anything holds the game's clock.
+    #[test]
+    fn the_pause_menu_stops_the_clock_with_one_human() {
+        let live = |cover, paused, humans| clock_step(None, 0.25, cover, paused, humans);
+        assert_eq!(live(false, false, 1), 0.25, "a frame of play, a banner's too");
+        assert_eq!(live(false, true, 1), 0.0, "one human's pause menu");
+        assert_eq!(live(false, true, 2), 0.25, "two humans: the game's rule, the clock runs on");
+        assert_eq!(live(true, false, 1), 0.0, "the LOADING cover");
+        assert_eq!(live(true, false, 2), 0.0, "the cover whoever plays");
+        for (cover, paused, humans) in [(false, false, 1), (false, true, 1), (true, true, 2)] {
+            assert_eq!(clock_step(Some(0.0625), 0.25, cover, paused, humans), 0.0625, "a capture counts its own step");
+        }
+        assert_eq!(clock_step(Some(0.0), 0.25, false, true, 1), 0.0, "which is 0 under a hold");
+        assert!(pause_stops_clock(true, 1) && !pause_stops_clock(true, 2) && !pause_stops_clock(false, 1));
+    }
+
+    /// #881: a pause of n seconds puts a time limit's end n seconds back where there is one human (here
+    /// 3 s on frames of 1/8 s: 24 frames), and doesn't move it where there are two.
+    #[test]
+    fn a_pause_of_n_seconds_ends_a_timed_match_n_seconds_later() {
+        let rules = Rules { time_limit: Some(2.0), ..default() };
+        let ends_at = |paused: std::ops::Range<u32>, humans| {
+            let mut clock = 0.0;
+            (1..200).find(|frame| {
+                clock += clock_step(None, 0.125, false, paused.contains(frame), humans);
+                rules.reached(clock, 0).is_some()
+            })
+        };
+        assert_eq!(ends_at(0..0, 1), Some(16), "no pause: 2 s of frames");
+        assert_eq!(ends_at(5..29, 1), Some(40), "3 s of pause, 3 s later");
+        assert_eq!(ends_at(5..29, 2), Some(16), "two humans: the pause changes nothing");
     }
 
     /// A limit in minutes is seconds; no rules, no limit; a character alone sets no limit.
