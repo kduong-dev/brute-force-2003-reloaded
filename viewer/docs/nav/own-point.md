@@ -23,3 +23,10 @@ origin (FUN_000bf2f0's row calls that position the node, the hips; inferred): bf
 `Player::position`, which stands 1.05 m over the feet. `OwnPoint` carries the point, its flags
 and its three timers; nothing keeps one per character yet (#335 does, for the squad and its
 leader).
+
+**A deathmatch bot's own point off its level** (#915, Reloaded's own: play_routes.rs `relevel`): the
+game runs none of this on an arena, and after a fall the upkeep's searches, 10 links at most, can miss
+the floor below (mp1's platform: 15 to 17 links round by the stairs). A bot whose own point has been
+off its level by the widest search's bounds (2.5 m under, 1.5 m over) for over 1 s gets the nearest
+point in sight on its level that it can walk to and that the upkeep keeps it on the level of, and its
+route is planned again from it ([brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).

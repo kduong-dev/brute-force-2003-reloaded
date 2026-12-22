@@ -161,6 +161,21 @@ was not repeated with the limit).
 its route's current point ([brain/bots.md](../brain/bots.md#held-at-an-edge-869)). The campaign's
 characters have only the stuck rule.
 
+**A deathmatch bot's ground** (#915, Reloaded's own; [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)):
+the probe is left off only where the bot stands on a slide surface that takes it down (play_nav.rs
+`on_slide`), not on any slide-flagged floor or while a slide builds up, so a flat flagged rim (mp1's
+platform's) or a flagged trim a step down (mp6's deck's) no longer lets one off; where the frame's test
+finds no floor within a step of its feet at the end of its move, its feet climb along the move
+(`bot_climb`, a dash up mp6's 60-degree hill); a floor under its middle more than a step and no more
+than two over its feet, which its body would be in, lifts it onto that floor, and with no floor within a
+step of its feet so does one round its middle (`bot_lift`: mp2's overlapping layers of ground at (-49.5,
+57.0), where it walked on under the upper one, and its ramp foot, where the grace stood bots under the
+floor of a step a little too high); and where the floor under its middle is more than a step down, a
+fall, the grace's floor round its middle holds it first (`bot_ground`, FUN_0012b950's rule before a
+fall: a crack narrower than the body, mp2's crack 1.8 m deep from (-44.4, -4.3) to (-44.3, -8.3), no
+longer takes it in). The campaign's characters keep the rules above: the game's grace before a fall is
+everyone's, and they still fall into such cracks.
+
 **The test hook.** `BF_AI_STOP_LOG=1` (bf_play): each frame the stop undoes a steered
 character's move (a drop ahead, no floor under it, a liquid that burns ahead): who, where, the move
 it made, and the step it was left (`slid to`) or `held`. `stop_log`. With `BF_AVOID_LOG=1` (the

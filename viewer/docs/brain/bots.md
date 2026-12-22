@@ -336,6 +336,119 @@ frames that move 0.5 m/s or more:
   every plan. So Reloaded's stuck rule can fire later than the game's after an approach's 4 s re-plan.
   Found here, not changed (it would change every arena's and level's routes).
 
+## Stuck at ledges and deck edges (#915)
+
+#810's check saw bots held at ledges and deck edges and set back by the stuck rule's third stuck
+(FUN_000425b0), in 3-minute 7-bot matches before #869: on mp6 the Shadoon skipped a corner off the
+deck and was held under it from about 137.5 s until it was set back at 144.67 s; on mp1 the Seer Slave
+was held at a ledge at (-38.5, -5) from about 92 to 99 s; on mp6 the Seer Slave stood 7.5 s with "no
+floor under it" in INVESTIGATE.
+
+**Re-measured** on main with #869 (546043a4: mp1, mp2, mp3, mp4, mp6, mp7 and mp8, the default
+roster and `BF_BOTS_SEED` 1 and 2, 21 matches) and with #914 (3ee22e17: the seven arenas, the default
+roster and seeds 1 to 6, 49 matches), `BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5
+BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`, 2700 frames:
+
+* The first case's kind is still there. The walk's look-ahead skip (FUN_00026d80) tests the corridor on
+  for walls alone (FUN_000410a0): it took a bot on mp1's walkway past its bend straight over the edge
+  (seed 2, 152.27 s), and mp6's Edward Kingman from h_1c669d53 past h_1092c3cb down the 59-degree
+  slide surface the patch refused a link over (seed 2, 59.73 s; the third stuck set it back at
+  94.87 s). The plan's first-entry drop (FUN_00041320) has the same test: it took mp1's Ugly Mutant up
+  a 0.6 m step onto the ramp's side, and it ran 15 m along the ramp's foot, 11.5 s off its own point's
+  level (seed 1, 124.33 s).
+* The second didn't come again: no bot was held at (-38.5, -5).
+* The third is cut short by #869's rule now (held 2.5 s, then put on). Its cause was the bot's floor
+  test: one test a frame at the move's end took a 15 fps dash's 0.45 m up mp6's hill as a rise of
+  0.8 m, over a step (the default roster's Seer Slave, from 91.93 s at (19.6, -34.2), put on at
+  94.53 s).
+* 546043a4 set bots back 6 times in its 21 matches (3 by #869's rule, 3 third stucks); 3ee22e17 16
+  times in its 49 (13 and 3), 7 holds by the stop of 3 s or more. With them the #914 tester's spots,
+  where walkers ran in place: mp2's Hunter Lord in a crack from (-44.4, -4.3) to (-44.3, -8.3) (seed
+  6: in it from 133.07 s, set back at 165.20 s), bots under mp2's overlapping layers of ground at
+  (-49.5, 57.0) (seed 5's Seer Slave 7.7 s from 96.20 s, and again to 152.13 s), at its ramp's foot by
+  h_07656217 (seed 3's Confed Marine, 17.60 to 20.07 s), and mp3 near (33, 38) (seed 2's Edward Kingman,
+  put on at 162.73 s).
+
+**The rules** (deathmatch bots only, `Brain::is_bot`; Reloaded's own: the game's AI never walks an
+arena's points, there being none in its deathmatch; the campaign's characters and the squad
+deathmatch's keep the game's rules):
+
+* **No skip or drop off the ground** (play_routes.rs `keep_skipped`, `keep_first`; play_nav.rs
+  `ground_way`): before the skip or the drop sends a bot straight on past a point, the straight way on
+  from where it stands is walked on the level's ground as the patch walks a link (#850: a floor under
+  the point, no step up a character can't take, no drop past the probe's, no slide surface that takes it
+  down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
+  point skipped the walk's current entry again, or the own point the drop left out goes back in first.
+* **A bot's ground** (play.rs `bot_climb`, `bot_lift`, `bot_ground`, play_nav.rs `on_slide`;
+  [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
+  finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets
+  every floor's triangles, FUN_00152d20); where the floor under its middle is a fall down, the ledge
+  grace's floor round its middle holds it first (the game's probe before a fall, FUN_0012b950); and the
+  drop probe is left off only on a slide surface that takes it down.
+* **An own point off its level** (play_routes.rs `relevel`): one more than 2.5 m under or 1.5 m over
+  the bot (the own point upkeep's widest search's bounds, FUN_0014f860) for over a second is picked
+  again, the nearest point in sight within 20 m on its level that its body can walk to and that the
+  upkeep keeps (`walkable_point`, `upkeep_stays`), and its route is planned again from it.
+* **Stuck short of an own point it can't walk to** (play_routes.rs `unreachable_own`): the detour
+  plans from the own point (FUN_00042280, FUN_0005a440), so it planned the same first leg again; where
+  the bot's body can't walk straight to it, its own point becomes the nearest one it can walk to, and
+  the count of stucks in a row starts there (mp2's Corporal Stout on 546043a4, seed 1: into a rock's
+  steep slivers at (-43.6, 43.1), stuck at 113.60, 116.73 and 120.80 s and set back).
+
+**Verified** with the same 49 matches on this change (rebased on 3d9fd0d7, which changed only the
+menus since 3ee22e17; its logs are line for line those of the build before the rebase, the search
+times aside): set back 9 times (6 by #869's rule, 3 third stucks) where 3ee22e17 set bots back 16
+times; held by the stop 3 s or more once, where it held them 7 times. The rules fired 120 times (`doesn't skip`), 97 (`keeps its own point`), 5
+(`is off its level`) and 3 (`can't walk to its own point`), with `BF_ROUTE_LOG=1`. At none of the
+#914 tester's spots does the stop hold a bot 5 frames or more within 3 m (on 3ee22e17: 22 and 187
+under mp2's layers, 16 at its ramp's foot, 7 in the crack, 38 on mp3). On the ground itself: at the
+crack's rim, (-44.96, -4.35) with the feet at 42.56, the floor under the middle is the crack's bottom
+(40.54) and `bot_ground`'s the rim (42.59); under the layers, (-49.52, 56.94) with the feet at 34.06,
+`bot_lift` lifts the bot onto the upper (34.70). The unit tests: play_nav.rs
+`a_way_on_across_a_walkway_s_bend_goes_off_its_edge` and
+`a_bot_s_drop_probe_is_off_only_on_a_slide_that_takes_it_down`; play_routes.rs
+`a_bot_s_skip_off_a_walkway_s_edge_is_taken_back`, `a_bot_s_first_entry_drop_off_a_walkway_s_edge_is_taken_back`
+and `an_own_point_off_its_level`; play.rs `a_bot_s_feet_climb_a_steep_slope_with_its_move`,
+`a_bot_under_a_step_s_floor_is_lifted_onto_it` and `a_bot_stands_over_a_crack_on_its_rims`. The
+campaign and the squad deathmatch are frame for frame main's (3d9fd0d7's exe, `capture_diff.py
+frames`: 0 pictures differ; `state`: the lines differ in entity ids alone): e34 (300 frames,
+`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), the tutorial (300,
+`BF_TEST_GOTO=-15.6,-87.4,-60,-75`), e23 (450, `BF_AUTOPILOT=1`) and sdm_e34 (450 each,
+`BF_MATCH=0.5,-,0,1,2` and `BF_MATCH=0.5,-,1,1,2`, the second with a bot squad). `BF_SCHEDULE_DUMP=1`
+(an mp2 deathmatch): the 781 schedule lines are main's once sorted.
+
+**Not done, or found on the way** (the 9 set-backs left, each from a cause the rules don't reach):
+
+* Bots go off mp1's west platform (y 35.4 to 35.5) onto a ledge 4 m under it, at about (-45, -28)
+  and (-48 to -52, -3), and on into the pit below: by a dodge (the default roster's Shadoon at 160.06 s
+  and seed 1's at 115.40 s, both DODGE_RIGHT), a knockdown (seed 3's Feral Shaman, 157 to 159 s) and a
+  pursuit's walk with no route (seed 3's Hawk, 167.5 s). The game's dodge (FUN_0003fff0's feelers)
+  tests for walls, not drops, and no stop was logged in any of them. No point is on that ledge's level,
+  so `relevel` finds none. 3 of the 9: the default roster's Shadoon, put on at 169.93 s; seed 1's
+  Shadoon, 22.5 s off its level, its third stuck at 139.93 s; seed 3's Feral Shaman, its third stuck at
+  174.13 s (the Hawk was off its level the match's last 13 s). On 3ee22e17 the same ledge held the
+  default roster's Shadoon and seed 3's Feral Shaman.
+* mp6's chute under h_1092c3cb, a slide surface from the deck (30.9) down to 24.3 at (24 to 27, -20):
+  a bot stepping onto it slides down, and from its foot no point on its level can be walked to. 3 of the
+  9 (seed 3's Subversive at 25.47 s, seed 5's Feral Colonist at 18.80 and 25.93 s); 3ee22e17 had it
+  twice (seeds 4 and 5) and 546043a4 once.
+* After the corner rule's hold ("its next leg is blocked", FUN_00026d80), a bot ran 3 to 5 m off its
+  route onto the top of a steep face a step or two high, where the stop holds every move over it ("no
+  floor under it": the face is no floor, and the ledge grace takes floors within GRACE_DROP of the feet
+  only). 2 of the 9: seed 3's Red Hand at (17.5, -33.4) on mp6's hill, a 1.1 m face, put on at
+  72.07 s; seed 2's Ugly Mutant on the west side of mp2's ramp at (-19.7, 9.2), put on at 165.53 s.
+  The game's AI would walk off a face that short.
+* A held bot's root motion can move it 1.36 m a frame (on 3ee22e17 too: 172 held moves over 1 m in
+  its 49 matches), and the climb and the drop probe leave moves of 1 m or more alone: seed 3's Confed
+  Marine on mp6 at (29.5, -37.2), put on at 157.60 s.
+* A slide carries a bot off mp1's slide-flagged rim: a sliding bot isn't steered, so the stop leaves it.
+* A route found by the link walk (`start`, `Graph::away`) starts without the own point and isn't
+  tested (seen on a build of this change: mp3's Confed Marine at (-11, 14.5), seed 3).
+* The game's grace before a fall is everyone's; Reloaded gives it to bots alone, so the campaign's
+  characters still fall into cracks such as mp2's.
+* The stuck rule keeps the game's timings (the detour's -20 and the re-route's -5), so a bot in a pit
+  waits 10 to 22 s for its third stuck.
+
 ## The hunt and the roam (#810)
 
 `src/bin/play_bot_hunt.rs` (`update`, `next_frame`, `Hunt`), play_brain.rs (`Brain::bot`, `sense`, `calm`),

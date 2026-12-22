@@ -98,6 +98,27 @@ const HELD_GAP: f32 = 2.0;
 /// has the drift undone each frame, which isn't being held, even with its move still asked (a detour's stand, its pace
 /// level 1); a walk or a run is far over it. Reloaded's own.
 const HELD_SPEED: f32 = 0.5;
+/// A deathmatch bot's own point is off its level (#915, `level_off`, `relevel`) more than this far (m) under the bot's
+/// position less OWN_DROP: the own point upkeep's bound for its widest search (FUN_0014f860, 2.5 at [0x3a5044]; bf/nav.rs
+/// `OWN_FAR_UP`), here the bound past which Reloaded's own pick takes over from it...
+const LEVEL_BELOW: f32 = 2.5;
+/// ...or more than this far (m) over it (FUN_0014f860, 1.5 at [0x3a52f4]; bf/nav.rs `OWN_FAR_DOWN`)...
+const LEVEL_ABOVE: f32 = 1.5;
+/// ...the position's y less this (m), as the upkeep measures it (FUN_0014f860, [0x3a5028]; bf/nav.rs `OWN_DROP`)...
+const OWN_DROP: f32 = 0.25;
+/// ...for over this long (s): the upkeep's widest search waits as long on its timer +0x254 (FUN_0014f860, [0x3a4f78];
+/// bf/nav.rs `OWN_DEEP_AFTER`), so it has had its turn first.
+const LEVEL_AFTER: f32 = 1.0;
+/// The reach (m, 3D) of the points a deathmatch bot's own point may be picked again from (#915, `walkable_point`):
+/// FUN_0004c2e0's look (bf/nav.rs `Graph::visible_near`), the valid points of the world's list within it by distance, the
+/// first its ray reaches: its filter FUN_00020100(0, 20.0, FLT_MAX)...
+const WALK_NEAR: f32 = 20.0;
+/// ...and its ray's length, the distance + this (m) at most (0x3a5008)...
+const WALK_SLACK: f32 = 2.0;
+/// ...and of those in sight at most this many asked whether the bot can walk to them (`ground_way`): the own point
+/// upkeep's widest search tries the 6 nearest (FUN_0014f5c0's sixth argument, bf/nav.rs `OWN_TRIES`). Reloaded's own
+/// bound on the ground tests' cost.
+const WALK_TRIES: usize = 6;
 /// FUN_00042280's grace after a detour (route+0x1c = -20.0, 0xc1a00000) and FUN_00042490's after
 /// a re-route (-5.0, 0xc0a00000). As read, FUN_000426b0 sets route+0x1c to 0 on every update the
 /// pace level is under 2, and both set it to 1 for a while (below), so the grace is only the
@@ -230,6 +251,15 @@ pub struct Router {
     pub step_time: f32,
     /// the drop stop's hold on a deathmatch bot, counted to HELD_OUT (#869, `drop_held`)
     pub hold: Option<Hold>,
+    /// how long (s) a deathmatch bot's own point has been off its level, counted to LEVEL_AFTER (#915, `relevel`)
+    pub off_level: f32,
+    /// its own point picked again by `relevel` (#915): the route is planned again from it to its destination at its next
+    /// AI update (`ai_update`), where the graph is at hand
+    pub replan: bool,
+    /// whether its brain is a deathmatch bot's (`Brain::is_bot`, #915: `bot`), kept by `keep_point` each frame before the
+    /// brains think, for the route code their goals call while the brain is out of the Player (play_brain.rs `think`
+    /// takes it out for its update)
+    pub bot: bool,
 }
 
 /// The drop stop's hold on a deathmatch bot (`Router::hold`, #869): the spot (m, across) where it first held it, how long
@@ -257,7 +287,8 @@ impl Default for Router {
     /// makes it (FUN_00058530: the level 1, a stand, its timer at PACE_STAND, +0x24 at -1).
     fn default() -> Self {
         Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
-                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, hold: None }
+                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, hold: None,
+                 off_level: 0.0, replan: false, bot: false }
     }
 }
 
@@ -504,6 +535,18 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     }
     let jumping = matches!(u.action, Action::JumpCrouch | Action::JumpLaunch | Action::JumpFall | Action::JumpLand);
     let change = u.router.own.update(g, u.position, dt, jumping, &ray);
+    // (#915) a deathmatch bot's point off its level for over a second: one on its level it can walk to (`relevel`), its
+    // route then planned again from it
+    u.router.bot = u.brain.as_ref().is_some_and(|b| b.is_bot());
+    if bot(u) && !jumping {
+        if let Some((was, p)) = relevel(u, g, dt) {
+            u.router.replan = u.router.dest.is_some();
+            if log_level() > 0 {
+                println!("t {:.2}: {}: its own point {} is off its level ({:.1} m from its height): {} it can walk to in its place (#915)", u.sim_time,
+                         unit_name(u), label(g, Some(was)), u.position.y - OWN_DROP - g.nodes[was as usize].at.y, label(g, Some(p)));
+            }
+        }
+    }
     u.router.own_at = u.router.own.point.map(|p| g.nodes[p as usize].at);
     u.router.own_hides = u.router.own.point.is_some_and(|p| g.nodes[p as usize].flags & WorldPoint::BIT_13 != 0);
     if let (Some(c), true) = (change, log_level() >= 2) {
@@ -516,6 +559,79 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
         let hides = if u.router.own_hides { ", which has h_09aeb0fa: 0.5 more stealth (FUN_00054ec0)" } else { "" };
         println!("t {:.2}: {}: own point {} by {how}{hides}", u.sim_time, unit_name(u), label(g, Some(i)));
     }
+}
+
+/// Whether `m`'s brain is a deathmatch bot's (`Brain::is_bot`: only a deathmatch on an arena has bots, play_bots.rs
+/// `give_brain`; the squad deathmatch's bot squads have the game's squad brains), whose routes take Reloaded's own
+/// tests of the ground (#915: `keep_skipped`, `plan_within`, `relevel`, `stuck`). The game's AI never walks an arena's
+/// points, there being none in its deathmatch; the campaign's characters keep the game's rules. Read from
+/// `Router::bot`, which `keep_point` sets from the brain each frame: the goals plan and walk their routes while
+/// play_brain.rs `think` has the brain out of the Player.
+fn bot(m: &Player) -> bool {
+    m.router.bot
+}
+
+/// Whether the point at `p` is off the level of a character at `at` (its position, the hips) by the own point upkeep's
+/// widest search's bounds (#915: LEVEL_BELOW, LEVEL_ABOVE, measured from the position less OWN_DROP, as FUN_0014f860
+/// measures it).
+fn level_off(at: Vec3, p: Vec3) -> bool {
+    let dy = at.y - OWN_DROP - p.y;
+    dy > LEVEL_BELOW || dy < -LEVEL_ABOVE
+}
+
+/// The world point a deathmatch bot `m` can walk to from where it stands (#915, Reloaded's own; `relevel` and `stuck`
+/// pick its own point again with it): FUN_0004c2e0's look (bf/nav.rs `Graph::visible_near`: the valid points of the
+/// world's list within WALK_NEAR m, 3D, nearest first, the first its ray from the bot's position reaches, the distance +
+/// WALK_SLACK at most), here among those on its level (not `level_off`) other than `but`, and of those in sight the
+/// first of WALK_TRIES whose straight way from the bot is walkable, its body moved along it (play_nav.rs `body_way`);
+/// with `stays`, only one the own point upkeep keeps the bot on the level of (`upkeep_stays`). None when it finds none.
+fn walkable_point(m: &Player, g: &Graph, but: &[u32], stays: bool) -> Option<u32> {
+    let a = world::arena()?;
+    let at = m.position;
+    let mut near: Vec<(u32, f32)> = g.nodes.iter().enumerate()
+        .filter(|&(i, n)| n.state & nav::VALID != 0 && nav::listed(n.kind) && !but.contains(&(i as u32)) && !level_off(at, n.at))
+        .map(|(i, n)| (i as u32, n.at.distance(at))).filter(|&(_, d)| d <= WALK_NEAR).collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    near.into_iter().filter(|&(i, d)| ray(at, g.nodes[i as usize].at, d + WALK_SLACK)).take(WALK_TRIES)
+        .filter(|&(i, _)| !stays || upkeep_stays(m, g, i))
+        .find(|&(i, _)| super::nav::body_way(&a, at.xz(), at.y + GROUND, &g.nodes[i as usize]).is_ok()).map(|(i, _)| i)
+}
+
+/// Whether the own point upkeep (FUN_0014f860, `OwnPoint::update`) given the point `q` keeps a deathmatch bot `m` on its
+/// level (#915, `relevel`): a copy of `m`'s upkeep with q its point and its searches due (the re-check's and the deep
+/// search's timers past their 0.25 and 1 s), run once where `m` stands, its point after not `level_off`. The upkeep's near
+/// walk takes the nearest (3D) of its point and the points two links on, so a pick beside a nearer point off the level
+/// went back to it the next frame: on a first build mp2's McTavish, 3.4 m over h_fbb61f7d at the ramp's foot, was given
+/// h_fe11b9e6 nine times a second apart (`BF_BOTS_SEED=5`, 91.53-101.13 s), and its route planned again each time.
+fn upkeep_stays(m: &Player, g: &Graph, q: u32) -> bool {
+    let mut trial = OwnPoint { point: Some(q), check: f32::MAX, deep: f32::MAX, ..m.router.own };
+    trial.update(g, m.position, 0.0, false, &ray);
+    trial.point.is_some_and(|r| !level_off(m.position, g.nodes[r as usize].at))
+}
+
+/// A deathmatch bot `u`'s own point picked again where it has been off the bot's level (`level_off`) for over
+/// LEVEL_AFTER s of `dt`s (#915, Reloaded's own): the point it can walk to that the upkeep keeps it on the level of
+/// (`walkable_point`), which its route is then planned again from (`Router::replan`, `ai_update`) and the routes after
+/// start from. The own point upkeep (FUN_0014f860, `OwnPoint::update`) searches 10 links from the point it has at most,
+/// and the game runs none of it on an arena (mode 0x120785ef), where it has no AI. After a fall the floor below can be
+/// further than that: on main (546043a4) mp1's Shadoon dodged off the south-west platform (y 37.7) at 139.53 s and kept
+/// a platform point 41 s on the floor 8 m under it (15 to 17 links round by the stairs), its routes going on from over
+/// its head (stuck at 171.06 and 178.73 s); seed 1's Ugly Mutant ran 11.5 s under mp1's walkway, its own points on it.
+/// The point it had and the one it has now; None when it keeps its point.
+fn relevel(u: &mut Player, g: &Graph, dt: f32) -> Option<(u32, u32)> {
+    let p = u.router.own.point?;
+    if !level_off(u.position, g.nodes[p as usize].at) {
+        u.router.off_level = 0.0;
+        return None;
+    }
+    u.router.off_level += dt;
+    if u.router.off_level <= LEVEL_AFTER {
+        return None;
+    }
+    u.router.off_level = 0.0;
+    let q = walkable_point(u, g, &[p], true)?;
+    u.router.own.point = Some(q);
+    Some((p, q))
 }
 
 /// Whether `u` walks routes in the demo: an AI squad member (`Player::in_squad`, no brain), a
@@ -633,6 +749,11 @@ pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
     if r.own.point.is_none() {
         return;
     }
+    // (#915) a deathmatch bot's own point picked again (`relevel`): its route planned again from it, as the re-route plans
+    // (FUN_00042490), without the re-route's stand
+    if let Some(dest) = std::mem::take(&mut r.replan).then_some(r.dest).flatten() {
+        let _ = plan(m, g, dest, "its own point picked again (#915)");
+    }
     blocker(m, mates, g, dt);
     let own = m.router.own.point;
     let who = unit_name(m);
@@ -653,10 +774,13 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
     let last = m.router.last.replace(me).unwrap_or(me);
     let who = unit_name(m);
     let now = m.sim_time;
+    let bot = bot(m);
     let Some(w) = m.router.walker.as_mut() else { return Step::default() };
     let on_last = usize::try_from(w.index).is_ok_and(|i| i + 1 == w.entries.len());
     let held = w.corner;
-    let s = w.step(g, me, last, in_prism(), if on_last { last_radius } else { radius }, &ray);
+    let mut s = w.step(g, me, last, in_prism(), if on_last { last_radius } else { radius }, &ray);
+    // (#915) a deathmatch bot's skip taken back where the way on isn't walkable on the ground (`keep_skipped`)
+    let kept = if bot { world::arena().and_then(|a| keep_skipped(&a, w, g, me, &mut s)) } else { None };
     // (BF_ROUTE_LOG=2: the walk's state once a second)
     if log_level() >= 2 && now.floor() != (now - capture_step()).floor() {
         println!("t {now:.2}: {who}: walking entry {} of {} toward ({:.2}, {:.2}) within {:.2} m, {:.2} m off, corner {}, stuck {:.2} s, best {:.2} m, cap {} ({:.1} s), at ({:.2}, {:.2})",
@@ -674,6 +798,10 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
         if let Some(k) = s.skipped {
             println!("t {now:.2}: {who}: skipped {}: the corridor on is clear", label(g, Some(k)));
         }
+        if let Some((k, on, why)) = &kept {
+            println!("t {now:.2}: {who}: doesn't skip {}: the corridor on is clear, but the way on to {} isn't walkable: {why} (#915)", label(g, Some(*k)),
+                     label(g, Some(*on)));
+        }
         if !s.walking {
             println!("t {now:.2}: {who}: the route's end ({at})");
         }
@@ -683,6 +811,25 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
     }
     door_step(m, g, &s, &ray);
     s
+}
+
+/// The walk's look-ahead skip (FUN_00026d80) taken back for a deathmatch bot (#915, Reloaded's own) where the straight
+/// way on from where it stands, `me`, to the point after the one skipped isn't walkable on the level's ground
+/// (play_nav.rs `ground_way`): the skip's corridor test (FUN_000410a0 at the reached point's height) looks for walls
+/// alone, and on an arena, whose points the game's AI never walks, it took bots over a walkway's edge at its bend and
+/// across a slide surface (`ground_way`'s cases). The skipped point is the walk's current entry again, as the step left it
+/// before its skip: the step's target is that point's already (the skip leaves it the skipped one's) and +0x18 is FLT_MAX
+/// either way, as the friend-in-the-way rule steps a route back (`blocker`, FUN_00040f70). The point kept, the one the
+/// skip went on to, and why, for the log; None when the step skipped nothing or the way on is walkable. `a`: the level's
+/// arena.
+fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, me: Vec3, s: &mut Step) -> Option<(u32, u32, String)> {
+    let k = s.skipped?;
+    let on = w.current()?;
+    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[on as usize]).err()?;
+    w.index -= 1;
+    w.skipped = None;
+    s.skipped = None;
+    Some((k, on, why))
 }
 
 /// The walk's door step (FUN_00026820, from FUN_00026d80 at 0x27059 on a door point reached;
@@ -736,12 +883,18 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
         Dest::Character { point, .. } => format!("a character at {}", label(g, point)),
     };
     match plan {
-        Ok((route, found)) => {
+        Ok((mut route, found)) => {
+            // (#915) a deathmatch bot's own point kept first where the straight way on to the next isn't walkable (`keep_first`)
+            let kept = if bot(m) { world::arena().and_then(|a| keep_first(&a, g, me, &mut route)) } else { None };
             if log {
                 println!("t {:.2}: {}: route ({why}) from ({:.1}, {:.1}, {:.1}), own point {}, to {dest}: {} entries{}; the search popped {} and met {} of {} points in {us:.0} us: {}",
                          m.sim_time, unit_name(m), me.x, me.y, me.z, label(g, own), route.entries.len(),
                          route.dropped.map_or(String::new(), |d| format!(", the own point {} dropped", label(g, Some(d)))), found.popped, found.met, g.nodes.len(),
                          list_entries(g, &route.entries));
+                if let Some(why) = &kept {
+                    println!("t {:.2}: {}: keeps its own point {} first: the corridor on to {} is clear, but the way isn't walkable: {why} (#915)", m.sim_time,
+                             unit_name(m), label(g, route.entries.first().and_then(|e| e.point)), label(g, route.entries.get(1).and_then(|e| e.point)));
+                }
             }
             let corner = m.router.walker.take().and_then(|mut w| {
                 let c = w.corner;
@@ -768,6 +921,21 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
             Err(e)
         }
     }
+}
+
+/// The plan's first-entry drop (FUN_00041320, `Graph::plan`) taken back for a deathmatch bot at `me` (#915, Reloaded's
+/// own) where the straight way from where it stands to the route's new first entry isn't walkable on the level's
+/// ground (play_nav.rs `ground_way`): the drop's corridor test (FUN_000410a0) looks for walls alone, and on an arena it
+/// took bots up a step onto a ramp's side (`ground_way`'s case on mp1: on main, 546043a4, the Ugly Mutant ran 15 m along
+/// the ramp's foot, 11.5 s off its own point's level, seed 1 from 124.33 s). The dropped point goes back in first, as the
+/// search found it. Why, for the log; None when nothing was dropped or the way is walkable. `a`: the level's arena.
+fn keep_first(a: &world::Arena, g: &Graph, me: Vec3, route: &mut Route) -> Option<String> {
+    let d = route.dropped?;
+    let first = route.entries.first().and_then(|e| e.point)?;
+    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[first as usize]).err()?;
+    route.entries.insert(0, Entry { at: g.nodes[d as usize].at, point: Some(d) });
+    route.dropped = None;
+    Some(why)
 }
 
 /// Starts `m`'s walk of `entries`, a route found some other way than the search (FUN_00025730 with
@@ -1106,6 +1274,14 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
         println!("t {:.2}: {who}: stuck {STUCK_AFTER} s short of {} at ({:.1}, {:.1}), its own point {} ({} in a row there)", m.sim_time, label(g, short_of), me.x, me.z,
                  label(g, own), r.stuck_count + 1);
     }
+    // (#915) a deathmatch bot stuck short of its own point, which it can't walk to: another it can walk to (`unreachable_own`)
+    if let Some((was, p)) = short_of.filter(|_| short_of == own && bot(m)).and_then(|o| unreachable_own(m, g, o)) {
+        if log {
+            println!("t {:.2}: {who}: can't walk to its own point {}: {} in its place, which the detour plans from (#915)", m.sim_time, label(g, Some(was)),
+                     label(g, Some(p)));
+        }
+    }
+    let r = &mut m.router;
     if r.stuck_count > 1 {
         match short_of {
             Some(p) => {
@@ -1141,6 +1317,27 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
         return;
     }
     reroute(m, g);
+}
+
+/// A deathmatch bot `m` stuck short of its own point `own` (#915, Reloaded's own; `stuck`): where its body can't walk
+/// the straight way to it (play_nav.rs `body_way`), its own point becomes the nearest point it can walk to
+/// (`walkable_point`), and the count of stucks in a row starts at that point (brain+0x9c0 / +0x9c4: the third
+/// at one own point puts the character on, FUN_000425b0). The detour then plans from it: its search starts from a
+/// temporary point linked to the own point alone (FUN_0005a440) and takes that point first even made invalid for the
+/// search (FUN_00042280), so with the point it had it planned the same first leg again, and the stuck rule went round to
+/// its third stuck: on main (546043a4) mp2's Corporal Stout (`BF_BOTS_SEED=1`) dashed into a rock's steep slivers at
+/// (-43.6, 43.1), its own point h_e0bf4ec7 behind the rock, was stuck there at 113.60, 116.73 and 120.80 s and put on.
+/// Where the way is walkable, or it finds no other point, the rule goes on as the game's. The point it had and the one
+/// it has now.
+fn unreachable_own(m: &mut Player, g: &Graph, own: u32) -> Option<(u32, u32)> {
+    let a = world::arena()?;
+    super::nav::body_way(&a, m.position.xz(), m.position.y + GROUND, &g.nodes[own as usize]).err()?;
+    let p = walkable_point(m, g, &[own], false)?;
+    m.router.own.point = Some(p);
+    m.router.own_at = Some(g.nodes[p as usize].at);
+    m.router.stuck_at = Some(p);
+    m.router.stuck_count = 0;
+    Some((own, p))
 }
 
 /// FUN_00042280: the detour. With the current entry and the route's last point (here its last
@@ -1776,5 +1973,82 @@ mod tests {
         let mut m = walking(2, Vec3::new(10.0, 0.0, 5.5), brain::Mode::MoveOut);
         pace_near(&mut m, &g);
         assert_eq!((m.router.asked, m.router.cap), (3, 3), "a Move To's: within its 6.0");
+    }
+
+    /// #915's arena: the map editor's ground on a 1 m grid from -4 to 28 across, at 0 but for a walkway 3.5 m up, an L
+    /// 4 m wide from (0, 0) east to its bend at (10, 0) and north to (10, 10); and its points 0.5 m over it, 1 at (0, 0),
+    /// 2 at (5, 0), 3 at the bend and 4 at (10, 10), in a line.
+    fn walkway() -> (world::Arena, Graph) {
+        let grid = bf_viewer::arena::GroundGrid { origin: Vec2::splat(-4.0), spacing: 1.0, cells: 32 };
+        let on = |x: f32, z: f32| ((-2.0..=12.0).contains(&x) && (-2.0..=2.0).contains(&z)) || ((8.0..=12.0).contains(&x) && (-2.0..=12.0).contains(&z));
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| {
+            let (x, z) = ((k % grid.side()) as f32 - 4.0, (k / grid.side()) as f32 - 4.0);
+            if on(x, z) { 3.5 } else { 0.0 }
+        }).collect();
+        let up = |p: WorldPoint| WorldPoint { at: p.at + Vec3::Y * 4.0, ..p };
+        let g = Graph::new(&[up(point(1, 0.0, 0.0, &[2])), up(point(2, 5.0, 0.0, &[1, 3])), up(point(3, 10.0, 0.0, &[2, 4])), up(point(4, 10.0, 10.0, &[3]))]);
+        (world::Arena::ending_at_ground(grid, &heights, 0.0), g)
+    }
+
+    /// A route of `g`'s points by index, each entry at its point.
+    fn route_of(g: &Graph, points: &[u32], dropped: Option<u32>) -> Route {
+        Route { entries: points.iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped }
+    }
+
+    /// #915: `keep_skipped`, a deathmatch bot's look-ahead skip taken back where the way on isn't walkable. On the walkway,
+    /// a bot by point 1 whose walk skipped 2 goes on to the bend 3 along the arm; one whose walk skipped the bend goes back
+    /// to it, as the step left it before the skip (the walk's current entry the bend's, no skip), the way straight on to 4
+    /// going off the walkway's edge.
+    #[test]
+    fn a_bot_s_skip_off_a_walkway_s_edge_is_taken_back() {
+        let (a, mut g) = walkway();
+        let me = Vec3::new(1.0, 3.5 - GROUND, 0.0);
+        let skipped = |w: &mut Walker, g: &Graph, k: u32| {
+            // (the step's skip: the index past the skipped entry, the target the skipped point's)
+            w.index = 2;
+            w.skipped = Some(k);
+            Step { walking: true, target: g.nodes[k as usize].at, skipped: Some(k), ..Step::default() }
+        };
+        let along = route_of(&g, &[0, 1, 2], None);
+        let mut w = Walker::start(&mut g, &along, false, Some(0));
+        let mut s = skipped(&mut w, &g, 1);
+        assert_eq!(keep_skipped(&a, &mut w, &g, me, &mut s), None, "along the arm");
+        assert_eq!((w.index, w.skipped, s.skipped), (2, Some(1), Some(1)));
+        let across = route_of(&g, &[0, 2, 3], None);
+        let mut w = Walker::start(&mut g, &across, false, Some(0));
+        let mut s = skipped(&mut w, &g, 2);
+        let kept = keep_skipped(&a, &mut w, &g, me, &mut s);
+        assert!(kept.as_ref().is_some_and(|&(k, on, _)| (k, on) == (2, 3)), "across the bend: {kept:?}");
+        assert_eq!((w.index, w.skipped, s.skipped, w.current()), (1, None, None, Some(2)), "back to the bend");
+    }
+
+    /// #915: `keep_first`, the plan's first-entry drop taken back for a deathmatch bot where the way to the route's new
+    /// first entry isn't walkable: by point 1 (its own, dropped), a route on along the arm keeps the drop; one that starts
+    /// past the bend gets its own point back first.
+    #[test]
+    fn a_bot_s_first_entry_drop_off_a_walkway_s_edge_is_taken_back() {
+        let (a, g) = walkway();
+        let me = Vec3::new(1.0, 3.5 - GROUND, 0.5);
+        let mut on = route_of(&g, &[1, 2, 3], Some(0));
+        assert_eq!(keep_first(&a, &g, me, &mut on), None, "along the arm");
+        assert_eq!((on.entries.len(), on.dropped), (3, Some(0)));
+        let mut past = route_of(&g, &[3], Some(0));
+        let kept = keep_first(&a, &g, me, &mut past);
+        assert!(kept.is_some(), "past the bend");
+        assert_eq!((past.entries.iter().map(|e| e.point).collect::<Vec<_>>(), past.dropped), (vec![Some(0), Some(3)], None), "its own point back first");
+        assert_eq!(past.entries[0].at, g.nodes[0].at);
+    }
+
+    /// #915: `level_off`, a deathmatch bot's own point off its level: more than LEVEL_BELOW under the position less
+    /// OWN_DROP, or more than LEVEL_ABOVE over it (FUN_0014f860's bounds).
+    #[test]
+    fn an_own_point_off_its_level() {
+        let at = Vec3::new(0.0, 10.0, 0.0);
+        let p = |y: f32| Vec3::new(3.0, y, 0.0);
+        assert!(level_off(at, p(7.0)), "2.75 m under");
+        assert!(!level_off(at, p(7.5)), "2.25 m under");
+        assert!(!level_off(at, p(9.75)), "level");
+        assert!(!level_off(at, p(11.0)), "1.25 m over");
+        assert!(level_off(at, p(11.5)), "1.75 m over");
     }
 }

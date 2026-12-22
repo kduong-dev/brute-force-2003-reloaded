@@ -25,7 +25,10 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
 5. **The next entry** is the target; **the look-ahead skip**: when it's a plain world point
    (kind 0) without bit 4 and the one after it has no bit 4 either, and the corridor from the
    character (at the reached point's height) to that one is clear, the walk goes to it at once,
-   the skipped point kept (route+0x24). This update's target stays the skipped one's.
+   the skipped point kept (route+0x24). This update's target stays the skipped one's. A deathmatch
+   bot's skip is taken back where the straight way on from where it stands isn't walkable on the
+   ground (#915, Reloaded's own: play_routes.rs `keep_skipped`, play_nav.rs `ground_way`;
+   [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
 6. **Past the end**: the last point's destination bit cleared, the route reset; the walk is over.
 
 The steering is the caller's: in the game the AI steers for the target through its avoidance
