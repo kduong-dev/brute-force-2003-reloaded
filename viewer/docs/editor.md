@@ -421,7 +421,9 @@ demo's.
   the object tool's model, `testtools::object_model`; a weapon turned side on, as it isn't seen from
   its muzzle) and every character type of the NPC and squad tools (standing as a new NPC stands,
   `npc_ghost::standing`: the idle of its first gun's stance at its start, the gun in its hand, the
-  face at rest). The rest have an icon the demo draws in the menu styles' blues (`Icon`): the ALE
+  face at rest; for a type of its own its MOTION table's idle of that stance since #888, which
+  raised the cache's VERSION to 2: the Meancasts, mp_tex and the squad deathmatch Tex stand in
+  their cannon carry, [play/weapons.md](play/weapons.md)). The rest have an icon the demo draws in the menu styles' blues (`Icon`): the ALE
   effects (a burst of stars), the effects put on a body (a figure in a ring), the skies (a sun over
   a cloud), the music banks and tracks (notes), the ambience tracks (waves), the levels (a folded map
   with a pin), the "none" and "off" rows (a slashed circle), the gallery's pages (a framed

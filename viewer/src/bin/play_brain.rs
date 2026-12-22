@@ -1766,7 +1766,8 @@ impl Brain {
     }
 
     /// Whether it is a deathmatch bot's brain (`Brain::bot`): the world's pair table takes the bots' pairs and their
-    /// sense step reads it (#928, play_pair_table.rs).
+    /// sense step reads it (#928, play_pair_table.rs), and the drop stop's way out is a bot's alone (play_routes.rs
+    /// `drop_held`, #869).
     pub fn is_bot(&self) -> bool {
         self.bot
     }
@@ -2595,6 +2596,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         b.go_home = true;
     }
     if called.busy {
+        // (#913: the hunt of a bot that goes to no noise, the Lesser Priest, counts a look-around's time as calm and goes on
+        // after it, play_bot_hunt.rs `look`; every other goal of the alarm's still sets it aside)
+        if b.bot && m.goals.alarm.looks_around() && bot_hunt::only_looks(game, b.personality) {
+            bot_hunt::look(m, &b.label, dt);
+        }
         // (a call's goal over GOAL_ALERT's 26, USER9's INVESTIGATE_GUARD at 99, erases it: drawn again after, #389. Its
         // end resets the route (0x28e70); the guard's start reset it too and walks none, FUN_000337f0)
         if alert::running(m) {

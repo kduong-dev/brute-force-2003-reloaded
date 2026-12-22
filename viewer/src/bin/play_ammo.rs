@@ -465,10 +465,10 @@ pub struct Charge {
 /// cooldown + ammo-regen after the last shot (the takes: LZR-23 1.6-1.7 s), and a stowed gun
 /// recharges too. The cooldown is set to 1 / rate by a shot (FUN_0022f0e0), a dry click
 /// (FUN_002327f0) and the start of a weapon switch, on the gun put away: FUN_0011e130 starts the
-/// slot change (FUN_00122da0 / 00122940 / 00122b20, which test the slot at +0x5b0) and then calls
-/// FUN_0022dc00 on the held weapon. That's the takes' gap on the switch away and none on the way
-/// back (LZR-50 20.996 -> 23.202 s with Y at 21.83: 21.83 + 0.27 + 1.0 = 23.10; LZR-23 21.512 ->
-/// 23.419 with Y at 21.7: 21.7 + 0.4 + 1.25 = 23.35).
+/// slot change (the switch step of the type's pickup mode: FUN_00122da0 for mode 1, 00122940 for
+/// 2, 00122b20 for 3; #888) and then calls FUN_0022dc00 on the held weapon. That's the takes' gap
+/// on the switch away and none on the way back (LZR-50 20.996 -> 23.202 s with Y at 21.83:
+/// 21.83 + 0.27 + 1.0 = 23.10; LZR-23 21.512 -> 23.419 with Y at 21.7: 21.7 + 0.4 + 1.25 = 23.35).
 fn recharge(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
     let dt = frame_dt(&time);
     let log = std::env::var("BF_AMMO_LOG").is_ok();

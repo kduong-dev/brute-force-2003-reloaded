@@ -130,7 +130,9 @@ next h_0626f9f1, loop true"). The idle clips have no root travel.
   starts at its time 0 (`fresh`: the look-around begins at its start). A gun up (the ready timer) plays the ready clip as before, the
   pick going on over its 3.333 s ends, and a gun raised or lowered swaps its clip in or out in the phase of the clip it follows, as
   every other change of clip does (the layer stack's rule), not from frame 0 (a fight's standing enemies keep main's).
-* **`play.rs`**: `Clips::idle` (the two idle MOTIONs' clips, `enemies::table_clips`), `SlotClips::crouch_calm` (`crouch_idle`:
+* **`play.rs`**: `Clips::idle` (the two idle MOTIONs' clips, `enemies::table_clips`; since #888 one pair per stance set, the pick
+  taking the gun in hand's, `stance_of`, as the game plays the MOTION's clip of the stance char+0x5b0 names: FUN_00150420),
+  `SlotClips::crouch_calm` (`crouch_idle`:
   `pick_clips` takes `rp_crouch_idle` first for the crouch, which a calm crouch must not use, except a follower's kneel: `idle_pick::calm_crouch`
   leaves it main's), and the integration in `step_player`
   (the idle clip for a standing enemy, the layer pushed at time 0 when `fresh`). **A change that is not only the idle**: a clip

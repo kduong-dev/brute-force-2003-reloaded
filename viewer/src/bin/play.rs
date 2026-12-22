@@ -3170,8 +3170,9 @@ struct Clips {
     /// (rp_*, raised and pointing ahead, used while aiming or firing)
     slots: [SlotClips; 2],
     /// a level enemy's general-idle and cautious-idle MOTIONs' clips, which its idle pick takes while it stands (#620,
-    /// play_idle_pick.rs; `enemies::table_clips`)
-    idle: idle_pick::Clips,
+    /// play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
+    /// `Sc_w2_` idles)
+    idle: [idle_pick::Clips; 2],
     /// the motion set's special motions, where it has them (Tex's berserk set, Flint's sniper set;
     /// see `SpecialClips`)
     special: Option<SpecialClips>,
@@ -7906,6 +7907,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     None => {
                         u.position.x = u.prev_xz.x;
                         u.position.z = u.prev_xz.y;
+                        // (#869: a deathmatch bot held at one spot that way is put on along its route after a while,
+                        // play_routes.rs `drop_held`: the stop is Reloaded's own, and the stuck rule is too slow out of it)
+                        if u.brain.as_ref().is_some_and(|b| b.is_bot()) {
+                            routes::drop_held(u, nav.graph.as_ref(), moved, dt);
+                        }
                         continue;
                     }
                 }
