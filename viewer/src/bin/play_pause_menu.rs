@@ -20,7 +20,9 @@
 //!
 //! **What stands still** (FUN_00068d20 paused): the whole world update, which `frame_dt` has at 0
 //! with the clock held (the characters, the AI, the effects, the timers, the doors, a grenade's
-//! fuse, the match's clock), the HUD's update (`hud_step`, the squad-switch chevrons' clock too:
+//! fuse, and with one human the match's clock, Reloaded's own rule, #881: play_match.rs
+//! `stopping_menu`; with two or more it runs on), the HUD's update (`hud_step`, the squad-switch
+//! chevrons' clock too:
 //! play_hud.rs `AppClock`), the player controller's (it returns at once under a modal menu,
 //! 0x1332b8-0x1332cc: `modal_pause()` in play.rs, so a grenade's charge and the item section stand
 //! and a button still held reads again at the close, and pausing mid-charge doesn't throw it), the
@@ -1113,10 +1115,16 @@ fn begin(mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>) {
 /// `ButtonInput` itself: its release as an event would come in the next frame, which BF_BACKGROUND
 /// drops before bevy_input reads it (play_background.rs `drop_mouse`; #760). The settings screen over
 /// the game goes too, and the HUD's hide with it (`menu::PauseSettings::reset`: a call from here, not
-/// a system of its own in `OnExit(Playing)`, which would re-sort that schedule; #514's review).
+/// a system of its own in `OnExit(Playing)`, which would re-sort that schedule; #514's review). A
+/// match left under the menu (its RESTART) says in the log that its clock goes on (`Match::go_on`,
+/// #881: from here for the same reason).
 fn end(mut menu: ResMut<PauseMenu>, mut writer: EventWriter<KeyboardInput>, windows: Query<Entity, With<PrimaryWindow>>,
-       mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>, mut clicks: ResMut<ButtonInput<MouseButton>>) {
+       mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>, mut clicks: ResMut<ButtonInput<MouseButton>>,
+       state: Option<ResMut<super::match_rules::Match>>) {
     set_paused(PAUSE, false);
+    if let Some(mut state) = state {
+        state.go_on(", the match left");
+    }
     screen.reset(&mut hidden);
     menu.open = None;
     menu.hold = None;

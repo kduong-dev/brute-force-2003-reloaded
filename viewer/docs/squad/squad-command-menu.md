@@ -26,8 +26,11 @@
     FUN_000c11f0): a key still held from the hold that opened it does nothing more (take01:
     LEFT held 1.2 s, Hawk kept), and every press is a tap.
   * **The menu** (the squad command widget, FUN_000c0040 / FUN_000c0fb0). It opens as a member
-    is selected: the game paused (single player; play.rs `PAUSE_SQUAD`), h_1bdc87d1, a 0.3 s
-    fade in (FUN_000c0cf0). By k = (fade / 0.3)^2 (FUN_000c09a0) a backdrop multiplies the
+    is selected: the game paused (single player; play.rs `PAUSE_SQUAD`; in squad deathmatch with
+    one human the match's time limit stands too, until the fade-out's end, Reloaded's own rule:
+    #881, the product owner's of 2026-12-22, [../play/pause-menu.md](../play/pause-menu.md) "The
+    match's clock"), h_1bdc87d1, a 0.3 s fade in (FUN_000c0cf0). By k = (fade / 0.3)^2
+    (FUN_000c09a0) a backdrop multiplies the
     picture and the HUD under it by (1 - k) x 175 + 80 (80 / 255 open: the console's multiply of
     the stored values, drawn as a dark grey node at alpha 0.91 when open over Bevy's linear blend:
     `backdrop_colour`, below), the title and the rows come in at

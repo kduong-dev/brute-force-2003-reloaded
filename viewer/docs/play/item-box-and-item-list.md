@@ -28,7 +28,9 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   the menus do (`frame_dt` 0: the characters, grenades in the air, effects, timers); the item
   widget runs on the HUD's own clock meanwhile (`hud_dt`: take02 slides it while the app clock is
   still). Movement, look, fire, G, B, the skill key and the 1-4 keys reach nothing while it's
-  open.
+  open. In a match with one human its time limit stands too while the list is up, Reloaded's own
+  rule (#881, the product owner's of 2026-12-22: [pause-menu.md](pause-menu.md) "The match's
+  clock").
 * **The scroll** (FUN_000ac370), while the list is out past 0.75 and Tab is held: the stick past
   0.5 on its larger axis, right or up the next item, left or down the previous; a step at once,
   then one each time its ramp passes 1 at 4 a second (0.25 s and a frame: 8 frames at 30 a
