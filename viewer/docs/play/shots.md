@@ -39,8 +39,13 @@ reads are `weapon::ShotData` (each with its data offset and the function that re
   posts the command every frame without reading the trigger, until the ready timer is at 4 or
   below (0x134a25 clears it), so an 80 ms tap from idle fires once the gun is up
   (`FireState::pull`: `latch_left`, the raise's in-time and two game frames, `LATCH_GRACE`; the
-  latch ends with the raise, shot or not). During held fire the command holds the timer at 4,
-  so the bit stays clear. With two guns (Tex's berserk) the latch is kept for each hand
+  latch ends with the raise, shot or not). **The latch is the player's alone** (#569's review:
+  `pull`'s `latches`, `Player::controlled`): a brain posts the fire command only on the frames its
+  attack check passes, so an AI's trigger is that frame's answer, and `ai_fire` holds it off
+  while the raise runs, when the muzzle corridor reads clear untested; until then an AI's press
+  in the raise fired its round after a refusal (the squad's bolts into a member in the line).
+  During held fire the command holds the timer at 4, so the bit stays clear. With two guns
+  (Tex's berserk) the latch is kept for each hand
   and both are raised together, so a tap from idle fires both guns, each when ready; a gun
   still cooling down does not fire later on its own (#121: a tap at 3.98 s fired the LZR-50 at
   4.07 and the Jax-iC at 4.27, after the button came up; read as the Jax-iC's draw into the

@@ -268,7 +268,7 @@ pub struct Vary {
     /// brain+0x4ec / +0x4f0: the fire and pause behaviours held (an ATTACK_DATA_* goal; 0 none)
     fire_true: i64,
     fire_false: i64,
-    /// brain+0x398: the fire timer, counted down by the burst gate (`gate`) alone
+    /// brain+0x398: the fire timer, counted down by the burst gate (`burst_gate`) alone
     pub fire: Timer,
     /// brain+0x3a8: the pause timer, counted down by the AI update (FUN_000126f0, `ai_step`)
     pub pause: Timer,
@@ -530,8 +530,10 @@ fn ai_log() -> bool {
 /// BF_VARY_LOG and BF_AI_LOG (`label` names it). Every frame before any goal runs, for every AI character (#569: the
 /// burst gate's pause counts every AI frame, whatever the goal, and its end alone starts the fire again): play_brain.rs
 /// `think` for a level character's brain, play_goals.rs `npc_fight` for a test map NPC, play.rs `update_player` for the
-/// squad's four (in place of play_squad_hit.rs's DODGE cooldown tick, which this runs), a test map NPC that follows and
-/// a hummer's rider with a brain or none of the four's.
+/// squad's four (in place of play_squad_hit.rs's DODGE cooldown tick, which this runs), a test map NPC that follows,
+/// a hummer's rider with a brain or none of the four's, and anyone on a script's 105 walk (its brain on, in mode 7). Not
+/// through a script's hold with no walk (a 119's, FUN_00129470), which switches the brain off (FUN_00129530): no AI
+/// update runs, so the pause waits.
 pub fn ai_step(m: &mut Player, game: &Game, label: &str, dt: f32) {
     let ai = game.character_type(m.kind).map(|t| &t.ai);
     if m.goals.vary.ai_step(ai, dt) {

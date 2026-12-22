@@ -508,17 +508,21 @@ fn recharge(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad
     }
 }
 
-/// The attack check's top-up of a recharging gun (#569; FUN_00024f80 at 0x25219-0x25243): on each check that gets past
-/// the burst gate, the gun in hand and the line (its reasons 6, 7 and 9), a brain that isn't a squad brain (brain+0x3c4
-/// bit 8 clear: FUN_00016ff0 sets it for a type with h_e78efbb2, `CharacterType::player_type`, whichever side it is on)
-/// has the clip of the gun its shot uses (weapon+0x1f8) set to the gun's clip size (data+0xe4) when the gun has an
-/// ammo-regen (data+0x14c, h_1d1e0e9c, not 0.0). So an enemy's LZR never runs dry while it fires: its clip is full before
-/// each shot and one round down after it (todo/385-vary-stand take01 / take02: the ledge Ugly's clip 30 -> 29 -> 30), and
-/// only `recharge` fills it in a pause. A squad type's guns recharge by `recharge` alone. Called by play_vary.rs `answer`
-/// when the gate lets the shot through: its callers ask with a target the character sees (reason 9's bits), and a
-/// character without its model or a gun in hand is left as it is (reason 7). `squad`: the brain's bit 8. The gun is the one
-/// in hand (no AI holds a gun in the second hand, Tex's berserk, which the game's flag picks at 0x251d2-0x25213), and an
-/// infinite gun (a clip size below 0, the natural weapons) keeps its clip. BF_AMMO_LOG prints each top-up.
+/// The attack check's top-up of a recharging gun (#569, #871; FUN_00024f80 at 0x25219-0x25243): on each check that gets
+/// past the burst gate, the gun in hand and the line (its reasons 6, 7 and 9), a brain that isn't a squad brain
+/// (brain+0x3c4 bit 8 clear: FUN_00016ff0 sets it for a type with h_e78efbb2, `CharacterType::player_type`, whichever
+/// side it is on) has the clip of the gun its shot uses (weapon+0x1f8) set to the gun's clip size (data+0xe4) when the
+/// gun has an ammo-regen (data+0x14c, h_1d1e0e9c, not 0.0). So an enemy's LZR never runs dry while it fires: its clip
+/// is full before each shot and one round down after it (todo/385-vary-stand take01 / take02: the ledge Ugly's clip 30
+/// -> 29 -> 30), and only `recharge` fills it in a pause. A squad type's guns recharge by `recharge` alone. Called by
+/// play_vary.rs `answer` when the gate lets the shot through, so at the gate's pass, before reasons 7 and 9 where the
+/// game has it: the brains' and the NPCs' asks come with a target the character sees (reason 9's bits, play_brain.rs
+/// `fire_gate`), but EVT_TURRET's goal asks before its line test (play_turret_contacts.rs `past_gate`), so a character
+/// of another type there is topped up on a frame its line to the turret is blocked too (no squad type is topped up; the
+/// clip shows nowhere, and the next shot finds it full either way). A character without its model or a gun in hand is
+/// left as it is (reason 7). `squad`: the brain's bit 8. The gun is the one in hand (no AI holds a gun in the second
+/// hand, Tex's berserk, which the game's flag picks at 0x251d2-0x25213), and an infinite gun (a clip size below 0, the
+/// natural weapons) keeps its clip. BF_AMMO_LOG prints each top-up.
 pub fn top_up(u: &mut Player, squad: bool) {
     let w = u.weapon;
     let Some(def) = u.loaded.as_ref().and_then(|l| l.weapons.get(w)).map(|g| &g.def) else { return };

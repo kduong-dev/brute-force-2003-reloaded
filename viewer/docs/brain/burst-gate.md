@@ -38,11 +38,20 @@ between rounds).
   gate; **the pause counts every AI frame**, whatever the goal (FUN_000126f0 at 0x1b258, `ai_step`, now run for every AI
   character: the brains and the NPCs as before, and in `update_player` the squad's four, a test map NPC that follows and a
   rider), and its end starts the fire timer at h_03a79b6a by itself. The brain's init starts the pause at h_03a79b6a, so
-  3 s after the squad's spawn its fire timer runs.
+  3 s after the squad's spawn its fire timer runs. A script's 105 walk keeps the brain on, in mode 7 (FUN_001294a0), so
+  the update runs and the pause counts through the walk, for anyone; a 119's hold with no walk switches the brain off
+  (FUN_00129470, FUN_00129530), no update runs and the pause waits (#569's review: the four had counted it through
+  both, a brain or an NPC through neither).
 * **No opening delay** (the product owner's decision of 2026-12-20, from the takes: a clean window's first round comes
   0.0-0.45 gt after the gate opens, median 0.18 s, n = 49, which is the type's npc in-time). `ai_fire` raises the gun, turns
   it and fires on any target it is given; a lowered gun's first round waits the in-time (0.2 s for the squad, 0.3 s for
   Brutus, 0.4 s for the Shrike Heavy).
+* **An AI's trigger is the frame's answer** (#569's review). A brain posts the fire command only on the frames its check
+  passes, and a command fires nothing while the gun rises (0x1225d7); the press kept through the raise is the player
+  controller's alone (its +0xa1 bit 3, `FireState::pull` with `Player::controlled`). So `ai_fire` pulls no trigger while
+  the raise runs, when the muzzle corridor reads clear untested (FUN_00057360 at 0x57395-0x573b8), and an AI's round
+  leaves only on a frame whose check tested the corridor and passed the gate. Before, a press seen in the raise rode it
+  out and fired after the next frame's refusal: Hawk's bolts into Brutus, in the line between him and the Shrike.
 * **The squad's stand-in** (`stand_in`, Reloaded's own). Reloaded's squad runs no attack goals (play_orders.rs runs its
   follow, hold and walk by mode), so it asks the gate by the goal its mode's EVT_ENEMY_SEEN entry would draw, while its
   sensor knows a contact; the goal is started afresh at a fight's start and at a mode change (`Command::joined`'s stamp:
@@ -62,8 +71,9 @@ between rounds).
   windows' lengths are drawn (FUN_00054c40, FUN_0003a920) but the squad keeps its follow, its hold or its walk through
   them, and no pause behaviour is drawn: every pause is the type's 2 s (the product owner's decision of 2026-12-20; the
   game's FOLLOW and WINGMAN pauses are 2 s but for DODGE's 3 s, which the dodge's end cut to 1.3-1.8 s in the takes). A
-  refused target is turned to, gun up (`toward`), not fired at. The joined members and the following brains (#643) take
-  the same stand-in in their follower branch and in `order_goal`.
+  refused target is turned to (`toward`), not fired at; the gun shows up meanwhile, where the game's is down ("Not
+  done" below). The joined members and the following brains (#643) take the same stand-in in their follower branch and
+  in `order_goal`.
 * **The hummer's riders** (`rider_fires`, Reloaded's own: the game has no riders): the timer branch on the type's own
   values (3 s on, 2 s off for the four) whatever the mode, with no draws and no GUARD rule (the product owner's decision
   of 2026-12-20). A refused rider keeps its gun on the target with its fire held (play_vehicle_gunners.rs `pause_on`).
@@ -80,11 +90,13 @@ between rounds).
   window closes stays empty through the pause and is reloaded at the next window's first fire frame, after the raise
   (take01, take03 and take05 Hawk: the window's first round 1.8 s late). The controlled character keeps the player
   controller's reload at the trigger's release (0x134a73-0x134a9e).
-* **The top-up of an enemy's recharging gun** (play_ammo.rs `top_up`, from `answer`): on each check the gate lets through,
-  a character not of a squad type has its recharging gun's clip set to the clip size (FUN_00024f80 at 0x25219-0x25243,
-  past reasons 7 and 9), so an enemy's LZR never runs dry while it fires; a squad type's, the four's or a squad-type
-  bot's, recharges by the regen timer alone. With the near branch's unbroken fire and the timer alone, e34's LZR-23
-  Shrike Soldiers ran dry and clicked (below, "The level's guards").
+* **The top-up of an enemy's recharging gun** (#871, done here: play_ammo.rs `top_up`, from `answer`): on each check
+  the gate lets through, a character not of a squad type has its recharging gun's clip set to the clip size
+  (FUN_00024f80 at 0x25219-0x25243, past reasons 7 and 9), so an enemy's LZR never runs dry while it fires; a squad
+  type's, the four's or a squad-type bot's, recharges by the regen timer alone. With the near branch's unbroken fire and the timer alone, e34's LZR-23
+  Shrike Soldiers ran dry and clicked (below, "The level's guards"). Reloaded tops up at the gate's pass, before reasons
+  7 and 9: the brains' and the NPCs' asks come with a target they see, but EVT_TURRET's goal asks before its line test
+  (`past_gate`), so a character of another type at a turret is topped up on a frame its line is blocked too.
 * **The draws' fixes** (bf/personality.rs): `EventEntry::draw` follows FUN_00054c40 whole, its fallback with every weight 0
   (or every weighted goal struck) the first weight-0 goal **in the entry's order**, not the lowest id (h_f082a809's
   EVT_ENEMY_SEEN, h_0bb586cf's EVT_USER1); `EventEntry::quick_value` follows FUN_0003a920, the first quick-goal record for
@@ -110,7 +122,10 @@ in the frames the gate was asked (fight time), as the spec's are:
   on by the frames asked: Brutus 66%, Flint 62%, Hawk 68% (take01 and take05: 60-65%). A window's first
   round +0.26/0.27 s for Flint and Hawk and +0.33/0.40 s for Brutus (the npc in-time), but for one of Brutus's at
   +1.26 s, while the follow's dash had his gun down. The Shrike, an NPC in DEBUG1's vary half, took the timer branch
-  (2 s windows, 2 s pauses).
+  (2 s windows, 2 s pauses). Again after the trigger's fix (below): 16 draws (8 of each), the windows 1.93 or 4.00 s
+  asked, every pause 2.00 s with no round, time on 64, 64 and 67%, the first rounds +0.26/0.27 s (Flint, Hawk) and
+  +0.40 s (Brutus); one of Hawk's windows (19.00 s) had its first round +4.33 s in, his line to the Shrike blocked by
+  Brutus until then.
 * **Stand Ground** (`all,guard@1`): no round before the grant; from it the GUARD branch for goal 15 on every frame
   asked (436-439 rows each, no pause); the first rounds 0.27 s (Flint, Hawk) and 0.40 s (Brutus) after it (take02 t
   4.24: 0.35 s and 0.45 s at most). The rounds came at the guns' periods, Brutus 0.87 s (take02 0.86-0.88), Hawk 0.46 s
@@ -154,6 +169,15 @@ in the frames the gate was asked (fight time), as the spec's are:
   18.27 s. Their timers began together at the spawn, so the three windows run in step.
 * **A deathmatch** (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=2,-,7`, 900 frames): the bots in DEBUG1's vary half took the
   timer branch (2 s windows, 2 s pauses), one bot in ATTACK_GUARD within 60 m the near branch; no GUARD rule in mode 0.
+* **No round without a pass** (#569's review): an AI's trigger is its check's answer each frame, none while the raise
+  runs (`FireState::pull`'s latch the player's). Across the Fire At Will, Stand Ground, Cover Me and Move To runs above
+  and the riders', 0 of the squad's 404 rounds and the Shrikes' 380 came without a gate pass that frame or the one
+  before (before the fix 3 of Hawk's, at 19.27, 21.60 and 25.40 s, each into Brutus in his line); the members' bolts
+  hit no member but Tex, who stands in their line at the recipe's start (Fire At Will: 8, main's exe 1d5d8795 8 and
+  1 on Brutus). e34's four guards (213 rounds) and the tutorial's Red Hand in cover (the cover branch's run, 175
+  rounds) fired none from a frame whose muzzle corridor read blocked: the Red Hand's two raises cut by a corridor
+  refusal (28.67-28.87 s and 34.40-34.60 s) left no round, nor did h_1730a68c's refusals with its gun up (28.20,
+  32.87 and 44.47 s).
 * **The player's reload is main's**: Tex with the Bower 20, its clip at 3 and the trigger held 2.0-4.0 and 6.0-6.08 s
   (`BF_NO_SQUAD=1 "BF_TEST_WEAPON=Bower 20" BF_TEST_CLIP=3 BF_AMMO_LOG=1`): the last round at 6.13 s, the reload at the
   release, 6.20 s; the HUD's and the ammo log's lines the same as main's exe.
@@ -167,6 +191,11 @@ in the frames the gate was asked (fight time), as the spec's are:
 **Not done** (todo/569 spec §6 "Blocked"): the squad's ATTACK_COVER and Fire At Will's cover half (no squad cover point
 in Reloaded, and neither filmed); the squad's strafes, dodges and crouches inside windows and pauses (it runs none of the
 attack goals); REPOSITION_LOS_TO_TGT and WINGMAN_PURSUE, which freeze the game's fire timer; a scripted ATTACK, ALERT or
-HIDE asks the gate only on frames its angle test passes (the game asks before the angle, which matters for goal 7 beyond
-60 m alone); Move To's switch to Stand Ground on arrival fires from the frame after (one frame); the CROUCH window's
-first 0.9 s with the gun down (spec code question 2) isn't modelled for the brains either.
+HIDE asks the gate only on frames its angle test passes (the game asks before the angle, which matters wherever the
+timer branch runs: ALERT and HIDE_SLOPPY always, GOAL_ATTACK beyond 60 m); Move To's switch to Stand Ground on arrival
+fires from the frame after (one frame); the CROUCH window's first 0.9 s with the gun down (spec code question 2) isn't
+modelled for the brains either. **The gun's pose in a pause:** the gate's refusal lowers the gun (char+0x7dc = 0,
+`FireState::lower`), and the game's is down through its pauses (todo/569 spec §3.6, beyond 60 m: take04_sheet t 11.0,
+11.8, 15.6 and 16.4), but Reloaded shows it up wherever the character turns to its refused target: the follow's
+`turned` (play.rs), the hold's and the walk's (play_orders.rs) and a brain's `m.aim` (play_brain.rs). Only the pose:
+no round leaves in a pause.

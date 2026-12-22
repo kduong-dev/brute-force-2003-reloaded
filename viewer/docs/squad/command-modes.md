@@ -51,7 +51,8 @@
     windows of 2 or 4 s at even odds (WINGMAN's draw) with 2 s pauses; on a turret's ATTACK_GUARD within 60 m, always.
     The windows count only frames that reach the gate (a blocked line or no grant stops them); the pauses count on
     regardless. No behaviour is played in them (no strafe, crouch or dodge: the follow, the hold or the walk go on), and
-    a member in a pause keeps turned to its target, gun up, holding fire. Until #569 every mode fired in `ai_fire`'s
+    a member in a pause keeps turned to its target, holding fire. Its gun shows up in Reloaded, where the game's is down
+    in a pause ([brain/burst-gate.md](../brain/burst-gate.md), "Not done"). Until #569 every mode fired in `ai_fire`'s
     random bursts after a 0.2-0.8 s delay.
   * **Fire At Will** (WINGMAN) keeps the follow, closer: FUN_00020b10's WINGMAN set (8, 10, 7, 7,
     4 m against FOLLOW's 1.4 times it), no cover points (its chase holds within d2), and combat

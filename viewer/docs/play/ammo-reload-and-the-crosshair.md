@@ -53,7 +53,7 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
   delays the next round and the switch back doesn't, as in the takes (LZR-50 20.996 → 23.202 s
   with Y at 21.83; LZR-23 21.512 → 23.419 with Y at 21.7). The demo's own 0.1 s after a switch
   and 0.2 s gun raise don't touch it. This rule came in ahead of the LZR batch so an emptied
-  LZR refills. **An enemy's never runs dry while it fires** (#569, `top_up`): the attack check
+  LZR refills. **An enemy's never runs dry while it fires** (#569, #871, `top_up`): the attack check
   sets the clip of a recharging gun to its size on each check past the burst gate for a
   character not of a squad type (FUN_00024f80 at 0x25219-0x25243), so the clip reads full
   before each of its shots and only the timer above refills it in a pause; a squad type's gun,
