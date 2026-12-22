@@ -576,6 +576,10 @@ pub struct Brain {
     /// quick goal ADD OBJ TO CONTACTS at 0x3a7d9 set it; only the brain's init clears it, 0x175ce): once a life,
     /// whatever its goal made of it (#389)
     first_known: bool,
+    /// a deathmatch bot's brain (#810, `bot`; Reloaded's own, as the bot's brain is): its base goal gives way to the hunt
+    /// and the roam once it has been calm a while (play_bot_hunt.rs), and GOAL_IDLE_VARY's 60 s lock is off for it. Nothing
+    /// marked a bot before (`home_gone` is GOAL_HOME_POINT_CLEAR's too)
+    bot: bool,
 }
 
 /// A contact (an entry of the brain's map brain+0x358: kind 1, a living enemy character): who,
@@ -1668,7 +1672,7 @@ impl Brain {
             label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_gone: false, home_refused: false,
             home_stands: false,
             leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, seen_about: None, posted: None,
-            lost: None, attacked: None, learned: vec![], cover: cover::Cover::default(), first_known: false,
+            lost: None, attacked: None, learned: vec![], cover: cover::Cover::default(), first_known: false, bot: false,
         })
     }
 }
@@ -1756,7 +1760,7 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let b = Brain {
         label, personality, home, go_home: home_point.is_some(), home_mode: home_mode(locomotion), home_name: home_at.map_or(0, |p| p.2), home_node: None,
         home_gone: false, home_refused: false, home_stands: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, seen_about: None, posted: None, lost: None, attacked: None,
-        learned: vec![], cover: cover::Cover::default(), first_known: false,
+        learned: vec![], cover: cover::Cover::default(), first_known: false, bot: false,
     };
     if log_on() {
         println!("t={:.2} brain {}: home {}{} (locomotion {locomotion}: {}), leash {}, sight {vision} m, field of view {fov} deg, accuracy {accuracy}%, \
@@ -1819,6 +1823,9 @@ pub fn personality_of(game: &Game, named: u32, ty: Option<&CharacterType>) -> (u
 ///    is its type's (no placement: `Sensor::set`), its accuracy its type's h_12a04758 with no placement bonus
 ///    (`shots::ACCURACY_BONUS`), and it holds no grenades (the deathmatch types carry none: its throw goal has nothing
 ///    until a hook gives some, BF_TEST_GRENADES).
+///  - **It hunts** (#810, Reloaded's own, `Brain::bot`): after 3 s of calm its base goal gives way to the hunt for the
+///    nearest hostile, or a roam to a start point when there's no one to hunt (play_bot_hunt.rs, `calm`), and
+///    GOAL_IDLE_VARY's 60 s crouch for good is off for it (play_idle_vary.rs `update`).
 ///
 /// Returns what took the place of a personality its type names that isn't there (`personality_of`; `BY_HOOK` when
 /// BF_TEST_PERSONALITY gave it one), for the caller's line. A respawn that makes the bot again gives it a fresh brain by
@@ -1839,7 +1846,7 @@ pub fn bot(m: &mut Player, game: &Game, ty: &CharacterType, label: String) -> Op
         label, personality, home: None, go_home: false, home_mode: home_mode(0), home_name: 0, home_node: None, home_gone: true,
         home_refused: false, home_stands: false, leash, base: None, refused: vec![], follows: false, accuracy: ty.ai.accuracy,
         gun_bonus: shots::ACCURACY_BONUS, target: None, seen_about: None, posted: None, lost: None, attacked: None, learned: vec![],
-        cover: cover::Cover::default(), first_known: false,
+        cover: cover::Cover::default(), first_known: false, bot: true,
     };
     if log_on() {
         let source = match (hooked, how) {
@@ -1993,6 +2000,10 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profi
     // (#620) a new frame for GOAL_IDLE_VARY: whether its update ran in the last one tells whether its start is due
     // (play_idle_vary.rs `next_frame`)
     m.goals.idle.next_frame();
+    // (#810) and for a deathmatch bot's hunt, which takes its base goal's place (play_bot_hunt.rs `next_frame`)
+    if b.bot {
+        bot_hunt::next_frame(m, &b.label);
+    }
     let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
     let log = log_on();
     let team = m.team;
@@ -3035,6 +3046,20 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
                      b.personality, entry.map(|e| &e.goals), b.refused);
         }
     }
+    // (#810) a deathmatch bot's hunt and roam (play_bot_hunt.rs): Reloaded's own base goal for a bot, in the place of the one
+    // drawn once it has been calm for 3 s; the drawn one runs meanwhile, and again while there's no one to hunt and no start
+    // point to roam to
+    if b.bot {
+        match bot_hunt::update(m, g, everyone, &b.label, dt) {
+            bot_hunt::Out::Base => {}
+            bot_hunt::Out::Hunts => {
+                // (GOAL_PURSUE's gun raised, FUN_0002c730; not while a skill's motion holds it, #374, as the fight's walks)
+                m.aim = !skills::holds_still(m);
+                return;
+            }
+            bot_hunt::Out::Roams => return,
+        }
+    }
     if b.base == Some(GOAL_PATROL) {
         if m.goals.chain.is_none() && !goals::patrol_start(m, g, patrols, &b.label) {
             // refused: struck out, the draw again next frame
@@ -3049,8 +3074,9 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
     } else if b.base == Some(GOAL_IDLE_VARY) && !b.home_stands {
         // GOAL_IDLE_VARY (#620, play_idle_vary.rs): its draws of a pause, a crouch, a walk or the walk home, which the idle
         // MOTION pick and the posture turn into the look-around, the crouch and the walks (play_idle_pick.rs). Not under a spawn's
-        // walk home at locomotion 1 that was given up (`home_stands`): that goal never ends, so the character stands
-        idle_vary::update(m, g, game, b.personality, &mut b.leash, home, &mut b.home_refused, &b.label, dt);
+        // walk home at locomotion 1 that was given up (`home_stands`): that goal never ends, so the character stands. A
+        // deathmatch bot's has no 60 s lock (#810, the product owner's call)
+        idle_vary::update(m, g, game, b.personality, &mut b.leash, home, &mut b.home_refused, !b.bot, &b.label, dt);
     } else {
         goals::stand(m);
     }

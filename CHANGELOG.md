@@ -16,6 +16,8 @@ campaign's own AI, come back when they die, and keep score.
 - Up to seven bots in a deathmatch, each with its own character and team. They fight the way the
   campaign's enemies do: they take cover, strafe, throw grenades, and come running when they hear
   gunfire.
+- Bots don't stand around. When nothing is happening they go looking for the nearest enemy, and when
+  there's no one left to fight they roam the arena.
 - A **Bots** page after Deathmatch Rules. Pick each bot's character (or leave it to chance), its team
   and its difficulty: Standard, Hard or Brutal, which, as in the original, change how well it aims.
   Your choices are kept between matches.

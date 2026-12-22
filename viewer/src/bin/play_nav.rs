@@ -593,8 +593,9 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
 /// A point for the patch's log: a start point by its name (`start_point<n>`, the names the
 /// deathmatch's slots take, 0x3f7ef0's, or the squad deathmatch's `start_point<team><member>`),
 /// one of Reloaded's own walk points by its (`reloaded_<map>_<n>`, `OWN_POINTS`), any other by its
-/// hash; and its place.
-fn point_label(g: &Graph, i: u32) -> String {
+/// hash; and its place. A bot's roam names the start points it draws by it too (#810,
+/// play_bot_hunt.rs).
+pub(super) fn point_label(g: &Graph, i: u32) -> String {
     let n = &g.nodes[i as usize];
     let own = || OWN_POINTS.iter().flat_map(|(m, at)| (1..=at.len()).map(move |k| format!("reloaded_{m}_{k}"))).find(|s| h(s) == n.name);
     let named = (n.kind == nav::kind::START).then(|| (0..100).map(|k| format!("start_point{k}")).chain((0..10).map(|k| format!("start_point0{k}")))
