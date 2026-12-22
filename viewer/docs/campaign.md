@@ -552,8 +552,8 @@ the frames looked at:
 ## Not done here, or not known
 
 * **The cash display** (#176) is done ([play/cash-display.md](play/cash-display.md)); not done there: the
-  deathmatch's kill message (the victim's name through the same container) and the split-screen
-  sizes. (Done in #492: a turret killed by an AI squad member shows as another's, #233's take24's
+  split-screen sizes. (The deathmatch's kill message, the victim's name through the same container,
+  is #886's: [play/kill-message.md](play/kill-message.md). Done in #492: a turret killed by an AI squad member shows as another's, #233's take24's
   pale "+ 600", and so do kills by a turret's bolt; a chain the player set off is his.)
 * **Carrying the flags to the next mission**: take12 shows Cogburn's and Stout's flags back to 0
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them

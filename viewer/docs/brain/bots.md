@@ -251,8 +251,8 @@ PLAYER 8.
   makes, so one left out, its type not loaded, takes no number), so a RANDOM row is named by the
   character drawn for it. It holds for the match: a respawned bot keeps it.
 * **Where it shows**: the [score board](../play/score-board.md)'s rows, through
-  play_slots.rs `Slot::display_name`, the one function for a slot's name (the kill message, #886, is to
-  call it). The log's `starts:`, `bots:`, `match:` and brain lines name a bot `bot <slot> (<name>,
+  play_slots.rs `Slot::display_name`, the one function for a slot's name (the
+  [kill message](../play/kill-message.md), #886, calls it too). The log's `starts:`, `bots:`, `match:` and brain lines name a bot `bot <slot> (<name>,
   <team>)` with that name, `bot 3 (Feral Shaman (2), Red)`; `BF_TEST_PERSONALITY` matches it by
   substring, as before.
 * **A squad deathmatch's** squads, the player's and the bot squads, have no slots: their members keep

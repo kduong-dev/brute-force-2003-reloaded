@@ -4,7 +4,8 @@
 
 `play_cash_display.rs`: the green "+ 780" that rises above the radar when a kill pays, the green
 "+ 3000" of an objective, the pale "+ 300" of a squadmate's kill and the dark red "- 3000" of a
-squad member's death, from the game's cash display widget (FUN_000b1a00 and its fifteen text
+squad member's death (and, in a match, the victim's name for the one who killed him,
+[kill-message.md](kill-message.md), #886), from the game's cash display widget (FUN_000b1a00 and its fifteen text
 widgets; their rows are in the HUD's [code map](../code-map/hud.md): FUN_000b1a00, FUN_000b1bb0,
 FUN_000b1d70, 0xb1e70 ...). The campaign's cash ([campaign.md](../campaign.md), "The cash") hands
 it every amount it adds.
@@ -28,7 +29,12 @@ it every amount it adds.
   shown, younger than the container's window (+0xa8, 0.4 s) and of the same own flag: a burst of
   kills adds up in one popup that keeps its age. Otherwise a last popup under half the window old
   is pushed on by 3 / 96 x 1.6 = 0.05 s and the next widget is taken (age and value 0, own flag
-  clear); the ring wraps at 15. `Pool::take`.
+  clear); the ring wraps at 15. `Pool::take`, `next_widget`. A name text (below) is never merged
+  into.
+* **A name text (FUN_000b1b80, FUN_000b1cc0; #886).** The kill message takes a widget with merging
+  off (`next_widget`), then sets it: the victim's name, age 0.01, value 0, green (own) or the pale
+  blue, flagged a name text (+0x5c bit 1), which the take never clears (`Pool::set_name`). It rises,
+  fades and ends as the amounts do.
 * **Setting it (FUN_000b1d70).** A fresh popup's age is 0.01; a merged one adds the amount to its
   value and keeps its age. Its text is `"+%8.0f"` (0x40d720) of the value, or `"-%8.0f"`
   (0x40d710) of its size at 0 or less: a sign, then the number in eight places. No "$": the
@@ -76,7 +82,9 @@ it every amount it adds.
 * **Each frame (the update 0xb1e70, the container's 0xb1ac0).**
   * The container is at the safe area's left + 5.0 and bottom - 148.0, each truncated: (56, 291)
     with the shipped margins (`container_at`; FUN_000b2870 / FUN_000b2770), plus 33 or 65 in a
-    view under 600 x 400 and 64 in the deathmatch's mode (not made: one full screen).
+    view under 600 x 400 (split screen, not made) and 64 in the deathmatch's mode, on one full
+    screen too: (56, 355), so every popup of a deathmatch is 64 lower (`lowered`: Reloaded's
+    deathmatch mode on a multiplayer map; a squad deathmatch's stay at (56, 291), #886).
   * A shown popup (age over 0) ages by the game frame's time (the demo's 1/30 s, "Game frames"
     below) and ends past its life: age, value and own flag go back to 0 and the widget is hidden.
     The clock stands still while the game is paused: take12's "+ 180" stood still 2.5 s of video
@@ -253,18 +261,14 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
 
 #### Not done, or guessed
 
-* **The deathmatch's kill message**: FUN_00125f40 in a mode that isn't the campaign puts the
-  victim's name (a weight with it) in the same container through the non-merging FUN_000b1b80 and
-  FUN_000b1cc0 (#129's take39: "PLAYER 1" from the same spot). The match (play_match.rs) keeps
-  no killer for a kill, so it isn't made.
 * **The objects that pay but aren't turrets** (the Seer Pylon's 800, three class-game types' 200,
   400 and 250000) aren't paid, so they show no popup: ticket #493.
 * **Not filmed (#492)**, the code's reading only: a kill by a barrel the player set off (green), a
   kill by a turret the player runs (pale, no killer) and the player's own turret kill (green).
   Take24 (an AI squad member's turret kill, pale) and #366's take01 / take02 (chains with no
   attacker, pale) are the footage the rule is checked on.
-* **The split-screen sizes**: the rise halved in a view under 600 x 400, the container's +33 /
-  +65 (and the match's +64) aren't made: the demo has the one full screen.
+* **The split-screen sizes**: the rise halved in a view under 600 x 400 and the container's +33 /
+  +65 aren't made: the demo has the one full screen.
 * **A sum of exactly 0** (an amount merged with its opposite, which nothing makes): FUN_000b1d70
   negates the value before it formats it for a sum of 0 or less (`fchs` at 0xb1deb), so the
   game likely prints "-0" in the eight places for 0, where `text_of` prints a "-" and a 0. Not
