@@ -1230,6 +1230,9 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(Mode { deathmatch });
     commands.insert_resource(SoundCache::default());
     commands.insert_resource(TestDied::default());
+    // (#928) the world's pair table starts empty on each map: its characters come in on the first pass
+    // (play_pair_table.rs)
+    commands.insert_resource(pair_table::PairTable::default());
     // (BF_TEST_SQUAD_HP's entries run again on each map, as BF_TEST_DIE's does)
     heal::new_map();
 }
@@ -1934,6 +1937,9 @@ fn main() {
         // after the score board's, which must be in place first; added after the kill message's, so that
         // `ResultsUpdate` runs right after `ScoreUpdate` and the kill line's schedule stays the frame's last)
         .add_plugins(results::plugin)
+        // (the world's pair table for the deathmatch bots' sight, #928: its resource alone, no system; its pass runs in
+        // `update_player`, before the brains)
+        .add_plugins(pair_table::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1957,6 +1963,8 @@ fn main() {
 pub(crate) mod match_rules;
 #[path = "play_slots.rs"]
 mod slots;
+#[path = "play_pair_table.rs"]
+mod pair_table;
 #[path = "play_kill_message.rs"]
 mod kill_message;
 #[path = "play_round_banner.rs"]
@@ -7154,7 +7162,8 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 
 #[allow(clippy::too_many_arguments)]
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
-                 mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>), mut saw: Local<HashMap<Who, bool>>,
+                 mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>),
+                 (mut saw, mut pairs): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>),
                  test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
@@ -7262,6 +7271,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // controlled character's the nearest hostile it sees
     let mut held = vec![(0, (!player.dead).then(|| nearest_hostile(&player, 0, &sight)).flatten().map(|(i, _)| sight[i].who))];
     let frozen = editor_freeze::on();
+    // (#928) the world's pair table's pass on its 30 Hz ticks, before the brains, as the world update runs it
+    // (FUN_00057a30 at 0xd9b37) ahead of the characters' AI: the deathmatch bots' rays and muzzle lines are its
+    // entries' bits (play_pair_table.rs; it holds nothing on a map with no bot, and stands with the editor's freeze)
+    if !frozen {
+        let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
+        pairs.run(&units, &sight, dt, clock);
+    }
     for (slot, m) in squad.0.iter_mut().enumerate() {
         // (#192) the map editor's freeze: no character's AI runs while the world stands (no sight, goal or aim, and none of
         // their random draws, which ran on at dt 0 and left an NPC with no target a different run of numbers after it), so
@@ -7310,7 +7326,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // (its sensor, play_brain.rs: its sight distance, field of view and contacts, #197; a
         // level character's brain keeps its target among them, the rest fire at the nearest seen)
         // (`toward`: with nothing to fire at, where a brainless AI turns to, a contact's last place)
-        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &profiles, &game.0, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
+        let (seen, toward) = if m.brain.is_some() { (brain::sense(m, slot + 1, &sight, &profiles, &game.0, &pairs, dt), None) } else { brain::glance(m, slot + 1, &sight, dt, clock) };
         // (#540) the sense step's turret pass after its sight scan (FUN_00044480 -> FUN_00044030): a hostile turret within
         // 50 m whose ray is clear is a contact, allows combat and posts EVT_TURRET (play_turret_contacts.rs; the list is the
         // turrets' schedule's, the last frame's)

@@ -50,8 +50,9 @@
 //!    facing), and with the world's ray between the two characters' head nodes clear (the pair
 //!    table's, FUN_00057a30 -> FUN_0004cfd0 between the FUN_0004cea0 points: `ray_point`,
 //!    `line_of_sight`, #244; it meets the terrain and the placed objects, never the blockers and
-//!    hinters, #340; the table tests a pair every 0.08 to 5 s and keeps its answer between, which
-//!    the demo's frame-by-frame check doesn't). The gun's range plays no part in it (`Sensor`). A
+//!    hinters, #340; the table tests a pair every 0.08 to 5 s and keeps its answer between: a
+//!    deathmatch bot reads that table, #928, play_pair_table.rs; every other brain casts its own
+//!    ray each frame, Reloaded's own until #564). The gun's range plays no part in it (`Sensor`). A
 //!    new sighting becomes a contact; a contact unseen 15 s is forgotten (FUN_00054950), and one
 //!    whose stealth visibility is 0.2 or under at once (FUN_00044140). The target is the contact
 //!    it fires at, the game's target pick each step (`pick`, #547: FUN_0004a860): the nearest
@@ -1136,30 +1137,51 @@ impl Sensor {
     /// upper body turning to what it fires at (play_vehicle_gunners.rs). **The demo's own**: the
     /// game has no vehicle the squad rides.
     pub fn scan(&self, m: &Player, me: usize, sight: &[Seen]) -> Vec<(usize, f32)> {
-        let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
-        let facing = Vec3::new(-m.yaw.sin(), 0.0, -m.yaw.cos());
-        let look = m.ai_target.map(|t| t - eye).filter(|v| v.length_squared() > 1e-6).map_or(facing, |v| v.normalize());
-        let reach = self.reach(ai_range(m));
+        self.scan_by(m, me, sight, None)
+    }
+
+    /// `scan`, the ray read from the world's pair table `pairs` where it is given (a deathmatch bot's sense step,
+    /// #928: FUN_00043000 casts nothing, it reads the pair's ray bit as the table's last test of the pair left it,
+    /// FUN_000572a0 at 0x430a0; play_pair_table.rs), else cast now (`line_of_sight`). The reach and the field of
+    /// view are measured now either way (FUN_00043000's FUN_0004d140 at 0x43066, each sense step).
+    pub(super) fn scan_by(&self, m: &Player, me: usize, sight: &[Seen], pairs: Option<&pair_table::PairTable>) -> Vec<(usize, f32)> {
+        let l = self.look(m);
         let from = ray_point(m);
-        let all_round = super::vehicle_riders::rides(m);
         let mut seen = vec![];
         for (i, s) in sight.iter().enumerate() {
             if i == me || !s.target || !damage::hostile(s.team, m.team) {
                 continue;
             }
-            let d = eye.distance(s.hips);
-            if d >= reach * self.engaged(s.who) * s.visibility {
-                continue;
-            }
-            let to = (s.hips - eye) / d.max(1e-3);
-            if self.fov > 0.0 && !all_round && look.dot(to).clamp(-1.0, 1.0).acos().to_degrees() > self.fov {
-                continue;
-            }
-            if line_of_sight(from, s.head) {
+            let (d, Some(true)) = self.reach_fov(&l, s) else { continue };
+            if pairs.map_or_else(|| line_of_sight(from, s.head), |p| p.ray(m.who(), s.who)) {
                 seen.push((i, d));
             }
         }
         seen
+    }
+
+    /// Where `m` (whose sensor this is) looks from and along, and how far it sees, for FUN_0004d140's tests
+    /// (`reach_fov`): its eye (`AI_EYE` over its feet), its aim while it fires, else its facing, its sight
+    /// distance (`reach`, the held gun's range without one), and whether it sees all round (a rider of the
+    /// player's hummer, `scan`'s notes).
+    pub(super) fn look(&self, m: &Player) -> Look {
+        let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
+        let facing = Vec3::new(-m.yaw.sin(), 0.0, -m.yaw.cos());
+        let look = m.ai_target.map(|t| t - eye).filter(|v| v.length_squared() > 1e-6).map_or(facing, |v| v.normalize());
+        Look { eye, look, reach: self.reach(ai_range(m)), all_round: super::vehicle_riders::rides(m) }
+    }
+
+    /// FUN_0004d140 for the candidate `s` seen from `l` (`look`): the distance from the eye to its hips, None
+    /// out of reach (at or past the sight distance x `engaged` x its visibility: the function answers "not
+    /// refused" then, 1), else whether it is in the field of view (the fov test 0x3d300). `scan`'s first two
+    /// tests, and the pair table's (FUN_00057610, play_pair_table.rs).
+    pub(super) fn reach_fov(&self, l: &Look, s: &Seen) -> (f32, Option<bool>) {
+        let d = l.eye.distance(s.hips);
+        if d >= l.reach * self.engaged(s.who) * s.visibility {
+            return (d, None);
+        }
+        let to = (s.hips - l.eye) / d.max(1e-3);
+        (d, Some(!(self.fov > 0.0 && !l.all_round && l.look.dot(to).clamp(-1.0, 1.0).acos().to_degrees() > self.fov)))
     }
 
     /// The look at every hostile `m` knows or sees this frame (`seen`, from `scan`): whether it is
@@ -1172,8 +1194,11 @@ impl Sensor {
     /// blocked, or out of reach, keeps the bit it had (`Contact::tick_line`). `both` tests the hips
     /// corridor even when the head's is clear, for the log. (Before #547 the ray and the corridor
     /// were asked only of one seen, in the field of view: the target pick reads both bits of every
-    /// contact.)
-    fn lines(&self, m: &Player, me: usize, sight: &[Seen], seen: &[(usize, f32)], both: bool) -> Vec<Line> {
+    /// contact.) With the world's pair table `pairs` (a deathmatch bot's sense step, #928: FUN_00043000 casts
+    /// nothing, play_pair_table.rs) the ray is the pair's ray bit in reach and the muzzle line its own direction's
+    /// bit, as the table's last test of the pair left them (`Line::fresh` every frame: 0, `Why::Untested`, while
+    /// no test has set it), BF_TEST_MUZZLE_CUT's cut over it.
+    fn lines_by(&self, m: &Player, me: usize, sight: &[Seen], seen: &[(usize, f32)], both: bool, pairs: Option<&pair_table::PairTable>) -> Vec<Line> {
         let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
         let reach = self.reach(ai_range(m));
         let gun = Gun::of(m);
@@ -1185,9 +1210,19 @@ impl Sensor {
                 continue;
             }
             let near = eye.distance(s.hips) < reach * self.engaged(s.who) * s.visibility;
-            let ray = sees || (near && line_of_sight(from, s.head));
-            let tested = || if self.cut { Muzzle { clear: false, why: Why::Cut } } else { muzzle_line(&gun, me, i, sight, both) };
-            out.push(Line { who: s.who, reach: near, ray, fresh: ray.then(tested) });
+            let (ray, fresh) = match pairs {
+                Some(p) => {
+                    let (bit, kept) = p.bits(m.who(), s.who);
+                    let kept = if self.cut { Muzzle { clear: false, why: Why::Cut } } else { kept.unwrap_or(Muzzle { clear: false, why: Why::Untested }) };
+                    (near && bit, Some(kept))
+                }
+                None => {
+                    let ray = sees || (near && line_of_sight(from, s.head));
+                    let tested = || if self.cut { Muzzle { clear: false, why: Why::Cut } } else { muzzle_line(&gun, me, i, sight, both) };
+                    (ray, ray.then(tested))
+                }
+            };
+            out.push(Line { who: s.who, reach: near, ray, fresh });
         }
         out
     }
@@ -1341,8 +1376,23 @@ struct Line {
     reach: bool,
     /// the head-to-head sight ray clear (the record's [4], the entry's bit 3): only in reach
     ray: bool,
-    /// the corridor tested this frame: only for a hostile whose head-to-head ray is clear
+    /// the corridor tested this frame: only for a hostile whose head-to-head ray is clear; for a deathmatch bot
+    /// (#928) its pair entry's own direction bit, every frame, as the world's pair table last set it
     fresh: Option<Muzzle>,
+}
+
+/// Where a character's sensor looks from and along, and how far it sees (`Sensor::look`): FUN_0004d140's terms
+/// as `Sensor::scan` measures them (`Sensor::reach_fov`), and the pair table's test (play_pair_table.rs).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Look {
+    /// its eye (`AI_EYE` over its feet), where the reach and the field of view are measured from
+    eye: Vec3,
+    /// the way it looks: its aim while it fires, else its facing (a unit vector)
+    look: Vec3,
+    /// its sight distance (`Sensor::reach`)
+    reach: f32,
+    /// it sees all round (a rider in a passenger's seat of the player's hummer, play_vehicle_riders.rs `rides`)
+    all_round: bool,
 }
 
 /// The shooter's side of FUN_00057360, what it reads of the character that holds the gun
@@ -1394,9 +1444,18 @@ enum Why {
     Corridors { head: bool, hips: Option<bool> },
     /// BF_TEST_MUZZLE_CUT's staging: blocked, not tested (`test_hooks`, #547)
     Cut,
+    /// a deathmatch bot's pair entry whose direction bit no test has set yet: 0, a blocked line, as FUN_00056d50
+    /// makes a new entry, until a test with its ray clear sets it (FUN_00057570; #928, play_pair_table.rs)
+    Untested,
 }
 
 impl Muzzle {
+    /// A muzzle bit `clear` as if the corridors said so, for the tests of the modules that keep one (play_pair_table.rs).
+    #[cfg(test)]
+    pub(super) fn stub(clear: bool) -> Muzzle {
+        Muzzle { clear, why: Why::Corridors { head: clear, hips: None } }
+    }
+
     /// A line for the log: the corridors, and what the attack check does of them.
     fn describe(&self) -> String {
         let word = |b: bool| if b { "clear" } else { "blocked" };
@@ -1405,6 +1464,7 @@ impl Muzzle {
             Why::NoPose => "the gun has no pose yet: taken as clear".to_string(),
             Why::NoGun => "no gun in hand: blocked".to_string(),
             Why::Cut => "cut by BF_TEST_MUZZLE_CUT".to_string(),
+            Why::Untested => "its pair entry not tested yet (the world's pair table): blocked".to_string(),
             Why::Corridors { head, hips } => {
                 format!("head {}, hips {}", word(head), hips.map_or("not tested", word))
             }
@@ -1419,8 +1479,9 @@ impl Muzzle {
 /// without a test (0x57395-0x573b8); no gun in hand is blocked (0x573c1); else the corridor from
 /// muzzle 0 to the target's head node, and when that is blocked to its hips (0x5741f, 0x574d8;
 /// `both` tests the hips always, for the log). The dead (char+0x70 bit 0, 0x57378) aren't asked:
-/// a contact that isn't a target is never seen.
-fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[Seen], both: bool) -> Muzzle {
+/// a contact that isn't a target is never seen. The deathmatch bots' pair table asks it each way at a
+/// test whose ray is clear (FUN_00057570, #928, play_pair_table.rs).
+pub(super) fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[Seen], both: bool) -> Muzzle {
     let done = |clear: bool, why: Why| Muzzle { clear, why };
     if gun.raising {
         return done(true, Why::Raising);
@@ -1574,7 +1635,7 @@ pub fn glance(m: &mut Player, me: usize, sight: &[Seen], dt: f32, now: f32) -> (
         }
     }
     let seen = m.sensor.scan(m, me, sight);
-    let lines = m.sensor.lines(m, me, sight, &seen, log);
+    let lines = m.sensor.lines_by(m, me, sight, &seen, log, None);
     let ident = fights.then(|| Ident { at: missile::root_point(m), perception: m.sensor.perception_now() });
     let Updated { forgot, found, identified } = m.sensor.update(&seen, &lines, sight, team, dt, FORGET, ident);
     if log || log_on() {
@@ -1694,6 +1755,12 @@ impl Brain {
     /// (play_throw.rs).
     pub fn target(&self) -> Option<Who> {
         self.target
+    }
+
+    /// Whether it is a deathmatch bot's brain (`Brain::bot`): the world's pair table takes the bots' pairs and their
+    /// sense step reads it (#928, play_pair_table.rs).
+    pub fn is_bot(&self) -> bool {
+        self.bot
     }
 
     /// Its personality (the placement's wingman one for a follower, else its freewill one): what the level scripts'
@@ -1994,8 +2061,10 @@ pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
 /// AI update runs it before the goals), identifies its contacts (`identifies`) and posts
 /// EVT_FIRST_ENEMY_KNOWN once a life (`first_known`) to the goal queue `game`'s personality entry gives it.
 /// Since #547 the target is the game's pick (`pick`), which reads the characters' threat (`profiles`,
-/// FUN_0004a3a0) for a squad type.
-pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profile], game: &Game, dt: f32) -> Option<(usize, f32)> {
+/// FUN_0004a3a0) for a squad type. Since #928 a deathmatch bot's sight ray and muzzle lines are the world's pair
+/// table's bits (`pairs`, play_pair_table.rs: FUN_00043000 reads them, FUN_00057a30's schedule renews them), every
+/// other brain's cast this frame as before.
+pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profile], game: &Game, pairs: &pair_table::PairTable, dt: f32) -> Option<(usize, f32)> {
     let mut b = m.brain.take()?;
     // (#620) a new frame for GOAL_IDLE_VARY: whether its update ran in the last one tells whether its start is due
     // (play_idle_vary.rs `next_frame`)
@@ -2047,9 +2116,11 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &[cover::Profi
     }
     // who it sees (FUN_00043000: in reach, in the field of view, the ray clear), the contacts'
     // clocks (forgotten unseen FORGET s, gone with the character, at once when stealthed) and the
-    // new sightings (`Sensor`), each one's muzzle line, and the ones identified (FUN_00054f90, #389)
-    let seen = m.sensor.scan(m, me, sight);
-    let lines = m.sensor.lines(m, me, sight, &seen, log);
+    // new sightings (`Sensor`), each one's muzzle line, and the ones identified (FUN_00054f90, #389);
+    // a deathmatch bot's ray and muzzle lines the pair table's (#928), every other brain's cast now
+    let table = b.bot.then_some(pairs);
+    let seen = m.sensor.scan_by(m, me, sight, table);
+    let lines = m.sensor.lines_by(m, me, sight, &seen, log, table);
     let ident = Ident { at: missile::root_point(m), perception: m.sensor.perception_now() };
     let Updated { forgot, found, identified } = m.sensor.update(&seen, &lines, sight, team, dt, FORGET, Some(ident));
     if log {
