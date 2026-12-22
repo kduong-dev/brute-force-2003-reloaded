@@ -545,13 +545,14 @@ fn respawn(time: Res<Time>, mut slots: ResMut<Slots>, player: Option<ResMut<Play
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use bf_viewer::bf::hash::h;
 
     use super::*;
 
-    /// A deathmatch's slots: the player on `sides[0]`, bot k on `sides[k]` (a Tex each, NPC k).
-    fn slots(sides: &[u8]) -> Slots {
+    /// A deathmatch's slots: the player on `sides[0]`, bot k on `sides[k]` (a Tex each, NPC k); the
+    /// results screen's tests make theirs with it too.
+    pub(crate) fn slots(sides: &[u8]) -> Slots {
         let list = sides.iter().enumerate().map(|(k, &side)| Slot {
             bot: (k > 0).then(|| play_bots::SlotBot { slot: k, kind: squad_type(3), name: format!("bot {k}"), number: None, color: (side - 3) as usize, difficulty: None }),
             who: if k == 0 { Who::Squad(3) } else { Who::Npc(k as u32, squad_type(3)) },

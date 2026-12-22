@@ -1,7 +1,7 @@
 //! The live Current Score menus (#808, viewer/docs/play/score-board.md). The game keeps running
 //! under these menus. Only the requesting player's input is locked. The rows, ranks, team lines and
 //! the text line are the results screen's too (#217, play_results.rs: the same score controller's
-//! columns, FUN_000fa9f0).
+//! columns, 0xfa9f0).
 
 use super::*;
 use super::fonts::{record_text, Across};

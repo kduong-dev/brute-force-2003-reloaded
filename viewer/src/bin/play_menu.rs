@@ -1612,10 +1612,16 @@ pub fn load_next(commands: &mut Commands, next: &mut NextState<super::AppState>,
 }
 
 /// The pause menu's RESTART MISSION in a match (#40; FUN_00084da0 with no campaign steps: take06's
-/// black, LOADING, fade in at the spawn, no movies): the same map again as the same kind of match
-/// (`deathmatch`: one character, else the squads) and by the same `rules`, which the front end's
-/// LOADING would otherwise reset to the default's no limit.
+/// black, LOADING, fade in at the spawn, no movies) and the results screen's A Replay (#217): the same
+/// map again as the same kind of match (`deathmatch`: one character, else the squads) and by the same
+/// `rules`, which the front end's LOADING would otherwise reset to the default's no limit. A deathmatch
+/// that drew its bots draws them with the last match's seed, so it has the same ones, those left to
+/// chance too (the product owner's decision of 2026-12-22; play_bots.rs `replay_draw`).
 pub fn restart_match(commands: &mut Commands, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, rules: crate::match_rules::Rules) {
+    // (only a match that draws bots, `begin_play`'s condition: else the next one to draw would take it)
+    if crate::damage::slots() && rules.bots > 0 {
+        crate::play_bots::replay_draw();
+    }
     commands.insert_resource(LoadNext { map: map.to_string(), deathmatch, rules: Some(rules) });
     next.set(super::AppState::Menu);
 }

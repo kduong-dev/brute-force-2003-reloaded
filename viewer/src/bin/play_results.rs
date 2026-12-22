@@ -1,6 +1,6 @@
 //! The deathmatch and squad deathmatch results screen (#217; viewer/docs/play/results.md): the game's
 //! menus h_f4fe7eb7 (deathmatch) and h_f2b3b861 (squad deathmatch), drawn from their data and filled as
-//! their controller fills them (vtable 0x39e4c0: FUN_000fa980 opens it, FUN_000fa9f0 sets each item up,
+//! their controller fills them (vtable 0x39e4c0: FUN_000fa980 opens it, 0xfa9f0 sets each item up,
 //! FUN_000fa0c0 the deathmatch's title, FUN_000f9f10 the squad deathmatch's), once a match is over: at a
 //! limit (play_match.rs `end_match`: squad deathmatch after its last banner) and on the pause menu's QUIT
 //! (the product owner's decision of 2026-12-22: a quit ends the match and shows the results, in both
@@ -9,8 +9,8 @@
 //!  - **The way in**: the end's 0.5 s fade to black (`match_rules::END_FADE`: the world's end step, which
 //!    a quit goes through too), then in one frame the texts and buttons, and the level coming in from
 //!    black over 1 s (`WORLD_FADE`) behind a letterbox, seen through one of its end cameras picked at
-//!    random (FUN_001092e0, the campaign end screen's view; every mp and sdm map has some), which stays
-//!    still. No HUD, no panel, no sound of its own (spec §7 Q3). The match goes on behind it with the
+//!    random (FUN_001092e0, the campaign end screen's view; every mp and sdm map has at least one, mp1,
+//!    mp2 and mp7 just one), which stays still. No HUD, no panel, no sound of its own (spec §7 Q3). The match goes on behind it with the
 //!    world's cutscene bit set: nobody is hurt, no menu opens, the dead are made again.
 //!  - **The title** (`title_dm`, `title_sdm`): "<COLOUR> WINS" for a colour team's best score, "<NAME>
 //!    WINS" for a No Allegiance player's, "TIE GAME" when the two best are equal; squad deathmatch's
@@ -53,7 +53,7 @@ use bf_viewer::bf::menus::{GameMenu, ItemKind};
 
 use super::mission::endmenu;
 use super::score_board::{self, Column, Row};
-use super::stats::{Field, Record};
+use super::stats::{Field, Record, Tally};
 use super::triggers::panels::ICON12_ATLAS;
 use super::*;
 
@@ -67,7 +67,7 @@ const TITLE_DM: u32 = 0x1C2D_E279;
 const TITLE_SDM: u32 = 0x1335_D5D3;
 /// Squad deathmatch's team lines (FUN_000f9e10, the score board's too).
 const TEAM_LINES: [u32; 2] = [0xE5C4_DB4E, 0xFECD_8AF4];
-/// The accuracy column's item (FUN_000fa9f0: vtable 0x39e4b0).
+/// The accuracy column's item (0xfa9f0: vtable 0x39e4b0).
 const ACCURACY: u32 = 0xEFD0_4091;
 /// Its header "Accuracy:".
 const ACCURACY_HEADER: u32 = 0xE6B3_C784;
@@ -229,8 +229,9 @@ fn shots(who: Who) -> (i32, i32) {
     SHOTS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|s| s.0 == who).map_or((0, 0), |s| (s.1, s.2))
 }
 
-/// The accuracy column's number: hits / rounds fired, at most 100, 0 with none fired (the stats record's
-/// value 9, FUN_0008e620, which FUN_000f9c10 prints with `%3.0f%%`).
+/// The accuracy column's number (0xf9c10): the hits (the column's +0x18, stat 4) over the rounds fired
+/// (its +0x1c, stat 3), each read by FUN_0008e620, 0 with none fired, clamped to 0..1 and times 100,
+/// printed with `%3.0f%%` - the same value as the stats record's value 9, which `Record::value` makes.
 fn accuracy(fired: i32, hits: i32) -> f32 {
     Record { shots_fired: fired, shots_hit: hits, ..default() }.value(9)
 }
@@ -409,9 +410,8 @@ fn input(mut commands: Commands, mut results: ResMut<Results>, mut keys: ResMut<
     results.idle = 0.0;
     let to = match (results.boxed, button) {
         // the box: A goes to the main menu, B back to the results, neither with a sound
-        (Some(node), Button::A) => {
-            commands.entity(node).despawn();
-            results.boxed = None;
+        (Some(_), Button::A) => {
+            // (the box stays up until the cut: take07 holds it, with the level behind, until the black)
             println!("results: +{up:.2} s: the box's A: quit to the main menu");
             To::Quit
         }
@@ -507,33 +507,32 @@ fn sheet(game: &Game, m: &Match) -> Sheet {
     Sheet { sdm, title, teams, rows: score_board::ranked(lines, |l| l.row.score) }
 }
 
-/// The player's matches-won as a match ends at a limit (FUN_00089880 at the score limit, FUN_00089960 at
-/// the time limit; squad deathmatch's FUN_00088ca0 with 8): into his world record, which the profile
-/// takes at the map's end.
-fn count(game: &Game, m: &mut Match) {
-    let Some(rules) = m.rules.as_deref() else { return };
-    if match_rules::squad_rounds(rules, m.mode.as_deref()) {
-        let rounds = m.state.as_ref().map_or([0; 2], |s| s.rounds);
+/// The player's matches-won as a match ends at a limit, into `tally`, his world record's, which the
+/// profile takes at the map's end: squad deathmatch's sdm-matches-won when his team won more `rounds`
+/// (FUN_00088ca0 with 8); a deathmatch's dm-matches-won, under `key` (his character's entry) too, when
+/// his team's score (`slots`: a colour's sum, else his own) is at the score `limit` (FUN_00089880), else
+/// when it is the top score and above 0 (FUN_00089960, at the time limit: a tie at the top counts); a
+/// deathmatch with no slots has him as its one scorer, `kills` above 0.
+fn count(tally: &mut Tally, sdm: bool, rounds: [u32; 2], limit: Option<u32>, slots: &slots::Slots, kills: u32, key: u32) {
+    if sdm {
         if rounds[0] > rounds[1] {
-            m.stats.slot.add(Field::SdmMatchesWon, 0, 1.0);
+            tally.add(Field::SdmMatchesWon, 0, 1.0);
             println!("results: sdm-matches-won +1 (rounds {}-{})", rounds[0], rounds[1]);
         }
         return;
     }
-    let won = match m.slots.list.first() {
-        // (a deathmatch with no slots has the player as its one scorer)
-        None => m.state.as_ref().is_some_and(|s| s.kills > 0),
+    let won = match slots.list.first() {
+        None => kills > 0,
         Some(_) => {
-            let (mine, top) = (m.slots.team_score(0), m.slots.top());
-            match rules.score_limit {
+            let (mine, top) = (slots.team_score(0), slots.top());
+            match limit {
                 Some(limit) if top >= limit as i32 => mine >= limit as i32,
                 _ => top > 0 && mine == top,
             }
         }
     };
     if won {
-        let key = m.player.as_ref().map_or(0, |p| stats::label(game, p.kind));
-        m.stats.slot.add(Field::DmMatchesWon, key, 1.0);
+        tally.add(Field::DmMatchesWon, key, 1.0);
         println!("results: dm-matches-won +1");
     }
 }
@@ -544,7 +543,7 @@ fn rgba(c: [u8; 4]) -> Color {
 }
 
 /// The screen's texts and legends from its menu `data`, `sheet` filled in, under the root `screen`; the
-/// columns' rows go a line pitch apart under their headers (the columns' controllers, FUN_000fa9f0).
+/// columns' rows go a line pitch apart under their headers (the columns' controllers, 0xfa9f0).
 fn draw(commands: &mut Commands, screen: Entity, game: &Game, icons: &Option<Handle<Image>>, data: &GameMenu, sheet: &Sheet) {
     let string = |id: u32| mission::string(game, id);
     for item in &data.items {
@@ -589,8 +588,11 @@ fn open(commands: &mut Commands, results: &mut Results, quit: bool, game: &mut G
         .map_or_else(Vec::new, |l| l.camera_objects.iter().filter(|c| c.kind == END_CAMERA).map(|c| c.name).collect());
     let camera = (!cameras.is_empty()).then(|| cameras[((chance.unit() * cameras.len() as f32) as usize).min(cameras.len() - 1)]);
     cutscenes.end_view(camera);
-    if !quit {
-        count(&game.0, m);
+    if let Some(rules) = m.rules.as_deref().filter(|_| !quit) {
+        let sdm = match_rules::squad_rounds(rules, m.mode.as_deref());
+        let (rounds, kills) = m.state.as_ref().map_or(([0; 2], 0), |s| (s.rounds, s.kills));
+        let key = m.player.as_ref().map_or(0, |p| stats::label(&game.0, p.kind));
+        count(&mut m.stats.slot, sdm, rounds, rules.score_limit, &m.slots, kills, key);
     }
     let sheet = sheet(&game.0, m);
     let (root, screen) = endmenu::root(commands, "results", endmenu::MENU_Z);
@@ -620,7 +622,8 @@ fn open(commands: &mut Commands, results: &mut Results, quit: bool, game: &mut G
 fn update(mut commands: Commands, time: Res<Time<Real>>, mut results: ResMut<Results>, requested: Option<Res<Requested>>,
           (mut fade, mut nodes): (ResMut<mission::Fade>, Query<&mut BackgroundColor>),
           (mut game, mut images): (ResMut<GameData>, ResMut<Assets<Image>>), mut m: Match, level: Option<Res<MapLevel>>,
-          (mut cutscenes, mut chance, mut orders): (ResMut<script::Cutscenes>, ResMut<GameRandom>, ResMut<squad_menu::SquadMenu>),
+          (mut cutscenes, mut chance): (ResMut<script::Cutscenes>, ResMut<GameRandom>),
+          (mut pause, mut orders): (ResMut<pause_menu::PauseMenu>, ResMut<squad_menu::SquadMenu>),
           mut next: ResMut<NextState<AppState>>) {
     let dt = if std::env::var("BF_CAPTURE").is_ok() { capture_step() } else { time.delta_secs().min(0.1) };
     if let Some(r) = requested.map(|r| *r) {
@@ -630,8 +633,11 @@ fn update(mut commands: Commands, time: Res<Time<Real>>, mut results: ResMut<Res
             // (done already where the end ran it: the slots' and squad deathmatch's)
             if let Some(state) = m.state.as_mut() {
                 state.over = true;
+                // (a round's banner too: a QUIT accepted in the frame a round ends is taken after its banner opened)
+                state.drop_banner(&mut commands);
             }
             script::set_cutscene(true);
+            pause.shut();
             orders.shut();
             if !fade.covers() {
                 fade.start_now([0, 0, 0], match_rules::END_FADE, true, &mut nodes);
@@ -661,7 +667,7 @@ fn update(mut commands: Commands, time: Res<Time<Real>>, mut results: ResMut<Res
         Stage::Leaving { since, to } => {
             let after = since + dt;
             if since < CUT_AFTER && after >= CUT_AFTER {
-                if let Some(e) = results.root.take() {
+                for e in [results.root.take(), results.boxed.take()].into_iter().flatten() {
                     commands.entity(e).despawn();
                 }
                 commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
@@ -689,9 +695,6 @@ fn leave(commands: &mut Commands, next: &mut NextState<AppState>, m: &Match, to:
     match to {
         To::Replay => {
             let rules = m.rules.as_deref().copied().unwrap_or_default();
-            if damage::slots() && rules.bots > 0 {
-                play_bots::replay_draw();
-            }
             let Some(map) = map else { return };
             commands.insert_resource(menu::Resume { join: None });
             menu::restart_match(commands, next, &map, deathmatch, rules);
@@ -794,6 +797,44 @@ mod tests {
             gamepad.digital_mut().reset_all();
             gamepad.digital_mut().press(button);
             assert_eq!(pressed(&keys, &state.get(&world)), Some((want, Some(pad))), "{button:?}");
+        }
+    }
+
+    /// `count`'s rule (spec §7 Q2): at the time limit the top score above 0 counts, and a colour's
+    /// team-mate at the top or at the score limit counts on the team's sum; a lost match, or one with no
+    /// score, adds nothing; squad deathmatch's counts by the rounds.
+    #[test]
+    fn matches_won_counts() {
+        // (the player on `sides[0]`, the bots on the others: Blue 3, Red 4)
+        let scored = |sides: &[u8], scores: &[i32]| {
+            let mut s = crate::slots::tests::slots(sides);
+            for (slot, &score) in s.list.iter_mut().zip(scores) {
+                slot.score = score;
+            }
+            s
+        };
+        let dm = |limit: Option<u32>, slots: &slots::Slots| {
+            let mut tally = Tally::default();
+            count(&mut tally, false, [0; 2], limit, slots, 0, 7);
+            (tally.total.dm_matches_won, tally.characters.iter().find(|c| c.0 == 7).map_or(0, |c| c.1.dm_matches_won))
+        };
+        // the time limit (no score at the limit): the top score counts, under the character's key too
+        assert_eq!(dm(Some(10), &scored(&[3, 4], &[4, 2])), (1, 1), "a time-limit win");
+        assert_eq!(dm(None, &scored(&[3, 4], &[4, 2])), (1, 1), "no score limit");
+        // a colour's team-mate wins on the team's sum, whatever the player's own score
+        let team = scored(&[3, 3, 4], &[0, 5, 3]);
+        assert_eq!(dm(Some(5), &team), (1, 1), "the team at the score limit");
+        assert_eq!(dm(Some(10), &team), (1, 1), "the team on top at the time limit");
+        // lost: the other side at the score limit, on top at the time limit, or nobody scored
+        assert_eq!(dm(Some(5), &scored(&[3, 4], &[2, 5])), (0, 0), "the other side at the score limit");
+        assert_eq!(dm(Some(10), &scored(&[3, 4], &[2, 5])), (0, 0), "the other side on top");
+        assert_eq!(dm(Some(10), &scored(&[3, 4], &[0, 0])), (0, 0), "nobody scored");
+        // squad deathmatch: more rounds than the other team, a level score none
+        let none = slots::Slots::default();
+        for (rounds, won) in [([2, 1], 1), ([1, 2], 0), ([1, 1], 0)] {
+            let mut tally = Tally::default();
+            count(&mut tally, true, rounds, Some(2), &none, 0, 7);
+            assert_eq!((tally.total.sdm_matches_won, tally.characters.len()), (won, 0), "{rounds:?}");
         }
     }
 

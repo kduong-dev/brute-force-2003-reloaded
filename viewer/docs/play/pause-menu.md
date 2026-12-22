@@ -120,7 +120,7 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 | Row | At y | Does |
 |---|---|---|
 | RESUME GAME | 35 | closes the menu |
-| RESTART MISSION | 60 | the box "Are you sure you want to restart the mission and lose your progress?" in a campaign (h_fea94d0f), "... the mission?" (h_0c0ef012) in a match; accepted: a campaign's mission again from its first zone's briefing (`Go::ReplayMission`, "Saving..." and "Saving Campaign..." a second each on the status line, take02), a match's map again as the same match with the same rules (play_menu.rs `restart_match`: black, LOADING, a 1 s fade in at the spawn, take06) |
+| RESTART MISSION | 60 | the box "Are you sure you want to restart the mission and lose your progress?" in a campaign (h_fea94d0f), "... the mission?" (h_0c0ef012) in a match; accepted: a campaign's mission again from its first zone's briefing (`Go::ReplayMission`, "Saving..." and "Saving Campaign..." a second each on the status line, take02), a match's map again as the same match with the same rules and, in a deathmatch, the same bots, those left to chance too (the product owner's decision of 2026-12-22; play_menu.rs `restart_match`: black, LOADING, a 1 s fade in at the spawn, take06) |
 | RESTART CHAPTER | 85 | only when the zone isn't its `<level>`'s first (see below); "Are you sure you want to restart this chapter and lose your progress?" (h_14bb3852); `Go::ReplayChapter` (take05) |
 | (AIMING: STANDARD / INVERTED) | 110 in the data | not drawn since #760: aiming is the settings screen's (below) |
 | SETTINGS (Reloaded's own, #514) | 110; 85 with RESTART CHAPTER hidden | the front end's OPTIONS screen in the menu's place, over the paused game; see below |

@@ -296,7 +296,8 @@ pub enum Seeded {
     Test(String),
     /// a real match's own (`fresh_seed`), or `BF_BOTS_SEED=fresh`'s
     Fresh,
-    /// the replayed match's (#217: the results screen's A, `replay_draw`)
+    /// the replayed or restarted match's (#217: the results screen's A and the pause menu's RESTART,
+    /// `replay_draw`)
     Replay,
 }
 
@@ -307,20 +308,22 @@ impl Seeded {
             Seeded::Hook => format!("{SEED_HOOK}'s"),
             Seeded::Test(why) => format!("a test run's ({why}), the same every run; {SEED_HOOK}=<n> draws with another"),
             Seeded::Fresh => format!("this match's own; {SEED_HOOK}={seed} draws the same bots again"),
-            Seeded::Replay => "the replayed match's, so that it has the same bots".to_string(),
+            Seeded::Replay => "the replayed or restarted match's, so that it has the same bots".to_string(),
         }
     }
 }
 
-/// This match's seed (`draw_seed`), for a Replay to draw with again (`replay_draw`).
+/// This match's seed (`draw_seed`), for a Replay or a RESTART to draw with again (`replay_draw`).
 static LAST_SEED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
 
 /// The seed the next `draw_seed` takes instead of one of its own, once (`replay_draw`).
 static REPLAYED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
 
-/// The next match's bots drawn with this match's seed: the results screen's A Replay plays the same
-/// players (#217, todo/217-dm-results spec §3; Reloaded's own, the game's players being people, whom
-/// a replay keeps). Only for a match that draws bots: the next one to draw takes it.
+/// The next match's bots drawn with this match's seed: the results screen's A Replay and the pause
+/// menu's RESTART play the same players, those left to chance too (#217, todo/217-dm-results spec §3 and
+/// the product owner's decision of 2026-12-22; Reloaded's own, the game's players being people, whom a
+/// replay keeps). Only for a match that draws bots: the next one to draw takes it (play_menu.rs
+/// `restart_match`).
 pub fn replay_draw() {
     *REPLAYED.lock().unwrap_or_else(|p| p.into_inner()) = *LAST_SEED.lock().unwrap_or_else(|p| p.into_inner());
 }
@@ -331,7 +334,7 @@ pub fn replay_draw() {
 /// `BF_MENU_*`, `BF_END_*` or `BF_RESULTS_*` hook), so its bots are the same every run; else a seed of the match's
 /// own (`fresh_seed`), so each real match draws its bots afresh. Reloaded has no seed of a match
 /// to take it from: every other random stream is seeded with a fixed number or from the simulation
-/// (play_determinism.rs). A replayed match (`replay_draw`, #217) takes the last one's seed.
+/// (play_determinism.rs). A replayed or restarted match (`replay_draw`, #217) takes the last one's seed.
 pub fn draw_seed() -> (u64, Seeded) {
     let replayed = REPLAYED.lock().unwrap_or_else(|p| p.into_inner()).take();
     let (seed, from) = replayed.map(|s| (s, Seeded::Replay)).unwrap_or_else(|| {
@@ -1896,6 +1899,16 @@ mod tests {
         let bots = slot_bots(&characters(&[]), &Rules { bots: 2, ..default() }, &[], TEST_SEED);
         assert!(bots.len() == 2 && bots.iter().all(|b| bf_viewer::bf::own_types::DEATHMATCH.iter().any(|d| d.type_key() == b.kind)),
                 "no game-options list: Reloaded's own alone: {:?}", names(&bots));
+    }
+
+    /// #217: the results screen's A and the pause menu's RESTART (`replay_draw`) draw with the last
+    /// match's seed, once: the draw after that is a match's own again.
+    #[test]
+    fn a_replay_draws_with_the_last_seed_once() {
+        let (first, _) = draw_seed();
+        replay_draw();
+        assert_eq!(draw_seed(), (first, Seeded::Replay));
+        assert_ne!(draw_seed().1, Seeded::Replay);
     }
 
     /// #852: a draw is its seed's. The same seed draws the same bots, and a test run's seed is always

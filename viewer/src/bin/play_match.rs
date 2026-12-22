@@ -461,6 +461,15 @@ impl Match {
         Match { kills: credited, round: 1, ..Match::default() }
     }
 
+    /// Takes the round's banner down, if one is up: at its countdown's end, before the next one opens,
+    /// and with the menus at the results screen's request (#217: a QUIT accepted in the frame a round
+    /// ends is taken after its banner opened).
+    pub(super) fn drop_banner(&mut self, commands: &mut Commands) {
+        if let Some(e) = self.banner.take() {
+            commands.entity(e).despawn();
+        }
+    }
+
     /// This frame's deaths: the characters `player` and `squad` have that were alive at the last
     /// frame and aren't now, those not of the player's side counted (`damage::same_side`: another
     /// team, or in a deathmatch No Allegiance's 7, whose players are each a side of their own, #852),
@@ -652,9 +661,7 @@ fn open_banner(state: &mut Match, commands: &mut Commands, game: &Game, rules: &
     let names = rules.squads.map(|s| s.map_or(String::new(), |p| round_banner::squad_name(game, p)));
     let same = rules.squads[0] == rules.squads[1];
     let text = round_banner::words(outcome, limit, [names[0].as_str(), names[1].as_str()], same, |id| mission::string(game, id));
-    if let Some(e) = state.banner.take() {
-        commands.entity(e).despawn();
-    }
+    state.drop_banner(commands);
     state.banner = round_banner::spawn(commands, game, &text);
     script::set_cutscene(true);
     menus.0.shut();
@@ -811,9 +818,7 @@ fn rounds(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>
                 state.phase = Phase::Banner { left, last };
                 return;
             }
-            if let Some(e) = state.banner.take() {
-                commands.entity(e).despawn();
-            }
+            state.drop_banner(&mut commands);
             if last {
                 // the match over (+0xa4 bit 2): the end step's 0.5 s fade to black from this frame
                 state.phase = Phase::Closing;

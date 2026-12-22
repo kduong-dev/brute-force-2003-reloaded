@@ -804,8 +804,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
-      run), so its bots differ each match (but for a [results screen](play/results.md)'s A Replay,
-      which draws with the replayed match's seed, `replay_draw`, #217). A test run (a capture, or
+      run), so its bots differ each match (but for a [results screen](play/results.md)'s A Replay and
+      the pause menu's RESTART, which draw with the last match's seed, `replay_draw`, #217). A test run (a capture, or
       `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`, `BF_MENU_*`,
       `BF_END_*` or `BF_RESULTS_*` hook:
       play_settings.rs `test_run`) always draws with `TEST_SEED`, 852, so its bots are the same every
