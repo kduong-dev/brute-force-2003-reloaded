@@ -584,12 +584,22 @@ fn level_off(at: Vec3, p: Vec3) -> bool {
 /// world's list within WALK_NEAR m, 3D, nearest first, the first its ray from the bot's position reaches, the distance +
 /// WALK_SLACK at most), here among those on its level (not `level_off`) other than `but`, and of those in sight the
 /// first of WALK_TRIES whose straight way from the bot is walkable, its body moved along it (play_nav.rs `body_way`);
-/// with `stays`, only one the own point upkeep keeps the bot on the level of (`upkeep_stays`). None when it finds none.
+/// with `stays`, only one the own point upkeep keeps the bot on the level of (`upkeep_stays`). Never a teleporter pad's
+/// point or entry (#858: an own point is never one, `Graph::pad_node`, as the look and the upkeep leave them out), and
+/// only one of the graph's big strong component (`Graph::strong`, Reloaded's own): a point the arena's patch left off
+/// (its links refused, or a small piece of the graph with no way on) has no route to the rest of the arena. Without that
+/// test mp2's h_10ac3707 (-38.4, 41.1, 18.0), 2 m over its floor and left off ("an end in the air"), was given to seed
+/// 2's Ugly Mutant at 43.67 s, and every plan from it failed until #869's rule put the bot on at 45.20 s. The pads' warps
+/// count as links (#858), so mp7's 71 points that only the pads join to the rest are in the big component; what's outside
+/// it is 2 points on mp1, 4 on mp2, 12 on mp3, 2 on mp4, 1 on mp6, 3 on mp7 and 91 on mp8 (a piece of 30, the rest alone),
+/// no start point among them. None when it finds none.
 fn walkable_point(m: &Player, g: &Graph, but: &[u32], stays: bool) -> Option<u32> {
     let a = world::arena()?;
     let at = m.position;
+    let (strong, _) = g.strong();
     let mut near: Vec<(u32, f32)> = g.nodes.iter().enumerate()
-        .filter(|&(i, n)| n.state & nav::VALID != 0 && nav::listed(n.kind) && !but.contains(&(i as u32)) && !level_off(at, n.at))
+        .filter(|&(i, n)| n.state & nav::VALID != 0 && nav::listed(n.kind) && strong[i] == 0 && !but.contains(&(i as u32)) && !level_off(at, n.at)
+            && !g.pad_node(i as u32))
         .map(|(i, n)| (i as u32, n.at.distance(at))).filter(|&(_, d)| d <= WALK_NEAR).collect();
     near.sort_by(|a, b| a.1.total_cmp(&b.1));
     near.into_iter().filter(|&(i, d)| ray(at, g.nodes[i as usize].at, d + WALK_SLACK)).take(WALK_TRIES)
@@ -778,7 +788,7 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
     let Some(w) = m.router.walker.as_mut() else { return Step::default() };
     let on_last = usize::try_from(w.index).is_ok_and(|i| i + 1 == w.entries.len());
     let held = w.corner;
-    let mut s = w.step(g, me, last, in_prism(), if on_last { last_radius } else { radius }, &ray);
+    let mut s = w.step(g, me, last, in_prism(), if on_last { last_radius } else { radius }, now, &ray);
     // (#915) a deathmatch bot's skip taken back where the way on isn't walkable on the ground (`keep_skipped`)
     let kept = if bot { world::arena().and_then(|a| keep_skipped(&a, w, g, me, &mut s)) } else { None };
     // (BF_ROUTE_LOG=2: the walk's state once a second)
@@ -793,7 +803,12 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
             println!("t {now:.2}: {who}: held at the corner {}: its next leg is blocked, closes to {} m ({at})", label(g, s.corner), nav::CORNER_RADIUS);
         }
         if let Some((p, kind)) = s.reached {
-            println!("t {now:.2}: {who}: reached {} (kind {kind}) within {:.1} m ({at})", if p.is_some() { label(g, p) } else { "its place".into() }, s.radius);
+            // (#858: a teleporter pad's entry is reached by its warp, not within the radius)
+            let how = match p.filter(|&i| g.pad_entry(i).is_some()) {
+                Some(_) => warp_how(g, s.ahead),
+                None => format!("within {:.1} m", s.radius),
+            };
+            println!("t {now:.2}: {who}: reached {} (kind {kind}) {how} ({at})", if p.is_some() { label(g, p) } else { "its place".into() });
         }
         if let Some(k) = s.skipped {
             println!("t {now:.2}: {who}: skipped {}: the corridor on is clear", label(g, Some(k)));
@@ -801,6 +816,9 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
         if let Some((k, on, why)) = &kept {
             println!("t {now:.2}: {who}: doesn't skip {}: the corridor on is clear, but the way on to {} isn't walkable: {why} (#915)", label(g, Some(*k)),
                      label(g, Some(*on)));
+        }
+        if let Some(turn) = s.pad {
+            println!("t {now:.2}: {who}: {} ({at})", pad_turn(turn, label(g, w.current())));
         }
         if !s.walking {
             println!("t {now:.2}: {who}: the route's end ({at})");
@@ -830,6 +848,25 @@ fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, me: Vec3, s: &mut S
     w.skipped = None;
     s.skipped = None;
     Some((k, on, why))
+}
+
+/// The log's words for how a teleporter pad's entry was reached (#858): by its warp, and with
+/// `ahead` (`nav::Step::ahead`, #858's review) before the walk came to it, from the entry it was at.
+pub(super) fn warp_how(g: &Graph, ahead: Option<Option<u32>>) -> String {
+    match ahead {
+        Some(was) => format!("by its warp before the walk came to it, from {} (a teleporter pad's entry, #858's review)", label(g, was)),
+        None => "by its warp (a teleporter pad's entry, #858)".to_string(),
+    }
+}
+
+/// The log's words for what the wait at a teleporter pad's entry did (#858's review, `nav::PadWait`,
+/// Reloaded's own), the entry named `entry`.
+pub(super) fn pad_turn(turn: nav::PadTurn, entry: String) -> String {
+    match turn {
+        nav::PadTurn::Off(q) => format!("no warp in {} s on the pad at {entry}: steps off toward ({:.1}, {:.1}) (#858, Reloaded's own)", nav::PAD_WAIT, q.x, q.z),
+        nav::PadTurn::Back => format!("off the pad {} s: back onto {entry} (#858, Reloaded's own)", nav::PAD_OFF),
+        nav::PadTurn::Stays => format!("no warp in {} s on the pad at {entry}, and no place to step off to: waits on (#858, Reloaded's own)", nav::PAD_WAIT),
+    }
 }
 
 /// The walk's door step (FUN_00026820, from FUN_00026d80 at 0x27059 on a door point reached;
@@ -885,25 +922,27 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
     match plan {
         Ok((mut route, found)) => {
             // (#915) a deathmatch bot's own point kept first where the straight way on to the next isn't walkable (`keep_first`)
-            let kept = if bot(m) { world::arena().and_then(|a| keep_first(&a, g, me, &mut route)) } else { None };
+            let own_first = if bot(m) { world::arena().and_then(|a| keep_first(&a, g, me, &mut route)) } else { None };
             if log {
                 println!("t {:.2}: {}: route ({why}) from ({:.1}, {:.1}, {:.1}), own point {}, to {dest}: {} entries{}; the search popped {} and met {} of {} points in {us:.0} us: {}",
                          m.sim_time, unit_name(m), me.x, me.y, me.z, label(g, own), route.entries.len(),
                          route.dropped.map_or(String::new(), |d| format!(", the own point {} dropped", label(g, Some(d)))), found.popped, found.met, g.nodes.len(),
                          list_entries(g, &route.entries));
-                if let Some(why) = &kept {
+                if let Some(why) = &own_first {
                     println!("t {:.2}: {}: keeps its own point {} first: the corridor on to {} is clear, but the way isn't walkable: {why} (#915)", m.sim_time,
                              unit_name(m), label(g, route.entries.first().and_then(|e| e.point)), label(g, route.entries.get(1).and_then(|e| e.point)));
                 }
             }
-            let corner = m.router.walker.take().and_then(|mut w| {
-                let c = w.corner;
+            let (corner, pad) = m.router.walker.take().map_or((None, None), |mut w| {
+                let kept = (w.corner, w.pad_kept());
                 w.reset(g);
-                c
+                kept
             });
             let mut w = Walker::start(g, &route, true, own);
-            // (the corner point is the brain's, brain+0x9dc: a new route keeps it)
+            // (the corner point is the brain's, brain+0x9dc: a new route keeps it; and the wait at a
+            // teleporter pad's entry, #858's review, when it starts there)
             w.corner = corner;
+            w.keep_pad(pad);
             m.router.walker = Some(w);
             m.router.dest = Some(to);
             m.router.last = Some(me);
@@ -928,10 +967,15 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
 /// ground (play_nav.rs `ground_way`): the drop's corridor test (FUN_000410a0) looks for walls alone, and on an arena it
 /// took bots up a step onto a ramp's side (`ground_way`'s case on mp1: on main, 546043a4, the Ugly Mutant ran 15 m along
 /// the ramp's foot, 11.5 s off its own point's level, seed 1 from 124.33 s). The dropped point goes back in first, as the
-/// search found it. Why, for the log; None when nothing was dropped or the way is walkable. `a`: the level's arena.
+/// search found it. Why, for the log; None when nothing was dropped or the way is walkable, or when the first entry is
+/// a teleporter pad's whose plate the bot stands on (#858: it is there, and its wait on the pad, `nav::PadWait`, goes
+/// on with the new route, `Walker::keep_pad`). `a`: the level's arena.
 fn keep_first(a: &world::Arena, g: &Graph, me: Vec3, route: &mut Route) -> Option<String> {
     let d = route.dropped?;
     let first = route.entries.first().and_then(|e| e.point)?;
+    if g.pad_entry(first).is_some_and(|p| p.plate.holds(me)) {
+        return None;
+    }
     let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[first as usize]).err()?;
     route.entries.insert(0, Entry { at: g.nodes[d as usize].at, point: Some(d) });
     route.dropped = None;
@@ -945,13 +989,14 @@ fn keep_first(a: &world::Arena, g: &Graph, me: Vec3, route: &mut Route) -> Optio
 pub(super) fn start(m: &mut Player, g: &mut Graph, entries: Vec<Entry>, why: &str) {
     let (me, own) = (m.position, m.router.own.point);
     let route = Route { entries, dropped: None };
-    let corner = m.router.walker.take().and_then(|mut w| {
-        let c = w.corner;
+    let (corner, pad) = m.router.walker.take().map_or((None, None), |mut w| {
+        let kept = (w.corner, w.pad_kept());
         w.reset(g);
-        c
+        kept
     });
     let mut w = Walker::start(g, &route, true, own);
     w.corner = corner;
+    w.keep_pad(pad);
     if log_level() > 0 {
         println!("t {:.2}: {}: route ({why}) from ({:.1}, {:.1}, {:.1}), own point {}: {} entries, {:.1} m between its points, {:.1} m to walk from here: {}", m.sim_time, unit_name(m),
                  me.x, me.y, me.z, label(g, own), route.entries.len(), g.route_length(&route.entries), w.remaining(g, me), list_entries(g, &route.entries));

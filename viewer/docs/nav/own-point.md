@@ -18,6 +18,12 @@ brain, outside a deathmatch arena:
   1.5 m, 10 links deep and the first of the 6 nearest the sight ray reaches. It keeps the point
   when it finds none. Within the 0.25 s the near walk's pick is taken as it is.
 
+On a deathmatch arena (#858, Reloaded's own, [graph.md](graph.md#the-teleporter-pads-858-reloadeds-own))
+a teleporter pad's point and its entry are never a character's own point (`Graph::pad_node`): the
+near walk and the deeper searches go through them but don't take them, and FUN_000ab260's pick
+passes over them, so one standing on a pad, or just warped onto one, has a point beside it, and a
+route to a character never ends where only the pair's warp goes.
+
 The position is the character's transform's (vtable +0x40), read as its hips, the skeleton's
 origin (FUN_000bf2f0's row calls that position the node, the hips; inferred): bf_play's
 `Player::position`, which stands 1.05 m over the feet. `OwnPoint` carries the point, its flags
@@ -28,5 +34,5 @@ leader).
 game runs none of this on an arena, and after a fall the upkeep's searches, 10 links at most, can miss
 the floor below (mp1's platform: 15 to 17 links round by the stairs). A bot whose own point has been
 off its level by the widest search's bounds (2.5 m under, 1.5 m over) for over 1 s gets the nearest
-point in sight on its level that it can walk to and that the upkeep keeps it on the level of, and its
-route is planned again from it ([brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
+point in sight on its level that it can walk to and that the upkeep keeps it on the level of (never a
+teleporter pad's point or entry, #858), and its route is planned again from it ([brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
