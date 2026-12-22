@@ -671,7 +671,7 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
         if let Some((p, kind)) = s.reached {
             // (#858: a teleporter pad's entry is reached by its warp, not within the radius)
             let how = match p.filter(|&i| g.pad_entry(i).is_some()) {
-                Some(_) => "by its warp (a teleporter pad's entry, #858)".to_string(),
+                Some(_) => warp_how(g, s.ahead),
                 None => format!("within {:.1} m", s.radius),
             };
             println!("t {now:.2}: {who}: reached {} (kind {kind}) {how} ({at})", if p.is_some() { label(g, p) } else { "its place".into() });
@@ -691,6 +691,15 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
     }
     door_step(m, g, &s, &ray);
     s
+}
+
+/// The log's words for how a teleporter pad's entry was reached (#858): by its warp, and with
+/// `ahead` (`nav::Step::ahead`, #858's review) before the walk came to it, from the entry it was at.
+pub(super) fn warp_how(g: &Graph, ahead: Option<Option<u32>>) -> String {
+    match ahead {
+        Some(was) => format!("by its warp before the walk came to it, from {} (a teleporter pad's entry, #858's review)", label(g, was)),
+        None => "by its warp (a teleporter pad's entry, #858)".to_string(),
+    }
 }
 
 /// The log's words for what the wait at a teleporter pad's entry did (#858's review, `nav::PadWait`,
@@ -761,14 +770,16 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
                          route.dropped.map_or(String::new(), |d| format!(", the own point {} dropped", label(g, Some(d)))), found.popped, found.met, g.nodes.len(),
                          list_entries(g, &route.entries));
             }
-            let corner = m.router.walker.take().and_then(|mut w| {
-                let c = w.corner;
+            let (corner, pad) = m.router.walker.take().map_or((None, None), |mut w| {
+                let kept = (w.corner, w.pad_kept());
                 w.reset(g);
-                c
+                kept
             });
             let mut w = Walker::start(g, &route, true, own);
-            // (the corner point is the brain's, brain+0x9dc: a new route keeps it)
+            // (the corner point is the brain's, brain+0x9dc: a new route keeps it; and the wait at a
+            // teleporter pad's entry, #858's review, when it starts there)
             w.corner = corner;
+            w.keep_pad(pad);
             m.router.walker = Some(w);
             m.router.dest = Some(to);
             m.router.last = Some(me);
@@ -795,13 +806,14 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
 pub(super) fn start(m: &mut Player, g: &mut Graph, entries: Vec<Entry>, why: &str) {
     let (me, own) = (m.position, m.router.own.point);
     let route = Route { entries, dropped: None };
-    let corner = m.router.walker.take().and_then(|mut w| {
-        let c = w.corner;
+    let (corner, pad) = m.router.walker.take().map_or((None, None), |mut w| {
+        let kept = (w.corner, w.pad_kept());
         w.reset(g);
-        c
+        kept
     });
     let mut w = Walker::start(g, &route, true, own);
     w.corner = corner;
+    w.keep_pad(pad);
     if log_level() > 0 {
         println!("t {:.2}: {}: route ({why}) from ({:.1}, {:.1}, {:.1}), own point {}: {} entries, {:.1} m between its points, {:.1} m to walk from here: {}", m.sim_time, unit_name(m),
                  me.x, me.y, me.z, label(g, own), route.entries.len(), g.route_length(&route.entries), w.remaining(g, me), list_entries(g, &route.entries));

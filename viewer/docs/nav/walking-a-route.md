@@ -37,10 +37,14 @@ plate, its middle the target, till the warp takes it, then on from the pair's po
 review the wait is bounded (`PadWait`, Reloaded's own): 1 s on the plate without the warp (a plate
 the pair's warp turned off, which sends a character it counted in then no ENTER once it's on again),
 the walk steps off to the entry before or the nearest of the pad's point's links out, and 0.3 s off
-it, back on; `Step::pad` reports each turn. The step takes the caller's clock (`now`) for it. On an
-arena the corner rule and the look-ahead skip also refuse a line from the character over a pad's
-plate (`Graph::crosses_plate`): the corner rule holds the character to 0.6 m of the point, the skip
-isn't taken ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own)).
+it, back on; `Step::pad` reports each turn. The step takes the caller's clock (`now`) for it, and
+a new walk that starts at the same entry takes the wait over (`Walker::pad_kept`, `keep_pad`). A
+pad's entry that is the next entry or the one after (the catch-up's window) is reached by its warp
+the same way, before the current entry is (`Step::ahead`): a plate the walk hadn't come to warped
+the character. On an arena the corner rule and the look-ahead skip also refuse a line from the
+character over a pad's plate (`Graph::crosses_plate`), but for the plate of a pad the route takes
+next: the corner rule holds the character to 0.6 m of the point, the skip isn't taken
+([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own)).
 
 The steering is the caller's: in the game the AI steers for the target through its avoidance
 (FUN_000255d0) and its move (FUN_0004d970); the squad's since #344 ("The steering" below).

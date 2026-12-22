@@ -1128,7 +1128,7 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
         if let Some((pt, kind)) = step.reached {
             // (#858: a teleporter pad's entry is reached by its warp, not within the radius)
             let how = match pt.filter(|&i| g.pad_entry(i).is_some()) {
-                Some(_) => "by its warp (a teleporter pad's entry, #858)".to_string(),
+                Some(_) => routes::warp_how(g, step.ahead),
                 None => format!("within {:.1} m", step.radius),
             };
             println!("t {:.2}: route test: reached {} (kind {kind}) {how} ({at})", p.sim_time, label(g, pt));

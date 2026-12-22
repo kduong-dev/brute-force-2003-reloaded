@@ -11,6 +11,8 @@
   [graph.md](graph.md#the-teleporter-pads-858-reloadeds-own): `route pads`, each plate, its point,
   its entry, named `reloaded_<map>_pad_<n>` in the patch's lines and by hash in the route test's,
   where it warps to, how far and whether the link is the data's, and the ways onto it and off it;
+  a plate whose chain warps but which isn't on at the start or doesn't let every character in is
+  said to be no pad, with why (none in the data);
   a link across a plate is left out or refused as "a teleporter pad's plate on the way"; and the
   count of the points the patch leaves off that the pads' warps join, "left off by the patch but
   in the big component by the teleporter pads' warps", which aren't listed); the pieces then,
@@ -31,7 +33,10 @@
   the destination, each entry with its kind, no-skip and own radius, the dropped first entry, the
   search's cost), the own point's changes and how, and each step of the walk that does something
   (a corner held and what its two rays meet, a point reached and within what radius, or a pad's
-  entry "by its warp", a point skipped, the end). A cutscene's 105 walk is logged the same way
+  entry "by its warp", or "by its warp before the walk came to it, from ..." for one after the
+  current entry, a point skipped, the end; and the wait at a pad's entry, #858's review:
+  "no warp in 1 s on the pad at ...: steps off toward (x, z)", "off the pad 0.3 s: back onto ...",
+  which the AI's walks log too). A cutscene's 105 walk is logged the same way
   (#337: "route (a 105's points)", the points reached, the stuck handling), with
   `BF_SCRIPT_LOG=1`'s "walk is done" line
   ([script-walks.md](script-walks.md)).
