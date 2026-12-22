@@ -26,8 +26,9 @@ screen (the title goes by the score, never TIME IS UP), and Reloaded does the sa
 The end's fade to black, then, in one frame, the texts and buttons whole, and the level coming in from
 black over 1 s (`WORLD_FADE`) behind a letterbox. The view is one of the level's end cameras picked at
 random (the campaign end screen's view, FUN_001092e0; every mp and sdm map has some) and stays still.
-There is no HUD, panel or sound of its own. The match goes on behind it with the world's cutscene bit
-set: nobody is hurt, no menu opens, the dead are made again.
+There is no HUD, panel or sound of its own (a kill line or name popup in flight, #886, darkens with the
+end's fade and is gone with the HUD: [kill-message.md](kill-message.md)). The match goes on behind it with
+the world's cutscene bit set: nobody is hurt, no menu opens, the dead are made again.
 
 ## The screen
 
@@ -118,8 +119,8 @@ All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` 
 | a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;right@10;a@10.5;a@11.5;a@12.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
 | the same, then X | the same walk plus `;a@19`, `BF_RESULTS_PRESS=x@1` | SELECT MISSION on Arena, and A there shows the rules page as set: SCORE LIMIT 5 (the default is NO LIMIT), TIME 5:00, BOTS 3 |
 
-A match that doesn't end is the game's as before: against main 86438c01, the campaign's e34 fight
-(150 frames), the tutorial (150), e34's pause QUIT (98), an mp1 deathmatch with bots (150) and
-sdm_e34's round end (150) have 0 pictures different (`tools/capture_diff.py frames`), and
-`BF_SCHEDULE_DUMP=1` on sdm_e34 adds `ResultsInput` and `ResultsUpdate` alone, every other line the
-same.
+A match that doesn't end is the game's as before: against main 1d5d8795 (with #886's kill message),
+the campaign's e34 fight (150 frames), the tutorial (150), e34's pause QUIT (98), an mp1 deathmatch
+with bots (150) and sdm_e34's round end (150) have 0 pictures different (`tools/capture_diff.py
+frames`), and `BF_SCHEDULE_DUMP=1` on sdm_e34 adds `ResultsInput` and `ResultsUpdate` alone, every
+other schedule the same.

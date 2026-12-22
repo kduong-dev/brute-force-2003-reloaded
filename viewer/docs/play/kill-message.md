@@ -15,7 +15,8 @@ the takes (`todo/886-kill-message/`, two-player split screen) measured the look.
   shadow. It is steady (no blink, no fade), up from the frame of the death, and goes in one frame
   with the respawn (deathmatch) or the hand-over to the next member (squad deathmatch); with the
   squad wiped it stays through the round's banner. It is a HUD node, so the HUD's fades and hides
-  take it, the match's end fade darkens it, and the results screen (#217) has none.
+  take it: the match's end fade darkens it, and the [results screen](results.md) (#217) shows none,
+  as its letterbox takes the HUD's alpha to 0 (`play_hud_fade.rs`, #380).
 * **Who it names.** The victim is the player: the profile's name, as the score board's. The killer
   is the killing record's player slot's name where it has one (his own, for a grenade or a turret of
   his; in a deathmatch a bot's slot's: its character's name, numbered where one repeats, #887), else
@@ -63,8 +64,12 @@ BF_BOTS="flint;brutus;hawk"` unless said; the player's profile is DEFAULT):
   no line, no name.
 * `BF_TEST_HURT="tex,1000:by=tex,3"`: "DEFAULT killed DEFAULT." and the player's own name in green
   (take D3).
-* `BF_MATCH="0.2,-" BF_TEST_HURT="tex,1000:by=npc1,10"`: the line darkens with the match's end fade.
-  The results screen can't be captured; the level's end removes the line's root with the rest.
+* `BF_MATCH="0.2,-" BF_TEST_HURT="tex,1000:by=npc1,10"`: the line darkens with the match's end fade
+  and is not on the results screen (#217); the level's end removes its root with the rest. The same
+  with the player's death as the deciding kill (`BF_MATCH=5,1 BF_TEST_HURT="tex,1000:by=npc1,3"`),
+  with the name popup of the player's deciding kill in flight (`BF_MATCH=5,1
+  BF_TEST_HURT="npc1,1000:by=tex,3"`), and with the pause menu's QUIT while dead
+  (`BF_TEST_HURT="tex,1000:by=npc1,3" BF_TEST_PAUSE="esc@4;row:quit@5;a@6;a@7"`).
 * Squad deathmatch (`BF_MAP=sdm_e34 BF_MATCH="5,-,0,0,1"`: the Feral Hunting Pack is npc2 to npc5,
   the player Flint): `BF_TEST_HURT="flint,1000:by=npc2,3"`: "Feral Colonist killed DEFAULT.", gone with
   the hand-over 4.0 s later, no name; `BF_TEST_HURT="npc3,1000:by=brutus,3;npc4,1000:by=flint,5"`:
