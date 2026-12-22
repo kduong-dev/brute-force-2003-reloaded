@@ -288,7 +288,14 @@ To try the workflow without publishing, run **Release** from the Actions tab (**
 
 **`--import` on a command prompt** is the exception (play_import.rs `console`, import.md): its lines are
 for the console it was typed on. Its output and its errors each stay where the parent sends them when
-that is a file or a pipe (`> out.txt`, `2> err.txt`, `| more`); the one that isn't goes to the parent's
+that is a file or a pipe (`> out.txt`, `2> err.txt`, `| more`) and the parent launches the exe itself:
+PowerShell's `Start-Process -RedirectStandardOutput` (`-RedirectStandardError` for the errors), or a
+script that runs the exe. Redirecting doesn't work through cmd's `start`, which doesn't pass the
+redirected handles on. The record is the v0.1.0 check in Windows Sandbox (#847):
+`cmd /c start /wait BruteForceReloaded.exe --import <iso> > out.txt 2> err.txt` left both files empty
+and the output went to the console; launched directly with `Start-Process -RedirectStandardOutput`,
+stdout was 3,338 bytes and the exit code 0. The player's README promises no redirection, so its
+`start /wait` line (below) is unaffected. A handle that isn't a file or a pipe goes to the parent's
 console, which the exe attaches to (`AttachConsole(ATTACH_PARENT_PROCESS)` and its `CONOUT$`), starting
 on a fresh line, as a console program's would. Attaching may point the standard handles at the console,
 so the ones the parent sent to a file or pipe are set back after it (#765's review). With no console (a
