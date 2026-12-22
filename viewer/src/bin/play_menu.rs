@@ -3808,7 +3808,9 @@ mod tests {
     /// #883: and through a front end that is only the way to a map (`LoadNext`): a match's restart (the
     /// results screen's Replay, the pause menu's RESTART; `restart_match`), whose match plays the rules it
     /// brings, and a load that brings none (`load_next`: a briefing's end, a Clone Squad). The map named
-    /// isn't one, so the load thread each starts fails; it is left to itself.
+    /// isn't one. Each load thread is left to itself and its result is never read: without the
+    /// game's data it fails at once; with it, it reads common's and the default level's data, clears
+    /// the shared arena (which no test installs) and hands back the flat floor.
     #[test]
     fn the_rules_are_kept_through_a_load() {
         use bevy::ecs::system::RunSystemOnce;

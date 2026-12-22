@@ -2726,7 +2726,7 @@ mod tests {
 
     /// The rules page's values are the game's (#785): SCORE LIMIT NO LIMIT then 5 to 50 in fives
     /// in deathmatch, to 15 in squad deathmatch (FUN_000efe40); TIME LIMIT 5:00 to 60:00 with no NO
-    /// LIMIT (FUN_000eff50); and the session's zeros show NO LIMIT and 5:00 and play so, with one bot
+    /// LIMIT (FUN_000eff50), each page's fill writing its first entry, NO LIMIT and 5:00; with one bot
     /// (BOTS_DEFAULT, the product owner's call) unless BOTS is set to NONE.
     #[test]
     fn setup_choices_are_the_game_values() {

@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Changed
+
+- The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
+
 ## [0.2.0] - 2026-12-22
 
 The second alpha: deathmatch against bots. The arenas now fill up with bots that fight with the
