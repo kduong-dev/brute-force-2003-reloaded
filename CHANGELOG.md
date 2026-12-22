@@ -54,6 +54,8 @@ campaign's own AI, come back when they die, and keep score.
 
 ### Fixed
 
+- A save file held for a moment by another program (a backup tool, an antivirus scan, a sync client)
+  no longer stops that profile or campaign from saving for the rest of the session.
 - A gamepad plugged in during a map stopped working once the map ended.
 - Running two copies of Reloaded at once lost one copy's log. Each copy now keeps a log of its own.
 - When the game's files were on a network drive that couldn't be reached, the window froze for about
