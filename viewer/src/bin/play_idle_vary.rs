@@ -13,8 +13,9 @@
 //!  - **The update** (0x28660): the run time counts the AI step's time (after the dwell timer's tick, which the brain's timer
 //!    list does at the top of the AI update, 0x1b0d7); **at 60.0 s the behaviour becomes 99 (PAUSE_CROUCH) for good** (the
 //!    route reset, the gun down, a type with MT_CROUCH crouched) and only GOAL_IDLE's update, a stand, runs until the start
-//!    does again; else the draw, then by the behaviour: 97 PAUSE zeroes the cautious timer (char+0x578) every update and
-//!    stands; 98 and 99 stand; 100 WALK_RANDOM walks MOVE_LATERAL's link walk at a walk (the top record's +0x94 = 2 around the
+//!    does again (not for a deathmatch bot, Reloaded's own: `update`'s `locks`, #810); else the draw, then by the behaviour:
+//!    97 PAUSE zeroes the cautious timer (char+0x578) every update and stands; 98 and 99 stand; 100 WALK_RANDOM walks
+//!    MOVE_LATERAL's link walk at a walk (the top record's +0x94 = 2 around the
 //!    walk update 0x29920), its arrival stopping the dwell timer and drawing at once; 101 RETURN_HOME walks RETURN_HOME's route
 //!    home, its end (done or failed) making the behaviour 97 with a dwell of exactly 5.0 s, 97's set-up not run; 104
 //!    PAUSE_LOOK is 97 with a sweeping head look and 105 WALK_LOOK is 100's walk with one (the hounds', not modelled: they stand
@@ -110,6 +111,9 @@ struct Cx<'a> {
     label: &'a str,
     /// the type has MT_CROUCH (type+0x1a9 bit 0): a crouch request does something
     crouches: bool,
+    /// the 60 s lock holds (FUN_00028660 at [0x3a2220]): every brain's but a deathmatch bot's, which the product owner took
+    /// it off (#810, decision 6: a calm bot hunts instead, play_bot_hunt.rs)
+    locks: bool,
 }
 
 /// How a set-up came out (`IdleVary::set_up`).
@@ -412,7 +416,7 @@ impl IdleVary {
         if log_level() >= 2 && (log_level() >= 3 || (m.sim_time * 2.0).floor() != ((m.sim_time - dt) * 2.0).floor()) {
             self.row(m, cx.label);
         }
-        if self.run_time >= LOCK_TIME {
+        if cx.locks && self.run_time >= LOCK_TIME {
             // (the 60 s: PAUSE_CROUCH for good, once; from then GOAL_IDLE's update alone, a stand)
             if self.behaviour != GOAL_PAUSE_CROUCH {
                 self.behaviour = GOAL_PAUSE_CROUCH;
@@ -449,11 +453,13 @@ impl IdleVary {
 
 /// GOAL_IDLE_VARY's update for `m`'s brain this frame (play_brain.rs `calm`, as the base goal): the start when it didn't run in
 /// the last frame, then 0x28660 (see the module notes). `personality` the brain's, `leash` its home area (RETURN_HOME's end sets
-/// its bit), `home` the home's world point node, `refused` brain+0x3c4 bit 11, `label` its name for the log.
+/// its bit), `home` the home's world point node, `refused` brain+0x3c4 bit 11, `locks` whether the 60 s lock holds (false for
+/// a deathmatch bot, #810), `label` its name for the log.
 #[allow(clippy::too_many_arguments)]
-pub fn update(m: &mut Player, g: &mut Graph, game: &Game, personality: u32, leash: &mut Leash, home: Option<u32>, refused: &mut bool, label: &str, dt: f32) {
+pub fn update(m: &mut Player, g: &mut Graph, game: &Game, personality: u32, leash: &mut Leash, home: Option<u32>, refused: &mut bool, locks: bool, label: &str,
+              dt: f32) {
     let crouches = enemies::has_motion(game, game.character_type(m.kind), enemies::MT_CROUCH);
-    let mut cx = Cx { game, personality, leash, home, refused, label, crouches };
+    let mut cx = Cx { game, personality, leash, home, refused, label, crouches, locks };
     // (taken out of the character for the frame: the set-ups and the walks ask the rest of it)
     let mut s = std::mem::take(&mut m.goals.idle);
     s.run(m, g, &mut cx, dt);
@@ -538,6 +544,31 @@ mod tests {
         assert!(xs.windows(2).any(|w| w[0] != w[1]));
         let ys: Vec<f32> = (0..1000).map(|_| b.unit(0x1234_5678)).collect();
         assert_eq!(xs, ys);
+    }
+
+    /// The 60 s lock (FUN_00028660): a brain's behaviour becomes PAUSE_CROUCH for good once its run time reaches 60 s; a
+    /// deathmatch bot's never does (#810, `locks` off), its draws going on. (No personality entry: the behaviour's set-up again
+    /// every 5 s, PAUSE.)
+    #[test]
+    fn the_lock_comes_at_60_s_but_not_for_a_bot() {
+        let game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let mut g = Graph::default();
+        let dt = 1.0 / 15.0;
+        for locks in [true, false] {
+            let mut m = Player::new(OTHER);
+            let (mut leash, mut refused) = (Leash::default(), false);
+            for _ in 0..(61.0 / dt) as usize {
+                m.goals.idle.next_frame();
+                update(&mut m, &mut g, &game, 0, &mut leash, None, &mut refused, locks, "test", dt);
+            }
+            let s = &m.goals.idle;
+            assert!(s.run_time > LOCK_TIME, "61 s of it");
+            if locks {
+                assert_eq!(s.behaviour, GOAL_PAUSE_CROUCH, "the lock: PAUSE_CROUCH for good");
+            } else {
+                assert_eq!(s.behaviour, GOAL_PAUSE, "a bot's: no lock, its draws go on");
+            }
+        }
     }
 
     /// Its start is due when the update didn't run the frame before; the first frame of all too.

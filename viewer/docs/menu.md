@@ -796,7 +796,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       `BF_BOTS`' third field, else the match's (a `BF_MATCH` bot). 1 to 7 of them (`BOTS_MOST`: the
       eight slots less the player's), each fighting with a level
       character's brain since #854 (in FREEWILL, with no home: [brain/bots.md](brain/bots.md),
-      where it was checked; a test map NPC's fight before). A character not in the list, or whose type didn't
+      where it was checked; a test map NPC's fight before), and with no one in sight hunting the nearest
+      enemy, or roaming to a start point, since #810 (the same page). A character not in the list, or whose type didn't
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the

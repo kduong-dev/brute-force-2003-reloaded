@@ -227,12 +227,167 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   so whether it is gone is untested. The steering that turns it east there isn't traced.
 * **The grace's width is one for everyone** (a follow-up): 0.8 x BODY_RADIUS, 0.32 m, where the game's
   is 0.8 x the type's own radius (type+0x1d4; Hawk's would be 0.24 m).
-* **A bot never heals and picks nothing up** (#810). The AI's medkit heal (play_heal.rs: the poll
+* **A bot never heals and picks nothing up** (#864, #865). The AI's medkit heal (play_heal.rs: the poll
   FUN_0001ab90, EVT_HEALTH_LOW's GOAL_HEAL) runs for the squad's brainless members alone, and the
   walk-over pickups take only the squad's (play_pickups.rs, `in_squad`): a bot neither uses a medkit
   nor takes a gun, ammo or a medkit off the floor.
-* **It doesn't roam or hunt when it sees no one** (E, #810): it stands in its base goal. (Its
-  difficulty, H, is #809's: [a bot's difficulty](#a-bots-difficulty-809) below.)
+* **When it sees no one** it hunts or roams since #810: [the hunt and the roam](#the-hunt-and-the-roam-810) below.
+  (Its difficulty, H, is #809's: [a bot's difficulty](#a-bots-difficulty-809) below.)
+
+## The hunt and the roam (#810)
+
+`src/bin/play_bot_hunt.rs` (`update`, `next_frame`, `Hunt`), play_brain.rs (`Brain::bot`, `sense`, `calm`),
+play_idle_vary.rs (`update`'s `locks`), play_goals.rs (`Goals::hunt`). Before #810 a bot that knew no one ran its
+personality's base goal, GOAL_IDLE_VARY's pauses, look-arounds and short walks (the Molotov Mutant's GOAL_IDLE), and
+after 60 s of it crouched for good: on main mp6's Feral Shaman stood from 70.5 s to the end of a 3-minute match. The
+game's deathmatch has no AI, so what a calm bot does is Reloaded's own, on the product owner's eight decisions (#810,
+2026-12-20) and the analyst's reading (todo/810-bots-on-the-move/leads.md §4.1, its way (b)). It is an add-on to the
+campaign brain: a base goal, which every other goal of the brain outranks.
+
+* **Whose**: a deathmatch slot's bot (`Brain::bot`, set by play_brain.rs `bot`, so a respawn's new brain too). Not a
+  squad deathmatch's bot squads (a squad member's brain, play_bots.rs `spawn`), the test map's NPCs, the squad or a
+  level's characters: their pictures are main's (below).
+* **Its rank** is EVT_BASE's, 1. It runs where `calm` runs the base goal: with no contact known, and with contacts
+  known but no fight's event queued (the target pick has given its target up). So the fight (EVT_ENEMY_SEEN, 18), a
+  heard shot's GOAL_INVESTIGATE (13, FUN_0004d230's hearing), a friend's call (14.1-14.3), the dodges, the hit
+  reactions and the throws set it aside, and it starts again once they are over, as a base goal's start runs each
+  time a goal above it pops (FUN_000377b0 at 0x37d85): `sense` calls `next_frame` each frame, as it does
+  `IdleVary::next_frame`, and a frame its update didn't run in starts it again.
+* **When** (decision 2): after `HUNT_DELAY`, 3 s of calm (the frames in a row its update ran). Meanwhile the
+  personality's base goal runs (IDLE_VARY's start and its first draw).
+* **Whom** (decisions 1 and 7): the nearest living character hostile to it (`damage::hostile`: in a free-for-all
+  everyone else, the player too), by the straight distance; those at one distance in the order of the bot's seeded
+  draws (`Player::random`, a shuffle of the tie, so a capture repeats). A candidate with no route is struck out and
+  the next one tried: either side with no world point (no walk graph where it stands: mp4, #851) or no route between
+  their points (mp7's raised floors, #858). The Lesser Priest, whose personality has no PURSUE, hunts too.
+* **Where** (decision 3): GOAL_PURSUE's walk (start 0x2c630, update FUN_0002c730): a route to the target's own world
+  point (FUN_000416a0, `routes::plan` with `Dest::Character`), walked within 2 m (FUN_00026d80, `nav::ARRIVE`),
+  planned again at its end to where the target is now (the game's all-knowing re-plan; from the target's own point,
+  the one-entry route to its place). A refused re-plan ends the hunt and the pick runs again. Within 2 m of the
+  target at a route's end it heads straight at it.
+* **The pace** (decision 5): a run (FUN_0004d970's mode 3, `Move::held`), not PURSUE's dash (mode 4), the gun raised.
+* **Its end**: the target dead or out of the world (`follow::Lead::alive`: one waiting 6 s to respawn), and the pick
+  again; its route refused; or a goal over it (above). It makes no contact of its own: the scan sights a hostile on
+  the way and the fight runs, which is PURSUE's own end (a contact seen 0.1 s) done by the brain.
+* **The roam** (decision 8): with no one to hunt (everyone else dead or waiting to respawn, or every route refused),
+  a route to one of the map's start points (the graph's valid `<start-point>` nodes) drawn with the bot's draws, the
+  one it stands on left out (within 2 m, or the point's own radius where it has one), a refused one struck out and
+  another drawn; walked at a run with the gun down, another drawn at its end. The pick is tried again every
+  `HUNT_RETRY` s (3 s, Reloaded's own: half the respawn's 6 s, so a character killed is hunted again within 3 s of
+  its respawn), and a roam on its way goes on when the pick finds no one. With no start point to go to either, the
+  base goal runs until the next try.
+* **No 60 s crouch** (decision 6): GOAL_IDLE_VARY's lock (0x28660: at 60 s of run time, [0x3a2220], PAUSE_CROUCH
+  for good) is off for a bot (`update`'s `locks`), so its draws go on: on mp4, where every hunt is refused, the
+  bots drew WALK_RANDOM, PAUSE_CAUTIOUS and RETURN_HOME at 60.1 s to 73.2 s of run time.
+* **The log**: `BF_BRAIN_LOG=1` has the hunt taking over, each pick with its candidates nearest first, their
+  distances and refusals, the re-plans, the ends and what set it aside (and whether its target is sighted, a contact
+  now), the roam's draws, refusals and arrivals. `BF_GOAL_WATCH` names the goal `BOT_HUNT` or `BOT_ROAM` and puts
+  the hunt's target in the target column. From the runs below:
+
+  ```
+  t=3.00 brain bot 3 (Seer Slave, No Allegiance): 3 s of calm: BOT_HUNT takes its base goal's place (#810, Reloaded's own)
+  t=3.00 brain bot 3 (Seer Slave, No Allegiance): BOT_HUNT picks Npc(6, 456777377), 20.9 m off, its own point h_ffb5d22f (2.4, 26.8, 21.5) (of 7 hostile alive, nearest first: Npc(6, 456777377) 20.9 m, Npc(1, 4179037834) 22.9 m, ...): a route of 6 entries, 23.9 m to walk
+  t=3.00 brain bot 4 (Shadoon, No Allegiance): BOT_HUNT picks Npc(3, 3777267056), 51.6 m off, its own point h_ed785dfa (30.2, 29.8, -42.3) (of 7 hostile alive, nearest first: Npc(2, 6869756) 30.3 m (refused: no route (the search ran dry)), Npc(3, 3777267056) 51.6 m, ...): a route of 10 entries, 79.5 m to walk
+  t=7.13 brain bot 1 (Brutus, No Allegiance): BOT_HUNT re-plans at its route's end (PURSUE's start again, 0x2c630): Squad(3) now 24.0 m off, its own point h_0a07031c (-18.1, 19.1, -0.0): a route of 11 entries, 51.7 m to walk
+  t=4.27 brain bot 5 (Molotov Mutant, No Allegiance): BOT_HUNT after Npc(4, 4057902447) set aside by INVESTIGATE: runs to the point
+  t=32.27 brain bot 1 (Hunter Lord, No Allegiance): BOT_HUNT after Squad(3) set aside by attack: stands (its target sighted: a contact now)
+  t=15.67 brain bot 1 (Feral Shaman, No Allegiance): BOT_HUNT after Npc(6, 456777377) ends: its target is dead or out of the world
+  t=72.33 brain bot 1 (Hunter Lord, No Allegiance): BOT_HUNT's pick finds no one: no hostile alive
+  t=72.33 brain bot 1 (Hunter Lord, No Allegiance): BOT_ROAM to start_point10 (-23.9, 26.8, -23.7) (drawn of 16 start points): a route of 7 entries, 47.9 m to walk
+  t=12.87 brain bot 2 (Brutus, Red): BOT_ROAM reaches start_point12 (23.1, 29.8, -0.6): draws again
+  ```
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps):
+
+```sh
+# seven bots, 3 minutes, on mp1, mp2 and mp6 (and mp4, mp7): each bot's goal and place every 0.5 s, the hunt's lines
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_IDLE_LOG=1 BF_GOAL_WATCH=0.5 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=2700 BF_CAPTURE_EVERY=150 cargo run --bin bf_play
+# a re-plan: Brutus deaf and seeing 2 m, after the player running from (2.4, 21.5) toward (-47.5, -10.1), 60 s
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="brutus" BF_TEST_VISION="brutus,2" BF_TEST_HEARING="brutus,100000" \
+  BF_TEST_HEALTH=5000 BF_TEST_GOTO=2.4,21.5,-47.5,-10.1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=30 cargo run --bin bf_play
+# the roam: two Red bots, the Blue player on mp7's raised floor out of their reach (#858), 90 s
+BF_MAP=mp7 BF_DEATHMATCH=1 BF_TEAM=blue BF_BOTS="hunter lord:red;brutus:red" \
+  BF_TEST_VISION="hunter lord,2;brutus,2" BF_TEST_HEARING="hunter lord,100000;brutus,100000" \
+  BF_TEST_GOTO=36.69,29.95,36.69,29.95,36.6 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=1350 BF_CAPTURE_EVERY=150 cargo run --bin bf_play
+# no one to hunt: the Hunter Lord kills the standing player, roams, and hunts him again once he respawns, 90 s
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,-10.1 BF_BRAIN_LOG=1 \
+  BF_GOAL_WATCH=0.5 BF_CAPTURE=cap BF_CAPTURE_FRAMES=1350 BF_CAPTURE_EVERY=15 cargo run --bin bf_play
+# the same Hunter Lord's start seen from a fixed place, 10 s (main's exe too)
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,-10.1 BF_VIEW_AT=7,30,36,0,-35 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=151 BF_CAPTURE_EVERY=15 cargo run --bin bf_play
+```
+
+* **No bot stands in its calm.** The longest a bot stood within 0.5 m (the goal watch's rows, 0.5 s apart) with
+  only its base goal, the hunt or the roam running and no target, seven bots for 3 minutes:
+
+  | map | this build | main (e26521bf) |
+  |---|---|---|
+  | mp1 | 3.1 s (each bot: the delay) | 55.5 s (the Feral Shaman), 13.5 s (the Molotov Mutant), 8.0 s (Edward Kingman) |
+  | mp2 | 3.1 s | 28.5 s (the Feral Shaman), 18.1 s (the Hunter Lord), 16.0 s (the Molotov Mutant), 12.1 s (Brutus) |
+  | mp6 | 3.0 s | 111.5 s (the Feral Shaman, crouched for good from 130 s), 26.5 s (the Hunter Lord), 25.0 s (Brutus) |
+
+  The hunt took over 15, 20 and 9 times, and every hunt was set aside: by the fight (3, 14 and 6), by INVESTIGATE
+  or INVESTIGATE_GUARD for something heard (12, 5 and 3), once on mp2 by a goal the log has no name for; 3, 12 and 8
+  of them with their target sighted by then. One ended with its target dead (mp2's Feral Shaman at 15.67 s, its next
+  target picked the same frame). No pick was refused, no re-plan made and no roam drawn in these: the bots sight one
+  another first. No `60 s are up` line. A bot stands longer only in the fight (below).
+* **A heard shot sets the hunt aside.** mp1's Molotov Mutant, hunting Npc(4): `t=4.20 ... EVT_SOUND_WEAPON_FIRE (48)
+  from Npc(4, 4057902447) about Npc(4, 4057902447): priority 13 (decay none: a one-shot) against 1`, then
+  `EVT_SOUND_WEAPON_FIRE (48) draws GOAL_INVESTIGATE (priority 13): it runs to the point`, and at 4.27 s the line
+  above.
+* **The re-plan** (the second recipe): Brutus picks the player at 3.00 s, 15.2 m off (8 entries, 28.6 m), reaches
+  the route's end at 7.13 s with the player gone on, and plans again to his new point (11 entries, 51.7 m). Near
+  him, the player held against a wall, it plans again 23 times from 17.27 s to 61.00 s, about every 2 s (21 one-entry
+  routes to his place, one of 2 entries and one of 6 round the wall), walking round him: with 2 m of sight it never
+  sees him.
+* **The roam** (the third): Brutus, on the ground floor, has the player refused every 3 s (`no route (the search ran
+  dry)`) and roams: start_point12 (70.7 m, one start point refused first), reached at 12.87 s, then start_point6,
+  9, 6, 3, 13, 9 and 6 in 90 s, seven reached and none lost, never still over 3.1 s. The Hunter Lord on
+  start_point1's raised floor has everyone and every start point refused and runs its base goal (#858).
+* **No one to hunt** (the fourth): the Hunter Lord hunts the player from 63.0 m (28 entries), sights him at 32.27 s
+  and kills him at 69.33 s; after its delay its pick finds no one and it roams to start_point10 (72.33 s); the
+  player respawns at 75.40 s, 6.07 s after his death, and the pick that frame hunts him again (51.3 m, 24 entries).
+* **The pictures** (the fifth, against main's exe): the Hunter Lord stands at its spawn to 3 s, turns, runs off at 4
+  to 5 s and is gone at 6 s; main's stands there all 10 s, turning on the spot. The first three pictures (0 to 2 s)
+  are main's to the pixel; from 3 s they differ round the Hunter Lord alone.
+* **mp4 and mp7** (#851, #858): on mp4 every pick is refused (`no route (the search ran dry)`) and no start point
+  can be reached, so every bot runs its base goal, drawing on past 60 s; on mp7 the three bots on raised floors are
+  refused everyone, and the others hunt.
+* **Against main** (e26521bf's exe; `capture_diff.py` on every 15th frame and every frame's `state` line): e01
+  (`BF_AUTOPILOT=1`, 450 frames), e05 (`BF_TEST_FIRE=1`, 450), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
+  BF_TEST_FIRE=1`, 300), the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 300), e23 and m09_a (`BF_AUTOPILOT=1`,
+  450 each), sdm_e34 with the autopilot (450), its squad deathmatch (`BF_MATCH=0.5,-,0,1,2`, 450), with a bot squad
+  (`0.5,-,1,1,2`, 450), a bot squad at the first points (`2,-,1,1,2 BF_BOTS_START=1`, 450) and its test NPCs set to
+  fight (`BF_TEST_GOTO=0,0,10,20 BF_TEST_NPC="0.5,shrike soldier,enemy,fight,5,25,,0;0.5,brutus,friend,fight,-3,2,,180"`,
+  300): 0 pictures differ, and the `state` lines differ in entity ids alone. `BF_SCHEDULE_DUMP=1` (an mp1
+  deathmatch): every schedule's 777 lines are main's, as the hunt is no system of its own (it runs in the brain's
+  step, as IDLE_VARY does).
+* **Unit tests**: play_bot_hunt.rs `the_pick_goes_nearest_first`, `a_tie_goes_by_the_seeded_draw` (two draws for a
+  tie of three, one seed one order, all six orders over the seeds), `a_refused_candidate_is_struck_out`,
+  `the_hunt_waits_out_its_delay` (the base goal's until 3 s, then a route to its target's point at a run; a frame
+  set aside starts the count again), `with_no_one_to_hunt_it_roams` (a dead target: the roam to the other start
+  point, the pick again 3 s later; a target off the graph; no world point: nothing), `a_dead_target_ends_the_hunt` and
+  `the_hunt_plans_again_at_its_routes_end` (planned again to the target's new point; a re-plan refused, then the
+  roam); play_idle_vary.rs `the_lock_comes_at_60_s_but_not_for_a_bot`.
+
+**Not done, or found on the way:**
+
+* **Standing in the fight** (#854's). The hunt is calm's, and a fight that stands outranks it. On mp2 the Hunter Lord
+  stood 34.5 s on the plateau at (-8.6, -33.0) in ATTACK_VARY against a target 67.1 m off, beyond its gun's 60 m,
+  its route (267 m) over the approach's budget (121 m): event 93 every frame and no hide point (#453's rule, above).
+  Edward Kingman stood 20 s the same way, and the Seer Slave 15 s in its personality's attack goal 38, which stands,
+  with a target 21 to 25 m off.
+* **Footsteps hold a bot in INVESTIGATE_GUARD.** With the player running into a wall 14 m off, mp1's Lesser Priest,
+  hunting him, heard his steps (EVT_SOUND_QUIET_UNIDENTIFIED, 52) 37 times from 22.40 s to 61.33 s, each drawing
+  INVESTIGATE_GUARD again, its turn never done, so the hunt never had its 3 s again (mp1, `BF_BOTS="lesser priest"
+  BF_TEST_GOTO=-47.5,-10.1,2.4,21.5 BF_TEST_HEALTH=5000`, its own sight and hearing).
+* **A target it can't see at its route's end** walks it round him (the re-plan run's 2 m of sight, staged; with a
+  bot's own sight, 50 m for most, it sees him first).
+* **mp4 and mp7**: their bots stand in their base goal until #851 (mp4's walk graph) and #858 (mp7's raised floors).
+* **Pickups, health and ammo** are #864, #865 and #866.
 
 ## A bot's difficulty (#809)
 
