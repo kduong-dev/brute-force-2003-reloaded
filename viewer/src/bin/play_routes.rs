@@ -82,10 +82,11 @@ const WARP_LIFT: f32 = 0.25;
 /// The drop stop's way out for a deathmatch bot (#869, `drop_held`): held this long (s, the held frames added up) at one
 /// spot, it's put at its route's current point as the stuck rule's third stuck puts a character (`put_at`). Reloaded's
 /// own rule, for Reloaded's own stop: the game's AI has no ledge refusal, and never stands at an edge trying to go over
-/// it. The stuck rule alone can't get a bot out in a few seconds: it needs three stucks of STUCK_AFTER each, and every
-/// new route starts its time again (a new walker's best distance is FLT_MAX), which GOAL_ATTACK's restarts make every
-/// other frame on a flickering target (mp6's Shadoon, held until it was killed). A little over STUCK_AFTER, so the stuck
-/// rule's first detour has its turn before.
+/// it. The stuck rule alone is slow to get a bot out: it needs three stucks of STUCK_AFTER each in a row at one own point,
+/// and every new route starts its time again (a new walker's best distance is FLT_MAX), as GOAL_ATTACK's re-plan every
+/// 4 s and its restart on a change of target do. Since #928 the restarts come in bursts, not every other frame as a
+/// flickering target made them (a staged mp6 Shadoon's goal started 8 times in 3.4 s, and its third stuck came only
+/// after 2 s without one). A little over STUCK_AFTER, so the stuck rule's first detour has its turn before.
 const HELD_OUT: f32 = 2.5;
 /// How far (m, across) a held bot may shift from where the holds began (a dodge's step, a slide along the edge) and
 /// still count as held at that spot. Reloaded's own.
@@ -1235,9 +1236,11 @@ struct Warp {
 /// `n` has, the log's "bot n"; `bot<n>` the same, #869) is put on the floor at (x, z) (the first under
 /// 50 m above where it stands, or under the height when one is given: indoors under a roof, as
 /// BF_TEST_GOTO's fifth value; #145 puts Hawk in e05's console room so), facing the heading (degrees;
-/// 0 faces -z, 90 -x, as the camera's yaw; left empty, as it faced) and holding it, as BF_TEST_PUT's:
-/// the takes' trainer `tp` (todo/242-ai-routes take01: Tex put on the north rim with the squad on the
-/// south one). Each entry once; a bad one is logged and skipped.
+/// 0 faces -z, 90 -x, as the camera's yaw; left empty, as it faced), set as BF_TEST_PUT sets it: the
+/// takes' trainer `tp` (todo/242-ai-routes take01: Tex put on the north rim with the squad on the
+/// south one). Nothing holds the heading after that: an idle level character keeps it, a following
+/// member is turned back the same frame and a bot turns to what its brain picks. The route, walk and
+/// velocity it had stay. Each entry once; a bad one is logged and skipped.
 fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Local<Option<Vec<Warp>>>) {
     let warps = warps.get_or_insert_with(|| {
         let Ok(v) = std::env::var("BF_TEST_WARP") else { return vec![] };
@@ -1288,7 +1291,7 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
         p.vy = 0.0;
         p.height = 0.0;
         if let Some(h) = w.heading {
-            // (the heading held, as BF_TEST_PUT's: an AI settles to its `face_yaw`, an NPC to its `face`)
+            // (as BF_TEST_PUT: an AI settles to its `face_yaw`, an NPC to its `face`, until something turns it)
             p.yaw = h.to_radians();
             p.cam_yaw = p.yaw;
             p.face_yaw = Some(p.yaw);
@@ -1407,6 +1410,22 @@ mod tests {
         assert!((0..60).all(|_| !held_frame(&mut m, &g, run)) && m.router.hold.is_none(), "pushed: not held");
         m.action = Action::Dodge { left: true };
         assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a dodge counts");
+        // a knock-back's move isn't its own either, the move asked staying through the reaction's clip
+        let playing = |mt| Some(enemies::Playing { mt, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
+        (m.action, m.router.hold, m.router.asked) = (Action::None, None, 4);
+        for mt in [enemies::MT_KNOCKDOWN, enemies::MT_DIZZY] {
+            m.enemy.motion = playing(mt);
+            assert!((0..60).all(|_| !held_frame(&mut m, &g, run)) && m.router.hold.is_none(), "knocked back: not held");
+        }
+        // a bot's dodge is a motion type (15 to 18), not `Action::Dodge`, and counts with no move asked: the one
+        // playing, or the one a drive holds
+        m.router.asked = 0;
+        m.enemy.motion = playing(cover::MT_DODGE_LEFT);
+        assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a playing dodge counts");
+        (m.enemy.motion, m.router.hold) = (None, None);
+        m.enemy.drive = Some(enemies::Drive { mt: cover::MT_DODGE_SHORT_RIGHT, goal: None, ready: true, fire: false, back: false });
+        assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a driven dodge counts");
+        m.enemy.drive = None;
         (m.action, m.router.hold, m.router.asked) = (Action::None, None, 3);
         assert!(!drop_held(&mut m, Some(&g), Vec2::ZERO, 0.0) && m.router.hold.is_none(), "a frozen frame counts nothing");
         assert!((0..60).all(|_| !held_frame(&mut m, &g, run)), "no route: nowhere to be put");

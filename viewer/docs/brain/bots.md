@@ -268,11 +268,14 @@ over an edge stands there trying.
 * Once down the slope beside the deck, the deck is 0.9 m up, more than a walk's step (one slid on to
   the lower ledge, 5.6 m down).
 
-Nothing gave it up. Each re-plan (GOAL_ATTACK's every 4 s) goes from the same spot the same way, and each
-new walker starts the stuck rule's (FUN_000426b0) time again: it takes three stucks in a row at one own
-point to put a character on (FUN_000425b0). On a target that flickers ("A target that changes every
-frame" above) the attack goal starts again every other frame and the stuck rule never fires: in a
-staged run a Shadoon was held on the lower ledge from 100.1 s until it was killed at 114.47 s.
+Nothing gave it up in time. Each re-plan (GOAL_ATTACK's every 4 s) goes from the same spot the same way,
+and each new walker starts the stuck rule's (FUN_000426b0) time again: it takes three stucks in a row at
+one own point to put a character on (FUN_000425b0). A change of target starts the attack goal, and so its
+walker, over again as well. Before #928 a held bot's target could flicker every other frame ("A target that changes
+every frame" above), so the stuck rule never fired: a staged Shadoon stood on the lower ledge from 100.1 s
+until it was killed at 114.47 s. #928's pair table cut the swaps, but a bot that sees several contacts
+still has bursts of them, so the third stuck comes late: a staged Shadoon's attack goal started 8 times
+in the 3.4 s from 105.87 s, and the third stuck put it on only at 111.33 s, after 2 s without one.
 
 **The rule** (play_routes.rs `drop_held`, Reloaded's own, bots only; the campaign's characters are as
 before): a bot the stop holds 2.5 s at one spot is put at its route's current point, as the stuck rule's
@@ -285,28 +288,39 @@ a lip drifts over it and has that undone every frame). A frozen frame (the pause
 counts nothing.
 
 **Verified** on mp6 (`BF_DEATHMATCH=1 BF_MATCH=2,-,7`, 1800 frames, `BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`),
-the fix's log against main's behaviour (a build without the rule), counting held frames that move 0.5 m/s
-or more:
+on the tree with #928, #888, #884/#885 and #881/#883 merged, against main's build (5f25f229), counting held
+frames that move 0.5 m/s or more:
 
 * A Shadoon put at the bridge's east edge (`BF_BOTS="Shadoon:none;Brutus:none;-:none;-:none;-:none;-:none;-:none"`,
-  `BF_TEST_WARP="10,npc1,-25.4,35.0,-90,31.5"`): held 4.6 s from 11.6 s before; after, put on at 14.07 s at
-  its route's point h_1c0ca10a, from where it walks on (`BF_VIEW_AT=-27.5,39.0,16.0,180,-32` shows it).
-  Put there at 20, 45, 70 and 95 s instead: held 4.6 s from 71.4 s before, put on at 73.87 s after.
-* 16 seeds (`BF_BOTS_SEED` 852 and 1 to 15): 6 holds of 2.5 s or more before (4 over 4 s, the longest
-  6.1 s); after, 5, each ended by the rule, none past 3.0 s. 4 of the 16 matches differ from main's, each
-  from its first put on. Seed 31's Sgt. Gonzales, held 10.5 s on main, is put on at 76.8 s.
-* mp3's Molotov Mutant: 9.9 s before, 2.5 s after. mp1, mp2, mp4, mp7 and mp8 are line for line as main's.
+  `BF_TEST_WARP="20,npc1,-25.4,35.0,-90,31.5"` and the same at 45, 70 and 95 s): after the last warp it
+  gets below the deck and runs against its side from about 96 s, and the stop holds it from 105.87 s.
+  Without the rule the stuck rule's third stuck puts it on at 111.33 s; with it, it is put on at 110.07 s
+  at h_e3616513, runs on and stands to fire a second later (`BF_VIEW_AT=-27.5,39.0,16.0,180,-32` shows
+  it). A single warp at 10 s, which held it before #928, no longer does: it stands on the deck and fires.
+* 16 seeds (`BF_BOTS_SEED` 852 and 1 to 15): main holds a bot 2.5 s or more 10 times (4 over 4 s, the
+  longest 8.6 s, seed 8's Supermutant). With the rule 8 of those end in a put on, after 2.5 to 4.1 s (seed
+  2's Molotov Mutant had no route point until 3.1 s; seed 11's Red Hand's count started again after a 2.9 s
+  gap), one is the same 2.5 s with no put on, and one doesn't come (its match has gone another way). 8
+  of the 16 matches differ from main's, each from its first put on (9 put ons in all).
+* Seeds 28 and 31, of the tester's batch of seeds 1 to 31: 31's Seer Follower, held 5.7 s on main, is put
+  on after 2.5 s (at 17.73 s); 28 is as main's, with no hold of 2.5 s or more.
+* mp1, mp2, mp3, mp4, mp7 and mp8 are line for line as main's (mp3's Molotov Mutant, held 9.9 s before
+  #928, isn't held there now).
 
 **Not done, or found on the way**
 
-* It moves the bot as the stuck rule's warp does, mostly 5 to 12 m across (seed 852's Brutus 12.4 m,
-  seed 8's Supermutant 10.4 m and 5.6 m up from the ledge below), now and then less (1.8 m where the
-  route's point is the bot's own). Nothing walks it round the edge.
-* A bot that dodged off the deck and runs against the deck's side is stopped by the wall, not the drop
-  stop, and the rule doesn't count it: in a staged run a Shadoon stood at one spot from 48.8 to 58.1 s
-  (9.3 s), the stop taking a move, and the count starting, only at 55 s.
-* A bot whose count reaches 2.5 s while it has no route, and is held no more after, isn't put on (seed
-  28's Supermutant, at 57.1 s; main's run is the same).
+* It moves the bot as the stuck rule's warp does, to its route's current point: in 11 of the 12 put ons of
+  these runs 3.4 to 8.3 m across, from 2.2 m down to 6.1 m up (from below the deck). Seed 15's Shrike
+  Heavy, 7.5 m below the deck, goes 16.4 m across and 7.5 m up, to the point where main's third stuck puts
+  it 2 s later. Nothing walks it round the edge.
+* A bot below the deck that runs against its side is stopped by the wall, not the drop stop, and the rule
+  doesn't count it: in the staged run above the Shadoon does so from about 96 to 105.87 s (the stuck rule's
+  first two stucks come there, at 97.47 and 102.87 s), and the rule puts it on only 1.3 s before the stuck
+  rule would.
+* A push on a bot that stands with its move still asked (in a detour's stand, say) counts as its own,
+  at 0.5 m/s or more: `own_move` reads the move asked, not who moved it.
+* A bot whose count reaches 2.5 s while it has no route, and is held no more after, isn't put on (seen on
+  the build before #928, with seed 28's Supermutant; no such case in these runs).
 * The campaign's AI has the same stop; it isn't changed.
 * **The game keeps a route's best distance and stuck time over a re-plan in place** on its first entry
   (FUN_00012680 and FUN_00025730 reset them only when the index changes; FUN_0002e800 plans the attack
