@@ -1,0 +1,308 @@
+*Part of [brain/](README.md).*
+
+## A deathmatch bot's brain (#854)
+
+`src/bin/play_brain.rs` (`bot`, `personality_of`), `src/bin/play_bots.rs` (`give_brains`, `give_brain`).
+The game's deathmatch runs no AI at all (todo/dm-bots/leads.md §1.1): its players are people.
+Reloaded's bots (#852, [menu.md](../menu.md#dm-slots)) fight with the brain a level's character runs
+(`think`: the rest of this folder), Reloaded's own use of it. Before #854 a bot ran a test map NPC's
+fight (play_goals.rs `npc_fight`: the attack goal's approach and its stand-and-fire alone; with no
+contact it stood where it started).
+
+* **Made where the bot is made.** play.rs `begin_play` gives each bot its brain once `start_slots` has
+  stood it on its point (`give_brains`). A respawn that makes a bot again (#853, play_slots.rs
+  `respawn`) gives it a fresh brain once `respawn_on` has put it on its new point (`give_brain`), as
+  the game's FUN_0008ada0 gives the character it makes again a new brain (FUN_00017b60).
+* **The set-up** is the game's for a character of a squad type (FUN_00017b60, which a squad member's
+  creation FUN_0008ada0 calls too; all twenty deathmatch types are squad types, type+0x1a8 bit 0),
+  but for its home and its mode:
+  * **No home**, Reloaded's own (the product owner's call on #854's review). The game's squad brain
+    takes the character's own world point as its home (0x17bf0: brain+0x1ec = char+0x24c), but the
+    game's deathmatch has no AI to give a bot's home a use. With it, a bot shot by an enemy it didn't
+    know was sent back to where it started once the fight was over (`default`'s GOAL_RETURN_HOME for
+    EVT_RETURN_HOME: five times on three arenas in #854's first round, each from its home already), and
+    one that idled walked back there (GOAL_IDLE_VARY's walk home: mp8's Seer Slave from 9.7 s to 20 s,
+    five points back toward its start). The brain starts as GOAL_HOME_POINT_CLEAR (0x36e40) leaves
+    one (`home_gone`): a shot sends it nowhere, IDLE_VARY's walk home is refused (it draws again, and pauses after 64 refusals),
+    and nothing tests the home area (FUN_00023630 answers inside with no home: EVT_PAST_HOME_AREA,
+    GOAL_PURSUE's start). A respawn's new brain has none either.
+  * **Its leash** is the squad brain's all the same: on (0x17c0b: brain+0x21c bit 1) with no bound
+    (its radii, brain+0x214 and +0x218, are FLT_MAX: 0x17d2d-0x17d3a; the leads' reading of #659's
+    -1). With no home it holds anywhere.
+  * **Its sight** is its type's (`vision-range`, `half-fov`, its perception, stealth and hearing: there is
+    no placement to override them), and so is **its accuracy** (h_12a04758, with no placement bonus).
+  * **FREEWILL**, Reloaded's own. The game's fresh squad brain is in FOLLOW (FUN_00016ff0, brain+0x58 = 1
+    at 0x17d26). A bot has no squad to follow (`Brain::follows` is false, its side is its team's in the
+    match), so it runs its type's personality-freewill.
+* **Its personality** is looked up as FUN_00018390 looks up a mode's (`personality_of`): the name if
+  personality.xml has it, else the type's own (0x12df10's AI settings, whose first word FUN_0001ff70
+  copies from the parse record: read as the same personality-freewill, inferred), else `default`
+  (0x1077c687). Six of the game's twenty types name a personality-freewill that personality.xml lacks:
+  mp_tex and the Confed Marine (h_066f2bf6), the Feral Colonist, the Feral Outcast and the Outcast Shaman
+  (h_115ad7f3), and the Hunter Lord (h_145901da). They run `default`, each with the line
+  `bots: bot <k> (<name>, <team>): its type's FREEWILL personality h_<x> isn't in personality.xml:
+  `default` (h_1077c687) in its place (FUN_00018390)`. Reloaded's own fourteen name personalities that
+  are there (h_f0330ad7 for most, the Supermutant's h_08cf55a2, the Molotov Mutant's h_f082a809, the
+  three marines' h_1c0afb07, the Lesser Priest's h_048852ee, the Seer Slave's h_0709f96b). Its hit
+  reactions draw from the same personality (`Player::enemy`, play_enemies.rs). `BF_TEST_PERSONALITY`
+  names a bot by its label (`bot 1 (Feral Shaman`, contains, any case) as it names a level character;
+  for one of the six the `bots:` line then says `BF_TEST_PERSONALITY's (h_<x>) in its place`.
+* **What it does** is the brain's: its sight and contacts and the target pick, its personality's goals
+  for EVT_ENEMY_SEEN (the cover goals with ATTACK_VARY's strafes, crouches and dodges, GOAL_ATTACK's
+  approach on routes, PURSUE, REPOSITION_LOS_TO_TGT, the Molotov Mutant's ATTACK_MOLOTOV), the goals
+  pushed over them (GOAL_DODGE for EVT_SHOT_AT, the hit reactions), what it hears (INVESTIGATE), its calls
+  for help. What needs points the arenas lack refuses and the draw goes on: no cover point (the cover
+  goals run ATTACK_VARY), no hide point (event 93 draws GOAL_HIDE, refused, and the event is dropped), no
+  patrol chain. A deathmatch type carries no grenades (leads §4.3), so GOAL_THROW_GRENADE throws only
+  what a hook gives (`BF_TEST_GRENADES=hunter lord,Frag:3`).
+* **The approach's budget** (FUN_0002e800, #336: a route under the distance x 2.5, 2, 1.75 or 1.5 by
+  how far, x 1.2 over a 10 m height difference): a target over it is unreachable for 2 s, and the bot
+  stands and fires if it can. On mp2 Shadoon, on the plateau's start_point4, takes Brutus 93 m off, whose
+  route of 185 m is over its budget of 140 m, and stands until a target comes up the ramp (20 s into a
+  seven-bot match): #852's "Shadoon never moved". A target beyond the held gun's reach as well posts
+  event 93 every frame from ATTACK_VARY's start and update (0x2ccf2, 0x2d94f), and with no hide point the
+  goal is drawn again the next frame (mp1's Brutus from 0.73 s to 2.7 s): #453's rule, standing.
+
+**Two fixes the bots needed, shared with the other characters the AI steers:**
+
+* **A brainless NPC's route lasts** (play_follow.rs `let_go_followed`). play.rs's NPC branch called
+  `follow::let_go` every frame, which dropped any route, so `npc_fight`'s approach and pursuit planned
+  theirs again every frame, and a fresh route forgets the corner it was held at (FUN_00026d80's corner
+  rule takes two steps: the corner point found with its next leg blocked, then closed to 0.6 m,
+  `nav::Walker::step`). On main, mp2's seven bots (`BF_MATCH=2,-,7`, 22 s) planned the Molotov Mutant's
+  GOAL_PURSUE 419 times, held at a corner 328 of them, Edward Kingman's approach 96 times. Now the
+  let-go runs once, when an NPC that followed stops following, and a route lasts until its goal plans
+  again (the bots' own brains: the Molotov Mutant's 13 plans in 22 s, 3 s apart). The bots have brains
+  now, so this is for the NPCs without one: a squad deathmatch's bot squads and the other team's
+  squad, the test map's NPCs set to fight. **Not for one of the squad's four types** (#854's review):
+  no drive moves a squad type's brainless NPC (play_goals.rs `go`: its walk moves nothing), so the
+  route its fight plans is never walked. Kept, it held a bot squad's Brutus, Hawk and Flint on sdm_e34
+  in MOVE_LATERAL at speed 0 until the stuck rule put Brutus on its route's point at 41.0 s, 3.1 m
+  onto Hawk (FUN_000425b0; 15 stucks in 60 s against main's none). Such an NPC lets go every frame as
+  before, and stands and fires. While a route lasts the way the NPC faces is kept as the one it stands
+  facing once the route is done (`Npc::face`), as the frame's let-go kept it, so a test map NPC that
+  walked stands facing the way it went, as on main.
+* **The ledge grace for a character the AI steers** (play.rs, the ground loop). The game's fall start
+  gives every character its capsule's grace (FUN_0012b950 with FUN_00153780: a capsule of 0.8 x the
+  type's radius, type+0x1d4, 1.4 m tall at the feet, any walkable triangle in it holding the character
+  up). Reloaded's is a floor within 0.8 x BODY_RADIUS (0.32 m: Reloaded has one cylinder for everyone)
+  of the character's middle and no more than GRACE_DROP (0.1 m, Reloaded's own lower bound) under its
+  feet (`LEDGE_GRACE`, `GRACE_DROP`, `Arena::floor_around`). Reloaded gave it to the controlled
+  character only, and held one the AI steers wherever `floor_at` found no floor under its middle ("no
+  floor under it"): over the arenas' seams on links the walk test passes (#850's `grace`). Now `here`
+  and `floor` take the grace for everyone. On mp2 the seven bots were held
+  148 times in 60 s at four places (the Molotov Mutant at (-14.24, 23.35) and (-25.33, 27.38), the
+  Hunter Lord at (12.78, 50.39), Edward Kingman at (-9.64, 36.61)), two of them stuck for 2 s; with the
+  grace none is, and no bot falls on any arena. A drop ahead (`ledge_ahead`) and a liquid that burns
+  still stop them. The grace doesn't let a character fall: where it holds, the floor it finds is the one
+  the character stands at.
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15
+fps; the recipes below):
+
+```sh
+# seven bots on each arena (mp1-mp4, mp6-mp8: the game has no mp5), 60 s: their brains, goals, routes, stops, fights
+# and respawns (#853), each respawn's new brain
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=2,-,7 BF_GOAL_WATCH=1 BF_BRAIN_LOG=1 BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1 BF_COMBAT_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 cargo run --bin bf_play
+# the player (Red) 5 m in front of bot 1, the Feral Shaman
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,7 BF_TEAM=red BF_TEST_GOTO=9.8,24.5,9.8,24.5,21 BF_TEST_HEALTH=5000 \
+  BF_COMBAT_LOG=1 BF_GOAL_WATCH=0.5 BF_BRAIN_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=150 cargo run --bin bf_play
+# the six types with no FREEWILL personality
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="tex;confed marine;feral colonist;feral outcast;outcast shaman;hunter lord" \
+  BF_BRAIN_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=90 cargo run --bin bf_play
+# a throw: the Hunter Lord (`default`) given three Frags, EVT_TGT_IN_GROUP posted at 6 s
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="feral shaman;brutus;hunter lord;shadoon;molotov mutant;edward kingman;seer slave" \
+  BF_TEAM=red BF_TEST_HEALTH=5000 BF_TEST_GRENADES="hunter lord,Frag:3" BF_TEST_AI_THROW="6,hunter lord" \
+  BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.25 BF_CAPTURE=cap BF_CAPTURE_FRAMES=180 cargo run --bin bf_play
+# a squad deathmatch's bot squads (#854's review): two beside the player's squad on sdm_e34, 60 s (`2,-,1,1,2`: one)
+BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0.25 BF_AI_STOP_LOG=1 BF_COMBAT_LOG=1 \
+  BF_TEST_HEALTH=5000 BF_CAPTURE=cap BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=10 cargo run --bin bf_play
+```
+
+* **Each bot runs the brain.** Every bot logs its set-up (`t=0.00 brain bot 2 (Brutus, No Allegiance): a
+  deathmatch bot's (#854) at (10.2, 26.2, -28.0): no home (Reloaded's own), leash unbounded ..., sight
+  50 m, field of view 90 deg, accuracy 50%, gun bonus -1, personality h_ee0bb6d4 (FREEWILL)`), its base
+  goal (GOAL_IDLE_VARY, the Molotov Mutant's GOAL_IDLE), its contacts identified and its target. Over
+  the seven arenas the goal watch's rows show `-` (the base goal), `attack: approach`, `attack: stands`,
+  `attack: crouches`, `attack: MOVE_LATERAL`, `attack: DODGE_SHORT`, `PURSUE`, `REPOSITION_LOS_TO_TGT`,
+  `ATTACK_MOLOTOV`, `ATTACK_FALLBACK`, `INVESTIGATE: runs to the point`, `INVESTIGATE: turns`,
+  `GOAL_DODGE (EVT_SHOT_AT)`, `a hit reaction`, and with the hook `THROW_GRENADE` (the Hunter Lord from
+  6.07 to 7.33 s at Edward Kingman 28.8 m off: `GOAL_THROW_GRENADE starts: its last place (7.4, 27.2,
+  11.3), 28.8 m off, power 0.72`). **No bot walks home**: no `RETURN_HOME` row and no route to a home on
+  any arena in 60 s, where with a home the first round had eight (five after a shot, each from home
+  already, and three of GOAL_IDLE_VARY's, mp8's Seer Slave walking back toward its start from 9.7 s to
+  20 s).
+* **They fight each other.** Bots killed bots on five arenas in 60 s: mp1 3 (the Seer Slave by the
+  Molotov Mutant's burst at 11.8 s, which takes the Mutant too, Brutus by the Feral Shaman at 13.1 s,
+  the Molotov Mutant by Brutus at 53.5 s), mp2 4, mp3 7, mp6 7, mp8 6, and the player, who stands
+  where he starts with no input, on three of them. mp4 has no walk graph (#851) and mp7's raised floors
+  are reached only by teleporter pads (#858): their bots fire at what they see from where they stand,
+  idle, and turn to what they hear.
+* **A respawned bot fights with a new brain** (#853's respawn, play_slots.rs `respawn`). Every bot
+  respawn logs a brain where it stands, with no home (mp1 4, mp2 5, mp3 8, mp6 9, mp8 6 in 60 s). On
+  mp1 Brutus, killed by the Feral Shaman at 13.1 s, respawns at 19.20 s on start_point12, its brain at
+  (14.0, 18.9, -15.2) (`t=19.13 brain bot 2 (Brutus, No Allegiance): a deathmatch bot's (#854) at
+  (14.0, 18.9, -15.2): no home ...`, the bot's clock, a frame behind the match's), takes the Feral Shaman
+  as its target at once (`attack: approach ... route 2/14 target Npc(1, ...)` at 20.00 s), hits it at
+  22.67 s and 23.87 s and kills the Molotov Mutant at 53.47 s.
+* **They fight the player.** The Feral Shaman takes the player (`Squad(3)`) as its target at 0.00 s,
+  `the approach stops 5.1 m from its target (under 42.50 m): stands and fires`, and hits him 9 times in
+  10 s from 2.67 s (`Feral Shaman (NPC 1) -> tex: roll 4.94 x damage-multiplier 0.62 ...`); the frames
+  show its laser on him.
+* **The six types** each log their `bots:` line and run `default` (the third recipe); the fourteen of
+  Reloaded's own (`BF_BOTS="20;...;26"` and `"27;...;33"`) log none. With `BF_TEST_PERSONALITY="hunter
+  lord,h_f0330ad7"` the Hunter Lord's line names the hook's (`BF_TEST_PERSONALITY's (h_f0330ad7) in its
+  place`) and its brain line says so (`(FREEWILL, BF_TEST_PERSONALITY's in place of its type's
+  h_145901da)`).
+* **A squad deathmatch's bot squads** (the review's regression, the last recipe, against main aa3a88e0):
+  with one bot squad (`2,-,1,1,2`) the 90 pictures are main's and the `state` lines differ in entity ids
+  alone; with two (`2,-,2,1,2`) no stuck and no warp in 60 s (the first round had 15 and one warp, main
+  none), the squads' Brutus, Flint, Hawk and Tex planning just the routes main plans (19, 14, 13 and
+  4), and 83 of 90 pictures differ from 4.67 s: the other team's Hunter Lord and Shrike Heavy, of
+  types of their own, walk their approach routes on (main planned theirs 107 and 172 times, here 3 and
+  4), so the shots and the effects come at other times. The same on sdm_e13 (`2,-,2,1,2
+  BF_BOTS_START=1`): main's three stucks and one warp (the Feral Outcast at 2.27, 4.40 and 6.53 s, put
+  on h_fd29f4fc), nothing more; 76 of 90 pictures differ from 9.33 s, the Hunter Lord's 283 plans down
+  to 7. sdm_e34 and sdm_e10 with two bot squads at their own points (`2,-,2,1,2`, no `BF_BOTS_START`):
+  main's pictures.
+* **Against main** (aa3a88e0, built in the same slot with `CARGO_INCREMENTAL=0`; `capture_diff.py`,
+  every 15th frame and every frame's `state` line): e01 (`BF_AUTOPILOT=1`, 450 frames), e05
+  (`BF_TEST_FIRE=1`, 450), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 300), the
+  tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 300), e23 and m09_a (`BF_AUTOPILOT=1`, 450 each), sdm_e34
+  with the autopilot (450), its squad deathmatch (`BF_MATCH=0.5,-,0,1,2`, 450), the same with a bot
+  squad (`0.5,-,1,1,2`, 450) and a bot squad at the first points (`2,-,1,1,2 BF_BOTS_START=1`, 450): 0
+  pictures differ, and the `state` lines differ in entity ids alone
+  ([captures.md](../testtools/captures.md)). sdm_e34 with `BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`
+  (150 frames) differs from 4.67 s, 13 of its 30 pictures: Hawk, following the player up a steep slope,
+  is held at the slope's edge ("no floor under it") in both builds, on main at (12.04, 3.90) from 4.67 s
+  (58 holds, to 8.53 s), here at (11.61, 3.88) from 4.73 s (27 holds, to 6.47 s). Main held the move
+  of 0.43 m (a run's frame) that took her middle past the edge; with the grace a floor within 0.32 m of
+  her middle holds her up, the move goes, and the next is held, as the hold undoes whole moves. The
+  0.43 m is that move, not the grace's width (hers would be 0.24 m in the game, 0.8 x her type's
+  radius). The same grace moves two more holds, too small to see (the round-2 tester's runs): m03_a's
+  end script (`BF_SCRIPT=m03_a_end,1`, 100 frames) differs from 4.67 s in 24 pictures by a few pixels at
+  the frame's top, Hawk, Brutus and Flint held about 0.45 m further on at the end's ledge (Hawk at z
+  145.92 against 146.40); and sdm_e34's test NPCs set to fight (`BF_TEST_NPC` Shrikes) differ from
+  7.67 s in 67 of 90 pictures by about 60 px of radar blips, the squad's holds on the slope near (6, -9)
+  down from 372 to 104.
+* **Unit tests**: play_brain.rs `a_missing_personality_falls_back_to_the_types_own_then_default` and
+  `a_deathmatch_bots_brain_is_a_squad_types_set_up_in_freewill` (the set-up with no home, its own point
+  not taken for one, and `think` drawing the attack goal for a contact), play_bots.rs
+  `each_deathmatch_bot_gets_a_brain_in_freewill`, play_follow.rs
+  `an_npc_that_never_followed_keeps_the_route_its_fight_planned` (a type of its own keeps its route and
+  its facing, a squad type's route is dropped).
+
+**Not done, or found on the way** (none is new nav machinery for this ticket):
+
+* **The corner width.** #850's patch tests a corridor's sides at 0.4 m, the walk's corner rule at 0.8 m
+  (FUN_00026a50, `nav::corner_blocked`), so a patched link can end at a corner where the rule fires. With
+  the route kept from frame to frame a corner holds a bot briefly and it goes on: 0 to 10 holds a bot in
+  60 s on the seven arenas (#854's second round, with respawns), each over within 1.6 s (the point
+  reached, or the goal's next route; the 1.6 s mp1's Brutus at h_1daec4ab, 1.2 m off when held).
+* **mp2's ramp-foot crack** (-19.75, 20.56) wasn't met: the Molotov Mutant walked h_07656217 and
+  h_ee91855a at the ramp's foot from 9.2 s to 26.9 s and climbed the ramp. The grace doesn't cover a
+  crack (`floor_at` finds its bottom).
+* **mp1's look-ahead skip over the walkway's ledge** wasn't met as a fall: no bot fell past the drop stop's 2.75 m on any arena (the
+  goal watch's heights; in the round-2 tester's 120 s mp1 run the Molotov Mutant stepped off 0.8 m and 2.0 m
+  ledges at 41.8 s and 52.7 s, under it), and the drop-ahead stops were 1 to 27 a bot in 60 s in the first round,
+  standing at an edge with moves of millimetres while it fires (mp1's Brutus at (8.2, -13.0), Edward
+  Kingman at (2.8, 20.7)). With #853's respawns mp1's Molotov Mutant, made again at 17.9 s, was held at
+  the walkway's edge 173 times from 32.8 s to 46.4 s, at (2.21, 20.83) and (4.84, 20.29), its moves a run
+  off the edge: its GOAL_PURSUE and ATTACK_MOLOTOV took targets on the ground below in turn, each a new
+  route over the edge (the target swap below), until it slid along the edge and went on. No fall.
+* **A target that changes every frame** (a follow-up, with #244). mp8's Hunter Lord planned 112 routes
+  in 60 s, and mp6's Shadoon at 16.7-17.7 s one a frame: the muzzle corridor to one of two contacts is
+  clear one frame and blocked the next, so the target pick (FUN_0004ab70) swaps them and each swap
+  posts EVT_ENEMY_SEEN and starts the attack goal again. The game reads the ray and the muzzle bit on
+  its pair table's schedule ([not-done.md](not-done.md), #244: every 0.083 s x 1-1.7 with a target),
+  not every frame; the bots mostly stand and fire through it.
+* **Held at a bridge's edge after a dodge** (a follow-up). In #854's first round mp6's Shadoon dodged
+  (DODGE_LEFT) at 29.0 s to the east edge of the bridge at (-25.4, 35.0), its points down the middle at
+  x -28.5, and its approach's moves from there went on pointing off the edge ("no floor under it",
+  (0.2, -0.4) a frame) for 10 s: stuck three times, the third stuck put it on its next point h_1c0ca10a
+  at 39.47 s. It wasn't the home's doing: the goal watch has GOAL_ATTACK's approach all through (its
+  route of 13 entries planned at 29.33 s, then the stuck rule's detours), no walk home. Since #853's
+  respawns the match goes another way from the first respawn at 13.9 s and the run no longer meets it,
+  so whether it is gone is untested. The steering that turns it east there isn't traced.
+* **The grace's width is one for everyone** (a follow-up): 0.8 x BODY_RADIUS, 0.32 m, where the game's
+  is 0.8 x the type's own radius (type+0x1d4; Hawk's would be 0.24 m).
+* **A bot never heals and picks nothing up** (#810). The AI's medkit heal (play_heal.rs: the poll
+  FUN_0001ab90, EVT_HEALTH_LOW's GOAL_HEAL) runs for the squad's brainless members alone, and the
+  walk-over pickups take only the squad's (play_pickups.rs, `in_squad`): a bot neither uses a medkit
+  nor takes a gun, ammo or a medkit off the floor.
+* **It doesn't roam or hunt when it sees no one** (E, #810): it stands in its base goal. (Its
+  difficulty, H, is #809's: [a bot's difficulty](#a-bots-difficulty-809) below.)
+
+## A bot's difficulty (#809)
+
+Each deathmatch bot aims at a level of its own: STANDARD, HARD or BRUTAL, the BOTS page's third column
+(menu.md, the BOTS page) or `BF_BOTS`' third field (`"tex:blue:brutal"`). The game's deathmatch has no
+bots, so a bot's level is Reloaded's own idea (#809, the product owner's decisions of 2026-12-20); what
+a level does is the game's difficulty, applied to the one bot.
+
+* **The levels** are game-options' `<difficulty-settings>` (h_ffc1becb, game-options-en.xml lines 6-8:
+  `easy` -4, `normal` 0, `hard` 4), in SELECT DIFFICULTY's order and with its words: STANDARD
+  (h_f7567dbb) n -4, HARD (h_eafe233e) n 0, BRUTAL (h_efa9ae88) n 4 (play_match.rs `BotDifficulty`,
+  `levels`; todo/809-bot-setup/leads.md §1.1, §1.8). Without the record, the [-4, 0, 4] the campaign
+  menus fall back on too (`LEVELS_FALLBACK`, `CampaignMenus::difficulties`). HARD is the page's default:
+  n 0, what a match played at before, so an untouched page aims as before.
+* **It changes the accuracy only.** The session's difficulty getter (0x7c720, vtable +0x234) has ten
+  call sites, and the AI's one is FUN_00024ae0, the accuracy: the type's percent (h_12a04758, or the
+  placement's) / 100, plus 0.05 n (halved when positive), held within half and one and a half of that
+  base, at most 1 (code-map damage-and-combat.md, `FUN_00024ae0` and `0x7c720`; play_brain.rs
+  `accuracy_at`). No sight, hearing, perception, reaction or fire timing reads the difficulty
+  (leads.md §1.2, §1.5). So a bot's n stands in for the match's at FUN_00024ae0's two callers: each
+  shot's miss (FUN_00024c00: play.rs `update_player` hands `think` `Player::bot_difficulty`, else the
+  match's n) and the threat score the cover goals read (FUN_0004a3a0: `accuracy_of`). Every deathmatch
+  type of mp_common has 50 %: 0.30, 0.50 and 0.60 at STANDARD, HARD and BRUTAL (a base of 60 % gives
+  0.40 / 0.60 / 0.70, 70 % 0.50 / 0.70 / 0.80). A character of a squad a player controls skips the step
+  (0x8d9f0); no bot is one.
+* **Damage keeps the match's n.** The damage step (0x125600, its getter call at 0x12566d) steps every
+  hit by x (1 - 0.1n) or x (1 + 0.1n) by the victim's row of the team table 0x3ffd80: No Allegiance
+  (PC_NO_TEAM, row 7) takes 1 - 0.1n, the colours Blue..Yellow (rows 3-6) 1 + 0.1n (leads.md §1.6). A
+  bot's own n there would make a STANDARD Blue bot harder to kill and a STANDARD No Allegiance one
+  easier, so play_damage.rs keeps `damage::Difficulty` (the match's: n 0 on a multiplayer map) for
+  every hit, a bot's too. The getter's other readers (a death's cash, the score trigger, the end screen
+  and the objectives page, the level scripts' condition) have nothing to do with a bot.
+* **Where it is kept**: `Rules::bot_list` (play_match.rs `Bot::difficulty`, None for no level);
+  play_bots.rs `pick_bots` puts each bot's level and its n on its `SlotBot` from its own row, and
+  `slot_bot` the n on the bot (`Player::bot_difficulty`), which its respawn (play_slots.rs
+  `respawn` and `remake_bot`, #853) makes again from the same `SlotBot`; a round's restart
+  (play_match.rs `next_round`) carries it from the old character to the new.
+* **No level** (a `BF_MATCH` bot, a `BF_BOTS` entry with no third field): the match's n
+  (`damage::Difficulty`, `BF_DIFFICULTY`'s where it is set). The front end's bots always have one:
+  `Menu::rules` gives a row never changed the HARD its page shows. So with `BF_DIFFICULTY` set, a
+  front-end deathmatch's bots play their rows' levels (HARD, n 0, unless changed) where before #809
+  they played `BF_DIFFICULTY`'s n; a hook's bots without a level still play it.
+* **The log**: as the match starts, one `bots:` line for each bot (play_bots.rs `give_brains`,
+  `difficulty_line`): its level, its n and where they came from, and the accuracy that gives its type.
+  `BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="tex:blue:standard;flint:red:brutal;-;hawk:green:0;edward
+  kingman:none:hard"`:
+
+  ```
+  bots: bot 1 (Tex, Blue): STANDARD, n -4 (game-options difficulty-settings easy), accuracy 0.30 (its type's 50%, FUN_00024ae0)
+  bots: bot 2 (Flint, Red): BRUTAL, n 4 (game-options difficulty-settings hard), accuracy 0.60 (its type's 50%, FUN_00024ae0)
+  bots: bot 3 (Feral Outcast, No Allegiance): the match's difficulty, n 0 (none), accuracy 0.50 (its type's 50%, FUN_00024ae0)
+  bots: bot 4 (Hawk, Green): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%, FUN_00024ae0)
+  bots: bot 5 (Edward Kingman, No Allegiance): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%, FUN_00024ae0)
+  ```
+
+  With `BF_DIFFICULTY=brutal` and `BF_BOTS="tex:blue:standard;-;hawk:green"` bot 1 keeps its STANDARD
+  (0.30) and bots 2 and 3 play the match's: `the match's difficulty, n 4 (BRUTAL), accuracy 0.60`.
+  Without the record a level's line says `(the [-4, 0, 4] fallback: game-options has no
+  difficulty-settings)`.
+* **Not done**: the squad deathmatch's other team has no level (the ticket's out of scope); nothing
+  shows a bot's level in the match.
+* **How it was verified** (#809): the two hook runs above, their lines read; the front end's run
+  through the BOTS page (menu.md's recipe for the page's keys, the match at `BF_DIFFICULTY=standard`):
+  `bots: bot 1 (Seer Slave, Blue): BRUTAL, n 4 (...), accuracy 0.60`, bot 2 BRUTAL and bots 3-7 HARD,
+  n 0, accuracy 0.50, their rows' levels and not the match's; every front-end recipe's bots `HARD, n
+  0` with the page untouched (menu.md, the BOTS page's checks); the unit
+  tests play_match.rs `bf_bots_third_field_is_a_bots_difficulty` (the words and numbers, the aliases
+  refused), play_bots.rs `each_bot_keeps_its_rows_difficulty` (`pick_bots` by row, `slot_bot`'s n),
+  `each_bots_difficulty_line_says_where_it_came_from` (the data's, the fallback, the match's, no type)
+  and `a_deathmatch_bot_is_one_character_of_its_type`, and play_menu.rs
+  `the_bots_pages_rows_are_the_matchs_bots` (`Menu::rules`' HARD for an unset row). Whether a BRUTAL
+  bot hits more often than a STANDARD one over a match wasn't measured: the accuracy is the game's
+  rule, and the shots' draw against it is #854's.

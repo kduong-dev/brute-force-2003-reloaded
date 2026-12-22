@@ -219,7 +219,10 @@ mostly hooks, captures, measuring and scripted play). **The lead starts a `devel
 (the Agent tool's model override) for a hard ticket:** new shared machinery or a new system (a
 physics solver, a render pass, collision), a ticket that has already failed a review round on
 Sonnet, or deep tracing in the game code that the leads don't settle. Everything else stays on
-Sonnet. The lead says which model it used when it starts the agent. Fable has its own weekly bar on the plan's usage page ("Fable
+Sonnet. By size (the PO, 2026-12-22): **Sonnet** for XS and S tickets and for an M with a settled
+spec and a pattern to copy; **Opus** for new systems, L tickets, deep game-code tracing and any
+ticket that failed a round on Sonnet; **Fable** only for what Opus can't settle. The lead says which
+model it used when it starts the agent. Fable has its own weekly bar on the plan's usage page ("Fable
 only") beside "All models"; the lead watches both and tells the user when either nears its
 limit.
 

@@ -21,8 +21,8 @@ FUN_0013ec30, FUN_0019ec50) and the data, checked against the six takes in `todo
 | Shadoon h_f1dead6f | deathmatch | 95 | 25 / 1.67 | ms_shadoon |
 | h_16901a80, h_0126470f, h_fcc10a43 | the Seer Coven (objecttypes-sdm_seers.xml) | | the same | |
 | `lesser priest@seer_zealots` (from m02_a's h_e95d12ff) | the Seer Zealots (2026-12-19, `LESSER_PRIEST_ZEALOT_TYPE`) | 70 (the product owner's; m02_a's 47) | 16 / 1.07 (`PHASE_SEER`) | ms_priest |
-| `seer slave@seer_zealots` (from m02_a's h_ec929d4c) | the Seer Zealots (2026-12-19, `SEER_SLAVE_ZEALOT_TYPE`) | 50 (the product owner's; m02_a's 23) | 16 / 1.07 (`PHASE_SEER`) | ms_follower |
-| `mp_lesser_priest` h_f32ff55a, `mp_seer_slave` h_e1248570 | Reloaded's own deathmatch characters (#832, Select Character's 32 and 33 since #843: the same tunings in reloaded/dm) | 70, 50 | 16 / 1.07 (`PHASE_SEER`) | ms_priest, ms_follower |
+| `seer slave@seer_zealots` (from m02_a's h_ec929d4c) | the Seer Zealots (2026-12-19, `SEER_SLAVE_ZEALOT_TYPE`) | 65 (the product owner's 2026-12-20; m02_a's 23) | 16 / 1.07 (`PHASE_SEER`) | ms_follower |
+| `mp_lesser_priest` h_f32ff55a, `mp_seer_slave` h_e1248570 | Reloaded's own deathmatch characters (#832, Select Character's 32 and 33 since #843: the same tunings in reloaded/dm) | 70, 65 | 16 / 1.07 (`PHASE_SEER`) | ms_priest, ms_follower |
 
 Their start-skill and end-skill sounds are empty. In Reloaded each is a type of its own and takes its
 type's Phase as the Marine takes his Orbital Beam (`effect_skills::own_type_skill`); `BF_TEST_GIVE_SKILL=10`

@@ -1,7 +1,7 @@
 //! The player's stats (#214; viewer/docs/stats.md): kills, deaths, shots fired, shots that hit,
 //! score and time played, counted as default.xbe counts them (todo/214-stats-counting leads; the
-//! code map's viewer/docs/code-map/stats.md). Nothing shows them during play, in the game either: the
-//! readers are SELECT PROFILE's panel (#745), RECORDS (#216) and the deathmatch's results (#217).
+//! code map's viewer/docs/code-map/stats.md). The match score board (#808) shows score, kills and deaths during play. Other readers are
+//! SELECT PROFILE's panel (#745), RECORDS (#216) and the deathmatch's results (#217).
 //!
 //! **The record.** The game keeps one stats object per player slot (slot+0x2c, made with the slot by
 //! FUN_0008b010; the object FUN_0008dc50): a record of nine fields (`Field`: score, kills, deaths,
@@ -434,13 +434,19 @@ pub fn died(u: &Player, cause: chatter::Cause) {
     note(Event::Died { victim: u.who(), kind: u.kind, team: u.team, slot, cause });
 }
 
-/// One death as FUN_00125f40 (0x125f40-0x12631c) reads it.
+/// One death as FUN_00125f40 (0x125f40-0x12631c) reads it, for one slot's record (the player's,
+/// `Stats::count`) or a deathmatch's slots (play_slots.rs `Slots::credit`, #853: each bot a slot of
+/// Reloaded's own).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Death {
-    /// the killing record carries the player's slot (+0x1c: `Cause::slot`)
+    /// the killing record carries a slot (+0x1c: the player's, `Cause::slot`; in a deathmatch of
+    /// slots the attacking character's)
     pub slot: bool,
-    /// the victim is the character the player's slot controls (0x8cf60)
+    /// a slot controls the victim (0x8cf60 on it: the player's, or in a deathmatch of slots any one)
     pub victim_slot: bool,
+    /// that slot is the record's (0x125f82-0x125f9a compares the two: both the player's for his own
+    /// record, `Stats::count`)
+    pub own_slot: bool,
     /// the record names an attacker object (+0x14): a character, a turret, a thrower Reloaded
     /// doesn't name (`Who::Squad(OTHER)`, an AI's grenade); not a fall, a liquid, a damage area or
     /// trigger with no owner, a turret's ray
@@ -468,15 +474,17 @@ pub enum Whose {
 
 /// FUN_00125f40's counts for death `d`, each a field, +1 or -1, whose key, and the site. Self is the
 /// victim's slot being the record's, or the victim the attacking character. The attacker's part, when
-/// the record has the slot (0x126056): not self, and the teams not one or that team hostile to itself
-/// (Reloaded's teams are never -1) -> kills +1 (0x1260c8), and score +1 when A is hostile to V
-/// (0x12610f); else score -1 (0x126193-0x1261ed). The victim's part, when the slot controls the victim
-/// (0x12611a): score -1 when the record has neither an attacker nor a slot (0x12614b), then deaths +1
-/// (0x126154-0x126217).
+/// the record has a slot (0x126056), to that slot: not self, and the teams not one or that team
+/// hostile to itself (Reloaded's teams are never -1) -> kills +1 (0x1260c8), and score +1 when A is
+/// hostile to V (0x12610f); else score -1 (0x126193-0x1261ed). The victim's part, when a slot controls
+/// the victim (0x12611a), to that slot: score -1 when the record has neither an attacker nor a slot
+/// (0x12614b), then deaths +1 (0x126154-0x126217). todo/dm-bots' takes bear each case out on the
+/// deathmatch's two slots: a kill +1 score and +1 kill (D2a, D4), the player's own rocket -1 and +1
+/// death (D3), a fall -1 and +1 death (D3), a teammate -1 with the kills as they were (D5).
 pub fn death_counts(d: Death) -> Vec<(Field, i32, Whose, &'static str)> {
     let mut out = vec![];
     if d.slot {
-        let own = d.victim_slot || d.by_self;
+        let own = d.own_slot || d.by_self;
         if !own && (!d.same_team || d.self_hostile) {
             out.push((Field::Kills, 1, Whose::Attacker, "FUN_00125f40 kill, 0x1260c8"));
             if d.hostile {
@@ -570,6 +578,8 @@ impl Stats {
                 let d = Death {
                     slot: cause.slot,
                     victim_slot: slot,
+                    // (one slot, the player's: the record's and the victim's are the same when both are his)
+                    own_slot: cause.slot && slot,
                     attacker: cause.by.is_some() || cause.object_attacker,
                     by_self: cause.by == Some(victim),
                     same_team: a == team,
@@ -730,6 +740,13 @@ mod tests {
         let seven = Death { slot: true, attacker: true, same_team: true, hostile: damage::hostile(7, 7), self_hostile: damage::hostile(7, 7),
                             ..Default::default() };
         assert_eq!(counts(seven), vec![(Kills, 1, Attacker), (Score, 1, Attacker)]);
+        // #853, a deathmatch's slots (play_slots.rs): a slot's kill of another slot's character, hostile sides: the
+        // attacker's kill and score, the victim's death; the victim's slot is a slot, not the record's
+        let other = Death { slot: true, victim_slot: true, attacker: true, hostile: damage::hostile(3, 4), ..Default::default() };
+        assert_eq!(counts(other), vec![(Kills, 1, Attacker), (Score, 1, Attacker), (Deaths, 1, Victim)]);
+        // the record's slot the victim's own with no character on it (his turret's ray): self all the same
+        let own = Death { slot: true, victim_slot: true, own_slot: true, ..Default::default() };
+        assert_eq!(counts(own), vec![(Score, -1, Attacker), (Deaths, 1, Victim)]);
     }
 
     /// The team table's rows the rules lean on (0x3ffd80, `damage::hostile`): the squad's 0 hostile to

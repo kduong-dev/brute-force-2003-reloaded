@@ -149,9 +149,9 @@
 
     | Squad (hook names) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
     |---|---|---|---|---|
-    | Terrorist Cell (`terrorist_cell`, `cell`, `kingman`) | Red Hand (55 hp, the demo's red face) | Terrorist (50) | Subversive (70) | Edward Kingman (95) |
+    | Terrorist Cell (`terrorist_cell`, `cell`, `kingman`) | Red Hand (75 hp, the demo's red face) | Terrorist (65) | Subversive (70) | Edward Kingman (95) |
     | Kingman Posse (`kingman_posse`, `posse`) | Ugly Mutant (75) | Supermutant (95) | Subversive (70) | Edward Kingman (95) |
-    | Mutant Horde (`mutant_horde`, `monsters`) | Ugly Mutant (75) | Supermutant (95) | Filthy Mutant (70) | Molotov Mutant (55) |
+    | Mutant Horde (`mutant_horde`, `monsters`) | Ugly Mutant (75) | Supermutant (95) | Filthy Mutant (70) | Molotov Mutant (65) |
     | V-Squad (`v_squad`, `vsquad`, `v squad`) | Corporal Stout (90 hp) | Sgt. Gonzales (90) | Private Cogburn (90) | Confed Marine (80) |
 
     * **The names.** The menu lists them after the five, in that order (rows 6, 7, 8 and 9; the
@@ -408,8 +408,8 @@
       campaign's other Feral Meancasts keep their own values. The Seer Zealots' two campaign Seers
       are tuned copies too (2026-12-19): **`lesser priest@seer_zealots`** (`LESSER_PRIEST_ZEALOT_TYPE`,
       from m02_a's `lesser priest@m02_a` h_e95d12ff, 47 hp there: **70 hp**) and **`seer slave@seer_zealots`**
-      (`SEER_SLAVE_ZEALOT_TYPE`, from m02_a's `seer slave@m02_a` h_ec929d4c, 23 hp there: **50 hp**; the
-      70 and 50 are the product owner's choice of 2026-12-19, set against sdm_seers' Shadoon 95, Seer
+      (`SEER_SLAVE_ZEALOT_TYPE`, from m02_a's `seer slave@m02_a` h_ec929d4c, 23 hp there: **65 hp**; the
+      70 and 65 are the product owner's choices of 2026-12-19 and 2026-12-20, set against sdm_seers' Shadoon 95, Seer
       Priest 85, Seer Follower 75 and Fire Hound 45, inside the deathmatch band 45 - 95), both in
       `reloaded/seer_zealots`, each with **the Seers' Phase skill** (`PHASE_SEER`: CSKILL_PHASE 10,
       the deathmatch Seer Priest's h_1a552c2a block, 16 / 1.07, max-stamina 100, no sounds;

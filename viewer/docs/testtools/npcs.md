@@ -32,7 +32,8 @@
     (GOAL_ATTACK, ATTACK_VARY, DEBUG1) a dash
     without firing while the target is beyond its stand-off (its type's h_150b4e02, at most its
     gun's reach), straight across the test map's floor (no world points there; by routes on a
-    map that has them), until (the near bound + 3 x the stand-off) / 4 from it: 26.25 m for most
+    map that has them, each kept from frame to frame since #854 but a squad type's, which no drive
+    walks: [brain/bots.md](../brain/bots.md)), until (the near bound + 3 x the stand-off) / 4 from it: 26.25 m for most
     types. There, or for a goal that stands (the guards'), it stays put (but dives from a grenade
     landing near, as the squad does) and aims and fires at the nearest hostile in sight, and the
     squad AI fires at it. **Since #385** one whose goal is ATTACK_VARY (DEBUG1's, `default`'s line: every

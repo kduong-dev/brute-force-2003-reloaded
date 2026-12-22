@@ -2,8 +2,8 @@
 
 Reloaded counts the player's kills, deaths, shots fired, shots that hit, score and time played as
 `default.xbe` counts them (`play_stats.rs`; the research is todo/214-stats-counting/leads.md, the
-functions are in [code-map/stats.md](code-map/stats.md) and their areas' files). Nothing shows them
-during play, in the game either: their readers are SELECT PROFILE's panel (#745, done: each made
+functions are in [code-map/stats.md](code-map/stats.md) and their areas' files). The [match score board](play/score-board.md) (#808) shows score, kills and
+deaths during play. Other readers are SELECT PROFILE's panel (#745, done: each made
 profile's stats are saved after every game and the panel shows them, [saves.md](saves.md) "Profile
 stats"), RECORDS (#216) and a deathmatch's results (#217). Until those come, `BF_STATS_LOG` is the
 readout of a game's own (the product owner's call). The stats' **score** is not the **cash** the end
@@ -81,6 +81,14 @@ squad's team, **V** the victim's; the table is the team table 0x3ffd80 (`damage:
 | an AI squad member kills an enemy | nothing for anyone |
 | a deathmatch: he kills a rival (two of teams 3-6) | kills +1, score +1 |
 | a turret's ray he runs kills an enemy (its record names no attacker, the slot set) | kills +1, score +1, the global record alone |
+
+A deathmatch of slots (#853, play_slots.rs `Slots::credit`; [menu.md](menu.md#dm-score)) keeps a
+score, kills and deaths for each of its slots by the same rules (`stats::death_counts`), its bots
+each a slot of Reloaded's own (the game's AI has none): the record's slot is the attacking
+character's, the victim's its own, and `Death::own_slot` says the two are one (for the player's own
+record, both his). A bot that kills him counts kills +1 and score +1 to its slot, a teammate's kill
+of one's own colour -1, and so on as the table, for every slot. The player's record here counts
+what it always has.
 
 ## Per level, and the running totals
 

@@ -90,7 +90,10 @@ x5).
   * the missiles (#73 had the part and the x0.7 already) are as #73 had them.
 * `BF_DIFFICULTY=<standard|hard|brutal>` (any case) or a number n sets it, on any map (on a
   multiplayer map too: a test hook, to put the takes' STANDARD on the sdm_bf squad's
-  damage-multiplier 1, the Shrikes').
+  damage-multiplier 1, the Shrikes'). Since #809 a deathmatch bot with a level of its own (the BOTS
+  page's, every front-end bot's, or `BF_BOTS`' third field) aims at that level's n instead; the
+  damage step keeps the match's n for every hit ([brain/bots.md](../brain/bots.md), "A bot's
+  difficulty").
 
 **The hit parts** (`struck_bone`). On the squad's models exactly the eleven bones of the
 `<collision>` list have a collision surface in their part archetype (`<h_f3f067ad

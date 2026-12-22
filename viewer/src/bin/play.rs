@@ -25,10 +25,11 @@
 //!   B           the game's Black: the Medkit shortcut (play_itembox.rs)
 //!   E (hold)    use (a gate's wall panel)
 //!   M           next ground surface (footstep / landing sounds)
-//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match)
+//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match);
+//!               in a match, the score board (play_score_board.rs)
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
-//!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
+//!   Backspace / I   in a mission, the objectives menu (the game's BACK; play_objectives.rs)
 //!   Esc         the pause menu (the game's START; play_pause_menu.rs)
 //!
 //! Movement is root motion: each frame the character moves by exactly what the playing clip's
@@ -55,7 +56,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::{
+    app::{MainScheduleOrder, PostStartup, PreStartup},
+    ecs::schedule::ScheduleLabel,
     audio::{AudioPlayer, AudioSource, PlaybackSettings},
+    input::gamepad::GamepadSettings,
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     math::Affine2,
     prelude::*,
@@ -1074,6 +1078,7 @@ fn own_keys(rules: &match_rules::Rules) -> Vec<u32> {
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
+    score_board::begin(commands);
     let LoadedMap { mut game, level, deathmatch, map, test } = map;
     // (the front end's match rules, from its rules page, and this match's clock: play_match.rs;
     // none from any other way of starting a map)
@@ -1188,11 +1193,20 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     added.extend(play_bots::spawn(&mut squad, bot_squads));
     // (a deathmatch's bots, each on its slot's point and the player on start_point0, #852: the player
     // stays where a test hook put it)
-    if slots {
+    let made = if slots {
         let made = play_bots::spawn_slots(&game, &mut squad, &bots);
         let hooked = std::env::var("BF_START").is_ok() || test_goto().is_some();
         play_bots::start_slots(&mut player, &mut squad, &made, !hooked);
-    }
+        // (each one's brain once it stands there, #854, and the line of its difficulty, #809: its own
+        // level's n, or the match's)
+        play_bots::give_brains(&game, &mut squad, &made, &difficulty);
+        made
+    } else {
+        vec![]
+    };
+    // (its slots, the player's and each bot's: their respawns and records, #853, play_slots.rs; none on
+    // any other map)
+    commands.insert_resource(slots::Slots::begin(slots, &player, &squad, &made));
     let start = if added.is_empty() {
         play_bots::MatchStart::default()
     } else {
@@ -1431,19 +1445,51 @@ fn test_target(m: &mut Player) {
 #[derive(Resource, Default)]
 struct Before(std::collections::HashSet<Entity>);
 
+/// The map's initial snapshot precedes Startup on a direct start (#859).
 fn snapshot_entities(mut commands: Commands, all: Query<Entity>) {
     commands.insert_resource(Before(all.iter().collect()));
 }
 
-/// Leaving a map: remove everything it spawned (its roots; children go with them), and its
+/// The schedule just before PreStartup, after the initial state transition (#859).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct StartupBegins;
+
+/// The schedule just after PostStartup, once startup's entities exist (#859).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct StartupEnds;
+
+/// Entities present before Startup, so the first map is excluded from its additions (#859).
+#[derive(Resource)]
+struct BeforeStartup(std::collections::HashSet<Entity>);
+
+/// Record the first map and other existing entities before the startup schedules (#859).
+fn startup_begins(mut commands: Commands, all: Query<Entity>) {
+    commands.insert_resource(BeforeStartup(all.iter().collect()));
+}
+
+/// Keep startup's new entities across map exits without keeping the first map (#859).
+fn startup_ends(mut commands: Commands, from: Res<BeforeStartup>, before: Option<ResMut<Before>>, all: Query<Entity>) {
+    if let Some(mut before) = before {
+        before.0.extend(all.iter().filter(|e| !from.0.contains(e)));
+    }
+    commands.remove_resource::<BeforeStartup>();
+}
+
+/// What a map's end may remove (`despawn_map`): every entity but the window, a screenshot on its
+/// way (BF_CAPTURE) with its observer, and a pad's entity (`GamepadSettings`, #863).
+#[allow(clippy::type_complexity)]
+type MapEntities<'w, 's> = Query<'w, 's, (Entity, Option<&'static ChildOf>),
+    (Without<Window>, Without<GamepadSettings>, Without<bevy::render::view::screenshot::Screenshot>,
+     Without<bevy::ecs::observer::Observer>)>;
+
+/// Leaving a map: remove everything it spawned (its roots; children go with them, `despawn_map`), and its
 /// collision. A screenshot on its way (BF_CAPTURE) is left to finish, with its observer (the
 /// save to disk): the renderer marks it done a frame later, and panicked when it was gone, and
 /// without the observer the last frame before the test tools' level switch wasn't saved (#116).
-/// The screenshot and its observer go by themselves once it's saved.
+/// The screenshot and its observer go by themselves once it's saved. Startup's entities join
+/// the first map's snapshot before play continues, so they survive its exit too (#859).
 #[allow(clippy::type_complexity)]
-fn end_play(mut commands: Commands, before: Option<Res<Before>>,
-            all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
-                                                    Without<bevy::ecs::observer::Observer>)>,
+fn end_play(mut commands: Commands, before: Option<Res<Before>>, all: MapEntities,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
             mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
@@ -1453,7 +1499,7 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     // to the made profile's saved stats, "Saving...", #745, play_profile_stats.rs: the game's 0x7d6e0)
     let (mode, world) = stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
     profile_stats::after_game(&mut after, mode, &world, game.as_deref().map(|g| &g.0), stats.logging());
-    let before = before.map(|b| b.0.clone()).unwrap_or_default();
+    score_board::end(&mut commands);
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
     // (a turret the player runs is left with the map: play_turret_control.rs)
@@ -1467,17 +1513,27 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     vehicle_sound::leave_map(&mut hum);
     // (and the choppers' flights, #562: play_chopper.rs)
     chopper::leave_map(&mut fleet);
-    for (e, parent) in &all {
-        let new = |e: Entity| !before.contains(&e);
-        if new(e) && parent.is_none_or(|p| !new(p.parent())) {
-            commands.entity(e).despawn();
-        }
-    }
+    despawn_map(&mut commands, before.as_deref(), &all);
     world::Arena::uninstall();
     commands.insert_resource(ClearColor(Color::BLACK));
     if let Ok(mut w) = cursor.single_mut() {
         w.cursor_options.grab_mode = CursorGrabMode::None;
         w.cursor_options.visible = true;
+    }
+}
+
+/// Removes the roots of what the map spawned: every entity not in its `Before` snapshot whose
+/// parent is (children go with their root). A pad's entity is kept (#863): bevy_gilrs spawns a
+/// pad first plugged in during a map after the snapshot, and keeps its gilrs id's entity across
+/// an unplug (gilrs_system.rs, the Connected event's `get_entity`), so a removed one left that pad
+/// dead for the rest of the run; `GamepadSettings` stays on the entity after a disconnect removes
+/// `Gamepad`.
+fn despawn_map(commands: &mut Commands, before: Option<&Before>, all: &MapEntities) {
+    let new = |e: Entity| !before.is_some_and(|b| b.0.contains(&e));
+    for (e, parent) in all.iter() {
+        if new(e) && parent.is_none_or(|p| !new(p.parent())) {
+            commands.entity(e).despawn();
+        }
     }
 }
 
@@ -1675,6 +1731,12 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(AmbientLight { brightness: 220.0, ..default() })
         .init_state::<AppState>();
+    // Direct starts enter Playing before Startup. Bracket the startup schedules so only their
+    // additions join the map's snapshot (#859), leaving the first map itself removable.
+    let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+    order.insert_startup_before(PreStartup, StartupBegins);
+    order.insert_startup_after(PostStartup, StartupEnds);
+    app.add_systems(StartupBegins, startup_begins).add_systems(StartupEnds, startup_ends);
     // (the settings as the file, the environment and the defaults made them; the saving system when
     // there is a file to write)
     settings::install(&mut app, config);
@@ -1859,6 +1921,11 @@ fn main() {
         .add_plugins(match_rules::plugin)
         // (flying a chopper, #562: in the ride's schedule; last, so the others' systems are added as they were)
         .add_plugins(chopper::plugin)
+        // (a deathmatch's slots, #853: their respawns in a schedule of their own at the frame's start, their credit and
+        // end in another after the match's, which must be in place first; last, so the others' systems are added as
+        // they were)
+        .add_plugins(slots::plugin)
+        .add_plugins(score_board::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1880,6 +1947,8 @@ fn main() {
 
 #[path = "play_match.rs"]
 pub(crate) mod match_rules;
+#[path = "play_slots.rs"]
+mod slots;
 #[path = "play_round_banner.rs"]
 mod round_banner;
 #[path = "play_round_hummers.rs"]
@@ -2112,6 +2181,8 @@ mod triggers;
 mod flags;
 #[path = "play_objectives.rs"]
 mod objectives;
+#[path = "play_score_board.rs"]
+mod score_board;
 #[path = "play_script.rs"]
 mod script;
 #[path = "play_script_body.rs"]
@@ -2718,8 +2789,8 @@ const LEAVE_CONFIRM: f32 = 2.0;
 /// Leaving a map for the front end: Backspace in a test session (the test map's or the map
 /// editor's, play_editor.rs), where only a second press within LEAVE_CONFIRM s leaves, so a
 /// stray key doesn't throw away what was built, and the `BF_TEST_BACK` hook in any map. In a
-/// campaign mission, a deathmatch or a squad deathmatch Backspace does nothing (the product
-/// owner's call of 2026-12-16): the pause menu's QUIT and the end screen's Quit are the ways
+/// campaign mission Backspace opens objectives, and in a match it opens the score board.
+/// The pause menu's QUIT and the end screen's Quit are the ways
 /// out. The map editor opened from the front end's EDITOR (#193, `editor::FromMenu`) goes back
 /// to the main menu on EDITOR (its session ends there: play_editor.rs `leave_for_menu`). A
 /// campaign mission (the mission flow is running, `mission::MissionMode::active`) goes to the
@@ -2737,7 +2808,7 @@ fn back_to_menu(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<AppS
     }
     let test = std::env::var("BF_TEST_BACK").ok().and_then(|v| v.parse::<u32>().ok()) == Some(*frames);
     let now = time.elapsed_secs();
-    // (Backspace leaves a test session alone: in a campaign mission or a match it does nothing)
+    // (Backspace leaves a test session; objectives and the score board read it elsewhere)
     let mut leave = test_map.is_some() && keys.just_pressed(KeyCode::Backspace);
     if leave && !armed.is_some_and(|at| now - at < LEAVE_CONFIRM) {
         leave = false;
@@ -3863,6 +3934,13 @@ struct Shot {
 
 #[derive(Resource)]
 struct Player {
+    /// a deathmatch bot's own difficulty n (#809: its BOTS page row's or `BF_BOTS` entry's level, the n
+    /// of game-options' `<difficulty-settings>` for it, put on by play_bots.rs `slot_bot` and kept by its
+    /// respawn and a round's remake), which its accuracy takes in the match's n's place (`update_player`'s
+    /// `brain::think`, play_brain.rs `accuracy_of`: FUN_00024ae0, the AI's only reader of the
+    /// difficulty). Never the damage step's, which stays `damage::Difficulty`'s. None for every other
+    /// character and for a bot no level was set for: the match's n
+    bot_difficulty: Option<i64>,
     /// the state carried from the previous zone's save, applied at the first `spawn_unit`
     carry: Option<CarrySpawn>,
     /// the saved inventory selection pair (group, index) for `play_inventory.rs` `stock` to use
@@ -4480,7 +4558,7 @@ fn who_name(who: Who, game: &Game) -> String {
 impl Player {
     fn new(character: usize) -> Self {
         Self {
-            character, kind: squad_type(character), name: String::new(), loaded: None, position: Vec3::ZERO, yaw: 0.0, layers: vec![], gait: Gait::Idle,
+            bot_difficulty: None, character, kind: squad_type(character), name: String::new(), loaded: None, position: Vec3::ZERO, yaw: 0.0, layers: vec![], gait: Gait::Idle,
             action: Action::None, action_left: 0.0, on_all_fours: false,
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
@@ -7312,7 +7390,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             script::held_step(m);
             script_walk::step(m, nav.graph.as_mut(), &mates, dt);
         } else if m.brain.is_some() {
-            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, difficulty.n, nav.graph.as_mut(), &leads, &profiles, kits);
+            // (a deathmatch bot's own difficulty in the match's place, #809: `think` takes the n for the
+            // accuracy alone, FUN_00024ae0)
+            let accuracy_n = m.bot_difficulty.unwrap_or(difficulty.n);
+            brain::think(m, &player, lead, &follow_mates, place, heading, dt, target, patrols, &game.0, accuracy_n, nav.graph.as_mut(), &leads, &profiles, kits);
             // (#265: a joined member's brain drives the body by `testtools::npc_ai` in the goals that aren't the follow's, and that
             // takes the character's NPC state, which the brain makes where it finds none: the member goes on being one of the squad)
             if m.joined {
@@ -7327,8 +7408,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let fights = m.npc.is_some_and(|n| n.fight);
             orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, nav.graph.as_mut());
         } else if m.npc.is_some() {
-            // (an NPC that followed and doesn't now stands where it is: `follow::let_go`)
-            follow::let_go(m, nav.graph.as_mut());
+            // (an NPC that followed and doesn't now stands where it is: `follow::let_go`; one of a type of its own
+            // that never followed keeps the routes its fight plans from frame to frame, a squad type's are
+            // let go every frame as before, #854)
+            follow::let_go_followed(m, nav.graph.as_mut());
             // (#336) one set to fight closes in on its enemy as the attack goals' approach does
             // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires; a hostile
             // turret's EVT_TURRET goal runs for it as for a brain (#619)
@@ -7686,8 +7769,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let feet = u.position.y + GROUND + u.height.max(0.0);
             u.sliding -= dt;
             // a character the AI steers (a follower, an enemy, a cutscene's walk; not one a fall or a
-            // slide is carrying) keeps to ground with a floor under its middle, as before
-            // #264 (a steep face is as the edge of the map), and stops at a drop ahead
+            // slide is carrying) keeps to ground with a floor under its middle or within its ledge
+            // grace (since #854), as before #264 (a steep face is as the edge of the map), and stops at a drop ahead
             // (`ledge_ahead`), where the game's routes keep its AI off a drop (#264: m09_a's
             // followers walked off the start's platform down a 72-degree face, ~30 m into the
             // liquid). The demo's stand-in for the routes; the game's AI has no refusal of its own.
@@ -7701,8 +7784,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // The probe leaves alone one on a slide-flagged floor or building up a slide there,
             // which the game's slide should take down it (e40's Shrikes at (-12.9, 56.7))
             let who = world::Mover::of(u.controlled);
-            let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who);
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
+            // (with the ledge grace, as the floor below gives it to everyone: FUN_0012b950 probes its capsule for every
+            // character, so one the AI steers over a seam of the collision stands on the floor round its middle instead
+            // of being held with "no floor under it", #854: a bot on a link the route test passed, which walks with the
+            // grace, play_nav.rs `grace`. A crack isn't such a place: `floor_at` finds its bottom)
+            let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who)
+                .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who)).flatten());
             let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
             // (#692) one standing where a hole was cut in the map editor's ground, with no floor where it stood, falls through
@@ -7753,10 +7841,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // hole in the level's collision, which the game would let them fall through: #292,
             // maps/holes.md "Holes", not applied pending #296). A rock's steep flank under the
             // body's middle more than a step over that floor is ground too steep to stand on as
-            // well (#285, `Arena::flank_below`; not for one the AI steers, which keeps to floors)
+            // well (#285, `Arena::flank_below`; not for one the AI steers, which keeps to floors).
+            // The grace holds one the AI steers too since #854 (`here` above)
             let top = feet + STEP_UP;
             let floor = a.floor_at(u.position.x, u.position.z, top, who)
-                .or_else(|| (!steered).then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who)).flatten());
+                .or_else(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who));
             let flank = if steered { None } else {
                 a.flank_below(u.position.x, u.position.z, top, who).filter(|f| floor.is_none_or(|g| f.0 > g.0 + STEP_UP))
             };
@@ -8452,8 +8541,10 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
             u.vaporise = Some((u.position, cause.by, u.max_health, cause.slot));
         }
         // the stats' kill, score and death (FUN_00125f40, from the CBT_DEAD handler FUN_00115f90 at
-        // 0x116028: a vaporise's too, #214, play_stats.rs)
+        // 0x116028: a vaporise's too, #214, play_stats.rs), and a deathmatch's slots' (#853,
+        // play_slots.rs)
         stats::died(u, cause);
+        slots::died(u, cause);
         // the death's lines (FUN_00125f40): its cry, an enemy's from its type's chatter library
         // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs).
         // A vaporised body says none, as #147 read it: the vaporise's effect lists no sound and the
@@ -11565,6 +11656,55 @@ fn dump_weapons(game: &Game) {
 mod tests {
     use super::*;
 
+    /// A direct start keeps startup's entities after the first map, while the map itself stays
+    /// outside the snapshot. A front-end start has no map snapshot during Startup (#859).
+    #[test]
+    fn startup_entities_join_only_an_existing_map_snapshot() {
+        for direct in [true, false] {
+            let mut app = App::new();
+            let map = app.world_mut().spawn_empty().id();
+            if direct {
+                app.insert_resource(Before::default());
+            }
+            app.add_systems(Startup, |mut commands: Commands| { commands.spawn_empty(); });
+            let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
+            order.insert_startup_before(PreStartup, StartupBegins);
+            order.insert_startup_after(PostStartup, StartupEnds);
+            app.add_systems(StartupBegins, startup_begins).add_systems(StartupEnds, startup_ends);
+            app.update();
+            assert!(!app.world().contains_resource::<BeforeStartup>());
+            if direct {
+                let before = app.world().resource::<Before>();
+                assert!(!before.0.contains(&map), "the first map remains removable");
+                assert_eq!(before.0.len(), 1, "the startup entity is kept");
+            } else {
+                assert!(!app.world().contains_resource::<Before>());
+            }
+        }
+    }
+
+    /// #863: pads first seen during a map retain their entities for gilrs across map ends,
+    /// including after a disconnect removes Gamepad. Map-owned entities still go away.
+    #[test]
+    fn pads_connected_after_the_snapshot_survive_the_map() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        let existing = world.spawn_empty().id();
+        world.insert_resource(Before([existing].into_iter().collect()));
+        let connected = world.spawn((GamepadSettings::default(), bevy::input::gamepad::Gamepad::default())).id();
+        let disconnected = world.spawn(GamepadSettings::default()).id();
+        let map = world.spawn_empty().id();
+
+        world.run_system_once(|mut commands: Commands, before: Option<Res<Before>>, all: MapEntities| {
+            despawn_map(&mut commands, before.as_deref(), &all)
+        }).unwrap();
+
+        assert!(world.get_entity(existing).is_ok());
+        assert!(world.get::<GamepadSettings>(connected).is_some());
+        assert!(world.get::<GamepadSettings>(disconnected).is_some());
+        assert!(world.get_entity(map).is_err());
+    }
     /// #270 (FUN_0012cd10, FUN_0012b630): the jump the demo flies (JUMP_TAKE_OFF's parabola)
     /// passes through the heights the game's own steps give, 18 dt^2 (2 cm) over them: each step
     /// moves by the speed it has, then takes gravity off, from the second step on (the falling

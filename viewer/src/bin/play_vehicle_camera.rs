@@ -702,7 +702,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     let base = boom.pitch + SLOPE_FOLLOW * c.slope;
     // the look-around: swung by the right stick and the mouse, back to none once they have been still a while (not read under a
     // pause or a cutscene); held while the Squad Command menu or its Move To cursor is up, whose cursor is on the view's centre ray
-    if dt > 0.0 && !script::in_cutscene() {
+    if dt > 0.0 && !script::in_cutscene() && !super::score_board::is_open() {
         let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
         let (stick, mouse) = pad.look(now, &keys, &buttons, &motion, captured, &pads);
         let moved = stick != Vec2::ZERO || mouse != Vec2::ZERO;

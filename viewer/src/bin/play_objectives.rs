@@ -18,7 +18,7 @@
 //! It shows at once (take04: whole in the first frame after the press, 0.17 s) over the HUD,
 //! which stays drawn.
 //!
-//! Controls: I (the demo's key for BACK) or the pad's Back opens it and closes it again; Enter /
+//! Controls: Backspace or I, or the pad's Back, opens it and closes it again; Enter /
 //! Space or the pad's A or B close it. While it's up the keys and the mouse go to it: none of
 //! their presses reaches the game (not the one that closes it, nor Backspace).
 //!
@@ -26,7 +26,7 @@
 //! for that long (2 s by default; counted in real time, or the capture's steps under BF_CAPTURE,
 //! as the game's clock stands still meanwhile); with a key (space, enter or i) that key's press
 //! closes it, put into the frame's input as the player's would be (the press must not reach the
-//! game).
+//! game). A fourth field, backspace, presses Backspace to open the menu instead of opening it directly.
 
 use super::flags::Campaign;
 use super::text::{game_text, Align, GameFont, GameText};
@@ -115,6 +115,8 @@ pub struct ObjectivesMenu {
     /// and that key while it's held down (let go the frame after)
     test_key: Option<KeyCode>,
     test_key_held: Option<KeyCode>,
+    /// BF_TEST_OBJECTIVES's optional fourth field: press Backspace to open it.
+    test_backspace: bool,
     /// closed from outside (#226: the level's end closes every menu, the menu system's +0x1c in
     /// FUN_000e0410): done by `toggle` in the next frame
     pub close: bool,
@@ -172,6 +174,7 @@ fn build(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<
     *menu = ObjectivesMenu {
         test: num(0).map(|at| (at, num(1).unwrap_or(TEST_OPEN))),
         test_key: hook.get(2).and_then(|k| test_key(k)),
+        test_backspace: hook.get(3).is_some_and(|k| k == "backspace"),
         ..Default::default()
     };
     let game = &mut game.0;
@@ -281,9 +284,13 @@ fn fill(campaign: Res<Campaign>, game: Res<GameData>, font: Option<Res<GameFont>
 /// takes the frame's presses before this runs (play_panels.rs `input`, ordered by
 /// `ObjectivesControls`), so BACK on one opens nothing (take14).
 #[allow(clippy::too_many_arguments)]
-fn toggle(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>, pads: Query<&Gamepad>, time: Res<Time>,
+fn toggle(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut pads: Query<&mut Gamepad>, time: Res<Time>,
           player: Res<Player>, campaign: Res<Campaign>, game: Res<GameData>, font: Option<Res<GameFont>>, mut menu: ResMut<ObjectivesMenu>,
-          mut root: Query<&mut Visibility, With<MenuRoot>>, editing: Option<Res<State<editor::EditorMode>>>) {
+          mut root: Query<&mut Visibility, With<MenuRoot>>, editing: Option<Res<State<editor::EditorMode>>>,
+          mut board: super::score_board::Controls, test_map: Option<Res<testmap::TestMap>>) {
+    // The score board uses the same BACK press in matches. Keep this in the existing controls
+    // system so the other systems retain their order.
+    super::score_board::input(&mut board, &mut keys, &mut mouse, &mut pads, &time, &player, test_map.is_some());
     // (the test hook's closing key, let go the frame after its press)
     if let Some(k) = menu.test_key_held.take() {
         keys.release(k);
@@ -301,8 +308,12 @@ fn toggle(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<
         menu.test_key_held = Some(k);
         closes_itself = false;
     }
+    if test_open && menu.test_backspace {
+        keys.press(KeyCode::Backspace);
+        menu.test_key_held = Some(KeyCode::Backspace);
+    }
     let pad = |b: GamepadButton| pads.iter().any(|p| p.just_pressed(b));
-    let back = keys.just_pressed(KeyCode::KeyI) || pad(GamepadButton::Select);
+    let back = keys.just_pressed(KeyCode::KeyI) || (test_map.is_none() && keys.just_pressed(KeyCode::Backspace)) || pad(GamepadButton::Select);
     let close = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) || pad(GamepadButton::South) || pad(GamepadButton::East);
     let playing = editing.is_none_or(|m| *m.get() != editor::EditorMode::Edit);
     let forced = std::mem::take(&mut menu.close);
@@ -313,7 +324,7 @@ fn toggle(mut keys: ResMut<ButtonInput<KeyCode>>, mut mouse: ResMut<ButtonInput<
     // tutorial panel takes the frame's presses; the pad's BACK closing the Squad Command menu
     // opens nothing, #319)
     let want = if menu.open { !(back || close || closes_itself || forced) } else {
-        (back || test_open) && campaign.in_mission && playing && !script::in_cutscene() && !paused_by_other(PAUSE_OBJECTIVES)
+        (back || (test_open && !menu.test_backspace)) && campaign.in_mission && playing && !script::in_cutscene() && !paused_by_other(PAUSE_OBJECTIVES)
     };
     if test_open {
         menu.test_done = true;

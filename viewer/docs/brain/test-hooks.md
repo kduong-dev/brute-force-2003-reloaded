@@ -14,7 +14,10 @@
   of, stopping to fight; since #385's second round each EVT_SHOT_AT draw, each goal run over the
   attack goal (GOAL_DODGE, a hit reaction), each start of the attack goal again under one, and each
   failure of the attack goal drawn again ([restarts.md](restarts.md)), the test map's NPCs set to fight
-  too. The copies are named as the triggers' log names them. `BF_SIGHT_LOG=1`
+  too. The copies are named as the triggers' log names them, a deathmatch's bots by their slots (`bot 2 (Brutus, No
+  Allegiance)`, #854: [bots.md](bots.md)). The hooks that find a brain by a part of its name (`BF_TEST_GRENADES`,
+  `BF_TEST_AI_THROW`, `BF_TEST_GRENADIER`, `BF_TEST_PERSONALITY`: `hunter lord` is enough) take a bot too;
+  `BF_TEST_PUT`, which wants the whole name and splits its entries at commas, can't name one. `BF_SIGHT_LOG=1`
   prints the corridor lines for the squad's AI and the NPCs the same way.
 * `BF_TEST_AIM_HOSTILE=<s>`: from that time the controlled character's camera turns onto the
   nearest living hostile it can see (within 120 m, nothing of the world in between: its chest,
