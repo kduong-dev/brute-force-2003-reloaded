@@ -31,8 +31,9 @@ Check, in order:
    updated (in a folder, the section's file, and the folder's `README.md` index if a file was added); test hooks
    are documented; each default.xbe function the change cites has its row in its area's file of
    `viewer/docs/code-map/`.
-5. **Build**: `cargo build --bins` in `viewer/` has no errors and no warnings. Use the target
-   dir from `CLAUDE.md`.
+5. **Build**: check that the developer's and tester's logs show `cargo build --bins` with no
+   errors and no warnings. Don't build or run anything yourself: the build slots belong to the
+   agent the lead gave them to (`CLAUDE.md`, "Building and running").
 
 Report findings ranked most severe first. Give each one:
 - the file and line;

@@ -33,6 +33,12 @@ them is tracked separately.
   same slot at once. A slot last used by another tree can hand back that tree's build products
   as fresh (cargo saw 135 library tests where the tree had 127): before a worktree's first
   build in a slot, `touch viewer/src/lib.rs` (or `cargo clean -p bf_viewer`).
+- The same ignored config sets `incremental = false`, so a worktree build also sets
+  `CARGO_INCREMENTAL=0`. Without it cargo builds the package again as another profile and
+  replaces the slot's exes with a build that renders differently (#914: a reviewer's build in a
+  tester's slot spoiled the tester's frame compares).
+- **Reviewers never build or run anything in a slot.** Only the agent the lead gave a slot to
+  builds there; a reviewer reads the code and the other agents' logs.
 - Game data is found at `../Brute Force/data` from `viewer/`. A worktree has no copy of it:
   set `BF_DATA_DIR="C:/Users/Kevin/projects/github/XBE Mod/Brute Force/data"`.
 - `cd viewer && cargo build --bins` must finish with **no errors and no warnings**.
@@ -111,7 +117,8 @@ The agent roles are in `.claude/agents/`:
   Reloaded with the footage and checks for regressions. Read-only on the source.
 - `developer`: implements a ticket in its own worktree, from the spec, the footage and the
   game data.
-- `reviewer`: reviews the code (a branch, a pull request or a diff), read-only.
+- `reviewer`: reviews the code (a branch, a pull request or a diff), read-only. It runs no
+  cargo build, test or game run in any build slot.
 
 Agents can't start other agents, so **the main session is the project manager and team
 lead**: it writes tickets, starts the agents, relays findings, moves the board, and merges.
