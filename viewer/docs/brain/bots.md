@@ -224,14 +224,8 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   posts EVT_ENEMY_SEEN and starts the attack goal again. The game reads the ray and the muzzle bit on
   its pair table's schedule ([not-done.md](not-done.md), #244: every 0.083 s x 1-1.7 with a target),
   not every frame; the bots mostly stand and fire through it.
-* **Held at a bridge's edge after a dodge** (a follow-up). In #854's first round mp6's Shadoon dodged
-  (DODGE_LEFT) at 29.0 s to the east edge of the bridge at (-25.4, 35.0), its points down the middle at
-  x -28.5, and its approach's moves from there went on pointing off the edge ("no floor under it",
-  (0.2, -0.4) a frame) for 10 s: stuck three times, the third stuck put it on its next point h_1c0ca10a
-  at 39.47 s. It wasn't the home's doing: the goal watch has GOAL_ATTACK's approach all through (its
-  route of 13 entries planned at 29.33 s, then the stuck rule's detours), no walk home. Since #853's
-  respawns the match goes another way from the first respawn at 13.9 s and the run no longer meets it,
-  so whether it is gone is untested. The steering that turns it east there isn't traced.
+* **Held at a bridge's edge after a dodge** (mp6's Shadoon, found in #854) is #869's: [held at an
+  edge](#held-at-an-edge-869) below.
 * **The grace's width is one for everyone** (a follow-up): 0.8 x BODY_RADIUS, 0.32 m, where the game's
   is 0.8 x the type's own radius (type+0x1d4; Hawk's would be 0.24 m).
 * **A bot never heals and picks nothing up** (#864, #865). The AI's medkit heal (play_heal.rs: the poll
@@ -240,6 +234,61 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   nor takes a gun, ammo or a medkit off the floor.
 * **When it sees no one** it hunts or roams since #810: [the hunt and the roam](#the-hunt-and-the-roam-810) below.
   (Its difficulty, H, is #809's: [a bot's difficulty](#a-bots-difficulty-809) below.)
+
+## Held at an edge (#869)
+
+The drop stop (play.rs `update_player`, [nav/ledge-stop.md](../nav/ledge-stop.md)) is Reloaded's own:
+where a move would take a bot where there is no floor, over a drop or into a liquid that burns, the move
+is taken back. The game's AI has no such refusal: its characters go over. So a bot whose steering points
+over an edge stands there trying.
+
+**What held one** (mp6's bridge, traced on the build before the fix):
+
+* The route's first leg: the plan drops the bot's own point when the corridor to the second point is
+  clear (FUN_00041320), a test of walls alone (FUN_000410a0), and the straight way on cuts across a notch
+  in the deck.
+* The feelers (FUN_000255d0), tilted down by the drop ahead, meet its side as steep terrain and steer the
+  bot off the deck.
+* Once down the slope beside the deck, the deck is 0.9 m up, more than a walk's step (one slid on to
+  the lower ledge, 5.6 m down).
+
+Nothing gave it up. Each re-plan (GOAL_ATTACK's every 4 s) goes from the same spot the same way, and each
+new walker starts the stuck rule's (FUN_000426b0) time again: it takes three stucks in a row at one own
+point to put a character on (FUN_000425b0). On a target that flickers ("A target that changes every
+frame" above) the attack goal starts again every other frame and the stuck rule never fires: a Shadoon
+put at the bridge's east edge (-25.4, 35.0) was held from 100.1 s to the match's end at 120 s.
+
+**The rule** (play_routes.rs `drop_held`, Reloaded's own, bots only; the campaign's characters are as
+before): a bot the stop holds 2.5 s at one spot is put at its route's current point, as the stuck rule's
+third stuck puts it (FUN_000425b0). The 2.5 s is the held frames added up, within 1 m of where they began
+and with no more than 2 s between two, so a detour's stand or a dodge's step doesn't start them again. It
+is a little over the stuck rule's 2 s, so its first detour comes first. Only a frame the bot tries to move
+in counts (0.5 m/s or more): one standing at a lip drifts over it and has that undone every frame.
+
+**Verified** on mp6 (`BF_DEATHMATCH=1 BF_MATCH=2,-,7`, 1800 frames, `BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`),
+the fix's log against a build of main's, counting held frames as the rule does:
+
+* A Shadoon put at the bridge's east edge (`BF_BOTS="Shadoon:none;Brutus:none;-:none;-:none;-:none;-:none;-:none"`,
+  `BF_TEST_WARP="10,bot1,-25.4,35.0,-90,31.5"`): held 4.6 s before; after, put on at 14.07 s at its route's
+  point h_1c0ca10a, from where it walks on (`BF_VIEW_AT=-27.5,39.0,16.0,180,-32` shows it).
+* The Shadoon and the Brutus put at two edges in turn (the case above): before, the Shadoon was held up to
+  14.4 s and stayed to the match's end; after, no hold goes past 2.5 s.
+* 16 seeds (`BF_BOTS_SEED` 852 and 1 to 15): a bot was held 2.5 s or more 6 times before (4 over 4 s, the
+  longest 6.1 s); after, 4 times, each ended at 2.5 s (one at 3.0 s, with no route until then).
+* mp3's Molotov Mutant: 9.9 s before, 2.5 s after. mp1, mp2, mp4, mp7 and mp8 are line for line as main's,
+  and every other run differs only from its first put on.
+
+**Not done, or found on the way**
+
+* It moves the bot as the stuck rule's warp does: up to some 10 m (on the bridge, to the route's second
+  point). Nothing walks it round the edge.
+* A bot held with no route (a goal that steers without one) waits for its next route.
+* The campaign's AI has the same stop; it isn't changed.
+* **The game keeps a route's best distance and stuck time over a re-plan in place** on its first entry
+  (FUN_00012680 and FUN_00025730 reset them only when the index changes; FUN_0002e800 plans the attack
+  goals' approach straight into brain+0x930), where Reloaded's `Walker::start` starts both afresh on
+  every plan. So Reloaded's stuck rule can fire later than the game's after an approach's 4 s re-plan.
+  Found here, not changed (it would change every arena's and level's routes).
 
 ## The hunt and the roam (#810)
 

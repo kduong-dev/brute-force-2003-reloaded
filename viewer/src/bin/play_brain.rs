@@ -1684,6 +1684,12 @@ impl Brain {
         self.follows
     }
 
+    /// Whether it's a deathmatch bot's (`bot`, #854): the drop stop's way out is a bot's alone (play_routes.rs
+    /// `drop_held`, #869).
+    pub fn is_bot(&self) -> bool {
+        self.bot
+    }
+
     /// Its name for the log (the spawn's copy name): the test hooks that name a level character
     /// go by it (play_cover.rs BF_TEST_PUT).
     pub fn label(&self) -> &str {

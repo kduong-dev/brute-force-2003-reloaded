@@ -35,9 +35,9 @@
 //! Test hooks: BF_ROUTE_LOG=1 (each plan and why, each point reached, corner held, skip,
 //! catch-up, stuck, detour, re-route, warp, hard turn and blocker step of the AI squad's routes;
 //! =2 also their own points' changes and the pace level's steps), BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...] (the controlled
-//! character, `me`, or a member put on the floor at x, z at time s, facing the heading in degrees,
-//! 0 = -z, on the first floor under the height when one is given: the takes' trainer `tp`), BF_TEST_PRISM=1 (every character counts as inside one of the
-//! level's prisms,
+//! character, `me`, a member, or a deathmatch's bot `bot<k>` (#869) put on the floor at x, z at time s,
+//! facing the heading in degrees, 0 = -z, on the first floor under the height when one is given: the takes' trainer `tp`), BF_TEST_PRISM=1
+//! (every character counts as inside one of the level's prisms,
 //! brain+0x3c4 bit 10, which the demo doesn't read: the walk's 1 m radius, the dash a run, and
 //! FUN_00041870's route round a friend, which only runs then).
 
@@ -76,6 +76,23 @@ fn progress(d2: f32, best: f32, pushing: bool) -> bool {
 /// one own point puts the character: the route's current entry's point (EAX at 0x42839-0x42857,
 /// todo/344-ai-avoidance leads §7), the one it couldn't reach.
 const WARP_LIFT: f32 = 0.25;
+/// The drop stop's way out for a deathmatch bot (#869, `drop_held`): held this long (s, the held frames added up) at one
+/// spot, it's put at its route's current point as the stuck rule's third stuck puts a character (`put_at`). Reloaded's
+/// own rule, for Reloaded's own stop: the game's AI has no ledge refusal, and never stands at an edge trying to go over
+/// it. The stuck rule alone can't get a bot out in a few seconds: it needs three stucks of STUCK_AFTER each, and every
+/// new route starts its time again (a new walker's best distance is FLT_MAX), which GOAL_ATTACK's restarts make every
+/// other frame on a flickering target (mp6's Shadoon, held to the match's end). A little over STUCK_AFTER, so the stuck
+/// rule's first detour has its turn before.
+const HELD_OUT: f32 = 2.5;
+/// How far (m, across) a held bot may shift from where the holds began (a dodge's step, a slide along the edge) and
+/// still count as held at that spot. Reloaded's own.
+const HELD_ROOM: f32 = 1.0;
+/// Holds more than this far apart (s) are separate ones: longer than the stand a detour or a re-route makes between
+/// them (DETOUR_HOLD, REROUTE_HOLD, and the pace level's step back to a walk). Reloaded's own.
+const HELD_GAP: f32 = 2.0;
+/// The slowest move (m/s) a held frame counts: a bot standing at a lip drifts over it (0.015 m/s on mp6's bridge) and
+/// has the drift undone each frame, which isn't being held; a walk or a run is far over it. Reloaded's own.
+const HELD_SPEED: f32 = 0.5;
 /// FUN_00042280's grace after a detour (route+0x1c = -20.0, 0xc1a00000) and FUN_00042490's after
 /// a re-route (-5.0, 0xc0a00000). As read, FUN_000426b0 sets route+0x1c to 0 on every update the
 /// pace level is under 2, and both set it to 1 for a while (below), so the grace is only the
@@ -206,6 +223,28 @@ pub struct Router {
     /// the pace near a route's end (FUN_00058590) sets it back to -1 when it forces a walk
     /// (0x585bb, 0x585cb: `end_pace`). Nothing else writes it, so it stays after the goal.
     pub step_time: f32,
+    /// the drop stop's hold on a deathmatch bot, counted to HELD_OUT (#869, `drop_held`)
+    pub hold: Option<Hold>,
+}
+
+/// The drop stop's hold on a deathmatch bot (`Router::hold`, #869): the spot (m, across) where it first held it, how long
+/// it has held it there (s, the held frames added up), and when last (the simulation clock, s).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    at: Vec2,
+    held: f32,
+    last: f32,
+}
+
+impl Hold {
+    /// `prev` with a held frame of `dt` s at `at` and `now` added, or a new hold when `prev` was elsewhere (HELD_ROOM)
+    /// or long ago (HELD_GAP).
+    fn count(prev: Option<Hold>, now: f32, at: Vec2, dt: f32) -> Hold {
+        match prev.filter(|h| now - h.last <= HELD_GAP && h.at.distance(at) <= HELD_ROOM) {
+            Some(h) => Hold { held: h.held + dt, last: now, ..h },
+            None => Hold { at, held: dt, last: now },
+        }
+    }
 }
 
 impl Default for Router {
@@ -213,7 +252,7 @@ impl Default for Router {
     /// makes it (FUN_00058530: the level 1, a stand, its timer at PACE_STAND, +0x24 at -1).
     fn default() -> Self {
         Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
-                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0 }
+                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, hold: None }
     }
 }
 
@@ -957,6 +996,43 @@ fn blocker(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
     }
 }
 
+/// FUN_000425b0: `m` put at the point `p`, WARP_LIFT up, its feet on the floor under that: the stuck rule's third
+/// stuck, and `drop_held`'s.
+fn put_at(m: &mut Player, g: &Graph, p: u32) {
+    let at = g.nodes[p as usize].at + Vec3::Y * WARP_LIFT;
+    let feet = floor_y(at.x, at.z, at.y + STEP_UP, world::Mover::Ai.body());
+    m.position = Vec3::new(at.x, feet - GROUND, at.z);
+    m.prev_xz = at.xz();
+    m.fall_from = feet;
+    m.vy = 0.0;
+    m.height = 0.0;
+    m.router.last = Some(m.position);
+}
+
+/// The drop stop has undone the whole of a move `moved` (m, across) of the deathmatch bot `m`'s this frame of `dt` s
+/// (play.rs `update_player`: a drop, no floor or a liquid ahead): held HELD_OUT at one spot that way while it tries to
+/// move (HELD_SPEED), it's put at its route's current point (`put_at`) (#869). Whether it was put; with no point to be
+/// put at, the count goes on.
+pub fn drop_held(m: &mut Player, g: Option<&Graph>, moved: Vec2, dt: f32) -> bool {
+    if moved.length() < HELD_SPEED * dt {
+        return false;
+    }
+    let (now, at) = (m.sim_time, m.position.xz());
+    let hold = Hold::count(m.router.hold, now, at, dt);
+    m.router.hold = Some(hold);
+    if hold.held < HELD_OUT {
+        return false;
+    }
+    let (Some(g), Some(p)) = (g, m.router.walker.as_ref().and_then(|w| w.current())) else { return false };
+    m.router.hold = None;
+    put_at(m, g, p);
+    if log_level() > 0 {
+        println!("t {now:.2}: {}: held by the drop stop {:.1} s at ({:.1}, {:.1}): put at its route's current point {} (FUN_000425b0, #869)", unit_name(m), hold.held,
+                 at.x, at.y, label(g, Some(p)));
+    }
+    true
+}
+
 /// FUN_000426b0 for `m` (from the AI update, 0x1b18b): with a route and the pace level at 2 or
 /// more (0x426f7; under 2 the time is 0), the squared distance (3D) from its position to the
 /// current target (FUN_000233d0) over the best so far (route+0x18, FLT_MAX at each new target)
@@ -1014,14 +1090,7 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     if r.stuck_count > 1 {
         match short_of {
             Some(p) => {
-                let at = g.nodes[p as usize].at + Vec3::Y * WARP_LIFT;
-                let feet = floor_y(at.x, at.z, at.y + STEP_UP, world::Mover::Ai.body());
-                m.position = Vec3::new(at.x, feet - GROUND, at.z);
-                m.prev_xz = at.xz();
-                m.fall_from = feet;
-                m.vy = 0.0;
-                m.height = 0.0;
-                m.router.last = Some(m.position);
+                put_at(m, g, p);
                 if log {
                     println!("t {:.2}: {}: put at its route's current point {} (FUN_000425b0)", m.sim_time, unit_name(m), label(g, short_of));
                 }
@@ -1144,8 +1213,8 @@ struct Warp {
 
 /// BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]: at time s (the controlled character's
 /// clock) `who` (me, the controlled character, or a member by name or slot, as BF_TEST_ORDER names
-/// one) is put on the floor at (x, z) (the first under 50 m above where it stands, or under the
-/// height when one is given: indoors under a roof, as BF_TEST_GOTO's fifth value; #145 puts Hawk in
+/// one; `bot<k>` a deathmatch's bot by its slot, as the log's "bot k", #869) is put on the floor at (x, z) (the
+/// first under 50 m above where it stands, or under the height when one is given: indoors under a roof, as BF_TEST_GOTO's fifth value; #145 puts Hawk in
 /// e05's console room so), facing the heading (degrees; 0 faces -z, 90 -x, as the camera's yaw; left
 /// empty, as it faced): the takes' trainer `tp` (todo/242-ai-routes take01: Tex put on the north rim
 /// with the squad on the south one). Each entry once; a bad one is logged and skipped.
@@ -1168,12 +1237,25 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
     let me = player.character;
     for w in warps.iter_mut().filter(|w| !w.done && now >= w.at) {
         w.done = true;
-        let Some(c) = testsquad::slot_named(&w.who, me) else {
-            println!("BF_TEST_WARP: no squad member \"{}\": skipped", w.who);
+        let player = &mut *player;
+        // (#869: a bot is a member of `squad.0` with an NPC id, its slot in the match, play_bots.rs `slot_bot`)
+        let bot = w.who.to_ascii_lowercase().strip_prefix("bot").and_then(|k| k.trim().parse::<u32>().ok());
+        let found = match bot {
+            Some(k) => squad.0.iter_mut().find(|u| u.npc.as_ref().is_some_and(|n| n.id == k)),
+            None => {
+                let Some(c) = testsquad::slot_named(&w.who, me) else {
+                    println!("BF_TEST_WARP: no squad member \"{}\": skipped", w.who);
+                    continue;
+                };
+                std::iter::once(player).chain(squad.0.iter_mut()).find(|u| u.in_squad() && u.character == c)
+            }
+        };
+        let Some(p) = found else {
+            if bot.is_some() {
+                println!("BF_TEST_WARP: no bot \"{}\": skipped", w.who);
+            }
             continue;
         };
-        let player = &mut *player;
-        let Some(p) = std::iter::once(player).chain(squad.0.iter_mut()).find(|u| u.in_squad() && u.character == c) else { continue };
         if p.dead {
             continue;
         }
@@ -1264,6 +1346,44 @@ mod tests {
             assert_eq!(m.router.stuck_count, k);
         }
         assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "put at its route's current point 3, not its own point 2");
+    }
+
+    /// The drop stop's hold (#869, `Hold::count`): held frames at one spot add up, through a detour's stand and a
+    /// dodge's step; a spot further off than HELD_ROOM, or a hold long after, starts again.
+    #[test]
+    fn a_hold_adds_up_at_one_spot() {
+        let (dt, at) = (1.0 / 15.0, Vec2::new(-21.7, 31.3));
+        let h = (1..15).fold(Hold::count(None, 0.0, at, dt), |h, k| Hold::count(Some(h), k as f32 * dt, at, dt));
+        assert!((h.held - 15.0 * dt).abs() < 1e-4, "{}", h.held);
+        let on = Hold::count(Some(h), h.last + DETOUR_HOLD + 0.2, at + Vec2::new(0.6, 0.0), dt);
+        assert!((on.held - h.held - dt).abs() < 1e-4 && on.at == at, "after the stand, a step on: the same hold");
+        assert_eq!(Hold::count(Some(h), h.last + dt, at + Vec2::new(HELD_ROOM + 0.1, 0.0), dt).held, dt, "elsewhere");
+        assert_eq!(Hold::count(Some(h), h.last + HELD_GAP + 0.1, at, dt).held, dt, "long after");
+    }
+
+    /// `drop_held` (#869): a character held past HELD_OUT at one spot is put at its route's current point (FUN_000425b0),
+    /// as the stuck rule's third stuck puts it; with no route it isn't, the count going on. The drift of one standing at
+    /// a lip isn't a hold.
+    #[test]
+    fn a_held_character_is_put_on_along_its_route() {
+        let dt = 1.0 / 15.0;
+        let (run, drift) = (Vec2::new(4.5 * dt, 0.0), Vec2::new(0.0, -0.001));
+        let mut g = line();
+        let mut m = Player::new(2);
+        m.position = Vec3::new(12.0, 0.0, 0.0);
+        m.router.own.point = Some(1);
+        let held_frame = |m: &mut Player, g: &Graph, moved: Vec2| {
+            m.sim_time += dt;
+            drop_held(m, Some(g), moved, dt)
+        };
+        assert!((0..60).all(|_| !held_frame(&mut m, &g, run)), "no route: nowhere to be put");
+        plan(&mut m, &mut g, Dest::Point(5), "test").unwrap();
+        assert!(held_frame(&mut m, &g, run), "past HELD_OUT already: put at the first held frame with a route");
+        assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "at its route's current point 3");
+        let n = (1..100).find(|_| held_frame(&mut m, &g, run)).unwrap();
+        assert!((n as f32 * dt - HELD_OUT).abs() < 2.0 * dt, "counted afresh: {n} frames");
+        assert!((0..60).all(|_| !held_frame(&mut m, &g, drift)), "drifting at the lip: not held");
+        assert_eq!(m.router.hold, None);
     }
 
     /// The stuck test has no margin (FUN_000426b0, 0x42760-0x4278f): a member that jitters by a
