@@ -413,9 +413,10 @@ pub(crate) enum Saved {
 }
 
 /// 0x7d6e0's steps for this world's record `world` in `mode`, for `profile` (the slot's), through the store:
-/// nothing for a built-in or the test map; the profile's stats read (`Saves::load`: none if its file isn't
-/// there), the record added to the mode's (`Tally::fold`, FUN_0008dd20), and the two sections written into
-/// the file as it is (`Saves::save`: its other sections stay). `strings` (the run's string table) name the
+/// nothing for a built-in or the test map; the profile's stats read (`Saves::load_unless_locked`: none if its
+/// file isn't there; one that can't be read adds nothing, and a lock doesn't mark it, so the next game may
+/// add), the record added to the mode's (`Tally::fold`, FUN_0008dd20), and the two sections written into the
+/// file as it is (`Saves::save`: its other sections stay). `strings` (the run's string table) name the
 /// characters of both sections in the file's comments.
 pub(crate) fn add_world(saves: &mut Saves, profile: &ProfileSave, mode: Mode, world: &Tally, strings: &HashMap<u32, String>) -> Saved {
     if profile.built_in {
@@ -424,7 +425,7 @@ pub(crate) fn add_world(saves: &mut Saves, profile: &ProfileSave, mode: Mode, wo
     if mode == Mode::Test {
         return Saved::NotSaved("the test map's stats are no profile's".into());
     }
-    let mut stats = match saves.load::<ProfileStats>(&profile.name, &()) {
+    let mut stats = match saves.load_unless_locked::<ProfileStats>(&profile.name, &()) {
         Ok(Some(stats)) => stats,
         Ok(None) if saves.folder().is_none() => return Saved::NoFile("the run has no saves folder".into()),
         Ok(None) => return Saved::NoFile(format!("{:?}'s file isn't there", profile.name)),
@@ -664,7 +665,8 @@ impl ProfilePanel {
     }
 
     /// The selection is `profile` (FUN_00105910): a made profile's stats read from its file (zeros for a file
-    /// that isn't there or doesn't read, or a run with no saves folder), only when the selection is another
+    /// that isn't there or doesn't read, or a run with no saves folder; the zeros are only shown, never saved,
+    /// so a lock doesn't mark the file: `Saves::load_unless_locked`), only when the selection is another
     /// profile or `again` (the screen opened or came back: its rows may have changed); hidden for a built-in
     /// and for New Profile (None).
     pub(crate) fn select(&mut self, profile: Option<&ProfileSave>, saves: Option<&mut Saves>, again: bool) {
@@ -677,7 +679,7 @@ impl ProfilePanel {
         if !again && self.shown.as_ref().is_some_and(|s| s.name == profile.name) {
             return;
         }
-        let read = saves.map(|s| s.load::<ProfileStats>(&profile.name, &()));
+        let read = saves.map(|s| s.load_unless_locked::<ProfileStats>(&profile.name, &()));
         let stats = match read {
             Some(Ok(Some(stats))) => stats,
             _ => ProfileStats::new(&profile.name),

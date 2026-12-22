@@ -796,7 +796,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       `BF_BOTS`' third field, else the match's (a `BF_MATCH` bot). 1 to 7 of them (`BOTS_MOST`: the
       eight slots less the player's), each fighting with a level
       character's brain since #854 (in FREEWILL, with no home: [brain/bots.md](brain/bots.md),
-      where it was checked; a test map NPC's fight before). A character not in the list, or whose type didn't
+      where it was checked; a test map NPC's fight before), and with no one in sight hunting the nearest
+      enemy, or roaming to a start point, since #810 (the same page). A character not in the list, or whose type didn't
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
@@ -832,7 +833,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       #809 a line for each bot's level, as it gets its brain: `bots: bot 1 (Feral Shaman, No
       Allegiance): HARD, n 0 (game-options difficulty-settings normal), accuracy 0.50 (its type's 50%,
       FUN_00024ae0)`, or `the match's difficulty, n <n> (<its name>)` for a bot with no level of its
-      own ([brain/bots.md](brain/bots.md)).
+      own ([brain/bots.md](brain/bots.md)). A character more than one bot plays is numbered in these
+      labels, `bot 3 (Feral Shaman (2), Red)` ([brain/bots.md](brain/bots.md#a-bots-name-887)).
     * Not yet: split screen (#606). The BOTS page is #809's (above).
   * The [live score board](play/score-board.md) shows each slot's score and deaths during play.
   * <a id="dm-score"></a>**The respawn and the score** (#853, `play_slots.rs`; `play_bots.rs`

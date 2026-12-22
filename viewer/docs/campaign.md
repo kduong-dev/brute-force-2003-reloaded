@@ -210,7 +210,7 @@ the zone asked for takes in its missing members' places (+0xf0, 0x80ff0) that no
 START and at a mission's end they are take01's and take12's as before, whatever is written (take12
 shows no 0.5 s line at the mission's end).
 
-**A saved campaign played.** A on its row reads the file (`Saves::load` over default-gameflags), and
+**A saved campaign played.** A on its row reads the file (`Saves::load_unless_locked` over default-gameflags, #860), and
 START plays it: its flags as they were saved (`Campaign::start`), at the mission and zone SELECT
 MISSION took (`campaign_saves::start_level_for`, FUN_000f4c00: the chosen mission's own zone when the
 save's `RESUME_ZONE` is one of its zones, else its first; the resumed mission when the list is passed),

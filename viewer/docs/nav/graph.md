@@ -376,9 +376,8 @@ each both ways), and no plain world point. Nothing in the game makes points as a
 (FUN_00059f70's temporary point only joins a place to the points there are), and its AI never
 walks an arena (`todo/dm-bots/leads.md` §3), so Reloaded makes a walk graph of its own from the
 ground as the map starts (play_nav.rs `ground_grid`, bf/nav.rs `walk_grid`), after the prune and
-before the patch, on the level's collision by the patch's rules. The editor's maps (#720) have no
-generator yet; this one takes its landing and its test as arguments, so another map's ground can
-use it.
+before the patch, on the level's collision by the patch's rules. It is made for mp4 and tried there
+alone ("Not done" below).
 
 * **The grid.** Nodes every GRID_SPACING (4 m) along x and z over the terrain's extent
   (`Arena::terrain_bounds`: mp4's 7 x 7 blocks, (-84, -84) to (84, 84), 43 x 43 nodes), each point
@@ -404,18 +403,34 @@ use it.
 * **The points** go in after the level's (`push_grid`): plain world points (h_f95afb93) named
   `reloaded_mp4_grid_<n>`, 0.45 m over their floors (PATCH_OWN_OVER), valid, with no radius of
   their own and the arenas' flags (`OWN_FLAGS`), as Reloaded's own walk points, with the grid's
-  links one way each as it tested them. Unlike the own walk points they have no no-skip bit: they
-  stand on open ground, and the walk's look-ahead skip (FUN_00026d80) straightens a route across
-  them. The route test's lines name them by hash, the patch's and the grid's by name.
+  links one way each as it tested them. As the own walk points they have the no-skip bit
+  (`GRID_STATE`): the walk's look-ahead skip (FUN_00026d80: the next plain point taken at once
+  when the corridor from the character to the one after is clear) is never taken from or to one,
+  so a walk keeps to the links the grid tested. Without it (the grid's first version) the walks
+  from start_point12 and start_point3 to start_point11 and start_point15 skipped the point at
+  (-24, -20) from the one at (-24, -16), the corridor's rays clear, and went straight at a
+  boardwalk ramp (object 117, h_12cf3fc9, of type h_fd3a04ab) near (-21, -21), where the body was
+  held for good; with it all four reach their end. The route test's lines name them by hash, the
+  patch's and the grid's by name.
 * **Cover points.** Four of mp4's five stand off its ground, as if placed for another: h_f3164234,
   h_e1182318 and h_e81f138e 1.4, 1.4 and 3.1 m under the terrain there, h_fa1172a2 2.3 m over it
-  (h_0c7b862d 0.2 m over). The test takes a cover point at the ground over it within COVER_UNDER
-  (3.5 m), and at its floor however high over it it stands (`point_floor`): ATTACK_COVER's walk to
-  a cover point and its hold there measure it across (play_cover.rs `walk_to`, OFF_POINT;
-  FUN_0002fd40), so its height keeps no character off it. Without it the prune left out the data's
-  link between h_f3164234 and h_e81f138e ("no floor under an end") and the patch linked one of the
-  five. They keep their kind (10) and their record, so ATTACK_COVER's pick finds them along the
-  links (FUN_000594a0's flood).
+  (h_0c7b862d 0.2 m over). The test takes a cover point at the floor under it as it takes any
+  point (from a step over it, `point_floor`), so one under a deck keeps its own floor, and one with
+  no floor under it at the ground over it within COVER_UNDER (3.5 m); and at its floor however high
+  over it it stands: ATTACK_COVER's walk to a cover point and its hold there measure it across
+  (play_cover.rs `walk_to`, OFF_POINT; FUN_0002fd40), so its height keeps no character off it.
+  Without it the prune left out the data's link between h_f3164234 and h_e81f138e ("no floor under
+  an end") and the patch linked one of the five. They keep their kind (10) and their record, so
+  ATTACK_COVER's pick finds them along the links (FUN_000594a0's flood).
+* **No bot has taken one** in the runs so far (#851's review: seven-bot matches of 30 s to 3
+  minutes). The refusals are the cover filter's own rules (play_cover.rs `accepts`, 0x26240 with
+  FUN_00026060 for each enemy), not the graph's: in a 3-minute match (`BF_MAP=mp4 BF_DEATHMATCH=1
+  BF_MATCH=3,-,7 BF_COVER_LOG=2`) ATTACK_COVER's start was refused 38 times and the pick found none
+  of the five to be had; of the filter's 439 refusals, 320 had an enemy over 50 m from the point (its
+  5-50 m test), 100 an enemy outside the point's cone, 11 the point outside 0.75-30 m of the bot and
+  8 the point past an enemy, and 13 picks didn't run, the target beyond the gun's reach
+  (FUN_00023d00). The five stand west of the map's middle (x -20 to -13, z -19 to 16), within 36 m of
+  each other.
 * **Threads.** The flood goes a wave at a time (the points the last wave made): a wave's landings
   and tests run on up to 8 threads (`each`), each against the points made before the wave, and are
   then taken in the order a flood on one thread takes them, a link whose node got a point in the
@@ -437,10 +452,13 @@ point with the points it links to, and each refusal):
   points on the ground (h_0bbccc9b, h_19b2adb7), 132 links in two rounds (128 both ways, 4 one way),
   and leaves the two in the air off (above). The big strong component after is 1,100 points, with
   every start and cover point.
-* Routes walked (`BF_TEST_ROUTE`, the mp4 recipe in [test-hooks.md](test-hooks.md)): from
+* Routes walked (`BF_TEST_ROUTE`, the mp4 recipes in [test-hooks.md](test-hooks.md)): from
   start_point0 to each of start_point1-7, all seven to the route's end, within 2 m of the point, in
-  10.3-24.2 s; and a seven-bot match's bots plan and walk routes over it, where main's found none
-  ([verified.md](verified.md)).
+  10.3-24.2 s. Every route between two start points (#851's review: 240, 45 s each at 30 fps): 220
+  reach the end (the grid's first version 216); 15 start on start_point6, which holds the player
+  ("Not done"), and 5 stick at a boardwalk ramp, object 120 ("Not done"). A seven-bot match's
+  bots plan and walk routes over it, where main's found none, and hunt over it (#810,
+  [brain/bots.md](../brain/bots.md); [verified.md](verified.md)).
 
 ### Not done
 
@@ -455,5 +473,38 @@ point with the points it links to, and each refusal):
   character on the ground over or under it; ATTACK_COVER measures it across, and nothing reads its
   height.
 * **mp4's two direction points in the air** stay off the graph (above); nothing walks to them.
-* **Another map's ground.** `walk_grid` runs on an arena whose data has no walk graph, mp4 alone of
-  the game's; the editor's maps (#720) can give it their own ground's landing and test.
+* **The walk leaves a point off the link the grid tested** (found in #851's review; the shared
+  walk, as mp3's walks past its object 50 on main). The grid tests each link from its point
+  (`walkable`), and the walk (FUN_00026d80, nav.rs `Walker::step`) leaves a point from wherever
+  it reaches it: within 2 m (ARRIVE), or 0.6 m where the corner rule holds it (CORNER_RADIUS), and
+  goes straight to the next. 5 of the 240 routes between start points stick so at a boardwalk ramp,
+  object 120 (h_ffac9afc, object 117's type): the four from start_point1 and start_point14 to
+  start_point11 and start_point13 reach the point at (24, -12) within 0.6 m on its north side (its
+  leg on blocked by the ramp, the left ray at 3.0 m), go on toward (20, -16), and the body is held
+  on the ramp's side at (22.9, -12.0); start_point10's to start_point13 reaches (28, -20) 2 m short,
+  at (28.0, -22.0), and its way on to (24, -16) is held at (23.5, -18.3) (at 60 fps that one
+  reaches its end). A fix is the walk's (every arena's) or the test's (#850's, shared); one the
+  grid alone could make, a radius of its own on its points (a walk then reaches one within it, and
+  no corner rule runs under 0.7 m), isn't tried.
+* **start_point6 holds the player** (found in #851's review; on main too, and the walk graph's
+  doing nothing there). A tube 2.6 m thick in object 164's mesh (of type h_fccc1fb0, open, 135 m
+  across) leans over the point, its underside some 1.8-2.0 m over the ground, so Reloaded's body
+  (one cylinder for everyone, 0.4 m in radius and 1.9 m tall, `BODY_RADIUS`, `BODY_HEIGHT`)
+  standing on the point has its head in the tube. Each frame the sweep's push-out
+  (`Arena::move_body`) takes the body up to 0.4 m out of the tube, and the ground walk (play.rs
+  `ground_walk`) follows the move from where it stood: its first 0.12 m step rises 0.02-0.05 m,
+  and the step-up test (`Arena::clear`, #285: a step up into a wall isn't taken) still finds the
+  tube within 0.35 m of the raised body, so it is put back where it stood, whichever way it goes
+  (the eight ways tried, `BF_HELD_LOG=1`: "a step up 0.02-0.05 m into a wall on its way"). So the
+  player started there (`BF_START=12`) or respawned there (play_bots.rs `put` stands it on the
+  floor) can't leave, and the 15 routes from it stick. A bot isn't held: the ground walk isn't a
+  steered character's, and Edward Kingman, started there, walks off when his hunt starts (3.5 s).
+  The game's sweep stops only a move that goes into a contact (FUN_00152f20, SWEEP_ENTERS), so a
+  body in a wall moves out of it. A fix is the shared collision's, and none was tried: the step-up
+  test could leave out a wall the body already overlaps where it stood, or the start could put the
+  body out of the walls, as the squad's places round its leader are (play.rs `formation_place`,
+  `Arena::push_out`; whether the step up is then taken isn't known).
+* **Another map's ground.** The grid is made for mp4, the one arena of the game's whose data has no
+  walk graph, and was tried there alone. `walk_grid` takes its landing and its test as arguments,
+  but nothing was tried on another map: whether the editor's maps (#720) can use it (their ground,
+  their seeds, the time it takes on a bigger map, `GRID_MOST`) is open.

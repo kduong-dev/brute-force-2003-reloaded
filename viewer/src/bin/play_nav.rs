@@ -262,29 +262,39 @@ fn ground_grid(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], g:
                         |(from, fa), (to, fb)| walkable(a, objects, &grid_node(from, fa), &grid_node(to, fb), true)))
 }
 
+/// The state of the walk grid's points (#851, `push_grid`, `grid_node`): valid, with the no-skip bit
+/// (`WorldPoint::NO_SKIP`, as Reloaded's own walk points have it, `own_points`), so the walk's
+/// look-ahead skip (FUN_00026d80, nav.rs `Walker::step`: the next plain point taken at once when the
+/// 0.8 m corridor from the character to the one after is clear) is never taken from or to one, and a
+/// walk keeps to the links the grid tested. Without it the route test's walk from start_point12 to
+/// start_point11 skipped the grid's point at (-24, -20) from the one at (-24, -16) (the corridor's
+/// rays clear) and went straight at the boardwalk's ramp (object 117) near (-21, -21), where its body
+/// was held for good: the four routes from start_point12 and start_point3 to start_point11 and
+/// start_point15, of the 240 between start points (#851's review, at 30 and 60 fps), all four walked
+/// with it. Reloaded's own.
+const GRID_STATE: u32 = WorldPoint::VALID | WorldPoint::NO_SKIP;
+
 /// A walk grid's place (#851, `ground_grid`) as a graph's node for the patch's test (`walkable`): a
-/// plain world point PATCH_OWN_OVER over the floor `f` at `at`, valid, with no radius of its own and
-/// the arenas' flags (`OWN_FLAGS`), as `push_grid` puts it in the graph.
+/// plain world point PATCH_OWN_OVER over the floor `f` at `at`, valid with the no-skip bit
+/// (`GRID_STATE`), with no radius of its own and the arenas' flags (`OWN_FLAGS`), as `push_grid` puts it
+/// in the graph.
 fn grid_node(at: Vec2, f: f32) -> nav::Node {
     nav::Node { name: 0, kind: nav::kind::WORLD, at: Vec3::new(at.x, f + PATCH_OWN_OVER, at.y), flags: OWN_FLAGS, radius: -1.0, links: vec![],
-                state: WorldPoint::VALID, cover: true, cover_point: None, dodged: false }
+                state: GRID_STATE, cover: true, cover_point: None, dodged: false }
 }
 
 /// The walk grid's points put in the graph after the level's (#851, `ground_grid`): each a plain world
 /// point (h_f95afb93) named `reloaded_<map>_grid_<n>` (from 1, in the grid's order), PATCH_OWN_OVER over
-/// its floor, valid, with no radius of its own and the arenas' flags (`OWN_FLAGS`), as Reloaded's own
-/// walk points (`own_points`), and the grid's links, one way each as it tested them. Without the
-/// no-skip bit those have: the grid's points stand on open ground, and the walk's look-ahead skip
-/// (FUN_00026d80, nav.rs `Walker::step`: the next point taken at once when the 0.8 m corridor to it
-/// is clear) straightens a route across it, as it does on the levels' plain points. The names, with
-/// their hashes, for the log.
+/// its floor, valid with the no-skip bit (`GRID_STATE`), with no radius of its own and the arenas' flags
+/// (`OWN_FLAGS`), as Reloaded's own walk points (`own_points`), and the grid's links, one way each as it
+/// tested them. The names, with their hashes, for the log.
 fn push_grid(g: &mut Graph, map: &str, grid: &nav::WalkGrid) -> Vec<(u32, String)> {
     let first = g.nodes.len() as u32;
     let mut names = Vec::with_capacity(grid.points.len());
     for (k, p) in grid.points.iter().enumerate() {
         let name = format!("reloaded_{map}_grid_{}", k + 1);
         let at = Vec3::new(p.at.x, p.floor + PATCH_OWN_OVER, p.at.y);
-        g.push(&WorldPoint { name: h(&name), kind: WORLD_POINT, at, flags: OWN_FLAGS, radius: -1.0, links: vec![], state: WorldPoint::VALID, cover: None });
+        g.push(&WorldPoint { name: h(&name), kind: WORLD_POINT, at, flags: OWN_FLAGS, radius: -1.0, links: vec![], state: GRID_STATE, cover: None });
         names.push((h(&name), name));
     }
     for &(from, to) in &grid.links {
@@ -295,11 +305,13 @@ fn push_grid(g: &mut Graph, map: &str, grid: &nav::WalkGrid) -> Vec<(u32, String
 
 /// The floor under a point (#850, the patch's test, `walkable`; #851's grid seeds, `ground_grid`):
 /// `Arena::floor_at` for the AI from STEP_UP over the point, or where it finds none the lowest of the
-/// ledge grace's ring round it (`grace`); for a cover point from COVER_UNDER over it (#851), so the
-/// ground over one that stands under it is its floor.
+/// ledge grace's ring round it (`grace`); for a cover point with neither, the same from COVER_UNDER
+/// over it (#851), so the ground over one that stands under it is its floor, while one with a floor
+/// under it keeps that floor (one under a deck or a bridge isn't taken at the deck over it: #851's
+/// review).
 fn point_floor(a: &world::Arena, n: &nav::Node) -> Option<f32> {
-    let top = n.at.y + if n.kind == nav::kind::COVER { COVER_UNDER } else { STEP_UP };
-    a.floor_at(n.at.x, n.at.z, top, world::Mover::Ai).or_else(|| grace(a, n.at.xz(), f32::MIN, top)).map(|f| f.0)
+    let under = |top: f32| a.floor_at(n.at.x, n.at.z, top, world::Mover::Ai).or_else(|| grace(a, n.at.xz(), f32::MIN, top)).map(|f| f.0);
+    under(n.at.y + STEP_UP).or_else(|| if n.kind == nav::kind::COVER { under(n.at.y + COVER_UNDER) } else { None })
 }
 
 /// How far (m) under the ground a cover point may stand and still be taken at the ground over it by
@@ -750,8 +762,9 @@ fn log_grid(g: &Graph, grid: Option<&nav::WalkGrid>, ms: f64, level: u32, names:
 /// deathmatch's slots take, 0x3f7ef0's, or the squad deathmatch's `start_point<team><member>`),
 /// one of Reloaded's own by its name in `names` (by hash: the own walk points', `reloaded_<map>_<n>`,
 /// `OWN_POINTS`, and since #851 the walk grid's, `reloaded_<map>_grid_<n>`), any other by its hash;
-/// and its place.
-fn point_label(g: &Graph, i: u32, names: &std::collections::HashMap<u32, String>) -> String {
+/// and its place. A bot's roam names the start points it draws by it too, with no names of
+/// Reloaded's own (#810, play_bot_hunt.rs `start_label`).
+pub(super) fn point_label(g: &Graph, i: u32, names: &std::collections::HashMap<u32, String>) -> String {
     let n = &g.nodes[i as usize];
     let own = || names.get(&n.name).cloned();
     let named = (n.kind == nav::kind::START).then(|| (0..100).map(|k| format!("start_point{k}")).chain((0..10).map(|k| format!("start_point0{k}")))
@@ -1012,6 +1025,40 @@ mod tests {
             assert_eq!(p.links, vec![to], "{name}: linked to the point before it");
         }
         assert!(own_points("mp1").is_empty() && own_points("sdm_e34").is_empty());
+    }
+
+    /// #851's review: the walk grid's points go in the graph as plain world points with the arenas'
+    /// flags, PATCH_OWN_OVER over their floors, valid with the no-skip bit, so a walk that reaches one
+    /// goes on to the next and doesn't skip it, though the corridor past it is clear; the same points
+    /// without the bit would be skipped (the route test's walk from start_point12 at mp4's object 117).
+    #[test]
+    fn the_walk_grid_s_points_go_in_with_the_no_skip_bit() {
+        let points = (0..3).map(|k| nav::GridPoint { node: (k, 0), at: Vec2::new(4.0 * k as f32, 0.0), floor: 1.0, seed: k == 0 }).collect();
+        let grid = nav::WalkGrid { points, links: vec![(0, 1), (1, 0), (1, 2), (2, 1)], ..Default::default() };
+        let mut g = Graph::default();
+        let names = push_grid(&mut g, "mp4", &grid);
+        assert_eq!(names.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(), ["reloaded_mp4_grid_1", "reloaded_mp4_grid_2", "reloaded_mp4_grid_3"]);
+        for (k, n) in g.nodes.iter().enumerate() {
+            assert_eq!((n.name, n.kind, n.flags, n.radius), (names[k].0, nav::kind::WORLD, OWN_FLAGS, -1.0));
+            assert_eq!(n.state, WorldPoint::VALID | WorldPoint::NO_SKIP);
+            assert_eq!(n.at, Vec3::new(4.0 * k as f32, 1.0 + PATCH_OWN_OVER, 0.0));
+        }
+        assert_eq!((g.nodes[0].links.as_slice(), g.nodes[1].links.as_slice(), g.nodes[2].links.as_slice()), ([1].as_slice(), [0, 2].as_slice(), [1].as_slice()));
+        assert_eq!(grid_node(Vec2::new(4.0, 0.0), 1.0).state, g.nodes[1].state, "the patch's test takes them as they go in");
+        // (a walk along the three, reaching the first with the corridor on clear: the index after
+        // the next point, and that point skipped, only without the bit)
+        let route = Route { entries: (0..3).map(|k| nav::Entry { at: g.nodes[k].at, point: Some(k as u32) }).collect(), dropped: None };
+        let open = |_: Vec3, _: Vec3, _: f32| true;
+        let reach_first = |g: &mut Graph| {
+            let mut w = Walker::start(g, &route, false, None);
+            let s = w.step(g, Vec3::new(1.5, 1.0, 0.0), Vec3::new(1.4, 1.0, 0.0), false, nav::ARRIVE, &open);
+            (s.reached, s.skipped, w.index)
+        };
+        assert_eq!(reach_first(&mut g), (Some((Some(0), nav::kind::WORLD)), None, 1));
+        for n in &mut g.nodes {
+            n.state &= !WorldPoint::NO_SKIP;
+        }
+        assert_eq!(reach_first(&mut g), (Some((Some(0), nav::kind::WORLD)), Some(1), 2), "without the bit the second is skipped");
     }
 
     /// #850: flagged ground under some 22 degrees stops a slide as it starts (its first move is

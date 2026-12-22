@@ -1091,7 +1091,7 @@ pub(super) enum OnDisk {
     Missing,
     /// something there that couldn't be read (a folder in its place, no permission, a sharing
     /// violation): what the system said
-    Unreadable(String),
+    Unreadable(std::io::Error),
     /// the file's text, and what was done to make it one (`decode`'s notes)
     Text(String, Vec<String>),
 }
@@ -1107,7 +1107,7 @@ pub(super) fn read_file(path: &Path, who: &str) -> OnDisk {
             OnDisk::Text(text, notes)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => OnDisk::Missing,
-        Err(e) => OnDisk::Unreadable(e.to_string()),
+        Err(e) => OnDisk::Unreadable(e),
     }
 }
 
@@ -1432,7 +1432,7 @@ fn load_from(env: &Env) -> Loaded {
             OnDisk::Missing => {}
             OnDisk::Unreadable(why) => {
                 notes.push(format!("settings: couldn't read {}: {why}; the defaults are used, and the file is left as it is (nothing is written this run)", path.display()));
-                unreadable = Some(place.unreadable(&why));
+                unreadable = Some(place.unreadable(&why.to_string()));
             }
             OnDisk::Text(read, said) => (text, notes) = (Some(read), said),
         }

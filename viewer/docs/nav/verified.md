@@ -676,3 +676,30 @@
   (`BF_TEST_GOTO=-49.9,43.0,-40.0,30.0`), sdm_e10 and the tutorial (90 frames each), mp1 and mp2
   with seven bots (`BF_DEATHMATCH=1 BF_MATCH=0.5,-,7`, 300 frames), mp8 with seven (150) and mp4
   standing at start_point0 with no bots (90): 0 frames differ.
+
+  **#851's review** (main a018a848 merged in, with #810's hunt): the grid's points have the
+  no-skip bit (`GRID_STATE`), and `point_floor` tries a step over a cover point before
+  COVER_UNDER. Unit tests: play_nav.rs `the_walk_grid_s_points_go_in_with_the_no_skip_bit` (the
+  points' names, kind, flags, state, places and links; a walk reaching the first goes on to the
+  second, which it skips with the bit cleared) and bf/nav.rs
+  `a_link_into_a_point_the_same_wave_made_is_tested_again_on_its_floor` (the merge's re-test: the
+  test's calls in order, its refusal kept, the point no link reaches left out). The library's 303
+  tests and the binary's 1,738 pass, no warnings, `-D warnings` on both test builds. The mp4 log's
+  grid and patch lines are the first version's, the patch's 132 links among them (`BF_ROUTE_LOG=1`,
+  the `+` lines compared), and `1077 with h_ed6a7490 (no look-ahead skip)` after the patch. Every
+  route between two start points (`BF_START` and `BF_TEST_ROUTE`, the recipe in
+  [test-hooks.md](test-hooks.md), 45 s each at 30 fps, `BF_HELD_LOG=1`): 220 of 240 reach their end
+  (the first version 216): the four past object 117 that the skip took into its ramp reach theirs
+  now, at 30 and 60 fps (at 60: start_point12 to start_point11 in 8.3 s, to start_point15 in 11.4
+  s, start_point3 to them in 15.9 and 19.1 s); 15 start on start_point6, which holds the player, and
+  5 are held at object 120 where the walk leaves a point off its tested link (graph.md, "Not
+  done"). At 60 fps start_point0 to start_point11 and start_point15 reach theirs (10.5, 13.7 s), and
+  start_point10 to start_point13 (9.3 s; held at 30 fps); start_point1 and start_point14 to
+  start_point11 are held at object 120. A seven-bot match on mp4 for 3 minutes (`BF_MATCH=3,-,7`,
+  [brain/bots.md](../brain/bots.md)): the hunt took over 25 times, none of its 26 picks refused,
+  1,195 routes planned and none refused, 18 kills; `BF_COVER_LOG=2`: no cover point taken, the
+  filter's own refusals (graph.md). Against main a018a848's build (the merged main's source):
+  `capture_diff.py frames` 0 differ on e34, sdm_e34, sdm_e10, the tutorial (90 frames each), mp1
+  and mp2 with seven bots (300), mp8 with seven (150) and mp4 standing at start_point0 (90); each
+  other arena's `BF_ROUTE_LOG=2` log is main's line for line but for the times and the window
+  icon's line (the baseline's exe has the icon resource).

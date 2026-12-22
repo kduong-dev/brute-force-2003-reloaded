@@ -33,6 +33,13 @@ BruteForceReloaded\
 * Unzip it somewhere the player can write, such as `C:\Games`: not under `C:\Program Files`, and not
   in Documents, which OneDrive may sync (the import puts over 3 GB beside the exe, in `game\`:
   [game-files.md](game-files.md)). The log goes in `logs\` there too.
+* The free space the player's README (`tools/package/README.txt`) and the repository's `README.md`
+  ask for, **about 3.4 GB**, is the setup's first page's figure (#846), which is computed
+  (`play_setup.rs` `welcome`): the PAL disc's files (`import.rs` `KNOWN`, 1,169,186,390 bytes) plus
+  the planned room for the movies and the launcher (`MOVIES_BYTES` 1.60 GB, `DEMOS_BYTES` 0.64 GB),
+  3,409,186,390 bytes in all, said to a tenth ([setup.md](setup.md)). The exe (about 0.1 GB) isn't
+  in the sum: it is already on the drive when the setup says it, and the game's folder may be on
+  another. Change the two READMEs when the sum changes.
 * Start `BruteForceReloaded.exe`: no console window opens, only the game's, titled **Brute Force
   Reloaded**. The exe isn't signed, so SmartScreen may stop it the first time ("More info", then "Run
   anyway"). It needs a DirectX 12 or Vulkan GPU with at least 1 GB of video memory (an estimate;
@@ -281,7 +288,14 @@ To try the workflow without publishing, run **Release** from the Actions tab (**
 
 **`--import` on a command prompt** is the exception (play_import.rs `console`, import.md): its lines are
 for the console it was typed on. Its output and its errors each stay where the parent sends them when
-that is a file or a pipe (`> out.txt`, `2> err.txt`, `| more`); the one that isn't goes to the parent's
+that is a file or a pipe (`> out.txt`, `2> err.txt`, `| more`) and the parent launches the exe itself:
+PowerShell's `Start-Process -RedirectStandardOutput` (`-RedirectStandardError` for the errors), or a
+script that runs the exe. Redirecting doesn't work through cmd's `start`, which doesn't pass the
+redirected handles on. The record is the v0.1.0 check in Windows Sandbox (#847):
+`cmd /c start /wait BruteForceReloaded.exe --import <iso> > out.txt 2> err.txt` left both files empty
+and the output went to the console; launched directly with `Start-Process -RedirectStandardOutput`,
+stdout was 3,338 bytes and the exit code 0. The player's README promises no redirection, so its
+`start /wait` line (below) is unaffected. A handle that isn't a file or a pipe goes to the parent's
 console, which the exe attaches to (`AttachConsole(ATTACH_PARENT_PROCESS)` and its `CONOUT$`), starting
 on a fresh line, as a console program's would. Attaching may point the standard handles at the console,
 so the ones the parent sent to a file or pipe are set back after it (#765's review). With no console (a

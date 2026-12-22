@@ -2857,6 +2857,31 @@ mod tests {
         assert!(grid.links.iter().all(|&(a, b)| on_deck(a) == on_deck(b)), "no link between the deck and the ground");
     }
 
+    /// #851's review: a link tested in a wave toward a node no point stood on before it, where an
+    /// earlier job of the same wave has since made a point on another floor within `same`, is tested
+    /// again on that point's floor as the waves are taken in order, and that verdict is the one kept.
+    /// Seeds on the row's two end nodes (x 0 at floor 0, x 8 at 0.3; a test that refuses a step over
+    /// 0.25 m): the first wave tests both ways into x 4 on their own floors and passes them, x 0's
+    /// makes the point at 0, and x 8's is tested again at 0 and refused; x 8, no way to it or from it,
+    /// is left out.
+    #[test]
+    fn a_link_into_a_point_the_same_wave_made_is_tested_again_on_its_floor() {
+        let calls = std::sync::Mutex::new(vec![]);
+        let test = |(a, fa): (Vec2, f32), (b, fb): (Vec2, f32)| {
+            calls.lock().unwrap().push((a.x, fa, b.x, fb));
+            if (fa - fb).abs() > 0.25 { Err("a step".to_string()) } else { Ok(()) }
+        };
+        let seeds = [(Vec2::new(-0.1, 0.0), 0.0), (Vec2::new(8.0, 0.0), 0.3)];
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::new(8.0, 0.0)), &seeds, 0.5, 4096, flat, test);
+        assert_eq!(*calls.lock().unwrap(), [(0.0, 0.0, 4.0, 0.0), (8.0, 0.3, 4.0, 0.3), (8.0, 0.3, 4.0, 0.0), (4.0, 0.0, 8.0, 0.3), (4.0, 0.0, 0.0, 0.0)],
+                   "the first wave's two, x 8's again at the floor x 0's made, then the second wave's from x 4 (+x first)");
+        assert_eq!(grid.tests, 4, "the re-test is the same link's");
+        assert_eq!(grid.refusals.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(),
+                   [(Vec3::new(8.0, 0.3, 0.0), Vec3::new(4.0, 0.0, 0.0)), (Vec3::new(4.0, 0.0, 0.0), Vec3::new(8.0, 0.3, 0.0))]);
+        assert_eq!(grid.points.iter().map(|p| (p.at.x, p.floor)).collect::<Vec<_>>(), [(0.0, 0.0), (4.0, 0.0)]);
+        assert_eq!((grid.links.as_slice(), grid.left_out), ([(0, 1), (1, 0)].as_slice(), 1));
+    }
+
     /// #851: the grid stops at its most points (`full`).
     #[test]
     fn the_walk_grid_stops_at_its_most_points() {

@@ -54,6 +54,13 @@
 //!    (`damage::Difficulty`: 0x125600 steps by the victim's team). A bot no level was set for (a
 //!    `BF_MATCH` bot, a `BF_BOTS` entry without a third field) plays at the match's n. `give_brains`
 //!    prints a `bots:` line for each bot: its level, its n, its accuracy and where each came from.
+//!  - **Its name** (#887, the product owner's of 2026-12-20; the game has no bots, and names its players
+//!    by their profiles): its character's, as Select Character and the BOTS page give it
+//!    (`bot_characters`), numbered "(1)", "(2)" ... in slot order where two or more of the match's
+//!    bots play that character (`number_bots`, once the draw is done and the bots are made:
+//!    `spawn_slots`). The player keeps the profile's name and isn't counted. The score board shows
+//!    it (play_slots.rs `Slot::display_name`, which the kill message, #886, is to use too), and the log
+//!    lines name a bot by it (`SlotBot::label`).
 //!  - **Its brain** (#854, `give_brain`, play_brain.rs `bot`): the game's deathmatch runs no AI
 //!    (todo/dm-bots/leads.md §1.1), so a bot runs the campaign brain a level character runs
 //!    (play_brain.rs `think`: its sight and contacts, its personality's goals, the attack goals'
@@ -207,8 +214,12 @@ pub struct SlotBot {
     /// type's guns (`inventory_of`)
     pub kind: u32,
     /// the character's name (game-options' string, "Shrike Heavy"; Reloaded's own
-    /// `DmCharacter::name`, "Edward Kingman"), for the log
+    /// `DmCharacter::name`, "Edward Kingman")
     pub name: String,
+    /// its place among the match's bots that play its character (#887: `number_bots`, in slot order
+    /// from 1), which its name shows (`display_name`); None where no other bot plays it, and until
+    /// `spawn_slots` has made the bots and numbered them
+    pub number: Option<usize>,
     /// its team, a place in `match_rules::TEAM_COLORS` (its side `damage::deathmatch_side`)
     pub color: usize,
     /// its own difficulty (#809, its row's `Bot::difficulty`) and that level's n (`match_rules::levels`:
@@ -218,10 +229,35 @@ pub struct SlotBot {
 }
 
 impl SlotBot {
-    /// Its name in the log: "bot <slot> (<character>, <team>)" (the ticket's "BOT 1" ... with the
-    /// character's name).
+    /// The name the screen and the log give it (#887, Reloaded's own): its character's (`name`), with
+    /// its number where another bot plays the same character, "Feral Shaman (2)": the form of the
+    /// score board's two squads of one name (FUN_000f9e10, with two spaces there), one space, as the
+    /// ticket writes it.
+    pub fn display_name(&self) -> String {
+        self.number.map_or_else(|| self.name.clone(), |n| format!("{} ({n})", self.name))
+    }
+
+    /// Its name in the log: "bot <slot> (<name>, <team>)", the name `display_name`'s (#887), the slot
+    /// the test hooks' (`BF_TEST_HURT`'s `by=npc<k>`).
     pub fn label(&self) -> String {
-        format!("bot {} ({}, {})", self.slot, self.name, match_rules::TEAM_COLORS[self.color.min(match_rules::NO_ALLEGIANCE)])
+        format!("bot {} ({}, {})", self.slot, self.display_name(), match_rules::TEAM_COLORS[self.color.min(match_rules::NO_ALLEGIANCE)])
+    }
+}
+
+/// Numbers the bots of a match that play the same character (#887, the product owner's rule): each of
+/// them gets its place among them, from 1 in `bots`' order (the slots'), and a bot whose character no
+/// other plays gets none. Characters are told apart by their names, so no two bots go by one name (no
+/// two of the 34 share one). The player isn't among them: a bot playing the player's own character
+/// gets no number for it.
+pub fn number_bots(bots: &mut [SlotBot]) {
+    let numbers: Vec<Option<usize>> = (0..bots.len())
+        .map(|i| {
+            let of = bots.iter().filter(|b| b.name == bots[i].name).count();
+            (of > 1).then(|| 1 + bots[..i].iter().filter(|b| b.name == bots[i].name).count())
+        })
+        .collect();
+    for (b, n) in bots.iter_mut().zip(numbers) {
+        b.number = n;
     }
 }
 
@@ -388,7 +424,7 @@ fn pick_bots(list: &[(u32, String)], asked: &[match_rules::Bot], mine: &[u32], s
             println!("bots: bot {slot}: no such character among the {} a bot may play (the game's and Reloaded's own): left out", list.len());
             continue;
         };
-        out.push(SlotBot { slot, kind: *kind, name: name.clone(), color: bot.color.min(match_rules::NO_ALLEGIANCE),
+        out.push(SlotBot { slot, kind: *kind, name: name.clone(), number: None, color: bot.color.min(match_rules::NO_ALLEGIANCE),
                            difficulty: bot.difficulty.map(|d| (d, d.n(levels))) });
     }
     out
@@ -429,16 +465,28 @@ pub fn refused(mine: usize, bots: &[SlotBot]) -> bool {
 /// slot; its own random stream, seeded as the test tools seed theirs), a type of its own (not a
 /// squad slot: `squad_of`), with no brain yet: `begin_play` gives each one its brain (`give_brains`)
 /// once `start_slots` has put it on its point. A bot whose type didn't load with its model is left
-/// out, with a line. Returns where each one made is in `squad`, with its bot.
+/// out, with a line. The ones made are numbered where they share a character (#887, `number_bots`),
+/// so a bot left out takes no number. Returns where each one made is in `squad`, with its bot.
 pub fn spawn_slots(game: &Game, squad: &mut Squad, bots: &[SlotBot]) -> Vec<(usize, SlotBot)> {
-    let mut made = vec![];
+    spawn_loaded(squad, bots, |b| game.character_type(b.kind).is_some_and(|t| game.has_model(t)))
+}
+
+/// `spawn_slots` with its test of whether a bot's type is loaded with its model given as `loaded`
+/// (`Game::has_model`).
+fn spawn_loaded(squad: &mut Squad, bots: &[SlotBot], loaded: impl Fn(&SlotBot) -> bool) -> Vec<(usize, SlotBot)> {
+    let mut playing = vec![];
     for b in bots {
-        if !game.character_type(b.kind).is_some_and(|t| game.has_model(t)) {
+        if !loaded(b) {
             println!("bots: {}: its type h_{:08x} isn't loaded with a model: left out", b.label(), b.kind);
             continue;
         }
+        playing.push(b.clone());
+    }
+    number_bots(&mut playing);
+    let mut made = vec![];
+    for b in playing {
         made.push((squad.0.len(), b.clone()));
-        squad.0.push(slot_bot(b));
+        squad.0.push(slot_bot(&b));
     }
     made
 }
@@ -1685,7 +1733,7 @@ mod tests {
         assert_eq!(teams_of([0, 1, 0]), 2);
         assert_eq!(teams_of([NONE, NONE]), 2, "two No Allegiance players are two teams");
         assert_eq!(teams_of([0, NONE, 0]), 2);
-        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), color, difficulty: None };
+        let bot = |color: usize| SlotBot { slot: 1, kind: 0, name: String::new(), number: None, color, difficulty: None };
         assert!(refused(0, &[bot(0), bot(0)]), "everyone on Blue");
         assert!(!refused(0, &[bot(0), bot(1)]));
         assert!(!refused(0, &[bot(NONE)]), "a No Allegiance bot against a Blue player");
@@ -1714,6 +1762,80 @@ mod tests {
     /// The bots' characters' names, in slot order.
     fn names(bots: &[SlotBot]) -> Vec<String> {
         bots.iter().map(|b| b.name.clone()).collect()
+    }
+
+    /// The names the bots go by (#887), in slot order.
+    fn shown(bots: &[SlotBot]) -> Vec<String> {
+        bots.iter().map(SlotBot::display_name).collect()
+    }
+
+    /// #887: the bots that share a character are numbered in slot order, "(1)", "(2)" ..., and one
+    /// whose character no other plays has no number; the log's label names each by the same name.
+    #[test]
+    fn bots_are_numbered_where_a_character_repeats() {
+        let game = characters(&TWENTY);
+        let mut rules = match_rules::Rules { bots: 6, ..default() };
+        rules.bot_list[..6].copy_from_slice(&match_rules::parse_bots("feral shaman;brutus;feral shaman:red;edward kingman;feral shaman;brutus"));
+        let mut bots = slot_bots(&game, &rules, &[h("mp_tex")], TEST_SEED);
+        assert_eq!(shown(&bots), names(&bots), "no numbers until the match's bots are made");
+        number_bots(&mut bots);
+        assert_eq!(shown(&bots), ["Feral Shaman (1)", "Brutus (1)", "Feral Shaman (2)", "Edward Kingman", "Feral Shaman (3)", "Brutus (2)"]);
+        assert_eq!(bots[2].label(), "bot 3 (Feral Shaman (2), Red)");
+        assert_eq!(bots[3].label(), "bot 4 (Edward Kingman, No Allegiance)");
+        // (numbering again gives the same: a number goes by the list, not by the last one)
+        let (one, two) = (bots[0].clone(), bots[1].clone());
+        let mut alone = [one, two];
+        number_bots(&mut alone);
+        assert_eq!(shown(&alone), ["Feral Shaman", "Brutus"], "a character alone in the list has no number");
+    }
+
+    /// #887: a RANDOM row is named by the character drawn for it, numbered once the draw is done: a
+    /// draw from the 34 repeats none, so no numbers; one from fewer characters than bots repeats,
+    /// with a given row too, and is numbered.
+    #[test]
+    fn drawn_bots_are_numbered_after_the_draw() {
+        use match_rules::{Bot, Pick, Rules};
+        let mut bots = slot_bots(&characters(&TWENTY), &Rules { bots: 7, ..default() }, &[h("mp_tex")], TEST_SEED);
+        number_bots(&mut bots);
+        assert_eq!(shown(&bots), ["Feral Shaman", "Brutus", "Seer Slave", "Shadoon", "Molotov Mutant", "Edward Kingman", "Hunter Lord"]);
+        let short = [(h("mp_tex"), "Tex".to_string()), (h("mp_flint"), "Flint".to_string())];
+        let random = Bot { pick: Pick::Draw, color: 2, difficulty: None };
+        let mut bots = pick_bots(&short, &[random; 3], &[h("mp_tex")], TEST_SEED, match_rules::LEVELS_FALLBACK);
+        number_bots(&mut bots);
+        assert_eq!(shown(&bots), ["Flint (1)", "Flint (2)", "Flint (3)"], "drawn three times");
+        let flint = Bot { pick: Pick::Place(1), ..random };
+        let mut bots = pick_bots(&short, &[random, flint], &[h("mp_tex")], TEST_SEED, match_rules::LEVELS_FALLBACK);
+        number_bots(&mut bots);
+        assert_eq!(shown(&bots), ["Flint (1)", "Flint (2)"], "a drawn one and a given one of a character");
+    }
+
+    /// #887: the player keeps the profile's name, so the player's own character takes no number: one
+    /// bot playing it has none, two are numbered between themselves.
+    #[test]
+    fn the_players_own_character_is_not_counted() {
+        let game = characters(&TWENTY);
+        let mut rules = match_rules::Rules { bots: 2, ..default() };
+        rules.bot_list[..2].copy_from_slice(&match_rules::parse_bots("tex;flint"));
+        let mut bots = slot_bots(&game, &rules, &[h("mp_tex")], TEST_SEED);
+        number_bots(&mut bots);
+        assert_eq!(shown(&bots), ["Tex", "Flint"], "the player plays Tex and so does bot 1: no number");
+        rules.bot_list[..2].copy_from_slice(&match_rules::parse_bots("tex;tex"));
+        let mut bots = slot_bots(&game, &rules, &[h("mp_tex")], TEST_SEED);
+        number_bots(&mut bots);
+        assert_eq!(shown(&bots), ["Tex (1)", "Tex (2)"]);
+    }
+
+    /// #887: the numbers go to the bots the match makes, in slot order: one left out (its type not
+    /// loaded with a model) takes none.
+    #[test]
+    fn a_left_out_bot_takes_no_number() {
+        let bot = |slot: usize, name: &str| SlotBot { slot, kind: h(name), name: name.into(), number: None, color: 0, difficulty: None };
+        let bots = [bot(1, "Tex"), bot(2, "Flint"), bot(3, "Tex"), bot(4, "Flint")];
+        let mut squad = Squad(vec![]);
+        let made = spawn_loaded(&mut squad, &bots, |b| b.slot != 3);
+        assert_eq!(made.iter().map(|(at, b)| (*at, b.slot, b.display_name())).collect::<Vec<_>>(),
+                   [(0, 1, "Tex".to_string()), (1, 2, "Flint (1)".to_string()), (2, 4, "Flint (2)".to_string())]);
+        assert_eq!(squad.0.len(), 3);
     }
 
     /// #852: the bots' characters are drawn at random, each No Allegiance by default: never the
@@ -1827,14 +1949,14 @@ mod tests {
     /// (its slot), no squad slot.
     #[test]
     fn a_deathmatch_bot_is_one_character_of_its_type() {
-        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), color: 1, difficulty: None });
+        let b = slot_bot(&SlotBot { slot: 3, kind: h("mp_shrike_heavy"), name: "Shrike Heavy".into(), number: None, color: 1, difficulty: None });
         assert_eq!((b.kind, b.team, b.npc.map(|n| (n.id, n.fight, n.follow))), (h("mp_shrike_heavy"), 4, Some((3, true, false))));
         assert!(!b.in_squad() && b.own_type(), "a type of its own, not a squad slot");
-        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), color: match_rules::NO_ALLEGIANCE, difficulty: None });
+        let none = slot_bot(&SlotBot { slot: 1, kind: h("mp_flint"), name: "Flint".into(), number: None, color: match_rules::NO_ALLEGIANCE, difficulty: None });
         assert_eq!(none.team, 7, "No Allegiance: side 7");
         assert_ne!(none.rng, b.rng, "a random stream of its own");
         assert_eq!((b.bot_difficulty, none.bot_difficulty), (None, None), "no level: the match's n");
-        let brutal = slot_bot(&SlotBot { slot: 2, kind: h("mp_flint"), name: "Flint".into(), color: 0, difficulty: Some((match_rules::BotDifficulty::Brutal, 4)) });
+        let brutal = slot_bot(&SlotBot { slot: 2, kind: h("mp_flint"), name: "Flint".into(), number: None, color: 0, difficulty: Some((match_rules::BotDifficulty::Brutal, 4)) });
         assert_eq!(brutal.bot_difficulty, Some(4), "its level's n on it, for its accuracy");
         assert_eq!(Player::new(3).bot_difficulty, None, "every other character: none");
     }
@@ -1865,7 +1987,7 @@ mod tests {
     #[test]
     fn each_bots_difficulty_line_says_where_it_came_from() {
         use match_rules::BotDifficulty::{Brutal, Standard};
-        let bot = |difficulty| SlotBot { slot: 1, kind: h("mp_tex"), name: "Tex".into(), color: 0, difficulty };
+        let bot = |difficulty| SlotBot { slot: 1, kind: h("mp_tex"), name: "Tex".into(), number: None, color: 0, difficulty };
         let none = damage::Difficulty { n: 0, name: "none" };
         assert_eq!(difficulty_line(&bot(Some((Standard, -4))), Some(50.0), true, &none),
                    "bot 1 (Tex, Blue): STANDARD, n -4 (game-options difficulty-settings easy), accuracy 0.30 (its type's 50%, FUN_00024ae0)");
@@ -1895,7 +2017,7 @@ mod tests {
         game.character_types.insert(lord, of(0x1459_01da));
         game.personalities.insert(freewill, Personality { parent: 0, events: vec![] });
         game.personalities.insert(brain::DEFAULT_PERSONALITY, Personality { parent: 0, events: vec![] });
-        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE, difficulty: None };
+        let bot = |slot: usize, kind: u32| SlotBot { slot, kind, name: format!("b{slot}"), number: None, color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let made = vec![(0, bot(2, brutus)), (1, bot(7, lord)), (2, bot(3, h("mp_nobody")))];
         let mut squad = Squad(made.iter().map(|(_, b)| slot_bot(b)).collect());
         give_brains(&game, &mut squad, &made, &damage::Difficulty { n: 0, name: "none" });
@@ -1921,7 +2043,7 @@ mod tests {
     fn each_slot_starts_on_its_own_point() {
         let points = arena();
         let (starts, names) = arena_of(&points);
-        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), color: match_rules::NO_ALLEGIANCE, difficulty: None };
+        let bot = |slot: usize| SlotBot { slot, kind: 0, name: format!("b{slot}"), number: None, color: match_rules::NO_ALLEGIANCE, difficulty: None };
         let at = |name: &str| points.iter().find(|p| p.name == h(name)).map(|p| p.at.xz()).unwrap();
         let mut player = Player::new(3);
         player.position = Vec3::new(500.0, 0.0, 0.0);

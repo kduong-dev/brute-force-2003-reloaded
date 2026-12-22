@@ -37,8 +37,8 @@
 //!    chosen (FUN_000f0780; take01 23.6 s); its B drops the page's changes and brings SELECT PROFILE back on
 //!    the new profile (Reloaded's own: no take shows that B, and the game's menu sequence would go back to
 //!    ENTER NAME, whose DONE would then refuse the name it has just made).
-//!  * SELECT CAMPAIGN's buttons (#741, FUN_000f3fb0): A on a campaign reads it (`Saves::load`) and goes to
-//!    SELECT DIFFICULTY on the campaign's own, or shows "Unable to load ..." in the box; A on New Campaign
+//!  * SELECT CAMPAIGN's buttons (#741, FUN_000f3fb0): A on a campaign reads it (`Saves::load_unless_locked`) and
+//!    goes to SELECT DIFFICULTY on the campaign's own, or shows "Unable to load ..." in the box; A on New Campaign
 //!    opens ENTER NAME, or with 32 campaigns saved the box "You have already created the maximum number of
 //!    campaigns." (FUN_000f3d40, h_0b883796). X on a campaign (the legend Delete Campaign, grey on New
 //!    Campaign: take05 14.0 s) asks first (0xefc40: h_098e6d01, take08 9.5 s): A deletes its file (0xf6050,
@@ -730,7 +730,8 @@ pub(super) fn type_state(cm: &CampaignMenus, saves: Option<&mut Saves>, global: 
     if profiles.named(profile).is_none() {
         return state;
     }
-    if let Ok(Some(save)) = saves.load::<CampaignSave>(last, &cm.default_flags) {
+    // (one that can't be read leaves RESUME LAST off; a lock doesn't mark the file)
+    if let Ok(Some(save)) = saves.load_unless_locked::<CampaignSave>(last, &cm.default_flags) {
         if resume_mission(cm, &save.flags).is_some() {
             state.resume = Some(save);
         }
@@ -2353,14 +2354,15 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             } else if asked.select {
                 match saved {
                     // a saved campaign: read, then SELECT DIFFICULTY on its own (FUN_000f3fb0, FUN_000f1340)
-                    Some(name) => match opts.profiles().0.saves.load::<CampaignSave>(&name, &cm.default_flags) {
+                    Some(name) => match opts.profiles().0.saves.load_unless_locked::<CampaignSave>(&name, &cm.default_flags) {
                         Ok(Some(save)) => {
                             menu.path.difficulty = difficulty_button(cm, &save.flags);
                             menu.path.chosen = Some(save);
                             menu.path.character = None;
                             go_to(commands, sfx, menu, Step::Difficulty);
                         }
-                        // (gone or unreadable since the list: the game's words for a save it can't load)
+                        // (gone or unreadable since the list: the game's words for a save it can't load; a lock
+                        // doesn't mark it, so A again after it is let go reads it)
                         Ok(None) | Err(_) => {
                             let text = string(strings, S_UNABLE_TO_LOAD).replacen("%s", &name, 1);
                             refuse(commands, sfx, SND_SELECT, menu, None, text);
