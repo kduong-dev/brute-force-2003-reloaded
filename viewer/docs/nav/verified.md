@@ -647,3 +647,32 @@
   BF_TEST_GOTO=-66.16,-63.24,-66.16,-63.24 BF_ROUTE_LOG=2`, 30 frames). e34
   (`BF_TEST_GOTO=-60,-70,-50,-60`, 90 frames) against main b3b88157's build: 0 frames differ, the
   same log.
+* **mp4's walk grid (#851, [graph.md](graph.md#mp4s-walk-grid-851-reloadeds-own)).** Unit tests
+  (`bf::nav::tests`, six new): the grid flooding open ground from a seed (a point on each of 36
+  nodes, each linked both ways to the eight round it, the seed's four landings nearest first, each
+  way tested once, a route from corner to corner); going round a wall the test refuses; no points on
+  ground the landing finds no way on to, the landings counted; a pit with no way out left out; a
+  floor over another getting points of its own, in a piece of its own; stopping at its most
+  points. The library's 302 tests and the bf_play binary's 1,721 pass (`cargo test --lib --bin
+  bf_play`, built with `CARGO_INCREMENTAL=0`, no warnings, `-D warnings` on both test builds).
+  `BF_DEATHMATCH=1 BF_MAP=mp4 BF_ROUTE_LOG=3` (1 frame): the grid's numbers in graph.md, the same
+  in every run (ten) and on one thread (its first version, 1.9 s) as on eight (288-340 ms alone, up
+  to 1.2 s with another run and builds beside it); after the patch the big strong component is
+  1,100 points, with 16 of 16 start points and 5 of 5 cover points. Each other arena's
+  `BF_ROUTE_LOG=2` log (mp1, mp2, mp3, mp6, mp7, mp8) is main e26521bf's line for line but for the
+  times. `BF_TEST_ROUTE` from start_point0 to each of start_point1-7 (the mp4 recipe in
+  [test-hooks.md](test-hooks.md), 1,200 frames, `BF_HELD_LOG=1`): all seven reach the route's end,
+  1.64-1.92 m across from the point, in 10.3-24.2 s (start_point1, 143 m off, in 24.2 s over 29
+  entries: grid points, the cover point h_0c7b862d and start_point14), with no fall, slide or hold
+  on the way (start_point6's walker is held against the object beside it for 0.13 s after the
+  route's end); the corner rule holds a walk to 0.6 m at 0-11 points, its rays meeting the ground's
+  rises between points (which stand 0.45 m over their floors), and the look-ahead skips 2-10. The
+  frames (every 75th) show the walker on the ground across the jungle's mossy hills and hollows.
+  Seven bots (`BF_MAP=mp4 BF_DEATHMATCH=1 BF_MATCH=2,-,7`, [brain/bots.md](../brain/bots.md)'s first
+  recipe, 900 frames): 37 routes planned, none refused, two kills, where main's bots plan none (7
+  "unreachable (the heap ran dry)"); from above (`BF_VIEW_AT=2,27,44,0,-30`, 90 frames) the Molotov
+  Mutant runs up the mossy hill from start_point5 on its pursuit's route. Against main e26521bf's
+  build (`capture_diff.py frames`): e34 (`BF_TEST_GOTO=-60,-70,-50,-60`), sdm_e34
+  (`BF_TEST_GOTO=-49.9,43.0,-40.0,30.0`), sdm_e10 and the tutorial (90 frames each), mp1 and mp2
+  with seven bots (`BF_DEATHMATCH=1 BF_MATCH=0.5,-,7`, 300 frames), mp8 with seven (150) and mp4
+  standing at start_point0 with no bots (90): 0 frames differ.

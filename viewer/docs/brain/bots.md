@@ -136,9 +136,15 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
 * **They fight each other.** Bots killed bots on five arenas in 60 s: mp1 3 (the Seer Slave by the
   Molotov Mutant's burst at 11.8 s, which takes the Mutant too, Brutus by the Feral Shaman at 13.1 s,
   the Molotov Mutant by Brutus at 53.5 s), mp2 4, mp3 7, mp6 7, mp8 6, and the player, who stands
-  where he starts with no input, on three of them. mp4 has no walk graph (#851) and mp7's raised floors
+  where he starts with no input, on three of them. mp4 had no walk graph and mp7's raised floors
   are reached only by teleporter pads (#858): their bots fire at what they see from where they stand,
-  idle, and turn to what they hear.
+  idle, and turn to what they hear. Since #851 mp4 has a walk graph made from its ground
+  ([nav/graph.md](../nav/graph.md#mp4s-walk-grid-851-reloadeds-own)), and its bots walk it: in the
+  first recipe's 60 s they plan 37 routes (main's 7 plans, all the Molotov Mutant's pursuit, found
+  none: "unreachable (the heap ran dry)"), for GOAL_ATTACK's approach, GOAL_PURSUE,
+  GOAL_REPOSITION_LOS_TO_TGT and MOVE_LATERAL (in a fight and idling), and they fight: the Molotov
+  Mutant runs the 6 entries of its pursuit from start_point5 up the hill toward Edward Kingman and
+  kills him at 5.27 s, and Shadoon kills the Seer Slave at 45.33 s.
 * **A respawned bot fights with a new brain** (#853's respawn, play_slots.rs `respawn`). Every bot
   respawn logs a brain where it stands, with no home (mp1 4, mp2 5, mp3 8, mp6 9, mp8 6 in 60 s). On
   mp1 Brutus, killed by the Feral Shaman at 13.1 s, respawns at 19.20 s on start_point12, its brain at

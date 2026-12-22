@@ -138,15 +138,20 @@ no patch line on them, and their frames are the same as before (verified.md).
   first step goes on from what that brings in, and it all ends when neither adds a link. A link the
   second step refuses isn't why a point is off the big component: "left off" gives the nearest the
   first step refused. Only listed points take part (`listed`: not the patrol points, which have no
-  links). A graph whose big component has no plain world point has no walk graph to join: mp4,
-  whose 25 points are start, cover and direction points, gets nothing (#851).
+  links). A graph whose big component has no plain world point has no walk graph to join: mp4's
+  data, whose 25 points are start, cover and direction points, gets one made from its ground
+  first (#851, [mp4's walk grid](#mp4s-walk-grid-851-reloadeds-own) below), which the patch then
+  links them into; an arena with neither would get nothing linked.
 * **The test** (`walkable`): whether a character can walk the link the way it goes, or why not.
   - A floor under each end (`Arena::floor_at` for the AI, from STEP_UP over the point; where it
     finds none, the lowest of the ledge grace's ring round it), with a world point no more than
     PATCH_END_OVER (2 m) over it: the data's stand 0.4-0.5 m over theirs, up to 1.3 m on a slope
     ([route.md](route.md)), and mp8's two grids at y 19.4 over its pits, 3-9 m deep, are in the air.
     A start point is taken at its floor however high it stands, as the one who starts there lands
-    on it (the arenas' stand 0.6-1.3 m over their floors, mp2's start_point6 2.2 m).
+    on it (the arenas' stand 0.6-1.3 m over their floors, mp2's start_point6 2.2 m). Since #851 a
+    cover point is taken at the ground over it, looked for from COVER_UNDER (3.5 m) over the point,
+    and at its floor however high it stands (`point_floor`; mp4's are the arenas' only cover points:
+    [mp4's walk grid](#mp4s-walk-grid-851-reloadeds-own)).
   - The ground walked from end to end (`walk`), as the movement follows it: a floor every 0.2 m
     (half LEDGE_PROBE's first distance) looked for from STEP_UP (0.5 m) over the feet, so no step up
     a character can't take, and nothing steeper than 65 degrees (0x30c440's cosine, `floor_at`'s
@@ -219,19 +224,21 @@ eight one-way links of mp2's own walk points, which it passes, aren't counted):
 | mp1 | 808 (7: 227, 2, 2, 1, 1, 1, 1) | 34 | 16 the corridor, 9 a drop, 5 no floor on the way, 3 a step, 1 the corner rule |
 | mp2 | 347 (16: 115, then 15 single points) | 53 | 39 the corridor, 4 an end in the air, 3 a drop, 3 a step, 3 the walk's end, 1 no floor on the way |
 | mp3 | 602 (21: 167, 4, 3, 2, 2, ...) | 50 | 29 the corridor, 8 a drop, 8 no floor on the way, 4 an end in the air, 1 a step |
-| mp4 | 6 (22) | none: no walk graph (#851) | |
+| mp4 | 6 (22) | 4 | 4 an end in the air (the direction points h_10b59d21 and h_fdd63814, 42.8 and 13.3 m over their floors; its two cover points' link is kept, #851) |
 | mp6 | 1013 (2: 208, 2) | 29 | 12 the corridor, 6 no floor on the way, 4 a drop, 2 a liquid that burns, 2 a slide surface, 2 the walk's end, 1 a step |
 | mp7 | 1014 (24: 119, 34, 25, 21, 16, 4, ...) | 98 | 88 the corridor, 6 a slide surface, 2 a drop, 2 the walk's end |
 | mp8 | 3998 (29: 510, 21, 20, 3, 2, ...) | 898 | 752 an end in the air (its two grids over the pits), 63 the corridor, 34 the walk's end, 33 a step, 14 no floor under an end, 2 a slide surface |
 
 The patch, on what the prune leaves (mp2's pieces with its own four walk points, its plateau's 38;
-the time is the prune's and the patch's together, once as the map starts, on this machine):
+mp4's with its walk grid, #851; the time is the prune's and the patch's together, once as the map
+starts, on this machine, and mp4's its grid's too):
 
 | Map | Pieces then | Big one | Links added: both ways, one way; piece to piece (rounds) | Refused | Pieces after | Big one after | Start points in it | Time |
 |---|---|---|---|---|---|---|---|---|
 | mp1 | 11 (146, 64, 15, 2, 2, 1, ...) | 146 | 17, 1; 0 (6) | 1859 | 3 (233, 1, 1) | 233 | 16 of 16 | 176 ms |
 | mp2 | 24 (44, 38, 31, then 21 single points) | 38 | 60, 27; 0 (6) | 584 | 5 (130, 1, 1, 1, 1) | 130 | 15 of 15 | 61 ms |
 | mp3 | 27 (163, 4, 2, 2, 1, ...) | 163 | 51, 5; 2 (3) | 1261 | 7 (182, 4, 3, 2, 1, 1, 1) | 182 | 16 of 16 | 103 ms |
+| mp4 | 25 (1077, the walk grid; 2; then 23 single points) | 1077 | 128, 4; 0 (2) | 426 | 3 (1100, 1, 1) | 1100 | 16 of 16, and 5 of 5 cover points | 363-423 ms (the grid's 288-340) |
 | mp6 | 5 (206, 1, 1, 1, 1) | 206 | 5, 0; 0 (2) | 94 | 2 (209, 1) | 209 | 16 of 16 | 58 ms |
 | mp7 | 28 (119, 34, 24, 19, 15, 4, ...) | 119 | 93, 6; 38 (4) | 1188 | 8 (165, 25, 21, 17, 6, 1, 1, 1) | 165 | 12 of 16 | 215 ms |
 | mp8 | 88 (424, 30, 20, 20, 2, ...) | 424 | 89, 0; 0 (5) | 8950 | 63 (493, 30, 1, ...) | 493 | 16 of 16 | 715 ms |
@@ -263,11 +270,15 @@ step tried):
 * **mp1's two and mp6's one**, against an object or a blocker (their corridors meet it 0.1 m along):
   mp1's h_e39c4dfc (the object h_1861881a) and h_146db9b9 (h_e70c4c03, at head height), mp6's
   h_fbf761ad (a blocker of h_041cf6ff).
+* **mp4's two direction points in the air** (#851): h_10b59d21 (-58.1, 56.4, 10.0), 42.8 m over
+  its floor, and h_fdd63814 (24.9, 56.6, 25.4), 13.3 m over an object's top; the grid's nearest
+  points are 40.3 and 41.1 m off, nothing within 20 m. Its other two (h_0bbccc9b, h_19b2adb7) stand
+  on the ground and are linked in.
 
 The start points off the big component are mp7's four, each in a piece of its floor's points (the
 log's "off it"): the data links no start point on mp2, mp3 and mp7, and the second step links them
 to the pieces round them. bf_level's `BF_ROUTE` reads the data's graph unpatched (the test, the
-own points and the patch are bf_play's).
+own points, mp4's walk grid and the patch are bf_play's).
 
 ### Not done
 
@@ -292,7 +303,9 @@ own points and the patch are bf_play's).
 * **Reloaded's own walk points are placed by hand**, from the floor grid, not found by a search of
   the ground: an arena whose data leaves out a way on foot needs its own entry in `OWN_POINTS`. mp2
   is the only one that needed one (every other arena's start points join, but mp7's above, whose
-  floors have no way on foot to join).
+  floors have no way on foot to join). The one search of the ground, #851's walk grid (below), runs
+  only where the data has no walk graph at all (mp4): over an arena that has one, its points would
+  stand beside the data's.
 * **Routes over the pads** (#858's). Every arena direction point (h_0cec69df, where a pad's warp
   lands) stands in its pad's plate-detector box or within 0.12 m of it (mp6's h_0bbccc9b 0.01 m and
   h_10b59d21 0.12 m out of theirs), so a body on one is in the plate (play_triggers.rs `inside`
@@ -353,3 +366,94 @@ own points and the patch are bf_play's).
   (The bots have brains now, which keep their routes; the NPC branch's let-go keeps the routes of a
   brainless NPC of a type of its own, and drops a squad type's every frame as before: no drive walks
   it.)
+
+## mp4's walk grid (#851, Reloaded's own)
+
+mp4 (The Bush) has no walk graph in its data: its 25 points are its 16 start points, 5 cover points
+and 4 direction points, with 6 links among them (the cover points h_f3164234 and h_e81f138e, and two
+pairs of direction points, h_0bbccc9b - h_10b59d21, 106.9 m, and h_19b2adb7 - h_fdd63814, 70.2 m,
+each both ways), and no plain world point. Nothing in the game makes points as a level runs
+(FUN_00059f70's temporary point only joins a place to the points there are), and its AI never
+walks an arena (`todo/dm-bots/leads.md` §3), so Reloaded makes a walk graph of its own from the
+ground as the map starts (play_nav.rs `ground_grid`, bf/nav.rs `walk_grid`), after the prune and
+before the patch, on the level's collision by the patch's rules. The editor's maps (#720) have no
+generator yet; this one takes its landing and its test as arguments, so another map's ground can
+use it.
+
+* **The grid.** Nodes every GRID_SPACING (4 m) along x and z over the terrain's extent
+  (`Arena::terrain_bounds`: mp4's 7 x 7 blocks, (-84, -84) to (84, 84), 43 x 43 nodes), each point
+  linked to the eight nodes round its own, 4.0 and 5.7 m off. The levels' own links are 3.5-7.3 m
+  long at the median (#720's survey of every level), and a character keeps its own point while
+  within 5 m of it (FUN_0014f7a0): every place on the grid's ground is within 2.8 m of a point.
+* **The flood**, from the start points' floors (`point_floor`, where a character that starts on
+  one lands): each lands on the four nodes round it, the nearest first; then each point made, in
+  the order made, tries the eight nodes round its own. The ground is followed there as the
+  movement follows it (`follow`, the patch test's walk: a floor every 0.2 m from STEP_UP over the
+  feet, the ledge grace, no drop past LEDGE_PROBE_DROP, no slide surface that takes a walker down)
+  to where the feet land; that node's point on a floor within STEP_UP of the landing is taken, or a
+  new one made there, and the link is tested one way by the patch's test with the body's walk
+  (`walkable`), the new point kept only when it passes. A node the ground has no way on to from
+  there gets no point from it; a node with one floor over another gets a point on each a link
+  reaches. Each way between two points is tested once, from its own end. It ends when nothing new
+  is reached (GRID_MOST, 4,096 points, at most).
+* **What it keeps** is the largest strong piece (a route from any of its points to any other and
+  back) and any other of two points or more with a start point's landing in it, which the patch
+  then joins as it joins a level's pieces. The rest, points with a way in and none out (down a drop
+  a link passes one way), are left out: a character's own point is the nearest valid point of all
+  (FUN_0014f860, FUN_000ab260), and one there would be a dead end.
+* **The points** go in after the level's (`push_grid`): plain world points (h_f95afb93) named
+  `reloaded_mp4_grid_<n>`, 0.45 m over their floors (PATCH_OWN_OVER), valid, with no radius of
+  their own and the arenas' flags (`OWN_FLAGS`), as Reloaded's own walk points, with the grid's
+  links one way each as it tested them. Unlike the own walk points they have no no-skip bit: they
+  stand on open ground, and the walk's look-ahead skip (FUN_00026d80) straightens a route across
+  them. The route test's lines name them by hash, the patch's and the grid's by name.
+* **Cover points.** Four of mp4's five stand off its ground, as if placed for another: h_f3164234,
+  h_e1182318 and h_e81f138e 1.4, 1.4 and 3.1 m under the terrain there, h_fa1172a2 2.3 m over it
+  (h_0c7b862d 0.2 m over). The test takes a cover point at the ground over it within COVER_UNDER
+  (3.5 m), and at its floor however high over it it stands (`point_floor`): ATTACK_COVER's walk to
+  a cover point and its hold there measure it across (play_cover.rs `walk_to`, OFF_POINT;
+  FUN_0002fd40), so its height keeps no character off it. Without it the prune left out the data's
+  link between h_f3164234 and h_e81f138e ("no floor under an end") and the patch linked one of the
+  five. They keep their kind (10) and their record, so ATTACK_COVER's pick finds them along the
+  links (FUN_000594a0's flood).
+* **Threads.** The flood goes a wave at a time (the points the last wave made): a wave's landings
+  and tests run on up to 8 threads (`each`), each against the points made before the wave, and are
+  then taken in the order a flood on one thread takes them, a link whose node got a point in the
+  wave meanwhile tested again on that point's floor. The grid is the one-thread flood's whatever
+  the threads do: the same numbers on one thread (1.9 s) as on eight (0.29-0.34 s).
+
+What it makes (`BF_DEATHMATCH=1 BF_MAP=mp4 BF_ROUTE_LOG=1`, the `route grid` line; `=3` lists each
+point with the points it links to, and each refusal):
+
+* 1,077 points, 58 of them the start points' landings, and 7,247 links: 3,587 both ways and 73 one
+  way (down a slope or a drop whose way back up the test refuses); one strong piece. 8,021 links
+  tested, 765 refused: 656 the corridor (615 meet a placed object, 38 a blocker, 3 the terrain),
+  75 the body's walk ending 0.5-1.1 m off the far end's floor ("Not done" below), 20 a step up that
+  would raise the body into a wall, 7 the body held by an object or a blocker, 6 the walk's end, 1
+  the body sliding along a wall. 646 of 8,728 landings found no way on to the node: the map's edge,
+  and slopes the ground's walk doesn't take. 6 points left out.
+* The prune leaves out the data's four direction links (ends in the air). The patch links in the
+  16 start points, the 5 cover points (each to six grid points 0.8-6.4 m off) and the two direction
+  points on the ground (h_0bbccc9b, h_19b2adb7), 132 links in two rounds (128 both ways, 4 one way),
+  and leaves the two in the air off (above). The big strong component after is 1,100 points, with
+  every start and cover point.
+* Routes walked (`BF_TEST_ROUTE`, the mp4 recipe in [test-hooks.md](test-hooks.md)): from
+  start_point0 to each of start_point1-7, all seven to the route's end, within 2 m of the point, in
+  10.3-24.2 s; and a seven-bot match's bots plan and walk routes over it, where main's found none
+  ([verified.md](verified.md)).
+
+### Not done
+
+* **The body's walk's end on steep ground.** #850's test asks the body to come within 0.6 m
+  (CORNER_RADIUS) across of the far end with its feet within STEP_UP of the far end's floor
+  (`body_walk`); where the ground by the far end is steeper than some 40 degrees, 0.6 m across is
+  more than that up or down, so the test can refuse a link up or down a bank that the rest of it
+  passes: 75 of mp4's grid (the body 0.5-1.1 m off, the two floors 0.6-5.0 m apart), whether a
+  character walks them not checked. The flood reaches their points by other links. Left as #850
+  has it: a change there changes the other arenas' patches.
+* **The cover points' heights** are the data's: a route to one ends at its place across, the
+  character on the ground over or under it; ATTACK_COVER measures it across, and nothing reads its
+  height.
+* **mp4's two direction points in the air** stay off the graph (above); nothing walks to them.
+* **Another map's ground.** `walk_grid` runs on an arena whose data has no walk graph, mp4 alone of
+  the game's; the editor's maps (#720) can give it their own ground's landing and test.
