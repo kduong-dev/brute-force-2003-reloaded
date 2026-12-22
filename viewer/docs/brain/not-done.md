@@ -107,7 +107,8 @@
   on its way home, e23's ledge Ugly stepping off its ledge on its way home).
 * Of the sight ray and the muzzle corridor (#244): the pair table's schedule (FUN_00057890's
   intervals, five pairs an update, the bits kept between, the ray cast only while one has the
-  other in reach): the demo reads the ray and the muzzle bit every frame, where the game's bit
+  other in reach) for every brain but a deathmatch bot's (#564; the bots' is #928's,
+  [pair-table.md](pair-table.md), with its own not-modelled list): the rest read the ray and the muzzle bit every frame, where the game's bit
   trails the geometry by 0.083 s x 1-1.7 with a target (0.53 s alerted, 1.5 s neither), and
   shows the raise through it for a retest; the reach and the field of view from the game's
   points (the reach from the owner's position record to the target's; the fov test, 0x3d300,
