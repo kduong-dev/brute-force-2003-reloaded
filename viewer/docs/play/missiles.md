@@ -147,9 +147,11 @@ open air, a side view, cover) came after its spec and are compared under **Verif
     hound's personality maps EVT_ENEMY_SEEN to it; what the hound goals 42 and 46 would do isn't
     run by anything): the refusal and the raised aim above (the raise for the campaign hounds
     only: the dm / sdm hounds are player types), the fire command, the gun's own cooldown
-    (`period`: 1 / rate). The demo's AI fires its trigger in bursts and pauses of its
-    own (play.rs `ai_fire`, the squad AI's), so a hound's rounds come every 1.7-2.5 s (1.9 on
-    average) where the cooldown alone would give 1.67 s. **Not done, and the footage's** (shot
+    (`period`: 1 / rate). Until #569 Reloaded's AI fired its trigger in bursts and pauses of its
+    own (play.rs `ai_fire`, the squad AI's), so a hound's rounds came every 1.7-2.5 s (1.9 on
+    average) where the cooldown alone would give 1.67 s; since #569 the attack check's burst gate
+    decides ([brain/burst-gate.md](../brain/burst-gate.md): GOAL_ATTACK fires always within 60 m),
+    so the cooldown alone spaces them. **Not done, and the footage's** (shot
     list A3-A5): what the hound's two attack clips (`Sc_w1_gas_attack_1` 1.5 s with an event at
     0.633 s, `_2` 4.03 s with one at 0.767 s; FUN_00117660 turns both events into a shot) do to
     the timing: the demo fires at the fire loop's own tick and plays no attack clip; the hounds'

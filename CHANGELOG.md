@@ -32,7 +32,7 @@ campaign's own AI, come back when they die, and keep score.
   play the same character: "Feral Shaman (1)" and "Feral Shaman (2)".
 - When you die in a match, "Flint killed PLAYER 2." shows on your screen until you come back, and
   whoever made the kill sees your name rise as a green popup, as in the original.
-- Bots find their way around the arenas.
+- Bots find their way around the arenas, The Bush included.
 
 #### Profiles and unlocks
 
@@ -55,6 +55,10 @@ campaign's own AI, come back when they die, and keep score.
 - Four characters are tougher in deathmatch and in the squads that use them: the Red Hand has 75
   health, and the Molotov Mutant, the Terrorist and the Seer Slave have 65. This is Reloaded's own
   balance; the campaign is unchanged.
+- Your squad and the enemies fire the way the original's do. On Stand Ground your squad keeps
+  firing; on Fire At Will and Cover Me they fire in bursts of a few seconds with 2-second pauses;
+  enemies near you in their attack keep up their fire, and those with self-recharging guns no longer
+  run dry.
 
 ### Fixed
 

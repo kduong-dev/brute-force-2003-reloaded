@@ -49,6 +49,11 @@
 //!    temporary point (the nearest first, up to 6, 25 degrees apart); the pieces that can't reach it
 //!    are joined to each other by the same rule. The caller can add points of its own first
 //!    (`Graph::push`: Reloaded's walk points on mp2's ramp).
+//!  - **A walk grid** (`walk_grid`, #851, Reloaded's own): where a level's data has no walk graph
+//!    (mp4, whose points are start, cover and direction points), a graph made from the ground: points
+//!    on a square grid flooded from the start points, each linked to the eight round it where the
+//!    caller's test passes, its landings and tests on a few threads with the one-thread flood's
+//!    result; the caller puts its points in (`Graph::push`) before the patch links the level's in.
 //!
 //! The corridor ray (FUN_0004ce30) is the caller's (`Clear`): the world's ray against the
 //! terrain, placed geometry and the blockers, which passes through liquids (object type 22,
@@ -1033,7 +1038,8 @@ pub struct Patch {
     /// the big component's size before it: the largest strong one (`Graph::strong`), which it
     /// joins the other points to
     pub big: usize,
-    /// the big component has no plain world point: no walk graph to join (mp4, #851), nothing done
+    /// the big component has no plain world point: no walk graph to join, nothing done (mp4's data;
+    /// bf_play gives it a walk grid first since #851, `walk_grid`)
     pub skipped: bool,
     /// the links added, in the order made
     pub links: Vec<PatchLink>,
@@ -1106,70 +1112,13 @@ impl Graph {
     /// to the other; mp2's data has 19 points (the ground round start_point6) that its eleven one-way
     /// links leave off the largest: 18 with routes out and none in, one the other way round.
     pub fn strong(&self) -> (Vec<u32>, Vec<usize>) {
-        let n = self.nodes.len();
-        // (Kosaraju's: the order each node is finished in along the links, then the components
-        // along the links reversed, latest finished first)
-        let mut order = Vec::with_capacity(n);
-        let mut seen = vec![false; n];
-        for s in 0..n {
-            if seen[s] {
-                continue;
-            }
-            seen[s] = true;
-            let mut stack = vec![(s, 0usize)];
-            while let Some(top) = stack.last_mut() {
-                let (v, k) = *top;
-                if let Some(&w) = self.nodes[v].links.get(k) {
-                    top.1 += 1;
-                    if !seen[w as usize] {
-                        seen[w as usize] = true;
-                        stack.push((w as usize, 0));
-                    }
-                } else {
-                    order.push(v);
-                    stack.pop();
-                }
-            }
-        }
-        let mut back = vec![vec![]; n];
-        for (v, node) in self.nodes.iter().enumerate() {
-            for &w in &node.links {
-                back[w as usize].push(v);
-            }
-        }
-        let mut raw = vec![u32::MAX; n];
-        let mut found: Vec<(usize, usize)> = vec![];
-        for &s in order.iter().rev() {
-            if raw[s] != u32::MAX {
-                continue;
-            }
-            let c = found.len() as u32;
-            raw[s] = c;
-            let (mut stack, mut size, mut low) = (vec![s], 0, s);
-            while let Some(v) = stack.pop() {
-                size += 1;
-                low = low.min(v);
-                for &w in &back[v] {
-                    if raw[w] == u32::MAX {
-                        raw[w] = c;
-                        stack.push(w);
-                    }
-                }
-            }
-            found.push((size, low));
-        }
-        let mut by: Vec<u32> = (0..found.len() as u32).collect();
-        by.sort_by(|&a, &b| found[b as usize].0.cmp(&found[a as usize].0).then(found[a as usize].1.cmp(&found[b as usize].1)));
-        let mut number = vec![0u32; found.len()];
-        for (k, &c) in by.iter().enumerate() {
-            number[c as usize] = k as u32;
-        }
-        (raw.iter().map(|&c| number[c as usize]).collect(), by.iter().map(|&c| found[c as usize].0).collect())
+        strong_of(self.nodes.len(), |v| &self.nodes[v].links)
     }
 
     /// Whether the graph has a walk graph for the arenas' patch to work on (#850): its big component,
     /// the largest strong one (`strong`), has a plain world point (kind 0). mp4's 25 points are
-    /// start, cover and direction points, and it has none (#851).
+    /// start, cover and direction points, and it has none: bf_play makes it one from the ground
+    /// (#851, `walk_grid`).
     pub fn walk_graph(&self) -> bool {
         let (strong, _) = self.strong();
         self.nodes.iter().zip(&strong).any(|(node, &c)| c == 0 && node.kind == kind::WORLD)
@@ -1225,8 +1174,8 @@ impl Graph {
     /// only, one in and one out, join it through each other. What that brings in, the first step
     /// takes on from; it all ends when neither adds a link. Only listed points take part (`listed`:
     /// no patrol points, which have no links and are walked as chains). A graph whose big component
-    /// has no plain world point (kind 0) has no walk graph to join (mp4, #851): nothing is done
-    /// (`Patch::skipped`).
+    /// has no plain world point (kind 0) has no walk graph to join: nothing is done
+    /// (`Patch::skipped`; mp4's data, which bf_play gives a walk grid first since #851, `walk_grid`).
     pub fn patch(&mut self, mut test: impl FnMut(&Node, &Node) -> Result<(), String>) -> Patch {
         let before = self.components().1;
         let n = self.nodes.len();
@@ -1344,6 +1293,279 @@ impl Graph {
         }
     }
 
+}
+
+/// The strong components of `n` nodes whose links (one way, by node) `links` gives (`Graph::strong`'s,
+/// and since #851 a walk grid's, `walk_grid`): each node's component, numbered by size (0 the
+/// largest; of two as large, the one whose lowest node comes first), and the sizes in that order.
+fn strong_of<'a>(n: usize, links: impl Fn(usize) -> &'a [u32]) -> (Vec<u32>, Vec<usize>) {
+    // (Kosaraju's: the order each node is finished in along the links, then the components
+    // along the links reversed, latest finished first)
+    let mut order = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    for s in 0..n {
+        if seen[s] {
+            continue;
+        }
+        seen[s] = true;
+        let mut stack = vec![(s, 0usize)];
+        while let Some(top) = stack.last_mut() {
+            let (v, k) = *top;
+            if let Some(&w) = links(v).get(k) {
+                top.1 += 1;
+                if !seen[w as usize] {
+                    seen[w as usize] = true;
+                    stack.push((w as usize, 0));
+                }
+            } else {
+                order.push(v);
+                stack.pop();
+            }
+        }
+    }
+    let mut back = vec![vec![]; n];
+    for v in 0..n {
+        for &w in links(v) {
+            back[w as usize].push(v);
+        }
+    }
+    let mut raw = vec![u32::MAX; n];
+    let mut found: Vec<(usize, usize)> = vec![];
+    for &s in order.iter().rev() {
+        if raw[s] != u32::MAX {
+            continue;
+        }
+        let c = found.len() as u32;
+        raw[s] = c;
+        let (mut stack, mut size, mut low) = (vec![s], 0, s);
+        while let Some(v) = stack.pop() {
+            size += 1;
+            low = low.min(v);
+            for &w in &back[v] {
+                if raw[w] == u32::MAX {
+                    raw[w] = c;
+                    stack.push(w);
+                }
+            }
+        }
+        found.push((size, low));
+    }
+    let mut by: Vec<u32> = (0..found.len() as u32).collect();
+    by.sort_by(|&a, &b| found[b as usize].0.cmp(&found[a as usize].0).then(found[a as usize].1.cmp(&found[b as usize].1)));
+    let mut number = vec![0u32; found.len()];
+    for (k, &c) in by.iter().enumerate() {
+        number[c as usize] = k as u32;
+    }
+    (raw.iter().map(|&c| number[c as usize]).collect(), by.iter().map(|&c| found[c as usize].0).collect())
+}
+
+/// The eight nodes round a walk grid's node that its points link to (#851, `walk_grid`), in turn
+/// round from +x: the four along the axes, one spacing off, and the four on the diagonals.
+const GRID_NEIGHBOURS: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+
+/// A point of a walk grid (#851, `walk_grid`; Reloaded's own): its grid node (i, j), its place on the
+/// ground's plane, (x, z) = (i, j) x the grid's spacing, and the floor's height there. A node has a
+/// point for each floor reached on it (two where one floor lies over another, more than the grid's
+/// `same` apart). `seed`: a start point's landing made it, or came to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridPoint {
+    pub node: (i32, i32),
+    pub at: Vec2,
+    pub floor: f32,
+    pub seed: bool,
+}
+
+/// A walk grid made from the ground (#851, `walk_grid`): its points and their links, one way each as
+/// the search follows links (indices into `points`, in the order made), and what making it did: the
+/// ground followed to a node (`landings`) and how often that found no way there (`no_way`), the links
+/// tested (`tests`) and each one refused (`refusals`: from and to, each its place and floor, (x, the
+/// floor, z), and why), how many points it left out (in no piece it keeps) and whether it stopped at
+/// the most points it may make (`full`).
+#[derive(Clone, Debug, Default)]
+pub struct WalkGrid {
+    pub points: Vec<GridPoint>,
+    pub links: Vec<(u32, u32)>,
+    pub landings: usize,
+    pub no_way: usize,
+    pub tests: usize,
+    pub refusals: Vec<(Vec3, Vec3, String)>,
+    pub left_out: usize,
+    pub full: bool,
+}
+
+/// The most threads a walk grid's tests run on (#851, `walk_grid`): mp4's 8,000 tests take 1.7 s on
+/// one (bf_play's play_nav.rs `walkable` with the body's walk, a debug build with optimisations, on
+/// this machine's i5-13600KF), and the machine runs other work beside it. Reloaded's own.
+const GRID_THREADS: usize = 8;
+/// A wave of fewer tests than this is tested on the caller's thread (#851, `each`): a thread costs
+/// more than a few tests do. Reloaded's own.
+const GRID_ALONE: usize = 64;
+
+/// A walk graph made from the ground, where a level's data has none (#851: mp4, The Bush, whose 25
+/// points are start, cover and direction points with 6 links among them; Reloaded's own, the game
+/// making no points while a level runs). Points on a square grid of `spacing` m on the ground's plane
+/// (x, z) within `bounds`, flooded from `seeds` (places on the ground and their floors: the start
+/// points'): each seed lands on the four nodes round it, the nearest first (`land`: where the ground
+/// followed from the seed to the node puts the feet, None for no way there), and each point made links
+/// to the points of the eight nodes round its own (`GRID_NEIGHBOURS`): the ground followed there
+/// (`land`), the point of that node on a floor within `same` of where it lands taken (its own floor),
+/// or a new one made at the landing, and the link tested one way (`test`: from a place and its floor to
+/// another), made where the test passes, the new point kept only then; a point is linked out once,
+/// first made first linked, so each way between two points is tested once, from its own end. The flood
+/// ends when nothing new is reached, or at `most` points (`full`).
+///
+/// It goes a wave at a time, the points the last wave made: their landings and tests on up to
+/// GRID_THREADS threads (`each`), each against the points made before the wave, then taken in the
+/// order a flood on one thread takes them (each point in turn, its neighbours in turn), a point the
+/// wave made since being taken where that flood would take it (its link tested again on its floor
+/// where the landing's differs): the grid is that flood's, whatever the threads do.
+///
+/// What it keeps are the pieces a route can use (the strong components, `strong_of`: the points a
+/// route reaches from any of them and back): the largest, and any other of two points or more with a
+/// seed's point in it (a start point's ground that the largest only reaches one way, which the arenas'
+/// patch then joins as it joins a level's pieces, `Graph::patch`). The rest are left out: points with
+/// a way in and none back out (down a drop the test passes one way), where a character's own point
+/// (FUN_0014f860: the nearest valid point of all, beyond 20 m, FUN_000ab260) would be a dead end, and
+/// a seed's lone point no link leaves (a node the body can't stand on).
+pub fn walk_grid(spacing: f32, (lo, hi): (Vec2, Vec2), seeds: &[(Vec2, f32)], same: f32, most: usize,
+                 land: impl Fn((Vec2, f32), Vec2) -> Option<f32> + Sync,
+                 test: impl Fn((Vec2, f32), (Vec2, f32)) -> Result<(), String> + Sync) -> WalkGrid {
+    let place = |(i, j): (i32, i32)| Vec2::new(i as f32 * spacing, j as f32 * spacing);
+    let inside = |p: Vec2| p.cmpge(lo).all() && p.cmple(hi).all();
+    let mut out = WalkGrid::default();
+    let mut on: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+    // (node n's point on a floor within `same` of f)
+    let found = |points: &[GridPoint], on: &HashMap<(i32, i32), Vec<u32>>, n: (i32, i32), f: f32| {
+        on.get(&n).and_then(|ks| ks.iter().copied().find(|&k| (points[k as usize].floor - f).abs() <= same))
+    };
+    // (a new point, linked out in the next wave; none past `most`)
+    let add = |out: &mut WalkGrid, on: &mut HashMap<(i32, i32), Vec<u32>>, node: (i32, i32), floor: f32, seed: bool| {
+        if out.points.len() >= most {
+            out.full = true;
+            return None;
+        }
+        let k = out.points.len() as u32;
+        out.points.push(GridPoint { node, at: place(node), floor, seed });
+        on.entry(node).or_default().push(k);
+        Some(k)
+    };
+    for &(p, f) in seeds {
+        let (i, j) = ((p.x / spacing).floor() as i32, (p.y / spacing).floor() as i32);
+        let mut round = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
+        round.sort_by(|a, b| place(*a).distance(p).total_cmp(&place(*b).distance(p)));
+        for n in round.into_iter().filter(|&n| inside(place(n))) {
+            out.landings += 1;
+            let Some(fl) = land((p, f), place(n)) else {
+                out.no_way += 1;
+                continue;
+            };
+            match found(&out.points, &on, n, fl) {
+                Some(k) => out.points[k as usize].seed = true,
+                None => {
+                    add(&mut out, &mut on, n, fl, true);
+                }
+            }
+        }
+    }
+    let mut first = 0;
+    while first < out.points.len() {
+        let wave = first..out.points.len();
+        first = out.points.len();
+        let jobs: Vec<(u32, (i32, i32))> = wave.flat_map(|k| {
+            let node = out.points[k].node;
+            GRID_NEIGHBOURS.iter().map(move |&(di, dj)| (k as u32, (node.0 + di, node.1 + dj)))
+        }).filter(|&(_, n)| inside(place(n))).collect();
+        // (each job's landing, and its test against the points made before the wave)
+        let done = {
+            let (points, on) = (&out.points, &on);
+            each(jobs.len(), |j| {
+                let (k, n) = jobs[j];
+                let p = points[k as usize];
+                let fl = land((p.at, p.floor), place(n))?;
+                let floor = found(points, on, n, fl).map_or(fl, |q| points[q as usize].floor);
+                Some((fl, floor, test((p.at, p.floor), (place(n), floor))))
+            })
+        };
+        // (taken as one thread's flood takes them)
+        for (&(k, n), job) in jobs.iter().zip(done) {
+            out.landings += 1;
+            let Some((fl, tested, verdict)) = job else {
+                out.no_way += 1;
+                continue;
+            };
+            let p = out.points[k as usize];
+            let q = found(&out.points, &on, n, fl);
+            let floor = q.map_or(fl, |q| out.points[q as usize].floor);
+            let verdict = if floor.to_bits() == tested.to_bits() { verdict } else { test((p.at, p.floor), (place(n), floor)) };
+            out.tests += 1;
+            if let Err(why) = verdict {
+                out.refusals.push((Vec3::new(p.at.x, p.floor, p.at.y), Vec3::new(place(n).x, floor, place(n).y), why));
+                continue;
+            }
+            if let Some(q) = q.or_else(|| add(&mut out, &mut on, n, floor, false)) {
+                out.links.push((k, q));
+            }
+        }
+    }
+    // (the pieces kept: the largest, and the others of two or more with a seed's point)
+    let n = out.points.len();
+    let mut from: Vec<Vec<u32>> = vec![vec![]; n];
+    for &(a, b) in &out.links {
+        from[a as usize].push(b);
+    }
+    let (piece, sizes) = strong_of(n, |v| &from[v]);
+    let mut keep: Vec<bool> = (0..sizes.len()).map(|c| c == 0).collect();
+    for (k, p) in out.points.iter().enumerate() {
+        let c = piece[k] as usize;
+        if p.seed && sizes[c] >= 2 {
+            keep[c] = true;
+        }
+    }
+    let mut index = vec![u32::MAX; n];
+    let mut kept = Vec::with_capacity(n);
+    for (k, p) in out.points.iter().enumerate() {
+        if keep[piece[k] as usize] {
+            index[k] = kept.len() as u32;
+            kept.push(*p);
+        }
+    }
+    out.left_out = n - kept.len();
+    out.points = kept;
+    out.links = out.links.iter().map(|&(a, b)| (index[a as usize], index[b as usize])).filter(|&(a, b)| a != u32::MAX && b != u32::MAX).collect();
+    out
+}
+
+/// `work` done for each of 0..n, its results in that order (#851, `walk_grid`'s waves): on up to
+/// GRID_THREADS threads, each taking the next, when there are GRID_ALONE or more, else here; the same
+/// either way, as `work` reads only what it's given (play_editor_volume.rs `each` does its chunks so).
+fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, GRID_THREADS);
+    if n < GRID_ALONE || threads == 1 {
+        return (0..n).map(work).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads).map(|_| s.spawn(|| {
+            let mut mine = vec![];
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= n {
+                    break;
+                }
+                mine.push((i, work(i)));
+            }
+            mine
+        })).collect();
+        for w in workers {
+            // (a worker that stopped stops this, as the work would have here)
+            for (i, r) in w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
+                out[i] = Some(r);
+            }
+        }
+    });
+    out.into_iter().map(|r| r.expect("every job taken by a worker")).collect()
 }
 
 /// Whether a walk that reaches point `at` on its way on to point `next` is held there for good
@@ -2525,6 +2747,147 @@ mod tests {
         let mut level = vec![point(1, 0.0, 0.0, &[2]), point(2, 4.0, 0.0, &[1]), point(9, 8.0, 0.0, &[2, 77])];
         level.push(cover);
         assert_eq!(Graph::new(&level).nodes[3].cover_point, g.nodes[3].cover_point, "the same as `new` makes it");
+    }
+
+    /// A walk grid as a graph (#851, as bf_play's play_nav.rs `push_grid` puts one in): a plain point
+    /// a grid point, named by its index from 1, at its floor, the grid's links by index.
+    fn grid_graph(grid: &WalkGrid) -> Graph {
+        let mut g = Graph::default();
+        for (k, p) in grid.points.iter().enumerate() {
+            g.push(&WorldPoint { at: Vec3::new(p.at.x, p.floor, p.at.y), ..point(k as u32 + 1, 0.0, 0.0, &[]) });
+        }
+        for &(a, b) in &grid.links {
+            g.nodes[a as usize].links.push(b);
+        }
+        g
+    }
+
+    /// Flat ground everywhere (#851's tests): every node lands at the floor it came from.
+    fn flat((_, f): (Vec2, f32), _: Vec2) -> Option<f32> {
+        Some(f)
+    }
+
+    /// A link a character walks (#851's tests): no climb or drop over half a metre.
+    fn level((_, fa): (Vec2, f32), (_, fb): (Vec2, f32)) -> Result<(), String> {
+        if (fa - fb).abs() > 0.5 { Err("a step".into()) } else { Ok(()) }
+    }
+
+    /// The node of a walk grid's point at (x, z) on floor `f`, if it has one.
+    fn grid_point(grid: &WalkGrid, x: f32, z: f32, f: f32) -> Option<usize> {
+        grid.points.iter().position(|p| p.at == Vec2::new(x, z) && p.floor == f)
+    }
+
+    /// #851: the walk grid floods open ground from a seed: a point on every node within the bounds
+    /// (6 x 6 nodes every 4 m), each linked both ways to the eight round it, the four nodes round the
+    /// seed its landings; one piece, a route from corner to corner.
+    #[test]
+    fn the_walk_grid_floods_open_ground_from_its_seed() {
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &[(Vec2::new(2.0, 1.0), 0.0)], 0.5, 4096, flat, level);
+        assert_eq!(grid.points.len(), 36);
+        assert_eq!(grid.links.len(), 2 * (30 + 30 + 50), "the rows' 30 pairs, the columns' 30, the diagonals' 50, both ways");
+        assert_eq!(grid.points.iter().filter(|p| p.seed).map(|p| p.at).collect::<Vec<_>>(),
+                   [Vec2::new(0.0, 0.0), Vec2::new(4.0, 0.0), Vec2::new(0.0, 4.0), Vec2::new(4.0, 4.0)], "the nearest first");
+        assert!(grid.refusals.is_empty() && grid.left_out == 0 && !grid.full);
+        assert_eq!(grid.tests, grid.links.len(), "each way tested once");
+        let g = grid_graph(&grid);
+        assert_eq!(g.strong().1, [36]);
+        let (a, b) = (grid_point(&grid, 0.0, 0.0, 0.0).unwrap(), grid_point(&grid, 20.0, 20.0, 0.0).unwrap());
+        assert_eq!(g.search(Start::Point(a as u32), b as u32, None).unwrap().path.len(), 6, "the diagonal");
+    }
+
+    /// #851: a wall the test refuses links across (x 10, from z 0 to 14) is gone round: the grid
+    /// reaches the far side through the gap past its end, and a route goes round.
+    #[test]
+    fn the_walk_grid_goes_round_a_wall() {
+        let wall = |(a, fa): (Vec2, f32), (b, fb): (Vec2, f32)| {
+            let crosses = (a.x - 10.0) * (b.x - 10.0) < 0.0 && a.y.min(b.y) < 14.0;
+            if crosses { Err("the corridor is blocked".into()) } else { level((a, fa), (b, fb)) }
+        };
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &[(Vec2::new(2.0, 2.0), 0.0)], 0.5, 4096, flat, wall);
+        assert_eq!(grid.points.len(), 36, "the far side too");
+        assert_eq!(grid.refusals.len(), 2 * 12, "the links across x 10 under z 14, each way: 4 along the rows, 8 on the diagonals");
+        let g = grid_graph(&grid);
+        assert_eq!(g.strong().1, [36]);
+        let (a, b) = (grid_point(&grid, 8.0, 0.0, 0.0).unwrap(), grid_point(&grid, 12.0, 0.0, 0.0).unwrap());
+        let path = g.search(Start::Point(a as u32), b as u32, None).unwrap().path;
+        assert!(path.iter().any(|&k| g.nodes[k as usize].at.z >= 14.0), "round the wall's end");
+    }
+
+    /// #851: ground the seeds have no way on to gets no points (a plateau whose sides the ground's
+    /// walk refuses), and a seed's landings that the ground refuses are counted.
+    #[test]
+    fn ground_with_no_way_on_to_it_gets_no_points() {
+        let plateau = |(_, f): (Vec2, f32), to: Vec2| if to.x >= 12.0 { None } else { Some(f) };
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &[(Vec2::new(2.0, 2.0), 0.0)], 0.5, 4096, plateau, level);
+        assert_eq!(grid.points.len(), 18, "x 0 to 8, all six rows");
+        assert!(grid.points.iter().all(|p| p.at.x < 12.0));
+        assert_eq!(grid.no_way, 6 * 3 - 2, "from each point at x 8 to the three nodes at x 12, the corners' two");
+        assert_eq!(grid.landings, 4 + grid.tests + grid.no_way);
+    }
+
+    /// #851: ground a link goes down into and none comes back out of (a pit, x 16 and over: the test
+    /// refuses a way out of it) is in no piece with a seed's point: its points are left out, and the
+    /// links into them; the seed's piece is kept.
+    #[test]
+    fn a_pit_with_no_way_out_is_left_out() {
+        let pit = |(a, fa): (Vec2, f32), (b, fb): (Vec2, f32)| if a.x >= 16.0 && b.x < 16.0 { Err("a step".into()) } else { level((a, fa), (b, fb)) };
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &[(Vec2::new(2.0, 2.0), 0.0)], 0.5, 4096, flat, pit);
+        assert_eq!(grid.left_out, 12, "the pit's two columns");
+        assert_eq!(grid.points.len(), 24);
+        assert!(grid.points.iter().all(|p| p.at.x < 16.0));
+        assert!(grid.links.iter().all(|&(a, b)| (a as usize) < grid.points.len() && (b as usize) < grid.points.len()));
+        assert_eq!(grid_graph(&grid).strong().1, [24]);
+    }
+
+    /// #851: a floor over another (a deck 3 m up along z 8) gets points of its own on the nodes it
+    /// covers, the ground under it its own: the deck's from a seed on it, linked along it; its piece,
+    /// with a seed's point, kept beside the ground's.
+    #[test]
+    fn a_floor_over_another_gets_its_own_points() {
+        let deck = |(_, f): (Vec2, f32), to: Vec2| Some(if f > 1.0 && to.y == 8.0 { 3.0 } else { 0.0 });
+        let seeds = [(Vec2::new(2.0, 2.0), 0.0), (Vec2::new(9.0, 8.0), 3.0)];
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &seeds, 0.5, 4096, deck, level);
+        assert_eq!(grid.points.len(), 36 + 6, "the ground's 36 and the deck's 6");
+        for x in [0.0, 4.0, 8.0, 12.0, 16.0, 20.0] {
+            assert!(grid_point(&grid, x, 8.0, 0.0).is_some() && grid_point(&grid, x, 8.0, 3.0).is_some(), "two floors at x {x}");
+        }
+        let g = grid_graph(&grid);
+        assert_eq!(g.strong().1, [36, 6]);
+        let on_deck = |k: u32| grid.points[k as usize].floor == 3.0;
+        assert!(grid.links.iter().all(|&(a, b)| on_deck(a) == on_deck(b)), "no link between the deck and the ground");
+    }
+
+    /// #851's review: a link tested in a wave toward a node no point stood on before it, where an
+    /// earlier job of the same wave has since made a point on another floor within `same`, is tested
+    /// again on that point's floor as the waves are taken in order, and that verdict is the one kept.
+    /// Seeds on the row's two end nodes (x 0 at floor 0, x 8 at 0.3; a test that refuses a step over
+    /// 0.25 m): the first wave tests both ways into x 4 on their own floors and passes them, x 0's
+    /// makes the point at 0, and x 8's is tested again at 0 and refused; x 8, no way to it or from it,
+    /// is left out.
+    #[test]
+    fn a_link_into_a_point_the_same_wave_made_is_tested_again_on_its_floor() {
+        let calls = std::sync::Mutex::new(vec![]);
+        let test = |(a, fa): (Vec2, f32), (b, fb): (Vec2, f32)| {
+            calls.lock().unwrap().push((a.x, fa, b.x, fb));
+            if (fa - fb).abs() > 0.25 { Err("a step".to_string()) } else { Ok(()) }
+        };
+        let seeds = [(Vec2::new(-0.1, 0.0), 0.0), (Vec2::new(8.0, 0.0), 0.3)];
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::new(8.0, 0.0)), &seeds, 0.5, 4096, flat, test);
+        assert_eq!(*calls.lock().unwrap(), [(0.0, 0.0, 4.0, 0.0), (8.0, 0.3, 4.0, 0.3), (8.0, 0.3, 4.0, 0.0), (4.0, 0.0, 8.0, 0.3), (4.0, 0.0, 0.0, 0.0)],
+                   "the first wave's two, x 8's again at the floor x 0's made, then the second wave's from x 4 (+x first)");
+        assert_eq!(grid.tests, 4, "the re-test is the same link's");
+        assert_eq!(grid.refusals.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(),
+                   [(Vec3::new(8.0, 0.3, 0.0), Vec3::new(4.0, 0.0, 0.0)), (Vec3::new(4.0, 0.0, 0.0), Vec3::new(8.0, 0.3, 0.0))]);
+        assert_eq!(grid.points.iter().map(|p| (p.at.x, p.floor)).collect::<Vec<_>>(), [(0.0, 0.0), (4.0, 0.0)]);
+        assert_eq!((grid.links.as_slice(), grid.left_out), ([(0, 1), (1, 0)].as_slice(), 1));
+    }
+
+    /// #851: the grid stops at its most points (`full`).
+    #[test]
+    fn the_walk_grid_stops_at_its_most_points() {
+        let grid = walk_grid(4.0, (Vec2::ZERO, Vec2::splat(20.0)), &[(Vec2::new(2.0, 2.0), 0.0)], 0.5, 10, flat, level);
+        assert!(grid.full);
+        assert_eq!(grid.points.len(), 10);
     }
 
     /// #850: the prune leaves out the links the test refuses, one way at a time as the data stores

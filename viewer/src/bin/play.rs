@@ -4227,10 +4227,6 @@ struct Player {
     slide_on: bool,
     slide_fx: Option<Entity>,
     pool_done: bool,
-    /// squad AI fire: wait before joining in, and the current burst / pause
-    ai_delay: f32,
-    ai_burst: bool,
-    ai_phase: f32,
     reload_pressed: bool,
     /// the use key (E: a gate's wall panel), held
     use_held: bool,
@@ -4587,7 +4583,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -4937,7 +4933,7 @@ fn squad_ai(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follo
     // map's ai.md), so its field of view finds it
     let turned = target.is_none() && toward.is_some_and(|p| face_toward(m, p));
     m.aim = target.is_some() || cautious || turned;
-    ai_fire(m, target, dt);
+    ai_fire(m, target);
     // the move in its camera's frame as the fire left it: the step turns it back into the world by
     // the same (`step_player`), whatever it aims at. (Until #363 it was put in the leader's camera's
     // frame before the fire turned the camera onto a target, so a member with a target moved off
@@ -4984,17 +4980,26 @@ fn draw_pause(m: &mut Player, pauses: &[(i64, f32, f32)], first: bool) -> (i64, 
 }
 
 /// An AI character's fire at `target` (a hostile's hips, from its sight: play_brain.rs `glance`
-/// or `sense`, once `brain::fire_gate` has let it through: the muzzle corridor is clear): it faces
-/// it and the gun is turned onto it (`ai_target`); it picks a random moment to open up, then fires
-/// in bursts and pauses of its own length. Without a target it holds fire. (The squad AI's
-/// existing burst timing; the aim is exact: the demo's choice, no spread is read.)
-fn ai_fire(m: &mut Player, target: Option<Vec3>, dt: f32) {
+/// or `sense`, once the attack check's refusals have let it through: the skill's hold and the
+/// muzzle corridor in `update_player`, allow_combat in play_orders.rs `gate`, and the burst gate
+/// FUN_00024950 in the goal that runs or the squad's stand-in, play_vary.rs `fires`): it faces it,
+/// the gun is turned onto it (`ai_target`) and, once the gun is up, it fires, its gun's own cadence
+/// deciding the rounds (the fire command each frame, the cooldown between rounds); its trigger is
+/// this frame's answer alone, never a press kept from the raise (play_shots.rs `pull`). Without a
+/// target it holds fire. The aim is exact: Reloaded's own choice, no spread is read. (#569: until
+/// then it fired in random bursts of its own, 0.4-1.3 s on and 0.25-0.95 s off after a random
+/// 0.2-0.8 s opening delay, which the game has nowhere: the gate's windows and pauses are the
+/// game's only rhythm.)
+fn ai_fire(m: &mut Player, target: Option<Vec3>) {
     // a target with the gun down (its ready timer out: none started by a raise or a shot in the
-    // last 4 s): the attack check raises it (FUN_00024f80 -> FUN_00123ea0 at 0x2509c), and its
-    // shots go through the fire command (FUN_0004dfb0: CT_FIRE_WEAPON, 0x1225d7), which fires
-    // nothing until the timer is down to 4: so its first round waits its npc in-time (#140,
-    // `raise`), alongside the demo's own opening delay (`ai_delay`). (No target before its model
-    // is in: it can't raise, step or fire yet)
+    // last 4 s, or the gate's refusal lowered it): the attack check raises it (FUN_00024f80 ->
+    // FUN_00123ea0 at 0x2509c), and its shots go through the fire command (FUN_0004dfb0:
+    // CT_FIRE_WEAPON, 0x1225d7), which fires nothing until the timer is down to 4: so its first
+    // round waits its npc in-time (#140, `raise`), and nothing more. **No opening delay** (#569,
+    // the product owner's decision of 2026-12-20, from the game: todo/569-ai-burst-gate spec §3.8,
+    // a clean window's first round 0.0-0.45 gt after the gate opens, the type's npc in-time: 0.2 s
+    // for the squad, 0.3 s for Brutus, 0.4 s for the Shrike Heavy). (No target before its model is
+    // in: it can't raise, step or fire yet)
     let up = m.loaded.as_ref().map(|l| ready_times(m, l).0);
     let target = target.filter(|_| up.is_some());
     if let (Some(_), Some(in_time)) = (target, up) {
@@ -5006,9 +5011,6 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>, dt: f32) {
     m.ai_hips = target;
     let Some(t) = target else {
         m.fire = false;
-        m.ai_burst = false;
-        m.ai_phase = 0.0;
-        m.ai_delay = 0.2 + 0.6 * (m.random(1000) as f32 / 1000.0);
         return;
     };
     // its "camera" looks at the target (the upper body and the feet turn to it)
@@ -5016,25 +5018,18 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>, dt: f32) {
     m.cam_yaw = (-to.x).atan2(-to.z);
     m.cam_pitch = (to.y / to.length().max(1e-3)).clamp(-1.0, 1.0).asin().clamp(-camera::PITCH_LIMIT, camera::PITCH_LIMIT);
     m.face_yaw = Some(m.cam_yaw);
-    if m.ai_delay > 0.0 {
-        m.ai_delay -= dt;
-        m.fire = false;
-    } else {
-        m.ai_phase -= dt;
-        if m.ai_phase <= 0.0 {
-            m.ai_burst = !m.ai_burst;
-            let r = m.random(1000) as f32 / 1000.0;
-            m.ai_phase = if m.ai_burst { 0.4 + 0.9 * r } else { 0.25 + 0.7 * r };
-        }
-        m.fire = m.ai_burst;
-    }
+    // (no trigger while the raise runs, #569's review: the fire command fires nothing until the ready timer is down to 4,
+    // 0x1225d7, and the muzzle corridor reads clear untested meanwhile, FUN_00057360 at 0x57395-0x573b8, play_brain.rs
+    // `muzzle_line`; so a round leaves only on a frame whose check tested the corridor. The first round's time is the same:
+    // the cooldown `raise` holds runs out as the raise ends)
+    m.fire = !m.fire_state.raising();
 }
 
 /// An AI character with a target it holds fire at (the muzzle corridor to it is blocked,
 /// `brain::fire_gate`) has the gun raised, or kept raised, all the same: the attack check calls
 /// FUN_00123ea0 at 0x2509c, before it reads the corridor's bit at 0x250a1, so the refusal leaves
-/// the gun up: no raise is needed when the line opens, though the first round still waits
-/// `ai_fire`'s 0.2-0.8 s delay, as for any new target. `raise` for a gun that was down (the
+/// the gun up: no raise is needed when the line opens, and the first round goes as the gun's
+/// cooldown lets it (`ai_fire` has no delay of its own, #569). `raise` for a gun that was down (the
 /// motion set's in-time, as `ai_fire`'s), `keep_raised` for one that is up.
 fn hold_up(m: &mut Player) {
     let Some(in_time) = m.loaded.as_ref().map(|l| ready_times(m, l).0) else { return };
@@ -5279,7 +5274,10 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.face_yaw = None;
     // (nor the target it was firing at: the gun and the body would stay on it)
     player.ai_target = None;
-    player.ai_burst = false;
+    // (#569: nor the squad's stand-in attack goal, for the one taken and the one left: the next fight starts it afresh,
+    // its window drawn again; the burst gate's timers are the brain's and stay, play_vary.rs `Vary::fight_over`)
+    player.goals.vary.fight_over();
+    squad.0[i].goals.vary.fight_over();
     player.crouch_wanted = false;
     player.idle_pause = 0;
     player.show_help = help;
@@ -7351,8 +7349,16 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // controlled character's. A script's hold runs no goal machine, so no draw (the brain's mode 7)
             heal::frame(m, &mut player, &game.0, dt, !(m.held || !m.script_walk.is_empty()));
             orders::update(m, &game.0, dt, clock);
-            // (#471) its DODGE cooldown, as the brain's timer list ticks it (play_squad_hit.rs)
-            squad_hit::tick(m, dt);
+            // (#471) its DODGE cooldown, as the brain's timer list ticks it, and (#569) the burst gate's pause, which the AI
+            // update counts down every frame whatever the goal, its end starting the fire timer again (FUN_000126f0 at
+            // 0x1b258): play_vary.rs `ai_step`, as the brains run it. Not through a script's hold with no walk: a 119's
+            // hold (FUN_00129470: char+0x834 bit 0 without bit 1) switches the brain off (FUN_00129530), so no AI update
+            // runs; a 105's walk (bits 0 and 1, FUN_001294a0) keeps it on, in mode 7, and the update runs (#569's review)
+            // Reloaded's `held` is wider than a 119's hold (a script naming but not holding a character, a 119 with v0/v1,
+            // the stand after a 105's arrival), where the game's brain stays on: those wait here too, until #517.
+            if !(m.held && m.script_walk.is_empty()) {
+                vary::ai_step(m, &game.0, &unit_name(m), dt);
+            }
         } else if m.joined {
             // (#643) a joined member's command beside its level brain: the same events and grant clock (its grant runs out
             // as the four's do, FUN_0001afe0 at 0x1b1f7-0x1b235 for any squad brain, brain+0x3c4 bit 8). Its heal and its
@@ -7398,7 +7404,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             m.router.avoid.stand();
             follow::let_go(m, nav.graph.as_mut());
             brain::held(m);
-            vehicle_gunners::think(m, slot + 1, &sight, target, toward, dt);
+            // (#569: its burst gate's pause counts on as the AI update's does; the four's ran above, a joined member's brain
+            // and a test map NPC run no `think` aboard)
+            if !(m.in_squad() && m.brain.is_none()) {
+                vary::ai_step(m, &game.0, &unit_name(m), dt);
+            }
+            vehicle_gunners::think(m, slot + 1, &sight, target, toward, &game.0, dt);
         } else if m.held || !m.script_walk.is_empty() {
             // (a script moves it, not its steering: no view of its own, #363; nor does a dodge asked of one whose
             // dodge is played wait for the release, #471: an enemy's or an NPC's request is as main left it)
@@ -7410,6 +7421,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             if m.script_walk.is_empty() {
                 m.router.avoid.stand();
                 brain::held(m);
+            } else if !(m.in_squad() && m.brain.is_none()) {
+                // (#569's review: the walk's AI update, mode 7, ticks the burst gate's pause as every update does,
+                // FUN_000126f0 at 0x1b258, for a brain or an NPC too; the four's ran above)
+                vary::ai_step(m, &game.0, &unit_name(m), dt);
             }
             script::held_step(m);
             script_walk::step(m, nav.graph.as_mut(), &mates, dt);
@@ -7430,6 +7445,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // it sees only if it's set to fight, as a standing NPC does (`npc_ai`); a dummy answers
             // no EVT_TURRET either (#619, play_orders.rs `turret_personality`)
             let fights = m.npc.is_some_and(|n| n.fight);
+            // (#569: the burst gate's pause, every frame, as the four's: play_vary.rs `ai_step`; `orders::think` asks the gate
+            // by the squad's stand-in)
+            vary::ai_step(m, &game.0, &unit_name(m), dt);
             orders::think(m, &player, lead, &follow_mates, place, heading, dt, target.filter(|_| fights), toward.filter(|_| fights), &game.0, nav.graph.as_mut());
         } else if m.npc.is_some() {
             // (an NPC that followed and doesn't now stands where it is: `follow::let_go`; one of a type of its own
@@ -7438,31 +7456,44 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             follow::let_go_followed(m, nav.graph.as_mut());
             // (#336) one set to fight closes in on its enemy as the attack goals' approach does
             // (play_goals.rs `npc_fight`), holding fire meanwhile; else it stands and fires; a hostile
-            // turret's EVT_TURRET goal runs for it as for a brain (#619)
+            // turret's EVT_TURRET goal runs for it as for a brain (#619). (#569's review: a dummy, one not set to fight,
+            // asks the burst gate nothing, as it fires at nothing, `npc_ai`)
+            let fights = m.npc.is_some_and(|n| n.fight);
             match goals::npc_fight(m, &game.0, &leads, nav.graph.as_mut(), target.is_some(), dt) {
                 goals::NpcMove::Walks => {
-                    testtools::npc_ai(m, None, None, dt);
+                    testtools::npc_ai(m, None, None);
                     // (not while a skill's motion holds it: a body that follows the gun's aim turns with the
                     // pose's arms, the GOAL_ATTACK_MOLOTOV lunge's and the pound's, #374)
                     m.aim = !skills::holds_still(m);
                 }
-                // (ATTACK_FALLBACK, #383: it fires at what it sees as it backs away)
+                // (ATTACK_FALLBACK, #383: it fires at what it sees as it backs away; #569: its attack check asks the burst
+                // gate, whose timer branch fires, the update holding the fire timer at 1 s and the pause stopped,
+                // play_vary.rs `falling_back`; FUN_00024950)
                 goals::NpcMove::Falls => {
-                    testtools::npc_ai(m, target, None, dt);
+                    let ask = vary::Ask::goal(m.goals.fallback.walk.map_or(fallback::GOAL_ATTACK_FALLBACK, |w| w.goal));
+                    let (fire, _) = vary::gated(m, &game.0, ask, target.filter(|_| fights), dt, &unit_name(m));
+                    testtools::npc_ai(m, fire, None);
                     m.aim = true;
                 }
                 // (ATTACK_VARY's moves, #385: it fires as it goes while its fire timer runs, the
                 // target within the attack check's angle of its look, play_vary.rs)
                 goals::NpcMove::WalksFiring(w) => {
                     let at = target.filter(|t| w.fire && vary::within(w.look, m.position, *t, w.angle));
-                    testtools::npc_ai(m, at, None, dt);
+                    testtools::npc_ai(m, at, None);
                     m.aim = true;
                 }
-                goals::NpcMove::Stands => testtools::npc_ai(m, target, toward, dt),
+                // (#569: a goal that stands asks the burst gate with its id, FUN_00024950: GOAL_ATTACK, ATTACK_GUARD and
+                // GUARD_CROUCH fire always within 60 m, the stuck handling's ATTACK_GUARD too; a target it refuses is turned
+                // to, not fired at; play_vary.rs `gated`)
+                goals::NpcMove::Stands => {
+                    let stands = if goals::stuck_guarding(m) { goals::GOAL_ATTACK_GUARD } else { m.goals.attack.unwrap_or(0) };
+                    let (fire, refused) = vary::gated(m, &game.0, vary::Ask::goal(stands), target.filter(|_| fights), dt, &unit_name(m));
+                    testtools::npc_ai(m, fire, refused.or(toward));
+                }
                 // (ATTACK_VARY's stand, crouch and dodges, #385: its fire held through a pause, its
                 // crouch asked, a dodge played unless a hit reaction plays)
                 goals::NpcMove::Frame(f) => {
-                    testtools::npc_ai(m, target.filter(|_| f.fire), toward, dt);
+                    testtools::npc_ai(m, target.filter(|_| f.fire), toward);
                     m.aim = true;
                     m.crouch_wanted = f.crouch;
                     if let Some(mt) = f.dodge.filter(|_| !enemies::reacting(m)) {
@@ -7473,7 +7504,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 // turret and fires at its middle when the attack check passes, not at what the glance sees; a dodge a goal
                 // over it asks is played unless a hit reaction plays, as ATTACK_VARY's is)
                 goals::NpcMove::Turret { fire, aim, dodge } => {
-                    testtools::npc_ai(m, fire, None, dt);
+                    testtools::npc_ai(m, fire, None);
                     m.aim = aim;
                     if let Some(mt) = dodge.filter(|_| !enemies::reacting(m)) {
                         enemies::drive(m, mt, None, true);
@@ -9248,8 +9279,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if cut {
         p.fire_state.drop_pull();
     }
-    // (a press is kept for each gun only while the raise runs, play_shots.rs `pull`)
-    let pulled = p.fire_state.pull(p.fire && !held && !cut, can_fire);
+    // (a press is kept for each gun only while the raise runs, and only the player's: an AI's trigger is its attack
+    // check's answer this frame, play_shots.rs `pull`, #569's review)
+    let pulled = p.fire_state.pull(p.fire && !held && !cut, can_fire, p.controlled);
     if pulled.contains(&true) {
         if p.aim_hold <= 0.0 && !p.fire_state.raised() && !p.aim {
             // raise the gun before the first shot, for the character's own in-time (#140; both

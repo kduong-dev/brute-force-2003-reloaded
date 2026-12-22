@@ -206,35 +206,82 @@ impl EventEntry {
         }).collect()
     }
 
-    /// A goal drawn as the data's comment says, and as FUN_00054c40 does: the weights summed per
-    /// goal, a number `u` (uniform in 0..1) times the sum, and walking the goal ids upward the first
-    /// whose running total reaches it; with every weight 0, the first goal (the data's fallbacks).
-    /// The goals in `out` are struck out first (a refused start, FUN_00054bc0). None if nothing
-    /// is left.
+    /// A goal drawn as FUN_00054c40 draws it (#569, the function read whole): a table of a weight per
+    /// goal id cleared (`DRAW_IDS`, 0x87 entries at 0x469b70); the entry's pairs read in the file's
+    /// order, at most `DRAW_PAIRS` of them and up to a goal 0 (the list's end), the goals in `out`
+    /// passed over (struck out after a refused start, FUN_00054bc0): each one's weight **written**
+    /// into its id's slot (not added: a goal listed twice keeps its last weight, though its every
+    /// weight counts in the total; no entry in the data lists a goal twice) and added to the total,
+    /// and the first whose weight is within FUN_00054c40's least (`|w| <= DRAW_LEAST`: a weight 0)
+    /// kept as the fallback. With the total not over 0 the fallback is the answer: **the first
+    /// weight-0 goal in the file's order** that isn't struck out, so a refused start falls back down
+    /// the entry's own list (h_f082a809's EVT_ENEMY_SEEN, 114 3 : 7 0 : 1 0, comes to 7 when 114 is
+    /// refused, h_0bb586cf's EVT_USER1, 5 1 : 123 0 : 13 0, to 123: the spec's code answer 1;
+    /// until #569 it was the lowest id, 1 and 13). Else `u` (uniform in 0..1, the LCG at 0x46cfd8's
+    /// draw) held to [`DRAW_LOW`, `DRAW_HIGH`] times the total, and the ids walked from 1 upward
+    /// summing their slots: the first whose running sum reaches it (`x <= sum`) is the answer, and a
+    /// walk past 134 answers 0. None for an answer of 0 (nothing left to draw).
     pub fn draw(&self, u: f32, out: &[i64]) -> Option<i64> {
-        let mut goals: Vec<(i64, f32)> = vec![];
-        for &(g, w) in self.goals.iter().filter(|(g, _)| !out.contains(g)) {
-            match goals.iter_mut().find(|x| x.0 == g) {
-                Some(x) => x.1 += w.max(0.0),
-                None => goals.push((g, w.max(0.0))),
+        let mut weight = [0.0f32; DRAW_IDS];
+        let mut total = 0.0f32;
+        let mut fallback = 0i64;
+        for &(g, w) in self.goals.iter().take(DRAW_PAIRS).take_while(|&&(g, _)| g != 0) {
+            if out.contains(&g) {
+                continue;
+            }
+            // (an id outside the table, which no entry has, isn't written: the game's would land past it)
+            if let Some(slot) = usize::try_from(g).ok().and_then(|i| weight.get_mut(i)) {
+                *slot = w;
+            }
+            total += w;
+            if w.abs() <= DRAW_LEAST && fallback == 0 {
+                fallback = g;
             }
         }
-        goals.sort_by_key(|x| x.0);
-        let sum: f32 = goals.iter().map(|g| g.1).sum();
-        if sum <= 0.0 {
-            return goals.first().map(|g| g.0);
-        }
-        let x = u.clamp(3.6e-7, 0.999_999_6) * sum;
-        let mut run = 0.0;
-        for &(goal, w) in &goals {
-            run += w;
-            if x <= run {
-                return Some(goal);
+        // (its test is "under 0" equal to "equal to 0": both false, so a total over 0, or a NaN)
+        if !(total <= 0.0) {
+            let x = u.clamp(DRAW_LOW, DRAW_HIGH) * total;
+            let mut sum = 0.0f32;
+            for id in 1..DRAW_IDS {
+                let id = id as i64;
+                if out.contains(&id) {
+                    continue;
+                }
+                sum += weight[id as usize];
+                if x <= sum {
+                    return Some(id);
+                }
             }
+            return None;
         }
-        goals.last().map(|g| g.0)
+        (fallback != 0).then_some(fallback)
+    }
+
+    /// FUN_0003a920's answer for `goal` (#569, the function read whole): the value of the entry's
+    /// first quick goal whose goal is 0 (or none given) or `goal` itself, **by that goal alone (the
+    /// quick goal's hash isn't tested)**, and the first quick goal of the list whatever its goal when
+    /// `goal` is 0. ATTACK_VARY's set-up asks it for the drawn behaviour's seconds (FUN_0002cd20,
+    /// play_vary.rs `set_up`): with every behaviour struck out the draw answers 0, so the entry's
+    /// first quick goal gives the seconds (`default`'s fire-false DODGE_SHORT 1 s: #385 take01's
+    /// fire-false STAND of 1 s at 47.1 s). GOAL_IDLE_VARY's draw asks it too (play_idle_vary.rs
+    /// `seconds_of`). None when that quick goal has no value, or none answers (the timer is left as
+    /// it is: FUN_0002cd20 sets it only on an answer).
+    pub fn quick_value(&self, goal: i64) -> Option<f32> {
+        self.quick.iter().find(|q| goal == 0 || q.goal.is_none_or(|g| g == 0 || g == goal)).and_then(|q| q.value)
     }
 }
+
+/// FUN_00054c40's weight table: one slot a goal id, 0 to 134 (0x87 dwords cleared at 0x469b70; its
+/// walk stops past 0x86).
+const DRAW_IDS: usize = 0x87;
+/// FUN_00054c40 reads at most ten pairs of an entry (`cmp 9; jg`).
+const DRAW_PAIRS: usize = 10;
+/// FUN_00054c40's least weight (1.1920929e-07): a pair's weight at or under it in size is a
+/// fallback.
+const DRAW_LEAST: f32 = 1.192_092_9e-7;
+/// FUN_00054c40's hold on its draw: 3.5762787e-07 to 0.99999964.
+const DRAW_LOW: f32 = 3.576_278_7e-7;
+const DRAW_HIGH: f32 = 0.999_999_64;
 
 /// The personalities of a `personality.xmb` document, by name hash ("default" is the one named
 /// in the clear).
@@ -303,5 +350,50 @@ mod tests {
         let grant = EventEntry { event: EVT_SQUAD_MATE_FIRING, quick: vec![q(QG_ALLOW_COMBAT, None, None)], ..Default::default() };
         assert!(grant.has_quick(QG_ALLOW_COMBAT));
         assert!(!grant.has_quick(QG_ALLOW_COVER));
+    }
+
+    /// #569: FUN_00054c40's draw. By weight up the ids (`x <= sum`, the draw held off 0 and 1); a refused goal struck out
+    /// falls back to the first weight-0 goal **in the file's order**, not the lowest id: h_f082a809's EVT_ENEMY_SEEN
+    /// (114 3 : 7 0 : 1 0) comes to 7 with 114 struck, h_0bb586cf's EVT_USER1 (5 1 : 123 0 : 13 0) to 123; nothing
+    /// left answers None (the game's 0).
+    #[test]
+    fn the_draw_falls_back_in_the_files_order() {
+        let entry = |goals: &[(i64, f32)]| EventEntry { goals: goals.to_vec(), ..Default::default() };
+        let seen = entry(&[(114, 3.0), (7, 0.0), (1, 0.0)]);
+        assert_eq!(seen.draw(0.5, &[]), Some(114), "the weight-0 goals are never drawn while one weighs");
+        assert_eq!(seen.draw(0.5, &[114]), Some(7), "the first weight-0 goal in the file's order");
+        assert_eq!(seen.draw(0.5, &[114, 7]), Some(1));
+        assert_eq!(seen.draw(0.5, &[114, 7, 1]), None, "nothing left");
+        let user1 = entry(&[(5, 1.0), (123, 0.0), (13, 0.0)]);
+        assert_eq!(user1.draw(0.0, &[5]), Some(123));
+        // (by weight up the ids, whatever the file's order: STAND_STILL 89 w2 and RUN_LATERAL 90 w2, Fire At Will's windows)
+        let wingman = entry(&[(89, 2.0), (90, 2.0)]);
+        assert_eq!(wingman.draw(0.0, &[]), Some(89), "the draw is held off 0, so the first id with a weight");
+        assert_eq!(wingman.draw(0.5, &[]), Some(89), "x = 2 reaches 89's running 2 (x <= sum)");
+        assert_eq!(wingman.draw(0.51, &[]), Some(90));
+        assert_eq!(wingman.draw(1.0, &[]), Some(90));
+        let backwards = entry(&[(95, 1.0), (89, 3.0)]);
+        assert_eq!(backwards.draw(0.7, &[]), Some(89), "the walk goes up the ids, not the file: 89's 3 of 4 first");
+        assert_eq!(backwards.draw(0.8, &[]), Some(95));
+        // (a goal 0 ends the list; at most ten pairs are read)
+        assert_eq!(entry(&[(0, 1.0), (89, 1.0)]).draw(0.5, &[]), None);
+        let eleven: Vec<(i64, f32)> = (1..=11).map(|g| (g, if g == 11 { 1.0 } else { 0.0 })).collect();
+        assert_eq!(entry(&eleven).draw(0.5, &[]), Some(1), "the eleventh pair isn't read: the total is 0, the fallback the first");
+    }
+
+    /// #569: FUN_0003a920's lookup: the first quick goal for the goal asked or for goal 0, the hash not tested; asked for
+    /// goal 0 (every behaviour struck out) the list's first, whatever its goal.
+    #[test]
+    fn the_quick_value_is_the_first_record_for_the_goal() {
+        let q = |name, value, goal| QuickGoal { name, value, goal };
+        let e = EventEntry {
+            quick: vec![q(QG_IDLE_TIME, Some(1.0), Some(96)), q(QG_IDLE_TIME, Some(4.0), Some(95)), q(QG_IDLE_TIME, Some(2.0), Some(90))],
+            ..Default::default()
+        };
+        assert_eq!(e.quick_value(90), Some(2.0));
+        assert_eq!(e.quick_value(0), Some(1.0), "goal 0: the first record");
+        assert_eq!(e.quick_value(89), None, "no record for it");
+        let any = EventEntry { quick: vec![q(QG_ALLOW_COMBAT, Some(7.0), None), q(QG_IDLE_TIME, Some(2.0), Some(90))], ..Default::default() };
+        assert_eq!(any.quick_value(90), Some(7.0), "a record with no goal answers for every goal, whatever its hash");
     }
 }

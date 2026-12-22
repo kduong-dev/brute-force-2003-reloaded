@@ -39,8 +39,13 @@ reads are `weapon::ShotData` (each with its data offset and the function that re
   posts the command every frame without reading the trigger, until the ready timer is at 4 or
   below (0x134a25 clears it), so an 80 ms tap from idle fires once the gun is up
   (`FireState::pull`: `latch_left`, the raise's in-time and two game frames, `LATCH_GRACE`; the
-  latch ends with the raise, shot or not). During held fire the command holds the timer at 4,
-  so the bit stays clear. With two guns (Tex's berserk) the latch is kept for each hand
+  latch ends with the raise, shot or not). **The latch is the player's alone** (#569's review:
+  `pull`'s `latches`, `Player::controlled`): a brain posts the fire command only on the frames its
+  attack check passes, so an AI's trigger is that frame's answer, and `ai_fire` holds it off
+  while the raise runs, when the muzzle corridor reads clear untested; until then an AI's press
+  in the raise fired its round after a refusal (the squad's bolts into a member in the line).
+  During held fire the command holds the timer at 4, so the bit stays clear. With two guns
+  (Tex's berserk) the latch is kept for each hand
   and both are raised together, so a tap from idle fires both guns, each when ready; a gun
   still cooling down does not fire later on its own (#121: a tap at 3.98 s fired the LZR-50 at
   4.07 and the Jax-iC at 4.27, after the button came up; read as the Jax-iC's draw into the
@@ -86,8 +91,8 @@ reads are `weapon::ShotData` (each with its data offset and the function that re
   game's upper-body aim block, a 70 degree body turn) needs an xemu shot or a trace of the
   game's aim code, as the ticket's comment says. An AI character raises its gun
   as it takes up a target (the attack check's FUN_00123ea0, 0x2509c; play.rs `ai_fire`), so its
-  first round waits its npc in-time, which runs alongside the demo's own opening delay (0.2-0.8
-  s, `ai_delay`) and is mostly hidden by it. After a shot the gun stays up 4 s
+  first round waits its npc in-time. (Until #569 that ran alongside an opening delay of Reloaded's
+  own, 0.2-0.8 s, `ai_delay`, which hid it; the game has none: [brain/burst-gate.md](../brain/burst-gate.md).) After a shot the gun stays up 4 s
   (`READY_HOLD`: FUN_00123f60 keeps +0x7dc at 4 or more, medium confidence), so a tap within it
   fires in the frame the press is seen (the takes' taps 2.2 s apart logged 0.07-0.11 s after the
   input: the same two delays). Checked (`-- --test BF_NO_SQUAD=1 BF_TEST_GOTO=0,4,0,4
@@ -98,8 +103,8 @@ reads are `weapon::ShotData` (each with its data offset and the function that re
   (the next step); before #140 these were +0.20 and +0.03 at 60 fps. At 15 fps a
   `BF_TEST_TRIGGER` window starting on a frame's time (e.g. 3.0 s) can be seen only on the next
   step (3.067 s). An e40 Shrike Soldier on the test map (`BF_TEST_NPC=...,fight`) logs "raises
-  the gun: the first round in 0.3 s (npc-transition-ready in-time)" as it takes Tex up, and fires
-  0.87 s later (its opening delay).
+  the gun: the first round in 0.3 s (npc-transition-ready in-time)" as it takes Tex up, and fired
+  0.87 s later before #569 (its opening delay; since then the in-time alone, as the game's).
 * **Taps in the cooldown (#360), checked** (`BF_MAP=e34 BF_CHARACTER=1 BF_TEST_WEAPON=L-Shot-75
   BF_TEST_GOTO=-53.64,31.08,-53.64,31.08 BF_SHOT_LOG=1 BF_CAPTURE_FPS=60`, the rounds in the shot
   log): `BF_TEST_TRIGGER=3.0-3.08,3.5-3.58` one round (3.17; before, a second at ~4.2);

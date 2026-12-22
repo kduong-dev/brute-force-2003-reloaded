@@ -1428,7 +1428,7 @@ pub fn fight(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: Foe, leash: 
     // ATTACK_VARY's state 2 and the behaviours it draws (play_vary.rs), the approach again from
     // there (state 2 with nothing due and the target beyond the stand-off, 0x2ddfa-0x2de2d, or any
     // state with it beyond the gun's reach, 0x2d807-0x2d81b)
-    match vary::update(m, g.as_deref_mut(), &foe, vx, standoff, m.goals.unreachable > 0.0, dt) {
+    match vary::update(m, g.as_deref_mut(), goal, &foe, vx, standoff, m.goals.unreachable > 0.0, dt) {
         vary::Out::Approach => {
             if log {
                 println!("t={:.2} brain {label}: its target {d:.1} m off (its stand-off {standoff:.1} m): approaches again", m.sim_time);

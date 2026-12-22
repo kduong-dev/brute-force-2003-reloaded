@@ -13,8 +13,14 @@
   `, piece to piece` for one the second step made between two pieces off it); each point it left
   off, with the big component's nearest point and the nearest link into it the patch tried and why;
   the graph after, and how many start points are in the big component, and the piece each of the
-  others is in; `=2` also every link the patch's test refused, `- a -> b: length, why`), each
-  waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from where, the own point,
+  others is in; `=2` also every link the patch's test refused, `- a -> b: length, why`), on an
+  arena whose data has no walk graph (mp4) the walk grid made from its ground before the patch
+  (#851, [graph.md](graph.md#mp4s-walk-grid-851-reloadeds-own): the `route grid` line, its points
+  and links, the links tested and refused, counted by why, the landings on a node that found no
+  way there, the points left out and the time; its points are named `reloaded_<map>_grid_<n>` in
+  the patch's lines, by hash in the route test's; `=3` also each of its points, `g name (place):
+  to names`, and each link it refused, `- (place) -> (place): why`, each place (x, the floor, z)),
+  each waypoint trigger's change to a point, and for `BF_TEST_ROUTE` the plan (from where, the own point,
   the destination, each entry with its kind, no-skip and own radius, the dropped first entry, the
   search's cost), the own point's changes and how, and each step of the walk that does something
   (a corner held and what its two rays meet, a point reached and within what radius, a point
@@ -103,4 +109,12 @@ BF_DEATHMATCH=1 BF_MAP=mp7 BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1 B
 BF_DEATHMATCH=1 BF_MAP=mp3 BF_TEST_GOTO=-30.34,-3.01,-30.34,-3.01,37.25 BF_TEST_ROUTE=h_ed785dfa BF_ROUTE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # up mp2's ramp over Reloaded's own walk points: start_point3 to start_point0 (h_f6710c40) on the plateau, with what holds the body
 BF_DEATHMATCH=1 BF_MAP=mp2 BF_TEST_GOTO=-25.0,21.9,-25.0,21.9,37.5 BF_TEST_ROUTE=h_f6710c40 BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# mp4's walk grid (#851): each of its points and links and each link it refused, then the patch
+BF_DEATHMATCH=1 BF_MAP=mp4 BF_ROUTE_LOG=3 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a walk across it: start_point0 to start_point1 (h_ff763cd6), 143 m (start_point2-7: h_e47f6d6c, h_ed785dfa, h_091cc859, h_001bf8cf, h_1b12a975, h_121599e3)
+BF_DEATHMATCH=1 BF_MAP=mp4 BF_TEST_GOTO=-45.98,-56.30,-45.98,-56.30,14.82 BF_TEST_ROUTE=h_ff763cd6 BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1200 BF_CAPTURE_EVERY=75 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a route between any two start points (#851's review, 45 s at 30 fps): BF_START=<i> starts on the i-th of the map's start points
+# in the level's order (mp4's: their names as text, 0, 1, 10-15, 2-9, so BF_START=4 is start_point12), here to start_point11
+# (h_fc93ee6a); start_point0 h_f6710c40, start_point8-15: h_08aa8472, h_01adb4e4, h_f594defc, h_fc93ee6a, h_e79abfd0, h_ee9d8f46, h_0af91ae5, h_03fe2a73
+BF_DEATHMATCH=1 BF_MAP=mp4 BF_START=4 BF_TEST_ROUTE=h_fc93ee6a BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=1350 BF_CAPTURE_EVERY=1350 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
