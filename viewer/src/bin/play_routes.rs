@@ -31,11 +31,14 @@
 //!    AI's avoidance (play_avoid.rs, the callers').
 //!  - **The door step** (#346, `door_step`, FUN_00026820): at a door point whose next entry is a
 //!    door point too, the corridor between them blocked, a half-second stand with the feelers off.
+//!  - **The drop stop's way out** (#869, `drop_held`; a deathmatch's bots only, Reloaded's own): a bot
+//!    play.rs's drop stop holds at one spot while it moves of its own is put at its route's current
+//!    point, as the stuck rule's third stuck puts it (FUN_000425b0).
 //!
 //! Test hooks: BF_ROUTE_LOG=1 (each plan and why, each point reached, corner held, skip,
 //! catch-up, stuck, detour, re-route, warp, hard turn and blocker step of the AI squad's routes;
 //! =2 also their own points' changes and the pace level's steps), BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...] (the controlled
-//! character, `me`, a member, or a deathmatch's bot `bot<k>` (#869) put on the floor at x, z at time s,
+//! character, `me`, a member, or `npc<n>`, a deathmatch's bot `n` (#869), put on the floor at x, z at time s,
 //! facing the heading in degrees, 0 = -z, on the first floor under the height when one is given: the takes' trainer `tp`), BF_TEST_PRISM=1
 //! (every character counts as inside one of the level's prisms,
 //! brain+0x3c4 bit 10, which the demo doesn't read: the walk's 1 m radius, the dash a run, and
@@ -81,7 +84,7 @@ const WARP_LIFT: f32 = 0.25;
 /// own rule, for Reloaded's own stop: the game's AI has no ledge refusal, and never stands at an edge trying to go over
 /// it. The stuck rule alone can't get a bot out in a few seconds: it needs three stucks of STUCK_AFTER each, and every
 /// new route starts its time again (a new walker's best distance is FLT_MAX), which GOAL_ATTACK's restarts make every
-/// other frame on a flickering target (mp6's Shadoon, held to the match's end). A little over STUCK_AFTER, so the stuck
+/// other frame on a flickering target (mp6's Shadoon, held until it was killed). A little over STUCK_AFTER, so the stuck
 /// rule's first detour has its turn before.
 const HELD_OUT: f32 = 2.5;
 /// How far (m, across) a held bot may shift from where the holds began (a dodge's step, a slide along the edge) and
@@ -91,7 +94,8 @@ const HELD_ROOM: f32 = 1.0;
 /// them (DETOUR_HOLD, REROUTE_HOLD, and the pace level's step back to a walk). Reloaded's own.
 const HELD_GAP: f32 = 2.0;
 /// The slowest move (m/s) a held frame counts: a bot standing at a lip drifts over it (0.015 m/s on mp6's bridge) and
-/// has the drift undone each frame, which isn't being held; a walk or a run is far over it. Reloaded's own.
+/// has the drift undone each frame, which isn't being held, even with its move still asked (a detour's stand, its pace
+/// level 1); a walk or a run is far over it. Reloaded's own.
 const HELD_SPEED: f32 = 0.5;
 /// FUN_00042280's grace after a detour (route+0x1c = -20.0, 0xc1a00000) and FUN_00042490's after
 /// a re-route (-5.0, 0xc0a00000). As read, FUN_000426b0 sets route+0x1c to 0 on every update the
@@ -1009,12 +1013,26 @@ fn put_at(m: &mut Player, g: &Graph, p: u32) {
     m.router.last = Some(m.position);
 }
 
+/// Whether the move the drop stop undid is the character's own (#869, `drop_held`): one it asks for (`Router::asked`
+/// 2 or more, as `stuck`'s `pushing`) or a dodge it plays (`Action::Dodge`, or the motion types 15 to 18, play_cover.rs
+/// MT_DODGE_LEFT to MT_DODGE_SHORT_RIGHT, as play_brain.rs `quick` takes them). Not a push's on one standing, nor a
+/// knock-back's (a hit reaction playing, `enemies::reaction_playing`: the move asked stays through it).
+fn own_move(m: &Player) -> bool {
+    let dodge = |mt: i64| (cover::MT_DODGE_LEFT..=cover::MT_DODGE_SHORT_RIGHT).contains(&mt);
+    !enemies::reaction_playing(m)
+        && (m.router.asked >= 2
+            || matches!(m.action, Action::Dodge { .. })
+            || m.enemy.motion.is_some_and(|p| dodge(p.mt))
+            || m.enemy.drive.is_some_and(|d| dodge(d.mt)))
+}
+
 /// The drop stop has undone the whole of a move `moved` (m, across) of the deathmatch bot `m`'s this frame of `dt` s
-/// (play.rs `update_player`: a drop, no floor or a liquid ahead): held HELD_OUT at one spot that way while it tries to
-/// move (HELD_SPEED), it's put at its route's current point (`put_at`) (#869). Whether it was put; with no point to be
-/// put at, the count goes on.
+/// (play.rs `update_player`: a drop, no floor or a liquid ahead): held HELD_OUT at one spot that way by its own moves
+/// (`own_move`, at HELD_SPEED or more), it's put at its route's current point (`put_at`) (#869). Whether it was put;
+/// with no point to be put at, the count goes on. A frozen frame (`dt` 0: the pause menu, the item list) counts
+/// nothing.
 pub fn drop_held(m: &mut Player, g: Option<&Graph>, moved: Vec2, dt: f32) -> bool {
-    if moved.length() < HELD_SPEED * dt {
+    if dt <= 0.0 || moved.length() < HELD_SPEED * dt || !own_move(m) {
         return false;
     }
     let (now, at) = (m.sim_time, m.position.xz());
@@ -1197,9 +1215,9 @@ fn reroute(m: &mut Player, g: &mut Graph) -> bool {
     true
 }
 
-/// One BF_TEST_WARP entry: when (s), who (`testsquad::slot_named`: me, a member's name or slot),
-/// where (x, z), the heading (degrees), the height the floor is looked for under, and whether it's
-/// been done.
+/// One BF_TEST_WARP entry: when (s), who (me or a member by name or slot, `testsquad::slot_named`, or
+/// `npc<n>` / `bot<n>`, the character with NPC number n), where (x, z), the heading (degrees), the
+/// height the floor is looked for under, and whether it's been done.
 #[derive(Clone, Debug)]
 struct Warp {
     at: f32,
@@ -1213,11 +1231,13 @@ struct Warp {
 
 /// BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]: at time s (the controlled character's
 /// clock) `who` (me, the controlled character, or a member by name or slot, as BF_TEST_ORDER names
-/// one; `bot<k>` a deathmatch's bot by its slot, as the log's "bot k", #869) is put on the floor at (x, z) (the
-/// first under 50 m above where it stands, or under the height when one is given: indoors under a roof, as BF_TEST_GOTO's fifth value; #145 puts Hawk in
-/// e05's console room so), facing the heading (degrees; 0 faces -z, 90 -x, as the camera's yaw; left
-/// empty, as it faced): the takes' trainer `tp` (todo/242-ai-routes take01: Tex put on the north rim
-/// with the squad on the south one). Each entry once; a bad one is logged and skipped.
+/// one; `npc<n>` the character with NPC number n, as BF_TEST_HURT names one, which a deathmatch's bot
+/// `n` has, the log's "bot n"; `bot<n>` the same, #869) is put on the floor at (x, z) (the first under
+/// 50 m above where it stands, or under the height when one is given: indoors under a roof, as
+/// BF_TEST_GOTO's fifth value; #145 puts Hawk in e05's console room so), facing the heading (degrees;
+/// 0 faces -z, 90 -x, as the camera's yaw; left empty, as it faced) and holding it, as BF_TEST_PUT's:
+/// the takes' trainer `tp` (todo/242-ai-routes take01: Tex put on the north rim with the squad on the
+/// south one). Each entry once; a bad one is logged and skipped.
 fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Local<Option<Vec<Warp>>>) {
     let warps = warps.get_or_insert_with(|| {
         let Ok(v) = std::env::var("BF_TEST_WARP") else { return vec![] };
@@ -1238,10 +1258,12 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
     for w in warps.iter_mut().filter(|w| !w.done && now >= w.at) {
         w.done = true;
         let player = &mut *player;
-        // (#869: a bot is a member of `squad.0` with an NPC id, its slot in the match, play_bots.rs `slot_bot`)
-        let bot = w.who.to_ascii_lowercase().strip_prefix("bot").and_then(|k| k.trim().parse::<u32>().ok());
-        let found = match bot {
-            Some(k) => squad.0.iter_mut().find(|u| u.npc.as_ref().is_some_and(|n| n.id == k)),
+        // (#869: `npc<n>` as the other hooks name one, play_effects.rs `who_named`; a deathmatch's bot is
+        // a member of `squad.0` with its slot in the match for its NPC number, play_bots.rs `slot_bot`)
+        let who = w.who.to_ascii_lowercase();
+        let number = who.strip_prefix("npc").or_else(|| who.strip_prefix("bot")).and_then(|n| n.trim_start_matches(':').parse::<u32>().ok());
+        let found = match number {
+            Some(id) => std::iter::once(player).chain(squad.0.iter_mut()).find(|u| u.npc.is_some_and(|n| n.id == id)),
             None => {
                 let Some(c) = testsquad::slot_named(&w.who, me) else {
                     println!("BF_TEST_WARP: no squad member \"{}\": skipped", w.who);
@@ -1251,8 +1273,8 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
             }
         };
         let Some(p) = found else {
-            if bot.is_some() {
-                println!("BF_TEST_WARP: no bot \"{}\": skipped", w.who);
+            if number.is_some() {
+                println!("BF_TEST_WARP: no character \"{}\": skipped", w.who);
             }
             continue;
         };
@@ -1266,8 +1288,13 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
         p.vy = 0.0;
         p.height = 0.0;
         if let Some(h) = w.heading {
+            // (the heading held, as BF_TEST_PUT's: an AI settles to its `face_yaw`, an NPC to its `face`)
             p.yaw = h.to_radians();
             p.cam_yaw = p.yaw;
+            p.face_yaw = Some(p.yaw);
+            if let Some(n) = p.npc.as_mut() {
+                n.face = p.yaw;
+            }
         }
         if log_level() > 0 {
             println!("t {now:.2}: BF_TEST_WARP: {} put at ({:.1}, {feet:.1}, {:.1}) facing {:.0} deg", unit_name(p), w.x, w.z, p.yaw.to_degrees());
@@ -1362,8 +1389,8 @@ mod tests {
     }
 
     /// `drop_held` (#869): a character held past HELD_OUT at one spot is put at its route's current point (FUN_000425b0),
-    /// as the stuck rule's third stuck puts it; with no route it isn't, the count going on. The drift of one standing at
-    /// a lip isn't a hold.
+    /// as the stuck rule's third stuck puts it; with no route it isn't, the count going on. Only its own move counts
+    /// (`own_move`): not one of a push's on a bot standing, a frozen frame's or a lip's drift.
     #[test]
     fn a_held_character_is_put_on_along_its_route() {
         let dt = 1.0 / 15.0;
@@ -1376,6 +1403,12 @@ mod tests {
             m.sim_time += dt;
             drop_held(m, Some(g), moved, dt)
         };
+        // (standing, its move asked 1: a push's move isn't its own)
+        assert!((0..60).all(|_| !held_frame(&mut m, &g, run)) && m.router.hold.is_none(), "pushed: not held");
+        m.action = Action::Dodge { left: true };
+        assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a dodge counts");
+        (m.action, m.router.hold, m.router.asked) = (Action::None, None, 3);
+        assert!(!drop_held(&mut m, Some(&g), Vec2::ZERO, 0.0) && m.router.hold.is_none(), "a frozen frame counts nothing");
         assert!((0..60).all(|_| !held_frame(&mut m, &g, run)), "no route: nowhere to be put");
         plan(&mut m, &mut g, Dest::Point(5), "test").unwrap();
         assert!(held_frame(&mut m, &g, run), "past HELD_OUT already: put at the first held frame with a route");

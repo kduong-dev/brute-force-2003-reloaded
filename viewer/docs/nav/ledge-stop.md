@@ -157,9 +157,9 @@ the descent's slide at 6.07 s keeps 0.94 of its move (70 degrees off the normal)
 1 cm slide, about 0.25 of its move by the log's rounded positions, would now be held (that run
 was not repeated with the limit).
 
-**A deathmatch bot's way out** (#869): one the stop holds 2.5 s at one spot while it tries to move is
-put at its route's current point ([brain/bots.md](../brain/bots.md#held-at-an-edge-869)). The
-campaign's characters have only the stuck rule.
+**A deathmatch bot's way out** (#869): one the stop holds 2.5 s at one spot by its own moves is put at
+its route's current point ([brain/bots.md](../brain/bots.md#held-at-an-edge-869)). The campaign's
+characters have only the stuck rule.
 
 **The test hook.** `BF_AI_STOP_LOG=1` (bf_play): each frame the stop undoes a steered
 character's move (a drop ahead, no floor under it, a liquid that burns ahead): who, where, the move

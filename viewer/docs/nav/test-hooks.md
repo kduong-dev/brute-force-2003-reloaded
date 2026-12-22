@@ -66,9 +66,10 @@
   With `BF_AVOID_LOG=1`, `BF_GOAL_WATCH` and `BF_ROUTE_LOG=1`, the recipe for a stall at an edge
   ([ledge-stop.md](ledge-stop.md)).
 * `BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]` (bf_play): at time s `who` (`me`, the
-  controlled character, a member by name or slot, as `BF_TEST_ORDER`, or a deathmatch's bot `bot<k>`,
-  the log's "bot k", #869) is put on the floor at (x, z), facing the heading (degrees, 0 = -z; left
-  empty, as it faced): the takes' trainer `tp`.
+  controlled character, a member by name or slot, as `BF_TEST_ORDER`, or `npc<n>`, the character with
+  that NPC number as `BF_TEST_HURT` names one: a deathmatch's bot `n`, `bot<n>` the same, #869) is put
+  on the floor at (x, z), facing the heading (degrees, 0 = -z; left empty, as it faced) and holding it,
+  as `BF_TEST_PUT`'s: the takes' trainer `tp`.
   With a height, on the first floor under it (indoors under a roof, as `BF_TEST_GOTO`'s fifth
   value; #145's order run: `BF_TEST_WARP="2,hawk,-44.4,-55.3,,30.5"` puts Hawk in e05's console
   room); without, the first under 50 m above where it stood.
