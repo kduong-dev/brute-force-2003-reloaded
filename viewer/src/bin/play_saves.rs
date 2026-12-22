@@ -1281,7 +1281,7 @@ fn parse_character(text: &str) -> Result<u32, String> {
 /// squad's slots, the cash, each mission's best and objectives). Its defaults are a new campaign's tree, common's default-gameflags.xmb
 /// (`Game::default_flags`, `SaveDefaults::gameflags`). Its `[campaign] last_character` is Reloaded's
 /// own (see `LAST_CHARACTER`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CampaignSave {
     /// its name, as the player typed it ("CAMP" h_eedaa81e + `%03d` by default, 0x7e1f0)
     pub name: String,

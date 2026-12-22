@@ -507,7 +507,7 @@ impl Anim {
 /// The launcher's state kept in `Menu` across screens: the list shown, each list's selected
 /// entry, the popup's message (an interactive demo that can't run, a missing video), the item
 /// whose preview and description show, and the running animation.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     pub view: View,
     pub main_pick: usize,

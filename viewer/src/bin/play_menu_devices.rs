@@ -79,10 +79,11 @@ impl Frame {
         (asked, held)
     }
 
-    /// Each device's asks and holds this frame, for the repeats of its held directions to be added to its
-    /// asks (#882, play_menu_repeat.rs: the join page's, a timer a device).
-    pub(super) fn each(&mut self) -> impl Iterator<Item = (Device, &mut Asked, Held)> {
-        self.asks.iter_mut().map(|(d, (a, h))| (*d, a, *h))
+    /// Each device's asks and holds this frame (#882, play_menu_repeat.rs): its holds kept only where the menu
+    /// has seen them pressed as directions (`Repeats::arm`), and on the join page its repeats added to its
+    /// asks (`Repeats::add_join`, a timer a device).
+    pub(super) fn each(&mut self) -> impl Iterator<Item = (Device, &mut Asked, &mut Held)> {
+        self.asks.iter_mut().map(|(d, (a, h))| (*d, a, h))
     }
 
     /// The devices that asked something this frame, each with its asks (the join page takes them a

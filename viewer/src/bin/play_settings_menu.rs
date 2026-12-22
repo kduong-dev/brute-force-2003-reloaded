@@ -834,8 +834,11 @@ fn repeat_wait(steps: u32) -> f32 {
 /// then FUN_000fff00): nothing held sets it back (no direction); else a direction goes out once the
 /// time is up, the press's own frame included (the timer stands at 0 then), and the timer is set to
 /// the next wait (`repeat_wait`; set, not added to, so a wait ends on a whole frame). One timer
-/// serves all four directions: a held Right turning into Down keeps the pace, and both at once (an
-/// exact diagonal, as keys and the d-pad always are) give none, the wait still taken.
+/// serves all four directions: a held Right turning into Down keeps the pace. Two held at once (an
+/// exact diagonal, as keys and the d-pad always are) give none here, the wait still taken: Reloaded's
+/// simplification. The game's FUN_000fff00 gives none only where its two axes are equal, up with left
+/// and down with right, and the up or down step where they are opposite (up with right steps up, down
+/// with left steps down: the larger axis wins, and y when they are the same size).
 pub(super) fn step_timer(timer: &mut StepTimer, x: i32, y: i32, dt: f32) -> Option<Dir> {
     timer.left -= dt;
     if x == 0 && y == 0 {
@@ -1272,7 +1275,10 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
     let sheet = page.tab == PROFILE_TAB;
     let rows = rows_of(page.tab);
     let n = rows.len();
-    // (a press is held in its frame, though let go within it)
+    // (a press is held in its frame, though let go within it; on the front end the held directions are
+    // those its menus saw pressed, play_menu_repeat.rs `Repeats::arm`. One timer for the four, as the game's:
+    // a second direction pressed while one is held waits on it, the two a diagonal, where the front end's
+    // other screens pass that press at once, Reloaded's own rule there, #882)
     let x = (asked.right || held.right) as i32 - (asked.left || held.left) as i32;
     let y = (asked.down || held.down) as i32 - (asked.up || held.up) as i32;
     if let Some(dir) = step_timer(&mut p.clocks.timer, x, y, dt) {
