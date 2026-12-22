@@ -556,6 +556,12 @@ pub trait SkillKind: Send + Sync {
     fn lethal_blast(&self, _u: &Player) -> bool {
         false
     }
+    /// Whether the skill's effect is its character's own Self-Destruct (the Molotov Mutant's cloud,
+    /// #884): a death by it, its owner's, is his own Self-Destruct's (play_effects.rs `area_damage`
+    /// marks the record so). The base says no.
+    fn self_destructs(&self) -> bool {
+        false
+    }
     /// How close a hostile character's root node must come for the skill to act, m: the Molotov
     /// Mutant's 5 (GOAL_ATTACK_MOLOTOV's squared compare with 25, FUN_000370b0 at 0x37240). The
     /// skill reads `Skill::foe`, which play_molotov_mutant.rs `watch_foes` sets for the character
@@ -744,6 +750,10 @@ pub struct Skill {
     /// the bottle is let go. play_molotov_mutant.rs `self_burst` takes it through the damage
     /// handler, which the skill's own methods can't reach (no `Game`)
     pub self_damage: Option<(f32, i64)>,
+    /// the Molotov Mutant's lunge, from the frame it starts until the character is made again (or the
+    /// lunge is cut short): since when, whether it has burst, and the hostile mutant's that met it, for
+    /// the match's credit (#885, play_molotov_mutant.rs `Lunge`). None for everyone else
+    pub lunge: Option<molotov::Lunge>,
     /// the corpse eater's gore is due this frame (the loop's three events, 0xe8262ae5):
     /// play_corpse_eater.rs `show_gore` spawns the skill's effect at the character's left hand and
     /// clears it. The skill's own methods can't reach `Commands` to spawn it, as `self_damage`'s
@@ -2408,6 +2418,12 @@ pub fn update_skills(time: Res<Time>, mut player: ResMut<Player>, mut squad: Res
         let mut env = Env { controlled: false, log, reserve: &mut *reserve };
         step(m, &mut env, dt);
         follow_cloak(m, dt);
+    }
+    // a match's Molotov Mutants whose lunges meet at this frame's bursts (#885, play_molotov_mutant.rs): here,
+    // at the end of the skills' frame, because both of a burst's damages are pinned after it (`self_burst`'s
+    // and the cloud's ticks, `fire_effects` then the scenery's step), so either death is credited
+    if damage::slots() || damage::bot_match() {
+        molotov::meet_bursts(&mut player, &mut squad, log);
     }
     // the stamina of each, every half second
     let t = player.sim_time;

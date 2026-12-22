@@ -262,6 +262,11 @@ pub struct EffectSpawn {
     /// `enemies::lethal` (the victim's hit points and any stamina shield's share), where the game's
     /// and the campaign types' cloud deals 78 FLAME a second
     pub lethal: bool,
+    /// whether it is the owner's Self-Destruct (the Molotov Mutant's cloud, `SkillKind::self_destructs`,
+    /// set by play_effect_skills.rs `spawn`): a death of the owner by it is his own Self-Destruct's
+    /// (`area_damage`), which the match credits by Reloaded's own rules (#884, #885,
+    /// play_molotov_mutant.rs). False for every other spawn
+    pub self_destruct: bool,
     /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs), or the
     /// pilot of a chopper destroyed with him in it (#562, play_scenery.rs's break effect, play_chopper.rs `spared`): Reloaded's own,
     /// the game has no drivable hummer and flies no chopper. None for every other effect
@@ -293,8 +298,8 @@ impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, lethal: false, spares: None, user: 0.0,
-                      rules: Rules::Game, holder: None, ale_made: false }
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, lethal: false, self_destruct: false,
+                      spares: None, user: 0.0, rules: Rules::Game, holder: None, ale_made: false }
     }
 
     /// Effect type `kind` as a spawn-trigger's copy at `at` turned by `rotation` (#782): the copy's
@@ -459,6 +464,8 @@ struct Area {
     /// whether it kills any character it reaches in one hit (`EffectSpawn::lethal`): the Mutant
     /// Horde's Molotov Mutant class's cloud, whose ticks deal `enemies::lethal` (`area_damage`)
     lethal: bool,
+    /// whether it is its owner's Self-Destruct (`EffectSpawn::self_destruct`)
+    self_destruct: bool,
     /// the character it leaves alone (`EffectSpawn::spares`, #649)
     spares: Option<Who>,
     /// the rules it started by (`Rules`): the point of a character it measures to
@@ -852,8 +859,8 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for dmg in &fx.damage {
-            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, lethal: s.lethal, spares: s.spares,
-                                   rules: s.rules, damage: *dmg,
+            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, lethal: s.lethal,
+                                   self_destruct: s.self_destruct, spares: s.spares, rules: s.rules, damage: *dmg,
                                    clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false, holder: s.holder });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
             // message carries (h_ed582b3c) is what throws a body, so an area with none (the acid's
@@ -1109,8 +1116,12 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             }
             // the record FUN_0021ade0 builds (FUN_00222f60's, no flags): its attacker (+0x14) the
             // effect's owner (+0xcc), a skill's character or a breaking object's killer (#492),
-            // else none, and its slot (+0x1c) the effect's +0xd4 (#214)
-            let cause = chatter::Cause { by: a.owner, slot: a.slot, ..chatter::Cause::bare(a.damage.damage_type) };
+            // else none, and its slot (+0x1c) the effect's +0xd4 (#214). A Self-Destruct's cloud on
+            // its own character is marked so, for the match's credit (#884, #885,
+            // play_molotov_mutant.rs): whether it finds him a survivor of the 500 FLAME or gets to
+            // him first (no edge orders this system against `self_burst`), his death is credited alike
+            let own_burst = if a.self_destruct && a.owner == Some(u.who()) { molotov::OwnBurst::Own } else { molotov::OwnBurst::No };
+            let cause = chatter::Cause { by: a.owner, slot: a.slot, own_burst, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());
             if first || amount >= u.health {
                 // hurt as by a blast (blood, its hurt line); dies from it as from any hurt
@@ -1273,8 +1284,8 @@ mod tests {
     #[test]
     fn a_holder_is_held_while_its_last_start_runs() {
         let (fire, other) = (Entity::from_raw(7), Entity::from_raw(8));
-        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, lethal: false, spares: None,
-                                   rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
+        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, lethal: false, self_destruct: false,
+                                   spares: None, rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
         let shake = |holder| ShakeRun { effect: 0, at: Vec3::ZERO, clock: Clock { wait: 0.0, age: 0.5 }, rules: Rules::Game, holder,
                                         shake: EffectShake { start: 0.0, duration: 1.0, range: 10.0, falloff: 1, from: 1.0, to: 0.0 } };
         let mut work = EffectsAtWork { areas: vec![area(Some(other)), area(None)], shakes: vec![shake(None)], sounds: vec![(1.0, 1, Vec3::ZERO, None, false)],
