@@ -48,7 +48,15 @@
 //!    each way where the test says a character can walk it, after FUN_00059f70's rule for a
 //!    temporary point (the nearest first, up to 6, 25 degrees apart); the pieces that can't reach it
 //!    are joined to each other by the same rule. The caller can add points of its own first
-//!    (`Graph::push`: Reloaded's walk points on mp2's ramp).
+//!    (`Graph::push`: Reloaded's walk points on mp2's ramp and mp7's west floor).
+//!  - **The teleporter pads** (`Pad`, `Graph::add_pads`, #858, Reloaded's own): on an arena the
+//!    caller gives the pads its level's triggers make (a plate whose relay binds who steps on it to
+//!    a warp-trigger), after the prune and the patch, which join the pieces on foot alone. A pad's
+//!    point is reached only by its pair's warp and its links out are the walk off the plate; every
+//!    link into it goes to the pad's entry instead, a node at its place whose one link is the
+//!    warp's. A route over a pad goes onto the entry and on from where the warp puts the character
+//!    (`Walker::step` takes the entry as reached once it stands there); a character's own point is
+//!    never a pad's entry or point (`Graph::pad_node`), nor is a link walk's step an entry.
 //!  - **A walk grid** (`walk_grid`, #851, Reloaded's own): where a level's data has no walk graph
 //!    (mp4, whose points are start, cover and direction points), a graph made from the ground: points
 //!    on a square grid flooded from the start points, each linked to the eight round it where the
@@ -220,6 +228,14 @@ const CORNER_OVER: f32 = 0.7;
 const PASS_UNDER: f32 = 1.0;
 /// FUN_00025870 takes no direction for a move under this (0.01 m).
 const PASS_STILL: f32 = 0.01;
+/// The walk takes a teleporter pad's entry as reached once the character stands within this (m,
+/// 3D) of the entry after it, the point the pad's warp puts it at (#858, `Walker::step`): a
+/// character warped stands on the floor under the point (play_triggers.rs `warp`), its position
+/// (the hips, 1.05 m over its feet) within 1.5 m of the point (the arenas' pads' points stand 0.5
+/// to 1.9 m over their plates' floors and 0.4 m across from their middles at most), and the two
+/// pads of a pair are 13 m apart at the least (mp7's middle pad and the one on the platform over
+/// it). Reloaded's own.
+const PAD_ARRIVE: f32 = 3.0;
 
 /// The own point's upkeep (FUN_0014f860): its point is kept by the walks within 20 m (400, the
 /// square, 3D: [0x3a5528]); beyond, FUN_0014f7a0.
@@ -288,6 +304,32 @@ pub struct Node {
 pub struct Graph {
     pub nodes: Vec<Node>,
     by_name: HashMap<u32, u32>,
+    /// the teleporter pads a deathmatch arena's graph walks through (#858, `Graph::add_pads`);
+    /// none on any other map
+    pub pads: Vec<Pad>,
+}
+
+/// A teleporter pad in the graph (#858, Reloaded's own: the game's AI never walks an arena): a
+/// plate detector whose relay binds who steps on it to a warp-trigger (play_triggers.rs `warp`,
+/// FUN_00200480 through 0x201310), found by bf_play's play_nav.rs `pad_plates`. Whatever walks onto the
+/// plate is warped, so the walk graph has two nodes for its point: the point itself, which a
+/// character only reaches by the pair's warp and walks off (its links out), and the pad's entry,
+/// a node of Reloaded's own at the same place that every link into the point goes to instead,
+/// whose one link is the warp's, to the point it puts a character at (`Graph::add_pads`). A route
+/// that crosses a pad goes ... -> entry -> the far pad's point -> ..., and the walk takes the
+/// entry as reached once the warp has put the character at the next entry (`Walker::step`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pad {
+    /// the data's point inside the plate (a direction point on every arena: the landing of the
+    /// pair's warp)
+    pub point: u32,
+    /// the node walked onto to take the warp (Reloaded's own, pushed after the level's)
+    pub entry: u32,
+    /// the warp-trigger's world-point: where the warp puts a character
+    pub to: u32,
+    /// the data has the link from `point` to `to` (mp1, mp2, mp3 and mp6 link their pairs' points
+    /// both ways), which the entry's link takes the place of; else the link is Reloaded's own
+    pub data: bool,
 }
 
 /// Where a search starts (FUN_0005a440's from side): a point, or a temporary point at a position
@@ -425,7 +467,7 @@ impl Graph {
                 dodged: false,
             }
         }).collect();
-        Graph { nodes, by_name }
+        Graph { nodes, by_name, pads: vec![] }
     }
 
     /// A point added to the graph after the level's (#850: Reloaded's own walk points on a
@@ -463,6 +505,80 @@ impl Graph {
     /// Whether point `i` has `VALID`.
     pub fn valid(&self, i: u32) -> bool {
         self.nodes.get(i as usize).is_some_and(|n| n.state & VALID != 0)
+    }
+
+    /// The pad whose entry node is `i` (#858, `Pad`), if any.
+    pub fn pad_entry(&self, i: u32) -> Option<&Pad> {
+        self.pads.iter().find(|p| p.entry == i)
+    }
+
+    /// The pad whose own point is `i` (#858, `Pad`): a point a character reaches only by the
+    /// pair's warp.
+    pub fn pad_point(&self, i: u32) -> Option<&Pad> {
+        self.pads.iter().find(|p| p.point == i)
+    }
+
+    /// Whether node `i` is a teleporter pad's own (#858, `Pad`), its point or its entry: no place
+    /// for a character's own point. Its entry is the way onto the plate, which warps whoever stands
+    /// there, and its point is reached by the pair's warp alone, so a route to a character whose
+    /// own point it was (the hunt's and the attack's, to the character's point) would go round by
+    /// the far pad. The own point's walks and picks pass over both (`nearest_valid_where`,
+    /// `visible_near_where`, `nearest_near`, `nearest_marked`): one standing on a pad takes a point
+    /// beside it.
+    pub fn pad_node(&self, i: u32) -> bool {
+        self.pads.iter().any(|p| p.entry == i || p.point == i)
+    }
+
+    /// The teleporter pads put in the graph (#858, Reloaded's own; `Pad`): each `(point, to,
+    /// name, data)` a pad's own point, where its warp puts a character, the name of its entry, and
+    /// whether the data linked the point to `to` before the caller took the link out (bf_play's
+    /// play_nav.rs takes it out before the prune: no walk). For each, the link from the point to
+    /// where it warps is taken out if it's still there (the point is where the pair's warp lands, on
+    /// a plate disabled by then: a character standing there isn't warped back), and the entry is
+    /// pushed: a copy of the point's node (its kind, place, flags, radius and state) with the one
+    /// link, the warp's. Then every link into a pad's point but the entries' is made a link into
+    /// its entry, as walking to that place is walking onto the plate. What was a link out of the
+    /// point stays one: the walk off the pad after the warp. bf_play puts them in after the prune
+    /// and the patch, which join the pieces on foot as they did before #858, so the patch's links are
+    /// its own and the pads only add their warps. A pad whose point or destination isn't a node of
+    /// the graph, or that names a point another pad has, is left out. The pads put in, in the order
+    /// given.
+    pub fn add_pads(&mut self, pads: &[(u32, u32, u32, bool)]) -> Vec<Pad> {
+        let n = self.nodes.len() as u32;
+        let mut added: Vec<Pad> = vec![];
+        for &(point, to, name, had) in pads {
+            if point >= n || to >= n || point == to || added.iter().any(|p| p.point == point) {
+                continue;
+            }
+            let data = had || self.nodes[point as usize].links.contains(&to);
+            self.nodes[point as usize].links.retain(|&k| k != to);
+            let mut entry = self.nodes[point as usize].clone();
+            entry.name = name;
+            entry.links = vec![to];
+            entry.cover_point = None;
+            let i = self.nodes.len() as u32;
+            self.by_name.entry(name).or_insert(i);
+            self.nodes.push(entry);
+            added.push(Pad { point, entry: i, to, data });
+        }
+        let into: HashMap<u32, u32> = added.iter().map(|p| (p.point, p.entry)).collect();
+        // (every pad's entry keeps its warp's link, those of pads put in before too)
+        let entries: HashSet<u32> = self.pads.iter().chain(&added).map(|p| p.entry).collect();
+        for (i, node) in self.nodes.iter_mut().enumerate() {
+            if entries.contains(&(i as u32)) || !node.links.iter().any(|k| into.contains_key(k)) {
+                continue;
+            }
+            let mut links: Vec<u32> = Vec::with_capacity(node.links.len());
+            for &k in &node.links {
+                let k = into.get(&k).copied().unwrap_or(k);
+                if !links.contains(&k) {
+                    links.push(k);
+                }
+            }
+            node.links = links;
+        }
+        self.pads.extend(added.iter().copied());
+        added
     }
 
     /// FUN_00202ba0, a waypoint trigger's OPERATE on its point `i`: `claim` (its h_06d92de9) not -1
@@ -503,11 +619,13 @@ impl Graph {
 
     /// `nearest_valid` among the points `keep` takes: bf_play's play_vehicle_boarding.rs (#678)
     /// leaves out the points under a hummer, which a squad mate running to its door can't reach.
+    /// A teleporter pad's point and entry (#858, `pad_node`) are never taken: one standing on a pad
+    /// gets the nearest point beside it.
     pub fn nearest_valid_where(&self, at: Vec3, keep: impl Fn(u32) -> bool) -> Option<u32> {
         let mut best = (None, f32::MAX);
         for (i, n) in self.nodes.iter().enumerate() {
             let d = n.at.distance_squared(at);
-            if n.state & VALID != 0 && listed(n.kind) && d < best.1 && keep(i as u32) {
+            if n.state & VALID != 0 && listed(n.kind) && d < best.1 && keep(i as u32) && !self.pad_node(i as u32) {
                 best = (Some(i as u32), d);
             }
         }
@@ -525,10 +643,12 @@ impl Graph {
         self.visible_near_where(at, clear, |_| true)
     }
 
-    /// `visible_near` among the points `keep` takes (`nearest_valid_where`'s, #678).
+    /// `visible_near` among the points `keep` takes (`nearest_valid_where`'s, #678); never a
+    /// teleporter pad's point or entry (#858, `pad_node`, as `nearest_valid_where`).
     pub fn visible_near_where(&self, at: Vec3, clear: Clear, keep: impl Fn(u32) -> bool) -> Option<u32> {
         let mut near: Vec<(u32, f32)> = self.nodes.iter().enumerate()
-            .filter(|(i, n)| n.state & VALID != 0 && listed(n.kind) && n.at.distance_squared(at) <= VISIBLE_NEAR * VISIBLE_NEAR && keep(*i as u32))
+            .filter(|(i, n)| n.state & VALID != 0 && listed(n.kind) && n.at.distance_squared(at) <= VISIBLE_NEAR * VISIBLE_NEAR && keep(*i as u32)
+                && !self.pad_node(*i as u32))
             .map(|(i, n)| (i as u32, n.at.distance(at))).collect();
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
         near.into_iter().find(|&(i, d)| clear(at, self.nodes[i as usize].at, d + VISIBLE_SLACK)).map(|(i, _)| i)
@@ -545,10 +665,13 @@ impl Graph {
 
     /// FUN_0004bf30 without marks (FUN_0014f860's walk): the nearest to `at` (3D, squared) of
     /// point `i` and, `hops` deep, its valid neighbours, not stepping straight back to `parent`.
+    /// A teleporter pad's entry and point (#858, `pad_node`) are walked through, never taken: a
+    /// character's own point is never one (the walk goes on through the warp's link and off the
+    /// far pad, so one just warped can find a point beside it).
     fn nearest_near(&self, at: Vec3, i: u32, parent: Option<u32>, hops: u32, best: &mut (Option<u32>, f32)) {
         let n = &self.nodes[i as usize];
         let d = n.at.distance_squared(at);
-        if d < best.1 {
+        if d < best.1 && !self.pad_node(i) {
             *best = (Some(i), d);
         }
         if hops == 0 {
@@ -564,7 +687,8 @@ impl Graph {
     /// FUN_0004bf30 with marks (FUN_0014f5c0's): depth first from point `i`, each point once (the
     /// first time it's met, whatever the depth: its record marks it), `hops` deep through valid
     /// neighbours not straight back to `parent`; every point met into `met` with its squared
-    /// distance to `at`, and the nearest into `best`.
+    /// distance to `at`, and the nearest into `best`. A teleporter pad's entry and point (#858) are
+    /// walked through and never taken, as in `nearest_near`.
     fn nearest_marked(&self, at: Vec3, i: u32, parent: Option<u32>, hops: u32, best: &mut (Option<u32>, f32), seen: &mut [bool],
                       met: &mut Vec<(u32, f32)>) {
         if seen[i as usize] {
@@ -572,14 +696,17 @@ impl Graph {
         }
         let n = &self.nodes[i as usize];
         let d = n.at.distance_squared(at);
-        if d < best.1 {
+        let pad = self.pad_node(i);
+        if d < best.1 && !pad {
             *best = (Some(i), d);
         }
         if hops == 0 {
             return;
         }
         seen[i as usize] = true;
-        met.push((i, d));
+        if !pad {
+            met.push((i, d));
+        }
         for &k in &n.links {
             if self.nodes[k as usize].state & VALID != 0 && Some(k) != parent {
                 self.nearest_marked(at, k, Some(i), hops - 1, best, seen, met);
@@ -898,7 +1025,8 @@ impl Graph {
     }
 
     /// FUN_0004ba00: whether point `k` may be the link walk's next entry from `origin` (see
-    /// `away`).
+    /// `away`). Never a pad's entry (#858, Reloaded's own: a walk back or to the side keeps off
+    /// a teleporter pad, which would warp it across the map).
     fn away_passes(&self, k: u32, origin: Vec3, dir: Vec3, cos: f32, route: &[u32], filter: Option<&dyn Fn(u32) -> bool>) -> bool {
         let n = &self.nodes[k as usize];
         // (FUN_00058bc0: the same point, or a place within 1e-10 on every coordinate squared)
@@ -906,7 +1034,7 @@ impl Graph {
             let d = self.nodes[p as usize].at - n.at;
             d.x * d.x <= SAME_PLACE && d.y * d.y <= SAME_PLACE && d.z * d.z <= SAME_PLACE
         };
-        if route.iter().any(on_route) || !filter.is_none_or(|f| f(k)) || n.state & VALID == 0 || n.state & AVOID != 0 {
+        if route.iter().any(on_route) || !filter.is_none_or(|f| f(k)) || n.state & VALID == 0 || n.state & AVOID != 0 || self.pad_entry(k).is_some() {
             return false;
         }
         let across = Vec2::new(n.at.x - origin.x, n.at.z - origin.z);
@@ -1128,10 +1256,11 @@ impl Graph {
     /// that take part (`joins`) and that `test` refuses, left out of the graph, one way at a time as
     /// the data stores them (the level's data isn't changed, only this graph built from it); what it
     /// left out, in the nodes' order and each node's links' order. The game never walks an arena's
-    /// points, and some of their links can't be walked: they cross a gap between two teleporter pads'
-    /// warp destinations, which don't warp a deathmatch character, run off a ledge, meet a rock, or
-    /// end in the air (mp8's grids over its two pits; viewer/docs/nav/graph.md). A route over one
-    /// falls, stalls or stands on a pad. `patch` then joins what this cuts off.
+    /// points, and some of their links can't be walked: they run off a ledge, meet a rock, or end in
+    /// the air (mp8's grids over its two pits; viewer/docs/nav/graph.md). A route over one falls or
+    /// stalls. `patch` then joins what this cuts off. (Before #858 the data's links between two
+    /// teleporter pads' points were tested here as walks across a gap and left out; since, bf_play
+    /// takes them out first and they come back as the pads' warps, `add_pads`.)
     pub fn prune(&mut self, mut test: impl FnMut(&Node, &Node) -> Result<(), String>) -> Vec<Dropped> {
         let mut out = vec![];
         for i in 0..self.nodes.len() {
@@ -2000,16 +2129,21 @@ impl Walker {
     ///     point, the point's own when it has one over 0 (and the radius over 0.5), at most 1 in a
     ///     prism;
     ///  3. reached: within the radius across (strictly), or, for a radius under 1, the target
-    ///     passed beside (`passed`); not reached, on toward it;
+    ///     passed beside (`passed`); not reached, on toward it. A teleporter pad's entry (#858,
+    ///     `Pad`, Reloaded's own) with an entry after it is reached once the character stands
+    ///     within PAD_ARRIVE of that entry's place, where the plate's warp put it, and not before:
+    ///     it walks onto the plate, its middle the target, till it is warped;
     ///  4. the corner rule: at a point that isn't a door's or a jump's, with a radius over 0.7,
     ///     the corridor from the character to the next point (`corner_blocked`) blocked: this is
-    ///     the corner point, on toward it (the next step closes to 0.6 m);
+    ///     the corner point, on toward it (the next step closes to 0.6 m); never at a pad's entry
+    ///     reached by its warp;
     ///  5. the point is reached (its kind's handler: the caller's, but for a patrol chain's last
     ///     patrol point, FUN_00026940's end: `ChainEnd`, the walk's index back to 0);
     ///  6. the next entry: with one, the target it; at a plain point (kind 0) without `NO_SKIP`
     ///     followed by a point without it, the corridor from the character (at the reached
     ///     point's height) to the one after clear (`corridor_blocked`): that one is taken at once,
-    ///     the skipped point kept (+0x24) and this step's target left the skipped one's;
+    ///     the skipped point kept (+0x24) and this step's target left the skipped one's; a pad's
+    ///     entry (#858) is never skipped, the warp being the way to the one after;
     ///  7. past the end: the last point's `DESTINATION` cleared, reset, over.
     pub fn step(&mut self, graph: &mut Graph, me: Vec3, last: Vec3, prism: bool, radius: f32, clear: Clear) -> Step {
         let mut out = Step { radius, ..Default::default() };
@@ -2035,9 +2169,18 @@ impl Walker {
             r = r.min(PRISM_RADIUS);
         }
         out.radius = r;
-        let (dx, dz) = (me.x - target.x, me.z - target.z);
-        let mut reached = dx * dx + dz * dz < r * r;
-        if r < PASS_UNDER && !reached {
+        // (#858: a teleporter pad's entry with an entry after it, the point its warp puts the
+        // character at, is reached when the warp has put it there, not by the distance to the
+        // plate: walked onto, the plate warps it 0.1 s in)
+        let warp_to = e.point.filter(|&p| graph.pad_entry(p).is_some()).and(self.entries.get(i + 1)).map(|n| Self::position(graph, n));
+        let mut reached = match warp_to {
+            Some(to) => me.distance(to) < PAD_ARRIVE,
+            None => {
+                let (dx, dz) = (me.x - target.x, me.z - target.z);
+                dx * dx + dz * dz < r * r
+            }
+        };
+        if r < PASS_UNDER && !reached && warp_to.is_none() {
             reached = passed(last.xz(), me.xz(), target.xz(), r);
         }
         if !reached {
@@ -2045,7 +2188,7 @@ impl Walker {
             return out;
         }
         let kind = e.point.map_or(0, |p| graph.nodes[p as usize].kind);
-        if !special(kind) && r > CORNER_OVER {
+        if !special(kind) && r > CORNER_OVER && warp_to.is_none() {
             let next = self.entries.get(i + 1).and_then(|n| n.point).map(|n| graph.nodes[n as usize].at);
             if corner_blocked(me, e.point.map(|p| graph.nodes[p as usize].at), next, clear) {
                 self.corner = e.point;
@@ -2075,7 +2218,8 @@ impl Walker {
             let target = Self::position(graph, &n);
             self.target = target;
             out.target = target;
-            let plain = n.point.filter(|&c| graph.nodes[c as usize].state & NO_SKIP == 0 && graph.nodes[c as usize].kind == kind::WORLD);
+            let plain = n.point.filter(|&c| graph.nodes[c as usize].state & NO_SKIP == 0 && graph.nodes[c as usize].kind == kind::WORLD
+                && graph.pad_entry(c).is_none());
             let after = self.entries.get(i + 1).and_then(|a| a.point).filter(|&a| graph.nodes[a as usize].state & NO_SKIP == 0);
             if let (Some(c), Some(a)) = (plain, after) {
                 let height = e.point.map_or(me.y, |p| graph.nodes[p as usize].at.y);
@@ -2903,5 +3047,144 @@ mod tests {
         assert_eq!((g.nodes[0].links.as_slice(), g.nodes[1].links.as_slice()), ([1].as_slice(), [0].as_slice()));
         assert!(g.nodes[2].links.is_empty());
         assert_eq!(g.components().1, [2, 1]);
+    }
+
+    /// A direction point (the kind every arena's pad points are) named `name` at (x, 0, z) linking
+    /// to `links`.
+    fn direction(name: u32, x: f32, z: f32, links: &[u32]) -> WorldPoint {
+        WorldPoint { kind: 0x0CEC_69DF, ..point(name, x, z, links) }
+    }
+
+    /// Two pads 60 m apart, A (point 10 at x 0) and B (point 20 at x 60), the data linking their
+    /// points both ways as mp1's does; a walk point either side of each: 1 -> A's point, A's point
+    /// -> 2, 3 -> B's point, B's point -> 4; and from 1 a long walk round to 3, by 100 (100 m off).
+    fn two_pads() -> Graph {
+        Graph::new(&[point(1, -5.0, 0.0, &[10, 100]), direction(10, 0.0, 0.0, &[20, 2]), point(2, 5.0, 0.0, &[]), point(100, 30.0, 100.0, &[3]),
+                     point(3, 55.0, 0.0, &[20, 4]), direction(20, 60.0, 0.0, &[10, 4]), point(4, 65.0, 0.0, &[])])
+    }
+
+    /// #858: a pad's split: the data's link between the pads' points goes, each pad gets an entry
+    /// at its point's place whose one link is its warp's, and every link into a point but the
+    /// entries' goes to its entry; the points' links out stay (the walk off the pad).
+    #[test]
+    fn a_pad_s_point_is_reached_by_its_pair_s_warp_alone() {
+        let mut g = two_pads();
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        let pads = g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        let (ea, eb) = (g.find(0xA0).unwrap(), g.find(0xB0).unwrap());
+        assert_eq!(pads, [Pad { point: a, entry: ea, to: b, data: true }, Pad { point: b, entry: eb, to: a, data: true }]);
+        assert_eq!((g.nodes[ea as usize].at, g.nodes[ea as usize].kind, g.nodes[ea as usize].links.as_slice()), (g.nodes[a as usize].at, kind::DIRECTION, [b].as_slice()));
+        assert_eq!(g.nodes[eb as usize].links, [a], "B's entry warps to A's point");
+        assert_eq!(names(&g, &g.nodes[a as usize].links), [2], "A's point: the data's link to B's gone, its walk off kept");
+        assert_eq!(names(&g, &g.nodes[g.find(1).unwrap() as usize].links), [0xA0, 100], "the walk onto A goes to its entry");
+        assert_eq!(names(&g, &g.nodes[g.find(3).unwrap() as usize].links), [0xB0, 4]);
+        // (no link but the entries' into a point)
+        for (i, n) in g.nodes.iter().enumerate() {
+            for &k in &n.links {
+                if g.pad_point(k).is_some() {
+                    assert!(g.pad_entry(i as u32).is_some(), "{} links into a pad's point", n.name);
+                }
+            }
+        }
+        // (the way from 1 to 4: onto A, warped to B, off B; the long walk round costs more, 437 to
+        // the warp's 140)
+        let found = g.search(beside(&g, 0), g.find(4).unwrap(), None).unwrap();
+        assert_eq!(names(&g, &found.path[1..]), [1, 0xA0, 20, 4]);
+        // (a pad named twice, or whose point is its destination, is left out)
+        let mut g = two_pads();
+        assert_eq!(g.add_pads(&[(a, b, 0xA0, false), (a, b, 0xC0, false), (b, b, 0xD0, false)]).len(), 1);
+        assert_eq!(g.find(0xC0), None);
+        // (no data link between the two: the entry's is Reloaded's own; one the caller took out
+        // before the prune, the data's)
+        let mut g = Graph::new(&[direction(10, 0.0, 0.0, &[]), direction(20, 60.0, 0.0, &[])]);
+        assert!(!g.add_pads(&[(0, 1, 0xA0, false)])[0].data);
+        assert!(g.add_pads(&[(1, 0, 0xB0, true)])[0].data);
+    }
+
+    /// #858: a character's own point is never a teleporter pad's entry or point (`Graph::pad_node`),
+    /// though they lie nearest and the entry is linked from where it stands: the near walk, the
+    /// deeper searches and the nearest valid point take a point beside the pad. The walks go through
+    /// both, so one just warped finds a point beside the far pad.
+    #[test]
+    fn an_own_point_is_never_a_pad_s_node() {
+        let mut g = two_pads();
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        let ea = g.find(0xA0).unwrap();
+        assert!(g.pad_node(a) && g.pad_node(ea) && g.pad_node(b) && !g.pad_node(g.find(1).unwrap()));
+        let at = Vec3::new(0.0, 0.0, 0.0);
+        assert_eq!(g.nearest_valid(at), g.find(1), "on A's plate: 1 beside it (2 as near, later in the list)");
+        assert_eq!(g.visible_near(at, &open), g.find(1));
+        let mut best = (None, f32::MAX);
+        g.nearest_near(at, g.find(1).unwrap(), None, 1, &mut best);
+        assert_eq!(best.0, g.find(1), "1's one link on is A's entry, never taken");
+        assert_eq!(g.deeper(at, g.find(1).unwrap(), 6, 0, &open), g.find(1), "the walk round onto B and back by its warp meets A's point, not taken");
+        // (warped to B: from 1, through A's entry and B's point, and round by 100: 3 beside B)
+        let mut best = (None, f32::MAX);
+        g.nearest_near(Vec3::new(60.0, 0.0, 0.0), g.find(1).unwrap(), None, 2, &mut best);
+        assert_eq!(best.0, g.find(3));
+        assert_eq!(g.nearest_valid(Vec3::new(60.0, 1.0, 0.0)), g.find(3));
+        // (the link walk never steps onto a pad's entry: east from 1 only A's entry lies in the
+        // cone, so there's no route)
+        assert_eq!(g.away(Place::character(Vec3::new(-5.0, 0.0, 0.0), g.find(1)), Vec3::X, 0.6, 7.0, None), None);
+    }
+
+    /// #858: the walk onto a pad isn't over at the plate: its entry is the target until the warp
+    /// has put the character at the next entry, however near the entry it stands (2 m across
+    /// would do for any other point), and then it goes on from there; mp7's middle pad, its pair
+    /// on the platform 13 m over it, isn't taken as reached by the 2D distance either.
+    #[test]
+    fn a_pad_s_entry_is_reached_by_its_warp() {
+        let mut g = two_pads();
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        let route = g.plan(Vec3::new(-6.0, 0.0, 0.0), g.find(1), Dest::Point(g.find(4).unwrap()), None, &open).unwrap().0;
+        assert_eq!(route.entries.iter().map(|e| g.nodes[e.point.unwrap() as usize].name).collect::<Vec<_>>(), [0xA0, 20, 4], "1 dropped, the way to the entry clear");
+        let own = g.find(1);
+        let mut w = Walker::start(&mut g, &route, false, own);
+        // (on the plate, 0.3 m from its middle: not reached, its middle still the target)
+        let s = w.step(&mut g, Vec3::new(-0.3, 0.0, 0.0), Vec3::new(-0.5, 0.0, 0.0), false, ARRIVE, &open);
+        assert!(s.walking && s.reached.is_none() && s.corner.is_none());
+        assert_eq!((w.index, s.target), (0, Vec3::ZERO));
+        // (warped: at B's point, the entry reached and B's point the target, then reached in turn)
+        let s = w.step(&mut g, Vec3::new(60.2, 1.0, 0.0), Vec3::new(-0.3, 0.0, 0.0), false, ARRIVE, &open);
+        assert_eq!((s.reached, w.index), (Some((Some(g.find(0xA0).unwrap()), kind::DIRECTION)), 1));
+        let s = w.step(&mut g, Vec3::new(60.2, 1.0, 0.0), Vec3::new(60.2, 1.0, 0.0), false, ARRIVE, &open);
+        assert_eq!((s.reached, w.index), (Some((Some(b), kind::DIRECTION)), 2));
+        // (a pad with its pair straight over it: under it, not reached)
+        let mut g = Graph::new(&[point(1, -5.0, 0.0, &[10]), direction(10, 0.0, 0.0, &[]), WorldPoint { at: Vec3::new(0.0, 13.3, 0.0), ..direction(20, 0.0, 0.0, &[2]) },
+                                 WorldPoint { at: Vec3::new(5.0, 13.3, 0.0), ..point(2, 0.0, 0.0, &[]) }]);
+        g.add_pads(&[(1, 2, 0xA0, false), (2, 1, 0xB0, false)]);
+        let route = Route { entries: [g.find(0xA0).unwrap(), 2, 3].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
+        let mut w = Walker::start(&mut g, &route, false, None);
+        let s = w.step(&mut g, Vec3::new(0.1, 1.0, 0.0), Vec3::new(0.0, 1.0, 0.0), false, ARRIVE, &open);
+        assert!(s.walking && s.reached.is_none(), "13 m under the point it warps to");
+        let s = w.step(&mut g, Vec3::new(0.1, 14.3, 0.0), Vec3::new(0.1, 1.0, 0.0), false, ARRIVE, &open);
+        assert!(s.reached.is_some() && w.index == 1);
+    }
+
+    /// #858: the pads go in after the patch, as bf_play puts them: the patch joins what it can on
+    /// foot and leaves B's pad and the point beside it off the big component (a piece of their own,
+    /// 55 m from the rest); the pads' warps join them, the patch's way onto B's point made one onto
+    /// its entry and its way off kept.
+    #[test]
+    fn the_pads_join_what_the_patch_leaves_off() {
+        // (the big component 1-2-3 round A's pad, B's pad off it with a point 5 beside it)
+        let mut g = Graph::new(&[point(1, 0.0, 0.0, &[2, 10]), point(2, 5.0, 0.0, &[1, 3]), point(3, 5.0, 5.0, &[2, 1]), direction(10, 0.0, 5.0, &[1, 3]),
+                                 direction(20, 60.0, 0.0, &[]), point(5, 63.0, 0.0, &[])]);
+        let (a, b, five) = (g.find(10).unwrap(), g.find(20).unwrap(), g.find(5).unwrap());
+        let p = g.patch(|_: &Node, _: &Node| Ok(()));
+        assert_eq!(p.left.iter().map(|l| l.point).collect::<Vec<_>>(), [b, five], "B's pad and 5, joined to each other alone");
+        assert!(g.nodes[five as usize].links.contains(&b) && g.nodes[b as usize].links.contains(&five));
+        g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        let (ea, eb) = (g.find(0xA0).unwrap(), g.find(0xB0).unwrap());
+        assert_eq!(g.nodes[ea as usize].links, [b], "an entry keeps its warp's link alone");
+        assert_eq!(g.nodes[eb as usize].links, [a]);
+        assert!(g.nodes[five as usize].links.contains(&eb) && !g.nodes[five as usize].links.contains(&b), "the way onto B goes to its entry");
+        assert!(g.nodes[b as usize].links.contains(&five), "the way off B from its point");
+        for (i, n) in g.nodes.iter().enumerate() {
+            assert!(!n.links.iter().any(|&k| g.pad_point(k).is_some() && g.pad_entry(i as u32).is_none()), "{} links into a pad's point", n.name);
+        }
+        assert_eq!(g.strong().1, [g.nodes.len()], "one strong component, by the warps");
     }
 }

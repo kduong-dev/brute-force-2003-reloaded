@@ -28,5 +28,12 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    the skipped point kept (route+0x24). This update's target stays the skipped one's.
 6. **Past the end**: the last point's destination bit cleared, the route reset; the walk is over.
 
+**A teleporter pad's entry** (#858, Reloaded's own: only a deathmatch arena's graph has one,
+[graph.md](graph.md#the-teleporter-pads-858-reloadeds-own)): with an entry after it, it is
+reached once the character stands within PAD_ARRIVE (3 m, 3D) of that entry's place, where the
+plate's warp put it, and not by the radius, however near the plate's middle it stands; there is no
+pass test and no corner rule there, and the look-ahead skip never skips one. The walk goes onto the
+plate, its middle the target, till the warp takes it, then on from the pair's point.
+
 The steering is the caller's: in the game the AI steers for the target through its avoidance
 (FUN_000255d0) and its move (FUN_0004d970); the squad's since #344 ("The steering" below).

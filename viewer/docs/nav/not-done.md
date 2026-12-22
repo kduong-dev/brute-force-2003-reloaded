@@ -82,10 +82,11 @@
   filmed (with three friends standing at the ramp's top a fourth mutant is pushed about and held until the stuck rule fires, 20.5 s in the #563 run, [ledge-stop.md](ledge-stop.md)). e05's ramp had no prism in the level data that was found, so FUN_00041870's route round
   a friend doesn't apply to it.
 * The deathmatch arenas' prune and patch (#850; [graph.md](graph.md), its "Not done" has the
-  details). mp7's three raised floors, each reached by a teleporter pad, stay off the big component
-  (start_point1, 2, 5 and 15, each joined only to its own floor's points): the pads don't warp a
-  deathmatch character yet ([subject-relays.md](../triggers/subject-relays.md)); teleporter pads in
-  deathmatch are #858. mp2's ramp down from its plateau has walk points of
+  details). mp7's three raised floors, each reached by a teleporter pad, stayed off the big component
+  till #858 (start_point1, 2, 5 and 15, each joined only to its own floor's points), whose pads join
+  them ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), with its own "Not done": when a
+  bot takes a pad is #810's, a landing still disabled, the warp's reset of the own point, the squad
+  deathmatch maps' graphs). mp2's ramp down from its plateau and mp7's west floor have walk points of
   Reloaded's own (`OWN_POINTS`), placed by hand from the floor grid: another arena whose data leaves
   out a way on foot would need its own. BF_TEST_ROUTE's character has no drop stop, so a look-ahead
   skip can take it off a walkway's edge (mp1's walk to start_point3): the hook's limit, not the
@@ -98,8 +99,8 @@
   tests a corridor's sides at 0.4 m where the walk's corner rule tests 0.8 m, so a patched link can
   end at a corner where the rule fires; with the route kept, such a hold lasts at most 1.6 s
   ([brain/bots.md](../brain/bots.md)).
-  Routes go over the pads: every arena direction point stands in its pad's plate (two of mp6's
-  within 0.12 m of it), the patch adds 21 links to or from them and mp2's ramp chain hangs off one
-  (h_19b2adb7), harmless while the pads don't warp a deathmatch character, a warp mid-route once
-  they do (#858).
+  Routes go over the pads since #858 as warps: a way onto a pad goes to its entry, which the walk
+  leaves by the warp; mp2's ramp chain hangs off the plateau pad (h_19b2adb7), so a walk up the ramp
+  ends on it and is warped to h_fdd63814, and a route to the plateau goes by h_fdd63814's pad
+  instead ([graph.md](graph.md), "Not done").
   bf_level's `BF_ROUTE` reads the graph unpatched.

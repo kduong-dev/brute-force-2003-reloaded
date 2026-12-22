@@ -12,7 +12,8 @@
   bridge's edge after a dodge, one ledge grace width for every type (the game's is 0.8 x the type's radius), and
   healing and pickups (#864, #865). Its hunt and roam (#810: [bots.md](bots.md), "The hunt and the roam") leave the
   fight's stands that outrank it, footsteps that hold a bot in INVESTIGATE_GUARD, and mp7's bots on its raised floors
-  standing in their base goal until #858 (mp4's hunt since #851's walk grid). Its difficulty is done (#809:
+  standing in their base goal until #858 (since, they leave by the pads, but for a bot fighting from one whose approach
+  is over its budget; mp4's hunt since #851's walk grid). Its difficulty is done (#809:
   [bots.md](bots.md), "A bot's difficulty").
 
 * The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)

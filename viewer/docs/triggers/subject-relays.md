@@ -31,6 +31,21 @@ relay to a timer, the levels have 646 relays that keep their binding and send to
 * **The teleporter pads.** A plate's ENTER_DETECTOR (the occupant the subject) through a relay
   without h_f49c30af to a warp-trigger: the warp moves its first object, the occupant, and the
   binding is undone. The warp takes the objects it had at its OPERATE (`Act::Warp`), as the game's
-  warps in its handler. It finds a squad member by the name the triggers know it by (a mission's:
-  "tex_1" ...); the multiplayer maps' players have none, so their pads don't warp them yet. The
-  pads themselves are #236's (not checked against footage).
+  warps in its handler. The game's warp (FUN_00200480) moves the object the relay bound, whatever it
+  is called, so the warp finds a character by the name the detectors know it by (play_triggers.rs
+  `warp_unit`, with `actor_name`): a named one by the name the triggers give it (a mission's:
+  "tex_1" ...), and one no trigger names, every player and bot of a deathmatch or a squad
+  deathmatch, by the name of its own the detectors gave it (MADE_UP_UNIT, 0x7f000000, + its squad
+  slot, or + 100 + its NPC number), as its plate's occupant list has it. Before #858 the warp knew
+  only the triggers' names, so no pad of a multiplayer map warped anyone. Each pad's plate,
+  relay or router also sends ENTER_DETECTOR to the pair's plate, whose entry (0 -> 3) disables it,
+  and the plates have h_e25d95e3: the one landed on keeps its occupant silently and enables itself
+  when it leaves, so nobody is warped straight back. The pads themselves are #236's (not checked
+  against footage). How the bots' routes take them is [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own),
+  "The teleporter pads".
+  - **Verified** (#858, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`,
+    `BF_TRIGGER_LOG=1`): see [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own),
+    "The teleporter pads", for the runs: the player warped on every arena with pads (mp1, mp2, mp3,
+    mp6, mp7 and mp8; on mp7 and mp1 main's exe logs "isn't in the world to warp"), seven bots on
+    mp7 warped 14 times in 3 minutes, routes over mp1's, mp2's and mp7's pads, and m04_a's pad
+    (tex_0's warp at 1.40 s) main's to the frame and to the `state` lines but the entity ids.

@@ -50,10 +50,12 @@ mp1, mp2, mp3 and mp6), run off a ledge, go through a rock, or end in the air. R
 (#852, #854, #810) need a route from any start point to any other that a character can walk, so as
 an arena starts (play_nav.rs `start`, on the maps play_testworld.rs `arena` names: mp1-mp8, by the
 game's level list) Reloaded adds walk points of its own where the ground has a way the data's
-points have no link along (`OWN_POINTS`: mp2's ramp), leaves out the data's links a character
-can't walk (`Graph::prune`), and links the points off the big component in (`Graph::patch`), the
-last two with play_nav.rs `walkable` as the test on the level's own collision. The level's data
-isn't changed, only the graph built from it; every point and link added is Reloaded's own. The
+points have no link along (`OWN_POINTS`: mp2's ramp, mp7's west floor), leaves out the data's
+links a character can't walk (`Graph::prune`), links the points off the big component in
+(`Graph::patch`), the two with play_nav.rs `walkable` as the test on the level's own collision,
+and then puts in the teleporter pads as warps (#858, `Graph::add_pads`:
+[below](#the-teleporter-pads-858-reloadeds-own)), which join what no way on foot does. The level's
+data isn't changed, only the graph built from it; every point and link added is Reloaded's own. The
 squad deathmatch maps, the missions and Reloaded's own maps keep the data's graph: BF_ROUTE_LOG has
 no patch line on them, and their frames are the same as before (verified.md).
 
@@ -90,8 +92,8 @@ no patch line on them, and their frames are the same as before (verified.md).
     z -0.9 to 3.0 over the plateau's floor, whose warp h_e886a1bc goes to h_fdd63814); the chain
     walks over it ("Not done"). The data joins the plateau to the rest only by links the prune
     leaves out: two between pads' warp destinations (h_0bbccc9b - h_10b59d21, 79.3 m;
-    h_19b2adb7 - h_fdd63814, 59.5 m), which don't warp a deathmatch character yet
-    ([subject-relays.md](../triggers/subject-relays.md)), and a chain through a rock
+    h_19b2adb7 - h_fdd63814, 59.5 m), which didn't warp a deathmatch character before #858 (they
+    are the pads' warps since: [below](#the-teleporter-pads-858-reloadeds-own)), and a chain through a rock
     (h_02a2562b - h_0ba566bd, the object h_ec8afbd8). Without the four points 11 of mp2's 15 start
     points had no route to the plateau's (the first version, which kept the data's links, had all 15
     in the big component, and its walks stood against the rock or on a pad). The patch links the
@@ -106,7 +108,27 @@ no patch line on them, and their frames are the same as before (verified.md).
     of the four to h_19b2adb7 itself, and the lower two's links went along the ramp's west side,
     where the route test's character walking up was held by the crease and slid off down the slope;
     before the no-skip bit its walks up skipped reloaded_mp2_3 for reloaded_mp2_2 straight up that
-    slope from h_0e625281.
+    slope from h_0e625281. Since #858 the plateau pad is a warp: reloaded_mp2_1's link to h_19b2adb7
+    goes onto its entry, so the chain is a way down from the pad (h_19b2adb7 to reloaded_mp2_1, the
+    walk off the plate after the warp from h_fdd63814) and a way up onto the pad, which warps
+    whoever walks up the ramp's top to h_fdd63814, as the plate covers it; the plateau's other
+    points are reached by that warp (h_fdd63814's pad to h_19b2adb7, then off the plate), and the
+    route test's walks to start_point0 go by it, none up the ramp
+    ([below](#the-teleporter-pads-858-reloadeds-own), "Verified").
+  - **mp7's west floor** (#858), two of them in a chain from h_1dd6e52b (-54.5, 36.2, 35.9), the
+    south part's northmost point: reloaded_mp7_1 (-52.4, 36.0, 41.9) and reloaded_mp7_2
+    (-50.1, 36.0, 45.9). The west raised floor (y 36) is two pieces in the data, its south part (17
+    points, z -9 to 36, with start_point5) and its north end (start_point1's, with the pad
+    h_1d34e403), with no point on the floor between them: every link the patch tried across met the
+    spikes h_e3ed1157 and h_078984f4 (objects of type h_1176fd74 at x -50 to -49, z 37 to 40), or the
+    slide surfaces of 54-62 degrees east of them. The south part has no pad, so its bots had no
+    route off it even with the pads. The route test's character (`BF_TEST_GOTO`, main's exe) walked
+    from (-55, 36) toward (-50, 46) by (-52.4, 41.9) and stood at (-50.1, 45.9), on the floor west
+    of the spikes (y 35.5), and from there onto the pad (from (-50, 46) to (-46.8, 50.1), and from
+    (-40, 46) too); the two points are on that way. The patch links reloaded_mp7_2 to the north end
+    (h_fda39a38, 3.6 m, and h_e507cadc, 10.9 m) and onto the pad and off it (h_f4d10882, 5.4 m), and
+    reloaded_mp7_1 onto the pad and off it (10.0 m) and to h_19d4b7b6 (18.5 m), all in its second
+    step's round.
 
 * **The prune** (`Graph::prune`): each of the data's links between two points that take part
   (`joins`: listed points, below), one way as the data stores it, goes through the test, and the
@@ -217,46 +239,69 @@ BF_MUTE=1 BF_BACKGROUND=1`: without BF_CAPTURE the run never ends; the pieces ar
 count, the big one the strong one):
 
 The prune (the data's links one way each, between the points that take part, and its pieces; the
-eight one-way links of mp2's own walk points, which it passes, aren't counted):
+one-way links of Reloaded's own walk points, mp2's eight and mp7's four, which it passes, aren't
+counted; since #858 the data's links between two teleporter pads' points, mp1's, mp2's and mp6's
+four and four of mp3's, are taken out before it and come back after the patch as the pads' warps
+([below](#the-teleporter-pads-858-reloadeds-own)), where before #858 the prune left them out as a
+drop, a step or no floor on the way; and mp1's link between h_0bc46bd5 and h_02c35b43, 10.0 m
+across the plate of the pad h_0b18c4c8, is left out both ways since, a teleporter pad's plate on
+the way):
 
 | Map | The data's links (pieces) | Left out | Why |
 |---|---|---|---|
-| mp1 | 808 (7: 227, 2, 2, 1, 1, 1, 1) | 34 | 16 the corridor, 9 a drop, 5 no floor on the way, 3 a step, 1 the corner rule |
-| mp2 | 347 (16: 115, then 15 single points) | 53 | 39 the corridor, 4 an end in the air, 3 a drop, 3 a step, 3 the walk's end, 1 no floor on the way |
-| mp3 | 602 (21: 167, 4, 3, 2, 2, ...) | 50 | 29 the corridor, 8 a drop, 8 no floor on the way, 4 an end in the air, 1 a step |
+| mp1 | 808 (7: 227, 2, 2, 1, 1, 1, 1) | 32 | 16 the corridor, 8 a drop, 4 no floor on the way, 2 a teleporter pad's plate on the way, 1 a step, 1 the corner rule |
+| mp2 | 347 (16: 115, then 15 single points) | 49 | 39 the corridor, 4 an end in the air, 3 the walk's end, 2 a step, 1 a drop |
+| mp3 | 602 (21: 167, 4, 3, 2, 2, ...) | 46 | 29 the corridor, 8 no floor on the way, 4 a drop, 4 an end in the air, 1 a step |
 | mp4 | 6 (22) | 4 | 4 an end in the air (the direction points h_10b59d21 and h_fdd63814, 42.8 and 13.3 m over their floors; its two cover points' link is kept, #851) |
-| mp6 | 1013 (2: 208, 2) | 29 | 12 the corridor, 6 no floor on the way, 4 a drop, 2 a liquid that burns, 2 a slide surface, 2 the walk's end, 1 a step |
+| mp6 | 1013 (2: 208, 2) | 25 | 12 the corridor, 4 no floor on the way, 2 a drop, 2 a liquid that burns, 2 a slide surface, 2 the walk's end, 1 a step |
 | mp7 | 1014 (24: 119, 34, 25, 21, 16, 4, ...) | 98 | 88 the corridor, 6 a slide surface, 2 a drop, 2 the walk's end |
 | mp8 | 3998 (29: 510, 21, 20, 3, 2, ...) | 898 | 752 an end in the air (its two grids over the pits), 63 the corridor, 34 the walk's end, 33 a step, 14 no floor under an end, 2 a slide surface |
 
-The patch, on what the prune leaves (mp2's pieces with its own four walk points, its plateau's 38;
-mp4's with its walk grid, #851; the time is the prune's and the patch's together, once as the map
-starts, on this machine, and mp4's its grid's too):
+The patch, on what the prune leaves (mp2's and mp7's pieces with their own walk points, mp2's
+plateau's 38; mp4's with its walk grid, #851; the pieces and the big one after counted with the
+teleporter pads put in after the patch, since #858, one entry more for each pad, whose warps join
+the pieces their pads stand on: [below](#the-teleporter-pads-858-reloadeds-own); the time is the
+prune's and the patch's together, once as the map starts, on this machine under the load of other
+builds, and mp4's its grid's too):
 
 | Map | Pieces then | Big one | Links added: both ways, one way; piece to piece (rounds) | Refused | Pieces after | Big one after | Start points in it | Time |
 |---|---|---|---|---|---|---|---|---|
-| mp1 | 11 (146, 64, 15, 2, 2, 1, ...) | 146 | 17, 1; 0 (6) | 1859 | 3 (233, 1, 1) | 233 | 16 of 16 | 176 ms |
-| mp2 | 24 (44, 38, 31, then 21 single points) | 38 | 60, 27; 0 (6) | 584 | 5 (130, 1, 1, 1, 1) | 130 | 15 of 15 | 61 ms |
-| mp3 | 27 (163, 4, 2, 2, 1, ...) | 163 | 51, 5; 2 (3) | 1261 | 7 (182, 4, 3, 2, 1, 1, 1) | 182 | 16 of 16 | 103 ms |
+| mp1 | 11 (146, 64, 15, 2, 2, 1, ...) | 146 | 17, 1; 0 (6) | 1859 | 3 (237, 1, 1) | 237 | 16 of 16 | 202 ms |
+| mp2 | 24 (44, 38, 31, then 21 single points) | 38 | 60, 27; 0 (6) | 584 | 5 (134, 1, 1, 1, 1) | 134 | 15 of 15 | 68 ms |
+| mp3 | 27 (163, 4, 2, 2, 1, ...) | 163 | 50, 5; 2 (3) | 1263 | 7 (190, 4, 3, 2, 1, 1, 1) | 190 | 16 of 16 | 116 ms |
 | mp4 | 25 (1077, the walk grid; 2; then 23 single points) | 1077 | 128, 4; 0 (2) | 426 | 3 (1100, 1, 1) | 1100 | 16 of 16, and 5 of 5 cover points | 363-423 ms (the grid's 288-340) |
-| mp6 | 5 (206, 1, 1, 1, 1) | 206 | 5, 0; 0 (2) | 94 | 2 (209, 1) | 209 | 16 of 16 | 58 ms |
-| mp7 | 28 (119, 34, 24, 19, 15, 4, ...) | 119 | 93, 6; 38 (4) | 1188 | 8 (165, 25, 21, 17, 6, 1, 1, 1) | 165 | 12 of 16 | 215 ms |
-| mp8 | 88 (424, 30, 20, 20, 2, ...) | 424 | 89, 0; 0 (5) | 8950 | 63 (493, 30, 1, ...) | 493 | 16 of 16 | 715 ms |
+| mp6 | 5 (206, 1, 1, 1, 1) | 206 | 5, 0; 0 (2) | 94 | 2 (213, 1) | 213 | 16 of 16 | 113 ms |
+| mp7 | 28 (119, 34, 24, 19, 17, 4, ...) | 119 | 98, 6; 43 (4) | 1202 | 4 (242, 1, 1, 1) | 242 | 16 of 16 | 264 ms |
+| mp8 | 88 (424, 30, 20, 20, 2, ...) | 424 | 89, 0; 0 (5) | 8950 | 63 (497, 30, 1, ...) | 497 | 16 of 16 | 846 ms |
+
+Before #858 (main's exe 6cf0e02e, run the same way): the patch the same, link for link, on mp1, mp2,
+mp6 and mp8, and on mp3 but for start_point3 - h_085caf76 (16.6 m both ways, a link of its first
+round across the plate of the pad h_ecefa4f9, refused since: 51 and 5 links added then, 1261
+refused); mp7's without its own two walk points (15 points in the west floor's south part then, 93
+and 6 links added, 38 piece to piece, 1188 refused). With no pads in the graph the big ones after
+were 233, 130, 182, 209, 165 and 493: without the pads' entries, and on mp7 without its three
+raised floors too (12 of its 16 start points in it, the others in pieces of 25, 21, 17 and 6).
+Each arena's start points but mp7's four were in its big component then as now. Its times: 207,
+86, 146, 77, 232 and 2054 ms.
 
 What it leaves off (its "left off" lines, with the nearest link into the big component the first
 step tried):
-* **mp7's three raised floors**, a teleporter pad on each (72 points, with four start points: see
-  "Not done"): the west one (x -57 to -38, y 36) with start_point1 and start_point5, the east one
-  (x 3 to 57, y 36) with start_point2, and the top platform (y 42) with start_point15. The ways down
-  from the west and east floors cross slide surfaces of 36-63 degrees (21 points' nearest links) or
-  gaps with no floor (8); the top platform stands 13 m over the ground (23 points, their walks
-  ending 12.8-13.7 m over the far end's floor); 20 have nothing within 20 m. The west floor meets
-  the ground by a slope of some 54 degrees at x -43..-38, z -1.5..1.0, and the links tried down it
-  meet slide surfaces of 56-57 degrees at (-43.9, 0.0) and (-41.4, -3.7); the east floor's one way
-  up on foot has slide surfaces of 46-61 degrees, which slid the route test's character back down
-  before the slide test. The second step joins them by floor (38 links), into pieces of 25 (the
-  east floor), 21 (the top platform), 17 and 6 (the west floor's south part and its north end) and
-  three single points.
+* **mp7's three**: h_f5015ea8 (-0.2, 35.7, 50.9), by a slide surface of 37 degrees, and two of the
+  top platform's points behind its objects (h_0d9ba171, the object h_19710560; h_1d9d3505,
+  h_107635f6), whose nearest links tried end 13 m over the ground. The rest of its three raised
+  floors, 71 points with four start points and Reloaded's own two, is left off by the patch too,
+  and in the big component since #858 by their pads ([below](#the-teleporter-pads-858-reloadeds-own);
+  the log counts them, "left off by the patch but in the big component by the teleporter pads'
+  warps", and lists only the others): no way on foot joins them to the ground. The
+  ways down from the west and east floors cross slide surfaces of 36-63 degrees or gaps with no
+  floor; the top platform stands 13 m over the ground (its points' walks end 12.8-13.7 m over the
+  far end's floor). The west floor meets the ground by a slope of some 54 degrees at x -43..-38,
+  z -1.5..1.0, and the links tried down it meet slide surfaces of 56-57 degrees at (-43.9, 0.0) and
+  (-41.4, -3.7); the east floor's one way up on foot has slide surfaces of 46-61 degrees, which slid
+  the route test's character back down before the slide test. The second step joins them by floor
+  (43 links) into the east floor's 25 points, the top platform's 21 and the west floor's 25, whose
+  two parts Reloaded's own two points join; before #858, with no own points there, into pieces of
+  25, 21, 17 and 6 (the west floor's south part and its north end), off the big component.
 * **mp8's 91**: 51 points of its two grids at y 19.4 over the pits (an end in the air); 31 on a
   lower floor at y 15.5, under the deck at y 19.6 (x 30 to 49, z 3 to 34: a piece of 30 and one
   on its own), whose nearest links end 4.1 m under the deck's points or step 3.9-4.0 m up; and nine
@@ -275,55 +320,56 @@ step tried):
   points are 40.3 and 41.1 m off, nothing within 20 m. Its other two (h_0bbccc9b, h_19b2adb7) stand
   on the ground and are linked in.
 
-The start points off the big component are mp7's four, each in a piece of its floor's points (the
-log's "off it"): the data links no start point on mp2, mp3 and mp7, and the second step links them
-to the pieces round them. bf_level's `BF_ROUTE` reads the data's graph unpatched (the test, the
+Every arena's start points are in its big component since #858 (before it mp7's four were off it,
+each in a piece of its floor's points: the log's "off it"); the data links no start point on mp2,
+mp3 and mp7, and the patch links them in, mp7's four on its raised floors to the floors round
+them, which the pads join. bf_level's `BF_ROUTE` reads the data's graph unpatched (the test, the
 own points, mp4's walk grid and the patch are bf_play's).
 
 ### Not done
 
-* **mp7's four start points on its raised floors** can't join the big component (12 of its 16 are
-  in it): the ground doesn't let a character walk between the raised floors and the rest of the
-  map, only the teleporter pads do, and the pads don't warp a deathmatch character yet
-  ([subject-relays.md](../triggers/subject-relays.md); the pads in deathmatch are #858). The
-  second step joins each to the floor round it, so each is in a piece of its floor's
-  points; the nearest link into the big component the first step tried, and why it refused it:
-  - start_point1 (-38.1, 36.6, 52.0), the west floor's north end, in a piece of 6: to start_point7
-    (-24.1, 29.8, 46.9), 16.4 m, a slide surface of 62 degrees on the way at (-33.9, 50.4);
-  - start_point5 (-42.5, 36.5, 8.5), the west floor's south part, in a piece of 17: to h_e128d4a0
-    (-33.2, 29.5, 6.9), 11.7 m, no floor on the way at (-36.1, 7.4), the floor's edge;
-  - start_point2 (36.7, 36.5, 29.9), the east floor, in a piece of 25: to h_12e586b4
+* **mp7's four start points on its raised floors** (done in #858). Before #858 they couldn't join
+  the big component (12 of its 16 were in it): the ground doesn't let a character walk between the
+  raised floors and the rest of the map, only the teleporter pads do, and the pads didn't warp a
+  deathmatch character. The second step joined each to the floor round it; the nearest link into
+  the big component the first step tried, and why it refused it, which still holds on foot:
+  - start_point1 (-38.1, 36.6, 52.0), the west floor's north end, then in a piece of 6: to
+    start_point7 (-24.1, 29.8, 46.9), 16.4 m, a slide surface of 62 degrees on the way at
+    (-33.9, 50.4);
+  - start_point5 (-42.5, 36.5, 8.5), the west floor's south part, then in a piece of 17: to
+    h_e128d4a0 (-33.2, 29.5, 6.9), 11.7 m, no floor on the way at (-36.1, 7.4), the floor's edge;
+  - start_point2 (36.7, 36.5, 29.9), the east floor, then in a piece of 25: to h_12e586b4
     (23.8, 29.2, 18.9), 18.5 m, a slide surface of 36 degrees on the way at (28.7, 23.1);
-  - start_point15 (-5.6, 42.7, 12.8), the top platform, in a piece of 21: to h_ffcdf3af
+  - start_point15 (-5.6, 42.7, 12.8), the top platform, then in a piece of 21: to h_ffcdf3af
     (-8.9, 29.1, 11.3), 14.1 m, the walk ends 13.0 m over the far end's floor (the platform stands
     13 m over the ground).
-  The west floor's two pieces don't join each other either: the links tried between its north end
+  The west floor's two pieces didn't join each other either: the links tried between its north end
   and the rest meet objects (h_fcca17e4, h_e3ed1157, h_078984f4), slide surfaces of 54-62 degrees
-  or a drop of 4.9 m.
+  or a drop of 4.9 m. Since #858 the pads join the three floors to the ground
+  ([below](#the-teleporter-pads-858-reloadeds-own)) and two own points the west floor's two pieces
+  (above).
 * **Reloaded's own walk points are placed by hand**, from the floor grid, not found by a search of
   the ground: an arena whose data leaves out a way on foot needs its own entry in `OWN_POINTS`. mp2
-  is the only one that needed one (every other arena's start points join, but mp7's above, whose
-  floors have no way on foot to join). The one search of the ground, #851's walk grid (below), runs
-  only where the data has no walk graph at all (mp4): over an arena that has one, its points would
-  stand beside the data's.
-* **Routes over the pads** (#858's). Every arena direction point (h_0cec69df, where a pad's warp
-  lands) stands in its pad's plate-detector box or within 0.12 m of it (mp6's h_0bbccc9b 0.01 m and
-  h_10b59d21 0.12 m out of theirs), so a body on one is in the plate (play_triggers.rs `inside`
-  grows the box by the body's radius). The patch adds 21 links to or from them (mp2 4, mp3 7, mp6
-  3, mp7 6, mp8 1; mp1 none), mp2's own chain hangs off one (h_19b2adb7, above), and the data's
-  links to them that the prune keeps take routes over them too: mp1's h_0b0d2921, in plate
-  h_10119572, keeps its links to start_point4, h_e2074d36 and h_eb007da0 (its 63.4 m link to its
-  pair h_f56744a9, a way only the warp makes, is left out both ways). The pads don't warp a
-  deathmatch character yet ([subject-relays.md](../triggers/subject-relays.md)), so a walk crosses
-  them as plain ground; once they do (#858), a route over a pad will warp its walker mid-route to
-  the pair's point, and its walk will have to be planned again from there. mp2's chain isn't
-  anchored on a plain point instead: the plate's box covers the plateau's floor at the ramp's top
-  (x -20.7 to -16.7, z -0.9 to 3.0), the nearest plain point there, h_e68b1dce (-16.2, 42.7, -3.7),
-  lies beyond it from the ramp (the straight walk to it from reloaded_mp2_1 crosses the box), and
-  a way round it on foot keeps to the plateau's edges: on the east, 1.0-1.4 m of floor between the
-  box and a drop of 2.2-4.7 m (z 0.3 to 2.8), where a body 0.8 m across has 0.1-0.3 m to spare on
-  either side; on the west, past cells where `floor_at` finds nothing (x -20.1 to -19.6 at z 3.3,
-  x -20.6 at z -1.2 to -0.2). A chain round it would take more own points on one of those edges,
+  and mp7 are the ones that needed one (mp2's ramp; mp7's west floor, since #858, whose south part
+  had no way to its pad). The one search of the ground, #851's walk grid (below), runs only where
+  the data has no walk graph at all (mp4): over an arena that has one, its points would stand
+  beside the data's.
+* **Routes over the pads** (done in #858: [below](#the-teleporter-pads-858-reloadeds-own)). Every
+  arena direction point (h_0cec69df, where a pad's warp lands) stands in its pad's plate-detector
+  box or within 0.12 m of it (mp6's h_0bbccc9b 0.01 m and h_10b59d21 0.12 m out of theirs), so a
+  body on one is in the plate (play_triggers.rs `inside` grows the box by the body's radius).
+  Before #858 the patch added 21 links to or from them, the data's links to them that the prune kept
+  took routes over them too, and the pads didn't warp a deathmatch character, so a walk crossed them
+  as plain ground. Since, every way onto one goes to its entry, which the walk leaves by the warp.
+  mp2's chain still isn't anchored on a plain point: the plate's box covers the plateau's floor at
+  the ramp's top (x -20.7 to -16.7, z -0.9 to 3.0), the nearest plain point there, h_e68b1dce
+  (-16.2, 42.7, -3.7), lies beyond it from the ramp (the straight walk to it from reloaded_mp2_1
+  crosses the box, which the patch refuses since #858), and a way round it on foot keeps to the
+  plateau's edges: on the east, 1.0-1.4 m of floor between the box and a drop of 2.2-4.7 m (z 0.3
+  to 2.8), where a body 0.8 m across has 0.1-0.3 m to spare on either side; on the west, past cells
+  where `floor_at` finds nothing (x -20.1 to -19.6 at z 3.3, x -20.6 at z -1.2 to -0.2). So a walk
+  up the ramp ends on the plateau pad, which warps it to h_fdd63814, and the plateau is reached by
+  h_fdd63814's pad alone. A chain round the plate would take more own points on one of those edges,
   not a cheap change (the floor grid every 0.5 m, and the box as play_triggers.rs tests it).
 * **The route hook's falls**, not the graph's: BF_TEST_ROUTE drives the controlled character, which
   has no drop stop (play.rs gives `ledge_ahead`'s stop only to a character the AI steers), and the
@@ -344,7 +390,13 @@ own points, mp4's walk grid and the patch are bf_play's).
   0.12-0.41 m up, as the body would rise into the crack's sides (BF_HELD_LOG: "a step up 0.27 m
   into a wall"). The other five walks up cross it, start_point1's over the same last points. The
   links into reloaded_mp2_4 from the west that the test refuses for a step of 0.9-1.0 m meet it, at
-  (-19.5, 19.8) to (-20.3, 18.1).
+  (-19.5, 19.8) to (-20.3, 18.1). Since #858 no route to the plateau goes up the ramp (its top is
+  the plateau pad's plate, which warps a walker away, above), so the route test's walks to
+  start_point0 go by h_fdd63814's pad and none meets it; it is still on the ramp's way up and down.
+  The first version of #858, which put the pads in before the patch, had the patch link
+  start_point3 to reloaded_mp2_3 (11.3 m), and four walks up to start_point0 (from start_point1, 3,
+  5 and 6) were held on that link at the foot by the object h_1653f7df, at (-20.64, 17.14), for the
+  run (BF_HELD_LOG).
 * **A bot at a seam** (done in #854). The test holds the walker up with the ledge grace where `floor_at`
   finds nothing (`grace`), as the controlled character's movement does, but play.rs held a
   character the AI steers wherever `floor_at` found no floor under its middle ("no floor under
@@ -366,6 +418,193 @@ own points, mp4's walk grid and the patch are bf_play's).
   (The bots have brains now, which keep their routes; the NPC branch's let-go keeps the routes of a
   brainless NPC of a type of its own, and drops a squad type's every frame as before: no drive walks
   it.)
+
+## The teleporter pads (#858, Reloaded's own)
+
+The game's pads: a plate-detector (h_115c7b01 true: any character) whose ENTER_DETECTOR goes
+through a subject relay that binds whoever stepped on it (H_RELAY, 0x201310; h_f49c30af false: the
+binding undone after) to a warp-trigger, whose OPERATE (FUN_00200480) warps the relay's subject to
+its world-point, a direction point (h_0cec69df) on the pair's pad. The pad's relay or a router also
+sends ENTER_DETECTOR to the pair's plate, which disables it till whoever stands there leaves, so
+no one is warped back ([subject-relays.md](../triggers/subject-relays.md), "The teleporter pads").
+Since #858 the warp finds a deathmatch character too (play_triggers.rs `warp_unit`, by
+`actor_name`): it looked for a trigger name, which only the campaign's characters have, and every
+deathmatch pad logged "isn't in the world to warp".
+
+The data has no kind of link for a pad. The arenas' pads stand two to a pair, each on a direction
+point; mp1's, mp2's and mp6's pairs and two of mp3's four link their two points both ways (54.9 to
+101.7 m: a plain link no one can walk, which the prune left out before #858 as a drop, a step or no
+floor on the way), and mp3's other two pairs, mp7's three and mp8's two don't link them. The game's
+AI never walks an arena, so how a route takes a pad is Reloaded's own:
+
+* **The pads** (play_nav.rs `pad_plates`, on the arenas, before the prune): each plate-detector with
+  a box and a transform that sends to a subject relay without h_f49c30af, which sends to a
+  warp-trigger answering ENTER_DETECTOR with OPERATE and naming a world-point. Its point
+  (`pad_point`) is the level's point in the box (grown by a body's radius, as play_triggers.rs
+  `inside` grows it) nearest its middle: on every arena one direction point a plate, 0.5-1.9 m over
+  its floor.
+* **Two nodes for a pad's point** (nav.rs `Pad`, `Graph::add_pads`, after the patch). The point is
+  where the pair's warp lands, on a plate disabled by then: a character reaches it by that warp
+  alone, and its links out are the walks off the plate. The pad's entry is a node of Reloaded's
+  own at the same place, named `reloaded_<map>_pad_<n>` (a copy of the point's node: its kind,
+  flags, radius and state), and every link into the point (the data's, Reloaded's own walk points'
+  and the patch's) goes to the entry instead, as walking to that place is walking onto the plate;
+  the entry's one link is the warp's, to the pair's point. Where the data links the two points,
+  the entry's link takes the place of the point's link out (whoever stands there isn't warped
+  back: no walk); elsewhere the link is Reloaded's own. The search prices it as any link, by its
+  length (FUN_00059000's cost), so a route takes a pad where the walk round is longer: mp1's route
+  from start_point1 to start_point4 takes the pad 7 m off (3 entries), where main's walks round by
+  the walkway (28 entries); mp7's raised floors have no other way.
+* **After the prune and the patch** (play_nav.rs `patch_arena`): the data's links between a pair's
+  points are taken out before the prune, and the pads go in once the patch is done, so the patch
+  joins the pieces on foot as before #858 (link for link on mp1, mp2, mp6 and mp8, above) and the
+  warps join what it leaves off (on mp7 its three raised floors, 71 points; on the other arenas
+  only the entries). The first version put the pads in first: the patch's big component then took
+  in what the warps joined, and its rounds made other links, among them mp2's start_point3 to
+  reloaded_mp2_3, on which four of the route test's walks up were held for good (the patch's "Not
+  done", "A crack at mp2's ramp foot").
+* **The prune and the patch** refuse a link whose straight line crosses a pad's plate other than
+  those its ends stand on (play_nav.rs `crossed_plate`, a look every PAD_CROSS_STEP, 0.2 m, with
+  the box grown by a body's radius): a walk along it would be warped off it. The prune leaves out
+  mp1's h_0bc46bd5 - h_02c35b43 both ways (10.0 m across h_0b18c4c8's plate); the patch refuses 6
+  ways for it on mp1, 8 on mp2, 2 on mp3, 2 on mp7 and 204 on mp8 (BF_ROUTE_LOG=2: "a teleporter
+  pad's plate on the way"), of which only mp3's start_point3 - h_085caf76 (16.6 m across
+  h_ecefa4f9's plate) is a link the patch made before #858; mp7's two are the two ways between
+  h_19d4b7b6 and Reloaded's own reloaded_mp7_2.
+* **A character's own point** is never a pad's point or entry (`Graph::pad_node`): whoever stands on
+  a pad takes a point beside it ([own-point.md](own-point.md)).
+* **The walk** takes an entry as reached once the warp has put the character within PAD_ARRIVE
+  (3 m) of the next entry, the pad's point it lands on, with no corner rule at an entry and no
+  look-ahead skip over one ([walking-a-route.md](walking-a-route.md)). The own point's upkeep then
+  picks the nearest valid point, the warp having put the character over 20 m away (in the warp's
+  own frame in the runs below: mp1's route test, "own point h_eb007da0 ... by the nearest valid
+  point" at 2.07 s).
+* **mp7's west floor**: its south part (start_point5's) has no pad, and Reloaded's own two walk
+  points join it to its north end's (above).
+* **BF_ROUTE_LOG** lists them ("route pads": each plate, its point, its entry, where it warps to, how
+  far and whether the data has the link, and the links onto it and off it) and counts the points
+  the patch leaves off that the warps join ("left off by the patch but in the big component by the
+  teleporter pads' warps"); the route test's "reached" line says "by its warp" for an entry.
+
+| Map | Pads (pairs) | The pairs' links | The big component, before #858 and since (the entries counted) | Start points in it, since |
+|---|---|---|---|---|
+| mp1 | 4 (2) | the data's, 63.4 and 54.9 m | 233, 237 | 16 of 16 |
+| mp2 | 4 (2) | the data's, 59.5 and 79.3 m | 130, 134 | 15 of 15 |
+| mp3 | 8 (4) | the data's for two, 101.7 and 100.6 m; Reloaded's own for two, 59.1 m each | 182, 190 | 16 of 16 |
+| mp4 | none | | | |
+| mp6 | 4 (2) | the data's, 78.0 and 89.4 m | 209, 213 | 16 of 16 |
+| mp7 | 6 (3) | Reloaded's own: the ground's middle (-6.1, -6.2) and the top platform over it, 13.3 m; the ground's south-west (-40.8, -43.5) and the east floor (47.7, 26.3), 112.9 m; the ground's south-east (41.8, -41.9) and the west floor's north end (-46.8, 50.2), 128.0 m | 165, 242 | 16 of 16 (12 before) |
+| mp8 | 4 (2) | Reloaded's own, 76.3 and 75.9 m | 493, 497 | 16 of 16 |
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, against main's
+exe 6cf0e02e):
+
+```sh
+# the player over mp7's middle pad, onto the top platform (75 frames); and over mp1's h_0b18c4c8
+BF_MAP=mp7 BF_DEATHMATCH=1 BF_TEST_GOTO=-6.0,-11.9,-6.07,4.0 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=75 cargo run --bin bf_play
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_TEST_GOTO=4.8,24.5,-9.0,24.5,21.5 BF_TRIGGER_LOG=1 BF_CAMERA_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=75 cargo run --bin bf_play
+# and onto one pad each on the other arenas (60 frames): mp2 BF_TEST_GOTO=0.9,50.0,-0.9,57.5,48,
+# mp3 -44.0,6.7,-45.1,10.9,42.4, mp6 21.6,-27.2,17.7,-25.2,31.9, mp8 42.2,28.0,42.5,25.6,19.6
+BF_MAP=mp3 BF_DEATHMATCH=1 BF_TEST_GOTO=-44.0,6.7,-45.1,10.9,42.4 BF_TRIGGER_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=60 cargo run --bin bf_play
+# routes over the data's pad links: mp1 start_point1 to start_point4, mp2 start_point11 to start_point0
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_TEST_GOTO=4.8,24.5,4.8,24.5,21.5 BF_TEST_ROUTE=h_091cc859 BF_ROUTE_LOG=1 \
+  BF_TRIGGER_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=240 cargo run --bin bf_play
+BF_MAP=mp2 BF_DEATHMATCH=1 BF_TEST_GOTO=0.9,50.0,0.9,50.0,48 BF_TEST_ROUTE=h_f6710c40 BF_ROUTE_LOG=1 \
+  BF_TRIGGER_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=300 cargo run --bin bf_play
+# mp2's walks to start_point0 from start_point1, 2, 3, 5, 6 and 7 (each at its place: -76.3,46.9 at 37.1;
+# 22.0,45.2 at 49.5; -25.0,21.9 at 37.5; -50.4,48.7 at 31.9; -0.2,47.2 at 39.9; 0.2,1.7 at 58.3), here 3's
+BF_MAP=mp2 BF_DEATHMATCH=1 BF_TEST_GOTO=-25.0,21.9,-25.0,21.9,37.5 BF_TEST_ROUTE=h_f6710c40 BF_ROUTE_LOG=1 \
+  BF_HELD_LOG=1 BF_TRIGGER_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=900 cargo run --bin bf_play
+# mp7's routes from start_point0 to the raised floors' start points 1, 2, 5 and 15
+# (h_ff763cd6, h_e47f6d6c, h_001bf8cf, h_03fe2a73), here 5's
+BF_MAP=mp7 BF_DEATHMATCH=1 BF_TEST_GOTO=-33.4,-36.7,-33.4,-36.7,30.5 BF_TEST_ROUTE=h_001bf8cf BF_ROUTE_LOG=1 \
+  BF_HELD_LOG=1 BF_TRIGGER_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=900 cargo run --bin bf_play
+# seven bots, 3 minutes, on mp7 (and on mp1, mp2, mp3 and mp6, the maps with the data's pad links)
+BF_MAP=mp7 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 BF_TRIGGER_LOG=1 \
+  BF_ROUTE_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=2700 BF_CAPTURE_EVERY=150 cargo run --bin bf_play
+# a campaign pad, m04_a's (150 frames, each against main's, and the state lines)
+BF_MAP=m04_a BF_TEST_GOTO=-188.3,55.39,-195.0,55.39,27.5 BF_TRIGGER_LOG=1 BF_STATE_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=150 cargo run --bin bf_play
+```
+
+* **The player on mp7**: warped at 1.93 s ("h_0cb654c9 warps h_7f000003 to direction_point110 at
+  [-5.75, 41.86, -5.47]"), then runs on over the top platform to (-6.11, 41.74, 4.00); main's logs
+  "h_7f000003 isn't in the world to warp" and runs on over the ground (y 28.98). **On mp1**: warped
+  at 2.07 s by trigger_warp21 to direction_point10 (-49.35, 25.99, -17.50); main's walks on over the
+  plate to (-8.78, 24.57). **On mp2, mp3, mp6 and mp8**: warped at 2.07, 1.73, 1.80 and 1.33 s
+  (trigger_warp31, trigger_warp59, h_e20125d9 and trigger_warp28, to the pairs' points).
+* **mp1's route**: 3 entries (the pad's entry, h_0b0d2921, start_point4), the warp at 2.07 s, the
+  entry reached by its warp, start_point4 at 2.93 s; main's, 28 entries round by the walkway, is at
+  (-25.5, -14.9) at the run's end (17.5 s). **mp2's**: 6 entries, onto h_fdd63814's pad at 1.07 s,
+  warped at 2.00 s to (-18.89, 42.40, 0.95), off the plate by h_19b2adb7 at 2.07 s, start_point0
+  at 4.07 s; main's, 15 entries up the ramp, at 16.20 s.
+* **mp2's walks to start_point0**: from start_point1, 2, 3, 5, 6 and 7 all reach it (within 0.8 m,
+  in 21.73, 7.33, 15.87, 19.47, 11.73 and 13.80 s), each by h_fdd63814's pad (trigger_warp31's warp
+  to direction_point3, at 19.67, 5.27, 13.80, 17.40, 9.67 and 11.73 s), none up the ramp; main's
+  walk up the ramp (in 16.20, 14.40, 6.80, -, 10.67 and 21.33 s), 5 of the 6, start_point5's held
+  in the crack at its foot (the patch's "Not done").
+* **mp7's routes to its raised floors**, from start_point0: to start_point1 16 entries, by the
+  south-east pad to the west floor's north end (trigger_warp902 at 12.73 s), there at 14.27 s; to
+  start_point2 6 entries, by the south-west pad to the east floor (h_01a61427 at 2.73 s), 4.93 s; to
+  start_point5 19 entries, the same pad and then down the west floor by Reloaded's own two points,
+  19.40 s; to start_point15 10 entries, by the middle pad to the top platform (h_0cb654c9 at
+  8.20 s), 10.60 s. Main's: "no route" to any of the four.
+* **mp7's bots**: the three that start on raised floors leave by their pads, the Feral Shaman
+  (start_point1, the west floor's north end) at 4.47 s, Brutus (start_point2, the east floor) at
+  7.80 s and the Molotov Mutant (start_point5, the west floor's south part, by Reloaded's own walk
+  points) at 13.60 s; 14 warps of bots in the 3 minutes, 28 kills (main's 15), and 15 respawns on
+  a raised floor (main's 4, all on start_point5). On main's exe the Feral Shaman and Brutus stand
+  on their floors all 181 s and the Molotov Mutant on its own till it is killed there at 103 s
+  (killed once before, it had respawned on start_point5); the seven bots' time on a raised floor
+  (y 35 m or over, from the watch's rows) is 510 s there and 274 s here. One bot stays long: the
+  Shadoon, respawned on start_point1 at 69.0 s, fights Edward Kingman (respawned on start_point5
+  then) down the west floor and kills him at 102.4 s; from then its targets, 42-65 m off, have "no
+  route within its budget", and it fights from the floor (four more kills there, 129.7-163.4 s) and
+  is hunting toward the pad at the run's end ("Not done").
+* **The other arenas' bots** (mp1, mp2, mp3 and mp6, 3 minutes each): no stall over 3.0 s (a bot
+  with a route standing within 0.5 m for 3 s; main's up to 8.0 s), 1, 6, 0 and 1 warps of bots.
+* **The roam's recipe** of [brain/bots.md](../brain/bots.md) (the player on the east floor): both
+  bots hunt him by the pads (the Hunter Lord by two warps, at 5.13 and 24.33 s, Brutus by one at
+  5.73 s), where main's Brutus roams and its Hunter Lord stands on start_point1's floor all 90 s.
+* **The campaign** (m04_a): the warp at 1.40 s in both ("h_17ae2935 warps tex_0 to
+  direction_point113"), the 150 frames main's, the `state` lines main's but the entity ids, which
+  vary from run to run ([testtools/captures.md](../testtools/captures.md)). **The squad deathmatch**
+  (sdm_e34 with bots, `BF_MATCH=2,-,2,1,2 BF_BOTS_START=1`, 300 frames): no pad taken, every
+  `state` line main's; frames 173 and 189 differ from main's at a dead body's skin, as two runs of
+  main's exe differ from each other there.
+* **The schedules** (`BF_SCHEDULE_DUMP=1` on mp1, sorted by schedule): main's 781 lines.
+* **Unit tests**: nav.rs `a_pad_s_point_is_reached_by_its_pair_s_warp_alone`,
+  `an_own_point_is_never_a_pad_s_node`, `a_pad_s_entry_is_reached_by_its_warp`,
+  `the_pads_join_what_the_patch_leaves_off`; play_nav.rs `a_link_across_a_pad_s_plate_is_refused`
+  and `reloaded_s_own_walk_points_have_the_arenas_flags` (mp7's two too); play_triggers.rs
+  `a_warp_finds_a_character_no_trigger_names`.
+
+### Not done
+
+* **When a bot takes a pad** (#810): the search prices the warp at its length like a walk, and
+  GOAL_ATTACK's approach weighs the route's length, warps included, against its budget (1.5 times
+  the target's distance). On mp7 a bot in a fight on the west floor, its targets 42 to 65 m off,
+  has no approach within its budget (the Shadoon above: "its target 64.4 m off: no route within its
+  budget 96.5 m", the search bounded by it; or, where the search finds one, "the route, 268.1 m, is
+  over its budget 139.9 m", the Shadoon's at 4.2 s on the ground, its target on a raised floor) and
+  fights from where it stands. Whether a warp should cost less, and when a bot should go for a pad,
+  is #810's. The
+  hunt's line gives a route's length to walk with its warps in it (the roam recipe's Hunter Lord:
+  "a route of 19 entries, 368.7 m to walk", two warps of 128.0 and 112.9 m among them).
+* **A landing still disabled**: a pad's plate stays disabled while whoever the pair's warp put
+  there stands on it, so a walker onto it then isn't warped and stands on the entry till its walk is
+  planned again. Not met in the runs above, not tested.
+* **The warp's reset of the own point** (FUN_0004c5e0, which FUN_00200480 calls for the warped
+  character) isn't done: the upkeep picks one when it next runs (above).
+* **The warp's fade-in** (2 s) isn't drawn, as in the campaign.
+* **The squad deathmatch maps' pads** warp since #858 (the warp is every map's), but their graphs
+  keep the data's: no entries, no crossing test. sdm_e34's one pair's points are ends of its
+  graph's ways (h_0bbccc9b's one link is to h_0744b45b; h_02bbfc0d's two neighbours, h_f953b40d
+  and h_0081dbc1, link each other, 3.6 m), so a route goes onto a pad only to end there, and a bot
+  or a squad mate whose route does is warped.
 
 ## mp4's walk grid (#851, Reloaded's own)
 

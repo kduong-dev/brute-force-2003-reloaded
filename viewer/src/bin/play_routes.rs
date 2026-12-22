@@ -625,7 +625,12 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
             println!("t {now:.2}: {who}: held at the corner {}: its next leg is blocked, closes to {} m ({at})", label(g, s.corner), nav::CORNER_RADIUS);
         }
         if let Some((p, kind)) = s.reached {
-            println!("t {now:.2}: {who}: reached {} (kind {kind}) within {:.1} m ({at})", if p.is_some() { label(g, p) } else { "its place".into() }, s.radius);
+            // (#858: a teleporter pad's entry is reached by its warp, not within the radius)
+            let how = match p.filter(|&i| g.pad_entry(i).is_some()) {
+                Some(_) => "by its warp (a teleporter pad's entry, #858)".to_string(),
+                None => format!("within {:.1} m", s.radius),
+            };
+            println!("t {now:.2}: {who}: reached {} (kind {kind}) {how} ({at})", if p.is_some() { label(g, p) } else { "its place".into() });
         }
         if let Some(k) = s.skipped {
             println!("t {now:.2}: {who}: skipped {}: the corridor on is clear", label(g, Some(k)));

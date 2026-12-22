@@ -3135,6 +3135,12 @@ const LETTERBOX_TIME: f32 = 0.5;
 /// the controlled one's camera goes with it. A dead character isn't moved. The warp's fade-in
 /// (h_0ede4719), +0x264 = 5.0 and FUN_0004c5e0 (an AI reset) aren't done. `objects` are the
 /// trigger's as its OPERATE found them (`Act::Warp`).
+///
+/// The game warps the object itself, whatever it is called (FUN_00200480 takes the object the
+/// relay bound, 0x201310), so an object is found by the name the detectors gave it (`actor_name`):
+/// a named character by its trigger name, as before, and one no trigger names (every character of
+/// a deathmatch or squad deathmatch, whose pads' relays bind the plate's occupant) by its made-up
+/// name (#858; before it, a deathmatch pad warped nobody).
 #[allow(clippy::too_many_arguments)]
 fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad) {
     let shown = tr.log_clock;
@@ -3150,13 +3156,7 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
     let yaw = p.oriented.then(|| yaw_of(&p.transform));
     for &o in objects {
         let name = tr.warp_object(o, spawns);
-        // (a squad member not spawned yet has no copy to warp)
-        let unit = if player.trigger_name == name && name != 0 && !player.stand_in {
-            (!player.absent).then_some((&mut *player, true))
-        } else {
-            squad.0.iter_mut().find(|m| m.trigger_name == name && name != 0 && !m.absent).map(|m| (m, false))
-        };
-        let Some((u, controlled)) = unit else {
+        let Some((u, controlled)) = warp_unit(player, squad, name) else {
             if tr.log {
                 println!("t {shown:.2}: {by}: {} isn't in the world to warp", tr.label(if name != 0 { name } else { o }));
             }
@@ -3188,6 +3188,22 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
                      if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
         }
     }
+}
+
+/// The character a warp-trigger's object `name` is in the world (`warp`), and whether it's the
+/// controlled one: the one the detectors know by that name (`actor_name`: its trigger name, else
+/// the made-up name a character no trigger names goes by, #858), in the world (not waiting for
+/// its spawn-trigger, `Player::absent`; a squad member not spawned yet has no copy to warp), the
+/// controlled character unless it stands in for another (`Player::stand_in`). None for the name 0
+/// (a spawn-trigger that has made no copy).
+fn warp_unit<'a>(player: &'a mut Player, squad: &'a mut Squad, name: u32) -> Option<(&'a mut Player, bool)> {
+    if name == 0 {
+        return None;
+    }
+    if actor_name(player) == name && !player.stand_in {
+        return (!player.absent).then_some((player, true));
+    }
+    squad.0.iter_mut().find(|m| actor_name(m) == name && !m.absent).map(|m| (m, false))
 }
 
 /// An ai-trigger's OPERATE in the world (FUN_00203830, #428): each of its objects as they were at the
@@ -3691,5 +3707,32 @@ mod tests {
         ev.signal = sig::DESTROYED;
         tr.deliver(0, ev);
         assert_eq!(used(&tr), (1, 0));
+    }
+
+    /// #858: a warp finds its object by the name the detectors know it by (`actor_name`): a
+    /// character no trigger names (a deathmatch's player and bots, whose pads' relays bind the
+    /// plate's occupant) by its made-up one, a named one by its trigger name as before; none for
+    /// the name 0, one not in the world, or the controlled character standing in for another.
+    #[test]
+    fn a_warp_finds_a_character_no_trigger_names() {
+        let mut bot = Player::new(1);
+        bot.npc = Some(testtools::Npc { id: 3, fight: true, face: 0.0, follow: false });
+        let (mut player, mut squad) = (Player::new(0), Squad(vec![bot, Player::new(2)]));
+        let found = |player: &mut Player, squad: &mut Squad, name: u32| {
+            warp_unit(player, squad, name).map(|(u, controlled)| (u.who(), controlled))
+        };
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT), Some((Who::Squad(0), true)), "the player, unnamed");
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 103), Some((Who::Npc(3, squad.0[0].kind), false)), "a bot, NPC 3");
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 2), Some((Who::Squad(2), false)));
+        assert_eq!(found(&mut player, &mut squad, 0), None);
+        // (a named character by its trigger name, never its made-up one)
+        squad.0[1].trigger_name = 0x0B11_A9E5;
+        assert_eq!(found(&mut player, &mut squad, 0x0B11_A9E5), Some((Who::Squad(2), false)));
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 2), None);
+        // (not in the world; the player standing in for another)
+        squad.0[0].absent = true;
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 103), None);
+        player.stand_in = true;
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT), None);
     }
 }

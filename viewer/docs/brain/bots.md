@@ -138,7 +138,8 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   the Molotov Mutant by Brutus at 53.5 s), mp2 4, mp3 7, mp6 7, mp8 6, and the player, who stands
   where he starts with no input, on three of them. mp4 had no walk graph and mp7's raised floors
   are reached only by teleporter pads (#858): their bots fire at what they see from where they stand,
-  idle, and turn to what they hear. Since #851 mp4 has a walk graph made from its ground
+  idle, and turn to what they hear. Since #858 the pads warp them and the routes take the pads
+  ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own)). Since #851 mp4 has a walk graph made from its ground
   ([nav/graph.md](../nav/graph.md#mp4s-walk-grid-851-reloadeds-own)), and its bots walk it: in the
   first recipe's 60 s (#851's first round, before #810's hunt) they planned 37 routes (main's 7
   plans, all the Molotov Mutant's pursuit, found none: "unreachable (the heap ran dry)"), for
@@ -266,7 +267,8 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   everyone else, the player too), by the straight distance; those at one distance in the order of the bot's seeded
   draws (`Player::random`, a shuffle of the tie, so a capture repeats). A candidate with no route is struck out and
   the next one tried: either side with no world point (a map with no walk graph: none of the arenas since #851 gave
-  mp4 its walk grid) or no route between their points (mp7's raised floors, #858). The Lesser Priest, whose
+  mp4 its walk grid) or no route between their points (mp7's raised floors before #858, whose pads join them since).
+  The Lesser Priest, whose
   personality has no PURSUE, hunts too.
 * **Where** (decision 3): GOAL_PURSUE's walk (start 0x2c630, update FUN_0002c730): a route to the target's own world
   point (FUN_000416a0, `routes::plan` with `Dest::Character`), walked within 2 m (FUN_00026d80, `nav::ARRIVE`),
@@ -315,7 +317,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_IDLE_LOG=1 BF_GOAL_W
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="brutus" BF_TEST_VISION="brutus,2" BF_TEST_HEARING="brutus,100000" \
   BF_TEST_HEALTH=5000 BF_TEST_GOTO=2.4,21.5,-47.5,-10.1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=30 cargo run --bin bf_play
-# the roam: two Red bots, the Blue player on mp7's raised floor out of their reach (#858), 90 s
+# the roam: two Red bots, the Blue player on mp7's raised floor out of their reach (before #858: since, they hunt him by the pads), 90 s
 BF_MAP=mp7 BF_DEATHMATCH=1 BF_TEAM=blue BF_BOTS="hunter lord:red;brutus:red" \
   BF_TEST_VISION="hunter lord,2;brutus,2" BF_TEST_HEARING="hunter lord,100000;brutus,100000" \
   BF_TEST_GOTO=36.69,29.95,36.69,29.95,36.6 BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 \
@@ -354,7 +356,9 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
 * **The roam** (the third): Brutus, on the ground floor, has the player refused every 3 s (`no route (the search ran
   dry)`) and roams: start_point12 (70.7 m, one start point refused first), reached at 12.87 s, then start_point6,
   9, 6, 3, 13, 9 and 6 in 90 s, seven reached and none lost, never still over 3.1 s. The Hunter Lord on
-  start_point1's raised floor has everyone and every start point refused and runs its base goal (#858).
+  start_point1's raised floor has everyone and every start point refused and runs its base goal. Since #858 the
+  recipe no longer stages the roam: the pads put the player in their reach, and both hunt him (the Hunter Lord by two
+  warps at 5.13 and 24.33 s, Brutus by one at 5.73 s; [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own)).
 * **No one to hunt** (the fourth): the Hunter Lord hunts the player from 63.0 m (28 entries), sights him at 32.27 s
   and kills him at 69.33 s; after its delay its pick finds no one and it roams to start_point10 (72.33 s); the
   player respawns at 75.40 s, 6.07 s after his death, and the pick that frame hunts him again (51.3 m, 24 entries).
@@ -371,7 +375,9 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   being the fight's (the Feral Shaman crouched 17 s in its fight). Edward Kingman, who starts on start_point6,
   walks off it at 3.5 s, as the hunt starts (the player can't:
   [nav/graph.md](../nav/graph.md#mp4s-walk-grid-851-reloadeds-own), "Not done").
-* **mp7** (#858): the three bots on raised floors are refused everyone, and the others hunt.
+* **mp7**: before #858 the three bots on raised floors were refused everyone, and the others hunted. Since #858 they
+  leave by the pads (at 4.47, 7.80 and 13.60 s in a seven-bot match of 3 minutes), and the seven bots' time on a raised
+  floor is 274 s where main's was 510 s ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own)).
 * **Against main** (e26521bf's exe; `capture_diff.py` on every 15th frame and every frame's `state` line): e01
   (`BF_AUTOPILOT=1`, 450 frames), e05 (`BF_TEST_FIRE=1`, 450), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
   BF_TEST_FIRE=1`, 300), the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 300), e23 and m09_a (`BF_AUTOPILOT=1`,
@@ -402,7 +408,11 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   BF_TEST_GOTO=-47.5,-10.1,2.4,21.5 BF_TEST_HEALTH=5000`, its own sight and hearing).
 * **A target it can't see at its route's end** walks it round him (the re-plan run's 2 m of sight, staged; with a
   bot's own sight, 50 m for most, it sees him first).
-* **mp7**: its bots on the raised floors stand in their base goal until #858. (mp4's hunt since #851, above.)
+* **mp7**: its bots on the raised floors stood in their base goal until #858, whose pads take them off. A bot in a
+  fight on a raised floor with its targets off it still fights from there: its approach finds no route within its
+  budget, the warps' lengths counted as walks (when a bot takes a pad is #810's;
+  [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own), "Not done").
+  (mp4's hunt since #851, above.)
 * **Pickups, health and ammo** are #864, #865 and #866.
 
 ## A bot's name (#887)
