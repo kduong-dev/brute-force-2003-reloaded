@@ -17,7 +17,7 @@ your own copy of the game.
 
 ## Download
 
-**Brute Force Reloaded v0.1.0 (alpha)**, for Windows 10 and 11 (64-bit), is on the
+**Brute Force Reloaded v0.2.0 (alpha)**, for Windows 10 and 11 (64-bit), is on the
 [releases page](https://github.com/kduong-dev/brute-force-2003-reloaded/releases). The alphas are
 pre-releases, so they are listed there and not as the repository's "Latest" release. What each one
 has, and what is known not to work yet, is in [CHANGELOG.md](CHANGELOG.md).
@@ -33,7 +33,7 @@ the largest levels measured use about 950 MB at their peak, so a 1 GB card has a
 (not every map was measured; 1 GB is an estimate as the minimum, and the measured figures are in
 [viewer/docs/gpu-failure.md](viewer/docs/gpu-failure.md)).
 
-1. Download `BruteForceReloaded-v0.1.0-windows-x64.zip` and unzip it somewhere you can write to, such
+1. Download `BruteForceReloaded-v0.2.0-windows-x64.zip` and unzip it somewhere you can write to, such
    as `C:\Games`: not `C:\Program Files`, and not your Documents either, which OneDrive may sync.
    Reloaded keeps its log in its own folder, and the game's files too unless you choose another.
 2. Start `BruteForceReloaded.exe`. It isn't signed, so Windows SmartScreen may stop it the first time:
@@ -175,7 +175,7 @@ movies and launcher in `game\converted\` beside the exe instead, which the impor
 * The release exe has **no console window**: what it would print goes to `logs\latest.log` beside
   the exe (an inactive log can move to `previous.log`, concurrent copies use `latest-<number>.log`),
   and its window is titled "Brute Force
-  Reloaded", with the version ("v0.1.0 (alpha)") in the title screen's corner. A debug build
+  Reloaded", with the version ("v0.2.0 (alpha)") in the title screen's corner. A debug build
   (`cargo run`) keeps its console.
 * **CI and releases** (`.github/workflows/ci.yml` and `release.yml`, #766;
   [viewer/docs/release.md](viewer/docs/release.md) "CI and the release workflow"): every push to

@@ -6,6 +6,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 The second alpha: deathmatch against bots. The arenas now fill up with bots that fight with the
 campaign's own AI, come back when they die, and keep score.
 
@@ -23,8 +25,7 @@ campaign's own AI, come back when they die, and keep score.
   Your choices are kept between matches.
 - Players and bots come back 6 seconds after they die, at the start point farthest from everyone
   else, with full health and their character's own kit.
-- Every kill is credited to whoever made it, team scores are added up, and reaching the score limit
-  ends the match.
+- Every kill is credited to whoever made it, and team scores are added up.
 - **The results screen.** When a match ends, at its score limit, its time limit, its last round, or
   when you quit from the pause menu, you get the original's results: who won, everyone's rank, score,
   kills and deaths, and each bot's accuracy. Replay it with the same bots, or pick another arena or
@@ -88,6 +89,7 @@ campaign's own AI, come back when they die, and keep score.
 - The exe isn't signed, so Windows SmartScreen warns you the first time: click "More info", then
   "Run anyway".
 - On one arena, bots can't reach the raised floors that only its jump pads lead to.
+- On The Bush (mp4), a player who starts at one of its start points can't walk away from it (#919).
 
 ## [0.1.0] - 2026-12-19
 
@@ -225,5 +227,6 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   are missing scripted events, enemies or effects. The
   [open issues](https://github.com/kduong-dev/brute-force-2003-reloaded/issues) list what's known.
 
-[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.1.0

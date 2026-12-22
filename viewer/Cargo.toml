@@ -1,6 +1,6 @@
 [package]
 name = "bf_viewer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Brute Force viewers and playable demo from the original game archives (bf_viewer, bf_play, bf_level) or exported .glb (glb_viewer)"
 # `cargo run` opens the character viewer; src/bin/play_*.rs are modules of bf_play, not programs
