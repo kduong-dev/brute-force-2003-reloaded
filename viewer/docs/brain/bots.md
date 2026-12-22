@@ -61,7 +61,8 @@ contact it stood where it started).
   route of 185 m is over its budget of 140 m, and stands until a target comes up the ramp (20 s into a
   seven-bot match): #852's "Shadoon never moved". A target beyond the held gun's reach as well posts
   event 93 every frame from ATTACK_VARY's start and update (0x2ccf2, 0x2d94f), and with no hide point the
-  goal is drawn again the next frame (mp1's Brutus from 0.73 s to 2.7 s): #453's rule, standing.
+  goal is drawn again the next frame (mp1's Brutus from 0.73 s to 2.7 s): #453's rule, standing. Since #914 a bot closes
+  in after 5 s of it: [a fight with nothing to do](#a-fight-with-nothing-to-do-914).
 
 **Two fixes the bots needed, shared with the other characters the AI steers:**
 
@@ -519,11 +520,12 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
 
 **Not done, or found on the way:**
 
-* **Standing in the fight** (#854's). The hunt is calm's, and a fight that stands outranks it. On mp2 the Hunter Lord
-  stood 34.5 s on the plateau at (-8.6, -33.0) in ATTACK_VARY against a target 67.1 m off, beyond its gun's 60 m,
-  its route (267 m) over the approach's budget (121 m): event 93 every frame and no hide point (#453's rule, above).
-  Edward Kingman stood 20 s the same way, and the Seer Slave 15 s in its personality's attack goal 38, which stands,
-  with a target 21 to 25 m off.
+* **Standing in the fight** (#854's), since #914's close-in (below) for a target the bot can't fire at: the hunt is calm's,
+  and a fight that stands outranks it. Before it, on mp2 the Hunter Lord stood 34.5 s on the plateau at (-8.6, -33.0) in
+  ATTACK_VARY against a target 67.1 m off, beyond its gun's 60 m, its route (267 m) over the approach's budget (121 m):
+  event 93 every frame and no hide point (#453's rule, above). Edward Kingman stood 20 s the same way. The Seer Slave
+  stood 15 s in its personality's attack goal 38, which stands (Reloaded doesn't run its teleport), with a target 21 to 25 m
+  off: it could fire there, so the close-in leaves it.
 * **Footsteps still hold the other bots.** Every bot type answers a footstep with INVESTIGATE_GUARD, and only the
   Lesser Priest's hunt counts through it (#913). On the first recipe of the look-around check, a Brutus in his place
   stands up to 9.1 s (25 turns in the 70 s), on main and now alike. Taking the `only_looks` test out of
@@ -544,6 +546,139 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own), "Not done").
   (mp4's hunt since #851, above.)
 * **Pickups, health and ammo** are #864, #865 and #866.
+
+## A fight with nothing to do (#914)
+
+`src/bin/play_bot_close.rs` (`update`, `CloseIn`, `fight_over`, `dead`), play_brain.rs (`think`, `fight_ended`,
+`Sensor::lines_clear`), play_goals.rs (`Goals::close`, `now_name`), play_bot_hunt.rs (`draw_start`).
+The game's attack goals stand a character whose target is beyond its gun's reach and over the approach's budget (above),
+and post EVT_DEBUG1 (93), which `default` answers with GOAL_HIDE; with no hide point the attack goal is drawn again every
+frame ([hide.md](hide.md), "An attack goal that can't hide"). A goal that can't approach at all, such as the Seer Slave's
+38 (Reloaded doesn't run its teleport), stands the same way. The arenas have no hide points, and only mp4 has cover
+points, so bots stood in their fights for tens of seconds. The game's deathmatch has no AI, so what a bot does about it is Reloaded's own: an add-on
+goal in the attack goal's place, on top of the brain it runs, which keeps everything else.
+
+* **Whose**: a deathmatch bot (`Brain::bot`). The campaign, the squad, a squad deathmatch's bot squads and the test
+  map's NPCs are as before.
+* **When** (`CLOSE_AFTER`, 5 s): it has stood (within `STILL`, 3 m) that long in its fight with a target it can't fire at.
+  That is the target pick's own test: the contact's sight ray and muzzle line, its entry's +0x80 bits 3 and 4, which the
+  pick's choosers ask of every contact (0x49af0, 0x49a70) and which a bot reads from the world's pair table whatever way it
+  faces (#928; `Sensor::lines_clear`), not both set; or the target beyond the gun's reach. 5 s is past the 3.75 s a blocked
+  sight or muzzle line takes to be given up for REPOSITION or PURSUE, and within the ticket's 10 s. A frame it can fire, or
+  a move of over 3 m, starts the count again; so does a break in the fight's frames of over 2 s (`GAP`). A change of target
+  doesn't: the pick can go from one target the bot can't fire at to another every half second (Brutus's on mp1, eight
+  times in 4.3 s). The attack goal each new target's post draws has its chance all the same, as the start waits while a route of the fight's own is walked
+  (an approach within its budget, ATTACK_VARY's moves, the cover goal's dash, the Molotov Mutant's run, which the close-in
+  never ends). The goals above the attack goal keep the frame meanwhile (a dodge, a hit reaction, a throw, GOAL_ALERT,
+  GOAL_HIDE), and the stuck rule's ATTACK_GUARD counts towards the time and holds the start.
+* **Its start**: the walk is found first and only tested (`Graph::plan`, as GOAL_ALERT's start tests its route before it
+  ends the goal that runs, play_alert.rs `start`); then the attack goal is ended and erased (`Goals::attack_erased`), its
+  cover point let go, and the route started. With no walk to be had (no route to the target and no start point to go to)
+  the attack goal goes on untouched, and the start is tried again after 3 s (`HUNT_RETRY`).
+* **What**: the bot walks to its target's own world point on a route with **no budget** (`routes::plan`), at a run, the gun
+  raised and holding fire, planned again every 4 s (the approach's own timer, FUN_0002e800) and at the route's end. It
+  makes no contact and posts nothing of its own, and the pick runs on.
+* **A new target** (the pick's post about one, FUN_0004a860) is taken up at once: the route is planned to it there and then.
+  The game's post ends and pops the goal on top whose event is EVT_ENEMY_SEEN (FUN_00022fc0 at 0x4ab28, FUN_00055b10 at
+  0x4ab2d), and the close-in stands in the attack goal's place; ending it at each post would stand the bot a frame and draw
+  the attack goal again each time the pick flaps, so the walk goes on to the new target instead. A new one it can fire at
+  ends it (below). One with no walk to it ends it too, the count kept at 5 s for the next try 3 s later.
+* **Its end**: a target it can fire at within 90% of the reach (`WITHIN`: both its bits set, whatever way the bot faces as
+  it runs; the attack goal is drawn again that frame from the queued EVT_ENEMY_SEEN), its target given up (no
+  EVT_ENEMY_SEEN queued, or the REPOSITION or PURSUE the give-up draws), the fight over with no contact left (`fight_over`,
+  from play_brain.rs `fight_ended`: the walk, its route and the stand's count all go, so that the next fight stands its own
+  5 s and nothing of this one ends the next one's goals), the bot's death (`dead`, play.rs `update_player`: its route
+  stopped), or the route's end next to the target. A goal over it (a dodge) leaves it to go on.
+* **No route** (mp7's raised floors, #858): a walk to a start point drawn as the roam draws one (play_bot_hunt.rs
+  `draw_start`, which `roam` uses too), the target tried again every 3 s (`HUNT_RETRY`); with no start point to go to
+  either, the attack goal goes on (above).
+* **The log**: `BF_BRAIN_LOG=1` has the start (the distance and the gun's reach, or that it holds none) and its route, a
+  refused start and why, each new route, each new target taken up, the walk to a start point, the end and why; the goal
+  watch (`BF_GOAL_WATCH`) names the goal `BOT_CLOSE_IN` (`BOT_CLOSE_IN: to a start point` on that walk). From the runs
+  below:
+
+  ```
+  t=7.13 brain bot 2 (Brutus, No Allegiance): stood 5 s with Npc(4, 4057902447) 55.9 m off, which it can't fire at (its gun reaches 36 m): BOT_CLOSE_IN (#914, Reloaded's own), its attack goal ended and erased
+  t=7.13 brain bot 2 (Brutus, No Allegiance): BOT_CLOSE_IN to Npc(4, 4057902447): a route of 28 entries, 159.3 m to walk
+  t=7.53 brain bot 2 (Brutus, No Allegiance): BOT_CLOSE_IN takes up Npc(7, 3835681353) 41.9 m off, the pick's new target (it walked to Some(Npc(4, 4057902447)); FUN_0004a860's post): a route of 24 entries, 125.5 m to walk
+  t=11.47 brain bot 2 (Brutus, No Allegiance): BOT_CLOSE_IN ends: Npc(7, 3835681353) 32.4 m off, its sight ray and muzzle line clear: the fight's again
+  t=176.73 brain bot 3 (Feral Colonist, No Allegiance): BOT_CLOSE_IN plans again: Npc(7, 3777267056) 62.0 m off: a route of 28 entries, 118.0 m to walk
+  t=108.80 brain bot 5 (Seer Priest, No Allegiance): BOT_CLOSE_IN ends: the fight is over: no contact left
+  t=87.80 brain bot 5 (Molotov Mutant, No Allegiance): stood 5 s with Npc(7, 3835681353) 41.0 m off, which it can't fire at (its gun reaches 80 m): BOT_CLOSE_IN finds no route to Npc(7, 3835681353) (Unreachable), and no start point to go to (15 away from it; refused: ...): its attack goal goes on, tried again in 3 s
+  ```
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps; #914's second
+round, on main 7c1b18f5):
+
+```sh
+# seven bots, 3 minutes: each bot's goal and place every 0.5 s, the close-in's lines and every shot (BF_BOTS_SEED=3 and
+# others for other bots)
+BF_MAP=mp2 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 BF_SHOT_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=2700 BF_CAPTURE_EVERY=150 cargo run --bin bf_play
+# Brutus's close-in on mp1 from above, 7 to 12 s (the same hooks)
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_VIEW_AT=9,62,-15,0,-90 BF_CAPTURE=cap BF_CAPTURE_FRAMES=200 \
+  BF_CAPTURE_EVERY=5 cargo run --bin bf_play
+```
+
+* **No bot stands with nothing to do.** Seven bots for 3 minutes: the longest a bot stood (every one of the goal watch's
+  rows, 0.5 s apart, within 0.5 m of the first, or within 3 m) with a target and without firing a shot (`BF_SHOT_LOG`):
+
+  | map | main (7c1b18f5), 0.5 m / 3 m | this build, 0.5 m / 3 m | kills (main / this build) | close-ins |
+  |---|---|---|---|---|
+  | mp1 | 33.5 s / 34.0 s (the Hunter Lord, 67 to 70 m off) | 6.0 s / 9.0 s | 26 / 25 | 3 |
+  | mp2 | 16.0 s / 16.0 s (the Hunter Lord) | 5.5 s / 6.0 s | 31 / 29 | 1 |
+  | mp2, `BF_BOTS_SEED=3` | 17.0 s / 17.0 s (the Subversive) | 6.0 s / 6.5 s | 30 / 33 | 3 |
+  | mp7 | 21.5 s / 21.5 s (the Molotov Mutant) | 28.0 s / 28.0 s (the same) | 16 / 15 | 0 (8 refused) |
+
+  This build's longest on mp1, mp2 and seed 3 are the brain's own: ATTACK_VARY's stand until the give-up's PURSUE
+  (3.75 s), a crouch while a dodge comes and goes. mp7's are the Molotov Mutant's on his raised floor (below). On mp1 to
+  mp8 with the default seed and on mp1 and mp2 with seeds 1, 2, 4 and 5 (12 more runs, 18 close-ins in all), the
+  longest within 0.5 m was 9.0 s and within 3 m 16.0 s, both main's to the line (those two runs had no close-in, and their
+  logs are main's): Sgt. Gonzales crouched 4 s in ATTACK_VARY with a target 19 m off whose lines were clear, firing
+  nothing, then turned for footsteps (INVESTIGATE_GUARD), and the Molotov Mutant's ATTACK_MOLOTOV run held in place (below).
+* **A new target is taken up** (#914's review). Brutus on mp1 (the log above) closes in at 7.13 s; his pick goes to a new
+  target eight times in 4.3 s, each taken up that frame, and he runs on 22.8 m to give the fight back at 11.47 s, his
+  first shot 0.40 s later. The pictures from above show him standing at his spawn to 7 s, running down the walkway from
+  7.7 s to 11 s and stopped from 11.7 s. On mp2 with seed 3 the Supermutant, walking to a target 79 m off, has a new one
+  picked 13.5 m off with its lines clear at 140.20 s, and gives the fight back that frame. Of the 7 close-ins on mp1, mp2
+  and seed 3, one bolt hit a walker (Brutus, from the Shadoon), and every "the fight's again" end was followed by a shot
+  within 0.26 to 2.13 s. Over all 16 runs: 25 close-ins, 17 new targets taken up and 7 routes planned again; 22 ended
+  with the fight again, 2 with it over and 1 with no EVT_ENEMY_SEEN queued.
+* **Nothing is left after the fight** (#914's review). Two walks ended `the fight is over: no contact left` (mp2 with seed 1's
+  Seer Priest at 108.80 s, his target killed by another; mp1 with seed 5's Feral Colonist at 178.26 s); the Seer Priest's
+  next rows are INVESTIGATE_GUARD's and his next fight, at 112.33 s, draws its attack goal and approaches. In the 16 runs
+  no goal watch row named BOT_CLOSE_IN came without a walk by the log, and none with no contact.
+* **A refused start keeps the attack goal** (#914's review). mp7's Molotov Mutant was refused 8 times (no route, no start
+  point), each logged `its attack goal goes on, tried again in 3 s`, his watch rows `attack` through; no attack goal was
+  erased.
+* **Against main** (7c1b18f5's exe; `capture_diff.py` on every frame and every frame's `state` line): e34
+  (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 300), the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`,
+  300), e34 switched to a squad member (`BF_TEST_SWITCH=4`, 300), sdm_e34 alone (300) and its squad deathmatch
+  (`BF_DEATHMATCH=1 BF_MATCH=0.5,-,0,1,2`, 450) with and without a bot squad (`0.5,-,1,1,2`): 0 pictures differ, and
+  the `state` lines differ in entity ids alone.
+* **`BF_SCHEDULE_DUMP=1`** (an mp2 deathmatch): every schedule's 781 lines are main's once sorted (they print in another
+  order of the schedules); the close-in is no system: it runs in the brain's step.
+* **Unit tests** (play_bot_close.rs): `it_closes_in_after_standing`, `a_shot_or_a_move_starts_the_count_again` (and a route
+  of the fight's own holds the start), `it_ends_with_the_fight_and_keeps_to_refusals` (a refused start keeps the attack
+  goal), `with_no_route_it_walks_to_a_start_point` (the attack goal erased only once the walk is found),
+  `a_new_target_is_taken_up_at_once` (planned to the new one that frame; one it can fire at ends the walk while the bot
+  faces away), `the_fight_over_or_a_death_ends_it` (no name, walk, count or route left; the next fight stands its own
+  5 s) and `a_give_up_ends_it_and_leaves_the_chase_its_route` (PURSUE's route kept). The hunt's tests (play_bot_hunt.rs) run on
+  `draw_start`.
+
+**Not done, or found on the way:**
+
+* **GOAL_HIDE** is the brain's own answer where the map has cover points (mp4's five), and the close-in leaves it: a bot hides
+  for as long as the goal lasts (none hid in the mp4 run above).
+* **A standing goal with a clear line within reach** (the Seer Slave's 38) fires as it stands; the close-in leaves it.
+* **mp7's raised floors** (#858): no route and no start point from there, so a bot on one stands in its attack goal, the
+  close-in refused every 3 s.
+* **The game's end at a new target's post** isn't run for the close-in (above): it walks on to the new target.
+* **The Molotov Mutant's run held in place** (mp1 with seed 2, 73.5 to 89.5 s, main's too): ATTACK_MOLOTOV's route walked
+  at about 2 m/s for 16 s within 3 m of one place, with no shot. The close-in leaves his run (`Goals::special`).
+* **A crouch that doesn't fire** (mp1 with seed 4, 24.5 to 28.5 s, main's too): Sgt. Gonzales in ATTACK_VARY's crouch, his
+  target 19 m off with its sight ray and muzzle line clear, fires no shot. Not traced; the close-in takes such a target as
+  one it can fire at.
 
 ## A bot's name (#887)
 

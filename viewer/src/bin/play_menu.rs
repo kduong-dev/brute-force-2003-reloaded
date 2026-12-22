@@ -41,8 +41,9 @@
 //! play_pause_settings.rs), which reads the keys as this does (`read_keys`).
 //!
 //! Keys: arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back (Esc at
-//! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
-//! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on a
+//! the title quits), the pad's START is START (JOIN CAMPAIGN); a held direction repeats on every
+//! screen, on the menu's timer (#882, play_menu_repeat.rs); on OPTIONS also R / the pad's X
+//! (reset the tab) and Q / E, LB / RB (the tabs); on a
 //! deathmatch's BOTS page Q / E, LB / RB its columns (#809, play_multiplayer_menu.rs `bots_input`),
 //! and on the editor's CREATE LEVEL a level's grounds at a time (#309); on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
@@ -62,7 +63,7 @@
 //! letters typed as they are: no `;`, `,` or `@` in it; erase, done and type= on SESSION NAME too,
 //! #788, and y, erase, done and type= on JOIN SESSION's list and ENTER CODE, #789) that many seconds
 //! after the menu first opens,
-//! a direction with a held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); a press
+//! a direction with a held time staying down that long (and repeating: `right@2.0:1.5`); a press
 //! with `p<n>:` before it (n 1 to 4, `p2:start@9.5`) is device n's, a simulated pad, and one without
 //! is device 1's (#787: the join pages give each device its quadrant; the devices there are those the
 //! hook names, no others, so runs on any machine see the same; play_menu_devices.rs); `point=<x>:<y>`
@@ -384,8 +385,10 @@ enum Screen {
 }
 
 /// The front end's state: the screen, the main menu's selection, the MULTIPLAYER submenu's,
-/// SELECT MISSION's level kind and its map per kind, and the campaign path's choices.
-#[derive(Resource, Default)]
+/// SELECT MISSION's level kind and its map per kind, and the campaign path's choices. Compared with
+/// itself (`input`, #882): a held direction's repeat that changes nothing leaves it unmarked, so the
+/// screen isn't laid out again.
+#[derive(Resource, Default, Clone, PartialEq)]
 struct Menu {
     screen: Screen,
     /// the title's selected entry: 0 START, 1 DEMOS
@@ -1119,6 +1122,9 @@ struct Asked {
     erase: bool,
     done: bool,
     typed: String,
+    /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a list stops at
+    /// its end without the error sound a press there gives
+    repeat: bool,
 }
 
 impl Asked {
@@ -1129,9 +1135,9 @@ impl Asked {
     }
 }
 
-/// The directions held down this frame (the keys, the d-pad, BF_MENU_PRESS's holds): the OPTIONS
-/// screen steps them on the menu's repeat timer (play_settings_menu.rs `step_timer`); the other
-/// screens take a press at a time.
+/// The directions held down this frame (the keys, the d-pad, BF_MENU_PRESS's holds), which step on the
+/// menu's repeat timer: OPTIONS' in play_settings_menu.rs `input`, the other screens' in
+/// play_menu_repeat.rs (#882).
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 struct Held {
     up: bool,
@@ -1154,7 +1160,8 @@ fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, 
 
 /// The keys and the pads' buttons as `read_keys` reads them, from the keyboard (if `keys`) and the
 /// `pads` given: all of them together (`read_keys`), or one device's alone (#787: the keyboard, or one
-/// pad, `input`'s `devices::Frame`).
+/// pad, `input`'s `devices::Frame`). A direction held reads its keys as a press does: while typing the
+/// arrows alone, the letters being the name's (#882: a held direction repeats).
 fn read_from(keys: Option<&ButtonInput<KeyCode>>, pads: &[&Gamepad], typing: bool, editor: bool) -> (Asked, Held) {
     let any = |k: &[KeyCode], b: &[GamepadButton]| keys.is_some_and(|keys| keys.any_just_pressed(k.iter().copied()))
         || pads.iter().any(|p| p.any_just_pressed(b.iter().copied()));
@@ -1185,12 +1192,13 @@ fn read_from(keys: Option<&ButtonInput<KeyCode>>, pads: &[&Gamepad], typing: boo
         erase: typing && any(&[KeyCode::Backspace], &[]),
         done: typing && any(&[KeyCode::Enter, KeyCode::NumpadEnter], &[]),
         typed: String::new(),
+        repeat: false,
     };
     let held = Held {
-        up: down(&UP, &[GamepadButton::DPadUp]),
-        down: down(&DOWN, &[GamepadButton::DPadDown]),
-        left: down(&LEFT, &[GamepadButton::DPadLeft]),
-        right: down(&RIGHT, &[GamepadButton::DPadRight]),
+        up: down(if typing { &UP[..1] } else { &UP[..] }, &[GamepadButton::DPadUp]),
+        down: down(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
+        left: down(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
+        right: down(if typing { &RIGHT[..1] } else { &RIGHT[..] }, &[GamepadButton::DPadRight]),
     };
     (asked, held)
 }
@@ -1266,7 +1274,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
          // (the two grouped: `input` is at Bevy's 16-parameter limit)
-         mut editor: editor_menu::EditorParams, (demos, unlocks): (Option<Res<demos::Demos>>, Option<Res<super::unlocks::Unlocks>>)) {
+         mut editor: editor_menu::EditorParams,
+         // (and the held directions' repeat timers, #882)
+         (demos, unlocks, mut repeats): (Option<Res<demos::Demos>>, Option<Res<super::unlocks::Unlocks>>, Local<repeat::Repeats>)) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
     // (the versus pages' locks, #740: a game deathmatch character still locked, by its type, unless the
     // character cheat is on, SELECT PROFILE's GARNER; nothing without the unlocks)
@@ -1301,6 +1311,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
         *frame.of(Device::Pad(e)) = read_from(None, &[pad], typing, editor_keys);
     }
     presses.due(time.delta_secs(), &mut frame);
+    // (a direction is held only once the menu has seen it pressed as a direction, a device at a time: not
+    // the letter that ended a typed name, nor a key that skipped a movie, #882's review: play_menu_repeat.rs
+    // `Repeats::arm`)
+    repeats.arm(&mut frame, time.elapsed(), time.delta());
     let (mut asked, held) = frame.merged();
     asked.wheel = wheel;
     if asked.start && typing {
@@ -1418,9 +1432,15 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
         }
         asked.select |= click;
     }
+    // (the directions held down step again on the menu's ramp, after the presses and the clicks, which take
+    // the frame: another screen than the last starts the timers again; on the match's join page each
+    // device's steps apart, which `frame.pressed` reads, and on the others but OPTIONS' the screen's, once
+    // the keys it doesn't take are dropped below: play_menu_repeat.rs, #882)
+    repeats.screen(menu.screen);
     if menu.screen == Screen::Members {
         // the match's join page (#787): each device's presses on its own quadrant, START as A (the
         // quadrants' buttons take both: 0x1096f0); its devices there are `join_refresh`'s
+        repeats.add_join(&mut frame, &menu.teams, join_click.is_some(), time.delta_secs());
         let mut pressed = frame.pressed();
         for (_, a) in &mut pressed {
             a.select |= a.start;
@@ -1430,8 +1450,13 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             return;
         }
         let squad = menu.kind != LEVEL_DEATHMATCH;
-        multiplayer::join_input(&mut commands, &mut menu, (&pressed, join_click), &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad,
-                                &locked);
+        // (repeats alone that change nothing leave the menu unmarked, as below)
+        let kept = (join_click.is_none() && pressed.iter().all(|(_, a)| a.repeat)).then(|| menu.clone());
+        let m = if kept.is_some() { menu.bypass_change_detection() } else { &mut *menu };
+        multiplayer::join_input(&mut commands, m, (&pressed, join_click), &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad, &locked);
+        if kept.is_some_and(|k| k != *menu) {
+            menu.set_changed();
+        }
         return;
     }
     if menu.screen == Screen::Options {
@@ -1485,6 +1510,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             asked.typed.clear();
         }
     }
+    // (the held directions' repeat, once the keys the screen doesn't take are dropped: R, Q / E, Y, N or
+    // Delete pressed while a direction is held mustn't take a step's frame, #882)
+    repeats.add(&mut asked, held, time.delta_secs());
     // (the client's WAITING FOR PEERS, #789: its "not available yet" box comes by itself, unpressed)
     if let Some(mode) = join::waited(&menu, menu_clock(&time)) {
         join::give_up(&mut menu, mode);
@@ -1492,7 +1520,12 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     if asked.is_empty() {
         return;
     }
-    match menu.screen {
+    // (the screen takes the frame. A press is taken on the menu itself, each screen marking it changed as it
+    // writes, which lays the screen out again (`build`); a held direction's repeat is written past the change
+    // detection, the menu marked only if the repeat changed it: one that changes nothing, at a list's end or
+    // in a direction the screen doesn't take, would else lay the screen out again at every step and start
+    // its echo over, #882)
+    let mut take = |mut menu: &mut dyn std::ops::DerefMut<Target = Menu>| match menu.screen {
         Screen::Title => {
             // (DEMOS only with the launcher there: `title_items`)
             let items = title_items(demos.as_deref());
@@ -1506,6 +1539,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
                         menu.title = i;
                         play(&mut commands, &sfx, SND_MOVE);
                     }
+                    // (a held direction stops there in silence, #882)
+                    None if asked.repeat => {}
                     None => play(&mut commands, &sfx, SND_ERROR),
                 }
             } else if asked.select && menu.title == 1 {
@@ -1527,6 +1562,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
                         menu.main = i;
                         play(&mut commands, &sfx, SND_MOVE);
                     }
+                    None if asked.repeat => {}
                     None => play(&mut commands, &sfx, SND_ERROR),
                 }
             } else if asked.select && MAIN[menu.main].0 == Say::Game(S_CREDITS) {
@@ -1592,6 +1628,15 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
                 demos::input(&mut commands, &mut menu, &asked, d, menu_clock(&time));
             }
         }
+    };
+    if asked.repeat {
+        let kept = menu.clone();
+        take(&mut menu.bypass_change_detection());
+        if *menu != kept {
+            menu.set_changed();
+        }
+    } else {
+        take(&mut menu);
     }
 }
 
@@ -2302,12 +2347,27 @@ fn sound_started(what: &str) -> bool {
     !muted
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The menu sounds `play` was asked for on this thread, in order, whatever `BF_MUTE` says (under it
+    /// nothing spawns): the tests' view of what a press sounds (`asked_sounds`; #882's review).
+    static ASKED_SOUNDS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The menu sounds asked for on this thread since the last call (`ASKED_SOUNDS`).
+#[cfg(test)]
+fn asked_sounds() -> Vec<u32> {
+    ASKED_SOUNDS.with(|asked| std::mem::take(&mut *asked.borrow_mut()))
+}
+
 /// Play a menu sound (`sound` an id in the menu's `Sfx` table) at its library entry's volume; none
 /// under `BF_MUTE`. A menu voice (play_pause_menu.rs `MenuVoice`), which the pause menu's sound pause
 /// lets play: the OPTIONS screen over the paused game plays its sounds through it (#514), as the
 /// pause menu's own (the game's sound pause holds the voices playing as it starts, FUN_001824e0, and
 /// the menus' sounds, which the session's `<global-sounds>` player 0x81200 starts after it, play).
 fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
+    #[cfg(test)]
+    ASKED_SOUNDS.with(|asked| asked.borrow_mut().push(sound));
     if let Some((s, volume)) = sfx.0.get(&sound) {
         if sound_started(&format!("{sound:08x} vol {volume:.2} [{}]", sound_classes::describe_now(SoundClass::Menu, *volume))) {
             commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Menu, *volume), super::pause_menu::MenuVoice));
@@ -3342,6 +3402,10 @@ mod text_entry;
 mod devices;
 use devices::Device;
 
+/// The held directions' repeat on every screen but OPTIONS' own (#882).
+#[path = "play_menu_repeat.rs"]
+mod repeat;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3610,6 +3674,49 @@ mod tests {
         assert_eq!(frames[2], (vec![(Device::Hook(2), true, false)], true));
         assert_eq!(frames[3], (vec![(Device::Hook(1), false, true)], true), "device 2 holds Right on");
         assert_eq!(frames[4], (vec![], true));
+    }
+
+    /// A list's end (the menus' `campaign::step_pick`) gives the error sound on a press and none on a
+    /// held direction's repeat (#882), which moves nothing either; inside the list a repeat moves with the
+    /// move sound as a press does. The sounds are those asked of `play` (`asked_sounds`), so the test says
+    /// the same under BF_MUTE, which spawns none.
+    #[test]
+    fn a_held_direction_stops_at_an_end_in_silence() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Sfx([SND_ERROR, SND_MOVE].map(|s| (s, (Handle::default(), 1.0))).into_iter().collect()));
+        asked_sounds();
+        // (each step's pick and the sounds it asked for)
+        let mut step = |from: usize, repeat: bool| -> (usize, Vec<u32>) {
+            let pick = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
+                let mut pick = from;
+                assert!(campaign::step_pick(&mut commands, &sfx, &mut pick, 3, &Asked { down: true, repeat, ..default() }));
+                pick
+            }).expect("step_pick");
+            (pick, asked_sounds())
+        };
+        assert_eq!(step(0, true), (1, vec![SND_MOVE]), "a repeat moves, with its sound");
+        assert_eq!(step(0, false), (1, vec![SND_MOVE]), "as a press does");
+        assert_eq!(step(2, false), (2, vec![SND_ERROR]), "the error sound at the end on a press");
+        assert_eq!(step(2, true), (2, vec![]), "none on a repeat");
+    }
+
+    /// The menu compares with itself (`input`, #882's review): a copy is equal until one of its screens'
+    /// choices moves, deep in the campaign path's state too, so a repeat that changes nothing leaves the
+    /// menu unmarked and one that moves a choice marks it.
+    #[test]
+    fn a_menu_compares_with_itself() {
+        let menu = Menu::default();
+        let mut copy = menu.clone();
+        assert!(copy == menu);
+        copy.setup.time = 60;
+        assert!(copy != menu, "TIME LIMIT moved");
+        let mut copy = menu.clone();
+        copy.bot_page.rows[3].color = 2;
+        assert!(copy != menu, "a bot's team moved");
+        let mut copy = menu.clone();
+        copy.teams.seats[1].page = multiplayer::JoinPage::Character;
+        assert!(copy != menu, "a quadrant's page");
     }
 
     /// SELECT MISSION's carousel steps with Left / Right and the mouse wheel (up previous, down

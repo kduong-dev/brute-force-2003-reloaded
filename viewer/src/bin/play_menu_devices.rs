@@ -79,6 +79,13 @@ impl Frame {
         (asked, held)
     }
 
+    /// Each device's asks and holds this frame (#882, play_menu_repeat.rs): its holds kept only where the menu
+    /// has seen them pressed as directions (`Repeats::arm`), and on the join page its repeats added to its
+    /// asks (`Repeats::add_join`, a timer a device).
+    pub(super) fn each(&mut self) -> impl Iterator<Item = (Device, &mut Asked, &mut Held)> {
+        self.asks.iter_mut().map(|(d, (a, h))| (*d, a, h))
+    }
+
     /// The devices that asked something this frame, each with its asks (the join page takes them a
     /// device at a time).
     pub(super) fn pressed(&self) -> Vec<(Device, Asked)> {
@@ -88,7 +95,7 @@ impl Frame {
 
 impl Asked {
     /// Another device's asks added to these: each key asked on either, the wheel's turns summed, the
-    /// letters typed after these (the device stays these asks').
+    /// letters typed after these (the device stays these asks'), a repeat if either's is.
     fn add(&mut self, o: &Asked) {
         self.up |= o.up;
         self.down |= o.down;
@@ -107,6 +114,7 @@ impl Asked {
         self.erase |= o.erase;
         self.done |= o.done;
         self.typed.push_str(&o.typed);
+        self.repeat |= o.repeat;
     }
 }
 

@@ -219,7 +219,7 @@ pub(super) enum Page {
 
 /// Where the player is in the editor's menu (play_menu.rs `Menu::editor`): the entry, each screen's
 /// choices. Kept while a session opened from it runs, so leaving the editor comes back to it (`back_to`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct State {
     entry: usize,
     create: Create,
@@ -271,7 +271,7 @@ impl List {
 
 /// LOAD LEVEL's state: the maps folder (None: this run has none), its maps, the list's place, whether
 /// the delete question is up, and the line about what was just done.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Load {
     dir: Option<PathBuf>,
     maps: Vec<Saved>,
@@ -306,7 +306,7 @@ struct Note {
 /// The rename's state, and the new map's name's (`Page::Name`, #690: no map being renamed): the map being
 /// renamed, the name as edited, the keyboard's key selected (its index in the data) and its EXTRA set, and
 /// why the last name was refused.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Rename {
     old: Option<Saved>,
     name: String,
@@ -1329,7 +1329,8 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         } else if c.row == GROUND_ROW && listed {
             c.ground = step(c.ground, choices);
             play(commands, sfx, SND_CHANGE);
-        } else {
+        } else if !asked.repeat {
+            // (no value to step: a held direction's repeat stays silent, #882)
             play(commands, sfx, SND_ERROR);
         }
     } else if asked.tab_prev || asked.tab_next {

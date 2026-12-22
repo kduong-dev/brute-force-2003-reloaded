@@ -209,7 +209,7 @@ pub enum Target {
 /// The host's session as the pages set it up (kept in the `Menu`): what it's of (None: not hosting),
 /// SESSION NAME's entry, the default name it opened on, the name taken, whether it's up (WAITING FOR
 /// PEERS has opened) and its join code (#682's; `BF_HOST_CODE`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Host {
     pub mode: Option<Mode>,
     pub entry: TextEntry,

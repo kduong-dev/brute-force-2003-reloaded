@@ -578,8 +578,9 @@ pub struct Brain {
     /// whatever its goal made of it (#389)
     first_known: bool,
     /// a deathmatch bot's brain (#810, `bot`; Reloaded's own, as the bot's brain is): its base goal gives way to the hunt
-    /// and the roam once it has been calm a while (play_bot_hunt.rs), and GOAL_IDLE_VARY's 60 s lock is off for it. Nothing
-    /// marked a bot before (`home_gone` is GOAL_HOME_POINT_CLEAR's too)
+    /// and the roam once it has been calm a while (play_bot_hunt.rs), GOAL_IDLE_VARY's 60 s lock is off for it, and a fight
+    /// that can do nothing gives way to the close-in (play_bot_close.rs, #914). Nothing marked a bot before (`home_gone` is
+    /// GOAL_HOME_POINT_CLEAR's too)
     bot: bool,
 }
 
@@ -1056,6 +1057,23 @@ impl Sensor {
     /// know (the check's reason 2, no entry).
     pub fn line_clear(&self, who: Who) -> bool {
         self.contact(who).is_some_and(|c| c.line)
+    }
+
+    /// Whether both the sight ray and the muzzle line to contact `who` are clear: its entry's +0x80 bits 3 and 4, the two the
+    /// target pick's choosers ask of every contact (0x49af0 at 0x49b82-0x49ba9, 0x49a70 at 0x49aa7-0x49ac6) and that its keep
+    /// gives a target up without (FUN_0004a780). A deathmatch bot's are the world's pair table's bits, which don't depend on the
+    /// way it faces (#928): a bot's close-in reads them (play_bot_close.rs, #914). False for one it doesn't know.
+    pub fn lines_clear(&self, who: Who) -> bool {
+        self.contact(who).is_some_and(|c| c.ray && c.line)
+    }
+
+    /// Contact `who`'s sight ray and muzzle line bits (`ray`, `line`) as a sense step would leave them, for the tests of the
+    /// modules that read them (play_bot_close.rs, #914). Nothing for one it doesn't know.
+    #[cfg(test)]
+    pub(super) fn set_lines(&mut self, who: Who, ray: bool, line: bool) {
+        if let Some(c) = self.contacts.iter_mut().find(|c| c.who == who) {
+            (c.ray, c.line) = (ray, line);
+        }
     }
 
     /// How long (s) the muzzle line to contact `who` has been blocked in a row (the entry's +0x38),
@@ -1901,6 +1919,8 @@ pub fn personality_of(game: &Game, named: u32, ty: Option<&CharacterType>) -> (u
 ///  - **It hunts** (#810, Reloaded's own, `Brain::bot`): after 3 s of calm its base goal gives way to the hunt for the
 ///    nearest hostile, or a roam to a start point when there's no one to hunt (play_bot_hunt.rs, `calm`), and
 ///    GOAL_IDLE_VARY's 60 s crouch for good is off for it (play_idle_vary.rs `update`).
+///  - **It closes in** (#914, Reloaded's own): standing with a target it can't fire at, its attack goal gives way to a walk to
+///    it on a route with no budget (play_bot_close.rs, `think`).
 ///
 /// Returns what took the place of a personality its type names that isn't there (`personality_of`; `BY_HOOK` when
 /// BF_TEST_PERSONALITY gave it one), for the caller's line. A respawn that makes the bot again gives it a fresh brain by
@@ -2585,7 +2605,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // (a fight that has just ended is ended before the goal a call drew takes the frame: the clean-up below isn't reached
     // while that goal holds the character)
     if known == 0 && !toward {
-        fight_ended(m, &mut b.cover, graph.as_deref_mut());
+        fight_ended(m, &mut b.cover, graph.as_deref_mut(), &b.label);
     }
     // (what the rest of its heap holds, kept for the scripts' filters to read: play_event_filter.rs; taken once already at the head
     // of the step, `script_step`, and again here for the calls' queue, which reads the same summary: `outrank`)
@@ -2862,6 +2882,22 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 m.goals.end_chase();
             }
         }
+        // (#914, play_bot_close.rs: Reloaded's own, a deathmatch bot's only) a fight that can do nothing, its target one the bot has
+        // stood a while unable to fire at (the pick's own bits for it, or beyond the gun's reach): the attack goal erased and the
+        // bot walked to it on a route with no budget, the frame its own; the pick's new target taken up at once (its post above
+        // finds no attack goal to end)
+        if let Some(g) = graph.as_deref_mut().filter(|_| b.bot) {
+            let about = foe.filter(|_| b.seen_about.is_some());
+            if bot_close::update(m, g, &mut b.cover, about, guard, &b.label, dt) {
+                npc.face = m.yaw;
+                m.npc = Some(npc);
+                testtools::npc_ai(m, None, None);
+                // (not while a skill's motion holds it, #374, as the fight's walks)
+                m.aim = !skills::holds_still(m);
+                m.brain = Some(b);
+                return;
+            }
+        }
         // nothing of the fight queued (#547: no target, its lines never clear since it was given up, and no REPOSITION or PURSUE
         // running): the heap's front is the walk home's event or the base goal's (FUN_0003abe0 at 0x3b37d), which runs whatever
         // contacts it knows until the pick posts an EVT_ENEMY_SEEN again. (Not while the stuck handling's ATTACK_GUARD stands
@@ -3059,7 +3095,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         return;
     }
     // (the fight over: `fight_ended`, which the walk home (PATH_TOWARD_HOME, the early call above skips it) held off until now)
-    fight_ended(m, &mut b.cover, graph.as_deref_mut());
+    fight_ended(m, &mut b.cover, graph.as_deref_mut(), &b.label);
     calm(m, &mut b, &mut npc, graph, game, patrols, everyone, squad_brain, false, dt);
     m.brain = Some(b);
 }
@@ -3232,12 +3268,15 @@ fn turret_goal(m: &mut Player, personality: u32, cover: &mut cover::Cover, npc: 
     true
 }
 
-/// The fight is over for `m` (no contact left): the attack goal's and the pursuit's state dropped, the route reset and
-/// the cover point let go, once (nothing to do without an attack goal drawn, a fight held under GOAL_ALERT, #389:
-/// `Goals::fight_held`, or a REPOSITION or PURSUE running or set aside: its event is about the contact gone, and the
-/// goal ends with it, #547's review). Its goals' ends reset the route (FUN_0002e7b0, the attack goals', 0x28e70 PURSUE's,
-/// 0x2f900 ATTACK_COVER's and 0x36b50 DEBUG1's, which unclaim the cover point).
-fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>) {
+/// The fight is over for `m` (no contact left; `label` its brain's name for the log): the attack goal's and the pursuit's
+/// state dropped, the route reset and the cover point let go, once (nothing to do without an attack goal drawn, a fight held
+/// after its attack goal was erased, `Goals::fight_held`: under GOAL_ALERT, #389, or by a deathmatch bot's close-in, #914;
+/// or a REPOSITION or PURSUE running or set aside: its event is about the contact gone, and the goal ends with it, #547's
+/// review). Its goals' ends reset the route (FUN_0002e7b0, the attack goals', 0x28e70 PURSUE's, 0x2f900 ATTACK_COVER's and
+/// 0x36b50 DEBUG1's, which unclaim the cover point). A bot's close-in goes first, whatever else there is (play_bot_close.rs
+/// `fight_over`: its walk ended and logged, its count dropped; nothing for any other brain).
+fn fight_ended(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut bf_viewer::bf::nav::Graph>, label: &str) {
+    bot_close::fight_over(m, g.as_deref_mut(), label);
     if m.goals.attack.is_none() && !m.goals.fight_held && m.goals.chase_event().is_none() {
         return;
     }

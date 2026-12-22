@@ -213,7 +213,7 @@ pub struct Session {
 /// list's window over the rows, the session asked to join, ENTER CODE's entry (its code kept when B
 /// leaves it), when the client's WAITING FOR PEERS opened (the menu's clock, s), and the list's
 /// openings (the selected row's pulse starts afresh on each: `animate`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Join {
     pub sessions: Vec<Session>,
     pub pick: usize,

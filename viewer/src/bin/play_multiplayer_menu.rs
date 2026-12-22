@@ -1020,7 +1020,7 @@ const BOTS_COLUMN_COUNT: usize = 3;
 /// Reloaded quits (the product owner's decision of 2026-12-20: play_menu.rs `open_menu` carries them
 /// into the next front end's `Menu`), a map pick's BOTS count showing more or fewer of them; the bot and
 /// column start again on BOT 1's character each time the rules page opens the page.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BotPage {
     /// the seven rows, those BOTS doesn't show kept as they were; each starts as `Bot::default()`:
     /// RANDOM, No Allegiance and no difficulty set, which the page shows as STANDARD and `Menu::rules`
@@ -1905,6 +1905,13 @@ impl Teams {
     /// The quadrant of `device`, if it has woken one.
     fn seat_of(&self, device: Device) -> Option<usize> {
         self.seats.iter().position(|s| s.device == Some(device))
+    }
+
+    /// The quadrant of `device` and the quadrant's page, if it has woken one (#882: each page is a menu of
+    /// the quadrant's, built with its repeat timer at zero, FUN_000ff7b0: play_menu_repeat.rs
+    /// `Repeats::add_join` starts the device's again when this changes).
+    pub(super) fn quadrant_page(&self, device: Device) -> Option<(usize, JoinPage)> {
+        self.seat_of(device).map(|q| (q, self.seats[q].page))
     }
 }
 
