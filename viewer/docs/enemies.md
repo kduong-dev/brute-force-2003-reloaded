@@ -45,8 +45,10 @@ and the default.xbe functions in [code-map.md](code-map.md).
   pickup mode ([play/weapons.md](play/weapons.md), "Every type by its own mode"), so a feral
   holding a cannon walks, idles, falls and dodges in its `Sc_w2_` clips. Only ms_brutus,
   ms_feral_colonist, ms_flint, ms_hawk and ms_tex have them; on the other 17 sets a MOTION's
-  stance 2 is its stance 1 (Reloaded's own: the game would leave those slots empty, and no type
-  of the data reaches stance 2 on them). Its gait's clips come from the table too, each stance
+  stance 2 is its stance 1: the game's own where its script names its clip in full (prefix-type
+  0, as the jumps and the slides do), Reloaded's own for the rest, whose stance-2 slots the game
+  would leave empty, though no type of the data reaches stance 2 on them (the ignored test
+  `stance_two_resolves_as_stance_one_in_the_data`). Its gait's clips come from the table too, each stance
   set from its stance (`table_clips`): the idle is the sequence's default
   motion (idle_stop: what a spawned enemy stands in; take 01's frozen Heavy at 4 m stands in its
   pose, the gun low across the body) and rp_idle with the gun up; since #620 a level enemy with a brain

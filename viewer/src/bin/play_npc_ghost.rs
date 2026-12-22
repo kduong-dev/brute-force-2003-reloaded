@@ -105,7 +105,8 @@ pub(super) fn standing(game: &Game, kind: u32, chosen: Option<u32>, loadout: Opt
 /// most of a standing pose's time, so only when the names aren't there); a type of no squad's MOTION
 /// table's idle over them (`enemies::table_idle`), the stance's own for the carried one (#888: a
 /// feral holding its LZR-50 stands in its `Sc_w2_` idle, as `table_clips` gives its stance set 2) and
-/// stance 1's for the idle (the unarmed set's, `clips.loco`). A stance past the two has the idle.
+/// stance 1's for the idle (the base set's, `clips.loco.idle`, which the soles' lift is measured on). A
+/// stance past the two has the idle.
 fn idles(model: &Character, game: &Game, ty: Option<&bf_viewer::bf::character_type::CharacterType>, other: bool, stance: usize)
          -> (Option<usize>, Option<usize>) {
     let named = |n: &str| model.anim_by_name(n);

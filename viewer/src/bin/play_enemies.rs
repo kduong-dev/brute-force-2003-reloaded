@@ -156,9 +156,10 @@ impl Motions {
 
     /// Whether the type has a clip for motion type `mt`: what the goals ask before they drive a
     /// motion (play_cover.rs `fallback`, play_fallback.rs `facing_mt` and `picked_mt`, play_goals.rs
-    /// `run_stand_in`). The game's type flags come from the MOTION table whatever the stance
-    /// (FUN_00130c50), so stance 1's answer; it is stance 2's too, as every clip of the five
-    /// two-stance sets resolves in both (#888's scan of the data's 22 sets).
+    /// `run_stand_in`). Stance 1's answer, which is right for both stances by the data: on the five
+    /// motion sets with `Sc_w2_` clips every MOTION's slot resolves at both stances or at neither, and
+    /// on the other 17 stance 2 is stance 1 (`stance_two`); the ignored test
+    /// `stance_two_resolves_as_stance_one_in_the_data` checks both against the game's data (#888).
     pub fn has(&self, mt: i64) -> bool {
         self.clip(mt, 0, 0, true).is_some()
     }
@@ -177,11 +178,14 @@ impl Motions {
 /// clip at all in stance 2 takes its stance-1 clips there: **Reloaded's own**. The game leaves those
 /// slots empty and plays nothing from one (FUN_00150420 0x150573, FUN_00150670 0x15081c test the slot),
 /// but no type of the data reaches stance 2 on a set without `Sc_w2_` clips (the 146 records on those
-/// sets are of pickup modes 0 and 4, which always give stance 1: FUN_0011aa20), and #888's scan of
-/// the data's 22 motion sets found every MOTION clip of the five two-stance sets in both stances and
-/// none in stance 2 on the other 17 (ms_shadoon_head's stance-less `Sc_head_idle` aside, the same clip
-/// in both). So a type on a single-stance set has the same table in both, as before #888, whatever
-/// stance one of Reloaded's own types might give it.
+/// sets are of pickup modes 0 and 4, which always give stance 1: FUN_0011aa20). In the data's 22
+/// motion sets (the ignored test `stance_two_resolves_as_stance_one_in_the_data`) every slot of the
+/// five two-stance sets' MOTIONs resolves at both stances or at neither, and on the other 17 a MOTION
+/// has a clip in stance 2 only where its clip's name doesn't take the stance, and then it is stance
+/// 1's: a script that names its clip in full (prefix-type 0: the jumps, the slides, the hounds' gas
+/// attacks and idles, the militia's rp walks ...) and ms_shadoon_head's `head_idle`, found as
+/// `Sc_head_idle` with no stance. So a type on a single-stance set has the same table in both, as
+/// before #888, whatever stance one of Reloaded's own types might give it.
 pub fn motions(model: &Character, game: &Game, t: &CharacterType) -> Motions {
     let mut out = Motions::default();
     let Some(ms) = game.motion_sets.get(&t.motion_set) else { return out };
@@ -256,8 +260,11 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
-/// plays). A motion the table lacks keeps `pick_clips`' choice. The unarmed set (`clips.loco`) is
-/// stance 1's: with no gun the draw gives stance 1 (FUN_00123fa0 at 0x12419e).
+/// plays). A motion the table lacks keeps `pick_clips`' choice. `clips.loco`, the base set (the rest
+/// pose that the head height, the feet and the soles' lift are measured on at spawn, and the dodge's
+/// clips), takes stance 1's, as before #888. With no gun the gait reads stance set 0 (play.rs
+/// `step_player`: `slots[0]`), stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0
+/// at 0x12419e).
 pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterType) {
     for (stance, slot) in clips.slots.iter_mut().enumerate() {
         let idle = |ready: bool| table_idle(m, game, t, stance, ready);
@@ -1302,5 +1309,76 @@ mod tests {
         assert_eq!(m.clip(MT_KNOCKDOWN, 0, 1, true).map(|c| c.0), Some(3), "no ready-script there: the script's");
         assert!(m.has(MT_KNOCKDOWN) && !m.has(MT_DIZZY));
         assert_eq!(m.slots(MT_KNOCKDOWN), 2, "stance 1's count");
+    }
+
+    /// #888's data claims (`Motions::has`, `motions`' fallback), read from the game's data with every motion set
+    /// loaded (the test map's levels and type archives): the sets with `Sc_w2_` clips are ms_brutus,
+    /// ms_feral_colonist, ms_flint, ms_hawk and ms_tex, of 22; on those every slot of every MOTION (each
+    /// alternative's script and ready-script, `Motion::clip`) resolves at both stances or at neither, so stance 1's
+    /// `has` answers for stance 2; on the other 17 a slot that resolves at stance 2 resolves to stance 1's clip (a
+    /// script that names its clip in full, prefix-type 0, or ms_shadoon_head's stance-less `Sc_head_idle`), so with
+    /// `stance_two`'s fallback each MOTION has the same clips in both; and every character type loaded on those 17 is
+    /// of pickup mode 0 or 4, which FUN_0011aa20 always gives stance 1. When it was written: 838 MOTIONs, and 90 types
+    /// on the 17 sets, 57 of mode 0 and 33 of mode 4. Ignored: it needs the game's data
+    /// (BF_DATA_DIR, else ../Brute Force/data); run it with
+    /// `cargo test --bin bf_play -- --ignored stance_two_resolves --nocapture`.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn stance_two_resolves_as_stance_one_in_the_data() {
+        use bf_viewer::bf::character_type::Motion;
+        /// The test map's levels after the first (play_testmap.rs TEST_LEVELS).
+        const LEVELS: [&str; 11] = ["mp_common", "mp1", "mp2", "mp3", "mp4", "mp6", "mp7", "mp8", "m02_a", "m09_a", "sdm_e34"];
+        /// The test map's TYPE_ARCHIVES (play_testmap.rs): with the levels, every character type of the data.
+        const ARCHIVES: [&str; 31] = [
+            "e05", "e06", "e10", "e13", "e16", "e23", "e34", "e40", "m01_a", "m01_b", "m02_b", "m02_c", "m03_a", "m03_b",
+            "m03_c", "m04_a", "m05_a", "m05_c", "m05_d", "m05_y", "m07_a", "m07_b", "m07_c", "m08_a", "m08_b", "m09_b",
+            "m09_c", "m14_a", "m14_b", "m14_d", "tutorial",
+        ];
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        let mut game = bf_viewer::bf::character::Game::load(&dir).expect("the game's data");
+        game.load_level(&dir, "sdm_e34").expect("sdm_e34");
+        for level in LEVELS {
+            game.load_level_data(&dir, level).unwrap_or_else(|e| panic!("{level}: {e}"));
+        }
+        for (archive, r) in game.load_type_assets(&dir, &ARCHIVES, "en", |_| true) {
+            r.unwrap_or_else(|e| panic!("{archive}: {e}"));
+        }
+        let (mut two, mut motions, mut same) = (vec![], 0, vec![]);
+        for ms in game.motion_sets.values() {
+            assert!(game.anim_sets.contains_key(&ms.anim_set), "{}: its animation set isn't loaded", ms.file);
+            let has = |c: u32| game.has_clip(ms.anim_set, c);
+            // a MOTION's four slots in a stance (1 `w1_`, 2 `w2_`): each alternative's script and ready-script
+            let names = |m: &Motion, stance: usize| [(0, false), (0, true), (1, false), (1, true)].map(|(v, r)| m.clip(v, r, stance, 0, &has));
+            let w2_set = ms.motions.iter().any(|m| names(m, 2).iter().flatten().any(|n| n.starts_with("Sc_w2_")));
+            for m in &ms.motions {
+                let (w1, w2) = (names(m, 1), names(m, 2));
+                if w2_set {
+                    for (k, (a, b)) in w1.iter().zip(&w2).enumerate() {
+                        assert_eq!(a.is_some(), b.is_some(), "{} MOTION h_{:08x} slot {k}: {a:?} at stance 1, {b:?} at stance 2", ms.file, m.name);
+                    }
+                } else if w2.iter().any(Option::is_some) {
+                    assert_eq!(w1, w2, "{} MOTION h_{:08x}", ms.file, m.name);
+                    same.push(format!("{} {:?}", ms.file, w2.iter().flatten().collect::<Vec<_>>()));
+                }
+                motions += 1;
+            }
+            if w2_set {
+                two.push(ms.file.clone());
+            }
+        }
+        two.sort();
+        same.sort();
+        let mut modes = std::collections::BTreeMap::new();
+        for t in game.character_types.values() {
+            let Some(ms) = game.motion_sets.get(&t.motion_set) else { continue };
+            if !two.contains(&ms.file) {
+                assert!(matches!(t.pickup_mode, 0 | 4), "type h_{:08x}: pickup mode {} on {}", t.key, t.pickup_mode, ms.file);
+                *modes.entry(t.pickup_mode).or_insert(0) += 1;
+            }
+        }
+        println!("{} motion sets, {motions} MOTIONs; with Sc_w2_ clips: {two:?}; resolving at stance 2 on the others: {same:?}; \
+                  the loaded types on the others by pickup mode: {modes:?}", game.motion_sets.len());
+        assert_eq!(two, ["ms_brutus", "ms_feral_colonist", "ms_flint", "ms_hawk", "ms_tex"]);
+        assert_eq!(game.motion_sets.len(), 22);
     }
 }

@@ -30,13 +30,18 @@ idle pick's idles (`Clips::idle`, play_idle_pick.rs), the AI's drive and its kno
 stuns, dodges and dives (`steer`, `start_once`) and the editor's standing pose (play_npc_ghost.rs
 `idles`) all follow the gun in hand. Only five motion sets have `Sc_w2_*` clips: ms_brutus,
 ms_feral_colonist, ms_flint, ms_hawk and ms_tex. On the other 17, a MOTION's stance 2 is its
-stance 1 (Reloaded's own fallback: the game would find those slots empty, but no type of the
-data reaches stance 2 on them), so those types are as before. Before #888 every type of its own
-took stance 1's clips into both sets: the deathmatch Hawk held her Bower 20 in her pistol's
-pose and Flint her Foley in her rifle's, and mp_tex, the squad deathmatch Tex and the cannon
-ferals (Ship Graveyard's Meancasts, the Outcast Shamans of Seers on the Bayou) carried their
-cannons as rifles. The unarmed set (`clips.loco`) stays stance 1's: the draw gives stance 1
-with no gun (FUN_00123fa0, 0x12419e).
+stance 1: the game's own where its script names its clip in full (prefix-type 0, as the jumps
+and the slides do), Reloaded's own fallback for the rest, whose slots the game would find empty,
+though no type of the data reaches stance 2 on them (their types are of pickup modes 0 and 4).
+So those types are as before. Before #888 every type of its own took stance 1's clips into both
+sets: the deathmatch Hawk held her Bower 20 in her pistol's pose and Flint her Foley in her
+rifle's, and mp_tex, the squad deathmatch Tex and the campaign's ferals that hold a cannon
+carried their cannons as rifles: Ship Graveyard's Meancasts, Feral Outcasts and Outcast Shamans
+(e06, e10), Rescue Brutus's Meancasts and Outcast Shaman (m01_a, m01_b) and the Outcast Shamans
+of Seers on the Bayou (every m05 zone). With no gun the gait reads stance set 0 (play.rs
+`step_player`), stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0,
+0x12419e). `clips.loco`, the base set that the rest pose, the feet and the dodge come from,
+stays stance 1's, as before.
 
 So Brutus holds his rifle-class Bower 20 in his rifle stance, like the Feral Cutter, though it's
 his second weapon, and a rifle Tex picks up into his cannon's slot is held as a rifle (#297: the
@@ -130,6 +135,11 @@ BF_BACKGROUND=1 BF_SETTINGS=none`:
   * e06's Meancast (`--test BF_MAP=e06 BF_TEST_NPC="1,h_f2dc336e,neutral,frozen,-112.4,93.6,,168"
     BF_ENEMY_LOG=1`): its LZR-50 in stance set 2, which is now Brutus's 108, 136, 128, 88, 74, 73 /
     125, 127, 126, and its MOTION table logged with the `w2` lines;
+* the data, by the ignored test `stance_two_resolves_as_stance_one_in_the_data` (play_enemies.rs;
+  `cargo test --bin bf_play -- --ignored stance_two_resolves --nocapture` with `BF_DATA_DIR`): of
+  the 22 motion sets' 838 MOTIONs, every slot on the five two-stance sets resolves at both stances
+  or at neither (so `Motions::has`, stance 1's, answers for both), on the other 17 a slot found at
+  stance 2 is stance 1's clip, and their 90 loaded types are of pickup mode 0 (57) or 4 (33);
 * the pose, in captures:
   * a line-up of frozen NPCs on the test map (`--test BF_TEST_GOTO=0,8,0,8 BF_TEST_FREECAM=0.5,0,1.3,5.2,0,-4
     BF_NO_HUD=1`, four `BF_TEST_NPC` at x -3, -1, 1, 3, z 0, 30 frames; `BF_START_WEAPON=1` for the
@@ -148,6 +158,8 @@ BF_BACKGROUND=1 BF_SETTINGS=none`:
     Tex (`pick_clips`) and is unchanged;
   * e06's Meancast (the recipe above with `BF_NO_HUD=1 BF_VIEW_AT=-115.82,30.1,94.33,-78,-10`, 330
     frames, every third saved): its LZR-50 low in both hands, in place of chest high;
+  * the campaign's maps, by #888's tester: the change shows on e06, e10, m01_a, m01_b and every
+    m05 zone (m05_a, m05_b, m05_c, m05_d, m05_x, m05_y), wherever a feral holds a cannon;
   * the editor's pictures (`--edit BF_EDITOR_TOOL=0.3,npcs BF_EDITOR_SEARCH=0.5,<text>
     BF_EDITOR_THUMBS=1.2,<folder>`): the five Meancasts, mp_tex and the squad deathmatch Tex now
     stand in their cannon carry; the campaign Tex and the 25 Shrike rows are the same pictures as
