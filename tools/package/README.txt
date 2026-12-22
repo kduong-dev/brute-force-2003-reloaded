@@ -25,8 +25,11 @@ What you need
   made and tested with, and the only one this release supports. A Japan/Asia
   disc imports with a warning but isn't supported (its menu text comes out
   garbled), and no US disc has been tested.
-* About 3.5 GB free on the drive you unzip Reloaded to: 1.2 GB for the game's
-  files, and the rest for converting the movies and the title's DEMOS.
+* About 3.4 GB free for the game's files, on the drive you unzip Reloaded to
+  unless you choose another folder for them, not counting Reloaded itself
+  (about 0.1 GB). It is the estimate the setup's first page gives: 1.17 GB
+  copied from your disc, and about 2.2 GB it allows for the movies and the
+  title's DEMOS converted from them.
 * ffmpeg, free and optional, for the movies (see "The movies" below).
 
 
