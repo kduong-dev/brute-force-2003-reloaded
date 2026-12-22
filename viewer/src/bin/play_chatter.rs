@@ -357,8 +357,9 @@ pub struct Cause {
     /// the record carries the player's slot (+0x1c, `damage::Hit::slot`): FUN_00125f40 credits the
     /// kill to it (#214, play_stats.rs `died`)
     pub slot: bool,
-    /// the damage is the victim's own Self-Destruct's (the Molotov Mutant's, #884: Reloaded's own rule,
-    /// play_molotov_mutant.rs). The game's records have no such mark
+    /// the damage is the victim's own Self-Destruct's (the Molotov Mutant's, #884, #885: Reloaded's own
+    /// rules, play_molotov_mutant.rs), and at a death whether a hostile mutant's met it (`molotov::credit`,
+    /// play.rs `take_hit`). The game's records have no such mark
     pub own_burst: molotov::OwnBurst,
 }
 

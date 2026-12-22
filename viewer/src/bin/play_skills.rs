@@ -750,6 +750,10 @@ pub struct Skill {
     /// the bottle is let go. play_molotov_mutant.rs `self_burst` takes it through the damage
     /// handler, which the skill's own methods can't reach (no `Game`)
     pub self_damage: Option<(f32, i64)>,
+    /// the Molotov Mutant's lunge, from the frame it starts until the character is made again (or the
+    /// lunge is cut short): when and where, and the hostile mutant's that met it, for the match's
+    /// credit (#885, play_molotov_mutant.rs `Lunge`). None for everyone else
+    pub lunge: Option<molotov::Lunge>,
     /// the corpse eater's gore is due this frame (the loop's three events, 0xe8262ae5):
     /// play_corpse_eater.rs `show_gore` spawns the skill's effect at the character's left hand and
     /// clears it. The skill's own methods can't reach `Commands` to spawn it, as `self_damage`'s

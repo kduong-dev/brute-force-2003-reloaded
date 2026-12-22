@@ -264,7 +264,7 @@ pub struct EffectSpawn {
     pub lethal: bool,
     /// whether it is the owner's Self-Destruct (the Molotov Mutant's cloud, `SkillKind::self_destructs`,
     /// set by play_effect_skills.rs `spawn`): a death of the owner by it is his own Self-Destruct's
-    /// (`area_damage`), which takes no point off him in a deathmatch (#884, Reloaded's own,
+    /// (`area_damage`), which the match credits by Reloaded's own rules (#884, #885,
     /// play_molotov_mutant.rs). False for every other spawn
     pub self_destruct: bool,
     /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs), or the
@@ -1118,7 +1118,7 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // effect's owner (+0xcc), a skill's character or a breaking object's killer (#492),
             // else none, and its slot (+0x1c) the effect's +0xd4 (#214). A Self-Destruct's cloud on
             // its own character (who survived its 500 FLAME, or whom the cloud reached before it)
-            // is marked so, for the match's credit (#884, play_molotov_mutant.rs)
+            // is marked so, for the match's credit (#884, #885, play_molotov_mutant.rs)
             let own_burst = if a.self_destruct && a.owner == Some(u.who()) { molotov::OwnBurst::Own } else { molotov::OwnBurst::No };
             let cause = chatter::Cause { by: a.owner, slot: a.slot, own_burst, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());

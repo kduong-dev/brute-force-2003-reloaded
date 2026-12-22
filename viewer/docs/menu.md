@@ -879,8 +879,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       no attacker -1 (a fall, a liquid, `BF_TEST_DIE`: D3's fall); the victim's slot +1 death each
       time. The killer's slot is its character's (a bot is the same NPC after its respawn), else the
       player's where the record carries his slot and names no character (his turret's).
-      **Reloaded's own** (#884, the Molotov Mutant's [Self-Destruct](skills/molotov-mutant.md#what-a-match-credits)):
-      his own Self-Destruct takes no point off (it still counts on his Deaths).
+      **Reloaded's own** (#884, #885, the Molotov Mutant's [Self-Destruct](skills/molotov-mutant.md#what-a-match-credits)):
+      his own Self-Destruct takes no point off (it still counts on his Deaths), and two hostile
+      mutants' Self-Destructs that go off together are each the other's kill.
     * **The score** (FUN_00089770, FUN_00089830): a colour's team adds its players' scores up, a No
       Allegiance player scores alone; the top score is the best of them, never under 0.
     * **The end** (the deathmatch mode's update 0x893d0, then the world's end step FUN_000e0410): the
@@ -899,7 +900,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * The log: `match: t <s>: <killer> killed <victim>[, one of its own side]: <each count, its new
       total> (FUN_00125f40); scores: <each colour's sum (its players' own), each No Allegiance
       player's>` (`<victim> died by its own hand`, `died of a fall, no killer`, `died with no
-      killer`, and the Molotov Mutant's `died by its own hand (Self-Destruct: no point off)`), `match: t <s>: <who> respawns <s> s after its death, on start_point<n> (<list
+      killer`, and the Molotov Mutant's `died by its own hand (Self-Destruct: no point off)` and
+      `<a> killed <b> (Self-Destructs together)`), `match: t <s>: <who> respawns <s> s after its death, on start_point<n> (<list
       number>), <d> m from <who>, the nearest other character`, and at the end `match: t <s>: the top
       score <n>, <whose> (<scores>) (the score limit|the time limit): a 0.5 s fade to black, then the
       match's end` before play_match.rs's `match over: the top score ... in <s> s (...): the results

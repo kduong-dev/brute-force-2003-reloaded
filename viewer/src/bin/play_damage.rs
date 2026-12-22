@@ -210,6 +210,12 @@ pub fn set_bot_match(on: bool) {
     BOT_MATCH.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether the map plays a match with bot squads (`BOT_MATCH`): a squad deathmatch's among them,
+/// which the Molotov Mutants' meeting is credited in too (play_molotov_mutant.rs, #885).
+pub fn bot_match() -> bool {
+    BOT_MATCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether a deathmatch's characters are slots (#852, `set_slots`), which `same_squad` reads:
 /// false on every other map and match.
 static SLOTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

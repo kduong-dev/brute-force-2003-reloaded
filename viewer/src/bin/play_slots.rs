@@ -284,12 +284,14 @@ impl Slots {
             same_team: side_a == Some(d.team),
             hostile: side_a.is_some_and(|s| damage::hostile(s, d.team)),
             self_hostile: side_a.is_some_and(|s| damage::hostile(s, s)),
-            // (#884: a Molotov Mutant's own Self-Destruct; a deathmatch is all slots)
+            // (#884: a Molotov Mutant's own Self-Destruct that met no other; a deathmatch is all slots)
             own_burst: d.cause.own_burst == molotov::OwnBurst::Own,
         };
         let victim = v.map_or_else(|| format!("{:?}", d.victim), |i| self.list[i].name.clone());
         let what = match (a, d.cause.by) {
             _ if death.own_burst => format!("{victim} died by its own hand (Self-Destruct: no point off)"),
+            // (#885: the credit's record names the mutant whose lunge met the victim's)
+            (Some(i), _) if d.cause.own_burst == molotov::OwnBurst::Together => format!("{} killed {victim} (Self-Destructs together)", self.list[i].name),
             _ if death.by_self || (death.own_slot && d.cause.by.is_none()) => format!("{victim} died by its own hand"),
             (Some(i), _) => format!("{} killed {victim}{}", self.list[i].name,
                                     if death.same_team && !death.self_hostile { ", one of its own side" } else { "" }),
@@ -643,6 +645,18 @@ pub(crate) mod tests {
         assert_eq!(records(&s)[1], (1, 2, 3), "a rocket of its own: -1");
         s.credit(death(&s, 1, None));
         assert_eq!(records(&s)[1], (0, 2, 4), "a fall: -1");
+    }
+
+    /// #885 (Reloaded's own): the deaths of two Self-Destructs that met, credited at each death as the
+    /// other mutant's kill (`molotov::credit`): each +1 score, +1 kill and +1 death.
+    #[test]
+    fn self_destructs_together_are_each_others_kills() {
+        let mut s = slots(&[3, 4]);
+        let together = |d: Died| Died { cause: chatter::Cause { own_burst: molotov::OwnBurst::Together, ..d.cause }, ..d };
+        let line = s.credit(together(death(&s, 0, Some(1))));
+        assert!(line.starts_with("bot 1 killed you (Self-Destructs together): bot 1 kills +1 (1), bot 1 score +1 (1), you deaths +1 (1)"), "{line}");
+        s.credit(together(death(&s, 1, Some(0))));
+        assert_eq!(records(&s), vec![(1, 1, 1), (1, 1, 1)]);
     }
 
     /// The record's slot from the cause: a slot's character's (a respawned bot is the same NPC), or

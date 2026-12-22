@@ -8586,6 +8586,10 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
                  u.npc.map_or(String::new(), |n| format!(" (NPC {})", n.id)), u.health);
     }
     if u.health <= 0.0 {
+        // (a Molotov Mutant's death by his own Self-Destruct: credited to the hostile mutant whose
+        // lunge met his, or his own, which takes no point off in a deathmatch: #884, #885, Reloaded's
+        // own rules, play_molotov_mutant.rs `credit`)
+        let cause = molotov::credit(u, cause);
         u.dead = true;
         u.death_push = push;
         u.killer = cause.by;

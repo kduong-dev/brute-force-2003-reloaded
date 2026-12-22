@@ -461,9 +461,9 @@ pub struct Death {
     pub hostile: bool,
     /// the same table: A hostile to itself (its diagonal, set for team 7 alone)
     pub self_hostile: bool,
-    /// the victim's own Self-Destruct killed him in a deathmatch (#884, Reloaded's own,
-    /// play_molotov_mutant.rs `OwnBurst::Own`: the game's Molotov Mutant is AI-only and never plays
-    /// one): no point off for it
+    /// the victim's own Self-Destruct killed him in a deathmatch and no hostile mutant's met it
+    /// (#884, Reloaded's own, play_molotov_mutant.rs `OwnBurst::Own`: the game's Molotov Mutant is
+    /// AI-only and never plays one): no point off for it
     pub own_burst: bool,
 }
 
@@ -606,7 +606,11 @@ impl Stats {
                 } else {
                     cause.by.map_or(0, |w| label(game, kind_of(w, player, squad)))
                 };
-                let note = if d.own_burst { " (Self-Destruct: no point off)" } else { "" };
+                let note = match cause.own_burst {
+                    molotov::OwnBurst::Own if d.own_burst => " (Self-Destruct: no point off)",
+                    molotov::OwnBurst::Together => " (Self-Destructs together)",
+                    _ => "",
+                };
                 let what = format!("{} kills {}{note}", killer_name(&cause, &name), name(victim));
                 let counts = death_counts(d);
                 if counts.is_empty() && self.log {

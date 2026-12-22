@@ -87,8 +87,9 @@ A deathmatch of slots (#853, play_slots.rs `Slots::credit`; [menu.md](menu.md#dm
 score, kills and deaths for each of its slots by the same rules (`stats::death_counts`), its bots
 each a slot of Reloaded's own (the game's AI has none): the record's slot is the attacking
 character's, the victim's its own, and `Death::own_slot` says the two are one (for the player's own
-record, both his). **Reloaded's one exception** (#884): a Molotov Mutant's death by his own
-Self-Destruct takes no point off in a deathmatch (`Death::own_burst`)
+record, both his). **Reloaded's one exception** (#884, #885): a Molotov Mutant's death by his own
+Self-Destruct takes no point off in a deathmatch (`Death::own_burst`), and two hostile mutants'
+Self-Destructs that go off together are each the other's kill
 ([molotov-mutant.md](skills/molotov-mutant.md#what-a-match-credits)). A bot that kills him counts kills +1 and score +1 to its slot, a teammate's kill
 of one's own colour -1, and so on as the table, for every slot. The player's record here counts
 what it always has.
