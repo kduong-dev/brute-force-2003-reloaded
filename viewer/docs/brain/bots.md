@@ -226,8 +226,11 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   not every frame; the bots mostly stand and fire through it. **Since #928 the bots read that table**
   ([pair-table.md](pair-table.md)): in mp1's 60 s (the first recipe above) their targets changed 52 times
   against main's 341, two of them a frame after the last change (main's 214) and none back to the one
-  before within 0.2 s (main's 168); what changes them now is a pair's test (38), a contact found, given or
-  forgotten (10) and the squad type's threat order with no line changed (4). The walkway's case itself
+  before within 0.2 s (main's 192); what changes them now is a pair's test (38), a contact found, given or
+  forgotten (10) and the squad type's threat order with no line changed (4). In longer matches some swaps
+  back remain (180 s: mp1 37 against main's 233, mp3 69 against 48), nearly all two bots swapping every
+  frame in step on the threat order with their lines clear, likely from the `cover::profiles` snapshot taken
+  before the brains run (#868's area; pair-table.md). The walkway's case itself
   (the Molotov Mutant held at its edge, 32.8-46.4 s) no longer comes in main's run of this recipe, whose
   respawns fall at other times; in that window main's bots changed targets 34 times, the table's 12.
 * **Held at a bridge's edge after a dodge** (a follow-up). In #854's first round mp6's Shadoon dodged

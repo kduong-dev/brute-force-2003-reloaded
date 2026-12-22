@@ -645,7 +645,7 @@ impl Contact {
                   blocked: 0.0, open: 0.0, logged: None }
     }
 
-    /// This frame's look at the entry (`l`, from `Sensor::lines`; None for a hostile not in the
+    /// This frame's look at the entry (`l`, from `Sensor::lines` or `lines_by`; None for a hostile not in the
     /// frame's list): its ray bit 3 (the head-to-head ray, in reach), the pair table's muzzle bit
     /// renewed when the corridor was tested (the ray being clear), the entry's bit 4 from it
     /// (FUN_00043000's write of +0x80), and FUN_00054950's clocks of both by `dt`: each one's
@@ -1194,10 +1194,17 @@ impl Sensor {
     /// blocked, or out of reach, keeps the bit it had (`Contact::tick_line`). `both` tests the hips
     /// corridor even when the head's is clear, for the log. (Before #547 the ray and the corridor
     /// were asked only of one seen, in the field of view: the target pick reads both bits of every
-    /// contact.) With the world's pair table `pairs` (a deathmatch bot's sense step, #928: FUN_00043000 casts
-    /// nothing, play_pair_table.rs) the ray is the pair's ray bit in reach and the muzzle line its own direction's
-    /// bit, as the table's last test of the pair left them (`Line::fresh` every frame: 0, `Why::Untested`, while
-    /// no test has set it), BF_TEST_MUZZLE_CUT's cut over it.
+    /// contact.)
+    fn lines(&self, m: &Player, me: usize, sight: &[Seen], seen: &[(usize, f32)], both: bool) -> Vec<Line> {
+        self.lines_by(m, me, sight, seen, both, None)
+    }
+
+    /// `lines`, the ray and the muzzle line read from the world's pair table `pairs` where it is given (a
+    /// deathmatch bot's sense step, #928: FUN_00043000 casts nothing, it reads the pair's bits as the table's last
+    /// test of the pair left them, FUN_000572a0 at 0x430a0; play_pair_table.rs): the ray is the pair's ray bit for
+    /// one in reach and the muzzle line `m`'s own direction's bit (`Line::fresh` every frame: not clear,
+    /// `Why::Untested`, while no test has set it), BF_TEST_MUZZLE_CUT's cut over it. Without `pairs` both are cast
+    /// and tested now, as `lines` says. The reach is measured now either way.
     fn lines_by(&self, m: &Player, me: usize, sight: &[Seen], seen: &[(usize, f32)], both: bool, pairs: Option<&pair_table::PairTable>) -> Vec<Line> {
         let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
         let reach = self.reach(ai_range(m));
@@ -1366,7 +1373,7 @@ fn world_clear(a: Vec3, b: Vec3) -> bool {
     }
 }
 
-/// What the frame's look at one hostile came to for the muzzle line (`Sensor::lines`).
+/// What the frame's look at one hostile came to for the muzzle line (`Sensor::lines`, `lines_by`).
 #[derive(Clone, Copy, Debug)]
 struct Line {
     who: Who,
@@ -1635,7 +1642,7 @@ pub fn glance(m: &mut Player, me: usize, sight: &[Seen], dt: f32, now: f32) -> (
         }
     }
     let seen = m.sensor.scan(m, me, sight);
-    let lines = m.sensor.lines_by(m, me, sight, &seen, log, None);
+    let lines = m.sensor.lines(m, me, sight, &seen, log);
     let ident = fights.then(|| Ident { at: missile::root_point(m), perception: m.sensor.perception_now() });
     let Updated { forgot, found, identified } = m.sensor.update(&seen, &lines, sight, team, dt, FORGET, ident);
     if log || log_on() {
@@ -3533,6 +3540,43 @@ mod tests {
         assert_eq!(seen_by(2, &[0, 1, 2]), Vec::<u8>::new());
         assert_eq!(seen_by(1, &[0, 1, 2]), vec![0]);
         assert_eq!(seen_by(7, &[7]), vec![7]);
+    }
+
+    /// #928: a deathmatch bot's sense step reads the world's pair table and casts nothing (`Sensor::scan_by`,
+    /// `Sensor::lines_by`; play_pair_table.rs). Two of PC_NO_TEAM 6 m apart on the flat test floor, the ray between
+    /// them clear: with no table the scan sees the other. With the pair's ray bit 0 and no muzzle bit set (a new
+    /// entry, untested: FUN_00056d50) it sees nobody, and the other, a contact, has its ray blocked and its muzzle
+    /// line `Why::Untested`; with the ray bit set and the muzzle bit saying clear it is seen, its ray clear and its line
+    /// the pair's bit, BF_TEST_MUZZLE_CUT's cut over it. Out of reach (FUN_0004d140, measured now) the bits count for
+    /// nothing: neither seen nor its ray clear.
+    #[test]
+    fn a_bots_sense_step_reads_its_pairs_bits() {
+        let mut m = Player::new(0);
+        m.team = 7;
+        let at = |z: f32| vec![Seen { team: 7, ..body(0, 0.0, 0.0) }, Seen { team: 7, ..body(1, 0.0, z) }];
+        let (me, other) = (Who::Squad(0), Who::Squad(1));
+        let sight = at(-6.0);
+        assert_eq!(m.sensor.scan_by(&m, 0, &sight, None).len(), 1, "no table: the ray is cast, and clear");
+        let untested = pair_table::PairTable::stub(me, other, false, None);
+        assert!(m.sensor.scan_by(&m, 0, &sight, Some(&untested)).is_empty(), "an untested pair's ray bit is 0: nobody seen");
+        assert!(m.sensor.remember(other, sight[1].hips));
+        let l = m.sensor.lines_by(&m, 0, &sight, &[], false, Some(&untested));
+        assert_eq!(l.len(), 1, "the contact is looked at");
+        assert!(l[0].reach && !l[0].ray, "in reach, the pair's ray bit 0");
+        assert_eq!(l[0].fresh, Some(Muzzle { clear: false, why: Why::Untested }), "no test has set its muzzle bit: blocked");
+        let tested = pair_table::PairTable::stub(me, other, true, Some(Muzzle::stub(true)));
+        let seen = m.sensor.scan_by(&m, 0, &sight, Some(&tested));
+        assert_eq!(seen.iter().map(|&(i, _)| i).collect::<Vec<_>>(), vec![1], "the ray bit set: seen");
+        let l = m.sensor.lines_by(&m, 0, &sight, &seen, false, Some(&tested));
+        assert!(l[0].ray, "the ray is the pair's bit");
+        assert_eq!(l[0].fresh, Some(Muzzle::stub(true)), "the muzzle line is the pair's bit for its own direction");
+        m.sensor.cut = true;
+        assert_eq!(m.sensor.lines_by(&m, 0, &sight, &seen, false, Some(&tested))[0].fresh, Some(Muzzle { clear: false, why: Why::Cut }), "the staging's cut over it");
+        m.sensor.cut = false;
+        let far = at(-30.0);
+        assert!(m.sensor.scan_by(&m, 0, &far, Some(&tested)).is_empty(), "out of reach: not seen, whatever the bit");
+        let l = m.sensor.lines_by(&m, 0, &far, &[], false, Some(&tested));
+        assert!(!l[0].reach && !l[0].ray, "out of reach: the ray isn't clear");
     }
 
     /// #244, FUN_0004cfd0's ray on the flat test floor (no arena here: its pillars, 0.6 m across and

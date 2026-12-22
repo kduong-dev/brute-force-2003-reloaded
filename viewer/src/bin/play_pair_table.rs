@@ -14,21 +14,28 @@
 //!    the world hostile to each other (FUN_00056f50: both have a sensor, both alive, the team taken by the
 //!    other's sensor: `damage::hostile`), **with a bot at one end or both** (the gate). Each holds the ray
 //!    bit (entry+0x14 bit 0), the two direction bits (bit 1 the first's muzzle line to the second, bit 2
-//!    the second's to the first) and the time to its next test (+0x18). They are kept sorted by the two
-//!    objects' ids, the lower first (FUN_00056d50's key, FUN_000581f0's lower bound, FUN_00057d20's
-//!    insert). Reloaded's id is the order a character's life came into the table (`Object::id`): the
-//!    player and the bots in slot order at the match's start, a respawn after them all, as the game's
-//!    objects are numbered as they are made.
+//!    the second's to the first) and the time to its next test (+0x18). The game keeps them sorted by the
+//!    two objects' +4, the lower first (FUN_00056d50's key, FUN_000581f0's lower bound, FUN_00057d20's
+//!    insert), and an object's +4 is its name's hash (FUN_000da6f0 finds a level object by its name hash
+//!    on it, FUN_000da8f0 names an object's follow camera `follow_cam_%X` of it, a sound-trigger's is its
+//!    name's: code-map/cutscenes.md, sound.md), so the table is in the order of the names' hashes.
+//!    **Reloaded's own:** the id is the order a character's life came into the table (`Object::id`: the
+//!    player, then the bots in slot order at the match's start, a respawn after them all), the deathmatch
+//!    characters' names not being read (nor whether a respawn keeps its name, and so its place). The order
+//!    decides which due entries a pass tests first when more than PER_PASS are due (the cursor's walk) and
+//!    which entry the soonest-entry rule takes on a tie.
 //!  - **A character comes into the world** (the match's start, a respawn: FUN_0008ada0 adds the new
 //!    character's pairs at 0x8aebd, and FUN_0008b300 at 0x8b3e5, before its brain's set-up at 0x8aecf):
 //!    FUN_00056fe0 inserts a pair with each character already there (`sync`). A new entry is untested,
 //!    its bits clear (FUN_00056d50), and first due after FUN_00057890's interval for the pair as it stands
 //!    then plus rand x count x 0.0867 s, count the inserts since the last pass (FUN_00056e40,
 //!    0x56ea6-0x56ef7; the table's +0x1c, zeroed at each pass's top). A respawned bot's brain is new (alert
-//!    0, no target), so its pairs are first due 1.5 s on against a calm foe and 0.5333 s against an
-//!    alerted one, plus the stagger: **a respawned bot sees nobody, and nobody sees it, for about 0.5 to
-//!    2 s**, unless the soonest-entry rule below tests a pair sooner (mp1's seven bots: a respawn's pairs
-//!    first tested 0.47 to 2.4 s after it, the median 1.47 s; viewer/docs/brain/pair-table.md).
+//!    0, no target: inferred, the brain object being there at the insert, as FUN_0008ada0 reads it right
+//!    after at 0x8aecf; with none FUN_00057890 would give 5.0 s, 0x57950-0x579f1), so its pairs are first
+//!    due 1.5 s on against a calm foe and 0.5333 s against an alerted one, plus the stagger: **a respawned
+//!    bot sees nobody, and nobody sees it, for about 0.5 to 2 s**, unless the soonest-entry rule below
+//!    tests a pair sooner (mp1's seven bots: a respawn's pairs first tested 0.47 to 2.4 s after it, the
+//!    median 1.47 s; viewer/docs/brain/pair-table.md).
 //!  - **A character dies or leaves the world**: FUN_00157260 (the dead bit set) takes its entries out
 //!    (FUN_00057140) and asks FUN_00056fe0 for them again, which finds none in a deathmatch: FUN_00056f50
 //!    refuses a pair of a living character and a dead one when the living one's squad has a member in a
@@ -48,14 +55,17 @@
 //!    3.9 s, should the rule not reach it first; mp1's seven bots: 16 of the 28 pairs first tested within
 //!    1 s, the last at 3.67 s).
 //!  - **The interval** (FUN_00057890, read at the test, so from the targets and alert states the brains
-//!    left last frame), for two characters in the game's order: either brain dormant (FUN_00112a20) 4.0;
-//!    either dead or without a brain 5.0; neither alerted (brain+0x770 at or under 0) 1.5; either one's
-//!    target the other (FUN_00049ca0) 0.0833; else 0.5333; each times the world's load factor L, which is 1
-//!    in multiplayer (world+0xc58 is 0 there: FUN_000d9090 at 0xd90a6-0xd90b4), where the bots play. No
-//!    brain of Reloaded's is dormant, and the table holds the living alone, so the first two never come.
-//!    The player's character has a brain in the game (FUN_0008ada0 -> FUN_00017b60) whose alert state is
-//!    0 and which has no target in Reloaded (its sensor is cleared every frame, play.rs `update_player`);
-//!    a brainless character (the squad's AI, a test map NPC) counts as one with its sensor's alert state.
+//!    left last frame), for two characters in the game's order: either brain dormant (FUN_00112a20) 4.0,
+//!    returned as it is (0x57a03); either dead or without a brain 5.0; neither alerted (brain+0x770 at or
+//!    under 0) 1.5; either one's target the other (FUN_00049ca0) 0.0833; else 0.5333; all but the 4.0 times
+//!    the world's load factor L, which is 1 in multiplayer (world+0xc58 is 0 there: FUN_000d9090 at
+//!    0xd90a6-0xd90b4), where the bots play. No brain of Reloaded's is dormant, and the table holds the
+//!    living alone, so the first two never come. **Reloaded's own:** the player counts as a brain that is
+//!    never alerted and has no target (its sensor is cleared every frame, play.rs `update_player`), so its
+//!    pairs with a calm bot run at 1.5 s. The game's player has a brain (FUN_0008ada0 -> FUN_00017b60) whose
+//!    state in a fight isn't traced: the off-update runs the alert step for a brain a player drives
+//!    (0x1a2fd), so it may be alerted, and its pairs with calm bots would then run at 0.5333 s. A brainless
+//!    character (the squad's AI, a test map NPC) counts as one with its sensor's alert state.
 //!  - **The test** (FUN_000577c0): FUN_00057610 each way (the watcher knows the other: a contact; it isn't
 //!    refused: FUN_0004d140, in its field of view or out of its reach; it has it in reach: its sight
 //!    distance x FUN_000481c0 x the other's visibility), and the ray is cast (FUN_00057730) when either
@@ -73,11 +83,13 @@
 //!    order a squad type picks by (`cover::threat`'s bands and its x1.5 for a contact whose target is the
 //!    bot) changes with no test, as in the game.
 //!
-//! **Reloaded's own:** the table's random stream (`TABLE_SEED`: the game's is the one LCG every system
-//! shares, 0x46cfd8); its clock (30 Hz ticks of `shots::TICK`, where the game's pass takes the world
-//! update's own dt); a frame's two passes read the same positions and brain states (one capture frame is
-//! two game frames); the casts at a respawn's frame see the new character where `play_bots::respawn_on`
-//! put it. **Not modelled:** the other writers of an entry: GOAL_ATTACK_COVER's update casts its target's
+//! **Reloaded's own:** the objects' ids, by the order the characters came in where the game's key is their
+//! name hash, and so the entries' order (above); the player as a calm brain with no target (above); the
+//! table's random stream (`TABLE_SEED`: the game's is the one LCG every system shares, 0x46cfd8); its clock
+//! (30 Hz ticks of `shots::TICK`, where the game's pass takes the world update's own dt); a frame's two
+//! passes read the same positions and brain states (one capture frame is two game frames); the casts at a
+//! respawn's frame see the new character where `play_bots::respawn_on` put it.
+//! **Not modelled:** the other writers of an entry: GOAL_ATTACK_COVER's update casts its target's
 //! pair at each update (FUN_000571e0 at 0x3002d, FUN_00057730 at 0x3003b), GOAL_HIDE's dash end
 //! (FUN_00057280 at 0x2bc31) and FUN_0004a860's scripted branch (FUN_00056e20 at 0x4a961); a team change's
 //! rebuild (FUN_0004e030, which no deathmatch has); the turrets (their pairs are play_turret_ai.rs's, a
@@ -117,9 +129,10 @@ const STAGGER: f32 = super::turret_ai::PAIR_STAGGER;
 const SIZE_EVERY: f32 = 1.0;
 
 /// A character in the table's world (an object FUN_00056fe0 pairs): who, and the id its pairs are
-/// ordered by (the game's object +4, which FUN_00056d50 compares: the lower first). One life is one
-/// object: a respawned character comes in again with a new id, as the game makes a new character
-/// (FUN_0008b300).
+/// ordered by, the lower first. **Reloaded's own:** the id is the order its life came into the table;
+/// the game's key is the object's +4, its name's hash, which FUN_00056d50 compares (the module notes:
+/// what the order decides). One life is one object: a respawned character comes in again with a new id,
+/// after all the others, as the game makes a new character (FUN_0008b300).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Object {
     who: Who,
@@ -129,7 +142,8 @@ struct Object {
 /// One entry of the table (the 0x1c-byte record FUN_00056e40 inserts and FUN_00057a30 renews).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Entry {
-    /// the pair: `a` the one of the lower id (entry+8), `b` the other (entry+0x10)
+    /// the pair: `a` the one of the lower id (entry+8; in the game the lower +4, its name hash), `b` the other
+    /// (entry+0x10)
     a: Object,
     b: Object,
     /// entry+0x14 bit 0: the sight ray between the two was clear when it was last cast (FUN_00057730).
@@ -199,7 +213,8 @@ fn is_bot(u: &Player) -> bool {
 }
 
 /// FUN_00057890's interval for the pair `a` and `b` (two living characters, each with a brain or standing
-/// in for one: see the module notes), and which case gave it, for the log.
+/// in for one: see the module notes), and which case gave it, for the log. All three cases are times L
+/// (`LOAD`); the dormant 4.0, which isn't, never comes here.
 fn interval(a: &Facts, b: &Facts) -> (f32, &'static str) {
     if !a.alerted && !b.alerted {
         return (INTERVAL_CALM * LOAD, "neither alerted");
@@ -226,7 +241,7 @@ struct Tested {
 /// bot's sense step (`ray`, `bits`).
 #[derive(Resource)]
 pub struct PairTable {
-    /// the entries (+4..+8), sorted by the two ids
+    /// the entries (+4..+8), sorted by the two ids (Reloaded's own order: the module notes)
     entries: Vec<Entry>,
     /// +0x20: where the next pass starts
     cursor: usize,
@@ -413,7 +428,8 @@ impl PairTable {
     /// FUN_00056e40 for the new character `new` and `other`, already in, the pair's interval `first` as it
     /// stands (FUN_00057890): the insert count raised by one, the entry untested (its bits clear) and due after
     /// `first` + rand x count x STAGGER, put in its place by the two ids (FUN_000581f0's lower bound,
-    /// FUN_00057d20; the cursor, an index, isn't moved). Its time.
+    /// FUN_00057d20, on Reloaded's own ids where the game's key is the objects' name hashes: the module notes;
+    /// the cursor, an index, isn't moved). Its time.
     fn insert(&mut self, new: Object, other: Object, first: f32) -> f32 {
         self.inserts += 1;
         let due = first + shots::random(&mut self.seed) * self.inserts as f32 * STAGGER;
@@ -467,6 +483,18 @@ impl PairTable {
             tested.push(Tested { at: soonest, soonest: true, interval: i, due, what });
         }
         tested
+    }
+}
+
+#[cfg(test)]
+impl PairTable {
+    /// A table of one pair for the reading's tests (play_brain.rs: `Sensor::scan_by`, `Sensor::lines_by`): `me` its
+    /// first end and `other` its second, the ray bit `ray`, `me`'s own muzzle bit `mine` (None: no test has set it) and
+    /// the other's none.
+    pub(super) fn stub(me: Who, other: Who, ray: bool, mine: Option<Muzzle>) -> PairTable {
+        let mut t = PairTable::default();
+        t.entries.push(Entry { a: Object { who: me, id: 1 }, b: Object { who: other, id: 2 }, ray, ab: mine, ba: None, due: 1.0 });
+        t
     }
 }
 
@@ -668,10 +696,12 @@ mod tests {
     /// fight among eight, the other 21 entries at the target's interval, each due again within 0.52 s of its test, so the
     /// soonest-entry rule, on a pass it runs, takes one of theirs), its 7 new pairs, inserted at 0.5333 s and more (its
     /// foes alerted, its own brain new), aren't tested for the first 0.53 s, and the first is a due one by 0.53 + 7 x
-    /// 0.0867 s (a pass's cap of five may hold it a pass or two more).
+    /// 0.0867 s (a pass's cap of five may hold it a pass or two more). The stream is pinned: that the first test is a due
+    /// one, not the rule's, holds for this stream's draws, not for every stream's.
     #[test]
     fn a_respawned_bot_is_blind_for_its_pairs_first_interval() {
         let mut t = PairTable::default();
+        t.seed = 0x1F8;
         let mut all: Vec<Facts> = (1..=8).map(|n| facts(n, true)).collect();
         t.sync(&all);
         for e in &mut t.entries {
@@ -697,7 +727,7 @@ mod tests {
             }
         }
         let (first, soonest) = first.expect("tested within 2 s");
-        assert!(!soonest, "its first test a due one: the fight's other pairs are always sooner");
+        assert!(!soonest, "its first test a due one: the fight's other pairs are sooner (with this stream)");
         assert!(first >= 0.53 && first <= 0.534 + 7.0 * STAGGER + 0.1, "first tested {first} s after the respawn");
     }
 }
