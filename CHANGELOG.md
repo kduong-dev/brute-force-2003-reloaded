@@ -8,6 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
 - Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
 - Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
 - A Molotov Mutant's own Self-Destruct no longer takes a point off his score, and two mutants who blow up on each other each get the other's kill.
