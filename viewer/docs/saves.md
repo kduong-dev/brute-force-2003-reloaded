@@ -243,7 +243,7 @@ FUN_00079250 checks it, FUN_00079310 writes it); Reloaded's are text a player ma
 ## Test runs never touch the saves
 
 A run that leaves the player's folders alone (play_settings.rs `private_run`: a test run, which is a
-capture, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG`, any `BF_TEST_*`, `BF_MENU_*` or `BF_END_*`; a
+capture, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG`, any `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` or `BF_RESULTS_*`; a
 `BF_EDITOR_*` hook; `BF_SETTINGS` set, so an agent's sound or input check with `BF_SETTINGS=none` too) has
 **no saves folder** unless `BF_SAVES_DIR` names one: every call does nothing (`load` finds nothing, `list`
 is empty, `create`, `save` and `delete` write nothing and are no error). `BF_SAVES_DIR=<folder>` is that folder in any

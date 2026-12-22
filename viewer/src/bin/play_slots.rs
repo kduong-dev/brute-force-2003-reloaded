@@ -53,14 +53,14 @@
 //!    the top score at the score limit first, then the time limit (play_match.rs `Match::clock`),
 //!    puts the match over in the update of the kill; the end step then closes every menu, sets the
 //!    cutscene bit (nobody is hurt, nobody fires) and fades to black over 0.5 s
-//!    (`match_rules::END_FADE`), and once the fade is done play_match.rs `end_match` takes the game
-//!    to the front end (D6: BLUE WINS's results 0.6 s after the kill, the match going on behind
-//!    them, its respawns too; the live score board is play_score_board.rs, #808. The results screen is #217's).
+//!    (`match_rules::END_FADE`), and once the fade is done play_match.rs `end_match` puts up the
+//!    results screen (#217, play_results.rs; D6: BLUE WINS 0.6 s after the kill, the match going on
+//!    behind it, its respawns too), which counts dm-matches-won (FUN_00089880 at the score limit,
+//!    FUN_00089960 at the time limit); the live score board is play_score_board.rs, #808.
 //!
 //! **Not done**: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
-//! play_cash_display.rs's notes), the results screen and dm-matches-won (FUN_00089880 at the score
-//! limit, FUN_00089960 at the time limit: #217), the old body's 2.0 s fade (`BODY_STAYS`), and the
-//! green name marker over a dead player's killer (D2a).
+//! play_cash_display.rs's notes), the old body's 2.0 s fade (`BODY_STAYS`), and the green name marker
+//! over a dead player's killer (D2a).
 //!
 //! The log (always, as the `starts:` lines): a line per death, `match: t <s>: <what happened>:
 //! <each count, its new total> (FUN_00125f40); scores: <each team's and No Allegiance player's>`,
@@ -109,8 +109,8 @@ pub(super) struct Slot {
     /// the bot that plays it, as `play_bots::spawn_slots` numbered it, to make it again (None: the player's)
     pub bot: Option<play_bots::SlotBot>,
     /// its character's identity (`Player::who`): the player's squad slot, a bot's NPC number (its
-    /// slot) and type, the same after a respawn
-    who: Who,
+    /// slot) and type, the same after a respawn (the results screen's accuracy, #217)
+    pub(super) who: Who,
     /// its side (`damage::deathmatch_side`: its team's colour + 3, No Allegiance 7)
     pub side: u8,
     /// its name in the log: "you (Blue)", "bot 1 (Flint, No Allegiance)" (`SlotBot::label`, which
@@ -215,7 +215,7 @@ impl Slots {
     /// FUN_00089770: slot `i`'s score as the limit reads it: the scores of every slot of its side
     /// added up where that side isn't hostile to itself (a colour's team), its own alone on No
     /// Allegiance (side 7, which the team table makes hostile to itself).
-    fn team_score(&self, i: usize) -> i32 {
+    pub(super) fn team_score(&self, i: usize) -> i32 {
         let side = self.list[i].side;
         if damage::hostile(side, side) {
             self.list[i].score
@@ -416,8 +416,8 @@ pub fn plugin(app: &mut App) {
 /// A deathmatch of slots after the frame's deaths (see the module notes): each credited, and the
 /// match over at a limit (the fade, then `end_match` once it's done). Nothing on any other map
 /// (`Slots::list` empty).
-fn update(mut slots: ResMut<Slots>, (rules, map, mode, state): (Option<Res<match_rules::Rules>>, Option<Res<CurrentMap>>, Option<Res<Mode>>, Option<ResMut<match_rules::Match>>),
-          mut commands: Commands, mut next: ResMut<NextState<AppState>>, (mut fade, mut nodes): (ResMut<mission::Fade>, Query<&mut BackgroundColor>),
+fn update(mut slots: ResMut<Slots>, (rules, state): (Option<Res<match_rules::Rules>>, Option<ResMut<match_rules::Match>>),
+          mut commands: Commands, (mut fade, mut nodes): (ResMut<mission::Fade>, Query<&mut BackgroundColor>),
           (mut pause, mut orders): (ResMut<pause_menu::PauseMenu>, ResMut<squad_menu::SquadMenu>)) {
     if slots.list.is_empty() {
         return;
@@ -431,8 +431,8 @@ fn update(mut slots: ResMut<Slots>, (rules, map, mode, state): (Option<Res<match
     }
     // 0x893d0, then FUN_000e0410: the match over at a limit (the score's first), in the update of
     // the kill; the end step closes the menus, sets the cutscene bit and fades to black, and the
-    // front end comes once the fade is done (`end_match`)
-    let (Some(rules), Some(map), Some(mut state)) = (rules, map, state) else { return };
+    // results screen comes once the fade is done (`end_match`)
+    let (Some(rules), Some(mut state)) = (rules, state) else { return };
     if state.over {
         return;
     }
@@ -449,7 +449,7 @@ fn update(mut slots: ResMut<Slots>, (rules, map, mode, state): (Option<Res<match
         }
         Some((what, why)) => {
             if !fade.running() {
-                match_rules::end_match(&mut state, what, why, &map, mode.as_deref(), &mut commands, &mut next);
+                match_rules::end_match(&mut state, what, why, &mut commands);
             }
         }
     }

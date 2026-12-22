@@ -465,6 +465,12 @@ impl Fade {
         self.on && self.progress < 1.0
     }
 
+    /// A fade to black is over: the screen stays black until another starts (the match's results
+    /// screen asks, to fade to black first only where the match's end hasn't, #217).
+    pub fn covers(&self) -> bool {
+        self.on && self.out && self.progress >= 1.0 && self.colour == [0, 0, 0]
+    }
+
     /// The quad's colour and alpha now in the demo's blend (`quad_colour`).
     fn quad(&self) -> Color {
         quad_colour(self.colour, self.alpha())

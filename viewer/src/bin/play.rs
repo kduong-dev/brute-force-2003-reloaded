@@ -1079,6 +1079,7 @@ fn own_keys(rules: &match_rules::Rules) -> Vec<u32> {
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
     score_board::begin(commands);
+    results::begin(commands);
     let LoadedMap { mut game, level, deathmatch, map, test } = map;
     // (the front end's match rules, from its rules page, and this match's clock: play_match.rs;
     // none from any other way of starting a map)
@@ -1926,6 +1927,9 @@ fn main() {
         // they were)
         .add_plugins(slots::plugin)
         .add_plugins(score_board::plugin)
+        // (a match's results screen, #217: its buttons in a schedule before `Update`, its timing in one
+        // after the score board's, which must be in place first)
+        .add_plugins(results::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -2183,6 +2187,8 @@ mod flags;
 mod objectives;
 #[path = "play_score_board.rs"]
 mod score_board;
+#[path = "play_results.rs"]
+mod results;
 #[path = "play_script.rs"]
 mod script;
 #[path = "play_script_body.rs"]
@@ -7601,6 +7607,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 let factor = skills::roll_factor(&mut squad.0[k]);
                 let power = powerups::roll_factor(&squad.0[k]);
                 let (shooter, team) = (squad.0[k].who(), squad.0[k].team);
+                // (a deathmatch bot's shots-hit for the results' Accuracy, as the player's ray counts, #217)
+                results::hit(shooter);
                 let victim = if i == 0 { &*player } else { &squad.0[i - 1] };
                 let bone = damage::struck_bone(victim, &game.0, shot.origin, shot.dir, t);
                 let hit = damage::Hit::new(roll, "roll", damage_type).skill(factor).power(power).by(shooter, team, victim).falloff(shot.falloff_at(t))
@@ -9283,6 +9291,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 p.shots_fired += 1;
                 // (the stats' shots-fired, the player's character's alone: FUN_0022f690, #214)
                 stats::fired(p);
+                // (and a deathmatch bot's, for the results' Accuracy, #217)
+                results::fired(p);
                 // (ammo-count -1 is an infinite clip, the creatures' natural weapons' (every
                 // weapon-type 7 definition): the clip counter weapon+0x1f8 is -1 and FUN_0022fe00
                 // takes nothing from it, so FUN_0022f2a0 never finds it empty and nothing

@@ -188,8 +188,9 @@ const COUNT_FOR: f32 = 10.0;
 const COUNT_STEP: i32 = 20;
 /// The red second colour FUN_00106c80 gives a text (0xfffb6464).
 const RED: Color = Color::srgb(251.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0);
-/// The end screen over the fade (15) and the panels (20).
-const MENU_Z: i32 = 25;
+/// The end screen over the fade (15) and the panels (20): the match's results screen too (#217,
+/// play_results.rs).
+pub(crate) const MENU_Z: i32 = 25;
 /// A legend's word after its button: the icon font's A-D glyphs' offset and advance (1 + 17, the
 /// 12-point record 0x3c5fe8: play_panels.rs ICON12_GLYPHS), the pen going on into the word.
 const LEGEND_WORD_IN: f32 = 18.0;
@@ -277,7 +278,7 @@ impl Tick {
 /// What the end screen's sounds are made from: the world's decoded waves and the audio assets
 /// they're added to (as play.rs `play_sounds` makes the world's).
 #[derive(bevy::ecs::system::SystemParam)]
-struct Sounds<'w> {
+pub(crate) struct Sounds<'w> {
     cache: ResMut<'w, SoundCache>,
     sources: ResMut<'w, Assets<AudioSource>>,
 }
@@ -372,7 +373,7 @@ fn released(own: f32, gone: f32) -> f32 {
 /// otherwise. Returns its voice: none under BF_MUTE, nor when the loaded libraries don't have the
 /// sound (the game's FUN_0017beb0 finds no entry and nothing plays: A's and X's h_0bb21169 off
 /// e16). BF_SOUND_LOG prints each, with `what` it is, `up`, the end screen's time, and its voice.
-fn play(commands: &mut Commands, game: &Game, sounds: &mut Sounds, id: u32, looped: bool, what: &str, up: f32) -> Option<Entity> {
+pub(crate) fn play(commands: &mut Commands, game: &Game, sounds: &mut Sounds, id: u32, looped: bool, what: &str, up: f32) -> Option<Entity> {
     let entry = game.sounds.params(id);
     let volume = entry.map_or(1.0, |p| p.volume);
     let muted = std::env::var("BF_MUTE").is_ok();

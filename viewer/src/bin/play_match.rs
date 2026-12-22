@@ -48,7 +48,7 @@
 //!    a 1.0 s fade from black from that frame (`RESTART_FADE`), the cutscene bit cleared so control
 //!    comes back at the cut (0x88a11); or, with a team at the score limit, **the match's end**: the
 //!    banner gone and a 0.5 s fade to black from that frame (`END_FADE`, the world's end step
-//!    FUN_000e0410), then the front end (`end_match`; the results screen is #217's).
+//!    FUN_000e0410), then the results screen (`end_match`; play_results.rs, #217).
 //!  - **The time limit** (squad deathmatch) is looked at first in every update (FUN_00088250): once
 //!    the clock reaches it the TIME IS UP banner opens, over a round's banner too (a fresh 4.0 s,
 //!    counted from that update on), once, and the match ends after it whatever the rounds.
@@ -60,7 +60,7 @@
 //! with `BF_MAP`, the test tools' switches or the map editor plays as it did), and only while a
 //! multiplayer map is played (`damage::multiplayer_map`): a mission's map never sees them. Squad
 //! deathmatch's rounds need both teams' squads (`Rules::squads`) and the mode not deathmatch; split
-//! screen with two humans and the results screen are blocked (#606 / #609, #217).
+//! screen with two humans is blocked (#606 / #609).
 
 use std::collections::HashMap;
 
@@ -670,24 +670,15 @@ fn one_line(text: &str) -> String {
 
 /// The match's end (deathmatch at a limit; squad deathmatch once its last banner and fade are
 /// over; a deathmatch of slots once its fade is, play_slots.rs): one line in the log, `match over:
-/// <what> in <s> s (<why>): ...` (a deathmatch's as before #800: `3 kills`, `the score limit`), then
-/// the front end on that map's SELECT MISSION (`menu::Return`: the results screen is #217's). Under
-/// `BF_CAPTURE` (without `BF_MENU_PRESS`, which captures the front end) the capture ends instead: the
-/// front end would save nothing and the process would stay open (#432); the frame after is the first
-/// the capture leaves out (`CAPTURE_END`, play.rs: it stands in for `BF_CAPTURE_FRAMES`, so `capture`
-/// stops saving and quits after its idle frames).
-pub(super) fn end_match(state: &mut Match, what: String, why: String, map: &CurrentMap, mode: Option<&Mode>, commands: &mut Commands,
-                        next: &mut NextState<AppState>) {
+/// <what> in <s> s (<why>): the results screen` (a deathmatch's `what` as before #800: `3 kills`, `the
+/// score limit`), then the results screen (#217, play_results.rs), which fades to black first where the
+/// end didn't (a deathmatch with no slots) and, under `BF_CAPTURE` without `BF_MENU_PRESS`, ends the
+/// capture a while after it is up (#432: it would never end). `state.over` stops the rounds and the
+/// limits being read again.
+pub(super) fn end_match(state: &mut Match, what: String, why: String, commands: &mut Commands) {
     state.over = true;
-    let capturing = std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err();
-    println!("match over: {what} in {:.1} s ({why}): {}", state.clock, if capturing { "the capture ends here" } else { "back to the menu" });
-    if capturing {
-        super::CAPTURE_END.store(true, std::sync::atomic::Ordering::Relaxed);
-        return;
-    }
-    let deathmatch = mode.is_none_or(|m| m.deathmatch);
-    commands.insert_resource(menu::Return { map: Some(map.0.clone()), deathmatch, main: false, editor: false });
-    next.set(AppState::Menu);
+    println!("match over: {what} in {:.1} s ({why}): the results screen", state.clock);
+    results::request(commands, false);
 }
 
 /// The schedule squad deathmatch's rounds run in (`rounds`): after `Update` (every character's step,
@@ -720,8 +711,7 @@ pub(super) fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
 /// or once the match has ended, it does nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>, mode: Option<Res<Mode>>,
-                     player: Option<Res<Player>>, squad: Option<Res<Squad>>, mut state: ResMut<Match>, mut commands: Commands,
-                     mut next: ResMut<NextState<AppState>>) {
+                     player: Option<Res<Player>>, squad: Option<Res<Squad>>, mut state: ResMut<Match>, mut commands: Commands) {
     let (Some(rules), Some(data), Some(map)) = (rules, data, map) else { return };
     let rounds = squad_rounds(&rules, mode.as_deref());
     if !(rules.any() || rounds) || state.over || !damage::multiplayer_map(&data.0, &map.0) {
@@ -752,7 +742,7 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     let Some(end) = rules.reached(state.clock, state.kills) else { return };
     let what = format!("{} {}", state.kills, if state.kills == 1 { "kill" } else { "kills" });
     let why = match end { End::Time => "the time limit", End::Score => "the score limit" }.to_string();
-    end_match(&mut state, what, why, &map, mode.as_deref(), &mut commands, &mut next);
+    end_match(&mut state, what, why, &mut commands);
 }
 
 /// Squad deathmatch's rounds each frame (see the module notes), in `MatchUpdate`, after the frame's
@@ -762,8 +752,8 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
 #[allow(clippy::too_many_arguments)]
 fn rounds(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>, mode: Option<Res<Mode>>,
           player: Option<ResMut<Player>>, squad: Option<ResMut<Squad>>, mut state: ResMut<Match>, start: Option<Res<play_bots::MatchStart>>,
-          mut commands: Commands, mut next: ResMut<NextState<AppState>>, (mut fade, mut nodes): (ResMut<mission::Fade>, Query<&mut BackgroundColor>),
-          mut menus: Menus, (mut reserve, mut nav): (ResMut<ammo::Reserve>, ResMut<nav::Nav>)) {
+          mut commands: Commands, (mut fade, mut nodes): (ResMut<mission::Fade>, Query<&mut BackgroundColor>),
+          mut menus: Menus, (mut reserve, mut nav, mut stats): (ResMut<ammo::Reserve>, ResMut<nav::Nav>, ResMut<stats::Stats>)) {
     let (Some(rules), Some(data), Some(map)) = (rules, data, map) else { return };
     if !squad_rounds(&rules, mode.as_deref()) || state.over || !damage::multiplayer_map(&data.0, &map.0) {
         return;
@@ -792,6 +782,11 @@ fn rounds(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>
             let forced = || hook.as_deref().and_then(|h| forced_round(h, state.clock, state.round));
             let Some(outcome) = wiped(&player, &squad).or_else(forced) else { return };
             credit(&mut state.rounds, outcome);
+            // (the player's team's round, for the profile's sdm-rounds-won: FUN_00088ca0 with 7, 0x883da;
+            // it stays counted if the match is quit or restarted later, #217)
+            if matches!(outcome, Outcome::Won(0) | Outcome::Tie) {
+                stats.slot.add(stats::Field::SdmRoundsWon, 0, 1.0);
+            }
             let limit = at_limit(state.rounds, rules.score_limit);
             let shown = match rules.score_limit.filter(|_| limit) {
                 Some(s) => match_winner(state.rounds, s),
@@ -844,7 +839,7 @@ fn rounds(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>
             let end = if state.timed_out { "time limit" } else { "score limit" };
             let what = format!("rounds {}-{}", state.rounds[0], state.rounds[1]);
             let why = format!("{}; the {end}", one_line(&state.said));
-            end_match(&mut state, what, why, &map, mode.as_deref(), &mut commands, &mut next);
+            end_match(&mut state, what, why, &mut commands);
         }
     }
 }

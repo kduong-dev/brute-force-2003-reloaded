@@ -73,15 +73,12 @@
 //!    other mode, then FUN_00085090 -> FUN_00084f50: in a campaign the front end's main menu with
 //!    CAMPAIGN selected (`Go::Quit`; take08: a cut to black 0.05 s after the A, 0.5 s of black, the
 //!    menu fading in and settled 0.75 s after that; no saving card, no LOADING: `QUIT_BLACK`, then
-//!    the demo's front end's own opening, which is that 0.75 s). In a match the game
-//!    ends it and shows its **results scoreboard** first (take07: "TIE GAME", the teams' scores,
-//!    each player's kills, deaths and accuracy, and the buttons Replay, Change Map / Rules, Change
-//!    Characters and Quit; the picture fades to black over 0.25 s from 0.25 s after the A and the
-//!    scoreboard comes 0.25 s after that), whose Quit asks the same question again and then cuts
-//!    to the same main menu (take07 31.0 s: black 0.25 s, then the menu). The demo has no scoreboard (#217's): QUIT skips it and
-//!    goes where the scoreboard's Quit does, the main menu on CAMPAIGN, as a campaign's does
-//!    (`MATCH_QUIT`, one word to change to that map's SELECT MISSION, which was the demo's first
-//!    choice; the product owner's call in the end).
+//!    the demo's front end's own opening, which is that 0.75 s). In a match (`results::in_match`)
+//!    the game ends it and shows its **results screen** (#217, play_results.rs; take07: the picture
+//!    stands 0.1 s after the box's A, then the end's 0.5 s fade to black, and the screen), whose B
+//!    Quit asks the same question again and goes to the same main menu (take07 31.0 s: black 0.25 s,
+//!    then the menu). The product owner's decision of 2026-12-22: QUIT ends the match and shows the
+//!    results in deathmatch and squad deathmatch alike; a quit match adds nothing to matches won.
 //!
 //! The boxes are the message box h_0ec41ef2 the end screen uses (play_endmenu.rs `confirm_box`),
 //! at the same place, replacing the menu on screen (FUN_000fe630 shows one menu a controller); B
@@ -161,8 +158,6 @@
 //!    pause can be seen under BF_MUTE, which starts none of the world's. A world voice (`5`) that
 //!    starts while the menu is up is held as it appears and resumed at the close; one of the menu's
 //!    own kind (`5m`, a `MenuVoice`) keeps playing. First map of the run only, as the presses.
-//!  * `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION instead of the
-//!    main menu (`MATCH_QUIT`).
 //!  * `BF_PAUSE_LOG=1`: the menu's events (open, each press and what it did, with the mouse's said as
 //!    such, `Up (the wheel)`, `A (a left click)`; a row the mouse selects; the close, the clock it
 //!    holds, the voices paused and resumed; the settings screen's opening, each press it takes with
@@ -178,9 +173,8 @@
 //! Link's refusals (RESTART's items disabled for a client: no network), the stick as a menu axis
 //! and the held d-pad's repeat, the objectives menu's, the tutorial
 //! panels', the item list's and the Squad Command menu's own sound pause (they pause sfx and
-//! speech only: todo/40 leads 1.5), the results scoreboard QUIT opens in a match (#217's), the
-//! restored campaign state of a restart, and the 0.58 s the campaign's restart takes to start
-//! saving (take02).
+//! speech only: todo/40 leads 1.5), the restored campaign state of a restart, and the 0.58 s the
+//! campaign's restart takes to start saving (take02).
 
 use bevy::ecs::event::EventUpdates;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -1592,37 +1586,10 @@ fn close(menu: &mut PauseMenu, env: &mut Env) {
     }
 }
 
-/// Where QUIT goes in a match (not a campaign: there it is the front end's main menu, take08).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum MatchQuit {
-    /// the front end's main menu on CAMPAIGN, as the campaign's (`Go::Quit`): where the game's
-    /// scoreboard's own B (its box) and A lead (take07 31.0 s: a cut to black and the main menu
-    /// 0.25 s later, fading in, CAMPAIGN highlighted)
-    MainMenu,
-    /// that map's SELECT MISSION, as a match's end goes (play_match.rs): the demo's first
-    /// default, before take07
-    SelectMission,
-}
-
-/// QUIT in a match. The game ends the match and shows its results scoreboard first, "TIE GAME"
-/// with the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
-/// Replay, Change Map / Rules, Change Characters and Quit (take07 15.75-27.0 s, 0.25 s after a cut
-/// to black), whose Quit asks the same question again and goes to the main menu. The demo has no
-/// scoreboard (#217's), so QUIT skips it and goes where the scoreboard's Quit does: the main
-/// menu on CAMPAIGN (the lead's instruction after take07; the product owner's call in the end).
-/// `MatchQuit::SelectMission` is the other choice, one word to change.
-pub(crate) const MATCH_QUIT: MatchQuit = MatchQuit::MainMenu;
-
-/// `MATCH_QUIT`, unless BF_MATCH_QUIT=select (a test hook, and the way to see the other choice
-/// without a build) says that map's SELECT MISSION.
-fn match_quit() -> MatchQuit {
-    if std::env::var("BF_MATCH_QUIT").is_ok_and(|v| v.trim().eq_ignore_ascii_case("select")) { MatchQuit::SelectMission } else { MATCH_QUIT }
-}
-
 /// A box was accepted (the default controller's 0xf8fe0, by its key): the menus close and what it
 /// asked is done: the campaign's mission or chapter again (FUN_00084da0, FUN_00084e80: `go`), a
-/// match's map again, the front end. The state change that follows ends the map, and with it this
-/// menu.
+/// match's map again, a match's results screen (QUIT: FUN_00085090, FUN_00084f50 ends it), the front
+/// end. A state change ends the map, and with it this menu.
 fn accept(menu: &mut PauseMenu, env: &mut Env, ask: Ask) {
     if !menu.is_open() {
         return;
@@ -1647,15 +1614,16 @@ fn accept(menu: &mut PauseMenu, env: &mut Env, ask: Ask) {
             menu::restart_match(&mut env.commands, &mut env.next, &env.current.0, env.mode.deathmatch, *env.rules);
         }
         Ask::Chapter => go(&mut env.commands, &mut env.next, &env.game.0, &env.mission, &env.current.0, Go::ReplayChapter),
-        Ask::Quit if campaign || match_quit() == MatchQuit::MainMenu => {
+        Ask::Quit if !campaign && results::in_match(&env.game.0, &env.current.0, &env.mode, &env.rules) => {
+            // (#217: the match ends and its results screen comes, after the end's fade: the menu closed)
+            close(menu, env);
+            results::request(&mut env.commands, true);
+        }
+        Ask::Quit => {
             // (take08: the picture cuts to black, `QUIT_BLACK` s before the main menu opens)
             env.commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
                                 BackgroundColor(Color::BLACK), GlobalZIndex(BLACK_Z), Name::new("quit cut")));
             menu.leaving = Some((QUIT_BLACK, Go::Quit));
-        }
-        Ask::Quit => {
-            env.commands.insert_resource(menu::Return { map: Some(env.current.0.clone()), deathmatch: env.mode.deathmatch, main: false, editor: false });
-            env.next.set(AppState::Menu);
         }
     }
 }

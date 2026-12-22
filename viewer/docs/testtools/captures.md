@@ -40,7 +40,7 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   (`wanted`, play_menu.rs: any `BF_CAPTURE` is one of the hooks that turn the menu off); only `BF_MENU_PRESS` captures the front
   end. Two hooks change what "the default" is: `--test` starts on the flat test map, and `BF_MOVIES` plays a briefing after the boot.
 * **A capture never touches the player's settings** (#506, `play_settings.rs`): a run with `BF_CAPTURE` (or `BF_BACKGROUND`,
-  `BF_DETERMINISTIC`, `BF_STATE_LOG`, or any `BF_TEST_*` / `BF_MENU_*` / `BF_END_*` hook) reads and writes no settings file and
+  `BF_DETERMINISTIC`, `BF_STATE_LOG`, or any `BF_TEST_*` / `BF_MENU_*` / `BF_END_*` / `BF_RESULTS_*` hook) reads and writes no settings file and
   runs on the defaults, the same on every machine (the system is asked for its language, and a test run ignores the answer),
   unless `BF_SETTINGS=<file>` names one. **An agent's run with none of those markers must set `BF_SETTINGS=none`**, or it reads
   the player's file. Checked: main's build against this one on the tutorial, e34 and sdm_e34, 90 frames each, with an empty
@@ -117,19 +117,21 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      fading texts by a fraction of a pixel and the edges of their quads by 1-2 levels). The LOADING
      cover's time-out is the machine's own time (`play_warmup.rs` `Cover::started`). **The match's
      clock** (`play_match.rs`) therefore runs on the capture's steps: `BF_MATCH="0.1,-"` (a 6 s time
-     limit) ends the match after 91 captured frames (with `BF_MENU_PRESS`; the last is `frame_090`: "match over: 0 kills
-     in 6.1 s"), where it ended at about frame 265 when it counted the machine's seconds (the
-     frames came faster than 15 a second), and the clock stops while a menu holds the frame
-     (`frame_dt` is 0 then). Live play keeps the app's frame time, which goes on while a menu's
-     cover holds the game's clock. A match that ends under a capture (without `BF_MENU_PRESS`)
-     does not go back to the front end, where nothing is captured: the frame it ends at is the
-     first the capture leaves out (the log line ends "the capture ends here"; it stands in for
-     `BF_CAPTURE_FRAMES`: `CAPTURE_END` in play.rs makes `capture` save no more and quit after its
-     usual idle frames), so the `frame_090` the menu path saves isn't there: `BF_MATCH="0.1,-"` with
-     `BF_CAPTURE_FRAMES=200` leaves exactly 90 frames (`frame_000`-`frame_089`, the same in two
-     runs), every one written, and no process is left open (#432). **Every other way back to the front end under a
+     limit) ends the match after 91 captured frames ("match over: 0 kills in 6.1 s"), where it
+     ended at about frame 265 when it counted the machine's seconds (the frames came faster than 15
+     a second), and the clock stops while a menu holds the frame (`frame_dt` is 0 then). Live play
+     keeps the app's frame time, which goes on while a menu's cover holds the game's clock. A match
+     that ends shows its results screen (#217, [play/results.md](../play/results.md)) and stays on
+     it until a button. Under a capture without `BF_MENU_PRESS` the run ends by itself 3 s after the
+     screen is up and the last `BF_RESULTS_PRESS` press: the next frame is the first the capture
+     leaves out (the log says `results: capture: the run ends here`; `CAPTURE_END` in play.rs stands
+     in for `BF_CAPTURE_FRAMES` and makes `capture` save no more and quit after its usual idle
+     frames), and no process is left open (#432). `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH="0.1,-"`
+     with `BF_CAPTURE_FRAMES=200` leaves 145 frames, the same in two runs. With `BF_MENU_PRESS` the
+     capture runs on to `BF_CAPTURE_FRAMES`. **Every other way back to the front end under a
      capture without `BF_MENU_PRESS` ends the run too (#448)**: `BF_TEST_BACK` on its own, the end screen's QUIT
-     (`BF_END_PRESS`), the last mission's post-movies and a pause menu's QUIT all end in the front end's `open_menu`
+     (`BF_END_PRESS`), the last mission's post-movies, a pause menu's QUIT (a campaign's; a match's goes to its results
+     screen, #217) and the results screen's X, Y and Quit (`BF_RESULTS_PRESS`) all end in the front end's `open_menu`
      with no zone to load (`LoadNext`), which, under such a capture, starts `CaptureEnd` (play_menu.rs): 21 idle frames,
      the same as `capture`'s after its last frame, one line ("capture: back in the front end ... the run ends here")
      and the quit. The front end's trips on the way to a zone (a briefing's hand-over to the zone, the pause
@@ -177,7 +179,7 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   the bots' characters are drawn at random from all 34 (the product owner's decision), and a real match
   draws with a seed of its own, so its bots differ each match; a capture, or a run with any other test
   marker (`play_settings.rs` `test_run`: `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG`, any
-  `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` hook), draws with `TEST_SEED` (852), so its bots are the same
+  `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` or `BF_RESULTS_*` hook), draws with `TEST_SEED` (852), so its bots are the same
   every run. The log's `bots: the draw's seed <n> (...)` line says which; `BF_BOTS_SEED=<n>` draws with
   another seed, `BF_BOTS_SEED=fresh` as a real match does ([menu.md](../menu.md#dm-slots)). A capture
   of a deathmatch with bots taken before the draw (`BF_DEATHMATCH=1` with `BF_MATCH`'s third value, or

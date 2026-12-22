@@ -95,7 +95,7 @@ When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
   window opens (within a second: it is the first thing `main` does after the settings). That is every
   run that leaves the player's folders alone (play_settings.rs `private_run`, as the saves, the editor's
   maps and the thumbnails' cache ask it): a test run (`test_run`: `BF_CAPTURE`, `BF_BACKGROUND`,
-  `BF_DETERMINISTIC`, the `BF_TEST_*`, `BF_MENU_*` and `BF_END_*` hooks, `BF_AUTOPILOT`, `BF_SCREENSHOT`,
+  `BF_DETERMINISTIC`, the `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` and `BF_RESULTS_*` hooks, `BF_AUTOPILOT`, `BF_SCREENSHOT`,
   `BF_STATE_LOG`, `BF_MISSING_SHOT`), a run with `BF_SETTINGS` set (an agent's sound or input check sets
   `BF_SETTINGS=none`, and nobody watches its window: #762's review) and one with a `BF_EDITOR_*` hook.
   It is also a run that starts a map straight away (`BF_MAP`, `--test`, `--edit`, any hook of the front

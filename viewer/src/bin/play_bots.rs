@@ -296,6 +296,8 @@ pub enum Seeded {
     Test(String),
     /// a real match's own (`fresh_seed`), or `BF_BOTS_SEED=fresh`'s
     Fresh,
+    /// the replayed match's (#217: the results screen's A, `replay_draw`)
+    Replay,
 }
 
 impl Seeded {
@@ -305,20 +307,39 @@ impl Seeded {
             Seeded::Hook => format!("{SEED_HOOK}'s"),
             Seeded::Test(why) => format!("a test run's ({why}), the same every run; {SEED_HOOK}=<n> draws with another"),
             Seeded::Fresh => format!("this match's own; {SEED_HOOK}={seed} draws the same bots again"),
+            Seeded::Replay => "the replayed match's, so that it has the same bots".to_string(),
         }
     }
+}
+
+/// This match's seed (`draw_seed`), for a Replay to draw with again (`replay_draw`).
+static LAST_SEED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// The seed the next `draw_seed` takes instead of one of its own, once (`replay_draw`).
+static REPLAYED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// The next match's bots drawn with this match's seed: the results screen's A Replay plays the same
+/// players (#217, todo/217-dm-results spec §3; Reloaded's own, the game's players being people, whom
+/// a replay keeps). Only for a match that draws bots: the next one to draw takes it.
+pub fn replay_draw() {
+    *REPLAYED.lock().unwrap_or_else(|p| p.into_inner()) = *LAST_SEED.lock().unwrap_or_else(|p| p.into_inner());
 }
 
 /// The seed of this match's draw of its bots' characters (#852: `pick_bots`), and where it came
 /// from. `BF_BOTS_SEED`'s number where it is set; `TEST_SEED` in a test run (play_settings.rs
 /// `test_run`: `BF_CAPTURE`, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`,
-/// `BF_MENU_*` or `BF_END_*` hook), so its bots are the same every run; else a seed of the match's
+/// `BF_MENU_*`, `BF_END_*` or `BF_RESULTS_*` hook), so its bots are the same every run; else a seed of the match's
 /// own (`fresh_seed`), so each real match draws its bots afresh. Reloaded has no seed of a match
 /// to take it from: every other random stream is seeded with a fixed number or from the simulation
-/// (play_determinism.rs).
+/// (play_determinism.rs). A replayed match (`replay_draw`, #217) takes the last one's seed.
 pub fn draw_seed() -> (u64, Seeded) {
-    let hook = std::env::var(SEED_HOOK).ok();
-    seed_of(hook.as_deref(), settings::test_run(&settings::Env::current()), fresh_seed)
+    let replayed = REPLAYED.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let (seed, from) = replayed.map(|s| (s, Seeded::Replay)).unwrap_or_else(|| {
+        let hook = std::env::var(SEED_HOOK).ok();
+        seed_of(hook.as_deref(), settings::test_run(&settings::Env::current()), fresh_seed)
+    });
+    *LAST_SEED.lock().unwrap_or_else(|p| p.into_inner()) = Some(seed);
+    (seed, from)
 }
 
 /// `draw_seed`'s rule: `hook` `BF_BOTS_SEED`'s value, `test` why this is a test run (if it is one),

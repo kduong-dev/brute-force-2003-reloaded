@@ -124,7 +124,7 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 | RESTART CHAPTER | 85 | only when the zone isn't its `<level>`'s first (see below); "Are you sure you want to restart this chapter and lose your progress?" (h_14bb3852); `Go::ReplayChapter` (take05) |
 | (AIMING: STANDARD / INVERTED) | 110 in the data | not drawn since #760: aiming is the settings screen's (below) |
 | SETTINGS (Reloaded's own, #514) | 110; 85 with RESTART CHAPTER hidden | the front end's OPTIONS screen in the menu's place, over the paused game; see below |
-| QUIT | 135; 110 with RESTART CHAPTER hidden | "Are you sure you want to quit and lose your progess in this chapter?" (sic, h_1e86e447) in a campaign, "Are you sure you want to quit?" (h_fa796b36) in a match; accepted: the front end's main menu on CAMPAIGN (`Go::Quit`) |
+| QUIT | 135; 110 with RESTART CHAPTER hidden | "Are you sure you want to quit and lose your progess in this chapter?" (sic, h_1e86e447) in a campaign, "Are you sure you want to quit?" (h_fa796b36) in a match; accepted: in a campaign the front end's main menu on CAMPAIGN (`Go::Quit`), in a deathmatch or squad deathmatch the match's results screen ([results.md](results.md), #217) |
 
 * **RESTART CHAPTER is hidden when the current zone is the first zone of the campaign `<level>` that
   holds it** (FUN_000f7420: the session's first-zone name against the current level's, case-blind),
@@ -256,20 +256,19 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     unchanged by #760). Its Back by its B Back legend or the right button brings the menu back, and the
     cursor, which hasn't moved since, doesn't select a row until it does.
   * The keys and the pad are as they were (the table above); the mouse adds to them.
-* **QUIT in a match.** The game ends the match and shows its results scoreboard first (take07:
-  "TIE GAME", the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
-  Replay, Change Map/Rules, Change Characters and Quit; the picture fades to black over 0.25 s from
-  0.25 s after the A and the scoreboard comes 0.25 s after that), whose Quit asks the question again
-  and then cuts to the main menu on CAMPAIGN (take07 31.0 s: black 0.25 s, then the menu). The demo has no scoreboard (#217's), so QUIT skips it and goes where the scoreboard's
-  Quit does, **the main menu on CAMPAIGN, as a campaign's QUIT does** (take08), with the campaign's
-  cut and fade. The lead's instruction after take07; the product owner's call in the end, so it is
-  one word: `MATCH_QUIT` (`MatchQuit::SelectMission` is that map's SELECT MISSION, which the demo's
-  first default was, and what a match's end goes to; `BF_MATCH_QUIT=select` shows it without a build).
-  **The cut** (take08: the A at 15.0 s, mean luma 34.7 at 15.15, 0.0 at 15.2 and to 15.6, the main
-  menu there at 15.75): the picture cuts to black the frame after the A, stays black `QUIT_BLACK` =
-  0.5 s (a full-screen black node over the frozen game, 8 frames at 15 fps), then `Go::Quit` opens the
-  front end, whose own opening (a 0.25 s slide and a 0.5 s fade, play_menu.rs) is take08's "fades in
-  at 15.75, settled at 16.5". No saving card and no LOADING.
+* **QUIT in a match** (a deathmatch or squad deathmatch) ends it and shows its results screen, as the
+  game does (take07: "TIE GAME", the teams' scores, a table, and the buttons Replay, Change
+  Map/Rules, Change Characters and Quit): the box's A closes the menu, the picture fades to black over
+  0.5 s (`match_rules::END_FADE`, the world's end step a quit goes through too) and the screen comes
+  ([results.md](results.md), #217; the product owner's decision of 2026-12-22). A quit counts nothing:
+  no matches won. The screen's own Quit asks the question again and goes to the main menu on CAMPAIGN
+  (take07 31.0 s: black 0.25 s, then the menu). A start with no rules on a multiplayer map and a
+  campaign map quit to the front end as before (`results::in_match`).
+* **QUIT in a campaign** (take08: the A at 15.0 s, mean luma 34.7 at 15.15, 0.0 at 15.2 and to 15.6,
+  the main menu there at 15.75): the picture cuts to black the frame after the A, stays black
+  `QUIT_BLACK` = 0.5 s (a full-screen black node over the frozen game, 8 frames at 15 fps), then
+  `Go::Quit` opens the front end, whose own opening (a 0.25 s slide and a 0.5 s fade, play_menu.rs)
+  is take08's "fades in at 15.75, settled at 16.5". No saving card and no LOADING.
 * **The boxes** are the message box h_0ec41ef2 the end screen uses (`endmenu::confirm_box`), at the
   same place, replacing the menu on screen (FUN_000fe630 shows one menu a controller); A accepts
   (silent), B goes back to the menu with the row that opened it selected (silent), nothing else does
@@ -387,7 +386,6 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   is a world voice (held if it starts under the pause, resumed at the close); `<s>m` is one of the
   menu's own kind (`MenuVoice`: it plays through the pause). First map of the run only, as the
   presses (a restart's second map starts none).
-* `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION.
 * **A HUD on e34**: `BF_SCRIPT=off` skips the opening cutscene and, since #571, its letterbox, so the HUD
   and the squad chevrons show under the menu (before #571 it left the letterbox up and the recipe added
   `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05`, the letterbox trigger's STOP, signal 12, at 0.05 s,
@@ -510,7 +508,7 @@ own are at the end of this section):
   RESTART CHAPTER's box on m09_b, QUIT on e34 (frames 90-97 black, 0.53 s, then the main menu on
   CAMPAIGN), sdm_e34's RESTART (the map
   again, `BF_MATCH` kept, the fade in) and QUIT (the main menu on CAMPAIGN; SELECT MISSION with
-  `BF_MATCH_QUIT=select`).
+  `BF_MATCH_QUIT=select`, before #217 took a match's QUIT to the results).
 * **Regression against main's exe** with the same hooks and no menu: against ba7f7f5, e34 with a thrown
   grenade (150 frames), sdm_e34 with bots (200), the tutorial with the objectives menu's pause (200),
   Clone Squad's reload (330) and the front end's campaign path (150 menu frames): 0 frames differ
@@ -708,8 +706,6 @@ own are at the end of this section):
   screen, the game running on, 0x1012e0, 0x100a90): the demo has one viewport and one player (take06).
 * The 0.58 s the campaign's restart waits before its cut to the briefing (take02: the A at 11.5 s,
   the cut at 12.083; 0.2 s in take05 and take06): the demo's restarts cut at once.
-* After a match's QUIT the game's scoreboard (take07) is #217's; the demo goes to the main menu as the
-  scoreboard's own Quit does.
 * The restored campaign state of RESTART MISSION (squad records, flags: no save state, #10, #27) and
   System Link's refusals (RESTART's items disabled for a client); the stick as a menu axis, the held
   d-pad's repeat.

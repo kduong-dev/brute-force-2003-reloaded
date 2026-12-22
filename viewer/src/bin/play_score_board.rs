@@ -1,5 +1,7 @@
 //! The live Current Score menus (#808, viewer/docs/play/score-board.md). The game keeps running
-//! under these menus. Only the requesting player's input is locked.
+//! under these menus. Only the requesting player's input is locked. The rows, ranks, team lines and
+//! the text line are the results screen's too (#217, play_results.rs: the same score controller's
+//! columns, FUN_000fa9f0).
 
 use super::*;
 use super::fonts::{record_text, Across};
@@ -64,17 +66,24 @@ pub fn is_open() -> bool {
 
 /// One player slot's numbers and display name.
 #[derive(Clone, Debug)]
-struct Row {
+pub(super) struct Row {
     /// The slot's name (`slots::Slot::display_name`: the profile's, or a bot's character's, #887).
-    name: String,
+    pub name: String,
     /// The slot's own score.
-    score: i32,
+    pub score: i32,
     /// The slot's kills.
-    kills: i32,
+    pub kills: i32,
     /// The slot's deaths.
-    deaths: i32,
+    pub deaths: i32,
     /// Whether this is the local player.
-    own: bool,
+    pub own: bool,
+}
+
+impl Row {
+    /// A slot's row, the player's named `profile` (a bot's by its character, #887).
+    pub(super) fn of(s: &slots::Slot, profile: &str) -> Row {
+        Row { name: s.display_name(profile), score: s.score, kills: s.kills, deaths: s.deaths, own: s.bot.is_none() }
+    }
 }
 
 /// The menu's clock, rendered root and optional test input.
@@ -215,34 +224,32 @@ pub(super) fn input(ctx: &mut Controls, keys: &mut ButtonInput<KeyCode>, mouse: 
 /// numbered where it repeats (#887, the product owner's; the game has no bots: `slots::Slot::display_name`).
 fn rows(slots: &slots::Slots, stats: &stats::Stats, profile: &str, squad: bool) -> Vec<(usize, Row)> {
     let list = if !squad && !slots.list.is_empty() {
-        slots.list.iter().map(|s| Row {
-            name: s.display_name(profile),
-            score: s.score, kills: s.kills, deaths: s.deaths, own: s.bot.is_none(),
-        }).collect::<Vec<_>>()
+        slots.list.iter().map(|s| Row::of(s, profile)).collect::<Vec<_>>()
     } else {
         let s = stats.slot.total;
         vec![Row { name: profile.to_string(), score: s.score, kills: s.kills, deaths: s.deaths, own: true }]
     };
-    ranked(list)
+    ranked(list, |r| r.score)
 }
 
-/// Sort by score, preserving slot order on ties, and assign competition ranks (0xf99a0).
-fn ranked(mut list: Vec<Row>) -> Vec<(usize, Row)> {
-    list.sort_by(|a, b| b.score.cmp(&a.score));
+/// Sort by `score`, preserving slot order on ties, and assign competition ranks (0xf99a0): the
+/// board's rows and the results screen's (#217, play_results.rs), which carry more.
+pub(super) fn ranked<T>(mut list: Vec<T>, score: impl Fn(&T) -> i32) -> Vec<(usize, T)> {
+    list.sort_by(|a, b| score(b).cmp(&score(a)));
     let mut rank = 0;
     let mut previous = None;
     list.into_iter().enumerate().map(|(i, row)| {
-        if previous != Some(row.score) {
+        if previous != Some(score(&row)) {
             rank = i + 1;
-            previous = Some(row.score);
+            previous = Some(score(&row));
         }
         (rank, row)
     }).collect()
 }
 
 /// A column's meaning by item hash. The results screens can add their own kinds.
-#[derive(Clone, Copy)]
-enum Column {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Column {
     /// Competition rank.
     Rank,
     /// Player name.
@@ -259,7 +266,7 @@ enum Column {
 
 impl Column {
     /// Identify a menu item by its hash.
-    fn from_hash(hash: u32) -> Option<Self> {
+    pub(super) fn from_hash(hash: u32) -> Option<Self> {
         match hash {
             RANK => Some(Self::Rank), NAME => Some(Self::Name), SCORE => Some(Self::Score),
             DEATHS => Some(Self::Deaths), KILLS => Some(Self::Kills), TEAM => Some(Self::Team),
@@ -267,8 +274,21 @@ impl Column {
         }
     }
 
+    /// The column's header string id, which the controller supplies (0xfa9f0): the data gives the
+    /// columns no text.
+    pub(super) fn header(self) -> u32 {
+        match self {
+            Self::Rank => RANK_HEADER,
+            Self::Team => TEAM_HEADER,
+            Self::Name => NAME_HEADER,
+            Self::Score => SCORE_HEADER,
+            Self::Deaths => DEATHS_HEADER,
+            Self::Kills => KILLS_HEADER,
+        }
+    }
+
     /// One row's value in this column. 0xf9910 caps values over 9,999,999 at ">9999999".
-    fn value(self, rank: usize, row: &Row) -> String {
+    pub(super) fn value(self, rank: usize, row: &Row) -> String {
         let number = |n: i32| if n > 9_999_999 { ">9999999".to_string() } else { n.to_string() };
         match self {
             Self::Rank => format!("{rank}."),
@@ -283,7 +303,7 @@ impl Column {
 
 /// Team lines in descending rounds order, with team zero first on a tie (FUN_000f9e10).
 /// The tab moves the pen to the next multiple of 50 screen units.
-fn team_lines(rounds: [u32; 2], squads: [Option<usize>; 2], name: impl Fn(usize) -> String) -> [String; 2] {
+pub(super) fn team_lines(rounds: [u32; 2], squads: [Option<usize>; 2], name: impl Fn(usize) -> String) -> [String; 2] {
     let order = if rounds[1] > rounds[0] { [1, 0] } else { [0, 1] };
     order.map(|i| {
         let Some(squad) = squads[i] else { return String::new() };
@@ -292,17 +312,20 @@ fn team_lines(rounds: [u32; 2], squads: [Option<usize>; 2], name: impl Fn(usize)
     })
 }
 
-/// Draw one text line using the item's alignment, colour and shadow.
-fn line(commands: &mut Commands, screen: Entity, item: &bf_viewer::bf::menus::MenuItem, style: &MenuStyle, text: &str, dy: f32) {
+/// Draw one text line using the item's alignment and shadow, from the menu's `corner`, in `colours`
+/// (the board's `COLOURS`; a `^cN` in the text picks one).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn line(commands: &mut Commands, screen: Entity, corner: Vec2, colours: &[Color], item: &bf_viewer::bf::menus::MenuItem, style: &MenuStyle,
+                   text: &str, dy: f32) {
     let (x, across) = match style.align.0 {
-        1 => (CORNER.x + item.at.x + item.size.x, Across::Right),
-        2 => (CORNER.x + item.at.x + item.size.x / 2.0, Across::Centre),
-        _ => (CORNER.x + item.at.x, Across::Left),
+        1 => (corner.x + item.at.x + item.size.x, Across::Right),
+        2 => (corner.x + item.at.x + item.size.x / 2.0, Across::Centre),
+        _ => (corner.x + item.at.x, Across::Left),
     };
     let record = fonts::record_of(style);
-    let y = CORNER.y + item.at.y + dy + if style.align.1 == 2 { ((item.size.y - record.height()) * 0.5).floor() } else { 0.0 };
+    let y = corner.y + item.at.y + dy + if style.align.1 == 2 { ((item.size.y - record.height()) * 0.5).floor() } else { 0.0 };
     let shadow = style.edge.map(|c| Color::srgba_u8(c[0], c[1], c[2], c[3]));
-    commands.spawn((record_text(text, x, y, record, COLOURS.to_vec(), shadow, across), ChildOf(screen)));
+    commands.spawn((record_text(text, x, y, record, colours.to_vec(), shadow, across), ChildOf(screen)));
 }
 
 /// Rebuild the menu at the open and each half second of its own clock.
@@ -341,26 +364,18 @@ fn draw(mut commands: Commands, mut board: ResMut<Board>, data: Res<GameData>, s
         let Some(style) = game.menus.styles.get(&item.style) else { continue };
         if item.name == TITLE {
             if let bf_viewer::bf::menus::ItemKind::Text(id) = item.kind {
-                line(&mut commands, screen, item, style, game.strings.get(&id).map_or("", String::as_str), 0.0);
+                line(&mut commands, screen, CORNER, &COLOURS, item, style, game.strings.get(&id).map_or("", String::as_str), 0.0);
             }
         } else if let Some(i) = TEAMS.iter().position(|h| *h == item.name) {
-            line(&mut commands, screen, item, style, &teams[i], 0.0);
+            line(&mut commands, screen, CORNER, &COLOURS, item, style, &teams[i], 0.0);
         } else if let Some(column) = Column::from_hash(item.name) {
             // The controller supplies these headers; the data only supplies the title.
-            let header_id = match column {
-                Column::Rank => RANK_HEADER,
-                Column::Team => TEAM_HEADER,
-                Column::Name => NAME_HEADER,
-                Column::Score => SCORE_HEADER,
-                Column::Deaths => DEATHS_HEADER,
-                Column::Kills => KILLS_HEADER,
-            };
-            let header = game.strings.get(&header_id).map_or("", String::as_str);
-            line(&mut commands, screen, item, style, header, 0.0);
+            let header = game.strings.get(&column.header()).map_or("", String::as_str);
+            line(&mut commands, screen, CORNER, &COLOURS, item, style, header, 0.0);
             for (i, (rank, row)) in rows.iter().take(MAX_ROWS).enumerate() {
                 let value = column.value(*rank, row);
                 let text = format!("^c{}{}", if row.own { 1 } else { 0 }, value);
-                line(&mut commands, screen, item, style, &text, (i + 1) as f32 * fonts::record_of(style).height());
+                line(&mut commands, screen, CORNER, &COLOURS, item, style, &text, (i + 1) as f32 * fonts::record_of(style).height());
             }
         }
     }
@@ -404,7 +419,7 @@ mod tests {
     #[test]
     fn ranks_use_strictly_higher_scores() {
         let row = |name: &str, score| Row { name: name.into(), score, kills: 0, deaths: 0, own: false };
-        let rows = ranked(vec![row("a", -1), row("b", 2), row("c", 2), row("d", 0)]);
+        let rows = ranked(vec![row("a", -1), row("b", 2), row("c", 2), row("d", 0)], |r| r.score);
         assert_eq!(rows.iter().map(|(rank, r)| (*rank, r.name.as_str())).collect::<Vec<_>>(),
                    [(1, "b"), (1, "c"), (3, "d"), (4, "a")]);
     }
