@@ -1,6 +1,7 @@
 //! The cash display (#176; viewer/docs/play/cash-display.md): the "+ 300" that rises above the
 //! radar when a kill pays, the "+ 3000" of an objective, and the red "- 3000" of a squad member's
-//! death. Written from the code (the rows of its functions are in viewer/docs/code-map/hud.md,
+//! death; and a deathmatch's kill message, the victim's name rising for the one who killed him
+//! (#886, viewer/docs/play/kill-message.md). Written from the code (the rows of its functions are in viewer/docs/code-map/hud.md,
 //! the HUD's file: FUN_000b1a00, FUN_000b1bb0, FUN_000b1d70, 0xb1e70 ...); the takes and the
 //! Friendly Fire 2 video measured the look.
 //!
@@ -13,10 +14,17 @@
 //!
 //! **Taking a popup (FUN_000b1bb0).** The pool is a ring: the widget taken last (+0xa4) is
 //! merged into when it is shown, younger than the container's merge window (+0xa8, 0.4 s), of the
-//! same own flag (and not one of the name texts the deathmatch's kill message uses,
-//! FUN_000b1cc0: not made here), so a burst of kills adds up in one popup that keeps its age.
-//! Otherwise a last popup under half the window old is pushed on by 3 / 96 x 1.6 = 0.05 s, and the
-//! next widget of the ring is taken, its age and value 0.
+//! same own flag and not a name text (below), so a burst of kills adds up in one popup that keeps
+//! its age. Otherwise a last popup under half the window old is pushed on by 3 / 96 x 1.6 = 0.05 s,
+//! and the next widget of the ring is taken, its age and value 0.
+//!
+//! **A name text (FUN_000b1b80, FUN_000b1cc0; #886).** The deathmatch's kill message puts the
+//! victim's name in the same container: a take with merging off (always a widget of its own, a last
+//! popup under 0.2 s old still pushed on), then the name in place of an amount, its age 0.01, its
+//! value 0, green for the player's own kill and pale blue for a squad member's (`Pool::set_name`;
+//! who gets it: play_kill_message.rs). Its flag (+0x5c bit 1) keeps any amount from merging into
+//! the widget while it holds the name: the widget's next take clears it with the own bit (0xb1c48 /
+//! 0xb1c5d), and so does the popup's end (0xb1ec1).
 //!
 //! **Setting it (FUN_000b1d70).** A fresh popup's age is 0.01; a merged one adds the amount to its
 //! value and keeps its age. Its text is `"+%8.0f"` (0x40d720) of the value, or, when the value is
@@ -42,10 +50,11 @@
 //!
 //! **Each frame (the update 0xb1e70, with the container's 0xb1ac0).**
 //!  * the container's place: the HUD's safe area's left (51) + 5.0 across and its bottom (439) -
-//!    148.0 down, truncated, (56, 291), plus 33 or 65 in a view under 600 x 400 and 64 in the
-//!    deathmatch's mode: a full screen's;
+//!    148.0 down, truncated, (56, 291), plus 33 or 65 in a view under 600 x 400 (split screen, not
+//!    made) and 64 in the deathmatch's mode (`lowered`: (56, 355), on one full screen too, #886);
 //!  * a popup shown (age over 0) ages by the frame's time and ends when the age is over its life,
-//!    1.6 s (+0x54, FUN_000b1c70): age, value and own flag go back to 0 and the widget is hidden;
+//!    1.6 s (+0x54, FUN_000b1c70): age, value, the own flag and the name flag go back to 0 and the
+//!    widget is hidden;
 //!  * its alpha is trunc(255 x clamp((1 - age / 1.6) x 6, 0, 1)): whole for the first 1.33 s, then
 //!    out over the last 0.27 s;
 //!  * its y under the container's is -(trunc(96 x (age / 1.6)^2) + its height): it rises 96 units
@@ -82,23 +91,21 @@
 //! letterbox fade (play_hud_fade.rs) and the editor's hide take it.
 //!
 //! **Not done.**
-//!  * The deathmatch's kill message (FUN_00125f40 in a mode that isn't the campaign: a name and
-//!    a weight in the same container through the non-merging FUN_000b1b80 and FUN_000b1cc0) isn't
-//!    made: the match (play_match.rs) keeps no killer for a kill, only the player's side's count.
 //!  * The awards of the objects that pay but aren't turrets (the Seer Pylon's 800, three class-game
 //!    types' 200, 400 and 250000) aren't paid, so they show no popup (#493).
 //!  * Not filmed (#492): a kill by a barrel the player set off (green by the code), a kill by a
 //!    turret the player runs (pale by the code), the player's own turret kill (green).
-//!  * The split-screen sizes (the halved rise, the +33 and +65, the deathmatch's +64) aren't made:
-//!    the demo has the one full screen.
+//!  * The split-screen sizes (the halved rise, the +33 and +65) aren't made: Reloaded has the one
+//!    full screen.
 //!  * A sum of exactly 0 (a merge of an amount and its opposite, which nothing makes): the game
 //!    negates the value before it formats it (`fchs` at 0xb1deb), so it likely prints "-0" in the
 //!    eight places, where `text_of` prints a "-" and a 0. Not checked.
 //!
 //! Test hooks: none of its own: a kill (`BF_TEST_FIRE` at a test map's enemy), a squad member's
 //! death (`BF_TEST_DIE`, `BF_TEST_KILL`) and an objective (`BF_TRIGGER_FIRE`) in a mission make
-//! the popups. BF_CASH_LOG=1 also prints each amount handed over and each widget it is taken
-//! into or merged into.
+//! the popups, and a match's kill the name (play_kill_message.rs's recipes). BF_CASH_LOG=1 also
+//! prints each amount handed over and each widget it is taken into or merged into, and
+//! BF_KILL_LOG=1 each name's widget and place.
 
 use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
@@ -140,6 +147,11 @@ const LEFT_IN: f32 = 5.0;
 /// The container's place from the safe area's bottom, up (units): 148.0 ([0x3a524c], 0xb1af1).
 /// Why 148 (what it sits above) is not traced.
 const BOTTOM_UP: f32 = 148.0;
+/// How much lower the container is in a deathmatch (units): 0xb1ac0 adds 0x40 to its y when the
+/// session's level kind is the deathmatch's (0x120785ef; 0xb1b1d-0xb1b33), on the full screen's path
+/// as well as the split views'. A squad deathmatch's (0xefb18d28) isn't. A deathmatch's HUD has no
+/// radar panel under the popups (FUN_000b8710's build), which is likely why.
+const DEATHMATCH_DOWN: f32 = 64.0;
 /// How far inside the HUD's margins the safe area is (units): the + 3.0 of FUN_000b2870 and
 /// FUN_000b2770 (0x39a848), so with the shipped margins its left edge is at x 51 and its bottom
 /// at y 439.
@@ -186,9 +198,12 @@ struct Entry {
     age: f32,
     /// +0x58: the popup's value, the sum of the amounts merged into it
     value: f32,
-    /// the flags' +0x5c bit 0: the value is the player's own (bit 1, the deathmatch's name text,
-    /// isn't made)
+    /// the flags' +0x5c bit 0: the value is the player's own
     own: bool,
+    /// the flags' +0x5c bit 1: it holds a name text (FUN_000b1cc0, #886), which no amount merges
+    /// into. A new take clears it with bit 0 (0xb1c48 / 0xb1c5d), and so does the popup's end
+    /// (0xb1ec1)
+    name: bool,
     /// the flags' +0x13 bit 0: not drawn (the update sets it when the age isn't over 0)
     hidden: bool,
     /// the widget's height (+0xc): the measured text's, copied at the end of an update; 0 until
@@ -210,9 +225,24 @@ impl Entry {
     /// FUN_000b1c70 sets its hidden flag. Its first popup is drawn from these before its first
     /// update (the order in a frame, in the module notes).
     fn new() -> Self {
-        Self { age: 0.0, value: 0.0, own: false, hidden: true, height: 0.0, text: String::new(), colour: [0; 3], alpha: 255, y: 0 }
+        Self { age: 0.0, value: 0.0, own: false, name: false, hidden: true, height: 0.0, text: String::new(), colour: [0; 3], alpha: 255, y: 0 }
     }
 }
+
+/// A name for the display's non-merging text: the victim's name the kill message shows the player
+/// (#886; play_kill_message.rs), green for his own kill and pale blue for his squad's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KillName {
+    /// the name (the victim's: play_kill_message.rs)
+    pub text: String,
+    /// the player's own kill (FUN_000b1cc0's own argument): green, not the pale blue
+    pub own: bool,
+}
+
+/// The names that have come in and wait for the display's step (`step`, as `Campaign::shown`'s
+/// amounts do): play_kill_message.rs adds them in the schedule before the display's.
+#[derive(Resource, Default)]
+pub struct KillNames(pub Vec<KillName>);
 
 /// The cash display's pool: its 15 widgets in the ring's order, the ring's two ends and the draw
 /// order, with the nodes that draw them.
@@ -233,8 +263,14 @@ struct Pool {
     nodes: Vec<Entity>,
     /// BF_CASH_LOG is set
     log: bool,
+    /// BF_KILL_LOG is set (play_kill_message.rs)
+    kill_log: bool,
+    /// how much lower the container stands (`lowered`), of the level in play
+    lower: f32,
     /// the amounts that have come in and wait for the next game frame (`advance`)
     waiting: Vec<flags::Shown>,
+    /// the names that have come in and wait for the next game frame, as `waiting`'s (#886)
+    names: Vec<KillName>,
     /// the time (s) the demo's frames have given that no game frame has used yet (`advance`)
     clock: f32,
 }
@@ -242,7 +278,8 @@ struct Pool {
 impl Default for Pool {
     fn default() -> Self {
         Self { entries: vec![Entry::new(); SLOTS], next: 0, last: 0, order: (0..SLOTS).collect(), serial: 0, nodes: vec![],
-               log: std::env::var("BF_CASH_LOG").is_ok(), waiting: vec![], clock: 0.0 }
+               log: std::env::var("BF_CASH_LOG").is_ok(), kill_log: std::env::var("BF_KILL_LOG").is_ok(), lower: 0.0, waiting: vec![],
+               names: vec![], clock: 0.0 }
     }
 }
 
@@ -256,6 +293,8 @@ struct Applied {
     text: String,
     /// the amount's own flag
     own: bool,
+    /// a name text (`set_name`), not an amount
+    name: bool,
 }
 
 /// What a taken popup did, for the log.
@@ -269,19 +308,27 @@ enum Taken {
 
 impl Pool {
     /// FUN_000b1bb0 with merging on: the widget the next amount goes in. The last one taken when it
-    /// is shown, under the window old and of the same own flag (it keeps its age; the amount adds
-    /// to its value); else, a last one under half the window pushes on by (3 / rise) x life, 0.05
-    /// s, and the next widget of the ring is taken, its age and value 0 and its own flag clear.
+    /// is shown, under the window old, of the same own flag and not a name text (it keeps its age;
+    /// the amount adds to its value); else a new one (`next_widget`).
     fn take(&mut self, own: bool) -> (usize, Taken) {
         if self.last != self.next {
+            let e = &self.entries[self.last];
+            if !e.hidden && e.age < WINDOW && e.own == own && !e.name {
+                return (self.last, Taken::Merged);
+            }
+        }
+        (self.next_widget(), Taken::New)
+    }
+
+    /// FUN_000b1bb0 with merging off (the name text's take, FUN_000b1b80), and the rest of the
+    /// merging one: a last popup under half the window old pushes on by (3 / rise) x life, 0.05 s,
+    /// and the next widget of the ring is taken, its age and value 0 and its own and name flags
+    /// clear (`and cl, 0xfc`, 0xb1c48 / 0xb1c5d).
+    fn next_widget(&mut self) -> usize {
+        if self.last != self.next {
             let e = &mut self.entries[self.last];
-            if !e.hidden && e.age < WINDOW {
-                if e.own == own {
-                    return (self.last, Taken::Merged);
-                }
-                if e.age < WINDOW * 0.5 {
-                    e.age += (3.0 / RISE) * LIFE;
-                }
+            if !e.hidden && e.age < WINDOW * 0.5 {
+                e.age += (3.0 / RISE) * LIFE;
             }
         }
         let i = self.next;
@@ -291,7 +338,8 @@ impl Pool {
         e.age = 0.0;
         e.value = 0.0;
         e.own = false;
-        (i, Taken::New)
+        e.name = false;
+        i
     }
 
     /// FUN_000b1d70: widget `i` holds `amount`, `own` or another's. Unused (age 0) it starts at
@@ -310,6 +358,19 @@ impl Pool {
         e.value = value;
         e.own = own;
         e.hidden = false;
+    }
+
+    /// FUN_000b1cc0: widget `i` holds the name `text`, the player's own or his squad's kill: its age
+    /// 0.01, its value 0, green or the pale blue, shown, and flagged a name text.
+    fn set_name(&mut self, i: usize, text: &str, own: bool) {
+        let e = &mut self.entries[i];
+        e.age = FIRST_AGE;
+        e.value = 0.0;
+        e.own = own;
+        e.name = true;
+        e.hidden = false;
+        e.text = text.to_string();
+        e.colour = if own { OWN_GAIN } else { OTHER_GAIN };
     }
 
     /// FUN_000b2610: widget `i` goes to the back of the draw order's end (the front): it swaps
@@ -333,6 +394,7 @@ impl Pool {
                     e.age = 0.0;
                     e.value = 0.0;
                     e.own = false;
+                    e.name = false;
                 }
             }
             e.hidden = e.age <= 0.0;
@@ -344,14 +406,15 @@ impl Pool {
 
     /// Whether no widget shows a popup (every age is 0 and every widget hidden) and none waits.
     fn is_idle(&self) -> bool {
-        self.waiting.is_empty() && self.entries.iter().all(|e| e.age <= 0.0 && e.hidden)
+        self.waiting.is_empty() && self.names.is_empty() && self.entries.iter().all(|e| e.age <= 0.0 && e.hidden)
     }
 
     /// One demo frame of `dt` seconds, with the amounts `pay` that came in it. The pool runs in
     /// game frames of `GAME_FRAME` (the module notes, "Game frames"): the frame completes none,
     /// one or several of them, and each updates the widgets and then takes the amounts that are
-    /// waiting, as the game's frame does (the order in a frame). Returns what each amount did,
-    /// for the log.
+    /// waiting, as the game's frame does (the order in a frame), then the names (`names`, a death's
+    /// cash before its name: FUN_00157070 before FUN_00125f40). Returns what each did, for the
+    /// log.
     fn advance(&mut self, dt: f32, pay: Vec<flags::Shown>) -> Vec<Applied> {
         self.waiting.extend(pay);
         self.clock += dt;
@@ -363,7 +426,13 @@ impl Pool {
                 let (i, how) = self.take(s.own);
                 self.set(i, s.amount, s.own);
                 self.raise(i);
-                done.push(Applied { widget: i, how, text: self.entries[i].text.clone(), own: s.own });
+                done.push(Applied { widget: i, how, text: self.entries[i].text.clone(), own: s.own, name: false });
+            }
+            for n in std::mem::take(&mut self.names) {
+                let i = self.next_widget();
+                self.set_name(i, &n.text, n.own);
+                self.raise(i);
+                done.push(Applied { widget: i, how: Taken::New, text: n.text, own: n.own, name: true });
             }
         }
         done
@@ -399,11 +468,21 @@ fn rise_at(age: f32) -> i32 {
 }
 
 /// The container's place (0xb1ac0) in a full-screen view with the HUD's safe margins `safe` (across,
-/// down; `Game::hud_safe`): the safe area's left + 5 and its bottom - 148, each truncated.
-fn container_at(safe: [f32; 2]) -> (f32, f32) {
+/// down; `Game::hud_safe`): the safe area's left + 5 and its bottom - 148, each truncated, and
+/// `lower` further down (`lowered`).
+fn container_at(safe: [f32; 2], lower: f32) -> (f32, f32) {
     let left = safe[0].max(0.0) + SAFE_IN;
     let bottom = SCREEN_H - (SCREEN_H + safe[1] - SAFE_BOTTOM).max(0.0) - SAFE_IN;
-    ((left + LEFT_IN).trunc(), (bottom - BOTTOM_UP).trunc())
+    ((left + LEFT_IN).trunc(), (bottom - BOTTOM_UP).trunc() + lower)
+}
+
+/// How much lower the container stands on the map in play: `DEATHMATCH_DOWN` in a deathmatch,
+/// Reloaded's `Mode::deathmatch` on a multiplayer map (`multiplayer`, `damage::multiplayer_map`), 0
+/// otherwise. A mission run with `BF_NO_SQUAD` has Reloaded's deathmatch mode but is a mission's
+/// level kind, as the game's test reads it. `BF_DEATHMATCH=1` on an sdm_* map lowers it too, which
+/// is Reloaded's own: the game tests the level's kind (0x120785ef), not such a switch.
+fn lowered(deathmatch: bool, multiplayer: bool) -> f32 {
+    if deathmatch && multiplayer { DEATHMATCH_DOWN } else { 0.0 }
 }
 
 /// The alpha the demo's UI blend needs for the game's `alpha` (see BLEND_POWER).
@@ -425,30 +504,32 @@ pub struct CashUpdate;
 pub fn plugin(app: &mut App) {
     app.init_schedule(CashUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(turrets::TurretUpdate, CashUpdate);
-    app.init_resource::<Pool>().add_systems(CashUpdate, (make_nodes, step).chain().run_if(in_state(AppState::Playing)));
+    app.init_resource::<Pool>().init_resource::<KillNames>().add_systems(CashUpdate, (make_nodes, step).chain().run_if(in_state(AppState::Playing)));
 }
 
-/// The widgets' nodes, made when the level's first amount comes (so a level that pays nothing
+/// The widgets' nodes, made when the level's first amount or name comes (so a level that pays nothing
 /// has none, and nothing else in it changes): a window and the 4:3 screen as the HUD's other
 /// roots have, a `HudRoot` (the HUD's fade, hide and turret hide take it), and in it one empty
 /// record text per widget in the BODY12 record, with the shadow, in the ring's order. None when the
 /// HUD is off for the level (`hud::HudOff`, which `setup_hud` took as the level started, not the
 /// setting as it is at the first amount: #510).
+#[allow(clippy::too_many_arguments)]
 fn make_nodes(mut commands: Commands, campaign: Res<flags::Campaign>, mut pool: ResMut<Pool>, game: Res<GameData>, hidden: Res<hud::HudHidden>,
-              off: Res<hud::HudOff>) {
+              off: Res<hud::HudOff>, names: Res<KillNames>, mode: Option<Res<Mode>>, map: Option<Res<CurrentMap>>) {
     if pool.serial != campaign.serial {
         // (a level's start: what the last level had is gone with its entities, `end_play`)
         *pool = Pool { serial: campaign.serial, ..default() };
     }
-    if !pool.nodes.is_empty() || campaign.shown.is_empty() || off.0 {
+    if !pool.nodes.is_empty() || (campaign.shown.is_empty() && names.0.is_empty()) || off.0 {
         return;
     }
+    pool.lower = lowered(mode.is_some_and(|m| m.deathmatch), map.is_some_and(|m| damage::multiplayer_map(&game.0, &m.0)));
     let window = commands.spawn((hud::HudRoot, Name::new("cash display"), GlobalZIndex(CASH_Z),
                                  if hidden.any() { Visibility::Hidden } else { Visibility::Inherited },
                                  Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                         justify_content: JustifyContent::Center, ..default() })).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(window))).id();
-    let (x, y) = container_at(game.0.hud_safe);
+    let (x, y) = container_at(game.0.hud_safe, pool.lower);
     let shadow = Color::srgba(SHADOW[0], SHADOW[1], SHADOW[2], 1.0 - (1.0 - SHADOW_SHARE).powf(BLEND_POWER));
     pool.nodes = (0..SLOTS).map(|i| {
         commands.spawn((ChildOf(screen), ZIndex(i as i32), Name::new(format!("cash popup {i}")),
@@ -463,21 +544,26 @@ fn make_nodes(mut commands: Commands, campaign: Res<flags::Campaign>, mut pool: 
 /// update left it (the order in a frame, in the module notes). With no popup showing and no
 /// amount in, it does nothing.
 fn step(time: Res<Time>, mut campaign: ResMut<flags::Campaign>, game: Res<GameData>, mut pool: ResMut<Pool>,
-        mut nodes: Query<(&mut RecordText, &mut ZIndex)>) {
+        mut names: ResMut<KillNames>, mut nodes: Query<(&mut RecordText, &mut ZIndex)>) {
     let queued: Vec<flags::Shown> = campaign.shown.drain(..).collect();
-    if queued.is_empty() && pool.is_idle() {
+    if queued.is_empty() && names.0.is_empty() && pool.is_idle() {
         // (no time is owed while nothing shows: the next amount starts the game frames from 0)
         pool.clock = 0.0;
         return;
     }
+    pool.names.append(&mut names.0);
     let done = pool.advance(frame_dt(&time), queued);
-    if pool.log {
-        for a in done {
+    let (x, y) = container_at(game.0.hud_safe, pool.lower);
+    for a in done {
+        if a.name && pool.kill_log {
+            println!("kill message: name {:?} in widget {} at ({x}, {y}), {}, for {LIFE} s", a.text, a.widget,
+                     if a.own { "own (green)" } else { "the squad's (pale blue)" });
+        }
+        if pool.log {
             println!("cash display: widget {} {}: {:?}, {}", a.widget, if a.how == Taken::Merged { "merged into" } else { "taken" }, a.text,
                      if a.own { "own" } else { "another's" });
         }
     }
-    let (x, y) = container_at(game.0.hud_safe);
     for (i, &node) in pool.nodes.iter().enumerate() {
         let Ok((mut t, mut z)) = nodes.get_mut(node) else { continue };
         let e = &pool.entries[i];
@@ -516,10 +602,14 @@ mod tests {
     const DT: f32 = 1.0 / 30.0;
 
     /// The container sits at the safe area's left + 5 and bottom - 148, (56, 291), with the shipped
-    /// margins 48 and 36 (0xb1ac0 over FUN_000b2870 / FUN_000b2770: 51 and 439).
+    /// margins 48 and 36 (0xb1ac0 over FUN_000b2870 / FUN_000b2770: 51 and 439), and 64 lower in a
+    /// deathmatch: (56, 355), but not in a squad deathmatch or in a mission run as a deathmatch.
     #[test]
     fn container_is_the_games_place() {
-        assert_eq!(container_at([48.0, 36.0]), (56.0, 291.0));
+        assert_eq!(container_at([48.0, 36.0], 0.0), (56.0, 291.0));
+        assert_eq!(container_at([48.0, 36.0], lowered(true, true)), (56.0, 355.0));
+        assert_eq!(lowered(false, true), 0.0, "a squad deathmatch");
+        assert_eq!(lowered(true, false), 0.0, "a mission with BF_NO_SQUAD");
     }
 
     /// The text is a sign and the number in eight places: a plus for a gain, a minus and the size
@@ -743,6 +833,41 @@ mod tests {
         assert_eq!(done.iter().map(|a| a.how).collect::<Vec<_>>(), [Taken::New, Taken::Merged]);
         assert_eq!(done[1].text, "+    1080");
         assert!(!p.is_idle());
+    }
+
+    /// #886: a name is a popup of its own with no value, green for the player's own kill and pale
+    /// blue for his squad's; no amount merges into it while it holds the name (+0x5c bit 1), of
+    /// either flavour, and two in one frame are two widgets, the first pushed on by 0.05 s. The flag
+    /// goes with the widget's next take (0xb1c48 / 0xb1c5d) and with its popup's end (0xb1ec1).
+    #[test]
+    fn a_name_takes_no_amount_and_its_flag_goes_with_its_popup() {
+        let mut p = Pool::default();
+        p.names = vec![KillName { text: "PLAYER 2".into(), own: true }, KillName { text: "Hawk".into(), own: false }];
+        let done = p.advance(GAME_FRAME, vec![]);
+        assert_eq!(done.iter().map(|a| (a.widget, a.name, a.own)).collect::<Vec<_>>(), [(0, true, true), (1, true, false)]);
+        assert_eq!((p.entries[0].text.as_str(), p.entries[0].colour, p.entries[0].value), ("PLAYER 2", [30, 190, 30], 0.0));
+        assert_eq!((p.entries[1].text.as_str(), p.entries[1].colour), ("Hawk", [192, 215, 255]));
+        assert!((p.entries[0].age - (FIRST_AGE + 0.05)).abs() < 1e-6, "pushed on: {}", p.entries[0].age);
+        // an amount of the name's flavour right after takes the next widget, not the name's
+        p.advance(GAME_FRAME, vec![flags::Shown { amount: 300.0, own: false }]);
+        assert_eq!((p.entries[1].text.as_str(), p.entries[2].text.as_str()), ("Hawk", "+     300"));
+        // the ring comes round: the take of the first name's widget clears the flag, so an amount set
+        // in it takes others into its sum
+        for _ in 0..SLOTS - 3 {
+            let i = p.next_widget();
+            p.set(i, 100.0, true);
+        }
+        let i = p.next_widget();
+        assert_eq!(i, 0);
+        p.set(i, 100.0, true);
+        assert!(!p.entries[0].name);
+        assert_eq!(p.take(true).1, Taken::Merged, "a widget that held a name takes amounts again");
+        // and the end of a name's popup clears it, with the own flag
+        let mut q = Pool::default();
+        let i = q.next_widget();
+        q.set_name(i, "Hawk", true);
+        q.update(LIFE);
+        assert!(!q.entries[i].name && !q.entries[i].own);
     }
 
     /// The newest popup swaps places with the one drawn last (FUN_000b2610).

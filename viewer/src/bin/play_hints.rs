@@ -353,6 +353,14 @@ pub fn plugin(app: &mut App) {
                      .run_if(in_state(AppState::Playing)));
 }
 
+/// The first hint line's corner on the 640 x 480 screen, with the HUD's safe margins `safe`
+/// (`Game::hud_safe`): the safe area's left and its top + `LINE_DOWN`, (51, 85) with game-options'
+/// margins. The use prompt stands there too, and the deathmatch's kill line, which is this line's
+/// widget outside a mission (play_kill_message.rs, #886).
+pub(crate) fn first_line_corner(safe: [f32; 2]) -> Vec2 {
+    Vec2::new(safe[0] + SAFE_IN, safe[1] + SAFE_IN + LINE_DOWN)
+}
+
 /// The hint lines' nodes, hidden, in a HUD root of their own, and the icon atlas.
 ///
 /// The lines are a HUD widget and go with the HUD: their root is a `HudRoot`, which the editor's
@@ -370,7 +378,7 @@ fn build(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResMut<
                          height: Val::Percent(100.0), ..default() };
     let lines = [commands.spawn((full(), Visibility::Hidden, ChildOf(screen))).id(), commands.spawn((full(), Visibility::Hidden, ChildOf(screen))).id()];
     let prompt = commands.spawn((full(), Visibility::Hidden, ChildOf(screen))).id();
-    let corner = Vec2::new(game.0.hud_safe[0] + SAFE_IN, game.0.hud_safe[1] + SAFE_IN + LINE_DOWN);
+    let corner = first_line_corner(game.0.hud_safe);
     commands.insert_resource(HintHud { lines, icons, corner, drawn: [0; 2], prompt, prompt_drawn: None });
     shown.0 = [false; 2];
 }
@@ -664,7 +672,7 @@ pub(crate) fn icon_rect(rect: Rect) -> Rect {
 
 /// A glyph line's cells as nodes under `parent`, from `corner` (units on the 640 x 480 screen):
 /// the icon font's from `icons` (`icon_atlas`, their rects `icon_rect`), the body font's from `font`.
-fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: &Option<Handle<Image>>, font: &Handle<Image>) {
+pub(crate) fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: &Option<Handle<Image>>, font: &Handle<Image>) {
     for c in cells {
         let image = if c.icon { icons.clone() } else { Some(font.clone()) };
         let Some(image) = image else { continue };
