@@ -880,8 +880,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       time. The killer's slot is its character's (a bot is the same NPC after its respawn), else the
       player's where the record carries his slot and names no character (his turret's).
       **Reloaded's own** (#884, #885, the Molotov Mutant's [Self-Destruct](skills/molotov-mutant.md#what-a-match-credits)):
-      his own Self-Destruct takes no point off (it still counts on his Deaths), and two hostile
-      mutants' Self-Destructs that go off together are each the other's kill.
+      his own Self-Destruct takes no point off (it still counts on his Deaths), and where one hostile
+      mutant's bursts while another is still in his lunge within 7 m, each one's is the other's kill.
     * **The score** (FUN_00089770, FUN_00089830): a colour's team adds its players' scores up, a No
       Allegiance player scores alone; the top score is the best of them, never under 0.
     * **The end** (the deathmatch mode's update 0x893d0, then the world's end step FUN_000e0410): the

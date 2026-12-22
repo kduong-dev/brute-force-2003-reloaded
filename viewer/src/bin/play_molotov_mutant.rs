@@ -94,19 +94,21 @@
 //! and nothing more (take02: Tex 4.22 m off lost 18.29, 78 x 0.397 x 0.6 = 18.6; Brutus 4.72 m,
 //! 16.21 against 15.3; take09 and take10 likewise), so the demo's bottle goes with the burst.
 //!
-//! **What a match credits** (#884, #885: the product owner's rules of 2026-12-20, Reloaded's own,
-//! as the game's Molotov Mutant is AI-only and never plays a deathmatch). The death by his own
-//! Self-Destruct (the 500 FLAME of the burst, or his own cloud) is tagged so in the killing record
-//! (`OwnBurst`), apart from every other death by one's own hand. Two lunges of mutants hostile to
-//! each other have **met** (`met`, kept on the lunge's `Lunge`) where they started within
-//! `MEET_WINDOW` of each other and within 5 m (`FOE_REACH`, the trigger's reach, which the ticket
-//! calls the burst's: the cloud itself reaches 7): each one's Self-Destruct death is credited to the
-//! other (`credit`, at the death: the record's attacker is that mutant, so the kill, the score, the
-//! kill line and the stats follow from the game's rules), in a deathmatch and a squad deathmatch
-//! alike. One that met nobody takes no point off in a deathmatch (play_stats.rs `death_counts`),
-//! and counts on its Deaths as any. A lunge cut short before the burst is dropped, and a mutant shot
-//! dead while only holding his bottle (FUN_0013dc90's burst) started none: neither meets. One shot
-//! dead in his lunge still does (his lunge's trigger).
+//! **What a match credits** (#884, #885: the product owner's rules of 2026-12-20 and, for the
+//! meeting, of 2026-12-23, Reloaded's own, as the game's Molotov Mutant is AI-only and never plays a
+//! deathmatch). The death by his own Self-Destruct (the 500 FLAME of the burst, or his own cloud) is
+//! tagged so in the killing record (`OwnBurst`), apart from every other death by one's own hand. Two
+//! mutants hostile to each other have **met** where one bursts while the other is still in his lunge
+//! (started, its burst at 0.70 s of the 0.73 s clip not yet come, or come in the same frame) within
+//! 7 m of him, the cloud's reach (`MEET_REACH`; `meet`, at the burst): each one's Self-Destruct death
+//! is credited to the other (`credit`, at the death: the record's attacker is that mutant, so the
+//! kill, the score, the kill line and the stats follow from the game's rules), in a deathmatch and a
+//! squad deathmatch alike. Where one meets more than one, his partner is the nearest in time, then in
+//! place (the others' deaths go to theirs, so it is not always mutual). One that met nobody takes no
+//! point off in a deathmatch (play_stats.rs `death_counts`), and counts on its Deaths as any. A
+//! mutant who isn't in his lunge at the burst meets nothing: one only holding his bottle
+//! (FUN_0013dc90's burst at his death), one whose lunge a hit reaction cut short, one shot dead in
+//! it, one whose burst has come.
 //!
 //! Test hooks: `BF_TEST_SQUAD_PRESET="0.3,mutant_horde"` (the Molotov Mutant is slot 1, the player's)
 //! or `BF_TEST_SQUAD_SLOT="0.3,me,molotov mutant@e23"`, `BF_TEST_GIVE_SKILL=20` (the cost 3 and
@@ -152,15 +154,11 @@ const END_AT: f32 = 0.73;
 /// type 5 (DTYPE_FLAME) for FUN_00223160, with no attacker (EDI 0: 0x13dd16 `xor edi, edi`).
 const SELF_FLAME: f32 = 500.0;
 const DTYPE_FLAME: i64 = 5;
-/// How far apart, s, two lunges may start and their Self-Destructs still have met (#885, Reloaded's
-/// own: the product owner's "a few frames", pinned here): 3 frames of a 15 fps capture, 6 of the
-/// game's 30. Two mutants that run at each other send their toggles in the same frame (every meeting
-/// in the runs: 0.00 s apart, 4.5 - 4.9 m); the room is for one whose motion takes the toggle a moment
-/// later, or whose compare reads the other a frame behind.
-const MEET_WINDOW: f32 = 0.2;
-/// What counts as inside `MEET_WINDOW` when two ages differ by a hair over it: an age is an f32 sum
-/// of the frames' steps (play_slots.rs `RUN_OUT`'s reason).
-const MEET_SLACK: f32 = 1e-4;
+/// How near, m, the root nodes of two hostile mutants must be at the moment one bursts, the other
+/// still in his lunge, for their Self-Destructs to have met (#885, Reloaded's own rule, the product
+/// owner's of 2026-12-23): the cloud's reach (h_1a256542, 78 FLAME within 7 m), measured as the cloud
+/// measures it (play_effects.rs `area_damage`: strictly under, root node to root node).
+const MEET_REACH: f32 = 7.0;
 /// How long the lunge's pose blends in over: the MOTION's `transition` ("0.1", h_fe5d7332), and it
 /// doesn't blend out before the clip's end (the burst kills him at 0.70 s, the clip ends at 0.73:
 /// FADE's 0.2 s out would have taken the pose back to the idle by the death).
@@ -237,40 +235,109 @@ pub enum OwnBurst {
 }
 
 /// A Self-Destruct's lunge, kept on its character from the frame it starts (`Skill::lunge`): what
-/// `met` compares to tell two that meet (#885).
+/// `meet` compares to tell two that meet (#885).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lunge {
     /// seconds since it started, counted by `watch_foes` for every character, the dead too, so that
     /// two lunges' ages differ by the time between their starts
     age: f32,
-    /// the character's root node as it started (it is held where it stands until the burst)
-    at: Vec3,
-    /// the player's slot controlled the character then (`damage::Hit::slot`'s rule, #214), which the
-    /// credit to this mutant carries
+    /// its burst has come (`let_go`, at the clip's 04592c53)
+    burst: bool,
+    /// the player's slot controlled the character as it started (`damage::Hit::slot`'s rule, #214),
+    /// which the credit to this mutant carries
     slot: bool,
-    /// the hostile mutant whose lunge met it, with that one's `slot` (`met`, set by `watch_foes`)
-    met: Option<(Who, bool)>,
+    /// the hostile mutant whose lunge met it (`meet`, at a burst)
+    met: Option<Met>,
 }
 
 impl Lunge {
     /// A lunge starting now, `u`'s.
     fn new(u: &Player) -> Lunge {
-        Lunge { age: 0.0, at: missile::root_point(u), slot: u.controlled && !u.stand_in, met: None }
+        Lunge { age: 0.0, burst: false, slot: u.controlled && !u.stand_in, met: None }
+    }
+
+    /// Meet `other` (`meet`): the first partner, then one that is nearer (`Met::apart`).
+    fn note(&mut self, other: Met) {
+        if self.met.map_or(true, |m| other.apart < m.apart) {
+            self.met = Some(other);
+        }
     }
 }
 
-/// The hostile mutant whose lunge met lunge `i` of `list` (each its character, its side and its
-/// record), and that one's slot flag (#885): another's, on a side hostile to this one's
-/// (`damage::hostile`, asked as FUN_00125f40 asks a kill's score), started within `MEET_WINDOW` of
-/// it and within `FOE_REACH` of where it started (the trigger's 5 m, the ticket's "burst's 5 m"),
-/// the nearest in time, then in place.
-fn met(list: &[(Who, u8, Lunge)], i: usize) -> Option<(Who, bool)> {
-    let (who, team, mine) = list[i];
-    let apart = |o: &Lunge| ((o.age - mine.age).abs(), o.at.distance_squared(mine.at));
-    list.iter()
-        .filter(|&&(w, t, o)| w != who && damage::hostile(t, team) && apart(&o).0 <= MEET_WINDOW + MEET_SLACK && apart(&o).1 < FOE_REACH * FOE_REACH)
-        .min_by(|a, b| apart(&a.2).partial_cmp(&apart(&b.2)).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|&(w, _, o)| (w, o.slot))
+/// The mutant whose lunge met a lunge (`meet`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Met {
+    who: Who,
+    /// his `Lunge::slot`, which the credit to him carries
+    slot: bool,
+    /// how far apart the two are, for telling the nearest of more than one, in this order: the time
+    /// between their starts in milliseconds (rounded: an age is an f32 sum of the frames' steps),
+    /// then the squared distance between them at the burst
+    apart: (u32, f32),
+}
+
+/// A lunge as `meet` sees it on the frame of a burst.
+#[derive(Clone, Copy, Debug)]
+struct Lunger {
+    who: Who,
+    team: u8,
+    /// the character's root node now (`missile::root_point`, which the cloud's reach is measured to)
+    root: Vec3,
+    /// its burst is this frame's (`Skill::self_damage` is waiting for `self_burst`)
+    bursting: bool,
+    lunge: Lunge,
+}
+
+/// #885's meeting, at the frame of one or more bursts (the lunges in `list` are all those under way
+/// or bursting): a lunge bursting now meets each other mutant's within `MEET_REACH` that is still under
+/// way (its burst not come, or this frame's too), where the two are on sides hostile to each other,
+/// whichever way round (`damage::hostile`, asked as FUN_00125f40 asks a kill's score, the killer
+/// first); each keeps the nearest (`Lunge::note`).
+fn meet(list: &mut [Lunger]) {
+    for i in 0..list.len() {
+        if !list[i].bursting {
+            continue;
+        }
+        for j in 0..list.len() {
+            let (a, b) = (list[i], list[j]);
+            if i == j || (b.lunge.burst && !b.bursting) || a.root.distance_squared(b.root) >= MEET_REACH * MEET_REACH {
+                continue;
+            }
+            let apart = (((a.lunge.age - b.lunge.age).abs() * 1000.0).round() as u32, a.root.distance_squared(b.root));
+            if damage::hostile(b.team, a.team) {
+                list[i].lunge.note(Met { who: b.who, slot: b.lunge.slot, apart });
+            }
+            if damage::hostile(a.team, b.team) {
+                list[j].lunge.note(Met { who: a.who, slot: a.lunge.slot, apart });
+            }
+        }
+    }
+}
+
+/// #885's meeting on a frame a burst is due (`self_burst`, before its damage, so that the death it
+/// deals is credited): the lunges under way or bursting through `meet`, back onto their characters.
+/// With `log` (BF_SKILL_LOG) each new partner is named, with how far apart the two were.
+fn meet_bursts(player: &mut Player, squad: &mut Squad, log: bool) {
+    // (with each lunge's place among the player and the squad. Under way: its clip's events still to
+    // come, which a hit reaction and the death drop)
+    let (places, mut list): (Vec<usize>, Vec<Lunger>) = std::iter::once(&*player).chain(squad.0.iter()).enumerate()
+        .filter_map(|(i, u)| {
+            let lunge = u.skill.lunge?;
+            let bursting = u.skill.self_damage.is_some();
+            (bursting || (!u.dead && u.skill.events.is_some()))
+                .then(|| (i, Lunger { who: u.who(), team: u.team, root: missile::root_point(u), bursting, lunge }))
+        })
+        .unzip();
+    meet(&mut list);
+    for (place, now) in places.into_iter().zip(list) {
+        let u = if place == 0 { &mut *player } else { &mut squad.0[place - 1] };
+        if let Some(m) = now.lunge.met.filter(|_| log && u.skill.lunge.and_then(|l| l.met) != now.lunge.met) {
+            let tag = |w: Who| match w { Who::Npc(n, _) => format!("NPC {n}"), Who::Squad(c) => format!("squad member {c}") };
+            println!("t={:.2} {}: molotov: its lunge met that of {}, {:.2} m and {:.2} s apart (#885)", u.sim_time, tag(u.who()), tag(m.who),
+                     m.apart.1.sqrt(), m.apart.0 as f32 / 1000.0);
+        }
+        u.skill.lunge = Some(now.lunge);
+    }
 }
 
 /// The killing record `cause` of `u` as the death is credited (play.rs `take_hit`, the death's one
@@ -280,7 +347,7 @@ fn met(list: &[(Who, u8, Lunge)], i: usize) -> Option<(Who, bool)> {
 /// is.
 pub fn credit(u: &Player, cause: chatter::Cause) -> chatter::Cause {
     match (cause.own_burst, u.skill.lunge.and_then(|l| l.met)) {
-        (OwnBurst::Own, Some((who, slot))) => chatter::Cause { by: Some(who), slot, own_burst: OwnBurst::Together, ..cause },
+        (OwnBurst::Own, Some(m)) => chatter::Cause { by: Some(m.who), slot: m.slot, own_burst: OwnBurst::Together, ..cause },
         _ => cause,
     }
 }
@@ -340,6 +407,9 @@ impl MolotovMutant {
     fn let_go(&mut self, u: &mut Player, at: Option<f32>) {
         self.burst = true;
         self.bottle = false;
+        if let Some(l) = u.skill.lunge.as_mut() {
+            l.burst = true;
+        }
         u.skill.self_damage = Some((SELF_FLAME, DTYPE_FLAME));
         u.skill.fire = true;
         if std::env::var("BF_SKILL_LOG").is_ok() {
@@ -485,7 +555,8 @@ impl SkillKind for MolotovMutant {
     /// draws EVT_ENEMY_SEEN again after the goal that preempted it, and 0x37070 resets the step:
     /// play_special_goals.rs `molotov`), and sends the toggle once it is within 5 m and standing. Cut after the
     /// burst (the bottle is gone, only the end event is missing) either design is simply off. A lunge cut
-    /// before the burst set nothing off, so it meets no other (#885).
+    /// before the burst set nothing off: its record goes (#885: where a burst had met it, the other
+    /// mutant's death is credited to him all the same).
     fn cut(&mut self, u: &mut Player) -> bool {
         if !self.burst {
             u.skill.lunge = None;
@@ -657,32 +728,11 @@ fn hands_full(mut player: ResMut<Player>) {
 /// world and drawn, on a side hostile to his (`damage::hostile`, the team table 0x3ffd80 FUN_000bf6d0
 /// reads), and its root node (`missile::root_point`, the vtable +0x40 record GOAL_ATTACK_MOLOTOV's
 /// compare reads, FUN_000370b0) under the reach by the squared distance in 3D. First the lunges'
-/// ages count on (`Lunge`), and in a match (a deathmatch of slots, or bot squads) each one is told
-/// the hostile mutant's lunge that met it (`met`, #885).
+/// ages count on (`Lunge`, the dead's too).
 fn watch_foes(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
     let dt = frame_dt(&time);
     for l in std::iter::once(&mut *player).chain(squad.0.iter_mut()).filter_map(|u| u.skill.lunge.as_mut()) {
         l.age += dt;
-    }
-    if damage::slots() || damage::bot_match() {
-        let lunges: Vec<(Who, u8, Lunge)> = std::iter::once(&*player).chain(squad.0.iter()).filter_map(|u| u.skill.lunge.map(|l| (u.who(), u.team, l))).collect();
-        let found: Vec<_> = (0..lunges.len()).map(|i| met(&lunges, i)).collect();
-        // (in `lunges`' order: the same characters in the same order)
-        let mut found = found.into_iter();
-        for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-            let (t, me) = (u.sim_time, u.who());
-            let Some(l) = u.skill.lunge.as_mut() else { continue };
-            let partner = found.next().flatten();
-            // (BF_SKILL_LOG: a line as a lunge gets its partner, with what the pin compares)
-            if let (None, Some((who, _))) = (l.met, partner) {
-                if let Some(o) = lunges.iter().find(|o| o.0 == who).filter(|_| std::env::var("BF_SKILL_LOG").is_ok()) {
-                    let tag = |w: Who| match w { Who::Npc(n, _) => format!("NPC {n}"), Who::Squad(c) => format!("squad member {c}") };
-                    println!("t={t:.2} {}: molotov: its lunge met that of {}, {:.2} m and {:.2} s apart (#885)", tag(me), tag(who),
-                             o.2.at.distance(l.at), (o.2.age - l.age).abs());
-                }
-            }
-            l.met = partner;
-        }
     }
     let all: Vec<(Who, u8, Vec3)> = std::iter::once(&*player).chain(squad.0.iter())
         .filter(|u| !u.dead && !u.absent && !u.stand_in && u.loaded.is_some())
@@ -704,9 +754,13 @@ fn watch_foes(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squ
 /// the difficulty step, his skill's factor, his factor for the type), a bare record (no hit part, no
 /// shooter's factors), so a kill by it is shoved straight up with the up-kick merged at the cap
 /// (play_ragdoll.rs `death_shoves`, the code map's FUN_00223160 row: #366), his corpse thrown as the
-/// footage shows it (take02 7.13 s: the body in the middle of the fireball, limbs out).
+/// footage shows it (take02 7.13 s: the body in the middle of the fireball, limbs out). In a match the
+/// lunges meet first (`meet_bursts`, #885), so that a death by the burst is credited to the mutant met.
 fn self_burst(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<damage::Difficulty>) {
     let log = std::env::var("BF_SKILL_LOG").is_ok();
+    if (damage::slots() || damage::bot_match()) && std::iter::once(&*player).chain(squad.0.iter()).any(|u| u.skill.self_damage.is_some()) {
+        meet_bursts(&mut player, &mut squad, log);
+    }
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let Some((amount, kind)) = u.skill.self_damage.take() else { continue };
         if u.dead {
@@ -1034,6 +1088,7 @@ mod tests {
         assert!(!k.event(&mut u, skills::EV_TOGGLE_SKILL) && !k.event(&mut u, 0x19F8_311B) && !u.skill.fire);
         // 04592c53: the bottle let go, 500 FLAME to himself, the cloud asked of the spawner
         assert!(k.event(&mut u, EV_BURST));
+        assert!(u.skill.lunge.is_some_and(|l| l.burst), "his lunge's record says it went off (#885)");
         assert_eq!((u.skill.self_damage, k.bottle(), u.skill.fire), (Some((500.0, 5)), false, true));
         // the generic event at the clip's end is `deliver`'s: the skill is switched off (`off`), nothing
         // more is let go
@@ -1218,38 +1273,64 @@ mod tests {
         assert!(!k.bottle());
     }
 
-    /// #885 (Reloaded's own): two lunges meet where the other's is on a hostile side, started within
-    /// `MEET_WINDOW` and within 5 m of it, the nearest in time and then in place; a
-    /// teammate's and one alone meet nobody (Blue 3, Red 4, No Allegiance 7: the team table's).
+    /// #885 (Reloaded's own, the product owner's rule of 2026-12-23): at a burst, a hostile mutant still
+    /// in his lunge (his own burst not come) under the cloud's 7 m off has met it, and each is the other's
+    /// partner, with the other's slot flag; one whose burst came before, one 7 m or more off, a teammate's
+    /// and a lunge alone meet nobody (Blue 3, Red 4, No Allegiance 7: the team table's).
     #[test]
-    fn two_hostile_lunges_in_reach_at_once_meet() {
+    fn a_lunge_still_under_way_within_seven_metres_meets_a_burst() {
         let who = |i: usize| Who::Npc(i as u32 + 1, 0);
-        // (the first's partner among lunges as (side, seconds since its start, x))
-        let meets = |list: &[(u8, f32, f32)]| {
-            let list: Vec<(Who, u8, Lunge)> = list.iter().enumerate()
-                .map(|(i, &(team, age, x))| (who(i), team, Lunge { age, at: Vec3::new(x, 0.0, 0.0), slot: i == 1, met: None })).collect();
-            met(&list, 0)
+        // (a lunge as (side, seconds since its start, x, bursting this frame, burst before); slot: the second's)
+        let lunger = |i: usize, (team, age, x, bursting, burst): (u8, f32, f32, bool, bool)| Lunger {
+            who: who(i), team, root: Vec3::new(x, 1.0, 0.0), bursting, lunge: Lunge { age, burst: burst || bursting, slot: i == 1, met: None },
         };
-        // 3 frames of a 15 fps capture apart, 4.9 m off: met, with the other's slot flag
-        assert_eq!(meets(&[(3, 0.2, 0.0), (4, 0.0, 4.9)]), Some((who(1), true)));
-        assert_eq!(meets(&[(3, 0.0, 0.0), (4, 0.2, 4.9)]), Some((who(1), true)), "either started first");
-        assert_eq!(meets(&[(3, 0.27, 0.0), (4, 0.0, 1.0)]), None, "over the window");
-        assert_eq!(meets(&[(3, 0.1, 0.0), (4, 0.1, 5.0)]), None, "out of the burst's 5 m");
-        assert_eq!(meets(&[(3, 0.1, 0.0), (3, 0.1, 1.0)]), None, "a teammate's");
-        assert_eq!(meets(&[(7, 0.1, 0.0), (7, 0.1, 1.0)]), Some((who(1), true)), "No Allegiance players are foes");
-        // the nearest in time, then in place
-        assert_eq!(meets(&[(3, 0.2, 0.0), (4, 0.07, 1.0), (4, 0.2, 4.0)]).map(|m| m.0), Some(who(2)));
-        assert_eq!(meets(&[(3, 0.2, 0.0), (4, 0.2, 4.0), (4, 0.2, 1.0)]).map(|m| m.0), Some(who(2)));
-        assert_eq!(meets(&[(3, 0.2, 0.0)]), None, "alone");
+        let meets = |list: &[(u8, f32, f32, bool, bool)]| {
+            let mut v: Vec<Lunger> = list.iter().enumerate().map(|(i, &x)| lunger(i, x)).collect();
+            meet(&mut v);
+            v.iter().map(|l| l.lunge.met.map(|m| (m.who, m.slot))).collect::<Vec<_>>()
+        };
+        let both = vec![Some((who(1), true)), Some((who(0), false))];
+        let none = vec![None, None];
+        // two lunges 0.40 s apart, the first bursting at 0.70 s: met, either way round in the list
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (4, 0.3, 4.9, false, false)]), both);
+        assert_eq!(meets(&[(3, 0.3, 0.0, false, false), (4, 0.7, 4.9, true, false)]), both);
+        // 6 m apart, past the trigger's 5: still in the cloud's 7
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (4, 0.3, 6.0, false, false)]), both);
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (4, 0.7, 6.9, true, false)]), both, "both bursting");
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (4, 0.3, 7.0, false, false)]), none, "7 m off: no");
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (4, 0.3, 7.5, false, false)]), none);
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (4, 0.9, 4.0, false, true)]), none, "its lunge had burst");
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false), (3, 0.3, 1.0, false, false)]), none, "a teammate's");
+        assert_eq!(meets(&[(7, 0.7, 0.0, true, false), (7, 0.3, 1.0, false, false)]), both, "No Allegiance players are foes");
+        assert_eq!(meets(&[(3, 0.3, 0.0, false, false), (4, 0.3, 1.0, false, false)]), none, "no burst, no meeting");
+        assert_eq!(meets(&[(3, 0.7, 0.0, true, false)]), vec![None], "alone");
+        // more than one under way: the nearest in time, then in place
+        let partner = |list: &[(u8, f32, f32, bool, bool)]| meets(list)[0].map(|m| m.0);
+        assert_eq!(partner(&[(3, 0.7, 0.0, true, false), (4, 0.3, 1.0, false, false), (4, 0.6, 4.0, false, false)]), Some(who(2)));
+        assert_eq!(partner(&[(3, 0.7, 0.0, true, false), (4, 0.5, 4.0, false, false), (4, 0.5, 1.0, false, false)]), Some(who(2)));
+        // a later burst's mutant: 0's burst met 1's lunge (0.40 s apart); then 1 bursts with 2 under way,
+        // 0.10 s after him: nearer in time, so 2 is 1's partner; one 0.45 s after him would not be
+        for (age, then) in [(0.6, 2), (0.25, 0)] {
+            let mut first = vec![lunger(0, (3, 0.7, 0.0, true, false)), lunger(1, (4, 0.3, 4.0, false, false))];
+            meet(&mut first);
+            let mut zero = first[0];
+            let mut one = first[1];
+            (zero.bursting, zero.lunge.age) = (false, 1.1);
+            (one.bursting, one.lunge.age, one.lunge.burst) = (true, 0.7, true);
+            let mut second = vec![zero, one, lunger(2, (3, age, 5.0, false, false))];
+            meet(&mut second);
+            assert_eq!(second[1].lunge.met.map(|m| m.who), Some(who(then)), "{age}");
+            assert_eq!(second[0].lunge.met.map(|m| m.who), Some(who(1)), "0's burst is past: 2 can't meet him");
+        }
     }
 
     /// #884, #885 (Reloaded's own): a death by one's own Self-Destruct whose lunge a hostile mutant's
-    /// met is that mutant's kill; one that met nobody, a death by anything else and a mutant shot dead
-    /// with his bottle (no lunge) are left as the record says.
+    /// met is that mutant's kill; one that met nobody, a death by anything else (a teammate's cloud
+    /// too) and a mutant shot dead with his bottle (no lunge) are left as the record says.
     #[test]
     fn a_self_destruct_that_met_anothers_is_the_others_kill() {
         let other = Who::Npc(2, 0);
-        let lunge = |met| Some(Lunge { age: 0.7, at: Vec3::ZERO, slot: false, met });
+        let lunge = |met| Some(Lunge { age: 0.7, burst: true, slot: false, met });
         let own = chatter::Cause { own_burst: OwnBurst::Own, ..Default::default() };
         let mut u = mutant();
         for l in [None, lunge(None)] {
@@ -1257,7 +1338,7 @@ mod tests {
             let c = credit(&u, own);
             assert_eq!((c.by, c.slot, c.own_burst), (None, false, OwnBurst::Own));
         }
-        u.skill.lunge = lunge(Some((other, true)));
+        u.skill.lunge = lunge(Some(Met { who: other, slot: true, apart: (0, 0.0) }));
         let c = credit(&u, own);
         assert_eq!((c.by, c.slot, c.own_burst), (Some(other), true, OwnBurst::Together));
         // his own cloud's (the record names him): the same
@@ -1266,6 +1347,11 @@ mod tests {
         // a rocket of his own (no Self-Destruct): as it is
         let rocket = chatter::Cause { by: Some(u.who()), ..Default::default() };
         assert_eq!((credit(&u, rocket).by, credit(&u, rocket).own_burst), (Some(u.who()), OwnBurst::No));
+        // a teammate's cloud (a cloud marks its owner's death alone): the teammate's kill, though his
+        // lunge met a hostile's
+        let mate = Who::Npc(3, 0);
+        let cloud = chatter::Cause { by: Some(mate), ..Default::default() };
+        assert_eq!((credit(&u, cloud).by, credit(&u, cloud).own_burst), (Some(mate), OwnBurst::No));
     }
 
     /// The campaign's Molotov Mutant types have the stamina update off (h_e78efbb2 false: the AI's stamina

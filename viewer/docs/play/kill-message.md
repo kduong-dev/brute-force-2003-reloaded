@@ -23,7 +23,7 @@ the takes (`todo/886-kill-message/`, two-player split screen) measured the look.
   the killing character's type's display name (a squad deathmatch's AI: "Hawk", a type's label), else
   "Turret" for a turret's bolt. With no killer there is no line: a fall or a liquid, however soon
   after a hit (only the death writes the record's attacker and slot), `BF_TEST_DIE`, the Molotov
-  Mutant's own burst (unless a hostile mutant's went off with it: the line then names that one,
+  Mutant's own burst (unless a hostile mutant's lunge met his: the line then names that one,
   [molotov-mutant.md](../skills/molotov-mutant.md#what-a-match-credits), #885).
 * **The name** (`FUN_00125f40`'s end block). The killer's cash display takes the victim's name,
   with no merging (FUN_000b1b80, FUN_000b1cc0): green for the player's own kill (his record slot,

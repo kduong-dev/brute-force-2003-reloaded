@@ -419,9 +419,11 @@ pub(super) fn turn(u: &mut Player, data: &EffectData) -> Quat {
 /// FUN_0013e410 for `u`'s skill at `point`: `count` effects of the record's type, each at the point
 /// plus a random offset within +-the scatter on x and z (FUN_0013e740), turned as `turn` gives (once,
 /// or anew for each with the re-roll), with the user parameter 1 - a random share when the re-roll
-/// is set, else 1 (FUN_0013e600), owned by `u`, and lethal when its skill says so
+/// is set, else 1 (FUN_0013e600), owned by `u`, lethal when its skill says so
 /// (`SkillKind::lethal_blast`: the Mutant Horde's Molotov Mutant class's cloud, demo-own, the
-/// product owner's request of 2026-12-17). Nothing for a record with no effect (+0x36 = 0).
+/// product owner's request of 2026-12-17), and `self_destruct` when the skill is its character's
+/// own Self-Destruct (`SkillKind::self_destructs`, `EffectSpawn::self_destruct`: the Molotov
+/// Mutant's, #884). Nothing for a record with no effect (+0x36 = 0).
 fn spawn(u: &mut Player, data: &EffectData, point: Vec3, spares_owner: bool) -> Vec<EffectSpawn> {
     if data.effect == 0 {
         return vec![];

@@ -45,7 +45,9 @@
 //!    by one's own hand -1, a death with no attacker (a fall, a liquid, `BF_TEST_DIE`) -1, and the
 //!    victim +1 death: D2a and D4 (+1/+1, No Allegiance's two players too), D3 (the own rocket -1,
 //!    the fall -1, a death each), D5 (the teammate -1, kills as they were). The player's profile
-//!    stats (play_stats.rs) count his own slot's as before.
+//!    stats (play_stats.rs) count his own slot's as before. Reloaded's one exception (#884, #885,
+//!    play_molotov_mutant.rs): a Molotov Mutant's death by his own Self-Destruct takes no point off,
+//!    and one whose lunge a hostile mutant's met is that mutant's kill.
 //!  - **The score** (FUN_00089770, FUN_00089830): a slot's score summed over its side where that
 //!    side isn't hostile to itself (a colour's team; the mode's +0x28 bit 0, always set), a No
 //!    Allegiance player's (side 7) alone; the top score the best of them, at least 0.
@@ -624,7 +626,8 @@ pub(crate) mod tests {
 
     /// #884 (Reloaded's own, play_molotov_mutant.rs): a Molotov Mutant's death by his own
     /// Self-Destruct takes no point off, by the 500 FLAME (no attacker) or by his own cloud (himself),
-    /// and counts as a death; every other death by one's own hand (his own rocket, a fall) stays -1.
+    /// and counts as a death; every other death by one's own hand (his own rocket, a fall) stays -1,
+    /// and a teammate his cloud kills is -1 to him and no kill, as any teammate's.
     #[test]
     fn a_self_destruct_takes_no_point_off() {
         // you Blue, bot 1 Red, bot 2 Blue
@@ -645,6 +648,11 @@ pub(crate) mod tests {
         assert_eq!(records(&s)[1], (1, 2, 3), "a rocket of its own: -1");
         s.credit(death(&s, 1, None));
         assert_eq!(records(&s)[1], (0, 2, 4), "a fall: -1");
+        // bot 2's blast kills you, its own side: -1 to it and no kill (a cloud marks the record for its
+        // owner alone, play_effects.rs `area_damage`, so this is a teammate's kill as any)
+        let line = s.credit(death(&s, 0, Some(2)));
+        assert!(line.starts_with("bot 2 killed you, one of its own side: bot 2 score -1 (-1), you deaths +1 (2)"), "{line}");
+        assert_eq!((records(&s)[2], records(&s)[0]), ((-1, 0, 1), (0, 0, 2)));
     }
 
     /// #885 (Reloaded's own): the deaths of two Self-Destructs that met, credited at each death as the
