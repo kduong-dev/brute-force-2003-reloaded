@@ -11,8 +11,9 @@
   swapped every frame where a muzzle corridor flickers (the pair table's schedule, below), one ledge grace width for
   every type (the game's is 0.8 x the type's radius), and
   healing and pickups (#864, #865). Its hunt and roam (#810: [bots.md](bots.md), "The hunt and the roam") leave the
-  fight's stands that outrank it, footsteps that hold a bot in INVESTIGATE_GUARD, and mp7's bots on its raised floors
-  standing in their base goal until #858 (mp4's hunt since #851's walk grid). Its difficulty is done (#809:
+  fight's stands that outrank it, footsteps that still hold every bot type but the Lesser Priest in INVESTIGATE_GUARD
+  (#913 counts only his look-arounds), and mp7's bots on its raised floors standing in their base goal until #858
+  (mp4's hunt since #851's walk grid). Its difficulty is done (#809:
   [bots.md](bots.md), "A bot's difficulty").
 
 * The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)
