@@ -381,7 +381,7 @@ pub(super) enum Ask {
 }
 
 /// Where the player is on the path: each screen's choice.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct Path {
     /// CAMPAIGN TYPE's button (0 CAMPAIGN .. 4 JOIN SESSION)
     kind: usize,
@@ -1950,7 +1950,7 @@ pub fn for_shot(name: &str, strings: &HashMap<u32, String>, cm: Option<&Campaign
 }
 
 /// Step a selection by one up or down within `n`, the error sound at the ends (as the main
-/// menu's): whether it moved.
+/// menu's; a held direction's repeat stops there in silence, #882: `Asked::repeat`): whether it moved.
 pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n: usize, asked: &Asked) -> bool {
     if !(asked.up || asked.down) {
         return false;
@@ -1961,6 +1961,7 @@ pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n:
             *pick = i;
             play(commands, sfx, SND_MOVE);
         }
+        None if asked.repeat => {}
         None => play(commands, sfx, SND_ERROR),
     }
     true
@@ -2448,7 +2449,10 @@ fn select_mission_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked,
     let vengar = is_vengar(&menu.path);
     let rows = mission_rows(cm, flags, vengar);
     if rows.is_empty() {
-        play(commands, sfx, SND_ERROR);
+        // (a held direction's repeat stays silent, as at a list's end, #882)
+        if !asked.repeat {
+            play(commands, sfx, SND_ERROR);
+        }
         return;
     }
     let mut at = menu.path.mission.unwrap_or(0).min(rows.len() - 1);

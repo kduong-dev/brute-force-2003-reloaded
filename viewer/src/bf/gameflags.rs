@@ -144,14 +144,14 @@ impl std::fmt::Display for FlagValue {
 }
 
 /// A node of the tree: a folder of named nodes, in the file's order, or a record.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum FlagNode {
     Folder(Vec<(u32, FlagNode)>),
     Record { value: FlagValue, default: FlagValue },
 }
 
 /// A flag tree (see the module notes).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameFlags {
     root: Vec<(u32, FlagNode)>,
 }

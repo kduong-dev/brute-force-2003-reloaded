@@ -1589,7 +1589,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       waits of 0.25, 0.225, 0.2 … 0.075 and 0.05 s from then on (0.25 − 0.025 n, at least 0.05),
       the timer set to the wait, not added to; nothing held resets it, and a direction changing
       keeps the pace. A tab's opening resets it too, as each of the game's pages is a menu of its
-      own whose constructor (FUN_000ff7b0) zeroes the timer. A full sweep of the slider takes
+      own whose constructor (FUN_000ff7b0) zeroes the timer (the front end's other screens run it
+      too since #882: "A held direction" below). A full sweep of the slider takes
       2.135 s in the game, 2.27 s at a capture's 15 frames a second (each wait ends on a whole
       frame).
     * **X** resets every row of the tab at once, with no question and no sound, the selection
@@ -1796,11 +1797,80 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the cover and the ramp (`BF_CAPTURE_EARLY=1` at 30 a second: the ring in frames 0-23, the
   ramp 2.1 to 47.1 in frames 24-53), and the one frame of the HUD before the letterbox on m01_a
   is dim under it.
+* **A held direction** (#882, `play_menu_repeat.rs`). An arrow, a WASD key or a d-pad direction
+  held on a front-end screen steps in the press's own frame, then after 0.25 s, each wait 0.025 s
+  shorter than the one before, down to 0.05 s for good. It is the game's ramp on the game's screens:
+  every front-end page is a menu of one class (vtable 0x39e3d8, built by FUN_000ff7b0), whose input
+  0x100510 (its vtable +0x40, called by its update 0x1006f0, +0x3c; in no other vtable) runs the
+  repeat timer (FUN_000fff00, FUN_000ffeb0; the constants 0x3a5028, 0x3a502c, 0x3a4f94) and hands
+  the buttons to the selected item. So the rules pages' text spinners (0x10c410: one step a
+  delivered button), SELECT MISSION's carousel (0x1038e0 through FUN_00103a70: one step a button,
+  each map put in its place at once, no faster motion of its own), the lists and the rows repeat as
+  OPTIONS does. The rules marked the game's below are read from its code: no footage shows a held
+  key on these screens. Reloaded's timer is OPTIONS' own (`play_settings_menu.rs` `step_timer`,
+  `repeat_wait`, `StepTimer`); play_menu.rs `input` applies it to what each screen takes.
+  * **Where**: every front-end screen but OPTIONS and PROFILE OPTIONS, which step their own timer:
+    DEATHMATCH RULES' and SQUAD DEATHMATCH RULES' SCORE LIMIT, TIME LIMIT and BOTS (Left / Right) and
+    their rows; the BOTS page's values and bots; SELECT MISSION's carousel; the campaign path's lists
+    and JOIN CAMPAIGN's character spinner; the title and the main menu; SELECT SQUAD; the editor's
+    lists, CREATE LEVEL's rows and their values; the keyboards (ENTER NAME, SESSION NAME, ENTER
+    CODE); HOST and JOIN SESSION's lists; the join page's quadrants; the DEMOS launcher (Reloaded's
+    own: demos.xbe is another program, and its list still drops presses while one of its animations
+    runs).
+  * **A step is what a press does on that screen** (the game's rule): its move or change sound, and
+    its wrap. A list that stops at an end stops there in silence: the error sound a press there
+    gives is the press's alone (`Asked::repeat`, Reloaded's own rule, as its lists' ends are;
+    SELECT MISSION with no maps too). A repeat that changes nothing (a list's end, TIME LIMIT at
+    60:00, SCORE LIMIT at its most) leaves the screen as it is, the selected item's echo running
+    on: the screen's state is compared with itself after a repeat (`Menu`'s `PartialEq`), and the
+    screen is laid out again only if it changed. A press is taken as before (a press at an end
+    lays the screen out again, as on main).
+  * **Held into another screen** (the game's rule, from the code, not filmed): a page is a new
+    menu, built with its timer at zero (FUN_000ff7b0 zeroes its +0x84 and +0x88), so a direction
+    pressed as one on a screen and held into the next steps there at once, then after 0.25 s and
+    on down the ramp, as into OPTIONS' tabs: Right held through A on SELECT MISSION opens DEATHMATCH
+    RULES with SCORE LIMIT a step on already (NO LIMIT to 5). On the join page each device's
+    quadrant is a menu of its own (FUN_000efa30 gives each its pad), and so is each of a quadrant's
+    pages (Select Profile `h_eff8bf10`, Select Team `h_fa2e32b7`, Select Character `h_ebad668d`, the
+    ready line `h_e3cb03c9`): a device's timer starts again when its quadrant changes page.
+  * **Only a direction pressed as one is held** (Reloaded's own rule, `Repeats::arm`): a direction
+    counts as held once the menu has seen its press as a direction, a device at a time, and until
+    it is let go. A key already down when the menu had no say doesn't repeat until it is let go and
+    pressed again: the D of a SESSION NAME still down as Enter takes it (SELECT MISSION's carousel
+    stays), the S that ended an editor rename (LOAD LEVEL's pick stays), the W or S that skipped the
+    credits or a movie (the main menu stays on CREDITS, the title on its first entry), a key held
+    through a map. The game's menus read the pad alone and type no letters with it. A frame the
+    menu's input didn't run in (a movie, the credits, a map: the frame's time less its step isn't
+    the time the input last ran) leaves nothing armed. While a name is typed only the arrows and the
+    d-pad are directions, the letters being the name's.
+  * **A press starts the ramp again** and is passed as it is, so single presses are as they were. A
+    second direction pressed while one is held passes at once and starts the ramp again too
+    (Reloaded's own rule): the game's menu has one timer for the four directions (FUN_000fff00),
+    which keeps its time and takes the two as a diagonal, as OPTIONS' does.
+  * **A press or a click on a repeat's frame takes it alone**, the repeat dropped (the ramp keeps its
+    time; Reloaded's own rule): most of Reloaded's screens take a direction before A or B, so a
+    repeat (every 2 frames once the ramp is done) would swallow one that fell on its frame. The game
+    gives that frame to the direction on a spinner (a button tries its buddies before A, 0x1096f0 at
+    0x109710-0x109733) and on the carousel (0x1038e0 steps and returns before it looks at A), and to
+    A on a list (0x100510 gives the selected item the buttons before its own 0x100250 moves the
+    focus). The keys a screen doesn't take (R, Q / E, Y, N, Delete off their pages) are dropped
+    before that, so they don't take a repeat's frame; on the editor's pages, which take their own
+    keys, any key does.
+  * **One timer a screen**, taking every device's directions together: the keys, the pads and
+    `BF_MENU_PRESS`'s holds. The match's join page has one a device, where Left / Right repeat; a
+    click there is the keyboard's press and takes its repeat's frame alone.
+  * As on OPTIONS (#507), two directions held at once step neither. The game gives none only
+    where its two axes are equal (FUN_000fff00): up with right steps up and down with left steps
+    down there, which neither timer of Reloaded's does.
+  * **Not done**: the pause menu, the end screen and the results screen are menus of the same class
+    in the game, so a held direction repeats there too; Reloaded's take a press at a time
+    (`play_pause_menu.rs`, `play_endmenu.rs`, `play_results.rs`).
 * **Controls.** Arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back
   (Esc at the title quits); the pad's START selects too, but on JOIN CAMPAIGN, where it begins
-  (Enter or Space a second time does on the keyboard). On OPTIONS also R / the pad's X (reset the
-  tab) and Q / E / LB / RB (the tabs), a held direction repeating there (the same over the paused
-  game, from the pause menu's SETTINGS, #514, with the pad's START as A and BACK as B). On the map editor's menu
+  (Enter or Space a second time does on the keyboard). A held direction repeats on every screen
+  (above). On OPTIONS also R / the pad's X (reset the tab) and Q / E / LB / RB (the tabs) (the same
+  over the paused game, from the pause menu's SETTINGS, #514, with the pad's START as A and BACK as
+  B). On the map editor's menu
   (#309) also Delete / the pad's X (delete the saved map picked; not R) and Y (rename it) on LOAD
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
@@ -2154,8 +2224,8 @@ path, the opening's and the credits', is checked by reading the code only, not r
 `erase` (Backspace on the rename), `done` (Enter there) and `type=<text>`, the text typed there
 as the keyboard types it, its case kept: no `;`, `,` or `@` in it, which the hook reads itself)
 that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
-direction given a held time stays down that long, which OPTIONS repeats on its timer
-(`right@9.0:3.0`); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788), and
+direction given a held time stays down that long, and repeats on the menu's timer as a held key
+does (`right@9.0:3.0`; #882, "A held direction" above); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788), and
 JOIN SESSION's ENTER CODE, which `y` opens from the session list (#789); a press
 with `p<n>:` before it (n from 1 to 4, any case: `p2:start@9.5`, `P3:right@10:0.5`) is simulated
 device n's, a pad of its own, and one without is device 1's, the menus' (#787: the match join pages
@@ -2468,6 +2538,17 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;right@7.0;right@
 # after SQUAD DEATHMATCH's pages (582)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;b@7.5;right@8.0;a@8.5;b@10.5;right@11.0;a@11.5;b@13.5;left@14.0;a@14.5;down@15.0;down@15.5;left@16.0;b@17.5;right@18.0;a@18.5;b@20.5;left@21.0;left@21.5;a@22.0;down@24.0;down@24.5;left@25.0;left@25.5;left@26.0;left@26.5;b@27.5;right@28.0;a@28.5;b@30.5;b@31.0;b@31.5;down@32.0;a@32.5;a@33.0;a@33.5;b@35.0;b@35.5;b@36.0;up@36.5;a@37.0;a@37.5;a@38.0" \
   BF_MENU_FRAMES=610 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a held direction's ramp (#882), DEATHMATCH RULES on mp1: TIME LIMIT's Right held 3 s (5:00 to 60:00,
+# then silent) and Left back; BOTS' Right and Left to its ends; SCORE LIMIT both ways; three single
+# Rights; and Up and Down held at the rows' ends. At 30 frames a second the steps come in the press's
+# frame, then 8, 7, 7, 6, 5, 4, 3, 3 and every 2 frames (0.2 s is 6 frames, and f32's rounding makes
+# it 7)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;right@7.5:3.0;left@11.0:3.0;down@14.5;right@15.0:2.0;left@17.5:2.5;up@20.5;up@21.0;right@21.5:4.0;left@26.0:4.0;right@30.5;right@31.2;right@31.9;up@32.5:1.5;down@34.5:1.5" \
+  BF_MENU_FRAMES=1095 BF_CAPTURE_FPS=30 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# SELECT MISSION's carousel, Right and Left held 3 s each (round the seven arenas), one single Right
+# and A on to the rules (#882)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;right@5.5:3.0;left@9.0:3.0;right@12.5;a@13.5" \
+  BF_MENU_FRAMES=420 BF_CAPTURE_FPS=30 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 EDITOR was checked that way (#193): the main menu with EDITOR selected (its echo and
@@ -3490,6 +3571,65 @@ so). No footage exists (Reloaded's own behaviour):
 * **Not checked**: real keys, pad and mouse (`BF_BACKGROUND` drops the mouse's events; the hook finds its
   target as bevy_ui's focus finds the mouse's but doesn't run that system); the sounds heard (the log
   lists them).
+
+The held direction was checked that way (#882, 2026-12-23: the first round on main 607c7309 with the
+change, the second, after its review, on main 7c1b18f5; `CARGO_INCREMENTAL=0`; `BF_MUTE=1
+BF_BACKGROUND=1 BF_SETTINGS=none` and a scratch `BF_SAVES_DIR`, 1280 × 720 frames at 30 a second
+unless said). No footage shows a held key on these screens; the ramp is the game's, from the code ("A
+held direction" above):
+* **The ramp** (the rules page's recipe above, measured again in the second round): TIME LIMIT steps
+  at frames 0 (the press), 8, 15, 22, 28, 33, 37, 40, 43, 45 and 47 of the hold, 5:00 to 60:00, then
+  nothing; held Left the same back. SCORE LIMIT (NO LIMIT to 50 and back) and BOTS (3 to 7, then
+  down to NONE) alike, a change sound a step and none at the ends; three single Rights step three
+  times; Up held on SCORE LIMIT gives the error sound once, at the press, Down moves twice. SELECT
+  MISSION's carousel (its recipe above): 31 steps right and 32 left round the arenas, on the same
+  frames.
+* **The BOTS page** (first round; 7 bots, `right@..:3.0` on BOT 1's character, `:2.0` on its team and
+  difficulty, `down@..:2.0` and `up@..:2.0`): 32 characters and 17 teams and difficulties round on the
+  same ramp, then 6 bot rows down and 6 up, silent at the ends.
+* **Lists and spinners** (first round): the main menu 4 each way; IMPORT LEVEL 32 rows down and 32 up
+  in 3 s each; SELECT SQUAD's Team 1 24 steps round its 15 squads in 2.5 s; ENTER NAME's keys round
+  its rows; CAMPAIGN TYPE's buttons 4 each way; the DEMOS launcher's two entries, silent at the ends.
+* **Two devices** on the join page (first round): device 2 holding Right from 18.5 s and device 1
+  Left from 19.0 s, each on its own ramp (17 steps each).
+* **A while holding** (first round; SELECT MISSION, `right@5.5:3.0;a@7.067`, on a step's frame): A
+  goes on to DEATHMATCH RULES alone, where the held Right steps SCORE LIMIT from its first frame.
+* **A key down before the menu saw it** (second round). `BF_MENU_PRESS` can't hold a letter, so real
+  key messages were posted to the run's own window (PostMessage to its handle, never the keyboard),
+  against the first round's build: SESSION NAME's D down, Enter 20 frames later, D up 6 frames after
+  that (the deathmatch walk's presses to SESSION NAME, 330 frames): SELECT MISSION stays on Arena, its
+  frames main's but one (menu frame 234, where the posted D was taken a frame later: the posting's own
+  timing), where the first round's stepped it to Chamber with the change sound as it opened. The
+  credits skipped with a W posted as they start and let go 2 s into the main menu: the menu stays on
+  CREDITS, where the first round's ran up to CAMPAIGN (4 moves). A W pressed on the main menu itself
+  and held repeats there (moves at 0, 8, 15 and 22 frames of the hold, then silent at CAMPAIGN). Not
+  run: an editor rename's last letter and a movie's skip (the same rules: the unit tests below).
+* **A repeat that changes nothing** (second round, against main's build, `capture_diff.py frames`):
+  TIME LIMIT taken to 60:00 by eleven presses, then Right held 3 s there (500 frames: main's build
+  takes the hold as a press) and the MULTIPLAYER submenu with Down held 2 s from DEATHMATCH (220):
+  0 differ in each, where the first round's build differed in 103 and 81 (the selected item's echo
+  starting over at each repeat).
+* **A key the screen doesn't take** (second round): X pressed every 0.1 s through TIME LIMIT's held
+  Right (360 frames): the same frames as without it, and the same 11 steps, where on the first round's
+  build the last step came 2 frames late (14 frames differ).
+* **Unchanged** against main's build (7c1b18f5 in the second round; 607c7309 in the first, the same
+  figures), `capture_diff.py frames`: OPTIONS' slider recipe (215 frames at 15 a second, 0 differ, the
+  same sounds), the campaign path to JOIN CAMPAIGN (470 at 15 a second, 0), the join page's walk with
+  devices 2 to 4 (375, 0) and squad deathmatch's refusals (310, 0), both from the recipes above.
+  `BF_SCHEDULE_DUMP=1`, sorted, is main's on the front end (707 lines) and on mp1 (781): no system or
+  ordering edge is added.
+* **Unit tests** (`cargo test --locked --lib --bin bf_play`: 1799 passed, 2 ignored in `bf_play`, 305
+  passed, 2 ignored in the library; `cargo build --bins --locked` and both test builds with `-D
+  warnings`, 0 warnings): play_menu_repeat.rs
+  `a_held_direction_steps_on_the_menus_ramp`, `a_screen_starts_the_timer_again`,
+  `a_key_down_before_the_menu_saw_it_doesnt_repeat`, `a_frame_unseen_drops_the_arms`,
+  `a_letter_typed_isnt_a_held_direction`, `the_join_pages_devices_step_apart`,
+  `a_quadrants_page_starts_its_timer_again`, `a_press_passes_while_another_is_held` and
+  `a_press_takes_a_repeats_frame`; play_menu.rs `a_held_direction_stops_at_an_end_in_silence` (the
+  sounds asked of `play`, so it holds under `BF_MUTE`) and `a_menu_compares_with_itself`.
+* **Not checked**: a pad and the mouse for real (`BF_MENU_PRESS` holds what a pad would); a join
+  quadrant's page change under a held direction in a run (the unit test only); the sounds heard (the
+  log lists them).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
