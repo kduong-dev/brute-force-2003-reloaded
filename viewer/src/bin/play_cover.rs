@@ -1495,7 +1495,8 @@ pub fn takes(cv: &Cover, event: i64) -> bool {
 /// What FUN_0004a3a0 reads of a character, gathered for every character each frame (`profiles`):
 /// who, its node position (the hips: its vtable +0x40, which the score's distance is taken between,
 /// and the cover goals' `Contact::hips`), alive, its held gun's numbers (None without one), its
-/// accuracy (FUN_00024ae0) and its brain's target (FUN_00049ca0).
+/// accuracy (FUN_00024ae0) and its brain's target (FUN_00049ca0), which its sense step brings up to
+/// its pick as the brains' loop runs (`retarget`, #868).
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
     pub who: Who,
@@ -1523,7 +1524,9 @@ struct Gun {
 
 /// Every character's `Profile` this frame: the controlled one first, then `squad` in order, with
 /// the hips the frame's sight list has for each (`sight`, in the same order: `Seen::hips`, the one
-/// source of the characters' hips, the AI's aim's and the sensor's among them).
+/// source of the characters' hips, the AI's aim's and the sensor's among them). Taken at the frame's
+/// start; each brain's target is then brought up to its pick by its sense step in the brains' loop
+/// (`retarget`, #868), the rest kept.
 pub fn profiles(player: &Player, squad: &[Player], game: &Game, n: i64, sight: &[Seen]) -> Vec<Profile> {
     std::iter::once(player).chain(squad.iter()).zip(sight).map(|(u, s)| {
         let gun = u.loaded.as_ref().and_then(|l| l.weapons.get(u.weapon)).map(|w| {
@@ -1541,6 +1544,47 @@ pub fn profiles(player: &Player, squad: &[Player], game: &Game, n: i64, sight: &
         debug_assert_eq!(s.who, u.who(), "the sight list is in the profiles' order");
         Profile { who: u.who(), hips: s.hips, alive: !u.dead && !u.absent, gun, accuracy: brain::accuracy_of(u, game, n), target: brain::target(u) }
     }).collect()
+}
+
+/// Puts `target`, the target the brain of `who` holds once its pick has run this frame (`brain::target`), in `who`'s
+/// profile (`all[at]`, in `profiles`' order: the controlled character at 0, squad member k at k + 1). A brain's sense
+/// step calls it right after its pick (play_brain.rs `sense`, from play.rs `update_player`'s loop), so the brains after
+/// it in the loop read its new target in their threat scores (`threat`'s x1.5 for a contact whose target is the one
+/// asking: the squad type's pick, and DEBUG1's take-cover test, `outnumbered`) and those before it have read the old,
+/// as in the game (#868). The game's brains run one after another, each its whole AI update before the next:
+/// FUN_000d9770 walks the world's controller list in its order and calls each brain's vtable +4 (the AI update,
+/// FUN_0001afe0) at 0xd97b5, whose goal machine runs the pick (FUN_000377b0 at 0x37833); FUN_0004a3a0 reads the
+/// contact's target as it stands then (FUN_00049ca0, brain+0xa0). **Reloaded's own:** the loop's order, the squad
+/// list's (a deathmatch's bots by slot); the game's list is in the order its brains were set up (FUN_000de540 puts
+/// each at the end), not traced for these characters, so which of two brains reads the other's pick of the frame is
+/// Reloaded's. With every target read from the frame's start, two squad-type bots each between the other and a third
+/// swapped targets every frame in step (mp3: Brutus and the Hunter Lord, 36 changes each in 2.4 s on main 10e1ec62):
+/// each took the other while the other's target was it, and the third while it wasn't, so the two always read each
+/// other's last pick. The rest of a profile stays the frame's start's: the places, as the game's brains read them
+/// too (nothing moves a character during the brains' loop: inferred from the order of the calls, as no position write
+/// was looked for; FUN_000d9770 runs at 0xd9b4f in the world update FUN_000d9a20, after the physics step, FUN_00169e20
+/// at 0xd9ad4, and before the objects' ticks, FUN_000d9840 at 0xd9d0b), and the gun, whose change within a brain's
+/// update isn't traced.
+pub fn retarget(all: &mut [Profile], at: usize, who: Who, target: Option<Who>) {
+    if let Some(p) = all.get_mut(at) {
+        debug_assert_eq!(p.who, who, "the profiles are in the sight list's order");
+        p.target = target;
+    }
+}
+#[cfg(test)]
+impl Profile {
+    /// A profile for the tests of the modules that read the list (play_brain.rs: a bot's sense step, #868's review):
+    /// `who` at `hips`, alive, holding the Ugly's gun at accuracy 0.3 (`the_threat_score`'s numbers), its brain's
+    /// target `target`.
+    pub(super) fn stub(who: Who, hips: Vec3, target: Option<Who>) -> Profile {
+        let gun = Gun { reach: 80.0, rounds: 1.9, damage: 13.0, radius: 0.0, accuracy_max: 90.0, scoped: false, bullet: 0 };
+        Profile { who, hips, alive: true, gun: Some(gun), accuracy: 0.3, target }
+    }
+
+    /// The target the profile holds, for the same tests.
+    pub(super) fn target(&self) -> Option<Who> {
+        self.target
+    }
 }
 
 /// FUN_0004a3a0(brain, `u`, `d`): `u`'s threat as the brain of `me` sees it at `d` m (see the
@@ -1824,6 +1868,59 @@ mod tests {
         let sniper = Profile { gun: Some(Gun { scoped: true, ..gun }), accuracy: 1.0, ..tex };
         assert!((threat(&sniper, me, 20.0) - 0.75).abs() < 1e-5);
         assert_eq!(threat(&Profile { alive: false, ..tex }, me, 4.0), 0.0);
+    }
+
+    /// #868, `retarget`: the threats a squad type's pick reads (0x49a70: the highest, strictly, from -1.0) follow the
+    /// brains' order. Two bots B and H 40 m apart, a third, S, between them 20 m from each, all with the Ugly's gun: each
+    /// scores the other 0.30 (x1 at 35-50 m), S 0.33 (x1.1 at 15-35 m) and the other 0.45 while the other's target is it
+    /// (x1.5). From B on H and H on S: with every target read from the frame's start, each takes the other exactly while
+    /// the other's target was it, so the two swap every frame in step (mp3's Brutus and the Hunter Lord at 133.2-135.6 s on
+    /// main); with each one's pick put in its profile before the next one scores, B first, as Reloaded's loop takes them
+    /// (its own order, the squad list's; the game's FUN_000d9770 walks its list in the brains' set-up order), both take S
+    /// at the first frame and keep it. play_brain.rs `a_bots_sense_step_puts_its_pick_in_the_profiles` runs the same
+    /// three through the sense step.
+    #[test]
+    fn the_brains_read_each_others_picks_in_their_order() {
+        let gun = Gun { reach: 80.0, rounds: 1.9, damage: 13.0, radius: 0.0, accuracy_max: 90.0, scoped: false, bullet: 0 };
+        let (b, h, s) = (Who::Npc(2, 0), Who::Npc(7, 0), Who::Npc(4, 0));
+        let one = |who: Who, x: f32, target: Option<Who>| Profile { who, hips: Vec3::new(x, 0.0, 0.0), alive: true, gun: Some(gun), accuracy: 0.3, target };
+        let start = vec![one(b, -20.0, Some(h)), one(h, 20.0, Some(s)), one(s, 0.0, None)];
+        // (the pick of the brain at `at` over the other two, in the list's order, as `pick` asks `threat`)
+        let pick = |all: &[Profile], at: usize| {
+            let me = all[at].who;
+            let mut best: Option<(Who, f32)> = None;
+            for p in all.iter().filter(|p| p.who != me) {
+                let t = threat(p, me, p.hips.distance(all[at].hips));
+                if t > best.map_or(-1.0, |x| x.1) {
+                    best = Some((p.who, t));
+                }
+            }
+            best.map(|x| x.0)
+        };
+        assert!((threat(&start[1], b, 40.0) - 0.30).abs() < 1e-5 && (threat(&start[2], b, 20.0) - 0.33).abs() < 1e-5);
+        assert!((threat(&start[0], h, 40.0) - 0.45).abs() < 1e-5, "B's target is H: x1.5");
+        // (every target from the frame's start: the swap in step)
+        let mut all = start.clone();
+        let mut seen = vec![];
+        for _ in 0..4 {
+            let snapshot = all.clone();
+            for at in 0..2 {
+                all[at].target = pick(&snapshot, at);
+            }
+            seen.push((all[0].target, all[1].target));
+        }
+        assert_eq!(seen, vec![(Some(s), Some(b)), (Some(h), Some(s)), (Some(s), Some(b)), (Some(h), Some(s))]);
+        // (each pick in its profile before the next brain scores)
+        let mut all = start;
+        let mut seen = vec![];
+        for _ in 0..4 {
+            for at in 0..2 {
+                let (who, target) = (all[at].who, pick(&all, at));
+                retarget(&mut all, at, who, target);
+            }
+            seen.push((all[0].target, all[1].target));
+        }
+        assert_eq!(seen, vec![(Some(s), Some(s)); 4]);
     }
 
     /// The pick's 0.75 m is 3D from the character's hips (0x5e070 on FUN_0002f270's vtable +0x40
