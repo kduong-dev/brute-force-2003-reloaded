@@ -1594,6 +1594,16 @@ struct LoadNext {
     rules: Option<crate::match_rules::Rules>,
 }
 
+/// The front end as a match's results screen leaves for it (#217, play_results.rs): its pages keep the
+/// match's choices (the rules page, the join page's seats, the picks), as they are kept for a match's
+/// restart too; with `join` it opens on the join page, the player on Select Character (Change
+/// Characters), for the device that pressed it (a pad's entity, None the keyboard).
+#[derive(Resource, Clone, Copy)]
+pub struct Resume {
+    /// Change Characters: the join page, and the pad whose Y it was
+    pub join: Option<Option<Entity>>,
+}
+
 /// Load the zone in archive `map` behind the front end's LOADING screen and play it (from a
 /// briefing, or from a map: its state ends first).
 pub fn load_next(commands: &mut Commands, next: &mut NextState<super::AppState>, map: &str) {
@@ -1602,10 +1612,16 @@ pub fn load_next(commands: &mut Commands, next: &mut NextState<super::AppState>,
 }
 
 /// The pause menu's RESTART MISSION in a match (#40; FUN_00084da0 with no campaign steps: take06's
-/// black, LOADING, fade in at the spawn, no movies): the same map again as the same kind of match
-/// (`deathmatch`: one character, else the squads) and by the same `rules`, which the front end's
-/// LOADING would otherwise reset to the default's no limit.
+/// black, LOADING, fade in at the spawn, no movies) and the results screen's A Replay (#217): the same
+/// map again as the same kind of match (`deathmatch`: one character, else the squads) and by the same
+/// `rules`, which the front end's LOADING would otherwise reset to the default's no limit. A deathmatch
+/// that drew its bots draws them with the last match's seed, so it has the same ones, those left to
+/// chance too (the product owner's decision of 2026-12-22; play_bots.rs `replay_draw`).
 pub fn restart_match(commands: &mut Commands, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, rules: crate::match_rules::Rules) {
+    // (only a match that draws bots, `begin_play`'s condition: else the next one to draw would take it)
+    if crate::damage::slots() && rules.bots > 0 {
+        crate::play_bots::replay_draw();
+    }
     commands.insert_resource(LoadNext { map: map.to_string(), deathmatch, rules: Some(rules) });
     next.set(super::AppState::Menu);
 }
@@ -2073,6 +2089,8 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
         }
         Err(e) => {
             eprintln!("menu: couldn't load {}: {e}", pending.map);
+            // (a restart or a replay that didn't load: the next match draws its own bots, #217)
+            crate::play_bots::forget_replay();
             let map = (!pending.editor).then(|| pending.map.clone());
             commands.insert_resource(Return { map, deathmatch: pending.deathmatch, main: false, editor: pending.editor });
             next.set(super::AppState::Menu);
@@ -2086,8 +2104,9 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 #[allow(clippy::too_many_arguments)]
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>,
-             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>, cm: Option<Res<campaign::CampaignMenus>>) {
+             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>, cm: Option<Res<campaign::CampaignMenus>>, resume: Option<Res<Resume>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
+    commands.remove_resource::<Resume>();
     let from_demos = from_demos.is_some();
     // (an editor menu's choice not made, its session not having started: play_editor_menu.rs `Then`)
     commands.remove_resource::<editor_menu::Then>();
@@ -2122,12 +2141,19 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         // (the BOTS page's rows are kept until changed or Reloaded quits: the product owner's decision of
         // 2026-12-20 on #809)
         menu.bot_page.rows = old.bot_page.rows;
+        // (a match's results screen and its restarts keep the match's choices, #217: the game's session
+        // keeps them)
+        if resume.is_some() || load.as_deref().is_some_and(|l| l.rules.is_some()) {
+            (menu.setup, menu.teams, menu.kind, menu.multi, menu.match_type) = (old.setup, old.teams, old.kind, old.multi, old.match_type);
+            menu.pick = old.pick.clone();
+            menu.roster = old.roster.clone();
+        }
     }
     if let Some(Return { map: Some(map), deathmatch, .. }) = ret.as_deref() {
         // back from a map: its SELECT MISSION (Back from there goes to the mode's panel, #785, then
         // the MULTIPLAYER submenu on that map's mode, then the main menu on MULTIPLAYER: #310). The
         // match screens' choices start again from their defaults (a new `Menu`), but for the BOTS
-        // page's rows (above). It's spent: a
+        // page's rows and a results screen's `Resume` (above). It's spent: a
         // later way into the menu that leaves nothing (a campaign's last briefing, play_briefing.rs
         // `Then::Menu`) must open on the title, not on this map's list again
         commands.remove_resource::<Return>();
@@ -2137,6 +2163,12 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         menu.multi = multiplayer::mode_of(menu.kind);
         let at = assets.maps.get(&menu.kind).and_then(|m| m.iter().position(|x| &x.file == map)).unwrap_or(0);
         menu.pick.insert(menu.kind, at);
+    }
+    if let Some(pad) = resume.and_then(|r| r.join) {
+        // the results screen's Change Characters: the join page, on Select Character (D6b Y)
+        menu.screen = Screen::Members;
+        let device = pad.map_or_else(|| devices::menus_device(std::env::var("BF_MENU_PRESS").is_ok()), Device::Pad);
+        menu.teams.open_join_on_character(device);
     }
     if ret.as_deref().is_some_and(|r| r.main) {
         // the end screen's Quit: the main menu, on CAMPAIGN

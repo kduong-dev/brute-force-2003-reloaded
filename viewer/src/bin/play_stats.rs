@@ -37,7 +37,8 @@
 //!  - **time-played**: FUN_0011caa0 at 0x11cbb9-0x11cc23, the character's update: += the frame's time
 //!    while a slot controls the character; not on a turret (the slot's +0x10 is 0 then), not while
 //!    the world is paused (`pass`).
-//!  - the three match counters (fields 6-8) are #217's: they stay 0.
+//!  - the three match counters (fields 6-8): the player's, added as a match ends (#217,
+//!    play_results.rs; squad deathmatch's rounds as each is credited, play_match.rs `rounds`).
 //!
 //! The counts reach `Stats` through a queue (`EVENTS`): each is noted where the game counts it,
 //! with who did it, and `pass` (from play_flags.rs `deaths`, every frame after the characters'
@@ -529,8 +530,9 @@ fn killer_name(cause: &chatter::Cause, name: impl Fn(Who) -> String) -> String {
 }
 
 /// A character type's key: its display name's string id (type+0x120, `CharacterType::label`), 0 for
-/// a type the loaded data doesn't have or with none.
-fn label(game: &Game, kind: u32) -> u32 {
+/// a type the loaded data doesn't have or with none. A match's dm-matches-won takes its winner's
+/// (#217, play_results.rs).
+pub(super) fn label(game: &Game, kind: u32) -> u32 {
     game.character_type(kind).map_or(0, |t| t.label)
 }
 

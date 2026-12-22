@@ -104,10 +104,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     first), then the mode's rules page, then **SELECT SQUAD** and **JOIN SQUAD DEATHMATCH** (a
     deathmatch: **JOIN DEATHMATCH**), then the map. Up and down move, B (Esc, Backspace) goes back to the main menu on MULTIPLAYER, with
     no sound of its own. The panel's B comes back here **on that mode**, and SELECT MISSION's B
-    goes back to the panel; a match's end comes back to its SELECT MISSION, so B, B, B from there
-    walks on to the panel, the submenu and the main menu on MULTIPLAYER. A campaign mission's
-    Quit (the pause menu's or the end screen's) goes to the main menu on CAMPAIGN (#312; the pause
-    menu's QUIT in a match goes there too, #40, [play/pause-menu.md](play/pause-menu.md)).
+    goes back to the panel; X on a match's [results screen](play/results.md) comes back to its
+    SELECT MISSION, so B, B, B from there walks on to the panel, the submenu and the main menu on
+    MULTIPLAYER. A campaign mission's Quit (the pause menu's or the end screen's) goes to the main
+    menu on CAMPAIGN (#312; a match's results screen's Quit goes there too, and so does the pause
+    menu's QUIT in a match by way of that screen, #217, [play/pause-menu.md](play/pause-menu.md)).
     **Backspace does nothing in a map** (a campaign mission, a deathmatch or a squad deathmatch)
     since 2026-12-16, the product owner's call: it leaves only a test session, pressed twice
     ([play/test-map.md](play/test-map.md)). The submenu opens on
@@ -650,14 +651,17 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     another player on No Allegiance, whose side 7 the team table makes hostile to itself, #852) that
     was alive at the last frame and isn't now, the player's own death never (Reloaded keeps no kill
     record on these maps, so it counts for the player's side whoever fired: a stand-in, a guess); in a
-    deathmatch, at either limit the match ends, the front end on that map's SELECT MISSION, with the
-    line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`
+    deathmatch, at either limit the match ends on its [results screen](play/results.md) (#217),
+    with the line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): the results
+    screen`
     (squad deathmatch's score is its rounds and its end has a banner first: [the rounds](#sdm-rounds)
     below; a deathmatch of slots, its players one character each, credits each death to its slots
     by the game's rules, reads the score limit off its top score and ends after a 0.5 s fade, its
     line naming that score: [the respawn and the score](#dm-score) below, #853). Under `BF_CAPTURE`
     without `BF_MENU_PRESS`
-    the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
+    the capture ends 3 s after the screen is up (#432, `testtools/captures.md`). (Older records and
+    recipes on this page that walk back from a match's end need `BF_RESULTS_PRESS=x@1` since #217:
+    the screen stays until a button, and its X goes back to SELECT MISSION.)
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
     picked, on the team table's TEAM1 (3), set to fight: they start on team 1's start points (below),
     walk in on an enemy they see and fire. The game's table makes TEAM1-TEAM3
@@ -738,12 +742,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       (FUN_00088730 names the winner: the team at the limit, a tie when both are: `TIE ROUND`), and
       the time limit `TIME IS UP` (FUN_00088250, first in the update, over a round's banner too,
       whose 4 s it starts again, counting from its own first frame). 4.0 s later, a 0.5 s fade to
-      black (FUN_000e0410's, 0xe0494), then the game's results screen: **blocked** (#217), so
-      Reloaded goes back to the front end's SELECT MISSION, with the line `match over: rounds <a>-<b>
-      in <s> s (<the banner's words>; the <score|time> limit): back to the menu` (under `BF_CAPTURE`
-      the capture ends on the black frame).
+      black (FUN_000e0410's, 0xe0494), then the game's results screen ([play/results.md](play/results.md),
+      #217), with the line `match over: rounds <a>-<b> in <s> s (<the banner's words>; the <score|time>
+      limit): the results screen`.
     * **Blocked**: two human players on a split screen (#606, #609: the game's banner is one across
-      the whole screen), the results screen (#217).
+      the whole screen).
     * The log: `match: round <n>: team <t> wins (<banner>): <a>-<b>[: the score limit, the match's
       banner]`, `match: round <n>: a tie, both teams credited (...)`, `match: round <n>: the time
       limit at <s> s (TIME IS UP): <a>-<b>, <team 0 ahead|team 1 ahead|level>`, `match: round <n>:
@@ -801,8 +804,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       load with a model, is left out with a line (`bots: bot <k>: ...`).
     * **The draw's seed** (`draw_seed`, the log's `bots: the draw's seed <n> (...)` line): a real
       match draws with a seed of its own (the clock's nanoseconds and the matches before it in the
-      run), so its bots differ each match. A test run (a capture, or `BF_BACKGROUND`,
-      `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` hook:
+      run), so its bots differ each match (but for a [results screen](play/results.md)'s A Replay and
+      the pause menu's RESTART, which draw with the last match's seed, `replay_draw`, #217). A test run (a capture, or
+      `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`, `BF_MENU_*`,
+      `BF_END_*` or `BF_RESULTS_*` hook:
       play_settings.rs `test_run`) always draws with `TEST_SEED`, 852, so its bots are the same every
       run and its captures repeat (#240): with the player on Tex (a `BF_MAP` run's and the join page's
       first), three bots are the Feral Shaman, Brutus and the Seer Slave, five add Shadoon and the
@@ -882,7 +887,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       over 0.5 s, and once it's black the match ends as any deathmatch does (play_match.rs
       `end_match`). D6 (the score limit 1): the darkening from 0.2 s after the kill, black by 0.5 s,
       BLUE WINS's results at 0.6 s with the match going on behind them (its respawns too). The
-      results screen is #217's. The [live score board](play/score-board.md) is #808's.
+      results screen is [play/results.md](play/results.md) (#217). The
+      [live score board](play/score-board.md) is #808's.
     * **Its schedules**: the respawns in `SlotsRespawn` (at the frame's start, before `Update`), the
       credit and the end in `SlotsUpdate` (after `MatchUpdate`, in the frame of the death), each a
       schedule of its own so that no other schedule's order moves (`BF_SCHEDULE_DUMP`); the match's
@@ -894,13 +900,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       killer`), `match: t <s>: <who> respawns <s> s after its death, on start_point<n> (<list
       number>), <d> m from <who>, the nearest other character`, and at the end `match: t <s>: the top
       score <n>, <whose> (<scores>) (the score limit|the time limit): a 0.5 s fade to black, then the
-      match's end` before play_match.rs's `match over: the top score ... in <s> s (...): back to the
-      menu`. The clock counts the map's frames (`Slots::clock`).
+      match's end` before play_match.rs's `match over: the top score ... in <s> s (...): the results
+      screen` ([play/results.md](play/results.md), #217). The clock counts the map's frames
+      (`Slots::clock`).
     * **The kill message** (#886, [play/kill-message.md](play/kill-message.md)): "%s killed %s." on
       the dead player's HUD, and the victim's name rising for the killer (green). The line is not in
       the cash display's container (it is the HUD's first hint line, reused), and the green name of
       D2a is the killer's half (P1's view), not a marker over the victim.
-    * Not yet: the old body's fade, dm-matches-won and the results (#217).
+    * Not yet: the old body's fade.
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list
@@ -1681,8 +1688,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   level and its collision; the map then plays in the same window. Deathmatch plays alone, without
   music and without the radar (the squad's portraits, blips and health channels), as in a capture. In the
   map, leaving for the front end tears down everything the map spawned (whatever wasn't there
-  when it began), and a match's end brings the menu back on SELECT MISSION with that map
-  selected. Each map installs its own
+  when it began), and X on a match's results screen brings the menu back on SELECT MISSION with that
+  map selected. Each map installs its own
   collision (`arena::Arena::install`, replacing the last one).
 * **The level's start behind LOADING** (#311, `play_warmup.rs`). The front end's LOADING ends as
   the map's data arrives, but Bevy draws a mesh only once the render pipeline for its material has

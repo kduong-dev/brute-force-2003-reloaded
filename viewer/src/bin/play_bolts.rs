@@ -688,6 +688,11 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
                 } else if !s.bolt && !k.ray && k.owner != Some(who) {
                     super::stats::hit(shooter, who, "FUN_00230860 ray, 0x230c2b", now);
                 }
+            } else if let Some(owner) = k.owner.filter(|_| !k.turret && !u.dead) {
+                // (a deathmatch bot's, by the same tests, for the results' Accuracy, #217)
+                if (s.bolt && super::stats::bolt_counts(k.team, u.team)) || (!s.bolt && !k.ray && owner != who) {
+                    super::results::hit(owner);
+                }
             }
             let bone = damage::struck_bone(u, game, from, dir, met.t);
             let hit = damage::Hit::new(k.roll, "roll", s.damage_type).skill(k.skill).power(k.power);

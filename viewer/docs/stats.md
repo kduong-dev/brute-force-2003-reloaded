@@ -5,8 +5,9 @@ Reloaded counts the player's kills, deaths, shots fired, shots that hit, score a
 functions are in [code-map/stats.md](code-map/stats.md) and their areas' files). The [match score board](play/score-board.md) (#808) shows score, kills and
 deaths during play. Other readers are SELECT PROFILE's panel (#745, done: each made
 profile's stats are saved after every game and the panel shows them, [saves.md](saves.md) "Profile
-stats"), RECORDS (#216) and a deathmatch's results (#217). Until those come, `BF_STATS_LOG` is the
-readout of a game's own (the product owner's call). The stats' **score** is not the **cash** the end
+stats"), a match's [results screen](play/results.md) (#217: its Accuracy column, the player's from
+this record) and RECORDS (#216). Until RECORDS comes, `BF_STATS_LOG` is the readout of a game's own
+(the product owner's call). The stats' **score** is not the **cash** the end
 screen counts (#176, [campaign.md](campaign.md)):
 the score moves by 1 per kill or death, with no award or difficulty step, and the two are kept apart.
 
@@ -25,7 +26,7 @@ display name for a turret's bolt). Reloaded has one player, so one record (`Stat
 | 3 | `shots-fired` (h_0ea1a88a) | +1 a round of the fire loop (a zero-delay burst once) |
 | 4 | `shots-hit` (h_e5bfaea3) | +1 a character struck by a ray, a bolt or a missile's contact |
 | 5 | `time-played` (h_ee09718f, seconds, a float) | the frame's time while the player controls a character |
-| 6-8 | `dm-matches-won`, `sdm-rounds-won`, `sdm-matches-won` | the match rules: #217's, they stay 0 |
+| 6-8 | `dm-matches-won`, `sdm-rounds-won`, `sdm-matches-won` | a match's ([play/results.md](play/results.md) "Counters"): a round at a time, the matches at a limit, never a quit |
 
 The derived values 9-15 (FUN_0008e620, which the screens and the log read): accuracy hits / fired,
 professional kills / score, ironman kills / (kills + deaths), hitman 20 kills / fired, lethality 10
@@ -194,8 +195,8 @@ differ; the same run with `BF_STATS_LOG=1 BF_COMBAT_LOG=1` is frame for frame ma
 
 ## Not done, and guessed
 
-* The match counters (fields 6-8) are #217's. The profiles are #744's; the save to a profile, the
-  DEFAULT / INVERTED rule and its "Saving..." are #745's ([saves.md](saves.md) "Profile stats").
+* The match counters (fields 6-8) are [play/results.md](play/results.md)'s (#217). The profiles are
+  #744's; the save to a profile, the DEFAULT / INVERTED rule and its "Saving..." are #745's ([saves.md](saves.md) "Profile stats").
 * No footage: todo/214's shot list wasn't filmed, so the rules are the code's, not checked live
   (the live layout, a vaporise kill, the turret's key and time, the fold at a zone's end, what an
   explosion chain's kill credits).

@@ -1,0 +1,143 @@
+# The deathmatch and squad deathmatch results screen (#217)
+
+A multiplayer match ends on the game's results screen (`play_results.rs`): the winner's line, the
+players' table and four buttons, over the level. It draws the game's menus h_f4fe7eb7 (deathmatch) and
+h_f2b3b861 (squad deathmatch) from game-options, so the positions, styles and strings are the data's.
+The footage is todo/217-dm-results (D6, D6b, take06 to take10, take07), measured in its `spec.md`; the
+functions are in [code-map/hud.md](../code-map/hud.md).
+
+## What opens it
+
+* **A match's end at a limit** (play_match.rs `end_match`): the score limit or the time limit of a
+  deathmatch of slots, or squad deathmatch's after its last banner. Both already end in a 0.5 s fade
+  to black (`match_rules::END_FADE`), which the screen follows. There is no automatic return to SELECT
+  MISSION: the screen stays until a button.
+* **The pause menu's QUIT** in a deathmatch or squad deathmatch (the product owner's decision of
+  2026-12-22): the box's A closes the menu, the picture fades to black over the same 0.5 s and the
+  screen comes (take07's fade measures 0.5 s, about 15.1 to 15.65 s of the take; the 0.25 s in the
+  spec and in take07's notes is short). A quit adds nothing to the matches won.
+* A start with no rules on a multiplayer map (`BF_MAP=mp1` alone) and a campaign map quit to the front
+  end as before (`results::in_match`).
+
+The deathmatch's time-limit end is **not filmed**: the game's code takes the same path to the same
+screen (the title goes by the score, never TIME IS UP), and Reloaded does the same.
+
+## The way in
+
+The end's fade to black, then, in one frame, the texts and buttons whole, and the level coming in from
+black over 1 s (`WORLD_FADE`) behind a letterbox. The view is one of the level's end cameras picked at
+random (the campaign end screen's view, FUN_001092e0; every mp and sdm map has at least one, mp1, mp2
+and mp7 only one, where the spec says 2 to 8) and stays still.
+There is no HUD, panel or sound of its own (a kill line or name popup in flight, #886, darkens with the
+end's fade and is gone with the HUD: [kill-message.md](kill-message.md)). The match goes on behind it with
+the world's cutscene bit set: nobody is hurt, no menu opens, the dead are made again.
+
+## The screen
+
+* **The title**: "<COLOUR> WINS" for a colour team's best score, "<NAME> WINS" for a No Allegiance
+  player's (his row's name, upper-cased), "TIE GAME" when the two best are equal or nobody is above -1
+  (FUN_000fa0c0: a colour's score is the sum of its players', each No Allegiance player a group of his
+  own). Squad deathmatch: "<SQUAD> WINS" by rounds won, with " [1]" or " [2]" where both teams play one
+  squad, the whole line upper-cased, or "TIE GAME" (FUN_000f9f10, its own string).
+* **Squad deathmatch's team lines**: the teams' names and rounds, the score board's
+  (`score_board::team_lines`).
+* **The table**: one row a player, by score (ties in slot order, competition ranks). Columns: rank and
+  name, Score, Kills, Deaths, Accuracy, and in deathmatch the team's colour word. Squad deathmatch's
+  table is the player's own row. Every row is the same pale blue; the score board's white own row is
+  the board's alone.
+* **The buttons**: A Replay, X Change Map/Rules, Y Change Characters, B Quit.
+
+## The buttons (D6b)
+
+| Press | Keys | What follows |
+|---|---|---|
+| A Replay | Enter, Space, pad A | the menus' select sound, black 0.15 s later, the same map, rules and players (LOADING) |
+| X Change Map/Rules | R, pad X | black, then SELECT MISSION on the match's map |
+| Y Change Characters | Q, pad Y | black, then the join page on Select Character, the pressing pad's |
+| B Quit | Esc, Backspace, pad B | the box "Are you sure you want to quit?"; A goes to the main menu on CAMPAIGN (the box stays up until the cut, then black for 0.25 s), B back |
+
+The black comes 0.15 s after a press (`CUT_AFTER`, D6b's reading), and the quit box's stands 0.25 s
+(`QUIT_AFTER`). The takes show the same lag on every press of the recording pad, so the game likely cuts
+on the frame it takes the press, and take07's black after the box stands 0.20 s: both are left as they
+are for #925.
+
+A Replay, like the pause menu's RESTART, plays the same bots, those left to chance too: it draws them
+with the last match's seed (`menu::restart_match`, `play_bots::replay_draw`; the product owner's
+decision of 2026-12-22). The front end keeps the setup, the teams and the roster (`menu::Resume`) for X
+and Y.
+
+## Counters
+
+The player's (the profile's `dm-matches-won`, `sdm-rounds-won`, `sdm-matches-won`; [stats.md](../stats.md)):
+
+* **dm-matches-won**: +1 at a limit when his team's score (a colour's sum, else his own) reaches the
+  score limit, or at the time limit is the top score and above 0.
+* **sdm-matches-won**: +1 at a limit when his team won more rounds.
+* **sdm-rounds-won** is play_match.rs's, a round at a time (both teams on a tied round).
+* A quit adds to neither matches counter; squad deathmatch's rounds won before it stay counted.
+
+## Accuracy
+
+Shots hit over rounds fired, at most 100, 0 with none (the stats record's value 9; printed `%3.0f%%`).
+The player's come from his record ([stats.md](../stats.md)); each bot's are counted for the match alone
+by the same rules (`results::fired`, `results::hit`) and never written to a profile.
+
+## Schedules
+
+Two schedules of their own, so no other schedule's order changes: `ResultsInput` before `Update` (while
+the screen is up it takes every press, so `back_to_menu` and the characters' controls see none) and
+`ResultsUpdate` after the score board's (so a match's end of this frame opens the screen this frame).
+The menus that read before it, in `PreUpdate` (the pause menu, the objectives menu and the score board
+it holds, the Squad Command menu), are kept shut by the world's cutscene bit and the match being over
+(`state.over`), not by the screen's input; its request shuts the pause and Squad Command menus and
+takes a squad deathmatch's round banner down, for a QUIT accepted in the frame a round ends.
+
+## Test hooks and log
+
+* `BF_RESULTS_PRESS=<a|b|x|y>@<s>[;...]`: those buttons pressed that long after the screen is up
+  (under its quit box, the box's A and B). Read at each map's start, so a replayed match's screen
+  gets them too.
+* Under `BF_CAPTURE` without `BF_MENU_PRESS` the capture ends 3 s after the screen is up and the last
+  press.
+* To film the front end after a button (X, Y, the box's A), set `BF_MENU_PRESS` (empty is enough) and
+  always `BF_MENU_FRAMES=<n>` with it: `BF_CAPTURE_FRAMES` doesn't stop the front end's frames, and a run
+  without the cap writes them until it is killed (one wrote 4.6 GB).
+* Log lines start `results:` (the way in, the title and rows, the counters, the presses).
+
+## Not done, and not filmed
+
+* The split screen's and System Link's second player (#606, #609).
+* The refusal box the buttons show where FUN_00106600 or FUN_000f93c0 says no (not read; a one-human
+  match never meets them).
+* Not filmed: the deathmatch's time-limit end, a No Allegiance winner's title, a deathmatch's pause
+  QUIT, squad deathmatch's X and Y, the box's B.
+
+## Verification
+
+All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` and `BF_CAPTURE` at
+15 fps.
+
+| What | Recipe | Result |
+|---|---|---|
+| a colour wins at the score limit | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,1 BF_BOTS=flint:blue BF_TEAM=red BF_TEST_HURT="tex,1000:by=npc1,2"` | BLUE WINS; black 0.47 s after the kill, the texts and legends whole on the next frame, the world in over 1.0 s; the title, columns, rows, letterbox and legends as D6's frame within a unit |
+| the player wins, with accuracy | `BF_MATCH=5,2 BF_MATCH_KILLS=1 BF_BOTS="flint;brutus;hawk" BF_TEAM=red BF_TEST_WARP="0.5,me,9.8,24.5,90,21" BF_TEST_AIM_HOSTILE=1 BF_TEST_HEALTH=5000` | RED WINS, the player 92%, `dm-matches-won +1` |
+| the bots' accuracy | seven bots, `BF_MATCH=0.4,-`, `BF_COMBAT_LOG=1` | each bot's hits equal the ray hits the combat log names it for (24, 21, 16, 4, 3, 3, 2; with #569's burst gate) |
+| time limit, No Allegiance | `BF_MATCH=0.1 BF_BOTS=flint BF_TEAM=none`, the player killed by it | FLINT WINS |
+| time limit, a tie | `BF_MATCH=0.1 BF_BOTS="flint;brutus"` | TIE GAME, ranks 1, 1, 1 |
+| time limit, no bots | `BF_MATCH=0.1,-` | the screen fades to black itself first; 145 frames, two runs identical |
+| squad deathmatch | `BF_MAP=sdm_e34 BF_MATCH=5,1,0,0,1 BF_MATCH_ROUND=2` | the banner's 4 s, the fade, FERAL HUNTING PACK WINS |
+| the same squads | `BF_MATCH=5,1,0,0,0 BF_MATCH_ROUND=2@0` / `2@tie` | BRUTE FORCE [1] WINS, the lines "(1)" and "(2)", `sdm-matches-won +1` / TIE GAME, rounds won 1, no match |
+| pause QUIT | `BF_MATCH=5,5,0,0,1 BF_MATCH_ROUND=2@0 BF_TEST_PAUSE="esc@8;row:quit@9;a@10;a@11"` (sdm_e34); mp1 the same with `esc@3;row:quit@4;a@5;a@6` | the box's A, the 0.5 s fade, the screen: BRUTE FORCE WINS with its round counted / TIE GAME; no matches-won |
+| A | `BF_RESULTS_PRESS=a@1.5` | black 0.15 s later, LOADING, the same bots, scores from zero |
+| X | `BF_RESULTS_PRESS=x@1.5 BF_MENU_PRESS= BF_MENU_FRAMES=30` to film the front end | SELECT MISSION on Arena, about 0.65 s after the cut (D6b 0.71) |
+| Y | `y@1.5` | JOIN DEATHMATCH on Select Character, about 0.55 s after (D6b 0.57) |
+| B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the cut, 4 black frames (0.27 s; take07's stands 0.20 s, 31.200 to 31.383, #925), the main menu on CAMPAIGN |
+| RESTART keeps the bots | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,-,7 BF_BOTS_SEED=fresh BF_TEST_PAUSE="esc@3;row:restart@4;a@5;a@6"` | both matches draw with one seed, the same seven bots (the second's line says it is the restarted match's) |
+| a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;right@10;a@10.5;a@11.5;a@12.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1 BF_MENU_FRAMES=360` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
+| the same, then X | the same walk plus `;a@19`, `BF_RESULTS_PRESS=x@1 BF_MENU_FRAMES=360` | SELECT MISSION on Arena, and A there shows the rules page as set: SCORE LIMIT 5 (the default is NO LIMIT), TIME 5:00, BOTS 3 |
+
+A match that doesn't end is the game's as before: against main 2e7707fa (with #569's burst gate and
+#851), the campaign's e34 fight (150 frames), the tutorial (150), e34's pause QUIT (98), an mp1
+deathmatch with seven bots fighting (300) and sdm_e34's round end (150) have 0 pictures different
+(`tools/capture_diff.py frames`), and `BF_SCHEDULE_DUMP=1` on sdm_e34 adds `ResultsInput` and
+`ResultsUpdate` alone, every other schedule the same.

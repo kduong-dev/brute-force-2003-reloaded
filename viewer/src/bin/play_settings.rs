@@ -35,8 +35,8 @@
 //! mustn't read, or change, what the product owner plays with). A run is a test run when it sets
 //! `BF_CAPTURE`, `BF_AUTOPILOT`, `BF_SCREENSHOT`, `BF_STATE_LOG`, `BF_MISSING_SHOT`, `BF_IMPORT_SHOTS` or
 //! `BF_PROMPT_SHEET` (set at all, to anything), `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own
-//! rules), or any `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` variable (the hooks that press buttons and
-//! steer the player: `test_run`).
+//! rules), or any `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` or `BF_RESULTS_*` variable (the hooks that
+//! press buttons and steer the player: `test_run`).
 //! A test run has no file, and its defaults are the same on every machine (`Env::current` asks the
 //! system for its language, a test run ignores the answer), unless **`BF_SETTINGS=<file>`** names one
 //! (read, and written when a value changes); **`BF_SETTINGS=none`** gives the same plain defaults and
@@ -117,7 +117,7 @@ pub const MAX_WARNINGS: usize = 20;
 /// The demo's own margin, **a guess**: a write takes milliseconds, so a file a minute old is a crashed
 /// write's and a younger one could be another demo's write in progress.
 const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
-/// The variables, besides every `BF_TEST_*`, `BF_MENU_*` and `BF_END_*`, that make a run a test run
+/// The variables, besides every `TEST_PREFIXES` one, that make a run a test run
 /// (`test_run`) when they are set at all: a screenshot, the autopilot that steers the player, the
 /// state log of the determinism checks (`digest::enabled` reads it the same way), the missing-data
 /// screen's screenshot (play_game_files.rs `SHOT_HOOK`, #762) and the import's screenshots, now the
@@ -128,8 +128,9 @@ const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
 const TEST_HOOKS: [&str; 6] = ["BF_AUTOPILOT", "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_IMPORT_SHOTS", "BF_PROMPT_SHEET"];
 /// The prefixes of the hooks that press buttons, steer the player or drive a menu, which make a run a
 /// test run (`test_run`): the test hooks (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, ...), the front end's
-/// (`BF_MENU_PRESS`, `BF_MENU_GO`, ...) and the end screen's (`BF_END_PRESS`).
-const TEST_PREFIXES: [&str; 3] = ["BF_TEST_", "BF_MENU_", "BF_END_"];
+/// (`BF_MENU_PRESS`, `BF_MENU_GO`, ...), the end screen's (`BF_END_PRESS`) and a match's results
+/// screen's (`BF_RESULTS_PRESS`, #217).
+const TEST_PREFIXES: [&str; 4] = ["BF_TEST_", "BF_MENU_", "BF_END_", "BF_RESULTS_"];
 
 // ---------------------------------------------------------------------------------------------
 // Values: what a setting is made of and how the file writes it.
@@ -2003,7 +2004,7 @@ window_position = \"-1920,40\"
         assert_eq!(at(&[]).0, user);
         assert_eq!(at(&[("BF_MAP", "sdm_e34"), ("BF_MUSIC_VOLUME", "0.1"), ("BF_NO_HUD", "1"), ("BF_WINDOW_MONITOR", "1")]), (user.clone(), None), "hooks that aren't test hooks don't hide the file");
         // test runs
-        let markers = ["BF_CAPTURE", "BF_BACKGROUND", "BF_DETERMINISTIC", "BF_TEST_GOTO", "BF_TEST_PAUSE", "BF_MENU_PRESS", "BF_MENU_GO", "BF_END_PRESS", "BF_AUTOPILOT",
+        let markers = ["BF_CAPTURE", "BF_BACKGROUND", "BF_DETERMINISTIC", "BF_TEST_GOTO", "BF_TEST_PAUSE", "BF_MENU_PRESS", "BF_MENU_GO", "BF_END_PRESS", "BF_RESULTS_PRESS", "BF_AUTOPILOT",
                        "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_IMPORT_SHOTS", "BF_TEST_SETTINGS", "BF_TEST_DROP", "BF_PROMPT_SHEET"];
         for var in markers {
             let (p, why) = at(&[(var, "1")]);

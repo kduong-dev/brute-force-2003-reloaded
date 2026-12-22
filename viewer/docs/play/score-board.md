@@ -19,7 +19,10 @@ time-left line. Text uses normal blue with a black shadow, and the local
 player's row is white.
 
 The columns are selected by item hash in `play_score_board.rs`. Rows are
-stably sorted by personal score, with competition ranks (1, 1, 3).
+stably sorted by personal score, with competition ranks (1, 1, 3). A match's
+[results screen](results.md) (#217) uses the same rows, ranks, columns, team
+lines and text lines, with an Accuracy column and the team's colour word, and
+no white row.
 Deathmatch shows score and deaths, with a blank team column. The player's
 profile name is always used, including DEFAULT and INVERTED. This is
 Reloaded's choice. The game uses PLAYER n for built-in profiles. A bot is

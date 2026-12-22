@@ -1708,6 +1708,14 @@ impl Teams {
         self.wake(0, device, false);
     }
 
+    /// The join page as a match's results screen's Change Characters opens it (#217; todo/217-dm-results
+    /// D6b Y: JOIN DEATHMATCH with the joined player on Select Character): the menus' device's quadrant as
+    /// `open_join`'s, on Select Character with the player's choices.
+    pub fn open_join_on_character(&mut self, device: Device) {
+        self.open_join(device);
+        self.seats[0].page = JoinPage::Character;
+    }
+
     /// Quadrant `q` woken by `device` (FUN_000f3be0: "Press START to Join"'s A joins the controller,
     /// FUN_00102120, and goes on to Select Profile): the menus' device's with the player's choices kept
     /// (`team`, `member`, `color`; its profile spinner on the profile in force); another device's as the

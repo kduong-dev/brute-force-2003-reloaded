@@ -146,7 +146,7 @@ nothing. A run is a test run when any of these is set:
 | `BF_MISSING_SHOT` (set at all) | the first-run setup's first page saved, in the missing-data screen's place ([game-files.md](game-files.md), #762, #801) |
 | `BF_IMPORT_SHOTS` (set at all) | the first-run setup's pages saved as the copy goes ([setup.md](setup.md), #763, #801) |
 | `BF_PROMPT_SHEET` (set at all) | the key and mouse prompt sheet drawn to a file (#459): a tool's run, which reads no saves either (#801's review) |
-| `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` | the hooks that press buttons, steer the player or drive a menu (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, `BF_MENU_PRESS`, `BF_END_PRESS`, ...) |
+| `BF_TEST_*`, `BF_MENU_*`, `BF_END_*`, `BF_RESULTS_*` | the hooks that press buttons, steer the player or drive a menu (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, `BF_MENU_PRESS`, `BF_END_PRESS`, `BF_RESULTS_PRESS`, ...) |
 
 `BF_MAP`, `BF_MUTE`, `BF_NO_HUD`, `BF_MUSIC_VOLUME` and `BF_WINDOW_MONITOR` are not test hooks: a run with
 only those is the player's (and keeps its file), as a player running with a map set is. **An agent's run

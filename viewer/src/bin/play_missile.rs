@@ -1255,6 +1255,9 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
         // counted before the damage, a friend too (0x227b90 at 0x227c12-0x227c69, play_stats.rs)
         if shooter_controlled && !u.dead {
             super::stats::hit(super::stats::Shooter::Character(bl.owner), u.who(), "0x227b90 missile contact, 0x227c69", now);
+        } else if !u.dead {
+            // (a deathmatch bot's, for the results' Accuracy, #217)
+            super::results::hit(bl.owner);
         }
         let roll = damage_roll(&def, state.random());
         let bone = damage::struck_bone(u, game, bl.at - bl.dir * STRUCK_BACK, bl.dir, STRUCK_BACK);
