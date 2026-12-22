@@ -94,6 +94,12 @@
 //! and nothing more (take02: Tex 4.22 m off lost 18.29, 78 x 0.397 x 0.6 = 18.6; Brutus 4.72 m,
 //! 16.21 against 15.3; take09 and take10 likewise), so the demo's bottle goes with the burst.
 //!
+//! **What a match credits** (#884: the product owner's rule of 2026-12-20, Reloaded's own, as the
+//! game's Molotov Mutant is AI-only and never plays a deathmatch). The death by his own
+//! Self-Destruct (the 500 FLAME of the burst, or his own cloud) is tagged so in the killing record
+//! (`OwnBurst`), apart from every other death by one's own hand, and takes no point off in a
+//! deathmatch (play_stats.rs `death_counts`); it counts on his Deaths as any.
+//!
 //! Test hooks: `BF_TEST_SQUAD_PRESET="0.3,mutant_horde"` (the Molotov Mutant is slot 1, the player's)
 //! or `BF_TEST_SQUAD_SLOT="0.3,me,molotov mutant@e23"`, `BF_TEST_GIVE_SKILL=20` (the cost 3 and
 //! recovery 1.5), `BF_TEST_SKILL=<s>[,<s>...]` for the V presses, `BF_TEST_NPC` for the hostiles,
@@ -197,6 +203,18 @@ fn ai(u: &Player) -> bool {
 /// weapon pickup or a skill's pose.
 fn overlay_busy(u: &Player) -> bool {
     u.reloading.is_some() || u.throwing.is_some() || u.using.is_some() || u.switching.is_some() || u.gun_use.is_some() || u.skill.toggling.is_some()
+}
+
+/// How a death stands to its victim's own Self-Destruct (#884, Reloaded's own rule; the module
+/// notes): a killing record's mark (play_chatter.rs `Cause::own_burst`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OwnBurst {
+    /// not the victim's own Self-Destruct's doing: the record is credited as it is
+    #[default]
+    No,
+    /// the victim's own Self-Destruct's damage, which `self_burst`'s 500 FLAME and its own cloud's
+    /// ticks carry; a death by it takes no point off in a deathmatch
+    Own,
 }
 
 /// Where the skill is: off, holding the bottle (on, draining), or in the lunge (the `molotov`
@@ -480,6 +498,11 @@ impl SkillKind for MolotovMutant {
         class_of(u.kind).is_some_and(|c| c.type_key() == MOLOTOV.type_key())
     }
 
+    /// The cloud is its character's Self-Destruct: a death by it, his own, takes no point off (#884).
+    fn self_destructs(&self) -> bool {
+        true
+    }
+
     fn foe_reach(&self) -> Option<f32> {
         Some(FOE_REACH)
     }
@@ -593,7 +616,9 @@ fn self_burst(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Ga
         let dealt = hit.land(u, &game.0, &difficulty, u.sim_time);
         let at = missile::root_point(u);
         let before = u.health;
-        hurt(u, &game.0, dealt, chatter::Cause::hit(&hit), Vec3::ZERO, at, -1);
+        // (marked his own Self-Destruct's: the credit at his death tells it from any other death by one's
+        // own hand, #884)
+        hurt(u, &game.0, dealt, chatter::Cause { own_burst: OwnBurst::Own, ..chatter::Cause::hit(&hit) }, Vec3::ZERO, at, -1);
         if u.dead {
             ragdoll::death_shoves(u, ragdoll::Target::None, at, Vec3::ZERO, dealt, kind, ragdoll::area_push(1.0));
         }

@@ -158,6 +158,22 @@ player makes in two steps, the second by the enemy.
   in it (control passes 0.5 s after the pick, `SELECT_TIME`, so the swap lands in the clip's 0.73 s only for a pick made
   from 0.5 s before the lunge starts to 0.23 s after it).
 
+### What a match credits
+
+**Reloaded's own rules** (the product owner's of 2026-12-20): the game's Molotov Mutant is AI-only and never plays a
+deathmatch, where FUN_00125f40 would take a point off a death by one's own hand (the 500 FLAME's has no attacker,
+0x12614b) and give the other side nothing for it.
+
+* **A Self-Destruct takes no point off (#884).** A Molotov Mutant's death by his own Self-Destruct in a deathmatch
+  takes no point off him; it counts on his Deaths, and his cloud's kills are his as any (+1 each, a teammate's -1).
+  Every other death by one's own hand (a rocket, a grenade, a fall, a liquid) stays -1, and so does every other
+  character's. A squad deathmatch's lone Self-Destruct counts as before: its score is its rounds.
+
+How it is wired: `self_burst`'s 500 FLAME and the cloud's ticks on its owner carry `OwnBurst::Own` in the killing
+record (`EffectSpawn::self_destruct`), which the slots' score (play_slots.rs) and the player's stats (play_stats.rs
+`death_counts`, `Death::own_burst`) read. The `match:` log says "died by its own hand (Self-Destruct: no point
+off)".
+
 **The name.** The game's class names nothing (0x2bf0a0 returns 0). The string table has one skill name for
 this idea, "Self-Destruct" (h_01fdf1ca), which is CSKILL_SELF_DESTRUCT 11's (vtable 0x39c870, whose only
 method is its name, 0x13ef10: a class no character has), and the demo shows it on the HUD while the bottle is
@@ -352,6 +368,23 @@ Molotov Mutant (55 HP):
   the class's own clock, the 21st frame of 30 Hz), the motion that takes the lunge, the death's cloud only with the bottle in his hand,
   the campaign type's stamina update set on the character's copy of its data (and another skill's left as its type has
   it), and the hand-over's press taking the put-away with a hostile in reach; the block read in `bf/character.rs`.
+
+### Verified (#884)
+
+`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none` and a scratch `BF_SAVES_DIR`, 15 fps captures, `BF_STATS_LOG=1`; main
+(6cf0e02e) beside:
+
+* **A lone bot** (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="molotov mutant:red:standard" BF_TEAM=green
+  BF_TEST_NPC_SKILL=1,3 BF_TEST_HURT="npc1,1000:by=npc1,12;npc1,1000:fall,20"`): at 3.80 s "died by its own hand
+  (Self-Destruct: no point off)", deaths +1, its score 0; its own hit at 12 s and the fall at 20 s take a point each
+  (main: all three take one).
+* **The player** (`BF_BOTS="brutus:red:standard" BF_TEAM=blue BF_TEST_GOTO=0.8,24.5,0.8,24.5,21.5
+  BF_TEST_GIVE_SKILL=20 BF_TEST_SKILL=0.3`, 4 m from the bot): the lunge at 0.47 s, the burst at 1.20 s; score 0,
+  deaths 1, in the match and in the player's record (main: score -1).
+* **Two bots** (`BF_BOTS="molotov mutant:red:standard;molotov mutant:blue:standard"`, they run at each other): at
+  12.13 s each "died by its own hand (Self-Destruct: no point off)", both scores 0.
+* `BF_SCHEDULE_DUMP` is main's to the system. Unit tests: `slots`' `a_self_destruct_takes_no_point_off` (with the
+  blast's two kills: +2), `stats`' `the_death_rules` and `effect_skills`' `the_spawner_places_its_effects`.
 
 ### Open and not done
 

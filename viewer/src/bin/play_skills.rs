@@ -556,6 +556,12 @@ pub trait SkillKind: Send + Sync {
     fn lethal_blast(&self, _u: &Player) -> bool {
         false
     }
+    /// Whether the skill's effect is its character's own Self-Destruct (the Molotov Mutant's cloud,
+    /// #884): a death by it, its owner's, is his own Self-Destruct's (play_effects.rs `area_damage`
+    /// marks the record so). The base says no.
+    fn self_destructs(&self) -> bool {
+        false
+    }
     /// How close a hostile character's root node must come for the skill to act, m: the Molotov
     /// Mutant's 5 (GOAL_ATTACK_MOLOTOV's squared compare with 25, FUN_000370b0 at 0x37240). The
     /// skill reads `Skill::foe`, which play_molotov_mutant.rs `watch_foes` sets for the character

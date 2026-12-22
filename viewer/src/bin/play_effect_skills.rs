@@ -428,6 +428,7 @@ fn spawn(u: &mut Player, data: &EffectData, point: Vec3, spares_owner: bool) -> 
     }
     let mut rotation = turn(u, data);
     let lethal = u.skill.kind.as_ref().is_some_and(|k| k.lethal_blast(u));
+    let self_destruct = u.skill.kind.as_ref().is_some_and(|k| k.self_destructs());
     let mut out = vec![];
     for _ in 0..data.count {
         let (dx, dz) = (share(u), share(u));
@@ -436,6 +437,7 @@ fn spawn(u: &mut Player, data: &EffectData, point: Vec3, spares_owner: bool) -> 
         let mut spawned = EffectSpawn::of_skill(data.effect, at, rotation, u.who(), user);
         spawned.spares_owner = spares_owner;
         spawned.lethal = lethal;
+        spawned.self_destruct = self_destruct;
         // (with the owner FUN_0013e600 sets his player record, +0xd4: the player's slot for the player's
         // character, so the effect's kills are his, #214)
         spawned.slot = u.controlled && !u.stand_in;
@@ -856,6 +858,9 @@ mod tests {
         let made = spawn(&mut mutant, &cloud, point, false);
         assert!(!made.is_empty() && made.iter().all(|s| !s.lethal), "a campaign Molotov Mutant's cloud isn't");
         assert!(spawn(&mut u, &cloud, point, false).iter().all(|s| !s.lethal), "the Orbital Beam isn't");
+        // (a Molotov Mutant's cloud, of any type, is his Self-Destruct, #884; no other skill's)
+        assert!(made.iter().all(|s| s.self_destruct), "a Molotov Mutant's cloud is its own Self-Destruct's");
+        assert!(spawn(&mut u, &cloud, point, false).iter().all(|s| !s.self_destruct), "the Orbital Beam isn't");
     }
 
     /// The demo class's sparing of its owner (`SkillKind::spares_owner`, #212) is a squad member's alone (#374): the

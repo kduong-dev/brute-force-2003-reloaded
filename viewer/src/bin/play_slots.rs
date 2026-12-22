@@ -284,9 +284,12 @@ impl Slots {
             same_team: side_a == Some(d.team),
             hostile: side_a.is_some_and(|s| damage::hostile(s, d.team)),
             self_hostile: side_a.is_some_and(|s| damage::hostile(s, s)),
+            // (#884: a Molotov Mutant's own Self-Destruct; a deathmatch is all slots)
+            own_burst: d.cause.own_burst == molotov::OwnBurst::Own,
         };
         let victim = v.map_or_else(|| format!("{:?}", d.victim), |i| self.list[i].name.clone());
         let what = match (a, d.cause.by) {
+            _ if death.own_burst => format!("{victim} died by its own hand (Self-Destruct: no point off)"),
             _ if death.by_self || (death.own_slot && d.cause.by.is_none()) => format!("{victim} died by its own hand"),
             (Some(i), _) => format!("{} killed {victim}{}", self.list[i].name,
                                     if death.same_team && !death.self_hostile { ", one of its own side" } else { "" }),
@@ -615,6 +618,31 @@ pub(crate) mod tests {
         let line = s.credit(Died { victim: Who::Npc(9, 0), team: 7, cause: chatter::Cause::default() });
         assert!(line.contains("nothing counted"), "{line}");
         assert_eq!(records(&s), vec![(-2, 0, 2), (1, 1, 0), (0, 0, 1), (0, 1, 1), (0, 0, 1)]);
+    }
+
+    /// #884 (Reloaded's own, play_molotov_mutant.rs): a Molotov Mutant's death by his own
+    /// Self-Destruct takes no point off, by the 500 FLAME (no attacker) or by his own cloud (himself),
+    /// and counts as a death; every other death by one's own hand (his own rocket, a fall) stays -1.
+    #[test]
+    fn a_self_destruct_takes_no_point_off() {
+        // you Blue, bot 1 Red, bot 2 Blue
+        let mut s = slots(&[3, 4, 3]);
+        let own = |d: Died| Died { cause: chatter::Cause { own_burst: molotov::OwnBurst::Own, ..d.cause }, ..d };
+        // bot 1's blast kills you and bot 2, and its 500 FLAME takes it: +2, its own death no point off
+        for d in [death(&s, 0, Some(1)), death(&s, 2, Some(1))] {
+            s.credit(d);
+        }
+        let line = s.credit(own(death(&s, 1, None)));
+        assert!(line.starts_with("bot 1 died by its own hand (Self-Destruct: no point off): bot 1 deaths +1 (1)"), "{line}");
+        assert_eq!(records(&s)[1], (2, 2, 1));
+        // by its own cloud (the record names it): the same
+        let line = s.credit(own(death(&s, 1, Some(1))));
+        assert!(line.starts_with("bot 1 died by its own hand (Self-Destruct: no point off): bot 1 deaths +1 (2)"), "{line}");
+        assert_eq!(records(&s)[1], (2, 2, 2));
+        s.credit(death(&s, 1, Some(1)));
+        assert_eq!(records(&s)[1], (1, 2, 3), "a rocket of its own: -1");
+        s.credit(death(&s, 1, None));
+        assert_eq!(records(&s)[1], (0, 2, 4), "a fall: -1");
     }
 
     /// The record's slot from the cause: a slot's character's (a respawned bot is the same NPC), or
