@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Changed
 
 - Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
+- Bots in deathmatch keep their targets instead of switching between enemies every frame.
 - The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
 
 ## [0.2.0] - 2026-12-22
