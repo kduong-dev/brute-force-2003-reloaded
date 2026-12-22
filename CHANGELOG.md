@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Changed
 
 - Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
+- A Molotov Mutant's own Self-Destruct no longer takes a point off his score, and two mutants who blow up on each other each get the other's kill.
 - Bots in deathmatch keep their targets instead of switching between enemies every frame.
 - The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
 
