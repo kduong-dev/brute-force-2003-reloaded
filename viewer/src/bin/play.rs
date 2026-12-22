@@ -7316,6 +7316,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             cover::dead(m, nav.graph.as_mut());
             // (#453: GOAL_HIDE's end lets its point go too)
             hide::dead(m, nav.graph.as_mut());
+            // (#914: a deathmatch bot's close-in ends, logged, its route stopped, play_bot_close.rs `dead`)
+            bot_close::dead(m, nav.graph.as_mut());
             // (#329: the set dead cuts a medkit's use, play_heal.rs `dead`)
             heal::dead(m);
             continue;

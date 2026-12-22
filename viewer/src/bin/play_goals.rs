@@ -286,10 +286,10 @@ pub struct Goals {
     /// GOAL_HIDE and GOAL_HIDE_SLOPPY while they run, and the retry timer a start that found no point sets (#453,
     /// play_hide.rs); the event 93 that draws them joins `alarm`'s queue
     pub hide: hide::State,
-    /// GOAL_ALERT erased the attack goal of a fight that goes on (#389, `attack_erased`): set from then until the fight's
-    /// end (`fight_over`), through the fresh attack goal drawn after ALERT, so that `fight_ended` (play_brain.rs) runs
-    /// `fight_over` even when the fight ends with no attack goal drawn (no contact left during ALERT or on a walk home
-    /// after it)
+    /// the attack goal of a fight that goes on was erased (`attack_erased`), by GOAL_ALERT (#389) or a deathmatch bot's
+    /// close-in (#914, play_bot_close.rs): set from then until the fight's end (`fight_over`), through the fresh attack goal
+    /// drawn after ALERT or the close-in, so that `fight_ended` (play_brain.rs) runs `fight_over` even when the fight ends with
+    /// no attack goal drawn (no contact left during ALERT, on a walk home after it, or during the close-in's walk)
     pub fight_held: bool,
     /// the standing attack goal's start (ATTACK_GUARD, GUARD_CROUCH: 0x31943) has posted its call for help. The
     /// approaching goals' start is `approach` at `Start`, which posts as it runs; a standing goal has no approach, so
@@ -490,11 +490,12 @@ impl Goals {
     }
 
     /// The attack goal ended and erased under GOAL_ALERT (#389: FUN_0003b750 calls its end before ALERT's start,
-    /// FUN_00055c00 erases its record after): its own state goes as a fight's end takes it (the approach, the clocks of
-    /// its lost sight and blocked line, the stuck handling's ATTACK_GUARD, the goals pushed over it, a walk away from a
-    /// target too close), to be drawn afresh from EVT_ENEMY_SEEN when ALERT is over; a REPOSITION or PURSUE that ran is
-    /// erased the same way, its event left queued (`set_aside`, #547's review); the sense step's posts and clocks stay
-    /// (the fight goes on), and `fight_held` keeps the fight's end to come (`fight_over`).
+    /// FUN_00055c00 erases its record after), or by a deathmatch bot's close-in, Reloaded's own (#914, play_bot_close.rs:
+    /// a goal of its own in the attack goal's place): its own state goes as a fight's end takes it (the approach, the clocks
+    /// of its lost sight and blocked line, the stuck handling's ATTACK_GUARD, the goals pushed over it, a walk away from a
+    /// target too close), to be drawn afresh from EVT_ENEMY_SEEN when ALERT or the close-in is over; a REPOSITION or PURSUE
+    /// that ran is erased the same way, its event left queued (`set_aside`, #547's review); the sense step's posts and
+    /// clocks stay (the fight goes on), and `fight_held` keeps the fight's end to come (`fight_over`).
     pub fn attack_erased(&mut self) {
         self.redraw_attack();
         self.fight_held = true;
@@ -1825,6 +1826,13 @@ pub fn set_stuck_guard(m: &mut Player, s: f32) {
 #[cfg(test)]
 pub fn stuck_guard_left(m: &Player) -> f32 {
     m.goals.guard
+}
+
+/// GOAL_PURSUE put on `m` as walking, as the target pick's give-up draws it (`draw_lost`): for the tests of the goals it
+/// ends (play_bot_close.rs, #914).
+#[cfg(test)]
+pub fn set_pursuing(m: &mut Player) {
+    m.goals.pursuit = Pursuit::On;
 }
 
 /// The stuck handling's ATTACK_GUARD taken off the goal stack (FUN_00039f00's pop to the bottom, an ai-trigger's h_e4d873b1 or

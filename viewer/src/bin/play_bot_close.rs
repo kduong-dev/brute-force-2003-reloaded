@@ -9,21 +9,33 @@
 //! (the Seer Slave's 38, the teleport Reloaded doesn't run) does the same without the post. The game's deathmatch has no AI,
 //! so what a bot does about it is Reloaded's own:
 //!
-//!  - **When**: the bot has stood (within `STILL` m) for `CLOSE_AFTER` s of its fight with a target it can't fire at: not
-//!    seen, its muzzle line blocked, or beyond the gun's reach. Goals above the attack goal keep the frame meanwhile (a
-//!    dodge, a hit reaction, a throw, GOAL_ALERT, GOAL_HIDE); the stuck rule's ATTACK_GUARD counts towards the time and
-//!    holds the start.
-//!  - **What**: the attack goal is ended and erased, as GOAL_ALERT's start erases it (`Goals::attack_erased`), and the bot
-//!    walks to its target's point on a route with no budget, at a run, gun raised, holding fire, planned again every 4 s
-//!    (the approach's own timer, FUN_0002e800) and at the route's end.
-//!  - **Its end**: the target (the pick's, which takes one it can fire at when there is one) within `WITHIN` of the reach
-//!    with its muzzle line clear, so that the attack goal is drawn again that frame from the queued EVT_ENEMY_SEEN; the
-//!    fight over (no target); or the route's end next to the target.
+//!  - **When**: the bot has stood (within `STILL` m) for `CLOSE_AFTER` s of its fight with a target it can't fire at: the
+//!    target pick's own bits for it not both set (its contact's sight ray and muzzle line, +0x80 bits 3 and 4: the world's
+//!    pair table's for a bot, whatever way it faces, #928; `Sensor::lines_clear`), or the target beyond the gun's reach.
+//!    A change of target doesn't start the count over: the pick can go from one target it can't fire at to another every
+//!    half second (mp1's Brutus, six times in 3.5 s), and the attack goal each post draws afresh has its chance all the same,
+//!    since the start waits while a route of the fight's own is walked (an approach in budget for the new target, ATTACK_VARY's
+//!    moves). Goals above the attack goal keep the frame meanwhile (a dodge, a hit reaction, a throw, GOAL_ALERT, GOAL_HIDE);
+//!    the stuck rule's ATTACK_GUARD counts towards the time and holds the start.
+//!  - **Its start**: the walk is found first and only tested (a route to the target, or to a start point: below); then the
+//!    attack goal is ended and erased, as GOAL_ALERT's start erases it (`Goals::attack_erased`) once it has tested its own
+//!    route (play_alert.rs `start`), and the route is started. With no walk to be had the attack goal keeps the frame, and the
+//!    start is tried again after `bot_hunt::HUNT_RETRY` s.
+//!  - **What**: the bot walks to its target's point on a route with no budget, at a run, gun raised, holding fire, planned
+//!    again every 4 s (the approach's own timer, FUN_0002e800) and at the route's end.
+//!  - **A new target** (the pick's post, FUN_0004a860) is taken up at once, its route planned there and then. The game's post
+//!    ends the goal on top whose event is EVT_ENEMY_SEEN (FUN_00022fc0 at 0x4ab28, FUN_00055b10 at 0x4ab2d), and the close-in
+//!    stands in the attack goal's place; but ending it at each post would stand the bot a frame and draw the attack goal again
+//!    each time the pick flaps, so the walk goes on to the new target instead. One it can fire at ends it as below.
+//!  - **Its end**: the target within `WITHIN` of the reach with its sight ray and muzzle line clear (the pick's bits, as for the
+//!    count), so that the attack goal is drawn again that frame from the queued EVT_ENEMY_SEEN; no EVT_ENEMY_SEEN queued (the
+//!    target given up or gone); a REPOSITION or PURSUE the give-up drew; the fight over (no contact left, `fight_over`); the bot
+//!    dead (`dead`); or the route's end next to the target.
 //!  - **No route** to the target (mp7's raised floors, #858): a walk to a start point drawn as the hunt's roam draws one
-//!    (play_bot_hunt.rs `roam`), the target tried again every 3 s, the hunt's retry.
+//!    (play_bot_hunt.rs `draw_start`), the target tried again every 3 s, the hunt's retry.
 //!
-//! Test hooks: BF_BRAIN_LOG=1 (the start with its distance, reach and route, each new route, the refusals and the walk to a
-//! start point, the end and why); BF_GOAL_WATCH names the goal BOT_CLOSE_IN.
+//! Test hooks: BF_BRAIN_LOG=1 (the start with its distance, reach and walk, a refused start, each new route and each new target
+//! taken up, the walk to a start point, the end and why); BF_GOAL_WATCH names the goal BOT_CLOSE_IN.
 
 use bf_viewer::bf::nav::{self, Dest, Graph, NoRoute};
 
@@ -57,6 +69,9 @@ pub struct CloseIn {
     at: f32,
     /// what it walks, once it closes in
     walk: Walk,
+    /// the target its walk was planned for (the pick's, play_brain.rs `Brain::target`), while it walks: another one is the
+    /// pick's post about a new target, taken up at once (`walk_on`)
+    who: Option<Who>,
     /// s before the route to the target is planned again, or (standing, refused) before it may start again
     replan: f32,
 }
@@ -88,20 +103,66 @@ impl CloseIn {
             Walk::Start(_) => Some("BOT_CLOSE_IN: to a start point"),
         }
     }
+
+    /// Whether it walks (to its target or a start point).
+    fn walks(&self) -> bool {
+        self.walk != Walk::None
+    }
 }
 
-/// A route on `g` from `m`'s own point to `foe`'s own point, with no budget (`routes::plan`): GOAL_PURSUE's start (0x2c630)
-/// for the close-in, refused where either has no world point or the search finds no way.
-fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe) -> Result<(), NoRoute> {
+/// The held gun's reach `reach` (m, `vary::gun_reach`) for the log: none for a character with no gun in Reloaded's hand, whose
+/// reach is taken as endless (`gun_reach`'s f32::MAX).
+fn reach_said(reach: f32) -> String {
+    if reach == f32::MAX { "it holds no gun, so it has no reach".to_string() } else { format!("its gun reaches {reach:.0} m") }
+}
+
+/// A route on `g` from `m`'s own point to `foe`'s own point, with no budget: GOAL_PURSUE's start (0x2c630) for the close-in,
+/// refused where either has no world point or the search finds no way. `go`: the route started (`routes::plan`, the approach's
+/// stop point let go), else only tested (`Graph::plan`, as GOAL_ALERT's start tests its route before it ends the running
+/// goal, play_alert.rs `start`).
+fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> Result<(), NoRoute> {
     if m.router.own.point.is_none() {
         return Err(NoRoute::NoStart);
     }
     if foe.point.is_none() {
         return Err(NoRoute::NoGoal);
     }
-    routes::plan(m, g, Dest::Character { at: foe.at, point: foe.point }, "BOT_CLOSE_IN (#914)")?;
+    let to = Dest::Character { at: foe.at, point: foe.point };
+    if !go {
+        return g.plan(m.position, m.router.own.point, to, None, &routes::ray).map(|_| ());
+    }
+    routes::plan(m, g, to, "BOT_CLOSE_IN (#914)")?;
     m.router.stop = None;
     Ok(())
+}
+
+/// A route on `g` from `m`'s own point to start point `p`, started or only tested (`go`, as `route`).
+fn to_start(m: &mut Player, g: &mut Graph, p: u32, go: bool) -> Result<(), NoRoute> {
+    let to = Dest::Point(p);
+    if !go {
+        return g.plan(m.position, m.router.own.point, to, None, &routes::ray).map(|_| ());
+    }
+    routes::plan(m, g, to, "BOT_CLOSE_IN to a start point (#914)")?;
+    m.router.stop = None;
+    Ok(())
+}
+
+/// The walk to `foe` for `m`: its route (`route`), or with none a start point drawn as the roam draws one
+/// (`bot_hunt::draw_start`), started or only tested (`go`). The walk (`Walk::None` with neither) and what the log says of the
+/// way it came to it: nothing for a route to the target, else why there's none and the start point's draw.
+fn seek(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> (Walk, String) {
+    let e = match route(m, g, foe, go) {
+        Ok(()) => return (Walk::Target, String::new()),
+        Err(e) => e,
+    };
+    let drawn = bot_hunt::draw_start(m, g, |m, g, p| to_start(m, g, p, go));
+    let no_route = format!("no route to {:?} ({e:?})", foe.who);
+    match drawn.got {
+        Some(p) => (Walk::Start(p), format!("{no_route}: to a start point, {} (drawn of {} start points{})", bot_hunt::start_label(g, p), drawn.of,
+                                            if drawn.refused.is_empty() { String::new() } else { format!(", {} refused first", drawn.refused.len()) })),
+        None => (Walk::None, format!("{no_route}, and no start point to go to ({} away from it{})", drawn.of,
+                                     if drawn.refused.is_empty() { String::new() } else { format!("; refused: {}", drawn.refusals(g)) })),
+    }
 }
 
 /// The route `m` walks, for the log: its entries and the metres left to walk.
@@ -110,54 +171,81 @@ fn route_said(m: &Player, g: &Graph) -> String {
 }
 
 /// One frame of the close-in for `m`, at the attack goal's place in its brain (play_brain.rs `think`, a deathmatch bot's
-/// only): `foe` the target of the fight (None: no fight's event queued, or no target), `fire` the hips it may fire at this
-/// frame (seen, in range, its muzzle line clear: `sense` and `fire_gate`), `guard` whether the stuck rule's ATTACK_GUARD
-/// runs, `cover` the brain's cover goals' state (let go when it closes in), `g` the level's points, `label` its name for the
-/// log. True when it walked: the frame is the close-in's (the caller holds fire, gun up).
-#[allow(clippy::too_many_arguments)]
-pub fn update(m: &mut Player, g: &mut Graph, cover: &mut cover::Cover, foe: Option<goals::Foe>, fire: Option<Vec3>, guard: bool, label: &str, dt: f32) -> bool {
+/// only): `foe` the target of the fight (None: no fight's event queued, or no target), `guard` whether the stuck rule's
+/// ATTACK_GUARD runs, `cover` the brain's cover goals' state (let go when it closes in), `g` the level's points, `label` its
+/// name for the log. Whether it can fire at its target is the target pick's own bits (`Sensor::lines_clear`) and the held
+/// gun's reach. True when it walked: the frame is the close-in's (the caller holds fire, gun up).
+pub fn update(m: &mut Player, g: &mut Graph, cover: &mut cover::Cover, foe: Option<goals::Foe>, guard: bool, label: &str, dt: f32) -> bool {
     let mut s = m.goals.close;
-    let out = s.run(m, g, cover, foe, fire, guard, label, dt);
+    let out = s.run(m, g, cover, foe, guard, label, dt);
     m.goals.close = s;
     out
+}
+
+/// The fight is over for `m` (no contact left: play_brain.rs `fight_ended`, which every brain's step runs then): a bot's
+/// close-in goes with it, a walk ended (logged under `label`) and its route stopped, and the stand's count with it, so that
+/// nothing of this fight is left for the next one (#914's review: a walk left over was ended by the next fight's first frame,
+/// dropping the route of a roam it was on, or walked on with no stand). Nothing for a brain that isn't a bot's: its close-in
+/// never ran.
+pub fn fight_over(m: &mut Player, g: Option<&mut Graph>, label: &str) {
+    let mut s = std::mem::take(&mut m.goals.close);
+    s.end(m, g, label, "the fight is over: no contact left");
+}
+
+/// A dead bot's close-in ends (play.rs `update_player`, beside `cover::dead`, each frame it lies dead): its walk logged once
+/// and its route stopped, as the brain's stop ends the goal that runs (inferred, as `cover::dead` has it). The respawn makes
+/// the bot again with none (play_slots.rs `remake_bot`).
+pub fn dead(m: &mut Player, g: Option<&mut Graph>) {
+    if !m.goals.close.walks() {
+        return;
+    }
+    let label = m.brain.as_ref().map_or_else(|| unit_name(m), |b| b.label().to_string());
+    let mut s = std::mem::take(&mut m.goals.close);
+    s.end(m, g, &label, "it is dead");
 }
 
 impl CloseIn {
     /// `update` on the state taken out of `m`.
     #[allow(clippy::too_many_arguments)]
-    fn run(&mut self, m: &mut Player, g: &mut Graph, cover: &mut cover::Cover, foe: Option<goals::Foe>, fire: Option<Vec3>, guard: bool, label: &str, dt: f32) -> bool {
-        // (the pick's REPOSITION or PURSUE is the brain's own walk, its route its own)
+    fn run(&mut self, m: &mut Player, g: &mut Graph, cover: &mut cover::Cover, foe: Option<goals::Foe>, guard: bool, label: &str, dt: f32) -> bool {
+        // (the pick gave its target up and REPOSITION or PURSUE runs on its event: the brain's own walk, its route its own)
         if m.goals.pursuing() {
+            if self.walks() && log_on() {
+                println!("t={:.2} brain {label}: BOT_CLOSE_IN ends: its target given up, {} runs on the pick's EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE \
+                          (FUN_0002e330)", m.sim_time, m.goals.now_name());
+            }
             *self = CloseIn::default();
             return false;
         }
         let Some(foe) = foe else {
-            self.end(m, g, label, "the fight is over");
+            self.end(m, Some(g), label, "no EVT_ENEMY_SEEN queued: its target given up or gone");
             return false;
         };
         if m.sim_time - self.at > GAP {
-            self.end(m, g, label, "a break in the fight");
+            self.end(m, Some(g), label, &format!("a break of {:.1} s in the fight", m.sim_time - self.at));
             (self.anchor, self.stood) = (m.position, 0.0);
         }
         self.at = m.sim_time;
         self.replan -= dt;
         let apart = foe.hips.distance(missile::root_point(m));
         let reach = vary::gun_reach(m);
-        let shoots = fire.is_some() && apart <= reach;
-        if self.walk == Walk::None {
-            if shoots || m.position.distance(self.anchor) > STILL {
+        // (the pick's own bits for the target, whatever way the bot faces, #928: a walking bot faces its route)
+        let lines = m.sensor.lines_clear(foe.who);
+        if !self.walks() {
+            if (lines && apart <= reach) || m.position.distance(self.anchor) > STILL {
                 (self.anchor, self.stood) = (m.position, 0.0);
                 return false;
             }
             self.stood += dt;
-            // (the Molotov Mutant toggled for his run never ends it, play_special_goals.rs)
-            if self.stood < CLOSE_AFTER || self.replan > 0.0 || guard || m.goals.special.busy() {
+            // (a route of the fight's own walked: the approach, ATTACK_VARY's moves, the cover goal's dash, the Molotov Mutant's run;
+            // and the Molotov Mutant toggled for his run never ends it, play_special_goals.rs)
+            if self.stood < CLOSE_AFTER || self.replan > 0.0 || guard || m.router.walking() || m.goals.special.busy() {
                 return false;
             }
             return self.start(m, g, cover, foe, apart, reach, label, dt);
         }
-        if shoots && apart <= reach * WITHIN {
-            self.end(m, g, label, &format!("{:?} {apart:.1} m off, its muzzle line clear: the fight's again", foe.who));
+        if lines && apart <= reach * WITHIN {
+            self.end(m, Some(g), label, &format!("{:?} {apart:.1} m off, its sight ray and muzzle line clear: the fight's again", foe.who));
             (self.anchor, self.stood) = (m.position, 0.0);
             return false;
         }
@@ -168,50 +256,78 @@ impl CloseIn {
         self.walk_on(m, g, cover, foe, apart, label, dt)
     }
 
-    /// The close-in starts: the attack goal ended and erased (`Goals::attack_erased`, as GOAL_ALERT's start erases it: its
-    /// cover point let go with it), a route to the target, or to a start point where there's none, and its first step. False
-    /// (the frame stays the attack goal's) where no walk was found: it tries again after `bot_hunt::HUNT_RETRY` s.
+    /// The close-in starts: its walk found and only tested (`seek`), then the attack goal ended and erased (`erase`, as
+    /// GOAL_ALERT's start does once its route is tested, play_alert.rs `start`: its cover point let go with it), the walk's
+    /// route started and its first step. False, the attack goal untouched and the frame its own, where there's no walk (no
+    /// route to the target and no start point): it tries again after `bot_hunt::HUNT_RETRY` s.
     #[allow(clippy::too_many_arguments)]
     fn start(&mut self, m: &mut Player, g: &mut Graph, cover: &mut cover::Cover, foe: goals::Foe, apart: f32, reach: f32, label: &str, dt: f32) -> bool {
-        self.erase(m, g, cover);
-        routes::stop(m, g);
+        let stood = format!("stood {CLOSE_AFTER} s with {:?} {apart:.1} m off, which it can't fire at ({})", foe.who, reach_said(reach));
+        let (walk, said) = seek(m, g, &foe, false);
+        if walk == Walk::None {
+            if log_on() {
+                println!("t={:.2} brain {label}: {stood}: BOT_CLOSE_IN finds {said}: its attack goal goes on, tried again in {} s", m.sim_time,
+                         bot_hunt::HUNT_RETRY);
+            }
+            self.replan = bot_hunt::HUNT_RETRY;
+            return false;
+        }
         if log_on() {
-            println!("t={:.2} brain {label}: stood {CLOSE_AFTER} s with {:?} {apart:.1} m off, which it can't fire at (its gun reaches {reach:.0} m): BOT_CLOSE_IN (#914, \
-                      Reloaded's own)", m.sim_time, foe.who);
+            println!("t={:.2} brain {label}: {stood}: BOT_CLOSE_IN (#914, Reloaded's own), its attack goal ended and erased", m.sim_time);
         }
-        match route(m, g, &foe) {
-            Ok(()) => {
-                if log_on() {
-                    println!("t={:.2} brain {label}: BOT_CLOSE_IN to {:?}: {}", m.sim_time, foe.who, route_said(m, g));
-                }
-                self.walk = Walk::Target;
-                self.replan = goals::REPLAN;
+        self.erase(m, g, cover);
+        let started = match walk {
+            Walk::Start(p) => to_start(m, g, p, true),
+            _ => route(m, g, &foe, true),
+        };
+        if let Err(e) = started {
+            // (the same search as the test's, from the same place in the same frame, so not expected; never seen in the runs:
+            // the attack goal, erased, is drawn again from the queued EVT_ENEMY_SEEN)
+            if log_on() {
+                println!("t={:.2} brain {label}: BOT_CLOSE_IN's route, found by its test, is refused now ({e:?}): its attack goal is drawn again", m.sim_time);
             }
-            Err(e) => {
-                if log_on() {
-                    println!("t={:.2} brain {label}: BOT_CLOSE_IN finds no route to {:?} ({e:?}): to a start point", m.sim_time, foe.who);
-                }
-                let Some(p) = bot_hunt::roam(m, g, label) else {
-                    self.replan = bot_hunt::HUNT_RETRY;
-                    return false;
-                };
-                self.walk = Walk::Start(p);
-                self.replan = bot_hunt::HUNT_RETRY;
-            }
+            self.replan = bot_hunt::HUNT_RETRY;
+            return false;
         }
+        if log_on() {
+            let way = if said.is_empty() { format!("to {:?}", foe.who) } else { format!("finds {said}") };
+            println!("t={:.2} brain {label}: BOT_CLOSE_IN {way}: {}", m.sim_time, route_said(m, g));
+        }
+        self.walk = walk;
+        self.who = Some(foe.who);
+        self.replan = if walk == Walk::Target { goals::REPLAN } else { bot_hunt::HUNT_RETRY };
         self.step(m, g, foe, apart, label, dt)
     }
 
-    /// The close-in goes on: the attack goal, drawn over it meanwhile (the stuck rule's guard), erased again; a new route to
-    /// the target every 4 s and at the route's end; and the step.
+    /// The close-in goes on: the attack goal, drawn over it meanwhile (the stuck rule's guard), erased again; a new target taken
+    /// up at once, its walk planned there and then (`seek`: none ends it); else a new route to the target every 4 s and at the
+    /// route's end, and the target tried again every 3 s from a walk to a start point; and the step.
     #[allow(clippy::too_many_arguments)]
     fn walk_on(&mut self, m: &mut Player, g: &mut Graph, cover: &mut cover::Cover, foe: goals::Foe, apart: f32, label: &str, dt: f32) -> bool {
         if m.goals.attack.is_some() {
             self.erase(m, g, cover);
         }
+        if self.who != Some(foe.who) {
+            let was = self.who.replace(foe.who);
+            let (walk, said) = seek(m, g, &foe, true);
+            if walk == Walk::None {
+                self.end(m, Some(g), label, &format!("the pick's new target (it walked to {was:?}): {said}"));
+                (self.anchor, self.stood) = (m.position, CLOSE_AFTER);
+                self.replan = bot_hunt::HUNT_RETRY;
+                return false;
+            }
+            self.walk = walk;
+            self.replan = if walk == Walk::Target { goals::REPLAN } else { bot_hunt::HUNT_RETRY };
+            if log_on() {
+                let way = if said.is_empty() { String::new() } else { format!(", {said}") };
+                println!("t={:.2} brain {label}: BOT_CLOSE_IN takes up {:?} {apart:.1} m off, the pick's new target (it walked to {was:?}; FUN_0004a860's post){way}: {}",
+                         m.sim_time, foe.who, route_said(m, g));
+            }
+            return self.step(m, g, foe, apart, label, dt);
+        }
         let far = m.position.xz().distance(foe.at.xz()) > nav::ARRIVE;
         match self.walk {
-            Walk::Target if far && (self.replan <= 0.0 || !m.router.walking()) => match route(m, g, &foe) {
+            Walk::Target if far && (self.replan <= 0.0 || !m.router.walking()) => match route(m, g, &foe, true) {
                 Ok(()) => {
                     self.replan = goals::REPLAN;
                     if log_on() {
@@ -223,7 +339,7 @@ impl CloseIn {
             },
             Walk::Start(_) if self.replan <= 0.0 => {
                 self.replan = bot_hunt::HUNT_RETRY;
-                if route(m, g, &foe).is_ok() {
+                if route(m, g, &foe, true).is_ok() {
                     self.walk = Walk::Target;
                     self.replan = goals::REPLAN;
                     if log_on() {
@@ -244,7 +360,7 @@ impl CloseIn {
                 Walk::Start(_) => "at the start point".to_string(),
                 _ => format!("at its route's end, {:?} {apart:.1} m off", foe.who),
             };
-            self.end(m, g, label, &what);
+            self.end(m, Some(g), label, &what);
             (self.anchor, self.stood) = (m.position, 0.0);
             self.replan = bot_hunt::HUNT_RETRY;
             return false;
@@ -261,15 +377,18 @@ impl CloseIn {
         m.goals.attack_erased();
     }
 
-    /// The close-in ends, if one walks: its route stopped, the end logged with `why`.
-    fn end(&mut self, m: &mut Player, g: &mut Graph, label: &str, why: &str) {
-        if self.walk == Walk::None {
+    /// The close-in ends, if one walks: its route stopped (with the level's points `g`), the end logged with `why`.
+    fn end(&mut self, m: &mut Player, g: Option<&mut Graph>, label: &str, why: &str) {
+        if !self.walks() {
             return;
         }
         self.walk = Walk::None;
+        self.who = None;
         self.replan = 0.0;
         m.router.stop = None;
-        routes::stop(m, g);
+        if let Some(g) = g {
+            routes::stop(m, g);
+        }
         if log_on() {
             println!("t={:.2} brain {label}: BOT_CLOSE_IN ends: {why}", m.sim_time);
         }
@@ -307,16 +426,30 @@ mod tests {
         m
     }
 
-    /// A target `at` m along x, whose own world point is node `node` of `line`.
-    fn foe(node: u32, at: f32) -> goals::Foe {
+    /// The target the tests' fights are about, unless they say another.
+    const FOE: Who = Who::Npc(2, 0);
+
+    /// Target `who`, `at` m along x, whose own world point is node `node` of `line`.
+    fn foe_of(who: Who, node: u32, at: f32) -> goals::Foe {
         let p = Vec3::new(at, 0.0, 0.0);
-        goals::Foe { who: Who::Npc(2, 0), at: p, point: Some(node), hips: p, blocked: 0.0, human: false }
+        goals::Foe { who, at: p, point: Some(node), hips: p, blocked: 0.0, human: false }
+    }
+
+    /// `FOE` `at` m along x on node `node`.
+    fn foe(node: u32, at: f32) -> goals::Foe {
+        foe_of(FOE, node, at)
+    }
+
+    /// `who` a contact of `m`'s, its sight ray and muzzle line both clear or both cut (`clear`) as the sense step left them.
+    fn sees(m: &mut Player, who: Who, clear: bool) {
+        m.sensor.remember(who, Vec3::ZERO);
+        m.sensor.set_lines(who, clear, clear);
     }
 
     /// One frame of `m`'s fight, its clock stepped on first.
-    fn frame(m: &mut Player, g: &mut Graph, f: Option<goals::Foe>, fire: Option<Vec3>) -> bool {
+    fn frame(m: &mut Player, g: &mut Graph, f: Option<goals::Foe>) -> bool {
         m.sim_time += DT;
-        update(m, g, &mut cover::Cover::default(), f, fire, false, "test", DT)
+        update(m, g, &mut cover::Cover::default(), f, false, "test", DT)
     }
 
     /// The frames of DT an f32 count up from 0 takes to reach `t`, summed as `run` sums them.
@@ -336,78 +469,93 @@ mod tests {
         let mut g = line(false);
         let mut m = a_bot();
         m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+        sees(&mut m, FOE, true);
         let f = foe(4, 40.0);
         let frames = frames_up_to(CLOSE_AFTER);
         for k in 0..frames - 1 {
-            assert!(!frame(&mut m, &mut g, Some(f), None), "frame {k}: the attack goal's");
+            assert!(!frame(&mut m, &mut g, Some(f)), "frame {k}: the attack goal's");
             assert_eq!(m.goals.attack, Some(goals::GOAL_ATTACK_VARY));
         }
-        assert!(frame(&mut m, &mut g, Some(f), None), "5 s standing: it closes in");
+        assert!(frame(&mut m, &mut g, Some(f)), "5 s standing: it closes in");
         assert!(m.goals.attack.is_none() && m.goals.fight_held, "the attack goal erased");
         assert!(matches!(m.router.dest, Some(Dest::Character { point: Some(4), .. })), "a route to its target: {:?}", m.router.dest);
         assert_eq!((m.goals.close.name(), m.router.asked), (Some("BOT_CLOSE_IN"), RUN));
-        // (within 90% of the reach with a line: the fight's again, the route gone)
+        // (within 90% of the reach with both lines clear: the fight's again, the route gone)
         let near = foe(1, 13.0);
-        assert!(!frame(&mut m, &mut g, Some(near), Some(near.hips)), "13 m off, under 0.9 x 15: given back");
+        assert!(!frame(&mut m, &mut g, Some(near)), "13 m off, under 0.9 x 15: given back");
         assert!(m.router.walker.is_none() && m.goals.close.name().is_none());
     }
 
-    /// A target it can fire at, or a move of over STILL m, starts the count again; a target within reach that it can't see (no
-    /// line) does not, and neither does one in the last 10% of the reach (14 of 15 m) while it walks.
+    /// A target it can fire at (the pick's two bits set, within reach), or a move of over STILL m, starts the count again; a
+    /// target within reach whose sight ray and muzzle line are cut does not, and neither does one in the last 10% of the reach
+    /// (14 of 15 m) while it walks; a route of the fight's own holds the start.
     #[test]
     fn a_shot_or_a_move_starts_the_count_again() {
         let mut g = line(false);
         let mut m = a_bot();
         let f = foe(1, 10.0);
+        sees(&mut m, FOE, true);
         let frames = frames_up_to(CLOSE_AFTER);
         for _ in 0..3 * frames {
-            assert!(!frame(&mut m, &mut g, Some(f), Some(f.hips)), "it can fire: never");
+            assert!(!frame(&mut m, &mut g, Some(f)), "it can fire: never");
         }
         assert_eq!(m.goals.close.stood, 0.0);
+        m.sensor.set_lines(FOE, false, false);
         for _ in 0..frames - 1 {
-            assert!(!frame(&mut m, &mut g, Some(f), None));
+            assert!(!frame(&mut m, &mut g, Some(f)));
         }
         m.position.x = STILL + 0.5;
-        assert!(!frame(&mut m, &mut g, Some(f), None), "moved: the count from 0");
+        assert!(!frame(&mut m, &mut g, Some(f)), "moved: the count from 0");
         assert_eq!(m.goals.close.stood, 0.0);
         m.position.x = 0.0;
         (m.goals.close.anchor, m.goals.close.stood) = (m.position, 0.0);
         for k in 0..frames - 1 {
-            assert!(!frame(&mut m, &mut g, Some(f), None), "frame {k}");
+            assert!(!frame(&mut m, &mut g, Some(f)), "frame {k}");
         }
-        assert!(frame(&mut m, &mut g, Some(f), None), "no line for 5 s: it closes in");
+        // (a route of the fight's own, an approach, walked: it waits)
+        routes::plan(&mut m, &mut g, Dest::Point(2), "test").expect("a route");
+        assert!(!frame(&mut m, &mut g, Some(f)), "the fight walks a route of its own: no start");
+        routes::stop(&mut m, &mut g);
+        assert!(frame(&mut m, &mut g, Some(f)), "no line for 5 s: it closes in");
         // (14 m is inside the reach but not 90% of it: it walks on)
         let edge = foe(1, 14.0);
-        assert!(frame(&mut m, &mut g, Some(edge), Some(edge.hips)));
+        m.sensor.set_lines(FOE, true, true);
+        assert!(frame(&mut m, &mut g, Some(edge)));
     }
 
-    /// The fight over ends the close-in and its route; a target no link reaches is walked round through a start point (none here:
-    /// the attack goal keeps the frame); and a break in the fight's frames starts the count over.
+    /// The fight's event gone ends the close-in and its route; a target no link reaches with no start point to go to refuses
+    /// the start, the attack goal kept; and a break in the fight's frames starts the count over.
     #[test]
     fn it_ends_with_the_fight_and_keeps_to_refusals() {
         let mut g = line(false);
         let mut m = a_bot();
+        sees(&mut m, FOE, false);
         let f = foe(4, 40.0);
         for _ in 0..frames_up_to(CLOSE_AFTER) {
-            frame(&mut m, &mut g, Some(f), None);
+            frame(&mut m, &mut g, Some(f));
         }
         assert_eq!(m.goals.close.name(), Some("BOT_CLOSE_IN"));
-        assert!(!frame(&mut m, &mut g, None, None), "the fight over");
+        assert!(!frame(&mut m, &mut g, None), "no EVT_ENEMY_SEEN queued");
         assert!(m.router.walker.is_none() && m.goals.close.name().is_none());
         // (point 9 is linked to nothing: no route, and this graph has no start point to go to instead)
         let off = foe(5, 200.0);
         let mut m = a_bot();
+        m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+        sees(&mut m, FOE, true);
         for _ in 0..frames_up_to(CLOSE_AFTER) + 5 {
-            assert!(!frame(&mut m, &mut g, Some(off), None), "refused: the frame stays the fight's");
+            assert!(!frame(&mut m, &mut g, Some(off)), "refused: the frame stays the fight's");
         }
         assert!(m.router.walker.is_none());
+        assert!(m.goals.attack == Some(goals::GOAL_ATTACK_VARY) && !m.goals.fight_held, "the attack goal kept: {:?}", m.goals.attack);
+        assert!(m.goals.close.replan > 0.0, "tried again after HUNT_RETRY s");
         // (nothing counted while the fight isn't run for over GAP s)
         let mut m = a_bot();
+        sees(&mut m, FOE, false);
         for _ in 0..frames_up_to(CLOSE_AFTER) - 1 {
-            frame(&mut m, &mut g, Some(f), None);
+            frame(&mut m, &mut g, Some(f));
         }
         m.sim_time += GAP + 1.0;
-        assert!(!frame(&mut m, &mut g, Some(f), None), "after the break the count starts over");
+        assert!(!frame(&mut m, &mut g, Some(f)), "after the break the count starts over");
         assert!((m.goals.close.stood - DT).abs() < 1e-6, "{}", m.goals.close.stood);
     }
 
@@ -417,19 +565,87 @@ mod tests {
     fn with_no_route_it_walks_to_a_start_point() {
         let mut g = line(true);
         let mut m = a_bot();
+        m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+        sees(&mut m, FOE, true);
         let off = foe(5, 200.0);
         for k in 0..frames_up_to(CLOSE_AFTER) - 1 {
-            assert!(!frame(&mut m, &mut g, Some(off), None), "frame {k}");
+            assert!(!frame(&mut m, &mut g, Some(off)), "frame {k}");
         }
-        assert!(frame(&mut m, &mut g, Some(off), None), "no route to it: to a start point");
+        assert!(frame(&mut m, &mut g, Some(off)), "no route to it: to a start point");
         assert_eq!(m.goals.close.name(), Some("BOT_CLOSE_IN: to a start point"));
         assert!(matches!(m.router.dest, Some(Dest::Point(4))), "{:?}", m.router.dest);
+        assert!(m.goals.attack.is_none(), "the attack goal erased once the walk was found");
         // (a target the links reach again, after the retry's 3 s: its route taken up)
         let back = foe(3, 30.0);
         for _ in 0..=frames_up_to(bot_hunt::HUNT_RETRY) {
-            assert!(frame(&mut m, &mut g, Some(back), None));
+            assert!(frame(&mut m, &mut g, Some(back)));
         }
         assert_eq!(m.goals.close.name(), Some("BOT_CLOSE_IN"));
         assert!(matches!(m.router.dest, Some(Dest::Character { point: Some(3), .. })), "{:?}", m.router.dest);
+    }
+
+    /// The pick's new target (#914's review, B1) is taken up at once, its route planned there and then; a new one it can fire
+    /// at (both its bits set and within 90% of the reach) ends the walk at once, whatever way the bot faces.
+    #[test]
+    fn a_new_target_is_taken_up_at_once() {
+        let mut g = line(false);
+        let mut m = a_bot();
+        sees(&mut m, FOE, false);
+        for _ in 0..frames_up_to(CLOSE_AFTER) {
+            frame(&mut m, &mut g, Some(foe(4, 40.0)));
+        }
+        assert!(matches!(m.router.dest, Some(Dest::Character { point: Some(4), .. })));
+        // (another one 30 m off, both its lines clear but beyond the reach: the walk goes to it at once)
+        let other = Who::Npc(3, 0);
+        sees(&mut m, other, true);
+        assert!(frame(&mut m, &mut g, Some(foe_of(other, 3, 30.0))), "walked on");
+        assert!(matches!(m.router.dest, Some(Dest::Character { point: Some(3), .. })), "planned to the new target at once: {:?}", m.router.dest);
+        assert_eq!(m.goals.close.who, Some(other));
+        // (a third 10 m off with its lines clear: the fight's again; the bot faces its route, away from it)
+        let third = Who::Npc(4, 0);
+        sees(&mut m, third, true);
+        m.yaw = std::f32::consts::PI;
+        assert!(!frame(&mut m, &mut g, Some(foe_of(third, 1, 10.0))), "given back");
+        assert!(m.goals.close.name().is_none() && m.router.walker.is_none());
+    }
+
+    /// The fight's end (#914's review, B2) and a death leave nothing of the close-in: no name, no walk, no count, no route.
+    #[test]
+    fn the_fight_over_or_a_death_ends_it() {
+        let mut g = line(false);
+        let mut m = a_bot();
+        sees(&mut m, FOE, false);
+        for _ in 0..frames_up_to(CLOSE_AFTER) {
+            frame(&mut m, &mut g, Some(foe(4, 40.0)));
+        }
+        assert_eq!(m.goals.close.name(), Some("BOT_CLOSE_IN"));
+        fight_over(&mut m, Some(&mut g), "test");
+        assert!(m.goals.close.name().is_none() && m.goals.close.stood == 0.0 && m.router.walker.is_none(), "{:?}", m.goals.close);
+        // (the next fight stands its 5 s again)
+        for _ in 0..frames_up_to(CLOSE_AFTER) - 1 {
+            assert!(!frame(&mut m, &mut g, Some(foe(4, 40.0))));
+        }
+        assert!(frame(&mut m, &mut g, Some(foe(4, 40.0))), "closes in after its own 5 s");
+        dead(&mut m, Some(&mut g));
+        assert!(m.goals.close.name().is_none() && m.router.walker.is_none(), "{:?}", m.goals.close);
+    }
+
+    /// The target pick's give-up (EVT_TGT_LOST_SIGHT or EVT_SHOT_BLOCKAGE) drew PURSUE: the close-in ends, the frame and the
+    /// route are the chase's own (its route kept), and the count starts over.
+    #[test]
+    fn a_give_up_ends_it_and_leaves_the_chase_its_route() {
+        let mut g = line(false);
+        let mut m = a_bot();
+        sees(&mut m, FOE, false);
+        for _ in 0..frames_up_to(CLOSE_AFTER) {
+            frame(&mut m, &mut g, Some(foe(4, 40.0)));
+        }
+        assert_eq!(m.goals.close.name(), Some("BOT_CLOSE_IN"));
+        // (PURSUE's start planned its own route, to point 3)
+        goals::set_pursuing(&mut m);
+        routes::plan(&mut m, &mut g, Dest::Point(3), "test PURSUE").expect("a route");
+        assert!(!frame(&mut m, &mut g, Some(foe(4, 40.0))), "the chase's frame");
+        assert!(m.goals.close.name().is_none() && m.goals.close.stood == 0.0, "{:?}", m.goals.close);
+        assert!(matches!(m.router.dest, Some(Dest::Point(3))) && m.router.walker.is_some(), "PURSUE's route kept: {:?}", m.router.dest);
     }
 }
