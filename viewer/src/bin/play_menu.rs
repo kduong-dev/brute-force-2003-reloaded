@@ -1314,8 +1314,14 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     asked.up |= notches > 0;
     asked.down |= notches < 0;
     // the mouse: pointing picks (when it moves), clicking selects; BF_MENU_PRESS's `point=` and
-    // `click=` are both, at the target under their place (#874)
-    let hooked = presses.pointer.take().and_then(|(at, click)| target_under(targets.iter(), at).map(|item| (item, click)));
+    // `click=` are both, at the target under their place (#874), with a line where there is none
+    let hooked = presses.pointer.take().and_then(|(at, click)| {
+        let item = target_under(targets.iter(), at);
+        if item.is_none() {
+            eprintln!("menu: BF_MENU_PRESS: no target under {}={}:{}", if click { "click" } else { "point" }, at.x, at.y);
+        }
+        item.map(|item| (item, click))
+    });
     let moved = cursor.read().count() > 0 || matches!(hooked, Some((_, false)));
     let mouse = items.iter().filter_map(|(interaction, item)| {
         let click = *interaction == Interaction::Pressed;
@@ -3099,8 +3105,8 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// session list, `join_code` ENTER CODE and `join_peers` WAITING FOR PEERS as a client of the list's
 /// first session, for the mode n as HOST SESSION's, and BF_TEST_SESSIONS the list's sessions).
 /// BF_MENU_GO plays the selected map (on `multiplayer`, `dm_type`, `sdm_type` or `setup`: the mode's
-/// first, through its rules page and the join page, the BOTS page left as it is, #874), or, on EDITOR,
-/// opens the map editor on the test map (the
+/// first, through its rules page and the join page, the BOTS page left as it is, #874; on `bots`: on
+/// from that page through the join page), or, on EDITOR, opens the map editor on the test map (the
 /// editor menu's TEST LEVEL).
 #[allow(clippy::too_many_arguments)]
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,

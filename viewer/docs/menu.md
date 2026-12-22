@@ -2126,7 +2126,7 @@ submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2) — a press du
 is ignored, as CDX ignores input while its list moves;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`, `dm_type`,
-`sdm_type`, `setup` or `bots`, #874: the picked mode's first map), or on EDITOR opens the map editor
+`sdm_type`, `setup` or `bots`: the picked mode's first map), or on EDITOR opens the map editor
 on the test map, the editor's menu's TEST LEVEL (the screenshot hook runs on into it);
 `BF_MUTE=1` keeps the front end silent (#447: the menu music, the menu sounds and the opening
 and credits movies' sound start nothing; it was read only by the map's sound, so a muted run that
@@ -2159,7 +2159,11 @@ from each target's computed box as the UI finds the real mouse's (`BF_BACKGROUND
 events, and the hook doesn't move the window's cursor), so it reaches the targets `input` reads (the
 main menu and the MULTIPLAYER screens, the campaign path, SELECT MISSION's carousel, the editor's menu,
 HOST and JOIN SESSION, DEMOS, the join page, DEATHMATCH RULES' BOTS label and the BOTS page; OPTIONS
-reads its mouse itself and isn't reached: play_menu.rs `target_under`);
+reads its mouse itself and isn't reached: play_menu.rs `target_under`); one with no target under it
+prints `menu: BF_MENU_PRESS: no target under click=<x>:<y>`, or `point=`; either counts as the
+keyboard-and-mouse device whatever its prefix, not as a simulated pad, so an A from a click that opens
+the join page (the BOTS page's A legend) gives its first quadrant to the keyboard, which the hook's
+keys don't drive, and a click on the join page acts as the keyboard's;
 with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
 frame, and the run goes on through a briefing (`brief_NNN.png`) into the map (`frame_NNN.png`,
 `BF_CAPTURE_FRAMES` of them, then it quits); `BF_MENU_FRAMES=<n>` quits after n menu frames.
@@ -2444,8 +2448,10 @@ BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@3.2;a@3.8;b@4.8;b@5.3;b@6.8" B
 # DEATHMATCH's. Menu frames 84 (the defaults), 170 (as set), 672 (after QUIT), 1122 (after the limit)
 # and 1242 (SQUAD DEATHMATCH's: NO LIMIT, 25 not one of its values, and 15:00; the last three can
 # shift with the LOADING cover's length, which is the machine's); the log's
-# `match: rules: score limit 25, time limit 900 s, 2 bot(s)`, once a match
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;right@7.0;right@7.5;right@8.0;right@8.5;down@9.0;right@9.5;right@10.0;down@10.5;left@11.0;a@12.5;a@13.5;a@14.5;a@15.5;a@16.5;a@17.5;down@40;a@41;a@42;a@43;a@44;a@46.5;a@47.5;a@48.5;a@49.5;a@50.5;a@51.5;down@70;a@71;a@72;a@73;a@74;b@76;b@77;b@78;down@79;a@80;a@81;a@82" \
+# `match: rules: score limit 25, time limit 900 s, 2 bot(s)`, once a match. The first match's A on the
+# rules page is on the BOTS row, so it goes by the BOTS page (#874); SELECT MISSION's A puts the page
+# back on SCORE LIMIT for the second, whose A goes straight to the join page
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;right@7.0;right@7.5;right@8.0;right@8.5;down@9.0;right@9.5;right@10.0;down@10.5;left@11.0;a@12.5;a@13.5;a@14.5;a@15.5;a@16.5;a@17.5;down@40;a@41;a@42;a@43;a@44;a@46.5;a@47.5;a@48.5;a@49.5;a@50.5;down@70;a@71;a@72;a@73;a@74;b@76;b@77;b@78;down@79;a@80;a@81;a@82" \
   BF_TEST_PAUSE="esc@1.5;row:quit@2;a@2.5;a@3" BF_RESULTS_PRESS="b@1;a@2.5" BF_MATCH_KILLS=24 \
   BF_TEST_HURT="npc1,1000:by=tex,15" BF_MENU_FRAMES=1270 BF_CAPTURE=cap BF_CAPTURE_EVERY=1000 \
   BF_CAPTURE_FRAMES=100000 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -3344,8 +3350,10 @@ todo/dm-bots' D2a-D6 and their notes, measured with the game's watch where it ha
 
 The BOTS page was checked that way (#809's second round, 2026-12-20; the branch merged with main
 a0bed710, built with `CARGO_INCREMENTAL=0`; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none` and a scratch
-`BF_SAVES_DIR`, 1280 × 720 frames at 15 fps, the recipes above). No footage exists: the game has no
-bots, so the page is Reloaded's own, and what was checked is that it works and fits its panel:
+`BF_SAVES_DIR`, 1280 × 720 frames at 15 fps, the recipes above; its keys and figures are as it was
+then, when the rules page's A opened the BOTS page and a row not set played HARD, and those recipes
+have changed since, #874). No footage exists: the game has no bots, so the page is Reloaded's own,
+and what was checked is that it works and fits its panel:
 * **Screenshots** (`BF_MENU_SCREEN=bots`, `BF_MENU_PICK=7` and `3`): the panel and title, the heads
   over their columns, BOT 1 to BOT 7 (or 3) lit on the first, RANDOM between the arrows, No
   Allegiance and HARD, the help line under the rows and the legends; every word inside the panel's

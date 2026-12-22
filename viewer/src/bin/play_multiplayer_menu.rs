@@ -770,7 +770,7 @@ fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
 /// button and spinner a row lower (the record's pitch, SCORE LIMIT's button to TIME LIMIT's), and of
 /// its description in its place, each named and worded as Reloaded's own (`setup_word`); every
 /// other part (size, style, animations) is TIME LIMIT's. Each copy follows its original, so the
-/// button is the page's third. Under the description the help line (#874), a copy of it a line high and
+/// button is the page's third. Under the description the help line (#874), a copy of it two lines high and
 /// `BOTS_HELP_DROP` lower, its buddy too, so it shows with the row.
 fn with_bots(base: &GameMenu) -> GameMenu {
     let y = |name: u32| base.items.iter().find(|i| i.name == name).map(|i| i.at.y);
