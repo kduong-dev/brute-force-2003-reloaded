@@ -8,6 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- A Lesser Priest bot no longer stands still for long stretches when it hears footsteps: it looks round, then goes on hunting.
 - A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
 - The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
 - Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
