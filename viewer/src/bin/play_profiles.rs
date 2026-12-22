@@ -27,8 +27,8 @@
 //!    (FUN_00102210 through 0x7b5f0), so that a choice made in the front end is the next run's though no
 //!    campaign was started (the OPTIONS screen's AIMING was settings.toml's, kept at once, before #744).
 //!    START saves it too, with the last campaign, as the game's (#741: play_campaign_saves.rs `played`).
-//!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load`), as the game
-//!    enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
+//!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load_unless_locked`), as
+//!    the game enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
 //!    through (`Saves::create`, `save`, `delete`). A run without a saves folder (a test run, `BF_SAVES_DIR`
 //!    unset) keeps them here alone: its New Profile and Delete Profile work, and nothing is written.
 //!  * **The OPTIONS screen's AIMING and Look Sensitivity rows** (its Gameplay tab, in the front end and over the
@@ -109,8 +109,10 @@ fn start_reason(global: &GlobalData, found: bool, migrated: bool) -> String {
 
 impl Profiles {
     /// The profiles as Reloaded starts: the made ones the saves folder has (each that reads; the store says
-    /// the ones that don't), and the one in force: the last profile (a built-in's name in any case, or a made
-    /// one's), else DEFAULT. An older build's settings.toml with `aim_invert = true` (`moved`: its last line
+    /// the ones that don't, and one another program holds past the retries is left out for the run but not
+    /// marked: `Saves::load_unless_locked`, as no defaults take its place), and the one in force: the last
+    /// profile (a built-in's name in any case, or a made one's), else DEFAULT. An older build's
+    /// settings.toml with `aim_invert = true` (`moved`: its last line
     /// that reads, as a key's last line wins) and no last profile yet gives INVERTED, which is saved as the
     /// last profile; its other moved keys are said and not kept (a built-in can't hold them, and a made
     /// profile has its own). With them, **whether the settings file may drop the moved lines now**
@@ -120,7 +122,7 @@ impl Profiles {
     /// that can't be read (the store refuses the save), a run that reads the settings file but has no saves
     /// folder (a `BF_EDITOR_*` run, `BF_SAVES_DIR=none`: the save is Ok and writes nothing), a write that fails.
     fn start(saves: &mut Saves, global: &mut GlobalData, moved: &Moved, aim_hook: Option<bool>, log: bool) -> (Profiles, bool) {
-        let made: Vec<ProfileSave> = saves.list(Kind::Profile).names.iter().filter_map(|name| saves.load::<ProfileSave>(name, &()).ok().flatten()).collect();
+        let made: Vec<ProfileSave> = saves.list(Kind::Profile).names.iter().filter_map(|name| saves.load_unless_locked::<ProfileSave>(name, &()).ok().flatten()).collect();
         let [default, inverted] = ProfileSave::built_ins();
         let wants_inverted = moved.0.iter().filter(|(key, _)| *key == "aim_invert").filter_map(|(_, value)| bool::parse(value).ok()).last() == Some(true);
         let migrated = global.last_profile.is_none() && wants_inverted;

@@ -170,28 +170,39 @@ keys are found in any case, `-` and `_` alike.
   can't at the run's first read of it: the run knows nothing of what the file holds, as settings.toml's
   rule has it, and as the game kept its global data (0x7b5f0 writes `t:\global-data` only once FUN_0007b710
   has read it at the session's start, session+0x5bd bit 3). Such a file is: a folder in its place, no
-  permission, a file of no `version` line
-  (not a save file), of a later version (a later build may write its files another way), of a version that
-  isn't a number, or of more than 1 MiB (a save is a few kB; reading its start would lose the rest at the
-  next save). It isn't listed: the list's messages hold the game's words for it, for a screen to show as
-  the game's message box. `load` gives the reason as its error: **a caller may play on from the defaults**
-  (the game's B: go on without saving), **and that run never saves over the file** (each `save` is
-  refused). `delete` is the game's A (FUN_0007bd70 deletes the file and starts from the defaults), and a
+  permission, another program holding it open with no sharing past the retries (below), a file of no
+  `version` line (not a save file), of a later version (a later build may write its files another way), of a
+  version that isn't a number, or of more than 1 MiB (a save is a few kB; reading its start would lose the
+  rest at the next save). It isn't listed: the list's messages hold the game's words for it, for a screen to
+  show as the game's message box. `load` gives the reason as its error: **a caller may play on from the
+  defaults** (the game's B: go on without saving), **and that run never saves over the file** (each `save`
+  is refused). `delete` is the game's A (FUN_0007bd70 deletes the file and starts from the defaults), and a
   `create` after it writes (the install file's `save`). The marks are by the file's name in any case (`Bob`
   and `BOB` are one file on Windows).
 * **A save's own read that fails, and a list's after the file's first** (another program holding it for a
   moment), give the reason and mark nothing: the save is refused with it, the list leaves the file out with
   its message, and a later save may write. (A load's failure marks the file whenever it comes: its caller
-  may have taken the defaults in its place. Windows locks are handled as described below.)
-* **Windows sharing and lock violations (os errors 32 and 33)** are retried three times, 25 ms
-  apart. If the lock remains, a load or list reports the failure and marks nothing. A caller that
-  uses defaults on failure calls `load_or_mark_defaults`, which marks the file so no record in it
-  can be saved this run. A later save can otherwise read the file and write its own section.
-  The 75 ms retry budget is Reloaded's own choice. On Windows, `cargo test --locked --bin
-  bf_play profile_lock_scratch_recipe` exercises selection and saving with an exclusive lock in
-  a temporary saves folder. The companion `defaults_after_a_locked_load_protect_the_file` test
-  checks that defaults cannot overwrite the file.
+  may have taken the defaults in its place. A lock under `load_unless_locked`, below, is the one
+  exception.)
+* **A lock another program holds for a moment** (#860: a backup tool, an antivirus scan, a sync client;
+  Windows' sharing and lock violations, os errors 32 and 33, Windows only) is read again up to 3 more times,
+  25 ms apart (`LOCK_RETRIES`, `LOCK_WAIT`: Reloaded's own, not measured). One that outlasts them is said
+  like any other failure, and marks the file only for `load`, whose caller may take the defaults. A list's
+  read marks nothing (the file is left out, and nothing of it is taken), and nor does `load_unless_locked`,
+  for a caller that never plays on from the defaults:
+  * `Profiles::start` (play_profiles.rs): the profile is left out of SELECT PROFILE for the run, so nothing
+    of it is written;
+  * `add_world` (play_profile_stats.rs, the stats after a game): nothing is added or written, and the next
+    game's save may add;
+  * `ProfilePanel::select` (play_profile_stats.rs, SELECT PROFILE's panel): it shows zeros, which are never
+    saved;
+  * `type_state` (play_campaign_menus.rs): RESUME LAST stays off;
+  * SELECT CAMPAIGN's A (play_campaign_menus.rs): "Unable to load ..." in the box, and A again once the
+    lock has gone reads it.
 
+  The other `load`s take the defaults: the install file's three records (`start`, the game files' folder;
+  `saves::plugin`, the last profile and campaign; `Unlocks::new`, the unlocks), so an install file held past
+  the retries as Reloaded starts is never written that run, as before #860.
 * UTF-16 (Notepad's "Unicode") is read and said, and written as UTF-8 at the next save (play_settings.rs
   `read_file`).
 
@@ -252,8 +263,12 @@ impl Saves {
     /// reads), with the game's messages for what it can't take
     pub fn list(&mut self, kind: Kind) -> Listing;
     /// one save, read over its defaults: Ok(None) if there is none (or no folder, or a built-in's name),
-    /// Err if it can't be read, and then this run never writes that file (its saves are refused)
+    /// Err if it can't be read, and then this run never writes that file (its saves are refused), a lock
+    /// past the retries too: for a caller that may take the defaults in its place
     pub fn load<R: Record>(&mut self, name: &str, defaults: &R::Defaults) -> Result<Option<R>, String>;
+    /// `load`, but a lock past the retries marks nothing, so a later save may write: only for a caller
+    /// that never plays on from the defaults ("Reading")
+    pub fn load_unless_locked<R: Record>(&mut self, name: &str, defaults: &R::Defaults) -> Result<Option<R>, String>;
     /// a new save's file (CREATE_NEW): refused if the file is there, or one past the limit
     pub fn create<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String>;
     /// one save written (OPEN_EXISTING): its record's sections, into the file as the disk has it; refused
@@ -286,9 +301,10 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 * **#739 (the unlocks), done** (`play_unlocks.rs`, [pickups/dna-canisters.md](pickups/dna-canisters.md)):
   as Reloaded starts (`unlocks::plugin`, right after `saves::plugin`), `SaveDefaults::unlocks(data_dir)`
   (default-global-gameflags alone, from common.tgz), then `load::<GlobalFlags>(INSTALL, &defaults)` once, or
-  `GlobalFlags::new(&defaults)` for none or an error, into the `Unlocks` resource. **After an error the run
-  plays on from the defaults but never saves over the file**: each `save` is refused, so that run's unlocks
-  aren't kept and the file's are. A pickup writes its flag in memory (`Unlocks::picked`, FUN_0014a490), and
+  `GlobalFlags::new(&defaults)` for none or an error, into the `Unlocks` resource. **After an error (a lock
+  past the retries too: `load`, "Reading") the run plays on from the defaults but never saves over the file**:
+  each `save` is refused, so that run's unlocks aren't kept and the file's are. A pickup writes its flag in
+  memory (`Unlocks::picked`, FUN_0014a490), and
   `unlocks::Keep::save` (a system parameter: `ResMut<Saves>` and the unlocks) saves at a zone's end
   (play_mission.rs `frame`) and a mission's (play_endmenu.rs `build`): FUN_0007ba50's two moments, the
   whole tree each time; the first save makes the file. In the game both follow the campaign save and are
@@ -299,16 +315,16 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   "Saved campaigns", [menu.md](menu.md)): ENTER NAME's DONE `create`s the campaign
   (`CampaignSave::new(name, &default_flags)`, 0x7e570) after #744's `name_refusal(Kind::Campaign, ..)`; a
   refusal's words in the message box (`words_id`); SELECT CAMPAIGN `list(Kind::Campaign)`s as it opens (its
-  `names` the rows, its `messages` in the message box, each once a run: `CampaignSaves::told`), `load`s the
-  campaign A takes (over default-gameflags) and `delete`s the one X's question is accepted for; the
-  campaign is `save`d at START (0x7ede0), a zone's end (0x7ed30) and a mission's end (0x7ec40), each after
-  the session's 0x7e9b0 set its progress and its zone to resume at (refused for a campaign whose file has
-  gone: OPEN_EXISTING). START sets the `GlobalData` resource's `last_campaign` and `last_profile` (the
-  profile in force) and `save`s it (`campaign_saves::played`: 0x7b5f0, from FUN_00102210), from a copy that
-  goes into the resource only once it is saved, as #744's `save_last` does: a save that fails leaves the
-  resource as the file has it, and the two keys are written together, so neither undoes the other. A zone's
-  and a mission's end reach the store through `unlocks::Keep::saves` (one `ResMut<Saves>` a system), the
-  front end's screens through `opts.profiles()` (#744's `ProfileParams`). More of a campaign's own values
+  `names` the rows, its `messages` in the message box, each once a run: `CampaignSaves::told`),
+  `load_unless_locked`s the campaign A takes (over default-gameflags) and `delete`s the one X's question is
+  accepted for; the campaign is `save`d at START (0x7ede0), a zone's end (0x7ed30) and a mission's end
+  (0x7ec40), each after the session's 0x7e9b0 set its progress and its zone to resume at (refused for a
+  campaign whose file has gone: OPEN_EXISTING). START sets the `GlobalData` resource's `last_campaign` and
+  `last_profile` (the profile in force) and `save`s it (`campaign_saves::played`: 0x7b5f0, from FUN_00102210),
+  from a copy that goes into the resource only once it is saved, as #744's `save_last` does: a save that fails
+  leaves the resource as the file has it, and the two keys are written together, so neither undoes the other.
+  A zone's and a mission's end reach the store through `unlocks::Keep::saves` (one `ResMut<Saves>` a system),
+  the front end's screens through `opts.profiles()` (#744's `ProfileParams`). More of a campaign's own values
   go in `[campaign]` (its `read` and `write`). `last_character` is Reloaded's own: the original
   game's campaign tree has no such flag (its player slots, FUN_000820d0 / FUN_000823b0 /
   FUN_00082160, are runtime state). It is the type of the main squad character in control, written
@@ -370,10 +386,10 @@ options"). It adds no system: the profiles change in the menus' own systems, so 
 Reloaded had before it.
 
 * **The profiles**: DEFAULT and INVERTED, built in (`ProfileSave::built_ins`: the game's two files' ids and
-  options), and the made ones, read as Reloaded starts (`list(Kind::Profile)`, then each `load`: the game
-  enumerated its saved games once at its start, FUN_0007aa00) and kept in the `Profiles` resource; each
-  change is written through (`create`, `save`, `delete`). SELECT PROFILE lists DEFAULT, INVERTED, the made
-  ones as the store sorts them, and "New Profile" (FUN_00101a30), opening on the profile in force. A run
+  options), and the made ones, read as Reloaded starts (`list(Kind::Profile)`, then each `load_unless_locked`:
+  the game enumerated its saved games once at its start, FUN_0007aa00) and kept in the `Profiles` resource;
+  each change is written through (`create`, `save`, `delete`). SELECT PROFILE lists DEFAULT, INVERTED, the
+  made ones as the store sorts them, and "New Profile" (FUN_00101a30), opening on the profile in force. A run
   without a folder (any test run without `BF_SAVES_DIR`) makes and deletes its profiles in memory alone.
 * **The profile in force** (`Profiles::current`; its options are `Settings::profile`, which the readers
   take): the last profile (`GlobalData::last_profile`: a built-in's name in any case, or a made one's), else
@@ -611,11 +627,13 @@ characters.h_ff49e30f.time-played = 5.999997
   OPEN_EXISTING), for a run with no saves folder (a test run without `BF_SAVES_DIR`), and **for a test
   session** (`--test`, `--edit`, the front end's EDITOR: Reloaded's own rule, as the game has no such
   session; #214's totals in memory still count them). A file that can't be read or written: "Saving..."
-  (the game's comes before its read too), nothing added, and the reason on the console.
+  (the game's comes before its read too), nothing added, and the reason on the console. A file another
+  program holds past the retries isn't marked (`load_unless_locked`), so a later game's save may add.
 * **The panel** (`ProfilePanel`; play_campaign_menus.rs `profile_panel` draws it with the screen, and
   play_menu.rs `build` gives it the selection): the selected made profile's two sections, read as the screen
-  opens or comes back and as the selection moves to another profile; zeros for a profile with no file or a run
-  with no saves folder; hidden for DEFAULT, INVERTED and New Profile. Each item is drawn as the static text
+  opens or comes back and as the selection moves to another profile (`load_unless_locked`); zeros for a
+  profile with no file, one that can't be read or a run with no saves folder; hidden for DEFAULT, INVERTED
+  and New Profile. Each item is drawn as the static text
   draws it, a line at each `\n`, keeping the spaces at the lines' ends (the figures' space sets them in from
   the right edge). The records line changes in place every 10 s (play_campaign_menus.rs `animate`,
   `ProfilePanel::step`): its timer runs only while SELECT PROFILE is the screen and is kept through a step
@@ -706,7 +724,7 @@ check.
 | Hook | Does |
 |---|---|
 | `BF_SAVES_DIR=<folder>` | the saves folder, in any run (a test run too); `none`: no folder in any run. Empty is unset |
-| `BF_SAVE_LOG=1` | prints the folder (or why there is none), then each read, write, list, create, refusal and delete as it happens; and as Reloaded starts, the built-in profiles and every save the folder holds read over the game's defaults (`Saves::survey`). The survey changes nothing: it writes nothing, and leaves a stale temporary file in the folder for the next read outside it, which removes it |
+| `BF_SAVE_LOG=1` | prints the folder (or why there is none), then each read, write, list, create, refusal and delete as it happens; and as Reloaded starts, the built-in profiles and every save the folder holds read over the game's defaults (`Saves::survey`). The survey changes nothing: it writes nothing, and leaves a stale temporary file in the folder for the next read outside it, which removes it. Its reads are `load`'s, so a file another program holds past the retries while it reads is marked |
 | `BF_PROFILE_LOG=1` | #744: the profiles found as Reloaded starts, the one in force and why (`profiles: 1 made: ["PLAYER001"]; in force: "PLAYER001" (id h_fa2befe5): DEFAULT's options (the last profile, "PLAYER001")`), then each choice, new profile (`made`), save (`saved ...: trigger_setup = "lefty"`), refusal (`"DEFAULT" isn't made: This name is reserved for default profiles.`), delete and swap (`AIMING INVERTED: INVERTED in force for DEFAULT`); #745: what SELECT PROFILE's panel reads (`profiles: SELECT PROFILE's panel shows "PLAYER001"'s stats: the campaign's score -1, deaths 1, shots-fired 36, time-played 48.400024 (2 characters); the matches' shots-fired 17, time-played 8.066662 (1 characters)`), its hiding (`... panel hidden (a built-in profile or New Profile)`) and each record's turn (`SELECT PROFILE's records line: 5 (0x38dc94[0])`) |
 | `BF_STATS_LOG=1` | [stats.md](stats.md)'s hook; #745 adds the save after a game: `stats: added to "PLAYER001"'s saved stats, the matches' (dm-playerstats): ...`, or why there is none (`"DEFAULT"'s stats not saved: DEFAULT is a built-in profile, whose stats the game never keeps (0x7d6e0)`, `... the run has no saves folder`, `... "GHOST"'s file isn't there`, `... a test session's games are no profile's (Reloaded's own rule)`); a file that can't be read or written is said without it |
 | `BF_AIM_INVERT=<0/1>` | #744: AIMING over the profile in force for the run (`true`/`false` too), held through the run's choices of a profile until a profile screen changes AIMING, never saved (the `aim_invert` setting's hook from #506 to #744) |
@@ -825,3 +843,53 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
   written, refused, no folder), `bf::campaign`'s days and zones, and the list window's. After #744's merge
   a made profile's START writes `last_profile` and `last_campaign` together, and a later choice of profile
   keeps the last campaign (campaign.md's checks).
+
+### How #860 was checked
+
+* **Build and tests**: `cargo build --bins --locked`, the two `cargo rustc ... --profile test --locked -- -D
+  warnings` lines (lib and bf_play) and `cargo test --locked --lib --bin bf_play` have no errors or warnings:
+  296 library tests (2 ignored) and 1724 of bf_play's (1 ignored) pass, with main's #809 merged in. In
+  `saves::tests`: a load that fails after a good read marks the file, the install file's two records too
+  (`a_failed_load_marks_the_file_after_a_good_read`); a file held as it is first read isn't written after the
+  lock goes (`a_file_held_open_as_it_is_read_is_not_written`); a lock past the retries marks nothing for
+  `load_unless_locked`, and the profile is written once the lock is gone
+  (`a_lock_past_the_retries_marks_nothing_for_load_unless_locked`); a lock let go about 10 ms into the retries
+  is read (`a_lock_let_go_during_the_retries_is_read`); those four are Windows'. A later build's version marks
+  the file under either load (`a_damaged_file_after_a_good_read_is_marked_by_either_load`, on every system).
+* **A profile held while SELECT PROFILE reads it** (Windows), a scratch saves folder `<S>\saves` (never the
+  player's `%APPDATA%\BruteForceReloaded`) whose last profile is P1:
+
+  ```sh
+  mkdir -p "<S>/saves/profiles"
+  printf 'version = 1\n[global-data]\nlast_profile = "P1"\n' > "<S>/saves/install.toml"
+  printf 'version = 1\n[player-profile]\nname = "P1"\n' > "<S>/saves/profiles/P1.toml"
+  # in viewer/, the menus driven on to OPTIONS' AIMING on P1
+  BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SAVES_DIR="<S>/saves" BF_SAVE_LOG=1 BF_PROFILE_LOG=1 \
+  BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;b@7.0;b@8.5;down@10;down@10.5;down@11;a@11.5;tab_next@12.5;tab_next@13;right@14" \
+  cargo run -q --bin bf_play > "<S>/run.log" 2>&1
+  ```
+
+  and, started as soon as it runs, in PowerShell beside it:
+
+  ```powershell
+  $log = '<S>\run.log'
+  function WaitFor($line) { while (-not ((Get-Content $log -Raw) -match $line)) { Start-Sleep -Milliseconds 100 } }
+  WaitFor 'profiles: 1 made'                 # the start has read everything (held earlier, the survey marks P1)
+  $f = [IO.File]::Open('<S>\saves\profiles\P1.toml', 'Open', 'ReadWrite', 'None')
+  WaitFor 'os error 32'                      # SELECT PROFILE's panel read it and was refused
+  $f.Close()
+  ```
+
+  The run doesn't end by itself: stop it (by its process id) once the log shows `saves: wrote`. The log, in
+  order (the folder cut from the paths):
+
+  ```
+  profiles: 1 made: ["P1"]; in force: "P1" (id h_15b26b33): DEFAULT's options (the last profile, "P1")
+  saves: Unable to load "P1". ...\profiles\P1.toml: The process cannot access the file because it is being used by another process. (os error 32); it is left as it is
+  profiles: SELECT PROFILE's panel shows "P1"'s stats: the campaign's zeros (0 characters); the matches' zeros (0 characters)
+  saves: wrote ...\profiles\P1.toml: "P1" (id h_15b26b33): aim_invert = true
+  profiles: saved "P1" (id h_15b26b33): aim_invert = true
+  ```
+
+  The panel's read was refused without "this run doesn't write it", showing zeros, and AIMING's save went into
+  P1's file after the lock was let go (`aim_invert = true` in it).

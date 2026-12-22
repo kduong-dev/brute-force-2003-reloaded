@@ -164,7 +164,8 @@ pub struct Unlocks {
 
 impl Unlocks {
     /// The run's unlocks: the install file's (`Saves::load` of its `GlobalFlags`, the only load of them this run;
-    /// play_saves.rs's plugin has read its `GlobalData` just before, #744) over `defaults`, else the defaults;
+    /// play_saves.rs's plugin has read its `GlobalData` just before, #744) over `defaults`, else the defaults
+    /// (a file another program holds past the retries too: `load` marks it, as the run takes them, #860);
     /// then `BF_TEST_UNLOCK`'s, and with `BF_FLAG_LOG` the 26 values listed.
     fn new(saves: &mut Saves, defaults: Result<GameFlags, String>, env: &Env) -> Unlocks {
         let log = env.get(LOG_HOOK).is_some();
@@ -177,7 +178,7 @@ impl Unlocks {
         };
         let (record, from) = match &defaults {
             None => (GlobalFlags::new(&GameFlags::default()), "nothing: the defaults couldn't be read".to_string()),
-            Some(tree) => match saves.load_or_mark_defaults::<GlobalFlags>(INSTALL, tree) {
+            Some(tree) => match saves.load::<GlobalFlags>(INSTALL, tree) {
                 Ok(Some(record)) => (record, "the install file's, over common's default-global-gameflags.xmb".to_string()),
                 Ok(None) if saves.folder().is_none() => (GlobalFlags::new(tree), "the defaults (common's default-global-gameflags.xmb): the run has no saves folder".to_string()),
                 Ok(None) => (GlobalFlags::new(tree), "the defaults (common's default-global-gameflags.xmb): no install file yet".to_string()),
