@@ -55,6 +55,11 @@ campaign's own AI, come back when they die, and keep score.
 - Four characters are tougher in deathmatch and in the squads that use them: the Red Hand has 75
   health, and the Molotov Mutant, the Terrorist and the Seer Slave have 65. This is Reloaded's own
   balance; the campaign is unchanged.
+- Your squad and the enemies fire the way the original's do. On Stand Ground your squad keeps
+  firing; on Fire At Will and Cover Me they fire in bursts of a few seconds with 2-second pauses;
+  enemies near you in their attack keep up their fire. Squad mates no longer put a stray round into
+  whoever stands in their line as their gun comes up, and enemies with self-recharging guns no longer
+  run dry.
 
 ### Fixed
 

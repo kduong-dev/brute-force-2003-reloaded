@@ -7347,6 +7347,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // 0x1b258): play_vary.rs `ai_step`, as the brains run it. Not through a script's hold with no walk: a 119's
             // hold (FUN_00129470: char+0x834 bit 0 without bit 1) switches the brain off (FUN_00129530), so no AI update
             // runs; a 105's walk (bits 0 and 1, FUN_001294a0) keeps it on, in mode 7, and the update runs (#569's review)
+            // Reloaded's `held` is wider than a 119's hold (a script naming but not holding a character, a 119 with v0/v1,
+            // the stand after a 105's arrival), where the game's brain stays on: those wait here too, until #517.
             if !(m.held && m.script_walk.is_empty()) {
                 vary::ai_step(m, &game.0, &unit_name(m), dt);
             }

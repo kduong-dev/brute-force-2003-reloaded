@@ -177,7 +177,9 @@ in the frames the gate was asked (fight time), as the spec's are:
   1 on Brutus). e34's four guards (213 rounds) and the tutorial's Red Hand in cover (the cover branch's run, 175
   rounds) fired none from a frame whose muzzle corridor read blocked: the Red Hand's two raises cut by a corridor
   refusal (28.67-28.87 s and 34.40-34.60 s) left no round, nor did h_1730a68c's refusals with its gun up (28.20,
-  32.87 and 44.47 s).
+  32.87 and 44.47 s). One round did go into cover: the Red Hand's at 17.87 s, which passed the gate with the corridor
+  clear since 15.87 s and hit 0.8 m out as he moved behind the cover, the next frame reading blocked. Main does the same
+  at that moment; the reviewer reads it as the corridor tested from a pose a frame older than the round's (not traced).
 * **The player's reload is main's**: Tex with the Bower 20, its clip at 3 and the trigger held 2.0-4.0 and 6.0-6.08 s
   (`BF_NO_SQUAD=1 "BF_TEST_WEAPON=Bower 20" BF_TEST_CLIP=3 BF_AMMO_LOG=1`): the last round at 6.13 s, the reload at the
   release, 6.20 s; the HUD's and the ammo log's lines the same as main's exe.
