@@ -1950,7 +1950,7 @@ pub fn for_shot(name: &str, strings: &HashMap<u32, String>, cm: Option<&Campaign
 }
 
 /// Step a selection by one up or down within `n`, the error sound at the ends (as the main
-/// menu's): whether it moved.
+/// menu's; a held direction's repeat stops there in silence, #882: `Asked::repeat`): whether it moved.
 pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n: usize, asked: &Asked) -> bool {
     if !(asked.up || asked.down) {
         return false;
@@ -1961,6 +1961,7 @@ pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n:
             *pick = i;
             play(commands, sfx, SND_MOVE);
         }
+        None if asked.repeat => {}
         None => play(commands, sfx, SND_ERROR),
     }
     true

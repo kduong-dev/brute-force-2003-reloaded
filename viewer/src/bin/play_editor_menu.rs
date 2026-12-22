@@ -1329,7 +1329,8 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         } else if c.row == GROUND_ROW && listed {
             c.ground = step(c.ground, choices);
             play(commands, sfx, SND_CHANGE);
-        } else {
+        } else if !asked.repeat {
+            // (no value to step: a held direction's repeat stays silent, #882)
             play(commands, sfx, SND_ERROR);
         }
     } else if asked.tab_prev || asked.tab_next {

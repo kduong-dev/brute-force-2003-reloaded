@@ -52,7 +52,7 @@
 //!    slider 0.05 within 0-1 (silent at its ends: 0x109e20 doesn't take the press, and nothing
 //!    else does), a spinner round its choices both ways (FUN_0010c7d0), the change sound with each
 //!    change; a held direction repeats on the menu's timer (`step_timer`: 0.25 s, then 0.025 s less
-//!    each step down to 0.05);
+//!    each step down to 0.05; the front end's other screens run it too, play_menu_repeat.rs, #882);
 //!  * the description swaps at once when the selection or the value changes (no new fade);
 //!  * X resets every row of the tab at once, silent, no question, the selection kept (0x1063b0:
 //!    take03 93.7-94.1);
@@ -582,7 +582,7 @@ pub(crate) enum Fit {
 
 /// A direction of the pad's d-pad or the keys.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Dir {
+pub(super) enum Dir {
     Up,
     Down,
     Left,
@@ -590,11 +590,20 @@ enum Dir {
 }
 
 /// The menu's repeat timer (a menu's +0x84, its count +0x88; 0x100510, FUN_000fff00, FUN_000ffeb0):
-/// the time left before a held direction steps again (s), and the steps since nothing was held.
+/// the time left before a held direction steps again (s), and the steps since nothing was held. OPTIONS
+/// runs one (`input`), the front end's other screens theirs (play_menu_repeat.rs, #882).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct StepTimer {
+pub(super) struct StepTimer {
     left: f32,
     steps: u32,
+}
+
+impl StepTimer {
+    /// The timer as a direction's press leaves it: the press's own frame has made the first step
+    /// (`step_timer`'s, the first wait set), so the next comes `repeat_wait(0)` on.
+    pub(super) fn pressed() -> StepTimer {
+        StepTimer { left: repeat_wait(0), steps: 1 }
+    }
 }
 
 /// The screen's clocks and what its input keeps from one frame to the next. They change every
@@ -827,7 +836,7 @@ fn repeat_wait(steps: u32) -> f32 {
 /// the next wait (`repeat_wait`; set, not added to, so a wait ends on a whole frame). One timer
 /// serves all four directions: a held Right turning into Down keeps the pace, and both at once (an
 /// exact diagonal, as keys and the d-pad always are) give none, the wait still taken.
-fn step_timer(timer: &mut StepTimer, x: i32, y: i32, dt: f32) -> Option<Dir> {
+pub(super) fn step_timer(timer: &mut StepTimer, x: i32, y: i32, dt: f32) -> Option<Dir> {
     timer.left -= dt;
     if x == 0 && y == 0 {
         *timer = StepTimer::default();

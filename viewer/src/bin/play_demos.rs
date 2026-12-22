@@ -1075,6 +1075,8 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, demos: &De
                 begin_move(&mut menu.demos, view, i, len, now);
                 cdx_sound(commands, demos, SND_MOVE);
             }
+            // (a held direction stops at an end in silence, #882)
+            None if asked.repeat => {}
             None => cdx_sound(commands, demos, SND_ERROR),
         }
     } else if asked.select {
