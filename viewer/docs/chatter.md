@@ -414,7 +414,9 @@ its first 20 s.
   and `BF_COMBAT_LOG=1` prints it. A `character` that names no squad member names a level character by its
   brain's name (BF_BRAIN_LOG's: a spawn copy's `h_e5ae25fd`, or `m01_npc_brutus_0`; any case; #655): m01_a's
   colonists and NPC Brutus hit as the takes' trainer `hit` did ([brain/scripted-points.md](brain/scripted-points.md));
-  the log says "BF_TEST_HURT hits the level character ..." or that none living has the name.
+  the log says "BF_TEST_HURT hits the level character ..." or that none living has the name. `npc<n>` as the
+  `character` is the character with that NPC number (#886: a deathmatch's bot `n`, or a squad deathmatch's
+  enemy, so `BF_TEST_HURT="npc1,1000:by=tex,3"` is the player's kill of bot 1: [play/kill-message.md](play/kill-message.md)).
 * `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]`: at `s` seconds (the controlled character's clock) `who`
   (`me`, a squad name or 0-3, `all`) says the sound (its hex id, `h_` or not) on its voice at priority
   10, as a line's sound starts (`voice_start`: the voice, the speech icon, the mouth) but with no gate

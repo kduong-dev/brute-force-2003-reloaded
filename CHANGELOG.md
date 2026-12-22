@@ -30,6 +30,8 @@ campaign's own AI, come back when they die, and keep score.
   Backspace also opens the objectives.
 - Bots are named by the character they play, such as "Feral Shaman", with a number where two bots
   play the same character: "Feral Shaman (1)" and "Feral Shaman (2)".
+- When you die in a match, "Flint killed PLAYER 2." shows on your screen until you come back, and
+  whoever made the kill sees your name rise as a green popup, as in the original.
 - Bots find their way around the arenas.
 
 #### Profiles and unlocks

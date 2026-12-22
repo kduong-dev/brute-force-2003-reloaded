@@ -58,9 +58,10 @@
 //!    behind it, its respawns too), which counts dm-matches-won (FUN_00089880 at the score limit,
 //!    FUN_00089960 at the time limit); the live score board is play_score_board.rs, #808.
 //!
-//! **Not done**: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
-//! play_cash_display.rs's notes), the old body's 2.0 s fade (`BODY_STAYS`), and the green name marker
-//! over a dead player's killer (D2a).
+//! **The kill message** ("%s killed %s." on the dead player's HUD, the victim's name rising for the
+//! killer) is play_kill_message.rs's (#886).
+//!
+//! **Not done**: the old body's 2.0 s fade (`BODY_STAYS`).
 //!
 //! The log (always, as the `starts:` lines): a line per death, `match: t <s>: <what happened>:
 //! <each count, its new total> (FUN_00125f40); scores: <each team's and No Allegiance player's>`,
@@ -69,9 +70,9 @@
 //! end `match: t <s>: <the top score> (the score limit|the time limit): a 0.5 s fade to black,
 //! then the match's end`, then play_match.rs's `match over: ...`. Test hooks: none of their own:
 //! a deathmatch of slots (`BF_DEATHMATCH=1` on an arena with `BF_BOTS` or `BF_MATCH`'s bots, or
-//! `BF_TEAM`), its deaths by `BF_TEST_DIE`, `BF_TEST_FALL`, `BF_TEST_HURT` (`by=npc<k>` names bot
-//! k, the player's own name his own hand) and the bots' fight, `BF_MATCH_KILLS=<n>` the player's
-//! slot's score and kills at the start.
+//! `BF_TEAM`), its deaths by `BF_TEST_DIE`, `BF_TEST_FALL`, `BF_TEST_HURT` (`npc<k>` as the victim,
+//! or `by=npc<k>`, names bot k; `by=` the player's own name his own hand) and the bots' fight,
+//! `BF_MATCH_KILLS=<n>` the player's slot's score and kills at the start.
 
 use std::sync::Mutex;
 
@@ -127,7 +128,7 @@ pub(super) struct Slot {
 impl Slot {
     /// Its name as the screen shows it (#887): the player's `profile`'s name (`Profiles::shown_name`),
     /// a bot's its character's, numbered where another bot plays the same (`SlotBot::display_name`).
-    /// The score board's rows read it (play_score_board.rs), and the kill message (#886) is to.
+    /// The score board's rows read it (play_score_board.rs), and the kill message (play_kill_message.rs, #886).
     pub(super) fn display_name(&self, profile: &str) -> String {
         self.bot.as_ref().map_or_else(|| profile.to_string(), play_bots::SlotBot::display_name)
     }
@@ -207,8 +208,9 @@ impl Slots {
         Slots { list, ..default() }
     }
 
-    /// The slot whose character `who` is (its place in `list`).
-    fn of(&self, who: Who) -> Option<usize> {
+    /// The slot whose character `who` is (its place in `list`): the credit's (below) and the kill
+    /// message's (play_kill_message.rs, #886).
+    pub(super) fn of(&self, who: Who) -> Option<usize> {
         self.list.iter().position(|s| s.who == who)
     }
 

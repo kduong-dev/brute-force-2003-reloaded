@@ -59,8 +59,8 @@
 //!    (`bot_characters`), numbered "(1)", "(2)" ... in slot order where two or more of the match's
 //!    bots play that character (`number_bots`, once the draw is done and the bots are made:
 //!    `spawn_slots`). The player keeps the profile's name and isn't counted. The score board shows
-//!    it (play_slots.rs `Slot::display_name`, which the kill message, #886, is to use too), and the log
-//!    lines name a bot by it (`SlotBot::label`).
+//!    it (play_slots.rs `Slot::display_name`, which the kill message, #886, now uses too:
+//!    play_kill_message.rs), and the log lines name a bot by it (`SlotBot::label`).
 //!  - **Its brain** (#854, `give_brain`, play_brain.rs `bot`): the game's deathmatch runs no AI
 //!    (todo/dm-bots/leads.md §1.1), so a bot runs the campaign brain a level character runs
 //!    (play_brain.rs `think`: its sight and contacts, its personality's goals, the attack goals'

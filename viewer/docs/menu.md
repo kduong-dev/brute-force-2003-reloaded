@@ -903,8 +903,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       match's end` before play_match.rs's `match over: the top score ... in <s> s (...): the results
       screen` ([play/results.md](play/results.md), #217). The clock counts the map's frames
       (`Slots::clock`).
-    * Not yet: the kill message ("%s killed %s.", h_104c8adb, in the cash display's container:
-      play_cash_display.rs's notes), the green name marker D2a's victim sees, the old body's fade.
+    * **The kill message** (#886, [play/kill-message.md](play/kill-message.md)): "%s killed %s." on
+      the dead player's HUD, and the victim's name rising for the killer (green). The line is not in
+      the cash display's container (it is the HUD's first hint line, reused), and the green name of
+      D2a is the killer's half (P1's view), not a marker over the victim.
+    * Not yet: the old body's fade.
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list
