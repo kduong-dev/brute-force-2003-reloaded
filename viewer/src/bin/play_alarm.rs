@@ -333,6 +333,12 @@ impl State {
         })
     }
 
+    /// Whether the goal that runs is a look-around that only turns, GOAL_INVESTIGATE_GUARD (13), and not GOAL_INVESTIGATE,
+    /// which walks on after its turn: what a deathmatch bot's hunt waits under (play_bot_hunt.rs `look`, #913).
+    pub fn looks_around(&self) -> bool {
+        self.goal.as_ref().is_some_and(|g| g.id == GOAL_INVESTIGATE_GUARD)
+    }
+
     /// The target's own world point as the brain's contact entry has it (the entry's +0x48), if it has one.
     fn point_of(&self, who: Who) -> Option<u32> {
         self.points.iter().find(|p| p.0 == who).and_then(|p| p.1)
