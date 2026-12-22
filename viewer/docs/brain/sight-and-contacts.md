@@ -165,7 +165,8 @@ ray's, that the demo didn't have:
   `fire_gate` (play.rs `update_player`, after the skill's hold and before the command mode's
   allow_combat) leaves a blocked bit nothing to fire at: the AI turns to the target with the gun up
   (`hold_up`: raised, or kept raised, before the bit is read, so no raise is needed when the corridor
-  clears; the first round still waits `ai_fire`'s 0.2-0.8 s delay, as for any new target) and
+  clears; until #569 the first round still waited `ai_fire`'s 0.2-0.8 s delay, which the game hasn't: since then the burst
+  gate decides, [burst-gate.md](burst-gate.md)) and
   holds fire. A brain's target pick reads the bit too since #547 (FUN_0004ab70's scorers take a
   contact only with it set); the squad's AI (`glance`) and the sighting log keep their target
   unfiltered.

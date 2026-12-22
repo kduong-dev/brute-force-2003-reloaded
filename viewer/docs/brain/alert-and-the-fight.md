@@ -10,7 +10,9 @@ are both clear and posts EVT_ENEMY_SEEN about it, which draws the attack goal; i
 * its walk stops (the patrol is started again from the nearest point once it's over);
 * it faces the target and fires at it while the target is seen, within its gun's reach (the
   shot's own: the MK-ASLT's 75 m) and **its muzzle corridor to the target is clear** ("The muzzle
-  corridor" above), in the AI's bursts (play.rs `ai_fire`); with the corridor blocked it faces the
+  corridor" above), when the attack check's burst gate lets it (#569, [burst-gate.md](burst-gate.md): GOAL_ATTACK,
+  ATTACK_GUARD and GUARD_CROUCH fire always within 60 m, the timer branch beyond; play.rs `ai_fire` fires at the gun's own
+  cadence); with the corridor blocked it faces the
   target, gun up, and holds fire; unseen, it faces the target's last place, the gun raised (the
   demo's turn toward a known contact: FUN_0002f960, once cited here, is ATTACK_COVER's flank
   test, [the code map's row](../code-map/ai.md));

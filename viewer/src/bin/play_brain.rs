@@ -2389,9 +2389,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
         npc.face = busy.face.unwrap_or(m.yaw);
         m.npc = Some(npc);
-        testtools::npc_ai(m, busy.fire, None, dt);
+        // (#569: the scripted GOAL_ATTACK's attack check asks the burst gate, which lets it fire always within 60 m:
+        // FUN_00024950, play_vary.rs `fires`; it alone of the scripted goals fires)
+        let (fire, _) = vary::gated(m, game, vary::Ask::goal(goals::GOAL_ATTACK), busy.fire, dt, &b.label);
+        testtools::npc_ai(m, fire, None);
         m.aim = busy.aim;
-        aim(m, busy.fire, accuracy);
+        aim(m, fire, accuracy);
         m.brain = Some(b);
         return;
     }
@@ -2421,8 +2424,8 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                     m.brain = Some(b);
                     return;
                 }
-                orders::OrderGoal::Mode => {
-                    aim(m, target, accuracy);
+                orders::OrderGoal::Mode(fire) => {
+                    aim(m, fire, accuracy);
                     m.brain = Some(b);
                     return;
                 }
@@ -2437,6 +2440,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         // (with nothing to fire at, turned to a contact's last place, as the alert below)
         let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
         let toward = if target.is_none() { m.sensor.toward(eye) } else { None };
+        // (#569: the burst gate by the squad's stand-in for its mode's attack goal, as the four's: play_vary.rs `stand_in`; a
+        // target it refuses is turned to, not fired at)
+        let (target, toward) = vary::stand_in(m, game, target, toward, &b.label, dt);
         // (its idle pauses: its wingman personality's EVT_IDLE_VARY_DATA draw)
         let pauses = game.personality_entry(b.personality, personality::EVT_IDLE_VARY_DATA).map(|e| e.pauses()).unwrap_or_default();
         squad_ai(m, leader, lead, mates, slot, heading, dt, target, toward, &pauses, graph);
@@ -2469,7 +2475,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     if let throw::Out::Busy { face, aim, turning } = throw::run(m, &mut b.cover, graph.as_deref_mut(), game, kits, b.personality, foe, ctx.as_ref(), everyone, &b.label, dt) {
         npc.face = face;
         m.npc = Some(npc);
-        testtools::npc_ai(m, None, None, dt);
+        testtools::npc_ai(m, None, None);
         m.aim = aim;
         // (the pace record, #431: the update asks FUN_0004d970 only in the frames it turns to its throw point,
         // through the holder's +0x5c0 (a walk, 0x33e3e, the branch take02 and take10 show; its stand and no-call
@@ -2515,7 +2521,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         }
         npc.face = m.yaw;
         m.npc = Some(npc);
-        testtools::npc_ai(m, None, None, dt);
+        testtools::npc_ai(m, None, None);
         m.aim = false;
         m.brain = Some(b);
         return;
@@ -2535,7 +2541,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 (-to.x).atan2(-to.z)
             });
             m.npc = Some(npc);
-            testtools::npc_ai(m, fire, None, dt);
+            // (#569: its ATTACK_GUARD update's attack check asks the burst gate with the hide goal that runs, brain+0x44:
+            // GOAL_HIDE fires always within 60 m, HIDE_SLOPPY takes the timer branch; FUN_00024950)
+            let goal = m.goals.hide.goal().unwrap_or(hide::GOAL_HIDE);
+            let (fire, _) = vary::gated(m, game, vary::Ask::goal(goal), fire, dt, &b.label);
+            testtools::npc_ai(m, fire, None);
             m.aim = up && !skills::holds_still(m);
             if up {
                 aim(m, fire, accuracy);
@@ -2559,7 +2569,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 (-to.x).atan2(-to.z)
             });
             m.npc = Some(npc);
-            testtools::npc_ai(m, fire, None, dt);
+            // (#569: GOAL_ALERT isn't one of the gate's near goals: its state 0's attack check takes the timer branch,
+            // FUN_00024950)
+            let (fire, _) = vary::gated(m, game, vary::Ask::goal(alert::GOAL_ALERT), fire, dt, &b.label);
+            testtools::npc_ai(m, fire, None);
             m.aim = up;
             if up {
                 aim(m, fire, accuracy);
@@ -2590,7 +2603,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             if goals::toward_home(m, g, h, &b.leash, &mut b.home_refused, &b.label, dt) == goals::Status::Running {
                 npc.face = m.yaw;
                 m.npc = Some(npc);
-                testtools::npc_ai(m, None, None, dt);
+                testtools::npc_ai(m, None, None);
                 m.brain = Some(b);
                 return;
             }
@@ -2635,9 +2648,13 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 (-to.x).atan2(-to.z)
             });
             m.npc = Some(npc);
-            testtools::npc_ai(m, target, None, dt);
+            // (#569: its attack check asks the burst gate with the walk's goal, whose timer branch fires for ATTACK_FALLBACK:
+            // its update holds the fire timer at 1 s and the pause stopped, `vary::falling_back`; FUN_00024950)
+            let ask = vary::Ask::goal(m.goals.fallback.walk.map_or(fallback::GOAL_ATTACK_FALLBACK, |w| w.goal));
+            let (fire, _) = vary::gated(m, game, ask, target, dt, &b.label);
+            testtools::npc_ai(m, fire, None);
             m.aim = true;
-            aim(m, target, accuracy);
+            aim(m, fire, accuracy);
             m.brain = Some(b);
             return;
         }
@@ -2647,7 +2664,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             goals::stand(m);
             npc.face = m.yaw;
             m.npc = Some(npc);
-            testtools::npc_ai(m, None, None, dt);
+            testtools::npc_ai(m, None, None);
             m.aim = !skills::holds_still(m);
             m.brain = Some(b);
             return;
@@ -2676,7 +2693,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                     npc.face = (-to.x).atan2(-to.z);
                 }
                 m.npc = Some(npc);
-                testtools::npc_ai(m, None, None, dt);
+                testtools::npc_ai(m, None, None);
                 m.aim = true;
                 m.brain = Some(b);
                 return;
@@ -2805,7 +2822,6 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         }
         // (the attack goal as it stands now: the fallback's draw may have started ATTACK_COVER)
         let goal = m.goals.attack.unwrap_or(0);
-        let ai = game.character_type(m.kind).map(|t| &t.ai);
         let mut frame = None;
         // (a walk that fires at its target as it goes, #385: the cover goal's walk to its point and
         // back, ATTACK_VARY's moves)
@@ -2874,9 +2890,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             None => false,
         };
         // (FUN_00024950's cover branch, the cover goal's attack check getting as far as its burst
-        // gate: the fire timer at the type's h_03a79b6a, the pause stopped; play_vary.rs)
-        if in_cover && target.is_some() && (walk_fire.is_some_and(|w| w.fire) || frame.is_some_and(|f| f.fire)) {
-            vary::in_cover(m, ai);
+        // gate: the fire timer at the type's h_03a79b6a, the pause stopped; it fires: play_vary.rs `fires`, whose
+        // GUARD rule answers first for a squad brain in GUARD)
+        if in_cover && (walk_fire.is_some_and(|w| w.fire) || frame.is_some_and(|f| f.fire)) {
+            if let Some(t) = target {
+                vary::fires(m, game, vary::Ask::cover(goal), t, dt, &b.label);
+            }
         }
         if moves {
             match walk_fire {
@@ -2889,7 +2908,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                     }
                     m.npc = Some(npc);
                     let at = target.filter(|t| w.fire && vary::within(w.look, m.position, *t, w.angle));
-                    testtools::npc_ai(m, at, None, dt);
+                    testtools::npc_ai(m, at, None);
                     m.aim = true;
                     aim(m, at, accuracy);
                 }
@@ -2899,7 +2918,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 None => {
                     npc.face = m.yaw;
                     m.npc = Some(npc);
-                    testtools::npc_ai(m, None, None, dt);
+                    testtools::npc_ai(m, None, None);
                     m.aim = !skills::holds_still(m);
                 }
             }
@@ -2920,8 +2939,16 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         }
         m.npc = Some(npc);
         // (the cover goal fires where its state does, FUN_00024f80; ATTACK_VARY's frame while its fire
-        // timer runs, play_vary.rs)
-        testtools::npc_ai(m, target.filter(|_| frame.is_none_or(|f| f.fire)), None, dt);
+        // timer runs, play_vary.rs; #569: any other goal that stands asks the burst gate here, the stuck
+        // handling's ATTACK_GUARD, GOAL_ATTACK past its approach and GUARD_CROUCH firing always within 60 m)
+        let fire = match frame {
+            Some(f) => target.filter(|_| f.fire),
+            None => {
+                let stands = if guard { goals::GOAL_ATTACK_GUARD } else { goal };
+                vary::gated(m, game, vary::Ask::goal(stands), target, dt, &b.label).0
+            }
+        };
+        testtools::npc_ai(m, fire, None);
         if let Some(f) = frame {
             // (its crouch, brain+0x3cc, and the dodge it sent: the motion goal plays it, unless a
             // hit reaction plays, when it's dropped and logged)
@@ -2934,9 +2961,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
                 }
             }
         }
-        // the gun stays raised while it knows the enemy (the attack goal's ready pose)
+        // the gun stays raised while it knows the enemy (the attack goal's ready pose); the miss is drawn for a shot alone
+        // (FUN_00024c00 comes after the gate in FUN_00024f80: none in a pause, #569)
         m.aim = true;
-        aim(m, target, accuracy);
+        aim(m, fire, accuracy);
         m.brain = Some(b);
         return;
     }
@@ -2981,7 +3009,7 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
                 let look = turret_contacts::look(m);
                 npc.face = look.unwrap_or(m.yaw);
                 m.npc = Some(*npc);
-                testtools::npc_ai(m, None, None, dt);
+                testtools::npc_ai(m, None, None);
                 m.aim = look.is_some();
                 return;
             }
@@ -2995,7 +3023,7 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
             if let fallback::Out::Walking { .. } = fallback::run(m, graph.as_deref_mut(), game, b.personality, None, everyone, &b.label, None, dt) {
                 npc.face = m.yaw;
                 m.npc = Some(*npc);
-                testtools::npc_ai(m, None, None, dt);
+                testtools::npc_ai(m, None, None);
                 return;
             }
         }
@@ -3003,7 +3031,7 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
     // calm: firing at nothing, facing the way it is
     npc.face = m.yaw;
     m.npc = Some(*npc);
-    testtools::npc_ai(m, None, None, dt);
+    testtools::npc_ai(m, None, None);
     // (no level points: nothing to walk, never for a level's character)
     let Some(g) = graph else {
         goals::stand(m);
@@ -3109,7 +3137,7 @@ fn turret_goal(m: &mut Player, personality: u32, cover: &mut cover::Cover, npc: 
     goals::stand(m);
     npc.face = act.yaw;
     m.npc = Some(*npc);
-    testtools::npc_ai(m, act.fire, None, dt);
+    testtools::npc_ai(m, act.fire, None);
     m.aim = true;
     true
 }

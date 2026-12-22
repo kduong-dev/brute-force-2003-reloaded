@@ -294,13 +294,18 @@ impl FireState {
     /// logged it 0.19-0.24 s after the input; the game's raise is 0.10-0.13 s, play.rs
     /// `raise`), both guns in Tex's berserk. During held fire the command keeps the timer at 4
     /// and the bit stays clear. `latch_left` is that raise, so a latched press ends with it,
-    /// shot or not.
-    pub fn pull(&mut self, held: bool, can_fire: [bool; HANDS]) -> [bool; HANDS] {
+    /// shot or not. **The latch is the player's alone** (`latches`: a human player controls the
+    /// character, `Player::controlled`; #569's review): the bit is the player controller's, and a
+    /// brain posts the fire command only on the frames its attack check passes (FUN_00024f80 ->
+    /// FUN_0004dfb0 at 0x254a9), a command during the raise firing nothing. So an AI's trigger
+    /// fires only while it is held, and a frame whose check refuses (the muzzle corridor, tested
+    /// once the gun is up) fires nothing, whatever an earlier frame of the raise asked.
+    pub fn pull(&mut self, held: bool, can_fire: [bool; HANDS], latches: bool) -> [bool; HANDS] {
         let pressed = held && !self.was_held;
         self.was_held = held;
         let raising = self.latch_left > 0.0;
         std::array::from_fn(|k| {
-            self.latched[k] = (self.latched[k] && raising || pressed) && can_fire[k];
+            self.latched[k] = latches && (self.latched[k] && raising || pressed) && can_fire[k];
             (held || self.latched[k]) && can_fire[k]
         })
     }
@@ -855,5 +860,32 @@ mod tests {
         assert_eq!(test_weapon_key(&weapons, "1f4a5a0a"), Some(0x1F4A_5A0A));
         assert_eq!(test_weapon_key(&weapons, "h_e9be70f0"), Some(0xE9BE_70F0));
         assert_eq!(test_weapon_key(&weapons, "Jax-iC"), None);
+    }
+
+    /// #569's review (B1): a press during the raise is the player's latch alone (the controller's +0xa1 bit 3,
+    /// 0x1345b8). Pressed as the gun starts up (play.rs `raise`: 0.2 s, the cooldown held at it and a frame) and let go
+    /// before it is up, the player's tap fires its round once the gun is up; an AI's press fires nothing (its brain posts
+    /// the fire command only on the frames its attack check passes).
+    #[test]
+    fn only_the_players_press_rides_out_the_raise() {
+        let def = WeaponDef { rate: 5.0, ammo: 10, ..Default::default() };
+        let rounds = |controlled: bool| {
+            let mut f = FireState::default();
+            f.raise(0.2);
+            let mut cooldown = 0.2 + TICK;
+            let mut fired = 0;
+            for frame in 0..30 {
+                // (held for the raise's first two frames of six, then let go)
+                let pulled = f.pull(frame < 2, [true, false], controlled);
+                let trigger = Trigger { held: pulled[0], dry: false, clip: 10, scoped: false, crouched: false, bonus: 0.0 };
+                let mut guns = [Gun { hand: 0, weapon: 0, def: &def, trigger, cooldown, rounds: 0 }];
+                f.run(&mut guns, 1, TICK);
+                cooldown = guns[0].cooldown;
+                fired += guns[0].rounds;
+            }
+            fired
+        };
+        assert_eq!(rounds(true), 1, "the player's tap fires once the gun is up");
+        assert_eq!(rounds(false), 0, "an AI's press let go during the raise fires nothing");
     }
 }

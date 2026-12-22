@@ -8,7 +8,10 @@
 //!    (play_vehicle_seated.rs `shown`: not the hunter lord, the hounds or the Shadoon, which ride hidden) fires at what it sees by its
 //!    usual sight and fire rules: the target its sensor gives (play_brain.rs `glance` or `sense`), through the skill's hold, the muzzle
 //!    corridor's refusal (`brain::fire_gate`) and the Squad Command mode's allow_combat (play_orders.rs `gate`: Fire At Will and Cover
-//!    Me as on foot), at the burst rhythm of play.rs `ai_fire`. Its field of view is all round (play_brain.rs `Sensor::scan`: a seated
+//!    Me as on foot), in windows of the burst gate's timer branch on its type's own values, 3 s on and 2 s off for the four,
+//!    whatever its mode (#569, play_vary.rs `rider_fires`: the product owner's decision of 2026-12-20; until then play.rs
+//!    `ai_fire`'s random bursts), turned to its target with its gun lowered through a pause (`pause_on`), at the gun's
+//!    cadence through a window. Its field of view is all round (play_brain.rs `Sensor::scan`: a seated
 //!    body turns its upper body to what it fires at, so it sees as far round as it can turn). The driver doesn't fire (the roof gun is
 //!    #560), nor does a friendly NPC set as a dummy. No grenades from a seat.
 //!  - **A clear line from the gun** (`line_from_gun`): a rider fires only along a line from its gun's muzzle (play_reticle.rs
@@ -138,8 +141,8 @@ pub(super) fn forget() {
 /// from its gun is clear (`line_from_gun`); with none it turns its gun up onto the target, or onto `toward`, and holds its fire. The
 /// front passenger leans out of its window only for a clear shot (`think_front`). The driver, a rider not drawn in its seat and a
 /// friendly NPC that doesn't fight are only held still; so is one with nothing to fire at or turn to, as #561 left it.
-pub(super) fn think(m: &mut Player, me: usize, sight: &[Seen], target: Option<Vec3>, toward: Option<Vec3>, dt: f32) {
-    // (last frame's aim: a fight that ends starts the burst afresh, `ai_fire`; the front passenger keeps its gun on it while it holds out)
+pub(super) fn think(m: &mut Player, me: usize, sight: &[Seen], target: Option<Vec3>, toward: Option<Vec3>, game: &Game, dt: f32) {
+    // (last frame's aim: a fight that ends lets the gun go, `ai_fire`; the front passenger keeps its gun on it while it holds out)
     let was_at = m.ai_target;
     vehicle_riders::still(m);
     let Some(seat) = vehicle_riders::riding_in(m) else { return };
@@ -149,30 +152,36 @@ pub(super) fn think(m: &mut Player, me: usize, sight: &[Seen], target: Option<Ve
     // (its target as its gates left it: the one they let through, else the one the muzzle corridor or its orders refused it)
     let first = target.or(toward);
     if seat == Seat::Front {
-        think_front(m, me, sight, first, was_at, dt);
+        think_front(m, me, sight, first, was_at, game, dt);
         return;
     }
     let mut why = None;
+    let label = unit_name(m);
     let pick = candidates(m, me, sight, first).into_iter().find(|&i| {
         let line = line_from_gun(m, i, sight);
         why = why.or(Some(line).filter(|&l| l != Line::Clear));
         line == Line::Clear
     });
     match (pick.map(|i| sight[i].hips), first) {
+        (Some(at), _) if !vary::rider_fires(m, game, at, dt, &label) => {
+            pause_on(m, at);
+            say(m, seat, || ("holds its fire: the burst gate's pause (its type's timers: 3 s on, 2 s off for the four)".to_string(),
+                             format!(", its gun on {at:.1}{}", in_hummer(m))));
+        }
         (Some(at), _) => {
-            super::ai_fire(m, Some(at), dt);
+            super::ai_fire(m, Some(at));
             m.aim = true;
             let other = if first.is_some_and(|t| t != at) { " (its target's line is blocked: the nearest it has a clear line to)" } else { "" };
             say(m, seat, || (format!("fires at {}{other}", whom(sight, at)), format!(", {:.1} m off{}", m.position.distance(at), in_hummer(m))));
         }
         (None, Some(at)) => {
-            hold_on(m, at, dt);
+            hold_on(m, at);
             let reason = held_by(m, why);
             say(m, seat, || (format!("holds its fire: {reason}"), format!(", its gun up at {at:.1}{}", in_hummer(m))));
         }
         (None, None) => {
             if was_at.is_some() {
-                super::ai_fire(m, None, dt);
+                super::ai_fire(m, None);
                 say(m, seat, || ("has nothing to fire at: its gun goes down".to_string(), String::new()));
             }
         }
@@ -185,9 +194,10 @@ pub(super) fn think(m: &mut Player, me: usize, sight: &[Seen], target: Option<Ve
 /// is clear (`out_line`). With one it aims at it, which leans it out (play_vehicle_seated.rs `lean_step`), and fires once its gun's own
 /// line is clear (`line_from_gun`: out of the cab, and its muzzle corridor). It stays out for `LEAN_HOLD` after its line out was last
 /// clear, its gun on its target or its last aim (`was_at`, last frame's), then sits back.
-fn think_front(m: &mut Player, me: usize, sight: &[Seen], first: Option<Vec3>, was_at: Option<Vec3>, dt: f32) {
+fn think_front(m: &mut Player, me: usize, sight: &[Seen], first: Option<Vec3>, was_at: Option<Vec3>, game: &Game, dt: f32) {
     // (the reason it has no shot, for the log: the first line it was refused, one in the window's reach before one out of it)
     let mut why: Option<Line> = None;
+    let label = unit_name(m);
     let pick = candidates(m, me, sight, first).into_iter().find(|&i| {
         let line = if window_reach(sight[i].hips) { out_line(m, me, i, sight) } else { Line::OutOfReach };
         if line != Line::Clear && why.is_none_or(|w| w == Line::OutOfReach && line != Line::OutOfReach) {
@@ -206,13 +216,18 @@ fn think_front(m: &mut Player, me: usize, sight: &[Seen], first: Option<Vec3>, w
                 _ => "",
             };
             match line_from_gun(m, i, sight) {
+                Line::Clear if !vary::rider_fires(m, game, at, dt, &label) => {
+                    pause_on(m, at);
+                    say(m, Seat::Front, || ("holds its fire, out of its window: the burst gate's pause (its type's timers: 3 s on, 2 s off for the four)".to_string(),
+                                            format!(", its gun on {at:.1}{}", in_hummer(m))));
+                }
                 Line::Clear => {
-                    super::ai_fire(m, Some(at), dt);
+                    super::ai_fire(m, Some(at));
                     m.aim = true;
                     say(m, Seat::Front, || (format!("fires at {}{other}", whom(sight, at)), format!(", {:.1} m off{}", m.position.distance(at), in_hummer(m))));
                 }
                 line => {
-                    hold_on(m, at, dt);
+                    hold_on(m, at);
                     say(m, Seat::Front, || (format!("leans out to fire at {}{other}, its fire held until its gun is out: {}", whom(sight, at), line.why()),
                                             format!(", its gun up at {at:.1}{}", in_hummer(m))));
                 }
@@ -221,7 +236,7 @@ fn think_front(m: &mut Player, me: usize, sight: &[Seen], first: Option<Vec3>, w
         None if hold > 0.0 && !gated(m) => {
             super::vehicle_seated::set_out_hold(m, (hold - dt).max(0.0));
             if let Some(at) = first.filter(|&t| window_reach(t)).or(was_at) {
-                hold_on(m, at, dt);
+                hold_on(m, at);
                 let reason = held_by(m, why);
                 say(m, Seat::Front, || (format!("holds its fire, still out of its window for up to {LEAN_HOLD} s: its line out is lost ({reason})"),
                                         format!(", its gun up at {at:.1}{}", in_hummer(m))));
@@ -234,7 +249,7 @@ fn think_front(m: &mut Player, me: usize, sight: &[Seen], first: Option<Vec3>, w
             // in a seat")
             m.aim_hold = 0.0;
             if was_at.is_some() {
-                super::ai_fire(m, None, dt);
+                super::ai_fire(m, None);
             }
             let gates = gated(m);
             say(m, Seat::Front, || match why {
@@ -325,9 +340,19 @@ fn held_by(m: &Player, why: Option<Line>) -> &'static str {
 /// An AI rider holding its fire with its gun up on `at` (`think`, `think_front`): turned to it, its gun raised or kept raised (play.rs
 /// `hold_up`, as a blocked corridor on foot), aiming at it, not firing; a front passenger so leans out (play_vehicle_seated.rs
 /// `lean_step`).
-fn hold_on(m: &mut Player, at: Vec3, dt: f32) {
-    super::ai_fire(m, None, dt);
+fn hold_on(m: &mut Player, at: Vec3) {
+    super::ai_fire(m, None);
     super::hold_up(m);
+    super::face_toward(m, at);
+    (m.ai_target, m.ai_hips, m.aim, m.fire) = (Some(at), Some(at), true, false);
+}
+
+/// An AI rider in the burst gate's pause with a clear shot at `at` (`think`, `think_front`; #569, play_vary.rs `rider_fires`):
+/// turned to it and aiming at it, not firing, its gun's ready timer left lowered as the gate's refusal left it
+/// (`FireState::lower`, so the next window's first round waits the raise's in-time, as on foot); a front passenger stays
+/// leant out, its line out still clear. **Reloaded's own**, as the riders' fire is.
+fn pause_on(m: &mut Player, at: Vec3) {
+    super::ai_fire(m, None);
     super::face_toward(m, at);
     (m.ai_target, m.ai_hips, m.aim, m.fire) = (Some(at), Some(at), true, false);
 }

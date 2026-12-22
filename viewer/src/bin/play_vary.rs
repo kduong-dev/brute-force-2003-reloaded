@@ -6,14 +6,28 @@
 //! todo/26-enemy-behaviour/leads.md §4, corrected where the code says otherwise (vary.md lists the
 //! corrections).
 //!
+//!  - **The burst gate** (#569; FUN_00024950, the attack check FUN_00024f80's reason 6, `burst_gate`, `fires`): every AI
+//!    character's fire goes through it, once its check gets past reasons 1, 2, 0 (the skill's hold), 4 (the muzzle
+//!    corridor) and 5 (allow_combat); a refusal lowers the gun (char+0x7dc = 0, 0x25138) and holds its fire. By its
+//!    branches, in order: a squad brain (brain+0x3c4 bit 8: a type with h_e78efbb2) in GUARD (mode 3) fires, the timers
+//!    as they are; the goals 5, 7, 14, 15 and 43 (HIDE, ATTACK, ATTACK_GUARD, ATTACK_GUARD_AND_COVER, ATTACK_GUARD_CROUCH:
+//!    the byte table 0x24aac) fire with the target strictly within 60 m (3600.0 at [0x3a5294] on the squared 3D distance
+//!    root node to root node), the timers as they are; ATTACK_COVER and DEBUG1's cover half run the cover branch; every
+//!    other goal, and those five beyond 60 m, the timer branch, below. Before #569 every goal but ATTACK_VARY fired in
+//!    play.rs `ai_fire`'s random bursts of Reloaded's own, and ATTACK_VARY had them inside its windows. Reloaded's squad
+//!    runs no attack goals (play_orders.rs runs its follow, hold and walk by mode), so it asks the gate by the goal its
+//!    mode's EVT_ENEMY_SEEN entry would draw (`stand_in`, Reloaded's own: Stand Ground's 15, always; Move To's
+//!    ATTACK_MOVE_OUT, the type's own 3 s / 2 s; Cover Me's ATTACK_VARY and Fire At Will's DEBUG1 vary half, their
+//!    windows drawn from the mode's EVT_ATTACK_DATA_FIRE_TRUE with no behaviour played, every pause the type's 2 s);
+//!    the hummer's riders, the game having none, ask the timer branch on the type's values whatever their mode
+//!    (`rider_fires`, the product owner's decision of 2026-12-20).
 //!  - **The fire and pause timers** (brain+0x398 and +0x3a8, two brain timers of vtable 0x3a4024;
-//!    `Vary::fire`, `Vary::pause`). The attack check FUN_00024f80 asks its burst gate FUN_00024950
-//!    before it fires: in ATTACK_COVER (and DEBUG1's cover half) the gate sets the fire timer to the
+//!    `Vary::fire`, `Vary::pause`). In ATTACK_COVER (and DEBUG1's cover half) the gate sets the fire timer to the
 //!    type's h_03a79b6a (2 s on the Red Hand and the mutants), stops the pause timer and fires
-//!    (`in_cover`); ATTACK_FALLBACK's update sets the fire timer to 1 s and stops the pause timer
-//!    every frame (`falling_back`); in ATTACK_VARY the gate counts the fire timer down by the frame's
+//!    (its cover branch); ATTACK_FALLBACK's update sets the fire timer to 1 s and stops the pause timer
+//!    every frame (`falling_back`); in the timer branch (ATTACK_VARY among them) the gate counts the fire timer down by the frame's
 //!    time and fires while it runs, and when it runs out stops it and starts the pause timer at the
-//!    type's h_11300061 (2 s) (`gate`). **The AI update counts the pause timer down** every frame
+//!    type's h_11300061 (2 s). **The AI update counts the pause timer down** every frame
 //!    before the goals run, whatever the goal (FUN_000126f0 at 0x1b258, `Vary::ai_step`; the timer is
 //!    handed to it as brain+0x398 + 0x10, which is why the first reading of the timer's writers missed
 //!    it): once it has run out it is stopped and the fire timer started at the type's h_03a79b6a, so a
@@ -32,8 +46,10 @@
 //!    personality's entry for the event, its goals drawn by weight (FUN_00054c40), the drawn goal's
 //!    seconds (the entry's quick goal h_ed46a645 for it, FUN_0003a920) into the timer that runs, the
 //!    character stood up; then the goal's start, and one that refuses is struck out and the draw made
-//!    again (STAND_STILL with nothing left: the seconds of the last goal drawn stay in the timer,
-//!    take01's fire-false STAND of 1 s at 47.1 s). `default`'s, which every enemy's personality
+//!    again, down to the entry's first weight-0 goal (FUN_00054c40's fallback, `EventEntry::draw`; #569).
+//!    With nothing left the draw answers 0, STAND_STILL, and FUN_0003a920 asked for goal 0 gives the
+//!    entry's first quick goal's seconds (#569: until then the last goal's stayed; take01's fire-false
+//!    STAND of 1 s at 47.1 s is `default`'s first, DODGE_SHORT's 1 s). `default`'s, which every enemy's personality
 //!    inherits: FIRE_TRUE STAND_STILL 2 (2 s), CROUCH 1 (5 s), RUN_LATERAL 3 (4 s); FIRE_FALSE
 //!    DODGE_SHORT 2 (1 s), RUN_LATERAL 2 (2 s). So an enemy fires for the 2, 5 or 4 s its fire
 //!    behaviour runs, standing, crouched or strafing, holds fire through the 1 or 2 s of its pause
@@ -65,9 +81,11 @@
 //!    approach may go (FUN_00023ee0) starts the approach again (standing up); in any state a target
 //!    beyond the held gun's reach (FUN_00023d00) does.
 //!
-//! Test hooks: BF_VARY_LOG=1 (the draws: the event, the goal, its seconds, what was struck out and
-//! why; the states; the timers at a dodge's end, a burst's and a pause's; =2 also a row every half second: the
-//! state, the behaviours held, the timers, the pace, the crouch, where it is and its target);
+//! Test hooks: BF_AI_LOG=1 (#569: the burst gate's answer and branch each time either changes, with the goal it was asked
+//! for and the timers; a pause's end; the squad's stand-in draws; =2 also a row for every frame the gate is asked, its
+//! answer and both timers); BF_VARY_LOG=1 (the draws: the event, the goal, its
+//! seconds, what was struck out and why; the states; the timers at a dodge's end, a burst's and a pause's; =2 also a row
+//! every half second: the state, the behaviours held, the timers, the pace, the crouch, where it is and its target);
 //! BF_TEST_VARY=<goal>[,<goal>...] (every draw tries these goals first, in order, through their
 //! starts, whatever the entry's weights: to see a behaviour the data draws rarely or never, DODGE
 //! (94) or RUN_BACK (91)).
@@ -95,9 +113,6 @@ const DODGE: i64 = 94;
 const CROUCH: i64 = 95;
 const DODGE_SHORT: i64 = 96;
 const RUN_FORWARD: i64 = 124;
-/// The quick goal that gives a drawn behaviour its seconds (h_ed46a645, by its `goal`; FUN_0003a920):
-/// the personality reader's name for it is the idle pauses' (`personality::QG_IDLE_TIME`).
-const QG_SECONDS: u32 = personality::QG_IDLE_TIME;
 /// FUN_000124f0's least time ([0x3a4ffc], 1.1920929e-07): a time at or under it sets nothing (GOAL_IDLE_VARY's draw tests its
 /// seconds against it too, FUN_00027ed0 at 0x28090, #620).
 pub const TIMER_LEAST: f32 = 1.192_092_9e-7;
@@ -133,6 +148,21 @@ const DODGE_REACTION_COOL: [f32; 2] = [2.0, 2.0];
 const AFTER_DODGE: f32 = 1.0;
 /// ATTACK_FALLBACK's update (0x317ce): the fire timer set to 1.0 s every frame.
 const FALLBACK_FIRE: f32 = 1.0;
+/// The goals FUN_00024950 lets fire with the target within 60 m, the timers left as they are (#569): its byte table at
+/// 0x24aac, indexed by the goal less 5, is 0 at 5, 7, 14, 15 and 43 alone, into the two-entry jump table 0x24aa4 (0x24a9b
+/// fires, 0x249bf goes on): GOAL_HIDE, GOAL_ATTACK, ATTACK_GUARD, ATTACK_GUARD_AND_COVER and ATTACK_GUARD_CROUCH (todo/569
+/// leads §1.2).
+const NEAR_GOALS: [i64; 5] = [hide::GOAL_HIDE, goals::GOAL_ATTACK, goals::GOAL_ATTACK_GUARD, GOAL_ATTACK_GUARD_AND_COVER, goals::GOAL_ATTACK_GUARD_CROUCH];
+/// That rule's 60 m, squared: [0x3a5294] = 3600.0, which has no other reader; the compare is strict (`fcomp`, `test ah,
+/// 5`, `jp`), on the squared 3D distance between the target's and the character's own vtable +0x40 node positions (the
+/// root nodes, the hips: 0x24fc5-0x25012).
+const NEAR_SQUARED: f32 = 3600.0;
+/// GOAL_ATTACK_GUARD_AND_COVER (15, the GOAL_ name table 0x3bcbb4; its start, end and update 0x31e70 / 0x31ec0 / 0x31f00):
+/// Stand Ground's EVT_ENEMY_SEEN goal (personality h_155e52d6's only one), the squad's stand-in in GUARD (`stand_in`).
+pub const GOAL_ATTACK_GUARD_AND_COVER: i64 = 15;
+/// GOAL_ATTACK_MOVE_OUT (54, the GOAL_ name table): Move To's EVT_ENEMY_SEEN goal (personality h_0f69b8b2's only one), in
+/// the gate's timer branch on the type's own values; the squad's stand-in in MOVE_OUT (`stand_in`).
+pub const GOAL_ATTACK_MOVE_OUT: i64 = 54;
 /// FUN_0004cbc0's ray: 0.05 m longer than the way. (play_vehicle_ai.rs `SEAT_END` allows for it: the line to the driver of the
 /// player's hummer ends this far past his seat's hips, #558.)
 pub(super) const LINE_MORE: f32 = 0.05;
@@ -238,7 +268,7 @@ pub struct Vary {
     /// brain+0x4ec / +0x4f0: the fire and pause behaviours held (an ATTACK_DATA_* goal; 0 none)
     fire_true: i64,
     fire_false: i64,
-    /// brain+0x398: the fire timer, counted down by the burst gate (`gate`) alone
+    /// brain+0x398: the fire timer, counted down by the burst gate (`burst_gate`) alone
     pub fire: Timer,
     /// brain+0x3a8: the pause timer, counted down by the AI update (FUN_000126f0, `ai_step`)
     pub pause: Timer,
@@ -263,6 +293,12 @@ pub struct Vary {
     init: bool,
     /// BF_VARY_LOG has said what the character's type can do (once)
     told: bool,
+    /// the squad's stand-in for its attack goal (`stand_in`, Reloaded's own: the squad runs no attack goals): running since
+    /// the command's mode change stamped this (`Command::joined`; a mode change empties the goal stack, FUN_00018040, and
+    /// the next EVT_ENEMY_SEEN starts the goal again), None out of a fight
+    fight: Option<u64>,
+    /// the burst gate's last answer BF_AI_LOG printed (its branch and whether it fired)
+    said: Option<(Branch, bool)>,
 }
 
 impl Default for Vary {
@@ -271,7 +307,8 @@ impl Default for Vary {
     /// radius 1.5 and the lateral length 7.
     fn default() -> Self {
         Vary { state: State::Stand, fire_true: 0, fire_false: 0, fire: Timer { out: true, ..Timer::default() }, pause: Timer { out: true, ..Timer::default() },
-               walk_radius: INIT_RADIUS, lateral: INIT_LENGTH, pace: 0, crouch: false, dodge: None, dodge_cool: 0.0, end: None, init: false, told: false }
+               walk_radius: INIT_RADIUS, lateral: INIT_LENGTH, pace: 0, crouch: false, dodge: None, dodge_cool: 0.0, end: None, init: false, told: false,
+               fight: None, said: None }
     }
 }
 
@@ -315,6 +352,15 @@ impl Vary {
         self.state = State::Stand;
         self.dodge = None;
         self.end = None;
+    }
+
+    /// The squad's stand-in attack goal ends (`stand_in`): its behaviours dropped, and the next fight starts it afresh (a
+    /// window drawn again). The hand-over's, for the one taken and the one left (play.rs `squad_control`), where `ai_fire`'s
+    /// burst was reset before #569: the one taken runs no AI meanwhile, and the one left takes its fight up from its start.
+    /// The timers are the brain's and stay.
+    pub fn fight_over(&mut self) {
+        self.fight = None;
+        self.start();
     }
 
     /// FUN_0002ce60: which draw is due (see the module notes), dropping the other kind's behaviour.
@@ -467,25 +513,281 @@ fn name(goal: i64) -> &'static str {
     }
 }
 
+/// BF_AI_LOG's level (#569: the burst gate's answers, among the AI's other lines, play.rs's idle pauses and dodges): 0 off,
+/// 1 the gate's changes, 2 also a row for every frame the gate is asked.
+fn ai_log_level() -> u8 {
+    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| std::env::var("BF_AI_LOG").ok().map_or(0, |v| v.parse().unwrap_or(1)))
+}
+
+/// Whether BF_AI_LOG is set (`ai_log_level`).
+fn ai_log() -> bool {
+    ai_log_level() > 0
+}
+
 /// The AI update's part on `m`'s ATTACK_VARY fields this frame (`Vary::ai_step`: the init, the DODGE
 /// cooldown, FUN_000126f0's pause tick), its type's `<ai>` from `game`; the pause's end logged at
-/// BF_VARY_LOG (`label` names it). Every frame before any goal runs: play_brain.rs `think` for a level
-/// character's brain, play_goals.rs `npc_fight` for a test map NPC.
+/// BF_VARY_LOG and BF_AI_LOG (`label` names it). Every frame before any goal runs, for every AI character (#569: the
+/// burst gate's pause counts every AI frame, whatever the goal, and its end alone starts the fire again): play_brain.rs
+/// `think` for a level character's brain, play_goals.rs `npc_fight` for a test map NPC, play.rs `update_player` for the
+/// squad's four (in place of play_squad_hit.rs's DODGE cooldown tick, which this runs), a test map NPC that follows,
+/// a hummer's rider with a brain or none of the four's, and anyone on a script's 105 walk (its brain on, in mode 7). Not
+/// through a script's hold with no walk (a 119's, FUN_00129470), which switches the brain off (FUN_00129530): no AI
+/// update runs, so the pause waits.
 pub fn ai_step(m: &mut Player, game: &Game, label: &str, dt: f32) {
     let ai = game.character_type(m.kind).map(|t| &t.ai);
-    if m.goals.vary.ai_step(ai, dt) && log_level() > 0 {
-        println!("t={:.2} brain {label}: ATTACK_VARY's pause timer out: the fire timer at {} s (FUN_000126f0 at 0x1b258)", m.sim_time,
-                 ai.map_or(0.0, |a| a.fire_time));
+    if m.goals.vary.ai_step(ai, dt) {
+        let fire = ai.map_or(0.0, |a| a.fire_time);
+        if log_level() > 0 {
+            println!("t={:.2} brain {label}: ATTACK_VARY's pause timer out: the fire timer at {fire} s (FUN_000126f0 at 0x1b258)", m.sim_time);
+        }
+        if ai_log() {
+            println!("t={:.2} {label}: the burst gate's pause is out: the fire timer at the type's {fire} s (FUN_000126f0 at 0x1b258)", m.sim_time);
+        }
     }
 }
 
-/// FUN_00024950's cover branch (the goals 19 and 120 with brain+0x798 = 0): the fire timer at the
-/// type's h_03a79b6a, the pause timer stopped; it fires. Called each frame the cover goal fires
-/// (play_brain.rs `think`).
-pub fn in_cover(m: &mut Player, ai: Option<&TypeAi>) {
+/// Which of FUN_00024950's branches answered (#569; see the module notes), for its log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Branch {
+    /// a squad brain (brain+0x3c4 bit 8) in GUARD: fires, the timers as they are
+    Guard,
+    /// one of `NEAR_GOALS` with the target strictly within 60 m: fires, the timers as they are
+    Near,
+    /// ATTACK_COVER, or DEBUG1's cover half (brain+0x798 = 0): the fire timer at the type's h_03a79b6a, the pause stopped;
+    /// fires
+    Cover,
+    /// any other goal (ATTACK_VARY, DEBUG1's vary half, ALERT, ATTACK_FALLBACK, ATTACK_MOVE_OUT ...) and the near goals
+    /// beyond 60 m: the fire timer counted down, its end starting the pause at the type's h_11300061; fires while the fire
+    /// timer runs (bit 0 of brain+0x3a0, 0x24a8e)
+    Timer,
+}
+
+impl Branch {
+    /// Its words in the log.
+    fn words(self) -> &'static str {
+        match self {
+            Branch::Guard => "a squad brain in GUARD fires always",
+            Branch::Near => "the goal fires always within 60 m",
+            Branch::Cover => "the cover branch",
+            Branch::Timer => "the timer branch",
+        }
+    }
+}
+
+/// What the attack check asks the burst gate with (#569): the goal that runs (brain+0x44), and for GOAL_DEBUG1 (120) which
+/// half (brain+0x798: 0 the cover half, ATTACK_COVER's update; 1 the vary half, ATTACK_VARY's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub goal: i64,
+    pub cover_half: bool,
+}
+
+impl Ask {
+    /// The goal `goal`, DEBUG1 in its vary half.
+    pub fn goal(goal: i64) -> Ask {
+        Ask { goal, cover_half: false }
+    }
+
+    /// The cover goals' ask: ATTACK_COVER, or DEBUG1 in its cover half (play_brain.rs `think`, while play_cover.rs runs
+    /// either).
+    pub fn cover(goal: i64) -> Ask {
+        Ask { goal, cover_half: true }
+    }
+}
+
+/// FUN_00024950 (#569, the function read whole: todo/569-ai-burst-gate leads §1.2, §1.5; see the module notes) on
+/// timers `v`: whether the attack check fires this frame, and the branch that said so. `ask` the goal that runs; `guard`
+/// a squad brain in GUARD (brain+0x3c4 bit 8 and mode 3); `apart_sq` the squared 3D distance from the character's root
+/// node to the target's; `ai` its type's `<ai>` (h_03a79b6a the fire time, h_11300061 the pause time, the AI settings'
+/// +0x80 / +0x84; none: 0, which FUN_000124f0 doesn't set); `dt` the frame's time (brain+0x440). It reads no weapon field,
+/// no difficulty and no random number. Called only on frames whose check gets as far as it (play.rs `update_player`
+/// settles reasons 0 and 4, play_orders.rs `gate` 5).
+pub fn burst_gate(v: &mut Vary, ask: Ask, guard: bool, apart_sq: f32, ai: Option<&TypeAi>, dt: f32) -> (bool, Branch) {
+    if guard {
+        return (true, Branch::Guard);
+    }
+    if NEAR_GOALS.contains(&ask.goal) && apart_sq < NEAR_SQUARED {
+        return (true, Branch::Near);
+    }
+    if ask.goal == goals::GOAL_ATTACK_COVER || (ask.goal == goals::GOAL_DEBUG1 && ask.cover_half) {
+        // (the fire timer restarted from the settings' +0x80, brain+0x39c / +0x3a4, and the pause stopped)
+        v.fire.set(ai.map_or(0.0, |a| a.fire_time));
+        v.pause.stop();
+        return (true, Branch::Cover);
+    }
+    // (the fire timer's vtable slot 0, the tick 0x124a0, with brain+0x440 at 0x24a51; run out, it is stopped and the pause
+    // started at the settings' +0x84, `lea ecx, [esi+0x3a8]` at 0x24a83)
+    v.fire.tick(dt);
+    if v.fire.on && v.fire.out {
+        v.fire.stop();
+        v.pause.set(ai.map_or(0.0, |a| a.pause_time));
+    }
+    (v.fire.on, Branch::Timer)
+}
+
+/// The burst gate for `m` at a target whose root node (its hips, the vtable +0x40 position) is `at` (#569, `burst_gate`):
+/// a squad brain in GUARD is a squad type's character (h_e78efbb2, `CharacterType::player_type`: FUN_00016ff0 sets
+/// brain+0x3c4 bit 8 for it, whichever side it is on) whose command mode is GUARD. A refusal lowers the gun (char+0x7dc =
+/// 0, 0x25138-0x2514f: `FireState::lower`, so the next window's first round waits the raise's in-time, play.rs
+/// `ai_fire`); a shot let through tops a non-squad brain's recharging gun up (0x25219-0x25243, play_ammo.rs `top_up`).
+/// Whether it fires; BF_AI_LOG prints each change of answer or branch, `label` naming it.
+pub fn fires(m: &mut Player, game: &Game, ask: Ask, at: Vec3, dt: f32, label: &str) -> bool {
+    let guard = game.character_type(m.kind).is_some_and(|t| t.player_type) && m.command.mode == brain::Mode::Guard;
+    answer(m, game, ask, guard, at, dt, label)
+}
+
+/// `fires` with the GUARD rule given (`guard`): the gate itself, its lowered gun or its top-up, and its log.
+fn answer(m: &mut Player, game: &Game, ask: Ask, guard: bool, at: Vec3, dt: f32, label: &str) -> bool {
+    let ai = game.character_type(m.kind).map(|t| &t.ai);
+    let apart_sq = at.distance_squared(missile::root_point(m));
+    let (fire, branch) = burst_gate(&mut m.goals.vary, ask, guard, apart_sq, ai, dt);
+    if fire {
+        // past the gate: a non-squad brain's recharging gun topped up to its clip size (0x25219-0x25243, play_ammo.rs
+        // `top_up`), so an enemy firing on and on never runs it dry
+        let squad = game.character_type(m.kind).is_some_and(|t| t.player_type);
+        ammo::top_up(m, squad);
+    } else {
+        m.fire_state.lower();
+    }
+    if ai_log_level() > 1 {
+        let v = &m.goals.vary;
+        println!("t={:.2} {label}: gate goal {} {:?} {} fire {:.2}{} pause {:.2}{}", m.sim_time, ask.goal, branch, if fire { "fires" } else { "holds" },
+                 v.fire.left, if v.fire.on { "" } else { " off" }, v.pause.left, if v.pause.on { "" } else { " off" });
+    }
+    if ai_log() && m.goals.vary.said != Some((branch, fire)) {
+        m.goals.vary.said = Some((branch, fire));
+        let v = &m.goals.vary;
+        let timers = match branch {
+            Branch::Timer if fire => format!("the fire timer {:.2} s left", v.fire.left),
+            Branch::Timer => format!("the fire timer out, the pause {:.2} s left", v.pause.left),
+            Branch::Cover => format!("the fire timer at the type's {:.2} s, the pause stopped", v.fire.left),
+            _ => format!("the timers as they are: fire {:.2} s{}, pause {:.2} s{}", v.fire.left, if v.fire.on { "" } else { " (off)" }, v.pause.left,
+                         if v.pause.on { "" } else { " (off)" }),
+        };
+        println!("t={:.2} {label}: the burst gate (FUN_00024950) for goal {}{}, {:.1} m: {}: {}; {timers}", m.sim_time, ask.goal,
+                 if ask.goal == goals::GOAL_DEBUG1 { if ask.cover_half { " (its cover half)" } else { " (its vary half)" } } else { "" },
+                 apart_sq.sqrt(), branch.words(), if fire { "fires" } else { "holds its fire, the gun lowered" });
+    }
+    fire
+}
+
+/// `fires` on a target that may not be there: `(fire, turn)`, the target to fire at when the gate lets it through, else
+/// the one it refused, which the character keeps turned to (a refusal turns the gun's aim onto a target within the
+/// check's angle + 10 degrees, FUN_0004dd70 at 0x25159-0x25183). (None, None) with no target: no check, the timers as
+/// they are.
+pub fn gated(m: &mut Player, game: &Game, ask: Ask, target: Option<Vec3>, dt: f32, label: &str) -> (Option<Vec3>, Option<Vec3>) {
+    match target {
+        Some(t) if fires(m, game, ask, t, dt, label) => (Some(t), None),
+        Some(t) => (None, Some(t)),
+        None => (None, None),
+    }
+}
+
+/// The goal the squad's stand-in asks the gate with in `mode` (#569, Reloaded's own: the squad runs no attack goals, so it
+/// asks by the goal its mode's personality's EVT_ENEMY_SEEN entry would draw, `personality_of`'s for the four), and
+/// whether its windows are drawn (`stand_in_draws`):
+///  - GUARD: ATTACK_GUARD_AND_COVER (15), the guard personality h_155e52d6's one goal; a squad brain fires always there
+///    (todo/569 take02: no refusal in three members over 21-23 s);
+///  - MOVE_OUT: ATTACK_MOVE_OUT (54), h_0f69b8b2's one goal, the timer branch on the type's own 3 s / 2 s, no draws (take08);
+///  - FOLLOW (Cover Me): ATTACK_VARY (8): h_169b2725 draws ATTACK_COVER 1 : ATTACK_VARY 0, and FOLLOW clears allow_cover
+///    (FUN_00018000), so ATTACK_COVER's start refuses and the fallback is ATTACK_VARY (take03); windows drawn from FOLLOW's
+///    fire-true entry (STAND_STILL 3 s weight 3, CROUCH 5 s weight 1). The squad's ATTACK_COVER, a fresh squad's (allow_cover
+///    set by the constructor) with a cover point, is #384's;
+///  - WINGMAN (Fire At Will): DEBUG1 (120) in its vary half: h_ea20a17d draws DEBUG1 1 : ATTACK_GUARD 0, and what sets
+///    brain+0x798 isn't read (take01 and take05 show the vary half throughout); windows drawn from WINGMAN's (STAND_STILL 2
+///    s, RUN_LATERAL 4 s, weight 2 each: the takes' 16 of 2 s and 15 of 4 s, the product owner's decision of 2026-12-20);
+///  - FREEWILL (a squad brain's set_mode makes it WINGMAN; a test map NPC's default is FOLLOW): as WINGMAN, DEBUG1 being
+///    the freewill personalities' fight;
+///  - FORMATION: h_16334a37 has no EVT_ENEMY_SEEN entry, so the game's member would start no attack goal and never reach
+///    the check; Reloaded's own keeps it firing, on the timer branch with the type's own values (goal 0).
+fn stand_in_ask(mode: brain::Mode) -> (Ask, bool) {
+    match mode {
+        brain::Mode::Guard => (Ask::goal(GOAL_ATTACK_GUARD_AND_COVER), false),
+        brain::Mode::MoveOut => (Ask::goal(GOAL_ATTACK_MOVE_OUT), false),
+        brain::Mode::Follow => (Ask::goal(goals::GOAL_ATTACK_VARY), true),
+        brain::Mode::Wingman | brain::Mode::Freewill => (Ask::goal(goals::GOAL_DEBUG1), true),
+        brain::Mode::Formation => (Ask::goal(0), false),
+    }
+}
+
+/// The squad's stand-in for the attack goal its mode would run (#569, Reloaded's own; `stand_in_ask`): an AI squad member
+/// with no attack goal of its own (the four, a joined member, a test map NPC that follows: play_orders.rs runs their follow,
+/// hold and walk by mode, in place of the goals the game's squad brain draws). While its sensor knows a contact (the game's
+/// EVT_ENEMY_SEEN keeps its attack goal running, whatever it sees: its draws go on while the check refuses before the gate)
+/// the goal runs: started afresh at a fight's start and at a mode change (`Command::joined`'s stamp: FUN_00018040 empties
+/// the goal stack, and the goal's start drops the behaviours held, FUN_0002c9d0), its windows drawn in the modes that draw
+/// them (`stand_in_draws`), and `target` asked of the gate (`fires`). `target`: the hips it may fire at, past the skill's
+/// hold, the muzzle corridor and allow_combat (the check's reasons 0, 4 and 5); `toward`: where it turns with nothing to
+/// fire at. They come back as the gate leaves them: a refused target is turned to (`toward`), not fired at.
+pub fn stand_in(m: &mut Player, game: &Game, target: Option<Vec3>, toward: Option<Vec3>, label: &str, dt: f32) -> (Option<Vec3>, Option<Vec3>) {
+    if m.sensor.known() == 0 && target.is_none() {
+        m.goals.vary.fight = None;
+        return (target, toward);
+    }
+    let stamp = m.command.joined;
+    if m.goals.vary.fight != Some(stamp) {
+        m.goals.vary.fight = Some(stamp);
+        m.goals.vary.start();
+    }
+    let (ask, draws) = stand_in_ask(m.command.mode);
+    if draws {
+        stand_in_draws(m, game, orders::personality_of(m, game), label);
+    }
+    match gated(m, game, ask, target, dt, label) {
+        (Some(t), _) => (Some(t), toward),
+        (None, Some(t)) => (None, Some(t)),
+        (None, None) => (None, toward),
+    }
+}
+
+/// The stand-in's draws (`stand_in`; FUN_0002ce60's, `Vary::due`): with no fire behaviour held and the fire timer running,
+/// EVT_ATTACK_DATA_FIRE_TRUE's goal drawn from the mode's personality `personality` (FUN_00054c40, `EventEntry::draw`) and
+/// its seconds put into the timer that runs (FUN_0002cd20 with FUN_0003a920, `EventEntry::quick_value`): the window's
+/// length, as ATTACK_VARY's set-up has it (`set_up`), but **no behaviour played** (no crouch, strafe or dodge: Reloaded's
+/// squad keeps its follow, its hold or its walk through the window). With no pause behaviour held and the pause running, no
+/// draw: every pause is the type's h_11300061, 2 s on the four (the product owner's decision of 2026-12-20: the game's
+/// FOLLOW and WINGMAN pauses are 2 s but for DODGE's 3 s, which the dodge's end cuts to 1.3-1.8 s in the takes, and a
+/// stand-in has no dodge), and the gun lowered as the fire-false set-up lowers it (char+0x7dc = 0, 0x2cfa9). `label`
+/// names it in BF_AI_LOG.
+fn stand_in_draws(m: &mut Player, game: &Game, personality: u32, label: &str) {
+    let Some(event) = m.goals.vary.due() else { return };
+    if event != EVT_ATTACK_DATA_FIRE_TRUE {
+        m.goals.vary.fire_false = STAND_STILL;
+        m.fire_state.lower();
+        return;
+    }
+    let entry = game.personality_entry(personality, event);
+    let goal = match entry {
+        None => STAND_STILL,
+        Some(e) => {
+            let u = m.unit();
+            e.draw(u, &[]).unwrap_or(0)
+        }
+    };
+    let seconds = entry.and_then(|e| e.quick_value(goal));
     let v = &mut m.goals.vary;
-    v.fire.set(ai.map_or(0.0, |a| a.fire_time));
-    v.pause.stop();
+    if let Some(s) = seconds {
+        if v.fire.live() {
+            v.fire.set(s);
+        } else if v.pause.live() {
+            v.pause.set(s);
+        }
+    }
+    v.fire_true = if goal == 0 { STAND_STILL } else { goal };
+    if ai_log() {
+        println!("t={:.2} {label}: the squad's stand-in draws {} (personality h_{personality:08x}'s EVT_ATTACK_DATA_FIRE_TRUE{}): the window {:.2} s, \
+                  no behaviour played", m.sim_time, name(goal), seconds.map_or(String::new(), |s| format!(", {s} s")), m.goals.vary.fire.left);
+    }
+}
+
+/// The burst gate for a hummer's AI rider at `at` (#569, `fires`): the game has no riders (play_vehicle_gunners.rs's notes),
+/// so **Reloaded's own**, the product owner's decision of 2026-12-20: the timer branch on its type's own values (3 s on, 2
+/// s off for the four) whatever its command mode, with no draws and no GUARD rule. The pause counts every frame
+/// (`ai_step`, play.rs `update_player`). Whether it fires; `label` names it in BF_AI_LOG.
+pub fn rider_fires(m: &mut Player, game: &Game, at: Vec3, dt: f32, label: &str) -> bool {
+    m.goals.vary.fight = None;
+    answer(m, game, Ask::goal(0), false, at, dt, label)
 }
 
 /// ATTACK_FALLBACK's update (0x317a8-0x317ce), each frame before its attack check: the pause timer
@@ -495,23 +797,6 @@ pub fn falling_back(m: &mut Player) {
     let v = &mut m.goals.vary;
     v.pause.stop();
     v.fire.set(FALLBACK_FIRE);
-}
-
-/// FUN_00024950 for ATTACK_VARY (the goal 8, DEBUG1 with brain+0x798 = 1; neither the goals that
-/// fire always within 60 m, 5 / 7 / 14 / 15 / 43, nor the cover's): the fire timer counted down by
-/// `dt` (its vtable +0 with brain+0x440); run out, it is stopped and the pause timer started at
-/// `pause_time` (the type's h_11300061); whether it fires (the fire timer running). Called only when
-/// the attack check gets that far (`Ctx::can_fire`). `now` and `label` for the log.
-fn gate(v: &mut Vary, pause_time: f32, dt: f32, now: f32, label: &str) -> bool {
-    v.fire.tick(dt);
-    if v.fire.on && v.fire.out {
-        v.fire.stop();
-        v.pause.set(pause_time);
-        if log_level() > 0 {
-            println!("t={now:.2} brain {label}: ATTACK_VARY's fire timer out: holds fire, the pause timer at {pause_time} s (FUN_00024950)");
-        }
-    }
-    v.fire.on
 }
 
 /// The dodge commands' cooldowns as FUN_00040280 / FUN_00040510 set them: DODGE 3 s (brain+0x104),
@@ -571,10 +856,11 @@ pub fn clear_from(m: &Player, g: Option<&Graph>, at: Vec3, foe: &Foe) -> bool {
 
 /// One frame of ATTACK_VARY past its approach for `m` against `foe` (see the module notes), over the
 /// level's points `g` (None: the test map's floor, where the walks go straight): the draws due, the
-/// state's behaviour, then the attack check's burst gate. `standoff` is FUN_00023e40's,
+/// state's behaviour, then the attack check's burst gate (`fires`, asked with `goal`: ATTACK_VARY's 8 or DEBUG1's 120 in
+/// its vary half, both in its timer branch but for a squad brain in GUARD). `standoff` is FUN_00023e40's,
 /// `unreachable` FUN_00023ee0's refusal (the target marked unreachable, play_goals.rs).
 #[allow(clippy::too_many_arguments)]
-pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, standoff: f32, unreachable: bool, dt: f32) -> Out {
+pub fn update(m: &mut Player, g: Option<&mut Graph>, goal: i64, foe: &Foe, cx: &Ctx, standoff: f32, unreachable: bool, dt: f32) -> Out {
     let mut g = g;
     let ai = cx.game.character_type(m.kind).map(|t| &t.ai);
     if !m.goals.vary.told && log_level() > 0 {
@@ -663,10 +949,11 @@ pub fn update(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, cx: &Ctx, stando
     // (LAB_0002de36: the look on the target across, FUN_00024f80 at 25 degrees: the gate counts the
     // fire timer and says whether it fires; held, the gun is lowered, char+0x7dc = 0)
     let look = across(m.position, foe.at);
-    let pause_time = ai.map_or(0.0, |a| a.pause_time);
-    let fire = cx.can_fire && gate(&mut m.goals.vary, pause_time, dt, m.sim_time, cx.label);
-    if cx.can_fire && !fire {
-        m.fire_state.lower();
+    let was_on = m.goals.vary.fire.on;
+    let fire = cx.can_fire && fires(m, cx.game, Ask::goal(goal), foe.hips, dt, cx.label);
+    if cx.can_fire && was_on && !m.goals.vary.fire.on && log_level() > 0 {
+        println!("t={:.2} brain {}: ATTACK_VARY's fire timer out: holds fire, the pause timer at {} s (FUN_00024950)", m.sim_time, cx.label,
+                 ai.map_or(0.0, |a| a.pause_time));
     }
     if log_level() >= 2 && (m.sim_time * 2.0).floor() != ((m.sim_time - dt) * 2.0).floor() {
         let v = &m.goals.vary;
@@ -739,7 +1026,8 @@ fn set_up(m: &mut Player, mut g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, event:
     loop {
         // (FUN_0002cd20: no entry, STAND_STILL; else the draw by weight, FUN_00054c40, and the drawn
         // goal's seconds, FUN_0003a920, into the timer that runs: the fire timer when it does, else the
-        // pause timer when it does. BF_TEST_VARY's goals first)
+        // pause timer when it does; with everything struck out the draw's 0 takes the entry's first
+        // quick goal's seconds, `EventEntry::quick_value`. BF_TEST_VARY's goals first)
         let goal = if !forced.is_empty() {
             forced.remove(0)
         } else {
@@ -751,7 +1039,7 @@ fn set_up(m: &mut Player, mut g: Option<&mut Graph>, cx: &Ctx, foe: &Foe, event:
                 }
             }
         };
-        let seconds = entry.and_then(|e| e.quick.iter().find(|q| q.name == QG_SECONDS && q.goal == Some(goal)).and_then(|q| q.value));
+        let seconds = entry.and_then(|e| e.quick_value(goal));
         {
             let v = &mut m.goals.vary;
             if let Some(s) = seconds {
@@ -1025,6 +1313,104 @@ pub fn within(look: Vec3, from: Vec3, to: Vec3, angle: f32) -> bool {
 mod tests {
     use super::*;
 
+    /// The gate's timer branch for ATTACK_VARY (no GUARD rule; the distance is no matter there): whether it fires.
+    fn timer(v: &mut Vary, ai: &TypeAi, dt: f32) -> bool {
+        let (fire, branch) = burst_gate(v, Ask::goal(goals::GOAL_ATTACK_VARY), false, 0.0, Some(ai), dt);
+        assert_eq!(branch, Branch::Timer);
+        fire
+    }
+
+    /// #569: FUN_00024950's branches in their order. A squad brain in GUARD fires, its timers as they are, whatever the
+    /// goal and the distance; the five near goals fire within 60 m, their timers as they are; ATTACK_COVER and DEBUG1's
+    /// cover half restart the fire timer from h_03a79b6a and stop the pause; DEBUG1's vary half and every other goal take the
+    /// timer branch.
+    #[test]
+    fn the_gate_by_its_branches() {
+        let ai = TypeAi { fire_time: 3.0, pause_time: 2.0, ..Default::default() };
+        let near = 25.0f32 * 25.0;
+        // (a pause running, the fire timer out: as a window's end leaves them)
+        let paused = || {
+            let mut v = Vary { init: true, ..Vary::default() };
+            v.fire.stop();
+            v.pause.set(2.0);
+            v
+        };
+        let mut v = paused();
+        assert_eq!(burst_gate(&mut v, Ask::goal(GOAL_ATTACK_GUARD_AND_COVER), true, 1.0e6, Some(&ai), 0.1), (true, Branch::Guard));
+        assert_eq!(burst_gate(&mut v, Ask::goal(GOAL_ATTACK_MOVE_OUT), true, near, Some(&ai), 0.1), (true, Branch::Guard), "GUARD whatever the goal");
+        assert!(v.pause.live() && v.pause.left == 2.0 && !v.fire.on, "the GUARD rule leaves the timers as they are");
+        for goal in NEAR_GOALS {
+            let mut v = paused();
+            assert_eq!(burst_gate(&mut v, Ask::goal(goal), false, near, Some(&ai), 0.1), (true, Branch::Near), "goal {goal}");
+            assert!(v.pause.left == 2.0 && !v.fire.on, "the near rule leaves the timers as they are: goal {goal}");
+        }
+        for ask in [Ask::goal(goals::GOAL_ATTACK_COVER), Ask::cover(goals::GOAL_DEBUG1)] {
+            let mut v = paused();
+            assert_eq!(burst_gate(&mut v, ask, false, near, Some(&ai), 0.1), (true, Branch::Cover), "{ask:?}");
+            assert!(v.fire.live() && v.fire.left == 3.0 && !v.pause.on, "the fire timer at h_03a79b6a, the pause stopped: {ask:?}");
+        }
+        for goal in [goals::GOAL_ATTACK_VARY, goals::GOAL_DEBUG1, GOAL_ATTACK_MOVE_OUT, alert::GOAL_ALERT, fallback::GOAL_ATTACK_FALLBACK, 0] {
+            let mut v = paused();
+            assert_eq!(burst_gate(&mut v, Ask::goal(goal), false, near, Some(&ai), 0.1), (false, Branch::Timer), "goal {goal}: holds through the pause");
+        }
+        // (the timer branch's window, on the type's own values: the pause counted out by the AI update, `ai_step`)
+        let mut v = paused();
+        while !v.ai_step(Some(&ai), 0.1) {}
+        assert!(v.fire.live() && v.fire.left == 3.0, "the pause out: the fire timer at the type's 3 s");
+        let mut on = 0.0f32;
+        while burst_gate(&mut v, Ask::goal(GOAL_ATTACK_MOVE_OUT), false, near, Some(&ai), 0.1).0 {
+            on += 0.1;
+            assert!(on < 3.5);
+        }
+        assert!((2.85..3.05).contains(&on), "a 3 s window of 0.1 s frames: 29 or 30 fire, the next runs it out: {on}");
+        assert!(v.pause.live() && v.pause.left == 2.0, "the pause at the type's 2 s");
+    }
+
+    /// #569: the 60 m rule is strict and in 3D, root to root: 59.9 m fires always, exactly 60.0 m and a 59 m ground
+    /// distance with 11 m of height (60.02 m) take the timer branch.
+    #[test]
+    fn the_60_m_rule_is_strict_and_in_3d() {
+        let ai = TypeAi { fire_time: 2.0, pause_time: 2.0, ..Default::default() };
+        let ask = Ask::goal(goals::GOAL_ATTACK);
+        let paused = || {
+            let mut v = Vary { init: true, ..Vary::default() };
+            v.fire.stop();
+            v.pause.set(2.0);
+            v
+        };
+        let sq = |d: Vec3| d.length_squared();
+        assert_eq!(burst_gate(&mut paused(), ask, false, sq(Vec3::new(59.9, 0.0, 0.0)), Some(&ai), 0.1), (true, Branch::Near));
+        assert_eq!(burst_gate(&mut paused(), ask, false, sq(Vec3::new(60.0, 0.0, 0.0)), Some(&ai), 0.1), (false, Branch::Timer), "exactly 60 m: not under");
+        assert_eq!(burst_gate(&mut paused(), ask, false, sq(Vec3::new(59.0, 11.0, 0.0)), Some(&ai), 0.1), (false, Branch::Timer),
+                   "59 m on the ground, 11 m up: over 60 m in 3D");
+        assert_eq!(burst_gate(&mut paused(), ask, false, sq(Vec3::new(35.0, 0.0, 48.0)), Some(&ai), 0.1), (true, Branch::Near), "59.4 m across");
+    }
+
+    /// #569: the squad's stand-in asks by its mode: Stand Ground the guard personality's goal 15, Move To ATTACK_MOVE_OUT with
+    /// no draws, Cover Me ATTACK_VARY and Fire At Will DEBUG1's vary half with their windows drawn; Formation has no fight goal
+    /// in the data and keeps the timer branch (Reloaded's own).
+    #[test]
+    fn the_stand_in_asks_by_mode() {
+        use brain::Mode;
+        assert_eq!(stand_in_ask(Mode::Guard), (Ask::goal(15), false));
+        assert_eq!(stand_in_ask(Mode::MoveOut), (Ask::goal(54), false));
+        assert_eq!(stand_in_ask(Mode::Follow), (Ask::goal(8), true));
+        assert_eq!(stand_in_ask(Mode::Wingman), (Ask { goal: 120, cover_half: false }, true));
+        assert_eq!(stand_in_ask(Mode::Formation), (Ask::goal(0), false));
+    }
+
+    /// #569: the hand-over (play.rs `squad_control`) ends the stand-in fight of the one taken and the one left
+    /// (`Vary::fight_over`, where `ai_fire`'s burst was reset before): the fight and its held draws dropped, so the next
+    /// fight starts the goal afresh and draws its window again; the burst gate's timers are the brain's and stay.
+    #[test]
+    fn the_hand_over_ends_the_stand_in_fight() {
+        let mut v = Vary { init: true, fight: Some(3), fire_true: RUN_LATERAL, state: State::Lateral, ..Vary::default() };
+        v.fire.set(2.5);
+        v.fight_over();
+        assert!(v.fight.is_none() && v.fire_true == 0 && v.fire_false == 0 && v.state == State::Stand, "{v:?}");
+        assert!(v.fire.live() && v.fire.left == 2.5 && !v.pause.on, "the timers as they were: {v:?}");
+    }
+
     /// The timer as the code has it: FUN_000124f0 ignores a time at or under its least; the tick runs
     /// out at 0 (bit 0 left on), `& 0xfa | 2` stops it; FUN_0002ce60's test wants bit 0 and time left.
     #[test]
@@ -1068,9 +1454,9 @@ mod tests {
         v.fire_true = CROUCH;
         v.fire.set(5.0);
         for _ in 0..49 {
-            assert!(gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "fires while the fire timer runs");
+            assert!(timer(&mut v, &ai, 0.1), "fires while the fire timer runs");
         }
-        assert!(!gate(&mut v, ai.pause_time, 0.11, 0.0, "test"), "run out: holds");
+        assert!(!timer(&mut v, &ai, 0.11), "run out: holds");
         assert!(v.pause.live(), "the pause started");
         assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_FALSE));
         assert_eq!(v.fire_true, 0, "the other kind's behaviour dropped");
@@ -1080,13 +1466,13 @@ mod tests {
         assert_eq!(v.due(), None, "a pause behaviour held");
         for _ in 0..9 {
             assert!(!v.ai_step(Some(&ai), 0.1));
-            assert!(!gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "holds fire through the pause");
+            assert!(!timer(&mut v, &ai, 0.1), "holds fire through the pause");
         }
         assert!(v.ai_step(Some(&ai), 0.11), "the pause runs out after its 1 s");
         assert!(v.fire.live() && !v.pause.on);
         assert_eq!(v.due(), Some(EVT_ATTACK_DATA_FIRE_TRUE), "a fire behaviour drawn again");
         assert_eq!(v.fire_false, 0);
-        assert!(gate(&mut v, ai.pause_time, 0.1, 0.0, "test"), "and it fires");
+        assert!(timer(&mut v, &ai, 0.1), "and it fires");
     }
 
     /// A pause behaviour that isn't a dodge (a strafe drawn fire-false) doesn't leave the character

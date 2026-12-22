@@ -967,7 +967,7 @@ pub fn clips(model: &Character, game: &Game, ty: Option<&CharacterType>, feet: [
 /// object's +0x140 with the action, else the goal fails). True when either ran.
 pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
     if m.special.is_some() {
-        orders::hold(m, dt);
+        orders::hold(m);
         return true;
     }
     let Some(mut goal) = m.special_goal.take() else { return false };
@@ -1010,7 +1010,7 @@ pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
         } else if log {
             println!("t {:.2}: {}: GOAL_SPECIAL fails: no action {}", m.sim_time, unit_name(m), goal.object.action);
         }
-        orders::hold(m, dt);
+        orders::hold(m);
         return true;
     }
     let to = match way {
@@ -1046,7 +1046,7 @@ pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
     m.cam_pitch = 0.0;
     m.face_yaw = Some(m.cam_yaw);
     m.aim = false;
-    ai_fire(m, None, dt);
+    ai_fire(m, None);
     if to.is_none() || routes::shore(m, way, dt) {
         m.move_input = Vec2::ZERO;
         m.sprint = false;

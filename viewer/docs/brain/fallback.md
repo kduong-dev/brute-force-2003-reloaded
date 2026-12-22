@@ -72,9 +72,9 @@ starts it.
   comes to the same start. A start that refuses leaves the cover as it was.
 * **The update** (0x316d0, then 0x29920, MOVE_LATERAL's walk, the same for MOVE_BACK): **done once
   the target is over the radius + 5 m away** (8 m: 3D, strictly); else the look is the target, it fires
-  (FUN_00024f80 at 25 degrees: the demo's `ai_fire` bursts, with the placement's accuracy as the
-  standing fire's, the gun up; each frame its fire timer is set to 1 s and its pause timer stopped,
-  0x317a8-0x317ce, so it always fires and ATTACK_VARY after it draws a fire behaviour first,
+  (FUN_00024f80 at 25 degrees, with the placement's accuracy as the standing fire's, the gun up; each frame its fire
+  timer is set to 1 s and its pause timer stopped, 0x317a8-0x317ce, so the burst gate's timer branch always lets it fire,
+  #569's [burst-gate.md](burst-gate.md), at the gun's own cadence, and ATTACK_VARY after it draws a fire behaviour first,
   [vary.md](vary.md)) and the route is walked at the arrival radius **brain+0x4f8, 1.5 m**
   (the brain constructor's: 0x1693e; from ATTACK_VARY's first lateral or back draw on 0.6, which
   nothing puts back: `vary::Vary::walk_radius`, #385), steered

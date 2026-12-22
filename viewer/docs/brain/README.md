@@ -23,13 +23,16 @@ GOAL_HIDE_SLOPPY with the event 93 an attack goal posts about a target it can ne
 (#453, part H of #26: "GOAL_HIDE" below), and what the level's scripts ask of a brain's event queue, the filters of
 event-triggers and the exit events of scripted goals (#450: "Event-trigger filters" below), and what a calm enemy does between
 fights, GOAL_IDLE_VARY's pauses, look-arounds, crouches and walks home and about, and the idle clips that open the muzzle line
-(#620: "GOAL_IDLE_VARY" below). A deathmatch's bots run the same brain since #854, Reloaded's own (the game's
-deathmatch has no AI), with no home: [bots.md](bots.md), with the fixes they needed, a brainless NPC's route kept from
+(#620: "GOAL_IDLE_VARY" below), and when any AI fires at all: the attack check's burst gate, its windows and pauses
+by the goal that runs, for the brains, the squad and the riders alike (#569: "The attack check's burst gate" below).
+A deathmatch's bots run the same brain since #854, Reloaded's own (the game's deathmatch has no AI), with no home:
+[bots.md](bots.md), with the fixes they needed, a brainless NPC's route kept from
 frame to frame (but a squad type's, which no drive walks) and the ledge grace for every character the AI steers; since #809
 each bot aims at a level of its own (its accuracy, FUN_00024ae0, at STANDARD, HARD or BRUTAL), and since #810 a calm bot
 hunts the nearest hostile, or roams to a start point when there's no one to hunt. The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
-test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
+test map's NPCs ([testtools.md](../testtools/npcs.md)) keep their own moves (since #569 their fire goes through the
+burst gate as the brains' does); the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.
 
 Everything is read from default.xbe's AI: the brain at char+0x830, its goal machine
@@ -60,6 +63,7 @@ spawn with; the marines' mode isn't read yet.
 * [Cover (#384)](cover.md)
 * [The fallback: a target too close (#383)](fallback.md)
 * [ATTACK_VARY's behaviours (#385)](vary.md)
+* [The attack check's burst gate: when an AI fires (#569)](burst-gate.md)
 * [The goals run over the attack goal and its start again (#385, #405)](restarts.md)
 * [The AI's grenade throw (#386)](throw.md)
 * [Calling for help (#388)](calling-for-help.md)

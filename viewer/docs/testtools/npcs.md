@@ -72,8 +72,12 @@
     weapon's range (at least 20 m; the shot's own limit, not sight's). `BF_SIGHT_LOG=1` prints
     each one finding or losing its target and its contacts, and the muzzle corridor to each
     contact when it changes. It faces them, turns the gun onto
-    them and fires in its bursts (the existing random delay, bursts and pauses); the aim is
-    exact. It fires only with a clear muzzle corridor to the target (#244, [brain.md](../brain/sight-and-contacts.md)
+    them and fires when the attack check's burst gate lets it, by the goal it runs (#569,
+    [brain/burst-gate.md](../brain/burst-gate.md): GOAL_ATTACK and ATTACK_GUARD always within 60 m,
+    ATTACK_VARY and DEBUG1's vary half in their drawn windows, the rest on its type's timers; one
+    that follows asks it by the squad's stand-in for its mode), at its gun's own cadence (until #569
+    in random bursts of Reloaded's own: a delay, bursts and pauses); the aim is exact. It fires
+    only with a clear muzzle corridor to the target (#244, [brain.md](../brain/sight-and-contacts.md)
     "The muzzle corridor": a body in the line, a dummy or a teammate, holds it, with the gun up).
     Its shots stop at the first body on their line but its own, and hurt by the held weapon's
     damage when they get there (`AiHits`). In the main

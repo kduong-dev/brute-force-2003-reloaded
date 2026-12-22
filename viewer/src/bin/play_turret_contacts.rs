@@ -64,7 +64,8 @@
 //!  - the attack check on a turret: reason 0 (the skill's hold), 4 (the entry's muzzle bit), 5 (allow_combat), 9
 //!    (bits 5 and 3: seen and the ray) and 11 (the turret within 34 degrees of the look); reason 10 (a blast gun's
 //!    least distance) is the shot step's for every AI (`missile::lob_holds`); the burst gate (6) lets this goal fire
-//!    always within 60 m (FUN_00024950), where the demo's `ai_fire` keeps the bursts it has for every goal. **Its aim
+//!    always within 60 m (FUN_00024950, play_vary.rs `fires`: since #569 the gate is asked between reasons 5 and 9, and
+//!    the character fires at its gun's cadence; until then play.rs `ai_fire`'s random bursts ran here too). **Its aim
 //!    point is the turret's bounding sphere's centre, with no miss**: FUN_00024f80
 //!    gives a character (class 3) FUN_00024c00's miss and anything else FUN_00022bc0's sphere centre (its origin
 //!    without one) with the miss zeroed (0x253e5-0x25447), and FUN_0022dc60 hands the point to the gun (0x25480);
@@ -536,6 +537,9 @@ pub(super) struct Act {
     pub yaw: f32,
     /// the turret's sphere centre, when the attack check passes this frame: what it fires at
     pub fire: Option<Vec3>,
+    /// the burst gate refused it this frame (#569: FUN_00024950, ATTACK_GUARD's 14 beyond 60 m in its timer branch), which
+    /// lowered the gun: no raise after it (`squad_goal`)
+    pub paused: bool,
 }
 
 /// One frame of the goal machine's part in EVT_TURRET for `m` (its personality `personality`; `squad_type` its
@@ -611,14 +615,27 @@ pub(super) fn think(m: &mut Player, personality: u32, game: &Game, squad_type: b
             }
             return None;
         }
-        Some(update(m, g, c?, dt))
+        Some((update(m, g, dt, c?), c?))
     });
     match act {
-        Some((g, fire)) => {
+        Some((g, c)) => {
             s.goal = Some(g);
             s.ran = true;
             m.sensor.turrets = s;
-            Some(Act { started, yaw: g.view, fire })
+            // (#569) the attack check in its order: its reasons 0, 4 and 5, then the burst gate (FUN_00024950, ATTACK_GUARD's
+            // 14, the distance from its root node to the turret's origin: fires always within 60 m, the contacts being made
+            // within 50 m), then its reasons 9 and 11
+            let look = Vec3::new(-g.view.sin(), 0.0, -g.view.cos());
+            let (mut fire, mut paused) = (None, false);
+            if reaches_gate(&c, skills::holds_fire(m), m.command.may_fire()) {
+                let name = name_of(m, label);
+                if vary::fires(m, game, vary::Ask::goal(goals::GOAL_ATTACK_GUARD), c.origin, dt, &name) {
+                    fire = past_gate(&c, look, m.position).then_some(c.centre);
+                } else {
+                    paused = true;
+                }
+            }
+            Some(Act { started, yaw: g.view, fire, paused })
         }
         None => {
             // (the pop takes the front event when it is the goal's own, FUN_000230d0 at 0x379ae: an EVT_TURRET about
@@ -634,9 +651,9 @@ pub(super) fn think(m: &mut Player, personality: u32, game: &Game, squad_type: b
 }
 
 /// ATTACK_GUARD's update on turret contact `c` (FUN_00031b40) for `m`, a frame of `dt` s: the look turned toward the
-/// level line from its root node to the turret's origin at the sensor's view rate, and the attack check at 34 degrees
-/// (`attack_check`). The goal as it stands after the frame, and the point it fires at.
-fn update(m: &Player, mut g: Goal, c: Contact, dt: f32) -> (Goal, Option<Vec3>) {
+/// level line from its root node to the turret's origin at the sensor's view rate; its attack check at 34 degrees is
+/// `think`'s (`reaches_gate`, the burst gate, `past_gate`). The goal as it stands after the frame.
+fn update(m: &Player, mut g: Goal, dt: f32, c: Contact) -> Goal {
     let to = c.origin - missile::root_point(m);
     if to.xz().length_squared() > 1e-6 {
         let want = avoid::yaw_of(to.xz());
@@ -644,18 +661,23 @@ fn update(m: &Player, mut g: Goal, c: Contact, dt: f32) -> (Goal, Option<Vec3>) 
         let step = m.sensor.view_rate * dt;
         g.view = wrap_angle(g.view + d.clamp(-step, step));
     }
-    let look = Vec3::new(-g.view.sin(), 0.0, -g.view.cos());
-    (g, attack_check(&c, skills::holds_fire(m), m.command.may_fire(), look, m.position).then_some(c.centre))
+    g
 }
 
-/// The attack check (FUN_00024f80 at ATTACK_ANGLE) on turret contact `c`, in its order: reason 0 the skill's hold
-/// (`holds`), 4 the entry's muzzle bit, 5 allow_combat (`allowed`, `Command::may_fire`: the turret pass sets it with
-/// the ray bit, so it fails only where a squad member's grant ran out after the pass, `Command::tick`, until the next
-/// step's pass), 9 its bits 5 and 3 (seen and the ray), 11 the turret's sphere centre within ATTACK_ANGLE of the look
-/// `look` from `at` (FUN_0004dc10, level). The burst pause (6) is `ai_fire`'s and the gun (7) the step's; reason 10's
-/// distance is a blast weapon's (`missile::lob_holds`).
-fn attack_check(c: &Contact, holds: bool, allowed: bool, look: Vec3, at: Vec3) -> bool {
-    !holds && c.line && allowed && c.seen && c.ray && vary::within(look, at, c.centre, ATTACK_ANGLE)
+/// The attack check (FUN_00024f80 at ATTACK_ANGLE) on turret contact `c` up to its burst gate, in its order: reason 0 the
+/// skill's hold (`holds`), 4 the entry's muzzle bit, 5 allow_combat (`allowed`, `Command::may_fire`: the turret pass sets
+/// it with the ray bit, so it fails only where a squad member's grant ran out after the pass, `Command::tick`, until the
+/// next step's pass). Whether it gets as far as the gate (6, play_vary.rs `fires`, #569), which counts the fire timer only
+/// then.
+fn reaches_gate(c: &Contact, holds: bool, allowed: bool) -> bool {
+    !holds && c.line && allowed
+}
+
+/// The attack check past its burst gate: reason 9 its bits 5 and 3 (seen and the ray), 11 the turret's sphere centre within
+/// ATTACK_ANGLE of the look `look` from `at` (FUN_0004dc10, level). The gun (7) is the step's; reason 10's distance is a
+/// blast weapon's (`missile::lob_holds`).
+fn past_gate(c: &Contact, look: Vec3, at: Vec3) -> bool {
+    c.seen && c.ray && vary::within(look, at, c.centre, ATTACK_ANGLE)
 }
 
 /// ATTACK_GUARD on a turret for an AI squad member with no brain or a following brain unit (`squad_ai`'s
@@ -663,7 +685,8 @@ fn attack_check(c: &Contact, holds: bool, allowed: bool, look: Vec3, at: Vec3) -
 /// (play_orders.rs `guard`, play.rs `squad_ai`): a dodge asked of it played first (none in Stand Ground, as `guard`
 /// drops them), else it stands, faces and looks the look's way with the gun up (the attack check raises it before
 /// its reasons 4 to 11, 0x2509c: `hold_up`; not while its skill holds fire, reason 0, which refuses before the
-/// raise, 0x2507a), and fires at the turret when the check passes (`ai_fire`: the target's point, its burst timing).
+/// raise, 0x2507a, nor after the burst gate's refusal, which lowers it), and fires at the turret when the check passes
+/// (`ai_fire`: the target's point, at the gun's cadence: the gate lets ATTACK_GUARD fire always within 60 m, #569).
 /// True while the goal runs. `label`: a following brain unit's, for the log.
 pub(super) fn squad_goal(m: &mut Player, personality: u32, game: &Game, label: Option<&str>, dt: f32) -> bool {
     let squad_type = game.character_type(m.kind).is_some_and(|t| t.player_type);
@@ -690,10 +713,11 @@ pub(super) fn squad_goal(m: &mut Player, personality: u32, game: &Game, label: O
     m.cam_pitch = 0.0;
     m.face_yaw = Some(act.yaw);
     m.aim = true;
-    if act.fire.is_none() && !skills::holds_fire(m) {
+    // (not after the burst gate's refusal, which lowered the gun: FUN_00024950 comes after the raise, #569)
+    if act.fire.is_none() && !act.paused && !skills::holds_fire(m) {
         hold_up(m);
     }
-    ai_fire(m, act.fire, dt);
+    ai_fire(m, act.fire);
     m.switch_pressed = false;
     m.reload_pressed = false;
     m.throw_held = false;
@@ -802,20 +826,22 @@ mod tests {
         assert_eq!(record(eye, ahead, 80.0, true, 0.0, Vec3::new(0.0, 0.0, 45.0), both).0, true);
     }
 
-    /// The attack check on a turret: every gate in turn refuses, and the turret must be within 34 degrees of the look.
+    /// The attack check on a turret: every refusal in turn, the ones before the burst gate (`reaches_gate`: 0, 4, 5) and the
+    /// ones after it (`past_gate`: 9, and the turret within 34 degrees of the look, 11).
     #[test]
     fn the_attack_check_on_a_turret() {
         let c = Contact { object: 1, name: 0, origin: Vec3::new(0.0, 5.0, -40.0), centre: Vec3::new(0.0, 6.0, -40.0), seen: true, ray: true, line: true, unseen: 0.0 };
         let look = Vec3::NEG_Z;
-        assert!(attack_check(&c, false, true, look, Vec3::ZERO));
-        assert!(!attack_check(&c, true, true, look, Vec3::ZERO), "reason 0: the skill holds fire");
-        assert!(!attack_check(&Contact { line: false, ..c }, false, true, look, Vec3::ZERO), "reason 4: the muzzle corridor");
-        assert!(!attack_check(&c, false, false, look, Vec3::ZERO), "reason 5: allow_combat");
-        assert!(!attack_check(&Contact { seen: false, ..c }, false, true, look, Vec3::ZERO), "reason 9: not seen");
+        assert!(reaches_gate(&c, false, true) && past_gate(&c, look, Vec3::ZERO));
+        assert!(!reaches_gate(&c, true, true), "reason 0: the skill holds fire");
+        assert!(!reaches_gate(&Contact { line: false, ..c }, false, true), "reason 4: the muzzle corridor");
+        assert!(!reaches_gate(&c, false, false), "reason 5: allow_combat");
+        assert!(reaches_gate(&Contact { seen: false, ..c }, false, true), "reason 9 comes after the gate");
+        assert!(!past_gate(&Contact { seen: false, ..c }, look, Vec3::ZERO), "reason 9: not seen");
         // (reason 11: 30 degrees off is in, 40 out)
         let turned = |deg: f32| Vec3::new(-deg.to_radians().sin(), 0.0, -deg.to_radians().cos());
-        assert!(attack_check(&c, false, true, turned(30.0), Vec3::ZERO));
-        assert!(!attack_check(&c, false, true, turned(40.0), Vec3::ZERO));
+        assert!(past_gate(&c, turned(30.0), Vec3::ZERO));
+        assert!(!past_gate(&c, turned(40.0), Vec3::ZERO));
     }
 
     /// A mode change (a new `Command::joined`) drops the queued event and the goal, and the note of a refused post; the
