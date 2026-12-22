@@ -28,13 +28,14 @@ it every amount it adds.
 * **Taking a popup (FUN_000b1bb0).** The ring's last widget (+0xa4) is merged into when it is
   shown, younger than the container's window (+0xa8, 0.4 s) and of the same own flag: a burst of
   kills adds up in one popup that keeps its age. Otherwise a last popup under half the window old
-  is pushed on by 3 / 96 x 1.6 = 0.05 s and the next widget is taken (age and value 0, own flag
-  clear); the ring wraps at 15. `Pool::take`, `next_widget`. A name text (below) is never merged
-  into.
+  is pushed on by 3 / 96 x 1.6 = 0.05 s and the next widget is taken (age and value 0, own and
+  name flags clear, 0xb1c48 / 0xb1c5d); the ring wraps at 15. `Pool::take`, `next_widget`. A name
+  text (below) is never merged into.
 * **A name text (FUN_000b1b80, FUN_000b1cc0; #886).** The kill message takes a widget with merging
   off (`next_widget`), then sets it: the victim's name, age 0.01, value 0, green (own) or the pale
-  blue, flagged a name text (+0x5c bit 1), which the take never clears (`Pool::set_name`). It rises,
-  fades and ends as the amounts do.
+  blue, flagged a name text (+0x5c bit 1; `Pool::set_name`). No amount merges into it while it
+  holds the name: the widget's next take clears the flag with the own bit, and so does the popup's
+  end (0xb1ec1). It rises, fades and ends as the amounts do.
 * **Setting it (FUN_000b1d70).** A fresh popup's age is 0.01; a merged one adds the amount to its
   value and keeps its age. Its text is `"+%8.0f"` (0x40d720) of the value, or `"-%8.0f"`
   (0x40d710) of its size at 0 or less: a sign, then the number in eight places. No "$": the
@@ -86,7 +87,8 @@ it every amount it adds.
     screen too: (56, 355), so every popup of a deathmatch is 64 lower (`lowered`: Reloaded's
     deathmatch mode on a multiplayer map; a squad deathmatch's stay at (56, 291), #886).
   * A shown popup (age over 0) ages by the game frame's time (the demo's 1/30 s, "Game frames"
-    below) and ends past its life: age, value and own flag go back to 0 and the widget is hidden.
+    below) and ends past its life: age, value, the own flag and the name flag go back to 0 and the
+    widget is hidden.
     The clock stands still while the game is paused: take12's "+ 180" stood still 2.5 s of video
     through a pause and went on.
   * Its alpha is trunc(255 x clamp((1 - age / 1.6) x 6, 0, 1)) (FUN_000b1f80): whole for the
@@ -268,7 +270,7 @@ the VM's minus its gdb pauses: the popup's first frame is held 19 video frames):
   Take24 (an AI squad member's turret kill, pale) and #366's take01 / take02 (chains with no
   attacker, pale) are the footage the rule is checked on.
 * **The split-screen sizes**: the rise halved in a view under 600 x 400 and the container's +33 /
-  +65 aren't made: the demo has the one full screen.
+  +65 aren't made: Reloaded has the one full screen.
 * **A sum of exactly 0** (an amount merged with its opposite, which nothing makes): FUN_000b1d70
   negates the value before it formats it for a sum of 0 or less (`fchs` at 0xb1deb), so the
   game likely prints "-0" in the eight places for 0, where `text_of` prints a "-" and a 0. Not

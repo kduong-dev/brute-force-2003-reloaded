@@ -23,8 +23,8 @@
 //! popup under 0.2 s old still pushed on), then the name in place of an amount, its age 0.01, its
 //! value 0, green for the player's own kill and pale blue for a squad member's (`Pool::set_name`;
 //! who gets it: play_kill_message.rs). Its flag (+0x5c bit 1) keeps any amount from merging into
-//! the widget, and the take clears only the own bit, so the widget keeps it when the ring comes
-//! round to it again.
+//! the widget while it holds the name: the widget's next take clears it with the own bit (0xb1c48 /
+//! 0xb1c5d), and so does the popup's end (0xb1ec1).
 //!
 //! **Setting it (FUN_000b1d70).** A fresh popup's age is 0.01; a merged one adds the amount to its
 //! value and keeps its age. Its text is `"+%8.0f"` (0x40d720) of the value, or, when the value is
@@ -53,7 +53,8 @@
 //!    148.0 down, truncated, (56, 291), plus 33 or 65 in a view under 600 x 400 (split screen, not
 //!    made) and 64 in the deathmatch's mode (`lowered`: (56, 355), on one full screen too, #886);
 //!  * a popup shown (age over 0) ages by the frame's time and ends when the age is over its life,
-//!    1.6 s (+0x54, FUN_000b1c70): age, value and own flag go back to 0 and the widget is hidden;
+//!    1.6 s (+0x54, FUN_000b1c70): age, value, the own flag and the name flag go back to 0 and the
+//!    widget is hidden;
 //!  * its alpha is trunc(255 x clamp((1 - age / 1.6) x 6, 0, 1)): whole for the first 1.33 s, then
 //!    out over the last 0.27 s;
 //!  * its y under the container's is -(trunc(96 x (age / 1.6)^2) + its height): it rises 96 units
@@ -94,7 +95,7 @@
 //!    types' 200, 400 and 250000) aren't paid, so they show no popup (#493).
 //!  * Not filmed (#492): a kill by a barrel the player set off (green by the code), a kill by a
 //!    turret the player runs (pale by the code), the player's own turret kill (green).
-//!  * The split-screen sizes (the halved rise, the +33 and +65) aren't made: the demo has the one
+//!  * The split-screen sizes (the halved rise, the +33 and +65) aren't made: Reloaded has the one
 //!    full screen.
 //!  * A sum of exactly 0 (a merge of an amount and its opposite, which nothing makes): the game
 //!    negates the value before it formats it (`fchs` at 0xb1deb), so it likely prints "-0" in the
@@ -200,7 +201,8 @@ struct Entry {
     /// the flags' +0x5c bit 0: the value is the player's own
     own: bool,
     /// the flags' +0x5c bit 1: it holds a name text (FUN_000b1cc0, #886), which no amount merges
-    /// into. No writer clears it: a take clears bit 0 only, so it stays when the ring comes back
+    /// into. A new take clears it with bit 0 (0xb1c48 / 0xb1c5d), and so does the popup's end
+    /// (0xb1ec1)
     name: bool,
     /// the flags' +0x13 bit 0: not drawn (the update sets it when the age isn't over 0)
     hidden: bool,
@@ -320,7 +322,8 @@ impl Pool {
 
     /// FUN_000b1bb0 with merging off (the name text's take, FUN_000b1b80), and the rest of the
     /// merging one: a last popup under half the window old pushes on by (3 / rise) x life, 0.05 s,
-    /// and the next widget of the ring is taken, its age and value 0 and its own flag clear.
+    /// and the next widget of the ring is taken, its age and value 0 and its own and name flags
+    /// clear (`and cl, 0xfc`, 0xb1c48 / 0xb1c5d).
     fn next_widget(&mut self) -> usize {
         if self.last != self.next {
             let e = &mut self.entries[self.last];
@@ -335,6 +338,7 @@ impl Pool {
         e.age = 0.0;
         e.value = 0.0;
         e.own = false;
+        e.name = false;
         i
     }
 
@@ -390,6 +394,7 @@ impl Pool {
                     e.age = 0.0;
                     e.value = 0.0;
                     e.own = false;
+                    e.name = false;
                 }
             }
             e.hidden = e.age <= 0.0;
@@ -474,7 +479,8 @@ fn container_at(safe: [f32; 2], lower: f32) -> (f32, f32) {
 /// How much lower the container stands on the map in play: `DEATHMATCH_DOWN` in a deathmatch,
 /// Reloaded's `Mode::deathmatch` on a multiplayer map (`multiplayer`, `damage::multiplayer_map`), 0
 /// otherwise. A mission run with `BF_NO_SQUAD` has Reloaded's deathmatch mode but is a mission's
-/// level kind, as the game's test reads it.
+/// level kind, as the game's test reads it. `BF_DEATHMATCH=1` on an sdm_* map lowers it too, which
+/// is Reloaded's own: the game tests the level's kind (0x120785ef), not such a switch.
 fn lowered(deathmatch: bool, multiplayer: bool) -> f32 {
     if deathmatch && multiplayer { DEATHMATCH_DOWN } else { 0.0 }
 }
@@ -830,10 +836,11 @@ mod tests {
     }
 
     /// #886: a name is a popup of its own with no value, green for the player's own kill and pale
-    /// blue for his squad's; an amount never merges into it (+0x5c bit 1), of either flavour, and two
-    /// in one frame are two widgets, the first pushed on by 0.05 s.
+    /// blue for his squad's; no amount merges into it while it holds the name (+0x5c bit 1), of
+    /// either flavour, and two in one frame are two widgets, the first pushed on by 0.05 s. The flag
+    /// goes with the widget's next take (0xb1c48 / 0xb1c5d) and with its popup's end (0xb1ec1).
     #[test]
-    fn a_name_is_never_merged_into() {
+    fn a_name_takes_no_amount_and_its_flag_goes_with_its_popup() {
         let mut p = Pool::default();
         p.names = vec![KillName { text: "PLAYER 2".into(), own: true }, KillName { text: "Hawk".into(), own: false }];
         let done = p.advance(GAME_FRAME, vec![]);
@@ -844,8 +851,8 @@ mod tests {
         // an amount of the name's flavour right after takes the next widget, not the name's
         p.advance(GAME_FRAME, vec![flags::Shown { amount: 300.0, own: false }]);
         assert_eq!((p.entries[1].text.as_str(), p.entries[2].text.as_str()), ("Hawk", "+     300"));
-        // the ring comes round: the first name's widget keeps the name flag, so an amount set in it
-        // takes no other into its sum
+        // the ring comes round: the take of the first name's widget clears the flag, so an amount set
+        // in it takes others into its sum
         for _ in 0..SLOTS - 3 {
             let i = p.next_widget();
             p.set(i, 100.0, true);
@@ -853,8 +860,14 @@ mod tests {
         let i = p.next_widget();
         assert_eq!(i, 0);
         p.set(i, 100.0, true);
-        assert!(p.entries[0].name);
-        assert_eq!(p.take(true).1, Taken::New, "a reused name widget takes nothing more");
+        assert!(!p.entries[0].name);
+        assert_eq!(p.take(true).1, Taken::Merged, "a widget that held a name takes amounts again");
+        // and the end of a name's popup clears it, with the own flag
+        let mut q = Pool::default();
+        let i = q.next_widget();
+        q.set_name(i, "Hawk", true);
+        q.update(LIFE);
+        assert!(!q.entries[i].name && !q.entries[i].own);
     }
 
     /// The newest popup swaps places with the one drawn last (FUN_000b2610).

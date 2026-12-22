@@ -70,9 +70,9 @@
 //! end `match: t <s>: <the top score> (the score limit|the time limit): a 0.5 s fade to black,
 //! then the match's end`, then play_match.rs's `match over: ...`. Test hooks: none of their own:
 //! a deathmatch of slots (`BF_DEATHMATCH=1` on an arena with `BF_BOTS` or `BF_MATCH`'s bots, or
-//! `BF_TEAM`), its deaths by `BF_TEST_DIE`, `BF_TEST_FALL`, `BF_TEST_HURT` (`by=npc<k>` names bot
-//! k, the player's own name his own hand) and the bots' fight, `BF_MATCH_KILLS=<n>` the player's
-//! slot's score and kills at the start.
+//! `BF_TEAM`), its deaths by `BF_TEST_DIE`, `BF_TEST_FALL`, `BF_TEST_HURT` (`npc<k>` as the victim,
+//! or `by=npc<k>`, names bot k; `by=` the player's own name his own hand) and the bots' fight,
+//! `BF_MATCH_KILLS=<n>` the player's slot's score and kills at the start.
 
 use std::sync::Mutex;
 

@@ -81,6 +81,11 @@ BF_BOTS="flint;brutus;hawk"` unless said; the player's profile is DEFAULT):
 * The player's killer being a turret with no player's slot is named "Turret" (inferred: every
   turret type's record carries that name); no multiplayer map has a turret.
 * A kill made after the names' schedule (a hummer's run-in) has its name one frame late.
+* A name is green also when the attacker is the player's own character and the record has no slot,
+  where the game's rule would give pale blue (`popup`); it is there for the test hooks' hits, which
+  carry no slot.
+* A character killed in the very frame it respawns shows no name: the deaths are found by comparing
+  two frames' states (`tell`), and it reads dead in both. The line still updates.
 * Not filmed, so the code's reading only: a kill by the Molotov Mutant's Self-Destruct (his victims
   name him), two kills in one frame (the second pushes the first on by 0.05 s).
 * The split screen's sizes (the line's and the container's other places): #606.
