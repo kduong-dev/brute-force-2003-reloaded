@@ -70,7 +70,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bevy::math::{Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Mat4, Vec2, Vec3, Vec3Swizzles};
 
 use super::hash::h;
 use super::level::{CoverPoint, WorldPoint};
@@ -236,6 +236,29 @@ const PASS_STILL: f32 = 0.01;
 /// pads of a pair are 13 m apart at the least (mp7's middle pad and the one on the platform over
 /// it). Reloaded's own.
 const PAD_ARRIVE: f32 = 3.0;
+/// How long (s, on the plate in sum) a walk at a teleporter pad's entry waits for the warp before
+/// it steps off the plate (#858's review, `PadWait`, Reloaded's own). A plate that's on warps a
+/// character 0.1 s in (bf_play's play_triggers.rs ENTER_TIME, FUN_001f8db0); one the pair's warp
+/// turned off keeps whoever is on it silently, and a character it counted in then gets no
+/// ENTER_DETECTOR once it's on again (its inside time stays at -1), so only a walk off and back
+/// onto it gets that character warped. Ten times the plate's 0.1 s.
+pub const PAD_WAIT: f32 = 1.0;
+/// How long (s, off the plate in sum) the walk stays off before it goes back on (`PadWait`): over
+/// the 0.2 s out that takes an occupant off a detector's list (play_triggers.rs EXIT_TIME,
+/// FUN_001f8db0), by more than a 15 fps frame. Reloaded's own.
+pub const PAD_OFF: f32 = 0.3;
+/// How far (m) past a plate's box (`Plate::half`, already grown by the detectors' body radius) the
+/// walk has to be to count as off it, and a place it steps off to to count as off the plate
+/// (`PadWait`): room for a body a little wider than the detectors' 0.4 m one. Reloaded's own.
+const PAD_CLEAR: f32 = 0.1;
+/// The most (s) one step of the wait counts (`PadWait`): a walk its caller didn't step for a
+/// while (a knockdown, an attack's stand) doesn't count the gap whole. Reloaded's own.
+const PAD_STEP_MOST: f32 = 0.25;
+/// How far apart (m) a line's places are looked at for a teleporter pad's plate on it
+/// (`Plate::crosses`: bf_play's prune and patch test along a link, the plan's first-entry drop, the
+/// walk's look-ahead skip and its corner rule along a line from the character): half a body's
+/// radius. Reloaded's own.
+pub const PLATE_STEP: f32 = 0.2;
 
 /// The own point's upkeep (FUN_0014f860): its point is kept by the walks within 20 m (400, the
 /// square, 3D: [0x3a5528]); beyond, FUN_0014f7a0.
@@ -317,7 +340,8 @@ pub struct Graph {
 /// a node of Reloaded's own at the same place that every link into the point goes to instead,
 /// whose one link is the warp's, to the point it puts a character at (`Graph::add_pads`). A route
 /// that crosses a pad goes ... -> entry -> the far pad's point -> ..., and the walk takes the
-/// entry as reached once the warp has put the character at the next entry (`Walker::step`).
+/// entry as reached once the warp has put the character at the next entry (`Walker::step`), and
+/// steps off the plate and back when the warp doesn't come (`PadWait`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pad {
     /// the data's point inside the plate (a direction point on every arena: the landing of the
@@ -330,6 +354,52 @@ pub struct Pad {
     /// the data has the link from `point` to `to` (mp1, mp2, mp3 and mp6 link their pairs' points
     /// both ways), which the entry's link takes the place of; else the link is Reloaded's own
     pub data: bool,
+    /// its plate's box (the walk's wait at the entry, `PadWait`, and the lines kept off the
+    /// plates, `Graph::crosses_plate`)
+    pub plate: Plate,
+}
+
+/// A teleporter pad's plate as the walk sees it (#858): the plate detector's box, by its frame
+/// turned back (`inv`: the world to the box's frame) and its half-extents grown by the detectors'
+/// body radius (`half`, bf_play's play_nav.rs `pad_plates`: play_triggers.rs `inside` counts a
+/// character whose body's axis comes within the radius of the box), so a character whose position
+/// is inside stands on the plate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plate {
+    pub inv: Mat4,
+    pub half: Vec3,
+}
+
+impl Plate {
+    /// Whether `p` is in the box (`half`).
+    pub fn holds(&self, p: Vec3) -> bool {
+        self.holds_by(p, 0.0)
+    }
+
+    /// Whether `p` is in the box grown by `more` m on each side.
+    pub fn holds_by(&self, p: Vec3, more: f32) -> bool {
+        let l = self.inv.transform_point3(p);
+        l.x.abs() <= self.half.x + more && l.y.abs() <= self.half.y + more && l.z.abs() <= self.half.z + more
+    }
+
+    /// Whether the box holds a place on the straight line from `a` to `b`, both ends included,
+    /// looked at every PLATE_STEP.
+    pub fn crosses(&self, a: Vec3, b: Vec3) -> bool {
+        let steps = (a.distance(b) / PLATE_STEP).ceil().max(1.0) as usize;
+        (0..=steps).any(|s| self.holds(a.lerp(b, s as f32 / steps as f32)))
+    }
+}
+
+/// A teleporter pad as the caller gives it to `Graph::add_pads` (#858): its point (the data's, on
+/// the plate), where its warp puts a character (`to`), the name of its entry, whether the data
+/// linked the point to `to` before the caller took the link out (`had`), and its plate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NewPad {
+    pub point: u32,
+    pub to: u32,
+    pub name: u32,
+    pub had: bool,
+    pub plate: Plate,
 }
 
 /// Where a search starts (FUN_0005a440's from side): a point, or a temporary point at a position
@@ -529,28 +599,37 @@ impl Graph {
         self.pads.iter().any(|p| p.entry == i || p.point == i)
     }
 
-    /// The teleporter pads put in the graph (#858, Reloaded's own; `Pad`): each `(point, to,
-    /// name, data)` a pad's own point, where its warp puts a character, the name of its entry, and
-    /// whether the data linked the point to `to` before the caller took the link out (bf_play's
-    /// play_nav.rs takes it out before the prune: no walk). For each, the link from the point to
-    /// where it warps is taken out if it's still there (the point is where the pair's warp lands, on
-    /// a plate disabled by then: a character standing there isn't warped back), and the entry is
-    /// pushed: a copy of the point's node (its kind, place, flags, radius and state) with the one
-    /// link, the warp's. Then every link into a pad's point but the entries' is made a link into
-    /// its entry, as walking to that place is walking onto the plate. What was a link out of the
-    /// point stays one: the walk off the pad after the warp. bf_play puts them in after the prune
-    /// and the patch, which join the pieces on foot as they did before #858, so the patch's links are
-    /// its own and the pads only add their warps. A pad whose point or destination isn't a node of
-    /// the graph, or that names a point another pad has, is left out. The pads put in, in the order
-    /// given.
-    pub fn add_pads(&mut self, pads: &[(u32, u32, u32, bool)]) -> Vec<Pad> {
+    /// Whether the straight line from `a` to `b` passes over a teleporter pad's plate (#858's
+    /// review, Reloaded's own): one that holds a place on it (`Plate::crosses`) and holds neither
+    /// end (a walk onto a pad or off it starts or ends on its plate). A walk across the plate would
+    /// be warped off its route, so the plan's first-entry drop, the walk's look-ahead skip and its
+    /// corner rule never take such a line (`plan`, `Walker::step`), as bf_play's prune and patch
+    /// never link one. False on a graph with no pads.
+    pub fn crosses_plate(&self, a: Vec3, b: Vec3) -> bool {
+        self.pads.iter().any(|p| !p.plate.holds(a) && !p.plate.holds(b) && p.plate.crosses(a, b))
+    }
+
+    /// The teleporter pads put in the graph (#858, Reloaded's own; `Pad`): each `NewPad` a pad's own
+    /// point, where its warp puts a character, the name of its entry, whether the data linked the
+    /// point to `to` before the caller took the link out (bf_play's play_nav.rs takes it out before
+    /// the prune: no walk), and its plate. For each, the link from the point to where it warps is
+    /// taken out if it's still there (the point is where the pair's warp lands, on a plate disabled
+    /// by then: a character standing there isn't warped back; one still there is the caller's, the
+    /// patch's, not the data's), and the entry is pushed: a copy of the point's node (its kind,
+    /// place, flags, radius and state) with the one link, the warp's. Then every link into a pad's
+    /// point but the entries' is made a link into its entry, as walking to that place is walking
+    /// onto the plate. What was a link out of the point stays one: the walk off the pad after the
+    /// warp. bf_play puts them in after the prune and the patch, which join the pieces on foot as
+    /// they did before #858, so the patch's links are its own and the pads only add their warps. A
+    /// pad whose point or destination isn't a node of the graph, or that names a point another pad
+    /// has, is left out. The pads put in, in the order given.
+    pub fn add_pads(&mut self, pads: &[NewPad]) -> Vec<Pad> {
         let n = self.nodes.len() as u32;
         let mut added: Vec<Pad> = vec![];
-        for &(point, to, name, had) in pads {
+        for &NewPad { point, to, name, had, plate } in pads {
             if point >= n || to >= n || point == to || added.iter().any(|p| p.point == point) {
                 continue;
             }
-            let data = had || self.nodes[point as usize].links.contains(&to);
             self.nodes[point as usize].links.retain(|&k| k != to);
             let mut entry = self.nodes[point as usize].clone();
             entry.name = name;
@@ -559,7 +638,7 @@ impl Graph {
             let i = self.nodes.len() as u32;
             self.by_name.entry(name).or_insert(i);
             self.nodes.push(entry);
-            added.push(Pad { point, entry: i, to, data });
+            added.push(Pad { point, entry: i, to, data: had, plate });
         }
         let into: HashMap<u32, u32> = added.iter().map(|p| (p.point, p.entry)).collect();
         // (every pad's entry keeps its warp's link, those of pads put in before too)
@@ -879,7 +958,9 @@ impl Graph {
     ///     temporary goal's a bare position (FUN_00042880, FUN_00022d70);
     ///  4. FUN_00041320: with two entries or more and the first point not a door or a jump's,
     ///     the first dropped when the corridor (`corridor_blocked`) from the character, at that
-    ///     point's height, to the second is clear: it goes straight to the second.
+    ///     point's height, to the second is clear: it goes straight to the second; since #858's
+    ///     review not when that line passes over a teleporter pad's plate (`crosses_plate`,
+    ///     Reloaded's own: the game's AI never walks an arena), which would warp it off the route.
     pub fn plan(&self, at: Vec3, own: Option<u32>, to: Dest, within: Option<f32>, clear: Clear) -> Result<(Route, Found), NoRoute> {
         let goal = match to {
             Dest::Point(p) => Some(p),
@@ -908,7 +989,7 @@ impl Graph {
         let mut dropped = None;
         if entries.len() >= 2 && entries[0].point.is_none_or(|p| !special(self.nodes[p as usize].kind)) {
             let from = Vec3::new(at.x, entries[0].at.y, at.z);
-            if !corridor_blocked(from, entries[1].at, CORRIDOR, clear) {
+            if !corridor_blocked(from, entries[1].at, CORRIDOR, clear) && !self.crosses_plate(from, entries[1].at) {
                 dropped = entries[0].point;
                 entries.remove(0);
             }
@@ -1967,6 +2048,49 @@ pub struct Walker {
     /// a patrol chain's walk (GOAL_PATROL's brain+0x958, #336): what its last patrol point does
     /// (FUN_00026940); None for a route, which ends there
     pub chain: Option<ChainEnd>,
+    /// the wait at a teleporter pad's entry (#858's review, Reloaded's own), for the entry it
+    /// names
+    pub pad: Option<PadWait>,
+}
+
+/// The wait at a teleporter pad's entry (#858's review, Reloaded's own; `Walker::step`). A walk at
+/// a pad's entry stands on the plate till the warp takes it (the entry's place is the plate's
+/// middle), and a plate that doesn't would hold it there for good: one the pair's warp turned off
+/// keeps whoever stands on it silently and stays off while the one it put there stays, and once
+/// on again sends a character it counted in while off no ENTER_DETECTOR (bf_play's
+/// play_triggers.rs `occupancy`, FUN_001f8db0). Nothing else moves the walk: a new plan starts at
+/// the entry again (the own point before it dropped, the corridor to the entry clear), the stuck
+/// rule counts standing at its target as progress, and its detour and re-route plan the same way.
+/// So once it has stood PAD_WAIT s on the plate (in sum) without the warp, the walk steps off: its
+/// target becomes the entry before's point, else the nearest of the pad's point's links out (the
+/// walk off the plate after a warp; a character on the plate has its own point among them or
+/// beside them), whichever is neither a pad's node nor on the plate (PAD_CLEAR past its box); once
+/// it has been off PAD_OFF s (in sum, PAD_CLEAR past the box), its target is the entry again, and
+/// a plate that's on by then warps it as it comes back on. The stuck rule's best distance starts
+/// again at each turn (FLT_MAX), and its target is the place stepped off to while off
+/// (`Walker::target_now`). With no such place it waits on. A plate the one the warp put there
+/// stands on keeps the walk stepping off and back till that one leaves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PadWait {
+    /// the walk's entry it is for (`Walker::index`): at another entry it starts again
+    pub index: i32,
+    /// the caller's clock at its last step
+    pub at: f32,
+    /// seconds on the plate since the walk came to the entry, or back to it
+    pub on: f32,
+    /// stepping off: the place, and the seconds off the plate so far
+    pub off: Option<(Vec3, f32)>,
+}
+
+/// What the wait at a teleporter pad's entry did in a step (`PadWait`, `Step::pad`), for the log.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PadTurn {
+    /// PAD_WAIT s on the plate without the warp: steps off toward this place
+    Off(Vec3),
+    /// PAD_OFF s off it: back onto the plate
+    Back,
+    /// PAD_WAIT s on the plate without the warp and no place to step off to: waits on
+    Stays,
 }
 
 /// What a patrol chain's walk does at its last entry, a patrol point (FUN_00026940, from
@@ -1999,6 +2123,8 @@ pub struct Step {
     pub radius: f32,
     /// a patrol chain's last point reached this step: how it went on (FUN_00026940)
     pub turned: Option<ChainEnd>,
+    /// the wait at a teleporter pad's entry stepped off the plate or back this step (`PadWait`)
+    pub pad: Option<PadTurn>,
 }
 
 impl Walker {
@@ -2098,9 +2224,68 @@ impl Walker {
     }
 
     /// The current entry's position (FUN_000233d0: its point's live one, else its own): the
-    /// stuck handling's target (FUN_000426b0).
+    /// stuck handling's target (FUN_000426b0). Stepping off a teleporter pad's plate (#858's
+    /// review, `PadWait`), the place it steps off to.
     pub fn target_now(&self, graph: &Graph) -> Option<Vec3> {
+        if let Some((q, _)) = self.pad.filter(|w| w.index == self.index).and_then(|w| w.off) {
+            return Some(q);
+        }
         usize::try_from(self.index).ok().and_then(|i| self.entries.get(i)).map(|e| Self::position(graph, e))
+    }
+
+    /// One step of the wait at a teleporter pad's entry (`PadWait`), entry `i` of the walk, the
+    /// character at `me` at `now` (the caller's clock, s): the time on the plate or off it counted
+    /// (each step at most PAD_STEP_MOST), the walk turned off the plate or back onto it, and its
+    /// target the place it steps off to while off.
+    fn pad_wait(&mut self, graph: &Graph, i: usize, me: Vec3, now: f32, out: &mut Step) {
+        let Some(pad) = self.entries[i].point.and_then(|p| graph.pad_entry(p)).copied() else { return };
+        let mut w = self.pad.filter(|w| w.index == self.index).unwrap_or(PadWait { index: self.index, at: now, on: 0.0, off: None });
+        let dt = (now - w.at).clamp(0.0, PAD_STEP_MOST);
+        w.at = now;
+        match w.off {
+            None => {
+                if pad.plate.holds(me) {
+                    w.on += dt;
+                }
+                if w.on >= PAD_WAIT {
+                    w.on = 0.0;
+                    match self.off_place(graph, i, &pad, me) {
+                        Some(q) => {
+                            w.off = Some((q, 0.0));
+                            self.best = f32::MAX;
+                            out.pad = Some(PadTurn::Off(q));
+                        }
+                        None => out.pad = Some(PadTurn::Stays),
+                    }
+                }
+            }
+            Some((q, off)) => {
+                let off = if pad.plate.holds_by(me, PAD_CLEAR) { off } else { off + dt };
+                if off >= PAD_OFF {
+                    w.off = None;
+                    self.best = f32::MAX;
+                    out.pad = Some(PadTurn::Back);
+                } else {
+                    w.off = Some((q, off));
+                }
+            }
+        }
+        if let Some((q, _)) = w.off {
+            self.target = q;
+            out.target = q;
+        }
+        self.pad = Some(w);
+    }
+
+    /// Where a walk waiting at pad `pad`'s entry (its entry `i`) steps off to (`PadWait`): the entry
+    /// before's point, else the nearest to `me` of the pad's point's links out, whichever is neither
+    /// a pad's node nor on the plate (PAD_CLEAR past its box). None: no such place.
+    fn off_place(&self, graph: &Graph, i: usize, pad: &Pad, me: Vec3) -> Option<Vec3> {
+        let off = |q: u32| !graph.pad_node(q) && !pad.plate.holds_by(graph.nodes[q as usize].at, PAD_CLEAR);
+        let before = i.checked_sub(1).and_then(|k| self.entries[k].point).filter(|&q| off(q));
+        let at = |q: u32| graph.nodes[q as usize].at;
+        before.or_else(|| graph.nodes[pad.point as usize].links.iter().copied().filter(|&q| off(q))
+            .min_by(|&a, &b| at(a).distance_squared(me).total_cmp(&at(b).distance_squared(me)))).map(at)
     }
 
     /// FUN_0004e8f0: the reset: the last point's `DESTINATION` and every entry's `AVOID` cleared,
@@ -2123,7 +2308,8 @@ impl Walker {
 
     /// FUN_00026d80 `(brain, route, &target, ?, radius)`, one update of a character at `me` (its
     /// position; `last` where it was at its previous update), `prism` while it stands in one of
-    /// the level's prisms (brain+0x3c4 bit 10), with the caller's `radius` (`ARRIVE`):
+    /// the level's prisms (brain+0x3c4 bit 10), with the caller's `radius` (`ARRIVE`), at `now`
+    /// (the caller's clock, s: the wait at a pad's entry alone reads it):
     ///  1. done: reset, over;
     ///  2. the target is the current entry's position; the radius at most 0.6 at the corner
     ///     point, the point's own when it has one over 0 (and the radius over 0.5), at most 1 in a
@@ -2132,20 +2318,23 @@ impl Walker {
     ///     passed beside (`passed`); not reached, on toward it. A teleporter pad's entry (#858,
     ///     `Pad`, Reloaded's own) with an entry after it is reached once the character stands
     ///     within PAD_ARRIVE of that entry's place, where the plate's warp put it, and not before:
-    ///     it walks onto the plate, its middle the target, till it is warped;
+    ///     it walks onto the plate, its middle the target, till it is warped, stepping off and back
+    ///     when the warp doesn't come (#858's review, `PadWait`);
     ///  4. the corner rule: at a point that isn't a door's or a jump's, with a radius over 0.7,
     ///     the corridor from the character to the next point (`corner_blocked`) blocked: this is
     ///     the corner point, on toward it (the next step closes to 0.6 m); never at a pad's entry
-    ///     reached by its warp;
+    ///     reached by its warp; since #858's review the line to the next point over a pad's plate
+    ///     (`Graph::crosses_plate`, Reloaded's own) holds it too;
     ///  5. the point is reached (its kind's handler: the caller's, but for a patrol chain's last
     ///     patrol point, FUN_00026940's end: `ChainEnd`, the walk's index back to 0);
     ///  6. the next entry: with one, the target it; at a plain point (kind 0) without `NO_SKIP`
     ///     followed by a point without it, the corridor from the character (at the reached
     ///     point's height) to the one after clear (`corridor_blocked`): that one is taken at once,
     ///     the skipped point kept (+0x24) and this step's target left the skipped one's; a pad's
-    ///     entry (#858) is never skipped, the warp being the way to the one after;
+    ///     entry (#858) is never skipped, the warp being the way to the one after, nor (#858's
+    ///     review) is a point when the line to the one after passes over a pad's plate;
     ///  7. past the end: the last point's `DESTINATION` cleared, reset, over.
-    pub fn step(&mut self, graph: &mut Graph, me: Vec3, last: Vec3, prism: bool, radius: f32, clear: Clear) -> Step {
+    pub fn step(&mut self, graph: &mut Graph, me: Vec3, last: Vec3, prism: bool, radius: f32, now: f32, clear: Clear) -> Step {
         let mut out = Step { radius, ..Default::default() };
         let Some(i) = usize::try_from(self.index).ok().filter(|&i| i < self.entries.len() && !self.done) else {
             self.reset(graph);
@@ -2185,12 +2374,18 @@ impl Walker {
         }
         if !reached {
             out.walking = true;
+            if warp_to.is_some() {
+                self.pad_wait(graph, i, me, now, &mut out);
+            }
             return out;
         }
         let kind = e.point.map_or(0, |p| graph.nodes[p as usize].kind);
         if !special(kind) && r > CORNER_OVER && warp_to.is_none() {
             let next = self.entries.get(i + 1).and_then(|n| n.point).map(|n| graph.nodes[n as usize].at);
-            if corner_blocked(me, e.point.map(|p| graph.nodes[p as usize].at), next, clear) {
+            let at = e.point.map(|p| graph.nodes[p as usize].at);
+            // (#858's review: the line on over a pad's plate holds it to the point too)
+            let over = at.zip(next).is_some_and(|(p, n)| graph.crosses_plate(Vec3::new(me.x, p.y, me.z), n));
+            if over || corner_blocked(me, at, next, clear) {
                 self.corner = e.point;
                 out.corner = e.point;
                 out.walking = true;
@@ -2223,7 +2418,9 @@ impl Walker {
             let after = self.entries.get(i + 1).and_then(|a| a.point).filter(|&a| graph.nodes[a as usize].state & NO_SKIP == 0);
             if let (Some(c), Some(a)) = (plain, after) {
                 let height = e.point.map_or(me.y, |p| graph.nodes[p as usize].at.y);
-                if !corridor_blocked(Vec3::new(me.x, height, me.z), graph.nodes[a as usize].at, CORRIDOR, clear) {
+                let (from, to) = (Vec3::new(me.x, height, me.z), graph.nodes[a as usize].at);
+                // (#858's review: never over a pad's plate)
+                if !corridor_blocked(from, to, CORRIDOR, clear) && !graph.crosses_plate(from, to) {
                     self.index += 1;
                     self.best = f32::MAX;
                     self.skipped = Some(c);
@@ -2477,32 +2674,32 @@ mod tests {
         let mut w = Walker::start(&mut g, &route, false, None);
         assert!(g.nodes[3].state & DESTINATION != 0);
         // far from the first: on toward it
-        let s = w.step(&mut g, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(-5.1, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(-5.1, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert!(s.walking && s.reached.is_none() && s.target == pts[0].at);
         // within 2 m of it: reached; the next (2, plain) skipped as the leg to 3 is clear
-        let s = w.step(&mut g, Vec3::new(-1.5, 0.0, 0.0), Vec3::new(-1.6, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(-1.5, 0.0, 0.0), Vec3::new(-1.6, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.reached, s.skipped), (Some((Some(0), 0)), Some(1)));
         assert_eq!(w.index, 2);
         // the end: 3 then 4 (no skip past the last), and the reset
-        let s = w.step(&mut g, Vec3::new(19.0, 0.0, 0.0), Vec3::new(18.9, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(19.0, 0.0, 0.0), Vec3::new(18.9, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.reached, s.skipped), (Some((Some(2), 0)), None));
-        let s = w.step(&mut g, Vec3::new(29.0, 0.0, 0.0), Vec3::new(28.9, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(29.0, 0.0, 0.0), Vec3::new(28.9, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert!(!s.walking && s.reached == Some((Some(3), 0)));
         assert!(g.nodes[3].state & DESTINATION == 0 && w.index == -1 && w.entries.is_empty());
         // NO_SKIP on point 2: no skip
         pts[1].state |= NO_SKIP;
         let mut g = Graph::new(&pts);
         let mut w = Walker::start(&mut g, &route, false, None);
-        let s = w.step(&mut g, Vec3::new(-1.5, 0.0, 0.0), Vec3::new(-1.6, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(-1.5, 0.0, 0.0), Vec3::new(-1.6, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.reached, s.skipped, w.index), (Some((Some(0), 0)), None, 1));
         // the corner rule: the leg on from point 2 blocked; within 2 m of it the character is
         // held to 0.6 m, then it's reached
         let wall = |_: Vec3, _: Vec3, _: f32| false;
-        let s = w.step(&mut g, Vec3::new(8.5, 0.0, 1.0), Vec3::new(8.4, 0.0, 1.0), false, ARRIVE, &wall);
+        let s = w.step(&mut g, Vec3::new(8.5, 0.0, 1.0), Vec3::new(8.4, 0.0, 1.0), false, ARRIVE, 0.0, &wall);
         assert_eq!((s.corner, s.reached), (Some(1), None));
-        let s = w.step(&mut g, Vec3::new(9.0, 0.0, 0.5), Vec3::new(8.9, 0.0, 0.5), false, ARRIVE, &wall);
+        let s = w.step(&mut g, Vec3::new(9.0, 0.0, 0.5), Vec3::new(8.9, 0.0, 0.5), false, ARRIVE, 0.0, &wall);
         assert!(s.radius == CORNER_RADIUS && s.reached.is_none());
-        let s = w.step(&mut g, Vec3::new(9.6, 0.0, 0.2), Vec3::new(9.5, 0.0, 0.2), false, ARRIVE, &wall);
+        let s = w.step(&mut g, Vec3::new(9.6, 0.0, 0.2), Vec3::new(9.5, 0.0, 0.2), false, ARRIVE, 0.0, &wall);
         assert_eq!(s.reached, Some((Some(1), 0)));
     }
 
@@ -2670,19 +2867,19 @@ mod tests {
         };
         let names = |g: &Graph, w: &Walker| w.entries.iter().map(|e| g.nodes[e.point.unwrap() as usize].name).collect::<Vec<_>>();
         let mut w = chain(ChainEnd::TurnRound, 1);
-        let s = w.step(&mut g, Vec3::new(10.5, 0.0, 0.0), Vec3::new(9.0, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(10.5, 0.0, 0.0), Vec3::new(9.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert!(s.walking && s.turned.is_none() && w.index == 2, "the middle point: on to the last");
-        let s = w.step(&mut g, Vec3::new(19.5, 0.0, 0.0), Vec3::new(18.0, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(19.5, 0.0, 0.0), Vec3::new(18.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.walking, s.turned, w.index), (true, Some(ChainEnd::TurnRound), 1));
         assert_eq!(names(&g, &w), [3, 2, 1], "turned round");
         assert_eq!(s.target, Vec3::new(10.0, 0.0, 0.0), "back to the middle point");
         let mut w = chain(ChainEnd::Loop, 2);
-        let s = w.step(&mut g, Vec3::new(19.5, 0.0, 0.0), Vec3::new(18.0, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(19.5, 0.0, 0.0), Vec3::new(18.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.walking, s.turned, w.index), (true, Some(ChainEnd::Loop), 1));
         assert_eq!(names(&g, &w), [1, 2, 3], "a loop isn't turned");
         // (a route, not a chain, ends there)
         let mut w = Walker { chain: None, ..chain(ChainEnd::Loop, 2) };
-        assert!(!w.step(&mut g, Vec3::new(19.5, 0.0, 0.0), Vec3::new(18.0, 0.0, 0.0), false, ARRIVE, &open).walking);
+        assert!(!w.step(&mut g, Vec3::new(19.5, 0.0, 0.0), Vec3::new(18.0, 0.0, 0.0), false, ARRIVE, 0.0, &open).walking);
     }
 
     /// A start point (`<start-point>`, h_1bafdc0d) named `name` at (x, 0, z), with no links (as on
@@ -3055,6 +3252,18 @@ mod tests {
         WorldPoint { kind: 0x0CEC_69DF, ..point(name, x, z, links) }
     }
 
+    /// A plate round `at` as the walk sees it: mp1's box (half-extents 0.75 x 2 x 0.75, level) grown
+    /// by the detectors' 0.4 m body radius.
+    fn plate_round(at: Vec3) -> Plate {
+        Plate { inv: Mat4::from_translation(at).inverse(), half: Vec3::new(1.15, 2.4, 1.15) }
+    }
+
+    /// The pad on node `point` of `g` warping to node `to`, its entry named `name`, the data's link
+    /// between them `had` (as bf_play takes it out before the prune), its plate round the point.
+    fn pad(g: &Graph, point: u32, to: u32, name: u32, had: bool) -> NewPad {
+        NewPad { point, to, name, had, plate: plate_round(g.nodes[point as usize].at) }
+    }
+
     /// Two pads 60 m apart, A (point 10 at x 0) and B (point 20 at x 60), the data linking their
     /// points both ways as mp1's does; a walk point either side of each: 1 -> A's point, A's point
     /// -> 2, 3 -> B's point, B's point -> 4; and from 1 a long walk round to 3, by 100 (100 m off).
@@ -3070,9 +3279,11 @@ mod tests {
     fn a_pad_s_point_is_reached_by_its_pair_s_warp_alone() {
         let mut g = two_pads();
         let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
-        let pads = g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        // (the data's link between them still in: bf_play takes it out before the prune)
+        let pads = g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
         let (ea, eb) = (g.find(0xA0).unwrap(), g.find(0xB0).unwrap());
-        assert_eq!(pads, [Pad { point: a, entry: ea, to: b, data: true }, Pad { point: b, entry: eb, to: a, data: true }]);
+        let (pa, pb) = (plate_round(Vec3::ZERO), plate_round(Vec3::new(60.0, 0.0, 0.0)));
+        assert_eq!(pads, [Pad { point: a, entry: ea, to: b, data: true, plate: pa }, Pad { point: b, entry: eb, to: a, data: true, plate: pb }]);
         assert_eq!((g.nodes[ea as usize].at, g.nodes[ea as usize].kind, g.nodes[ea as usize].links.as_slice()), (g.nodes[a as usize].at, kind::DIRECTION, [b].as_slice()));
         assert_eq!(g.nodes[eb as usize].links, [a], "B's entry warps to A's point");
         assert_eq!(names(&g, &g.nodes[a as usize].links), [2], "A's point: the data's link to B's gone, its walk off kept");
@@ -3092,13 +3303,18 @@ mod tests {
         assert_eq!(names(&g, &found.path[1..]), [1, 0xA0, 20, 4]);
         // (a pad named twice, or whose point is its destination, is left out)
         let mut g = two_pads();
-        assert_eq!(g.add_pads(&[(a, b, 0xA0, false), (a, b, 0xC0, false), (b, b, 0xD0, false)]).len(), 1);
+        assert_eq!(g.add_pads(&[pad(&g, a, b, 0xA0, false), pad(&g, a, b, 0xC0, false), pad(&g, b, b, 0xD0, false)]).len(), 1);
         assert_eq!(g.find(0xC0), None);
         // (no data link between the two: the entry's is Reloaded's own; one the caller took out
         // before the prune, the data's)
         let mut g = Graph::new(&[direction(10, 0.0, 0.0, &[]), direction(20, 60.0, 0.0, &[])]);
-        assert!(!g.add_pads(&[(0, 1, 0xA0, false)])[0].data);
-        assert!(g.add_pads(&[(1, 0, 0xB0, true)])[0].data);
+        assert!(!g.add_pads(&[pad(&g, 0, 1, 0xA0, false)])[0].data);
+        assert!(g.add_pads(&[pad(&g, 1, 0, 0xB0, true)])[0].data);
+        // (#858's review: a link between them the caller didn't have from the data, the patch's, is
+        // taken out as the data's would be, and the entry's link is Reloaded's own)
+        let mut g = Graph::new(&[direction(10, 0.0, 0.0, &[20]), direction(20, 60.0, 0.0, &[])]);
+        let p = g.add_pads(&[pad(&g, 0, 1, 0xA0, false)])[0];
+        assert!(!p.data && g.nodes[0].links.is_empty());
     }
 
     /// #858: a character's own point is never a teleporter pad's entry or point (`Graph::pad_node`),
@@ -3109,7 +3325,7 @@ mod tests {
     fn an_own_point_is_never_a_pad_s_node() {
         let mut g = two_pads();
         let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
-        g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
         let ea = g.find(0xA0).unwrap();
         assert!(g.pad_node(a) && g.pad_node(ea) && g.pad_node(b) && !g.pad_node(g.find(1).unwrap()));
         let at = Vec3::new(0.0, 0.0, 0.0);
@@ -3137,29 +3353,29 @@ mod tests {
     fn a_pad_s_entry_is_reached_by_its_warp() {
         let mut g = two_pads();
         let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
-        g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
         let route = g.plan(Vec3::new(-6.0, 0.0, 0.0), g.find(1), Dest::Point(g.find(4).unwrap()), None, &open).unwrap().0;
         assert_eq!(route.entries.iter().map(|e| g.nodes[e.point.unwrap() as usize].name).collect::<Vec<_>>(), [0xA0, 20, 4], "1 dropped, the way to the entry clear");
         let own = g.find(1);
         let mut w = Walker::start(&mut g, &route, false, own);
         // (on the plate, 0.3 m from its middle: not reached, its middle still the target)
-        let s = w.step(&mut g, Vec3::new(-0.3, 0.0, 0.0), Vec3::new(-0.5, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(-0.3, 0.0, 0.0), Vec3::new(-0.5, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert!(s.walking && s.reached.is_none() && s.corner.is_none());
         assert_eq!((w.index, s.target), (0, Vec3::ZERO));
         // (warped: at B's point, the entry reached and B's point the target, then reached in turn)
-        let s = w.step(&mut g, Vec3::new(60.2, 1.0, 0.0), Vec3::new(-0.3, 0.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(60.2, 1.0, 0.0), Vec3::new(-0.3, 0.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.reached, w.index), (Some((Some(g.find(0xA0).unwrap()), kind::DIRECTION)), 1));
-        let s = w.step(&mut g, Vec3::new(60.2, 1.0, 0.0), Vec3::new(60.2, 1.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(60.2, 1.0, 0.0), Vec3::new(60.2, 1.0, 0.0), false, ARRIVE, 0.0, &open);
         assert_eq!((s.reached, w.index), (Some((Some(b), kind::DIRECTION)), 2));
         // (a pad with its pair straight over it: under it, not reached)
         let mut g = Graph::new(&[point(1, -5.0, 0.0, &[10]), direction(10, 0.0, 0.0, &[]), WorldPoint { at: Vec3::new(0.0, 13.3, 0.0), ..direction(20, 0.0, 0.0, &[2]) },
                                  WorldPoint { at: Vec3::new(5.0, 13.3, 0.0), ..point(2, 0.0, 0.0, &[]) }]);
-        g.add_pads(&[(1, 2, 0xA0, false), (2, 1, 0xB0, false)]);
+        g.add_pads(&[pad(&g, 1, 2, 0xA0, false), pad(&g, 2, 1, 0xB0, false)]);
         let route = Route { entries: [g.find(0xA0).unwrap(), 2, 3].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
         let mut w = Walker::start(&mut g, &route, false, None);
-        let s = w.step(&mut g, Vec3::new(0.1, 1.0, 0.0), Vec3::new(0.0, 1.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(0.1, 1.0, 0.0), Vec3::new(0.0, 1.0, 0.0), false, ARRIVE, 0.0, &open);
         assert!(s.walking && s.reached.is_none(), "13 m under the point it warps to");
-        let s = w.step(&mut g, Vec3::new(0.1, 14.3, 0.0), Vec3::new(0.1, 1.0, 0.0), false, ARRIVE, &open);
+        let s = w.step(&mut g, Vec3::new(0.1, 14.3, 0.0), Vec3::new(0.1, 1.0, 0.0), false, ARRIVE, 0.0, &open);
         assert!(s.reached.is_some() && w.index == 1);
     }
 
@@ -3176,7 +3392,7 @@ mod tests {
         let p = g.patch(|_: &Node, _: &Node| Ok(()));
         assert_eq!(p.left.iter().map(|l| l.point).collect::<Vec<_>>(), [b, five], "B's pad and 5, joined to each other alone");
         assert!(g.nodes[five as usize].links.contains(&b) && g.nodes[b as usize].links.contains(&five));
-        g.add_pads(&[(a, b, 0xA0, false), (b, a, 0xB0, false)]);
+        g.add_pads(&[pad(&g, a, b, 0xA0, false), pad(&g, b, a, 0xB0, false)]);
         let (ea, eb) = (g.find(0xA0).unwrap(), g.find(0xB0).unwrap());
         assert_eq!(g.nodes[ea as usize].links, [b], "an entry keeps its warp's link alone");
         assert_eq!(g.nodes[eb as usize].links, [a]);
@@ -3186,5 +3402,110 @@ mod tests {
             assert!(!n.links.iter().any(|&k| g.pad_point(k).is_some() && g.pad_entry(i as u32).is_none()), "{} links into a pad's point", n.name);
         }
         assert_eq!(g.strong().1, [g.nodes.len()], "one strong component, by the warps");
+    }
+
+    /// #858's review: the wait at a pad's entry is bounded (`PadWait`). Walking up to the plate
+    /// counts nothing; PAD_WAIT s on the plate without the warp, the walk steps off (here to the
+    /// nearest of the pad's point's links out, 2, the route having nothing before the entry), its
+    /// target and the stuck rule's that place and its best distance started again; once PAD_OFF s
+    /// off the plate it goes back on, and the warp ends the wait. With an entry before the pad's,
+    /// it steps off to that one.
+    #[test]
+    fn a_walk_the_pad_doesn_t_warp_steps_off_and_back() {
+        let mut g = two_pads();
+        let (a, b) = (g.find(10).unwrap(), g.find(20).unwrap());
+        g.add_pads(&[pad(&g, a, b, 0xA0, true), pad(&g, b, a, 0xB0, true)]);
+        let (ea, two) = (g.find(0xA0).unwrap(), g.nodes[g.find(2).unwrap() as usize].at);
+        let route = g.plan(Vec3::new(-6.0, 0.0, 0.0), g.find(1), Dest::Point(g.find(4).unwrap()), None, &open).unwrap().0;
+        let own = g.find(1);
+        let mut w = Walker::start(&mut g, &route, false, own);
+        // (a step every 0.1 s, standing at `me`)
+        let mut clock = 0.0;
+        let mut at = |w: &mut Walker, g: &mut Graph, me: Vec3| {
+            clock += 0.1;
+            (clock, w.step(g, me, me, false, ARRIVE, clock, &open))
+        };
+        // (2 s 3 m off the plate, walking up to it: no wait)
+        let mut on = 0.0;
+        for _ in 0..20 {
+            let (now, s) = at(&mut w, &mut g, Vec3::new(-3.0, 0.0, 0.0));
+            assert!(s.walking && s.pad.is_none() && s.target == Vec3::ZERO);
+            on = now;
+        }
+        // (on it, not warped: off after PAD_WAIT, toward 2)
+        let (off, s) = loop {
+            let (now, s) = at(&mut w, &mut g, Vec3::new(-0.3, 0.0, 0.0));
+            if s.pad.is_some() || now > on + 2.0 {
+                break (now, s);
+            }
+            assert_eq!(s.target, Vec3::ZERO);
+        };
+        assert!((off - on - PAD_WAIT).abs() < 0.15, "{} s on the plate", off - on);
+        assert_eq!((s.pad, s.target, w.target_now(&g), w.best, w.index), (Some(PadTurn::Off(two)), two, Some(two), f32::MAX, 0));
+        // (still on the plate on the way off: nothing counted; then PAD_OFF off it, back on)
+        let (left, s) = at(&mut w, &mut g, Vec3::new(0.8, 0.0, 0.0));
+        assert_eq!((s.pad, s.target), (None, two));
+        let (back, s) = loop {
+            let (now, s) = at(&mut w, &mut g, Vec3::new(2.0, 0.0, 0.0));
+            if s.pad.is_some() || now > left + 2.0 {
+                break (now, s);
+            }
+            assert_eq!(s.target, two);
+        };
+        assert!((back - left - PAD_OFF).abs() < 0.15, "{} s off the plate", back - left);
+        assert_eq!((s.pad, s.target, w.target_now(&g), w.best), (Some(PadTurn::Back), Vec3::ZERO, Some(Vec3::ZERO), f32::MAX));
+        // (back on it and warped: the entry reached, the wait over)
+        let (_, s) = at(&mut w, &mut g, Vec3::new(60.2, 1.0, 0.0));
+        assert_eq!((s.reached, w.index), (Some((Some(ea), kind::DIRECTION)), 1));
+        // (an entry before the pad's: it steps off to that one, 1)
+        let route = Route { entries: [g.find(1).unwrap(), ea, b].iter().map(|&p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(), dropped: None };
+        let mut w = Walker::start(&mut g, &route, false, own);
+        let s = w.step(&mut g, Vec3::new(-5.0, 0.0, 0.0), Vec3::new(-5.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
+        assert_eq!((s.reached.map(|r| r.0), w.index), (Some(g.find(1)), 1));
+        let turns: Vec<PadTurn> = (1..=15).filter_map(|k| w.step(&mut g, Vec3::new(-0.3, 0.0, 0.0), Vec3::ZERO, false, ARRIVE, k as f32 * 0.1, &open).pad).collect();
+        assert_eq!(turns, [PadTurn::Off(Vec3::new(-5.0, 0.0, 0.0))]);
+    }
+
+    /// #858's review: the walk's own lines from the character keep off a pad's plate
+    /// (`Graph::crosses_plate`): with a plate in the corner of 1 -> 3 -> 2 (none of the links over
+    /// it), the plan doesn't drop 1 for a straight line to 3 over it, the walk doesn't skip 3 for
+    /// one to 2, and the corner rule holds it to 3 when the line on to 2 cuts over it. Without the
+    /// pad all three go straight.
+    #[test]
+    fn the_walk_keeps_its_lines_off_the_pads_plates() {
+        let corner = |pads: bool| {
+            let mut g = Graph::new(&[point(1, -6.0, 0.0, &[3]), point(3, 0.0, 0.0, &[2]), point(2, 0.0, -6.0, &[]), direction(10, -2.5, -2.5, &[]),
+                                     direction(20, 60.0, 0.0, &[])]);
+            if pads {
+                g.add_pads(&[pad(&g, 3, 4, 0xA0, false), pad(&g, 4, 3, 0xB0, false)]);
+            }
+            g
+        };
+        let route = |g: &Graph, names: &[u32]| Route { entries: names.iter().map(|&n| g.find(n).unwrap()).map(|p| Entry { at: g.nodes[p as usize].at, point: Some(p) }).collect(),
+                                                       dropped: None };
+        for pads in [true, false] {
+            let mut g = corner(pads);
+            assert_eq!(g.crosses_plate(Vec3::new(-4.0, 0.0, -4.0), Vec3::ZERO), pads);
+            assert!(!g.crosses_plate(Vec3::new(-6.0, 0.0, 0.0), Vec3::ZERO) && !g.crosses_plate(Vec3::ZERO, Vec3::new(0.0, 0.0, -6.0)), "the links miss it");
+            assert!(!g.crosses_plate(Vec3::new(-2.5, 0.0, -2.5), Vec3::new(-4.0, 0.0, 2.0)), "a line from the plate, the walk off it, isn't over it");
+            // (the drop: from south-west of the plate, the line to 3 over it)
+            let planned = g.plan(Vec3::new(-4.0, 0.0, -4.0), g.find(1), Dest::Point(g.find(2).unwrap()), None, &open).unwrap().0;
+            assert_eq!((names(&g, &planned.entries.iter().map(|e| e.point.unwrap()).collect::<Vec<_>>()), planned.dropped.is_some()),
+                       if pads { (vec![1, 3, 2], false) } else { (vec![3, 2], true) });
+            // (the skip: at 1, the line on to 2 over it)
+            let r = route(&g, &[1, 3, 2]);
+            let mut w = Walker::start(&mut g, &r, false, None);
+            let s = w.step(&mut g, Vec3::new(-6.0, 0.0, 0.0), Vec3::new(-6.1, 0.0, 0.0), false, ARRIVE, 0.0, &open);
+            assert_eq!((s.skipped.is_some(), w.index), if pads { (false, 1) } else { (true, 2) });
+            // (the corner: 1.9 m short of 3, the line on to 2 cuts over it: held to 0.6 m)
+            let r = route(&g, &[3, 2]);
+            let mut w = Walker::start(&mut g, &r, false, None);
+            let s = w.step(&mut g, Vec3::new(-1.9, 0.0, 0.0), Vec3::new(-2.0, 0.0, 0.0), false, ARRIVE, 0.0, &open);
+            assert_eq!((s.corner.is_some(), w.index), if pads { (true, 0) } else { (false, 1) });
+            if pads {
+                let s = w.step(&mut g, Vec3::new(-0.5, 0.0, 0.0), Vec3::new(-1.9, 0.0, 0.0), false, ARRIVE, 0.0, &open);
+                assert_eq!((s.reached.map(|r| r.0), w.index), (Some(g.find(3)), 1));
+            }
+        }
     }
 }

@@ -464,27 +464,57 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
   reloaded_mp2_3, on which four of the route test's walks up were held for good (the patch's "Not
   done", "A crack at mp2's ramp foot").
 * **The prune and the patch** refuse a link whose straight line crosses a pad's plate other than
-  those its ends stand on (play_nav.rs `crossed_plate`, a look every PAD_CROSS_STEP, 0.2 m, with
-  the box grown by a body's radius): a walk along it would be warped off it. The prune leaves out
+  those its ends stand on (play_nav.rs `crossed_plate` with nav.rs `Plate::crosses`, a look every
+  PLATE_STEP, 0.2 m, the box grown by a body's radius): a walk along it would be warped off it. The prune leaves out
   mp1's h_0bc46bd5 - h_02c35b43 both ways (10.0 m across h_0b18c4c8's plate); the patch refuses 6
   ways for it on mp1, 8 on mp2, 2 on mp3, 2 on mp7 and 204 on mp8 (BF_ROUTE_LOG=2: "a teleporter
   pad's plate on the way"), of which only mp3's start_point3 - h_085caf76 (16.6 m across
   h_ecefa4f9's plate) is a link the patch made before #858; mp7's two are the two ways between
   h_19d4b7b6 and Reloaded's own reloaded_mp7_2.
+* **The walk's own lines** keep off the plates too (#858's review, nav.rs `Graph::crosses_plate`):
+  the links don't cross a plate, but a walk cuts between them, and three of its rules draw a line
+  from the character. The plan's first-entry drop (FUN_00041320) keeps the first point when the
+  line to the second passes over a plate, the look-ahead skip doesn't skip when the line to the
+  point after does, and the corner rule holds the character to 0.6 m of the point when the line to
+  the next one does. A plate that holds either end doesn't count: the walks onto a pad and off it.
 * **A character's own point** is never a pad's point or entry (`Graph::pad_node`): whoever stands on
   a pad takes a point beside it ([own-point.md](own-point.md)).
 * **The walk** takes an entry as reached once the warp has put the character within PAD_ARRIVE
   (3 m) of the next entry, the pad's point it lands on, with no corner rule at an entry and no
   look-ahead skip over one ([walking-a-route.md](walking-a-route.md)). The own point's upkeep then
-  picks the nearest valid point, the warp having put the character over 20 m away (in the warp's
-  own frame in the runs below: mp1's route test, "own point h_eb007da0 ... by the nearest valid
-  point" at 2.07 s).
+  moves the point on (in the warp's own frame in the runs below). Over 20 m from the old one,
+  FUN_0014f7a0 takes the nearest valid point (mp1's route test, 63.4 m: "own point h_eb007da0 ...
+  by the nearest valid point" at 2.07 s). Within 20 m the near walk and the deeper searches go on
+  from the old point, through the pad's entry and its warp's link, which they walk but don't take
+  (mp7's middle pair, 13.3 m: the route test to start_point15, "own point h_1ba9660c (-6.1, 42.0,
+  2.6) by the 10-link search" at 8.20 s, a point on the top platform).
+* **The wait at an entry** (#858's review, nav.rs `PadWait`, Reloaded's own): the walk stands on the
+  plate till the warp takes it, and a plate that doesn't would hold it there for good. A plate the
+  pair's warp turned off stays off while the one it put there stands on it, and a character it
+  counted in while it was off gets no ENTER_DETECTOR once it's on again (play_triggers.rs
+  `occupancy`, FUN_001f8db0: its inside time stays at -1). Nothing else moves the walk: a new plan
+  starts at the entry again (the own point before it dropped, the corridor to the entry clear), the
+  stuck rule counts standing at the target as progress, and its detour and re-route plan the same
+  way. So after PAD_WAIT (1 s) on the plate without the warp, the walk steps off. It goes to the
+  entry before, else the nearest of the pad's point's links out (neither a pad's node nor within
+  PAD_CLEAR, 0.1 m, of the box). After PAD_OFF (0.3 s, over the detectors' 0.2 s out) off the
+  plate, by more than PAD_CLEAR, it goes back on, and a plate that's on warps it 0.1 s in. Its
+  stepping off takes it off the plate's list, and a plate that's off turns itself on as it leaves
+  (h_e25d95e3), so the second time on the plate warps it even when the one the warp put there
+  still stands on it. While it's off, the stuck rule's target is the place it steps off to, and its
+  best distance starts again at each turn. Each step counts at most PAD_STEP_MOST (0.25 s), so a
+  walk its caller didn't step for a while doesn't count the gap.
 * **mp7's west floor**: its south part (start_point5's) has no pad, and Reloaded's own two walk
   points join it to its north end's (above).
 * **BF_ROUTE_LOG** lists them ("route pads": each plate, its point, its entry, where it warps to, how
   far and whether the data has the link, and the links onto it and off it) and counts the points
   the patch leaves off that the warps join ("left off by the patch but in the big component by the
-  teleporter pads' warps"); the route test's "reached" line says "by its warp" for an entry.
+  teleporter pads' warps"); the route test's "reached" line says "by its warp" for an entry. The
+  wait's turns have lines of their own, for the route test and the AI's walks: "no warp in 1 s on
+  the pad at ...: steps off toward (x, z)" and "off the pad 0.3 s: back onto ...". A plate whose
+  chain warps but that `pad_plates` leaves out has a line with why: off at the start, or a filter
+  that doesn't let every character in (`lets_everyone_in`, as play_triggers.rs `passes` reads it).
+  No arena's plate is either.
 
 | Map | Pads (pairs) | The pairs' links | The big component, before #858 and since (the entries counted) | Start points in it, since |
 |---|---|---|---|---|
@@ -615,11 +645,15 @@ BF_MAP=m04_a BF_TEST_GOTO=-188.3,55.39,-195.0,55.39,27.5 BF_TRIGGER_LOG=1 BF_STA
   BF_TEST_GOTO=-49.31,40.88,-49.31,40.88,37.3 BF_TEST_ROUTE=h_03b36484 BF_HELD_LOG=1`: "held 0.45 m
   short at (-49.31, 36.07, 40.87) by body 170 (object 135)", wedged between two spikes in the
   frames). How the hunt's walk got in (a sidestep as it started, MOVE_RIGHT_BACK_SLOW) isn't traced.
-* **A landing still disabled**: a pad's plate stays disabled while whoever the pair's warp put
-  there stands on it, so a walker onto it then isn't warped and stands on the entry till its walk is
-  planned again. Not met in the runs above, not tested.
-* **The warp's reset of the own point** (FUN_0004c5e0, which FUN_00200480 calls for the warped
-  character) isn't done: the upkeep picks one when it next runs (above).
+* **Unplanned warps**: a bot can still be warped by a plate its route doesn't take. A hit reaction
+  throws it onto one (a knockdown, a dizzy stagger), or a fight's moves walk it back onto the plate
+  it landed on, or the first leg of a new route clips a plate's corner from where it stands. The
+  bots runs above count them ("Verified"). Keeping a fight's moves off the plates is #810's.
+* **The warp's reset** (FUN_0004c5e0, which FUN_00200480 calls for each object it warps, and the
+  stuck rule's put FUN_000425b0 too) isn't done. Its head gives the own point FUN_0014f7a0's check
+  at the new place, and then the hostiles that had the character as a contact get
+  EVT_TGT_DISAPPEARED (0x11; [code-map/ai.md](../code-map/ai.md)). Reloaded's upkeep takes a point
+  when it next runs (above), and the bots' contacts lose the warped one by their own sight.
 * **The warp's fade-in** (2 s) isn't drawn, as in the campaign.
 * **The squad deathmatch maps' pads** warp since #858 (the warp is every map's), but their graphs
   keep the data's: no entries, no crossing test. sdm_e34's one pair's points are ends of its

@@ -33,7 +33,14 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
 reached once the character stands within PAD_ARRIVE (3 m, 3D) of that entry's place, where the
 plate's warp put it, and not by the radius, however near the plate's middle it stands; there is no
 pass test and no corner rule there, and the look-ahead skip never skips one. The walk goes onto the
-plate, its middle the target, till the warp takes it, then on from the pair's point.
+plate, its middle the target, till the warp takes it, then on from the pair's point. Since #858's
+review the wait is bounded (`PadWait`, Reloaded's own): 1 s on the plate without the warp (a plate
+the pair's warp turned off, which sends a character it counted in then no ENTER once it's on again),
+the walk steps off to the entry before or the nearest of the pad's point's links out, and 0.3 s off
+it, back on; `Step::pad` reports each turn. The step takes the caller's clock (`now`) for it. On an
+arena the corner rule and the look-ahead skip also refuse a line from the character over a pad's
+plate (`Graph::crosses_plate`): the corner rule holds the character to 0.6 m of the point, the skip
+isn't taken ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own)).
 
 The steering is the caller's: in the game the AI steers for the target through its avoidance
 (FUN_000255d0) and its move (FUN_0004d970); the squad's since #344 ("The steering" below).

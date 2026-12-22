@@ -595,25 +595,32 @@ fn body_label(objects: &[bf_viewer::bf::level::Placement], k: world::BodyKind) -
     }
 }
 
-/// A teleporter pad's plate on a level (#858, `pad_plates`): its name, its transform and that
-/// turned back (the box's frame), its half-extents (`size`), and the world-point its warp puts
-/// whoever steps on it at (by name).
+/// A teleporter pad's plate on a level (#858, `pad_plates`): its name, its transform, its box as the
+/// walk sees it (`nav::Plate`: the transform turned back, the box's frame, and its half-extents grown
+/// by a body's radius, BODY_RADIUS, the detectors' cylinder's: play_triggers.rs `inside`), and the
+/// world-point its warp puts whoever steps on it at (by name).
 struct PadPlate {
     name: u32,
     at: Mat4,
-    inv: Mat4,
-    size: Vec3,
+    plate: nav::Plate,
     to: u32,
 }
 
 impl PadPlate {
-    /// Whether `p` is in the plate's box grown by a body's radius (BODY_RADIUS, the detectors'
-    /// cylinder's: play_triggers.rs `inside`), where a character standing with its middle there is
-    /// in the plate.
+    /// Whether `p` is in the plate's box grown by a body's radius (`nav::Plate::holds`), where a
+    /// character standing with its middle there is in the plate.
     fn holds(&self, p: Vec3) -> bool {
-        let l = self.inv.transform_point3(p);
-        l.x.abs() <= self.size.x + BODY_RADIUS && l.y.abs() <= self.size.y + BODY_RADIUS && l.z.abs() <= self.size.z + BODY_RADIUS
+        self.plate.holds(p)
     }
+}
+
+/// Whether a plate detector's filter lets every character in (#858's review): what
+/// play_triggers.rs `passes` (FUN_001fb980) gives for a character of any team, type or player: no
+/// team asked for (-1), no squad, other or human player's test, no named objects or types, and not
+/// "any character" turned over (h_115c7b01 with h_ebfd2b20, which lets none in). Every arena's pad
+/// plates' filters are such (BF_ROUTE_LOG's pad lines say so of any that isn't).
+fn lets_everyone_in(f: &bf_viewer::bf::triggers::Filter) -> bool {
+    f.alignment == -1 && !f.squad_types && !f.other_types && !f.human && f.objects.is_empty() && f.object_types.is_empty() && !(f.characters && f.invert)
 }
 
 /// The teleporter pads among a level's triggers (#858): each plate detector (its own class, not a
@@ -623,20 +630,30 @@ impl PadPlate {
 /// `warp`, FUN_00200480; viewer/docs/triggers/subject-relays.md). Every arena's pads are such, two
 /// to a pair (each plate's relay or a router also disables the pair's plate, which keeps its
 /// occupant silently till it leaves: no warp back): mp1, mp2, mp6, mp7 and mp8 four or six, mp3
-/// eight; mp4 has none. In the level's order.
-fn pad_plates(triggers: &[bf_viewer::bf::triggers::Trigger]) -> Vec<PadPlate> {
+/// eight; mp4 has none. In the level's order; and since #858's review, apart, the chains whose
+/// plate isn't on at the start or doesn't let every character in (`lets_everyone_in`), by name
+/// with why: the walk graph has no pad for them (a bot may never be warped there). The data has
+/// none such.
+fn pad_plates(triggers: &[bf_viewer::bf::triggers::Trigger]) -> (Vec<PadPlate>, Vec<(u32, &'static str)>) {
     use bf_viewer::bf::triggers::{act, sig, Class, Volume, H_RELAY};
     let by: std::collections::HashMap<u32, &bf_viewer::bf::triggers::Trigger> = triggers.iter().map(|t| (t.name, t)).collect();
     let warp_point = |w: &bf_viewer::bf::triggers::Trigger| {
         (w.tag == h("warp-trigger") && w.entries.iter().any(|e| e.signal == sig::ENTER_DETECTOR && e.action == act::OPERATE))
             .then(|| w.element.attr(h("world-point")).and_then(|v| v.as_hash()).filter(|&n| n != h("") && n != 0)).flatten()
     };
-    triggers.iter().filter(|t| t.tag == h("plate-detector")).filter_map(|t| {
-        let (Class::Detector { volume: Volume::Plate(size), .. }, Some(at)) = (&t.class, t.transform) else { return None };
+    let mut left = vec![];
+    let plates = triggers.iter().filter(|t| t.tag == h("plate-detector")).filter_map(|t| {
+        let (Class::Detector { volume: Volume::Plate(size), filter, .. }, Some(at)) = (&t.class, t.transform) else { return None };
         let to = t.targets.iter().filter_map(|r| by.get(r)).filter(|r| r.tag == H_RELAY && matches!(r.class, Class::Relay { keep: false }))
             .flat_map(|r| r.targets.iter()).filter_map(|w| by.get(w)).find_map(|w| warp_point(w))?;
-        Some(PadPlate { name: t.name, at, inv: at.inverse(), size: *size, to })
-    }).collect()
+        let why = if !t.enabled { Some("its plate is off at the start") } else if !lets_everyone_in(filter) { Some("its plate's filter doesn't let every character in") } else { None };
+        if let Some(why) = why {
+            left.push((t.name, why));
+            return None;
+        }
+        Some(PadPlate { name: t.name, at, plate: nav::Plate { inv: at.inverse(), half: *size + Vec3::splat(BODY_RADIUS) }, to })
+    }).collect();
+    (plates, left)
 }
 
 /// The graph's point on a pad's plate (#858): the point in the plate's box (`PadPlate::holds`)
@@ -649,21 +666,16 @@ fn pad_point(g: &Graph, plate: &PadPlate, level_points: usize) -> Option<u32> {
         .min_by(|&a, &b| g.nodes[a].at.distance(mid).total_cmp(&g.nodes[b].at.distance(mid))).map(|i| i as u32)
 }
 
-/// How far apart (m) the prune's and the patch's test looks along a link for a pad's plate it
-/// crosses (`crossed_plate`): half a body's radius. Reloaded's own.
-const PAD_CROSS_STEP: f32 = 0.2;
-
 /// The pad's plate a link from `from` to `to` crosses (#858, Reloaded's own: the prune's and the
 /// patch's test, before `walkable`): one that holds a place on the straight line between the two
-/// points (`PadPlate::holds`, every PAD_CROSS_STEP), other than the plates `from` and `to` stand on
-/// (`own`: the plate of each pad's point, by name; the walks onto a pad and off it are the
-/// graph's ways to its warp): a walk across it would be warped off the link. None for a link that
-/// crosses none.
+/// points (`nav::Plate::crosses`, a look every nav::PLATE_STEP), other than the plates `from` and
+/// `to` stand on (`own`: the plate of each pad's point, by name; the walks onto a pad and off it are
+/// the graph's ways to its warp): a walk across it would be warped off the link. None for a link
+/// that crosses none. (The walk's own lines from the character, the plan's first-entry drop and
+/// the walk's skip and corner rule, are kept off the plates by `Graph::crosses_plate`.)
 fn crossed_plate<'a>(plates: &'a [PadPlate], own: &std::collections::HashMap<u32, usize>, from: &nav::Node, to: &nav::Node) -> Option<&'a PadPlate> {
     let (a, b) = (own.get(&from.name).copied(), own.get(&to.name).copied());
-    let steps = (from.at.distance(to.at) / PAD_CROSS_STEP).ceil().max(1.0) as usize;
-    plates.iter().enumerate().filter(|&(k, _)| Some(k) != a && Some(k) != b)
-        .find(|(_, p)| (0..=steps).any(|s| p.holds(from.at.lerp(to.at, s as f32 / steps as f32)))).map(|(_, p)| p)
+    plates.iter().enumerate().filter(|&(k, _)| Some(k) != a && Some(k) != b).find(|(_, p)| p.plate.crosses(from.at, to.at)).map(|(_, p)| p)
 }
 
 /// A deathmatch arena's graph patched (#850): Reloaded's own walk points for `map` added with their
@@ -716,7 +728,7 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
     // where its warp goes taken out, no walk (the prune left them out as one before #858), and
     // whether the data had it kept: the pads go in after the patch, `Graph::add_pads`, with their
     // warps in its place)
-    let plates = pad_plates(triggers);
+    let (plates, not_pads) = pad_plates(triggers);
     let found: Vec<(usize, u32, u32)> = plates.iter().enumerate().filter_map(|(k, p)| Some((k, pad_point(g, p, level_points)?, g.find(p.to)?))).collect();
     let had: Vec<bool> = found.iter().map(|&(_, point, to)| {
         let links = &mut g.nodes[point as usize].links;
@@ -738,8 +750,9 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
     // (the walk grid, its links tested as it's made: after the prune, which would test them again)
     let grid_clock = std::time::Instant::now();
     let grid = ground.then(|| ground_grid(&a, objects, g)).flatten().map(|grid| {
+        let first = g.nodes.len();
         let names = push_grid(g, map, &grid);
-        (grid, names)
+        (grid, names, first)
     });
     let grid_ms = grid_clock.elapsed().as_secs_f64() * 1e3;
     let p = g.patch(|from, to| match crossing(from, to) {
@@ -749,7 +762,8 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
     // (#858: the pads after the patch, which joins the pieces on foot alone, as before #858: each
     // pad's entry, named reloaded_<map>_pad_<n>, and every link into its point made its entry's)
     let pad_names: Vec<String> = (1..=found.len()).map(|n| format!("reloaded_{map}_pad_{n}")).collect();
-    let pads = g.add_pads(&found.iter().zip(&pad_names).zip(&had).map(|((&(_, point, to), name), &had)| (point, to, h(name), had)).collect::<Vec<_>>());
+    let pads = g.add_pads(&found.iter().zip(&pad_names).zip(&had)
+        .map(|((&(k, point, to), name), &had)| nav::NewPad { point, to, name: h(name), had, plate: plates[k].plate }).collect::<Vec<_>>());
     for (i, &open) in was.iter().enumerate() {
         a.set_door_open(i, open);
     }
@@ -761,7 +775,7 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
     // entries, the grid's)
     let names: std::collections::HashMap<u32, String> = own.iter().map(|(name, _)| (h(name), name.clone()))
         .chain(pad_names.iter().map(|name| (h(name), name.clone())))
-        .chain(grid.iter().flat_map(|(_, n)| n.iter().cloned())).collect();
+        .chain(grid.iter().flat_map(|(_, n, _)| n.iter().cloned())).collect();
     // (the data's links left out, counted by why, its numbers and places left out of the count
     // ("a drop of 3.1 m" counts as "a drop"); each on a line, a link left out both ways for one
     // reason on one)
@@ -785,7 +799,7 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
                  own.iter().zip(&own_links).map(|(&(_, i), l)| format!("{} to {}", point_label(g, i, &names), linked(l))).collect::<Vec<_>>().join("; "));
     }
     if ground {
-        log_grid(g, grid.as_ref().map(|(grid, _)| grid), grid_ms, level, &names);
+        log_grid(g, grid.as_ref().map(|(grid, _, first)| (grid, *first)), grid_ms, level, &names);
         if p.skipped {
             println!("route patch: no walk graph to join, nothing linked (no terrain to make one from)");
             return;
@@ -822,7 +836,7 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
         };
         println!("  left off: {} (kind {}): {near}; {why}", point_label(g, l.point, &names), g.nodes[l.point as usize].kind);
     }
-    log_pads(g, &plates, &found, &pads, &names);
+    log_pads(g, &plates, &not_pads, &found, &pads, &names);
     log_graph(g, "route graph after the patch");
     let ((_, after), (strong, big)) = (g.components(), g.strong());
     let starts: Vec<usize> = (0..g.nodes.len()).filter(|&i| g.nodes[i].kind == nav::kind::START).collect();
@@ -850,9 +864,9 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
 /// prune's are), the landings on a node that found no way there, the points left out, the time;
 /// with BF_ROUTE_LOG=3 each point and the points it links to (after the patch, which links the
 /// level's points to it), and each link refused, from and to as (x, the floor, z). None made: no
-/// terrain.
-fn log_grid(g: &Graph, grid: Option<&nav::WalkGrid>, ms: f64, level: u32, names: &std::collections::HashMap<u32, String>) {
-    let Some(grid) = grid else {
+/// terrain. With it, the node its first point went in as (`push_grid`).
+fn log_grid(g: &Graph, grid: Option<(&nav::WalkGrid, usize)>, ms: f64, level: u32, names: &std::collections::HashMap<u32, String>) {
+    let Some((grid, first)) = grid else {
         println!("route grid (#851, Reloaded's own): no walk graph in the data, and no terrain to make one from");
         return;
     };
@@ -873,8 +887,8 @@ fn log_grid(g: &Graph, grid: Option<&nav::WalkGrid>, ms: f64, level: u32, names:
              grid.points.len(), grid.links.len(), both / 2, grid.links.len() - both, grid.tests, grid.refusals.len(), why.join(", "), grid.no_way,
              grid.landings, grid.left_out, if grid.full { format!("; stopped at {GRID_MOST} points") } else { String::new() });
     if level >= 3 {
-        // (the grid's points are the graph's last: the patch adds links, no points)
-        let first = g.nodes.len() - grid.points.len();
+        // (from the node the first went in as: the patch adds links, no points, but the teleporter
+        // pads' entries go in after, #858)
         for (k, p) in grid.points.iter().enumerate() {
             let i = (first + k) as u32;
             let to: Vec<String> = g.nodes[i as usize].links.iter().map(|&j| point_label(g, j, names).split(" (").next().unwrap_or("").to_string()).collect();
@@ -890,9 +904,14 @@ fn log_grid(g: &Graph, grid: Option<&nav::WalkGrid>, ms: f64, level: u32, names:
 /// patch: each plate with its point, its entry (Reloaded's own), where it warps to and how far, and
 /// whether the data linked the two points (the entry's link then takes the place of the data's) or
 /// the link is Reloaded's own; then the ways onto the pad (the links into its entry) and off it
-/// (its point's links out). A plate that holds no point of the graph, or whose warp's point isn't
-/// one, is said so.
-fn log_pads(g: &Graph, plates: &[PadPlate], found: &[(usize, u32, u32)], pads: &[nav::Pad], names: &std::collections::HashMap<u32, String>) {
+/// (its point's links out). A plate that holds no point of the graph, whose warp's point isn't
+/// one, or whose point another pad has, is said so; and a plate's chain `pad_plates` left out
+/// (`not_pads`), with why.
+fn log_pads(g: &Graph, plates: &[PadPlate], not_pads: &[(u32, &str)], found: &[(usize, u32, u32)], pads: &[nav::Pad],
+            names: &std::collections::HashMap<u32, String>) {
+    for (name, why) in not_pads {
+        println!("route pads (#858): plate h_{name:08x} binds who steps on it to a warp, but it's no pad of the walk graph: {why}");
+    }
     if plates.is_empty() {
         return;
     }
@@ -900,8 +919,12 @@ fn log_pads(g: &Graph, plates: &[PadPlate], found: &[(usize, u32, u32)], pads: &
     println!("route pads (#858, Reloaded's own: the game's AI never walks an arena): {} teleporter pads of {} plates; a pad's point is reached by its pair's warp \
               alone, a way onto it goes to its entry, whose one link is its warp's", pads.len(), plates.len());
     for (k, plate) in plates.iter().enumerate() {
-        let Some((pad, _)) = pads.iter().zip(found).find(|(_, f)| f.0 == k) else {
-            let why = if g.find(plate.to).is_none() { format!("its warp's point h_{:08x} isn't a point of the graph", plate.to) } else { "it holds no point of the graph".into() };
+        // (by its point: a pad `add_pads` left out has none in `pads`)
+        let f = found.iter().find(|f| f.0 == k);
+        let Some(pad) = f.and_then(|f| pads.iter().find(|p| p.point == f.1)) else {
+            let why = if f.is_some() { "its point is another pad's, or its warp's".to_string() }
+                      else if g.find(plate.to).is_none() { format!("its warp's point h_{:08x} isn't a point of the graph", plate.to) }
+                      else { "it holds no point of the graph".into() };
             println!("  pad h_{:08x}: none, {why}", plate.name);
             continue;
         };
@@ -1086,7 +1109,7 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     let w = t.walker.as_mut().expect("planned above");
     let last = t.last.replace(me).unwrap_or(me);
     let next = usize::try_from(w.index).ok().and_then(|i| w.entries.get(i + 1)).map(|e| e.at);
-    let step = w.step(g, me, last, false, nav::ARRIVE, &ray);
+    let step = w.step(g, me, last, false, nav::ARRIVE, p.sim_time, &ray);
     if log {
         let at = format!("the character at ({:.1}, {:.1})", me.x, me.z);
         if let Some(c) = step.corner {
@@ -1112,6 +1135,9 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
         }
         if let Some(s) = step.skipped {
             println!("t {:.2}: route test: skipped {}: the corridor on is clear", p.sim_time, label(g, Some(s)));
+        }
+        if let Some(turn) = step.pad {
+            println!("t {:.2}: route test: {} ({at})", p.sim_time, routes::pad_turn(turn, label(g, w.current())));
         }
         if !step.walking {
             println!("t {:.2}: route test: the route's end ({at})", p.sim_time);
@@ -1198,7 +1224,7 @@ mod tests {
     #[test]
     fn a_link_across_a_pad_s_plate_is_refused() {
         let at = Mat4::from_rotation_translation(Quat::from_rotation_y(0.5), Vec3::new(10.0, 0.0, 0.0));
-        let plate = PadPlate { name: 0x0B18_C4C8, at, inv: at.inverse(), size: Vec3::new(0.75, 2.0, 0.75), to: 0 };
+        let plate = PadPlate { name: 0x0B18_C4C8, at, plate: nav::Plate { inv: at.inverse(), half: Vec3::new(0.75, 2.0, 0.75) + Vec3::splat(BODY_RADIUS) }, to: 0 };
         assert!(plate.holds(Vec3::new(10.0, 0.45, 0.0)) && plate.holds(Vec3::new(11.1, 0.45, 0.0)));
         assert!(!plate.holds(Vec3::new(11.8, 0.45, 0.0)) && !plate.holds(Vec3::new(10.0, 3.0, 0.0)), "beyond the radius; over the box");
         let node = |name: u32, x: f32, z: f32| nav::Node { name, kind: nav::kind::WORLD, at: Vec3::new(x, 0.45, z), flags: 0, radius: -1.0, links: vec![],
@@ -1238,7 +1264,7 @@ mod tests {
         let open = |_: Vec3, _: Vec3, _: f32| true;
         let reach_first = |g: &mut Graph| {
             let mut w = Walker::start(g, &route, false, None);
-            let s = w.step(g, Vec3::new(1.5, 1.0, 0.0), Vec3::new(1.4, 1.0, 0.0), false, nav::ARRIVE, &open);
+            let s = w.step(g, Vec3::new(1.5, 1.0, 0.0), Vec3::new(1.4, 1.0, 0.0), false, nav::ARRIVE, 0.0, &open);
             (s.reached, s.skipped, w.index)
         };
         assert_eq!(reach_first(&mut g), (Some((Some(0), nav::kind::WORLD)), None, 1));

@@ -3557,6 +3557,55 @@ mod tests {
         assert!(tr.listeners.get(&7).is_none_or(|l| l.is_empty()));
     }
 
+    /// #858's review: a character counted into a teleporter pad's plate while it's off (the pair's
+    /// warp turned it off, and h_e25d95e3 keeps its occupants, silently) gets no ENTER_DETECTOR when
+    /// the plate turns itself on as the one the warp put there leaves (FUN_001f8db0: its inside time
+    /// stays at -1), however long it stands there; out 0.2 s (in sum) and back in, it gets one 0.1 s
+    /// in, and the warp's OPERATE takes it: the walk's step off and back (nav.rs `PadWait`).
+    #[test]
+    fn a_silent_occupant_gets_no_enter_when_its_plate_comes_on() {
+        let (plate, relay, warp) = (0x0000_0101, 0x0000_0102, 0x0000_0103);
+        let filter = Filter { characters: true, alignment: -1, ..Default::default() };
+        let size = Vec3::new(0.75, 2.0, 0.75);
+        let class = Class::Detector { volume: Volume::Plate(size), filter: filter.clone(), keep_when_disabled: true, phantom: 0, damage: None };
+        let state = ClassState::Detector { volume: Volume::Plate(size), filter, keep: true, occupants: vec![], damage: None };
+        let mut pad = live(h("plate-detector"), plate, class, state, &[], &[relay]);
+        pad.t.transform = Some(Mat4::IDENTITY);
+        let mut tr = Triggers::default();
+        tr.live.push(pad);
+        tr.live.push(live(data::H_RELAY, relay, Class::Relay { keep: false }, ClassState::Relay { keep: false }, &[], &[warp]));
+        tr.live.push(live(h("warp-trigger"), warp, Class::Other, ClassState::Warp { point: 0, fade: 0.0 }, &[(sig::ENTER_DETECTOR, act::OPERATE)], &[]));
+        tr.by_name.extend([(plate, 0), (relay, 1), (warp, 2)]);
+        let actor = |name: u32, x: f32| Actor { name, kind: 0, squad_type: false, human: false, team: 1, feet: Vec3::new(x, -1.0, 0.0), height: BODY_HEIGHT,
+                                                radius: BODY_RADIUS };
+        let (landed, walker) = (MADE_UP_UNIT + 100, MADE_UP_UNIT + 101);
+        let dt = 1.0 / 15.0;
+        let warped = |tr: &mut Triggers| -> Vec<Vec<u32>> {
+            std::mem::take(&mut tr.acts).into_iter().filter_map(|a| match a { Act::Warp { objects, .. } => Some(objects), _ => None }).collect()
+        };
+        // (the pair's warp put one on it and turned it off; the walker comes on too: both silent)
+        tr.live[0].enabled = false;
+        for _ in 0..15 {
+            tr.detector_update(0, dt, &[actor(landed, 0.0), actor(walker, 0.3)]);
+        }
+        assert!(warped(&mut tr).is_empty() && !tr.live[0].enabled);
+        // (the one put there walks off: out 0.2 s, the plate on again; the walker stays 2 s on it)
+        for _ in 0..30 {
+            tr.detector_update(0, dt, &[actor(landed, 5.0), actor(walker, 0.3)]);
+        }
+        assert!(tr.live[0].enabled, "on again as the one put there left");
+        assert!(warped(&mut tr).is_empty(), "no ENTER for the walker counted in while it was off");
+        // (the walker steps off 0.3 s, out of the box grown by its radius, and back: 0.1 s in, warped)
+        for _ in 0..5 {
+            tr.detector_update(0, dt, &[actor(landed, 5.0), actor(walker, 2.0)]);
+        }
+        assert!(warped(&mut tr).is_empty());
+        for _ in 0..3 {
+            tr.detector_update(0, dt, &[actor(landed, 5.0), actor(walker, 0.3)]);
+        }
+        assert_eq!(warped(&mut tr), [vec![walker]]);
+    }
+
     /// #488's review: a damage sphere enabled while nobody is in it (B0's and B1's, whose victim comes
     /// in later) asks for its victims' list to start again on the frame it is enabled, not on its
     /// first hit; once an enabling, not every frame; and again after it has been off.
