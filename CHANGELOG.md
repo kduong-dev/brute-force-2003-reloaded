@@ -26,6 +26,8 @@ campaign's own AI, come back when they die, and keep score.
 - **The score board.** Press Backspace (or Back on a pad) during a deathmatch or squad deathmatch to
   see the live score: ranks, score, deaths and kills, and each team's rounds. In a campaign mission,
   Backspace also opens the objectives.
+- Bots are named by the character they play, such as "Feral Shaman", with a number where two bots
+  play the same character: "Feral Shaman (1)" and "Feral Shaman (2)".
 - Bots find their way around the arenas.
 
 #### Profiles and unlocks
