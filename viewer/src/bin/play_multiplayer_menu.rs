@@ -82,8 +82,9 @@
 //!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess) until the player changes
 //!    it; then a pick keeps theirs (`Setup::map_picked`, #883). With BOTS at 1 or more, A goes on to
 //!    the BOTS page in a local deathmatch (`shows_bots`); with NONE, to the join page. The limits and
-//!    BOTS' count are kept until Reloaded quits (play_menu.rs `open_menu`), as the game's session
-//!    keeps its match rules, and nothing saves them.
+//!    BOTS' count are kept until Reloaded quits (play_menu.rs `open_menu`) and nothing saves them:
+//!    Reloaded's own rule, as the game writes NO LIMIT and 5:00 back into its match rules each time a
+//!    rules page opens (`Setup`).
 //!  * The BOTS page (#809, `BotPage`) is Reloaded's own (the game has no bots): DEATHMATCH RULES'
 //!    panel and legends, the title BOTS, and a row for each bot BOTS shows, "BOT 1" to "BOT 7" with its
 //!    character (RANDOM, then the join page's list: game-options' twenty and Reloaded's fourteen),
@@ -586,14 +587,16 @@ fn scores(mode: usize) -> Vec<u32> {
 
 /// The rules page's choices, kept in the `Menu` across screens and, until Reloaded quits, from one
 /// front end's `Menu` to the next (play_menu.rs `open_menu`, #883): the row the keys are on and each
-/// row's value, as the game keeps them in the session's match rules (session+0x5a8, the session's
-/// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, which the spinners' change
-/// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value; the
-/// session is built once, as the app starts, so they last until the game quits). One record for both
-/// modes. `Default` is the game's for the limits: the session starts them at 0 (FUN_00079e70), which
-/// shows NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOTS starts at
-/// BOTS_DEFAULT, one bot (then the map's own count, `map_bots`, once a map is picked, until the
-/// player changes it: `map_picked`). Nothing saves them.
+/// row's value. Keeping them is Reloaded's own rule (the product owner's of 2026-12-20 and
+/// 2026-12-22). The game stores its limits in the session's match rules (session+0x5a8, the session's
+/// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, written by the spinners' change
+/// handlers FUN_000efcd0 / FUN_000efd40) but resets them each time a rules page opens: the fill of
+/// each spinner (FUN_000efe40, FUN_000eff50) adds its first entry, NO LIMIT or 5:00, which is selected
+/// as it lands and written into the record (at 0xefd28, 0xefd98) before the fill reads the record back
+/// to select by value (by the code, not filmed). One record for both modes here too. `Default` is what
+/// the game's page opens on for the limits, NO LIMIT and 5:00 (0 is no time value, so it shows the
+/// first); BOTS starts at BOTS_DEFAULT, one bot (then the map's own count, `map_bots`, once a map is
+/// picked, until the player changes it: `map_picked`). Nothing saves them.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Setup {
     /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOTS (deathmatch's)
@@ -627,7 +630,8 @@ impl Setup {
     }
 
     /// SCORE LIMIT's place in `mode`'s values: the one equal to `score`, or the first when none is
-    /// (FUN_000efe40 selects by value: a deathmatch's 50 isn't a squad deathmatch value).
+    /// (as FUN_000efe40 selects by value; a deathmatch's 50, kept by Reloaded, isn't a squad
+    /// deathmatch value).
     fn score_at(&self, mode: usize) -> usize {
         scores(mode).iter().position(|&v| v == self.score).unwrap_or(0)
     }
@@ -671,9 +675,11 @@ impl Setup {
 
     /// BOTS as a deathmatch map is picked (play_menu.rs `missions_input`), `most` the most players the
     /// map's record recommends: the map's own count (play_bots.rs `map_bots`, #852) until the player
-    /// has changed BOTS, then theirs, held to BOTS_MOST, the most a map has room for (the player's slot
-    /// and seven bots' start points: play_bots.rs `SLOT_POINTS`). Reloaded's own rule, the product
-    /// owner's of 2026-12-20 (#883): "if you change it then it is your number".
+    /// has changed BOTS, then theirs, on every arena, however few players its record recommends
+    /// (Arena, mp1, recommends 4 at most). The only clamp is BOTS_MOST, 7, the room every arena has:
+    /// the player's slot and seven bots' start points (play_bots.rs `SLOT_POINTS`). Reloaded's own
+    /// rule, the product owner's: "if you change it then it is your number" (2026-12-20), up to 7 on
+    /// every arena (2026-12-23), #883.
     pub fn map_picked(&mut self, most: usize) {
         self.bots = if self.bots_changed { self.bots.min(BOTS_MOST) } else { crate::play_bots::map_bots(most) };
     }

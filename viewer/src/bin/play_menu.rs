@@ -2144,9 +2144,11 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         // 2026-12-20 on #809)
         menu.bot_page.rows = old.bot_page.rows;
         // (and so are the rules page's limits and BOTS' count, on every way back, one record for both
-        // modes, as the game's session keeps its match rules (session+0x5a8) until it quits: #883, the
-        // product owner's decisions of 2026-12-20. Nothing saves them: a run's first menu has the
-        // defaults)
+        // modes, until Reloaded quits: #883. Reloaded's own rule, the product owner's of 2026-12-20 and
+        // 2026-12-22: the game doesn't keep them, as each open of a rules page writes NO LIMIT and 5:00
+        // back into its match rules (the fills FUN_000efe40 / FUN_000eff50, through the change handlers
+        // FUN_000efcd0 at 0xefd28 and FUN_000efd40 at 0xefd98). Nothing saves them: a run's first menu
+        // has the defaults)
         menu.setup = old.setup;
         // (a match's results screen and its restarts keep the match's other choices too, #217: the game's
         // session keeps them)
@@ -3801,5 +3803,41 @@ mod tests {
         menu.kind = LEVEL_DEATHMATCH;
         let rules = menu.rules(&[]);
         assert_eq!((rules.score_limit, rules.time_limit, rules.bots), (Some(25), Some(900.0), 5), "the next match plays them");
+    }
+
+    /// #883: and through a front end that is only the way to a map (`LoadNext`): a match's restart (the
+    /// results screen's Replay, the pause menu's RESTART; `restart_match`), whose match plays the rules it
+    /// brings, and a load that brings none (`load_next`: a briefing's end, a Clone Squad). The map named
+    /// isn't one, so the load thread each starts fails; it is left to itself.
+    #[test]
+    fn the_rules_are_kept_through_a_load() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::match_rules::{Pick, Rules};
+        let font = || AtlasFont::new(Handle::default(), HashMap::new());
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(NextState::<super::super::AppState>::default());
+        world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
+        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                        squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
+        let restart = Rules { score_limit: Some(5), time_limit: Some(60.0), ..default() };
+        for (way, rules) in [("a restart", Some(restart)), ("a load with no rules", None)] {
+            let mut menu = Menu { kind: LEVEL_DEATHMATCH, ..default() };
+            menu.setup = multiplayer::Setup { score: 25, time: 15, bots: 5, bots_changed: true, ..default() };
+            menu.bot_page.rows[0].pick = Pick::Place(3);
+            menu.pick.insert(LEVEL_DEATHMATCH, 2);
+            world.insert_resource(menu);
+            world.insert_resource(LoadNext { map: "no_such_map".into(), deathmatch: rules.is_some(), rules });
+            world.run_system_once(open_menu).expect("open_menu");
+            let menu = world.resource::<Menu>();
+            assert_eq!(menu.screen, Screen::Loading, "{way}");
+            assert_eq!((menu.setup.score, menu.setup.time, menu.setup.bots, menu.setup.bots_changed), (25, 15, 5, true), "{way}");
+            assert_eq!(menu.bot_page.rows[0].pick, Pick::Place(3), "{way}");
+            // (the match's other choices are a restart's alone, #217)
+            let others = (menu.kind, menu.pick.get(&LEVEL_DEATHMATCH).copied());
+            assert_eq!(others, if rules.is_some() { (LEVEL_DEATHMATCH, Some(2)) } else { (LEVEL_SQUAD_DEATHMATCH, None) }, "{way}");
+            // (the rules the map is loaded with: a restart's own, else the front end's screens')
+            assert_eq!(*world.resource::<Rules>(), rules.unwrap_or_else(|| menu.rules(&[])), "{way}");
+        }
     }
 }

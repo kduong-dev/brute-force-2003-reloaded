@@ -194,18 +194,19 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     * **The values are the game's**: SCORE LIMIT is NO LIMIT (`h_0e5c5893`), then 5 to 50 in fives,
       to 15 in squad deathmatch (FUN_000efe40, the spinner's fill as the page opens); TIME LIMIT
       5:00 to 60:00 in fives, with no NO LIMIT (FUN_000eff50; #420's had NO LIMIT and stopped at
-      30:00). The game keeps them in the session's match rules (session+0x5a8: the score at +0, the
-      minutes at +4, written by the spinners' change handlers FUN_000efcd0 / FUN_000efd40), which
-      the session starts at 0 (FUN_00079e70): NO LIMIT, and 5:00 shown (0 isn't one of the time's
-      values, so its spinner stays on its first) and played. Left / Right step the selected row's
+      30:00). The game stores them in the session's match rules (session+0x5a8: the score at +0, the
+      minutes at +4, written by the spinners' change handlers FUN_000efcd0 / FUN_000efd40) but
+      **resets them each time a rules page opens**: each fill empties its spinner and adds its
+      entries, and the first one added (NO LIMIT; 5:00) is selected as it lands (FUN_0010c660) and
+      goes through the change handler into the record (FUN_000efcd0 at 0xefd28, FUN_000efd40 at
+      0xefd98) before the fill reads the record back to select by value. So the game's page always
+      opens on NO LIMIT and 5:00 (by the code, not filmed); Reloaded keeps the player's values until
+      it quits, by its own rule (below). Left / Right step the selected row's
       value and **hold at the ends** (the item init 0xf49c0 clears both rules spinners' wrap bit;
       #420's wrapped), with the change sound only when the value moved (0x10c410: an end is
-      silent). A value is kept by value, as the game's fill selects it: a deathmatch's 50 shows NO
-      LIMIT on the squad deathmatch page, and plays as what's shown (Reloaded's choice). The game's
-      record keeps the 50 (the fill writes nothing, and no reset of the rules was found: the
-      session is built once, FUN_00079e70, its one caller at 0x684af in the app's start-up), and
-      its squad deathmatch reads it raw (0x88010), so by the code its match would end at 50 round
-      wins (not filmed).
+      silent). A kept value is selected by value, as the game's fill would select it: a
+      deathmatch's 50 shows NO LIMIT on the squad deathmatch page and plays as what's shown
+      (Reloaded's choice), while the record keeps it for the deathmatch page.
     * **BOTS:** (the product owner's D4: Reloaded's own row, deathmatch only, as #420 first had;
       **BOT SQUADS:** until #852, when a value was a squad of four): under TIME LIMIT, its button at
       (70, 240) and its spinner at (320, 240), copies of TIME LIMIT's items (their styles and
@@ -222,18 +223,21 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       below), so one player with bots may start (the game needs two players). With BOTS at 1 or more
       the page's A goes on to the BOTS page (below; with NONE, to the join page). Squad deathmatch has
       no such row: its other team is the AI squad.
-    * **Kept until Reloaded quits** (#883, the product owner's decisions of 2026-12-20): SCORE LIMIT,
-      TIME LIMIT and BOTS keep what the player set through every match (a limit's end, the results
-      screen's A, X, Y and B, the pause menu's RESTART and QUIT) and every way back to the front end (a
-      credits or Game Demos video, the map editor, the campaign): `open_menu` carries the rules page's
-      choices (`Setup`) into each new `Menu`, as it carries the BOTS page's rows, and nothing writes
-      them to disk, so a new run starts at the defaults (NO LIMIT, 5:00, one bot). One record serves
-      both modes, as the game's session+0x5a8 does (the 50 above), which its spinners write and which
-      nothing was found to reset. **A changed BOTS count stays the player's** (Reloaded's own rule:
-      "if you change it then it is your number"): a Left or Right that moves it (one held at an end
-      doesn't) and from then on a map pick keeps it, NONE included, instead of the map's own count
-      (`Setup::map_picked`; held to 7, what every arena has room for, its eight slots' start points).
-      An unchanged count goes on following the map's. Before #883 every return from a map reset all
+    * **Kept until Reloaded quits** (#883: Reloaded's own rule, the product owner's decisions of
+      2026-12-20 and 2026-12-22; the game resets the limits as each rules page opens, above): SCORE
+      LIMIT, TIME LIMIT and BOTS keep what the player set through every match (a limit's end, the
+      results screen's A, X, Y and B, the pause menu's RESTART and QUIT) and every way back to the
+      front end (a credits or Game Demos video, the map editor, the campaign): `open_menu` carries the
+      rules page's choices (`Setup`) into each new `Menu`, as it carries the BOTS page's rows, and
+      nothing writes them to disk, so a new run starts at the defaults (NO LIMIT, 5:00, one bot). One
+      record serves both modes, as the game's is one (session+0x5a8). **A changed BOTS count stays the
+      player's** (Reloaded's own rule, the product owner's: "if you change it then it is your
+      number"): a Left or Right that moves it (one held at an end doesn't) and from then on a map pick
+      keeps it, NONE included, instead of the map's own count. **It stays the player's number, up to
+      7, on every arena** (their call of 2026-12-23), also on a small one like Arena (mp1), whose
+      record recommends 4 players at most: the map's recommendation doesn't hold it
+      (`Setup::map_picked`; 7 is what every arena has room for, its eight slots' start points). An
+      unchanged count goes on following the map's. Before #883 every return from a map reset all
       three (only a results screen's and a restart's kept them, #217).
     * The page opens on SCORE LIMIT from SELECT MISSION (0x100d10: the first selectable item) and
       keeps its row coming back from SELECT SQUAD, the BOTS page or the join page. A selected label's echo runs
@@ -2405,7 +2409,8 @@ BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@3.2;a@3.8;b@4.8;b@5.3;b@6.8" B
 # left by the pause menu's QUIT (then the results' B, A: the main menu), the rules page again, a match
 # ended at the score limit (24 kills credited, bot 1 killed at 15 s; B, A), the rules page and SQUAD
 # DEATHMATCH's. Menu frames 84 (the defaults), 170 (as set), 672 (after QUIT), 1122 (after the limit)
-# and 1242 (SQUAD DEATHMATCH's: NO LIMIT, 25 not one of its values, and 15:00); the log's
+# and 1242 (SQUAD DEATHMATCH's: NO LIMIT, 25 not one of its values, and 15:00; the last three can
+# shift with the LOADING cover's length, which is the machine's); the log's
 # `match: rules: score limit 25, time limit 900 s, 2 bot(s)`, once a match
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;right@7.0;right@7.5;right@8.0;right@8.5;down@9.0;right@9.5;right@10.0;down@10.5;left@11.0;a@12.5;a@13.5;a@14.5;a@15.5;a@16.5;a@17.5;down@40;a@41;a@42;a@43;a@44;a@46.5;a@47.5;a@48.5;a@49.5;a@50.5;a@51.5;down@70;a@71;a@72;a@73;a@74;b@76;b@77;b@78;down@79;a@80;a@81;a@82" \
   BF_TEST_PAUSE="esc@1.5;row:quit@2;a@2.5;a@3" BF_RESULTS_PRESS="b@1;a@2.5" BF_MATCH_KILLS=24 \
@@ -2476,10 +2481,16 @@ scratch `BF_SAVES_DIR`), on this build and on main 6cf0e02e:
 * Walk 2 showed the counts and the pages given above.
 * #217's Y and X walks ([play/results.md](play/results.md)) gave the same 393 pictures as main
   each (`tools/capture_diff.py`: 0 differ), and A replayed at the same limits four matches running.
+  That holds when the two runs' LOADING covers last as many menu frames: the cover's length is the
+  machine's ([testtools/captures.md](testtools/captures.md)) and ran 27 to 61 menu frames from run
+  to run, shifting everything after it. Walk 1's later frame numbers (672, 1122, 1242) can shift for
+  the same reason: each is taken well inside a page's stay.
 * `BF_SCHEDULE_DUMP=1` (an mp1 deathmatch): the 781 lines are main's.
 * Unit tests: play_multiplayer_menu.rs `a_map_pick_keeps_a_changed_bots_count`; play_menu.rs
-  `a_map_pick_takes_the_maps_bots_until_they_are_changed` (SELECT MISSION's A) and
-  `the_rules_are_kept_from_menu_to_menu` (`open_menu` through eight ways back).
+  `a_map_pick_takes_the_maps_bots_until_they_are_changed` (SELECT MISSION's A),
+  `the_rules_are_kept_from_menu_to_menu` (`open_menu` through eight ways back) and
+  `the_rules_are_kept_through_a_load` (its two `LoadNext` paths: a restart and a load with no
+  rules).
 
 The map editor's menu was checked that way (#309), every run with `BF_MAPS_DIR` on a scratch folder
 of nine files (eight saved maps, one of them on a level the list hasn't, `zz_nowhere`, and a
