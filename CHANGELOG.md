@@ -25,6 +25,11 @@ campaign's own AI, come back when they die, and keep score.
   else, with full health and their character's own kit.
 - Every kill is credited to whoever made it, team scores are added up, and reaching the score limit
   ends the match.
+- **The results screen.** When a match ends, at its score limit, its time limit, its last round, or
+  when you quit from the pause menu, you get the original's results: who won, everyone's rank, score,
+  kills and deaths, and each bot's accuracy. Replay it with the same bots, or pick another arena or
+  character. Restarting from the pause menu keeps the same bots too. Your profile counts the matches
+  and rounds you win; quitting counts nothing.
 - **The score board.** Press Backspace (or Back on a pad) during a deathmatch or squad deathmatch to
   see the live score: ranks, score, deaths and kills, and each team's rounds. In a campaign mission,
   Backspace also opens the objectives.
