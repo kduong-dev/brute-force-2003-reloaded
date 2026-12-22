@@ -18,9 +18,9 @@
 //!  - **Whom** (decision 1): the nearest living character hostile to it (`damage::hostile`: in a free-for-all everyone else, the
 //!    player too), by the straight distance between their positions; those at one distance in the order of the bot's seeded
 //!    draws (`Player::random`, so that a capture repeats, #240). A candidate with no route is struck out and the next one
-//!    tried: the bot or the candidate with no world point of its own (no walk graph where it stands: mp4, #851), or no route
-//!    between their points (mp7's raised floors, #858). Decision 7: the Lesser Priest, whose personality has no PURSUE (no
-//!    EVT_USER0, no EVT_TGT_LOST_SIGHT), hunts too.
+//!    tried: the bot or the candidate with no world point of its own (a map with no walk graph: none of the arenas since
+//!    #851 gave mp4 its walk grid), or no route between their points (mp7's raised floors, #858). Decision 7: the Lesser
+//!    Priest, whose personality has no PURSUE (no EVT_USER0, no EVT_TGT_LOST_SIGHT), hunts too.
 //!  - **Where** (decision 3): PURSUE's walk, a route to the target's own world point (FUN_000416a0, `routes::plan` with
 //!    `Dest::Character`) walked within 2 m (FUN_00026d80, `nav::ARRIVE`), planned again at its end to where the target is now
 //!    (PURSUE's update runs its start again there: the game's all-knowing re-plan). A refused plan ends the hunt and the pick
@@ -180,6 +180,12 @@ fn plan_to(m: &mut Player, g: &mut Graph, c: &Candidate) -> Result<(), NoRoute> 
     Ok(())
 }
 
+/// A start point for the log (play_nav.rs `point_label`: its name and place); the roam draws only start points, so no names
+/// of Reloaded's own points are given (#851: the walk grid's, mp4's).
+fn start_label(g: &Graph, p: u32) -> String {
+    super::nav::point_label(g, p, &Default::default())
+}
+
 /// The route `m` walks for the log: its entries and the metres left to walk.
 fn route_said(m: &Player, g: &Graph) -> String {
     m.router.walker.as_ref().map_or("no route".to_string(), |w| format!("a route of {} entries, {:.1} m to walk", w.entries.len(), w.remaining(g, m.position)))
@@ -208,7 +214,7 @@ fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
             Ok(()) => {
                 m.router.stop = None;
                 if log_on() {
-                    println!("t={:.2} brain {label}: BOT_ROAM to {} (drawn of {n} start points{}): {}", m.sim_time, super::nav::point_label(g, p),
+                    println!("t={:.2} brain {label}: BOT_ROAM to {} (drawn of {n} start points{}): {}", m.sim_time, start_label(g, p),
                              if refused.is_empty() { String::new() } else { format!(", {} refused first", refused.len()) }, route_said(m, g));
                 }
                 return Some(p);
@@ -223,7 +229,7 @@ fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
         }
     }
     if log_on() {
-        let why = refused.iter().map(|&(p, e)| format!("{} ({})", super::nav::point_label(g, p), says(e))).collect::<Vec<_>>().join(", ");
+        let why = refused.iter().map(|&(p, e)| format!("{} ({})", start_label(g, p), says(e))).collect::<Vec<_>>().join(", ");
         println!("t={:.2} brain {label}: BOT_ROAM finds no start point to go to ({n} away from it{}): its base goal's own for {HUNT_RETRY} s", m.sim_time,
                  if why.is_empty() { String::new() } else { format!("; refused: {why}") });
     }
@@ -435,7 +441,7 @@ impl Hunt {
         }
         if log_on() {
             println!("t={:.2} brain {label}: BOT_ROAM {} {}: draws again", m.sim_time,
-                     if s.reached.is_some() { "reaches" } else { "loses its route short of" }, super::nav::point_label(g, p));
+                     if s.reached.is_some() { "reaches" } else { "loses its route short of" }, start_label(g, p));
         }
         self.planned = false;
         match roam(m, g, label) {

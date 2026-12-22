@@ -15,7 +15,8 @@ event's points ("The script walks", `src/bin/play_script_walk.rs`). The Move To 
 starts: the data's links a character can't walk are left out, and the start points and pieces the
 data leaves off are linked in, into the big component or to each other, both on the level's
 collision, with walk points of Reloaded's own where the data has none on a way (mp2's ramp; all
-Reloaded's own, [graph.md](graph.md)).
+Reloaded's own, [graph.md](graph.md)); since #851 an arena whose data has no walk graph (mp4, The
+Bush) gets one made from its ground first, a grid of points every 4 m (Reloaded's own too).
 
 Everything is read from default.xbe (static, not run): the route request FUN_000416a0, the search
 FUN_00059000, the own point's upkeep FUN_0014f860, the walk FUN_00025730 / FUN_00026d80, the
@@ -25,7 +26,7 @@ waypoint trigger 0x202c50; every function is in [code-map.md](../code-map/ai.md)
 
 **Sections**
 
-* [The graph](graph.md), and [the deathmatch arenas' patch (#850, Reloaded's own)](graph.md#the-deathmatch-arenas-patch-850-reloadeds-own)
+* [The graph](graph.md), [the deathmatch arenas' patch (#850, Reloaded's own)](graph.md#the-deathmatch-arenas-patch-850-reloadeds-own), and [mp4's walk grid (#851, Reloaded's own)](graph.md#mp4s-walk-grid-851-reloadeds-own)
 * [The search (FUN_00059000)](search.md)
 * [A route (FUN_000416a0 with FUN_0005a440)](route.md)
 * [The own point (FUN_0014f860)](own-point.md)
