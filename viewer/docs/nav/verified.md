@@ -721,8 +721,8 @@
   warp came early) and `the_walk_keeps_its_lines_off_the_pads_plates` (the drop, the skip and the
   corner rule refused over a plate, and the skip taken over the plate of the pad the route takes
   next); play_triggers.rs `a_silent_occupant_gets_no_enter_when_its_plate_comes_on` (FUN_001f8db0).
-  The library's 313 tests and the bf_play binary's 1,791 pass with main 7c1b18f5 merged in (309
-  and 1,785 with main 546043a4, 1,757 before it; `cargo test --locked --lib --bin bf_play`, built
+  The library's 313 tests and the bf_play binary's 1,809 pass with main 3d9fd0d7 merged in (1,791
+  with 7c1b18f5, 309 and 1,785 with main 546043a4, 1,757 before it; `cargo test --locked --lib --bin bf_play`, built
   with `CARGO_INCREMENTAL=0`, no warnings, `-D warnings` on both test builds). Each arena's
   `BF_ROUTE_LOG=2` log against main 6cf0e02e's: the patch's links the same, line for line, on mp1,
   mp2, mp6 and mp8, mp3's but start_point3 - h_085caf76 (across the plate of the pad h_ecefa4f9),

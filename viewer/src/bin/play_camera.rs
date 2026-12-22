@@ -376,9 +376,9 @@ pub struct Rig {
     scoped: bool,
     /// BF_CAMERA_LOG's next line (sim time)
     log_at: f32,
-    /// the cut asked for (`cut`) is the first-person view's suspension's (`cut_walled`): the camera is put at the
-    /// boom's full length as the game's cut puts it, but kept off a wall that frame (the game's own cuts, a
-    /// hand-over's, skip the wall test, 0x70339-0x70345)
+    /// the cut asked for (`cut`) is the first-person view's suspension's or a warp-trigger's warp's (`cut_walled`):
+    /// the camera is put at the boom's full length as the game's cut puts it, but kept off a wall that frame (the
+    /// game's own cuts, a hand-over's, skip the wall test, 0x70339-0x70345)
     wall_cut: bool,
     /// the death camera's block (cam+0x210..+0x250), made on the frame the character is first seen
     /// dead and kept while it is; None while it lives (the update tests the dead bit every frame,
@@ -1218,7 +1218,9 @@ impl Rig {
 /// Cut the camera to the follow camera's place this frame, as a hand-over's cut does (the leash and the dead zone on
 /// the wanted pivot, the boom as wanted), but with the wall test: the first-person view's suspension (a death, a
 /// cutscene, the editor's flight) puts the camera back out on its boom, where the character may stand with its back
-/// to a wall (`Rig::wall_cut`).
+/// to a wall (`Rig::wall_cut`). A warp-trigger's warp of the controlled character too (play_triggers.rs `warp`, #858:
+/// the game's warp sets no cut and its camera eases in from the whole boom, FUN_00070090; a plain cut showed the rock
+/// behind 5 of the arenas' 30 pad destinations for a frame).
 pub fn cut_walled(p: &mut Player) {
     (p.rig.cut, p.rig.wall_cut) = (true, true);
 }

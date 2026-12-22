@@ -85,10 +85,12 @@
   details). mp7's three raised floors, each reached by a teleporter pad, stayed off the big component
   till #858 (start_point1, 2, 5 and 15, each joined only to its own floor's points), whose pads join
   them ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own), with its own "Not done": when a
-  bot takes a pad is #810's, a landing still disabled, the warp's reset of the own point, the squad
-  deathmatch maps' graphs). mp2's ramp down from its plateau and mp7's west floor have walk points of
-  Reloaded's own (`OWN_POINTS`), placed by hand from the floor grid: another arena whose data leaves
-  out a way on foot would need its own. BF_TEST_ROUTE's character has no drop stop, so a look-ahead
+  bot takes a pad is #810's, the gap between mp7's west-floor rock spikes, unplanned warps, a bot's
+  slow way back onto a plate it stepped off, the wait's limits, the warp's reset of the own point,
+  the warp's fade-in, the squad deathmatch maps' graphs). mp2's ramp down from its plateau and
+  mp7's west floor have walk points of Reloaded's own (`OWN_POINTS`), placed by hand from the floor
+  grid: another arena whose data leaves out a way on foot would need its own. BF_TEST_ROUTE's
+  character has no drop stop, so a look-ahead
   skip can take it off a walkway's edge (mp1's walk to start_point3): the hook's limit, not the
   graph's. A character the AI steers has the ledge grace in play.rs since #854, so a bot isn't held at
   a seam of the collision on a link the walk test passed. A character's middle drops into a crack

@@ -129,7 +129,8 @@
   brain who threw them, but for the gunfire a brain re-posts for the controlled character's grenade (#387,
   [hearing.md](hearing.md)), whose contact is the thrower.
 * A warp's FUN_0004c5e0 for a living character (it checks the home point again, FUN_0014f7a0,
-  and goes through a world list at [0x469ab0]+0x1348) isn't done.
+  and goes through a world list at [0x469ab0]+0x1348; then the hostiles that had it as a contact
+  get EVT_TGT_DISAPPEARED: its row in [code-map/ai.md](../code-map/ai.md)) isn't done.
 * The marines' wingman follow (#331, [confed-marines.md](confed-marines.md)) sets them off at
   d0, 11.2 m, 1.2 and 2.0 s after Tex's first step against take11's about 1.5 and 2.1 s: within
   the take's sampling, without the game's ~0.15 s reaction lag (not traced).

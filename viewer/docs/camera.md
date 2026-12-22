@@ -135,11 +135,25 @@ it looks along the character's aim from behind a leashed pivot at the head.
   settles in 0.25 s (take02).
 * **Cuts** (Q9): a wanted place 10 m from the camera, or the cut flag (a new camera, a hand-over,
   a teleport, a script handing the view back), puts the camera there at once: the leash and the
-  dead zone on the wanted pivot, the boom as wanted, no wall test that frame. Every other
-  character's camera is cut to its place every frame (the game's flag for a character no player
-  controls), so a hand-over is instant (take21). The hand-over still turns the new character's
-  heading to one the wall test leaves clear (`clear_follow_yaw`, the demo's choice: the game's
-  hand-over with a wall behind isn't filmed).
+  dead zone on the wanted pivot, the boom as wanted. The cut flag's frame ends there, no wall test
+  (0x70339-0x70345); a 10 m jump's goes on to the wall test and eases the distance in from the
+  whole boom. Every other character's camera is cut to its place every frame (the game's flag for
+  a character no player controls), so a hand-over is instant (take21). The hand-over still turns
+  the new character's heading to one the wall test leaves clear (`clear_follow_yaw`, the demo's
+  choice: the game's hand-over with a wall behind isn't filmed).
+* **A warp's cut** (#858's review, Reloaded's own): a warp-trigger's warp of the controlled
+  character (play_triggers.rs `warp`: the teleporter pads, the campaign's warps) cuts the camera
+  with the wall test that frame (`camera::cut_walled`, as the first-person view's suspension
+  does). The game's warp sets no cut flag (FUN_00200480, nor the place calls it makes), so its
+  camera takes the jump as a 10 m one: the wall test, and the distance eased in from the whole
+  boom over 0.14 s, which may start behind a wall too (not filmed). Reloaded's plain cut put the
+  camera in the rock behind 5 of the arenas' 30 pad destinations for a frame (mp6's three, mp7's
+  top platform, mp8's (-51.4, -25.8)); a destination with nothing behind it within the boom gets
+  the same frame as before. Verified with the player put on all 30 (the recipes and figures in
+  [nav/graph.md](nav/graph.md#the-teleporter-pads-858-reloadeds-own), "The warp's camera"): every
+  warp frame shows him at the new place; at 14 more the first frame is now the wall test's room
+  where the plain cut showed the whole boom for a frame and eased in after; m04_a's campaign warp
+  is main's to the frame.
 
 ### An object's view: a turret's (#476)
 

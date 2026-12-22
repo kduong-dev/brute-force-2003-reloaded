@@ -3132,7 +3132,8 @@ const LETTERBOX_TIME: f32 = 0.5;
 /// under the point (the place call's ray, `on_ground`), facing down the point's -z when it has an
 /// orientation (a direction-point; the place call +0x50 with its whole transform, as a spawn's
 /// copy faces its trigger's -z) and as before when not (a world-point; the position setter +0x48);
-/// the controlled one's camera goes with it. A dead character isn't moved. The warp's fade-in
+/// the controlled one's camera is cut there, kept off a wall (`camera::cut_walled`, Reloaded's own:
+/// the game's eases in from the whole boom). A dead character isn't moved. The warp's fade-in
 /// (h_0ede4719), +0x264 = 5.0 and FUN_0004c5e0 (an AI reset) aren't done. `objects` are the
 /// trigger's as its OPERATE found them (`Act::Warp`).
 ///
@@ -3179,8 +3180,14 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
             }
         }
         if controlled {
-            // (the follow camera cut to the new place: play_camera.rs `Rig::cut`)
-            u.rig.cut = true;
+            // (the follow camera cut to the new place with its wall test, Reloaded's own, #858's review: the game's
+            // warp sets no cut flag (FUN_00200480, nor the place calls FUN_001158f0 / FUN_001159c0); its camera snaps
+            // at a jump of over 10 m (every arena pad's is, 13.3 m at the least) to the boom's whole length (0x70668)
+            // and eases it in from there to what the wall test leaves (FUN_00070090, 0.14 s), not filmed. A plain
+            // cut skips the wall test that frame (0x70339-0x70345), which showed the rock behind 5 of the arenas' 30
+            // pad destinations for a frame; `cut_walled` puts the camera at the room at once, as for the first-person
+            // view's suspension)
+            camera::cut_walled(u);
         }
         if tr.log {
             println!("t {shown:.2}: {by} warps {} to {} at {feet:.2}{}{}", tr.label(name), tr.label(point),

@@ -2066,11 +2066,12 @@ pub struct Walker {
 /// The wait at a teleporter pad's entry (#858's review, Reloaded's own; `Walker::step`). A walk at
 /// a pad's entry stands on the plate till the warp takes it (the entry's place is the plate's
 /// middle), and a plate that doesn't would hold it there for good: one the pair's warp turned off
-/// keeps whoever stands on it silently and stays off while the one it put there stays, and once
-/// on again sends a character it counted in while off no ENTER_DETECTOR (bf_play's
+/// keeps whoever stands on it silently and stays off till one of them leaves, and once on again
+/// sends a character it counted in while off no ENTER_DETECTOR (bf_play's
 /// play_triggers.rs `occupancy`, FUN_001f8db0). Nothing else moves the walk: a new plan starts at
-/// the entry again (the own point before it dropped, the corridor to the entry clear), the stuck
-/// rule counts standing at its target as progress, and its detour and re-route plan the same way.
+/// the entry again (the own point before it dropped, the corridor to the entry clear); the stuck
+/// rule counts standing still at its target as progress for a character not asked to move
+/// (play_routes.rs `progress`), and for one that is, its detour and re-route plan the same way.
 /// So once it has stood PAD_WAIT s on the plate (in sum) without the warp, the walk steps off: its
 /// target becomes the entry before's point, else the nearest of the pad's point's links out (the
 /// walk off the plate after a warp; a character on the plate has its own point among them or
@@ -2078,8 +2079,11 @@ pub struct Walker {
 /// it has been off PAD_OFF s (in sum, PAD_CLEAR past the box), its target is the entry again, and
 /// a plate that's on by then warps it as it comes back on. The stuck rule's best distance starts
 /// again at each turn (FLT_MAX), and its target is the place stepped off to while off
-/// (`Walker::target_now`). With no such place it waits on. A plate the one the warp put there
-/// stands on keeps the walk stepping off and back till that one leaves. A new walk at the same
+/// (`Walker::target_now`). With no such place it waits on. The step off is what turns the plate on:
+/// one it counted in while off that is out of it 0.2 s turns it on (`occupancy`), the walker as
+/// much as the one the warp put there, who may stand on it still (#858's stage C: 6.93 s), so the
+/// walker comes back as one the plate hasn't counted and is warped 0.1 s in. A plate still off by
+/// then (the walker's body not out of it) has it wait and step off again. A new walk at the same
 /// entry takes the wait over (`Walker::pad_kept`, `keep_pad`; bf_play's play_routes.rs `plan_within`
 /// and `start`), so a goal that plans again more often than PAD_WAIT (a hunt's, a fight's) still
 /// steps off.
