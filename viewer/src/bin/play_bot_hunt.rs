@@ -18,8 +18,9 @@
 //!  - **A look-around** (#913, Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a second or so. For a bot whose
 //!    personality goes to no noise itself (`only_looks`: the Lesser Priest) each one would restart the count, and the shots of a
 //!    fight elsewhere come every 1-2 s, so it would never hunt: its frames count as calm (`look`), and the hunt goes on after it,
-//!    planned again from where the bot stands. Every other goal over the hunt still sets it aside, and so do the look-arounds of
-//!    every other bot type, which walk to a heard shot themselves.
+//!    planned again from the bot's own world point (a roam draws a new start point: the goal's end reset the route). Every
+//!    other goal over the hunt still sets it aside, and so do the look-arounds of every other bot type, which walk to a heard
+//!    shot themselves.
 //!  - **Whom** (decision 1): the nearest living character hostile to it (`damage::hostile`: in a free-for-all everyone else, the
 //!    player too), by the straight distance between their positions; those at one distance in the order of the bot's seeded
 //!    draws (`Player::random`, so that a capture repeats, #240). A candidate with no route is struck out and the next one
@@ -291,9 +292,10 @@ fn turns_only(e: &EventEntry) -> bool {
 /// GOAL_INVESTIGATE_GUARD takes the frame (#913, Reloaded's own). The goal stays the game's own, turning as it does; only the
 /// hunt's count goes on through it: the frame is no set-aside (`next_frame`) and its time counts as calm (`run`), so the
 /// shots and footsteps of a fight elsewhere, each a turn of a second or less, don't keep the hunt from ever starting. After
-/// it the hunt goes on at once, planned again from where the bot stands. A look-around right after another goal (the fight,
-/// a walk) starts the count with its own first frame, as that goal set the hunt aside. `dt` the frame's time (s), `label` for
-/// the log.
+/// it the hunt goes on at once, its route planned again from the bot's own world point (`router.own`, which can be a way
+/// behind where it stands), a roam drawing a new start point: the goal's end reset the route. A look-around right after
+/// another goal (the fight, a walk) starts the count with its own first frame, as that goal set the hunt aside. `dt` the
+/// frame's time (s), `label` for the log.
 pub fn look(m: &mut Player, label: &str, dt: f32) {
     let h = &mut m.goals.hunt;
     if !h.last {
@@ -693,6 +695,32 @@ mod tests {
         next_frame(&mut m, "test");
         looks(&mut m, frames);
         assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "counted from the look-around's first frame");
+    }
+
+    /// #913: a frame of another goal after a look-around sets the hunt aside as ever, and the look-around's time goes with it:
+    /// neither the update that follows (`Hunt::run`'s reset) nor another look-around (`look`'s) counts it.
+    #[test]
+    fn an_interrupted_look_arounds_time_is_dropped() {
+        let mut g = line();
+        let frames = frames_up_to(HUNT_DELAY);
+        // (a look-around long enough for the whole delay, one frame of another goal, then the update: counted from 0)
+        let mut m = a_bot();
+        let everyone = [follow::Lead::of(&m), someone(&g, 2, 3, true)];
+        frame(&mut m, &mut g, &everyone);
+        looks(&mut m, frames);
+        // (another goal's frame: neither the update nor a look-around)
+        next_frame(&mut m, "test");
+        for k in 0..frames - 1 {
+            assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "frame {k}: the first look-around's time dropped");
+        }
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "a whole delay of its own");
+        // (the same with another look-around after that goal: the count starts with its first frame, the first one's gone)
+        let mut m = a_bot();
+        frame(&mut m, &mut g, &everyone);
+        looks(&mut m, frames);
+        next_frame(&mut m, "test");
+        looks(&mut m, 1);
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "the second look-around's one frame alone counts");
     }
 
     /// #913: only a personality whose heard shot draws nothing but look-arounds goes to no noise: the Lesser Priest's entry is

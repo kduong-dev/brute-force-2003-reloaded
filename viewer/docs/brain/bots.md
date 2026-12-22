@@ -278,12 +278,13 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   (`common/ai/personality.xml`). Each look-around set the hunt aside, so with shots every 1-2 s in a fight elsewhere
   the Priest never hunted. A bot whose heard-shot entry only turns (`only_looks`) now counts a look-around's time as
   calm (`look`, called where the goal takes the frame, play_brain.rs `think`): the delay runs on through it, past
-  the delay the hunt goes on after it at once, planned again from where the bot stands (the goal's end resets the
-  route), and one that starts right after another goal starts the count with its own first frame. It counts and
-  doesn't only pause, because turns can follow each other with two frames between: a paused count would crawl. The
-  goal itself is the game's and runs as before (a heard shot still turns the bot), and every other goal over the
-  hunt, the fight, a walk, a hit, still sets it aside. Other bot types' look-arounds, their footsteps' turns, still
-  set their hunts aside ("Not done").
+  the delay the hunt goes on after it at once, its route planned again from the bot's own world point (which can be
+  a way behind where it stands: "Not done"); the goal's end resets the route, so a roam after a counted look-around
+  draws a new start point. One that starts right after another goal starts the count with its own first frame. It
+  counts and doesn't only pause, because turns can follow each other with two frames between: a paused count would
+  crawl. The goal itself is the game's and runs as before (a heard shot still turns the bot), and every other goal
+  over the hunt, the fight, a walk, a hit, still sets it aside. Other bot types' look-arounds, their footsteps'
+  turns, still set their hunts aside ("Not done").
 * **Whom** (decisions 1 and 7): the nearest living character hostile to it (`damage::hostile`: in a free-for-all
   everyone else, the player too), by the straight distance; those at one distance in the order of the bot's seeded
   draws (`Player::random`, a shuffle of the tie, so a capture repeats). A candidate with no route is struck out and
@@ -411,15 +412,15 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   set aside starts the count again), `with_no_one_to_hunt_it_roams` (a dead target: the roam to the other start
   point, the pick again 3 s later; a target off the graph; no world point: nothing), `a_dead_target_ends_the_hunt` and
   `the_hunt_plans_again_at_its_routes_end` (planned again to the target's new point; a re-plan refused, then the
-  roam); play_idle_vary.rs `the_lock_comes_at_60_s_but_not_for_a_bot`; for #913, `a_look_around_counts_as_calm`
-  and `only_a_turn_only_entry_goes_to_no_noise`.
+  roam); play_idle_vary.rs `the_lock_comes_at_60_s_but_not_for_a_bot`; for #913, `a_look_around_counts_as_calm`,
+  `an_interrupted_look_arounds_time_is_dropped` and `only_a_turn_only_entry_goes_to_no_noise`.
 * **The look-around** (#913), against main 5148d9a9's exe: the Lesser Priest's longest stand within 0.5 m outside
   a fight (watch rows). On mp1 with the player running into a wall (`BF_MAP=mp1 BF_DEATHMATCH=1
-  BF_BOTS="lesser priest" BF_TEST_GOTO=-47.5,-10.1,2.4,21.5 BF_TEST_HEALTH=5000`, 1050 frames): 48.7 s before (45
+  BF_BOTS="lesser priest" BF_TEST_GOTO=-47.5,-10.1,2.4,21.5 BF_TEST_HEALTH=5000`, 1050 frames): 48.8 s before (45
   turns), 3.3 s now (the opening delay; 5 turns, the hunt going on after each). On the mp3 match of seven bots
   (`BF_MAP=mp3 BF_DEATHMATCH=1 BF_BOTS="lesser priest;brutus;seer slave;shadoon;molotov mutant;edward
-  kingman;hunter lord"`, 2700 frames): 3.8 s before, 3.3 s now, and a heard shot still turns him while he hunts
-  (90.47 s), the hunt going on 0.5 s later. His fights stand longer in both builds (29.6 s before; 53.2 s now, in a
+  kingman;hunter lord"`, 2700 frames): 4.0 s before, 3.3 s now, and a heard shot still turns him while he hunts
+  (90.47 s), the hunt going on 0.5 s later. His fights stand longer in both builds (29.8 s before; 53.2 s now, in a
   match that goes its own way from the first counted look-around), in attack goals 14 and 38, firing. Main's to the
   picture and to every game line of the log: a Brutus on the first recipe, the mp3 match without the Priest, e34
   and the tutorial; the schedules (`BF_SCHEDULE_DUMP=1`, 781 lines) are main's.
@@ -433,8 +434,12 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   with a target 21 to 25 m off.
 * **Footsteps still hold the other bots.** Every bot type answers a footstep with INVESTIGATE_GUARD, and only the
   Lesser Priest's hunt counts through it (#913). On the first recipe of the look-around check, a Brutus in his place
-  stands up to 8.0 s (25 turns in the 70 s), on main and now alike. Taking the `only_looks` test out of
+  stands up to 9.1 s (25 turns in the 70 s), on main and now alike. Taking the `only_looks` test out of
   play_brain.rs `think` would count every bot's look-arounds.
+* **The Priest runs laps on mp1** (#913, the look-around check's first recipe). After each look-around he plans
+  again from his own world point, which is stale there: h_1d6a892f at (-20.6, 18.0), about 14 m behind him. That
+  gives a route of 8 entries and about 60 m, so he runs laps and never sights the player in 3 minutes (the #913
+  check's run). Main's Brutus does the same.
 * **The turn that never seemed to finish** (#913). GOAL_INVESTIGATE_GUARD's view comes round (within acos 0.98)
   in about a second; the "138 degrees off the way" it logs is the body. A wall ahead holds the goal's walk (the
   feelers: asked mode 1, the game's own, 0x33d9f) and Reloaded doesn't turn an enemy's standing body after its
