@@ -766,7 +766,7 @@ pub fn facing_mt(m: &Player, by_pace: i64, way: Vec2, face: Vec3, raised: bool) 
     let to = face - m.position;
     let view = avoid::yaw_of(Vec2::new(to.x, to.z));
     let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), raised, false);
-    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
+    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.has(mt));
     picked(pick, by_pace, has, m.enemy.drive.map(|d| d.mt))
 }
 
@@ -781,7 +781,7 @@ pub fn facing_mt(m: &Player, by_pace: i64, way: Vec2, face: Vec3, raised: bool) 
 pub fn picked_mt(m: &Player, by_pace: i64, way: Vec2, view: f32, raised: bool) -> (i64, bool) {
     let dashing = m.enemy.drive.is_some_and(|d| d.mt == enemies::MT_DASH);
     let pick = avoid::pick(view, m.yaw, avoid::yaw_of(way), raised, dashing);
-    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
+    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.has(mt));
     picked(pick, by_pace, has, m.enemy.drive.map(|d| d.mt))
 }
 

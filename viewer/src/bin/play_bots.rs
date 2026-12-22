@@ -186,7 +186,8 @@ pub const SQUADS_MAX: usize = damage::BOT_TEAMS.len();
 pub const BOTS_MOST: usize = 7;
 
 /// The bots a deathmatch on a map starts with from the front end (#852: the BOTS row once the map
-/// is picked, play_menu.rs `missions_input`): the most players its level record recommends
+/// is picked, play_menu.rs `missions_input`, until the player has changed the row, #883:
+/// play_multiplayer_menu.rs `Setup::map_picked`): the most players its level record recommends
 /// (dm-data h_0398b8bf, `CampaignLevel::players`, "Recommended for %d - %d players.": mp1 4; mp2,
 /// mp6, mp7 and mp8 6; mp3 and mp4 8) less the player's slot, 1 to BOTS_MOST. Reloaded's own
 /// default, a guess (the product owner's call); the BOTS page (#809) then shows that many of its
@@ -2068,6 +2069,7 @@ mod tests {
         let b = squad.0[0].brain.as_deref().expect("a brain");
         assert_eq!((b.personality(), squad.0[0].enemy.personality), (freewill, freewill), "its type's FREEWILL");
         assert!(!b.follows(), "it follows no one");
+        assert!(b.is_bot(), "a bot's, which the drop stop's way out is for (#869, play.rs `update_player`)");
         assert_eq!(b.label(), "bot 2 (b2, No Allegiance)", "named in the log as the `starts:` lines name it");
         assert_eq!(squad.0[1].brain.as_deref().map(|b| b.personality()), Some(brain::DEFAULT_PERSONALITY), "`default` for one missing");
         assert!(squad.0[2].brain.is_none(), "no type, no brain");

@@ -45,7 +45,9 @@
 //!    by one's own hand -1, a death with no attacker (a fall, a liquid, `BF_TEST_DIE`) -1, and the
 //!    victim +1 death: D2a and D4 (+1/+1, No Allegiance's two players too), D3 (the own rocket -1,
 //!    the fall -1, a death each), D5 (the teammate -1, kills as they were). The player's profile
-//!    stats (play_stats.rs) count his own slot's as before.
+//!    stats (play_stats.rs) count his own slot's as before. Reloaded's one exception (#884, #885,
+//!    play_molotov_mutant.rs): a Molotov Mutant's death by his own Self-Destruct takes no point off,
+//!    and one whose lunge a hostile mutant's met is that mutant's kill.
 //!  - **The score** (FUN_00089770, FUN_00089830): a slot's score summed over its side where that
 //!    side isn't hostile to itself (a colour's team; the mode's +0x28 bit 0, always set), a No
 //!    Allegiance player's (side 7) alone; the top score the best of them, at least 0.
@@ -284,9 +286,14 @@ impl Slots {
             same_team: side_a == Some(d.team),
             hostile: side_a.is_some_and(|s| damage::hostile(s, d.team)),
             self_hostile: side_a.is_some_and(|s| damage::hostile(s, s)),
+            // (#884: a Molotov Mutant's own Self-Destruct that met no other; a deathmatch is all slots)
+            own_burst: d.cause.own_burst == molotov::OwnBurst::Own,
         };
         let victim = v.map_or_else(|| format!("{:?}", d.victim), |i| self.list[i].name.clone());
         let what = match (a, d.cause.by) {
+            _ if death.own_burst => format!("{victim} died by its own hand (Self-Destruct: no point off)"),
+            // (#885: the credit's record names the mutant whose lunge met the victim's)
+            (Some(i), _) if d.cause.own_burst == molotov::OwnBurst::Together => format!("{} killed {victim} (Self-Destructs together)", self.list[i].name),
             _ if death.by_self || (death.own_slot && d.cause.by.is_none()) => format!("{victim} died by its own hand"),
             (Some(i), _) => format!("{} killed {victim}{}", self.list[i].name,
                                     if death.same_team && !death.self_hostile { ", one of its own side" } else { "" }),
@@ -615,6 +622,49 @@ pub(crate) mod tests {
         let line = s.credit(Died { victim: Who::Npc(9, 0), team: 7, cause: chatter::Cause::default() });
         assert!(line.contains("nothing counted"), "{line}");
         assert_eq!(records(&s), vec![(-2, 0, 2), (1, 1, 0), (0, 0, 1), (0, 1, 1), (0, 0, 1)]);
+    }
+
+    /// #884 (Reloaded's own, play_molotov_mutant.rs): a Molotov Mutant's death by his own
+    /// Self-Destruct takes no point off, by the 500 FLAME (no attacker) or by his own cloud (himself),
+    /// and counts as a death; every other death by one's own hand (his own rocket, a fall) stays -1,
+    /// and a teammate his cloud kills is -1 to him and no kill, as any teammate's.
+    #[test]
+    fn a_self_destruct_takes_no_point_off() {
+        // you Blue, bot 1 Red, bot 2 Blue
+        let mut s = slots(&[3, 4, 3]);
+        let own = |d: Died| Died { cause: chatter::Cause { own_burst: molotov::OwnBurst::Own, ..d.cause }, ..d };
+        // bot 1's blast kills you and bot 2, and its 500 FLAME takes it: +2, its own death no point off
+        for d in [death(&s, 0, Some(1)), death(&s, 2, Some(1))] {
+            s.credit(d);
+        }
+        let line = s.credit(own(death(&s, 1, None)));
+        assert!(line.starts_with("bot 1 died by its own hand (Self-Destruct: no point off): bot 1 deaths +1 (1)"), "{line}");
+        assert_eq!(records(&s)[1], (2, 2, 1));
+        // by its own cloud (the record names it): the same
+        let line = s.credit(own(death(&s, 1, Some(1))));
+        assert!(line.starts_with("bot 1 died by its own hand (Self-Destruct: no point off): bot 1 deaths +1 (2)"), "{line}");
+        assert_eq!(records(&s)[1], (2, 2, 2));
+        s.credit(death(&s, 1, Some(1)));
+        assert_eq!(records(&s)[1], (1, 2, 3), "a rocket of its own: -1");
+        s.credit(death(&s, 1, None));
+        assert_eq!(records(&s)[1], (0, 2, 4), "a fall: -1");
+        // bot 2's blast kills you, its own side: -1 to it and no kill (a cloud marks the record for its
+        // owner alone, play_effects.rs `area_damage`, so this is a teammate's kill as any)
+        let line = s.credit(death(&s, 0, Some(2)));
+        assert!(line.starts_with("bot 2 killed you, one of its own side: bot 2 score -1 (-1), you deaths +1 (2)"), "{line}");
+        assert_eq!((records(&s)[2], records(&s)[0]), ((-1, 0, 1), (0, 0, 2)));
+    }
+
+    /// #885 (Reloaded's own): the deaths of two Self-Destructs that met, credited at each death as the
+    /// other mutant's kill (`molotov::credit`): each +1 score, +1 kill and +1 death.
+    #[test]
+    fn self_destructs_together_are_each_others_kills() {
+        let mut s = slots(&[3, 4]);
+        let together = |d: Died| Died { cause: chatter::Cause { own_burst: molotov::OwnBurst::Together, ..d.cause }, ..d };
+        let line = s.credit(together(death(&s, 0, Some(1))));
+        assert!(line.starts_with("bot 1 killed you (Self-Destructs together): bot 1 kills +1 (1), bot 1 score +1 (1), you deaths +1 (1)"), "{line}");
+        s.credit(together(death(&s, 1, Some(0))));
+        assert_eq!(records(&s), vec![(1, 1, 1), (1, 1, 1)]);
     }
 
     /// The record's slot from the cause: a slot's character's (a respawned bot is the same NPC), or

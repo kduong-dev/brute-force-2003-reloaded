@@ -8,8 +8,8 @@
 
 * A deathmatch bot's brain (#854): what isn't, or was found on the way, is listed on [bots.md](bots.md) ("Not done, or
   found on the way"): the corner width of #850's patch, mp2's ramp-foot crack and mp1's walkway skip (not met), a target
-  swapped every frame where a muzzle corridor flickers (the pair table's schedule, below), mp6's Shadoon held at a
-  bridge's edge after a dodge, one ledge grace width for every type (the game's is 0.8 x the type's radius), and
+  swapped every frame where a muzzle corridor flickers (the pair table's schedule, below), one ledge grace width for
+  every type (the game's is 0.8 x the type's radius), and
   healing and pickups (#864, #865). Its hunt and roam (#810: [bots.md](bots.md), "The hunt and the roam") leave the
   fight's stands that outrank it, footsteps that hold a bot in INVESTIGATE_GUARD, and mp7's bots on its raised floors
   standing in their base goal until #858 (since, they leave by the pads, but for a bot fighting from one whose approach
@@ -108,7 +108,8 @@
   on its way home, e23's ledge Ugly stepping off its ledge on its way home).
 * Of the sight ray and the muzzle corridor (#244): the pair table's schedule (FUN_00057890's
   intervals, five pairs an update, the bits kept between, the ray cast only while one has the
-  other in reach): the demo reads the ray and the muzzle bit every frame, where the game's bit
+  other in reach) for every brain but a deathmatch bot's (#564; the bots' is #928's,
+  [pair-table.md](pair-table.md), with its own not-modelled list): the rest read the ray and the muzzle bit every frame, where the game's bit
   trails the geometry by 0.083 s x 1-1.7 with a target (0.53 s alerted, 1.5 s neither), and
   shows the raise through it for a retest; the reach and the field of view from the game's
   points (the reach from the owner's position record to the target's; the fov test, 0x3d300,

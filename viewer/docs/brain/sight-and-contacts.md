@@ -96,10 +96,13 @@ FUN_000572a0 reads the same bit):
   isn't two characters and 2.5 s for one with a turret; all but the 4 s x 1
   to 1.7 by a load figure of the world's (+0xc58), and a random fraction of n x 0.0867 s added for
   the nth pair of an update), and only while one of the two has the other in reach; the bit keeps
-  its value between. The demo casts it every frame for every
+  its value between. **A deathmatch bot reads its pairs' bits on that schedule since #928**
+  ([pair-table.md](pair-table.md): the pairs with a bot at one end, the soonest-entry rule and the cursor
+  too). Every other brain casts it every frame for every
   candidate in reach and in its field of view, so a sighting can be up to a second or two sooner
-  than the game's (the pair's first test too). The game also casts a pair's ray at once when a
-  contact is added by "ADD OBJ TO CONTACTS" (FUN_0004a860's tail) and in GOAL_ATTACK_COVER's update.
+  than the game's (the pair's first test too; #564). The game also casts a pair's ray at once when a
+  contact is added by "ADD OBJ TO CONTACTS" (FUN_0004a860's tail) and in GOAL_ATTACK_COVER's update,
+  which the bots' table doesn't model (the other brains cast every frame anyway).
 
 **The muzzle corridor** (#244; the pair table's second bit; `play_brain.rs` `muzzle_line`,
 `corridor`, `Sensor::lines`, `fire_gate`). Seeing a target isn't enough to shoot it: the attack
@@ -161,7 +164,8 @@ ray's, that the demo didn't have:
   clear, whichever way it faces (since #547; the pair table's test needs no field of view: the ray
   is cast for a contact in reach outside it too, `Sensor::lines`), and keeps the pair's last value
   for the others (`Contact::pair`); the entry's bit is the pair's while the contact is in reach
-  (`line`).
+  (`line`). A deathmatch bot tests none: its bits are its pair entries' in the world's pair table,
+  renewed at the pairs' tests (#928, [pair-table.md](pair-table.md)).
   `fire_gate` (play.rs `update_player`, after the skill's hold and before the command mode's
   allow_combat) leaves a blocked bit nothing to fire at: the AI turns to the target with the gun up
   (`hold_up`: raised, or kept raised, before the bit is read, so no raise is needed when the corridor
@@ -227,17 +231,18 @@ ray's, that the demo didn't have:
   ("its sight ray runs from 1.82 m to 2.01 m over their feet, their hips 1.19 m, its muzzle
   1.06 m", the first patrol's leader at its sighting, its gun still down: the corridor starts at
   the muzzle and ends at the head or the hips).
-* **Not modelled**: the pair table renews the bits every 0.083 s x 1 to 1.7 with a target (0.53 s
+* **Not modelled but for the deathmatch bots** (#928, [pair-table.md](pair-table.md), where the bots' swaps
+  fell from 341 to 52 in mp1's 60 s): the pair table renews the bits every 0.083 s x 1 to 1.7 with a target (0.53 s
   alerted, 1.5 s neither, FUN_00057890), so the game's bit trails the geometry by about 0.1 to
   0.15 s with a target, and the raise shows through it (clear while the gun rises, renewed at the
-  next retest after). The demo reads it every frame, and the target pick with it (#547): a contact
+  next retest after). Every brain but a bot's reads it every frame, and the target pick with it (#547): a contact
   is taken on a single clear frame of its lines where the game's pick takes it at its pair's next
   test (0.53 s apart for one that isn't the target), so with several contacts in sight at a similar
   distance the demo's target switches more often, and each switch draws the attack goal afresh, as
   the game's post does (FUN_0004a860, 0x4aaff-0x4ab2d): in the AI sweep's e05 open-ground case (60 s) the
   brains switched 62 times, 19 of them under 0.5 s after the brain's last switch, and in e23's throw
   staging with the squad on (50 s) 55 times, 26 under 0.5 s (main before #547: 11 and 6, without the
-  redraw). Modelling the pair table's schedule would space them as the game's are.
+  redraw). The bots' table spaces theirs as the game's are (#928); the other brains wait for #564.
 
 **Turret contacts, kind 5** (#540; `play_turret_contacts.rs` `sense`, kept in `Sensor::turrets` beside the
 characters; [play/turrets.md](../play/turrets.md) "Turrets 8" has the rest). The contact map holds more than

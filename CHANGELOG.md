@@ -6,6 +6,16 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Changed
+
+- A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
+- The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
+- Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
+- Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
+- A Molotov Mutant's own Self-Destruct no longer takes a point off his score, and two mutants who blow up on each other each get the other's kill.
+- Bots in deathmatch keep their targets instead of switching between enemies every frame.
+- The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
+
 ## [0.2.0] - 2026-12-22
 
 The second alpha: deathmatch against bots. The arenas now fill up with bots that fight with the

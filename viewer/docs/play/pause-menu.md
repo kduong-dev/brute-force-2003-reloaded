@@ -51,16 +51,30 @@ the right stick do nothing (Left and Right were AIMING's alone); the left stick 
   next hint comes 2.8 s of game clock after it, as the chain's recipe in [hints.md](../hints.md)
   has it).
 * **What stands still**: the whole world update, which `frame_dt` has at 0 while any holder has the
-  clock (characters, AI, effects, timers, doors, a grenade's fuse, the sky and the liquids; the match's
-  clock only in a capture, below), and the HUD's update, the squad-switch chevrons' pulse too (it runs on a clock of its own,
+  clock (characters, AI, effects, timers, doors, a grenade's fuse, the sky and the liquids, and with
+  one human the match's clock, below), and the HUD's update, the squad-switch chevrons' pulse too (it runs on a clock of its own,
   `AppClock` in play_hud.rs, which stands while a menu holds the HUD and goes on from where it stood).
   The picture is the last world frame: **not dimmed, not blurred, the
   HUD drawn as it stood**; the panel's top and bottom bands (alpha 180) let the world through, its
-  body is opaque. The match's clock is the exception live: since #800 it runs on through the pause
-  menu (and any other menu's pause, and squad deathmatch's banners), standing only while the LOADING
-  cover is up (`play_match.rs` `update`, `loading_cover`), as the game's time limits are the wall
-  clock's (KeTickCount: FUN_00088250 for squad deathmatch, 0x89403 for deathmatch; the product
-  owner's decision). In a capture it stands with the world (`frame_dt`), so captures repeat.
+  body is opaque.
+* **The match's clock** (#881): **with one human (bots or none) the pause menu stops it, as it stops
+  the world, and so do the item list (B held) and squad deathmatch's Squad Command menu**, the other
+  two menus of a match that hold the game's clock (`play.rs` `MATCH_MENUS`;
+  [item-box-and-item-list.md](item-box-and-item-list.md),
+  [../squad/squad-command-menu.md](../squad/squad-command-menu.md)). This is Reloaded's own rule (the
+  product owner's, 2026-12-20 and 2026-12-22): the game has no one-player deathmatch (its START wants
+  two ready players, and two teams of them for squad deathmatch: FUN_000f2c60), so no pause of its
+  own ever froze a match it was timing. With two or more humans those menus leave it running, the
+  game's rule (a modal menu pauses only with one player, 0x100a90); Reloaded has one human until
+  #597 / #867 (`play_match.rs` `humans`, `stopping_menu`). Nothing is kept from one open to the next,
+  so a menu opened over and over adds up to no drift. Live, the clock still runs through squad
+  deathmatch's banners and intermissions, and stands while the LOADING cover is up (`play_match.rs`
+  `clock_step`), as since #800: the game's time limits are the wall clock's (KeTickCount: FUN_00088250
+  for squad deathmatch, 0x89403 for deathmatch). In a capture it stands with the world (`frame_dt`),
+  so captures repeat. The log says `match: the clock stops at <s> s: <menu>` (`the pause menu`, `the
+  item list`, `the Squad Command menu`) and `match: the clock goes on at <s> s: <menu> closed`; a match
+  that ends under one says `<menu>, the match over` and one left under the pause menu by RESTART
+  `<menu>, the match left`.
 * **The controller doesn't run under a modal menu** (the player controller returns at once while the
   app is paused by a menu, 0x1332b8-0x1332cc, todo/40 leads 1.4: the pause menu, the objectives menu
   and a tutorial panel; `PAUSE_MODAL` and `modal_pause()` in play.rs). Nothing in it moves: a
@@ -700,10 +714,17 @@ own are at the end of this section):
     (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1`, 200 frames) and sdm_e34 with `BF_TEST_FIRE=1`
     (150): 0 frames differ in each.
 
+* **The match's clock under the menu** (#881): the live runs and the captures are in
+  [../menu.md](../menu.md), "The match's clock under the menus"; unit tests
+  `a_match_menu_stops_the_clock_with_one_human` and
+  `a_pause_of_n_seconds_ends_a_timed_match_n_seconds_later` (play_match.rs).
+
 #### Not done, and what's a guess
 
 * The split-screen placement and the two-player rule (the menu in the pressing player's half of the
   screen, the game running on, 0x1012e0, 0x100a90): the demo has one viewport and one player (take06).
+  The match's clock already keeps the two-human side of the rule (#881, `stopping_menu`); the
+  world's pause is #605's.
 * The 0.58 s the campaign's restart waits before its cut to the briefing (take02: the A at 11.5 s,
   the cut at 12.083; 0.2 s in take05 and take06): the demo's restarts cut at once.
 * The restored campaign state of RESTART MISSION (squad records, flags: no save state, #10, #27) and

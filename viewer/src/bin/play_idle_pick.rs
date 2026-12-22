@@ -54,9 +54,9 @@ impl Idle {
     }
 }
 
-/// The script clips of the two idle MOTIONs of a type's motion set, by their MOTION names (`enemies::table_clips`): the
-/// general idle and the cautious one. None for a set that doesn't name one or whose MOTION has no clip; the pick then keeps the
-/// default motion's.
+/// The script clips of the two idle MOTIONs of a type's motion set in one stance, by their MOTION names
+/// (`enemies::table_clips`, which makes one per stance set, `Clips::idle` in play.rs, #888): the general idle and the
+/// cautious one. None for a set that doesn't name one or whose MOTION has no clip; the pick then keeps the default motion's.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Clips {
     pub general: Option<usize>,
@@ -161,13 +161,15 @@ pub fn log_level() -> u8 {
 }
 
 /// The idle clip of `p` (an enemy `applies` to) for this frame of `dt` s, which stands (gait idle, no action, no motion over it):
-/// its sequence stepped (`Pick::step`) with the clip the gait picked (`stop`) and whether the gun is up (`ready`); logged at
-/// BF_IDLE_LOG when the MOTION changes.
+/// its sequence stepped (`Pick::step`) with the clip the gait picked (`stop`) and whether the gun is up (`ready`), the idle
+/// MOTIONs' clips of the gun in hand's stance (`stance_of`, the gait's set: the game plays the MOTION's clip of the stance
+/// char+0x5b0 names, FUN_00150420 at 0x150510; #888); logged at BF_IDLE_LOG when the MOTION changes.
 pub fn clip(p: &mut Player, l: &Loaded, stop: Option<usize>, ready: bool, dt: f32) -> Option<usize> {
     let cautious = p.sensor.idle_cautious > 0.0;
     let before = p.enemy.idle.motion();
     let dur = |c: usize| l.model.anims[c].duration;
-    let picked = p.enemy.idle.step(&l.clips.idle, stop, ready, cautious, dur, dt);
+    let clips = &l.clips.idle[stance_of(l, p.weapon)];
+    let picked = p.enemy.idle.step(clips, stop, ready, cautious, dur, dt);
     let after = p.enemy.idle.motion();
     if before != after && log_level() > 0 {
         let name = picked.map_or("none".to_string(), |c| format!("clip {c} ({:.1} s)", l.model.anims[c].duration));

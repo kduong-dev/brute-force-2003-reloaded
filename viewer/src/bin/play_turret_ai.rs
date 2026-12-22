@@ -168,12 +168,14 @@ const AIM_WITHIN: f32 = 0.043_633_2;
 /// table's +0x18, x1 under 0.5, x1.3 over 0.5, x1.7 over 0.9: not traced, taken as under 0.5).
 const PAIR_INTERVAL: f32 = 2.5;
 /// The random fraction a pair's time gets on top of PAIR_INTERVAL, per pair already inserted in the frame
-/// (FUN_00056e40: rand x count x 0.0866667) or tested in the update (FUN_00057a30: rand x n x 0.0866667).
-const PAIR_STAGGER: f32 = 0.086_666_666;
+/// (FUN_00056e40: rand x count x 0.0866667) or tested in the update (FUN_00057a30: rand x n x 0.0866667;
+/// [0x3a5434], 0x3db17e4b). The deathmatch bots' pair table takes it too (#928, play_pair_table.rs).
+pub(super) const PAIR_STAGGER: f32 = 0.086_666_666;
 /// The most due pairs the table tests in an update (FUN_00057a30: 5); the demo's frame covers
 /// `ticks` game frames, so it tests that many times this. (The game then tests the entry with the least
-/// time left if a pass tested nothing: not modelled, see the module notes.)
-const PAIRS_PER_UPDATE: usize = 5;
+/// time left if a pass tested nothing: not modelled here, see the module notes; the deathmatch bots' table
+/// has it, and takes this cap too: #928, play_pair_table.rs.)
+pub(super) const PAIRS_PER_UPDATE: usize = 5;
 /// The watch rows' spacing (s): 10 a second.
 const WATCH_EVERY: f32 = 0.1;
 

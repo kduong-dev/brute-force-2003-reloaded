@@ -15,7 +15,9 @@
 //!    slot's (+0x1c) where it has one, else the killer object's type's display name (+0x14), and with
 //!    neither there is no line: a fall, a liquid, `BF_TEST_DIE` and the Molotov Mutant's own burst
 //!    name nobody, however recent the last hit (CBT_DEAD alone writes the two handles, from the
-//!    killing record: 0x115ff6 / 0x116008).
+//!    killing record: 0x115ff6 / 0x116008). Reloaded's one exception (#885): a Molotov Mutant's
+//!    Self-Destruct that met a hostile mutant's makes his death that one's kill (play_molotov_mutant.rs
+//!    `credit` names him in the record), so the line names him.
 //!  * **The name** (FUN_00125f40's end block, outside a mission): the killer's view shows the
 //!    victim's name rising from the cash popup's place (play_cash_display.rs). With a slot in the
 //!    record that slot's view alone, green; else, with an attacking character, the views of every

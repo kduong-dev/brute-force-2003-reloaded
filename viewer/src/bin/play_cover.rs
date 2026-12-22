@@ -1308,7 +1308,7 @@ fn pick_mt(motion: avoid::Motion, walking: bool, ahead: i64, m: &Player) -> i64 
 /// The motion `mt` if `m`'s type has a clip for it, else the next one down (a running back or side
 /// motion to its walking one, the back run to the back step), else `ahead`.
 fn fallback(m: &Player, mt: i64, ahead: i64) -> i64 {
-    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.clip(mt, 0, true).is_some());
+    let has = |mt: i64| m.loaded.as_ref().is_some_and(|l| l.motions.has(mt));
     let down = match mt {
         enemies::MT_BACKPEDAL => enemies::MT_BACKSTEP,
         MT_MOVE_LEFT_BACK => enemies::MT_MOVE_LEFT_BACK_SLOW,

@@ -461,6 +461,10 @@ pub struct Death {
     pub hostile: bool,
     /// the same table: A hostile to itself (its diagonal, set for team 7 alone)
     pub self_hostile: bool,
+    /// the victim's own Self-Destruct killed him in a deathmatch and no hostile mutant's met it
+    /// (#884, Reloaded's own, play_molotov_mutant.rs `OwnBurst::Own`: the game's Molotov Mutant is
+    /// AI-only and never plays one): no point off for it
+    pub own_burst: bool,
 }
 
 /// Whose entry a death's count goes to: the record's attacker object's type (type+0x120, 0 when the
@@ -482,6 +486,11 @@ pub enum Whose {
 /// (0x12614b), then deaths +1 (0x126154-0x126217). todo/dm-bots' takes bear each case out on the
 /// deathmatch's two slots: a kill +1 score and +1 kill (D2a, D4), the player's own rocket -1 and +1
 /// death (D3), a fall -1 and +1 death (D3), a teammate -1 with the kills as they were (D5).
+///
+/// Reloaded's one exception (#884, the product owner's of 2026-12-20): a death by the victim's own
+/// Self-Destruct in a deathmatch (`Death::own_burst`) takes no point off him, by either of the two
+/// -1s above (his own hand when his cloud did it, no attacker when its 500 FLAME did); the death
+/// still counts.
 pub fn death_counts(d: Death) -> Vec<(Field, i32, Whose, &'static str)> {
     let mut out = vec![];
     if d.slot {
@@ -491,12 +500,12 @@ pub fn death_counts(d: Death) -> Vec<(Field, i32, Whose, &'static str)> {
             if d.hostile {
                 out.push((Field::Score, 1, Whose::Attacker, "FUN_00125f40 a hostile's kill, 0x12610f"));
             }
-        } else {
+        } else if !(own && d.own_burst) {
             out.push((Field::Score, -1, Whose::Attacker, "FUN_00125f40 one's own side or self, 0x126193"));
         }
     }
     if d.victim_slot {
-        if !d.attacker && !d.slot {
+        if !d.attacker && !d.slot && !d.own_burst {
             out.push((Field::Score, -1, Whose::Victim, "FUN_00125f40 a death with no attacker, 0x12614b"));
         }
         out.push((Field::Deaths, 1, Whose::Victim, "FUN_00125f40 death, 0x126154"));
@@ -587,6 +596,8 @@ impl Stats {
                     same_team: a == team,
                     hostile: damage::hostile(a, team),
                     self_hostile: damage::hostile(a, a),
+                    // (#884: a deathmatch's alone; squad deathmatch's score is its rounds)
+                    own_burst: cause.own_burst == molotov::OwnBurst::Own && damage::slots(),
                 };
                 // (the attacker object's key: a character's type, a turret's for its bolt, 0 for a
                 // record with none, a turret's ray's)
@@ -595,7 +606,12 @@ impl Stats {
                 } else {
                     cause.by.map_or(0, |w| label(game, kind_of(w, player, squad)))
                 };
-                let what = format!("{} kills {}", killer_name(&cause, &name), name(victim));
+                let note = match cause.own_burst {
+                    molotov::OwnBurst::Own if d.own_burst => " (Self-Destruct: no point off)",
+                    molotov::OwnBurst::Together => " (Self-Destructs together)",
+                    _ => "",
+                };
+                let what = format!("{} kills {}{note}", killer_name(&cause, &name), name(victim));
                 let counts = death_counts(d);
                 if counts.is_empty() && self.log {
                     // (an AI's kill of an AI: neither the record nor the victim is the player's slot)
@@ -749,6 +765,13 @@ mod tests {
         // the record's slot the victim's own with no character on it (his turret's ray): self all the same
         let own = Death { slot: true, victim_slot: true, own_slot: true, ..Default::default() };
         assert_eq!(counts(own), vec![(Score, -1, Attacker), (Deaths, 1, Victim)]);
+        // #884 (Reloaded's own, play_molotov_mutant.rs): his own Self-Destruct in a deathmatch takes no
+        // point off by either -1, his own cloud's (by himself) or his 500 FLAME's (no attacker); the
+        // death still counts
+        let cloud = Death { slot: true, victim_slot: true, own_slot: true, attacker: true, by_self: true, own_burst: true, ..Default::default() };
+        assert_eq!(counts(cloud), vec![(Deaths, 1, Victim)]);
+        let flame = Death { victim_slot: true, own_burst: true, ..Default::default() };
+        assert_eq!(counts(flame), vec![(Deaths, 1, Victim)]);
     }
 
     /// The team table's rows the rules lean on (0x3ffd80, `damage::hostile`): the squad's 0 hostile to

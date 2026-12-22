@@ -120,7 +120,11 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      limit) ends the match after 91 captured frames ("match over: 0 kills in 6.1 s"), where it
      ended at about frame 265 when it counted the machine's seconds (the frames came faster than 15
      a second), and the clock stops while a menu holds the frame (`frame_dt` is 0 then). Live play
-     keeps the app's frame time, which goes on while a menu's cover holds the game's clock. A match
+     keeps the app's frame time, which goes on while a menu's cover holds the game's clock, except,
+     with one human, under a match's menus (the pause menu, the item list, Squad Command), where the
+     match's clock stops too: Reloaded's own rule (#881, play_match.rs `stopping_menu`), so only a live
+     run shows it (`BF_TEST_PAUSE`, `BF_TEST_ITEM_INPUT`, `BF_TEST_COMMAND`; the log's `match: the
+     clock stops` lines). A match
      that ends shows its results screen (#217, [play/results.md](../play/results.md)) and stays on
      it until a button. Under a capture without `BF_MENU_PRESS` the run ends by itself 3 s after the
      screen is up and the last `BF_RESULTS_PRESS` press: the next frame is the first the capture
