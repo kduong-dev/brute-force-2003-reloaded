@@ -704,3 +704,55 @@
   and mp2 with seven bots (300), mp8 with seven (150) and mp4 standing at start_point0 (90); each
   other arena's `BF_ROUTE_LOG=2` log is main's line for line but for the times and the window
   icon's line (the baseline's exe has the icon resource).
+* **The teleporter pads (#858, [graph.md](graph.md#the-teleporter-pads-858-reloadeds-own)).** Unit
+  tests: bf/nav.rs `a_pad_s_point_is_reached_by_its_pair_s_warp_alone` (the split: the data's link
+  between the points gone, each entry's one link its warp's, every link into a point made one into
+  its entry, a route over the warp cheaper than the walk round),
+  `an_own_point_is_never_a_pad_s_node`, `a_pad_s_entry_is_reached_by_its_warp` (the walk on the
+  plate till the warp, no corner hold there, a pair 13 m over it not reached by the distance across)
+  and `the_pads_join_what_the_patch_leaves_off` (the patch first, as bf_play calls them, then the
+  pads joining the piece it left off); play_nav.rs `a_link_across_a_pad_s_plate_is_refused` and the
+  own points' flags test with mp7's two; and play_triggers.rs
+  `a_warp_finds_a_character_no_trigger_names`. Since the review: bf/nav.rs
+  `a_walk_the_pad_doesn_t_warp_steps_off_and_back` (the wait's turns at PAD_WAIT and PAD_OFF, the
+  place it steps off to the entry before's point or the pad's point's link),
+  `a_new_walk_at_the_pad_s_entry_keeps_its_wait` (a goal's new plan at the same entry keeps it),
+  `a_warp_before_the_walk_came_to_the_pad_is_its_warp` (a pad's entry one or two on, taken when its
+  warp came early) and `the_walk_keeps_its_lines_off_the_pads_plates` (the drop, the skip and the
+  corner rule refused over a plate, and the skip taken over the plate of the pad the route takes
+  next); play_triggers.rs `a_silent_occupant_gets_no_enter_when_its_plate_comes_on` (FUN_001f8db0).
+  The library's 313 tests and the bf_play binary's 1,809 pass with main 3d9fd0d7 merged in (1,791
+  with 7c1b18f5, 309 and 1,785 with main 546043a4, 1,757 before it; `cargo test --locked --lib --bin bf_play`, built
+  with `CARGO_INCREMENTAL=0`, no warnings, `-D warnings` on both test builds). Each arena's
+  `BF_ROUTE_LOG=2` log against main 6cf0e02e's: the patch's links the same, line for line, on mp1,
+  mp2, mp6 and mp8, mp3's but start_point3 - h_085caf76 (across the plate of the pad h_ecefa4f9),
+  mp7's with Reloaded's own two points on its west floor; the "left off" lines main's but mp7's,
+  whose raised floors the pads join (graph.md's tables). `BF_TEST_ROUTE` (900 frames,
+  `BF_HELD_LOG=1 BF_TRIGGER_LOG=1`, the recipes in graph.md): mp2's walks to start_point0 from
+  start_point1, 2, 3, 5, 6, 7 and 11 all reach it, each by h_fdd63814's pad and none up the ramp,
+  where main's reach it from 6 of the 7 up the ramp (start_point5's held in the crack at its foot);
+  mp7's from start_point0 to start_point1, 2, 5 and 15, on its raised floors, all reach theirs by
+  one warp each, where main's find no route; mp1's from start_point1 to start_point4 takes its pad
+  (3 entries, 2.93 s) where main's walks round. The first version, with the pads put in before the
+  patch, had the patch link mp2's start_point3 to reloaded_mp2_3, and four of the walks up were held
+  on that link at the ramp's foot for the run. Seven bots, 3 minutes: on mp7 the three that start on
+  raised floors leave by the pads in 4.87-19.93 s and the seven spend 213 s on the raised floors to
+  main 7c1b18f5's 523, with main 7c1b18f5 merged in; their 12 warps are all over pads their routes
+  take, 29 kills to 7c1b18f5's 16, no stall over 1.0 s. With main 546043a4 merged in, before the
+  review: 199 s to 607c7309's 523, 22 warps, 3 of them over plates the routes didn't take, and one
+  bot held 12.7 s in a gap between the west floor's rock spikes till the stuck rule put it back on
+  its route (graph.md's "Not done"); before that merge 4.47-13.60 s, and 274 s to 6cf0e02e's 510.
+  On mp1, mp2, mp3 and mp6 no bot stalls over 3.0 s; on mp2 with either merge over 1.0 s (with
+  7c1b18f5's, 2 warps, both over a pad the route takes). The wait at a pad's entry (graph.md's
+  stages A2, E and C, on mp7's top pad with its plate off): the player's route test steps off
+  after 1 s on the plate, back 1.4 s later, and is warped 0.7 s after that; a bot whose hunt plans
+  down from the plate it landed on steps off the same way and, turning back in a wide arc, is
+  warped 8.0 s after the step-off (the stuck rule's re-route bringing it round, "Not done"); a bot
+  through the plate the player stands on is pushed off it by his body and warped at its edge, the
+  walk taking the warp as its pad's though it hadn't come to that entry. The routes, mp2's walks
+  and each arena's `BF_ROUTE_LOG=2` log are the same with each merge, but for the patch's times.
+  Against main's frames and `state` lines (6cf0e02e's, 607c7309's with the first merge and
+  7c1b18f5's with the second): m04_a's pad (150 frames) 0 differ, every line the same but the
+  entity ids (which vary from run to run); sdm_e34 with bots (300 frames, 6cf0e02e) every line the
+  same, frames 173 and 189 at a dead body's skin as two runs of main's differ there; the schedules
+  (`BF_SCHEDULE_DUMP=1`, sorted) main's 781 lines.

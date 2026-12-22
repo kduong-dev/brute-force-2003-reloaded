@@ -18,6 +18,12 @@ brain, outside a deathmatch arena:
   1.5 m, 10 links deep and the first of the 6 nearest the sight ray reaches. It keeps the point
   when it finds none. Within the 0.25 s the near walk's pick is taken as it is.
 
+On a deathmatch arena (#858, Reloaded's own, [graph.md](graph.md#the-teleporter-pads-858-reloadeds-own))
+a teleporter pad's point and its entry are never a character's own point (`Graph::pad_node`): the
+near walk and the deeper searches go through them but don't take them, and FUN_000ab260's pick
+passes over them, so one standing on a pad, or just warped onto one, has a point beside it, and a
+route to a character never ends where only the pair's warp goes.
+
 The position is the character's transform's (vtable +0x40), read as its hips, the skeleton's
 origin (FUN_000bf2f0's row calls that position the node, the hips; inferred): bf_play's
 `Player::position`, which stands 1.05 m over the feet. `OwnPoint` carries the point, its flags

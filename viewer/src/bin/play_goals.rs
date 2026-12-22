@@ -1105,7 +1105,7 @@ pub fn patrol(m: &mut Player, g: &mut Graph, patrols: &[PatrolPoint], label: &st
         let me = m.position;
         let last = m.goals.chain_last.replace(me).unwrap_or(me);
         let Some(w) = m.goals.chain.as_mut() else { return false };
-        let s = w.step(g, me, last, routes::in_prism(), nav::ARRIVE, &ray);
+        let s = w.step(g, me, last, routes::in_prism(), nav::ARRIVE, m.sim_time, &ray);
         if log_on() {
             if let Some((Some(p), _)) = s.reached {
                 let n = &g.nodes[p as usize];

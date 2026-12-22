@@ -3132,9 +3132,16 @@ const LETTERBOX_TIME: f32 = 0.5;
 /// under the point (the place call's ray, `on_ground`), facing down the point's -z when it has an
 /// orientation (a direction-point; the place call +0x50 with its whole transform, as a spawn's
 /// copy faces its trigger's -z) and as before when not (a world-point; the position setter +0x48);
-/// the controlled one's camera goes with it. A dead character isn't moved. The warp's fade-in
+/// the controlled one's camera is cut there, kept off a wall (`camera::cut_walled`, Reloaded's own:
+/// the game's eases in from the whole boom). A dead character isn't moved. The warp's fade-in
 /// (h_0ede4719), +0x264 = 5.0 and FUN_0004c5e0 (an AI reset) aren't done. `objects` are the
 /// trigger's as its OPERATE found them (`Act::Warp`).
+///
+/// The game warps the object itself, whatever it is called (FUN_00200480 takes the object the
+/// relay bound, 0x201310), so an object is found by the name the detectors gave it (`actor_name`):
+/// a named character by its trigger name, as before, and one no trigger names (every character of
+/// a deathmatch or squad deathmatch, whose pads' relays bind the plate's occupant) by its made-up
+/// name (#858; before it, a deathmatch pad warped nobody).
 #[allow(clippy::too_many_arguments)]
 fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad) {
     let shown = tr.log_clock;
@@ -3150,13 +3157,7 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
     let yaw = p.oriented.then(|| yaw_of(&p.transform));
     for &o in objects {
         let name = tr.warp_object(o, spawns);
-        // (a squad member not spawned yet has no copy to warp)
-        let unit = if player.trigger_name == name && name != 0 && !player.stand_in {
-            (!player.absent).then_some((&mut *player, true))
-        } else {
-            squad.0.iter_mut().find(|m| m.trigger_name == name && name != 0 && !m.absent).map(|m| (m, false))
-        };
-        let Some((u, controlled)) = unit else {
+        let Some((u, controlled)) = warp_unit(player, squad, name) else {
             if tr.log {
                 println!("t {shown:.2}: {by}: {} isn't in the world to warp", tr.label(if name != 0 { name } else { o }));
             }
@@ -3179,8 +3180,14 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
             }
         }
         if controlled {
-            // (the follow camera cut to the new place: play_camera.rs `Rig::cut`)
-            u.rig.cut = true;
+            // (the follow camera cut to the new place with its wall test, Reloaded's own, #858's review: the game's
+            // warp sets no cut flag (FUN_00200480, nor the place calls FUN_001158f0 / FUN_001159c0); its camera snaps
+            // at a jump of over 10 m (every arena pad's is, 13.3 m at the least) to the boom's whole length (0x70668)
+            // and eases it in from there to what the wall test leaves (FUN_00070090, 0.14 s), not filmed. A plain
+            // cut skips the wall test that frame (0x70339-0x70345), which showed the rock behind 5 of the arenas' 30
+            // pad destinations for a frame; `cut_walled` puts the camera at the room at once, as for the first-person
+            // view's suspension)
+            camera::cut_walled(u);
         }
         if tr.log {
             println!("t {shown:.2}: {by} warps {} to {} at {feet:.2}{}{}", tr.label(name), tr.label(point),
@@ -3188,6 +3195,22 @@ fn warp(tr: &mut Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
                      if fade > 0.0 { format!(" (its {fade} s fade-in not drawn)") } else { String::new() });
         }
     }
+}
+
+/// The character a warp-trigger's object `name` is in the world (`warp`), and whether it's the
+/// controlled one: the one the detectors know by that name (`actor_name`: its trigger name, else
+/// the made-up name a character no trigger names goes by, #858), in the world (not waiting for
+/// its spawn-trigger, `Player::absent`; a squad member not spawned yet has no copy to warp), the
+/// controlled character unless it stands in for another (`Player::stand_in`). None for the name 0
+/// (a spawn-trigger that has made no copy).
+fn warp_unit<'a>(player: &'a mut Player, squad: &'a mut Squad, name: u32) -> Option<(&'a mut Player, bool)> {
+    if name == 0 {
+        return None;
+    }
+    if actor_name(player) == name && !player.stand_in {
+        return (!player.absent).then_some((player, true));
+    }
+    squad.0.iter_mut().find(|m| actor_name(m) == name && !m.absent).map(|m| (m, false))
 }
 
 /// An ai-trigger's OPERATE in the world (FUN_00203830, #428): each of its objects as they were at the
@@ -3541,6 +3564,55 @@ mod tests {
         assert!(tr.listeners.get(&7).is_none_or(|l| l.is_empty()));
     }
 
+    /// #858's review: a character counted into a teleporter pad's plate while it's off (the pair's
+    /// warp turned it off, and h_e25d95e3 keeps its occupants, silently) gets no ENTER_DETECTOR when
+    /// the plate turns itself on as the one the warp put there leaves (FUN_001f8db0: its inside time
+    /// stays at -1), however long it stands there; out 0.2 s (in sum) and back in, it gets one 0.1 s
+    /// in, and the warp's OPERATE takes it: the walk's step off and back (nav.rs `PadWait`).
+    #[test]
+    fn a_silent_occupant_gets_no_enter_when_its_plate_comes_on() {
+        let (plate, relay, warp) = (0x0000_0101, 0x0000_0102, 0x0000_0103);
+        let filter = Filter { characters: true, alignment: -1, ..Default::default() };
+        let size = Vec3::new(0.75, 2.0, 0.75);
+        let class = Class::Detector { volume: Volume::Plate(size), filter: filter.clone(), keep_when_disabled: true, phantom: 0, damage: None };
+        let state = ClassState::Detector { volume: Volume::Plate(size), filter, keep: true, occupants: vec![], damage: None };
+        let mut pad = live(h("plate-detector"), plate, class, state, &[], &[relay]);
+        pad.t.transform = Some(Mat4::IDENTITY);
+        let mut tr = Triggers::default();
+        tr.live.push(pad);
+        tr.live.push(live(data::H_RELAY, relay, Class::Relay { keep: false }, ClassState::Relay { keep: false }, &[], &[warp]));
+        tr.live.push(live(h("warp-trigger"), warp, Class::Other, ClassState::Warp { point: 0, fade: 0.0 }, &[(sig::ENTER_DETECTOR, act::OPERATE)], &[]));
+        tr.by_name.extend([(plate, 0), (relay, 1), (warp, 2)]);
+        let actor = |name: u32, x: f32| Actor { name, kind: 0, squad_type: false, human: false, team: 1, feet: Vec3::new(x, -1.0, 0.0), height: BODY_HEIGHT,
+                                                radius: BODY_RADIUS };
+        let (landed, walker) = (MADE_UP_UNIT + 100, MADE_UP_UNIT + 101);
+        let dt = 1.0 / 15.0;
+        let warped = |tr: &mut Triggers| -> Vec<Vec<u32>> {
+            std::mem::take(&mut tr.acts).into_iter().filter_map(|a| match a { Act::Warp { objects, .. } => Some(objects), _ => None }).collect()
+        };
+        // (the pair's warp put one on it and turned it off; the walker comes on too: both silent)
+        tr.live[0].enabled = false;
+        for _ in 0..15 {
+            tr.detector_update(0, dt, &[actor(landed, 0.0), actor(walker, 0.3)]);
+        }
+        assert!(warped(&mut tr).is_empty() && !tr.live[0].enabled);
+        // (the one put there walks off: out 0.2 s, the plate on again; the walker stays 2 s on it)
+        for _ in 0..30 {
+            tr.detector_update(0, dt, &[actor(landed, 5.0), actor(walker, 0.3)]);
+        }
+        assert!(tr.live[0].enabled, "on again as the one put there left");
+        assert!(warped(&mut tr).is_empty(), "no ENTER for the walker counted in while it was off");
+        // (the walker steps off 0.3 s, out of the box grown by its radius, and back: 0.1 s in, warped)
+        for _ in 0..5 {
+            tr.detector_update(0, dt, &[actor(landed, 5.0), actor(walker, 2.0)]);
+        }
+        assert!(warped(&mut tr).is_empty());
+        for _ in 0..3 {
+            tr.detector_update(0, dt, &[actor(landed, 5.0), actor(walker, 0.3)]);
+        }
+        assert_eq!(warped(&mut tr), [vec![walker]]);
+    }
+
     /// #488's review: a damage sphere enabled while nobody is in it (B0's and B1's, whose victim comes
     /// in later) asks for its victims' list to start again on the frame it is enabled, not on its
     /// first hit; once an enabling, not every frame; and again after it has been off.
@@ -3691,5 +3763,32 @@ mod tests {
         ev.signal = sig::DESTROYED;
         tr.deliver(0, ev);
         assert_eq!(used(&tr), (1, 0));
+    }
+
+    /// #858: a warp finds its object by the name the detectors know it by (`actor_name`): a
+    /// character no trigger names (a deathmatch's player and bots, whose pads' relays bind the
+    /// plate's occupant) by its made-up one, a named one by its trigger name as before; none for
+    /// the name 0, one not in the world, or the controlled character standing in for another.
+    #[test]
+    fn a_warp_finds_a_character_no_trigger_names() {
+        let mut bot = Player::new(1);
+        bot.npc = Some(testtools::Npc { id: 3, fight: true, face: 0.0, follow: false });
+        let (mut player, mut squad) = (Player::new(0), Squad(vec![bot, Player::new(2)]));
+        let found = |player: &mut Player, squad: &mut Squad, name: u32| {
+            warp_unit(player, squad, name).map(|(u, controlled)| (u.who(), controlled))
+        };
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT), Some((Who::Squad(0), true)), "the player, unnamed");
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 103), Some((Who::Npc(3, squad.0[0].kind), false)), "a bot, NPC 3");
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 2), Some((Who::Squad(2), false)));
+        assert_eq!(found(&mut player, &mut squad, 0), None);
+        // (a named character by its trigger name, never its made-up one)
+        squad.0[1].trigger_name = 0x0B11_A9E5;
+        assert_eq!(found(&mut player, &mut squad, 0x0B11_A9E5), Some((Who::Squad(2), false)));
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 2), None);
+        // (not in the world; the player standing in for another)
+        squad.0[0].absent = true;
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT + 103), None);
+        player.stand_in = true;
+        assert_eq!(found(&mut player, &mut squad, MADE_UP_UNIT), None);
     }
 }
