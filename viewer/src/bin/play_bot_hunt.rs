@@ -192,8 +192,8 @@ fn plan_to(m: &mut Player, g: &mut Graph, c: &Candidate) -> Result<(), NoRoute> 
 }
 
 /// A start point for the log (play_nav.rs `point_label`: its name and place); the roam draws only start points, so no names
-/// of Reloaded's own points are given (#851: the walk grid's, mp4's).
-fn start_label(g: &Graph, p: u32) -> String {
+/// of Reloaded's own points are given (#851: the walk grid's, mp4's). A bot's close-in names the one it walks to (#914).
+pub(super) fn start_label(g: &Graph, p: u32) -> String {
     super::nav::point_label(g, p, &Default::default())
 }
 
@@ -209,38 +209,64 @@ fn arrival(g: &Graph, p: u32) -> f32 {
     if own > 0.0 { own } else { nav::ARRIVE }
 }
 
-/// The roam's draw (decision 8, logged): one of the map's start points (the graph's valid `<start-point>` nodes, kind 1), the
-/// ones `m` stands within the arrival radius of left out (`arrival`: a route there would end at once), drawn with its draws
-/// (`Player::random`); one whose route is refused is struck out and another drawn. Its node, its route started; None when
-/// none is left.
-fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
+/// The start points the roam draws from and what came of the draw (`draw_start`).
+pub(super) struct Drawn {
+    /// the start point taken, None when every one was refused (or there was none)
+    pub got: Option<u32>,
+    /// how many there were to draw from
+    pub of: usize,
+    /// the ones refused before it, with why
+    pub refused: Vec<(u32, NoRoute)>,
+}
+
+impl Drawn {
+    /// The refused start points for the log: each one's name and place, and why (`says`).
+    pub fn refusals(&self, g: &Graph) -> String {
+        self.refused.iter().map(|&(p, e)| format!("{} ({})", start_label(g, p), says(e))).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The roam's draw (decision 8): one of the map's start points (the graph's valid `<start-point>` nodes, kind 1), the ones `m`
+/// stands within the arrival radius of left out (`arrival`: a route there would end at once), drawn with its draws
+/// (`Player::random`); one `plan` refuses is struck out and another drawn, and with no world point of its own (`NoStart`) none
+/// will do. `plan` starts the route (the roam's, `roam`) or only tests it (a bot's close-in, which ends its attack goal only once
+/// it knows there's a walk: play_bot_close.rs, #914). Not logged: the callers say what came of it.
+pub(super) fn draw_start(m: &mut Player, g: &mut Graph, mut plan: impl FnMut(&mut Player, &mut Graph, u32) -> Result<(), NoRoute>) -> Drawn {
     let here = m.position;
     let mut left: Vec<u32> = (0..g.nodes.len() as u32)
         .filter(|&i| g.nodes[i as usize].kind == nav::kind::START && g.valid(i) && g.nodes[i as usize].at.xz().distance(here.xz()) > arrival(g, i)).collect();
-    let n = left.len();
+    let of = left.len();
     let mut refused = vec![];
     while !left.is_empty() {
         let p = left.remove(m.random(left.len()));
-        match routes::plan(m, g, Dest::Point(p), "BOT_ROAM (#810)") {
-            Ok(()) => {
-                m.router.stop = None;
-                if log_on() {
-                    println!("t={:.2} brain {label}: BOT_ROAM to {} (drawn of {n} start points{}): {}", m.sim_time, start_label(g, p),
-                             if refused.is_empty() { String::new() } else { format!(", {} refused first", refused.len()) }, route_said(m, g));
-                }
-                return Some(p);
-            }
+        match plan(m, g, p) {
+            Ok(()) => return Drawn { got: Some(p), of, refused },
             Err(e) => {
                 refused.push((p, e));
-                // (with no world point of its own, none will do)
                 if e == NoRoute::NoStart {
                     break;
                 }
             }
         }
     }
+    Drawn { got: None, of, refused }
+}
+
+/// The roam's draw (decision 8, logged): a start point drawn (`draw_start`) and the route to it started (`routes::plan`), the
+/// approach's stop point let go. Its node; None when none is left.
+pub(super) fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
+    let drawn = draw_start(m, g, |m, g, p| routes::plan(m, g, Dest::Point(p), "BOT_ROAM (#810)"));
+    let (n, refused) = (drawn.of, &drawn.refused);
+    if let Some(p) = drawn.got {
+        m.router.stop = None;
+        if log_on() {
+            println!("t={:.2} brain {label}: BOT_ROAM to {} (drawn of {n} start points{}): {}", m.sim_time, start_label(g, p),
+                     if refused.is_empty() { String::new() } else { format!(", {} refused first", refused.len()) }, route_said(m, g));
+        }
+        return Some(p);
+    }
     if log_on() {
-        let why = refused.iter().map(|&(p, e)| format!("{} ({})", start_label(g, p), says(e))).collect::<Vec<_>>().join(", ");
+        let why = drawn.refusals(g);
         println!("t={:.2} brain {label}: BOT_ROAM finds no start point to go to ({n} away from it{}): its base goal's own for {HUNT_RETRY} s", m.sim_time,
                  if why.is_empty() { String::new() } else { format!("; refused: {why}") });
     }
