@@ -12,9 +12,14 @@
 //!    given its target up). It makes no contact of its own: the scan sights a hostile on the way and the fight runs, which is
 //!    PURSUE's own end (a contact seen 0.1 s) done by the brain. Whatever takes the bot over, the hunt starts again once that is
 //!    over, as a base goal's start runs each time a goal above it pops (FUN_000377b0 at 0x37d85): IDLE_VARY's rule, `next_frame`
-//!    and `Hunt::last`.
-//!  - **When** (decision 2): after HUNT_DELAY s of calm, the frames in a row its update ran. Meanwhile the personality's base
-//!    goal runs: IDLE_VARY's start and its first draw, a pause or a short walk.
+//!    and `Hunt::last`. The one exception is a look-around of a bot that goes to no noise (below).
+//!  - **When** (decision 2): after HUNT_DELAY s of calm, the frames in a row its update ran, a counted look-around's among them.
+//!    Meanwhile the personality's base goal runs: IDLE_VARY's start and its first draw, a pause or a short walk.
+//!  - **A look-around** (#913, Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a second or so. For a bot whose
+//!    personality goes to no noise itself (`only_looks`: the Lesser Priest) each one would restart the count, and the shots of a
+//!    fight elsewhere come every 1-2 s, so it would never hunt: its frames count as calm (`look`), and the hunt goes on after it,
+//!    planned again from where the bot stands. Every other goal over the hunt still sets it aside, and so do the look-arounds of
+//!    every other bot type, which walk to a heard shot themselves.
 //!  - **Whom** (decision 1): the nearest living character hostile to it (`damage::hostile`: in a free-for-all everyone else, the
 //!    player too), by the straight distance between their positions; those at one distance in the order of the bot's seeded
 //!    draws (`Player::random`, so that a capture repeats, #240). A candidate with no route is struck out and the next one
@@ -31,7 +36,7 @@
 //!    raises it unless a skill's motion holds the character, as the fight's walks).
 //!  - **Its end**: the target dead or out of the world (`follow::Lead::alive`: one waiting to respawn, 6.0 s, [0x414d9c]), its
 //!    route refused, or the hunt set aside by a goal over it (the fight once the target or anyone else is sighted, a heard
-//!    shot, a call, a hit reaction).
+//!    shot's walk, a call, a hit reaction).
 //!  - **The roam** (decision 8): with no one to hunt (everyone else dead or waiting to respawn, or every route refused), a route
 //!    to one of the map's start points drawn with the bot's draws (the one it stands on left out, a refused one struck out and
 //!    another drawn), walked at a run with the gun down as the scripted GOAL_IDLE walks (play_ai_triggers.rs), another drawn at
@@ -40,11 +45,12 @@
 //!  - **No 60 s crouch** (decision 6): IDLE_VARY's lock (0x28660) is off for a bot (play_idle_vary.rs `update`'s `locks`).
 //!
 //! Test hooks: BF_BRAIN_LOG=1 (the hunt taking over after its delay, each pick with its candidates nearest first, their
-//! distances and refusals, the re-plans, the ends: the target dead, the route refused, the hunt set aside and by what; the
-//! roam's draws, refusals and arrivals); BF_GOAL_WATCH names the goal BOT_HUNT or BOT_ROAM, the hunt's target in the target
-//! column.
+//! distances and refusals, the re-plans, the ends: the target dead, the route refused, the hunt set aside and by what; a
+//! counted look-around and the hunt going on after it; the roam's draws, refusals and arrivals); BF_GOAL_WATCH names the goal
+//! BOT_HUNT or BOT_ROAM, the hunt's target in the target column.
 
 use bf_viewer::bf::nav::{self, Dest, Graph, NoRoute};
+use bf_viewer::bf::personality::EventEntry;
 
 use super::goals::Move;
 use super::*;
@@ -73,6 +79,10 @@ pub struct Hunt {
     /// the update ran this frame, and last frame (`next_frame`)
     ran: bool,
     last: bool,
+    /// a look-around the calm counts took this frame (`look`), so it isn't a goal that set the hunt aside (`next_frame`)
+    looked: bool,
+    /// the time (s) of those look-arounds since the update last ran, which the count takes in (`run`)
+    looked_for: f32,
     /// the hunt's target and how far it was (m) at its last update (BF_GOAL_WATCH)
     foe: Option<(Who, f32)>,
 }
@@ -239,9 +249,13 @@ fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
 /// A new frame for bot `m` (play_brain.rs `sense` calls it for a bot's brain each frame, before any goal, as it does
 /// `IdleVary::next_frame`): whether the update ran in the last frame decides whether its start is due. One that ran the frame
 /// before and not the last was set aside by a goal over it, which the log says, with that goal and whether its target is a
-/// contact now (sighted). `label` names it in the log.
+/// contact now (sighted). A frame a look-around took (`look`) counts as neither: the run of frames goes on through it.
+/// `label` names it in the log.
 pub fn next_frame(m: &mut Player, label: &str) {
     let h = &mut m.goals.hunt;
+    if std::mem::take(&mut h.looked) {
+        return;
+    }
     let aside = h.last && !h.ran;
     let was = h.now;
     h.last = std::mem::take(&mut h.ran);
@@ -258,6 +272,39 @@ pub fn next_frame(m: &mut Player, label: &str) {
         Now::Roam(_) => println!("t={:.2} brain {label}: BOT_ROAM set aside by {by}", m.sim_time),
         Now::Base => {}
     }
+}
+
+/// Whether a bot with `personality` goes to no noise itself (#913): every goal of its entry for a heard shot
+/// (EVT_SOUND_WEAPON_FIRE, 48) only turns. Of the bot types only the Lesser Priest's does (its personality h_048852ee takes
+/// the entry from h_e1cd5297: a lone GOAL_INVESTIGATE_GUARD; the others' draw GOAL_INVESTIGATE, which walks there), so its
+/// hunt is all that takes it toward a noise.
+pub fn only_looks(game: &Game, personality: u32) -> bool {
+    game.personality_entry(personality, hearing::EVT_SOUND_WEAPON_FIRE).is_some_and(turns_only)
+}
+
+/// Whether every goal of the event entry `e` is a look-around, GOAL_INVESTIGATE_GUARD (13), and there's one.
+fn turns_only(e: &EventEntry) -> bool {
+    !e.goals.is_empty() && e.goals.iter().all(|&(g, _)| g == alarm::GOAL_INVESTIGATE_GUARD)
+}
+
+/// One frame of bot `m`'s look-around, for a bot that goes to no noise (`only_looks`): play_brain.rs `think` calls it where
+/// GOAL_INVESTIGATE_GUARD takes the frame (#913, Reloaded's own). The goal stays the game's own, turning as it does; only the
+/// hunt's count goes on through it: the frame is no set-aside (`next_frame`) and its time counts as calm (`run`), so the
+/// shots and footsteps of a fight elsewhere, each a turn of a second or less, don't keep the hunt from ever starting. After
+/// it the hunt goes on at once, planned again from where the bot stands. A look-around right after another goal (the fight,
+/// a walk) starts the count with its own first frame, as that goal set the hunt aside. `dt` the frame's time (s), `label` for
+/// the log.
+pub fn look(m: &mut Player, label: &str, dt: f32) {
+    let h = &mut m.goals.hunt;
+    if !h.last {
+        *h = Hunt::default();
+        h.last = true;
+    }
+    if h.looked_for == 0.0 && log_on() {
+        println!("t={:.2} brain {label}: a look-around (GOAL_INVESTIGATE_GUARD) over the hunt: its calm count goes on from {:.1} s (#913)", m.sim_time, h.calm);
+    }
+    h.looked = true;
+    h.looked_for += dt;
 }
 
 /// The hunt's update for bot `m` this frame (play_brain.rs `calm`, where the base goal runs; `g` the level's points, `everyone` the
@@ -294,8 +341,10 @@ impl Hunt {
             *self = Hunt::default();
         }
         self.ran = true;
+        // (the look-arounds since it last ran count too, #913)
+        let looked = std::mem::take(&mut self.looked_for);
         let before = self.calm;
-        self.calm += dt;
+        self.calm += dt + looked;
         if self.calm < HUNT_DELAY {
             return Out::Base;
         }
@@ -305,7 +354,10 @@ impl Hunt {
             }
             self.choose(m, g, everyone, label);
         } else {
-            self.news(m, g, everyone, label, dt);
+            if looked > 0.0 && self.now != Now::Base && log_on() {
+                println!("t={:.2} brain {label}: the hunt goes on after its look-around ({looked:.1} s): its route was reset by it", m.sim_time);
+            }
+            self.news(m, g, everyone, label, dt + looked);
         }
         // (a walk that ends and picks again walks its new way this frame; a second end in one frame leaves it to the base goal)
         for _ in 0..2 {
@@ -604,6 +656,54 @@ mod tests {
         next_frame(&mut m, "test");
         assert_eq!(m.goals.hunt.name(), None, "not run this frame");
         assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "the calm counted from 0 again");
+    }
+
+    /// `frames` frames of a look-around over the hunt: the sense step's `next_frame`, then the alarm's goal's call of `look`.
+    fn looks(m: &mut Player, frames: usize) {
+        for _ in 0..frames {
+            next_frame(m, "test");
+            look(m, "test", DT);
+        }
+    }
+
+    /// #913: a look-around's frames count as calm and are no set-aside: the delay runs through them, past it the hunt goes on
+    /// after its target at once, planned again (the look-around reset its route), and one right after another goal starts the
+    /// count with its own first frame. Any other goal over the hunt still sets it aside.
+    #[test]
+    fn a_look_around_counts_as_calm() {
+        let mut g = line();
+        let mut m = a_bot();
+        let everyone = [follow::Lead::of(&m), someone(&g, 2, 3, true)];
+        let frames = frames_up_to(HUNT_DELAY);
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "the delay's first frame");
+        looks(&mut m, frames);
+        assert!(m.router.walker.is_none(), "the look-around plans nothing");
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "the look-around's time counted: the hunt");
+        // (past the delay: a look-around's end resets the route, play_alarm.rs `run`)
+        looks(&mut m, 3);
+        routes::stop(&mut m, &mut g);
+        assert_eq!(m.goals.hunt.name(), None, "not run this frame");
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "on again at once, no new 3 s");
+        assert!(matches!(m.router.dest, Some(Dest::Character { point: Some(3), .. })), "planned again: {:?}", m.router.dest);
+        // (a goal that isn't a look-around: set aside)
+        next_frame(&mut m, "test");
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "the count from 0 again");
+        // (a look-around right after another goal, nothing run before it: its first frame counts too)
+        let mut m = a_bot();
+        next_frame(&mut m, "test");
+        looks(&mut m, frames);
+        assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "counted from the look-around's first frame");
+    }
+
+    /// #913: only a personality whose heard shot draws nothing but look-arounds goes to no noise: the Lesser Priest's entry is
+    /// GOAL_INVESTIGATE_GUARD alone, `default`'s GOAL_INVESTIGATE (`common/ai/personality.xml`, event 48).
+    #[test]
+    fn only_a_turn_only_entry_goes_to_no_noise() {
+        let entry = |goals: &[i64]| EventEntry { goals: goals.iter().map(|&g| (g, 1.0)).collect(), ..Default::default() };
+        assert!(turns_only(&entry(&[alarm::GOAL_INVESTIGATE_GUARD])), "the Lesser Priest's");
+        assert!(!turns_only(&entry(&[alarm::GOAL_INVESTIGATE])), "`default`'s walks there");
+        assert!(!turns_only(&entry(&[alarm::GOAL_INVESTIGATE, alarm::GOAL_INVESTIGATE_GUARD])), "one that may walk");
+        assert!(!turns_only(&entry(&[])), "no goal at all");
     }
 
     /// Decision 1's refusals and decision 8: with no one to hunt (the only hostile dead) the bot roams to a start point drawn at
