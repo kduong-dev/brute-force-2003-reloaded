@@ -714,22 +714,27 @@
   pads joining the piece it left off); play_nav.rs `a_link_across_a_pad_s_plate_is_refused` and the
   own points' flags test with mp7's two; and play_triggers.rs
   `a_warp_finds_a_character_no_trigger_names`. The library's 309 tests and the bf_play binary's
-  1,757 pass (`cargo test --locked --lib --bin bf_play`, built with `CARGO_INCREMENTAL=0`, no
-  warnings, `-D warnings` on both test builds). Each arena's `BF_ROUTE_LOG=2` log against main
-  6cf0e02e's: the patch's links the same, line for line, on mp1, mp2, mp6 and mp8, mp3's but
-  start_point3 - h_085caf76 (across the plate of the pad h_ecefa4f9), mp7's with Reloaded's own two
-  points on its west floor; the "left off" lines main's but mp7's, whose raised floors the pads join
-  (graph.md's tables). `BF_TEST_ROUTE` (900 frames, `BF_HELD_LOG=1 BF_TRIGGER_LOG=1`, the recipes in
-  graph.md): mp2's walks to start_point0 from start_point1, 2, 3, 5, 6, 7 and 11 all reach it, each
-  by h_fdd63814's pad and none up the ramp, where main's reach it from 6 of the 7 up the ramp
-  (start_point5's held in the crack at its foot); mp7's from start_point0 to start_point1, 2, 5 and
-  15, on its raised floors, all reach theirs by one warp each, where main's find no route; mp1's
-  from start_point1 to start_point4 takes its pad (3 entries, 2.93 s) where main's walks round. The
-  first version, with the pads put in before the patch, had the patch link mp2's start_point3 to
-  reloaded_mp2_3, and four of the walks up were held on that link at the ramp's foot for the
-  run. Seven bots, 3 minutes: on mp7 the three that start on raised floors leave by the pads in
-  4.47-13.60 s and the seven spend 274 s on the raised floors to main's 510; on mp1, mp2, mp3 and
-  mp6 no bot stalls over 3.0 s. Against main's frames and `state` lines: m04_a's pad (150 frames) 0
-  differ, every line the same but the entity ids (which vary from run to run); sdm_e34 with bots
-  (300 frames) every line the same, frames 173 and 189 at a dead body's skin as two runs of main's
-  differ there; the schedules (`BF_SCHEDULE_DUMP=1`, sorted) main's 781 lines.
+  1,785 pass with main 546043a4 merged in (1,757 before; `cargo test --locked --lib --bin bf_play`,
+  built with `CARGO_INCREMENTAL=0`, no warnings, `-D warnings` on both test builds). Each arena's
+  `BF_ROUTE_LOG=2` log against main 6cf0e02e's: the patch's links the same, line for line, on mp1,
+  mp2, mp6 and mp8, mp3's but start_point3 - h_085caf76 (across the plate of the pad h_ecefa4f9),
+  mp7's with Reloaded's own two points on its west floor; the "left off" lines main's but mp7's,
+  whose raised floors the pads join (graph.md's tables). `BF_TEST_ROUTE` (900 frames,
+  `BF_HELD_LOG=1 BF_TRIGGER_LOG=1`, the recipes in graph.md): mp2's walks to start_point0 from
+  start_point1, 2, 3, 5, 6, 7 and 11 all reach it, each by h_fdd63814's pad and none up the ramp,
+  where main's reach it from 6 of the 7 up the ramp (start_point5's held in the crack at its foot);
+  mp7's from start_point0 to start_point1, 2, 5 and 15, on its raised floors, all reach theirs by
+  one warp each, where main's find no route; mp1's from start_point1 to start_point4 takes its pad
+  (3 entries, 2.93 s) where main's walks round. The first version, with the pads put in before the
+  patch, had the patch link mp2's start_point3 to reloaded_mp2_3, and four of the walks up were held
+  on that link at the ramp's foot for the run. Seven bots, 3 minutes: on mp7 the three that start on
+  raised floors leave by the pads in 4.87-19.93 s and the seven spend 199 s on the raised floors to
+  main 607c7309's 523, with main 546043a4 merged in (before it 4.47-13.60 s, and 274 s to 6cf0e02e's
+  510), one held 12.7 s in a gap between the west floor's rock spikes till the stuck rule put it
+  back on its route (graph.md's "Not done"); on mp1, mp2, mp3 and mp6 no bot stalls over 3.0 s (mp2
+  with the merge: over 1.0 s). The routes, mp2's walks and each arena's `BF_ROUTE_LOG=2` log are the
+  same with the merge, but for the patch's times. Against main's frames and `state` lines
+  (6cf0e02e's, and 607c7309's with the merge): m04_a's pad (150 frames) 0 differ, every line the
+  same but the entity ids (which vary from run to run); sdm_e34 with bots (300 frames, 6cf0e02e)
+  every line the same, frames 173 and 189 at a dead body's skin as two runs of main's differ there;
+  the schedules (`BF_SCHEDULE_DUMP=1`, sorted) main's 781 lines.

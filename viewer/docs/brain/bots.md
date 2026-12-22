@@ -463,8 +463,9 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   walks off it at 3.5 s, as the hunt starts (the player can't:
   [nav/graph.md](../nav/graph.md#mp4s-walk-grid-851-reloadeds-own), "Not done").
 * **mp7**: before #858 the three bots on raised floors were refused everyone, and the others hunted. Since #858 they
-  leave by the pads (at 4.47, 7.80 and 13.60 s in a seven-bot match of 3 minutes), and the seven bots' time on a raised
-  floor is 274 s where main's was 510 s ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own)).
+  leave by the pads (at 4.87, 6.93 and 19.93 s in a seven-bot match of 3 minutes, with main 546043a4 merged in), and
+  the seven bots' time on a raised floor is 199 s where main's (607c7309) was 523 s
+  ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own)).
 * **Against main** (e26521bf's exe; `capture_diff.py` on every 15th frame and every frame's `state` line): e01
   (`BF_AUTOPILOT=1`, 450 frames), e05 (`BF_TEST_FIRE=1`, 450), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29
   BF_TEST_FIRE=1`, 300), the tutorial (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 300), e23 and m09_a (`BF_AUTOPILOT=1`,

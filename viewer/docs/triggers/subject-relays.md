@@ -47,5 +47,6 @@ relay to a timer, the levels have 646 relays that keep their binding and send to
     `BF_TRIGGER_LOG=1`): see [nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own),
     "The teleporter pads", for the runs: the player warped on every arena with pads (mp1, mp2, mp3,
     mp6, mp7 and mp8; on mp7 and mp1 main's exe logs "isn't in the world to warp"), seven bots on
-    mp7 warped 14 times in 3 minutes, routes over mp1's, mp2's and mp7's pads, and m04_a's pad
-    (tex_0's warp at 1.40 s) main's to the frame and to the `state` lines but the entity ids.
+    mp7 warped 22 times in 3 minutes (14 before main 546043a4 was merged in), routes over mp1's,
+    mp2's and mp7's pads, and m04_a's pad (tex_0's warp at 1.40 s) main's to the frame and to the
+    `state` lines but the entity ids (against 6cf0e02e and 607c7309).

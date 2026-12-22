@@ -497,7 +497,8 @@ AI never walks an arena, so how a route takes a pad is Reloaded's own:
 | mp8 | 4 (2) | Reloaded's own, 76.3 and 75.9 m | 493, 497 | 16 of 16 |
 
 **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, against main's
-exe 6cf0e02e):
+exe 6cf0e02e; with main 546043a4 merged in, the routes, mp2's walks, the mp7 and mp2 bots, m04_a and
+the schedules again, against main's exe 607c7309):
 
 ```sh
 # the player over mp7's middle pad, onto the top platform (75 frames); and over mp1's h_0b18c4c8
@@ -540,42 +541,52 @@ BF_MAP=m04_a BF_TEST_GOTO=-188.3,55.39,-195.0,55.39,27.5 BF_TRIGGER_LOG=1 BF_STA
   entry reached by its warp, start_point4 at 2.93 s; main's, 28 entries round by the walkway, is at
   (-25.5, -14.9) at the run's end (17.5 s). **mp2's**: 6 entries, onto h_fdd63814's pad at 1.07 s,
   warped at 2.00 s to (-18.89, 42.40, 0.95), off the plate by h_19b2adb7 at 2.07 s, start_point0
-  at 4.07 s; main's, 15 entries up the ramp, at 16.20 s.
+  at 4.07 s; main's, 15 entries up the ramp, at 16.20 s. Both the same with main 546043a4 merged in,
+  and 607c7309's mp2 route at 16.20 s too.
 * **mp2's walks to start_point0**: from start_point1, 2, 3, 5, 6 and 7 all reach it (within 0.8 m,
   in 21.73, 7.33, 15.87, 19.47, 11.73 and 13.80 s), each by h_fdd63814's pad (trigger_warp31's warp
   to direction_point3, at 19.67, 5.27, 13.80, 17.40, 9.67 and 11.73 s), none up the ramp; main's
   walk up the ramp (in 16.20, 14.40, 6.80, -, 10.67 and 21.33 s), 5 of the 6, start_point5's held
-  in the crack at its foot (the patch's "Not done").
+  in the crack at its foot (the patch's "Not done"). The same times with main 546043a4 merged in,
+  and 607c7309's walks 6cf0e02e's.
 * **mp7's routes to its raised floors**, from start_point0: to start_point1 16 entries, by the
   south-east pad to the west floor's north end (trigger_warp902 at 12.73 s), there at 14.27 s; to
   start_point2 6 entries, by the south-west pad to the east floor (h_01a61427 at 2.73 s), 4.93 s; to
   start_point5 19 entries, the same pad and then down the west floor by Reloaded's own two points,
   19.40 s; to start_point15 10 entries, by the middle pad to the top platform (h_0cb654c9 at
-  8.20 s), 10.60 s. Main's: "no route" to any of the four.
-* **mp7's bots**: the three that start on raised floors leave by their pads, the Feral Shaman
-  (start_point1, the west floor's north end) at 4.47 s, Brutus (start_point2, the east floor) at
-  7.80 s and the Molotov Mutant (start_point5, the west floor's south part, by Reloaded's own walk
-  points) at 13.60 s; 14 warps of bots in the 3 minutes, 28 kills (main's 15), and 15 respawns on
-  a raised floor (main's 4, all on start_point5). On main's exe the Feral Shaman and Brutus stand
-  on their floors all 181 s and the Molotov Mutant on its own till it is killed there at 103 s
-  (killed once before, it had respawned on start_point5); the seven bots' time on a raised floor
-  (y 35 m or over, from the watch's rows) is 510 s there and 274 s here. One bot stays long: the
-  Shadoon, respawned on start_point1 at 69.0 s, fights Edward Kingman (respawned on start_point5
-  then) down the west floor and kills him at 102.4 s; from then its targets, 42-65 m off, have "no
-  route within its budget", and it fights from the floor (four more kills there, 129.7-163.4 s) and
-  is hunting toward the pad at the run's end ("Not done").
+  8.20 s), 10.60 s. Main's: "no route" to any of the four. The same with main 546043a4 merged in.
+* **mp7's bots** (with main 546043a4 merged in, against 607c7309): the three that start on raised
+  floors leave by their pads, the Feral Shaman (start_point1, the west floor's north end) at 4.87 s,
+  Brutus (start_point2, the east floor) at 6.93 s and the Molotov Mutant (start_point5, the west
+  floor's south part, by Reloaded's own walk points) at 19.93 s; 22 warps of bots in the 3 minutes,
+  29 kills (607c7309's 16), and 19 of the 35 respawns on a raised floor (607c7309's 3 of 16, the
+  Molotov Mutant's on start_point5). On 607c7309's exe the Feral Shaman and Brutus stand on their
+  floors all 181 s and the Molotov Mutant on its own, killed there at 49.0, 73.1 and 167.5 s and
+  respawned on start_point5 each time; the seven bots' time on a raised floor (y 35 m or over, from
+  the watch's rows) is 523 s there and 199 s here, no stay over 25 s (a death ends one). A bot in a
+  fight on a raised floor, its target 43-49 m off on the ground, still has "no route within its
+  budget" and fights from where it stands (Brutus, respawned on start_point5, at 93.3-102.5 s,
+  killed there; "Not done"). The longest stall is Brutus's in a gap between the west floor's rock
+  spikes, 161.5-174.3 s ("Not done"). Before the merge, against 6cf0e02e: the three left at 4.47,
+  7.80 and 13.60 s, 14 warps, 28 kills (main's 15), 15 respawns on a raised floor (main's 4), 274 s
+  on them to main's 510 s, and one bot stayed long, the Shadoon, from 69.0 s to the run's end on
+  the west floor, its targets 42-65 m off with "no route within its budget".
 * **The other arenas' bots** (mp1, mp2, mp3 and mp6, 3 minutes each): no stall over 3.0 s (a bot
   with a route standing within 0.5 m for 3 s; main's up to 8.0 s), 1, 6, 0 and 1 warps of bots.
+  mp2 with main 546043a4 merged in: no stall over 1.0 s (607c7309's 1.5 s), 3 warps of bots, 28
+  kills (607c7309's 28).
 * **The roam's recipe** of [brain/bots.md](../brain/bots.md) (the player on the east floor): both
   bots hunt him by the pads (the Hunter Lord by two warps, at 5.13 and 24.33 s, Brutus by one at
   5.73 s), where main's Brutus roams and its Hunter Lord stands on start_point1's floor all 90 s.
 * **The campaign** (m04_a): the warp at 1.40 s in both ("h_17ae2935 warps tex_0 to
   direction_point113"), the 150 frames main's, the `state` lines main's but the entity ids, which
-  vary from run to run ([testtools/captures.md](../testtools/captures.md)). **The squad deathmatch**
+  vary from run to run ([testtools/captures.md](../testtools/captures.md)); the same against
+  607c7309 with main 546043a4 merged in. **The squad deathmatch**
   (sdm_e34 with bots, `BF_MATCH=2,-,2,1,2 BF_BOTS_START=1`, 300 frames): no pad taken, every
   `state` line main's; frames 173 and 189 differ from main's at a dead body's skin, as two runs of
   main's exe differ from each other there.
-* **The schedules** (`BF_SCHEDULE_DUMP=1` on mp1, sorted by schedule): main's 781 lines.
+* **The schedules** (`BF_SCHEDULE_DUMP=1` on mp1, sorted by schedule): main's 781 lines, 6cf0e02e's
+  and, with main 546043a4 merged in, 607c7309's.
 * **Unit tests**: nav.rs `a_pad_s_point_is_reached_by_its_pair_s_warp_alone`,
   `an_own_point_is_never_a_pad_s_node`, `a_pad_s_entry_is_reached_by_its_warp`,
   `the_pads_join_what_the_patch_leaves_off`; play_nav.rs `a_link_across_a_pad_s_plate_is_refused`
@@ -586,14 +597,24 @@ BF_MAP=m04_a BF_TEST_GOTO=-188.3,55.39,-195.0,55.39,27.5 BF_TRIGGER_LOG=1 BF_STA
 
 * **When a bot takes a pad** (#810): the search prices the warp at its length like a walk, and
   GOAL_ATTACK's approach weighs the route's length, warps included, against its budget (1.5 times
-  the target's distance). On mp7 a bot in a fight on the west floor, its targets 42 to 65 m off,
-  has no approach within its budget (the Shadoon above: "its target 64.4 m off: no route within its
-  budget 96.5 m", the search bounded by it; or, where the search finds one, "the route, 268.1 m, is
-  over its budget 139.9 m", the Shadoon's at 4.2 s on the ground, its target on a raised floor) and
+  the target's distance). On mp7 a bot in a fight between a raised floor and the ground, its target
+  40-90 m off, has no approach within its budget (Brutus on the west floor at 93.3-102.5 s in the
+  bots run above, its target on the ground: "its target 48.3 m off: no route within its budget
+  84.4 m", the search bounded by it; or, where the search finds one, "the route, 256.3 m, is over
+  its budget 138.8 m", the Shadoon's at 4.93 s on the ground, its target on the west floor) and
   fights from where it stands. Whether a warp should cost less, and when a bot should go for a pad,
-  is #810's. The
-  hunt's line gives a route's length to walk with its warps in it (the roam recipe's Hunter Lord:
-  "a route of 19 entries, 368.7 m to walk", two warps of 128.0 and 112.9 m among them).
+  is #810's. The hunt's line gives a route's length to walk with its warps in it (the roam recipe's
+  Hunter Lord: "a route of 19 entries, 368.7 m to walk", two warps of 128.0 and 112.9 m among them,
+  the same with main 546043a4 merged in).
+* **A gap between mp7's west-floor rock spikes**, at (-49.3, 40.9), 2.3 m south-west of
+  h_fda39a38: a walker in it, on its way to h_fda39a38 or to reloaded_mp7_2, is held by a placed
+  object's body. In the bots run above Brutus, hunting, leaves h_fda39a38 for reloaded_mp7_2 from
+  1.9 m south-east of it, ends up in the gap at 161.5 s and is held there till the stuck rule's
+  third stuck puts it at h_fda39a38 at 174.3 s (FUN_000425b0); it warps at 176.3 s. The player put
+  there with a route to reloaded_mp7_2 is held all 15 s (`BF_MAP=mp7 BF_DEATHMATCH=1
+  BF_TEST_GOTO=-49.31,40.88,-49.31,40.88,37.3 BF_TEST_ROUTE=h_03b36484 BF_HELD_LOG=1`: "held 0.45 m
+  short at (-49.31, 36.07, 40.87) by body 170 (object 135)", wedged between two spikes in the
+  frames). How the hunt's walk got in (a sidestep as it started, MOVE_RIGHT_BACK_SLOW) isn't traced.
 * **A landing still disabled**: a pad's plate stays disabled while whoever the pair's warp put
   there stands on it, so a walker onto it then isn't warped and stands on the entry till its walk is
   planned again. Not met in the runs above, not tested.

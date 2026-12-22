@@ -117,7 +117,9 @@ would put them on the table too).
   and 5 targets in the 180 s). With the table the pair's first test
   (1.60 s, by the soonest-entry rule) found the ray blocked, the Shaman having turned on its idle; when a later
   test found it clear the Shaman faced away (the Molotov about 106 degrees off its facing, past its field of
-  view's 90). It saw nobody in the 180 s, and it has no route off the floor (#858).
+  view's 90). It saw nobody in the 180 s, and it had no route off the floor. Since #858 the floor's teleporter pad
+  is one: in #858's seven-bot match on mp7, with the table in, its hunt warps it to the ground at 4.87 s
+  ([nav/graph.md](../nav/graph.md#the-teleporter-pads-858-reloadeds-own)).
 
 **Reloaded's own:** the objects' ids, by the order the characters came in where the game's key is their name
 hash, and so the entries' order (above); the player as a calm brain with no target (above); the table's random
