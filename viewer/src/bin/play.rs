@@ -1095,6 +1095,12 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // (the test map of a test session: its own start squad, below)
     let test_map = test && map == editor::TEST_LEVEL;
     let multiplayer = damage::multiplayer_map(&game, &map);
+    // (the limits and bots the match starts by, for the log: the rules page's, or BF_MATCH's; #883)
+    if multiplayer && (rules.score_limit.is_some() || rules.time_limit.is_some()) {
+        println!("match: rules: score limit {}, time limit {}, {} bot(s)",
+                 rules.score_limit.map_or_else(|| "none".into(), |s| s.to_string()),
+                 rules.time_limit.map_or_else(|| "none".into(), |t| format!("{t} s")), rules.bots);
+    }
     // (a deathmatch on an arena played by match rules, #852: its characters are slots, the player
     // on its join page team's side and each bot one character on its slot's start point, the team
     // table alone saying who fights whom: play_bots.rs `slot_bots`, `start_slots`)

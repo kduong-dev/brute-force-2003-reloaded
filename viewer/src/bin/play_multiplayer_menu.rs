@@ -79,8 +79,11 @@
 //!    made from TIME LIMIT's items 40 lower, handed to `Rules::bots`: the bots play_bots.rs puts up
 //!    against the player, one character each in the slots after the player's (#852), so one player
 //!    with bots may start (the game needs two players). Picking a map sets it to the map's own count
-//!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess). With BOTS at 1 or more,
-//!    A goes on to the BOTS page in a local deathmatch (`shows_bots`); with NONE, to the join page.
+//!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess) until the player changes
+//!    it; then a pick keeps theirs (`Setup::map_picked`, #883). With BOTS at 1 or more, A goes on to
+//!    the BOTS page in a local deathmatch (`shows_bots`); with NONE, to the join page. The limits and
+//!    BOTS' count are kept until Reloaded quits (play_menu.rs `open_menu`), as the game's session
+//!    keeps its match rules, and nothing saves them.
 //!  * The BOTS page (#809, `BotPage`) is Reloaded's own (the game has no bots): DEATHMATCH RULES'
 //!    panel and legends, the title BOTS, and a row for each bot BOTS shows, "BOT 1" to "BOT 7" with its
 //!    character (RANDOM, then the join page's list: game-options' twenty and Reloaded's fourteen),
@@ -572,7 +575,8 @@ const SCORE_MOST: [u32; 2] = [50, 15];
 const BOTS_MOST: usize = crate::play_bots::BOTS_MOST;
 /// BOTS' value as the front end starts: one bot, so a deathmatch started from the front end has
 /// someone to fight unless the row is set to NONE (the product owner's call on #785). Picking a map
-/// sets it to the map's own count (play_menu.rs `missions_input`, play_bots.rs `map_bots`).
+/// sets it to the map's own count (play_menu.rs `missions_input`, play_bots.rs `map_bots`) until the
+/// player changes it (`Setup::map_picked`, #883).
 const BOTS_DEFAULT: usize = 1;
 
 /// SCORE LIMIT's values in `mode` (FUN_000efe40): NO LIMIT (0), then 5 to SCORE_MOST in fives.
@@ -580,13 +584,16 @@ fn scores(mode: usize) -> Vec<u32> {
     std::iter::once(0).chain((5..=SCORE_MOST[mode.min(1)]).step_by(5)).collect()
 }
 
-/// The rules page's choices, kept in the `Menu` across screens: the row the keys are on and each
+/// The rules page's choices, kept in the `Menu` across screens and, until Reloaded quits, from one
+/// front end's `Menu` to the next (play_menu.rs `open_menu`, #883): the row the keys are on and each
 /// row's value, as the game keeps them in the session's match rules (session+0x5a8, the session's
 /// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, which the spinners' change
-/// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value).
-/// `Default` is the game's for the limits: the session starts them at 0 (FUN_00079e70), which shows
-/// NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOTS starts at
-/// BOTS_DEFAULT, one bot (then the map's own count, `map_bots`, once a map is picked).
+/// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value; the
+/// session is built once, as the app starts, so they last until the game quits). One record for both
+/// modes. `Default` is the game's for the limits: the session starts them at 0 (FUN_00079e70), which
+/// shows NO LIMIT and, 0 being no time value, the time spinner's first, 5:00; BOTS starts at
+/// BOTS_DEFAULT, one bot (then the map's own count, `map_bots`, once a map is picked, until the
+/// player changes it: `map_picked`). Nothing saves them.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Setup {
     /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOTS (deathmatch's)
@@ -597,6 +604,9 @@ pub struct Setup {
     pub time: u32,
     /// BOTS: how many (0 NONE)
     pub bots: usize,
+    /// whether the player has changed BOTS (a Left or Right that moved it): from then on a map pick
+    /// keeps their count (`map_picked`) instead of the map's own (#883)
+    pub bots_changed: bool,
     /// when the row was selected (the menu's clock, play_menu.rs `menu_clock`): its label's echo
     /// runs from then, or from when the page opened, whichever is later; a value's change doesn't
     /// start it again (the button stays selected)
@@ -604,10 +614,9 @@ pub struct Setup {
 }
 
 impl Default for Setup {
-    /// The page as the front end starts it (see `Setup`): the first row, NO LIMIT, 5:00, one bot
-    /// squad.
+    /// The page as the front end starts it (see `Setup`): the first row, NO LIMIT, 5:00, one bot.
     fn default() -> Self {
-        Setup { row: 0, score: 0, time: 0, bots: BOTS_DEFAULT, since: 0.0 }
+        Setup { row: 0, score: 0, time: 0, bots: BOTS_DEFAULT, bots_changed: false, since: 0.0 }
     }
 }
 
@@ -660,6 +669,15 @@ impl Setup {
         }
     }
 
+    /// BOTS as a deathmatch map is picked (play_menu.rs `missions_input`), `most` the most players the
+    /// map's record recommends: the map's own count (play_bots.rs `map_bots`, #852) until the player
+    /// has changed BOTS, then theirs, held to BOTS_MOST, the most a map has room for (the player's slot
+    /// and seven bots' start points: play_bots.rs `SLOT_POINTS`). Reloaded's own rule, the product
+    /// owner's of 2026-12-20 (#883): "if you change it then it is your number".
+    pub fn map_picked(&mut self, most: usize) {
+        self.bots = if self.bots_changed { self.bots.min(BOTS_MOST) } else { crate::play_bots::map_bots(most) };
+    }
+
     /// Left / Right (`d` -1 or 1) on the selected row: its next or previous value, held at the ends
     /// (the rules spinners don't wrap: the item init 0xf49c0 clears both one's +0x80 bit 0 after
     /// filling them, so FUN_0010c7d0 holds their ends); whether it changed (the change sound plays
@@ -690,7 +708,8 @@ impl Setup {
                 if next == at {
                     return false;
                 }
-                self.bots = next;
+                // (a changed count is the player's from now on: `map_picked`, #883)
+                (self.bots, self.bots_changed) = (next, true);
             }
         }
         true
@@ -2768,6 +2787,38 @@ mod tests {
         s.row = 0;
         assert!(!s.step(1, 1), "15 is squad deathmatch's last score");
         assert_eq!((Setup::rows(0), Setup::rows(1)), (3, 2));
+    }
+
+    /// #883: a map pick sets BOTS to the map's own count until the player has changed it (a Left or
+    /// Right that moved it; one held at an end, or one on SCORE LIMIT or TIME LIMIT, isn't a change);
+    /// then a pick keeps the player's count, NONE included, held to BOTS_MOST.
+    #[test]
+    fn a_map_pick_keeps_a_changed_bots_count() {
+        let mut s = Setup::default();
+        for (most, bots) in [(4, 3), (8, 7), (6, 5)] {
+            s.map_picked(most);
+            assert_eq!((s.bots, s.bots_changed), (bots, false), "the map's own count, of {most}");
+        }
+        // (changing the limits, or a press held at the end, doesn't make the count the player's)
+        assert!(s.step(0, 1));
+        s.row = 1;
+        assert!(s.step(0, 1));
+        s.row = 2;
+        s.bots = BOTS_MOST;
+        assert!(!s.step(0, 1), "held at the end");
+        s.map_picked(4);
+        assert_eq!((s.bots, s.bots_changed, s.score, s.time), (3, false, 5, 10), "BOTS wasn't changed");
+        assert!(s.step(0, -1));
+        s.map_picked(8);
+        assert_eq!((s.bots, s.bots_changed), (2, true), "the player's number");
+        // (NONE is a number too)
+        assert!(s.step(0, -1) && s.step(0, -1));
+        s.map_picked(4);
+        assert_eq!(s.bots, 0);
+        // (the row can't pass BOTS_MOST; a pick holds a count to it all the same)
+        s.bots = BOTS_MOST + 5;
+        s.map_picked(4);
+        assert_eq!(s.bots, BOTS_MOST, "no more than a map has room for");
     }
 
     /// The panel's words (D2): the bands LOCAL PLAY and NETWORK PLAY, "a network" for "System Link"

@@ -201,10 +201,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       value and **hold at the ends** (the item init 0xf49c0 clears both rules spinners' wrap bit;
       #420's wrapped), with the change sound only when the value moved (0x10c410: an end is
       silent). A value is kept by value, as the game's fill selects it: a deathmatch's 50 shows NO
-      LIMIT on the squad deathmatch page, and plays as what's shown (Reloaded's choice). The game
-      likely keeps the 50 there, but that is an inference, not traced: its session is built once
-      (FUN_00079e70, its one caller at 0x684af in the app's start-up), and no reset of the session's
-      rules on a change of mode was found.
+      LIMIT on the squad deathmatch page, and plays as what's shown (Reloaded's choice). The game's
+      record keeps the 50 (the fill writes nothing, and no reset of the rules was found: the
+      session is built once, FUN_00079e70, its one caller at 0x684af in the app's start-up), and
+      its squad deathmatch reads it raw (0x88010), so by the code its match would end at 50 round
+      wins (not filmed).
     * **BOTS:** (the product owner's D4: Reloaded's own row, deathmatch only, as #420 first had;
       **BOT SQUADS:** until #852, when a value was a squad of four): under TIME LIMIT, its button at
       (70, 240) and its spinner at (320, 240), copies of TIME LIMIT's items (their styles and
@@ -212,8 +213,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       `BOTS_MOST`: the player manager's eight slots less the player's). Picking a map on SELECT
       MISSION sets it to **the map's own count**, the most players its record recommends less one
       (`play_bots.rs` `map_bots`, #852: mp1 3; mp2, mp6, mp7 and mp8 5; mp3 and mp4 7; Reloaded's own
-      default, a guess: the BOTS page, #809, sets each bot, not how many); it starts at 1 before any
-      map is picked
+      default, a guess: the BOTS page, #809, sets each bot, not how many) **until the player has changed
+      it** (below); it starts at 1 before any map is picked
       (`BOTS_DEFAULT`, the product owner's call on #785: a deathmatch from the front end has someone to
       fight unless the row is set to NONE). Its description: "Add bots to the match.  Each one plays a
       character of its own and fights you and every other bot." It is handed to `Rules::bots`: that
@@ -221,6 +222,19 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       below), so one player with bots may start (the game needs two players). With BOTS at 1 or more
       the page's A goes on to the BOTS page (below; with NONE, to the join page). Squad deathmatch has
       no such row: its other team is the AI squad.
+    * **Kept until Reloaded quits** (#883, the product owner's decisions of 2026-12-20): SCORE LIMIT,
+      TIME LIMIT and BOTS keep what the player set through every match (a limit's end, the results
+      screen's A, X, Y and B, the pause menu's RESTART and QUIT) and every way back to the front end (a
+      credits or Game Demos video, the map editor, the campaign): `open_menu` carries the rules page's
+      choices (`Setup`) into each new `Menu`, as it carries the BOTS page's rows, and nothing writes
+      them to disk, so a new run starts at the defaults (NO LIMIT, 5:00, one bot). One record serves
+      both modes, as the game's session+0x5a8 does (the 50 above), which its spinners write and which
+      nothing was found to reset. **A changed BOTS count stays the player's** (Reloaded's own rule:
+      "if you change it then it is your number"): a Left or Right that moves it (one held at an end
+      doesn't) and from then on a map pick keeps it, NONE included, instead of the map's own count
+      (`Setup::map_picked`; held to 7, what every arena has room for, its eight slots' start points).
+      An unchanged count goes on following the map's. Before #883 every return from a map reset all
+      three (only a results screen's and a restart's kept them, #217).
     * The page opens on SCORE LIMIT from SELECT MISSION (0x100d10: the first selectable item) and
       keeps its row coming back from SELECT SQUAD, the BOTS page or the join page. A selected label's echo runs
       from when its row was selected: a value's change doesn't start it again. Its rows have no
@@ -276,8 +290,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       SELECT SQUAD's and the join page's spinners go round; the rules page's hold at their ends).
     * **Kept**: the seven rows are kept until changed or Reloaded quits, through each match and the
       way back to the front end (the product owner's decision of 2026-12-20: `open_menu` carries them
-      into each new `Menu`); a map pick's BOTS count shows more or fewer of them, the others kept as
-      they were. `Menu::rules` hands the rows BOTS shows to the match (`Rules::bot_list`), a row never
+      into each new `Menu`, as it does the rules page's choices, #883); a map pick's BOTS count shows
+      more or fewer of them, the others kept as they were. `Menu::rules` hands the rows BOTS shows to the match (`Rules::bot_list`), a row never
       given a difficulty playing the HARD it shows, n 0, even with `BF_DIFFICULTY` set (only
       `BF_MATCH` and `BF_BOTS` bots play the match's n); `play_bots.rs` puts each bot up with its
       character, team and level ([the deathmatch's characters](#dm-slots)).
@@ -654,6 +668,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     deathmatch, at either limit the match ends on its [results screen](play/results.md) (#217),
     with the line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): the results
     screen`
+    (A multiplayer match with a limit starts with the log line `match: rules: score limit <n|none>,
+    time limit <s|none>, <n> bot(s)`: what the rules page or `BF_MATCH` gave it, #883.)
     (squad deathmatch's score is its rounds and its end has a banner first: [the rounds](#sdm-rounds)
     below; a deathmatch of slots, its players one character each, credits each death to its slots
     by the game's rules, reads the score limit off its top score and ends after a 0.5 s fade, its
@@ -2385,6 +2401,21 @@ BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_GO=1 BF_MENU_SHOT=map.png BF_M
 # slide 0.22 s, a page slide 1.09 s)
 BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@3.2;a@3.8;b@4.8;b@5.3;b@6.8" BF_MENU_FRAMES=130 \
   BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1 cargo run --bin bf_play
+# the rules kept until quit (#883), walk 1: SCORE LIMIT 25, TIME LIMIT 15:00 and BOTS 2 set, a match
+# left by the pause menu's QUIT (then the results' B, A: the main menu), the rules page again, a match
+# ended at the score limit (24 kills credited, bot 1 killed at 15 s; B, A), the rules page and SQUAD
+# DEATHMATCH's. Menu frames 84 (the defaults), 170 (as set), 672 (after QUIT), 1122 (after the limit)
+# and 1242 (SQUAD DEATHMATCH's: NO LIMIT, 25 not one of its values, and 15:00); the log's
+# `match: rules: score limit 25, time limit 900 s, 2 bot(s)`, once a match
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;right@7.0;right@7.5;right@8.0;right@8.5;down@9.0;right@9.5;right@10.0;down@10.5;left@11.0;a@12.5;a@13.5;a@14.5;a@15.5;a@16.5;a@17.5;down@40;a@41;a@42;a@43;a@44;a@46.5;a@47.5;a@48.5;a@49.5;a@50.5;a@51.5;down@70;a@71;a@72;a@73;a@74;b@76;b@77;b@78;down@79;a@80;a@81;a@82" \
+  BF_TEST_PAUSE="esc@1.5;row:quit@2;a@2.5;a@3" BF_RESULTS_PRESS="b@1;a@2.5" BF_MATCH_KILLS=24 \
+  BF_TEST_HURT="npc1,1000:by=tex,15" BF_MENU_FRAMES=1270 BF_CAPTURE=cap BF_CAPTURE_EVERY=1000 \
+  BF_CAPTURE_FRAMES=100000 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# walk 2, the map pick's BOTS (the front end alone): mp1, mp2 and mp3 set 3, 5 and 7 (frames 92, 140,
+# 185); mp2's 5 made 4, then mp3 and mp1 show 4 (290, 342); made NONE, mp2 shows NONE (440), and again
+# after SQUAD DEATHMATCH's pages (582)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;b@7.5;right@8.0;a@8.5;b@10.5;right@11.0;a@11.5;b@13.5;left@14.0;a@14.5;down@15.0;down@15.5;left@16.0;b@17.5;right@18.0;a@18.5;b@20.5;left@21.0;left@21.5;a@22.0;down@24.0;down@24.5;left@25.0;left@25.5;left@26.0;left@26.5;b@27.5;right@28.0;a@28.5;b@30.5;b@31.0;b@31.5;down@32.0;a@32.5;a@33.0;a@33.5;b@35.0;b@35.5;b@36.0;up@36.5;a@37.0;a@37.5;a@38.0" \
+  BF_MENU_FRAMES=610 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 EDITOR was checked that way (#193): the main menu with EDITOR selected (its echo and
@@ -2435,6 +2466,20 @@ screenshots with `BF_MENU_SCREEN` and `BF_MENU_SHOT`, the flow with the recipe a
   including the ambient bed as `cdx ambient [...]`); a missing-assets run (#790 checked it: below).
 * **#790** (the launcher from the import, DEMOS left out without it): checked in
   [import.md](import.md) "How it was checked", its "The Game Demos launcher (#790)" part.
+
+**The kept rules** (#883) were checked with the two #883 recipes above (with `BF_SETTINGS=none` and a
+scratch `BF_SAVES_DIR`), on this build and on main 6cf0e02e:
+* Walk 1: the rules page shows NO LIMIT, 5:00, 3 bots before anything is set, 25, 15:00, 2 as set,
+  and the same after a match left by QUIT and after one ended at the limit (main: NO LIMIT, 5:00, 3
+  after the QUIT); SQUAD DEATHMATCH's shows NO LIMIT and 15:00. Both matches' log lines say score
+  limit 25, 900 s, 2 bots.
+* Walk 2 showed the counts and the pages given above.
+* #217's Y and X walks ([play/results.md](play/results.md)) gave the same 393 pictures as main
+  each (`tools/capture_diff.py`: 0 differ), and A replayed at the same limits four matches running.
+* `BF_SCHEDULE_DUMP=1` (an mp1 deathmatch): the 781 lines are main's.
+* Unit tests: play_multiplayer_menu.rs `a_map_pick_keeps_a_changed_bots_count`; play_menu.rs
+  `a_map_pick_takes_the_maps_bots_until_they_are_changed` (SELECT MISSION's A) and
+  `the_rules_are_kept_from_menu_to_menu` (`open_menu` through eight ways back).
 
 The map editor's menu was checked that way (#309), every run with `BF_MAPS_DIR` on a scratch folder
 of nine files (eight saved maps, one of them on a level the list hasn't, `zz_nowhere`, and a

@@ -63,8 +63,9 @@ are for #925.
 
 A Replay, like the pause menu's RESTART, plays the same bots, those left to chance too: it draws them
 with the last match's seed (`menu::restart_match`, `play_bots::replay_draw`; the product owner's
-decision of 2026-12-22). The front end keeps the setup, the teams and the roster (`menu::Resume`) for X
-and Y.
+decision of 2026-12-22). The front end keeps the teams and the roster (`menu::Resume`) for X and Y; the
+rules page's choices (the limits and BOTS) are kept on every way back, these two among them, until
+Reloaded quits (#883, [menu.md](../menu.md)).
 
 ## Counters
 

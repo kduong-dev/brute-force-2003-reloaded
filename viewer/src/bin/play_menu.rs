@@ -391,7 +391,8 @@ struct Menu {
     multi: usize,
     /// the mode's panel's button (#785: `multiplayer::PANEL_LOCAL`, `PANEL_HOST`, `PANEL_JOIN`)
     match_type: usize,
-    /// the rules page's choices (#420, #785), kept across screens
+    /// the rules page's choices (#420, #785), kept across screens and, until Reloaded quits, across
+    /// matches (#883: `open_menu` carries them into each new `Menu`)
     setup: multiplayer::Setup,
     /// the BOTS page's rows and the bot and column it is on (#809); its rows are kept until changed or
     /// Reloaded quits (`open_menu` carries them into each new `Menu`), its bot and column aren't
@@ -1195,12 +1196,13 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
         play(commands, sfx, SND_CHANGE);
     } else if asked.select {
         // (the map picked: on to its rules page, then its squads: #420, #785; a deathmatch's BOTS row
-        // at the map's own count, #852: play_bots.rs `map_bots`)
+        // at the map's own count, or at the player's once they've changed it: #852, #883,
+        // play_multiplayer_menu.rs `Setup::map_picked`)
         play(commands, sfx, SND_SELECT);
         menu.setup.row = 0;
         if kind == LEVEL_DEATHMATCH {
             if let Some(m) = assets.maps.get(&kind).and_then(|m| m.get(at)) {
-                menu.setup.bots = crate::play_bots::map_bots(m.most);
+                menu.setup.map_picked(m.most);
             }
         }
         menu.screen = Screen::Setup;
@@ -2141,10 +2143,15 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         // (the BOTS page's rows are kept until changed or Reloaded quits: the product owner's decision of
         // 2026-12-20 on #809)
         menu.bot_page.rows = old.bot_page.rows;
-        // (a match's results screen and its restarts keep the match's choices, #217: the game's session
-        // keeps them)
+        // (and so are the rules page's limits and BOTS' count, on every way back, one record for both
+        // modes, as the game's session keeps its match rules (session+0x5a8) until it quits: #883, the
+        // product owner's decisions of 2026-12-20. Nothing saves them: a run's first menu has the
+        // defaults)
+        menu.setup = old.setup;
+        // (a match's results screen and its restarts keep the match's other choices too, #217: the game's
+        // session keeps them)
         if resume.is_some() || load.as_deref().is_some_and(|l| l.rules.is_some()) {
-            (menu.setup, menu.teams, menu.kind, menu.multi, menu.match_type) = (old.setup, old.teams, old.kind, old.multi, old.match_type);
+            (menu.teams, menu.kind, menu.multi, menu.match_type) = (old.teams, old.kind, old.multi, old.match_type);
             menu.pick = old.pick.clone();
             menu.roster = old.roster.clone();
         }
@@ -2152,8 +2159,8 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     if let Some(Return { map: Some(map), deathmatch, .. }) = ret.as_deref() {
         // back from a map: its SELECT MISSION (Back from there goes to the mode's panel, #785, then
         // the MULTIPLAYER submenu on that map's mode, then the main menu on MULTIPLAYER: #310). The
-        // match screens' choices start again from their defaults (a new `Menu`), but for the BOTS
-        // page's rows and a results screen's `Resume` (above). It's spent: a
+        // match screens' choices start again from their defaults (a new `Menu`), but for the rules
+        // page's choices, the BOTS page's rows and a results screen's `Resume` (above). It's spent: a
         // later way into the menu that leaves nothing (a campaign's last briefing, play_briefing.rs
         // `Then::Menu`) must open on the title, not on this map's list again
         commands.remove_resource::<Return>();
@@ -3708,5 +3715,91 @@ mod tests {
         // (the next way in leaves nothing behind)
         world.run_system_once(open_menu).expect("open_menu");
         assert_eq!(world.resource::<Menu>().screen, Screen::Title);
+    }
+
+    /// #883: A on a deathmatch map sets BOTS to the map's own count until the player has changed it,
+    /// then keeps theirs, NONE included (play_multiplayer_menu.rs `Setup::map_picked`); a squad
+    /// deathmatch map leaves BOTS as it was.
+    #[test]
+    fn a_map_pick_takes_the_maps_bots_until_they_are_changed() {
+        use bevy::ecs::system::RunSystemOnce;
+        let run = |kind: u32, bots: usize, changed: bool| {
+            let map = |file: &str| Map { file: file.into(), title: file.into(), players: String::new(), planet: String::new(),
+                                          text: String::new(), preview: None, most: 4 };
+            let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1")]), (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e34")])].into();
+            let font = || AtlasFont::new(Handle::default(), HashMap::new());
+            let mut world = World::new();
+            let mut menu = Menu { screen: Screen::Missions, kind, ..default() };
+            (menu.setup.bots, menu.setup.bots_changed) = (bots, changed);
+            world.insert_resource(menu);
+            world.insert_resource(Sfx::default());
+            world.insert_resource(Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                            button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] });
+            let asked = Asked { select: true, ..default() };
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, assets: Res<Assets2>| {
+                missions_input(&mut commands, &mut menu, &asked, &sfx, &assets);
+            }).expect("missions_input");
+            let menu = world.resource::<Menu>();
+            assert_eq!(menu.screen, Screen::Setup);
+            menu.setup.bots
+        };
+        assert_eq!(run(LEVEL_DEATHMATCH, 1, false), 3, "mp1's own: its recommended four less the player");
+        assert_eq!(run(LEVEL_DEATHMATCH, 6, true), 6, "the player's number, past the map's own");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, true), 0, "NONE kept");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 6, false), 6, "no BOTS in squad deathmatch");
+    }
+
+    /// #883: the rules page's limits and BOTS' count are kept until Reloaded quits, through every way
+    /// back to the front end: each one's new `Menu` has the last one's (the BOTS page's rows too,
+    /// #809), and a match started then plays them. A run's first `Menu` has the game's defaults.
+    #[test]
+    fn the_rules_are_kept_from_menu_to_menu() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::match_rules::Pick;
+        let font = || AtlasFont::new(Handle::default(), HashMap::new());
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        world.insert_resource(NextState::<super::super::AppState>::default());
+        world.insert_resource(super::super::Settings::default());
+        world.insert_resource(MenuMedia { music: None, frames: Arc::new(Frames::Held(vec![])) });
+        world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                        squads: vec![], button_rects: vec![], logo: None, panel: vec![], arrow: None, ring: vec![] });
+        world.run_system_once(open_menu).expect("open_menu");
+        assert_eq!(world.resource::<Menu>().setup, multiplayer::Setup::default(), "a run's first menu");
+        // (what the rules page and the BOTS page set)
+        {
+            let mut menu = world.resource_mut::<Menu>();
+            menu.setup = multiplayer::Setup { score: 25, time: 15, bots: 5, bots_changed: true, ..default() };
+            menu.bot_page.rows[0].pick = Pick::Place(3);
+        }
+        let map = || Some("mp1".into());
+        type Way = fn(&mut World, Option<String>);
+        let ways: [(&str, Way); 8] = [
+            ("a QUIT, to SELECT MISSION", |w, map| w.insert_resource(Return { map, deathmatch: true, main: false, editor: false })),
+            ("the results' B and the end screen's Quit", |w, _| w.insert_resource(Return { map: None, deathmatch: true, main: true, editor: false })),
+            ("the results' X", |w, map| {
+                w.insert_resource(Resume { join: None });
+                w.insert_resource(Return { map, deathmatch: true, main: false, editor: false });
+            }),
+            ("the results' Y", |w, map| {
+                w.insert_resource(Resume { join: Some(None) });
+                w.insert_resource(Return { map, deathmatch: true, main: false, editor: false });
+            }),
+            ("the map editor", |w, _| w.insert_resource(Return { map: None, deathmatch: false, main: false, editor: true })),
+            ("the credits", |w, _| w.insert_resource(FromCredits)),
+            ("a Game Demos video", |w, _| w.insert_resource(FromDemos)),
+            ("a briefing's end, nothing left behind", |_, _| {}),
+        ];
+        for (way, leave) in ways {
+            leave(&mut world, map());
+            world.run_system_once(open_menu).expect("open_menu");
+            let menu = world.resource::<Menu>();
+            assert_eq!((menu.setup.score, menu.setup.time, menu.setup.bots, menu.setup.bots_changed), (25, 15, 5, true), "{way}");
+            assert_eq!(menu.bot_page.rows[0].pick, Pick::Place(3), "{way}");
+        }
+        let mut menu = world.resource_mut::<Menu>();
+        menu.kind = LEVEL_DEATHMATCH;
+        let rules = menu.rules(&[]);
+        assert_eq!((rules.score_limit, rules.time_limit, rules.bots), (Some(25), Some(900.0), 5), "the next match plays them");
     }
 }
