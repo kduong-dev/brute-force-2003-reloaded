@@ -54,7 +54,12 @@ the world's cutscene bit set: nobody is hurt, no menu opens, the dead are made a
 | A Replay | Enter, Space, pad A | the menus' select sound, black 0.15 s later, the same map, rules and players (LOADING) |
 | X Change Map/Rules | R, pad X | black, then SELECT MISSION on the match's map |
 | Y Change Characters | Q, pad Y | black, then the join page on Select Character, the pressing pad's |
-| B Quit | Esc, Backspace, pad B | the box "Are you sure you want to quit?"; A goes to the main menu on CAMPAIGN (the box stays up until the cut, 0.15 s after the press as take07 holds it, then black for 0.25 s), B back |
+| B Quit | Esc, Backspace, pad B | the box "Are you sure you want to quit?"; A goes to the main menu on CAMPAIGN (the box stays up until the cut, then black for 0.25 s), B back |
+
+The black comes 0.15 s after a press (`CUT_AFTER`, D6b's reading), and the quit box's stands 0.25 s
+(`QUIT_AFTER`). The takes show the same lag on every press of the recording pad, so the game likely cuts
+on the frame it takes the press, and take07's black after the box stands 0.20 s: both are left as they
+are for #925.
 
 A Replay, like the pause menu's RESTART, plays the same bots, those left to chance too: it draws them
 with the last match's seed (`menu::restart_match`, `play_bots::replay_draw`; the product owner's
@@ -116,7 +121,7 @@ All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` 
 |---|---|---|
 | a colour wins at the score limit | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,1 BF_BOTS=flint:blue BF_TEAM=red BF_TEST_HURT="tex,1000:by=npc1,2"` | BLUE WINS; black 0.47 s after the kill, the texts and legends whole on the next frame, the world in over 1.0 s; the title, columns, rows, letterbox and legends as D6's frame within a unit |
 | the player wins, with accuracy | `BF_MATCH=5,2 BF_MATCH_KILLS=1 BF_BOTS="flint;brutus;hawk" BF_TEAM=red BF_TEST_WARP="0.5,me,9.8,24.5,90,21" BF_TEST_AIM_HOSTILE=1 BF_TEST_HEALTH=5000` | RED WINS, the player 92%, `dm-matches-won +1` |
-| the bots' accuracy | seven bots, `BF_MATCH=0.4,-`, `BF_COMBAT_LOG=1` | each bot's hits equal the ray hits the combat log names it for (43, 23, 11, 6, 6, 1, 1) |
+| the bots' accuracy | seven bots, `BF_MATCH=0.4,-`, `BF_COMBAT_LOG=1` | each bot's hits equal the ray hits the combat log names it for (24, 21, 16, 4, 3, 3, 2; with #569's burst gate) |
 | time limit, No Allegiance | `BF_MATCH=0.1 BF_BOTS=flint BF_TEAM=none`, the player killed by it | FLINT WINS |
 | time limit, a tie | `BF_MATCH=0.1 BF_BOTS="flint;brutus"` | TIE GAME, ranks 1, 1, 1 |
 | time limit, no bots | `BF_MATCH=0.1,-` | the screen fades to black itself first; 145 frames, two runs identical |
@@ -126,13 +131,13 @@ All with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR` 
 | A | `BF_RESULTS_PRESS=a@1.5` | black 0.15 s later, LOADING, the same bots, scores from zero |
 | X | `BF_RESULTS_PRESS=x@1.5 BF_MENU_PRESS= BF_MENU_FRAMES=30` to film the front end | SELECT MISSION on Arena, about 0.65 s after the cut (D6b 0.71) |
 | Y | `y@1.5` | JOIN DEATHMATCH on Select Character, about 0.55 s after (D6b 0.57) |
-| B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the cut, 4 black frames (0.27 s; take07 about 0.25 s), the main menu on CAMPAIGN |
+| B | `b@1.5;b@3` / `b@1.5;a@3` | the box over the level, back to the table / the box up to the cut, 4 black frames (0.27 s; take07's stands 0.20 s, 31.200 to 31.383, #925), the main menu on CAMPAIGN |
 | RESTART keeps the bots | `BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=5,-,7 BF_BOTS_SEED=fresh BF_TEST_PAUSE="esc@3;row:restart@4;a@5;a@6"` | both matches draw with one seed, the same seven bots (the second's line says it is the restarted match's) |
 | a match set up in the front end, then Y | `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;right@10;a@10.5;a@11.5;a@12.5" BF_MATCH_KILLS=50 BF_RESULTS_PRESS=y@1 BF_MENU_FRAMES=360` | a deathmatch with three bots: RED WINS, `dm-matches-won +1`; Y keeps the chosen Red team (the default is Blue) on the join page |
 | the same, then X | the same walk plus `;a@19`, `BF_RESULTS_PRESS=x@1 BF_MENU_FRAMES=360` | SELECT MISSION on Arena, and A there shows the rules page as set: SCORE LIMIT 5 (the default is NO LIMIT), TIME 5:00, BOTS 3 |
 
-A match that doesn't end is the game's as before: against main 1d5d8795 (with #886's kill message),
-the campaign's e34 fight (150 frames), the tutorial (150), e34's pause QUIT (98), an mp1 deathmatch
-with bots (150) and sdm_e34's round end (150) have 0 pictures different (`tools/capture_diff.py
-frames`), and `BF_SCHEDULE_DUMP=1` on sdm_e34 adds `ResultsInput` and `ResultsUpdate` alone, every
-other schedule the same.
+A match that doesn't end is the game's as before: against main 2e7707fa (with #569's burst gate and
+#851), the campaign's e34 fight (150 frames), the tutorial (150), e34's pause QUIT (98), an mp1
+deathmatch with seven bots fighting (300) and sdm_e34's round end (150) have 0 pictures different
+(`tools/capture_diff.py frames`), and `BF_SCHEDULE_DUMP=1` on sdm_e34 adds `ResultsInput` and
+`ResultsUpdate` alone, every other schedule the same.

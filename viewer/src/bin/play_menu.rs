@@ -2089,6 +2089,8 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
         }
         Err(e) => {
             eprintln!("menu: couldn't load {}: {e}", pending.map);
+            // (a restart or a replay that didn't load: the next match draws its own bots, #217)
+            crate::play_bots::forget_replay();
             let map = (!pending.editor).then(|| pending.map.clone());
             commands.insert_resource(Return { map, deathmatch: pending.deathmatch, main: false, editor: pending.editor });
             next.set(super::AppState::Menu);

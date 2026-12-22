@@ -328,6 +328,12 @@ pub fn replay_draw() {
     *REPLAYED.lock().unwrap_or_else(|p| p.into_inner()) = *LAST_SEED.lock().unwrap_or_else(|p| p.into_inner());
 }
 
+/// A `replay_draw` given up: the map it was for didn't load (play_menu.rs `finish_loading`), so the
+/// next match to draw, another one, mustn't take it (#217).
+pub fn forget_replay() {
+    *REPLAYED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
 /// The seed of this match's draw of its bots' characters (#852: `pick_bots`), and where it came
 /// from. `BF_BOTS_SEED`'s number where it is set; `TEST_SEED` in a test run (play_settings.rs
 /// `test_run`: `BF_CAPTURE`, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG` or any `BF_TEST_*`,
@@ -1902,13 +1908,17 @@ mod tests {
     }
 
     /// #217: the results screen's A and the pause menu's RESTART (`replay_draw`) draw with the last
-    /// match's seed, once: the draw after that is a match's own again.
+    /// match's seed, once: the draw after that is a match's own again, and so is the next one where
+    /// the map didn't load (`forget_replay`).
     #[test]
     fn a_replay_draws_with_the_last_seed_once() {
         let (first, _) = draw_seed();
         replay_draw();
         assert_eq!(draw_seed(), (first, Seeded::Replay));
         assert_ne!(draw_seed().1, Seeded::Replay);
+        replay_draw();
+        forget_replay();
+        assert_ne!(draw_seed().1, Seeded::Replay, "a restart that didn't load");
     }
 
     /// #852: a draw is its seed's. The same seed draws the same bots, and a test run's seed is always
