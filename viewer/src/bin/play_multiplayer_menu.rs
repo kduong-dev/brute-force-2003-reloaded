@@ -50,7 +50,7 @@
 //! NETWORK PLAY for SINGLE XBOX CONSOLE and SYSTEM LINK, and the host and join descriptions "over a
 //! network" for "over System Link". The first button runs the local match (the game's sequence
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
-//! join page; Reloaded's BOTS page before the join page in a deathmatch with bots, #809); HOST
+//! join page; Reloaded's BOTS page is opened from a deathmatch's BOTS row, #809, #874); HOST
 //! SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's SESSION NAME,
 //! SELECT MISSION, the rules page without BOTS, SELECT SQUAD in squad deathmatch,
 //! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the session list (#789,
@@ -64,10 +64,10 @@
 //! **The match's screens** (#420, #785, #786), in the order the game's own do (a capture of its SQUAD
 //! DEATHMATCH flow, docs/menu.md; the sequences h_1609e51b and h_eb78e16e): SELECT MISSION first (the
 //! map), then the mode's rules page, then SELECT SQUAD in squad deathmatch (two teams, each assigned
-//! one of the game's squad deathmatch squads: Brute Force, Ferguson Platoon and the rest) or, in a
-//! local deathmatch with bots, Reloaded's own BOTS page (#809: each bot's character, team and
-//! difficulty), then the join page, JOIN DEATHMATCH or JOIN SQUAD DEATHMATCH (the player's profile,
-//! team and character).
+//! one of the game's squad deathmatch squads: Brute Force, Ferguson Platoon and the rest), then the join
+//! page, JOIN DEATHMATCH or JOIN SQUAD DEATHMATCH (the player's profile, team and character). A local
+//! deathmatch's rules page also opens Reloaded's own BOTS page from its BOTS row (#809, #874: each bot's
+//! character, team and difficulty), on the way to the join page.
 //!  * The rules page (#785) is the game's DEATHMATCH RULES (h_f7b53d0d) or SQUAD DEATHMATCH RULES
 //!    (h_ff959b89), drawn from its record: the panel (h_e462c760), the typed title, the rule line,
 //!    SCORE LIMIT: and TIME LIMIT: (right-aligned in their boxes, the selected one in its style's
@@ -80,22 +80,27 @@
 //!    against the player, one character each in the slots after the player's (#852), so one player
 //!    with bots may start (the game needs two players). Picking a map sets it to the map's own count
 //!    (play_bots.rs `map_bots`: its recommended most less one, #852's guess) until the player changes
-//!    it; then a pick keeps theirs (`Setup::map_picked`, #883). With BOTS at 1 or more, A goes on to
-//!    the BOTS page in a local deathmatch (`shows_bots`); with NONE, to the join page. The limits and
-//!    BOTS' count are kept until Reloaded quits (play_menu.rs `open_menu`) and nothing saves them:
-//!    Reloaded's own rule, as the game writes NO LIMIT and 5:00 back into its match rules each time a
-//!    rules page opens (`Setup`).
+//!    it; then a pick keeps theirs (`Setup::map_picked`, #883). A goes on to the join page, but on the
+//!    BOTS row with BOTS at 1 or more to the BOTS page (`opens_bots`, #874); while the keys are on that
+//!    row the A legend says "Set Up Bots" and a help line under the row's description says what Left /
+//!    Right and A do (`OWN_BOTS_HELP`), and a click on BOTS' label does that A (`click_bots_row`). The
+//!    limits and BOTS' count are kept until Reloaded quits (play_menu.rs `open_menu`) and nothing saves
+//!    them: Reloaded's own rule, as the game writes NO LIMIT and 5:00 back into its match rules each
+//!    time a rules page opens (`Setup`).
 //!  * The BOTS page (#809, `BotPage`) is Reloaded's own (the game has no bots): DEATHMATCH RULES'
 //!    panel and legends, the title BOTS, and a row for each bot BOTS shows, "BOT 1" to "BOT 7" with its
 //!    character (RANDOM, then the join page's list: game-options' twenty and Reloaded's fourteen),
 //!    its team (the join page's Blue, Red, Green, Yellow and No Allegiance) and its difficulty (SELECT
 //!    DIFFICULTY's words STANDARD, HARD and BRUTAL, the game-options levels n -4, 0 and 4), under the
 //!    string table's column heads, in the game's styles (`build_bots`); a row starts RANDOM, No
-//!    Allegiance, HARD. Up / Down pick the bot, Q / E (LB / RB) the column, Left / Right the value
-//!    (round the list), A goes on to the join page and B back to the rules page; a line says which
-//!    keys switch the columns. The rows are kept until changed or Reloaded quits, through every match
-//!    (the product owner's decisions of 2026-12-20), and `Menu::rules` hands the rows BOTS shows to
-//!    the match as `Rules::bot_list` (play_bots.rs puts them up: each bot's accuracy at its own level).
+//!    Allegiance, STANDARD (#874; HARD before), so bots nobody set up play those. Up / Down pick the bot,
+//!    Q / E (LB / RB) the column, Left / Right the value (round the list), A goes on to the join page and
+//!    B back to the rules page; a line says which keys switch the columns. The mouse (#874): pointing at
+//!    a value picks its bot and column, a click on its left arrow steps it back and on the value or its
+//!    right arrow on, and the A and B legends are A and B (`bots_point`). The rows are kept until changed
+//!    or Reloaded quits, through every match (the product owner's decisions of 2026-12-20), and
+//!    `Menu::rules` hands the rows BOTS shows to the match as `Rules::bot_list` (play_bots.rs puts them
+//!    up: each bot's accuracy at its own level).
 //!  * SELECT SQUAD (#420) is the game's page, drawn from its record since #786 (h_e13a3df2,
 //!    `M_SELECT_SQUAD`) as the rules pages are from theirs: the panel, the typed title, Team 1 and Team 2
 //!    (the record's buttons, the body font at 14 points, the selected one in its style's selected colour
@@ -141,11 +146,10 @@
 //!    %d ready! ..." while every quadrant awake is ready: FUN_000f2700's lines, which the game works out
 //!    every frame, `ready_now`). Left / Right step the page's spinner (wrapping),
 //!    A (or START) goes on a page, B goes back a page, and B on Select Profile puts the quadrant to sleep;
-//!    B from a device without a quadrant leaves the page, back to SELECT SQUAD (squad deathmatch), the
-//!    BOTS page (a local deathmatch with bots, #809) or the rules page (a deathmatch without), only with
-//!    every quadrant asleep (FUN_000f3960). On the ready line A or
-//!    START runs the game's checks (FUN_000f2c60, `start_check`): "Still waiting on players." while a
-//!    quadrant awake isn't ready, "Need at least two players to start." and "All players may not be on
+//!    B from a device without a quadrant leaves the page, back to SELECT SQUAD (squad deathmatch) or the
+//!    rules page (a deathmatch, #874), only with every quadrant asleep (FUN_000f3960). On the ready line
+//!    A or START runs the game's checks (FUN_000f2c60, `start_check`): "Still waiting on players." while
+//!    a quadrant awake isn't ready, "Need at least two players to start." and "All players may not be on
 //!    the same team!" in a deathmatch, "One of the squads is empty." in a squad deathmatch, each refusal
 //!    with the error sound and its line queued on the status line for 4 s (a line shown is cut to 1 s once
 //!    another waits, FUN_000fdfa0: play_mission.rs `Console`, so a second refusal's line follows at once,
@@ -178,7 +182,8 @@
 //! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `bots`, `teams` and `members` those screens
 //! (`bots`: the BOTS page with BF_MENU_PICK bots, 7 by default, #809; `members`: the join page on Select
 //! Profile); BF_MENU_PRESS drives them (with BF_CAPTURE: menu_NNN.png), its
-//! `p2:` to `p4:` presses a simulated pad's each (#787); BF_JOIN_LOG=1 prints each join page press with
+//! `p2:` to `p4:` presses a simulated pad's each (#787), its `point=` and `click=` the mouse's on a
+//! target (#874); BF_JOIN_LOG=1 prints each join page press with
 //! its device, its quadrant and what it did, and the roster of two to four players ready.
 //!
 //! The mouse on the join page is the keyboard's device (#787): a click on its own quadrant is A, on a
@@ -364,9 +369,21 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
 
 /// A menu's button legends (A Select, B Back), as the campaign path draws them.
 fn legends(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu) {
+    legends_worded(commands, screen, cm, strings, menu, None);
+}
+
+/// `legends`, with `select` for the A legend's word where one is given: the rules page's "Set Up Bots"
+/// (#874).
+fn legends_worded(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu,
+                  select: Option<&str>) {
     for item in &menu.items {
-        if let ItemKind::Legend { button, label } = item.kind {
-            campaign::legend(commands, screen, cm, strings, menu.at, item, button, label, true);
+        let ItemKind::Legend { button, label } = item.kind else { continue };
+        match select.filter(|_| item.name == I_LEGEND_SELECT) {
+            Some(word) => {
+                let letter = campaign::string(strings, button).chars().next().unwrap_or(' ');
+                campaign::legend_word(commands, screen, cm, menu.at, item, letter, word, true);
+            }
+            None => campaign::legend(commands, screen, cm, strings, menu.at, item, button, label, true),
         }
     }
 }
@@ -556,15 +573,31 @@ const OWN_BOTS: &str = "BOTS:";
 const OWN_BOTS_ABOUT: &str = "Add bots to the match.  Each one plays a character of its own and fights you and every other bot.";
 /// BOTS' first value: no bots.
 const OWN_NONE: &str = "NONE";
+/// The BOTS row's place in `Setup::row`: the third row of DEATHMATCH RULES, under SCORE LIMIT and TIME
+/// LIMIT.
+const BOTS_ROW: usize = 2;
+/// The help line under the BOTS row's description while the row is selected and BOTS is 1 or more
+/// (#874, the product owner's choice of words: Reloaded's own): what Left / Right and A do there.
+const OWN_BOTS_HELP: &str = "Left / Right: how many. A: choose each bot's character, team and difficulty.";
+/// Reloaded's word for the rules page's A legend on the BOTS row while A opens the BOTS page (#874), in
+/// place of the record's "Select".
+const OWN_SET_UP_BOTS: &str = "Set Up Bots";
 /// The ids of Reloaded's own words on the BOTS row (hashes of the words: the string table
 /// hasn't them), which `setup_word` gives back as the words.
 const S_OWN_BOTS: u32 = h(OWN_BOTS);
 const S_OWN_BOTS_ABOUT: u32 = h(OWN_BOTS_ABOUT);
+const S_OWN_BOTS_HELP: u32 = h(OWN_BOTS_HELP);
 /// The names of BOTS' button, spinner and description items (Reloaded's own, hashes of these
-/// names, kept from when the row was BOT SQUADS).
+/// names, kept from when the row was BOT SQUADS), and of its help line (#874).
 const I_BOTS_BUTTON: u32 = h("reloaded bot squads button");
 const I_BOTS_SPINNER: u32 = h("reloaded bot squads spinner");
 const I_BOTS_ABOUT: u32 = h("reloaded bot squads description");
+const I_BOTS_HELP: u32 = h("reloaded bots help line");
+/// The help line's top below its row's description's (74, 288): the description's two lines of 20 units
+/// (`fonts::BODY12`'s height; it wraps to two in its 456) and 6 more. The help line wraps to two lines
+/// as well, and at 6 more its second line ends clear of the panel's bottom edge (at y 376, measured on a
+/// capture); Reloaded's own layout (`the_bots_page_fits_its_words`).
+const BOTS_HELP_DROP: f32 = 46.0;
 /// TIME LIMIT's values in minutes (FUN_000eff50, the spinner's fill as the page opens): 5 to 60 in
 /// fives, each "%d:00"; it has no NO LIMIT.
 const TIMES: [u32; 12] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
@@ -728,6 +761,7 @@ fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
     match id {
         S_OWN_BOTS => OWN_BOTS.to_string(),
         S_OWN_BOTS_ABOUT => OWN_BOTS_ABOUT.to_string(),
+        S_OWN_BOTS_HELP => OWN_BOTS_HELP.to_string(),
         _ => campaign::string(strings, id),
     }
 }
@@ -736,7 +770,8 @@ fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
 /// button and spinner a row lower (the record's pitch, SCORE LIMIT's button to TIME LIMIT's), and of
 /// its description in its place, each named and worded as Reloaded's own (`setup_word`); every
 /// other part (size, style, animations) is TIME LIMIT's. Each copy follows its original, so the
-/// button is the page's third.
+/// button is the page's third. Under the description the help line (#874), a copy of it a line high and
+/// `BOTS_HELP_DROP` lower, its buddy too, so it shows with the row.
 fn with_bots(base: &GameMenu) -> GameMenu {
     let y = |name: u32| base.items.iter().find(|i| i.name == name).map(|i| i.at.y);
     let pitch = match (y(I_SCORE_BUTTON), y(I_TIME_BUTTON)) {
@@ -753,7 +788,7 @@ fn with_bots(base: &GameMenu) -> GameMenu {
                 copy.at.y += pitch;
                 if let ItemKind::Button { text, buddies } = &mut copy.kind {
                     *text = S_OWN_BOTS;
-                    *buddies = vec![I_BOTS_SPINNER, I_BOTS_ABOUT];
+                    *buddies = vec![I_BOTS_SPINNER, I_BOTS_ABOUT, I_BOTS_HELP];
                 }
             }
             I_TIME_SPINNER => {
@@ -769,6 +804,10 @@ fn with_bots(base: &GameMenu) -> GameMenu {
             _ => continue,
         }
         items.push(copy);
+        if item.name == I_TIME_ABOUT {
+            items.push(MenuItem { kind: ItemKind::Text(S_OWN_BOTS_HELP), name: I_BOTS_HELP, at: item.at + Vec2::new(0.0, BOTS_HELP_DROP),
+                                  size: Vec2::new(item.size.x, 2.0 * fonts::BODY12.height()), ..item.clone() });
+        }
     }
     GameMenu { items, ..base.clone() }
 }
@@ -790,12 +829,14 @@ fn shown_rows(mode: usize, bots: bool) -> usize {
     if bots { Setup::rows(mode) } else { Setup::rows(mode).min(2) }
 }
 
-/// Draw `mode`'s rules page (see the module notes) from its record (DEATHMATCH RULES with BOT
-/// SQUADS, `with_bots`, but on a host's page: `bots` off, #788): the panel, the buttons (their labels,
+/// Draw `mode`'s rules page (see the module notes) from its record (DEATHMATCH RULES with BOTS,
+/// `with_bots`, but on a host's page: `bots` off, #788): the panel, the buttons (their labels,
 /// the selected one in its style's selected colour with its echo, born at `echo_from`), the typed
 /// title and the selected row's description (`campaign::texts`), the rule line in its normal colour,
 /// each row's spinner with its value (the selected row's between its arrows) and the legends; the
-/// first button's slide sound when it has just `opened`.
+/// first button's slide sound when it has just `opened`. While the keys are on BOTS at 1 or more
+/// (`opens_bots`, #874) the A legend says "Set Up Bots" and the row's help line shows. BOTS' label is a
+/// mouse target (`Item::BotsRow`, `click_bots_row`).
 #[allow(clippy::too_many_arguments)]
 pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, setup: &Setup, mode: usize,
                    bots: bool, echo_from: f32, opened: bool) {
@@ -806,6 +847,7 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
     };
     let menu = if mode == 0 && bots { with_bots(base) } else { base.clone() };
     let row = setup.row.min(shown_rows(mode, bots) - 1);
+    let opens = opens_bots(setup, mode, bots);
     let none = |_: u32| None;
     campaign::pictures(commands, screen, cm, &menu, menu.at, &none, None);
     let hidden = campaign::buttons_worded(commands, screen, cm, &menu, row, echo_from, &|id| setup_word(strings, id));
@@ -813,6 +855,8 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
         match menu.items.iter().find(|i| i.name == name)?.kind {
             // (the rule line: below, in its normal colour)
             ItemKind::Text(_) if name == I_RULE_LINE => Some(None),
+            // (the help line only while A would open the BOTS page: not at NONE, #874)
+            ItemKind::Text(_) if name == I_BOTS_HELP && !opens => Some(None),
             ItemKind::Text(id) => Some(Some(setup_word(strings, id))),
             _ => None,
         }
@@ -830,7 +874,13 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
             campaign::spinner(commands, screen, cm, menu.at, item, &setup.value(mode, k, strings), k == row);
         }
     }
-    legends(commands, screen, cm, strings, &menu);
+    legends_worded(commands, screen, cm, strings, &menu, opens.then_some(OWN_SET_UP_BOTS));
+    // (the mouse's target on the BOTS row, #874: its button's box, as the menus' buttons have; the
+    // other rows have none)
+    if let Some(item) = menu.items.iter().find(|i| i.name == I_BOTS_BUTTON) {
+        let at = menu.at + item.at;
+        commands.spawn((Button, Item::BotsRow, super::super::hud::at(at.x, at.y, item.size.x, item.size.y), ChildOf(screen)));
+    }
     if opened && menu.items.iter().any(|i| i.anims.first() == Some(&campaign::ANIM_SLIDE[0])) {
         // the first button's translation-anim sound (h_e2027fa6's h_e8ace091)
         play(commands, sfx, SND_SLIDE);
@@ -841,11 +891,11 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
 /// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch (each
 /// team on its kept squad if that is open, else the list's first: `Teams::open_squads`, by `locked`),
-/// in a local deathmatch to Reloaded's BOTS page while BOTS is 1 or more (#809, `shows_bots`: on its
-/// first bot's character) or the join page with NONE, a host's deathmatch to WAITING FOR PEERS (#788;
-/// the error sound if the mode has no map), and B back to SELECT MISSION, with no sound of its own. A
-/// host's DEATHMATCH RULES has no BOTS row (`shown_rows`). The page keeps its row whichever page it is
-/// come back to from.
+/// in a local deathmatch to the join page, but on the BOTS row while BOTS is 1 or more to Reloaded's
+/// BOTS page (#874, `opens_bots`: on its first bot's character), a host's deathmatch to WAITING FOR
+/// PEERS (#788; the error sound if the mode has no map), and B back to SELECT MISSION, with no sound of
+/// its own. A host's DEATHMATCH RULES has no BOTS row (`shown_rows`). The page keeps its row whichever
+/// page it is come back to from.
 pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32,
                    locked: &dyn Fn(u32) -> bool) {
     let mode = mode_of(menu.kind);
@@ -873,8 +923,8 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
                 menu.teams.open_squads(&assets.squads, locked);
                 menu.screen = Screen::Teams;
             } else if !super::host::peers_instead(menu, super::host::Mode::Deathmatch) {
-                if shows_bots(menu) {
-                    // (Reloaded's BOTS page between the rules page and JOIN, #809: on its first bot's
+                if opens_bots(&s, mode, menu.host.mode.is_none()) {
+                    // (Reloaded's BOTS page, #809, opened from its row, #874: on its first bot's
                     // character each time the rules page opens it; its rows are kept)
                     (menu.bot_page.row, menu.bot_page.column) = (0, 0);
                     menu.screen = Screen::Bots;
@@ -911,8 +961,8 @@ const OWN_BOT: &str = "BOT";
 /// (`Pick::Draw`, play_bots.rs `pick_bots`: one no one else plays, never the player's own, the product
 /// owner's decision of 2026-12-20).
 const OWN_RANDOM: &str = "RANDOM";
-/// The page's line of help, Reloaded's own words (the lead's suggestion on #809, for the product owner
-/// to judge): the keys that move between the columns, which no legend says (the record's legends are A
+/// The page's line of help, Reloaded's own words (the lead's suggestion on #809, kept by the product
+/// owner): the keys that move between the columns, which no legend says (the record's legends are A
 /// Select and B Back). Q / E are the keyboard's LB / RB in the front end (play_menu.rs `input`).
 const OWN_BOTS_KEYS: &str = "Q / E (LB / RB): switch columns";
 /// The column heads, the string table's words (h_fd27288e "Character", h_103bc1dc "Team", h_ed4278d9
@@ -973,8 +1023,8 @@ const BOTS_COLUMN_COUNT: usize = 3;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BotPage {
     /// the seven rows, those BOTS doesn't show kept as they were; each starts as `Bot::default()`:
-    /// RANDOM, No Allegiance and no difficulty set, which the page shows as HARD and `Menu::rules`
-    /// plays as HARD
+    /// RANDOM, No Allegiance and no difficulty set, which the page shows as STANDARD and `Menu::rules`
+    /// plays as STANDARD (`BotDifficulty::default`, #874)
     pub rows: [crate::match_rules::Bot; BOTS_MOST],
     /// the bot the keys are on (0 is BOT 1)
     pub row: usize,
@@ -982,10 +1032,22 @@ pub struct BotPage {
     pub column: usize,
 }
 
-/// Whether the rules page's A opens the BOTS page (#809), and the join page's B goes back to it: a
-/// local deathmatch (a host's has no BOTS row, #788) with BOTS at 1 or more.
-pub(super) fn shows_bots(menu: &Menu) -> bool {
-    menu.kind == LEVEL_DEATHMATCH && menu.host.mode.is_none() && menu.setup.bots > 0
+/// Whether A on `mode`'s rules page opens the BOTS page (#874): the keys on the BOTS row (only a local
+/// deathmatch's page has one: not squad deathmatch's, nor a host's, `bots` off, `shown_rows`) with BOTS
+/// at 1 or more.
+fn opens_bots(setup: &Setup, mode: usize, bots: bool) -> bool {
+    setup.row.min(shown_rows(mode, bots) - 1) == BOTS_ROW && setup.bots > 0
+}
+
+/// A click on the rules page's BOTS row (#874, the mouse's: the other rows have no targets): the row is
+/// picked (the move sound, and its echo from `now`, the menu's clock, as a move of the keys'), and with
+/// BOTS at 1 or more the click is A, which opens the BOTS page (`setup_input`).
+pub fn click_bots_row(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, asked: &mut Asked, now: f32) {
+    if menu.setup.row != BOTS_ROW {
+        (menu.setup.row, menu.setup.since) = (BOTS_ROW, now);
+        play(commands, sfx, SND_MOVE);
+    }
+    asked.select |= menu.setup.bots > 0;
 }
 
 /// How many characters the character spinner offers after RANDOM: play_bots.rs `bot_characters`'
@@ -998,7 +1060,8 @@ fn bot_choices(cm: Option<&CampaignMenus>) -> usize {
 /// Left / Right (`d` -1 or 1) on a bot's `column`, round its list at the ends (Reloaded's own wrap, as
 /// SELECT SQUAD's and the join page's spinners go round; the rules page's spinners hold at theirs): the
 /// character through RANDOM and the `characters` of `bot_choices`, the team through Blue, Red, Green,
-/// Yellow and No Allegiance, the difficulty through STANDARD, HARD and BRUTAL (an unset one is HARD).
+/// Yellow and No Allegiance, the difficulty through STANDARD, HARD and BRUTAL (an unset one is
+/// STANDARD, `BotDifficulty::default`, #874).
 fn step_bot(bot: &mut crate::match_rules::Bot, column: usize, d: isize, characters: usize) {
     use crate::match_rules::{BotDifficulty, Pick, TEAM_COLORS};
     let step = |at: usize, n: usize| (at as isize + d).rem_euclid(n.max(1) as isize) as usize;
@@ -1059,6 +1122,57 @@ pub fn bots_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
     }
 }
 
+/// What the mouse is on, on the BOTS page (#874, `bots_point`): a bot's value (its row, its column, and
+/// whether on the left arrow's room, a step back, or on the rest of its box, a step on), or a legend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BotsTarget {
+    Value { row: usize, column: usize, back: bool },
+    Select,
+    Back,
+}
+
+/// Whether a pointer on `target` changes nothing: a value that is picked already, or a legend. A hover
+/// then mustn't mark the menu changed, which makes the screen again (`input`).
+pub fn bots_still(menu: &Menu, target: BotsTarget) -> bool {
+    match target {
+        BotsTarget::Value { row, column, .. } => (menu.bot_page.row, menu.bot_page.column) == (row, column),
+        BotsTarget::Select | BotsTarget::Back => true,
+    }
+}
+
+/// What the mouse does on the BOTS page (#874, Reloaded's own, as OPTIONS' rows and the join page do:
+/// play_settings_menu.rs `mouse`, `click_press`): pointing at a value (play_menu.rs `input` passes a
+/// hover only in a frame the cursor moved, so a still cursor doesn't fight the keys) picks its bot and
+/// column, with the move sound; a click picks it and steps it, back from the left arrow's room, on from
+/// the rest of its box (the value itself and the right arrow), with the change sound (`step_bot`); a
+/// click on the A legend is A and on the B legend B (`asked`, which `bots_input` takes as the keys').
+pub fn bots_point(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: Option<&CampaignMenus>, target: BotsTarget, click: bool,
+                  asked: &mut Asked) {
+    match target {
+        BotsTarget::Select => asked.select |= click,
+        BotsTarget::Back => asked.back |= click,
+        BotsTarget::Value { row, column, back } => {
+            if row >= menu.setup.bots.min(BOTS_MOST) {
+                return;
+            }
+            let p = &mut menu.bot_page;
+            let elsewhere = (p.row, p.column) != (row, column);
+            (p.row, p.column) = (row, column);
+            if click {
+                step_bot(&mut p.rows[row], column, if back { -1 } else { 1 }, bot_choices(cm));
+                play(commands, sfx, SND_CHANGE);
+            } else if elsewhere {
+                play(commands, sfx, SND_MOVE);
+            }
+        }
+    }
+}
+
+/// An invisible mouse target on the BOTS page (play_menu.rs `input` hands it to `bots_point`).
+fn bots_target(commands: &mut Commands, screen: Entity, at: Vec2, size: Vec2, t: BotsTarget) {
+    commands.spawn((Button, Item::Bots(t), super::super::hud::at(at.x, at.y, size.x, size.y), ChildOf(screen)));
+}
+
 /// The BOTS page's words for its values: the characters in play_bots.rs `bot_characters`' order (the
 /// data's names for game-options' twenty, `DmCharacter::name` for Reloaded's fourteen), the join page's
 /// team words (Select Team's spinner's entries, `team_entries`) and the difficulty words (SELECT
@@ -1114,7 +1228,8 @@ fn bots_text(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, style_
 /// the title (`OWN_BOTS_TITLE`) in the record's title's place and style, the column heads, and a row
 /// for each of the `count` bots BOTS shows: its label (the selected bot's lit) and its three values,
 /// the selected one between its spinner's arrows (`campaign::spinner`); then the help line. Nothing
-/// slides or fades in, and the title isn't typed.
+/// slides or fades in, and the title isn't typed. The mouse's targets (#874): each value's box, split
+/// at the left arrow's room (`ARROW_ROOM`), and the legends' boxes (`bots_point`).
 pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &BotPage, count: usize) {
     let Some(base) = cm.menus.menus.get(&M_DM_RULES) else {
         eprintln!("menu: game-options has no menu h_{M_DM_RULES:08x}");
@@ -1142,6 +1257,22 @@ pub fn build_bots(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, s
     }
     bots_text(commands, screen, cm, STYLE_ABOUT, BOTS_KEYS_AT, BOTS_KEYS_SIZE, OWN_BOTS_KEYS, false);
     legends(commands, screen, cm, strings, base);
+    for row in 0..count {
+        let y = BOTS_TOP + BOTS_PITCH * row as f32;
+        for (column, (x, w)) in BOTS_COLUMNS.into_iter().enumerate() {
+            bots_target(commands, screen, Vec2::new(x, y), Vec2::new(ARROW_ROOM, BOTS_ROW_HIGH), BotsTarget::Value { row, column, back: true });
+            bots_target(commands, screen, Vec2::new(x + ARROW_ROOM, y), Vec2::new(w - ARROW_ROOM, BOTS_ROW_HIGH),
+                        BotsTarget::Value { row, column, back: false });
+        }
+    }
+    for item in &base.items {
+        let target = match item.name {
+            I_LEGEND_SELECT => BotsTarget::Select,
+            I_LEGEND_BACK => BotsTarget::Back,
+            _ => continue,
+        };
+        bots_target(commands, screen, base.at + item.at, item.size, target);
+    }
 }
 
 // ---- SELECT SQUAD (#420; drawn from its record since #786) ----
@@ -2562,8 +2693,7 @@ fn join_note(text: impl FnOnce() -> String) {
 /// line with no check for one the same; the line shown is cut to 1 s once another waits, FUN_000fdfa0:
 /// play_mission.rs `Console`), deathmatch's characters locked as `locked` says (`lock_characters`), the
 /// START checks counting the BOTS page's bots' teams (#809, `start_check`); out of the page to SELECT SQUAD
-/// (squad deathmatch), the BOTS page (a local deathmatch with bots, `shows_bots`) or the rules page (a
-/// deathmatch without), with no sound of its own; the START checks passed, one player starts the map
+/// (squad deathmatch) or the rules page (a deathmatch, #874), with no sound of its own; the START checks passed, one player starts the map
 /// picked on SELECT MISSION with their quadrant's choices and their profile put in force (as SELECT
 /// PROFILE's A does, `ProfileParams::choose`: the game's FUN_00102210 installs the record with the
 /// pressing slot's profile), and two to four open Reloaded's box (`MembersBox`), their roster kept in
@@ -2596,7 +2726,7 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
                 }
             }
             JoinPress::Leave => {
-                menu.screen = if squad { Screen::Teams } else if shows_bots(menu) { Screen::Bots } else { Screen::Setup };
+                menu.screen = if squad { Screen::Teams } else { Screen::Setup };
                 break;
             }
             JoinPress::Begin(1) => {
@@ -2904,14 +3034,19 @@ mod tests {
         let buttons: Vec<&MenuItem> = menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).collect();
         assert_eq!(buttons.len(), 3);
         assert_eq!((buttons[2].name, buttons[2].at), (I_BOTS_BUTTON, Vec2::new(70.0, 240.0)));
-        assert!(matches!(&buttons[2].kind, ItemKind::Button { text, buddies } if *text == S_OWN_BOTS && *buddies == vec![I_BOTS_SPINNER, I_BOTS_ABOUT]));
+        assert!(matches!(&buttons[2].kind, ItemKind::Button { text, buddies }
+                         if *text == S_OWN_BOTS && *buddies == vec![I_BOTS_SPINNER, I_BOTS_ABOUT, I_BOTS_HELP]));
         let rows: Vec<u32> = spinners(&menu).iter().map(|s| s.map_or(0, |s| s.name)).collect();
         assert_eq!(rows, [0x0CDD_AC1D, I_TIME_SPINNER, I_BOTS_SPINNER]);
         let spinner = menu.items.iter().find(|i| i.name == I_BOTS_SPINNER).map(|i| i.at);
         assert_eq!(spinner, Some(Vec2::new(320.0, 240.0)));
         let about = menu.items.iter().find(|i| i.name == I_BOTS_ABOUT);
         assert!(matches!(about.map(|i| (&i.kind, i.at)), Some((ItemKind::Text(id), at)) if *id == S_OWN_BOTS_ABOUT && at == Vec2::new(74.0, 288.0)));
+        // (the help line under it, #874)
+        let help = menu.items.iter().find(|i| i.name == I_BOTS_HELP);
+        assert!(matches!(help.map(|i| (&i.kind, i.at)), Some((ItemKind::Text(id), at)) if *id == S_OWN_BOTS_HELP && at == Vec2::new(74.0, 334.0)));
         assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS), "BOTS:");
+        assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS_HELP), OWN_BOTS_HELP);
     }
 
     /// The two squads pages' choices (#420): each team's squad from the menu's list, the team the
@@ -3772,8 +3907,8 @@ mod tests {
     /// The BOTS page's keys (#809): Up / Down the bot among those BOTS shows (held at the ends), Q / E
     /// (LB / RB) the column round its three, Left / Right the value round its list (the character
     /// through RANDOM and the list, the team through the five, the difficulty through STANDARD, HARD
-    /// and BRUTAL, an unset one being HARD), B back to the rules page and A on to the join page (its
-    /// first quadrant the pressing device's), the rows kept throughout.
+    /// and BRUTAL, an unset one being STANDARD, #874), B back to the rules page and A on to the join page
+    /// (its first quadrant the pressing device's), the rows kept throughout.
     #[test]
     fn the_bots_page_takes_its_keys() {
         use bevy::ecs::system::RunSystemOnce;
@@ -3800,13 +3935,14 @@ mod tests {
         assert_eq!(press(&mut world, Asked { tab_prev: true, ..default() }).column, 2, "Q round to the difficulty");
         assert_eq!(press(&mut world, Asked { tab_next: true, ..default() }).column, 0, "E round to the character");
         press(&mut world, Asked { tab_prev: true, ..default() });
-        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Brutal), "HARD, unset, to BRUTAL");
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Hard), "STANDARD, unset, to HARD");
+        assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Brutal), "to BRUTAL");
         assert_eq!(press(&mut world, Asked { right: true, ..default() }).rows[0].difficulty, Some(BotDifficulty::Standard), "round to STANDARD");
         // (BOTS shows two: Down to BOT 2 and held there; its own value changes, BOT 1's kept)
         assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 1);
         assert_eq!(press(&mut world, Asked { down: true, ..default() }).row, 1, "held at the last bot shown");
         let page = press(&mut world, Asked { left: true, ..default() });
-        assert_eq!((page.rows[1].difficulty, page.rows[0].difficulty), (Some(BotDifficulty::Standard), Some(BotDifficulty::Standard)));
+        assert_eq!((page.rows[1].difficulty, page.rows[0].difficulty), (Some(BotDifficulty::Brutal), Some(BotDifficulty::Standard)), "round to BRUTAL");
         assert_eq!(page.rows[2], Default::default(), "a row BOTS doesn't show is untouched");
         let page = press(&mut world, Asked { back: true, ..default() });
         assert_eq!(world.resource::<Menu>().screen, Screen::Setup, "B: the rules page");
@@ -3819,17 +3955,84 @@ mod tests {
         assert!(menu.teams.seats[1..].iter().all(|s| !s.awake()));
     }
 
-    /// The BOTS page shows after the rules page only in a local deathmatch with BOTS at 1 or more
-    /// (`shows_bots`): not with NONE, not on a host's page, not in squad deathmatch.
+    /// The rules page's A opens the BOTS page only on the BOTS row of a local deathmatch with BOTS at 1
+    /// or more (#874, `opens_bots`): not on another row, not with NONE, not on a host's page (no BOTS
+    /// row), not in squad deathmatch (its page has two rows).
     #[test]
-    fn the_bots_page_is_a_local_deathmatchs_with_bots() {
-        let local = || Menu { kind: LEVEL_DEATHMATCH, setup: Setup { bots: 3, ..default() }, ..default() };
-        assert!(shows_bots(&local()));
-        assert!(!shows_bots(&Menu { setup: Setup { bots: 0, ..default() }, ..local() }), "BOTS at NONE");
-        assert!(!shows_bots(&Menu { kind: LEVEL_SQUAD_DEATHMATCH, ..local() }));
-        let mut host = local();
-        host.host.mode = Some(super::super::host::Mode::Deathmatch);
-        assert!(!shows_bots(&host), "a host's match has no bots (#788)");
+    fn only_the_bots_row_opens_the_bots_page() {
+        let at = |row: usize, bots: usize| Setup { row, bots, ..default() };
+        assert!(opens_bots(&at(BOTS_ROW, 3), 0, true));
+        assert!(opens_bots(&at(BOTS_ROW, BOTS_MOST), 0, true));
+        for row in 0..BOTS_ROW {
+            assert!(!opens_bots(&at(row, 3), 0, true), "row {row}");
+        }
+        assert!(!opens_bots(&at(BOTS_ROW, 0), 0, true), "BOTS at NONE");
+        assert!(!opens_bots(&at(BOTS_ROW, 3), 0, false), "a host's page has no BOTS row (#788)");
+        assert!(!opens_bots(&at(BOTS_ROW, 3), 1, true), "squad deathmatch's page has two rows");
+    }
+
+    /// A click on the BOTS row (#874): the row is picked, and with bots the click is A; at NONE it is
+    /// no press.
+    #[test]
+    fn a_click_on_the_bots_row_is_a_press_on_it() {
+        use bevy::ecs::system::RunSystemOnce;
+        let click = |world: &mut World| {
+            let mut asked = Asked::default();
+            let out = world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<super::super::Sfx>| {
+                click_bots_row(&mut commands, &mut menu, &sfx, &mut asked, 4.0);
+                (menu.setup.row, menu.setup.since, asked.select)
+            }).expect("click_bots_row");
+            out
+        };
+        let mut world = World::new();
+        world.insert_resource(super::super::Sfx::default());
+        world.insert_resource(Menu { kind: LEVEL_DEATHMATCH, setup: Setup { row: 0, bots: 2, ..default() }, ..default() });
+        assert_eq!(click(&mut world), (BOTS_ROW, 4.0, true), "picked, then A");
+        assert_eq!(click(&mut world), (BOTS_ROW, 4.0, true), "picked already: A");
+        world.resource_mut::<Menu>().setup = Setup { row: 1, bots: 0, ..default() };
+        assert_eq!(click(&mut world), (BOTS_ROW, 4.0, false), "NONE: picked, no A");
+    }
+
+    /// The BOTS page's mouse (#874): pointing at a value picks its bot and column and leaves the rows
+    /// alone; a click picks it and steps it, back on its left arrow's room and on elsewhere; a row
+    /// BOTS doesn't show takes nothing; the legends' clicks are A and B and their pointing nothing.
+    #[test]
+    fn the_bots_page_takes_the_mouse() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::match_rules::{BotDifficulty, Pick};
+        let point = |world: &mut World, target: BotsTarget, click: bool| {
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<super::super::Sfx>| {
+                let mut asked = Asked::default();
+                bots_point(&mut commands, &mut menu, &sfx, None, target, click, &mut asked);
+                (menu.bot_page, asked.select, asked.back)
+            }).expect("bots_point")
+        };
+        let cell = |row, column, back| BotsTarget::Value { row, column, back };
+        let mut world = World::new();
+        world.insert_resource(Menu { screen: Screen::Bots, kind: LEVEL_DEATHMATCH, setup: Setup { bots: 2, ..default() }, ..default() });
+        world.insert_resource(super::super::Sfx::default());
+        assert!(!bots_still(world.resource::<Menu>(), cell(1, 2, false)));
+        let (page, select, back) = point(&mut world, cell(1, 2, false), false);
+        assert_eq!((page.row, page.column, select, back), (1, 2, false, false), "pointing picks");
+        assert_eq!(page.rows, BotPage::default().rows, "and changes nothing");
+        assert!(bots_still(world.resource::<Menu>(), cell(1, 2, true)), "picked already: nothing to do");
+        // (no menus' data: the character list is Reloaded's fourteen)
+        let last = DEATHMATCH.len() - 1;
+        let (page, ..) = point(&mut world, cell(0, 0, true), true);
+        assert_eq!((page.row, page.column, page.rows[0].pick), (0, 0, Pick::Place(last)), "the left arrow: back");
+        assert_eq!(point(&mut world, cell(0, 0, false), true).0.rows[0].pick, Pick::Draw, "the value or the right arrow: on");
+        assert_eq!(point(&mut world, cell(0, 1, true), true).0.rows[0].color, NO_ALLEGIANCE - 1, "No Allegiance back to Yellow");
+        assert_eq!(point(&mut world, cell(1, 2, false), true).0.rows[1].difficulty, Some(BotDifficulty::Hard), "STANDARD on to HARD");
+        assert_eq!(point(&mut world, cell(1, 2, true), true).0.rows[1].difficulty, Some(BotDifficulty::Standard));
+        let before = world.resource::<Menu>().bot_page;
+        let (page, ..) = point(&mut world, cell(2, 0, false), true);
+        assert_eq!((page.row, page.column, page.rows), (before.row, before.column, before.rows), "BOT 3 isn't shown");
+        for (target, a, b) in [(BotsTarget::Select, true, false), (BotsTarget::Back, false, true)] {
+            assert!(bots_still(world.resource::<Menu>(), target));
+            assert_eq!(point(&mut world, target, false).1, false);
+            let (_, select, back) = point(&mut world, target, true);
+            assert_eq!((select, back), (a, b), "{target:?}");
+        }
     }
 
     /// The BOTS page's layout fits its words (#809): the columns side by side inside the panel (x 70 to
@@ -3863,6 +4066,12 @@ mod tests {
         assert!(BOTS_LABEL.0 >= 70.0 && level.0 + level.1 <= 536.0, "inside the panel");
         assert!(fonts::BODY14.measure(&format!("{OWN_BOT} {BOTS_MOST}")) <= BOTS_LABEL.1);
         assert!(fonts::BODY12.measure(OWN_BOTS_KEYS) <= BOTS_KEYS_SIZE.x);
+        // (the rules page's help line under the BOTS row's description, #874: each two lines in their 456,
+        // the help line below the description's and clear of the panel's bottom edge, y 376)
+        assert_eq!(endmenu::lines(OWN_BOTS_ABOUT, 456.0, &fonts::BODY12).len(), 2);
+        assert_eq!(endmenu::lines(OWN_BOTS_HELP, 456.0, &fonts::BODY12).len(), 2);
+        let two = 2.0 * fonts::BODY12.height();
+        assert!(two <= BOTS_HELP_DROP && 288.0 + BOTS_HELP_DROP + two <= 376.0);
         assert!(BOTS_HEAD_Y + BOTS_ROW_HIGH <= BOTS_TOP);
         assert!(BOTS_TOP + BOTS_PITCH * (BOTS_MOST - 1) as f32 + BOTS_ROW_HIGH <= BOTS_KEYS_AT.y, "seven rows above the help line");
         assert!(BOTS_KEYS_AT.y + BOTS_KEYS_SIZE.y <= 410.0, "the help line above the legends");
