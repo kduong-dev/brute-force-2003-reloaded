@@ -19,7 +19,7 @@ them is tracked separately.
 | `viewer/src/bin/play*.rs` | the game, one module per feature (`play_hud`, `play_pickups`, `play_grenade`, `play_text`, ...) |
 | `viewer/docs/` | One page per area, indexed by `viewer/docs/README.md`. The big areas are folders: `play/`, `code-map/`, `maps/`, `skills/`, `nav/`, `levels/`, `testtools/`, `grenades/`, `squad/`, `brain/`, `triggers/`, `pickups/`, each a `README.md` (intro and an index of the files) and one file per section (`viewer/docs/play/radar.md`, `viewer/docs/code-map/ai.md`). The old `play.md` ... names are short pointer pages that list where each section went |
 | `Brute Force/`, `decompiled/`, `todo/` | game data, extracted data and reference captures. **Git-ignored. Never commit them or copy them anywhere** |
-| `tools/` | Python tools, run from the root (`python tools/xmb_tool.py`): `xmb_tool.py` (BXML decoder), `xbe_tool.py`, `xwb_tool.py` (music banks), `tex_tool.py` (textures), `ale_tool.py` (ALE effects), `fn.py` (decompiled functions), `xbe_peek.py` (`default.xbe` values), `char_render.py`, `build_decompiled.py`; the Ghidra scripts (the Ghidra install and its projects are ignored). The root `README.md` lists them all |
+| `tools/` | Python tools, run from the root (`python tools/xmb_tool.py`): `xmb_tool.py` (BXML decoder), `xbe_tool.py`, `xwb_tool.py` (music banks), `tex_tool.py` (textures), `ale_tool.py` (ALE effects), `fn.py` (decompiled functions), `xbe_peek.py` (`default.xbe` values), `char_render.py`, `build_decompiled.py`; the Ghidra scripts (the Ghidra install and its projects are ignored). `tools/README.md` lists them all |
 
 ## Building and running
 
