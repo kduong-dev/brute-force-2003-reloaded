@@ -1341,7 +1341,7 @@ mod tests {
                                 inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
                                 hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
         let seated = vehicle_seated::Body::new(&model, &Game::empty(default()), None, None, None, None);
-        Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![],
+        Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![], arm_aim: None,
                  mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: default(),
                  foot_rest: [0.0; 2], foot_range: default(), footstep_type: 0, jump_sound: 0, ready_pc: (0.0, 0.0), ready_npc: (0.0, 0.0), weapons,
                  switch_clips: [None, None], reload_clips: [None, None], use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None],

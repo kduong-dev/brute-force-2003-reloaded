@@ -82,7 +82,7 @@ Values read from `.rdata` / `.data`; the reader is the function that loads them.
 | `0x3a5380` | −0.4 | 0x128280: the distance's pitch factor, 1 − 0.4 pitch (0x1283eb) | todo/126 leads §2; `play_camera.rs` (`DOLLY_PER_PITCH`) |
 | `0x3a5390` | 0.16 | 0xb4730: the share of the targeting marker's alpha its pulse takes for each unit (0xb48a9) | `play_targeting.rs` (`PULSE_DIM`) |
 | `0x3a53f0` | 0.65 | FUN_001195c0: under it the stick walks (0x11973a, after the scope's and the skill's caps) | `play_skills.rs` (`RUN_FROM`) |
-| `0x46d314` | 0.5235988 (30 degrees; bss, the static init at 0x30bdd0) | FUN_001195c0 (0x119dc7, 0x119e01): the body's turn still to make to the move's yaw at or over it keeps the forward run (or no command backwards); under it, with the view more than 45 degrees off the body, the side motions | todo/363 leads §3.4; `play_avoid.rs` (`PICK_ON_MOVE`) |
+| `0x46d314` | 0.5235988 (30 degrees; bss, the static init at 0x30bdd0) | FUN_001195c0 (0x119dc7, 0x119e01): the body's turn still to make to the move's yaw at or over it keeps the forward run (or no command backwards); under it, with the view more than 45 degrees off the body, the side motions | todo/363 leads §3.4; `play_avoid.rs` (`PICK_ON_MOVE`); `play_arm_aim.rs` (`pick`, #952) |
 | `0x3a52dc` | 200.0 | the brain set-up 0x176a5 and FUN_00018230: char+0x7ec = 200 / (type+0x2d0 x 57.2958), the AI's turn multiplier: a squad brain's view turns at 200 degrees a second whatever its type | todo/363 leads §3.1; `play_avoid.rs` (`VIEW_TURN_MAX`) |
 | `0x3a552c` | 0.63662 (2 / pi) | 0x11d83a: the body turn step's k = \|delta\| x it, floored at 0.4 (0x3a51fc) x char+0x7ec, capped at 1 | todo/363 leads §3.3 |
 | `0x3a52b0` | 1e-16 | FUN_00019ed0 (0x19f7e): the steering direction's square under it is no direction, so the view isn't turned (#363) | todo/363 leads §3.3; `play_avoid.rs` (`VIEW_TURN_LEAST`'s doc: the zero test, `view_turn`) |
@@ -108,8 +108,8 @@ Values read from `.rdata` / `.data`; the reader is the function that loads them.
 | `0x3c054c` | 1.0 | 0x1332a0: the look stick's factor after the scheme's sensitivity | todo/126 answers Q4 |
 | `0x3c053c` | 1 (a byte) | FUN_000bf7a0: set, a lock candidate's aim point is its capsule's (vtable +0x134) point nearest the crosshair's ray; clear, its vtable +0x130 points | `play_reticle.rs` (`AimCapsule`) |
 | `0x3c0554` | 2.5 | FUN_000beb40: the outer box's size, x the lock box | `play_reticle.rs` (`OUTER_BOX`) |
-| `0x3c05b8` | 4.5 | FUN_0012c6c0: a character's acceleration toward its ground speed, a second | todo/128 leads |
-| `0x3c05bc` | 7.0 | FUN_0012c6c0: the same, slowing down | todo/128 leads |
+| `0x3c05b8` | 4.5 | FUN_0012c6c0: a character's acceleration toward its ground speed, a second | todo/128 leads; `play_arm_aim.rs` (`along`: named only, Reloaded eases over its clips' crossfade, #952) |
+| `0x3c05bc` | 7.0 | FUN_0012c6c0: the same, slowing down | todo/128 leads; `play_arm_aim.rs` (`along`: named only) |
 | `0x3a5204` | 1.01 | FUN_000481c0: brain+0x1d8 over it gives the 1.15 sight factor (1.0 in play) | todo/197 answer §1.3 |
 | `0x3c05c8` | 0.6 | FUN_0012c6c0: the stick reach of a full walk | todo/128 leads |
 | `0x3c05cc` | 1.25 | FUN_0012c6c0: the walk clip's fastest rate | todo/128 leads |

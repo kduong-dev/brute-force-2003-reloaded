@@ -167,7 +167,7 @@ const PICK_STRAIGHT_RAISED: f32 = 0.25;
 /// ...and the body this close to its target yaw (char+0x4a0) is on its move: under it a body more
 /// than 45 degrees off the view steps sideways (0x46d314 = 0.5236, 30 degrees, a static init at
 /// 0x30bdd0).
-const PICK_ON_MOVE: f32 = 0.523_6;
+pub const PICK_ON_MOVE: f32 = 0.523_6;
 /// FUN_001195c0's body-turn request (FUN_0011e950 at 0x119eea / 0x119f72): the body turns toward its target yaw
 /// (char+0x4a0: the move's, or its reverse backing off) at 400 degrees a second (rad/s), which the step
 /// (`body_step`) scales by how far it still has to go (#444, todo/444-ai-turns/leads.md §2).

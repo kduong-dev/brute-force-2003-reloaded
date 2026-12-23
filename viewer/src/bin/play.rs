@@ -2284,6 +2284,8 @@ mod bot_hunt;
 mod bot_close;
 #[path = "play_idle_pick.rs"]
 mod idle_pick;
+#[path = "play_arm_aim.rs"]
+mod arm_aim;
 #[path = "play_restart.rs"]
 mod restart;
 #[path = "play_squad_hit.rs"]
@@ -3001,7 +3003,7 @@ struct Layer {
     /// over FADE would carry the body on. It is not `script`'s easing, nor a 104's own clip.
     in_place: bool,
     /// the kind of gait it was last the newest layer for (`speed::gait_kind`: a run's, a dash's, a back run's or
-    /// none): one of a clip that two gaits play goes on at its speed as it fades out (`speed::scale`, #935)
+    /// none; `arm_aim::aimed_side`): one of a clip that two gaits play goes on at its speed as it fades out (`speed::scale`, #935)
     kind: Option<speed::Kind>,
     /// the Hunter Lord's dash clip as a player goes on it (`speed::dash_run`): the pose keeps the sway of its root off the even
     /// pace (`speed::sway`), and this is the factor on its own ground speed it went at last. Handed to the AI he fades out of it
@@ -3029,7 +3031,8 @@ enum Gait {
     /// aiming, stepping sideways with the body to the crosshair: left or right, the forward or
     /// the back diagonal (the motion scripts' f_side_walk / b_side_walk)
     Side { left: bool, back: bool },
-    /// an AI member's side step at a run or a dash (#363, play_avoid.rs `pick`): the running side
+    /// an AI member's side step at a run or a dash (#363, play_avoid.rs `pick`), and a player's
+    /// Shadoon's as he fires on the run (#952, play_arm_aim.rs `pick`): the running side
     /// motions MT_MOVE_LEFT / _RIGHT (26 / 30) and, backing off, MT_MOVE_*_BACK (27 / 31), whose
     /// clips (f_side_run / b_side_run) run along the body with the upper body turned to the view
     SideRun { left: bool, back: bool },
@@ -3054,7 +3057,8 @@ const SIDE_BACK_FROM: f32 = 1.75;
 const BACK_FROM: f32 = 2.62;
 
 /// The gait an AI route walker plays for FUN_001195c0's command `motion` (play_avoid.rs `pick`,
-/// #363), its gait so far `was`, at a dash (`dash`), a walk (`walk`) or a run: CT_RUN runs, walks
+/// #363; and a player's Shadoon as he fires on the move, play_arm_aim.rs `pick`, #952), its gait so
+/// far `was`, at a dash (`dash`), a walk (`walk`) or a run: CT_RUN runs, walks
 /// or dashes by its pace (MT_RUN, MT_WALK, MT_DASH: a run's level runs); a side step at a run or a
 /// dash is its set's running side clip (`runs`: f_side_run / b_side_run, MT 26 / 30 / 27 / 31,
 /// `Gait::SideRun`), at a walk its side walk (`walks`: the _SLOW motions 29 / 33 / 28 / 32), each where
@@ -3287,7 +3291,8 @@ struct SlotClips {
     cr_side: [Option<usize>; 4],
     /// the running side steps, carried and ready (the motion sets' MT 26 / 30 / 27 / 31: f_side_run_l,
     /// f_side_run_r, b_side_run_l, b_side_run_r, every squad set's), which an AI member plays at a run
-    /// or a dash (`Gait::SideRun`, #363); same order
+    /// or a dash (`Gait::SideRun`, #363); same order. The Shadoon's by his MOTION table, `lev`s, for where
+    /// his arm aims, walked too (#952, play_arm_aim.rs): the first-person view has his `rp_side`
     side_run: [Option<usize>; 4],
     rp_side_run: [Option<usize>; 4],
     dive: Option<usize>,
@@ -3797,6 +3802,8 @@ struct Loaded {
     aim_chain: Vec<usize>,
     /// spine bones carrying the trigger arm (not the head, not above the legs): turned to aim guns
     arm_chain: Vec<usize>,
+    /// the arm that aims in their place, the spine left to the clip (the Shadoon's, #952, play_arm_aim.rs); None for everyone else
+    arm_aim: Option<arm_aim::Arm>,
     /// the two arms, to pose the left as the mirror of the right while a second gun is held (the
     /// demo's own, #407, play_mirror_arm.rs); None for a model with a SECOND_HAND (Tex's, whose
     /// berserk has clips of its own) or without the Biped's arm bones
@@ -4323,6 +4330,8 @@ struct Player {
     /// arms it draws as far as it carries them with the eyes and aims them itself
     /// (play_first_person.rs `raise`, `aim_taken`, #484's review), and leaves it in the game's pose
     aim_turned: f32,
+    /// the arm on its aim and the feet under it, of a character whose arm aims (`Loaded::arm_aim`, #952, play_arm_aim.rs)
+    arm_aim: arm_aim::State,
     recoil: f32,
     flash: f32,
     spin: f32,
@@ -4635,7 +4644,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dodge_stance: 0, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dodge_stance: 0, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, arm_aim: Default::default(), recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -5638,6 +5647,15 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
     (eye, turn * camera::crosshair_local(p))
 }
 
+/// What `p`'s gun is to be on: the AI's target, which it aims at itself (`ai_fire`), the crosshair's lock (`lock_aim`), else what the
+/// crosshair is on (80 m out with nothing met in 150): past the hummer it rides in a passenger's seat, #679,
+/// play_vehicle_gunners.rs `ride_past`.
+fn aim_point(p: &Player) -> Vec3 {
+    let (cam, ray) = aim_ray(p);
+    let own = vehicle_gunners::ride_past(p);
+    p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, 150.0, &own).unwrap_or(80.0))
+}
+
 /// The flat test floor's key light's colour (sRGB, 0-1; `test_floor`'s first light, a key in the levels'
 /// manner): also the lava's key colour on the floor, the map editor's pools' (play_editor_pools.rs,
 /// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
@@ -6409,13 +6427,17 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let ty = game.character_types.get(&p.kind).cloned();
     let label = if p.own_type() { game.type_label(p.kind) } else { name.to_string() };
     // (the squad's by type is its model by name: BF_DUMP_TYPES compares the two)
-    let model = match ty.as_ref().map_or_else(|| Character::load(game, name, 0), |t| Character::load_type(game, t, 0)) {
+    let mut model = match ty.as_ref().map_or_else(|| Character::load(game, name, 0), |t| Character::load_type(game, t, 0)) {
         Ok(m) => m,
         Err(e) => {
             error!("{label}: {e}");
             return;
         }
     };
+    // (the side step missing from the Shadoon's clips, #952)
+    if let Some(ms) = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set)) {
+        arm_aim::fill_in(&mut model, ms);
+    }
     // its left arm as the mirror of its right while a second gun is held (the demo's own, #407,
     // play_mirror_arm.rs): a model without a SECOND_HAND (Tex's has berserk clips of its own) and
     // with the Biped's arm bones
@@ -6461,6 +6483,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.gait = Gait::Idle;
     p.action = Action::None;
     p.height = 0.0;
+    p.arm_aim = Default::default();
     let index = p.character;
     let aim_chain = locomotion::aim_chain(&model);
     // pick a surface that has footsteps for this character's footstep type
@@ -6744,11 +6767,12 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // the gun's raise and the ready pose's blend (#140): its motion set's ready times
     let set = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set));
     let (ready_pc, ready_npc) = set.map_or((READY_FALLBACK, READY_FALLBACK), |s| (s.pc_ready, s.npc_ready));
+    let arm_aim = set.and_then(|s| arm_aim::Arm::new(&model, s));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
     // how it is drawn in a hummer's passenger's seat (#668, play_vehicle_seated.rs): by its motion set's name, its legs and (where it
     // sits in the cab) the animation set its clips come from
     let seated = vehicle_seated::Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
-    p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
+    p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, arm_aim, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
                                   ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, special_clips, blade_clips, motions, seated });
     // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
     // left-side one, with no reach and no ramp: #410)
@@ -9704,9 +9728,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         } else if p.aim {
             if !moving {
-                // (a body with no spine bone under its gun's hand turns its feet to the aim all along: #655)
-                let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
-                turn_to(&mut p.yaw, goal, TURN_RATE);
+                // (a body with no spine bone under its gun's hand turns its feet to the aim all along: #655; one whose arm
+                // aims turns them to the view, as the game's do: #952, play_arm_aim.rs)
+                if !arm_aim::feet(p, l, game, dt) {
+                    let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
+                    turn_to(&mut p.yaw, goal, TURN_RATE);
+                }
                 Gait::Idle
             } else if let Some(side) = side_step(wrap_angle(dir_yaw - aim_yaw), sides, armed) {
                 // stepping sideways: the side-walk clips twist the upper body about a quarter
@@ -9714,6 +9741,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 // back steps back, as far as the walks). So the character turns until the gun is
                 // on the crosshair (its measured yaw, as standing), and walks where the clip takes
                 // it: across the aim, a little forward or back
+                let off = arm_aim::side_off(p, l, off);
                 turn_to(&mut p.yaw, aim_yaw - off, TURN_RATE);
                 side
             } else if wrap_angle(dir_yaw - aim_yaw).abs() > 2.0 {
@@ -9729,12 +9757,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // move swung them round the hips: backing off turned it to face the camera, its vest filling the picture.
             // Within SIDE_FROM of the aim it runs forward (the walk with the walk; the sprint's dash, which faces its
             // move, there only), across it the set's running side steps (`side_step`'s range: its side walks with the
-            // walk, or where it has no running ones), past that the run back (the walk back with the walk)
+            // walk, where it has no running ones, and for the Shadoon, whose running ones are for the arm that aims,
+            // #952), past that the run back (the walk back with the walk)
             let rel = wrap_angle(dir_yaw - aim_yaw);
             if let Some(Gait::Side { left, back }) = side_step(rel, sides, armed) {
                 turn_to(&mut p.yaw, aim_yaw - off, TURN_RATE);
                 let i = side_index(left, back);
-                let runs = special.is_none() && (stance.rp_side_run[i].is_some() || stance.side_run[i].is_some());
+                let runs = special.is_none() && l.arm_aim.is_none() && (stance.rp_side_run[i].is_some() || stance.side_run[i].is_some());
                 if walk || !runs { Gait::Side { left, back } } else { Gait::SideRun { left, back } }
             } else if rel.abs() > 2.0 {
                 turn_to(&mut p.yaw, wrap_angle(dir_yaw + std::f32::consts::PI), TURN_RATE);
@@ -9743,6 +9772,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 turn_to(&mut p.yaw, dir_yaw, TURN_RATE);
                 if sprint && special.is_none() { Gait::Sprint } else if walk { Gait::Walk } else { Gait::Run }
             }
+        } else if let Some(pick) = (moving && upper_aim && !sprint).then(|| arm_aim::pick(p, l, dir_yaw)).flatten() {
+            // (one whose arm aims fires on the move as the game has everyone move, #952: facing the move or its reverse, on a side
+            // step when the view is across it. The aimed gait above is Reloaded's own, for its aim button)
+            turn_to(&mut p.yaw, pick.body, TURN_RATE);
+            ai_gait(pick.motion, p.gait, false, walk, sides, &stance.rp_side_run)
         } else if moving {
             turn_to(&mut p.yaw, dir_yaw, TURN_RATE);
             // (no dash in the berserk set: the dash request finds no transition, the run goes on)
@@ -9751,8 +9785,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // (the first-person view's body, #465/#468, stays turned to the aim standing as it does moving, the gun carried
             // or raised: its eyes are its head's, and a body left at the heading it stopped at has its shoulder in the picture)
             if upper_aim || fp_moves {
-                let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
-                turn_to(&mut p.yaw, goal, TURN_RATE);
+                if !arm_aim::feet(p, l, game, dt) {
+                    let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
+                    turn_to(&mut p.yaw, goal, TURN_RATE);
+                }
             } else if let Some(f) = settle_heading(p) {
                 turn_to(&mut p.yaw, f, TURN_RATE * 0.35);      // squadmates settle facing the leader's way
             }
@@ -9825,12 +9861,14 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         _ => FADE,
     };
     p.ready_pose = ready_set;
-    let sides = special.map_or(&set.rp_side, |s| &s.side);
+    // (where his arm aims, the Shadoon's side steps are all his running ones: the same clips, but for the one put together, #952)
+    let sides = if arm_aim::aims_here(p, l) { &set.rp_side_run } else { special.map_or(&set.rp_side, |s| &s.side) };
     // (the running side steps: the ready set's with the gun up, else the carried; a special set
     // has none loaded: its side walks)
     let side_runs = if special.is_some() { sides } else if ready_set { &set.rp_side_run } else { &set.side_run };
-    // (the ground speed of its run and dash, `speed::targets`: none for a character of a type of its own that no player controls)
-    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait));
+    // (the ground speed of its run and dash, `speed::targets`: none for a character of a type of its own that no player controls; the
+    // Shadoon's aimed side step ahead goes at the run's, #952)
+    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait).or_else(|| arm_aim::aimed_side(p, l, walk)));
     // (the Hunter Lord's run on his dash's clip, `speed::dash_run`: a player's, his gun down)
     let dash_run = c.dash_run.filter(|_| ground.is_some() && !ready_set).map(|r| r.0);
     let gait_clip = match p.gait {
@@ -9932,12 +9970,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // kind; a walk's clip that is run on, and the deathmatch Hunter Lord's dash clip under a player,
     // go evenly instead, `speed::even_step`)
     let mut delta = Vec3::ZERO;
+    // (the newest layer's own step on the ground, whole, m: `arm_aim::along`'s)
+    let mut newest = 0.0;
     let mut poses = vec![];
     let top = (kind, p.layers.len().saturating_sub(1));
     // (a script's clip fading in is smoothstep-eased, 0x280330, and the layers under it share what
     // its eased weight leaves, as their stored weights share what the linear one does)
     let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
     for (i, layer) in p.layers.iter_mut().enumerate() {
+        let before = delta;
         let d = l.model.anims[layer.clip].duration.max(1e-3);
         let (step_dt, dt) = (dt, dt * layer.rate);
         let mut sway = Vec3::ZERO;
@@ -9971,6 +10012,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             _ => layer.weight,
         };
         poses.push((pose, weight));
+        newest = Vec2::new(delta.x - before.x, delta.z - before.z).length() / layer.weight.max(1e-3);
     }
     let mut pose = locomotion::blend(&poses);
     // (the stance's pose before the overlays: what the gun's yaw is read in below in the first-person body view, #465, and through a
@@ -10133,14 +10175,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() && !special_use::holds(p)
         && p.blade.is_none() && !phase::holds(p) { 1.0 } else { 0.0 };
     p.aim_weight += (want_aim - p.aim_weight) * (1.0 - (-10.0 * dt).exp());
+    // (#952: the Shadoon's right arm goes to the aim by itself, as everyone's does in the game, and his spine keeps the clip's
+    // pose, play_arm_aim.rs)
+    let by_arm = arm_aim::step(p, l, &mut pose, want_aim > 0.0, dt);
     match held {
-        Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {
-            let (cam, ray) = aim_ray(p);
-            // (the AI aims at its target itself, see `ai_fire`; the controlled character at the
-            // crosshair's lock, `lock_aim`, else at what the crosshair is on: past the hummer it
-            // rides in a passenger's seat, #679, play_vehicle_gunners.rs `ride_past`)
-            let own = vehicle_gunners::ride_past(p);
-            let mut hit = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, 150.0, &own).unwrap_or(80.0));
+        Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() && !by_arm => {
+            let mut hit = aim_point(p);
             let heading = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos());
             let reach = (hit - p.position).dot(heading);
             if reach < MIN_AIM_REACH {
@@ -10286,6 +10326,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // char+0x720, x and z alike, FUN_0012cb40's scripted branch: `speed::cutscene_factor`, #499)
         let root_k = speed::cutscene_factor(p);
         let step = enemies::glide(p, scripted.as_ref(), dt).unwrap_or(facing * Vec3::new(delta.x * root_k, 0.0, delta.z * root_k));
+        // (one whose arm aims goes along its stick while the pick turns its body: #952, play_arm_aim.rs)
+        let step = arm_aim::along(p, moving.then_some(dir_yaw), newest / dt.max(1e-4), dt).unwrap_or(step);
         p.position += step;
         if dt > 0.0 {
             p.last_velocity = step / dt;
@@ -10319,6 +10361,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         }
         None => p.last_world.clone_from(&world),
     }
+    arm_aim::log(p, l, &world);
     // test hook: BF_MIRROR_LOG=1 (#407, play_mirror_arm.rs) prints, while a second gun is drawn, both
     // guns' muzzles and barrels in the world (yaw and pitch of each barrel, degrees) and the left
     // muzzle's place from the right's: across the right barrel's heading, up, along it; and (#409)
@@ -12399,7 +12442,7 @@ mod tests {
         let switch = || Some(SwitchClip { clip: 1, duration: LENGTH, drop: 0.3, grab: 0.7, stow_events: vec![], mask: vec![false, false, true] });
         let body = Loaded {
             index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], clips: Clips { slots: [set(), set()], ..Default::default() },
-            aim_chain: vec![1], arm_chain: vec![1], mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false,
+            aim_chain: vec![1], arm_chain: vec![1], arm_aim: None, mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false,
             crouch_lift: HashMap::new(), foot_rest: [0.0; 2], foot_range: HashMap::new(), footstep_type: 0, jump_sound: 0, ready_pc: READY_FALLBACK,
             ready_npc: READY_FALLBACK, weapons: vec![gun(0), gun(1)], switch_clips: [switch(), switch()], reload_clips: [None, None],
             use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None],
