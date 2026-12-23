@@ -84,10 +84,13 @@ the logs, against main 73d8b3f1's exe. The bots' part is in [brain/bots.md](../b
 
 ```sh
 # the range: the AI-run Hawk with her Foley in hand, a hostile 78 m off from 12.35 s and a second one 32 m off from 18 s
+# (the first one's time and z for the other distances: 12 s, 14 for 57 m; 12.7 s, 21 for 64 m; 12.35 s, 23.5 for 66 m; 13.4 s, 27 for
+# 70 m. 22 to 43 m, and the sound: BF_TEST_GOTO=50,35,50,35, the hostile from 1 s at 50,5 and at 50,-35, 240 frames)
 BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=50,-75,50,-45 BF_TEST_HEALTH=9999 BF_WEAPON_LOG=2 BF_SIGHT_LOG=1 BF_SOUND_LOG=1 \
   BF_TEST_NPC="12.35,brutus,enemy,fight,50,35;18,brutus,enemy,fight,50,-12" BF_TEST_NPC_HP="12.7,1,99999;18.5,2,99999" \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=420 BF_CAPTURE_EVERY=420 cargo run --bin bf_play -- --test
-# dry: Hawk with no reserve, a hostile 30 m off (BF_TEST_SQUAD=flint or brutus for the others)
+# dry: Hawk with no reserve, a hostile 30 m off (BF_TEST_SQUAD=flint for Flint). Brutus: BF_TEST_FULL_SQUAD=1 with the hostile at 50,-2,
+# 1200 frames; and for the refused switch and both guns dry BF_TEST_SQUAD=brutus with it at 44,-22, his health held up, 1800 frames
 BF_TEST_SQUAD=hawk BF_TEST_RESERVE=0 BF_TEST_GOTO=50,-75,50,-45 BF_TEST_NPC="12.35,brutus,enemy,fight,44,-12" \
   BF_TEST_NPC_HP="12.7,1,99999" BF_TEST_HEALTH=9999 BF_TEST_SQUAD_HP="hawk,9999/9999,1.0" BF_WEAPON_LOG=2 BF_AMMO_LOG=1 \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=1500 BF_CAPTURE_EVERY=1500 cargo run --bin bf_play -- --test
@@ -118,9 +121,9 @@ BF_MAP=sdm_e13 BF_MATCH=3,-,3,1,0 BF_TEST_HEALTH=9999 BF_WEAPON_LOG=1 BF_CAPTURE
   22 to 43 m off, and once on the LZR-23 she keeps that with a hostile 32 m off.
 * **Silently**: no sound line (`BF_SOUND_LOG`) between the switch at 8.20 s and the gun in her hand at 8.80 s.
 * **A dry gun.** Reloaded's AI members do run dry, as they reload from the squad's reserve. Hawk's Foley is dry at 42.20 s and away at
-  43.33 s, Flint's L-Shot at 29.67 and 30.93 s, Brutus's Cutter at 51.93 and 53.67 s. In another run a dodge refused Brutus's switch at
-  37.13 s; he pulled on the empty clip again at 37.87 s and switched at 39.20 s. With both his guns dry he doesn't switch from 65.93 s
-  to the run's end at 120 s.
+  43.33 s, Flint's L-Shot at 29.67 and 30.93 s, Brutus's Cutter at 51.93 and 53.67 s. In another run it was dry at 35.20 s and a dodge
+  refused the switch at 37.13 s; he pulled on the empty clip again at 37.87 s and switched at 39.20 s, 4 s after it ran dry. With both
+  his guns dry he doesn't switch from 65.93 s to the run's end at 120 s.
 * **The flip by the game's rule.** Hawk has the LZR-23 from 14.40 s for a hostile that stands 69 m off and doesn't die, and fires it dry at
   51.87 s. From then on she changes guns every 2 to 4 s, ten times from 53.67 s to 76.40 s, the LZR-23 back each time with a round or two.
   It takes 50 rounds at one far target to get there. The bots' hold would stop it for the squad too (`Gun::ready`, one test).
