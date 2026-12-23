@@ -4,7 +4,9 @@ How it works (`src/bf/locomotion.rs`): animation names are hashes, so clips are 
 their data: root-channel velocity (forward is -Z; sprints are fastest), clean looping, head
 height (rejects crouched / kneeling variants) and arm span (rejects arms-out reference poses).
 The squad's only sideways clips are dodge rolls, so aimed movement is legs-run plus an
-upper-body twist spread over the spine and head (`aim_chain` / `twist`). Movement is root
+upper-body twist spread over the spine and head (`aim_chain` / `twist`). The roll itself isn't
+the data's pick: it is the `dodge_l` / `dodge_r` of the gun in hand's stance
+([weapons.md](weapons.md), #934). Movement is root
 motion: each frame the character moves by exactly what the playing clips' root channels move,
 crossfaded over 0.2 s, so speeds and footfalls match the original animations.
 Standing with the stick at rest, the controlled character keeps its heading (#294): only the

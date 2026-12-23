@@ -2,7 +2,7 @@
 # repository: it looks for .cargo/config.toml in the folder it starts in and in each folder above it, so
 # --manifest-path from a folder elsewhere doesn't find it (tools/package.ps1 runs cargo in viewer/ for
 # this). Started in viewer/, cargo also reads viewer/.cargo/config.toml, nearer, which holds each
-# machine's own settings, such as its target folder, and which git ignores (README.md "Building"). A key
+# machine's own settings, such as its target folder, and which git ignores (viewer/docs/building.md). A key
 # set in both takes the nearer file's value, but arrays, rustflags among them, are joined from both.
 #
 # The MSVC target links the C runtime statically (#765, viewer/docs/release.md): its exe then starts on

@@ -235,8 +235,8 @@ released by hand, so the workflow's first publish is the next version.
 ### How a release is made
 
 1. Bump `viewer/Cargo.toml`'s `version`; move `CHANGELOG.md`'s `## [Unreleased]` entries under
-   `## [X.Y.Z] - <date>` and update the link references (`The changelog`, below); update the root
-   README's Download section (the zip's name) and the version's words if the stage changed;
+   `## [X.Y.Z] - <date>` and update the link references (`The changelog`, below). The root README
+   names no version, so it needs no change; update the version's words if the stage changed;
 2. merge to `main`, then push the tag: `git tag vX.Y.Z` and `git push origin vX.Y.Z` (no manual
    release step after it);
 3. watch the run: the tag check, the notes, the package and the publish. A tag that doesn't match
@@ -348,8 +348,8 @@ it).
   (the git-ignored `todo/44-release/closed-issues.md`) and the 29 done since, to #800 (2026-12-18;
   #765, this release's packaging, among them). The 21 closed without being done (the survey's 20, and
   #773 since) are left out.
-* At each release: the version in `viewer/Cargo.toml` (the tag must match it, #766), the changelog's
-  entry and its date, and the root README's Download section (the zip's name).
+* At each release: the version in `viewer/Cargo.toml` (the tag must match it, #766) and the changelog's
+  entry and its date. The root README names no version, so a release doesn't change it.
 
 ## How it was checked
 
