@@ -2287,6 +2287,8 @@ mod restart;
 mod squad_hit;
 #[path = "play_heal.rs"]
 mod heal;
+#[path = "play_gun_poll.rs"]
+mod gun_poll;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -7172,7 +7174,7 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 #[allow(clippy::too_many_arguments)]
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>),
-                 (mut saw, mut pairs): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>),
+                 (mut saw, mut pairs, reserve): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>, Res<ammo::Reserve>),
                  test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
@@ -7414,6 +7416,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // whatever goal walks the route (none for one in a hummer's seat, #561)
         let free = !(m.held || !m.script_walk.is_empty() || vehicle_riders::aboard(m))
             && (m.brain.is_some() || ((slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold));
+        // (#931) the squad's weapon poll (FUN_0001a910, the AI update at 0x1b179, before the route steps), a 105's walk among
+        // them, whose brain stays on (play_gun_poll.rs)
+        if free || !m.script_walk.is_empty() {
+            gun_poll::frame(m, &sight, &game.0, &reserve, dt);
+        }
         // (#344) before them, with a level's points or not: the pace ramp (FUN_00058670 at
         // 0x1b119), the avoidance's timers (brain+0x924, 0x1b2d7; the speed record's, FUN_00048270)
         // and the characters near it for the push (play_avoid.rs)

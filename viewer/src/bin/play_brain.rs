@@ -319,6 +319,9 @@ pub struct Command {
     /// heal record (brain+0x890 / +0x892: the stack, the amount, the use started and the use pending) and GOAL_HEAL
     /// on top of the goal stack while its toggle path runs
     pub heal: heal::Heal,
+    /// The weapon poll (#931, play_gun_poll.rs): its timer (brain+0x374) and the switch asked for (brain+0x904 bit 0). A mode
+    /// change and a hand-over leave both (FUN_00018040, FUN_00018150, FUN_00018230)
+    pub guns: gun_poll::GunPoll,
     /// brain+0x3c4 bit 0: the walk line, "on my way" (1ecaeb98), has been said for this order.
     /// FUN_00021b70 (state 9 of the wingman follow) says it once and sets the bit; WINGMAN's mode
     /// change and its allow flags (FUN_00018040, FUN_00018000) clear it, and so does
@@ -358,7 +361,7 @@ impl Default for Command {
     /// Fire At Will's alone (`walk_said`, #343), so a fresh start's walks say nothing.
     fn default() -> Self {
         Command { mode: Mode::Follow, allow: ALLOW_COMBAT | ALLOW_COVER, grant: None, point: None, events: 0, since: 0.0, best: f32::MAX, stalled: 0.0, rounds: 0,
-                  toggle: None, heal: heal::Heal::default(), walk_said: false, joined: 0 }
+                  toggle: None, heal: heal::Heal::default(), guns: gun_poll::GunPoll::default(), walk_said: false, joined: 0 }
     }
 }
 
@@ -1067,8 +1070,14 @@ impl Sensor {
         self.contact(who).is_some_and(|c| c.ray && c.line)
     }
 
+    /// Whether the sight ray to contact `who` is clear, its entry's +0x80 bit 3 alone (`Contact::ray`): what the squad's weapon
+    /// poll asks of its target (FUN_0001a910 at 0x1aa1f-0x1aa2b, play_gun_poll.rs, #931). False for one it doesn't know.
+    pub fn ray_clear(&self, who: Who) -> bool {
+        self.contact(who).is_some_and(|c| c.ray)
+    }
+
     /// Contact `who`'s sight ray and muzzle line bits (`ray`, `line`) as a sense step would leave them, for the tests of the
-    /// modules that read them (play_bot_close.rs, #914). Nothing for one it doesn't know.
+    /// modules that read them (play_bot_close.rs, #914; play_gun_poll.rs, #931). Nothing for one it doesn't know.
     #[cfg(test)]
     pub(super) fn set_lines(&mut self, who: Who, ray: bool, line: bool) {
         if let Some(c) = self.contacts.iter_mut().find(|c| c.who == who) {
@@ -1760,6 +1769,11 @@ impl Brain {
             leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, seen_about: None, posted: None,
             lost: None, attacked: None, learned: vec![], cover: cover::Cover::default(), first_known: false, bot: false,
         })
+    }
+
+    /// The target as the pick would leave it, for the tests of the modules that read it (play_gun_poll.rs, #931).
+    pub(super) fn set_target(&mut self, who: Option<Who>) {
+        self.target = who;
     }
 }
 

@@ -91,7 +91,8 @@ in [skills/other-characters-skills.md](../skills/other-characters-skills.md) ("D
 hands and the swap").
 Tex's ramps, Brutus's, Flint's and Hawk's places are the game's as above, their guns placed at once.
 
-`BF_WEAPON_LOG=1` (pickups.md) prints, whenever it changes, where each gun hangs (in the hand, the
+`BF_WEAPON_LOG=1` (pickups.md; also each switch an AI member's or bot's weapon poll makes, #931:
+[squad/weapon-poll.md](../squad/weapon-poll.md)) prints, whenever it changes, where each gun hangs (in the hand, the
 second hand, or stowed at which hardpoint and bone) with its class and stance (Kingman's: in which hand, #410), and (#410) when one
 of Kingman's hands takes a gun at its hip or lets it go there. `BF_REACH_LOG=1` (#410) prints his reaching hands each frame (the
 skills page).
