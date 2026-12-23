@@ -3183,8 +3183,10 @@ struct Clips {
     /// (`root_stand_ins`)
     root_stand_in: HashMap<usize, usize>,
     /// the run and dash clips of the slots' sets, each with its gait and its own ground speed
-    /// (m/s), whose root step takes the game's ground speed (`speed::clip_speeds`, #345)
-    ground: HashMap<usize, (speed::Kind, f32)>,
+    /// (m/s), whose root step takes the game's ground speed (`speed::clip_speeds`, #345); None for
+    /// a clip a walk plays too (#935). Built from the clips the character will play: for a type of
+    /// its own, its MOTION table's (`enemies::table_clips`)
+    ground: HashMap<usize, (Option<speed::Kind>, f32)>,
 }
 
 /// The motions a motion set's MT_TOGGLE_SPECIAL (45) transitions lead to, which a skill's toggle
@@ -6393,7 +6395,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let mut motions = enemies::Motions::default();
     if let (true, Some(t)) = (p.own_type(), ty.as_ref()) {
         motions = enemies::motions(&model, game, t);
-        enemies::table_clips(&mut clips, &motions, game, t);
+        enemies::table_clips(&mut clips, &model, &motions, game, t);
         clips.root_stand_in = root_stand_ins(&model, &clips.slots, clips.special.as_ref());
     }
     // the two hip holsters (one each side, #410) the type that carries the Berserker has on such a
@@ -9834,7 +9836,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // ---- advance clips: root motion and poses ----
     // (the run and the dash take the game's ground speed: each such layer's root step is scaled by
     // the type's speed over the clip's own, `speed::scale`; the newest layer's gait is the gait's
-    // kind)
+    // kind; a walk's clip that is run on goes evenly instead, `speed::even_step`)
     let mut delta = Vec3::ZERO;
     let mut poses = vec![];
     let ground = speed::targets(p, game);
@@ -9854,7 +9856,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         } else {
             let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1)));
             if !layer.in_place {
-                delta += clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k);
+                delta += match speed::even_step(&l.model, game, &c.ground, layer.clip, dt, k) {
+                    Some(step) => step * layer.weight,
+                    None => clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k),
+                };
             }
             layer.time = (layer.time + dt) % d;
         }

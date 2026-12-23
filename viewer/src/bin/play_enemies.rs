@@ -264,8 +264,10 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// pose that the head height, the feet and the soles' lift are measured on at spawn, and the dodge's
 /// clips), takes stance 1's, as before #888. With no gun the gait reads stance set 0 (play.rs
 /// `step_player`: `slots[0]`), stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0
-/// at 0x12419e).
-pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterType) {
+/// at 0x12419e). Last, the ground speeds are built again from the slots' clips as they now are (#935:
+/// built from the by-name pick's alone, they missed each gait clip the table gives another name, so the
+/// run or the dash that played it moved by its root).
+pub fn table_clips(clips: &mut Clips, model: &Character, m: &Motions, game: &Game, t: &CharacterType) {
     for (stance, slot) in clips.slots.iter_mut().enumerate() {
         let idle = |ready: bool| table_idle(m, game, t, stance, ready);
         let get = |mt: i64, ready: bool| m.clip(mt, stance, 0, ready).map(|c| c.0);
@@ -303,6 +305,7 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
     clips.loco.run = get(MT_RUN).or(clips.loco.run);
     clips.loco.walk_back = get(MT_BACKSTEP).or(clips.loco.walk_back);
     clips.loco.run_back = get(MT_BACKPEDAL).or(clips.loco.run_back);
+    clips.ground = speed::clip_speeds(model, game, &clips.slots);
 }
 
 /// The idle of a character of type `OTHER` from its MOTION table (`motions`; `table_clips`' idle) in

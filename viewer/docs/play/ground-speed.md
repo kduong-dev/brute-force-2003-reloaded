@@ -63,13 +63,34 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   (the marine's log rows: a run covers 7.79-7.82 m/s, a dash 8.2-9.0 a row with a mean of 8.50-8.55;
   Tex and the squad's other three are as before, the sdm_e34 and e34 captures the same frame for
   frame.) That is where #129 take34's player-controlled deathmatch Soldier ran at 6.49 and dashed
-  at 8.44, the type's 6.5 and 8.5. **A type whose clip isn't in the table keeps its root**, as
-  before: the Feral Shaman's dash (clip 21, which `clip_speeds` finds no root speed of its own
-  for; `speed::scale` is 1 for a clip it doesn't hold) covers 7.59 m/s with the log's target at
-  8.70, and the sdm_e34 capture of the Feral Hunting Pack's squad with it taken
-  (`BF_MATCH="10,-,0,1,0" BF_TEST_GOTO=0,0,0,-20 BF_TEST_GO_AT=3 BF_TEST_SELECT=0,2
-  BF_TEST_SPRINT=3`, 90 frames) is frame for frame main's. A follow-up could find those clips'
-  root speeds (not looked into: it needs the Ferals' leaping run read).
+  at 8.44, the type's 6.5 and 8.5.
+* **The table's gait clips** (#935): for a type of its own, `pick_clips`' by-name picks give way to
+  the MOTION table's (`enemies::table_clips`), so the ground speeds are built again after it, from
+  the clips the character will play. Before, they came from the by-name picks alone, and a run or a
+  dash the table gives another clip name played at the clip's own root speed for a player (the Feral
+  Shaman's dash, 7.58 with the log's target at 8.70). A clip that a walk, back step, side step or
+  crouch walk plays too is scaled under a run's gait only, not under a walk's (`scale`): the game
+  goes by the motion type, not the clip (FUN_0012c6c0), and the Seer Priests' and the Shadoon's hover
+  is both their MT_WALK and MT_RUN, the Hunter Lord's MT_RUN is its walk clip, and the hounds' and the
+  Shrike Heavy's MT_BACKPEDAL their back walk. Run on, such a clip moves evenly, at its own speed
+  times that factor along its cycle's displacement (`even_step`), not by its root's steps: the game
+  gives the character a velocity (FUN_0012c6c0), and the Hunter Lord's walk clip, whose root swells
+  and stalls (0.3 to 3 m/s), run on by them at 3.4 times surged from 1 to 10 m/s in every stride.
+  (In a crossfade out of such a clip, to the dash, the stand or the ready set, the fading layer
+  keeps its root, as before.) What a player gets now (m/s,
+  before -> now; every other type, the four included, is as before):
+
+  | types of their own | gait | before -> now |
+  |---|---|---|
+  | Brutus's own types (`mp_brutus`, a squad deathmatch's, a Reloaded squad's) | dash, stance 1 | 7.58 -> 8.70 |
+  | the Ferals (Colonist, Outcast, Meancast, Shaman, Outcast Shaman) | dash, stance 1 | 7.58 -> 8.70 or 7.30, their type's |
+  | the Seer Priests and the Lesser Priest | run | 3.25 -> 5.50 or 6.00 |
+  | the Shadoon | run | 3.79 -> 5.50 or 6.00 |
+  | the Hunter Lord | run | 1.47 -> 5.00 |
+
+  The Hunter Lord's run is its walk clip at rate 1 with the body moving 3.4 times as fast as the
+  clip's feet: that is the rule above (a running state takes the type's run, its clip plays at
+  rate 1), and no take shows it. The Ferals' dash moves at 0.96 or 1.15 times its clip's own speed.
 * **An AI member**: FUN_0012cb40's x0.8 for a squad type (type+0x1a8 bit 0). #33 take08 (Hawk's
   Move To): the dash levels at 6.84 (6.8). The **follow's boost**: the follow's update sets the
   brain's speed record to 1.25 each update and its chase state takes it off while the leader is
@@ -148,3 +169,33 @@ the dash on a straight is **8.5**, and the demo's was too slow.
     off Tex; take01's staging on e13 goes by the same routes round the west shore and never into
     lava (its arrival times with the new speeds: [nav.md](../nav/squad-on-routes.md), "The squad on routes");
   * `cargo test --bin bf_play speed`: the rule's numbers.
+  * the table's gait clips (#935; main e563e976 against this build): a type of its own taken on the
+    test map and sent south (`--test BF_TEST_GOTO=0,30,0,-60 BF_TEST_GO_AT=3 BF_TEST_SQUAD=<key>
+    BF_TEST_SELECT=0,2 [BF_TEST_WALK=1|BF_TEST_SPRINT=3] BF_SPEED_LOG=1 BF_HEADING_LOG=1`), its ground
+    speed from the heading log's places over t 4.0-5.5 (m/s; main -> now, one number where they're
+    the same):
+
+    | type | walk | run | dash |
+    |---|---|---|---|
+    | Fire Hound h_0c1886c0 | 1.02 | 10.01 | 12.06 |
+    | Shrike Hound h_18ce0512 | 1.02 | 7.51 | 10.05 |
+    | Feral Colonist h_086bd9cc | 1.84 | 7.81 | 7.59 -> 8.72 |
+    | mp_brutus h_0068d2fc | 1.84 | 7.81 | 7.59 -> 8.72 |
+    | Seer Priest h_1a552c2a | 3.26 | 3.26 -> 5.50 | 7.51 |
+    | Shadoon h_f1dead6f | 3.80 | 3.80 -> 5.50 | 7.01 |
+    | Hunter Lord h_e49fda49 | 1.50 | 1.50 -> 5.00 | 7.34 |
+
+    (The Hunter Lord's walk clip swells and stalls: its walk and main's run are over t 3.6-7.3; run
+    now, it goes at 5.00 m/s every frame.) From a fixed side view (`BF_VIEW_AT`) the hounds' walk,
+    run and dash frames are main's; their walk's feet hold, and their run's slide as before (a
+    3.98 m/s clip at 10 and 7.5 m/s).
+    The four by name (`BF_NO_SQUAD=1 BF_CHARACTER=<c>`) run and dash as before (7.81-7.91 and
+    8.51-8.72). e34 (`BF_MAP=e34 BF_AUTOPILOT=1`, 450 frames) and a squad deathmatch whose squads hold
+    none of the types above (`BF_MAP=sdm_e34 BF_MATCH=0.5,-,1,4,9 BF_AUTOPILOT=1`) are frame for
+    frame main's (the `state` lines too, ids aside), and `BF_SCHEDULE_DUMP=1` gives main's order.
+    The Feral Hunting Pack's squad in squad deathmatch with its Feral Shaman taken (`BF_MAP=sdm_e34
+    BF_MATCH=10,-,0,1,0 BF_TEST_GOTO=0,0,0,-20 BF_TEST_GO_AT=3 BF_TEST_SELECT=0,2 BF_TEST_SPRINT=3`,
+    90 frames) is main's up to the hand-over at 2.5 s, then dashes at 8.72 m/s against 7.59.
+    A seven-bot deathmatch on mp1 with hounds, a Feral Colonist and a Hunter Lord (60 s, bots
+    killing bots) logged no error. `cargo test --bin bf_play speed`:
+    `a_type_of_its_own_scales_the_clips_its_table_gives_it`.

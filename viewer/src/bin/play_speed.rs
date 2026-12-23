@@ -75,7 +75,8 @@
 //! type's speeds: 1.25 at a run or a dash for an AI squad member whose follow left its speed
 //! record on, 1.0 for the character a player controls and for the types of their own. The ease
 //! and the slide to a stop (4.5 and 7 a second) aren't added: the crossfade's 0.2 s ramp stands
-//! for them, as before.
+//! for them, as before. A walk's clip that is run on (some types of their own's, #935) goes evenly
+//! rather than by its root's steps (`even_step`).
 //!
 //! **The AI's side and back runs** (#363): an AI squad member's motion is FUN_001195c0's against
 //! its own view (play_avoid.rs `pick`), which at a run or a dash steps sideways or backs off with
@@ -88,6 +89,8 @@
 //! Test hooks: `BF_SPEED_LOG=1` prints, every 0.25 s, each running or dashing character's target
 //! (the type's speed, who drives it, the boost), the speed it covers and where it is;
 //! `BF_ROOT_SPEED=1` moves the run and the dash by their clips' root, as before #345.
+
+use std::collections::HashSet;
 
 use bf_viewer::bf::character_type::CharacterType;
 
@@ -279,7 +282,18 @@ pub fn gait_kind(gait: Gait) -> Option<Kind> {
 /// the clip's `AnimDef::move_speed` (h_f9628571) within 1%. Since #363 also the side runs (forward:
 /// Run; back: Back) and the back runs (Back), which an AI member's pick plays at a run or a dash
 /// (play_avoid.rs `pick`); a player's back run keeps its root (`Targets::back` None).
-pub fn clip_speeds(model: &Character, game: &Game, slots: &[SlotClips; 2]) -> HashMap<usize, (Kind, f32)> {
+///
+/// The slots are those of the clips the character will play: a type of its own's MOTION table's
+/// over the by-name pick's (`enemies::table_clips` calls this again, #935). A clip that a walk, back
+/// step, side step or crouch walk of the sets plays too has no gait of its own (None), so it's
+/// scaled only while the gait is a run's (`scale`): the game's speed goes by the motion type, not
+/// the clip (FUN_0012c6c0), and some types of their own play one clip for both (the Seer Priests'
+/// and the Shadoon's hover is their MT_WALK and MT_RUN, the Hunter Lord's MT_RUN is its walk, the
+/// hounds' and the Shrike Heavy's MT_BACKPEDAL their back walk).
+pub fn clip_speeds(model: &Character, game: &Game, slots: &[SlotClips; 2]) -> HashMap<usize, (Option<Kind>, f32)> {
+    let walks: HashSet<usize> = slots.iter().flat_map(|s| {
+        [s.carry.walk, s.carry.walk_back, s.rp.walk, s.rp.walk_back, s.cr_walk, s.cr_back_walk].into_iter().chain(s.rp_side).chain(s.cr_side)
+    }).flatten().collect();
     let mut out = HashMap::new();
     for s in slots {
         let runs = [&s.carry, &s.rp].into_iter().flat_map(|set| [(set.run, Kind::Run), (set.sprint, Kind::Dash), (set.run_back, Kind::Back)]);
@@ -290,7 +304,7 @@ pub fn clip_speeds(model: &Character, game: &Game, slots: &[SlotClips; 2]) -> Ha
             let root = locomotion::root_delta(model, game, c, 0.0, d - 1e-3);
             let own = Vec2::new(root.x, root.z).length() / d;
             if own >= MIN_OWN {
-                out.insert(c, (kind, own));
+                out.insert(c, ((!walks.contains(&c)).then_some(kind), own));
             }
         }
     }
@@ -304,13 +318,26 @@ const MIN_OWN: f32 = 0.5;
 /// The factor on a layer's root step: the clip's ground speed taken to the game's. `top` is the
 /// gait of the newest layer (`gait_kind`), which sets its own kind (a sprint with the gun up plays
 /// the ready run, `Gait::Sprint => lo.sprint.or(lo.run)`: the dash's speed); the layers fading out
-/// keep their clip's. 1 for any other clip, and for a kind the character keeps its root in (a
-/// player's back run).
-pub fn scale(ground: &HashMap<usize, (Kind, f32)>, t: Targets, clip: usize, top: Option<Kind>) -> f32 {
+/// keep their clip's. 1 for any other clip, for a kind the character keeps its root in (a player's
+/// back run), and for a clip a walk plays too (`clip_speeds`) unless the gait is a run's.
+pub fn scale(ground: &HashMap<usize, (Option<Kind>, f32)>, t: Targets, clip: usize, top: Option<Kind>) -> f32 {
     match ground.get(&clip) {
-        Some(&(kind, own)) => t.of(top.unwrap_or(kind)).map_or(1.0, |s| s / own),
+        Some(&(kind, own)) => top.or(kind).and_then(|k| t.of(k)).map_or(1.0, |s| s / own),
         None => 1.0,
     }
+}
+
+/// The root step over `dt` of a looping layer of a clip a walk plays too (`clip_speeds`' None) that is run on (`k`,
+/// `scale`'s, not 1): even, the clip's own ground speed times `k` along its cycle's displacement, in place of its
+/// root's step. The game gives the character a velocity (FUN_0012c6c0), not the clip's root, and the Hunter Lord's
+/// walk clip, whose root swells and stalls (0.3 to 3 m/s), run on at 3.4 times its own speed would surge from 1 to
+/// 10 m/s in every stride (#935). None for any other clip, and for a walk: the root's own step, as ever.
+pub fn even_step(model: &Character, game: &Game, ground: &HashMap<usize, (Option<Kind>, f32)>, clip: usize, dt: f32, k: f32) -> Option<Vec3> {
+    let &(None, own) = ground.get(&clip)? else { return None };
+    (k != 1.0).then(|| {
+        let cycle = locomotion::root_delta(model, game, clip, 0.0, model.anims[clip].duration.max(1e-3) - 1e-3);
+        Vec3::new(cycle.x, 0.0, cycle.z).normalize_or_zero() * (own * k * dt)
+    })
 }
 
 /// The speed plugin: the log, after the characters' step.
@@ -480,8 +507,8 @@ mod tests {
     #[test]
     fn a_layer_is_scaled_by_its_clips_own_speed() {
         let mut ground = HashMap::new();
-        ground.insert(7, (Kind::Run, 4.8));
-        ground.insert(9, (Kind::Dash, 8.0));
+        ground.insert(7, (Some(Kind::Run), 4.8));
+        ground.insert(9, (Some(Kind::Dash), 8.0));
         let t = Targets { run: 7.8, dash: 8.5, back: None };
         assert!((scale(&ground, t, 7, None) - 7.8 / 4.8).abs() < 1e-5);
         assert!((scale(&ground, t, 9, None) - 8.5 / 8.0).abs() < 1e-5);
@@ -497,7 +524,7 @@ mod tests {
     #[test]
     fn an_ai_backs_off_at_the_runs_speed_less_a_fifth() {
         let mut ground = HashMap::new();
-        ground.insert(5, (Kind::Back, 3.84));
+        ground.insert(5, (Some(Kind::Back), 3.84));
         let run = ground_speed(&tex(), Kind::Run, false, 1.0) * AI_BACK_FACTOR;
         assert!((run - 7.8 * 0.64).abs() < 1e-4, "0.8 x 0.8 x 7.8: {run}");
         let ai = Targets { run, dash: 6.8 * AI_BACK_FACTOR, back: Some(run) };
@@ -509,5 +536,67 @@ mod tests {
         assert_eq!(gait_kind(Gait::SideRun { left: false, back: true }), Some(Kind::Back));
         assert_eq!(gait_kind(Gait::RunBack), Some(Kind::Back));
         assert_eq!(gait_kind(Gait::Side { left: true, back: false }), None, "the side walks keep their root");
+    }
+
+    /// #935: a type of its own's ground speeds are built from the clips its MOTION table gives it. A
+    /// body with the walk, run and dash of the squad's names and a second dash that the table takes
+    /// (as the Filthy Mutant's `dash2`), whose run MOTION is its walk clip (as the Hunter Lord's): the
+    /// by-name pick's map held neither clip, so both moved by their roots. The walk, playing the same
+    /// clip as the run, keeps its root; run on, it moves evenly though the walk's root doesn't
+    /// (`even_step`).
+    #[test]
+    fn a_type_of_its_own_scales_the_clips_its_table_gives_it() {
+        use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
+        use bf_viewer::bf::character_type::{Motion, MotionSet};
+        use bf_viewer::bf::hash::h;
+        const ROOT: u32 = 1;
+        let mut game = Game::empty(Default::default());
+        // each clip 1 s long, its root (the one bone) going forward at the speed after its name (m/s):
+        // 11 keys, a place of three f32 and a turn of three i16 (none); the walk's odd keys 0.05 m on,
+        // so that its root's steps swell and stall
+        let anims = [("Sc_w1_walk", 1.5f32), ("Sc_w1_run", 4.5), ("Sc_w1_dash", 8.0), ("Sc_w1_dash2", 7.0)].map(|(name, speed)| {
+            let mut blob = vec![];
+            let swell = if name == "Sc_w1_walk" { 0.05 } else { 0.0 };
+            for k in 0..=10 {
+                let z = -(speed * k as f32 / 10.0 + if k % 2 == 1 { swell } else { 0.0 });
+                [0.0, 0.0, z].iter().for_each(|c: &f32| blob.extend_from_slice(&c.to_le_bytes()));
+                blob.extend_from_slice(&[0; 6]);
+            }
+            let channel = Channel { data_type: DT_XFORM, keyed: false, interval: 0.1, frames: 11, offset: 0, size: blob.len(), blob: std::sync::Arc::new(blob) };
+            game.channels.insert(h(name), channel);
+            AnimDef { name: h(name), duration: 1.0, targets: vec![(ROOT, h(name))], event_channel: 0, root_height: None, move_speed: None }
+        });
+        let model = Character {
+            bones: vec![ROOT], parent: vec![None], bind_rows: vec![Mat3::IDENTITY], bind_pos: vec![Vec3::ZERO], parent_point: vec![Vec3::ZERO],
+            child_point: vec![Vec3::ZERO], inverse_bind: vec![Mat4::IDENTITY], geosets: vec![], anims: anims.into(), face_anims: vec![], default_face: None,
+            face: None, hardpoints: Default::default(), part_collision: vec![vec![]], part_mass_centre: vec![None], part_spheres: vec![None], bounds: None,
+        };
+        let motion = |motion_type, script: &str| Motion { motion_type, scripts: vec![script.into()], prefix: 2, ..Default::default() };
+        let set = h("ms_test");
+        let motions = vec![motion(enemies::MT_WALK, "walk"), motion(enemies::MT_RUN, "walk"), motion(enemies::MT_DASH, "dash2")];
+        game.motion_sets.insert(set, MotionSet { motions, ..Default::default() });
+        let ty = CharacterType { motion_set: set, speeds: [0.0, 1.5, 5.0, 9.0], ..Default::default() };
+        let mut clips = pick_clips(&model, &game);
+        enemies::table_clips(&mut clips, &model, &enemies::motions(&model, &game, &ty), &game, &ty);
+        let at = |name: &str| model.anim_by_name(name).unwrap();
+        let carry = &clips.slots[0].carry;
+        assert_eq!((carry.walk, carry.run, carry.sprint), (Some(at("Sc_w1_walk")), Some(at("Sc_w1_walk")), Some(at("Sc_w1_dash2"))));
+        // what a layer of the clip covers (m/s), the newest layer of a gait of kind `top` (None: a walk's,
+        // or a fading layer)
+        let t = Targets { run: 5.0, dash: 9.0, back: None };
+        let covers = |name: &str, own: f32, top: Option<Kind>| scale(&clips.ground, t, at(name), top) * own;
+        assert!((covers("Sc_w1_dash2", 7.0, Some(Kind::Dash)) - 9.0).abs() < 0.02, "the table's dash at the type's dash");
+        assert!((covers("Sc_w1_walk", 1.5, Some(Kind::Run)) - 5.0).abs() < 0.02, "running on the walk clip, at the type's run");
+        assert_eq!(covers("Sc_w1_walk", 1.5, None), 1.5, "walking on it, its own root");
+        assert!(!clips.ground.contains_key(&at("Sc_w1_dash")), "the by-name dash, which the body no longer plays");
+        // (run on, the walk clip moves 5 m/s in every step, whatever its root's: not walked, and no other clip)
+        let even = |name: &str, k: f32| even_step(&model, &game, &clips.ground, at(name), 0.1, k);
+        let k = scale(&clips.ground, t, at("Sc_w1_walk"), Some(Kind::Run));
+        let step = even("Sc_w1_walk", k).expect("a walk's clip run on");
+        assert!((step.length() - 5.0 * 0.1).abs() < 1e-3 && step.z < 0.0, "{step}");
+        let root = locomotion::root_delta(&model, &game, at("Sc_w1_walk"), 0.0, 0.1).z * k;
+        assert!((root + 0.5).abs() > 0.1, "the root's step, swollen: {root}");
+        assert_eq!(even("Sc_w1_walk", 1.0), None, "walked: its root");
+        assert_eq!(even("Sc_w1_dash2", 9.0 / 7.0), None, "a dash of its own keeps its root's steps");
     }
 }
