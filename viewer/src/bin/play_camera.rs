@@ -416,7 +416,8 @@ struct Dead {
 /// between 1 and 0.5 with the pitch) is held off: what the view draws of the body is whole.
 #[derive(Clone, Copy, Debug)]
 pub struct Eye {
-    /// the eyes (world)
+    /// where the camera goes (world): the eyes, or straight over them by the deathmatch Hunter Lord's rise as he runs and dashes
+    /// (`FirstPerson::begin`, `Raise::over`, #935)
     pub at: Vec3,
 }
 

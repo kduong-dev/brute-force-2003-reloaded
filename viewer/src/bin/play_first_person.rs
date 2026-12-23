@@ -17,7 +17,8 @@
 //!
 //! **The eyes** (`FirstPerson::begin`): the head's `los` hardpoint as the character's step posed it, its
 //! bob smoothed, its turn not taken, carried over the root by the heading the body turns to, on the root where
-//! the collision has left it and kept off the walls (`raise`, `place_eyes`, `Raise::eye`). The follow camera's rig carries the camera
+//! the collision has left it and kept off the walls (`raise`, `place_eyes`, `Raise::eye`); the deathmatch Hunter Lord's camera is over
+//! them as he runs and dashes (`eyes_over`, #935). The follow camera's rig carries the camera
 //! there with its boom run in to nothing (play_camera.rs `Eye`), so the view eases in and out by the
 //! game's own ease, and the crosshair, the aim, the shots, the throws and the lock box see the camera
 //! where the eyes are and change nothing of their own.
@@ -68,8 +69,9 @@
 //! side handle the off hand grips; `BF_FIRST_PERSON_HEADLESS=1` cuts the head out of the controlled character's
 //! body in the third person too (its shadow whole, as in the view) and `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves
 //! the camera off the eyes (to look at the cut and the arms from outside); `BF_FIRST_PERSON_LOG=1` prints each change of
-//! state, the cut's triangles and its shadow copies, and twice a second the eyes, the gun's lift, the view's turn, the arms'
-//! move, the muzzle's place in the picture and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs them that often).
+//! state, the cut's triangles and its shadow copies, and twice a second the eyes (and how far over them the camera goes, where it
+//! does: the deathmatch Hunter Lord's, `Raise::over`), the gun's lift, the view's turn, the arms' move, the muzzle's place in the
+//! picture and the arms (`BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs them that often).
 
 use std::collections::HashMap;
 
@@ -150,6 +152,24 @@ const TURN_FOLLOW: f32 = 8.0;
 /// 4.2), which they bring to a few centimetres, a kneel's 0.4-0.5 m drop following in about a quarter of a
 /// second. The demo's choice (BF_FIRST_PERSON_EYE_TIME sets it; 0 takes the head's place unsmoothed).
 const BODY_EYE_TIME: f32 = 0.08;
+/// How far over his eyes the camera goes while the deathmatch Hunter Lord runs or dashes on his dash's clip (m, `eyes_over`,
+/// #935). His head goes up and down by 0.29 m in every step of it: the low-passes take that out of the eyes and his arms keep it, so
+/// his gun, held from a hand 0.3-0.45 m behind the eyes' plane, came up through the camera once a loop. For 6 frames in 44 (60 a
+/// second) the picture was the inside of his Minigun, and that and his left hand and forearm covered up to 57% of it. No cut of his
+/// head takes that out, and his arms and his gun are left as they are. Reloaded's own, a fit: at 0.12 nothing of his in the picture is
+/// nearer the camera than 0.11 m, in the run and in the dash (0.07 m at 0.10, cut by the near plane at 0.08), under the 0.145 m his own
+/// head comes over the eyes. Less of it where the overhead is low (`headroom`).
+const DASH_EYES_OVER: f32 = 0.12;
+/// How far under the level's faces that rise keeps the camera (m, `room_over`): what a camera at his eyes has at the least as he runs into
+/// mp8's sloped grate (0.105 m straight up, on main), and over twice the 0.044 m from the camera to its near plane's corners (`NEAR`, the
+/// picture 55.4 degrees high at 16:9). Looked for as far round the eyes too (`headroom`): straight up alone, a lintel's edge could be right
+/// beside the camera, and a 45-degree slope 0.10 m over it is 0.07 m from it. Reloaded's own, a fit (#935).
+const OVERHEAD_CLEAR: f32 = 0.10;
+/// How long before he is under something low the camera starts down for it (s, `raise`, at the speed he goes): the `FADE` 0.2 s that all
+/// of the rise takes, and half as much again for a dash begun on the way (7.2 m/s from the run's 5.0). Reloaded's own (#935).
+const OVERHEAD_TIME: f32 = 0.3;
+/// How far apart `headroom_ahead` looks up along the way (m): a pipe this thick squarely across it is met by one of its rays. Reloaded's own (#935).
+const OVERHEAD_STEP: f32 = 0.05;
 /// How fast the arms' move into the picture, and the off hand's hold on a heavy gun's handle, come in and go out (the time
 /// constant, s): a change of the clips' move (on top of their crossfade), a weapon pickup's whole-body clip, Kingman's
 /// hand on its way to his hip holster, or the off hand coming onto the handle, blend over about three of these. The
@@ -564,7 +584,9 @@ impl FirstPerson {
     /// character has been posed. Sets `seen`. The eyes are the ones the character's step smoothed (`Raise::eye`, once it
     /// has placed them: `Raise::at`), placed on the root where the collision has left it (`place_eyes`: the step's root
     /// may be in a wall the collision then pushed it out of); the raw `los` point, placed the same way, the frames the
-    /// step hasn't (the view's first, before its state is made); the pivot's for a head without one (`EYE_UP`).
+    /// step hasn't (the view's first, before its state is made); the pivot's for a head without one (`EYE_UP`). The deathmatch
+    /// Hunter Lord's camera goes straight up from there by the step's rise (`Raise::over`), no farther than there is room
+    /// over the eyes as they are placed here (`headroom`); every other character's is at them.
     pub fn begin(&mut self, p: &Player, game: &Game, blocked: bool) -> Option<camera::Eye> {
         // (turned off: the body stays out of the picture until the camera is out of it)
         self.leaving = !self.on && (self.leaving || self.seen) && near_eyes(p);
@@ -575,7 +597,10 @@ impl FirstPerson {
         }
         let root = p.position + Vec3::Y * (p.height + p.lift_now);
         let at = match p.fp_body.as_ref().filter(|r| r.at.is_some()) {
-            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| place_eyes(p, l, root, root, stages[1], turn_yaw(p))),
+            Some(r) => r.eye.map_or_else(|| headless_eyes(p), |stages| {
+                let eyes = place_eyes(p, l, root, root, stages[1], turn_yaw(p));
+                if r.over > 0.0 { eyes + Vec3::Y * r.over.min(headroom(eyes, aim_way(p))) } else { eyes }
+            }),
             None => los_now(p, l).map_or_else(|| headless_eyes(p), |eye| place_eyes(p, l, root, root, eye, first_turn(p, l, game))),
         };
         self.seen = true;
@@ -876,8 +901,59 @@ fn los_now(p: &Player, l: &Loaded) -> Option<Vec3> {
 /// (#465 review).
 fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3, turn: f32) -> Vec3 {
     let down = (-p.cam_pitch).sin().max(0.0);
-    let ahead = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos()) * (LOOK_DOWN_AHEAD * down * down);
+    let ahead = aim_way(p) * (LOOK_DOWN_AHEAD * down * down);
     off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l, turn)) * eye + ahead)
+}
+
+/// The aim's heading over the ground (a unit vector).
+fn aim_way(p: &Player) -> Vec3 {
+    Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos())
+}
+
+/// How far over the eyes the camera goes for the clips playing (m, `Raise::over`) where there is room (`headroom`): `DASH_EYES_OVER`
+/// by the weight of `run`, the clip the deathmatch Hunter Lord runs on under a player and dashes on (`Clips::dash_run`: his set's alone,
+/// None for every other character), so it comes in and goes out with the clip and is the same from the run into the dash.
+fn eyes_over(layers: &[Layer], run: Option<(usize, f32)>) -> f32 {
+    let on = |clip: usize| layers.iter().filter(|x| x.clip == clip).map(|x| x.weight).sum::<f32>();
+    run.map_or(0.0, |(clip, _)| DASH_EYES_OVER * on(clip))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The level `room_over` looks up at on a test's own thread, in place of the shared one, which the tests beside it would see too.
+    pub(super) static OVERHEAD: std::cell::RefCell<Option<std::sync::Arc<world::Arena>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// How much of the rise there is room for over the eyes at each of `places` (m, the least of them, 0 to `DASH_EYES_OVER`; all of it on the
+/// bare test floor): a short ray straight up, and the raised camera kept `OVERHEAD_CLEAR` under what it meets as a shot would
+/// (`Arena::ray_normal`: the terrain and the objects, from either side, the unseen blockers left out). It starts as far under the eyes,
+/// which nothing keeps out of a ceiling: one they have themselves come up through still leaves no room. (Nor does the top of a crate right
+/// beside him that is just under them, as a face is met from either side: the camera is at his eyes there too, as with no rise at all.)
+fn room_over(places: impl Iterator<Item = Vec3>) -> f32 {
+    let arena = world::arena();
+    #[cfg(test)]
+    let arena = OVERHEAD.with(|a| a.borrow().clone()).or(arena);
+    let Some(arena) = arena else { return DASH_EYES_OVER };
+    let up = |eyes: Vec3| arena.ray_normal(eyes - Vec3::Y * OVERHEAD_CLEAR, Vec3::Y, DASH_EYES_OVER + 2.0 * OVERHEAD_CLEAR);
+    places.filter_map(up).fold(DASH_EYES_OVER, |room, (up, _)| room.min(up - 2.0 * OVERHEAD_CLEAR)).max(0.0)
+}
+
+/// The room for the rise where the eyes are (m, `room_over`): over them, and `OVERHEAD_CLEAR` ahead of them along the aim's heading `aim`,
+/// behind them and to each side.
+fn headroom(eyes: Vec3, aim: Vec3) -> f32 {
+    let side = aim.cross(Vec3::Y);
+    room_over([Vec3::ZERO, aim, -aim, side, -side].into_iter().map(|d| eyes + d * OVERHEAD_CLEAR))
+}
+
+/// The room for the rise on the way the eyes go, `way` (level, m; `room_over`): every `OVERHEAD_STEP` of it, in turn on its line and
+/// `OVERHEAD_CLEAR` to either side, as far as `headroom` will look round them there. It ends where a wall at the eyes' height stops them
+/// (`off_wall`), so nothing past that counts.
+fn headroom_ahead(eyes: Vec3, way: Vec3) -> f32 {
+    let Some(dir) = way.try_normalize() else { return DASH_EYES_OVER };
+    let far = way.length() + OVERHEAD_CLEAR;
+    let far = ray_hit(eyes, dir, far + EYE_CLEARANCE).map_or(far, |t| (t - EYE_CLEARANCE + OVERHEAD_CLEAR).clamp(0.0, far));
+    let side = dir.cross(Vec3::Y) * OVERHEAD_CLEAR;
+    room_over((0..=(far / OVERHEAD_STEP).ceil() as usize).map(|k| eyes + dir * (k as f32 * OVERHEAD_STEP).min(far) + side * [0.0, 1.0, 0.0, -1.0][k % 4]))
 }
 
 /// The smoothstep of x within 0..1.
@@ -1041,6 +1117,13 @@ pub struct Raise {
     /// this frame's eyes in the world as the step placed them, which the arms are posed for, once it has (the camera
     /// goes to `eye` placed again on the root the collision leaves, `FirstPerson::begin`); cleared at each frame's end
     at: Option<Vec3>,
+    /// how far over those eyes the camera goes (m, `eyes_over`, through one low-pass of their time, as far as the overhead leaves room,
+    /// `headroom`): the deathmatch Hunter Lord's in his run and his dash, out of his gun's way (#935). The arms are posed for the eyes
+    /// without it
+    over: f32,
+    /// where the collision had left the root at the last step (x, z; `Player::prev_xz` then): the way from it to where it left it since
+    /// is the way he really goes, along a wall he is pressed to as well, which `over` looks for room on (`raise`, #935)
+    column: Vec2,
     /// the arms' move into the picture for the clips playing and the gun in hand now (`offset_of`: carried, ready; in the
     /// view's frame, the clips' by their weights), eased (`IK_TIME`); and each looping clip's places as it is first met, by
     /// the clip, the gun (its entity: #482 keyed them by its slot, and a gun picked up into it kept the old gun's turn,
@@ -1114,7 +1197,7 @@ impl Default for Raise {
     fn default() -> Self {
         let number = |var: &str, default: f32| std::env::var(var).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
         Raise {
-            root: None, skeleton: None, eye: None, at: None, pair: None, places: HashMap::new(), on: 0.0, hold: 0.0, kept: None, keep: 0.0, raised: None,
+            root: None, skeleton: None, eye: None, at: None, over: 0.0, column: Vec2::ZERO, pair: None, places: HashMap::new(), on: 0.0, hold: 0.0, kept: None, keep: 0.0, raised: None,
             free: 0.0, carry: 0.0, lag: 0.0, restore: vec![],
             drawn: vec![], arms: [0.0; 2], ik: [0.0; 2], follow: [0.0; 2], retract: 0.0, shift: shift_from_env(),
             handle: number("BF_FIRST_PERSON_HANDLE", HANDLE_INWARD), eye_time: number("BF_FIRST_PERSON_EYE_TIME", BODY_EYE_TIME), lift: 0.0,
@@ -1564,7 +1647,9 @@ pub fn drawn_world(p: &Player) -> &[Mat4] {
 ///    ahead along the aim's heading as the aim looks down (`LOOK_DOWN_AHEAD`), kept off a wall from the column where the
 ///    root was last pushed out of the walls (`Player::prev_xz`; `EYE_CLEARANCE`, `place_eyes`), as this step's root hasn't
 ///    been yet. The arms are posed for these eyes (`Raise::at`). The camera goes to the eyes placed again on the root
-///    the collision leaves (`FirstPerson::begin`), so near a wall the gun is off its place by the collision's push.
+///    the collision leaves (`FirstPerson::begin`), so near a wall the gun is off its place by the collision's push; the
+///    deathmatch Hunter Lord's over them as he runs and dashes, out of his gun's way, and down to them again where the
+///    overhead is low (`Raise::over`, `headroom`, #935).
 ///  - **The arms and the gun as the clips have them, moved up into the picture as one piece** (#482): both clavicles
 ///    turned and moved by the playing clips' move, in the view's frame (`offset_of`: each clip's sized in its places seen
 ///    from its eyes, `Places::seen`, by their weights, carried to ready by the lift's smoothstep, `Raise::pair`; the turn
@@ -1604,7 +1689,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     let fresh = r.root != Some(l.root);
     if fresh {
         // (the turn is `follow_turn`'s, set for this body before this pass)
-        r = Raise { root: Some(l.root), skeleton: Skeleton::of(&l.model), turn: r.turn, ..Raise::default() };
+        r = Raise { root: Some(l.root), skeleton: Skeleton::of(&l.model), turn: r.turn, column: p.prev_xz, ..Raise::default() };
     }
     // ---- how far the gun is raised (`lift_goal`: the ready pose, a special set, the berserk's two guns, the crouch), over
     // the game's ready times: the in-time as it goes up and the out-time as it comes down (`ready_times`, the clips' own
@@ -1641,14 +1726,33 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // leaves, `FirstPerson::begin`)
     let at = place_eyes(p, l, model.w_axis.truncate(), Vec3::new(p.prev_xz.x, 0.0, p.prev_xz.y), eye, r.turn.unwrap_or(p.muzzle_off));
     r.at = Some(at);
+    // (the camera's alone, for the deathmatch Hunter Lord's gun: the arms are posed for `at`, `Raise::over`. Held to the room over the way
+    // he goes, `OVERHEAD_TIME` of it, so it is down before he is under something low; it gives way to that and comes back after it by no
+    // more than the whole of it in `FADE`, as his run's clip takes it up and down in the open. Over the eyes themselves there is no
+    // waiting: never nearer a face than the room there. The way is what the collision let his root go in the last frame, no faster than
+    // its step, so that being put somewhere else isn't a run there)
+    let over = eyes_over(&p.layers, l.clips.dash_run);
+    if over > 0.0 || r.over > 0.0 {
+        let eased = if fresh { over } else { r.over + (over - r.over) * ke };
+        let (was, pace) = if fresh { (over, DASH_EYES_OVER) } else { (r.over, DASH_EYES_OVER * dt / FADE) };
+        let gone = (p.prev_xz - r.column).clamp_length_max(p.last_velocity.length() * dt);
+        let ahead = headroom_ahead(at, Vec3::new(gone.x, 0.0, gone.y) * (OVERHEAD_TIME / dt.max(1e-4)));
+        r.over = eased.min(ahead.max(was - pace)).min(was + pace).min(headroom(at, aim_way(p)));
+        // (the easing alone never gets to 0: under a tenth of a millimetre with no clip to raise him it is over, and the looks up stop)
+        if over == 0.0 && r.over < 1e-4 {
+            r.over = 0.0;
+        }
+    }
+    r.column = p.prev_xz;
     let log = std::env::var("BF_FIRST_PERSON_LOG").is_ok() && (fresh || p.sim_time >= r.log_at);
+    let risen = if log && r.over > 0.0 { format!(", the camera {:.3} m over it", r.over) } else { String::new() };
     // ---- the arms ----
     let limbs = match sk.limbs {
         Some(limbs) if !l.weapon_dropped && !l.weapons.is_empty() => limbs,
         _ => {
             if log {
                 r.log_at = p.sim_time + log_every();
-                println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, the arms as the clips have them", p.sim_time,
+                println!("t={:.2} first person body: eye {at:.3}{risen}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, the arms as the clips have them", p.sim_time,
                          bob.length(), r.lift, r.turn.unwrap_or(p.muzzle_off));
             }
             (r.on, r.hold, r.arms, r.ik, r.follow, r.pair, r.retract) = (0.0, 0.0, [0.0; 2], [0.0; 2], [0.0; 2], None, 0.0);
@@ -2032,7 +2136,8 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     } else if crouch <= 0.0 {
         r.kept = Some(Kept { clavicles: [0, 1].map(|h| view.inverse() * done[limbs.arms[h].clavicle]), joints: arm_joints(&l.model, &limbs, pose), gun: None });
     }
-    // test hook: BF_FIRST_PERSON_LOG=1 - twice a second (and on the first step) the eyes, how much of the head's bob they
+    // test hook: BF_FIRST_PERSON_LOG=1 - twice a second (and on the first step) the eyes (and how far over them the step has the
+    // camera, `Raise::over`: BF_CAMERA_LOG has the camera as it is placed), how much of the head's bob they
     // took out, the gun's lift, the view's turn, the arms' move (now, and the clips' carried and ready: the turn in
     // degrees and the shift in the view's frame, right, up and back), how far the arms are carried round the root's column
     // and turned about the eyes' to the clips' heading, the pickup's hold and the crouch's (and how far the crouch's is at
@@ -2045,7 +2150,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     if log {
         r.log_at = p.sim_time + log_every();
         let done = l.model.world(pose);
-        let seen = Mat4::from_rotation_translation(turn, at).inverse() * model;
+        let seen = Mat4::from_rotation_translation(turn, at + Vec3::Y * r.over).inverse() * model;
         let mut arms = String::new();
         for h in 0..2 {
             let arm = limbs.arms[h];
@@ -2075,7 +2180,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
                     wrap_angle((right(d) - right(line)).to_radians()).to_degrees(), over(d) - over(line))
         });
         let shown = |o: Offset| format!("{:.1} deg {:.3}", o.turn.to_degrees(), o.by);
-        println!("t={:.2} first person body: eye {at:.3}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, move {} (carried {}, ready {}, on {:.2}), \
+        println!("t={:.2} first person body: eye {at:.3}{risen}, its bob smoothed {:.3} m, lift {:.2}, turn {:.3} rad, move {} (carried {}, ready {}, on {:.2}), \
                   carried {:.1} deg and {:.1} to the clips' heading, hold {:.2} and {:.2} ({:.2} at the raised place, {:.2} let go to the clips), the stance idle's \
                   barrel {:.1} deg over level, aim {:.1} deg across and {:.1} pitch (the spine's {:.1} taken back of {:.1}; the raised arms' {:.1} and {:.1}), \
                   retract {:.3}, \
