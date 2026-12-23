@@ -15,7 +15,8 @@
 //!    A change of target doesn't start the count over: the pick can go from one target it can't fire at to another every
 //!    half second (mp1's Brutus, six times in 3.5 s), and the attack goal each post draws afresh has its chance all the same,
 //!    since the start waits while a route of the fight's own is walked (an approach in budget for the new target, ATTACK_VARY's
-//!    moves). Goals above the attack goal keep the frame meanwhile (a dodge, a hit reaction, a throw, GOAL_ALERT, GOAL_HIDE);
+//!    moves). It waits for a switch of guns under way too (the weapon poll's, play_gun_poll.rs, #931): the new gun may reach.
+//!    Goals above the attack goal keep the frame meanwhile (a dodge, a hit reaction, a throw, GOAL_ALERT, GOAL_HIDE);
 //!    the stuck rule's ATTACK_GUARD counts towards the time and holds the start.
 //!  - **Its start**: the walk is found first and only tested (a route to the target, or to a start point: below); then the
 //!    attack goal is ended and erased, as GOAL_ALERT's start erases it (`Goals::attack_erased`) once it has tested its own
@@ -27,7 +28,8 @@
 //!    ends the goal on top whose event is EVT_ENEMY_SEEN (FUN_00022fc0 at 0x4ab28, FUN_00055b10 at 0x4ab2d), and the close-in
 //!    stands in the attack goal's place; but ending it at each post would stand the bot a frame and draw the attack goal again
 //!    each time the pick flaps, so the walk goes on to the new target instead. One it can fire at ends it as below.
-//!  - **Its end**: the target within `WITHIN` of the reach with its sight ray and muzzle line clear (the pick's bits, as for the
+//!  - **Its end**: the target within `WITHIN` of the reach (the gun in hand's, read each frame, so the weapon poll's switch to a
+//!    longer gun counts at once: play_gun_poll.rs, #931) with its sight ray and muzzle line clear (the pick's bits, as for the
 //!    count), so that the attack goal is drawn again that frame from the queued EVT_ENEMY_SEEN; no EVT_ENEMY_SEEN queued (the
 //!    target given up or gone); a REPOSITION or PURSUE the give-up drew; the fight over (no contact left, `fight_over`); the bot
 //!    dead (`dead`); or the route's end next to the target.
@@ -238,8 +240,9 @@ impl CloseIn {
             }
             self.stood += dt;
             // (a route of the fight's own walked: the approach, ATTACK_VARY's moves, the cover goal's dash, the Molotov Mutant's run;
-            // and the Molotov Mutant toggled for his run never ends it, play_special_goals.rs)
-            if self.stood < CLOSE_AFTER || self.replan > 0.0 || guard || m.router.walking() || m.goals.special.busy() {
+            // and the Molotov Mutant toggled for his run never ends it, play_special_goals.rs; a switch of guns under way, #931: the
+            // new gun's reach decides once it is in hand)
+            if self.stood < CLOSE_AFTER || self.replan > 0.0 || guard || m.router.walking() || m.goals.special.busy() || m.switching.is_some() {
                 return false;
             }
             return self.start(m, g, cover, foe, apart, reach, label, dt);
@@ -521,6 +524,44 @@ mod tests {
         let edge = foe(1, 14.0);
         m.sensor.set_lines(FOE, true, true);
         assert!(frame(&mut m, &mut g, Some(edge)));
+    }
+
+    /// The weapon poll's switch to a longer gun (#931, play_gun_poll.rs) changes the reach the close-in reads each frame: a target
+    /// the new gun reaches starts a stand's count again, so the bot never runs, and gives the fight back in that frame of a walk.
+    #[test]
+    fn a_switch_to_a_longer_gun_gives_the_fight_back() {
+        let mut g = line(false);
+        let f = foe(4, 40.0);
+        let frames = frames_up_to(CLOSE_AFTER);
+        for walked in [false, true] {
+            let mut m = a_bot();
+            m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+            sees(&mut m, FOE, true);
+            let ran = (0..if walked { frames + 5 } else { frames - 1 }).filter(|_| frame(&mut m, &mut g, Some(f))).count();
+            assert_eq!(ran > 0, walked);
+            hide::set_test_reach(&mut m, Some(90.0));
+            assert!(!frame(&mut m, &mut g, Some(f)), "40 m off, within the new gun's 90");
+            assert_eq!((m.goals.close.stood, m.goals.close.name(), m.router.walker.is_none()), (0.0, None, true));
+        }
+    }
+
+    /// A switch of guns under way holds the start (#931): the bot stands it out past CLOSE_AFTER, then closes in at once where the
+    /// new gun doesn't reach either, and not where it does.
+    #[test]
+    fn a_switch_under_way_holds_the_start() {
+        let mut g = line(false);
+        let f = foe(4, 40.0);
+        for (reach, closes) in [(90.0, false), (20.0, true)] {
+            let mut m = a_bot();
+            m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+            sees(&mut m, FOE, true);
+            m.switching = Some(Switching { to: 1, time: 0.0, dropped: false, grabbed: false });
+            assert!((0..frames_up_to(CLOSE_AFTER) + 10).all(|_| !frame(&mut m, &mut g, Some(f))), "it stands the switch out");
+            assert_eq!(m.goals.attack, Some(goals::GOAL_ATTACK_VARY), "its attack goal kept");
+            m.switching = None;
+            hide::set_test_reach(&mut m, Some(reach));
+            assert_eq!(frame(&mut m, &mut g, Some(f)), closes, "a gun reaching {reach} m, the target 40 m off");
+        }
     }
 
     /// The fight's event gone ends the close-in and its route; a target no link reaches with no start point to go to refuses

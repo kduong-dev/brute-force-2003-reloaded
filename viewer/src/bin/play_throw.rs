@@ -710,10 +710,15 @@ fn use_grenade(m: &mut Player, kits: &[grenade::GrenadeKit], goal: &Goal, everyo
 /// takes it, else why not. **A guess beyond that:** `Action::Crouched` (the crouch's idle loop, a character
 /// that stays crouched, as one under a cover grenadier's push does) is refused too, which isn't read from
 /// the code: a looping idle may not be a motion the throw has to wait for. The goal's start ends the cover
-/// goal first, so an event-started throw meets the stand-up, never the idle loop.
+/// goal first, so an event-started throw meets the stand-up, never the idle loop. **Nor through a weapon switch** (#931,
+/// play_gun_poll.rs: without the test a bot's throw could begin in the middle of one): the item's use asks FUN_001210c0 first,
+/// which wants no overlay playing (char+0x214, 0x12112d), and the switch's clip is one, as are a reload's and an item use's,
+/// which aren't tested here.
 fn body_takes(m: &Player) -> Option<&'static str> {
     if m.throwing.is_some() || m.pending_release.is_some() {
         Some("a throw is under way")
+    } else if m.switching.is_some() {
+        Some("a weapon switch plays")
     } else if enemies::reacting(m) {
         Some("a hit reaction plays")
     } else if !matches!(m.action, Action::None) {
@@ -948,7 +953,7 @@ mod tests {
 
     /// MT 42's refusal (FUN_0012eab0, h_f6a410e6 on the mutants' `throw_grenade`): the body takes the
     /// throw only standing with no one-shot motion going: a crouch or its stand-up, a dodge, a throw under
-    /// way refuse it (take06's crouched Uglys threw nothing).
+    /// way refuse it (take06's crouched Uglys threw nothing), and so does a weapon switch (FUN_001210c0, #931).
     #[test]
     fn the_body_refuses_a_throw_in_a_one_shot_motion() {
         let mut p = Player::new(3);
@@ -960,6 +965,11 @@ mod tests {
         p.action = Action::None;
         p.throwing = Some(Throw { power: 0.5, time: 0.0, slot: 0, grabbed: false, released: false, kind: 0, place: false });
         assert!(body_takes(&p).is_some(), "a throw under way");
+        p.throwing = None;
+        p.switching = Some(Switching { to: 1, time: 0.4, dropped: true, grabbed: false });
+        assert!(body_takes(&p).is_some(), "a weapon switch under way");
+        p.switching = None;
+        assert_eq!(body_takes(&p), None, "the switch over");
     }
 
     /// FUN_00044560: EVT_TGT_ENTRENCHED comes at 3 s of the condition and the counter restarts; the
