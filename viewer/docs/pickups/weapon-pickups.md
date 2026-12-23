@@ -49,6 +49,10 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   of the aim (the dot of the aim's heading with the way to it at least 0; a target that isn't a
   pickup needs 0.5) and in its line of sight, the one most in front. None while scoped, dead or
   in a cutscene. A gate panel in reach keeps the prompt unless the gun is more in front.
+  **(#930)** Nor a gun another character is picking up, from his use's start to the grab
+  (`another_takes`; FUN_000bf1e0 drops it before the reach test: his char+0x640): no prompt, no ring,
+  and X takes nothing there. Control passed on in the middle of a pickup used to let the next
+  character take the same gun, and the first kept an empty slot.
 * **The prompt** (play_hints.rs `draw_prompt`, FUN_000aa600's weapon case) at the hint line's
   place, as the panel's:
   * the character can take it when one of its two slots takes the gun's class (FUN_000aad20 ->
@@ -58,6 +62,9 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     display name h_1dd3a49d), or for a gun with no magazine prop (h_0bfde1e8 "") and no ammo-regen
     "Hold [X] to swap iKhan-GPL. (16 shots)" (h_e456c40f, its rounds);
   * otherwise "Brutus cannot pick up Jax-iP." (h_0ff85d29), the words alone from the line's start.
+    An unarmed character is told the same of any gun (**Reloaded's own**, #930, `can_take`): the game
+    goes by the slots' classes alone, offers him the swap and then plays no clip (FUN_00120c00 with
+    no slot in hand). Only m04_a's Confed Marine h_13ee9801 is one, from the test map's squad menu;
   * So Brutus and Tex refuse the pistols (Foley, Jax-iP, LZR-10, Kman, MNR-7, Saryl-23), Hawk the
     cannons.
 * **The ring** round the target (the ring widget, its update 0xa9bf0 and the reticle
@@ -119,6 +126,21 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     (play_reach.rs), then plays as anywhere: his
     `Sc_w1_drop_pickup_w1` (ms_kingman's PICKUP_W1, the motion type every pickup of mode 0 asks
     for), which was already his pickup's clip before #410;
+  * **a character with one gun (Reloaded's own, #930, the product owner's rule; `pickup_slot`)** takes
+    the new one into the slot in hand, whatever that slot's own classes, as long as one of his two
+    slots takes the gun's class. It replaces his only gun, which stays on the ground, and he still has
+    one. So a one-gun feral swaps for a cannon as for a rifle, with the feral's one pickup clip. The
+    game has no rule that works where the type has two slots, and none of its playable types is such a
+    character (each with two usable slots has two guns). Its table goes by the guns stowed (`stowed`:
+    the gun in hand has left its slot's holder, FUN_0014d430, FUN_0014d450): with none, a rifle goes to
+    the slot not in hand as the cannon does, the slot change FUN_0011e130 refuses a slot with no gun,
+    no motion set has the clip for a slot not in hand (motion types 17 to 25), and the use gives up
+    after 5 s. Before #930 the prompt offered him the cannon and X did nothing. He is one of Reloaded's
+    own types (`mp_feral_meancast`, three members each of the Feral Outcast Pack and the Feral Colonist
+    Pack), a campaign feral taken over on the test map, or a member restored at a later zone with an
+    empty slot. That last can be Flint or Hawk, whose stances are their slots': the gun is held as its
+    class's own slot has it (`stance_slot`). The Meancasts have their one gun in slot 1; that the
+    game's data puts it in slot 2, slot 1 empty, isn't kept and shows nowhere (`Placement::weapons`);
   * that slot switched into the hand first when it isn't there (the normal switch clip, both
     panels: #52 take04's Brutus over the LZR-50), then the drop-and-pickup overlay from the motion
     set (FUN_00121920's motion type: Tex's `Sc_w_drop_<hand>_pickup_<picked>` at its speed 1.1,
@@ -184,8 +206,8 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   * take11's view turns about 20 degrees during the use (300.6-301.2 s, no stick input): not
     traced, not done;
   * the faint grey shape over the weapon panel between the release and the grab;
-  * the game's slot left empty by a use cut short after the release: the demo takes the gun at
-    once instead; a character with fewer than two guns doesn't pick into the empty slot;
+  * the game's slot left empty by a use cut short after the release: nothing cuts one short here
+    once its clip plays (a dead character's just ends);
   * BEFORE_USE_OBJECT (18) at the use's phase 2 isn't sent (nothing the levels have listens);
   * the times against the takes (the tester's measures, #17's review): the demo's release and
     grab come 0.1-0.2 s early, and Brutus's switch before his pickup (#52 take04) lasts about
@@ -282,3 +304,25 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     (the gun recipe in triggers.md, swaps every 3 s: 30 and 50 throughout, then the copy's
     respawn at 22.85 s lays a new full one, as it should). The test map's rack, the copies'
     respawns and the LZRs' recharge are the sources of new rounds.
+  * #930, one gun: the packs' six one-gun members (`--test BF_CHARACTER=<0-3>
+    BF_TEST_SQUAD_PRESET="0.3,feral_outcast_pack" BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1
+    BF_TEST_GUN="RVG50 Minigun,3.0,0.0;MK-ASLT,3.0,0.4;Confed LZR-50,3.0,-1.1" BF_TEST_SWAP=5,8,11
+    BF_WEAPON_LOG=1`, 215 frames; the Outcasts are 1 and 2 and the Meancast 0, the
+    `feral_colonist_pack`'s Colonists 1 to 3) take a cannon, a rifle and a cannon into slot 1 at 6.00,
+    9.00 and 12.00 s, held low in both hands, then as a rifle, then low again, each gun let go left at
+    their feet and nothing on the back; so do `BF_TEST_SQUAD_SLOT="0.3,me,feral meancast@e06"`, `feral
+    outcast@e06` and `outcast shaman@m05_a` there, `mp_feral_meancast` on mp1 and both packs on
+    sdm_e34. Before, the prompt offered the cannon and X did nothing. The switch key pressed after
+    changes no frame. A Jax-iP: "Feral Outcast cannot pick up Jax-iP." and the red ring; the unarmed
+    `h_13ee9801` at an MK-ASLT: "Confed Marine cannot pick up MK-ASLT.", red. Two on one gun (`--test
+    BF_TEST_FULL_SQUAD=1 BF_CHARACTER=0 BF_TEST_GUN="Confed LZR-50,2.0,0" BF_TEST_SWAP=1.0,1.9
+    BF_TEST_SELECT=3,1.4 BF_TEST_WARP="1.7,tex,0,-3.6,180"`): Brutus, left to the AI in the middle of
+    his pickup, has the LZR-50 at 2.93 s and Tex beside it is offered nothing, where Tex had taken it
+    at 2.87 s and Brutus had been left with an empty slot. A campaign saved at m03_b with one gun a
+    member (`weapon-one` 0 for Flint and Brutus, `weapon-two` 0 for Hawk; RESUME LAST,
+    `BF_TEST_GUN="MK-ASLT,1.6,0.3" BF_TEST_SWITCH=8,16 BF_TEST_SWAP=11`, the Confed LZR-50 for Brutus):
+    the switch key does nothing, where Flint and Brutus had put their gun away and drawn the empty
+    slot, and the MK-ASLT goes to the slot in Flint's and in Hawk's hand, held as a rifle. Unchanged,
+    picture for picture and in the state log: a swap by Brutus, Tex, Flint, Hawk, Kingman (either
+    hand), a two-gun feral, a marine and a Shrike Heavy, the tutorial's, five bots on mp1 for a minute,
+    and the first 30 s of e06, m05_c, e34, sdm_e34 and the tutorial.

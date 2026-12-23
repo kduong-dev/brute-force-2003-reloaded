@@ -270,7 +270,9 @@ kept in the save and on restore: a released slot 0 writes `weapon-one` 0 and lea
 gun and clip in slot 2; no guns when both keys are 0), its clips, current weapon slot, hit points
 (held to its maximum) and inventory selection (`CarrySpawn`, put on its body by `spawn_unit`, with
 an empty stand-in for a gap before a gun), and `play_inventory.rs` `start` restores the saved store
-and skips that member's placement inventory. A
+and skips that member's placement inventory. A member restored with one gun keeps to one until the
+mission ends (#930): the switch never draws the empty slot, and a gun picked up replaces the one in
+hand ([pickups/weapon-pickups.md](pickups/weapon-pickups.md) "The use"). A
 member with `current-weapon` 0 keeps its placement's inventory. A mission's first zone clears the
 slots and the store and starts from the placements (FUN_00083fb0, FUN_00084230, FUN_00089ea0). What
 isn't carried per member: the game's `h_f02f13eb` / `h_10323f44` fields and per-member inventories

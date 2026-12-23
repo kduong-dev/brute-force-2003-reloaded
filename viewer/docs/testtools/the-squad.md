@@ -449,7 +449,9 @@
       (`PU_CUTTER`, `THERM_SWEEPER`, `RAIL_CLVR`; in `GUN_ARCHIVES`: mp1, mp4 and sdm_e34; the Jax-iR
       and the Rail RVR are the McTavish Clan's guns again). The Hunter Lodge's three hounds and the
       Seer Zealots' four have no loadout: their types' own guns (Breath Attack, Psionic Blast).
-      "No secondary" and "only feral cutters" are a one-gun list; the Outcast
+      "No secondary" and "only feral cutters" are a one-gun list (such a member swaps his only gun
+      for one he picks up, cannon or rifle, and never has a second, #930:
+      [pickups/weapon-pickups.md](../pickups/weapon-pickups.md) "The use"); the Outcast
       Shaman, its gun left open, keeps its type's own; Ghent's Crew's "(He can only carry cannons)"
       goes with the Sweeper V, the cannon (a member's gun is given whatever its type's
       `<limit-weapon>` says, as the gun list's is). A loadout's order is its inventory's: the first
