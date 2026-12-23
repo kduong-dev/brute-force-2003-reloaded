@@ -14,11 +14,15 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    (brain+0x3c4 bit 10).
 2. **Reached**: within the radius across (x, z); under 1 m also when the character passed beside
    it (FUN_00025870: within the radius of the line it moved along since its last update, short of
-   its end).
+   its end; a point behind it counts at any distance, the game's test having no lower bound).
 3. **The corner rule**: reached at a point that isn't a door's or a jump's, with a radius over
    0.7, the corridor from the character (at the point's height + 0.08) to the next point (+ 0.08)
    blocked: the point is the corner point and the walk goes on toward it, which brings the
-   radius to 0.6 (or keeps the point's own), so it closes on the corner before it turns.
+   radius to 0.6 (or keeps the point's own), so it closes on the corner before it turns. A
+   deathmatch bot is held to a point the same way where the straight way on from where it stands
+   isn't walkable on the ground, until it is within 0.6 m of the point (#915, Reloaded's own:
+   play_routes.rs `hold_corner`, after the step). It is asked at every reach from further off than
+   that, step 2's pass beside a point and a point's own radius included.
 4. **The point is reached**: its kind's own step is the caller's (doors FUN_00026820, patrol
    points FUN_00026940, jumps FUN_00026520 / FUN_000267b0: `Step::reached` reports the kind). The
    squad's routes take the door step since #346 ("The door step" below).

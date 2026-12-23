@@ -380,6 +380,16 @@ deathmatch's keep the game's rules):
   the point, no step up a character can't take, no drop past the probe's, no slide surface that takes it
   down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
   point skipped the walk's current entry again, or the own point the drop left out goes back in first.
+* **Held to a point until the way on is walkable** (play_routes.rs `bot_step`, `hold_corner`). The walk
+  counts a point as reached from 2 m off, and the game pairs that with its corner rule (FUN_00026d80,
+  brain+0x9dc set at 0x26fe8): with the corridor to the next point blocked, the walk closes to 0.6 m of
+  the point first. That corridor looks for walls alone too, so without this the walk went on from 2 m off
+  along the very line the skip or the drop had just been refused. Where the straight way on from where a
+  bot stands to the next point isn't walkable on the ground, it is held to the point the same way, until
+  it is within 0.6 m of it; there it goes on whatever the ground, so no point it can come to holds it for
+  good. It is asked at every reach from further off, the pass test's too (FUN_00025870: at a radius under
+  1 m a point behind a character counts as passed at any distance), but not at a door's or a jump's point,
+  nor at a teleporter pad's entry, which its warp reaches (#858).
 * **A bot's ground** (play.rs `bot_climb`, `bot_lift`, `bot_ground`, play_nav.rs `on_slide`;
   [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
   finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets
@@ -389,59 +399,137 @@ deathmatch's keep the game's rules):
 * **An own point off its level** (play_routes.rs `relevel`): one more than 2.5 m under or 1.5 m over
   the bot (the own point upkeep's widest search's bounds, FUN_0014f860) for over a second is picked
   again, the nearest point in sight within 20 m on its level that its body can walk to and that the
-  upkeep keeps (`walkable_point`, `upkeep_stays`), and its route is planned again from it.
-* **Stuck short of an own point it can't walk to** (play_routes.rs `unreachable_own`): the detour
-  plans from the own point (FUN_00042280, FUN_0005a440), so it planned the same first leg again; where
-  the bot's body can't walk straight to it, its own point becomes the nearest one it can walk to, and
-  the count of stucks in a row starts there (mp2's Corporal Stout on 546043a4, seed 1: into a rock's
-  steep slivers at (-43.6, 43.1), stuck at 113.60, 116.73 and 120.80 s and set back).
+  upkeep keeps (`walkable_point`, `upkeep_stays`), and the route it walks, if any, is planned again from
+  it.
+* **An own point it can't walk to** (play_routes.rs `unreachable_own`): where a bot has to go to its own
+  point first and its body can't walk straight there, its own point becomes the nearest one it can walk
+  to. It is asked twice. At a plan whose way on past the own point isn't walkable either
+  (`plan_afoot`), the route is planned from the new point: the own point is the nearest in sight, which
+  can be up on a walkway the bot stands beside (mp1's Hunter Lord on this change's first round, seed 6,
+  86.67 s: on the ramp at (-5.8, 19.8), 1.5 m under h_06c109de). And at a stuck short of it, since the
+  detour plans from the own point (FUN_00042280, FUN_0005a440) and so planned the same first leg again
+  (mp2's Corporal Stout on 546043a4, seed 1: into a rock's steep slivers at (-43.6, 43.1), stuck at
+  113.60, 116.73 and 120.80 s and set back). The count of stucks in a row stays with the point it was
+  stuck at, so where the upkeep takes that one back, the third stuck there still puts the bot on
+  (FUN_000425b0).
 
-**Verified** with the same 49 matches on this change (rebased on 3d9fd0d7, which changed only the
-menus since 3ee22e17; its logs are line for line those of the build before the rebase, the search
-times aside): set back 9 times (6 by #869's rule, 3 third stucks) where 3ee22e17 set bots back 16
-times; held by the stop 3 s or more once, where it held them 7 times. The rules fired 120 times (`doesn't skip`), 97 (`keeps its own point`), 5
-(`is off its level`) and 3 (`can't walk to its own point`), with `BF_ROUTE_LOG=1`. At none of the
-#914 tester's spots does the stop hold a bot 5 frames or more within 3 m (on 3ee22e17: 22 and 187
-under mp2's layers, 16 at its ramp's foot, 7 in the crack, 38 on mp3). On the ground itself: at the
-crack's rim, (-44.96, -4.35) with the feet at 42.56, the floor under the middle is the crack's bottom
-(40.54) and `bot_ground`'s the rim (42.59); under the layers, (-49.52, 56.94) with the feet at 34.06,
-`bot_lift` lifts the bot onto the upper (34.70). The unit tests: play_nav.rs
+**Verified** with the same 49 matches on this change and on main with #858's teleporter pads (73d8b3f1;
+3ee22e17's counts above are from before the pads):
+
+| | main | this change |
+|---|---|---|
+| set back: by #869's rule, by a third stuck | 12, 3 | 8, 2 |
+| ... of them on mp6, on the other six | 5, 10 | 8, 2 |
+| died with no killer | 6 | 2 |
+| held by the stop 3 s or more | 3 | 3 |
+| stood 3 s or more (under 1 m across) with a route and a move asked | 13 (76.3 s) | 7 (28.9 s) |
+| over 3 m from the own point's height for 3 s or more | 12 (101.9 s) | 8 (75.5 s) |
+| stuck 2 s | 96 | 66 |
+
+The counts are small, so what the set-backs come from says more. Ten of main's 15 are what the rules are
+for: straight lines off the ground (mp1 seed 6, 158.33 s; mp2 seed 5, 35.33 s; mp6 seeds 3 and 6, 84.40
+and 67.33 s), mp2's layers and ramp's foot (seeds 2, 3 and 6: 87.93, 64.87 and 53.20 s) and own points
+off the level after a fall (mp2 seed 2, 64.20 s; mp6 seed 5, 75.73 s; mp8 seed 4, 116.27 s). None of the
+ten left is one of those ("Not done" below). (Main's other five: a steep face on mp2, seed 4, and on mp6,
+seed 2; the pit under mp6's deck, seed 5; and mp7's Feral Shaman twice, seed 3, pushing at something with
+no stop.) mp6 has more of them now because of that pit: on main three bots that slid into it fell on out
+of the level and died (seeds 3, 4 and 5, 7.27, 4.87 and 15.67 s), and now a bot stops at its foot and is
+put back.
+
+With `BF_ROUTE_LOG=1` the rules fired 180 times (`doesn't skip`, 85 of them two bots' steps in that pit),
+89 (`keeps its own point`), 73 (`held at the corner ... isn't walkable`), 10 (`can't walk to its own
+point ..., nor straight on past it`), 4 (`can't walk to its own point`, at a stuck) and 3 (`is off its
+level`). 54 of the 73 holds ended at the point, after 0.27 s in the middle and 1.13 s at most, 15 with
+another route, 3 with a put and 1 with a death. No own point kept first counted as reached in the frame
+it was kept; on this change's first round, without the hold, 14 of 97 did. The stop holds no bot within
+3 m of the #914 tester's spots (on main 129 frames under mp2's layers). On mp7, 20 of the 21 bots that
+start on the floors that only the pads lead off leave by them, at main's times.
+
+The two places its review named:
+
+* mp1's ramp beside the walkway, where the first round's Hunter Lord ran on under its route.
+  `BF_MATCH=3,-,1 BF_BOTS_SEED=2 BF_TEST_WARP="0.1,me,10.2,-28.0,,28.5;0.1,bot1,-5.6,21.5,,28.0;2.9,bot1,-5.8,19.8,,26.0"`
+  puts a bot there with h_06c109de its own. Its hunt's route starts from h_0e707563 on the ramp at 3.0 s,
+  and it is at the ramp's foot (h_0bd7d3f8) at 6.5 s. With the hold but not `plan_afoot` it pushed at the
+  walkway's side until it was stuck at 5.07 s, and was there at 10.1 s; main's was stuck at 9.67 s.
+* The edge of mp2's deck by h_03f2206f, where the first round's Ugly Mutant was held and put on. Seed 3's
+  Red Hand is held to that point from 1.9 m off at 27.87 s, for no floor on the way on, comes to it
+  1.13 s later and goes down to h_0af510f9. (Not staged: a bot stands there past the deck's edge on the
+  ledge grace, and `BF_TEST_WARP` finds no floor to put one on.)
+
+On the ground itself: at the crack's rim, (-44.96, -4.35) with the feet at 42.56, the floor under the
+middle is the crack's bottom (40.54) and `bot_ground`'s the rim (42.59); under the layers, (-49.52, 56.94)
+with the feet at 34.06, `bot_lift` lifts the bot onto the upper (34.70). The unit tests: play_nav.rs
 `a_way_on_across_a_walkway_s_bend_goes_off_its_edge` and
 `a_bot_s_drop_probe_is_off_only_on_a_slide_that_takes_it_down`; play_routes.rs
-`a_bot_s_skip_off_a_walkway_s_edge_is_taken_back`, `a_bot_s_first_entry_drop_off_a_walkway_s_edge_is_taken_back`
-and `an_own_point_off_its_level`; play.rs `a_bot_s_feet_climb_a_steep_slope_with_its_move`,
-`a_bot_under_a_step_s_floor_is_lifted_onto_it` and `a_bot_stands_over_a_crack_on_its_rims`. The
-campaign and the squad deathmatch are frame for frame main's (3d9fd0d7's exe, `capture_diff.py
+`a_bot_s_skip_off_a_walkway_s_edge_is_taken_back`, `a_bot_s_first_entry_drop_off_a_walkway_s_edge_is_taken_back`,
+`a_bot_is_held_to_a_walkway_s_bend_until_the_way_on_is_walkable`, `a_bot_walks_to_its_own_point_kept_first`,
+`a_bot_is_let_go_within_the_corner_radius_of_a_point_with_its_own`,
+`a_bot_under_its_own_point_plans_from_one_it_can_walk_to`, `an_own_point_off_its_level`,
+`a_pick_the_upkeep_takes_back_two_links_on_doesn_t_stay` and `only_a_route_under_way_is_planned_again`;
+play.rs `a_bot_s_feet_climb_a_steep_slope_with_its_move`, `a_bot_under_a_step_s_floor_is_lifted_onto_it`
+and `a_bot_stands_over_a_crack_on_its_rims`.
+
+The campaign and the squad deathmatch are frame for frame main's (73d8b3f1's exe, `capture_diff.py
 frames`: 0 pictures differ; `state`: the lines differ in entity ids alone): e34 (300 frames,
 `BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), the tutorial (300,
 `BF_TEST_GOTO=-15.6,-87.4,-60,-75`), e23 (450, `BF_AUTOPILOT=1`) and sdm_e34 (450 each,
 `BF_MATCH=0.5,-,0,1,2` and `BF_MATCH=0.5,-,1,1,2`, the second with a bot squad). `BF_SCHEDULE_DUMP=1`
 (an mp2 deathmatch): the 781 schedule lines are main's once sorted.
 
-**Not done, or found on the way** (the 9 set-backs left, each from a cause the rules don't reach):
+**Not done, or found on the way.** The ten set-backs left come from three things the rules don't reach:
 
-* Bots go off mp1's west platform (y 35.4 to 35.5) onto a ledge 4 m under it, at about (-45, -28)
-  and (-48 to -52, -3), and on into the pit below: by a dodge (the default roster's Shadoon at 160.06 s
-  and seed 1's at 115.40 s, both DODGE_RIGHT), a knockdown (seed 3's Feral Shaman, 157 to 159 s) and a
-  pursuit's walk with no route (seed 3's Hawk, 167.5 s). The game's dodge (FUN_0003fff0's feelers)
-  tests for walls, not drops, and no stop was logged in any of them. No point is on that ledge's level,
-  so `relevel` finds none. 3 of the 9: the default roster's Shadoon, put on at 169.93 s; seed 1's
-  Shadoon, 22.5 s off its level, its third stuck at 139.93 s; seed 3's Feral Shaman, its third stuck at
-  174.13 s (the Hawk was off its level the match's last 13 s). On 3ee22e17 the same ledge held the
-  default roster's Shadoon and seed 3's Feral Shaman.
-* mp6's chute under h_1092c3cb, a slide surface from the deck (30.9) down to 24.3 at (24 to 27, -20):
-  a bot stepping onto it slides down, and from its foot no point on its level can be walked to. 3 of the
-  9 (seed 3's Subversive at 25.47 s, seed 5's Feral Colonist at 18.80 and 25.93 s); 3ee22e17 had it
-  twice (seeds 4 and 5) and 546043a4 once.
-* After the corner rule's hold ("its next leg is blocked", FUN_00026d80), a bot ran 3 to 5 m off its
-  route onto the top of a steep face a step or two high, where the stop holds every move over it ("no
-  floor under it": the face is no floor, and the ledge grace takes floors within GRACE_DROP of the feet
-  only). 2 of the 9: seed 3's Red Hand at (17.5, -33.4) on mp6's hill, a 1.1 m face, put on at
-  72.07 s; seed 2's Ugly Mutant on the west side of mp2's ramp at (-19.7, 9.2), put on at 165.53 s.
-  The game's AI would walk off a face that short.
-* A held bot's root motion can move it 1.36 m a frame (on 3ee22e17 too: 172 held moves over 1 m in
-  its 49 matches), and the climb and the drop probe leave moves of 1 m or more alone: seed 3's Confed
-  Marine on mp6 at (29.5, -37.2), put on at 157.60 s.
+* **A slide off a deck isn't a drop to the stop** (7 of the 10, all on mp6). The stop's probe
+  (`ledge_ahead`, FUN_00115b00's numbers) calls a drop a change of over 2.75 m at both 0.8 and 1.2 m
+  ahead; a 59-degree slide surface falls 1.3 and 2.0 m there, so a dodge or a wide turn steps onto one,
+  and it carries the bot down. (A running bot turns at 200 degrees a second at most, play_avoid.rs
+  `move_turn`: with its next point behind it, it swings 2 to 3 m wide of the line that was tested.)
+  * Six are the pit under h_1092c3cb, a slide from the deck (30.9) down to 24.3 at (24 to 27, -20), with
+    no point on its foot's level within 17 m. By a dodge: seed 3's Subversive from 5.5 s, its third stuck
+    at 28.53 s, and seed 5's Feral Colonist from 2.73 s, put on at 18.80 s. By a run's or a dash's wide
+    turn: seed 3's Subversive again, 97.27 s; seed 4's Private Cogburn, 32.13 s; seed 6's Hunter Lord,
+    173.20 s; and seed 5's Feral Colonist again, which the stop held at the pit's rim from 19.53 to
+    21.80 s and which went down it once its route was planned again, its third stuck at 28.27 s.
+  * One is the west deck's edge: seed 3's Confed Marine, by a DODGE_SHORT_LEFT at 163.5 s, went 4.3 m
+    down over 1.8 m across in 0.8 s with no stop logged, and was put on at 173.46 s at (-25.8, 32.4).
+    (Taken for such a slide from that: its surface wasn't looked up.)
+* **The stop takes back the walls' push** (1 of the 10): on the same deck the stop slid seed 3's Red Hand,
+  turning wide in a dash, along the edge from 30.53 s (#539, `ledge_slide`), and it ended on a lip 0.6 m
+  under the deck's floor, at (-27.0, 17.7). That is over a step, so the deck's side is a wall to it there,
+  and its body is in it: `Arena::move_body` pushes it 0.29 m out each frame (Reloaded's own, the game's
+  sweep pushes nothing out), over the drop, and the stop takes that back whatever the bot does, a dodge
+  and then a dash toward the point it's held to. Put on at 34.13 s. (The player put there is pushed out as
+  far, by the deck's object 76: `BF_TEST_WARP="0.5,me,-26.98,17.66,,30.3" BF_HELD_LOG=1` in a deathmatch.)
+* **The feelers turn a bot to and fro at one spot** (2 of the 10, mp2 seed 1): FUN_00018c40's rays meet
+  an object 0.7 to 2.7 m ahead frame after frame, and its answer flips from hard left to hard right and
+  back every frame or two, so the bot's heading stays on a place with no floor and the stop holds it
+  there: the Molotov Mutant at (-28.0, 41.2), put on at 63.13 s, and Corporal Stout at (-46.1, 54.7), put
+  on at 92.67 s.
+
+The rest:
+
+* The two deaths with no killer left, both on mp6: seed 3's Supermutant (76.67 s) in a liquid that burns
+  at (-3.9, -37.1), and seed 6's Militia (132.73 s), by a run's wide turn off the south-east hill at
+  (36.9, -38.8).
+* The game's look for a point at a landing: more than 0.1 m off the height it left, FUN_0012b740 runs the
+  upkeep's 6-link search (FUN_0014f5c0), more than 1 m the 10-link one with 6 tries, and with nothing
+  found sets char+0x250 bit 6, for the nearest point at the upkeep's next refresh. Reloaded has none of
+  it, for anyone (nothing sets `OwnPoint::FORCE`); `relevel` stands in for it for bots.
+* The route planned again after `relevel` isn't held to its goal's budget: on this change's first round
+  mp6's Sgt. Gonzales (seed 4, 71.73 s) got one of 28 entries, and its attack's approach measured the next
+  at 157.8 m against its budget of 87.7 m (72.20 s).
+* A route of one entry, to a place, isn't tested: on the first round the hunt walked mp1's Hunter Lord
+  (seed 1, from 138.00 s) off the west platform after a target on the ledge under it.
+* Bots go off mp1's west platform (y 35.4 to 35.5) onto that ledge, 4 m under it at about (-45, -28) and
+  (-48 to -52, -3), and on into the pit below, by a dodge or a knockdown too; no point is on its level, so
+  `relevel` finds none. It was 3 of the first round's 9 set-backs and none of these ten. The game's dodge
+  (FUN_0003fff0's feelers) tests for walls, not drops.
+* The stop holds every move over a steep face a step or two high ("no floor under it": the face is no
+  floor, and the ledge grace takes floors within GRACE_DROP of the feet only): a 1.1 m one on mp6's hill
+  at (17, -33) held main's Feral Outcast (seed 2, put on at 152.20 s) and the first round's Red Hand. The
+  game's AI would walk off a face that short.
+* A held bot's root motion can move it 1.36 m a frame, and the climb and the drop probe leave moves of
+  1 m or more alone (the first round's Confed Marine, seed 3, put on at 157.60 s at (29.5, -37.2) on mp6).
 * A slide carries a bot off mp1's slide-flagged rim: a sliding bot isn't steered, so the stop leaves it.
 * A route found by the link walk (`start`, `Graph::away`) starts without the own point and isn't
   tested (seen on a build of this change: mp3's Confed Marine at (-11, 14.5), seed 3).

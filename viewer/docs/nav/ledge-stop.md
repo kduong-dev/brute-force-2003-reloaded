@@ -166,7 +166,8 @@ the probe is left off only where the bot stands on a slide surface that takes it
 `on_slide`), not on any slide-flagged floor or while a slide builds up, so a flat flagged rim (mp1's
 platform's) or a flagged trim a step down (mp6's deck's) no longer lets one off; where the frame's test
 finds no floor within a step of its feet at the end of its move, its feet climb along the move
-(`bot_climb`, a dash up mp6's 60-degree hill); a floor under its middle more than a step and no more
+(`bot_climb`, a dash up mp6's 60-degree hill; not where the stop slides the move, whose step is swept
+from the feet where it stood); a floor under its middle more than a step and no more
 than two over its feet, which its body would be in, lifts it onto that floor, and with no floor within a
 step of its feet so does one round its middle (`bot_lift`: mp2's overlapping layers of ground at (-49.5,
 57.0), where it walked on under the upper one, and its ramp foot, where the grace stood bots under the

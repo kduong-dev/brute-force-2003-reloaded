@@ -7895,7 +7895,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // over its feet, or with no floor within a step of them even round its middle: lifted onto it (`bot_lift`: mp2's
             // overlapping layers of ground, where it walked on under the upper one, and its ramp foot, where the grace had
             // stood bots under the floor of a step a little too high)
-            let walked = if bot { bot_lift(&a, u, climbed, ground(climbed).is_some_and(|f| climbed - f.0 <= STEP_UP)).unwrap_or(climbed) } else { climbed };
+            let mut walked = if bot { bot_lift(&a, u, climbed, ground(climbed).is_some_and(|f| climbed - f.0 <= STEP_UP)).unwrap_or(climbed) } else { climbed };
             let here = ground(walked);
             // (#915: for a deathmatch bot only where it stands on a slide surface that takes it down, play_nav.rs `on_slide`: a
             // flat slide-flagged rim, mp1's platform's, or one a step down, mp6's deck edge's, let bots dodge, back off and run
@@ -7931,6 +7931,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     Some(to) => {
                         u.position.x = to.x;
                         u.position.z = to.y;
+                        // (#915: the slid step was swept, and its floor found, from the feet where they stood, not from
+                        // where a bot's climbed or were lifted at the end of the move it didn't make)
+                        walked = feet;
                     }
                     None => {
                         u.position.x = u.prev_xz.x;
@@ -7947,7 +7950,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // on the ground, followed along the way they came in steps of at most GROUND_STEP, so
             // where they leave it doesn't hang on the frame rate (`ground_walk`)
             // (not one the AI steers: it keeps to the frame's own test, as before #264; a deathmatch bot's feet may have
-            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`)
+            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`, where the stop hasn't slid it)
             let feet = if air { if u.face.is_some() { face_walk(&a, u, feet) } else { feet } }
                 else if steered { walked } else { ground_walk(&a, u, feet) };
             // the floor under the feet; else one under the body's middle part (a rim it's half
@@ -8369,8 +8372,9 @@ fn stop_log(u: &Player, why: &str, moved: Vec2, slid: Option<Vec2>) {
 }
 
 /// The longest step (m) a grounded character's move this frame is followed along the ground in
-/// (`ground_walk`): about a sprint's move at 60 fps. The demo's: the game's physics steps at a
-/// fixed rate with substeps (FUN_0012cd10), where the demo steps once a frame.
+/// (`ground_walk`): about a sprint's move at 60 fps. Reloaded's own: the game's physics step
+/// (FUN_0012cd10) runs once an update too, but its sweep (FUN_00153810) takes the move in passes,
+/// each going on along the ground from where the one before met it, where Reloaded sweeps it level.
 const GROUND_STEP: f32 = 0.12;
 
 /// A grounded character's move this frame (from `prev_xz` to where it is), followed along the
@@ -8428,8 +8432,10 @@ fn ground_walk(a: &world::Arena, u: &mut Player, feet: f32) -> f32 {
 /// took a 15 fps dash's 0.45 m up mp6's hill as a rise of 0.8 m, over a step: on main (546043a4) the Seer Slave was held
 /// there with "no floor under it" from 91.93 s at (19.6, -34.2), on a 60-degree face (normal y 0.50, walkable: under 65),
 /// until #869's rule put it on 2.6 s later; the ledge grace had stood it on the lowest floor round it, its feet 0.55 m
-/// into the face. The game's physics follows a walkable slope at any pace (FUN_0012cd10's sweep, in fixed substeps). The
-/// campaign's characters keep the frame's test (as before #264).
+/// into the face. The game's body follows a walkable slope at any pace: its step (FUN_0012cd10, once an update) turns the
+/// move along the ground it stands on and sweeps it (FUN_00153810) in up to 3 passes (3/3/2 for a character no player
+/// controls, 0x12d183), each going on along what the one before met. The campaign's characters keep the frame's test (as
+/// before #264).
 fn bot_climb(a: &world::Arena, u: &Player, feet: f32) -> f32 {
     let from = u.prev_xz;
     let to = Vec2::new(u.position.x, u.position.z);

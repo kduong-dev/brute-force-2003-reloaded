@@ -445,21 +445,21 @@ fn probes_quiet(a: &world::Arena, floors: &[(Vec2, f32)], across: Vec2) -> Resul
 
 /// Whether a deathmatch bot standing at `from` (across) with its feet at `feet` can walk the straight
 /// way on to the world point `to` on the level's ground, or why not (#915, Reloaded's own; asked by
-/// play_routes.rs before the walk's look-ahead skip, FUN_00026d80, or the plan's first-entry drop,
-/// FUN_00041320, sends a bot straight on past a point). Both test the corridor on for walls alone
-/// (FUN_000410a0's rays at the points' height), which is the game's rule, and the game's AI never walks
-/// an arena's points (there is none in its deathmatch): on main (546043a4) the skip took a bot on mp1's
-/// walkway from (8.0, -13.4) past h_f130fd9b at its bend straight at h_e08025c4 (8.4, -5.5), over the
-/// walkway's edge, where the drop stop held it 3 s (`BF_BOTS_SEED=2`, 152.27 s), and took mp6's Edward
-/// Kingman from h_1c669d53 past h_1092c3cb across the 59-degree slide surface the patch refused
-/// start_point3's link over, 6 m down it (seed 2, 59.73 s); the drop took mp1's Ugly Mutant from beside
-/// its own point h_fc0b6b5c straight at h_efb3465b, up a 0.6 m step onto the ramp's side, and it ran
-/// 15 m along the ramp's foot (seed 1, 124.33 s). The test is the patch's of a link (`walkable`) from
-/// where the bot stands, less what the walk tests itself (the corridor, and the corner rule at a
-/// start) and the ends' heights: a floor under the point (`point_floor`), the ground walked from the
-/// feet to it (`walk`: no step up a character can't take, no drop past LEDGE_PROBE_DROP, no slide
-/// surface that takes it down, the walk ending on the point's floor) and the drop probe and the
-/// liquids along it (`probes_quiet`).
+/// play_routes.rs before the walk's look-ahead skip or its reach of a point, FUN_00026d80, or the
+/// plan's first-entry drop, FUN_00041320, sends a bot straight on past a point). Each tests the
+/// corridor on for walls alone (the rays at the points' height of FUN_000410a0 and, at a reach,
+/// FUN_00026a50), which is the game's rule, and the game's AI never walks an arena's points (there is
+/// none in its deathmatch): on main (546043a4) the skip took a bot on mp1's walkway from (8.0, -13.4)
+/// past h_f130fd9b at its bend straight at h_e08025c4 (8.4, -5.5), over the walkway's edge, where the
+/// drop stop held it 3 s (`BF_BOTS_SEED=2`, 152.27 s), and took mp6's Edward Kingman from h_1c669d53
+/// past h_1092c3cb across the 59-degree slide surface the patch refused start_point3's link over, 6 m
+/// down it (seed 2, 59.73 s); the drop took mp1's Ugly Mutant from beside its own point h_fc0b6b5c
+/// straight at h_efb3465b, up a 0.6 m step onto the ramp's side, and it ran 15 m along the ramp's foot
+/// (seed 1, 124.33 s). The test is the patch's of a link (`walkable`) from where the bot stands, less
+/// what the walk tests itself (the corridor, and the corner rule at a start) and the ends' heights: a
+/// floor under the point (`point_floor`), the ground walked from the feet to it (`walk`: no step up a
+/// character can't take, no drop past LEDGE_PROBE_DROP, no slide surface that takes it down, the walk
+/// ending on the point's floor) and the drop probe and the liquids along it (`probes_quiet`).
 pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
     let fb = point_floor(a, to).ok_or_else(|| "no floor under the point".to_string())?;
     let floors = walk(a, (from, feet), (to.at.xz(), fb))?;

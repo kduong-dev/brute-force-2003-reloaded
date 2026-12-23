@@ -13,7 +13,9 @@
    first point isn't a door's or a jump's, and the corridor from the character (at that point's
    height) to the second entry is clear: it goes straight to the second instead of back to its
    own point. A deathmatch bot's drop is taken back where the straight way to the second entry
-   isn't walkable on the ground (#915, Reloaded's own: play_routes.rs `keep_first`;
+   isn't walkable on the ground (#915, Reloaded's own: play_routes.rs `keep_first`), and its walk
+   goes to that point, within 0.6 m, before it goes on (`hold_corner`); where it can't walk to its
+   own point either, the route is planned from the nearest point it can walk to (`plan_afoot`;
    [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
 
 The corridor (FUN_000410a0) is two rays offset 0.8 m either side across (x, z), each the straight
