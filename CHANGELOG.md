@@ -8,27 +8,38 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
-- A deathmatch bot that has come to where it can see you waits until it recognises you, then fights, instead of giving up after a few seconds.
+- AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
+- The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
+- The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
+- Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
+- Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
+
+### Fixed
+
+#### Bots and arenas
+
+- A deathmatch bot that can't see, hit or reach its target no longer stands waiting. It goes round to where it can see you, waits until it recognises you, then fights; if it can't get to you, it leaves you alone for 15 seconds and hunts someone else.
+- Deathmatch bots keep their targets instead of switching between enemies every frame.
+- Deathmatch bots no longer stand still for long stretches when they hear footsteps: they look round, then go on hunting.
+- Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
+- A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
+- Deathmatch bots no longer run in place against a wall, a truss or a burning shore: after a few seconds they turn away or are put back on their route.
+- The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
+
+#### Characters and guns
+
+- Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
+- Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
+- Your character's body no longer swings round when you switch guns while aiming.
 - Dodge rolls match the gun in your hand, and Brutus, the ferals, the Confed Marine, the priests and the Shrike Heavy roll their full distance. A roll can take you off a ledge.
-- A deathmatch bot whose target is behind a wall no longer keeps running at it: it goes round to where it can see him, or leaves him alone for 15 seconds.
 - Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
 - A gun someone else is already picking up is no longer offered to you.
-- Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
-- AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
-- Your character's body no longer swings round when you switch guns while aiming.
-- Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
-- The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
-- Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
-- A deathmatch bot that can't see, hit or reach its target no longer stands waiting: after a few seconds it runs at it, gun up, and fires once it has a clear shot.
-- Two bots no longer swap targets back and forth every frame: each sees the targets the bots before it just picked, so they settle and fire.
-- Deathmatch bots no longer stand still for long stretches when they hear footsteps: they look round, then go on hunting.
-- A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
-- The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
-- Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
-- Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
+- Seers, Shadoon and the hounds no longer leave their own attack behind as a pickup nobody can use when they die.
+- A dropped gun disappears after its usual time even if someone started to pick it up and didn't finish; before, it lay there for good.
+
+#### Scoring
+
 - A Molotov Mutant's own Self-Destruct no longer takes a point off his score, and two mutants who blow up on each other each get the other's kill.
-- Bots in deathmatch keep their targets instead of switching between enemies every frame.
-- The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
 
 ## [0.2.0] - 2026-12-22
 

@@ -18,19 +18,26 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   * the gun a swap drops, and a dead character's guns (the ragdoll's start, FUN_00127290, drops
     whatever both slots hold, FUN_0014dfd0; release_weapon's dead path, FUN_00117660 at
     0x118a64, does the same where a clip carries the event), with the rounds they had; they fall
-    and tumble as the loose pickups do ("Pickups are loose" above).
-  * a creature's weapons too, as the code has them: m04_a places Psionic Blast x2 and Breath
-    Attack (class 7, ammo-count -1, the 7 mm dummy model h_ff18f12d) at (-207, 44.5, 76.8), and a
-    dead Shrike Hound drops its Breath Attack. Nothing sets them apart: a placement whose
-    h_1cb7d5f2 is false becomes a pickup whatever its class or model (0x14a0f7 -> FUN_0014a170),
-    the dead's slot guns drop whatever they are (FUN_0014dfd0), the object update hands every
-    weapon out of a holder to the use candidates (FUN_00157c40 -> FUN_000ba1c0), and neither the
-    candidate loop (FUN_000bd180) nor the tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class,
-    a model or the rounds. The squad's holders refuse class 7, so walking there shows "Tex cannot
-    pick up Breath Attack." and the red ring over next to nothing. Not filmed (a shot at m04_a's
-    spot and over a dead hound would settle it); where the game rests a model-less one (its
-    collision-type is 0) isn't known: the demo puts it on the ground as every pickup, the
-    placement has it 2 m up.
+    and tumble as the loose pickups do ("Pickups are loose" above). Not a creature's own attack
+    (below).
+  * a creature's weapons that a level places: m04_a's Psionic Blast x2 and Breath Attack (class 7,
+    ammo-count -1, the 7 mm dummy model h_ff18f12d) at (-207, 44.5, 76.8). Nothing in the code sets
+    them apart: a placement whose h_1cb7d5f2 is false becomes a pickup whatever its class or model
+    (0x14a0f7 -> FUN_0014a170), the object update hands every weapon out of a holder to the use
+    candidates (FUN_00157c40 -> FUN_000ba1c0), and neither the candidate loop (FUN_000bd180) nor the
+    tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class, a model or the rounds. The squad's holders
+    refuse class 7, so walking there shows "Tex cannot pick up Breath Attack." and the red ring over
+    next to nothing. Not filmed (a shot at m04_a's spot would settle it); where the game rests a
+    model-less one (its collision-type is 0) isn't known: Reloaded puts it on the ground as every
+    pickup, the placement has it 2 m up.
+  * **not a dead creature's (#956, Reloaded's own, the product owner's choice;
+    `goes_with_the_dead`)**: a dead character's own attack, class 7 (the Seers' and the Shadoon's
+    Psionic Blast, the hounds' Breath Attack), goes with it: no lying gun, prompt, ring, walk-over or
+    vanish timer, whoever the character is (a level's enemy, a bot, a squad member, the player, one
+    the map editor or a test hook made), and a creature made again has its attack with its new body.
+    It stays on the body and goes when the body does. The game drops it with any gun: FUN_0014dfd0
+    drops both slots' guns whatever they are, and nothing after it looks at the class (above), so it
+    would show the refusal over next to nothing; nobody has filmed that.
   * Taken, a gun is gone for good: nothing puts a placed campaign weapon back (leads §4.6), nor
     a medkit or a box (#18). A spawn-trigger's copy comes back as its trigger's next spawn
     (#278).
@@ -41,8 +48,17 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   * a dead character's guns, 20 s (FUN_0014dfd0);
   * a gun a walk-over takes rounds from, 10 s, whether one ran or not (FUN_0011c170, 0x11c3fd).
   In a mission only a dead squad member's guns get one, 300 s (FUN_0014dfd0); the enemies' and a
-  swap's dropped guns stay, as every campaign take has them. A use's start on the gun stops its
-  timer (FUN_00121670). A level's placed gun and a spawn-trigger's copy have none.
+  swap's dropped guns stay, as every campaign take has them. A level's placed gun and a
+  spawn-trigger's copy have none.
+  * **(#946)** A pickup under way on a gun holds its timer (`vanish`), a squad member's as the
+    player's, and one that ends without the grab (its character dead, past its 5 s, its skill on, a
+    new round) leaves the timer to run on where it was, so the gun goes in its time and a new round's
+    sweep takes it: **Reloaded's own**. The game zeroes the timer at the use's start (FUN_00121670 at
+    0x121827) and no give-up path sets it again (FUN_000c4f10 and what it calls clear only the
+    character's side of the use), so there an abandoned gun lies for good, through the round's sweep
+    too, unless a walk-over takes rounds from it and starts 10 s (0x11c3fd). Reloaded did the same
+    until now (mp1: Tex died in the middle of picking up the LZR-23 he had let go, and it was still
+    there at 35 s).
 * **The target** (the HUD's use tracker FUN_000bf2f0 and its caller 0xbf110): of the lying guns
   at most 1.7 m above or below the controlled character's position (the hips: its node) and 2.5 m
   away across (the target it has at 0.7 of its distance, so kept out to 3.6 m), in the front half
@@ -108,7 +124,15 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
 * **The use** (FUN_00121670, then the use update FUN_00120290):
   * the slot it goes to by the type's pickup mode (`limit-weapon` h_fb08d4c6, FUN_00121ac0):
     Flint and Hawk (1) the first slot that takes the class; Brutus (2) a cannon to slot 2, a
-    rifle to the slot in hand; Tex (3) the slot in hand;
+    rifle to the slot in hand; Tex (3) the slot in hand. **(#946, Reloaded's own)** A use begun while
+    an empty hand draws the stowed gun asks by the slot the draw brings into the hand (`start_use`).
+    The game's table goes by the slot in hand (front+0x1cc), the empty one until the draw's clip
+    brings the gun in (FUN_0014d020), so where it picks that slot (as for Tex and for Brutus's
+    rifles) the use waits for a switch back that the slot change refuses (no gun there) and gives up
+    after 5 s, with no fire and no switch until then; Reloaded did the same. Here the gun being drawn
+    is his only one (`pickup_slot`): it is dropped and replaced, and the empty slot stays empty. With
+    the empty hand at rest the table is asked as ever, and where it picks the empty slot the gun
+    fills it and he has two;
   * **the demo's Edward Kingman class (demo-own, #410, the product owner's rule;
     `slot_in_hand`)**: **the slot of the pistol in his hand** (mid-switch, the one the switch
     draws), so the gun he holds is the one let go and replaced, with no switch first. His data's
@@ -140,7 +164,9 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     own types (`mp_feral_meancast`, three members each of the Feral Outcast Pack and the Feral Colonist
     Pack), a campaign feral taken over on the test map, or a member restored at a later zone with an
     empty slot. That last can be Flint or Hawk, whose stances are their slots': the gun is held as its
-    class's own slot has it (`stance_slot`), until the next zone builds it in its slot's stance. The Meancasts have their one gun in slot 1; that the
+    class's own slot has it (`stance_slot`), and a body made again (a later zone, a respawn, the
+    editor's gun choice) builds it the same way (#946: `spawn_unit` and `put_gun` ask it too; before,
+    the next zone built it by the list's slot, in the other gun's pose). The Meancasts have their one gun in slot 1; that the
     game's data puts it in slot 2, slot 1 empty, isn't kept (`Placement::weapons`). It shows
     only when a controlled Meancast dies: his panel fades out over 1.7 s with the rifle outline, where
     slot 2 would give the cannon's;
@@ -170,7 +196,9 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     as the stack takes them (FUN_0022b580, FUN_0014ce90) and it drops where the hand holds it,
     lying with the rest (take11's MK-ASLT, its 48 into the High ROF stack; on the test map,
     where the stacks start full, the gun keeps them). The weapon panel is empty until the grab
-    and the crosshair hidden (take11 300.8-301.1 s); the switch's first sound (ff820fda);
+    and the crosshair hidden (take11 300.8-301.1 s); the switch's first sound (ff820fda). With
+    nothing in the hand (a slot left empty, which a use that fills it finds) there is nothing to let
+    go: no gun, sound or line (#946: Reloaded had made a lying gun of the empty slot's stand-in);
   * grab_weapon: PICKUP_OBJECT from the lying gun to the level's triggers (the tutorial's router
     h_fa7e22af: "Click Right thumbstick to toggle sniper mode."), a new gun of its type in the
     slot and the hand with the lying gun's rounds, loaded at once from the reserve (FUN_0022daf0
@@ -331,3 +359,26 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     picture for picture and in the state log: a swap by Brutus, Tex, Flint, Hawk, Kingman (either
     hand), a two-gun feral, a marine and a Shrike Heavy, the tutorial's, five bots on mp1 for a minute,
     and the first 30 s of e06, m05_c, e34, sdm_e34 and the tutorial.
+  * #956, against main: on the flat test map (`--test`, `BF_TEST_NPC`) a Seer Priest, the Shadoon,
+    a Shrike Hound, a Fire Hound, a Confed Marine and a Shrike Soldier killed, then walked over: only
+    the two soldiers' guns lie, where main laid the creatures' attacks too and showed "Tex cannot
+    pick up Psionic Blast." or "Breath Attack." with the red ring. Tex takes the marine's Bower 20
+    and (`BF_TEST_GOTO=-12,0,-12,-4.2 BF_TEST_GO_AT=8 BF_TEST_SWAP=11`) the soldier's MK-ASLT.
+    In a deathmatch on mp1 (`BF_BOTS="13;14;15;16;lesser priest;seer slave;confed marine"`) the
+    creatures that die lay nothing and come back with their attack; the Confed Marine's gun, and a
+    Shrike Soldier's in another run, vanish 20 s after the death. A squad deathmatch on sdm_e34
+    (`BF_MATCH=1,-,0,3,2`): the player's Shadoon and a Shrike Hound lay nothing, the Shrike
+    Soldier's, Hunter Lord's and Shrike Heavy's guns do. In the campaign: m04_a's Seers lay nothing,
+    and in a test session on e34 with creatures in the squad (`BF_SCRIPT=off BF_TEST_SQUAD_SLOT=
+    "0.3,me,seer priest;0.3,1,shrike hound;0.3,2,shadoon;0.3,0,fire hound" BF_TEST_KILL=1
+    BF_TEST_DIE=12`) the player and the squad mate lay nothing, where main let go of their attacks
+    ("gone in 300 s"). m04_a's three placed ones still lie, its picture unchanged.
+  * #946: the mp1 abandoned pickup (`BF_DEATHMATCH=1 BF_MATCH=5,-,3 BF_TEST_GOTO=-42.58,-37.2,
+    -42.58,-37.9,29.0 BF_TEST_GO_AT=999 BF_TEST_SWAP=3,7 BF_TEST_DIE=7.5 -- --test`): the LZR-23
+    Tex dropped vanishes at 23.80 s, where main never took it. The four rare cases have unit tests
+    (the fourth needs the game's data: `cargo test --bin bf_play -- --ignored a_new_body_holds`).
+    e34 with a fight (Flint leading, 300 frames) and a deathmatch on mp1 without a creature (450
+    frames) are picture for picture as on main. The schedules are main's (`BF_SCHEDULE_DUMP=1` on
+    mp1, sorted by schedule, 781 lines, no line differing): `use_target` keeps a `Commands` it
+    queues nothing with, for its sync point; without it `Update` had one sync point less and ran in
+    another order.
