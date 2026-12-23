@@ -115,15 +115,21 @@ next h_0626f9f1, loop true"). The idle clips have no root travel.
 Until #932 `applies` asked for a brain (#620 was about the calm level enemies), so a character with none never left its sequence's
 default motion, `idle_stop` (0.2 s): the deathmatch player, both squad deathmatch teams, the test map's and the editor's
 characters stood in one still pose. The game's pick is every character's: the gate on FUN_0011a440's call at 0x11a6fd is
-the clip's end and two state bits, with no brain and no human-player test (FUN_00112800 there picks only the ready pose's blend
-times), and FUN_00116ea0 queues the MOTION unless it is the current one. So `applies` is now any character of a type of its
-own that isn't a frozen dummy, and `tick` counts the cautious timer down for every character. The calm crouch clip keeps its own
-test (`calm_crouch`: a brain that doesn't follow), so no kneel changes. The pick draws no random number, so the draws of a run
-are the same.
+the clip's end (or a looping clip's wrap, which FUN_00118ef0 marks in char+0x261 bit 1 at 0x118ff6) and two state bits, with no
+brain and no human-player test (FUN_00112800 there picks only the ready pose's blend times), and FUN_00116ea0 queues the MOTION
+unless it is the current one with its clip still on, or a motion request is pending. So `applies` is now any character of a type
+of its own that isn't a frozen dummy, and `tick` counts the cautious timer down for every character. The calm crouch clip keeps
+its own test (`calm_crouch`: a brain that doesn't follow), so no kneel changes. The pick draws no random number, so the draws of
+a run are the same.
 
-Of the characters with no brain only a test map NPC set to fight (the squad deathmatch's other team among them) has char+0x578
-set, by the alert state `brain::glance` runs for it (states 1 to 3 give 20 s): it looks around once its target is lost and
-its gun is down. The player and the squad stand at 0 (damage to a controlled character isn't modelled, #473).
+A character with no brain has char+0x578 set from two places. A test map NPC set to fight (the squad deathmatch's other team
+among them) gets it by the alert state `brain::glance` runs for it (states 1 to 3 give 20 s): it looks around once its target
+is lost and its gun is down. Any character of a type of its own that nobody controls, a squad deathmatch mate among them, gets
+it after a heavy hit from an enemy it knows: `enemies::damaged` posts EVT_DAMAGE_HEAVY, whose `default` entry carries
+QG_RESET_CAUTIOUS_IDLE_TIMER; a hit from an enemy it doesn't know starts none. A character taken over while the timer runs
+keeps it and looks around under the player's hand (a tutorial marine too). A hit on a character already controlled sets none
+(`damaged` returns early, its brain off): in the game damage to a player's character does set it, which isn't modelled (#473).
+The squad's four don't take the pick at all.
 
 Test hooks: none new; `BF_IDLE_LOG=1` logs each pick. No take shows these characters standing (the ticket says none was read), so
 the rule is the code's alone.
@@ -131,7 +137,7 @@ the rule is the code's alone.
 **Verified** (15 fps captures with `BF_MUTE=1 BF_BACKGROUND=1 BF_IDLE_LOG=1`, against main a6dc0005's build):
 * Test map with a Feral Outcast leading (`BF_TEST_SQUAD='3:feral outcast@mp_common/sdm_feral'`, `-- --test`, 15 s): main logs no
   pick and holds one pose at every time; here "the idle pick takes general-idle (clip 34 (10.0 s))" at 0.20 s and the feral moves
-  (front view `BF_VIEW_AT=0,1.25,3.6,0,-6`).
+  (front view `BF_VIEW_AT=0,1.25,-3.6,180,-6`).
 * The deathmatch player as the Feral Meancast with his cannon (front end walk
   `BF_MENU_PRESS="a@0.5;down@1.0;a@1.5;a@2.0;a@2.5;a@3.0;a@3.5;a@4.0;a@4.5;left@5.0;left@5.2;left@5.4;a@6.0;start@6.5"`,
   `BF_TEST_GOTO=-15,-24,-15,-24`): the second stance's general idle (clip 107); main none.
@@ -147,6 +153,9 @@ the rule is the code's alone.
 * e34, the tutorial and e06 (the campaign four, level enemies) and a deathmatch of bots on mp1 (`BF_BOTS`): the frames are
   identical (every third frame: 101, 151, 101 and 101 pictures) and the state logs differ by entity ids alone.
 * The player's feet sway with the idle's root within about 3 cm and don't drift (a minute, `BF_CAMERA_LOG=1`).
+* In first person the eye moves with the idle while the player stands (the tester's measurements): the Feral Outcast 37 cm side
+  to side, 8 cm up and down and 12 cm forward and back; the Confed Marine 15, 4 and 3 cm; campaign Tex (on his `idle_general`)
+  21, 1 and 6 cm. It moves smoothly, the view's direction stays still and there is no jump at the loop.
 
 ### What the demo does
 
@@ -325,8 +334,9 @@ only, and ran the e05 guard, the marines' kneel, terrorist 31 and the regression
   105 walks as 100 does. 102 and 103 are listed by no personality.
 * **`tired-idle`** (the tiredness char+0x574 from -60, up 1.5 a second while the stick is 0.65 or over) isn't modelled: the pick takes the
   cautious or the general idle only. char+0x578 isn't set by damage to a player's character (FUN_00125ad0) or FOLLOW's state 13.
-* **The MOTION's other pick conditions** (the next-motion `idle` bit, char+0x261 bit 1 whose setter wasn't found, char+0x70 bit 0, char+0x748
-  bit 3): the demo picks at each idle clip's end.
+* **The MOTION's other pick conditions** (the next-motion `idle` bit, char+0x70 bit 0, char+0x748 bit 3): Reloaded picks at each
+  idle clip's end. A looping clip's wrap lets the game's pick run too (char+0x261 bit 1, set by FUN_00118ef0 at 0x118ff6 on the
+  clip player's loop event 0xffe3b4c4).
 * **The sample cadence.** Enemy poses use the demo's 15 fps captures; the first row of a clip is a frame later than the game's 10 Hz reads.
 * **A crouch only for brain enemies with the gun down, and not followers** (`idle_pick::calm_crouch`: `applies`, a brain that doesn't follow,
   and not `upper_aim`): an enemy raised to fire still plays the ready crouch, a follower's kneel is main's (next bullet), and a character with

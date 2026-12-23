@@ -4451,8 +4451,10 @@ struct Player {
     /// the brain of a joined member (`joined`) while a player controls it: `orders::taken` puts it here and `orders::released`
     /// takes it back (#265). FUN_0008a720 passes control with 0x129430, which sets char+0x834 bit 3, and FUN_00129530 then
     /// turns the brain off and the player's controller on, so nothing of the brain acts on the character a player drives:
-    /// the code keyed on `brain` (a hit's `brain::attacked`, the idle pick, the ai-triggers' pushes, the alarm lookups by
-    /// label) finds none, as it finds none on the controlled member of the test map. None for everyone else
+    /// the code keyed on `brain` (a hit's `brain::attacked`, the ai-triggers' pushes, the alarm lookups by label) finds none,
+    /// as it finds none on the controlled member of the test map. The idle pick asks for no brain (#932) and the cautious timer
+    /// stays with the character (`sensor`), so one taken over while it runs looks around under the player's hand
+    /// (play_idle_pick.rs). None for everyone else
     parked: Option<Box<brain::Brain>>,
     /// a level character that joined the player's squad when its spawn-trigger made it (play_triggers.rs `spawn_copy`:
     /// FUN_00209900 -> the player manager's 0x8d430 -> FUN_0008b400, #265: the tutorial's V-squad marines): a squad member
@@ -12316,6 +12318,31 @@ mod tests {
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
         }
+    }
+
+    /// #932: `step_player` counts the cautious-idle timer down for every character, one with no brain too (FUN_001195c0 at 0x1197ec,
+    /// in the movement step every character's update runs), so its look-around ends and it takes the general idle again. With the
+    /// count kept to characters with a brain, as before, the timer stayed where it was set and the pick stayed the cautious idle.
+    #[test]
+    fn a_character_with_no_brain_counts_its_cautious_timer_down() {
+        let (l, game) = two_gun_body();
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        let mut p = Player::new(OTHER);
+        p.sensor.idle_cautious = 3.0;
+        assert!(p.brain.is_none() && idle_pick::applies(&p));
+        // (the body's one clip is 1 s long: a pick a second)
+        let mut step = |p: &mut Player| step_player(p, &l, &game, &[], 1.0 / 15.0, &mut state.get_mut(&mut world));
+        for _ in 0..30 {
+            step(&mut p);
+        }
+        assert!((p.sensor.idle_cautious - 1.0).abs() < 1e-3, "two seconds gone: {}", p.sensor.idle_cautious);
+        assert_eq!(p.enemy.idle.motion(), idle_pick::Idle::Cautious);
+        for _ in 0..60 {
+            step(&mut p);
+        }
+        assert_eq!(p.sensor.idle_cautious, 0.0, "run out");
+        assert_eq!(p.enemy.idle.motion(), idle_pick::Idle::General);
     }
 
     /// #297 (FUN_0011aa20): Flint's and Hawk's guns (pickup mode 1) take their slot's stance,

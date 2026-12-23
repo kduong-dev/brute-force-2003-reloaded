@@ -3,11 +3,13 @@
 //! gun's muzzle is (#548: the hanging pistol 0.65 m over an Ugly's feet, the look-around 1.3-1.5 m, the crouch about 1 m ahead).
 //!
 //! The game's character update, every character's, asks FUN_0011a440 at 0x11a6fd for an idle pick (0x116ea0) when the current
-//! MOTION's next-motion is `idle` and its clip has ended: `tired-idle` when the tiredness char+0x574 is 0 or more, else
+//! MOTION's next-motion is `idle` and its clip has ended or, looping, wrapped (char+0x261 bit 1, which FUN_00118ef0 sets at
+//! 0x118ff6 on the clip player's loop event 0xffe3b4c4): `tired-idle` when the tiredness char+0x574 is 0 or more, else
 //! `cautious-idle` while the cautious timer char+0x578 is above 0, else `general-idle` (todo/387 answers §4); the pick
-//! queues the MOTION unless it is the current one, so a pick of the same MOTION lets its clip loop on. Neither the pick nor the
-//! conditions on its call ask who drives the character, a brain or a human player. A spawned character, one that has stood up
-//! from a crouch or stopped walking begins in the sequence's default MOTION (`idle_stop`, 0.2 s), whose end is the first pick.
+//! queues the MOTION unless it is the current one with its clip still on, so a pick of the same MOTION lets a looping clip loop
+//! on. Neither the pick nor the conditions on its call ask who drives the character, a brain or a human player. A spawned
+//! character, one that has stood up from a crouch or stopped walking begins in the sequence's default MOTION (`idle_stop`,
+//! 0.2 s), whose end is the first pick.
 //! The ready-script (`rp_idle`, 3.333 s on the Uglies) plays instead of the MOTION's own script while the ready timer char+0x7dc
 //! runs, the pick going on over its clip's ends. The motion set's `<sequence default-motion general-idle cautious-idle>` names the
 //! three (`MotionSet`; `enemies::motion_clip`).
@@ -15,9 +17,15 @@
 //! The timer char+0x578 is `Sensor::idle_cautious` (play_brain.rs): QG_RESET_CAUTIOUS_IDLE_TIMER, the alert states 1 to 3 and
 //! GOAL_IDLE_VARY's PAUSE_CAUTIOUS set it to 20; PAUSE and PAUSE_LOOK zero it each update; the character update counts it
 //! down (`tick`, FUN_001195c0 at 0x1197ec, the character's movement step the character update runs every frame: after the AI update
-//! that last wrote it, which is play.rs's order: `sense`, `think`, `step_player`). Of the characters with no brain only a test map
-//! NPC set to fight (the squad deathmatch's other team among them) has it set, by its alert state (`brain::glance`, #932); the
-//! hit that sets it for a controlled character isn't modelled (#473).
+//! that last wrote it, which is play.rs's order: `sense`, `think`, `step_player`).
+//!
+//! A character with no brain has it too, from two places (#932). A test map NPC set to fight (the squad deathmatch's other team
+//! among them) gets it from its alert state (`brain::glance`). Any character of a type of its own that nobody controls gets it
+//! after a heavy hit from an enemy it knows (`enemies::damaged`, when the EVT_DAMAGE_HEAVY entry carries
+//! QG_RESET_CAUTIOUS_IDLE_TIMER, as `default`'s does), a squad deathmatch mate among them; a hit from an enemy it doesn't know
+//! starts none. A character taken over while the timer runs keeps it, so it looks around under the player's hand (a tutorial
+//! marine too). A hit on a character already controlled sets none: in the game damage to a player's character does set it, which
+//! isn't modelled (#473).
 //!
 //! **What Reloaded does**: `clip` runs from `step_player` for a character of a type of its own (`applies`: with a brain or
 //! without, #932, not the test hooks' frozen dummies; the squad's four stand in their `idle_general` by name) that stands with no
@@ -26,7 +34,7 @@
 //! game. Anything else the character does (a walk, a crouch, a reaction, a dodge) resets the sequence to its default MOTION.
 //! **Not modelled**: `tired-idle` (the tiredness char+0x574, 1.5 a second while the stick is 0.65 or over); the MOTION's
 //! `transition` (0.3 s) as the blend (Reloaded's crossfade is FADE); the pick's other conditions (the MOTION's `idle`
-//! next-motion bit, char+0x261 bit 1 whose setter wasn't found, char+0x70 bit 0, char+0x748 bit 3).
+//! next-motion bit, char+0x70 bit 0, char+0x748 bit 3).
 //!
 //! Test hook: BF_IDLE_LOG=1 logs each pick (the MOTION taken, the timer, the clip and its length); =2 also the half-second rows and
 //! =3 a row every frame (play_idle_vary.rs).
@@ -139,8 +147,9 @@ impl Pick {
 
 /// Whether `p`'s standing is the idle pick's: a character of a type of its own, with a brain or without, as the game's character
 /// update asks for the pick for every character (FUN_0011a440 at 0x11a6fd, #932): the level's characters, the deathmatch's bots and
-/// player, both squad deathmatch teams, the test map's and the editor's characters. Not a frozen dummy (the takes' trainer freeze
-/// holds it in its default motion), nor the squad's four, which stand in their `idle_general` by name.
+/// player, both squad deathmatch teams, the test map's and the editor's characters, and one a player has taken over (a tutorial
+/// marine too, on what is left of its cautious timer: the module's notes). Not a frozen dummy (the takes' trainer freeze holds it
+/// in its default motion), nor the squad's four, which stand in their `idle_general` by name.
 pub fn applies(p: &Player) -> bool {
     enemies::enemy(p) && !p.enemy.frozen
 }
