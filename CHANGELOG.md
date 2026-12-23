@@ -8,6 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- A deathmatch bot whose target is behind a wall no longer keeps running at it: it goes round to where it can see him, or leaves him alone for 15 seconds.
 - Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
 - A gun someone else is already picking up is no longer offered to you.
 - Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
