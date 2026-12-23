@@ -2069,7 +2069,7 @@ mod tests {
         let b = squad.0[0].brain.as_deref().expect("a brain");
         assert_eq!((b.personality(), squad.0[0].enemy.personality), (freewill, freewill), "its type's FREEWILL");
         assert!(!b.follows(), "it follows no one");
-        assert!(b.is_bot(), "a bot's, which the drop stop's way out is for (#869, play.rs `update_player`)");
+        assert!(b.is_bot(), "a bot's, which the way out of a hold is for (#869, #933, play.rs `update_player`)");
         assert_eq!(b.label(), "bot 2 (b2, No Allegiance)", "named in the log as the `starts:` lines name it");
         assert_eq!(squad.0[1].brain.as_deref().map(|b| b.personality()), Some(brain::DEFAULT_PERSONALITY), "`default` for one missing");
         assert!(squad.0[2].brain.is_none(), "no type, no brain");

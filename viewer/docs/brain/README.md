@@ -79,7 +79,7 @@ spawn with; the marines' mode isn't read yet.
 * [Event-trigger filters and scripted-goal exits (#450)](event-filters.md)
 * [GOAL_IDLE_VARY: a calm enemy's pauses, look-arounds, crouches and walks (#620)](idle-vary.md)
 * [A deathmatch bot's brain (#854)](bots.md), its name (#887), its hunt and roam (#810) and its way round a wall its
-  target is behind (#939), its difficulty (#809), its way back from an edge it's held at (#869), its routes' ground at
+  target is behind (#939), its difficulty (#809), its way out of a hold at an edge (#869) or a wall (#933), its routes' ground at
   ledges and deck edges (#915), its close-in on a target it can't fire at (#914), and its guns (#931)
 * [The world's pair table: a deathmatch bot's sight on the game's schedule (#928)](pair-table.md)
 * [Held by a script](held-by-a-script.md)
