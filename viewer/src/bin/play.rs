@@ -2999,6 +2999,10 @@ struct Layer {
     /// the kind of gait it was last the newest layer for (`speed::gait_kind`: a run's, a dash's, a back run's or
     /// none): one of a clip that two gaits play goes on at its speed as it fades out (`speed::scale`, #935)
     kind: Option<speed::Kind>,
+    /// the Hunter Lord's dash clip as a player goes on it (`speed::dash_run`): the pose keeps the sway of its root off the even
+    /// pace (`speed::sway`), and this is the factor on its own ground speed it went at last. Handed to the AI he fades out of it
+    /// as he went: with the sway gone at once his body jerked back by it, up to 0.18 m (#935). None for any other layer
+    sway: Option<f32>,
 }
 
 impl Layer {
@@ -3190,6 +3194,9 @@ struct Clips {
     /// the clips the character will play: for a type of its own, its MOTION table's
     /// (`enemies::table_clips`, #935)
     ground: HashMap<usize, speed::GaitClip>,
+    /// the dash's clip as the run of a character a player controls, its gun down, and how fast it plays there: the deathmatch
+    /// Hunter Lord's alone, Reloaded's own (`speed::dash_run`, #935)
+    dash_run: Option<(usize, f32)>,
 }
 
 /// The motions a motion set's MT_TOGGLE_SPECIAL (45) transitions lead to, which a skill's toggle
@@ -5935,6 +5942,7 @@ fn pick_clips(model: &Character, game: &Game) -> Clips {
     Clips {
         root_stand_in: root_stand_ins(model, &slots, special.as_ref()),
         ground: speed::clip_speeds(model, game, &slots),
+        dash_run: None,
         slots,
         special,
         loco,
@@ -9757,10 +9765,14 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (the running side steps: the ready set's with the gun up, else the carried; a special set
     // has none loaded: its side walks)
     let side_runs = if special.is_some() { sides } else if ready_set { &set.rp_side_run } else { &set.side_run };
+    // (the ground speed of its run and dash, `speed::targets`: none for a character of a type of its own that no player controls)
+    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait));
+    // (the Hunter Lord's run on his dash's clip, `speed::dash_run`: a player's, his gun down)
+    let dash_run = c.dash_run.filter(|_| ground.is_some() && !ready_set).map(|r| r.0);
     let gait_clip = match p.gait {
         Gait::Idle => lo.idle,
         Gait::Walk => lo.walk,
-        Gait::Run => lo.run,
+        Gait::Run => dash_run.or(lo.run),
         Gait::Sprint => lo.sprint.or(lo.run),
         Gait::WalkBack => lo.walk_back.or(lo.run_back),
         Gait::RunBack => lo.run_back.or(lo.walk_back),
@@ -9815,23 +9827,29 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (a script's clip, a 104: it begins at its own time 0, faded in over the block's transition time
     // and smoothstep-eased, and moves nothing by its root: play_script_body.rs)
     let script = scripted.as_ref().and_then(|s| s.ease);
-    // (the run's and the dash's ground speed, `speed::targets`: a clip that two gaits play fades in over itself as the gait
-    // changes, for its speed to ease as it does between two clips, `speed::another_pace`, #935)
-    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait));
-    let another_pace = |x: &Layer| ground.is_some_and(|t| speed::another_pace(&c.ground, t, want, x.kind, kind));
+    // (a clip that two gaits play fades in over itself as the gait changes, for its speed to ease as it does between two clips,
+    // `speed::another_pace`, #935; the Hunter Lord's dash clip too as he passes between a player and the AI in a dash, for its
+    // sway to ease into the pose and out of it, `Layer::sway`)
+    let sways = ground.is_some() && c.dash_run.is_some_and(|r| r.0 == want);
+    let another_pace = |x: &Layer| x.sway.is_some() != sways || ground.is_some_and(|t| speed::another_pace(&c.ground, t, want, x.kind, kind));
     if p.layers.last().map(|x| x.clip) != Some(want) || restart || p.layers.last().is_some_and(another_pace) {
         // loops start in phase with the current clip (keeps feet in step), one-shots from 0
         let phase = p.layers.last().map(|x| x.time / l.model.anims[x.clip].duration.max(1e-3)).unwrap_or(0.0);
         let first = p.layers.is_empty();
         let time = if once || script.is_some() || fresh { 0.0 } else { phase * l.model.anims[want].duration };
         p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some(),
-                              in_place: script.is_some(), kind });
+                              in_place: script.is_some(), kind, sway: sways.then_some(1.0) });
     } else if let Some(top) = p.layers.last_mut() {
         top.wanted_again();
         top.kind = kind;
     }
-    if let (Some(s), Some(top)) = (&scripted, p.layers.last_mut()) {
-        top.rate = s.rate;
+    if let Some(top) = p.layers.last_mut() {
+        match (&scripted, c.dash_run) {
+            (Some(s), _) => top.rate = s.rate,
+            // (the Hunter Lord's dash clip, a player's run on it at a rate of its own, and the dash, an AI's too, at 1)
+            (None, Some((clip, rate))) if top.clip == clip => top.rate = if ground.is_some() && kind == Some(speed::Kind::Run) { rate } else { 1.0 },
+            _ => {}
+        }
     }
     let n = p.layers.len();
     let top = (p.layers[n - 1].weight + dt / p.layers[n - 1].fade.max(1e-3)).min(1.0);
@@ -9853,7 +9871,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
     for (i, layer) in p.layers.iter_mut().enumerate() {
         let d = l.model.anims[layer.clip].duration.max(1e-3);
-        let dt = dt * layer.rate;
+        let (step_dt, dt) = (dt, dt * layer.rate);
+        let mut sway = Vec3::ZERO;
         if layer.once {
             let step = (d - layer.time).clamp(0.0, dt);
             if !layer.in_place {
@@ -9861,18 +9880,23 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
             layer.time = (layer.time + dt).min(d - 1e-3);
         } else {
-            let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1), layer.kind));
+            let k = ground.map_or(layer.sway.unwrap_or(1.0), |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1), layer.kind));
+            layer.sway = layer.sway.map(|_| k);
+            let even = speed::even_step(&l.model, game, &c.ground, layer.clip, step_dt, k).filter(|_| !layer.in_place);
             if !layer.in_place {
-                delta += match speed::even_step(&l.model, game, &c.ground, layer.clip, dt, k) {
+                delta += match even {
                     Some(step) => step * layer.weight,
                     None => clip_root_delta(&l.model, game, c, layer.clip, layer.time, dt) * (layer.weight * k),
                 };
             }
             layer.time = (layer.time + dt) % d;
+            if layer.sway.is_some() {
+                sway = speed::sway(&l.model, game, layer.clip, layer.time);
+            }
         }
         let mut pose = l.model.pose(game, layer.clip, layer.time, None, 0.0);
-        pose[0].1.x = 0.0;                                   // root motion moves the entity instead
-        pose[0].1.z = 0.0;
+        pose[0].1.x = sway.x;                                // root motion moves the entity instead
+        pose[0].1.z = sway.z;
         let weight = match eased {
             Some(e) if i == top.1 => e,
             Some(e) if top_weight < 1.0 => layer.weight * (1.0 - e) / (1.0 - top_weight),
@@ -12422,6 +12446,86 @@ mod tests {
         // (the player's run, handed to the AI, which walks on in the same layer: its kind is the walk's then)
         let (back, _) = paces(&moving_body(true), &[(true, Gait::Run, 30), (false, Gait::Walk, 30), (true, Gait::Walk, 30)]);
         assert!(back[60..].iter().all(|v| (v - 1.5).abs() < 0.02), "taken back in a walk, no burst of the run: {:?}", &back[60..]);
+    }
+
+    /// #935: the deathmatch Hunter Lord a player controls runs on his dash's clip (`speed::dash_run`) at his type's 5 m/s in every step,
+    /// and what he stands on holds: the clip's root goes over the ground by its own steps, played at the run's rate, its sway off the
+    /// even path in the pose. Run and dash change over in the clip's phase, each at its rate. Gun up he runs on the ready set's clip,
+    /// and one the AI drives on his walk's, as before.
+    #[test]
+    fn the_hunter_lord_runs_on_his_dashs_clip_and_his_feet_hold() {
+        let (walk, dash, ready) = (2, 4, 3);
+        let (mut l, mut game) = moving_body(true);
+        // (the dash's root 0.3 m ahead of its even pace halfway through)
+        let blob: Vec<u8> = [0.0, -4.3, -8.0].iter().flat_map(|z| [0.0, 0.0, *z].into_iter().flat_map(f32::to_le_bytes).chain([0; 6])).collect();
+        let channel = game.channels.get_mut(&0x9353).unwrap();
+        (channel.interval, channel.frames, channel.size, channel.blob) = (0.5, 3, blob.len(), std::sync::Arc::new(blob));
+        for slot in &mut l.clips.slots {
+            slot.rp.run = Some(ready);
+        }
+        let ty = bf_viewer::bf::character_type::CharacterType { motion_set: bf_viewer::bf::hash::h("ms_dm_hunter_lord"), speeds: [0.0, 1.5, 5.0, 9.0], ..Default::default() };
+        l.clips.ground = speed::clip_speeds(&l.model, &game, &l.clips.slots);
+        l.clips.dash_run = speed::dash_run(&mut l.clips.ground, &l.clips.slots, &ty);
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        let dt = 1.0 / 60.0;
+        let mut step = |p: &mut Player| step_player(p, &l, &game, &[], dt, &mut state.get_mut(&mut world));
+        let speed = |p: &Player| Vec2::new(p.last_velocity.x, p.last_velocity.z).length();
+        // (its root in the world)
+        let root = |p: &Player| p.position + Quat::from_rotation_y(p.yaw) * p.last_world[0].w_axis.truncate();
+        let mut p = Player::new(OTHER);
+        (p.controlled, p.move_input) = (true, Vec2::Y);
+        for _ in 0..20 {
+            step(&mut p);
+        }
+        for gait in [Gait::Run, Gait::Sprint, Gait::Run] {
+            let was = p.layers[0].time;
+            p.sprint = gait == Gait::Sprint;
+            step(&mut p);
+            let (rate, pace) = if p.sprint { (1.0, 9.0) } else { (5.0 / 8.0, 5.0) };
+            let top = p.layers.last().unwrap();
+            assert_eq!((p.gait, top.clip), (gait, dash));
+            assert!((top.rate - rate).abs() < 1e-3 && ((top.time - was).rem_euclid(1.0) - dt * top.rate).abs() < 1e-4, "{gait:?}: from {was} to {} at {}", top.time, top.rate);
+            for _ in 0..20 {
+                step(&mut p);
+            }
+            for _ in 0..90 {
+                let (at, time) = (root(&p), p.layers[0].time);
+                step(&mut p);
+                assert!((speed(&p) - pace).abs() < 0.02, "{gait:?}: {} m/s", speed(&p));
+                // (the dash, faster than its clip's feet, moves them on by the difference, evenly)
+                let feet = (root(&p) - at).length() - locomotion::root_delta(&l.model, &game, dash, time, dt * rate).length();
+                assert!((feet / dt - (pace - 8.0 * rate)).abs() < 0.1, "{gait:?}: the feet slide {} m/s at {time}", feet / dt);
+            }
+        }
+        // (gun up)
+        p.aim_hold = 10.0;
+        step(&mut p);
+        assert_eq!((p.gait, p.layers.last().unwrap().clip), (Gait::Run, ready));
+        // (the AI's)
+        let mut p = Player::new(OTHER);
+        p.move_input = Vec2::Y;
+        step(&mut p);
+        assert_eq!((p.gait, p.layers.last().unwrap().clip, p.layers.last().unwrap().rate), (Gait::Run, walk, 1.0));
+        // (handed to the AI and taken back, anywhere in the stride: his root goes on, by the pace of the one and then of the other and
+        // the ease of a sway of up to 0.3 m between them, where a sway dropped or taken up at once had it jump by all of it, 18 m/s)
+        for (sprint, range) in [(false, -0.1..7.0), (true, 5.8..11.2)] {
+            for steps in (20..80).step_by(7) {
+                let mut p = Player::new(OTHER);
+                (p.move_input, p.sprint) = (Vec2::Y, sprint);
+                for (turn, controlled) in [true, false, true].into_iter().enumerate() {
+                    p.controlled = controlled;
+                    for n in 0..steps {
+                        let at = (turn > 0).then(|| root(&p));
+                        step(&mut p);
+                        let Some(at) = at else { continue };
+                        let pace = (root(&p) - at).dot(p.last_velocity.normalize_or_zero()) / dt;
+                        assert!(range.contains(&pace), "dash {sprint}, turn {turn} after {steps} steps, step {n}: {pace} m/s");
+                        assert_eq!(p.layers.last().unwrap().sway.is_some(), controlled, "a player's alone goes evenly");
+                    }
+                }
+            }
+        }
     }
 
     /// #932: `step_player` counts the cautious-idle timer down for every character, one with no brain too (FUN_001195c0 at 0x1197ec,

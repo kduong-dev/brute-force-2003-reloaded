@@ -837,7 +837,7 @@ mod tests {
     /// One crossfade layer of a gait clip, as the character stack has it while it runs (play.rs
     /// `step_player`: root motion on, `script` off).
     fn gait_layer(clip: usize, weight: f32) -> Layer {
-        Layer { clip, time: 0.3, weight, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false, kind: None }
+        Layer { clip, time: 0.3, weight, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false, kind: None, sway: None }
     }
 
     /// A 119's hold on a runner (#500, FUN_00129470 -> FUN_00129530: the brain off, nothing moves it):

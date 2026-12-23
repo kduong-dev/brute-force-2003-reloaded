@@ -266,7 +266,8 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// `step_player`: `slots[0]`), stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0
 /// at 0x12419e). Last, the ground speeds are built again from the slots' clips as they now are (#935:
 /// built from the by-name pick's alone, they missed each gait clip the table gives another name, so the
-/// run or the dash that played it moved by its root).
+/// run or the dash that played it moved by its root), and with them the deathmatch Hunter Lord's run on
+/// his dash's clip (`speed::dash_run`).
 pub fn table_clips(clips: &mut Clips, model: &Character, m: &Motions, game: &Game, t: &CharacterType) {
     for (stance, slot) in clips.slots.iter_mut().enumerate() {
         let idle = |ready: bool| table_idle(m, game, t, stance, ready);
@@ -306,6 +307,7 @@ pub fn table_clips(clips: &mut Clips, model: &Character, m: &Motions, game: &Gam
     clips.loco.walk_back = get(MT_BACKSTEP).or(clips.loco.walk_back);
     clips.loco.run_back = get(MT_BACKPEDAL).or(clips.loco.run_back);
     clips.ground = speed::clip_speeds(model, game, &clips.slots);
+    clips.dash_run = speed::dash_run(&mut clips.ground, &clips.slots, t);
 }
 
 /// The idle of a character of type `OTHER` from its MOTION table (`motions`; `table_clips`' idle) in

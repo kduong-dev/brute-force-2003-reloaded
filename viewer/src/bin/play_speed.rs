@@ -369,6 +369,29 @@ pub fn even_step(model: &Character, game: &Game, ground: &HashMap<usize, GaitCli
     Some(Vec3::new(cycle.x, 0.0, cycle.z).normalize_or_zero() * (g.own * k * dt))
 }
 
+/// The clip a character of type `t` runs on under a player with its gun down, in place of its MT_RUN's, and how fast it plays
+/// (`Clips::dash_run`): **Reloaded's own**, the product owner's choice (#935), for the deathmatch Hunter Lord (ms_dm_hunter_lord)
+/// alone. The game runs him at his type's 5 m/s on his walk's clip (his MT_RUN) at rate 1 (FUN_0012c6c0), whose feet cover 1.47 m
+/// a second, so they skate. His dash's cover 3.69: played 1.355 times as fast they cover the 5 and hold. The clip is then two
+/// gaits' in `ground` (`scale`, `another_pace`) and moves him evenly in both (`even_step`), its root's sway left in the pose
+/// (`sway`).
+pub fn dash_run(ground: &mut HashMap<usize, GaitClip>, slots: &[SlotClips; 2], t: &CharacterType) -> Option<(usize, f32)> {
+    let clip = slots[0].carry.sprint.filter(|_| t.motion_set == bf_viewer::bf::hash::h("ms_dm_hunter_lord"))?;
+    let g = ground.get_mut(&clip)?;
+    (g.kind, g.even) = (None, true);
+    Some((clip, t.speeds[2] / g.own))
+}
+
+/// How far (m) the root of clip `clip` is at `time` from where its cycle's even pace would have it: a stride's sway, which the
+/// pose keeps while the body goes evenly (`even_step`) on a clip whose feet cover the ground (`dash_run`), so that a planted foot
+/// stays where it is.
+pub fn sway(model: &Character, game: &Game, clip: usize, time: f32) -> Vec3 {
+    let d = model.anims[clip].duration.max(1e-3);
+    let at = |t: f32| locomotion::root_delta(model, game, clip, 0.0, t);
+    let v = at(time) - at(d) * (time / d);
+    Vec3::new(v.x, 0.0, v.z)
+}
+
 /// The speed plugin: the log, after the characters' step.
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, log.after(update_player).run_if(in_state(AppState::Playing)));
@@ -632,6 +655,31 @@ mod tests {
         assert!((root + 0.5).abs() > 0.1, "the root's step, swollen: {root}");
         assert_eq!(even("Sc_w1_walk", 1.0), None, "walked: its root");
         assert_eq!(even("Sc_w1_dash2", 9.0 / 7.0), None, "a dash of its own keeps its root's steps");
+    }
+
+    /// #935: the deathmatch Hunter Lord's set (ms_dm_hunter_lord) alone runs a player's character on its
+    /// dash's clip, at the rate whose own ground speed is the type's run speed, not the campaign's
+    /// (ms_hunter_lord) nor the types that hover on their walk's clip; the clip is then two gaits', and
+    /// goes evenly.
+    #[test]
+    fn the_deathmatch_hunter_lord_alone_runs_on_its_dashs_clip() {
+        use bf_viewer::bf::character_type::{Motion, MotionSet};
+        use bf_viewer::bf::hash::h;
+        let (model, mut game) = body([("Sc_w1_walk", 1.5), ("Sc_w1_dash", 4.0)]);
+        let (walk, dash) = (0, 1);
+        for (set, runs) in [("ms_dm_hunter_lord", true), ("ms_hunter_lord", false), ("ms_priest", false), ("ms_shadoon", false)] {
+            let motion = |motion_type, script: &str| Motion { motion_type, scripts: vec![script.into()], prefix: 2, ..Default::default() };
+            let motions = vec![motion(enemies::MT_WALK, "walk"), motion(enemies::MT_RUN, "walk"), motion(enemies::MT_DASH, "dash")];
+            game.motion_sets.insert(h(set), MotionSet { motions, ..Default::default() });
+            let ty = CharacterType { motion_set: h(set), speeds: [0.0, 3.0, 5.0, 7.2], ..Default::default() };
+            let mut clips = pick_clips(&model, &game);
+            enemies::table_clips(&mut clips, &model, &enemies::motions(&model, &game, &ty), &game, &ty);
+            assert_eq!((clips.slots[0].carry.run, clips.slots[0].carry.sprint), (Some(walk), Some(dash)), "{set}");
+            assert_eq!(clips.dash_run.map(|r| r.0), runs.then_some(dash), "{set}");
+            assert!(clips.dash_run.is_none_or(|r| (r.1 - 5.0 / 4.0).abs() < 0.01), "{set}: {:?}", clips.dash_run);
+            let g = clips.ground[&dash];
+            assert_eq!((g.kind, g.even), (Some(Kind::Dash).filter(|_| !runs), runs), "{set}");
+        }
     }
 
     /// #935's review: an aimed side step on its side run's clip goes at the run's speed, as it did before
