@@ -119,7 +119,8 @@ fn reach_said(reach: f32) -> String {
 }
 
 /// A route on `g` from `m`'s own point to `foe`'s own point, with no budget: GOAL_PURSUE's start (0x2c630) for the close-in,
-/// refused where either has no world point or the search finds no way. `go`: the route started (`routes::plan`, the approach's
+/// refused where either has no world point or the search finds no way, or where the way is the straight one the bot was held
+/// on from here (#933, `routes::no_way`). `go`: the route started (`routes::plan`, the approach's
 /// stop point let go), else only tested (`Graph::plan`, as GOAL_ALERT's start tests its route before it ends the running
 /// goal, play_alert.rs `start`).
 fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> Result<(), NoRoute> {
@@ -130,6 +131,9 @@ fn route(m: &mut Player, g: &mut Graph, foe: &goals::Foe, go: bool) -> Result<()
         return Err(NoRoute::NoGoal);
     }
     let to = Dest::Character { at: foe.at, point: foe.point };
+    if routes::no_way(m, to) {
+        return Err(NoRoute::Unreachable);
+    }
     if !go {
         return g.plan(m.position, m.router.own.point, to, None, &routes::ray).map(|_| ());
     }
@@ -623,6 +627,28 @@ mod tests {
         }
         assert_eq!(m.goals.close.name(), Some("BOT_CLOSE_IN"));
         assert!(matches!(m.router.dest, Some(Dest::Character { point: Some(3), .. })), "{:?}", m.router.dest);
+    }
+
+    /// Held on the straight way to a target with its own world point (#933, play_routes.rs `walk_held`), the bot has no route to
+    /// it from there and walks to a start point, instead of into the same wall again.
+    #[test]
+    fn a_target_it_was_held_on_the_way_to_has_no_route() {
+        let near = foe(0, 5.0);
+        let closes = |held: bool| {
+            let mut g = line(true);
+            let mut m = a_bot();
+            m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
+            sees(&mut m, FOE, false);
+            if held {
+                routes::mark_no_way(&mut m, near.at);
+            }
+            (0..frames_up_to(CLOSE_AFTER)).for_each(|_| {
+                frame(&mut m, &mut g, Some(near));
+            });
+            m.router.dest
+        };
+        assert!(matches!(closes(false), Some(Dest::Character { point: Some(0), .. })), "{:?}", closes(false));
+        assert!(matches!(closes(true), Some(Dest::Point(4))), "{:?}", closes(true));
     }
 
     /// The pick's new target (#914's review, B1) is taken up at once, its route planned there and then; a new one it can fire
