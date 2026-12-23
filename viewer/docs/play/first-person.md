@@ -88,6 +88,15 @@ once):
 * **Two first-order low-passes** (`BODY_EYE_TIME` 0.08 s each, `BF_FIRST_PERSON_EYE_TIME`): the head bone bobs 10-15 cm at a
   run and 42 cm at Brutus's dash, which they bring to a few centimetres, and a kneel's 0.4-0.5 m drop follows in about a quarter
   of a second. **No turn of the head's**: the camera turns with the aim.
+* **The deathmatch Hunter Lord's camera is 0.12 m over his eyes while he runs and dashes** (#935: `eyes_over`,
+  `DASH_EYES_OVER`, `Raise::over`; Reloaded's own, a fit). A player's runs and dashes on his dash's clip
+  ([ground-speed.md](ground-speed.md)), which takes his head up and down by 0.29 m in every step. The low-passes take that out of
+  the eyes and his arms keep it: his gun hand stays 0.18-0.31 m under his head but went from 0.45 to 0.06 m under the eyes, and,
+  0.3-0.45 m behind their plane, brought the gun up through the camera once a loop. **It was his gun, not his head**: for 6 frames
+  in 44 (60 a second) the picture was the inside of his Minigun, which with his left hand and forearm covered up to 57% of it. No
+  other part of him came into the picture, so no cut of the head takes it out. Only the camera goes up, smoothly, by the clip's
+  weight, the same in the run and the dash; his arms and his gun are posed for the eyes as before. Standing, walking and with the
+  gun up it is at his eyes, as every other character's is. "Checked": "The Hunter Lord's gun (#935)".
 * **Carried over the root by the heading the body turns to, not the one it has** (`eye_heading`: the aim's, less the gun's
   yaw in the stance's pose, `Player::muzzle_off`, "The stance"; the aim's own unarmed). The camera turns with the mouse at once and the body after it
   at `TURN_RATE` (9 rad/s), and the head's `los` is 0.1-0.8 m ahead of the hips the body turns about: carried by the body's own
@@ -558,6 +567,41 @@ the same level): `t=0.93 first person: on (the setting)` and `t=1.93 ... off (th
 build with P pressed at the same times (`BF_TEST_FIRST_PERSON=0.93,1.93`: 45 of 45 the same), both 31 different from the
 default's (the pose the body keeps after the view is turned off again is main's own). The OPTIONS screen is the front
 end's, so a change there comes before a level; the live path is what the pause menu's settings row (#514) will use.
+
+### The Hunter Lord's gun (#935)
+
+`--test BF_MAP=flat BF_TEST_SQUAD=3:h_e49fda49 BF_NO_HUD=1 BF_FIRST_PERSON=1 BF_CAMERA_YAW=-1.5708
+BF_TEST_WARP=0.5,me,-85,45 "BF_TEST_KEYS=2.0,w,5.5;4.0,shift,1.5" BF_CAPTURE_FPS=60`, 480 frames: he runs from 2.0 s and dashes from
+4.0 to 5.5. Before is #935's branch with main 24edad73, without the camera's rise. The sheet is
+`t935dev2/sheets/hunterlord-first-person-before-after.png` in the developer's scratchpad.
+
+* **What covered the picture.** A test build wrote each frame's camera, joints and drawn meshes (the head cut out), and a script drew
+  them again, each triangle marked by the bone it hangs from (its shapes are the captured frames'). In 412 frames only three things of
+  his are ever in the picture: the Minigun (up to 38% of it: the "dark spikes" its inside, the "pale blade" its casing), his left
+  forearm (20%) and his left hand (14%).
+* **Before and after:**
+
+  | | run | dash |
+  |---|---|---|
+  | the most of the picture he covers | 50% -> 11% | 57% -> 8% |
+  | his nearest surface to the camera (the near plane is 0.03 m) | 0.03 -> 0.11 m | 0.03 -> 0.11 m |
+  | frames with the gun over 1% of the picture or more | 56-59% -> 32-35% | 65% -> 41-43% |
+
+  In the run's first step, the camera still on its way up, he covers 27% (37% before), the gun seen from outside.
+* **Nothing else moves**: every joint of his, the gun and the root are the same to the bit before and after. The camera differs in its
+  height alone: 0 standing and after the stop, 0.12 m all through the run, the dash and the run after it, at most 9 mm a frame on the
+  way. Drawn from a fixed place outside while the view is on (`BF_VIEW_AT=-74,4,53,0,-26`), his body, his gun and his whole shadow
+  (#497) are the same (0 of 90 frames differ), and so is the third person (0 of 90).
+* **Looking down and up** (`BF_CAMERA_PITCH=-0.35`, `-0.9`, `0.35`) **and with other guns** (`BF_TEST_WEAPON="Bower 20"`, `Jax-iP`,
+  `MK-ASLT`), every 6th frame of a run and a dash looked at: before, the camera was inside the gun once a loop in each of them; now
+  in none.
+* **The other characters** (`BF_NO_SQUAD=1 BF_CHARACTER=tex` and `brutus`; `BF_TEST_SQUAD=3:` the Feral Colonist h_086bd9cc, the Seer
+  Priest h_1a552c2a, the Shrike Soldier h_1afb57b7; run, dash, left, ahead and right, back, 110 frames each): the same frames before and
+  after. Tex's, Brutus's and the Soldier's are main's too. The Feral's differ from main's from its dash on and the Priest's from its run
+  on, by the ground they cover alone (#935's speeds): moved by their clips' root in both builds (`BF_ROOT_SPEED=1`) they are main's,
+  0 of 110.
+* `cargo test --bin bf_play the_hunter_lords_camera_is_over_his_gun_as_he_runs`: over the eyes by 0.12 m in the run and the dash, at
+  them otherwise, no jump between; at them all along for a body without his run. It fails with the camera left at the eyes.
 
 ### The sprint's arms and the aim's shadow (#498: what differs and why; kept by the product owner's choice, no behaviour changed)
 
@@ -1254,6 +1298,12 @@ with them.
   its muzzle up, out of the picture; her idle has it in the picture, muzzle up, and her reload a hand at its right edge. Flint's
   switch and throw show her LZR-10 small and low, and Tex's throw his Minigun high, at the picture's top. The move is one per
   state, so a fix is a clip's own (a move sized for the walk alone, the dash, the reload) or a different rule, not a value.
+* **The Hunter Lord's gun leaves the picture in his run and his dash** (#935): his clip swings it by 0.29 m a step, and with the
+  camera over his eyes the Minigun covers 1% of the picture or more in a third of the run's frames (over half before, some of them
+  from inside it), at the picture's lower edge. Its muzzle is in the picture in 51% of them (74% before), a smaller gun's in 13-29%
+  (40-54%). Moving his arms and his gun with the eyes instead, without the head's bob, kept the Minigun over 1% in about 85% and
+  steadier, he covering 15% at the most (tried on the test map, not built: his arms are his clip's, as everyone's, #482). The product
+  owner's to judge.
 * **What #484 left** ("The follow-up (#484)", its frame numbers): short transients, each smaller than #482's at the same place
   or new and smaller than what it replaced: Tex's side run left's upper arm across the picture's left (one frame), Flint's side
   run right's gun stock at the top right (two), Brutus's aimed side step's arm (three, and his left forearm and claw over the

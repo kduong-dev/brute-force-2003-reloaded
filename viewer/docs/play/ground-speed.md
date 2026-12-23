@@ -129,9 +129,18 @@ the dash on a straight is **8.5**, and the demo's was too slow.
     phase, the speed easing from 5.0 to 7.2 and back. His dash plays it at rate 1 as before, and goes
     evenly too, at 7.20 in every step where its root's steps went from 4.4 to 9.4 in a stride. So his
     legs turn faster in the run than in the dash, a step every 0.37 s against 0.50;
-  * only gun down, in every direction he runs in. Gun up (aimed with Shift, or after a shot) he
-    runs on the ready walk's clip as the game's, and one the AI drives runs on the walk's by its root.
-    Between the two the clip fades in and out as he goes, its sway with it (`Layer::sway`).
+  * only gun down: in the third person in every direction he runs in (his body faces its move), in the
+    first-person view within 30 degrees of straight ahead (`SIDE_FROM`: W with A or D is 45). Past that
+    angle, in the view or aimed, he goes on the ready side steps and the back walk, moved by their clips'
+    roots; one the AI drives runs on the walk's clip by its root. Between two clips the one fades into the
+    other as he goes, its sway with it (`Layer::sway`);
+  * **his feet still slide in two gaits**, both as the game's rule has it (FUN_0012c6c0: the type's speed
+    whatever the clip's feet cover, the clip at rate 1). **Gun up** (aimed with Shift, or after a shot) he
+    runs at the same 5.0 m/s on the ready walk's clip, and a planted foot slides about 3.5 m/s (medians
+    3.3 the left, 3.7 the right). **In the dash** it slides about 3.5 too: the clip's feet cover 3.69 of the
+    7.20;
+  * in the first-person view the camera goes 0.12 m over his eyes in the run and the dash, as his gun came
+    up through it once a loop there ([first-person.md](first-person.md) "The eyes").
 * **An AI member**: FUN_0012cb40's x0.8 for a squad type (type+0x1a8 bit 0). #33 take08 (Hawk's
   Move To): the dash levels at 6.84 (6.8). The **follow's boost**: the follow's update sets the
   brain's speed record to 1.25 each update and its chase state takes it off while the leader is
@@ -259,5 +268,6 @@ the dash on a straight is **8.5**, and the demo's was too slow.
       `a_side_step_goes_at_the_speed_of_the_side_run_whose_clip_it_plays`,
       `a_clip_run_and_dashed_on_fades_out_at_the_speed_it_went`,
       `a_walk_and_a_run_on_one_clip_ease_as_two_clips_do`; the Hunter Lord's
-      `the_deathmatch_hunter_lord_alone_runs_on_its_dashs_clip` and
-      `the_hunter_lord_runs_on_his_dashs_clip_and_his_feet_hold`.
+      `the_deathmatch_hunter_lord_alone_runs_on_its_dashs_clip`,
+      `the_hunter_lord_runs_on_his_dashs_clip_and_his_feet_hold` and
+      `the_hunter_lords_camera_is_over_his_gun_as_he_runs`.

@@ -66,7 +66,7 @@
 //! The demo moves the squad by root motion (the clips are looked up by name, the root decides
 //! the step), so the run and the dash take the game's speed by scaling the clip's root step: each
 //! layer of the crossfade by `target / the clip's own root speed` (`scale`), the animation itself
-//! untouched (rate 1, as the game's). Only those two gaits, forward, and only the characters
+//! untouched (rate 1, as the game's; one type's run apart, below). Only those two gaits, forward, and only the characters
 //! a player controls (any type, #265) and the AI squad's four (`enemies::enemy` ones that nobody
 //! controls keep the test hooks' drive, and the level characters their own walks): the walk,
 //! the crouch walk, the back and side steps keep their clip's root (the game's walking speed
@@ -77,7 +77,9 @@
 //! and the slide to a stop (4.5 and 7 a second) aren't added: the crossfade's 0.2 s ramp stands
 //! for them, as before. Some types of their own walk and run on one clip (#935): run on, it goes
 //! evenly rather than by its root's steps (`even_step`), and a change between the walk and the run
-//! ramps like any other's, the clip fading in over itself (`another_pace`).
+//! ramps like any other's, the clip fading in over itself (`another_pace`). A player's deathmatch
+//! Hunter Lord, one of them, runs on his dash's clip instead, **Reloaded's own** (`dash_run`): played
+//! 1.355 times as fast, so that its feet cover the run's 5 m/s, and going evenly in the run and in the dash.
 //!
 //! **The AI's side and back runs** (#363): an AI squad member's motion is FUN_001195c0's against
 //! its own view (play_avoid.rs `pick`), which at a run or a dash steps sideways or backs off with
@@ -286,7 +288,8 @@ pub struct GaitClip {
     pub kind: Option<Kind>,
     /// its own ground speed, root displacement over the cycle (m/s)
     pub own: f32,
-    /// it goes evenly where it's scaled (`even_step`): a clip a walk plays too
+    /// it goes evenly where it's scaled (`even_step`): a clip a walk plays too, and the Hunter Lord's dash
+    /// clip, which a player's runs on (`dash_run`)
     pub even: bool,
 }
 
@@ -358,11 +361,12 @@ pub fn another_pace(ground: &HashMap<usize, GaitClip>, t: Targets, clip: usize, 
     ground.get(&clip).is_some_and(|g| g.kind.is_none()) && scale(ground, t, clip, was, None) != scale(ground, t, clip, now, None)
 }
 
-/// The root step over `dt` of a looping layer of a clip a walk plays too (`GaitClip::even`) that is run on (`k`,
-/// `scale`'s, not 1): even, the clip's own ground speed times `k` along its cycle's displacement, in place of its
-/// root's step. The game gives the character a velocity (FUN_0012c6c0), not the clip's root, and the Hunter Lord's
-/// walk clip, whose root swells and stalls (0.3 to 3 m/s), run on at 3.4 times its own speed would surge from 1 to
-/// 10 m/s in every stride (#935). None for any other clip, and for a walk: the root's own step, as ever.
+/// The root step over `dt` of a looping layer of a clip that goes evenly (`GaitClip::even`) at another speed than its own
+/// (`k`, `scale`'s, not 1): the clip's own ground speed times `k` along its cycle's displacement, in place of its root's
+/// step. Such a clip is one a walk plays too, run on, or the Hunter Lord's dash clip, which a player's runs and dashes on
+/// (`dash_run`). The game gives the character a velocity (FUN_0012c6c0), not the clip's root, and his walk clip, whose root
+/// swells and stalls (0.3 to 3 m/s), run on at 3.4 times its own speed would surge from 1 to 10 m/s in every stride (#935).
+/// None for any other clip, and for a walk: the root's own step, as ever.
 pub fn even_step(model: &Character, game: &Game, ground: &HashMap<usize, GaitClip>, clip: usize, dt: f32, k: f32) -> Option<Vec3> {
     let g = ground.get(&clip).filter(|g| g.even && k != 1.0)?;
     let cycle = locomotion::root_delta(model, game, clip, 0.0, model.anims[clip].duration.max(1e-3) - 1e-3);
