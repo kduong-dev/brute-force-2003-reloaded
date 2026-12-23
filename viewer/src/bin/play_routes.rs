@@ -103,7 +103,10 @@ const WARP_LIFT: f32 = 0.25;
 /// up) without getting HELD_ROOM away from one spot, it's put at its route's current point as the stuck rule's third stuck
 /// puts a character (`put_at`). Reloaded's own rule. The stuck rule alone is slow to get a bot out: it needs three stucks
 /// of STUCK_AFTER each in a row at one own point, and its time starts again with each new goal's route and each re-plan
-/// (GOAL_ATTACK's every 4 s). A little over STUCK_AFTER, so the stuck rule's first detour has its turn before.
+/// (GOAL_ATTACK's every 4 s). A little over STUCK_AFTER, so the stuck rule plans its first detour before. The count isn't
+/// begun again for that detour, though, so a bot still at the spot as its stand ends is put 0.2 to 0.7 s later, just as it
+/// sets off (8 of the 36 puts in 132 matches; 7 more came in the stand itself, the legs still going:
+/// viewer/docs/brain/bots.md, "Held at a wall, a truss or a shore").
 const HELD_OUT: f32 = 2.5;
 /// How far (m, across) from where a hold began a bot still counts as held there. Reloaded's own: a body pressed into a wall
 /// shakes by up to 0.13 m or slides along it at 0.05 to 0.1 m/s (mp4, mp6, mp1), and the slowest walk, Edward Kingman's

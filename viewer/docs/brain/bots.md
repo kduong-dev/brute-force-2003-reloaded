@@ -292,11 +292,12 @@ route's current point, as the stuck rule's third stuck puts it (FUN_000425b0). #
 frames the drop stop held, within 1 m of where they began; since #933 the rule asks where the body is,
 not what holds it ([below](#held-at-a-wall-a-truss-or-a-shore-933)). The 2.5 s is the frames the bot goes
 added up, with no more than 2 s between two, so a detour's stand or a dodge's step doesn't start them
-again. It is a little over the stuck rule's 2 s, so its first detour comes first. Only the bot's own move
-counts: one it asks for (the move asked 2 or more, as the stuck rule's `pushing`) or a dodge, not a push's
-on one standing or a knock-back's (a hit reaction playing), its legs at 0.5 m/s or more (one standing at a
-lip drifts over it and has that undone every frame). A frozen frame (the pause menu, the item list) counts
-nothing.
+again. It is a little over the stuck rule's 2 s, so that rule's first detour is planned before, but a bot
+just off the detour's stand is put 0.2 to 0.7 s later if it's still at the spot (below, "Not done"). Only
+the bot's own move counts: one it asks for (the move asked 2 or more, as the stuck rule's `pushing`) or a
+dodge, not a push's on one standing or a knock-back's (a hit reaction playing), its legs at 0.5 m/s or more
+(one standing at a lip drifts over it and has that undone every frame). A frozen frame (the pause menu, the
+item list) counts nothing.
 
 **Verified**, as #869 merged it, on mp6 (`BF_DEATHMATCH=1 BF_MATCH=2,-,7`, 1800 frames, `BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`),
 on the tree with #928, #888, #884/#885 and #881/#883 merged, against main's build (5f25f229), counting held
@@ -397,8 +398,8 @@ the third time in a row at one own point:
   mp1's Edward Kingman, half a metre from his first spot after 2 s, had his whole time again (4.8 s at the wall).
 * **A quarter of a metre nearer** (`progress`, `HEADWAY`): only that is getting on to a bot's stuck rule. A
   body that shakes, slides, or goes round and round a corner point its turn is too wide for (a Fire Hound at
-  mp1's h_0bd7d3f8, 10.8 s) gets the rule's detour after 2 s, which gets most of them away on their feet
-  before the count puts them on.
+  mp1's h_0bd7d3f8, 10.8 s) gets the rule's detour after 2 s. In the 132 matches below the count put the bot on
+  within 2 s of 15 of the 190 detours and re-routes, before it got away ("Not done"), and not after the other 175.
 * **A straight way it was held on is no route** (`no_way`): with no point to be put at, the count ends the
   route instead, and the same way again is refused: a plan at a target on the bot's own world point, while the
   bot is within a metre of there and the target within 2 m of where that way went (as far as one a hunt left
@@ -426,7 +427,7 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
 
 * **The one over 4 s** is a Militia's at mp1 (seed 6, 76.3 s): a second's stand, 1.8 s against the wall, then the stuck
   rule's detour with its own second's stand; the same on main.
-* **The put-ons**: by the count 4.4 m across at the median (main's 4.6), 11.6 m the longest (mp6's seed 3, the Red
+* **The put-ons**: by the count 4.1 m across at the median (main's 4.5), 11.6 m the longest (mp6's seed 3, the Red
   Hand). With `BF_ROUTE_LOG=1` each says so: "its walk held 2.5 s at (10.9, 14.3): put at its route's current point ...",
   "... no way straight on from here, the route is over" and "held on the straight way to its target from here: no route".
 * **One bot whose target goes behind mp1's wall** (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=2,-,1 BF_TEAM=blue
@@ -453,6 +454,10 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   have a player on the map. The one held stay over 4 s is still the only one. Of the 33 with a player main 2b738fcf has 16
   (111 s, the longest 16.8 s), this build none (the longest 4.0 s). The staged runs, the five hidden-player matches, the
   60 fps ones and the campaign's come out as above.
+* **The tester's runs**, by its own measure of a held stay: in 70 matches on fresh seeds (eight of bots alone and two with a
+  player on each arena, 3 minutes each) main has 7 over 4 s, the longest 7.2 s, this build none, the longest 3.8 s. The five
+  hidden-player matches still reach 5.4 s at mp1's wall and 4.2 s at its corner (-20.0, -9.2), main's 19.6 and 6.7 s; one of
+  them at 60 fps 5.8 s at the corner, main's 6.6 s.
 * **Squad deathmatch is main's**: its bot squads don't have a deathmatch bot's brain. sdm_e34 with and without a bot squad
   (`BF_MATCH=0.5,-,1,1,2` and `0.5,-,0,1,2`, 450 frames) gives the same pictures as 2b738fcf, and sdm_e34 and sdm_e10 with two
   (`BF_MATCH=3,-,2,1,2 BF_BOTS_START=1`, 2700 frames) the same log line for line.
@@ -464,8 +469,21 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
 
 **Not done, or found on the way**
 
-* **It's a put, not a way round.** The bot is moved to the point it was walking to, over walls and edges alike, as the
-  game's third stuck moves it.
+* **It's a put, not a way round, and nothing limits its distance.** The bot is moved to the point it was walking to, over
+  walls and edges alike, as the game's third stuck moves it: 11.6 m at most in the 132 matches, 10.2 m in the tester's runs
+  (54 puts, 2.2 m at the median).
+* **The third stuck puts fewer bots on, but more of them far.** Its put (the game's rule, on main too) came 22 times to main's 43
+  in the tester's 132 pairs of runs, but 6 times to 2 over more than 12 m, the longest 15.7 m (main's 16.8 m). All were in the
+  hidden-player matches at mp1, and five of the six from the corner (-20.0, -9.3), own point h_05f02d07, to the next point,
+  14.9 m on (three of them Shadoon's in one match: seed 71, the player at (-28.2, -25.5)). No put clears the count of stucks in
+  a row at one own point, the count's own put and a refusal neither: only a stuck at another own point does, in the game too
+  (brain+0x9c4; FUN_000426b0 puts and returns with it as it stands). So a bot put on at the corner's point, which walks back in
+  (below) and is stuck there again, comes to its third stuck, up to 24 s after its first, and each stuck there after that puts
+  it at once.
+* **A detour has little time.** The count isn't begun again for the stuck rule's detour. It goes on with the legs: through the 1 s
+  stand where they keep going (7 of the 36 puts in the 132 matches came there), else from the stand's end (8 came 0.2 to 0.7 s
+  after it, four of those bots already walking at about 1.5 to 2.3 m/s). Beginning it again there would give each detour its
+  turn, for up to 3.5 s more at the spot: not tried.
 * **mp1's corner by h_05f02d07**, (-20.0, -9.2): the walk between its two points is tighter than a runner's turn. A bot put on
   at the corner's point can walk straight back in: seed 71's Shrike Hound was there for 9.0 s with a put in the middle.
 * **A bot that goes to and fro isn't held.** Brutus walks about 2 m back and forth in mp4's pocket for 17 s (main's 14.5 s),
@@ -1119,8 +1137,9 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     Where a wall's feelers drop it to a walk in the about-turn, that takes longer than the stuck rule's 2 s, which doesn't
     wait out a turn (as at a pad, [nav/graph.md](../nav/graph.md)) and sends it another way: 6 of the 270 times on the runs
     above, onto routes of 30 to 41 entries for one of 3 to 20. The second staged run has one too, and sights him at 30.67 s.
-  * **A leg to a point the bot can't walk** is the stuck rule's: at mp4's (-4.9, 18.3, 5.7) it walks in place for up to
-    10.9 s, with the rule or without.
+  * **A leg to a point the bot can't walk** is the stuck rule's: at mp4's (-4.9, 18.3, 5.7) it walked in place for up to
+    10.9 s, with the rule or without. Since #933 its longest stay there is 3.8 s
+    ([above](#held-at-a-wall-a-truss-or-a-shore-933)).
   * **The way to the point lost** at a corner beside the bot's own point (on mp8, at (43.0, 37.0) and (-49.7, -34.0)): he's
     left alone.
   * **A pad on the straight line at him** (mp6, mp8): from the far side the bot runs on by the old route for 2 s, as before.
