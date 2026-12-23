@@ -211,8 +211,10 @@ the aim.
   | back and left; back; back and right | 5.50 | 3.86; 3.91; 3.91 | 3.86; 3.91; 3.91 | 3.86; 3.91; 3.91 |
 
   Main 1d69a7f9's are the same but for the aimed steps across, and ahead and aside, 3.79 and 3.81 there, and walked with
-  fire held 3.80 every way, on the clip ahead. Let go, he comes to a stand over the 0.2 s in even steps. Seen from the
-  front and by the game's camera, he walks a side step in the pose he runs it in.
+  fire held 3.80 every way, on the clip ahead. Let go, he comes to a stand over the 0.2 s in even steps, and so he
+  slows from 5.50 to the aimed back step's as the aim button goes down while he backs off firing
+  (`BF_TEST_AIM_FOR=2.5,3.2`: 0.14 m/s a frame). Seen from the front and by the game's camera, he walks a side step in
+  the pose he runs it in.
 * **Down a slide** (the slope's recipe, at 60 fps, with the jump and without) he does as main 1d69a7f9's: every slide
   starts and ends in the same frame, he comes to rest in it and sets off again over 0.2 s, and the jump goes straight
   up. His place is within 1 cm of main's all along. At 15 fps, before #935, he did as main 8ac44ecd's too, within

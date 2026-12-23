@@ -182,7 +182,7 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   char+0x800 is 0: `speed::AI_BACK_FACTOR`), 0.64 x the type's run without the follow's boost. A
   player's back run keeps its clip's root, but for the Shadoon's as he fires on the move
   ([arm-aim.md](arm-aim.md), #952): that is the game's own pick, so his back run and back side steps
-  go at the run's speed, and out of them to a stand evenly (`arm_aim::picked`).
+  go at the run's speed, and out of them evenly, to a stand or into the aim button's (`arm_aim::picked`).
 * **A cutscene** (#499, `speed::cutscene_factor`; [nav/script-walks.md](../nav/script-walks.md) "Verified (#499)"):
   while the world's cutscene bit is set, FUN_0012cb40's scripted branch moves every character with its brain
   on by **its clip's root x char+0x720** (x and z), not by the type's speeds, the squad's 0.8 or FUN_0012c6c0
