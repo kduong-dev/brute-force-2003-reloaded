@@ -215,7 +215,7 @@ the aim.
   falls from the upright pose.
 * His **first-person view** is main 8ac44ecd's, picture for picture: standing and moving each of the eight ways, the
   gun down and firing (the second recipe without `BF_VIEW_AT`, with `BF_FIRST_PERSON=1`), and the same with the aim
-  button held (`BF_TEST_AIM=1`, and `BF_TEST_SQUAD=3:h_f1dead6f BF_NO_SQUAD=1` for the slot's hook), 1,020 pictures.
+  button held (`BF_TEST_AIM=1`, and `BF_TEST_SQUAD=3:h_f1dead6f BF_NO_SQUAD=1` for the slot's hook), 1,080 pictures.
 * **Everyone else is unchanged**: the Seer Priest, the Lesser Priest, Tex and the feral outcast, each
   controlled (`BF_AUTOPILOT=1`, 390 frames) and driven by the AI (120), 2,040 pictures and the state logs
   against main 8ac44ecd's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
