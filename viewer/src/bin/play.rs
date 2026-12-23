@@ -9887,7 +9887,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // ---- advance clips: root motion and poses ----
     // (the run and the dash take the game's ground speed: each such layer's root step is scaled by
     // the type's speed over the clip's own, `speed::scale`; the newest layer's gait is the gait's
-    // kind; a walk's clip that is run on goes evenly instead, `speed::even_step`)
+    // kind; a walk's clip that is run on, and the deathmatch Hunter Lord's dash clip under a player,
+    // go evenly instead, `speed::even_step`)
     let mut delta = Vec3::ZERO;
     let mut poses = vec![];
     let top = (kind, p.layers.len().saturating_sub(1));
@@ -12637,7 +12638,7 @@ mod tests {
     /// body without that run.
     #[test]
     fn the_hunter_lords_camera_is_over_his_gun_as_he_runs() {
-        // (his eyes: a `los` point 1.9 m over his feet)
+        // (his eyes: a `los` point 1.9 m over his root)
         const EYES: f32 = 1.9;
         let mut world = World::new();
         world.insert_resource(Settings { first_person: true, ..Default::default() });
@@ -12672,6 +12673,80 @@ mod tests {
                 }
                 assert!((was - to).abs() < 1e-3, "his {his}, gait {n}: {was} m over the eyes, not {to}");
             }
+        }
+    }
+
+    /// #935: the deathmatch Hunter Lord's camera, over his eyes as he runs and dashes, comes down to them again under a low overhead
+    /// (`first_person::headroom`): 0.10 m clear of it straight up, just ahead and to each side, or as clear as his eyes are where that is
+    /// less; never by more than all of its 0.12 m in `FADE` from one frame to the next, in under a thing or out from it; and at its whole
+    /// height between. Without the room looked for it went up through each of them: the map editor's ground as a ceiling, 10 m up, with a
+    /// slab 0.16 m over his eyes and one 0.05, a stretch that comes down at 28 degrees, as mp8's grate, to 0.04, and two slabs 0.05 m
+    /// over them that he passes beside: 0.07 m to his right, and 0.18 to his left, where only the collision's push has him near it.
+    #[test]
+    fn the_hunter_lords_camera_keeps_under_a_low_overhead() {
+        use bf_viewer::arena::GroundGrid;
+        const EYES: f32 = 1.9;
+        let dt = 1.0 / 60.0;
+        let mut world = World::new();
+        world.insert_resource(Settings { first_person: true, ..Default::default() });
+        let mut view = first_person::FirstPerson::from_world(&mut world);
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        // (how high the ceiling is over his eyes, by how far he has gone and where across: he runs along -z at x 4.68, between the test
+        // floor's pillars)
+        let over_eyes = |s: f32, x: f32| {
+            let slope = 0.04 + (22.0 - s) * 28f32.to_radians().tan();
+            let low = |from: f32, to: f32| (from..=to).contains(&s);
+            let beside = low(25.5, 27.0) && x > 4.7 || low(28.5, 30.0) && x < 4.6;
+            if low(5.0, 6.0) { 0.16 } else if low(12.0, 13.5) || beside { 0.05 } else if low(19.0, 22.0) { slope } else { 10.0 }
+        };
+        let grid = GroundGrid { origin: Vec2::new(-12.0, -32.0), spacing: 0.25, cells: 128 };
+        for sprint in [false, true] {
+            let (mut l, game) = hunter_lord_body();
+            l.model.hardpoints.insert(bf_viewer::bf::hash::h("los"), (0, Hardpoint { point: Vec3::Y * EYES, rot: Quat::IDENTITY }));
+            let mut p = Player::new(OTHER);
+            (p.controlled, p.fp_body, p.position.x) = (true, Some(first_person::Raise::default()), 4.68);
+            (p.move_input, p.sprint, p.prev_xz) = (Vec2::Y, sprint, Vec2::new(p.position.x, p.position.z));
+            let start = p.position;
+            let vertex = |k: usize| grid.origin + Vec2::new((k % grid.side()) as f32, (k / grid.side()) as f32) * grid.spacing;
+            let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| start.y + EYES + over_eyes(start.z - vertex(k).y, vertex(k).x)).collect();
+            let level = std::sync::Arc::new(world::Arena::ending_at_ground(grid, &heights, start.y + GROUND));
+            first_person::OVERHEAD.with(|a| *a.borrow_mut() = Some(level.clone()));
+            let ceiling = |at: Vec3| level.ray_normal(at - Vec3::Y, Vec3::Y, 20.0).map_or(f32::MAX, |(up, _)| at.y - 1.0 + up);
+            let (mut was, mut highest, mut in_the_open) = (None, [0.0f32; 4], [0.0f32; 3]);
+            while start.z - p.position.z < 30.0 {
+                step_player(&mut p, &l, &game, &[], dt, &mut state.get_mut(&mut world));
+                // (the collision, which isn't run here, leaves the root where the step put it)
+                p.prev_xz = Vec2::new(p.position.x, p.position.z);
+                p.loaded = Some(l);
+                let root = p.position;
+                // (and with the root moved by it: 0.05 m up a step, 0.1 m to the left)
+                let [(at, eyes), moved @ ..] = [Vec3::ZERO, Vec3::Y * 0.05, Vec3::NEG_X * 0.1].map(|by| {
+                    p.position = root + by;
+                    let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
+                    (at, Vec3::new(at.x, p.position.y + p.height + p.lift_now + EYES, at.z))
+                });
+                p.position = root;
+                l = p.loaded.take().unwrap();
+                let (gone, over) = (start.z - at.z, at.y - eyes.y);
+                for (at, eyes) in [(at, eyes)].into_iter().chain(moved) {
+                    for by in [Vec3::ZERO, Vec3::NEG_Z * 0.05, Vec3::NEG_Z * 0.1, Vec3::X * 0.1, Vec3::NEG_X * 0.1] {
+                        let face = ceiling(at + by);
+                        assert!(face - at.y > (face - eyes.y).min(0.1) - 1e-3, "dash {sprint}, {gone} m on: {} m under the face {by} from {at}", face - at.y);
+                    }
+                }
+                // (the view's first frame has it where it is to be)
+                assert!((over - was.unwrap_or(over)).abs() < 0.12 * dt / FADE + 1e-4, "dash {sprint}, {gone} m on: from {was:?} to {over}");
+                was = Some(over);
+                for (n, stretch) in [5.0..=6.0, 12.0..=13.5, 21.5..=22.0, 25.5..=27.0].into_iter().enumerate() {
+                    highest[n] = if stretch.contains(&gone) { highest[n].max(over) } else { highest[n] };
+                }
+                for (n, stretch) in [8.0..=9.0, 17.0..=18.0, 29.0..=30.0].into_iter().enumerate() {
+                    in_the_open[n] = if stretch.contains(&gone) { in_the_open[n].max(over) } else { in_the_open[n] };
+                }
+            }
+            first_person::OVERHEAD.with(|a| *a.borrow_mut() = None);
+            assert!((highest[0] - 0.06).abs() < 2e-3 && highest[1..].iter().all(|&over| over < 1e-3), "dash {sprint}: under them by {highest:?}");
+            assert!(in_the_open.iter().all(|o| (o - 0.12).abs() < 5e-3), "dash {sprint}: between them by {in_the_open:?}");
         }
     }
 

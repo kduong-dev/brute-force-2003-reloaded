@@ -33,7 +33,7 @@ number is the demo's choice and is called one, the ones fitted by eye a guess.
 | `BF_FIRST_PERSON_HANDLE=<m>` | how far inward along a heavy gun's side handle from its FOREGRIP the off hand grips (default 0.2; 0 is the game's FOREGRIP, #468) |
 | `BF_FIRST_PERSON_HEADLESS=1` | the controlled character's head cut out in the third person too, to look at the cut from outside (its shadow whole, as in the view: #497); `BF_FIRST_PERSON_OUT=<right>,<up>,<back>` moves the view's camera that far off the eyes in its own frame (m), the arms still posed for the eyes |
 | `BF_VIEW_AT=<x>,<y>,<z>,<yaw>,<pitch>` | the camera's hook ([camera.md](../camera.md), #498): the drawn view from a fixed world pose (degrees), the aim's ray, the controls and the view's eyes unchanged (the crosshair's lock is picked in the drawn view: use it with no target in view), so the body, its arms and its shadow can be looked at from one place while the aim pitches (`BF_FIRST_PERSON_OUT` rides the eyes and the aim's pitch, and the third person's follow camera swings with it) |
-| `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps (and how many meshes it changed and the whole copies that cast their shadow, #497), and twice a second the eyes, the bob they took out, the gun's lift (0 carried, 1 raised), the view's turn of the body (rad), the arms' move (its turn in degrees and its shift in the view's frame, m, right, up and back: now, and the playing clips' carried and ready), how far the arms are carried round the root's column and turned about the eyes' to the clips' heading (degrees), the pickup's hold and the crouch's (0-1; and how far the crouch's is at the raised place, `held_up`, and has let the joints go to an upper-body clip, `Raise::free`), the stance idle's barrel pitch, the aim's turn across and its pitch (degrees) with the spine's turn it took back and the whole of it (`Player::aim_turned`, `aim_taken`) and the raised arms' own while the hold has them there, the wall's draw back, each arm's guard (right, left), the gun's muzzle in the picture (degrees under the view's middle, the bottom edge at 27.7, and right of it) and its barrel's way off the crosshair's ray (degrees right of it and over it) and off the line from the muzzle to where it is aimed (the ray `AIM_AT` m out: the ray's less the barrel's toe-in, a degree or so with the muzzle far right), each arm's share, handle hold, wrist, elbow and shoulder in the camera's space, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
+| `BF_FIRST_PERSON_LOG=1` | each change of state, the head cut's triangles and caps (and how many meshes it changed and the whole copies that cast their shadow, #497), and twice a second the eyes (and how far over them the step has the camera, where it raises it: the deathmatch Hunter Lord's, "The eyes"; `BF_CAMERA_LOG` has the camera itself, as it is placed after the collision), the bob they took out, the gun's lift (0 carried, 1 raised), the view's turn of the body (rad), the arms' move (its turn in degrees and its shift in the view's frame, m, right, up and back: now, and the playing clips' carried and ready), how far the arms are carried round the root's column and turned about the eyes' to the clips' heading (degrees), the pickup's hold and the crouch's (0-1; and how far the crouch's is at the raised place, `held_up`, and has let the joints go to an upper-body clip, `Raise::free`), the stance idle's barrel pitch, the aim's turn across and its pitch (degrees) with the spine's turn it took back and the whole of it (`Player::aim_turned`, `aim_taken`) and the raised arms' own while the hold has them there, the wall's draw back, each arm's guard (right, left), the gun's muzzle in the picture (degrees under the view's middle, the bottom edge at 27.7, and right of it) and its barrel's way off the crosshair's ray (degrees right of it and over it) and off the line from the muzzle to where it is aimed (the ray `AIM_AT` m out: the ray's less the barrel's toe-in, a degree or so with the muzzle far right), each arm's share, handle hold, wrist, elbow and shoulder in the camera's space, and the off hand's distances from the gun's line and its FOREGRIP in the clips' pose and as drawn. `BF_FIRST_PERSON_LOG=<s>`, a time under 0.5, logs that often |
 | `BF_TEST_KEYS="<s>,p"` | P through the keyboard path in a test session (`backslash` is a named key too) |
 
 The mouse look, WASD, the aim (right mouse), the shots (left mouse), reload, switch, the grenades (G), the scope
@@ -96,7 +96,14 @@ once):
   in 44 (60 a second) the picture was the inside of his Minigun, which with his left hand and forearm covered up to 57% of it. No
   other part of him came into the picture, so no cut of the head takes it out. Only the camera goes up, smoothly, by the clip's
   weight, the same in the run and the dash; his arms and his gun are posed for the eyes as before. Standing, walking and with the
-  gun up it is at his eyes, as every other character's is. "Checked": "The Hunter Lord's gun (#935)".
+  gun up it is at his eyes, as every other character's is. It goes straight up from where the wall test leaves them, so it is as far
+  from a wall as they are. "Checked": "The Hunter Lord's gun (#935)".
+* **That rise is held back under a low overhead** (`headroom`; Reloaded's own): the camera stays 0.10 m (`OVERHEAD_CLEAR`) under the
+  level's faces over his eyes and over the places 0.10 m ahead of them, behind them and to each side (short rays straight up, which
+  meet what a shot would). Where his eyes have less than that themselves it is at them, never lower. It starts down 0.3 s before he is
+  there (`OVERHEAD_TIME`, `headroom_ahead`: along the way the collision let him go in the last frame) and goes down and up again by no
+  more than the whole 0.12 m in 0.2 s, so running in or out doesn't jolt it. His gun comes up through the picture there, as it did
+  before the rise. Only a camera with a rise looks for the room: no other character's view casts a ray for it.
 * **Carried over the root by the heading the body turns to, not the one it has** (`eye_heading`: the aim's, less the gun's
   yaw in the stance's pose, `Player::muzzle_off`, "The stance"; the aim's own unarmed). The camera turns with the mouse at once and the body after it
   at `TURN_RATE` (9 rad/s), and the head's `los` is 0.1-0.8 m ahead of the hips the body turns about: carried by the body's own
@@ -592,6 +599,28 @@ BF_TEST_WARP=0.5,me,-85,45 "BF_TEST_KEYS=2.0,w,5.5;4.0,shift,1.5" BF_CAPTURE_FPS
   height alone: 0 standing and after the stop, 0.12 m all through the run, the dash and the run after it, at most 9 mm a frame on the
   way. Drawn from a fixed place outside while the view is on (`BF_VIEW_AT=-74,4,53,0,-26`), his body, his gun and his whole shadow
   (#497) are the same (0 of 90 frames differ), and so is the third person (0 of 90).
+* **Under a low overhead** (`headroom`): `--test BF_FIRST_PERSON=1 BF_TEST_SQUAD_SLOT=0.3,me,h_e49fda49 BF_TEST_GO_AT=1.0
+  BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999 BF_CAMERA_LOG=1 BF_CAPTURE_FPS=60`, the placed camera measured 20 times a second against
+  the level's faces, which a test build wrote out of the game's arena. mp8's grate comes down at 28 degrees ahead of him; sdm_e40's
+  lintel is flat, 1.94-1.99 m over the floor (x 70-72, z -35 to -70). The sheet is `t935dev2/sheets/hunterlord-low-overhead.png`.
+
+  | `BF_TEST_GOTO`; the nearest face any way (m), samples under 0.05 / under 0.10 m, samples with the near plane cut | main 8ac44ecd | the rise alone | held back |
+  |---|---|---|---|
+  | mp8, into the grate: `23,-31.5,36,-31.5,20.4` | 0.092, 0 / 10, 0 | 0.080, 0 / 15, 0 | 0.111, 0 / 0, 0 |
+  | the same with three jumps (`BF_TEST_JUMP=1.9,2.6,3.6`) | 0.107, 0 / 0, 0 | 0.081, 0 / 7, 0 | 0.113, 0 / 0, 0 |
+  | sdm_e40, in under the lintel: `74.8,-38,64,-38,28.9` | 0.229, 0 / 0, 0 | 0.014, 5 / 16, 2 | 0.219, 0 / 0, 0 |
+  | the same with a jump (`BF_TEST_JUMP=1.6`) | 0.231, 0 / 0, 0 | 0.037, 3 / 8, 0 | 0.175, 0 / 0, 0 |
+  | out from it: `65.5,-38,75,-38,28.9` | 0.164, 0 / 0, 0 | 0.002, 23 / 26, 6 | 0.050, 0 / 18, 0 |
+  | the same in a dash (`BF_TEST_SPRINT=1.0`) | 0.031, 4 / 18, 0 | 0.001, 17 / 21, 3 | 0.031, 4 / 19, 0 |
+  | along under it: `70.9,-36,70.9,-50,28.9` | 0.002, 24 / 34, 10 | 0.003, 34 / 52, 7 | 0.068, 0 / 10, 0 |
+
+  Main's runs slower and on his walk's clip, so its samples aren't at the same places (going out, he is only just under the lintel at
+  the end). Where the held-back camera is under 0.10 m from a face none of the rise is left: that is his eyes' own room (they are
+  1.75-1.93 m up in the run and the dash). In no frame of the seven runs does its height change by more than 10 mm past what his eyes'
+  does. The rise alone also made the wall test at the raised height, where the grate is nearer: it drew the camera back to 0.04 m ahead
+  of his root (0.20 on main, 0.23 now). On the flat map the frames are the rise's own to the rounding (0.12% of a picture's pixels at
+  the most), so the cover above stands. Tex (the flat map, and under mp8's grate) and the Shrike Soldier: main's frames, 0 of 110, 50
+  and 110 differ.
 * **Looking down and up** (`BF_CAMERA_PITCH=-0.35`, `-0.9`, `0.35`) **and with other guns** (`BF_TEST_WEAPON="Bower 20"`, `Jax-iP`,
   `MK-ASLT`), every 6th frame of a run and a dash looked at: before, the camera was inside the gun once a loop in each of them; now
   in none.
@@ -600,8 +629,11 @@ BF_TEST_WARP=0.5,me,-85,45 "BF_TEST_KEYS=2.0,w,5.5;4.0,shift,1.5" BF_CAPTURE_FPS
   after. Tex's, Brutus's and the Soldier's are main's too. The Feral's differ from main's from its dash on and the Priest's from its run
   on, by the ground they cover alone (#935's speeds): moved by their clips' root in both builds (`BF_ROOT_SPEED=1`) they are main's,
   0 of 110.
-* `cargo test --bin bf_play the_hunter_lords_camera_is_over_his_gun_as_he_runs`: over the eyes by 0.12 m in the run and the dash, at
-  them otherwise, no jump between; at them all along for a body without his run. It fails with the camera left at the eyes.
+* `cargo test --bin bf_play the_hunter_lords_camera`: `.._is_over_his_gun_as_he_runs`, over the eyes by 0.12 m in the run and the dash,
+  at them otherwise, no jump between; at them all along for a body without his run (it fails with the camera left at the eyes).
+  `.._keeps_under_a_low_overhead`, a run and a dash under slabs 0.16 and 0.05 m over his eyes, a 28-degree slope and an edge to each side
+  of him: 0.10 m clear or at his eyes, no more than the rise's own pace a frame, 0.12 m again between them (it fails with any one part of
+  the holding back taken out).
 
 ### The sprint's arms and the aim's shadow (#498: what differs and why; kept by the product owner's choice, no behaviour changed)
 
@@ -1304,6 +1336,13 @@ with them.
   (40-54%). Moving his arms and his gun with the eyes instead, without the head's bob, kept the Minigun over 1% in about 85% and
   steadier, he covering 15% at the most (tried on the test map, not built: his arms are his clip's, as everyone's, #482). The product
   owner's to judge.
+* **Pressed against a wall, a character's own body fills the picture**: the wall test (`off_wall`) draws the eyes back over the root, into
+  the neck of a body that leans ahead of it. Running into mp8's grate Tex has his collar and his shoulders over most of his in most
+  frames. The deathmatch Hunter Lord's neck, arm and gun cover over a third of his in about 36 of 39 there, by eye, against 9 of 21 on
+  the clip he ran on before #935: in his dash's his head is 0.6 m ahead of his root, and the eyes are left 0.23 m ahead.
+* **The eyes themselves have no ceiling check, for anyone.** They are the head's place, kept off the walls alone (`off_wall`). A standing
+  Tex's are 2.06 m up and the body's sweep is 1.9 m high (`BODY_HEIGHT`), so under something between the two they are in it or over it.
+  Only the deathmatch Hunter Lord's rise over his eyes is held back there (`headroom`, #935).
 * **What #484 left** ("The follow-up (#484)", its frame numbers): short transients, each smaller than #482's at the same place
   or new and smaller than what it replaced: Tex's side run left's upper arm across the picture's left (one frame), Flint's side
   run right's gun stock at the top right (two), Brutus's aimed side step's arm (three, and his left forearm and claw over the
