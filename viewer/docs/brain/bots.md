@@ -449,6 +449,13 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   none, the longest 3.9 s.
 * **The campaign is main's**: e34, e06, the tutorial, m05_c and e23 (300 to 450 frames) give the same pictures, routes, stucks
   and log lines, and `BF_STATE_LOG`s that differ in entity ids alone; `BF_SCHEDULE_DUMP=1` the same 781 lines.
+* **With main d9d86467 merged in** (#934's rolls, #951's stand) 125 of the 132 play the same line for line; the other seven
+  have a player on the map. The one held stay over 4 s is still the only one. Of the 33 with a player main 2b738fcf has 16
+  (111 s, the longest 16.8 s), this build none (the longest 4.0 s). The staged runs, the five hidden-player matches, the
+  60 fps ones and the campaign's come out as above.
+* **Squad deathmatch is main's**: its bot squads don't have a deathmatch bot's brain. sdm_e34 with and without a bot squad
+  (`BF_MATCH=0.5,-,1,1,2` and `0.5,-,0,1,2`, 450 frames) gives the same pictures as 2b738fcf, and sdm_e34 and sdm_e10 with two
+  (`BF_MATCH=3,-,2,1,2 BF_BOTS_START=1`, 2700 frames) the same log line for line.
 * **Tests** (each rule taken out fails one or more): play_routes.rs `a_hold_adds_up_at_one_spot`,
   `a_bot_held_at_a_wall_is_put_on_along_its_route`, `a_bot_that_slides_along_a_wall_doesnt_get_its_whole_time_again`,
   `a_bot_held_at_a_burning_shore_is_put_on`, `only_a_bots_own_walk_counts_as_held`, `a_held_straight_way_is_refused` and
