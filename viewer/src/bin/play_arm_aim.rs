@@ -7,7 +7,7 @@
 //! **The game's rule**, from default.xbe:
 //! - *When* (FUN_0011e3f0, every frame): the gun is up and its raise is over (the ready timer char+0x7dc at 4.0 or less, so the arm
 //!   starts as the first shot may leave), the MOTION playing has `aim="true"`, no overlay plays and nothing is used, and the body
-//!   faces the view by more than -0.25 (`BEHIND`).
+//!   faces the view, to about 104 degrees off it (`BEHIND`).
 //! - *Where to* (FUN_0011e9d0, FUN_00232290): the gun along the line from the hand to the aim point, level across, so with no roll;
 //!   for a point near his head along the view instead (`direction`).
 //! - *How* (FUN_0011f840, FUN_0011f720, FUN_00266bf0): the motion set's `<aim>` record of slot 0 names the chain. Its bones, the upper
@@ -18,8 +18,9 @@
 //! - *The feet* (FUN_00119fa0): a standing body turns to the view's heading, by no gun's yaw, once it is out of a dead zone (`Feet`).
 //!
 //! **What Reloaded does**: `step` runs in the aim's place in `step_player`, over the clips and the overlays, for all his gaits, and
-//! `feet` in place of the standing body's turn against the gun. The gun counts as up while Reloaded's own aim has it up (0.7 s after a
-//! shot, where the game's timer runs 4 s: #277). The first-person view's body and a hummer's seat keep the spine's way.
+//! `feet` in place of the standing body's turn against the gun. The gun counts as up while Reloaded's own aim has it up: 0.7 s after a
+//! shot, where the game's timer runs 4 s (#277), and an AI's at its target before it is raised to fire, so a raise holds back only an
+//! arm that isn't up yet. The first-person view's body and a hummer's seat keep the spine's way.
 //! **Not modelled**: the head, which the game turns to the aim by a controller of its own (slot 3, gun up or down, everyone's); the
 //! game's step from the arm as drawn, which through the in-time holds its arm about one game frame behind this one; the last 0.01
 //! rad, which its solver leaves.
@@ -32,9 +33,11 @@ use std::collections::HashSet;
 
 /// The right arm's `<aim>` record in a motion set (`Aim::slot`: h_07e97698). FUN_0011f840 makes its controller.
 const RIGHT_ARM: i64 = 0;
-/// The body faces the view while its forward . the view's is over this, about 104 degrees; past it the arm is off the aim
-/// (FUN_0011e3f0: -0.25 with the ready timer running, -0.4 with it at 0, which Reloaded's raised gun never has).
-const BEHIND: f32 = -0.25;
+/// The body faces the view while its forward . the view's is over the first of these with the ready timer running, about 104 degrees,
+/// and over the second with it out, about 114; past that the arm is off the aim (FUN_0011e3f0). In the game the second is for the one
+/// frame the timer runs out in, before FUN_0011a440 lowers the gun, and for a script's aim target; Reloaded's gun is up with the timer
+/// out for as long as an AI aims before its first raise, or after 4 s without a shot.
+const BEHIND: (f32, f32) = (-0.25, -0.4);
 /// Nearer to the head than the first (m) an aim point gives the arm the view's own direction, from the second on the line from the
 /// hand to it, and a blend of the two between (FUN_0011e9d0: 6.25 and 25.0 squared, (d - 2.5) x 0.4).
 const NEAR: (f32, f32) = (2.5, 5.0);
@@ -158,12 +161,13 @@ fn over(share: f32, dt: f32) -> f32 {
     1.0 - (1.0 - share).powf(dt / GAME_FRAME)
 }
 
-/// The way (unit) the gun is to point: from the hand at `hand` to the aim point `at`, or along `view` for a point near the head at
-/// `head` (`NEAR`), and for one behind the hand as the view goes (FUN_0011e9d0).
+/// The way (unit, in the model's frame) the gun is to point: from the hand at `hand` to the aim point `at`, or along `view` for a
+/// point near the head at `head` (`NEAR`), and along `view` too where that way goes back from the body, whose forward is -z
+/// (FUN_0011e9d0; the body's own forward, char+0x6c's, at 0x11ef40, not the view's).
 fn direction(hand: Vec3, head: Vec3, at: Vec3, view: Vec3) -> Vec3 {
     let k = ((at.distance(head) - NEAR.0) / (NEAR.1 - NEAR.0)).clamp(0.0, 1.0);
     let dir = ((at - hand).normalize_or(view) * k + view * (1.0 - k)).normalize_or(view);
-    if dir.dot(view) > 0.0 { dir } else { view }
+    if dir.z < 0.0 { dir } else { view }
 }
 
 /// The turn of a gun that points along `dir` and lies level across it (FUN_00232290: -z along it, x level).
@@ -199,10 +203,14 @@ fn gun_in_hand(p: &Player, l: &Loaded) -> Option<(usize, Quat)> {
     l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|(bone, r, _)| (bone, r * w.muzzle.rot)))
 }
 
-/// The aim in the frame of `p`'s model as it is drawn: the point its gun is to be on (play.rs `aim_point`) and the view's direction.
-fn aim_of(p: &Player) -> (Vec3, Vec3) {
-    let root = Transform::from_translation(p.position + Vec3::Y * (p.height + p.lift_now)).with_rotation(Quat::from_rotation_y(p.yaw));
-    (root.compute_matrix().inverse().transform_point3(aim_point(p)), root.rotation.inverse() * camera::aim_turn(p) * Vec3::NEG_Z)
+/// The view's direction (unit) in the frame of `p`'s model.
+fn view_of(p: &Player) -> Vec3 {
+    Quat::from_rotation_y(-p.yaw) * camera::aim_turn(p) * Vec3::NEG_Z
+}
+
+/// The point `p`'s gun is to be on (play.rs `aim_point`, which casts a ray for it), in the frame of its model as it is drawn.
+fn point_of(p: &Player) -> Vec3 {
+    Quat::from_rotation_y(-p.yaw) * (aim_point(p) - p.position - Vec3::Y * (p.height + p.lift_now))
 }
 
 /// The arm's part of `p`'s pose this frame (play.rs `step_player`, in the aim's place), over the clips and the overlays in `pose`.
@@ -213,12 +221,16 @@ pub fn step(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], up: bool, dt:
         p.arm_aim = State::default();
         return false;
     };
-    let (at, view) = aim_of(p);
+    let view = view_of(p);
     let unaimed = p.layers.last().is_some_and(|x| arm.unaimed.contains(&x.clip));
-    let gun = gun_in_hand(p, l).filter(|_| up && !p.fire_state.raising() && !unaimed && -view.z > BEHIND);
+    // (an arm that is up already stays up through a raise: Reloaded shows an AI's gun at its target before that)
+    let held_back = p.fire_state.raising() && p.arm_aim.weight <= 0.0;
+    let behind = if p.fire_state.raised() { BEHIND.0 } else { BEHIND.1 };
+    let gun = gun_in_hand(p, l).filter(|_| up && !held_back && !unaimed && -view.z > behind);
     let (into, out) = ready_times(p, l);
-    let State { weight, held, .. } = &mut p.arm_aim;
     if let Some(gun) = gun {
+        let at = point_of(p);
+        let State { weight, held, .. } = &mut p.arm_aim;
         let was = *weight;
         if was <= 0.0 {
             *held = arm.chain.iter().map(|&b| pose[b].0).collect();
@@ -233,8 +245,9 @@ pub fn step(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], up: bool, dt:
         }
         swing(&l.model, pose, arm, held, gun, l.aim_chain.last().copied(), at, view, over(arm.share, dt));
     } else {
-        *weight = (*weight - dt / out.max(1e-3)).max(0.0);
+        p.arm_aim.weight = (p.arm_aim.weight - dt / out.max(1e-3)).max(0.0);
     }
+    let State { weight, held, .. } = &p.arm_aim;
     if *weight > 0.0 {
         for (q, &b) in held.iter().zip(&arm.chain) {
             pose[b].0 = pose[b].0.slerp(*q, *weight);
@@ -245,7 +258,8 @@ pub fn step(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], up: bool, dt:
     if !std::mem::take(&mut feet.ran) {
         feet.turning = false;
     }
-    feet.moved |= p.gait != Gait::Idle || !matches!(p.action, Action::None);
+    // (a crouch at rest is no move, FUN_00119fa0 running in MT_CROUCH as at a stand; its transitions are, MT_TRANSITION)
+    feet.moved |= p.gait != Gait::Idle || !matches!(p.action, Action::None | Action::Crouched);
     feet.view = Some(p.cam_yaw);
     true
 }
@@ -282,15 +296,15 @@ pub fn side_off(p: &mut Player, l: &Loaded, off: f32) -> f32 {
 /// the pose drawn (`world`, in the model's frame): how far the chest (the bone the gun arm's collar bone hangs from) and the head are
 /// back from upright along the aim (degrees, + back; first the line to each from the foot of the spine, then the bone's own tilt from
 /// its bind), the feet's heading off the aim's, the gun's turn off its goal (`level`), the barrel's yaw and pitch against the line it
-/// is to point along, the elbow's bend, the muzzle's height over the feet, and the arm's weight with the clip under it. A spine aim's
-/// numbers can be read beside it.
+/// is to point along, the elbow's bend, the muzzle's height over the feet, the arm's weight with the clip under it, and the ready
+/// timer's time left (s, over 4 through a raise). A spine aim's numbers can be read beside it.
 pub fn log(p: &Player, l: &Loaded, world: &[Mat4]) {
     if !(p.controlled || l.arm_aim.is_some()) || std::env::var("BF_ARM_AIM_LOG").is_err() {
         return;
     }
     let turn = |b: usize| world[b].to_scale_rotation_translation().1;
     let place = |b: usize| world[b].w_axis.truncate();
-    let (at, view) = aim_of(p);
+    let (at, view) = (point_of(p), view_of(p));
     let ahead = Vec3::new(view.x, 0.0, view.z).normalize_or_zero();
     let back = |up: Vec3| (-up.dot(ahead)).atan2(up.y).to_degrees();
     let foot = l.arm_chain.first().map_or(Vec3::ZERO, |&b| place(b));
@@ -308,8 +322,9 @@ pub fn log(p: &Player, l: &Loaded, world: &[Mat4]) {
         arm = format!(" gun {off:.1} off its goal (yaw {:+.1} pitch {:+.1}) elbow {:.1} muzzle {muzzle:.2} m", wrap_angle(yaw(barrel) - yaw(dir)).to_degrees(),
                       (barrel.y.asin() - dir.y.asin()).to_degrees(), elbow.unwrap_or(f32::NAN));
     }
-    println!("t {:.3} {} aim: chest {} head {} feet {:+.1}{arm} arm {:.2} clip {}", p.sim_time, unit_name(p), lean(l.arm_chain.last()), lean(l.aim_chain.last()),
-             wrap_angle(p.yaw - p.cam_yaw).to_degrees(), p.arm_aim.weight, p.layers.last().map_or(0, |x| x.clip));
+    println!("t {:.3} {} aim: chest {} head {} feet {:+.1}{arm} arm {:.2} clip {} ready {:.2}", p.sim_time, unit_name(p), lean(l.arm_chain.last()),
+             lean(l.aim_chain.last()), wrap_angle(p.yaw - p.cam_yaw).to_degrees(), p.arm_aim.weight, p.layers.last().map_or(0, |x| x.clip),
+             p.fire_state.ready_left());
 }
 
 #[cfg(test)]
@@ -408,6 +423,13 @@ mod tests {
         assert!(at(2.5).distance(view) < 1e-5 && at(1.0).distance(view) < 1e-5);
         assert!(at(3.75).distance((Vec3::new(-1.0, 0.0, -3.75).normalize() + view).normalize()) < 1e-5);
         assert_eq!(direction(hand, head, Vec3::new(0.0, 1.0, 9.0), view), view, "behind");
+        // (the plane is the body's, not the view's: with the view 100 degrees round to the right, a point ahead of the body to the
+        // left is pointed at, though the view faces away from it, and one behind the body to the right isn't, though it faces it)
+        let side = Quat::from_rotation_y(-100f32.to_radians()) * Vec3::NEG_Z;
+        let (ahead, behind) = (Vec3::new(-6.0, 1.0, -4.0), Vec3::new(8.0, 1.0, 1.0));
+        assert!((ahead - hand).dot(side) < 0.0 && (behind - hand).dot(side) > 0.0);
+        assert!(direction(hand, head, ahead, side).distance((ahead - hand).normalize()) < 1e-5, "ahead of the body");
+        assert_eq!(direction(hand, head, behind, side), side, "behind the body");
         // (level across, whatever its pitch)
         let up = level(Vec3::new(0.3, 0.6, -1.0).normalize());
         assert!((up * Vec3::X).y.abs() < 1e-5 && (up * Vec3::NEG_Z).distance(Vec3::new(0.3, 0.6, -1.0).normalize()) < 1e-5);
@@ -462,16 +484,9 @@ mod tests {
         assert_eq!([30.0, 15.0, 30.0, 15.0].map(|off| rate(&mut feet, off, true, true, 0.0)), [180.0, 0.0, 180.0, 90.0], "once at the edge after a move");
     }
 
-    /// `step_player` itself, for a player and an AI at 15 and 60 fps, aiming 35 degrees up and 15 across: the chest and the head stay
-    /// the clip's all through, the feet stay in the dead zone whatever way the hanging gun points, the gun gets to its point, and after
-    /// the release the arm is the clip's again, no frame of it turning further than the ramps let it.
-    #[test]
-    fn the_spine_stays_and_the_arm_comes_up_and_down() {
+    /// The body `step_player` is run on: the skeleton above with the gun in its hand, standing on clip 0 with the gun down and up.
+    fn loaded(game: &Game) -> Loaded {
         let model = model();
-        let mut game = Game::empty(Default::default());
-        let mut world = World::new();
-        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
-        let still = model.bind_local();
         let idle = || Locomotion { idle: Some(0), ..Default::default() };
         let slots = || SlotClips { carry: idle(), rp: idle(), ..Default::default() };
         let (bone, r) = gun();
@@ -480,15 +495,27 @@ mod tests {
             flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::ZERO, rot: Quat::IDENTITY }, shell: None, fire_dir: Vec3::NEG_Z, grip: Vec3::ZERO,
             foregrip: None, left: false, in_hand: Some((bone, r, Vec3::ZERO)), stow: [None; 3], second_hand: None, empty: false,
         };
-        let l = Loaded {
+        Loaded {
             index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], clips: Clips { slots: [slots(), slots()], ..Default::default() },
             aim_chain: vec![CHEST, HEAD], arm_chain: vec![CHEST], arm_aim: Arm::new(&model, &set("idle")), mirror_arm: None, holsters: None, reach: None,
             feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: HashMap::new(), foot_rest: [0.0; 2], foot_range: HashMap::new(), footstep_type: 0,
             jump_sound: 0, ready_pc: (0.1, 0.2), ready_npc: (0.2, 0.2), weapons: vec![held], switch_clips: [None, None], reload_clips: [None, None],
             use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None],
             throw_hand: None, skill_clips: Default::default(), pose_clips: [None, None], eat_clips: [None, None, None], special_clips: Default::default(),
-            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, &game, None, None, None, None), model,
-        };
+            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, game, None, None, None, None), model,
+        }
+    }
+
+    /// `step_player` itself, for a player and an AI at 15 and 60 fps, aiming 35 degrees up and 15 across: the chest and the head stay
+    /// the clip's all through, the feet stay in the dead zone whatever way the hanging gun points, the gun gets to its point, and after
+    /// the release the arm is the clip's again, no frame of it turning further than the ramps let it.
+    #[test]
+    fn the_spine_stays_and_the_arm_comes_up_and_down() {
+        let mut game = Game::empty(Default::default());
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        let l = loaded(&game);
+        let (still, (_, r)) = (l.model.bind_local(), gun());
         for (player, fps) in [(true, 15), (true, 60), (false, 15), (false, 60)] {
             let mut p = Player::new(3);
             game.character_types.insert(p.kind, CharacterType { turn_rate: 90.0, ..Default::default() });
@@ -532,6 +559,92 @@ mod tests {
         assert!((side_off(&mut p, &l, 1.0) - 0.3).abs() < 1e-6 && (p.muzzle_off - 0.3).abs() < 1e-6);
         p.gait = Gait::Side { left: true, back: false };
         assert_eq!(side_off(&mut p, &l, 1.2), 1.2);
+    }
+
+    /// An AI's gun raised to fire (play.rs `raise`, the ready timer to 4 s + the in-time) while its arm is on the aim already, shown up at
+    /// its target with the timer out: the arm stays up through the raise, at 15 and 60 fps. A gun raised from rest, a player's or an
+    /// AI's, leaves the arm to the clip until the raise is over.
+    #[test]
+    fn a_raise_leaves_an_arm_that_is_up() {
+        let mut game = Game::empty(Default::default());
+        game.character_types.insert(Player::new(3).kind, CharacterType { turn_rate: 90.0, ..Default::default() });
+        let l = loaded(&game);
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        // (aiming at a point 10 m ahead)
+        let fresh = |player: bool| {
+            let mut p = Player::new(3);
+            (p.controlled, p.aim) = (player, true);
+            p.ai_target = Some(p.position + Vec3::new(0.0, 1.0, -10.0));
+            p
+        };
+        for fps in [15, 60] {
+            let mut step = |p: &mut Player| step_player(p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
+            let mut p = fresh(false);
+            (0..fps).for_each(|_| step(&mut p));
+            assert!(p.arm_aim.weight == 1.0 && !p.fire_state.raised(), "{fps} fps: up at its target, the timer out");
+            let hand = p.last_world[HAND];
+            raise(&mut p, l.ready_npc.0);
+            assert!(p.fire_state.raising());
+            for frame in 0..fps {
+                step(&mut p);
+                assert_eq!(p.arm_aim.weight, 1.0, "{fps} fps, {frame} frames into the raise");
+                assert!(p.last_world[HAND].abs_diff_eq(hand, 1e-3), "{fps} fps, {frame} frames into the raise: the hand moved");
+            }
+            for player in [true, false] {
+                let mut p = fresh(player);
+                raise(&mut p, if player { l.ready_pc.0 } else { l.ready_npc.0 });
+                let mut waited = 0;
+                loop {
+                    step(&mut p);
+                    if !p.fire_state.raising() {
+                        break;
+                    }
+                    assert_eq!(p.arm_aim.weight, 0.0, "player {player}, {fps} fps: from rest, before the raise is over");
+                    waited += 1;
+                    assert!(waited < fps, "the raise ends");
+                }
+                assert!(waited > 0 && p.arm_aim.weight > 0.0, "player {player}, {fps} fps: comes up as it ends, after {waited} frames");
+            }
+        }
+    }
+
+    /// Twenty frames of `step` alone on a body with its gun up, at 30 fps.
+    fn hold(p: &mut Player, l: &Loaded) {
+        (0..20).for_each(|_| assert!(step(p, l, &mut l.model.bind_local(), true, 1.0 / 30.0)));
+    }
+
+    /// Where the arm leaves the aim for a body that faces away from the view (FUN_0011e3f0): past 104 degrees with the ready timer
+    /// running, 114 with it out.
+    #[test]
+    fn the_limit_off_the_view() {
+        let l = loaded(&Game::empty(Default::default()));
+        for (off, timer, on) in [(100.0f32, true, true), (109.0, true, false), (109.0, false, true), (118.0, false, false)] {
+            let mut p = Player::new(3);
+            p.cam_yaw = off.to_radians();
+            p.ai_target = Some(p.position + Quat::from_rotation_y(p.cam_yaw) * Vec3::NEG_Z * 10.0);
+            if timer {
+                p.fire_state.keep_raised();
+            }
+            hold(&mut p, &l);
+            assert_eq!(p.arm_aim.weight, if on { 1.0 } else { 0.0 }, "{off} degrees off, the timer running: {timer}");
+        }
+    }
+
+    /// What the feet count as a move (FUN_00119fa0): the gaits and the actions, a crouch's transitions among them, but not a crouch at
+    /// rest.
+    #[test]
+    fn a_crouch_at_rest_is_no_move() {
+        let l = loaded(&Game::empty(Default::default()));
+        for (gait, action, moved) in [
+            (Gait::Idle, Action::None, false), (Gait::Idle, Action::Crouched, false), (Gait::Walk, Action::Crouched, true), (Gait::Idle, Action::Crouching, true),
+            (Gait::Idle, Action::Rising, true), (Gait::Run, Action::None, true), (Gait::Idle, Action::Dodge { left: true }, true),
+        ] {
+            let mut p = Player::new(3);
+            (p.gait, p.action) = (gait, action);
+            hold(&mut p, &l);
+            assert_eq!(p.arm_aim.feet.moved, moved, "{gait:?}, {action:?}");
+        }
     }
 
     /// The types with the arm aim, read from the game's data with every motion set loaded: the four on ms_shadoon (the deathmatch and

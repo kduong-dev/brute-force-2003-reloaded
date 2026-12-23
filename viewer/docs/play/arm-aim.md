@@ -26,10 +26,11 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0; `todo/952-
 * **When** (FUN_0011e3f0). The gun is up and its raise is over (the ready timer at 4 s or less, so as the
   first shot may leave); the MOTION playing has `aim="true"` (`Motion::aims`: not his dash, dodges,
   jump's crouch, fall and landing, nor a teleport); nothing else has the hands; and the body faces within
-  about 104 degrees of the view.
+  about 104 degrees of the view, 114 with the ready timer out (`BEHIND`).
 * **Where to** (FUN_0011e9d0, FUN_00232290; `direction`, `level`). The gun lies along the line from the
   hand to the aim point, level across. For a point under 2.5 m from his head it takes the view's own
-  direction, blended out by 5 m.
+  direction, blended out by 5 m, and so it does where that line goes back from his body (the body's forward
+  plane, not the view's).
 * **How** (FUN_00266bf0; `swing`, `over`). The upper arm, the forearm and the hand take the same turn in
   the world, 1 / (3 + 0.5²) = 30.77 % of what is left each game frame, so the elbow and the wrist keep
   their angles and nothing limits the turn. Reloaded takes the share by the frame's time, so the arm is at
@@ -43,14 +44,17 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0; `todo/952-
   twice the greater of its type's 90 degrees a second and the view's rate, four times facing away; an
   AI's at 10, at its type's rate. The body's step (0x11d7fb) takes 0.4 to 1 of that by how far is left, an
   AI's at least 0.72, or 0.89 for a type with the squad bit, as the deathmatch's Shadoon (80 degrees a
-  second). Both go on to 10 degrees, but a body that has just come to rest from a move stops at the edge.
+  second). Both go on to 10 degrees, but a body that has just come to rest from a move stops at the edge. A
+  crouch at rest is no move; its transitions are.
 * **An aimed side step** turns the body against its clip's gun, as everyone's does, starting from the
   heading he stands at (`side_off`).
 
 **Reloaded's own, and not done**
 
 * The gun is up while Reloaded's aim has it up: 0.7 s after a shot, where the game's timer runs 4 s
-  (#277). An AI's arm so comes down and goes up again in the pauses of its fire and as it sets off.
+  (#277), and an AI's at its target or a contact before the brain raises it to fire, where the game's is
+  still down. So a raise holds back only an arm that isn't up yet, and an AI's arm stays on the aim through
+  its raises, the raise's first bolt leaving the raised hand.
 * The feet follow the view only with the gun up; in the game at every stand.
 * The head keeps the clip's pose. In the game it turns to the aim too, gun up or down, by a controller of
   its own (slot 3, FUN_0011e1d0), for every character.
@@ -59,13 +63,17 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0; `todo/952-
 * Firing while he runs back toward the camera, he faces the run, past the 104 degrees: his arm is the
   clip's, and the bolts leave from it. The game would have him back off facing the aim.
 * The first-person view's body keeps the spine's aim.
+* **Point blank** the bolts leave the raised hand 0.4 to 0.5 m right of centre, as the game's would from the
+  same hand: at a pillar 0.6 m wide, 1.2 m off, all 11 pass beside it (they hit it before #952); from 2 m on
+  all 11 hit.
 
 #### Hook and recipes
 
 `BF_ARM_AIM_LOG=1` prints, each frame, how the controlled character and every other whose arm aims stand
 to the aim: how far the chest and the head are back from upright (the line to each from the foot of the
 spine, then the bone's own tilt), the feet's heading off the aim's, the gun off its goal, the elbow, the
-muzzle's height, and the arm's weight with the clip under it.
+muzzle's height, the arm's weight with the clip under it, and the ready timer's time left (over 4 s through
+a raise).
 
 ```sh
 # standing and firing from 3.5 to 6 s, seen from his side (BF_CAMERA_PITCH=0.5 or -0.5: up or down)
