@@ -334,7 +334,8 @@ impl State {
     }
 
     /// Whether the goal that runs is a look-around that only turns, GOAL_INVESTIGATE_GUARD (13), and not GOAL_INVESTIGATE,
-    /// which walks on after its turn: what a deathmatch bot's hunt waits under (play_bot_hunt.rs `look`, #913).
+    /// which walks on after its turn: what a deathmatch bot's hunt waits under (play_bot_hunt.rs `look`, #913, every bot
+    /// type's since #937).
     pub fn looks_around(&self) -> bool {
         self.goal.as_ref().is_some_and(|g| g.id == GOAL_INVESTIGATE_GUARD)
     }
@@ -352,6 +353,15 @@ impl State {
     pub fn guarding() -> State {
         let goal = Goal { id: GOAL_INVESTIGATE_GUARD, priority: 99.0, subject: Subject::Point(0), point: 0, way: Vec2::X, ahead: Vec3::ZERO,
                           phase: Phase::Turn, time: 0.0 };
+        State { goal: Some(goal), ..State::default() }
+    }
+
+    /// A state whose goal is a heard shot's GOAL_INVESTIGATE (at 13, `default`'s), in its turn or, `walking`, its run to the
+    /// point: for the tests of what a deathmatch bot's hunt counts (play_bot_hunt.rs `look`, #937).
+    pub fn investigating(walking: bool) -> State {
+        let phase = if walking { Phase::Close } else { Phase::Turn };
+        let goal = Goal { id: GOAL_INVESTIGATE, priority: 13.0, subject: Subject::Point(0), point: 0, way: Vec2::X, ahead: Vec3::ZERO,
+                          phase, time: 0.0 };
         State { goal: Some(goal), ..State::default() }
     }
 }
