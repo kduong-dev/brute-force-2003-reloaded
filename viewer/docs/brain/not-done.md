@@ -40,7 +40,7 @@
   personality's parent; GOAL_PURSUE, 10, the grenade's EVT_USER0), the route's first point as the game's route code picks it
   (take05 / take10's Ugly turned south, the demo's north), the idle gap of 0.10-0.24 s before CLOSE's first step, the standing
   enemy's body following its view (FUN_00119fa0; a body with no arm chain, the hounds', turns its feet to its aim since
-  #655), the push stage and the corridor stand of GOAL_TURN (FUN_00033b00), the
+  #655), GOAL_TURN's end at the push stage for anyone but a deathmatch bot (#951) and its corridor stand (FUN_00033b00), the
   controlled character as a listener (the squad's own brains would get the noises), and the squad AI's shots naming its target
   to a friend (its target isn't a brain's here). (Done in #444: a brain's walk backs up after a turn with FUN_001195c0's pick,
   and every enemy's body follows its move at the game's step, 288-720 degrees a second: [hearing.md](hearing.md) "CLOSE".) (ATTACK_VARY's strafes, crouches and dodges and

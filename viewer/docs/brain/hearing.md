@@ -110,8 +110,10 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   28.8 and 72.0 degrees per 100 ms; `avoid::body_turn`, which every enemy's body now takes, `enemies::steer`). So the walk
   bends round with the view and ends with it, the body a few degrees behind. When the feelers answer (the stage-1 branch,
   0x33d76) the update asks the steering again without them and stands that frame: the view goes on turning toward the plain
-  way and the walk waits (`avoid::steer_without_feelers`, `Aim::Along`); not modelled: the push stage (which ends the goal at
-  once) and FUN_00033b00's stand in a corridor. The takes: 161-173 degrees in **1.18-1.29 s** (take05's and take10-12's
+  way and the walk waits (`avoid::steer_without_feelers`, `Aim::Along`). A direction the character push made, in either call,
+  ends the goal at once with no move asked (0x33dc6, 0x33da4, 0x33dad; `goals::go_turn`): a deathmatch bot's alone (#951,
+  [bots.md](bots.md), "A look-around"). Not modelled: that end for anyone else, whose view the push turns off the way for as long
+  as it acts, and FUN_00033b00's stand in a corridor. The takes: 161-173 degrees in **1.18-1.29 s** (take05's and take10-12's
   GUARD, take08's and take09's INVESTIGATE), 97 in 0.79 s (take07), 68 in 0.57 (take09's third shot), 13 in 0.10 (take14);
   take04's 171 in 0.86 s was the *body's* rows (it follows the move, #444's spec 2.4): from INVESTIGATE's first row to CLOSE's
   first BACKSTEP is 1.14 s; 1.4-1.8 m from where it stood, the body 6.5-15 degrees behind the aim at the end. The demo:

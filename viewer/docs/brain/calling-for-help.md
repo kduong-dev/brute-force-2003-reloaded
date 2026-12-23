@@ -97,7 +97,7 @@ one shown Tex; a kill with a friend 10 m away) aren't filmed.
   point stored (brain+0x664, cosine 0.98 at brain+0x67c) and a one-entry route made to the place 10 m along it
   from where the character stands. GOAL_TURN's update (0x33c80) steers toward that fixed place (mode 2) and is done
   once **the aim frame** is within acos 0.98 of the stored way (its facing is the +0x1b4 object's vtable +0x30, 0x10fbf0:
-  char+0x5bc, not the body; or at once when the steering's character push acts: not modelled). The AI update's
+  char+0x5bc, not the body; or at once when the steering's character push acts, 0x33dad: a deathmatch bot's alone, #951). The AI update's
   FUN_00019ed0 turns that frame toward the steering at the view's rate (200 degrees a second for a squad type, 1.8 x the
   type's turn-rate for the rest: 162 for the mutants) and, the turn route being set, moves the character forward along it;
   the body follows the move at 400 degrees a second (#387, [hearing.md](hearing.md) "The turn": the takes' 1.2-1.3 s for

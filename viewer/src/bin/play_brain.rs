@@ -2706,7 +2706,7 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let outrank = alarm::outrank(alert::holds(m), toward, fight, b.go_home).max(turret_contacts::outrank(m, game, b.personality)).max(bot_hunt::outrank(m));
     // (#951: what a deathmatch bot hears or is told of whom its hunt is after, or leaves alone, tells it nothing new: play_bot_hunt.rs `known`)
     if b.bot {
-        let known = bot_hunt::known(m);
+        let known = bot_hunt::known(m, everyone);
         alarm::pass_over(m, &known, everyone, &b.label);
     }
     let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, &mut b.cover, outrank, everyone, &b.label, dt);

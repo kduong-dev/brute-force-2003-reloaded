@@ -70,8 +70,8 @@
 //!    (FUN_0004e8f0), store the horizontal way to the first point of the route (brain+0x664) with the cosine (0.98,
 //!    brain+0x67c) and build a one-entry route to the place 10 m along that way from where the character stands,
 //!    **once**; GOAL_TURN's update (0x33c80) steers toward it (FUN_0004d970 mode 2) and is done once **the aim frame**
-//!    (0x10fbf0, char+0x5bc) is within acos 0.98 of the stored way (or at once when the steering's character push acts:
-//!    not modelled): the AI update's FUN_00019ed0 turns that frame toward the steering at the view's rate and, the
+//!    (0x10fbf0, char+0x5bc) is within acos 0.98 of the stored way (or at once when the steering's character push acts,
+//!    0x33dad: a deathmatch bot's alone, #951): the AI update's FUN_00019ed0 turns that frame toward the steering at the view's rate and, the
 //!    turn route being set, walks the character forward along it (#387, `update`: todo/387-hearing's turns of 161-173
 //!    degrees in 1.18-1.29 s). It has **no time limit** (todo/387-hearing answers §3: `TURN_LIMIT` is the demo's own
 //!    guard). Then CLOSE starts, the point asked
@@ -1157,7 +1157,8 @@ fn guard_turn(m: &mut Player, g: &Graph, point: u32, label: &str) -> Option<(Vec
 
 /// One frame of the goal (GOAL_INVESTIGATE's update FUN_00032980, INVESTIGATE_GUARD's 0x34320 and CLOSE's
 /// 0x32b90): the turn is GOAL_TURN's (0x33c80), done once the aim frame faces the stored way within acos 0.98 (the
-/// facing it tests is the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame char+0x5bc, not the body) or after
+/// facing it tests is the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame char+0x5bc, not the body), or at once
+/// when the character push steers it, a deathmatch bot's (`goals::go_turn`, 0x33dad, #951), or after
 /// TURN_LIMIT s (the demo's own guard). Until then it steers toward the place 10 m along the way, fixed when it
 /// began, at mode 2; the AI update's FUN_00019ed0 turns the aim frame toward that steering at the view's rate and,
 /// the turn route at brain+0x684 being set, moves the character forward along the aim frame (char+0x5e8 = (0, 0,
@@ -1185,15 +1186,18 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
     if goal.phase == Phase::Turn {
         let way = Vec3::new(goal.way.x, 0.0, goal.way.y);
         let facing = aim_yaw(m);
+        let mut pushed = false;
         if !facing_ok(facing, way) && goal.time < TURN_LIMIT {
             // (the steering toward the turn route's place, then the AI update's view turn, the move along the view and the
             // body after it)
-            goals::go_turn(m, Some(g), goal.ahead, Move { mode: TURN_MODE, clamp: true, near: false }, dt);
-            return goals::Status::Running;
+            pushed = goals::go_turn(m, Some(g), goal.ahead, Move { mode: TURN_MODE, clamp: true, near: false }, dt);
+            if !pushed {
+                return goals::Status::Running;
+            }
         }
         if log {
             println!("t={now:.2} brain {label}: {} has turned ({:.1} s{}; the body {:.0} degrees off the way)", goal_name(goal), goal.time,
-                     if facing_ok(facing, way) { "" } else { ": given up (the demo's guard)" },
+                     if pushed { ": over, pushed off a character by it (0x33dad)" } else if facing_ok(facing, way) { "" } else { ": given up (the demo's guard)" },
                      Vec2::new(-m.yaw.sin(), -m.yaw.cos()).angle_to(goal.way).to_degrees().abs());
         }
         if goal.id == GOAL_INVESTIGATE_GUARD {
@@ -1336,6 +1340,7 @@ pub fn test_hook(player: &Player, squad: &mut [Player]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::bf::level::WorldPoint;
     use bf_viewer::bf::nav::{Entry, Node};
 
     /// The friend filter's distance is inclusive: a friend at exactly the radius is told, one a hair beyond isn't.
@@ -1561,6 +1566,39 @@ mod tests {
         let (t170, t97) = (time_for(170.0), time_for(97.0));
         assert!((1.05..1.35).contains(&t170), "{t170}");
         assert!((0.6..0.95).contains(&t97), "{t97}");
+    }
+
+    /// #951: a deathmatch bot's turn is over in the frame the character push steers it, as the game's is (0x33dad): someone within 1.5 m of it and ahead.
+    /// A look-around is done with that, and GOAL_INVESTIGATE runs on to its point. With no one there, or only behind it, it turns on; so does any other
+    /// character's turn, whoever is there.
+    #[test]
+    fn a_bots_turn_is_over_where_someone_pushes_it() {
+        // (it faces -z at the origin, the way it is to turn to is +x)
+        let (ahead, behind) = (Vec3::new(0.3, 0.0, -1.0), Vec3::new(0.0, 0.0, 1.2));
+        for (bot, near, over) in [(true, vec![ahead], true), (true, vec![], false), (true, vec![behind], false), (false, vec![ahead], false)] {
+            for id in [GOAL_INVESTIGATE_GUARD, GOAL_INVESTIGATE] {
+                let mut m = Player::new(3);
+                m.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+                (m.router.bot, m.router.own.point) = (bot, Some(0));
+                m.router.avoid.near = near.clone();
+                let mut g = Graph::new(&[world_point(1, 0.0, &[2]), world_point(2, 10.0, &[1])]);
+                let mut goal = Goal { id, priority: 13.0, subject: Subject::Point(1), point: 1, way: Vec2::X, ahead: Vec3::X * TURN_AHEAD, phase: Phase::Turn, time: 0.0 };
+                let status = update(&mut m, &mut g, &mut goal, &[], "test", 1.0 / 15.0);
+                let what = format!("a bot: {bot}, others at {near:?}, goal {id}");
+                if !over {
+                    assert_eq!((status, goal.phase == Phase::Turn), (goals::Status::Running, true), "{what}: it turns on");
+                } else if id == GOAL_INVESTIGATE_GUARD {
+                    assert_eq!(status, goals::Status::Done, "{what}");
+                } else {
+                    assert_eq!((status, goal.phase == Phase::Close, m.router.walking()), (goals::Status::Running, true, true), "{what}: it runs to the point");
+                }
+            }
+        }
+    }
+
+    /// A plain world point named `name` at (`x`, 0, 0), linked to those named.
+    fn world_point(name: u32, x: f32, links: &[u32]) -> WorldPoint {
+        WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0, links: links.to_vec(), state: nav::VALID, cover: None }
     }
 
     /// A graph of points of the kinds given, one each, at x = 0, 1, 2...
