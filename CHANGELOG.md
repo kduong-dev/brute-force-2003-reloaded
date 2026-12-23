@@ -31,6 +31,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
 - Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
 - Your character's body no longer swings round when you switch guns while aiming.
+- The Seer Priest, Shadoon and the Hunter Lord run at their full speed when you play them, and so do the dashes of the ferals and the arena Brutus. In deathmatch the Hunter Lord now runs instead of skating along on his walk, and his gun no longer fills the first-person view as he does.
 - Dodge rolls match the gun in your hand, and Brutus, the ferals, the Confed Marine, the priests and the Shrike Heavy roll their full distance. A roll can take you off a ledge.
 - Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
 - A gun someone else is already picking up is no longer offered to you.

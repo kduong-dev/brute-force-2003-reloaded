@@ -63,13 +63,84 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   (the marine's log rows: a run covers 7.79-7.82 m/s, a dash 8.2-9.0 a row with a mean of 8.50-8.55;
   Tex and the squad's other three are as before, the sdm_e34 and e34 captures the same frame for
   frame.) That is where #129 take34's player-controlled deathmatch Soldier ran at 6.49 and dashed
-  at 8.44, the type's 6.5 and 8.5. **A type whose clip isn't in the table keeps its root**, as
-  before: the Feral Shaman's dash (clip 21, which `clip_speeds` finds no root speed of its own
-  for; `speed::scale` is 1 for a clip it doesn't hold) covers 7.59 m/s with the log's target at
-  8.70, and the sdm_e34 capture of the Feral Hunting Pack's squad with it taken
-  (`BF_MATCH="10,-,0,1,0" BF_TEST_GOTO=0,0,0,-20 BF_TEST_GO_AT=3 BF_TEST_SELECT=0,2
-  BF_TEST_SPRINT=3`, 90 frames) is frame for frame main's. A follow-up could find those clips'
-  root speeds (not looked into: it needs the Ferals' leaping run read).
+  at 8.44, the type's 6.5 and 8.5.
+* **The table's gait clips** (#935): for a type of its own, `pick_clips`' by-name picks give way to
+  the MOTION table's (`enemies::table_clips`), so the ground speeds are built again after it, from
+  the clips the character will play (`clip_speeds`). Before, they came from the by-name picks alone,
+  and a run or a dash the table gives another clip name played at the clip's own root speed for a
+  player (the Feral Shaman's dash, 7.58 with the log's target at 8.70).
+* **One clip for two gaits** (#935): the game's speed goes by the motion type, not the clip
+  (FUN_0012c6c0), and some types' MOTION tables play one clip for two motion types:
+
+  | motion set | the clip, and what plays it |
+  |---|---|
+  | `ms_priest` (the Seer Priests, the Lesser Priest), `ms_shadoon` | the hover `lev`: MT_WALK and MT_RUN; `back_lev`: MT_BACKSTEP and MT_BACKPEDAL |
+  | `ms_dm_hunter_lord` (the deathmatch Hunter Lord) | `walk`: MT_WALK and MT_RUN; `back_walk`: MT_BACKSTEP and MT_BACKPEDAL |
+  | `ms_dm_hf` (the deathmatch Shrike Heavy), `ms_dm_hound` (the deathmatch hounds) | `back_walk`: MT_BACKPEDAL and the back step (the hounds have no MT_BACKSTEP) |
+  | `ms_dm_lf` (the deathmatch Shrike Soldier) | `back_run`: MT_BACKSTEP and MT_BACKPEDAL; the side runs: the slow side steps too |
+  | `ms_hunter_lord` (the campaign's Hunter Lord) | `dash`: MT_DASH and the run, which the set has no MT_RUN for (`pick_clips`' choice) |
+
+  Such a clip has no gait of its own (`GaitClip::kind`), and under a player:
+  * it goes at the speed of the gait that plays it (`scale`): the type's in a run or a dash, its own
+    root's in a walk and a back run, as any other type's;
+  * fading out, it keeps the speed it went at (`Layer::kind`): a run that stops or breaks into a dash
+    eases from the run's speed, not from the root's in one frame;
+  * from one of its gaits to the other it fades in over itself, from where it is (`another_pace`): a
+    walk that breaks into a run speeds up over the crossfade's 0.2 s, as the Confed Marine's does
+    from one clip to the other, not at once;
+  * run on, a walk's clip goes evenly, at the run's speed in every step, not by its root's steps
+    (`even_step`): the game gives the character a velocity (FUN_0012c6c0), and the Hunter Lord's walk
+    clip, whose root swells and stalls (0.3 to 3 m/s), run on by them at 3.4 times surged from 1 to
+    10 m/s in every stride.
+
+  An aimed side step on a side run's clip doesn't count as a walk: the deathmatch Shrike Soldier's go
+  at the run's 6.5 m/s, as before.
+
+  What a player gets now (m/s, before -> now):
+
+  | types of their own | gait | before -> now |
+  |---|---|---|
+  | Brutus's own types (`mp_brutus`, a squad deathmatch's, a Reloaded squad's) | dash, stance 1 | 7.58 -> 8.70 |
+  | the Ferals (Colonist, Outcast, Meancast, Shaman, Outcast Shaman) | dash, stance 1 (a Meancast's own gun is stance 2's) | 7.58 -> 8.70 or 7.30, their type's |
+  | the Seer Priests and the Lesser Priest | run, every way (the body faces its move), and ahead with Shift aimed | 3.25 -> 5.50 or 6.00, their type's |
+  | the same | aimed step to the left, and ahead and left | 5.50 or 6.00 -> 3.30, as to the right |
+  | the Shadoon | run, the same ways | 3.79 -> 5.50 or 6.00, its type's |
+  | the deathmatch Hunter Lord | run, the same ways (its clip: "The Hunter Lord's run" below) | 1.47 -> 5.00 |
+  | the Shrike Heavies (`ms_dm_hf`, `ms_hf`), the Hunter Lords (both sets) | out of a dash | down to the run's speed at once (the by-name picks had the dash's clip as a run's) -> easing from the dash's |
+  | the campaign's Hunter Lord | into a dash | at the dash's speed at once -> easing from the run's |
+
+  Every other type moves as before in each of its gaits, gun up or down, stood or crouched, in both
+  stances: the four and 126 types of their own (main's rule beside this one, on the clips of 193
+  character types, the data's and Reloaded's own). The types above keep their clips' root under AI, as
+  before.
+
+  The Ferals' dash moves at 0.96 or 1.15 times its clip's own speed.
+* **The Hunter Lord's run** (#935, `speed::dash_run`) is **Reloaded's own**, the product owner's
+  choice. By the rule above the deathmatch Hunter Lord (`ms_dm_hunter_lord`) runs at his type's 5.0
+  m/s on his walk's clip at rate 1 (FUN_0012c6c0: his MT_RUN plays it; no take shows it), 3.4 times as
+  fast as its feet go, so they skate by 3.5 m/s. A player's runs on his dash's clip instead, at the
+  same 5.0 m/s:
+  * the dash clip's feet cover 3.69 m/s, so it plays 1.355 times as fast to cover the 5.0
+    (`Clips::dash_run`). The body goes evenly (`even_step`), and the sway of the clip's root off that
+    even pace (up to 0.18 m in a stride) stays in the pose (`sway`), so a planted foot stays where it
+    is: over 9.5 s of a straight run it moved 0.17 m/s in the median step, under 0.5 in 85% of them,
+    the rest as the foot lands or leaves;
+  * the clip is then a run's and a dash's (`GaitClip::kind`): one breaks into the other in the clip's
+    phase, the speed easing from 5.0 to 7.2 and back. His dash plays it at rate 1 as before, and goes
+    evenly too, at 7.20 in every step where its root's steps went from 4.4 to 9.4 in a stride. So his
+    legs turn faster in the run than in the dash, a step every 0.37 s against 0.50;
+  * only gun down: in the third person in every direction he runs in (his body faces its move), in the
+    first-person view within 30 degrees of straight ahead (`SIDE_FROM`: W with A or D is 45). Past that
+    angle, in the view or aimed, he goes on the ready side steps and the back walk, moved by their clips'
+    roots; one the AI drives runs on the walk's clip by its root. Between two clips the one fades into the
+    other as he goes, its sway with it (`Layer::sway`);
+  * **his feet still slide in two gaits**, both as the game's rule has it (FUN_0012c6c0: the type's speed
+    whatever the clip's feet cover, the clip at rate 1). **Gun up** (aimed with Shift, or after a shot) he
+    runs at the same 5.0 m/s on the ready walk's clip, and a planted foot slides about 3.5 m/s (medians
+    3.3 the left, 3.7 the right). **In the dash** it slides about 3.5 too: the clip's feet cover 3.69 of the
+    7.20;
+  * in the first-person view the camera goes 0.12 m over his eyes in the run and the dash, less under a low
+    overhead, as his gun came up through it once a loop there ([first-person.md](first-person.md) "The eyes").
 * **An AI member**: FUN_0012cb40's x0.8 for a squad type (type+0x1a8 bit 0). #33 take08 (Hawk's
   Move To): the dash levels at 6.84 (6.8). The **follow's boost**: the follow's update sets the
   brain's speed record to 1.25 each update and its chase state takes it off while the leader is
@@ -148,3 +219,55 @@ the dash on a straight is **8.5**, and the demo's was too slow.
     off Tex; take01's staging on e13 goes by the same routes round the west shore and never into
     lava (its arrival times with the new speeds: [nav.md](../nav/squad-on-routes.md), "The squad on routes");
   * `cargo test --bin bf_play speed`: the rule's numbers.
+  * the table's gait clips, and one clip for two gaits (#935; main e563e976 against this build): a type taken
+    on the test map's flat ground (`--test BF_MAP=flat BF_TEST_SQUAD=3:<key> BF_HEADING_LOG=1`), its ground
+    speed from the heading log's places:
+    * each gait along a clear lane (`BF_TEST_GOTO=-70,45,70,45 BF_TEST_GO_AT=2` with `BF_TEST_WALK=1`, or with
+      `BF_TEST_SPRINT=4.5`), the mean in m/s (main -> now, one number where they're the same):
+
+      | type | walk | run | dash |
+      |---|---|---|---|
+      | mp_brutus h_0068d2fc, Feral Colonist h_086bd9cc, Feral Outcast h_e3a313c1 | 1.85 | 7.82 | 7.59 -> 8.72 |
+      | Feral Meancast h_117c2935 | 1.85 | 6.51 | 7.31 |
+      | Seer Priest h_1a552c2a | 3.26 | 3.26 -> 5.50 | 7.51 |
+      | Lesser Priest h_f32ff55a | 3.26 | 3.26 -> 6.00 | 7.51 |
+      | Shadoon h_f1dead6f | 3.80 | 3.80 -> 5.50 | 7.01 |
+      | Hunter Lord h_e49fda49 | 1.56 | 1.52 -> 5.00 | 7.25 -> 7.20 |
+      | Fire Hound h_0c1886c0 | 1.01 | 9.97 | 11.85 |
+      | Shrike Hound h_18ce0512 | 1.01 | 7.47 | 9.88 |
+
+      The Confed Marine and the four go place for place as on main. The priests, the Shadoon and the Hunter
+      Lord run back, left and right (`BF_TEST_KEYS`) as fast as ahead;
+    * the changes of pace, at 60 steps a second (`BF_CAPTURE_FPS=60`; `BF_CAMERA_YAW=2.35619
+      "BF_TEST_KEYS=2.0,w,7.0;2.0,ctrl,1.0;4.5,shift,1.2;6.7,ctrl,0.8"`, and the lane with `BF_TEST_SPRINT=3.5
+      BF_TEST_STOP_AT=4.7`): the Seer Priest's walk goes into its run in 12 steps, 3.26, 3.45, 3.63 ... 5.31,
+      5.50 (the Marine's: 1.88, 2.38 ... 7.82); its run into the dash 5.50, 5.67, 5.83 ... 7.34, 7.51, never
+      slower; its run to a stand 5.50, 5.04, 4.58 ... 0.45. Without `Layer::kind` and `another_pace` those went
+      from 3.26 to 5.50, from 5.50 to 3.61 and from 5.50 to 2.99 in one step. As its gun goes up its speed eases
+      too, over the ready time (0.1 s), as the Ferals' does. A deathmatch Shrike Heavy leaves its dash by 7.21, 6.64,
+      6.50 where main drops from 7.21 to 4.94;
+    * aimed (`BF_TEST_AIM=1`), W, A, S and D alone, by twos and with Ctrl, 29 types: place for place main's, the
+      deathmatch Shrike Soldier's 6.4-6.7 m/s to the side among them, but for the priests' steps to the left
+      (5.50 or 6.01 -> 3.30 m/s; to the right 3.27);
+    * the Hunter Lord's run on his dash's clip (the same recipes, `3:h_e49fda49`): 5.00 m/s in every step, ahead
+      and the eight ways of the keys; into the dash 5.00, 5.18, 5.37 ... 7.02, 7.20 and out of it the same way
+      back, the clip going on in its phase; from a walk and to a stand over the crossfade's 0.2 s. A jump
+      (`BF_TEST_JUMP=3.0`) leaves the ground at 5.00, and after its landing's 0.12 s at a stand (as before) he's
+      back at 5.00 in 0.2 s. His footsteps (`BF_SOUND_LOG=1`) come every 0.37 s, each in the frame a foot comes
+      down (0.50 s in the dash). From a fixed side view (`BF_VIEW_AT=-62,1.5,53,0,-4 BF_CAPTURE_FPS=60`) he runs
+      upright, the gun level in both hands, and the planted foot stays on its spot of the floor. Handed to the AI
+      at five moments of a stride (`BF_TEST_SQUAD=3:h_e49fda49,0:brutus BF_TEST_SELECT=0,3.5` to `3.8`) his body
+      goes on from the run into the AI's pace, with no step back;
+    * under AI nothing changes: e34 and the tutorial (`BF_AUTOPILOT=1`, 250 frames), a deathmatch of seven bots
+      (`BF_MAP=mp1 BF_DEATHMATCH=1 "BF_BOTS=hunter lord:red;seer priest:blue;shadoon:green;lesser
+      priest:yellow;feral colonist:red;brutus:blue;feral outcast:green"`, 900 frames) and two squad deathmatches
+      with an Outcast Shaman and a Seer Priest in the AI's squads (`BF_MAP=sdm_e34`, `BF_MATCH=3,-,0,1,2` and
+      `3,-,0,3,1`) are main's frame for frame and in the `state` lines, ids aside, and `BF_SCHEDULE_DUMP=1`
+      gives main's order;
+    * `cargo test --bin bf_play`: `a_type_of_its_own_scales_the_clips_its_table_gives_it`,
+      `a_side_step_goes_at_the_speed_of_the_side_run_whose_clip_it_plays`,
+      `a_clip_run_and_dashed_on_fades_out_at_the_speed_it_went`,
+      `a_walk_and_a_run_on_one_clip_ease_as_two_clips_do`; the Hunter Lord's
+      `the_deathmatch_hunter_lord_alone_runs_on_its_dashs_clip`,
+      `the_hunter_lord_runs_on_his_dashs_clip_and_his_feet_hold` and
+      `the_hunter_lords_camera_is_over_his_gun_as_he_runs`.
