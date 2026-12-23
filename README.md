@@ -4,35 +4,26 @@ An unofficial, fan-made rebuild of **Brute Force** (Digital Anvil / Microsoft Ga
 for Windows PCs. It runs on the original game's own files, so it needs your own copy of the game: none
 of the game's files are included here or in the download.
 
-**Current release: v0.2.0 (alpha).** It's unfinished and has bugs.
+It's still in development. The [changelog](CHANGELOG.md) says what each version has and its known issues, and
+the [milestones](https://github.com/kduong-dev/brute-force-2003-reloaded/milestones) show what is planned.
 
-[Download](#download) · [Controls](#controls) · [What's new](CHANGELOG.md) ·
+[Download](#download) · [Controls](#controls) · [Changelog](CHANGELOG.md) ·
 [Report a bug](#report-a-bug) · [Build from source](viewer/docs/building.md)
 
-## What you can play
+## What it is
 
-- **The campaign**, from the tutorial on, with Tex, Brutus, Hawk and Flint: squad orders, special
-  skills, briefings, cutscenes and saves. Not every mission has been checked against the original yet,
-  and some later ones are missing events, enemies or effects.
-- **Deathmatch** against up to seven bots, with their characters, teams and difficulty up to you.
-- **Squad deathmatch** against a squad of bots, in rounds.
+Reloaded rebuilds the original game to look, sound and play as it did on the Xbox:
 
-Some things are new in Reloaded:
+- **The campaign**, with Tex, Brutus, Hawk and Flint: squad orders, special skills, briefings and
+  cutscenes.
+- **Deathmatch and squad deathmatch** on the original arenas, with bots to play against.
+
+It also adds things the original never had:
 
 - a first-person view;
 - a hummer to drive and a chopper to fly;
 - a map editor;
-- nine new squads, and characters the original never let you play.
-
-### Not there yet
-
-- Gamepad on foot: for now it's keyboard and mouse. A gamepad works in the menus, the hummer and the
-  turrets.
-- Split screen and online play.
-- Languages other than English.
-
-The [milestones](https://github.com/kduong-dev/brute-force-2003-reloaded/milestones) show what is planned
-for each version.
+- new squads and playable characters.
 
 ## Download
 
@@ -46,17 +37,15 @@ for each version.
 | **The game** | an image (`.iso`) of your **European (PAL)** Brute Force disc |
 | **ffmpeg** | optional, for the movies; the setup can install it for you |
 
-Only the European disc is supported. US discs haven't been tested, and a Japanese/Asian disc imports with
-garbled menu text.
+Discs from other regions may not work: see the known issues in the [changelog](CHANGELOG.md).
 
 ### Install
 
-1. Download `BruteForceReloaded-v0.2.0-windows-x64.zip` from the
+1. Download the zip of the newest version from the
    [releases page](https://github.com/kduong-dev/brute-force-2003-reloaded/releases).
 2. Unzip it into a folder you can write to, such as `C:\Games`. Avoid `C:\Program Files`, and Documents if
    OneDrive syncs it.
-3. Start `BruteForceReloaded.exe`. It isn't signed, so Windows may warn you: click **More info**, then
-   **Run anyway**.
+3. Start `BruteForceReloaded.exe`. If Windows warns you about it, click **More info**, then **Run anyway**.
 4. Follow the setup. It asks for your disc image and a folder for the game's files, offers to install
    ffmpeg, and copies what it needs.
 5. Play. Keep the disc image until the movies are converted; after that Reloaded doesn't need it.
