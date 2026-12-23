@@ -7,7 +7,8 @@
 //!    (`CharacterType::player_type`): the campaign's four and the marines, every deathmatch and squad deathmatch type of the
 //!    data, and Reloaded's classes, which take the flag from the same rule (character_class.rs `Class::apply_seated`). A level
 //!    enemy has it clear and never polls, the eight types that carry two guns too (e06, e10, m01, m05). Never the character a
-//!    player controls: its AI update doesn't run, so its timer stands still.
+//!    player controls: its AI update doesn't run, so its timer stands still. **Left out**: a script's walk (code 105) switches that
+//!    character's brain on while it lasts (FUN_00129530, char+0x834 bit 1), so the game's poll runs for it there.
 //!  - **When** (`GunPoll::due`): brain+0x374 is counted down by the AI's time and set to 2.0 again once it has run out
 //!    (0x1a986), before any other test; a new brain's is 0, so its first AI frame polls.
 //!  - **What** (`decide`), in the game's order: nothing without rounds for the stowed gun (FUN_0004c3e0), nor with both guns
@@ -63,9 +64,12 @@ const SWITCHING_MODES: std::ops::RangeInclusive<i64> = 1..=3;
 /// and away at the one after (mp1's Brutus: four switches in 8.3 s). Half is a choice: the LZR-23's 25 rounds, 31 s to
 /// recharge, 10 s of fire at its 2.5 rounds a second. The squad and the squad deathmatch's teams keep the game's rule.
 const RECHARGED: f32 = 0.5;
-/// The MOTION types with block-overlay in the motion sets of the characters that carry two guns (`<MOTION block-overlay>`,
-/// common/characters/ms_*.xml and mp_common's): the dive 13, the stun 14, the dodges 15 to 18, the knock-down 25, the grenade
-/// throw 42 and the posture changes 46. FUN_00117210 says a character playing one isn't free (+0x252 bit 1).
+/// The MOTION types under which FUN_00117210 says a character isn't free, of those one driven by its type's motions plays here
+/// (play_enemies.rs). The posture changes 46 it names itself (MT_TRANSITION, 0x2e): their own block-overlay flag is off in Tex's, the
+/// Feral Colonist's and the two mutants' motion sets. The others it refuses by that flag (`<MOTION block-overlay>`, h_0972789f, +0x252
+/// bit 1), which the data's 22 sets (ms_*.xml) give the dive 13, the stun 14, the short dodges 17 and 18, the knock-down 25 and the
+/// grenade throw 42 wherever they have them, and the dodges 15 and 16 in all but the two hounds'. Other motions have it too, which are
+/// no such drive here: the special uses' 37 to 41, the surprise 44, the `spirit` 45, and those of Tex's berserk and Flint's targeting.
 const BLOCKS_OVERLAYS: [i64; 9] = [13, 14, 15, 16, 17, 18, 25, 42, 46];
 
 /// The poll's state on a character's brain (`Command::guns`), a new brain's to begin with (FUN_00016ff0: the timer 0 at

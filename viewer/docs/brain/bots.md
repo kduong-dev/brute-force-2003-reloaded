@@ -724,8 +724,13 @@ match with the gun its type lists first.
   5 s of standing are up, as a poll comes every 2 s, and the close-in reads the reach of the gun in hand each frame, so the count starts
   again. Its start waits for a switch under way: the new gun decides. Where neither gun reaches it walks as before, and a switch on the
   walk, once the target is within the stowed gun's reach, ends it that frame and gives the fight back.
-* **A launcher** beside a plain gun, which no bot can hold until #864, would flip by the game's rule: put away at once for its bullet type
-  and back by the range for a target the other gun doesn't reach. The hold doesn't cover it.
+* **What the hold doesn't cover**: two pairs of guns that no bot can hold until it takes guns from the ground (#864), and that would flip
+  by the game's rule.
+  * **A launcher** beside a plain gun: put away at once for its bullet type, and back by the range for a target the other gun doesn't
+    reach.
+  * **Two guns that recharge** (the LZR-10, the LZR-23, the LZR-50): each runs dry and asks for the other, and a switch asked for needs one
+    round in the stowed gun, not half its clip. With both fired out the bot would change guns at almost every poll for the few rounds
+    that came back in the holster.
 * **What is left for #866**: a reserve of its own for each bot (`ammo::carried` is the one place the reload and the poll read it from), its
   refill by pickups and a respawn, going for ammo or another gun, what a bot does with both guns dry, and GOAL_WEAPON_SWITCH as a goal.
   With a finite reserve the dry switch here takes every gun, with nothing more to do. Its line "an LZR-23 bot never runs dry" isn't so
@@ -772,6 +777,26 @@ BF_VIEW_AT=-33.81,44.1,-32.07,16,-5 BF_CAPTURE_FRAMES=392 BF_CAPTURE_EVERY=3
   The bots fight as hard as before, on the whole. Brutus himself trades: with the LZR-23 in hand from the first far target on he kills less
   and dies less over the fifteen (kills 32 / 25, deaths 52 / 39, damage dealt 2965 / 2771); the Feral Colonist gains by his Minigun
   (kills 21 / 31, damage 2379 / 2503).
+
+  These are the poll's first build. Since then a body keeps its heading through a switch
+  ([squad/weapon-poll.md](../squad/weapon-poll.md#verified)), which changes a match from its first switch on. Three of them again
+  (main / now):
+
+  | match | kills | hits | rounds | longest stand (s) | close-ins | switches |
+  |---|---|---|---|---|---|---|
+  | mp1, default | 27 / 24 | 474 / 443 | 1431 / 1460 | 8.0, 8.0 / 7.0, 7.0 | 2 / 0 | 3 range |
+  | mp2, roster B | 30 / 37 | 555 / 649 | 2084 / 2068 | 6.0, 6.5 / 11.0, 11.0 | 1 / 0 | 10 range, 1 dry |
+  | mp3, roster B | 31 / 35 | 481 / 541 | 1980 / 1749 | 7.0, 7.0 / 4.0, 4.5 | 3 / 0 | 7 range |
+  | the three | 88 / 96 | 1510 / 1633 | 5495 / 5277 | 8.0, 8.0 / 11.0, 11.0 | 6 / 0 | 20 range, 1 dry |
+
+  The 21 switches fall in 21 lives. A bot that stood turned 293 and 300 degrees through its switch before (mp2's and mp3's roster B, one
+  each) and turns 8 and 12 now; the ones on the run turn with their route. mp2's stand of 11.0 s isn't the poll's: Flint, who never
+  switches, had the idle player's Tex 83.8 m off for a target, on a route over her budget.
+* **No throw starts in a switch** ([throw.md](throw.md), `body_takes`): a Feral Colonist told of a group 0.2 s into his switch at 4.07 s
+  uses his Frag at 4.47 s "but a weapon switch plays", and keeps it, where before the throw played over the switch
+  (`BF_MAP=mp2 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BOTS_SEED=5 BF_BOTS="brutus;tex;feral colonist;feral shaman;outcast shaman;brutus;tex"
+  BF_TEST_GRENADES="feral colonist,frag:9" BF_TEST_AI_THROW="4.2,feral colonist" BF_BRAIN_LOG=1 BF_WEAPON_LOG=1`, 150 frames). No bot
+  threw in the matches above.
 * **No bot flips.** The 60 switches fall in 58 lives, one in each but for two of Brutus's, which have the LZR-23 for a far target and the
   Bower again once it was dry, 57.9 s and 64.1 s apart. Without the hold the default draw's Brutus switched five times in one life on mp1
   and three times on mp3.
@@ -787,7 +812,8 @@ BF_VIEW_AT=-33.81,44.1,-32.07,16,-5 BF_CAPTURE_FRAMES=392 BF_CAPTURE_EVERY=3
   behind cover at the polls before), and the close-in started 0.2 s into it by the Bower's reach. Now he keeps his place, and the Minigun
   reaches. The other two matches run again with it (mp1's default, mp2's roster B) came out the same to the line.
 * **Unit tests**: play_gun_poll.rs `a_bots_recharging_gun_waits_for_half_its_clip` and `only_the_squads_types_poll` (a bot among them), and
-  play_bot_close.rs `a_switch_to_a_longer_gun_gives_the_fight_back` and `a_switch_under_way_holds_the_start`.
+  play_bot_close.rs `a_switch_under_way_holds_the_start`. (`a_switch_to_a_longer_gun_gives_the_fight_back`, there too, came with #931 but
+  pins what #914 already did.)
 
 **Not done, or not seen:**
 

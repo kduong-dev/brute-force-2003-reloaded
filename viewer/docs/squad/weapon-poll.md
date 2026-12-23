@@ -14,7 +14,9 @@ functions have rows in the code map ([ai.md](../code-map/ai.md)).
 * **Whose**: FUN_0001a910, from the AI update (0x1b179), after the heal poll ([heal.md](heal.md)) and before the route steps. Only
   a brain with +0x3c4 bit 8 (0x1a91e), which a type with h_e78efbb2 has (`player_type`): the four, the marines, every
   deathmatch and squad deathmatch type. The character a player controls has no AI update, so it never switches by itself, and its
-  timer stands still. A level's enemies have the bit clear, the eight types that list two guns too (e06, e10, m01_a, m01_b, m05).
+  timer stands still; only a script's walk (code 105) switches its brain on while it lasts (FUN_00129530, char+0x834 bit 1), and by
+  the code the poll runs for it there. A level's enemies have the bit clear, the eight types that list two guns too (e06, e10, m01_a,
+  m01_b, m05).
 * **When**: brain+0x374 counts down by the AI's time; run out, it is set to 2.0 s again (0x1a986) before any other test. A new brain's
   is 0, so its first AI frame polls.
 * **What it asks**, in this order:
@@ -58,6 +60,12 @@ Whether the game shows either isn't filmed. Reloaded's squad does the first (Ver
 * `GunPoll` (the timer, the switch asked for) is on the character's `Command`, so a mode change and a hand-over leave it.
 * The steps are the game's, `decide` with the figures of the two guns (`Gun`). The switch is play.rs `toggle_weapon`, with
   FUN_00117210's other refusals before it (`refused`). An AI's switch makes no sound, as before.
+* **The body keeps its heading** through the switch, the player's own switch too (play.rs `yaw_from_stance`, `stand_aim_yaw`). Reloaded
+  turns a standing, aimed body so that the gun and not the chest points at the target, by the gun's yaw in the pose. Read in the drawn
+  pose, that yaw followed the switch's clip, which takes the gun to the back and brings the other one round, and the body went once
+  round after it at every switch. It is read in the stance's pose now, before the overlays, as the first-person view has had it since
+  #465 ([first-person.md](../play/first-person.md)), and the feet face the aim from the switch's first frame on. The game's body turns to
+  the view alone (FUN_00119fa0), whatever its overlay does, and the takes of the player's switch show it still (Verified).
 * The rounds to load are `ammo::carried`: the squad's reserve for a member, a bottomless one of its own for a squad deathmatch's other
   team, a bot and a test map's NPC, whose guns therefore run dry only where they recharge (the LZRs).
 * **Reloaded's own**:
@@ -114,6 +122,19 @@ BF_MAP=sdm_e34 BF_MATCH=3,-,0,1,0 BF_TEST_GOTO=-52,-22,-46,-22 BF_TEST_HEALTH=99
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=450 BF_CAPTURE_EVERY=450 cargo run --bin bf_play
 BF_MAP=sdm_e13 BF_MATCH=3,-,3,1,0 BF_TEST_HEALTH=9999 BF_WEAPON_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=300 \
   BF_CAPTURE_EVERY=300 cargo run --bin bf_play
+# the body's heading through a switch: the player's (BF_HEADING_LOG; Hawk's with BF_CHARACTER=hawk; BF_CAPTURE_FPS=60; the side step
+# BF_TEST_GOTO=0,0,0,-60 BF_TEST_STRAFE=1,0; the first-person view BF_FIRST_PERSON=1), Hawk's by the poll (BF_GAIT_LOG) and a
+# deathmatch type's, standing. Brutus's and the other Hawk's: the squad deathmatch recipe above; Flint's: the dry one, the hostile
+# from 12 s at 44,-12; Tex's: the flip's, with BF_TEST_SQUAD=tex
+BF_MAP=flat BF_TEST_GOTO=50,-75,50,-75 BF_TEST_AIM=1 BF_TEST_SWITCH=3,6 BF_HEADING_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=130 cargo run --bin bf_play -- --test
+BF_MAP=flat BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=50,-75,50,-45 BF_TEST_HEALTH=99999 BF_WEAPON_LOG=2 BF_GAIT_LOG=1 \
+  BF_TEST_SQUAD_HP="hawk,9999/9999,1.0;brutus,9999/9999,1.0;flint,9999/9999,1.0;tex,9999/9999,1.0" \
+  BF_TEST_NPC="13.1,brutus,enemy,fight,50,21" BF_TEST_NPC_HP="13.5,1,99999" BF_VIEW_AT=44.6,1.9,-45.9,136,-22 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=245 cargo run --bin bf_play -- --test
+BF_MAP=flat BF_TEST_GOTO=50,-75,50,-75 BF_TEST_HEALTH=99999 BF_WEAPON_LOG=2 BF_GAIT_LOG=1 BF_VIEW_AT=52.1,1.9,-32.9,45,-20 \
+  BF_TEST_NPC="4,feral colonist@mp_common/dm,enemy,fight,50,-35" BF_TEST_NPC_HP="4.4,1,99999" \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=200 cargo run --bin bf_play -- --test
 ```
 
 * **The range.** Hawk switches at the first poll after she sees the hostile: 0.87 s after the contact at 70 m, 1.60 s at 64 m, 1.93 s at
@@ -127,6 +148,31 @@ BF_MAP=sdm_e13 BF_MATCH=3,-,3,1,0 BF_TEST_HEALTH=9999 BF_WEAPON_LOG=1 BF_CAPTURE
 * **The flip by the game's rule.** Hawk has the LZR-23 from 14.40 s for a hostile that stands 69 m off and doesn't die, and fires it dry at
   51.87 s. From then on she changes guns every 2 to 4 s, ten times from 53.67 s to 76.40 s, the LZR-23 back each time with a round or two.
   It takes 50 rounds at one far target to get there. The bots' hold would stop it for the squad too (`Gun::ready`, one test).
+* **The body's heading** through a switch, in the 2 s from its start: the degrees turned in all and, for the player, the furthest off the
+  heading it started with. "Before" is the poll without `yaw_from_stance`; the player's own switch turned so on main too.
+
+  | whose switch | before | now |
+  |---|---|---|
+  | Hawk, crouched, by the poll | 372 | 1 |
+  | Hawk, standing, then running (sdm_e34) | 422 | 47, all to her target |
+  | Brutus (sdm_e34) | 316 | 24 |
+  | Flint, dry | 285 | 18 |
+  | Tex, crouched, dry and by the range | 319, 333 | 17, 4 |
+  | a Feral Colonist of the deathmatch's | 301 | 15 |
+  | the player's aimed Tex: to the Minigun, and back | 542 (176 off), 383 (162) | 17 (17), 9 (7) |
+  | the same at 60 fps | 579 (176), 390 (160) | 17 (17), 9 (6) |
+  | the player's aimed Hawk: to the LZR-23, and back | 387 (167), 355 (175) | 11 (10), 3 (1) |
+  | the player's Tex on an aimed side step | 324 (129) | 21 (6) |
+
+  What is left is the difference between the two guns' stances: the aim is by the gun, and the guns point some degrees apart. Picture by
+  picture the player's Hawk and Tex go through the switch as in the takes, with their backs to the camera (#51 take02 at 21.87-22.80 s,
+  her LZR-23 for the Foley; #68 take02 at 21.73-23.60 s, his Minigun for the LZR-23).
+* **What the heading leaves alone.** Every shot before the switch is the same line in both logs, and the first line that differs is the
+  switch's next frame. The first shot after it comes as soon or sooner: the Feral Colonist's 1.33 s after the switch in both, Hawk's
+  1.27 and 1.20 s, Flint's 4.54 and 3.40, Tex's 4.13 in both. (Brutus's two rounds before went into the wall 7.7 m in front of him: his
+  spin had leaned his sight ray past it for a moment.) In the first-person view, standing, running and stepping aside, aimed or not, and
+  for a switch without the aim in the third person, 0 of 540 pictures differ from before and the `state` lines in entity ids alone.
+  Kingman's switch, which has no clip, turns him 27 and 24 degrees to the other gun's side in both.
 * **A skill on.** Flint's targeting off, she switches to the L-Shot at 14.40 s for a hostile 94 m off; on, all seven polls to 26.80 s say
   `no switch (range): its skill is on`. Tex switches to his LZR-23 at 14.40 s for one 71 m off; in his berserk every poll says
   `both its guns in hand: nothing stowed`.
@@ -149,6 +195,9 @@ BF_MAP=sdm_e13 BF_MATCH=3,-,3,1,0 BF_TEST_HEALTH=9999 BF_WEAPON_LOG=1 BF_CAPTURE
 * **Unit tests** (play_gun_poll.rs): the four's guns by the data's ranges (`a_target_between_the_reaches_switches_to_the_longer_gun`), a dry
   gun and a stowed one with no rounds, a launcher, the Bower 20's reach, the rounds test, the timer, the switch asked for and kept over a
   hand-over, whose brain polls, the refusals (each pickup mode from 0 to 5; a dodge, a stun, a knock-down, a posture change) and the target.
+  play.rs `the_body_keeps_its_heading_through_a_switch`: `step_player` on a made-up body whose switch clip swings the gun once round, the
+  controlled character and an AI member at 15 and 60 fps; the body goes 3.08 rad off without the stance's yaw and 0.43 without the feet's
+  part. play_throw.rs `the_body_refuses_a_throw_in_a_one_shot_motion` has the switch too.
 
 ## Not done, or not seen
 
@@ -161,3 +210,9 @@ BF_MAP=sdm_e13 BF_MATCH=3,-,3,1,0 BF_TEST_HEALTH=9999 BF_WEAPON_LOG=1 BF_CAPTURE
   guns. Reloaded's Edward Kingman has (mode 0), but two of a kind, and no poll of his came to a switch in the bots' matches.
 * **A launcher's flip** (above) wasn't staged.
 * **An AI member's pickups**: which gun he takes from the ground, #931's out of scope.
+* **The controlled character on a script's walk** (code 105): the game's poll runs for it while the walk lasts (above), Reloaded's doesn't.
+  Read from the code alone.
+* **The other overlays sway the aimed body as the switch did**, by the same path, outside the first-person view: a reload turns the
+  player's Tex 126 degrees in all, up to 33 off his heading (his Minigun), and the standing bots of three matches 86 at the median and 260
+  at the most (22 reloads), up to 70 off (a Minigun's again); taking a gun from the ground 79 in all, up to 30 off. They are left as they
+  are on main: `yaw_from_stance` is the one test that would hold the body through them too.
