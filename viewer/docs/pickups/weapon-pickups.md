@@ -130,7 +130,8 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     the new one into the slot in hand, whatever that slot's own classes, as long as one of his two
     slots takes the gun's class. It replaces his only gun, which stays on the ground, and he still has
     one. So a one-gun feral swaps for a cannon as for a rifle, with the feral's one pickup clip. The
-    game has no rule that works where the type has two slots, and none of its playable types is such a
+    game has no rule that works for every gun where the type has two slots (its table does work for a
+    cannon when the one gun is in slot 2, as the data has the Meancasts'), and none of its playable types is such a
     character (each with two usable slots has two guns). Its table goes by the guns stowed (`stowed`:
     the gun in hand has left its slot's holder, FUN_0014d430, FUN_0014d450): with none, a rifle goes to
     the slot not in hand as the cannon does, the slot change FUN_0011e130 refuses a slot with no gun,
@@ -139,8 +140,10 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     own types (`mp_feral_meancast`, three members each of the Feral Outcast Pack and the Feral Colonist
     Pack), a campaign feral taken over on the test map, or a member restored at a later zone with an
     empty slot. That last can be Flint or Hawk, whose stances are their slots': the gun is held as its
-    class's own slot has it (`stance_slot`). The Meancasts have their one gun in slot 1; that the
-    game's data puts it in slot 2, slot 1 empty, isn't kept and shows nowhere (`Placement::weapons`);
+    class's own slot has it (`stance_slot`), until the next zone builds it in its slot's stance. The Meancasts have their one gun in slot 1; that the
+    game's data puts it in slot 2, slot 1 empty, isn't kept (`Placement::weapons`). It shows
+    only when a controlled Meancast dies: his panel fades out over 1.7 s with the rifle outline, where
+    slot 2 would give the cannon's;
   * that slot switched into the hand first when it isn't there (the normal switch clip, both
     panels: #52 take04's Brutus over the LZR-50), then the drop-and-pickup overlay from the motion
     set (FUN_00121920's motion type: Tex's `Sc_w_drop_<hand>_pickup_<picked>` at its speed 1.1,

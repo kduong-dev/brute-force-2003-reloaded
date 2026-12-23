@@ -513,8 +513,9 @@ fn stowed(weapons: &[HeldWeapon], in_hand: usize) -> [bool; 2] {
 /// character with a gun `stowed`. **Reloaded's own (#930, the product owner's rule)**: one with none
 /// stowed takes the gun into the slot in hand (`in_hand`, 1 or 2) whatever that slot's own classes, as
 /// long as one of the two takes the class: the new gun replaces the only one, and the character stays
-/// with one. The game has no rule that works where the type has two slots. Its table sends a one-gun
-/// Brutus's, feral's or Tex's gun to the slot not in hand (a feral's cannon to slot 2, a rifle too),
+/// with one. The game has no rule that works for every gun where the type has two slots (its table does
+/// work for a cannon when the one gun is in slot 2, as the data has the Meancasts'). With the gun in
+/// slot 1 the table sends a one-gun Brutus's, feral's or Tex's gun to the slot not in hand (a feral's cannon to slot 2, a rifle too),
 /// the slot change FUN_0011e130 refuses a slot with no gun in it, no motion set has the overlay for a
 /// slot not in hand (`pickup_motion`), and the use gives up after USE_TIMEOUT with the gun still on the
 /// ground. None of the game's playable types meets it: each with two usable slots has two guns.
