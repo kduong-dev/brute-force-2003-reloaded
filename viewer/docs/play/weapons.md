@@ -63,7 +63,11 @@ Hawk `Sc_w1_2_w2` / `Sc_w2_2_w1`, Brutus `Sc_w1_2_w2rifle` / `Sc_w2rifle_2_w1`, 
 upper body over whatever the legs are doing. The clips carry timed events (an event channel of
 f32 time + name hash per event): at `drop_weapon` the held gun goes to its stow point, at the
 grab event the other one comes to the hand, each with the weapon's handling (`pickup-sound`)
-sound; no firing or aiming until the clip ends. Tex's clips swing his two ramps across his back
+sound; no firing or aiming until the clip ends. **The body keeps its heading meanwhile (#931)**, as in the game's takes (Hawk's in #51
+take02 at 22.0-27.5 s, Brutus's in #49 take02 at 24.1-28.4 s, Tex's in #68 take02 at 21.7-23.6 s): a standing body turns so that the
+gun points at the crosshair, by the gun's yaw in the pose, and that is read from the stance's pose while a switch plays, not from the
+clip, which has the gun on its way to the back (`yaw_from_stance`, `stand_aim_yaw`; the figures:
+[squad/weapon-poll.md](../squad/weapon-poll.md#verified)). Tex's clips swing his two ramps across his back
 (the left one up to his right shoulder with the gun to draw, 0.50-0.83 s; the right one out and
 over to his left side, 0.75-1.08 s; both back to rest between 1.25 and 1.33 s) and carry two more
 events: the gun let go goes on his right ramp at `drop_weapon` and rides it over, ed585109
@@ -93,7 +97,8 @@ in [skills/other-characters-skills.md](../skills/other-characters-skills.md) ("D
 hands and the swap").
 Tex's ramps, Brutus's, Flint's and Hawk's places are the game's as above, their guns placed at once.
 
-`BF_WEAPON_LOG=1` (pickups.md) prints, whenever it changes, where each gun hangs (in the hand, the
+`BF_WEAPON_LOG=1` (pickups.md; also each switch an AI member's or bot's weapon poll makes, #931:
+[squad/weapon-poll.md](../squad/weapon-poll.md)) prints, whenever it changes, where each gun hangs (in the hand, the
 second hand, or stowed at which hardpoint and bone) with its class and stance (Kingman's: in which hand, #410), and (#410) when one
 of Kingman's hands takes a gun at its hip or lets it go there. `BF_REACH_LOG=1` (#410) prints his reaching hands each frame (the
 skills page).

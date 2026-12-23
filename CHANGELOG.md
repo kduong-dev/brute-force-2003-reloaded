@@ -8,6 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 - Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
 - A deathmatch bot that can't see, hit or reach its target no longer stands waiting: after a few seconds it runs at it, gun up, and fires once it has a clear shot.

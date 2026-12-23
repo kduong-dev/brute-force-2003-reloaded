@@ -337,6 +337,207 @@ frames that move 0.5 m/s or more:
   every plan. So Reloaded's stuck rule can fire later than the game's after an approach's 4 s re-plan.
   Found here, not changed (it would change every arena's and level's routes).
 
+## Stuck at ledges and deck edges (#915)
+
+#810's check saw bots held at ledges and deck edges and set back by the stuck rule's third stuck
+(FUN_000425b0), in 3-minute 7-bot matches before #869: on mp6 the Shadoon skipped a corner off the
+deck and was held under it from about 137.5 s until it was set back at 144.67 s; on mp1 the Seer Slave
+was held at a ledge at (-38.5, -5) from about 92 to 99 s; on mp6 the Seer Slave stood 7.5 s with "no
+floor under it" in INVESTIGATE.
+
+**Re-measured** on main with #869 (546043a4: mp1, mp2, mp3, mp4, mp6, mp7 and mp8, the default
+roster and `BF_BOTS_SEED` 1 and 2, 21 matches) and with #914 (3ee22e17: the seven arenas, the default
+roster and seeds 1 to 6, 49 matches), `BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5
+BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`, 2700 frames:
+
+* The first case's kind is still there. The walk's look-ahead skip (FUN_00026d80) tests the corridor on
+  for walls alone (FUN_000410a0): it took a bot on mp1's walkway past its bend straight over the edge
+  (seed 2, 152.27 s), and mp6's Edward Kingman from h_1c669d53 past h_1092c3cb down the 59-degree
+  slide surface the patch refused a link over (seed 2, 59.73 s; the third stuck set it back at
+  94.87 s). The plan's first-entry drop (FUN_00041320) has the same test: it took mp1's Ugly Mutant up
+  a 0.6 m step onto the ramp's side, and it ran 15 m along the ramp's foot, 11.5 s off its own point's
+  level (seed 1, 124.33 s).
+* The second didn't come again: no bot was held at (-38.5, -5).
+* The third is cut short by #869's rule now (held 2.5 s, then put on). Its cause was the bot's floor
+  test: one test a frame at the move's end took a 15 fps dash's 0.45 m up mp6's hill as a rise of
+  0.8 m, over a step (the default roster's Seer Slave, from 91.93 s at (19.6, -34.2), put on at
+  94.53 s).
+* 546043a4 set bots back 6 times in its 21 matches (3 by #869's rule, 3 third stucks); 3ee22e17 16
+  times in its 49 (13 and 3), 7 holds by the stop of 3 s or more. With them the #914 tester's spots,
+  where walkers ran in place: mp2's Hunter Lord in a crack from (-44.4, -4.3) to (-44.3, -8.3) (seed
+  6: in it from 133.07 s, set back at 165.20 s), bots under mp2's overlapping layers of ground at
+  (-49.5, 57.0) (seed 5's Seer Slave 7.7 s from 96.20 s, and again to 152.13 s), at its ramp's foot by
+  h_07656217 (seed 3's Confed Marine, 17.60 to 20.07 s), and mp3 near (33, 38) (seed 2's Edward Kingman,
+  put on at 162.73 s).
+
+**The rules** (deathmatch bots only, `Brain::is_bot`; Reloaded's own: the game's AI never walks an
+arena's points, there being none in its deathmatch; the campaign's characters and the squad
+deathmatch's keep the game's rules):
+
+* **No skip or drop off the ground** (play_routes.rs `keep_skipped`, `keep_first`; play_nav.rs
+  `ground_way`): before the skip or the drop sends a bot straight on past a point, the straight way on
+  from where it stands is walked on the level's ground as the patch walks a link (#850: a floor under
+  the point, no step up a character can't take, no drop past the probe's, no slide surface that takes it
+  down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
+  point skipped the walk's current entry again, or the own point the drop left out goes back in first.
+* **Held to a point until the way on is walkable** (play_routes.rs `bot_step`, `hold_corner`). The walk
+  counts a point as reached from 2 m off, and the game pairs that with its corner rule (FUN_00026d80,
+  brain+0x9dc set at 0x26fe8): with the corridor to the next point blocked, the walk closes to 0.6 m of
+  the point first. That corridor looks for walls alone too, so without this the walk went on from 2 m off
+  along the very line the skip or the drop had just been refused. Where the straight way on from where a
+  bot stands to the next point isn't walkable on the ground, it is held to the point the same way, until
+  it is within 0.6 m of it; there it goes on whatever the ground, so no point it can come to holds it for
+  good. It is asked at every reach from further off, the pass test's too (FUN_00025870: at a radius under
+  1 m a point behind a character counts as passed at any distance), but not at a door's or a jump's point,
+  nor at a teleporter pad's entry, which its warp reaches (#858).
+* **A bot's ground** (play.rs `bot_climb`, `bot_lift`, `bot_ground`, play_nav.rs `on_slide`;
+  [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
+  finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets
+  every floor's triangles, FUN_00152d20); where the floor under its middle is a fall down, the ledge
+  grace's floor round its middle holds it first (the game's probe before a fall, FUN_0012b950); and the
+  drop probe is left off only on a slide surface that takes it down.
+* **An own point off its level** (play_routes.rs `relevel`): one more than 2.5 m under or 1.5 m over
+  the bot (the own point upkeep's widest search's bounds, FUN_0014f860) for over a second is picked
+  again, the nearest point in sight within 20 m on its level that its body can walk to and that the
+  upkeep keeps (`walkable_point`, `upkeep_stays`), and the route it walks, if any, is planned again from
+  it.
+* **An own point it can't walk to** (play_routes.rs `unreachable_own`): where a bot has to go to its own
+  point first and its body can't walk straight there, its own point becomes the nearest one it can walk
+  to. It is asked twice. At a plan whose way on past the own point isn't walkable either
+  (`plan_afoot`), the route is planned from the new point: the own point is the nearest in sight, which
+  can be up on a walkway the bot stands beside (mp1's Hunter Lord on this change's first round, seed 6,
+  86.67 s: on the ramp at (-5.8, 19.8), 1.5 m under h_06c109de). And at a stuck short of it, since the
+  detour plans from the own point (FUN_00042280, FUN_0005a440) and so planned the same first leg again
+  (mp2's Corporal Stout on 546043a4, seed 1: into a rock's steep slivers at (-43.6, 43.1), stuck at
+  113.60, 116.73 and 120.80 s and set back). The count of stucks in a row stays with the point it was
+  stuck at, so where the upkeep takes that one back, the third stuck there still puts the bot on
+  (FUN_000425b0).
+
+**Verified** with the same 49 matches on this change and on main with #858's teleporter pads (73d8b3f1;
+3ee22e17's counts above are from before the pads):
+
+| | main | this change |
+|---|---|---|
+| set back: by #869's rule, by a third stuck | 12, 3 | 8, 2 |
+| ... of them on mp6, on the other six | 5, 10 | 8, 2 |
+| died with no killer | 6 | 2 |
+| held by the stop 3 s or more | 3 | 3 |
+| stood 3 s or more (under 1 m across) with a route and a move asked | 13 (76.3 s) | 7 (28.9 s) |
+| over 3 m from the own point's height for 3 s or more | 12 (101.9 s) | 8 (75.5 s) |
+| stuck 2 s | 96 | 66 |
+
+The counts are small, so what the set-backs come from says more. Ten of main's 15 are what the rules are
+for: straight lines off the ground (mp1 seed 6, 158.33 s; mp2 seed 5, 35.33 s; mp6 seeds 3 and 6, 84.40
+and 67.33 s), mp2's layers and ramp's foot (seeds 2, 3 and 6: 87.93, 64.87 and 53.20 s) and own points
+off the level after a fall (mp2 seed 2, 64.20 s; mp6 seed 5, 75.73 s; mp8 seed 4, 116.27 s). None of the
+ten left is one of those ("Not done" below). (Main's other five: a steep face on mp2, seed 4, and on mp6,
+seed 2; the pit under mp6's deck, seed 5; and mp7's Feral Shaman twice, seed 3, pushing at something with
+no stop.) mp6 has more of them now because of that pit: on main three bots that slid into it fell on out
+of the level and died (seeds 3, 4 and 5, 7.27, 4.87 and 15.67 s), and now a bot stops at its foot and is
+put back.
+
+With `BF_ROUTE_LOG=1` the rules fired 180 times (`doesn't skip`, 85 of them two bots' steps in that pit),
+89 (`keeps its own point`), 73 (`held at the corner ... isn't walkable`), 10 (`can't walk to its own
+point ..., nor straight on past it`), 4 (`can't walk to its own point`, at a stuck) and 3 (`is off its
+level`). 54 of the 73 holds ended at the point, after 0.27 s in the middle and 1.13 s at most, 15 with
+another route, 3 with a put and 1 with a death. No own point kept first counted as reached in the frame
+it was kept; on this change's first round, without the hold, 14 of 97 did. The stop holds no bot within
+3 m of the #914 tester's spots (on main 129 frames under mp2's layers). On mp7, 20 of the 21 bots that
+start on the floors that only the pads lead off leave by them, at main's times.
+
+The two places its review named:
+
+* mp1's ramp beside the walkway, where the first round's Hunter Lord ran on under its route.
+  `BF_MATCH=3,-,1 BF_BOTS_SEED=2 BF_TEST_WARP="0.1,me,10.2,-28.0,,28.5;0.1,bot1,-5.6,21.5,,28.0;2.9,bot1,-5.8,19.8,,26.0"`
+  puts a bot there with h_06c109de its own. Its hunt's route starts from h_0e707563 on the ramp at 3.0 s,
+  and it is at the ramp's foot (h_0bd7d3f8) at 6.5 s. With the hold but not `plan_afoot` it pushed at the
+  walkway's side until it was stuck at 5.07 s, and was there at 10.1 s; main's was stuck at 9.67 s.
+* The edge of mp2's deck by h_03f2206f, where the first round's Ugly Mutant was held and put on. Seed 3's
+  Red Hand is held to that point from 1.9 m off at 27.87 s, for no floor on the way on, comes to it
+  1.13 s later and goes down to h_0af510f9. (Not staged: a bot stands there past the deck's edge on the
+  ledge grace, and `BF_TEST_WARP` finds no floor to put one on.)
+
+On the ground itself: at the crack's rim, (-44.96, -4.35) with the feet at 42.56, the floor under the
+middle is the crack's bottom (40.54) and `bot_ground`'s the rim (42.59); under the layers, (-49.52, 56.94)
+with the feet at 34.06, `bot_lift` lifts the bot onto the upper (34.70). The unit tests: play_nav.rs
+`a_way_on_across_a_walkway_s_bend_goes_off_its_edge` and
+`a_bot_s_drop_probe_is_off_only_on_a_slide_that_takes_it_down`; play_routes.rs
+`a_bot_s_skip_off_a_walkway_s_edge_is_taken_back`, `a_bot_s_first_entry_drop_off_a_walkway_s_edge_is_taken_back`,
+`a_bot_is_held_to_a_walkway_s_bend_until_the_way_on_is_walkable`, `a_bot_walks_to_its_own_point_kept_first`,
+`a_bot_is_let_go_within_the_corner_radius_of_a_point_with_its_own`,
+`a_bot_under_its_own_point_plans_from_one_it_can_walk_to`, `an_own_point_off_its_level`,
+`a_pick_the_upkeep_takes_back_two_links_on_doesn_t_stay` and `only_a_route_under_way_is_planned_again`;
+play.rs `a_bot_s_feet_climb_a_steep_slope_with_its_move`, `a_bot_under_a_step_s_floor_is_lifted_onto_it`
+and `a_bot_stands_over_a_crack_on_its_rims`.
+
+The campaign and the squad deathmatch are frame for frame main's (73d8b3f1's exe, `capture_diff.py
+frames`: 0 pictures differ; `state`: the lines differ in entity ids alone): e34 (300 frames,
+`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), the tutorial (300,
+`BF_TEST_GOTO=-15.6,-87.4,-60,-75`), e23 (450, `BF_AUTOPILOT=1`) and sdm_e34 (450 each,
+`BF_MATCH=0.5,-,0,1,2` and `BF_MATCH=0.5,-,1,1,2`, the second with a bot squad). `BF_SCHEDULE_DUMP=1`
+(an mp2 deathmatch): the 781 schedule lines are main's once sorted.
+
+**Not done, or found on the way.** The ten set-backs left come from three things the rules don't reach:
+
+* **A slide off a deck isn't a drop to the stop** (7 of the 10, all on mp6). The stop's probe
+  (`ledge_ahead`, FUN_00115b00's numbers) calls a drop a change of over 2.75 m at both 0.8 and 1.2 m
+  ahead; a 59-degree slide surface falls 1.3 and 2.0 m there, so a dodge or a wide turn steps onto one,
+  and it carries the bot down. (A running bot turns at 200 degrees a second at most, play_avoid.rs
+  `move_turn`: with its next point behind it, it swings 2 to 3 m wide of the line that was tested.)
+  * Six are the pit under h_1092c3cb, a slide from the deck (30.9) down to 24.3 at (24 to 27, -20), with
+    no point on its foot's level within 17 m. By a dodge: seed 3's Subversive from 5.5 s, its third stuck
+    at 28.53 s, and seed 5's Feral Colonist from 2.73 s, put on at 18.80 s. By a run's or a dash's wide
+    turn: seed 3's Subversive again, 97.27 s; seed 4's Private Cogburn, 32.13 s; seed 6's Hunter Lord,
+    173.20 s; and seed 5's Feral Colonist again, which the stop held at the pit's rim from 19.53 to
+    21.80 s and which went down it once its route was planned again, its third stuck at 28.27 s.
+  * One is the west deck's edge: seed 3's Confed Marine, by a DODGE_SHORT_LEFT at 163.5 s, went 4.3 m
+    down over 1.8 m across in 0.8 s with no stop logged, and was put on at 173.46 s at (-25.8, 32.4).
+    (Taken for such a slide from that: its surface wasn't looked up.)
+* **The stop takes back the walls' push** (1 of the 10): on the same deck the stop slid seed 3's Red Hand,
+  turning wide in a dash, along the edge from 30.53 s (#539, `ledge_slide`), and it ended on a lip 0.6 m
+  under the deck's floor, at (-27.0, 17.7). That is over a step, so the deck's side is a wall to it there,
+  and its body is in it: `Arena::move_body` pushes it 0.29 m out each frame (Reloaded's own, the game's
+  sweep pushes nothing out), over the drop, and the stop takes that back whatever the bot does, a dodge
+  and then a dash toward the point it's held to. Put on at 34.13 s. (The player put there is pushed out as
+  far, by the deck's object 76: `BF_TEST_WARP="0.5,me,-26.98,17.66,,30.3" BF_HELD_LOG=1` in a deathmatch.)
+* **The feelers turn a bot to and fro at one spot** (2 of the 10, mp2 seed 1): FUN_00018c40's rays meet
+  an object 0.7 to 2.7 m ahead frame after frame, and its answer flips from hard left to hard right and
+  back every frame or two, so the bot's heading stays on a place with no floor and the stop holds it
+  there: the Molotov Mutant at (-28.0, 41.2), put on at 63.13 s, and Corporal Stout at (-46.1, 54.7), put
+  on at 92.67 s.
+
+The rest:
+
+* The two deaths with no killer left, both on mp6: seed 3's Supermutant (76.67 s) in a liquid that burns
+  at (-3.9, -37.1), and seed 6's Militia (132.73 s), by a run's wide turn off the south-east hill at
+  (36.9, -38.8).
+* The game's look for a point at a landing: more than 0.1 m off the height it left, FUN_0012b740 runs the
+  upkeep's 6-link search (FUN_0014f5c0), more than 1 m the 10-link one with 6 tries, and with nothing
+  found sets char+0x250 bit 6, for the nearest point at the upkeep's next refresh. Reloaded has none of
+  it, for anyone (nothing sets `OwnPoint::FORCE`); `relevel` stands in for it for bots.
+* The route planned again after `relevel` isn't held to its goal's budget: on this change's first round
+  mp6's Sgt. Gonzales (seed 4, 71.73 s) got one of 28 entries, and its attack's approach measured the next
+  at 157.8 m against its budget of 87.7 m (72.20 s).
+* A route of one entry, to a place, isn't tested: on the first round the hunt walked mp1's Hunter Lord
+  (seed 1, from 138.00 s) off the west platform after a target on the ledge under it.
+* Bots go off mp1's west platform (y 35.4 to 35.5) onto that ledge, 4 m under it at about (-45, -28) and
+  (-48 to -52, -3), and on into the pit below, by a dodge or a knockdown too; no point is on its level, so
+  `relevel` finds none. It was 3 of the first round's 9 set-backs and none of these ten. The game's dodge
+  (FUN_0003fff0's feelers) tests for walls, not drops.
+* The stop holds every move over a steep face a step or two high ("no floor under it": the face is no
+  floor, and the ledge grace takes floors within GRACE_DROP of the feet only): a 1.1 m one on mp6's hill
+  at (17, -33) held main's Feral Outcast (seed 2, put on at 152.20 s) and the first round's Red Hand. The
+  game's AI would walk off a face that short.
+* A held bot's root motion can move it 1.36 m a frame, and the climb and the drop probe leave moves of
+  1 m or more alone (the first round's Confed Marine, seed 3, put on at 157.60 s at (29.5, -37.2) on mp6).
+* A slide carries a bot off mp1's slide-flagged rim: a sliding bot isn't steered, so the stop leaves it.
+* A route found by the link walk (`start`, `Graph::away`) starts without the own point and isn't
+  tested (seen on a build of this change: mp3's Confed Marine at (-11, 14.5), seed 3).
+* The game's grace before a fall is everyone's; Reloaded gives it to bots alone, so the campaign's
+  characters still fall into cracks such as mp2's.
+* The stuck rule keeps the game's timings (the detour's -20 and the re-route's -5), so a bot in a pit
+  waits 10 to 22 s for its third stuck.
+
 ## The hunt and the roam (#810)
 
 `src/bin/play_bot_hunt.rs` (`update`, `next_frame`, `Hunt`), play_brain.rs (`Brain::bot`, `sense`, `calm`),
@@ -632,6 +833,9 @@ goal in the attack goal's place, on top of the brain it runs, which keeps everyt
 * **No route** (mp7's raised floors, #858): a walk to a start point drawn as the roam draws one (play_bot_hunt.rs
   `draw_start`, which `roam` uses too), the target tried again every 3 s (`HUNT_RETRY`); with no start point to go to
   either, the attack goal goes on (above).
+* **Since #931** a bot whose stowed gun reaches its target switches to it at the next poll and doesn't run: the Brutus of the log below
+  has his LZR-23 from 4.07 s on mp1 and no longer closes in at 7.13 s. The start waits for a switch under way, and the end reads the
+  reach of the gun in hand each frame ([Its guns](#its-guns-931)). The log, the recipes and the figures below are #914's own build's.
 * **The log**: `BF_BRAIN_LOG=1` has the start (the distance and the gun's reach, or that it holds none) and its route, a
   refused start and why, each new route, each new target taken up, the walk to a start point, the end and why; the goal
   watch (`BF_GOAL_WATCH`) names the goal `BOT_CLOSE_IN` (`BOT_CLOSE_IN: to a start point` on that walk). From the runs
@@ -719,6 +923,144 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_VIEW_AT=9,62,-15,0,-90 BF_CAPTURE=c
 * **A crouch that doesn't fire** (mp1 with seed 4, 24.5 to 28.5 s, main's too): Sgt. Gonzales in ATTACK_VARY's crouch, his
   target 19 m off with its sight ray and muzzle line clear, fires no shot. Not traced; the close-in takes such a target as
   one it can fire at.
+
+## Its guns (#931)
+
+`src/bin/play_gun_poll.rs` (`frame`, `RECHARGED`), play_ammo.rs (`carried`, `reload_or_click`).
+A bot switches between its two guns by the squad's weapon poll, every 2 s: for the longer gun when its target is beyond the one in
+hand, and when that one runs dry ([squad/weapon-poll.md](../squad/weapon-poll.md): FUN_0001a910, and what it asks in its order). It is
+the function the squad's AI members run, with nothing of the bots' own but the hold below. The game's deathmatch has no AI to
+poll, so that a bot does it at all is Reloaded's own (the product owner's decision of 2026-12-23). Before #931 a bot fought the whole
+match with the gun its type lists first.
+
+* **Which bots**: the game's test, the squad's flag (brain+0x3c4 bit 8, `CharacterType::player_type`). The game's twenty deathmatch
+  types all have it, and Reloaded's classes take it with the rest of the players' rule (character_class.rs `Class::apply_seated`). Three
+  of Reloaded's own keep their campaign type's, which is clear: the Feral Meancast, the Lesser Priest and the Seer Slave. They carry one
+  gun, so it changes nothing for them.
+* **The bots with two guns** (the types' `<inventory>`; the reach is the poll's):
+
+  | bot | first gun | second gun | what the poll does |
+  |---|---|---|---|
+  | Brutus | Bower 20, 28 m | LZR-23, 90 m | the LZR-23 for a target 28 to 90 m off; back to the Bower once it is dry |
+  | Feral Colonist | Bower 20, 28 m | Minigun, 60 m | the Minigun for a target 28 to 60 m off, for good |
+  | Tex | Minigun, 60 m | LZR-23, 90 m | the LZR-23 for a target 60 to 90 m off; back to the Minigun once it is dry |
+  | Feral Shaman, Feral Outcast, Outcast Shaman | LZR-23, 90 m | Minigun, 60 m | the Minigun once the LZR-23 is dry; the LZR-23 again for a target 60 to 90 m off |
+  | Hawk | Foley 356, 60 m | Bower 20, 28 m | nothing: the longer gun is in hand, and it never runs dry |
+  | Flint | MK-ASLT, 93.75 m in her hands | Foley 356, 60 m | nothing, the same |
+  | Edward Kingman | Kman Auto | Kman Auto | nothing: his pickup mode, 0, never switches (FUN_0011e130), and both reach the same |
+
+  "For good" is for a life: a respawned bot has its first gun in hand again.
+* **Its target** is the brain's own (the pick's), its sight ray the pair table's (#928): bit 3 alone, whichever way the bot faces. With
+  no target, or with one behind a wall, the range switches nothing.
+* **Only the LZR-23 runs dry for a bot today.** It recharges (a round every 1.25 s) and has nothing to load, so a bot that holds the
+  trigger on it empties its 50 rounds. Every other gun reloads from a bottomless reserve (`ammo::carried`, until #866). The game's message
+  handler leaves at once in a deathmatch of slots (0x3dcf9), so there no dry gun asks for a switch; a bot's does.
+* **The hold** (`RECHARGED`), Reloaded's own: the range doesn't bring a bot's recharging gun back before it holds half its clip. By the game's
+  rule any round will do, and a stowed gun recharges, so a bot that had fired its LZR-23 dry at a target beyond its other gun's reach had
+  it back at the next poll for a round or two, and put it away again at the one after: mp1's Brutus switched at 174.00, 176.06, 180.20
+  and 182.26 s. #931 asks that no bot flips between its guns. Half is a choice: the LZR-23's 25 rounds take 31 s to come back and last
+  10 s of fire. The squad and the squad deathmatch's teams keep the game's rule, flips and all
+  ([squad/weapon-poll.md](../squad/weapon-poll.md#verified)).
+* **With the close-in** ([#914](#a-fight-with-nothing-to-do-914)): a bot whose stowed gun reaches its target switches before the close-in's
+  5 s of standing are up, as a poll comes every 2 s, and the close-in reads the reach of the gun in hand each frame, so the count starts
+  again. Its start waits for a switch under way: the new gun decides. Where neither gun reaches it walks as before, and a switch on the
+  walk, once the target is within the stowed gun's reach, ends it that frame and gives the fight back.
+* **What the hold doesn't cover**: two pairs of guns that no bot can hold until it takes guns from the ground (#864), and that would flip
+  by the game's rule.
+  * **A launcher** beside a plain gun: put away at once for its bullet type, and back by the range for a target the other gun doesn't
+    reach.
+  * **Two guns that recharge** (the LZR-10, the LZR-23, the LZR-50): each runs dry and asks for the other, and a switch asked for needs one
+    round in the stowed gun, not half its clip. With both fired out the bot would change guns at almost every poll for the few rounds
+    that came back in the holster.
+* **What is left for #866**: a reserve of its own for each bot (`ammo::carried` is the one place the reload and the poll read it from), its
+  refill by pickups and a respawn, going for ammo or another gun, what a bot does with both guns dry, and GOAL_WEAPON_SWITCH as a goal.
+  With a finite reserve the dry switch here takes every gun, with nothing more to do. Its line "an LZR-23 bot never runs dry" isn't so
+  (above).
+* **The log**: `BF_WEAPON_LOG=1` has each switch with its reason, and each gun run dry, under the bot's number:
+
+  ```
+  t=4.07 gun poll bot 2 (Brutus, No Allegiance): switches guns (range): Bower 20 in hand reaches 28.0 m, Confed LZR-23 stowed 90.0 m; Npc(7, 3835681353) 42.4 m off
+  t=87.27 gun poll bot 1 (Feral Shaman, No Allegiance): its gun ran dry: a switch asked for
+  t=88.73 gun poll bot 1 (Feral Shaman, No Allegiance): switches guns (dry): Confed LZR-23 in hand reaches 90.0 m, RVG50 Minigun stowed 60.0 m; Squad(3) 14.9 m off
+  ```
+
+**Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps, against main 73d8b3f1's exe):
+
+```sh
+# seven bots, 3 minutes, on mp1, mp2 and mp3: the default draw (seed 852), BF_BOTS_SEED=1 and 2
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5 BF_SHOT_LOG=1 BF_COMBAT_LOG=1 BF_WEAPON_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=2900 BF_CAPTURE_EVERY=2900 cargo run --bin bf_play
+# the same with seven bots of two guns, roster A and roster B
+BF_BOTS="tex;flint;brutus;hawk;feral colonist;feral shaman;feral outcast"
+BF_BOTS="outcast shaman;brutus;feral colonist;tex;hawk;flint;feral shaman"
+# the Feral Colonist's switch close up: mp2, roster A, 24.5 to 25.8 s
+BF_VIEW_AT=-33.81,44.1,-32.07,16,-5 BF_CAPTURE_FRAMES=392 BF_CAPTURE_EVERY=3
+```
+
+* **The matches** (main / this build; the longest stand is #914's measure, with a target and no shot, within 0.5 m and within 3 m):
+
+  | match | kills | hits | rounds | longest stand (s) | close-ins | switches |
+  |---|---|---|---|---|---|---|
+  | mp1, default | 27 / 30 | 474 / 519 | 1431 / 1471 | 8.0, 8.0 / 5.0, 8.0 | 2 / 0 | 4 range, 2 dry |
+  | mp1, seed 2 | 25 / 29 | 476 / 535 | 1597 / 1602 | 5.0, 16.0 / 6.5, 7.5 | 1 / 2 | 2 dry |
+  | mp2, default | 30 / 26 | 429 / 502 | 1543 / 1481 | 5.5, 11.0 / 5.0, 9.5 | 3 / 2 | 4 range, 1 dry |
+  | mp3, default | 29 / 30 | 500 / 492 | 1731 / 1445 | 6.0, 6.5 / 5.0, 5.5 | 0 / 0 | 2 range, 1 dry |
+  | mp3, seed 2 | 27 / 26 | 482 / 449 | 1390 / 1445 | 5.5, 7.5 / 5.0, 7.5 | 3 / 1 | 1 dry |
+  | seed 1 on the three, mp2 with seed 2 | 115 / 115 | 1857 / 1857 | 6352 / 6352 | the same | 11 / 11 | none: main's figures |
+  | mp1, roster A | 33 / 31 | 538 / 510 | 1833 / 1694 | 5.0, 6.0 / 6.0, 6.5 | 0 / 1 | 4 range, 1 dry |
+  | mp1, roster B | 30 / 31 | 459 / 428 | 1625 / 1554 | 6.0, 9.5 / 5.5, 8.5 | 0 / 0 | 6 range, 2 dry |
+  | mp2, roster A | 31 / 31 | 532 / 532 | 1904 / 1757 | 6.5, 7.0 / 5.0, 6.0 | 8 / 0 | 5 range |
+  | mp2, roster B | 30 / 35 | 555 / 681 | 2084 / 2206 | 6.0, 6.5 / 5.5, 6.0 | 1 / 2 | 9 range, 2 dry |
+  | mp3, roster A | 36 / 35 | 582 / 583 | 1864 / 1851 | 8.5, 9.0 / 6.0, 6.0 | 0 / 0 | 6 range, 1 dry |
+  | mp3, roster B | 31 / 35 | 481 / 520 | 1980 / 1813 | 7.0, 7.0 / 7.0, 7.0 | 3 / 0 | 7 range |
+  | all fifteen | 444 / 454 | 7365 / 7608 | 25334 / 24671 | 8.5, 16.0 / 7.0, 9.5 | 32 / 19 | 47 range, 13 dry |
+
+  The bots fight as hard as before, on the whole. Brutus himself trades: with the LZR-23 in hand from the first far target on he kills less
+  and dies less over the fifteen (kills 32 / 25, deaths 52 / 39, damage dealt 2965 / 2771); the Feral Colonist gains by his Minigun
+  (kills 21 / 31, damage 2379 / 2503).
+
+  These are the poll's first build. Since then a body keeps its heading through a switch
+  ([squad/weapon-poll.md](../squad/weapon-poll.md#verified)), which changes a match from its first switch on. Three of them again
+  (main / now):
+
+  | match | kills | hits | rounds | longest stand (s) | close-ins | switches |
+  |---|---|---|---|---|---|---|
+  | mp1, default | 27 / 24 | 474 / 443 | 1431 / 1460 | 8.0, 8.0 / 7.0, 7.0 | 2 / 0 | 3 range |
+  | mp2, roster B | 30 / 37 | 555 / 649 | 2084 / 2068 | 6.0, 6.5 / 11.0, 11.0 | 1 / 0 | 10 range, 1 dry |
+  | mp3, roster B | 31 / 35 | 481 / 541 | 1980 / 1749 | 7.0, 7.0 / 4.0, 4.5 | 3 / 0 | 7 range |
+  | the three | 88 / 96 | 1510 / 1633 | 5495 / 5277 | 8.0, 8.0 / 11.0, 11.0 | 6 / 0 | 20 range, 1 dry |
+
+  The 21 switches fall in 21 lives. A bot that stood turned 293 and 300 degrees through its switch before (mp2's and mp3's roster B, one
+  each) and turns 8 and 12 now; the ones on the run turn with their route. mp2's stand of 11.0 s isn't the poll's: Flint, who never
+  switches, had the idle player's Tex 83.8 m off for a target, on a route over her budget.
+* **No throw starts in a switch** ([throw.md](throw.md), `body_takes`): a Feral Colonist told of a group 0.2 s into his switch at 4.07 s
+  uses his Frag at 4.47 s "but a weapon switch plays", and keeps it, where before the throw played over the switch
+  (`BF_MAP=mp2 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BOTS_SEED=5 BF_BOTS="brutus;tex;feral colonist;feral shaman;outcast shaman;brutus;tex"
+  BF_TEST_GRENADES="feral colonist,frag:9" BF_TEST_AI_THROW="4.2,feral colonist" BF_BRAIN_LOG=1 BF_WEAPON_LOG=1`, 150 frames). No bot
+  threw in the matches above.
+* **No bot flips.** The 60 switches fall in 58 lives, one in each but for two of Brutus's, which have the LZR-23 for a far target and the
+  Bower again once it was dry, 57.9 s and 64.1 s apart. Without the hold the default draw's Brutus switched five times in one life on mp1
+  and three times on mp3.
+* **Within 2 s.** 46 of the 47 range switches came at the first poll that had the target between the two reaches with its sight ray clear,
+  0.9 s on average after the pick gave the target (the first: mp1's Brutus, his target taken at 2.13 s, 42.5 m off, switches at 4.07 s).
+  The three that came over 2.07 s after it had the ray cut at the polls before (`BF_PAIR_LOG`). The 47th was held up by a dodge, 2.9 s in
+  all. In 8 polls a dodge or a crouch refused the switch.
+* **Dry.** The LZR-23 ran dry 14 times; the bot switched 0 to 2.0 s later in 12, after a crouch refused it once in one (2.7 s), and was
+  killed before its next poll in the last.
+* **The new gun in its own stance** (#888): the Feral Colonist on mp2, standing: his Bower at the shoulder (class 1, stance w1), its drop to
+  the hip at 24.7 s, the Minigun off his back at 25.1 s and held low in both hands (class 2, stance w2) from 25.4 s, and in the crouch after.
+* **The close-in's wait** was added for mp3's roster B: the Feral Colonist's switch began at 98.27 s, after 4.8 s of standing (his target
+  behind cover at the polls before), and the close-in started 0.2 s into it by the Bower's reach. Now he keeps his place, and the Minigun
+  reaches. The other two matches run again with it (mp1's default, mp2's roster B) came out the same to the line.
+* **Unit tests**: play_gun_poll.rs `a_bots_recharging_gun_waits_for_half_its_clip` and `only_the_squads_types_poll` (a bot among them), and
+  play_bot_close.rs `a_switch_under_way_holds_the_start`. (`a_switch_to_a_longer_gun_gives_the_fight_back`, there too, came with #931 but
+  pins what #914 already did.)
+
+**Not done, or not seen:**
+
+* **A switch on a close-in's walk** didn't come in the matches: the unit test alone shows it ending the walk. A switch on an approach did
+  (mp1's Colonist at 24.73 s, roster A): he runs on at 8 m/s through it.
+* **Tex never switched** in the matches: a target 60 to 90 m off is past his 50 m sight.
 
 ## A bot's name (#887)
 

@@ -2287,6 +2287,8 @@ mod restart;
 mod squad_hit;
 #[path = "play_heal.rs"]
 mod heal;
+#[path = "play_gun_poll.rs"]
+mod gun_poll;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -4266,7 +4268,7 @@ struct Player {
     /// seconds the upper body keeps aiming after the last shot
     aim_hold: f32,
     /// model-space yaw of the held weapon's fire direction (from the animation), smoothed; in the first-person body view
-    /// (#465) the stance's, before the upper-body clips (`step_player`)
+    /// (#465) and through a weapon switch (#931) the stance's, before the upper-body clips (`yaw_from_stance`)
     muzzle_off: f32,
     /// 0..1 blend of gun aiming (turning the arm chain onto the crosshair)
     aim_weight: f32,
@@ -7091,6 +7093,18 @@ fn stick_view(p: &Player) -> Option<avoid::View> {
     p.router.avoid.view.filter(|v| v.turned && !v.driven)
 }
 
+/// Whether the held gun's yaw (`Player::muzzle_off`, which `step_player` turns the body against the aim by) is read in the stance's
+/// pose, before the overlays, and not in the drawn one: in the first-person body view (#465), and in every view through a weapon
+/// switch (#931). A switch's clip takes the gun to the back and brings the other one round, and the standing body turned after it,
+/// once round on itself at every switch (Hawk 372 degrees, Tex 319, the player's aimed Tex 542 to and fro: `BF_GAIT_LOG`,
+/// `BF_HEADING_LOG`). The game's body keeps its facing and the clip moves the upper body alone (the player's switches,
+/// todo/51-confed-lzr-23 take02 22.0-27.5 s and todo/49-bower-20 take02 24.1-28.4 s): it turns to the view (FUN_00119fa0), by no
+/// gun's yaw, which is Reloaded's own way to put the gun on the crosshair. The other overlays keep the drawn pose outside the view: a
+/// reload sways the aimed body by the same path (with a Minigun the player's Tex up to 33 degrees off, a standing bot up to 70).
+fn yaw_from_stance(p: &Player) -> bool {
+    p.fp_body.is_some() || p.switching.is_some()
+}
+
 /// Where the feet face while standing and aiming: toward the camera heading (less the held gun's
 /// yaw) until the gun is up, then wherever the gun is actually aimed. Looking down, the crosshair
 /// lands near the character and the gun's direction drifts from the camera heading as the view
@@ -7103,8 +7117,13 @@ fn stick_view(p: &Player) -> Option<avoid::View> {
 /// AI at the type's turn rate outside a 10-degree dead zone; here at TURN_RATE, as the rise's turn
 /// is). Before #655 such a body stopped turning once the gun was up, about 70 degrees into the
 /// turn: e13's Fire Hounds stood off their target and never fired.
+///
+/// Through a weapon switch (#931, `yaw_from_stance`) they face the camera heading from its first frame on: the aim takes a few frames
+/// to go down, and its residual is measured in the drawn pose, where the clip has the gun already (Tex's feet jerked 21 degrees after
+/// it and back). Not in the first-person body view, whose turn is its own.
 fn stand_aim_yaw(p: &Player, camera_goal: f32, spine: bool) -> f32 {
-    if p.aim_weight < 0.5 || !spine {
+    let switching = p.switching.is_some() && p.fp_body.is_none();
+    if p.aim_weight < 0.5 || switching || !spine {
         return wrap_angle(camera_goal);
     }
     let excess = p.aim_residual - p.aim_residual.clamp(-AIM_SPINE_YAW, AIM_SPINE_YAW);
@@ -7181,7 +7200,7 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 #[allow(clippy::too_many_arguments)]
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>),
-                 (mut saw, mut pairs): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>),
+                 (mut saw, mut pairs, reserve): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>, Res<ammo::Reserve>),
                  test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
@@ -7423,6 +7442,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // whatever goal walks the route (none for one in a hummer's seat, #561)
         let free = !(m.held || !m.script_walk.is_empty() || vehicle_riders::aboard(m))
             && (m.brain.is_some() || ((slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold));
+        // (#931) the squad's weapon poll (FUN_0001a910, the AI update at 0x1b179, before the route steps), a 105's walk among
+        // them, whose brain stays on (play_gun_poll.rs)
+        if free || !m.script_walk.is_empty() {
+            gun_poll::frame(m, &sight, &game.0, &reserve, dt);
+        }
         // (#344) before them, with a level's points or not: the pace ramp (FUN_00058670 at
         // 0x1b119), the avoidance's timers (brain+0x924, 0x1b2d7; the speed record's, FUN_00048270)
         // and the characters near it for the push (play_avoid.rs)
@@ -7886,13 +7910,31 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // which the game's slide should take down it (e40's Shrikes at (-12.9, 56.7))
             let who = world::Mover::of(u.controlled);
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
+            // (#915) a deathmatch bot with no floor within a step of its feet where its move ends: its feet climbed along
+            // the move (`bot_climb`: one frame's test held a dash up mp6's 60-degree hill with "no floor under it"); anyone
+            // else's, and a bot's with a floor there, where they stood
+            let bot = steered && u.brain.as_ref().is_some_and(|b| b.is_bot());
+            let climbed = if bot && a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who).is_none() { bot_climb(&a, u, feet) } else { feet };
             // (with the ledge grace, as the floor below gives it to everyone: FUN_0012b950 probes its capsule for every
             // character, so one the AI steers over a seam of the collision stands on the floor round its middle instead
             // of being held with "no floor under it", #854: a bot on a link the route test passed, which walks with the
-            // grace, play_nav.rs `grace`. A crack isn't such a place: `floor_at` finds its bottom)
-            let here = a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who)
-                .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who)).flatten());
-            let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));
+            // grace, play_nav.rs `grace`. A crack isn't such a place: `floor_at` finds its bottom; for a deathmatch bot it
+            // is, #915, `bot_ground`: the grace before the fall)
+            let ground = |feet: f32| if bot { bot_ground(&a, u.position.x, u.position.z, feet, who) } else {
+                a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who)
+                    .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who)).flatten())
+            };
+            // (#915) a deathmatch bot with a floor in its body's lower part where its move ends, over a step and within two
+            // over its feet, or with no floor within a step of them even round its middle: lifted onto it (`bot_lift`: mp2's
+            // overlapping layers of ground, where it walked on under the upper one, and its ramp foot, where the grace had
+            // stood bots under the floor of a step a little too high)
+            let mut walked = if bot { bot_lift(&a, u, climbed, ground(climbed).is_some_and(|f| climbed - f.0 <= STEP_UP)).unwrap_or(climbed) } else { climbed };
+            let here = ground(walked);
+            // (#915: for a deathmatch bot only where it stands on a slide surface that takes it down, play_nav.rs `on_slide`: a
+            // flat slide-flagged rim, mp1's platform's, or one a step down, mp6's deck edge's, let bots dodge, back off and run
+            // off them, 5 to 8 m down, with no probe)
+            let probe = if bot { !here.is_some_and(|f| nav::on_slide(f, walked)) }
+                else { steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2)) };
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
             // (#692) one standing where a hole was cut in the map editor's ground, with no floor where it stood, falls through
             // it: none of the holds below keeps it over nothing (play_editor_edge.rs `falls_through`)
@@ -7922,6 +7964,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     Some(to) => {
                         u.position.x = to.x;
                         u.position.z = to.y;
+                        // (#915: the slid step was swept, and its floor found, from the feet where they stood, not from
+                        // where a bot's climbed or were lifted at the end of the move it didn't make)
+                        walked = feet;
                     }
                     None => {
                         u.position.x = u.prev_xz.x;
@@ -7937,9 +7982,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
             // on the ground, followed along the way they came in steps of at most GROUND_STEP, so
             // where they leave it doesn't hang on the frame rate (`ground_walk`)
-            // (not one the AI steers: it keeps to the frame's own test, as before #264)
+            // (not one the AI steers: it keeps to the frame's own test, as before #264; a deathmatch bot's feet may have
+            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`, where the stop hasn't slid it)
             let feet = if air { if u.face.is_some() { face_walk(&a, u, feet) } else { feet } }
-                else if steered { feet } else { ground_walk(&a, u, feet) };
+                else if steered { walked } else { ground_walk(&a, u, feet) };
             // the floor under the feet; else one under the body's middle part (a rim it's half
             // over, a sliver of steep ground beside a floor: FUN_0012b950's ledge grace, LEDGE_GRACE,
             // #264); else terrain too steep to stand on, which they fall onto and slide down
@@ -7949,9 +7995,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // body's middle more than a step over that floor is ground too steep to stand on as
             // well (#285, `Arena::flank_below`; not for one the AI steers, which keeps to floors).
             // The grace holds one the AI steers too since #854 (`here` above)
+            // (#915: a deathmatch bot's with the grace before a fall too, `bot_ground`)
             let top = feet + STEP_UP;
-            let floor = a.floor_at(u.position.x, u.position.z, top, who)
-                .or_else(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who));
+            let floor = if bot { bot_ground(&a, u.position.x, u.position.z, feet, who) } else {
+                a.floor_at(u.position.x, u.position.z, top, who)
+                    .or_else(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who))
+            };
             let flank = if steered { None } else {
                 a.flank_below(u.position.x, u.position.z, top, who).filter(|f| floor.is_none_or(|g| f.0 > g.0 + STEP_UP))
             };
@@ -8356,8 +8405,9 @@ fn stop_log(u: &Player, why: &str, moved: Vec2, slid: Option<Vec2>) {
 }
 
 /// The longest step (m) a grounded character's move this frame is followed along the ground in
-/// (`ground_walk`): about a sprint's move at 60 fps. The demo's: the game's physics steps at a
-/// fixed rate with substeps (FUN_0012cd10), where the demo steps once a frame.
+/// (`ground_walk`): about a sprint's move at 60 fps. Reloaded's own: the game's physics step
+/// (FUN_0012cd10) runs once an update too, but its sweep (FUN_00153810) takes the move in passes,
+/// each going on along the ground from where the one before met it, where Reloaded sweeps it level.
 const GROUND_STEP: f32 = 0.12;
 
 /// A grounded character's move this frame (from `prev_xz` to where it is), followed along the
@@ -8403,6 +8453,88 @@ fn ground_walk(a: &world::Arena, u: &mut Player, feet: f32) -> f32 {
     }
     u.position.y = feet - GROUND;
     feet
+}
+
+/// A deathmatch bot's feet climbed along its move this frame (from `prev_xz` to where it is) where the frame's own test
+/// finds no floor within a step of them at the end (#915, Reloaded's own; the ground loop's drop stop and floor then test
+/// the end from these feet): the move followed in steps of at most GROUND_STEP, as `ground_walk` follows the player's,
+/// each step's floor within a step over the feet (`Arena::floor_at`) raising them where the body stands clear of the walls
+/// there (`Arena::clear`, the ground loop's step-up rule, #285). A lower floor or none leaves them as they are: a first
+/// version that followed the ground down too took the bottom of a seam in mp2's ground at (-20.9, 23.9) for the floor and
+/// sank bots into it, under the ground, where "no floor under it" held them. It doesn't move the bot. One test a frame
+/// took a 15 fps dash's 0.45 m up mp6's hill as a rise of 0.8 m, over a step: on main (546043a4) the Seer Slave was held
+/// there with "no floor under it" from 91.93 s at (19.6, -34.2), on a 60-degree face (normal y 0.50, walkable: under 65),
+/// until #869's rule put it on 2.6 s later; the ledge grace had stood it on the lowest floor round it, its feet 0.55 m
+/// into the face. The game's body follows a walkable slope at any pace: its step (FUN_0012cd10, once an update) turns the
+/// move along the ground it stands on and sweeps it (FUN_00153810) in up to 3 passes (3/3/2 for a character no player
+/// controls, 0x12d183), each going on along what the one before met. The campaign's characters keep the frame's test (as
+/// before #264).
+fn bot_climb(a: &world::Arena, u: &Player, feet: f32) -> f32 {
+    let from = u.prev_xz;
+    let to = Vec2::new(u.position.x, u.position.z);
+    let length = from.distance(to);
+    if !(GROUND_STEP..1.0).contains(&length) {
+        return feet;
+    }
+    let steps = (length / GROUND_STEP).ceil() as usize;
+    let who = world::Mover::of(u.controlled);
+    let mut feet = feet;
+    for k in 1..steps {
+        let p = from.lerp(to, k as f32 / steps as f32);
+        if let Some((g, _, _)) = a.floor_at(p.x, p.y, feet + STEP_UP, who).filter(|f| f.0 > feet) {
+            if !a.clear(p, BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, who) {
+                break;
+            }
+            feet = g;
+        }
+    }
+    feet
+}
+
+/// A deathmatch bot's feet lifted onto the ground where its move ends (#915, Reloaded's own; `feet` as `bot_climb` left
+/// them, `stands`: with a floor within a step of them, `bot_ground`): a floor under its middle more than a step and no
+/// more than two over the feet, which its body's lower half would be in; with no floor within a step of the feet, one
+/// round its middle there too (the ledge grace's ring); where the body stands clear of the walls there (`Arena::clear`,
+/// the ground loop's step-up rule, #285). The game's body is a vertical cylinder that meets a floor's triangles with
+/// the whole of its height (FUN_00152d20: only a steep one is met from a raised base), from over the floor's plane, its
+/// middle (the base and half the height) in front of it (#285), so it can't walk on under a floor at its knees; the
+/// ground loop's floor test from a step over the feet finds the floor under that one instead, and the walls
+/// (`Arena::move_body`) leave floors out. Two steps (1.0 m) is Reloaded's own bound, near the half height (0.95 m). On
+/// main (3ee22e17) mp2's overlapping layers of ground at (-49.5, 57.0), the upper at 34.6 to 34.8 m and the lower going
+/// on under it from 34.3 down to 33.2, took bots walking up from the lower on under the upper, where "no floor under
+/// it" held them: the Seer Slave for 7.7 s from 96.20 s at (-50.4, 57.6) and again at (-49.3, 57.2), #869's rule
+/// putting it on at 103.87 and 152.13 s (`BF_BOTS_SEED=5`). The ledge grace stood bots on the lower side of a step a
+/// little over STEP_UP with their middle over the higher side and their feet under its floor: on main (546043a4) mp2's
+/// ramp foot by h_07656217 held them with "no floor under it", the Confed Marine at (-19.7, 20.4) from 17.60 s until
+/// #869's rule put it on at 20.07 (seed 3), Sgt. Gonzales at (-19.6, 19.9) for the match's last 3.1 s (seed 4). The
+/// ring is left out where there's a floor within a step: on a first build of this change mp2's Brutus stood 0.7 m in a
+/// seam of its ground at (-21.25, 23.33) for 6.8 s. None where there's no such ground (the edge of the map, a hole):
+/// the stop holds the move as before.
+fn bot_lift(a: &world::Arena, u: &Player, feet: f32, stands: bool) -> Option<f32> {
+    let (x, z, who) = (u.position.x, u.position.z, world::Mover::of(u.controlled));
+    let (low, top) = (feet + STEP_UP, feet + 2.0 * STEP_UP);
+    let g = a.floor_at(x, z, top, who).map(|f| f.0).filter(|&g| g > low)
+        .or_else(|| (!stands).then(|| a.floor_around(x, z, LEDGE_GRACE * BODY_RADIUS, low, top, who).map(|f| f.0)).flatten())?;
+    a.clear(Vec2::new(x, z), BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, who).then_some(g)
+}
+
+/// A deathmatch bot's floor at (x, z) with its feet at `feet` (#915; the ground loop's `here` and floor): the floor
+/// under its middle within a step; where that one is more than a step down, a fall, the ledge grace's floor round its
+/// middle first (`Arena::floor_around`, LEDGE_GRACE and GRACE_DROP), and the one under its middle only without it; with
+/// none under its middle, the grace's. Before a fall starts the game probes round the character's feet (0.8 x its
+/// radius, 1.4 m tall) and any walkable triangle there keeps it standing (FUN_0012b950, the ledge grace), so a crack
+/// narrower than the probe takes no one in; the ground loop takes the grace only where there's no floor under the
+/// middle at all, and a crack's bottom is one. On main (3ee22e17) mp2's Hunter Lord dodged at 132.53 s over a crack
+/// that runs from (-44.4, -4.3) to (-44.3, -8.3), its bottom at 40.6 to 41.0 m in ground at 42.4 to 42.8, and fell 1.6
+/// m into it; from 141 s it ran in place along it, through the stuck rule's detours at 149.00 and 157.73 s, until the
+/// third stuck put it on at 165.20 s (`BF_BOTS_SEED=6`). Everyone else keeps the ground loop's test: the game's rule is
+/// everyone's, and the campaign's characters fall into such cracks as before.
+fn bot_ground(a: &world::Arena, x: f32, z: f32, feet: f32, who: world::Mover) -> Option<(f32, Vec3, u8)> {
+    let under = a.floor_at(x, z, feet + STEP_UP, who);
+    if under.is_some_and(|f| feet - f.0 <= STEP_UP) {
+        return under;
+    }
+    a.floor_around(x, z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who).or(under)
 }
 
 /// A move down a steep face this frame (from `prev_xz` to where it is, its feet coming down
@@ -9736,9 +9868,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         poses.push((pose, weight));
     }
     let mut pose = locomotion::blend(&poses);
-    // (the first-person body view, #465, play_first_person.rs `raise`: the stance's pose before the overlays, where its eyes
-    // take the head's place from)
-    let mut fp_base = p.fp_body.is_some().then(|| pose.clone());
+    // (the stance's pose before the overlays: what the gun's yaw is read in below in the first-person body view, #465, and through a
+    // weapon switch, #931, `yaw_from_stance`; and where the view's eyes take the head's place from, play_first_person.rs `raise`)
+    let in_view = p.fp_body.is_some();
+    let mut stance_pose = yaw_from_stance(p).then(|| pose.clone());
     // the lift for what's playing: the crouch clips' own, the stance's otherwise
     let (mut lift, mut weight) = (0.0, 0.0);
     for layer in &p.layers {
@@ -9863,19 +9996,20 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if let (Some(arms), true) = (l.mirror_arm.as_ref().filter(|_| l.reach.is_some()), p.hand > 0.0) {
         let normal = arms.torso(&l.model, &pose);
         arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
-        // (and the first-person body view's stance pose the same, #465: the gun's yaw in it, below, is the drawn arm's)
-        if let Some(base) = fp_base.as_mut() {
+        // (and the stance's pose set aside the same, #465: the gun's yaw in it, below, is the drawn arm's)
+        if let Some(base) = stance_pose.as_mut() {
             let normal = arms.torso(&l.model, base);
             arms.swap(&l.model, base, normal, reach::ease(p.hand));
         }
     }
-    // (in the first-person body view, #465, the gun's yaw in the stance's pose before the upper-body clips, `fp_base`,
+    // (in the first-person body view, #465, the gun's yaw in the stance's pose before the upper-body clips, `stance_pose`,
     // its arms swapped as drawn for Kingman's left-side gun: the view turns the standing body and the side steps' root
     // by it, and a clip's swing of the gun isn't theirs to follow there (a switch's reach to the back swung Tex's body
     // round half a turn under the camera, his collar and the neck's cap into the picture); the clip's swing is drawn as
-    // the clip has it, moved into the picture (#482). Held through such a clip instead, the yaw went stale: a side step
-    // begun under a reload ran along the stance's heading, Flint 11 m straight ahead with A held, #465 review)
-    let gun_pose: &[(Quat, Vec3)] = fp_base.as_deref().unwrap_or(&pose);
+    // the clip has it, moved into the picture (#482). Outside the view the same through a weapon switch, #931,
+    // `yaw_from_stance`. Held through such a clip instead, the yaw went stale: a side step begun under a reload ran along
+    // the stance's heading, Flint 11 m straight ahead with A held, #465 review)
+    let gun_pose: &[(Quat, Vec3)] = stance_pose.as_deref().unwrap_or(&pose);
     if let Some(w) = l.weapons.get(p.weapon) {
         if let Some((hb, r, _)) = w.in_hand {
             let d = l.model.world(gun_pose)[hb].transform_vector3(r * w.fire_dir);
@@ -10056,8 +10190,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // and the arms and the gun as the clips, the overlays and the aim made them, shifted up into the picture as one piece,
     // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn. The
     // game's pose, before it, is the body's for the rest (`Player::last_world`: the corpse, the hit parts, #484) ----
-    let game_pose = fp_base.as_ref().map(|_| pose.clone());
-    if let Some(base) = &fp_base {
+    let view_base = stance_pose.filter(|_| in_view);
+    let game_pose = view_base.as_ref().map(|_| pose.clone());
+    if let Some(base) = &view_base {
         first_person::raise(p, l, game, &mut pose, base, dt);
     }
     if let Ok(mut tr) = transforms.get_mut(l.root) {
@@ -12116,6 +12251,89 @@ mod tests {
         }
     }
 
+    /// A body for `step_player` with no game data (#931): a root, a chest and the hand before it; two guns in that hand, pointing
+    /// ahead, each with an aimed idle that moves nothing (clip 0); and the switch between them (clip 1, the hand alone), which
+    /// starts a quarter turn off the aim, as about Tex's does, and swings the hand once round to the left, as the squad's switch
+    /// clips take the one gun to the back and bring the other round.
+    fn two_gun_body() -> (Loaded, Game) {
+        use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
+        // the switch's length (s; the squad's are 1.0 to 1.83), its keys, 30 degrees apart, and the names of its one channel and the
+        // hand's bone (the test's own)
+        const LENGTH: f32 = 1.1;
+        const KEYS: usize = 13;
+        const SWING: u32 = 0x931;
+        const HAND: u32 = 3;
+        let at = Vec3::new(0.0, 0.1, -0.4);
+        let mut game = Game::empty(Default::default());
+        let mut blob = vec![];
+        for k in 0..KEYS {
+            let q = Quat::from_rotation_y(std::f32::consts::TAU * (0.25 + k as f32 / (KEYS - 1) as f32));
+            // (a key holds x, y and z, its w at least 0)
+            let q = if q.w < 0.0 { -q } else { q };
+            at.to_array().iter().for_each(|c| blob.extend_from_slice(&c.to_le_bytes()));
+            [q.x, q.y, q.z].iter().for_each(|c| blob.extend_from_slice(&((c * 32767.0) as i16).to_le_bytes()));
+        }
+        game.channels.insert(SWING, Channel { data_type: DT_XFORM, keyed: false, interval: LENGTH / (KEYS - 1) as f32, frames: KEYS, offset: 0,
+                                              size: blob.len(), blob: std::sync::Arc::new(blob) });
+        let clip = |duration: f32, targets: Vec<(u32, u32)>| AnimDef { name: 0, duration, targets, event_channel: 0, root_height: None, move_speed: None };
+        let model = Character {
+            bones: vec![1, 2, HAND], parent: vec![None, Some(0), Some(1)], bind_rows: vec![Mat3::IDENTITY; 3], bind_pos: vec![Vec3::ZERO; 3],
+            parent_point: vec![Vec3::ZERO, Vec3::Y * 1.2, at], child_point: vec![Vec3::ZERO; 3], inverse_bind: vec![Mat4::IDENTITY; 3], geosets: vec![],
+            anims: vec![clip(1.0, vec![]), clip(LENGTH, vec![(HAND, SWING)])], face_anims: vec![], default_face: None, face: None,
+            hardpoints: Default::default(), part_collision: vec![vec![]; 3], part_mass_centre: vec![None; 3], part_spheres: vec![None; 3], bounds: None,
+        };
+        let idle = || Locomotion { idle: Some(0), ..Default::default() };
+        let set = || SlotClips { carry: idle(), rp: idle(), ..Default::default() };
+        let gun = |stance: usize| HeldWeapon {
+            def: Default::default(), stance, entity: Entity::PLACEHOLDER, spinners: vec![], light: Entity::PLACEHOLDER, data_light: false,
+            flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::NEG_Z * 0.5, rot: Quat::IDENTITY }, shell: None, fire_dir: Vec3::NEG_Z,
+            grip: Vec3::ZERO, foregrip: None, left: false, in_hand: Some((2, Quat::IDENTITY, Vec3::ZERO)), stow: [None; 3], second_hand: None, empty: false,
+        };
+        let switch = || Some(SwitchClip { clip: 1, duration: LENGTH, drop: 0.3, grab: 0.7, stow_events: vec![], mask: vec![false, false, true] });
+        let body = Loaded {
+            index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], clips: Clips { slots: [set(), set()], ..Default::default() },
+            aim_chain: vec![1], arm_chain: vec![1], mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false,
+            crouch_lift: HashMap::new(), foot_rest: [0.0; 2], foot_range: HashMap::new(), footstep_type: 0, jump_sound: 0, ready_pc: READY_FALLBACK,
+            ready_npc: READY_FALLBACK, weapons: vec![gun(0), gun(1)], switch_clips: [switch(), switch()], reload_clips: [None, None],
+            use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None],
+            throw_hand: None, skill_clips: Default::default(), pose_clips: [None, None], eat_clips: [None, None, None], special_clips: Default::default(),
+            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, &game, None, None, None, None), model,
+        };
+        (body, game)
+    }
+
+    /// #931: a standing, aimed body keeps its heading through a weapon switch (`yaw_from_stance`, `stand_aim_yaw`), the controlled
+    /// character's and an AI member's alike, in `step_player` itself: the clip swings the gun once round, and a body turned against
+    /// the drawn gun's yaw went round with it.
+    #[test]
+    fn the_body_keeps_its_heading_through_a_switch() {
+        let (l, game) = two_gun_body();
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        for (controlled, fps) in [(true, 15), (true, 60), (false, 15), (false, 60)] {
+            let mut p = Player::new(3);
+            (p.controlled, p.aim) = (controlled, true);
+            // (something to aim at, straight ahead)
+            p.ai_target = Some(Vec3::new(0.0, 1.3, -40.0));
+            let mut step = |p: &mut Player| step_player(p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
+            for _ in 0..fps {
+                step(&mut p);
+            }
+            let settled = p.yaw;
+            assert!(settled.abs() < 0.05 && p.aim_weight > 0.9, "aimed ahead: heading {settled}, aim {}", p.aim_weight);
+            assert!(start_switch(&mut p, &l));
+            let (mut off, mut swung) = (0.0f32, 0.0f32);
+            while p.switching.is_some() {
+                step(&mut p);
+                off = off.max(wrap_angle(p.yaw - settled).abs());
+                let barrel = p.last_world[2].transform_vector3(Vec3::NEG_Z);
+                swung = swung.max((-barrel.x).atan2(-barrel.z).abs());
+            }
+            assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
+            assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
+        }
+    }
+
     /// #297 (FUN_0011aa20): Flint's and Hawk's guns (pickup mode 1) take their slot's stance,
     /// Brutus's and Tex's (2, 3) their class's, so a rifle in Tex's second slot is held as a
     /// rifle; a type of any other mode holds everything in the first.
@@ -12317,5 +12535,88 @@ mod tests {
         // (the V-Squad's Confed Marine: the Ferguson Platoon's deathmatch type, mp_common/sdm_ferg)
         assert_eq!(base_target("confed marine@mp_common/sdm_ferg"), Some(BaseTarget::Library("sdm_ferg")));
         assert_eq!(base_target("no archive"), None);
+    }
+
+    /// #915: `bot_climb`, a deathmatch bot's feet climbed along its move where the frame's test finds no floor within a
+    /// step of them at the end. On a 60-degree slope of the map editor's ground (walkable: under 65), a 15 fps dash's
+    /// 0.45 m up it rises 0.78 m, over a step, and the frame's test finds no floor at the end; the climb's steps of at most
+    /// GROUND_STEP each rise under one, and from the feet it leaves the end's floor is found. It never takes the feet down:
+    /// down the slope, or a move on the flat, leaves them where they were, and so does a move it doesn't follow (one over
+    /// 1 m, a put).
+    #[test]
+    fn a_bot_s_feet_climb_a_steep_slope_with_its_move() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 1.0, cells: 16 };
+        let rise = 60f32.to_radians().tan();
+        let ground = |x: f32| x.max(0.0) * rise;
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 - 8.0)).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let mut u = Player::new(3);
+        let mut moved = |from: f32, to: f32| {
+            u.prev_xz = Vec2::new(from, 0.0);
+            u.position = Vec3::new(to, ground(to) - GROUND, 0.0);
+            bot_climb(&a, &u, ground(from))
+        };
+        let (from, to) = (1.0, 1.45);
+        assert!(a.floor_at(to, 0.0, ground(from) + STEP_UP, world::Mover::Ai).is_none(), "the frame's own test finds no floor");
+        let feet = moved(from, to);
+        assert!(feet > ground(from) + STEP_UP - 0.2 && feet < ground(to), "climbed to the last step's floor: {feet}");
+        let end = a.floor_at(to, 0.0, feet + STEP_UP, world::Mover::Ai).map(|f| f.0);
+        assert!(end.is_some_and(|g| (g - ground(to)).abs() < 1e-3), "the end's floor found from the climbed feet: {end:?}");
+        assert_eq!(moved(to, from), ground(to), "down the slope: where they were");
+        assert_eq!(moved(-4.0, -3.55), 0.0, "on the flat");
+        assert_eq!(moved(1.0, 2.2), ground(1.0), "a move over 1 m isn't followed");
+    }
+
+    /// #915: `bot_lift`, a deathmatch bot's feet lifted onto a floor over a step: on a 0.25 m grid of the map editor's
+    /// ground, a step at x 0 of 0.6 m (its face 67 degrees, a wall to the floor test) and one at x 2 of 0.6 m more, 1.2 m
+    /// over the bottom; past x 4 the map ends. A bot over the first step's top with its feet at the bottom is lifted onto
+    /// it, also where it stands on a floor within a step (`stands`: a layer of ground under that one, which a height grid
+    /// can't have); its feet at the bottom, over the second step's top, two steps' reach doesn't get there; past the map's
+    /// end there's nothing to lift it onto. Over the first step's face, its middle 0.2 m short of the top, the ring round
+    /// its middle reaches the top: lifted there with no floor within a step of its feet, not with one.
+    #[test]
+    fn a_bot_under_a_step_s_floor_is_lifted_onto_it() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::new(-4.0, -4.0), spacing: 0.25, cells: 32 };
+        let ground = |x: f32| if x >= 2.0 { 1.2 } else if x >= 0.0 { 0.6 } else { 0.0 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.25 - 4.0)).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let mut u = Player::new(3);
+        let mut lift = |x: f32, feet: f32, stands: bool| {
+            u.position = Vec3::new(x, feet - GROUND, 0.0);
+            bot_lift(&a, &u, feet, stands)
+        };
+        let on = |g: Option<f32>, h: f32| g.is_some_and(|g| (g - h).abs() < 1e-3);
+        assert!(a.floor_at(0.6, 0.0, STEP_UP, world::Mover::Ai).is_none(), "the frame's own test finds no floor");
+        assert!(on(lift(0.6, 0.0, false), 0.6), "onto the first step");
+        assert!(on(lift(0.6, 0.0, true), 0.6), "onto the first step with a floor within a step too");
+        assert_eq!(lift(2.6, 0.0, false), None, "the second's 1.2 m up");
+        assert!(on(lift(2.6, 0.6, false), 1.2), "from the first step's top");
+        assert_eq!(lift(5.0, 0.6, false), None, "past the map's end");
+        assert!(a.floor_at(-0.2, 0.0, 2.0, world::Mover::Ai).is_none(), "the face isn't a floor");
+        assert!(on(lift(-0.2, 0.0, false), 0.6), "the ring's floor, with none within a step");
+        assert_eq!(lift(-0.2, 0.0, true), None, "not the ring's with a floor within a step");
+    }
+
+    /// #915: `bot_ground`, a deathmatch bot's floor with the ledge grace before a fall. On a 0.1 m grid of the map editor's
+    /// ground at 0, a crack along z 0.3 m wide at the top (x -0.1 to 0.2), its bottom 2 m down between x 0 and 0.1, and a
+    /// trench 2 m wide (x 1 to 3), as deep. Over the crack's bottom the floor under the middle is the bottom, a fall;
+    /// the ring round the middle stands on the rims. Over the trench's bottom the ring is in the trench too: the bottom.
+    /// On the flat, the floor under the middle; past the map's end, none.
+    #[test]
+    fn a_bot_stands_over_a_crack_on_its_rims() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::new(-3.2, -3.2), spacing: 0.1, cells: 64 };
+        let ground = |x: f32| if (-0.05..0.15).contains(&x) || (1.0..3.05).contains(&x) { -2.0 } else { 0.0 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.1 - 3.2)).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let floor = |x: f32| bot_ground(&a, x, 0.0, 0.0, world::Mover::Ai).map(|f| f.0);
+        let at = |g: Option<f32>, h: f32| g.is_some_and(|g| (g - h).abs() < 1e-3);
+        assert!(at(a.floor_at(0.05, 0.0, STEP_UP, world::Mover::Ai).map(|f| f.0), -2.0), "the floor under the middle: the crack's bottom");
+        assert!(at(floor(0.05), 0.0), "over the crack, on its rims: {:?}", floor(0.05));
+        assert!(at(floor(2.0), -2.0), "over the trench, its bottom: {:?}", floor(2.0));
+        assert!(at(floor(-1.0), 0.0), "on the flat");
+        assert_eq!(floor(4.0), None, "past the map's end");
     }
 }
