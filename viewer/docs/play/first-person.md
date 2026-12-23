@@ -101,9 +101,11 @@ once):
 * **That rise is held back under a low overhead** (`headroom`; Reloaded's own): the camera stays 0.10 m (`OVERHEAD_CLEAR`) under the
   level's faces over his eyes and over the places 0.10 m ahead of them, behind them and to each side (short rays straight up, which
   meet what a shot would). Where his eyes have less than that themselves it is at them, never lower. It starts down 0.3 s before he is
-  there (`OVERHEAD_TIME`, `headroom_ahead`: along the way the collision let him go in the last frame) and goes down and up again by no
-  more than the whole 0.12 m in 0.2 s, so running in or out doesn't jolt it. His gun comes up through the picture there, as it did
-  before the rise. Only a camera with a rise looks for the room: no other character's view casts a ray for it.
+  there (`OVERHEAD_TIME`, `headroom_ahead`: along the way the collision let him go in the last frame) and goes down for it and up again
+  by no more than the whole 0.12 m in 0.2 s, so running in or out doesn't jolt it; the room over the eyes themselves (a jump under a
+  lintel) is taken at once. A face up to 0.10 m under his eyes' height takes the rise too, such as the top of an eye-high crate beside
+  him or just ahead. The looks took 0.02-0.11 ms a frame (median; 0.42 ms at the most, under mp8's grate). His gun comes up through
+  the picture there, as it did before the rise. Only a camera with a rise looks for the room: no other character's view casts a ray for it.
 * **Carried over the root by the heading the body turns to, not the one it has** (`eye_heading`: the aim's, less the gun's
   yaw in the stance's pose, `Player::muzzle_off`, "The stance"; the aim's own unarmed). The camera turns with the mouse at once and the body after it
   at `TURN_RATE` (9 rad/s), and the head's `los` is 0.1-0.8 m ahead of the hips the body turns about: carried by the body's own

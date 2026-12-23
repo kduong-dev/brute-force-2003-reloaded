@@ -168,7 +168,7 @@ const OVERHEAD_CLEAR: f32 = 0.10;
 /// How long before he is under something low the camera starts down for it (s, `raise`, at the speed he goes): the `FADE` 0.2 s that all
 /// of the rise takes, and half as much again for a dash begun on the way (7.2 m/s from the run's 5.0). Reloaded's own (#935).
 const OVERHEAD_TIME: f32 = 0.3;
-/// How far apart `headroom_ahead` looks up along the way (m): a pipe this thick across it is met by one of its rays. Reloaded's own (#935).
+/// How far apart `headroom_ahead` looks up along the way (m): a pipe this thick squarely across it is met by one of its rays. Reloaded's own (#935).
 const OVERHEAD_STEP: f32 = 0.05;
 /// How fast the arms' move into the picture, and the off hand's hold on a heavy gun's handle, come in and go out (the time
 /// constant, s): a change of the clips' move (on top of their crossfade), a weapon pickup's whole-body clip, Kingman's
@@ -1738,6 +1738,10 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         let gone = (p.prev_xz - r.column).clamp_length_max(p.last_velocity.length() * dt);
         let ahead = headroom_ahead(at, Vec3::new(gone.x, 0.0, gone.y) * (OVERHEAD_TIME / dt.max(1e-4)));
         r.over = eased.min(ahead.max(was - pace)).min(was + pace).min(headroom(at, aim_way(p)));
+        // (the easing alone never gets to 0: under a tenth of a millimetre with no clip to raise him it is over, and the looks up stop)
+        if over == 0.0 && r.over < 1e-4 {
+            r.over = 0.0;
+        }
     }
     r.column = p.prev_xz;
     let log = std::env::var("BF_FIRST_PERSON_LOG").is_ok() && (fresh || p.sim_time >= r.log_at);
