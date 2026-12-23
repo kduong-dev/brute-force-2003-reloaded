@@ -9,7 +9,9 @@ aims instead ([arm-aim.md](arm-aim.md), #952). The roll itself isn't
 the data's pick: it is the `dodge_l` / `dodge_r` of the gun in hand's stance
 ([weapons.md](weapons.md), #934). Movement is root
 motion: each frame the character moves by exactly what the playing clips' root channels move,
-crossfaded over 0.2 s, so speeds and footfalls match the original animations.
+crossfaded over 0.2 s, so speeds and footfalls match the original animations. The Shadoon a player
+drives, firing on the move, goes at his clip's pace but along the stick, whatever way his body faces
+([arm-aim.md](arm-aim.md), #952).
 Standing with the stick at rest, the controlled character keeps its heading (#294): only the
 stick's move and turn request and the aim turn it (FUN_001195c0 makes no request from a stick in
 its dead zone). The AI's characters settle to a heading of their own (`face_yaw`: a squadmate

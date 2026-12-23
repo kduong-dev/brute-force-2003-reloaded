@@ -3020,7 +3020,8 @@ enum Gait {
     /// aiming, stepping sideways with the body to the crosshair: left or right, the forward or
     /// the back diagonal (the motion scripts' f_side_walk / b_side_walk)
     Side { left: bool, back: bool },
-    /// an AI member's side step at a run or a dash (#363, play_avoid.rs `pick`): the running side
+    /// an AI member's side step at a run or a dash (#363, play_avoid.rs `pick`), and a player's
+    /// Shadoon's as he fires on the run (#952, play_arm_aim.rs `pick`): the running side
     /// motions MT_MOVE_LEFT / _RIGHT (26 / 30) and, backing off, MT_MOVE_*_BACK (27 / 31), whose
     /// clips (f_side_run / b_side_run) run along the body with the upper body turned to the view
     SideRun { left: bool, back: bool },
@@ -3045,7 +3046,8 @@ const SIDE_BACK_FROM: f32 = 1.75;
 const BACK_FROM: f32 = 2.62;
 
 /// The gait an AI route walker plays for FUN_001195c0's command `motion` (play_avoid.rs `pick`,
-/// #363), its gait so far `was`, at a dash (`dash`), a walk (`walk`) or a run: CT_RUN runs, walks
+/// #363; and a player's Shadoon as he fires on the move, play_arm_aim.rs `pick`, #952), its gait so
+/// far `was`, at a dash (`dash`), a walk (`walk`) or a run: CT_RUN runs, walks
 /// or dashes by its pace (MT_RUN, MT_WALK, MT_DASH: a run's level runs); a side step at a run or a
 /// dash is its set's running side clip (`runs`: f_side_run / b_side_run, MT 26 / 30 / 27 / 31,
 /// `Gait::SideRun`), at a walk its side walk (`walks`: the _SLOW motions 29 / 33 / 28 / 32), each where
@@ -3273,7 +3275,7 @@ struct SlotClips {
     cr_side: [Option<usize>; 4],
     /// the running side steps, carried and ready (the motion sets' MT 26 / 30 / 27 / 31: f_side_run_l,
     /// f_side_run_r, b_side_run_l, b_side_run_r, every squad set's), which an AI member plays at a run
-    /// or a dash (`Gait::SideRun`, #363); same order
+    /// or a dash (`Gait::SideRun`, #363); same order. The Shadoon's by his MOTION table: `lev`s (#952)
     side_run: [Option<usize>; 4],
     rp_side_run: [Option<usize>; 4],
     dive: Option<usize>,
@@ -6399,13 +6401,17 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let ty = game.character_types.get(&p.kind).cloned();
     let label = if p.own_type() { game.type_label(p.kind) } else { name.to_string() };
     // (the squad's by type is its model by name: BF_DUMP_TYPES compares the two)
-    let model = match ty.as_ref().map_or_else(|| Character::load(game, name, 0), |t| Character::load_type(game, t, 0)) {
+    let mut model = match ty.as_ref().map_or_else(|| Character::load(game, name, 0), |t| Character::load_type(game, t, 0)) {
         Ok(m) => m,
         Err(e) => {
             error!("{label}: {e}");
             return;
         }
     };
+    // (the side step missing from the Shadoon's clips, #952)
+    if let Some(ms) = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set)) {
+        arm_aim::fill_in(&mut model, ms);
+    }
     // its left arm as the mirror of its right while a second gun is held (the demo's own, #407,
     // play_mirror_arm.rs): a model without a SECOND_HAND (Tex's has berserk clips of its own) and
     // with the Biped's arm bones
@@ -9699,6 +9705,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 turn_to(&mut p.yaw, dir_yaw, TURN_RATE);
                 if sprint && special.is_none() { Gait::Sprint } else if walk { Gait::Walk } else { Gait::Run }
             }
+        } else if let Some(pick) = (moving && upper_aim && !sprint).then(|| arm_aim::pick(p, l, dir_yaw)).flatten() {
+            // (one whose arm aims fires on the move as the game has everyone move, #952: facing the move or its reverse, on a side
+            // step when the view is across it. The aimed gait above is Reloaded's own, for its aim button)
+            turn_to(&mut p.yaw, pick.body, TURN_RATE);
+            ai_gait(pick.motion, p.gait, false, walk, sides, &stance.rp_side_run)
         } else if moving {
             turn_to(&mut p.yaw, dir_yaw, TURN_RATE);
             // (no dash in the berserk set: the dash request finds no transition, the run goes on)
@@ -9874,6 +9885,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // the type's speed over the clip's own, `speed::scale`; the newest layer's gait is the gait's
     // kind)
     let mut delta = Vec3::ZERO;
+    // (the newest layer's own step on the ground, whole, m: `arm_aim::along`'s)
+    let mut newest = 0.0;
     let mut poses = vec![];
     let ground = speed::targets(p, game);
     let top = (speed::gait_kind(p.gait), p.layers.len().saturating_sub(1));
@@ -9881,6 +9894,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // its eased weight leaves, as their stored weights share what the linear one does)
     let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
     for (i, layer) in p.layers.iter_mut().enumerate() {
+        let before = delta;
         let d = l.model.anims[layer.clip].duration.max(1e-3);
         let dt = dt * layer.rate;
         if layer.once {
@@ -9905,6 +9919,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             _ => layer.weight,
         };
         poses.push((pose, weight));
+        newest = Vec2::new(delta.x - before.x, delta.z - before.z).length() / layer.weight.max(1e-3);
     }
     let mut pose = locomotion::blend(&poses);
     // (the stance's pose before the overlays: what the gun's yaw is read in below in the first-person body view, #465, and through a
@@ -10218,6 +10233,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // char+0x720, x and z alike, FUN_0012cb40's scripted branch: `speed::cutscene_factor`, #499)
         let root_k = speed::cutscene_factor(p);
         let step = enemies::glide(p, scripted.as_ref(), dt).unwrap_or(facing * Vec3::new(delta.x * root_k, 0.0, delta.z * root_k));
+        // (one whose arm aims goes along its stick while the pick turns its body: #952, play_arm_aim.rs)
+        let step = arm_aim::along(p, moving.then_some(dir_yaw), newest / dt.max(1e-4), dt).unwrap_or(step);
         p.position += step;
         if dt > 0.0 {
             p.last_velocity = step / dt;

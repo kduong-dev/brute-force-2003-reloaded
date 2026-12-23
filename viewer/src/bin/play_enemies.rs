@@ -260,7 +260,9 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
-/// plays). The dodge is the carried set's, MT_DODGE_LEFT and _RIGHT per stance ("dodge_l " for both ready
+/// plays), and for the type whose arm aims, the Shadoon, the running MOVE_* too, which a player's fire
+/// on the move plays (#952, play_arm_aim.rs `pick`).
+/// The dodge is the carried set's, MT_DODGE_LEFT and _RIGHT per stance ("dodge_l " for both ready
 /// states; the hounds' "side_walk_l "), which the `Action::Dodge` of a player or a member plays (#934; before, both
 /// stances took the data pick's one clip, a short dodge on a side or both for the ferals, the Confed marines' set,
 /// the priests and the Shrike Heavy). A motion the table lacks keeps `pick_clips`' choice. `clips.loco`, the
@@ -268,6 +270,7 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// stance 1's, as before #888. With no gun the gait reads stance set 0 (play.rs `step_player`: `slots[0]`),
 /// stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0 at 0x12419e).
 pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterType) {
+    let arm_aims = game.motion_sets.get(&t.motion_set).is_some_and(arm_aim::one_clip_stand);
     for (stance, slot) in clips.slots.iter_mut().enumerate() {
         let idle = |ready: bool| table_idle(m, game, t, stance, ready);
         let get = |mt: i64, ready: bool| m.clip(mt, stance, 0, ready).map(|c| c.0);
@@ -284,6 +287,10 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
         let sides = [MT_MOVE_LEFT_SLOW, MT_MOVE_RIGHT_SLOW, MT_MOVE_LEFT_BACK_SLOW, MT_MOVE_RIGHT_BACK_SLOW];
         for (k, mt) in sides.into_iter().enumerate() {
             slot.rp_side[k] = get(mt, true).or(slot.rp_side[k]);
+        }
+        let runs = [cover::MT_MOVE_LEFT, cover::MT_MOVE_RIGHT, cover::MT_MOVE_LEFT_BACK, cover::MT_MOVE_RIGHT_BACK];
+        for (k, mt) in runs.into_iter().enumerate().filter(|_| arm_aims) {
+            slot.rp_side_run[k] = get(mt, true).or(slot.rp_side_run[k]);
         }
     }
     // (the sequence's other idle MOTIONs, by their names, per stance: the pick takes them at its clips' ends, play_idle_pick.rs)

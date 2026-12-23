@@ -207,10 +207,10 @@ pub const MT_DODGE_SHORT_RIGHT: i64 = 18;
 /// The running side and back motions the view-facing walk plays (the MT_ table): MOVE_LEFT 26,
 /// MOVE_LEFT_BACK 27, MOVE_LEFT_BACK_SLOW 28, MOVE_LEFT_SLOW 29, MOVE_RIGHT 30, MOVE_RIGHT_BACK 31,
 /// MOVE_RIGHT_BACK_SLOW 32, MOVE_RIGHT_SLOW 33 (play_enemies.rs names the rest).
-const MT_MOVE_LEFT: i64 = 26;
-const MT_MOVE_LEFT_BACK: i64 = 27;
-const MT_MOVE_RIGHT: i64 = 30;
-const MT_MOVE_RIGHT_BACK: i64 = 31;
+pub const MT_MOVE_LEFT: i64 = 26;
+pub const MT_MOVE_LEFT_BACK: i64 = 27;
+pub const MT_MOVE_RIGHT: i64 = 30;
+pub const MT_MOVE_RIGHT_BACK: i64 = 31;
 /// How far ahead along its way the walk's drive is aimed (play_goals.rs's CARROT, the demo's).
 const CARROT: f32 = 5.0;
 /// FUN_0004a3a0's threat bands (see `threat`): the rounds a second x damage x accuracy over 20, 10,
