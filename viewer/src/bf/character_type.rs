@@ -499,7 +499,7 @@ pub struct MotionSet {
     pub aims: Vec<Aim>,
 }
 
-/// An `<aim>` of a motion set: a controller that turns the chain of bones from `bone` to
+/// An `<aim>` of a motion set: a controller that turns the chain of bones below `bone` down to
 /// `effector` toward a target (FUN_0011f720 makes controller `slot` from it, as the character's
 /// look and aim targets want, FUN_00266540: a chain of at most four bones). The squad's sets have
 /// slot 0 (the right arm: Bip01 R Clavicle to R Hand), 2 (the left arm: L Clavicle to L Hand, with
@@ -509,12 +509,14 @@ pub struct MotionSet {
 pub struct Aim {
     /// h_07e97698
     pub slot: i64,
-    /// the chain's first bone (h_08f36eec) and its last, `effector-bone`: bone name hashes
+    /// the bone the chain hangs from (h_08f36eec), which isn't turned itself (0x266610, #952), and the
+    /// chain's last, `effector-bone`: bone name hashes
     pub bone: u32,
     pub effector: u32,
     pub set_position: bool,
     pub set_orientation: bool,
-    /// `damping`: what it means inside the controller isn't read
+    /// `damping`: the solver takes 1 / (n + damping^2) of the turn that is left a game frame, for a
+    /// chain of n bones (FUN_00266bf0, #952, play_arm_aim.rs)
     pub damping: f32,
     /// `Type`
     pub kind: i64,
@@ -539,6 +541,10 @@ pub struct Motion {
     pub next: u32,
     pub transition: f32,
     pub looping: bool,
+    /// `aim`: the character's right arm may be on its aim while this MOTION plays (the record's +0x250 bit 3, which FUN_0011e3f0
+    /// asks each frame). Written on all 838 MOTIONs of the 22 sets, true on 441: the stands, the walks and the runs, not the dashes,
+    /// the dodges, the stuns or most of a jump. What lowers the gun is another attribute, h_174cc57f (bit 6)
+    pub aims: bool,
     /// its `<h_e4c49c2e>` list of `<transition motion-type=T MOTION=M>`: the MOTION a request for
     /// motion type T plays from this one (#145: Hawk's `bypass_start` h_ecdb4046 and its loop
     /// h_0ddde8ab go to `bypass_stop` h_13dd7b22 on MT 40, the low variant's to h_e85f742b)
@@ -966,6 +972,7 @@ pub fn parse_motion_set(root: &Element, file: &str) -> MotionSet {
             next: name(m, h("next-motion")),
             transition: num(m, h("transition")).unwrap_or(0.0),
             looping: int(m, h("loop")).unwrap_or(0) != 0,
+            aims: int(m, h("aim")).unwrap_or(0) != 0,
             transitions: m.child(H_TRANSITIONS).map(|l| l.children_named(h("transition"))
                 .map(|t| (int(t, h("motion-type")).unwrap_or(-1), name(t, h("MOTION")))).collect()).unwrap_or_default(),
         }).collect(),
