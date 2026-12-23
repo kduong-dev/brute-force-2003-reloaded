@@ -4150,15 +4150,15 @@ mod tests {
 
     /// #951: the stealthiest type in the game's data, the campaign's Hawk (8.0; a deathmatch started by the test hooks can give the player her),
     /// crouched on a point that hides her, is identified by the least perceptive bot type (0.5, not alerted) in 17.5 s of unbroken sight: within the
-    /// longest a bot stands at a point that sees its target, the longest wait for the pair's first test (1.93 s, play_pair_table.rs) added
-    /// (play_bot_hunt.rs `VIEW_LONGEST`).
+    /// longest a bot stands at a point that sees its target, a look-around's longest turn (1.3 s, #937's runs) and the longest wait for the pair's first
+    /// test (1.93 s, play_pair_table.rs) added (play_bot_hunt.rs `VIEW_LONGEST`).
     #[test]
     fn the_stealthiest_target_is_identified_within_a_bots_longest_stand() {
         let id = Ident { at: Vec3::new(0.0, GROUND + 1.0, 0.0), perception: 0.5 + PERCEPTION_BY_ALERT[0] };
         let hawk = Seen { stealth: 8.0 + STEALTH_CROUCH + STEALTH_POINT, ..body(1, 0.0, -20.0) };
         let t = (0..3000).map(|k| k as f32 * 0.01).find(|&s| identifies(id, &hawk, s).is_some());
         assert!(t.is_some_and(|t| (t - 17.5).abs() < 0.011), "{t:?}");
-        assert!(t.unwrap() + 1.93 < bot_hunt::VIEW_LONGEST);
+        assert!(t.unwrap() + 1.3 + 1.93 < bot_hunt::VIEW_LONGEST);
     }
 
     /// FUN_00047730 (#389, #434): 0 to 1 a step after a contact is identified, 1 to 2 while the attack check passed

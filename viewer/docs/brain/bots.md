@@ -640,10 +640,10 @@ campaign brain: a base goal, which every other goal of the brain outranks.
     (`Rules::character_type`), so the fight from a point far off mostly starts 0.7 s after the scan sees him.
     While it doesn't see him, or has him identified and only its gun's line keeps the fight from starting, a count runs that
     ends the stand at `VIEW_STAND`, 3.5 s in all: a look-around's longest turn (1.3 s) and the longest wait between two tests
-    of a pair (1.93 s, [pair-table.md](pair-table.md)). And after `VIEW_LONGEST`, 20 s there, it ends whatever the scan sees:
+    of a pair (1.93 s, [pair-table.md](pair-table.md)). And after `VIEW_LONGEST`, 22 s there, it ends whatever the scan sees:
     a sight that comes and goes starts the identification's clock again each time (FUN_00054950) and could keep the bot
-    there for good. 20 s are the table's longest and that longest wait. (That an identified target counts, and the 20 s, are
-    Reloaded's own.)
+    there for good. 22 s are the table's longest (17.5 s), that turn and that wait (20.7 s), and a little. (That an identified
+    target counts, and the 22 s, are Reloaded's own.)
   * **Off the wall** (`OFF_THE_WALL`): as it sets off, to the point or after leaving him alone, its feelers are off for
     1.5 s, the game's own time for them at a shut door (FUN_00026820, brain+0x924). The new way mostly starts behind it, and
     at a walk the feelers, which still meet the wall (FUN_00018c40), turned it one way and the plain way back the other, a
@@ -702,7 +702,7 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   distances and refusals, the re-plans, the ends and what set it aside (and whether its target is sighted, a contact
   now), a counted look-around and the hunt going on after it, the roam's draws, refusals and arrivals; and for #939 a
   target it gets no nearer to, the point it goes to or why there is none (each reason with how many points it refused), its
-  stand there and what ended it, the target left alone and taken up again; and for #951 whoever hurt the bot, and the hunt
+  way there planned again when the walk counted the point as reached behind it, its stand there and what ended it, the target left alone and taken up again; and for #951 whoever hurt the bot, and the hunt
   turning on him. No line has a time of the wall clock's
   (the look's cost stood in it until #951), so two runs of one recipe give the same lines. `BF_GOAL_WATCH`
   names the goal `BOT_HUNT` or `BOT_ROAM` and puts the hunt's target in the target column. From the runs below:
@@ -721,7 +721,7 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   t=90.40 brain bot 1 (Lesser Priest, No Allegiance): a look-around (GOAL_INVESTIGATE_GUARD) over the hunt: its calm count goes on from 5.6 s (#913)
   t=90.93 brain bot 1 (Lesser Priest, No Allegiance): the hunt goes on after its look-around (0.5 s): its route was reset by it
   t=5.60 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT gets no nearer to Squad(3), 4.2 m off, from (-26.7, 27.4, -4.3) for 1.5 s: it goes to h_05f02d07 (-21.6, 26.2, -8.0), which sees him, 10.4 m from him (3 of the 21 points within 30 m of its own point h_121599e3 (-24.5, 27.1, -3.5) tested in 1 frames; refused: 2 with the sight line blocked; its head 1.13 m and its hips 0.72 m over its feet, its gun reaching 90 m and its sight of him 50 m): a route of 1 entries, 6.3 m to walk (#939, Reloaded's own)
-  t=13.40 brain bot 2 (Fire Hound, Red): BOT_HUNT stands at h_fe0e9b66 (2.8, 36.0, 46.9), turned to Squad(3) 22.1 m off, till it has identified him: 3.5 s at most without sight of him, 20 s in all (#939, #951)
+  t=13.40 brain bot 2 (Fire Hound, Red): BOT_HUNT stands at h_fe0e9b66 (2.8, 36.0, 46.9), turned to Squad(3) 22.1 m off, till it has identified him: 3.5 s at most of him out of its sight, or identified and its shot not clear, 22 s in all (#939, #951)
   t=18.27 brain bot 2 (Fire Hound, Red): identifies Squad(3) (FUN_00054f90: its stealth 2.60 - 0.5 x 4.73 s of unbroken sight <= its perception 0.25, 22.3 m off)
   t=18.33 brain bot 2 (Fire Hound, Red): BOT_HUNT after Squad(3) set aside by attack: stands (its target sighted: a contact now)
   t=21.73 brain bot 2 (Fire Hound, Red): BOT_HUNT leaves Squad(3) alone for 15 s, or until he has moved 2 m: 3.5 s at h_fe0e9b66 (2.8, 36.0, 46.9) and no fight: he is in its sight and identified, its shot not clear, 8.3 s after it came there (#939, Reloaded's own)

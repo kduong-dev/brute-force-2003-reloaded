@@ -131,9 +131,9 @@ const VIEW_STAND: f32 = 3.5;
 /// identification's clock again each time (the entry's +0xc, FUN_00054950) and could keep a bot there for good. It is long enough to cut no
 /// unbroken sight short, whoever he is: the stealthiest type in the game's data, the campaign's Hawk (8.0; a match started by the test hooks can
 /// give the player her), takes 17.5 s, crouched on a point that hides her, by a type of perception 0.5 (FUN_00054f90 with FUN_00054ec0's and
-/// FUN_00054e00's scores), and the first test of the pair can come 1.93 s after the bot. In a deathmatch from the menus the most is 6.5 s and those
-/// 1.93.
-pub(super) const VIEW_LONGEST: f32 = 20.0;
+/// FUN_00054e00's scores); before that a look-around can have the bot turned from her for 1.3 s (VIEW_STAND), and the first test of the pair can
+/// come 1.93 s after it: 20.7 s, and a little. In a deathmatch from the menus the 17.5 are 6.5 at most.
+pub(super) const VIEW_LONGEST: f32 = 22.0;
 /// The hunt's rank while it goes after whoever hurt the bot (#951, `outrank`): EVT_USER0's priority in `default`, 17, whose GOAL_PURSUE ("pursue
 /// contact") EVT_DAMAGED_NO_ENEMIES (30, a hit on a brain that knows no enemy) spawns, as EVT_SHOT_AT_NO_ENEMIES (87) and EVT_GRENADE_EXPLODED (9)
 /// do (personality.xml; play_alarm.rs EVT_USER0). It is over the noises the brain hears (13 and 9) and the friends' calls (14.1 to 14.3) and under
@@ -455,7 +455,7 @@ impl Search {
     fn refusals(&self) -> String {
         let said = [(Blind::Sight, "with the sight line blocked"), (Blind::Gun, "with the gun's"), (Blind::Reach, "beyond the gun's reach"),
                     (Blind::Distance, "beyond its sight of him"), (Blind::Far, "too far off to identify him at once"), (Blind::Steep, "outside its field of view"),
-                    (Blind::Short, "blocked on the way there"), (Blind::Never, "no place to go to")];
+                    (Blind::Short, "seeing him, but not from where the walk there ends"), (Blind::Never, "no place to go to")];
         said.iter().map(|&(why, what)| (self.refused.iter().filter(|r| r.1 == why).count(), what)).filter(|&(n, _)| n > 0)
             .map(|(n, what)| format!("{n} {what}")).collect::<Vec<_>>().join(", ")
     }
@@ -1118,6 +1118,10 @@ impl Hunt {
             let mut there = s.reached.is_some() && came_within(was, m.position, g.nodes[v.point as usize].at) <= s.radius;
             if !s.walking && !there && (s.reached.is_some() || dt.1 > 0.0) {
                 let why = if s.reached.is_some() { "BOT_HUNT: again, the point behind it (#951)" } else { "BOT_HUNT: again after a look-around (#939)" };
+                if s.reached.is_some() && log_on() {
+                    println!("t={:.2} brain {label}: BOT_HUNT's walk counts {} as reached {:.1} m past it, which it never came within {:.1} m of: its way there planned \
+                              again (#951)", m.sim_time, routes::label(g, Some(v.point)), m.position.xz().distance(g.nodes[v.point as usize].at.xz()), s.radius);
+                }
                 // (a step right after a plan is no run past anything: it only asks how far off the point is)
                 s = if routes::plan(m, g, Dest::Point(v.point), why).is_ok() { routes::step(m, g, nav::ARRIVE, within) } else { nav::Step::default() };
                 there = s.reached.is_some();
@@ -1132,8 +1136,9 @@ impl Hunt {
                 return None;
             }
             if log_on() {
-                println!("t={:.2} brain {label}: BOT_HUNT stands at {}, turned to {:?} {:.1} m off, till it has identified him: {VIEW_STAND} s at most without sight of \
-                          him, {VIEW_LONGEST} s in all (#939, #951)", m.sim_time, routes::label(g, Some(v.point)), l.who, m.position.distance(l.at));
+                println!("t={:.2} brain {label}: BOT_HUNT stands at {}, turned to {:?} {:.1} m off, till it has identified him: {VIEW_STAND} s at most of him out of its \
+                          sight, or identified and its shot not clear, {VIEW_LONGEST} s in all (#939, #951)", m.sim_time, routes::label(g, Some(v.point)), l.who,
+                         m.position.distance(l.at));
             }
         }
         let waits = m.sensor.identifying(l.who);
@@ -1836,25 +1841,29 @@ mod tests {
     }
 
     /// #951: no stand lasts for good. One whose scan sees him all the time and never identifies him, or loses him for a frame in every second, ends
-    /// after VIEW_LONGEST s; one that sees him half the time after VIEW_STAND s without.
+    /// after VIEW_LONGEST s; one that sees him half the time after VIEW_STAND s without. The time of the look-arounds in it counts: one that looks
+    /// round two frames of three, at each footstep it hears, lasts no longer by the clock.
     #[test]
     fn no_stand_lasts_for_good() {
-        // (the frames in a row he is in sight, and out of it; how long it stands, s)
-        for (seen, unseen, lasts) in [(1, 0, VIEW_LONGEST), (14, 1, VIEW_LONGEST), (5, 5, 2.0 * VIEW_STAND)] {
+        // (the frames in a row he is in sight, and out of it; those of a look-around before each frame of its own; how long it stands, s)
+        for (seen, unseen, turns, lasts) in [(1, 0, 0, VIEW_LONGEST), (14, 1, 0, VIEW_LONGEST), (5, 5, 0, 2.0 * VIEW_STAND), (1, 0, 2, VIEW_LONGEST), (0, 1, 2, VIEW_STAND)] {
             let (mut m, mut g, everyone) = at_view();
             let who = everyone[1].who;
             m.sensor.remember(who, everyone[1].hips);
-            let mut frames = 0;
+            let what = format!("{seen} frames in sight, {unseen} out of it, {turns} of a look-around");
+            let (mut own, mut frames) = (0, 0);
             loop {
-                m.sensor.set_seen(who, if frames % (seen + unseen) < seen { 0.0 } else { DT }, false);
-                frames += 1;
+                m.sensor.set_seen(who, if own % (seen + unseen) < seen { 0.0 } else { DT }, false);
+                looks(&mut m, turns);
+                own += 1;
+                frames += turns + 1;
                 if frame_seeing(&mut m, &mut g, &everyone, &past_the_wall) != Out::Hunts {
                     break;
                 }
-                assert!(frames < 1000, "{seen} frames in sight, {unseen} out of it");
+                assert!(frames < 1000, "{what}");
             }
-            assert!((frames as f32 * DT - lasts).abs() < 6.0 * DT, "{seen} frames in sight, {unseen} out of it: {:.2} s", frames as f32 * DT);
-            assert_eq!(m.goals.hunt.struck.len(), 1);
+            assert!((frames as f32 * DT - lasts).abs() < 6.0 * DT, "{what}: {:.2} s", frames as f32 * DT);
+            assert_eq!(m.goals.hunt.struck.len(), 1, "{what}");
         }
     }
 
