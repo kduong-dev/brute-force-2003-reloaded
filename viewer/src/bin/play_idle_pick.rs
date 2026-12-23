@@ -1,28 +1,32 @@
-//! The idle MOTION pick of a level enemy the AI leaves standing (#620, viewer/docs/brain/idle-vary.md "The idle clips"): which
-//! of its motion set's idle MOTIONs plays while it stands, and so which clip, whose hands decide where the lowered gun's muzzle
-//! is (#548: the hanging pistol 0.65 m over an Ugly's feet, the look-around 1.3-1.5 m, the crouch about 1 m ahead).
+//! The idle MOTION pick of a character of a type of its own that stands (#620, #932, viewer/docs/brain/idle-vary.md "The idle
+//! clips"): which of its motion set's idle MOTIONs plays while it stands, and so which clip, whose hands decide where the lowered
+//! gun's muzzle is (#548: the hanging pistol 0.65 m over an Ugly's feet, the look-around 1.3-1.5 m, the crouch about 1 m ahead).
 //!
-//! The game's character update asks FUN_0011a440 at 0x11a6fd for an idle pick (0x116ea0) when the current MOTION's
-//! next-motion is `idle` and its clip has ended: `tired-idle` when the tiredness char+0x574 is 0 or more, else
+//! The game's character update, every character's, asks FUN_0011a440 at 0x11a6fd for an idle pick (0x116ea0) when the current
+//! MOTION's next-motion is `idle` and its clip has ended: `tired-idle` when the tiredness char+0x574 is 0 or more, else
 //! `cautious-idle` while the cautious timer char+0x578 is above 0, else `general-idle` (todo/387 answers §4); the pick
-//! queues the MOTION unless it is the current one, so a pick of the same MOTION lets its clip loop on. A spawned enemy, one
-//! that has stood up from a crouch or stopped walking begins in the sequence's default MOTION (`idle_stop`, 0.2 s), whose
-//! end is the first pick. The ready-script (`rp_idle`, 3.333 s on the Uglies) plays instead of the MOTION's own script while
-//! the ready timer char+0x7dc runs, the pick going on over its clip's ends. The motion set's `<sequence default-motion
-//! general-idle cautious-idle>` names the three (`MotionSet`; `enemies::motion_clip`).
+//! queues the MOTION unless it is the current one, so a pick of the same MOTION lets its clip loop on. Neither the pick nor the
+//! conditions on its call ask who drives the character, a brain or a human player. A spawned character, one that has stood up
+//! from a crouch or stopped walking begins in the sequence's default MOTION (`idle_stop`, 0.2 s), whose end is the first pick.
+//! The ready-script (`rp_idle`, 3.333 s on the Uglies) plays instead of the MOTION's own script while the ready timer char+0x7dc
+//! runs, the pick going on over its clip's ends. The motion set's `<sequence default-motion general-idle cautious-idle>` names the
+//! three (`MotionSet`; `enemies::motion_clip`).
 //!
 //! The timer char+0x578 is `Sensor::idle_cautious` (play_brain.rs): QG_RESET_CAUTIOUS_IDLE_TIMER, the alert states 1 to 3 and
 //! GOAL_IDLE_VARY's PAUSE_CAUTIOUS set it to 20; PAUSE and PAUSE_LOOK zero it each update; the character update counts it
 //! down (`tick`, FUN_001195c0 at 0x1197ec, the character's movement step the character update runs every frame: after the AI update
-//! that last wrote it, which is play.rs's order: `sense`, `think`, `step_player`).
+//! that last wrote it, which is play.rs's order: `sense`, `think`, `step_player`). Of the characters with no brain only a test map
+//! NPC set to fight (the squad deathmatch's other team among them) has it set, by its alert state (`brain::glance`, #932); the
+//! hit that sets it for a controlled character isn't modelled (#473).
 //!
-//! **What the demo does**: `clip` runs from `step_player` for a level enemy (`applies`: a brain, an own type, not the test
-//! hooks' frozen dummies) that stands with no action or motion over its gait, advancing its sequence by the frame's time and
-//! giving the clip. The ready pose's clip is the one the gait picked already (the ready set's idle, `stop`) and only advances the
-//! pick, as its 3.333 s clip's ends do in the game. Anything else the enemy does (a walk, a crouch, a reaction, a dodge) resets
-//! the sequence to its default MOTION. **Not modelled**: `tired-idle` (the tiredness char+0x574, 1.5 a second while the stick is
-//! 0.65 or over); the MOTION's `transition` (0.3 s) as the blend (the demo's crossfade is FADE); the pick's other conditions
-//! (the MOTION's `idle` next-motion bit, char+0x261 bit 1 whose setter wasn't found, char+0x70 bit 0, char+0x748 bit 3).
+//! **What Reloaded does**: `clip` runs from `step_player` for a character of a type of its own (`applies`: with a brain or
+//! without, #932, not the test hooks' frozen dummies; the squad's four stand in their `idle_general` by name) that stands with no
+//! action or motion over its gait, advancing its sequence by the frame's time and giving the clip. The ready pose's clip is the
+//! one the gait picked already (the ready set's idle, `stop`) and only advances the pick, as its 3.333 s clip's ends do in the
+//! game. Anything else the character does (a walk, a crouch, a reaction, a dodge) resets the sequence to its default MOTION.
+//! **Not modelled**: `tired-idle` (the tiredness char+0x574, 1.5 a second while the stick is 0.65 or over); the MOTION's
+//! `transition` (0.3 s) as the blend (Reloaded's crossfade is FADE); the pick's other conditions (the MOTION's `idle`
+//! next-motion bit, char+0x261 bit 1 whose setter wasn't found, char+0x70 bit 0, char+0x748 bit 3).
 //!
 //! Test hook: BF_IDLE_LOG=1 logs each pick (the MOTION taken, the timer, the clip and its length); =2 also the half-second rows and
 //! =3 a row every frame (play_idle_vary.rs).
@@ -63,8 +67,8 @@ pub struct Clips {
     pub cautious: Option<usize>,
 }
 
-/// An enemy's idle sequence (`enemies::State::idle`): the MOTION that plays and how long (s), the clip the last frame gave (to see
-/// a change; the MOTION the pick takes begins its clip at its start: `fresh`, play.rs's layer push).
+/// A character's idle sequence (`enemies::State::idle`): the MOTION that plays and how long (s), the clip the last frame gave (to
+/// see a change; the MOTION the pick takes begins its clip at its start: `fresh`, play.rs's layer push).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pick {
     motion: Idle,
@@ -77,7 +81,7 @@ pub struct Pick {
 }
 
 impl Pick {
-    /// Back to the default MOTION: the enemy did something else than stand (a walk, a crouch, a reaction, a dodge ...).
+    /// Back to the default MOTION: the character did something else than stand (a walk, a crouch, a reaction, a dodge ...).
     pub fn reset(&mut self) {
         *self = Pick::default();
     }
@@ -133,19 +137,22 @@ impl Pick {
     }
 }
 
-/// Whether `p`'s standing is the idle pick's: a level character's brain, of a type of its own (the squad's idle is its
-/// `idle_general` by name), not a frozen dummy.
+/// Whether `p`'s standing is the idle pick's: a character of a type of its own, with a brain or without, as the game's character
+/// update asks for the pick for every character (FUN_0011a440 at 0x11a6fd, #932): the level's characters, the deathmatch's bots and
+/// player, both squad deathmatch teams, the test map's and the editor's characters. Not a frozen dummy (the takes' trainer freeze
+/// holds it in its default motion), nor the squad's four, which stand in their `idle_general` by name.
 pub fn applies(p: &Player) -> bool {
-    p.brain.is_some() && enemies::enemy(p) && !p.enemy.frozen
+    enemies::enemy(p) && !p.enemy.frozen
 }
 
 /// Whether `p`'s crouch with the gun down plays the crouch MOTION's own `crouch_idle` clip (`SlotClips::crouch_calm`, GOAL_IDLE_VARY's
-/// PAUSE_CROUCH) and not the ready script's `rp_crouch_idle`: a character the idle pick `applies` to that is **not a follower** (the
-/// brain's `follows`). The Confed marines' kneel in the squad's hold (Corporal Stout, Private Cogburn) stays main's `rp_crouch_idle`: no
-/// take shows which clip the game plays for a follower's kneel, so the demo keeps what it had (the PO's decision on #620's review,
-/// **held until footage** of the game's followers kneeling). Their standing idle pick is `applies`' and stays.
+/// PAUSE_CROUCH) and not the ready script's `rp_crouch_idle`: a character the idle pick `applies` to **that has a brain and is not
+/// a follower** (the brain's `follows`). The Confed marines' kneel in the squad's hold (Corporal Stout, Private Cogburn) stays
+/// main's `rp_crouch_idle`: no take shows which clip the game plays for a follower's kneel, so Reloaded keeps what it had (the PO's
+/// decision on #620's review, **held until footage** of the game's followers kneeling). A character with no brain (the player, a
+/// squad member, a test map NPC) keeps it too, as before #932, which widened the standing pick alone.
 pub fn calm_crouch(p: &Player) -> bool {
-    applies(p) && !p.brain.as_ref().is_some_and(|b| b.follows())
+    applies(p) && p.brain.as_ref().is_some_and(|b| !b.follows())
 }
 
 /// The count-down of the cautious timer char+0x578 (FUN_001195c0 at 0x1197ec-0x119822, the character's movement step: the timer less the
@@ -160,7 +167,7 @@ pub fn log_level() -> u8 {
     *LEVEL.get_or_init(|| std::env::var("BF_IDLE_LOG").ok().map_or(0, |v| v.parse().unwrap_or(1)))
 }
 
-/// The idle clip of `p` (an enemy `applies` to) for this frame of `dt` s, which stands (gait idle, no action, no motion over it):
+/// The idle clip of `p` (a character `applies` to) for this frame of `dt` s, which stands (gait idle, no action, no motion over it):
 /// its sequence stepped (`Pick::step`) with the clip the gait picked (`stop`) and whether the gun is up (`ready`), the idle
 /// MOTIONs' clips of the gun in hand's stance (`stance_of`, the gait's set: the game plays the MOTION's clip of the stance
 /// char+0x5b0 names, FUN_00150420 at 0x150510; #888); logged at BF_IDLE_LOG when the MOTION changes.
@@ -250,9 +257,9 @@ mod tests {
         assert_eq!(s.motion(), Idle::Cautious, "the pick is taken, whatever clip it comes to");
     }
 
-    /// A follower's kneel stays main's: `calm_crouch` is `applies` for a level character's brain that doesn't follow, and false for a
-    /// follower's (the Confed marines'), which still takes the standing idle pick; a character with no brain (a squad member, a test-map
-    /// NPC) is neither.
+    /// A follower's kneel stays main's: `calm_crouch` is true for a level character's brain that doesn't follow, false for a
+    /// follower's (the Confed marines') and for a character with no brain (a squad member, a test-map NPC), which both take the
+    /// standing idle pick.
     #[test]
     fn a_followers_kneel_stays_mains() {
         let unit = |brain: Option<Box<brain::Brain>>| {
@@ -266,6 +273,21 @@ mod tests {
         assert!(applies(&follower), "a follower takes the standing idle pick");
         assert!(!calm_crouch(&follower), "but its kneel is main's rp_crouch_idle");
         let none = unit(None);
-        assert!(!applies(&none) && !calm_crouch(&none));
+        assert!(applies(&none) && !calm_crouch(&none), "with no brain: the standing pick, main's kneel");
+    }
+
+    /// #932: the pick is every character's of a type of its own, with a brain or none (the deathmatch player, both squad deathmatch
+    /// teams, the test map's characters), as the game's character update asks for every character. A frozen dummy stays in its default
+    /// motion and the squad's four stand in their `idle_general` by name, so neither takes it.
+    #[test]
+    fn a_character_with_no_brain_takes_the_pick() {
+        let own = Player::new(OTHER);
+        assert!(own.brain.is_none() && applies(&own));
+        let mut frozen = Player::new(OTHER);
+        frozen.enemy.frozen = true;
+        assert!(!applies(&frozen), "a frozen dummy");
+        for slot in 0..SQUAD {
+            assert!(!applies(&Player::new(slot)), "the squad's {}", CHARACTERS[slot]);
+        }
     }
 }

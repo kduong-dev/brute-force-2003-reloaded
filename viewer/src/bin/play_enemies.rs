@@ -252,11 +252,11 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// FUN_00150420 and FUN_00150670; before, both slots took stance 1's, so a deathmatch Hawk held her
 /// Bower 20 in her pistol's pose), the carried set from the scripts and the ready set from the
 /// ready-scripts. The idle is the sequence's default motion (idle_stop,
-/// FUN_00130c50's type+0x2b8: what a spawned enemy stands in; the takes' frozen Heavy stands in its
+/// FUN_00130c50's type+0x2b8: what a spawned character begins in; the takes' frozen Heavy stands in its
 /// pose, gun low across the body, take 01 at 35 s), the ready one its ready-script (rp_idle). (The
-/// squad's idle is its general idle, idle_general.) An unalerted enemy's other idle MOTIONs, general-idle
-/// and cautious-idle (the look-around), are `clips.idle`, per stance too, which the idle pick takes at the
-/// default motion's end (play_idle_pick.rs, #620).
+/// squad's idle is its general idle, idle_general.) Its other idle MOTIONs, general-idle and cautious-idle
+/// (the look-around), are `clips.idle`, per stance too, which the idle pick takes at the default motion's
+/// end (play_idle_pick.rs, #620; every character of a type of its own, brain or none, #932).
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
@@ -389,8 +389,8 @@ pub struct State {
     /// the playing clip begins anew this frame, though the top of the stack is the same clip (a
     /// second knock-down)
     pub restart: bool,
-    /// the idle MOTION it stands in while its AI leaves it standing: the default motion, the general idle or the
-    /// look-around (#620, play_idle_pick.rs)
+    /// the idle MOTION it stands in while it stands: the default motion, the general idle or the look-around (#620,
+    /// #932, play_idle_pick.rs)
     pub idle: idle_pick::Pick,
     /// the drive turned the body this frame (`steer`): a moving character's body is its move's, FUN_001195c0's
     /// target (char+0x4a0) taken by the step at 0x11d7fb, and nothing else turns it, as FUN_00119fa0's

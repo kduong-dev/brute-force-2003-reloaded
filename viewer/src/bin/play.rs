@@ -3169,8 +3169,8 @@ struct Clips {
     /// per weapon slot (Sc_w1_* holds the first weapon, Sc_w2_* the second): carried and ready
     /// (rp_*, raised and pointing ahead, used while aiming or firing)
     slots: [SlotClips; 2],
-    /// a level enemy's general-idle and cautious-idle MOTIONs' clips, which its idle pick takes while it stands (#620,
-    /// play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
+    /// the general-idle and cautious-idle MOTIONs' clips of a type of its own, which its idle pick takes while it stands (#620,
+    /// #932, play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
     /// `Sc_w2_` idles)
     idle: [idle_pick::Clips; 2],
     /// the motion set's special motions, where it has them (Tex's berserk set, Flint's sniper set;
@@ -8899,10 +8899,9 @@ fn toggle_weapon(p: &mut Player) -> bool {
 /// living character's controller once an update (FUN_0011caa0 at 0x11dc87).
 fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::GrenadeKit], dt: f32, transforms: &mut Query<&mut Transform>) {
     p.sim_time += dt;
-    // (the character update counts the cautious-idle timer down after the AI update, #620: play_idle_pick.rs)
-    if p.brain.is_some() {
-        idle_pick::tick(p, dt);
-    }
+    // (the character update counts the cautious-idle timer down after the AI update, for every character: #620, #932,
+    // play_idle_pick.rs)
+    idle_pick::tick(p, dt);
     // (a rider drawn in a hummer's seat, #668, play_vehicle_seated.rs: its seat for this step, nothing that moves it, a kneeler
     // crouched at once)
     vehicle_seated::before_step(p, l);
@@ -9641,9 +9640,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         Some(s) => (Some(s.clip), s.once),
         None => (action_clip, once),
     };
-    // a level enemy that stands (no action, no motion over it) plays its idle MOTION's clip: the default motion's first, then the
-    // pick of general-idle or the look-around cautious-idle at each clip's end (#620, play_idle_pick.rs, FUN_00116ea0); anything
-    // else it does starts the sequence over
+    // a character of a type of its own that stands (no action, no motion over it) plays its idle MOTION's clip: the default
+    // motion's first, then the pick of general-idle or the look-around cautious-idle at each clip's end (#620, #932,
+    // play_idle_pick.rs, FUN_00116ea0); anything else it does starts the sequence over
     let mut gait_clip = gait_clip;
     let mut fresh = false;
     if idle_pick::applies(p) {
