@@ -109,6 +109,9 @@ todo/132-mutants take06 and take08 (the Uglys' Frags). The throw itself is the s
   timer and the 9 s cooldown run all the same (`body_takes`: "uses its grenade but a one-shot motion
   plays: nothing is thrown"). So an Ugly at the cover point of h_157fd721 (crouched, h_18ed19af)
   throws nothing at its first IN_GROUP draw and every 9.3 s after, which is what take06 shows.
+  **So does a throw while a weapon switch plays (#931)**: the item's use asks FUN_001210c0 first, which says no with any overlay in
+  the slot (char+0x214, 0x12112d), and the switch is one ("uses its grenade but a weapon switch plays"). A level's enemies never switch
+  guns, but a deathmatch bot does: without the test its throw could start in the middle of one.
 * **The goals it interrupts** (FUN_0003b750 calls the running goal's end first; the goal machine
   starts the goal under a popped one again, 0x37d85): an event-started throw ends the cover goal
   (`cover::end`: the point let go, the crouch cleared), the attack's approach and pursuit, a walk

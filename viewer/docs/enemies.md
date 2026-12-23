@@ -30,9 +30,9 @@ and the default.xbe functions in [code-map.md](code-map.md).
   | h_e0a325b6 | Soldier | Saryl-45 | h_0bb586cf | KNOCKDOWN only |
   | h_e9a41520 | Soldier | Rail RVR | h_032b0602 | 1 : 1 : 3 |
 
-  Enemies hold one gun, in the right hand, and nothing on the back (the placements' second slot
-  is empty on every enemy; takes 26-33). Spawning the level's own enemies from their triggers is
-  #102.
+  Enemies hold one gun, in the right hand, and nothing on the back (one of the placements' two slots
+  is empty on every enemy, the second but for 13 ferals'; takes 26-33). Spawning the level's own
+  enemies from their triggers is #102.
 * `frozen` (BF_TEST_NPC's behaviour, beside `dummy` and `fight`) stands one with its brain off,
   as the takes' trainer freeze (brain mode 6): no hit reactions.
 
@@ -51,10 +51,12 @@ and the default.xbe functions in [code-map.md](code-map.md).
   `stance_two_resolves_as_stance_one_in_the_data`). Its gait's clips come from the table too, each stance
   set from its stance (`table_clips`): the idle is the sequence's default
   motion (idle_stop: what a spawned enemy stands in; take 01's frozen Heavy at 4 m stands in its
-  pose, the gun low across the body) and rp_idle with the gun up; since #620 a level enemy with a brain
-  goes on from the default motion at its 0.2 s end to the sequence's general-idle, or the look-around
-  cautious-idle while its cautious timer runs (`BF_ENEMY_LOG` prints the three idle MOTIONs as
-  "idle sequence" lines; [brain/idle-vary.md](brain/idle-vary.md)); a frozen dummy and a test-map NPC keep the default motion; walk / rp_walk; the run (the
+  pose, the gun low across the body) and rp_idle with the gun up; since #620 a level enemy with a brain,
+  and since #932 every character of a type of its own (the deathmatch player, both squad deathmatch
+  teams, the test map's and the editor's characters), goes on from the default motion at its 0.2 s end
+  to the sequence's general-idle, or the look-around cautious-idle while its cautious timer runs
+  (`BF_ENEMY_LOG` prints the three idle MOTIONs as "idle sequence" lines;
+  [brain/idle-vary.md](brain/idle-vary.md)); a frozen dummy keeps the default motion; walk / rp_walk; the run (the
   Heavy's MT_RUN is rp_run both ways: it has no relaxed run); the dash; the back steps; the
   walking side steps. `BF_ENEMY_LOG=1` prints the table at spawn, each clip with its length, its
   own speed and its root's travel:

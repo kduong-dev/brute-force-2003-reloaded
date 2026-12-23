@@ -8,6 +8,12 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
+- A gun someone else is already picking up is no longer offered to you.
+- Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
+- AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
+- Your character's body no longer swings round when you switch guns while aiming.
+- Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 - Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
 - A deathmatch bot that can't see, hit or reach its target no longer stands waiting: after a few seconds it runs at it, gun up, and fires once it has a clear shot.
