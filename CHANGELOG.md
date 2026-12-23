@@ -8,6 +8,9 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
+- AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
+- Your character's body no longer swings round when you switch guns while aiming.
 - Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 - Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
