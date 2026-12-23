@@ -655,8 +655,12 @@ pub(super) fn character_name(p: &Player, game: &Game) -> String {
 
 /// Each frame after `doors`: the controlled character's target among the lying guns (see the
 /// module notes), the prompt for it, the ring, and the hold that starts a use; BF_TEST_SWAP's X.
+/// `_commands` queues nothing: it holds a sync point. A system with a deferred parameter has bevy
+/// put one after it, ahead of the systems ordered after it (`usables::activate`, `hints::draw`,
+/// `update_player`); without it (#946 took the vanish timer's removal out of here) `Update` has a
+/// sync point less and runs in another order (`BF_SCHEDULE_DUMP`, testtools/captures.md).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn use_target(time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
+pub(super) fn use_target(_commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
               game: Res<GameData>, mut use_panel: ResMut<UsePanel>, lying: Query<(Entity, &LyingGun, &Transform, &Visibility)>) {
     let dt = frame_dt(&time);
     let t = player.sim_time;
@@ -807,9 +811,12 @@ fn ring(use_panel: &mut UsePanel, dt: f32) {
 fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool) {
     let Some(l) = p.loaded.as_ref() else { return };
     let (classes, mode) = limits(game, p.kind);
-    // (an empty hand drawing the stowed gun asks by the slot the draw brings into the hand, as Kingman's class does, #946: no
-    // switch goes back to an empty slot, so a use that chose it would wait out USE_TIMEOUT for a slot that never comes,
-    // with no fire and no switch meanwhile)
+    // (an empty hand drawing the stowed gun asks by the slot the draw brings into the hand, as Kingman's class does:
+    // **Reloaded's own**, #946. The game's table goes by the slot in hand, front+0x1cc, the empty one until the draw's clip
+    // brings the gun in (FUN_0014d020), so where it picks that slot (as for Tex and for Brutus's rifles) no switch goes back
+    // to it and the use waits out USE_TIMEOUT, with no fire and no switch meanwhile. Here the gun being drawn is his only
+    // one (`pickup_slot`): it is dropped and replaced and the empty slot stays empty. With the empty hand at rest the table
+    // is asked as ever, and where it picks the empty slot the gun fills it and he has two)
     let drawing = p.switching.as_ref().filter(|_| l.weapons.get(p.weapon).is_some_and(|w| w.empty)).map(|s| s.to);
     let in_hand = drawing.unwrap_or(p.weapon);
     let slot = match l.holsters {
@@ -1384,9 +1391,9 @@ mod tests {
         assert_eq!(slot(vec![none(), gun()], 0, 2), Some((target, 1)), "the cannon goes to slot 2");
     }
 
-    /// #946: a use started while an empty hand draws the stowed gun takes the slot the draw brings into the hand, so `step` has a
-    /// switch to wait for and none back to the empty slot (which the switch refuses: 5 s with no fire and no switch). A switch between
-    /// two guns keeps the slot it had.
+    /// #946, Reloaded's own: a use started while an empty hand draws the stowed gun takes the slot the draw brings into the hand,
+    /// so `step` has a switch to wait for and none back to the empty slot (which the switch refuses: 5 s with no fire and no
+    /// switch). A switch between two guns keeps the slot it had.
     #[test]
     fn a_pickup_during_the_draw_takes_the_drawn_guns_slot() {
         let (gun, none) = (|| held(1, false), || held(1, true));

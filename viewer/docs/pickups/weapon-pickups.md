@@ -124,10 +124,15 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
 * **The use** (FUN_00121670, then the use update FUN_00120290):
   * the slot it goes to by the type's pickup mode (`limit-weapon` h_fb08d4c6, FUN_00121ac0):
     Flint and Hawk (1) the first slot that takes the class; Brutus (2) a cannon to slot 2, a
-    rifle to the slot in hand; Tex (3) the slot in hand. **(#946)** A use begun while an empty hand
-    draws the stowed gun asks by the slot the draw brings into the hand (`start_use`), so it has that
-    switch to wait for: asked by the empty slot it waited for a switch back, which the switch refuses
-    (no gun there), and gave up after 5 s with no fire and no switch until then;
+    rifle to the slot in hand; Tex (3) the slot in hand. **(#946, Reloaded's own)** A use begun while
+    an empty hand draws the stowed gun asks by the slot the draw brings into the hand (`start_use`).
+    The game's table goes by the slot in hand (front+0x1cc), the empty one until the draw's clip
+    brings the gun in (FUN_0014d020), so where it picks that slot (as for Tex and for Brutus's
+    rifles) the use waits for a switch back that the slot change refuses (no gun there) and gives up
+    after 5 s, with no fire and no switch until then; Reloaded did the same. Here the gun being drawn
+    is his only one (`pickup_slot`): it is dropped and replaced, and the empty slot stays empty. With
+    the empty hand at rest the table is asked as ever, and where it picks the empty slot the gun
+    fills it and he has two;
   * **the demo's Edward Kingman class (demo-own, #410, the product owner's rule;
     `slot_in_hand`)**: **the slot of the pistol in his hand** (mid-switch, the one the switch
     draws), so the gun he holds is the one let go and replaced, with no switch first. His data's
@@ -373,4 +378,7 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     Tex dropped vanishes at 23.80 s, where main never took it. The four rare cases have unit tests
     (the fourth needs the game's data: `cargo test --bin bf_play -- --ignored a_new_body_holds`).
     e34 with a fight (Flint leading, 300 frames) and a deathmatch on mp1 without a creature (450
-    frames) are picture for picture as on main.
+    frames) are picture for picture as on main. The schedules are main's (`BF_SCHEDULE_DUMP=1` on
+    mp1, sorted by schedule, 781 lines, no line differing): `use_target` keeps a `Commands` it
+    queues nothing with, for its sync point; without it `Update` had one sync point less and ran in
+    another order.
