@@ -31,10 +31,11 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   the view, so the arm has little left to swing. Running ahead whatever the view, as everyone else does in
   Reloaded, put the arm across his neck when he went right. The game moves every character so, gun up or
   down: for him with the gun down that is #968, and for the others a ticket of its own.
-* **Where he goes** (FUN_0012c6c0; `along`): where his stick points, at his clip's pace, however far his body
-  has still to turn. Everyone else's step goes along the body, and with that a trigger pulled as he ran toward
-  the camera swung him 0.8 m aside while he turned round to back off. At a stand and down a slide his step is his
-  clip's own, as everyone's is: the slope carries him, and nothing of the run goes on under it.
+* **Where he goes** (FUN_0012c6c0; `along`): where his stick points, at his type's run speed
+  ([ground-speed.md](ground-speed.md), #935), backing off too (`picked`), however far his body has still to turn.
+  Everyone else's step goes along the body, and with that a trigger pulled as he ran toward the camera swung him
+  0.8 m aside while he turned round to back off. At a stand and down a slide his step is his clip's own, as
+  everyone's is: the slope carries him, and nothing of the run goes on under it.
 * **The step to the right**, body that way and gun up, has no clip: `Sc_w1_rp_f_side_lev_r` is in none of the
   three copies of his animation set. By the code the game leaves the forward run on, with the arm stuck about
   50 degrees right of the crosshair (FUN_00150670; nobody has seen it). Reloaded puts the clip together
@@ -67,7 +68,10 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   second). Both go on to 10 degrees, but a body that has just come to rest from a move stops at the edge. A
   crouch at rest is no move; its transitions are. (He himself never crouches: his set has no crouch clips.)
 * **An aimed side step** (the right mouse button's, Reloaded's own: the game has no aim button) turns the body
-  against its clip's gun, as everyone's does, starting from the heading he stands at (`side_off`).
+  against its clip's gun, as everyone's does, starting from the heading he stands at (`side_off`). To the side, and
+  ahead and aside, it goes at the run's speed (5.5 m/s, 3.8 before #935), the game's rule for the side runs whose clips
+  these are; back and aside, and backing off, at its clip's own (3.9), as everyone's. In the first-person view all his
+  side steps keep their clips' own speed (play.rs `step_player`).
 
 **Reloaded's own, and not done**
 
@@ -154,8 +158,8 @@ the aim.
   press, with the same angles left on the way at 15, 30 and 60 fps, and goes back to the clip in an even
   0.2 s.
 * **Moving ahead**: walking level, and running level and 30 up and down, his chest stays at 0 and the gun within
-  0.6 degrees of its goal. In Reloaded he walks and runs with the one clip (`rp_lev`) at one pace, so the
-  walk's captures are the run's, picture for picture; the game's `rp_walk` isn't played, so it isn't tested.
+  0.6 degrees of its goal. In Reloaded he walks and runs with the one clip (`rp_lev`), the walk at its own 3.8 m/s
+  and, since #935, the run at his type's 5.5; the game's `rp_walk` isn't played, so it isn't tested.
   Starting and stopping with fire held keeps the arm up.
 * **Firing on the move**: the stick held each way for two seconds from a stand level with the view or turned 15
   degrees to either side of it, the gun up before he sets off or the trigger pulled 0.6 s into the run, at 15
