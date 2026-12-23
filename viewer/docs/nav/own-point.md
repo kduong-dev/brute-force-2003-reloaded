@@ -18,6 +18,11 @@ brain, outside a deathmatch arena:
   1.5 m, 10 links deep and the first of the 6 nearest the sight ray reaches. It keeps the point
   when it finds none. Within the 0.25 s the near walk's pick is taken as it is.
 
+A landing looks for it at once (FUN_0012b740): more than 0.1 m off the height the character left, up
+or down, the 6-link search from the own point, more than 1 m off the 10-link one; and with nothing
+found +0x250 bit 6 asks for the forced refresh, the nearest valid point of all. Reloaded doesn't have
+this yet (`OwnPoint::FORCE` is never set): after a fall the upkeep above goes on from the point it had.
+
 On a deathmatch arena (#858, Reloaded's own, [graph.md](graph.md#the-teleporter-pads-858-reloadeds-own))
 a teleporter pad's point and its entry are never a character's own point (`Graph::pad_node`): the
 near walk and the deeper searches go through them but don't take them, and FUN_000ab260's pick
@@ -29,3 +34,14 @@ origin (FUN_000bf2f0's row calls that position the node, the hips; inferred): bf
 `Player::position`, which stands 1.05 m over the feet. `OwnPoint` carries the point, its flags
 and its three timers; nothing keeps one per character yet (#335 does, for the squad and its
 leader).
+
+**A deathmatch bot's own point off its level** (#915, Reloaded's own: play_routes.rs `relevel`): the
+game runs none of this on an arena, and after a fall the upkeep's searches, 10 links at most, can miss
+the floor below (mp1's platform: 15 to 17 links round by the stairs). A bot whose own point has been
+off its level by the widest search's bounds (2.5 m under, 1.5 m over) for over 1 s gets the nearest
+point in sight on its level that it can walk to and that the upkeep keeps it on the level of (never a
+teleporter pad's point or entry, #858, nor a point the arena's patch left off the graph's big strong
+component, which has no route on), and the route it walks, if any, is planned again from it. One it
+can't walk to is picked again too (`unreachable_own`), at a plan that can't go straight on past it
+either and at a stuck short of it: the nearest in sight can be up on a walkway the bot stands beside
+([brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
