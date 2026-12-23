@@ -1,0 +1,58 @@
+name: Report a bug
+description: Something in Brute Force Reloaded crashes, breaks or doesn't work as it should
+labels: ["player-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For ideas, questions and general feedback, use
+        [Discussions](https://github.com/kduong-dev/brute-force-2003-reloaded/discussions) instead.
+        Please don't attach the disc image or any of the game's files.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It's in the corner of the title screen.
+      placeholder: for example v0.2.0 (alpha)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Say what you expected too. You can drop screenshots or a short video here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      description: The mission or map, your character, and what you did just before.
+      placeholder: |
+        1. Start a deathmatch on ...
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: how-often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Once so far
+        - Not sure
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drop the log file of that run here. It's in the `logs` folder beside `BruteForceReloaded.exe`, usually
+        `latest.log`, or `previous.log` if you have started Reloaded again since. This page is public, and a log
+        can contain folder names from your PC, such as your Windows user name: look through it first if that
+        matters to you.
+  - type: input
+    id: pc
+    attributes:
+      label: Your PC
+      description: Your Windows version and graphics card. This helps most with crashes and drawing problems.

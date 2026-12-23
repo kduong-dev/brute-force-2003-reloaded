@@ -1,11 +1,4 @@
----
-name: Feature or fix
-about: Something the demo should do the way the original game does
-title: ""
-labels: ""
----
-
-<!-- One or two sentences: what the original game does, and what bf_play does now. -->
+<!-- One or two sentences: what the original game does, and what Reloaded does now. -->
 
 ## What the real game does
 

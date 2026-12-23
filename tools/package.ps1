@@ -28,7 +28,7 @@
     the target folder) and the repository's .cargo\config.toml (the MSVC target's static C runtime).
     CARGO_TARGET_DIR, when set, still names the target folder. A path with a space in it breaks the GNU
     toolchain's dlltool, so on this project's machines the target folder is outside the repository
-    (README.md, "Building").
+    (viewer/docs/building.md, "The toolchain").
 
 .PARAMETER OutDir
     The folder the zip is written to, made if it isn't there; a relative path is taken from the folder

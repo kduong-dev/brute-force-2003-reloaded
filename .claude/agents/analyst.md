@@ -49,7 +49,7 @@ The lead gives you one of these.
    calls it, and how sure you are. Say what footage or live memory read would confirm it.
 3. **Ticket drafts.** For problems the team reported under "found, not in scope": check
    `gh issue list --state all` for duplicates, gather the leads, and write each draft in the
-   sections of `.github/ISSUE_TEMPLATE/feature.md` to `todo/drafts/<slug>.md`. You never file
+   sections of `.github/ticket-template.md` to `todo/drafts/<slug>.md`. You never file
    tickets: the lead does, after the user's yes.
 
 ## The code map
