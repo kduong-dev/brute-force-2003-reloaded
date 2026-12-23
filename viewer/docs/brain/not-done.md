@@ -10,11 +10,11 @@
   found on the way"): the corner width of #850's patch, mp2's ramp-foot crack and mp1's walkway skip (not met), one
   ledge grace width for every type (the game's is 0.8 x the type's radius), and
   healing and pickups (#864, #865). Its hunt and roam (#810: [bots.md](bots.md), "The hunt and the roam") leave the
-  fight's stands that outrank it, what #939's way round a wall doesn't cover (a target only far points see, a bot stuck on a
-  leg to a point: bots.md, "Not done"), and mp7's bots on its raised floors standing in their base goal until #858 (since, they leave
-  by the pads, but for a bot
-  fighting from one whose approach is over its budget; mp4's hunt since #851's walk grid). Its difficulty is done
-  (#809: [bots.md](bots.md), "A bot's difficulty").
+  fight's stands that outrank it, what #939's way round a wall doesn't cover (a target only far points see, a noisy one the
+  bot can't get away from, a leg to a point it can't walk: bots.md, "Not done"), and mp7's bots on its raised floors
+  standing in their base goal until #858 (since, they leave by the pads, but for a bot fighting from one whose approach is
+  over its budget; mp4's hunt since #851's walk grid). Its difficulty is done (#809: [bots.md](bots.md), "A bot's
+  difficulty").
 
 * The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)
   ("Not done"): the view's turn toward GOAL_ATTACK's look, IDLE's turn to open space, an IDLE with no point and an ATTACK
