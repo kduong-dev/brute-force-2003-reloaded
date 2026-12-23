@@ -4,8 +4,8 @@ An unofficial, fan-made rebuild of **Brute Force** (Digital Anvil / Microsoft Ga
 for Windows PCs. It runs on the original game's own files, so it needs your own copy of the game: none
 of the game's files are included here or in the download.
 
-It's still in development. The [changelog](CHANGELOG.md) says what each version has and its known issues, and
-the [milestones](https://github.com/kduong-dev/brute-force-2003-reloaded/milestones) show what is planned.
+The [changelog](CHANGELOG.md) says what each version has and its known issues, and
+the [milestones](https://github.com/kduong-dev/brute-force-2003-reloaded/milestones?sort=title&direction=asc) show what is planned.
 
 [Download](#download) · [Controls](#controls) · [Changelog](CHANGELOG.md) ·
 [Report a bug](#report-a-bug) · [Build from source](viewer/docs/building.md)
