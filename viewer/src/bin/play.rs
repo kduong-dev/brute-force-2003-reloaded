@@ -3000,7 +3000,7 @@ struct Layer {
     /// over FADE would carry the body on. It is not `script`'s easing, nor a 104's own clip.
     in_place: bool,
     /// the kind of gait it was last the newest layer for (`speed::gait_kind`: a run's, a dash's, a back run's or
-    /// none): one of a clip that two gaits play goes on at its speed as it fades out (`speed::scale`, #935)
+    /// none; `arm_aim::aimed_side`): one of a clip that two gaits play goes on at its speed as it fades out (`speed::scale`, #935)
     kind: Option<speed::Kind>,
     /// the Hunter Lord's dash clip as a player goes on it (`speed::dash_run`): the pose keeps the sway of its root off the even
     /// pace (`speed::sway`), and this is the factor on its own ground speed it went at last. Handed to the AI he fades out of it
@@ -9824,8 +9824,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (the running side steps: the ready set's with the gun up, else the carried; a special set
     // has none loaded: its side walks)
     let side_runs = if special.is_some() { sides } else if ready_set { &set.rp_side_run } else { &set.side_run };
-    // (the ground speed of its run and dash, `speed::targets`: none for a character of a type of its own that no player controls)
-    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait));
+    // (the ground speed of its run and dash, `speed::targets`: none for a character of a type of its own that no player controls; the
+    // Shadoon's aimed side step ahead goes at the run's, #952)
+    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait).or_else(|| arm_aim::aimed_side(p, l, walk)));
     // (the Hunter Lord's run on his dash's clip, `speed::dash_run`: a player's, his gun down)
     let dash_run = c.dash_run.filter(|_| ground.is_some() && !ready_set).map(|r| r.0);
     let gait_clip = match p.gait {
@@ -9934,8 +9935,6 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (a script's clip fading in is smoothstep-eased, 0x280330, and the layers under it share what
     // its eased weight leaves, as their stored weights share what the linear one does)
     let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
-    // (the Shadoon's side steps in the first-person view keep their clips' root, as before the arm that aims made them his running ones, #952)
-    let by_root = l.arm_aim.is_some() && !arm_aim::aims_here(p, l);
     for (i, layer) in p.layers.iter_mut().enumerate() {
         let before = delta;
         let d = l.model.anims[layer.clip].duration.max(1e-3);
@@ -9948,7 +9947,6 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
             layer.time = (layer.time + dt).min(d - 1e-3);
         } else {
-            let ground = ground.filter(|_| !(by_root && layer.kind.is_none()));
             let k = ground.map_or(layer.sway.unwrap_or(1.0), |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1), layer.kind));
             layer.sway = layer.sway.map(|_| k);
             let even = speed::even_step(&l.model, game, &c.ground, layer.clip, step_dt, k).filter(|_| !layer.in_place);

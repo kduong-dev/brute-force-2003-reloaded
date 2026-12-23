@@ -344,7 +344,7 @@ pub fn feet(p: &mut Player, l: &Loaded, game: &Game, dt: f32) -> bool {
 /// keeps its angle to the view while the mouse turns the view, and the body, a frame behind, would change its clip 45 degrees off it at
 /// every shake.
 /// None for the AI, whose own walks have the pick, and for a character whose spine aims: the game's pick is everyone's, gun up or down,
-/// and theirs is a ticket of its own.
+/// and theirs is #968.
 pub fn pick(p: &mut Player, l: &Loaded, moving: f32) -> Option<avoid::Pick> {
     if !p.controlled || !aims_here(p, l) {
         return None;
@@ -364,6 +364,27 @@ pub fn pick(p: &mut Player, l: &Loaded, moving: f32) -> Option<avoid::Pick> {
 /// everyone's does.
 pub fn picked(p: &Player) -> bool {
     p.arm_aim.picked || (p.arm_aim.was_picked && p.gait == Gait::Idle)
+}
+
+/// Takes the gait off the clips of his side runs in `ground` (play_speed.rs `clip_speeds`; from `enemies::table_clips`): where his arm aims
+/// they are all the side steps he has, walked as well as run, so each goes at the speed of the gait that plays it, as any clip of two gaits
+/// does (#935). The game's speed goes by the motion type, not the clip (FUN_0012c6c0): a running side step (MT_MOVE_LEFT, _RIGHT and their
+/// _BACKs, FUN_00126a40) has the type's run, a slow one (MT_MOVE_*_SLOW, FUN_00126b40) its walk, his 3.75 m/s. Walked, his clips keep their
+/// own 3.8 to 3.9, as every walk's does in Reloaded (#350).
+pub fn side_paces(ground: &mut HashMap<usize, speed::GaitClip>, slots: &[SlotClips; 2]) {
+    for clip in slots.iter().flat_map(|s| s.rp_side_run).flatten() {
+        if let Some(g) = ground.get_mut(&clip) {
+            (g.kind, g.even) = (None, true);
+        }
+    }
+}
+
+/// The gait whose speed the aim button's side step, across or ahead, goes at where his arm aims: the run's, whose clip it plays, as the
+/// deathmatch Shrike Soldier's does (#935). None for one he walks (`walk`), one back and aside, and any in the first-person view, which
+/// keep the clip's own pace.
+pub fn aimed_side(p: &Player, l: &Loaded, walk: bool) -> Option<speed::Kind> {
+    let ahead = matches!(p.action, Action::None) && matches!(p.gait, Gait::Side { back: false, .. });
+    (p.aim && !walk && ahead && aims_here(p, l)).then_some(speed::Kind::Run)
 }
 
 /// The ground step (world, m) of `p`, moved by the pick, in `dt` s: along its stick, the yaw `moving` (None: at rest), at the `pace` (m/s)
@@ -985,10 +1006,11 @@ mod tests {
         }
     }
 
-    /// How fast he goes (play_speed.rs, #935), at 15 and 60 fps, his clips' own speed 4 m/s and his type's run 5.5: fire held, at the run's
-    /// speed every way, the pick's back run and back side steps too (`picked`), and from there to a stand evenly, with no drop as the pick
-    /// stops. The aim button's forward side steps go at it as well, as everyone's whose side steps play a side run's clip; its walk ahead and
-    /// its back steps keep the clips' own, and so do the first-person view's side and back steps.
+    /// How fast he goes (play_speed.rs, #935), at 15 and 60 fps, his clips' own speed 4 m/s and his type's run 5.5. Fire held, at the run's
+    /// speed every way, the pick's back run and back side steps too (`picked`); aimed, the side steps ahead at it (`aimed_side`), the walk
+    /// ahead and the back steps at the clips' own, as the first-person view's side and back steps go. Walked, every way at the clips' own, the
+    /// side steps too (`side_paces`; the clip being a side run's, they went at the run's). From the one to the other and to a stand he eases,
+    /// a frame at a time, never away from the speed he is to have.
     #[test]
     fn how_fast_he_goes() {
         const RUN: f32 = 5.5;
@@ -996,14 +1018,15 @@ mod tests {
         game.character_types.insert(Player::new(3).kind, CharacterType { turn_rate: 90.0, speeds: [0.0, 2.0, RUN, 8.0], ..Default::default() });
         let mut l = mover(&mut game, true);
         l.clips.ground = speed::clip_speeds(&l.model, &game, &l.clips.slots);
+        side_paces(&mut l.clips.ground, &l.clips.slots);
         let mut world = World::new();
         let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        // (how long (s), whether he moves, whether he walks: the walk's key pressed on the way and let go; and held from the start, let go
+        // with the stick. The gun is up all along)
+        let courses: [&[(usize, bool, bool)]; 2] = [&[(2, true, false), (1, true, true), (1, true, false), (1, false, false)], &[(2, true, true), (1, false, false)]];
         for fps in [15, 60] {
             for (x, y) in [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (1.0, -1.0), (0.0, -1.0), (-1.0, -1.0), (-1.0, 0.0), (-1.0, 1.0)] {
                 for (view, aim) in [(false, false), (false, true), (true, false), (true, true)] {
-                    let mut p = Player::new(3);
-                    (p.controlled, p.aim) = (true, aim);
-                    p.fp_body = view.then(first_person::Raise::default);
                     // (aimed straight ahead he walks, everywhere)
                     let (ahead, back) = (x == 0.0 && y > 0.0, y < 0.0);
                     let at_the_run = match (view, aim) {
@@ -1011,25 +1034,28 @@ mod tests {
                         (false, true) => !ahead && !back,
                         (true, aim) => ahead && !aim,
                     };
-                    let pace = if at_the_run { RUN } else { 4.0 };
-                    let mut was = 0.0;
-                    // (two seconds on the way, then the stick let go, the gun up all along)
-                    for frame in 0..3 * fps {
-                        p.move_input = if frame < 2 * fps { Vec2::new(x, y).normalize() } else { Vec2::ZERO };
-                        p.aim_hold = 1.0;
-                        p.fire_state.keep_raised();
-                        step_player(&mut p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
-                        let v = p.last_velocity.length();
-                        let what = format!("({x}, {y}), {fps} fps, in the view {view}, aim {aim}, frame {frame}, {:?}", p.gait);
-                        if (fps..2 * fps).contains(&frame) {
-                            assert!((v - pace).abs() < 0.03, "{what}: {v} m/s, not {pace}");
+                    for course in courses {
+                        let mut p = Player::new(3);
+                        (p.controlled, p.aim) = (true, aim);
+                        p.fp_body = view.then(first_person::Raise::default);
+                        let (mut v, mut faster) = (0.0f32, 0.0f32);
+                        for (part, &(seconds, moves, walk)) in course.iter().enumerate() {
+                            (p.move_input, p.walk) = (if moves { Vec2::new(x, y).normalize() } else { Vec2::ZERO }, walk);
+                            let pace = if !moves { 0.0 } else if at_the_run && !walk { RUN } else { 4.0 };
+                            faster = faster.max(pace);
+                            for frame in 0..seconds * fps {
+                                p.aim_hold = 1.0;
+                                p.fire_state.keep_raised();
+                                step_player(&mut p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
+                                let was = std::mem::replace(&mut v, p.last_velocity.length());
+                                let what = format!("({x}, {y}), {fps} fps, in the view {view}, aim {aim}, part {part} walked {walk}, frame {frame}, {:?}", p.gait);
+                                // (his body has turned by half-way)
+                                assert!(2 * frame < seconds * fps || (v - pace).abs() < 0.03, "{what}: {v} m/s, not {pace}");
+                                let eased = (v - was).abs() < faster / (fps as f32 * FADE) + 0.05 && (v - pace).abs() < (was - pace).abs() + 0.01;
+                                assert!(part == 0 || eased, "{what}: from {was} to {v} m/s");
+                            }
                         }
-                        if frame >= 2 * fps {
-                            assert!(v <= was + 0.01 && was - v < pace / (fps as f32 * FADE) + 0.05, "{what}: from {was} to {v} m/s");
-                        }
-                        was = v;
                     }
-                    assert!(was < 0.01, "at a stand");
                 }
             }
         }
@@ -1146,6 +1172,10 @@ mod tests {
             let steps = |right: &str| ["Sc_w1_rp_f_side_lev_l", right, "Sc_w1_rp_b_side_lev_l", "Sc_w1_rp_b_side_lev_r"].map(|n| Some(model.anim_by_name(n).expect(n)));
             let (runs, walks) = (steps(LACKING[0]), steps(LACKING[1]));
             assert!(clips.slots.iter().all(|s| s.rp_side_run == runs && s.rp_side == walks), "{runs:?} {walks:?}");
+            // (none of them a side run's alone, `side_paces`: walked they go at their own 3.8 to 3.9 m/s, near his type's walk)
+            for g in runs.iter().flatten().map(|clip| clips.ground[clip]) {
+                assert!(g.kind.is_none() && g.even && (g.own / t.speeds[1] - 1.0).abs() < 0.05, "{g:?} {:?}", t.speeds);
+            }
             println!("h_{k:08x}: {} clips off the aim", arm.unaimed.len());
         }
     }

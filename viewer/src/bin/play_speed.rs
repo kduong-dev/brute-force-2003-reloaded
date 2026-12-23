@@ -89,7 +89,8 @@
 //! backward case (char+0x800 = 0), so 0.64 x the type's run without the follow's boost. A player's
 //! back run keeps its clip's root (the aimed strafe is Reloaded's own, #170), but for the Shadoon's as
 //! he fires on the move: that is the game's own pick, FUN_001195c0's, and his back run and back side
-//! steps go at the run's speed as the forward ones do (#952, play_arm_aim.rs `picked`).
+//! steps go at the run's speed as the forward ones do (#952, play_arm_aim.rs `picked`), and at their
+//! clips' root where he walks them (`side_paces`).
 //!
 //! Test hooks: `BF_SPEED_LOG=1` prints, every 0.25 s, each running or dashing character's target
 //! (the type's speed, who drives it, the boost), the speed it covers and where it is;
@@ -272,7 +273,8 @@ fn speeds_of(p: &Player, game: &Game) -> Option<Targets> {
 
 /// The gait of the clip `p.gait` plays: Run for a run and an AI's forward side run, Dash for a
 /// sprint (the demo's name for the game's dash), Back for a back run and a back side run, None for
-/// the rest (the walks keep their clip's root).
+/// the rest (the walks keep their clip's root; an aimed side step goes by its clip's kind, `scale`, and
+/// the Shadoon's by play_arm_aim.rs `aimed_side`, #952).
 pub fn gait_kind(gait: Gait) -> Option<Kind> {
     match gait {
         Gait::Run | Gait::SideRun { back: false, .. } => Some(Kind::Run),
@@ -311,7 +313,10 @@ pub struct GaitClip {
 /// deathmatch hounds' and Shrike Heavy's MT_BACKPEDAL their back walk, the deathmatch Shrike Soldier's
 /// MT_BACKSTEP its back run; the campaign's Hunter Lord, with no MT_RUN, runs on its dash's). The aimed
 /// side steps aren't counted among those: the deathmatch Shrike Soldier's (ms_dm_lf) are its side runs'
-/// clips, and go at the run's speed as before #935.
+/// clips, and go at the run's speed as before #935. The Shadoon's side steps, walked, aimed and run, are
+/// all on his side runs' clips where his arm aims (#952), and these are then taken for clips of two gaits
+/// (play_arm_aim.rs `side_paces`): aimed ahead they go at the run's speed too (`aimed_side`), walked at
+/// their own.
 pub fn clip_speeds(model: &Character, game: &Game, slots: &[SlotClips; 2]) -> HashMap<usize, GaitClip> {
     let walks: HashSet<usize> = slots.iter().flat_map(|s| {
         [s.carry.walk, s.carry.walk_back, s.rp.walk, s.rp.walk_back, s.cr_walk, s.cr_back_walk]

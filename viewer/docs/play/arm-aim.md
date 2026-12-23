@@ -30,12 +30,16 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   of the view he runs, or backs off; from there on he steps aside. That clip turns his chest and head back to
   the view, so the arm has little left to swing. Running ahead whatever the view, as everyone else does in
   Reloaded, put the arm across his neck when he went right. The game moves every character so, gun up or
-  down: for him with the gun down that is #968, and for the others a ticket of its own.
+  down: for the others that is #968, and for him with the gun down no ticket has it yet.
 * **Where he goes** (FUN_0012c6c0; `along`): where his stick points, at his type's run speed
   ([ground-speed.md](ground-speed.md), #935), backing off too (`picked`), however far his body has still to turn.
   Everyone else's step goes along the body, and with that a trigger pulled as he ran toward the camera swung him
   0.8 m aside while he turned round to back off. At a stand and down a slide his step is his clip's own, as
   everyone's is: the slope carries him, and nothing of the run goes on under it.
+* **Walked** (Ctrl, with fire or the aim button held) he takes the same steps at his clips' own pace, 3.8 to 3.9 m/s
+  (`side_paces`). The game's speed goes by the motion type, not the clip (FUN_0012c6c0): its slow side steps and its
+  back step are walking states (FUN_00126b40), at the type's walk, his 3.75 m/s, and not the run's 5.5. Every walk keeps
+  its clip's pace in Reloaded (#350).
 * **The step to the right**, body that way and gun up, has no clip: `Sc_w1_rp_f_side_lev_r` is in none of the
   three copies of his animation set. By the code the game leaves the forward run on, with the arm stuck about
   50 degrees right of the crosshair (FUN_00150670; nobody has seen it). Reloaded puts the clip together
@@ -69,9 +73,9 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   crouch at rest is no move; its transitions are. (He himself never crouches: his set has no crouch clips.)
 * **An aimed side step** (the right mouse button's, Reloaded's own: the game has no aim button) turns the body
   against its clip's gun, as everyone's does, starting from the heading he stands at (`side_off`). To the side, and
-  ahead and aside, it goes at the run's speed (5.5 m/s, 3.8 before #935), the game's rule for the side runs whose clips
-  these are; back and aside, and backing off, at its clip's own (3.9), as everyone's. In the first-person view all his
-  side steps keep their clips' own speed (play.rs `step_player`).
+  ahead and aside, it goes at the run's speed (5.5 m/s, 3.8 before #935; `aimed_side`), the game's rule for the side runs
+  whose clips these are; back and aside, and backing off, at its clip's own (3.9), as everyone's. In the first-person view
+  all his side steps keep their clips' own speed.
 
 **Reloaded's own, and not done**
 
@@ -122,9 +126,10 @@ view (+ left).
 BF_MAP=flat BF_TEST_SQUAD_SLOT=0.3,me,h_f1dead6f BF_TEST_GOTO=0,10,0,8 BF_CAMERA_PITCH=0 \
 BF_TEST_TRIGGER=3.5-6 BF_VIEW_AT=4.5,0.5,8.6,90,-3 BF_ARM_AIM_LOG=1 BF_SHOT_LOG=1 \
 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=125 bf_play --test
-# running to the right with the trigger pulled on the way, seen from the front (BF_TEST_STRAFE=-1,-1: back and left; ...)
-BF_MAP=flat BF_TEST_SQUAD_SLOT=0.3,me,h_f1dead6f BF_TEST_GOTO=0,10,0,-60 BF_TEST_GO_AT=99 BF_CAMERA_PITCH=0 \
-BF_TEST_STRAFE=1,0 BF_TEST_TRIGGER=1.6-4.6 BF_VIEW_AT=8.9,0.8,9.58,90,-8 BF_ARM_AIM_LOG=1 BF_HEADING_LOG=1 \
+# running to the right with the trigger pulled on the way, seen from the front, on a lane clear of the pillars
+# (BF_TEST_STRAFE=-1,-1: back and left; ... from 4.5,0 for the ways back; BF_TEST_WALK=1: walked)
+BF_MAP=flat BF_TEST_SQUAD_SLOT=0.3,me,h_f1dead6f BF_TEST_GOTO=4.5,4.5,4.5,-60 BF_TEST_GO_AT=99 BF_CAMERA_PITCH=0 \
+BF_TEST_STRAFE=1,0 BF_TEST_TRIGGER=1.6-4.6 BF_VIEW_AT=16.4,0.8,4.08,90,-8 BF_ARM_AIM_LOG=1 BF_HEADING_LOG=1 \
 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=46 bf_play --test
 # running up a slope that slides him back down, the trigger held (BF_TEST_JUMP=2.8: a jump out of the slide)
 BF_MAP=e05 BF_SCRIPT=off BF_NO_SQUAD=1 BF_SLIDE_LOG=1 BF_HEADING_LOG=1 BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999 \
@@ -163,10 +168,13 @@ the aim.
   Starting and stopping with fire held keeps the arm up.
 * **Firing on the move**: the stick held each way for two seconds from a stand level with the view or turned 15
   degrees to either side of it, the gun up before he sets off or the trigger pulled 0.6 s into the run, at 15
-  and 60 fps: 96 runs (the second recipe's, with `BF_TEST_STOP_AT=3`), and 8 longer ones at 60 fps for the stop.
+  and 60 fps: 96 runs (the second recipe's, with `BF_TEST_STOP_AT=3`, from `BF_TEST_GOTO=0,10,0,-60` and before
+  #935), and 8 longer ones at 60 fps for the stop.
   Once up the arm never leaves the aim, through the stop too; he keeps to one clip a run, on his stick's line to
   0.1 degrees. A jump or a dodge out of a side step takes the arm off for its clip and ends in the side step
-  again, and the view turning at 90 degrees a second changes nothing. The game's camera shows the arm every way.
+  again, and the view turning at 90 degrees a second changes nothing. With the gun up before he sets off, the game's
+  camera shows the arm every way. With the trigger pulled on the way the elbow stays as that clip had it: his head
+  covers part of the hand ahead, back, and back and aside, and going left his head and shoulder hide the arm.
   *Before*, going right, he ran facing his move with the arm back across him, 0.12 to 0.14 m from the neck
   (computed, `leads.md`), and the camera showed none of it. The headings below are off the view (+ left); the
   neck's column is the forearm's and the hand's least distance from it over all of a row's runs.
@@ -184,15 +192,31 @@ the aim.
 | back and right | `rp_b_side_lev_r` | 45 | 5 to 7 | -43 | 0.47 | 0.47 |
 | ahead; back | `rp_lev`; `rp_back_lev` | 0 | 0 | 0 | 0.45 | 0.45 |
 
-* **The barrel on the move** points at the aim point to 0.1 degrees on the run and the step to the left, to 2 on the
-  back run and the back steps, and swings up to 6 either way of it going ahead and right, on the clip put
-  together. Straight across with his body facing right it points along the view itself, 3 to 9 degrees under the
-  crosshair: from his hand the line to the aim point goes back past his body there, where `direction` takes the
-  view, as the game does. The bolts go to the crosshair all the same, and nothing shakes (the muzzle moves 2 cm a
-  frame at most, at 60 fps).
-* **Down a slide** (the slope's recipe, at 15 and 60 fps, with the jump and without) he does as main 8ac44ecd's: every slide
+* **The barrel on the move** points at the aim point to 0.2 degrees on the run and the step to the left, to 2 (once
+  4) on the back run and the back steps, to 3 to 6 there with the trigger pulled on the way, and swings up to 6 either
+  way of it going ahead and right, on the clip put together. Straight across with his body facing right it points
+  along the view itself, 3 to 9 degrees under the crosshair: from his hand the line to the aim point goes back past his
+  body there, where `direction` takes the view, as the game does. The bolts go to the crosshair all the same, and
+  nothing shakes (the muzzle moves 2 cm a frame at most, at 60 fps). A body square to the view is on the edge of that
+  rule: at 15 fps the log can give the step to the left a gun 6.7 degrees off its goal, taking the view for it, with the
+  barrel 1 degree off the crosshair's ray.
+* **How fast**, at 60 fps, from the log's places (`BF_TEST_SQUAD=3:h_f1dead6f BF_NO_SQUAD=1 BF_TEST_GOTO=4.5,4.5,4.5,-60
+  BF_TEST_STOP_AT=3`, `4.5,0` for back and right; the walk with `BF_TEST_WALK=1`, the aim button with
+  `BF_TEST_AIM=1`), each of the eight ways, in m/s:
+
+  | | fire held | walked | aimed | aimed and walked |
+  |---|---|---|---|---|
+  | ahead | 5.50 | 3.80 | 3.80 | 3.80 |
+  | across, and ahead and aside | 5.50 | 3.79 left, 3.81 right | 5.50 | 3.79 left, 3.81 right |
+  | back and left; back; back and right | 5.50 | 3.86; 3.91; 3.91 | 3.86; 3.91; 3.91 | 3.86; 3.91; 3.91 |
+
+  Main 1d69a7f9's are the same but for the aimed steps across, and ahead and aside, 3.79 and 3.81 there, and walked with
+  fire held 3.80 every way, on the clip ahead. Let go, he comes to a stand over the 0.2 s in even steps. Seen from the
+  front and by the game's camera, he walks a side step in the pose he runs it in.
+* **Down a slide** (the slope's recipe, at 60 fps, with the jump and without) he does as main 1d69a7f9's: every slide
   starts and ends in the same frame, he comes to rest in it and sets off again over 0.2 s, and the jump goes straight
-  up. His place while he fires is within 3.5 cm of main's.
+  up. His place is within 1 cm of main's all along. At 15 fps, before #935, he did as main 8ac44ecd's too, within
+  3.5 cm of its places while he fired.
 * **Turning** at 360 degrees a second for half a second, the feet fall at most 23 degrees behind, the gun 11.
 * **Jumping**: the arm leaves the aim for the crouch, takes it at the launch, leaves it in the fall and is on
   it again within 0.4 s of the landing. A running jump, a dodge and a dash take it off for their clips. He
@@ -217,17 +241,21 @@ the aim.
   raised the gun 19 times) the arm falls inside a raise twice, for a dodge and with his body 118 degrees off.
 * **Phase** (mp1) runs as it did, the arm off from the press to the chain's end. **Killed while he fires**, he
   falls from the upright pose.
-* His **first-person view** is main 8ac44ecd's, picture for picture: standing and moving each of the eight ways, the
-  gun down and firing (the second recipe without `BF_VIEW_AT`, with `BF_FIRST_PERSON=1`), and the same with the aim
-  button held (`BF_TEST_AIM=1`, and `BF_TEST_SQUAD=3:h_f1dead6f BF_NO_SQUAD=1` for the slot's hook), 1,080 pictures.
+* His **first-person view** is main 1d69a7f9's, picture for picture: standing and moving each of the eight ways, the
+  gun down and firing, and the same with the aim button held: 18 runs of 60 pictures (the second recipe without
+  `BF_VIEW_AT`, from `BF_TEST_GOTO=0,10,0,-60`, with `BF_FIRST_PERSON=1`, `BF_TEST_TRIGGER=1.6-3.0`, `BF_TEST_AIM=1` for
+  the button, and `BF_TEST_SQUAD=3:h_f1dead6f BF_NO_SQUAD=1` for the slot's hook).
 * **Everyone else is unchanged**: the Seer Priest, the Lesser Priest, Tex and the feral outcast, each
   controlled (`BF_AUTOPILOT=1`, 390 frames) and driven by the AI (120), 2,040 pictures and the state logs
-  against main 8ac44ecd's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
+  against main 8ac44ecd's; with #935 merged the Seer Priest, Tex and the deathmatch Hunter Lord, controlled, 1,170
+  pictures against main 1d69a7f9's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
 * **Unit tests** (`play_arm_aim.rs`): which types, the share of a frame, the way to the point, the swing, the
   feet's dead zones, the clip put together and where his running side steps come from; and `step_player` itself
   at 15 and 60 fps, for a player and an AI: the arm up, through a raise, at the limit and down, the pick each way
-  from each lean, the keyboard's diagonals under a shaken view, where he goes and that a slide has none of it, and
-  the first-person view's side steps. An ignored one reads the types and the clip put together from the game's data.
+  from each lean, the keyboard's diagonals under a shaken view, where he goes and that a slide has none of it, how
+  fast (`how_fast_he_goes`: each way with fire held, aimed, walked and in the first-person view, easing from the one to
+  the other), and the first-person view's side steps. An ignored one reads the types, the clip put together and his side
+  steps' speeds from the game's data.
 
 **Not checked against the game**: no take shows the Shadoon firing, standing or on the move. His look on the
 aim, the first bolt from the low hand, the elbow held as it was, the feet's rates, and his side steps and backing

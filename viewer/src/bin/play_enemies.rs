@@ -323,6 +323,9 @@ pub fn table_clips(clips: &mut Clips, model: &Character, m: &Motions, game: &Gam
     clips.loco.walk_back = get(MT_BACKSTEP).or(clips.loco.walk_back);
     clips.loco.run_back = get(MT_BACKPEDAL).or(clips.loco.run_back);
     clips.ground = speed::clip_speeds(model, game, &clips.slots);
+    if arm_aims {
+        arm_aim::side_paces(&mut clips.ground, &clips.slots);
+    }
     clips.dash_run = speed::dash_run(&mut clips.ground, &clips.slots, t);
 }
 

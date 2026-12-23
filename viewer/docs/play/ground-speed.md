@@ -75,6 +75,7 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   | motion set | the clip, and what plays it |
   |---|---|
   | `ms_priest` (the Seer Priests, the Lesser Priest), `ms_shadoon` | the hover `lev`: MT_WALK and MT_RUN; `back_lev`: MT_BACKSTEP and MT_BACKPEDAL |
+  | `ms_shadoon` with the gun up (#952) | his four side `lev`s: the slow side steps and the side runs (`arm_aim::side_paces`) |
   | `ms_dm_hunter_lord` (the deathmatch Hunter Lord) | `walk`: MT_WALK and MT_RUN; `back_walk`: MT_BACKSTEP and MT_BACKPEDAL |
   | `ms_dm_hf` (the deathmatch Shrike Heavy), `ms_dm_hound` (the deathmatch hounds) | `back_walk`: MT_BACKPEDAL and the back step (the hounds have no MT_BACKSTEP) |
   | `ms_dm_lf` (the deathmatch Shrike Soldier) | `back_run`: MT_BACKSTEP and MT_BACKPEDAL; the side runs: the slow side steps too |
@@ -95,7 +96,9 @@ the dash on a straight is **8.5**, and the demo's was too slow.
     10 m/s in every stride.
 
   An aimed side step on a side run's clip doesn't count as a walk: the deathmatch Shrike Soldier's go
-  at the run's 6.5 m/s, as before.
+  at the run's 6.5 m/s, as before, and the Shadoon's to either side, and ahead and aside, at his 5.5
+  (`arm_aim::aimed_side`). A side step he walks (Ctrl) keeps its clip's own 3.8 to 3.9 m/s: the game's
+  slow side steps are walking states (FUN_00126b40), at the type's walk, his 3.75.
 
   What a player gets now (m/s, before -> now):
 
@@ -106,8 +109,8 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   | the Seer Priests and the Lesser Priest | run, every way (the body faces its move), and ahead with Shift aimed | 3.25 -> 5.50 or 6.00, their type's |
   | the same | aimed step to the left, and ahead and left | 5.50 or 6.00 -> 3.30, as to the right |
   | the Shadoon | run, the same ways | 3.79 -> 5.50 or 6.00, its type's |
-  | the same, fire held (#952) | run, side step and back run, every way | 3.78 to 3.91 -> 5.50 or 6.00 |
-  | the same | aimed step to either side, and ahead and aside, whose clips are his side runs' since #952 | 3.78 to 3.80 -> 5.50 or 6.00; in the first-person view as before |
+  | the same, fire held (#952) | run, side step and back run, every way | 3.78 to 3.91 -> 5.50 or 6.00; walked, as before |
+  | the same | aimed step to either side, and ahead and aside, whose clips are his side runs' since #952 | 3.78 to 3.80 -> 5.50 or 6.00; walked, and in the first-person view, as before |
   | the deathmatch Hunter Lord | run, the same ways (its clip: "The Hunter Lord's run" below) | 1.47 -> 5.00 |
   | the Shrike Heavies (`ms_dm_hf`, `ms_hf`), the Hunter Lords (both sets) | out of a dash | down to the run's speed at once (the by-name picks had the dash's clip as a run's) -> easing from the dash's |
   | the campaign's Hunter Lord | into a dash | at the dash's speed at once -> easing from the run's |
@@ -253,7 +256,8 @@ the dash on a straight is **8.5**, and the demo's was too slow.
       6.50 where main drops from 7.21 to 4.94;
     * aimed (`BF_TEST_AIM=1`), W, A, S and D alone, by twos and with Ctrl, 29 types: place for place main's, the
       deathmatch Shrike Soldier's 6.4-6.7 m/s to the side among them, but for the priests' steps to the left
-      (5.50 or 6.01 -> 3.30 m/s; to the right 3.27);
+      (5.50 or 6.01 -> 3.30 m/s; to the right 3.27). Since #952 the Shadoon's steps to either side, and ahead and
+      aside, go at 5.50 as well, and with Ctrl at the 3.8 they had here ([arm-aim.md](arm-aim.md), "How fast");
     * the Hunter Lord's run on his dash's clip (the same recipes, `3:h_e49fda49`): 5.00 m/s in every step, ahead
       and the eight ways of the keys; into the dash 5.00, 5.18, 5.37 ... 7.02, 7.20 and out of it the same way
       back, the clip going on in its phase; from a walk and to a stand over the crossfade's 0.2 s. A jump
