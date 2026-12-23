@@ -14,18 +14,25 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    (brain+0x3c4 bit 10).
 2. **Reached**: within the radius across (x, z); under 1 m also when the character passed beside
    it (FUN_00025870: within the radius of the line it moved along since its last update, short of
-   its end).
+   its end; a point behind it counts at any distance, the game's test having no lower bound).
 3. **The corner rule**: reached at a point that isn't a door's or a jump's, with a radius over
    0.7, the corridor from the character (at the point's height + 0.08) to the next point (+ 0.08)
    blocked: the point is the corner point and the walk goes on toward it, which brings the
-   radius to 0.6 (or keeps the point's own), so it closes on the corner before it turns.
+   radius to 0.6 (or keeps the point's own), so it closes on the corner before it turns. A
+   deathmatch bot is held to a point the same way where the straight way on from where it stands
+   isn't walkable on the ground, until it is within 0.6 m of the point (#915, Reloaded's own:
+   play_routes.rs `hold_corner`, after the step). It is asked at every reach from further off than
+   that, step 2's pass beside a point and a point's own radius included.
 4. **The point is reached**: its kind's own step is the caller's (doors FUN_00026820, patrol
    points FUN_00026940, jumps FUN_00026520 / FUN_000267b0: `Step::reached` reports the kind). The
    squad's routes take the door step since #346 ("The door step" below).
 5. **The next entry** is the target; **the look-ahead skip**: when it's a plain world point
    (kind 0) without bit 4 and the one after it has no bit 4 either, and the corridor from the
    character (at the reached point's height) to that one is clear, the walk goes to it at once,
-   the skipped point kept (route+0x24). This update's target stays the skipped one's.
+   the skipped point kept (route+0x24). This update's target stays the skipped one's. A deathmatch
+   bot's skip is taken back where the straight way on from where it stands isn't walkable on the
+   ground (#915, Reloaded's own: play_routes.rs `keep_skipped`, play_nav.rs `ground_way`;
+   [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
 6. **Past the end**: the last point's destination bit cleared, the route reset; the walk is over.
 
 **A teleporter pad's entry** (#858, Reloaded's own: only a deathmatch arena's graph has one,
