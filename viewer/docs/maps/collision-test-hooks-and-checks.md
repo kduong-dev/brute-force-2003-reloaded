@@ -5,7 +5,8 @@
       short, where and the bodies that held it (`Arena::holding`: the terrain, a blocker, a
       hinter or object n, by `BF_FIND_BODIES`' numbers), and each time the ground loop puts it
       back (no floor, face or flank under it: the edge of the map or a hole; a step up into a
-      wall, `Arena::clear`; a floor that carried it into a rock).
+      wall, `Arena::clear`; a floor that carried it into a rock). Since #919 also each step up
+      any character takes in the wall its start point is in (`Arena::no_deeper`).
     * `BF_FIND_HOLES=1` or `=<file>.ppm`: the map a metre at a time over its terrain's extent
       (`find_holes`): floors, steep terrain, flanks and holes, the walls by what they are, what
       can be walked to from the start points, the spawn-triggers and the placed characters (an
@@ -87,6 +88,20 @@
       (-3.89, 42.50) as main's run does; m14_c's spawn (`-167.14,87.95,-167.14,87.95`) stands
       on the highest floor there, 56.1 m, and with `,41` on the spawn's, 40.1 m: neither falls
       since the put-back is back.
+    * mp4's start_point6 (#919, [rocks-and-boulders.md](rocks-and-boulders.md) "Out of the wall it
+      starts in"): walked off in 16 directions 22.5° apart (`BF_DEATHMATCH=1 BF_MAP=mp4
+      BF_TEST_GOTO=-4.896,10.133,<x2>,<z2>,19.0 BF_HELD_LOG=1 BF_MOVE_LOG=frame`, the goal 30 m off,
+      4 s at 15, 30 and 60 fps; a BF_TEST_GOTO start within 5 cm of a start point is one): in each run
+      3 steps up let go, all on the first frame, and the player goes from 1 s: he's 1 m off by 1.5 s
+      and 23-30 m off at the end in twelve directions; in the other four object 164's own walls are in
+      the way (0°, along x: 3.8-3.9 m off; 292.5°: 14.6-22.7; 315°: 7.6-8.0; 337.5°: 1.5-1.6, 1 m off
+      at 2.4 s). On main (24edad73, 30 fps, 8 directions) he gets 0.00 m, put back 211 times a run.
+      The places the levels put characters on (start points, spawn-triggers, placed characters) on all
+      51 maps, asked with `Arena::clear` in a scan made for it and not kept: 98 are in a wall by more
+      than CLIMB_SLACK, this one alone of the start points, so no other start changes. The other 97, on
+      the missions and the squad deathmatch maps, are left as they are: on 21 of them the player's body
+      doesn't get half a metre off, but what the levels put there and whether it has to walk wasn't
+      looked at.
   * Not solid: grass, wires and other undrawn or cut-out parts have no collision surface, so
     they don't block. Nor does a spawn-trigger's template, which the game takes out of the world
     until it's spawned ([triggers.md](../triggers/README.md), #220; nor is one drawn but a pickup, #230), nor a placed

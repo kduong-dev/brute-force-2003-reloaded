@@ -933,8 +933,8 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   GOAL_INVESTIGATE's CLOSE, 6 MOVE_LATERAL idling, 6 ATTACK_FALLBACK, 2 GOAL_REPOSITION_LOS_TO_TGT), walked them over
   the grid's points, and killed 18 times; none stood in its calm longer than the hunt's delay, the longest stands
   being the fight's (the Feral Shaman crouched 17 s in its fight). Edward Kingman, who starts on start_point6,
-  walks off it at 3.5 s, as the hunt starts (the player can't:
-  [nav/graph.md](../nav/graph.md#mp4s-walk-grid-851-reloadeds-own), "Not done").
+  walks off it at 3.5 s, as the hunt starts (the player couldn't before #919:
+  [maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in").
 * **mp7**: before #858 the three bots on raised floors were refused everyone, and the others hunted. Since #858 they
   leave by the pads (at 4.87, 6.93 and 16.87 s in a seven-bot match of 3 minutes, with main 3d9fd0d7 merged in), and
   the seven bots' time on a raised floor is 159 s where main's (3d9fd0d7) was 530 s

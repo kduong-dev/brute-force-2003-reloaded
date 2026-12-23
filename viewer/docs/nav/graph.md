@@ -887,8 +887,9 @@ point with the points it links to, and each refusal):
 * Routes walked (`BF_TEST_ROUTE`, the mp4 recipes in [test-hooks.md](test-hooks.md)): from
   start_point0 to each of start_point1-7, all seven to the route's end, within 2 m of the point, in
   10.1-24.9 s at 30 fps with the no-skip bit (the first version, at 15 fps and skipping, 10.3-24.2 s). Every route between two start points (#851's review: 240, 45 s each at 30 fps): 220
-  reach the end (the grid's first version 216); 15 start on start_point6, which holds the player
-  ("Not done"), and 5 stick at a boardwalk ramp, object 120 ("Not done"). A seven-bot match's
+  reach the end (the grid's first version 216), and since #919 the 15 from start_point6, which held
+  the player ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts
+  in"), do too, in 5.8-14.8 s; 5 stick at a boardwalk ramp, object 120 ("Not done"). A seven-bot match's
   bots plan and walk routes over it, where main's found none, and hunt over it (#810,
   [brain/bots.md](../brain/bots.md); [verified.md](verified.md)).
 
@@ -918,24 +919,6 @@ point with the points it links to, and each refusal):
   reaches its end). A fix is the walk's (every arena's) or the test's (#850's, shared); one the
   grid alone could make, a radius of its own on its points (a walk then reaches one within it, and
   no corner rule runs under 0.7 m), isn't tried.
-* **start_point6 holds the player** (#919, found in #851's review; on main too, and the walk graph's
-  doing nothing there). A tube 2.6 m thick in object 164's mesh (of type h_fccc1fb0, open, 135 m
-  across) leans over the point, its underside some 1.8-2.0 m over the ground, so Reloaded's body
-  (one cylinder for everyone, 0.4 m in radius and 1.9 m tall, `BODY_RADIUS`, `BODY_HEIGHT`)
-  standing on the point has its head in the tube. Each frame the sweep's push-out
-  (`Arena::move_body`) takes the body up to 0.4 m out of the tube, and the ground walk (play.rs
-  `ground_walk`) follows the move from where it stood: its first 0.12 m step rises 0.02-0.05 m,
-  and the step-up test (`Arena::clear`, #285: a step up into a wall isn't taken) still finds the
-  tube within 0.35 m of the raised body, so it is put back where it stood, whichever way it goes
-  (the eight ways tried, `BF_HELD_LOG=1`: "a step up 0.02-0.05 m into a wall on its way"). So the
-  player started there (`BF_START=12`) or respawned there (play_bots.rs `put` stands it on the
-  floor) can't leave, and the 15 routes from it stick. A bot isn't held: the ground walk isn't a
-  steered character's, and Edward Kingman, started there, walks off when his hunt starts (3.5 s).
-  The game's sweep stops only a move that goes into a contact (FUN_00152f20, SWEEP_ENTERS), so a
-  body in a wall moves out of it. A fix is the shared collision's, and none was tried: the step-up
-  test could leave out a wall the body already overlaps where it stood, or the start could put the
-  body out of the walls, as the squad's places round its leader are (play.rs `formation_place`,
-  `Arena::push_out`; whether the step up is then taken isn't known).
 * **Another map's ground.** The grid is made for mp4, the one arena of the game's whose data has no
   walk graph, and was tried there alone. `walk_grid` takes its landing and its test as arguments,
   but nothing was tried on another map: whether the editor's maps (#720) can use it (their ground,

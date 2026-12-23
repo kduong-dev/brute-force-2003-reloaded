@@ -882,6 +882,7 @@ pub(super) fn place(b: &mut Player, starts: &[(Vec3, f32)], n: usize) {
     b.yaw = yaw;
     b.cam_yaw = yaw;
     b.prev_xz = Vec2::new(at.x, at.z);
+    b.start_wall = true;
     if let Some(npc) = b.npc.as_mut() {
         npc.face = yaw;
     }
@@ -1272,6 +1273,7 @@ fn stand(b: &mut Player, at: Option<(Vec3, f32)>) {
     let Some((feet, yaw)) = at else { return };
     b.position = feet - Vec3::Y * GROUND;
     b.prev_xz = feet.xz();
+    b.start_wall = true;
     b.fall_from = feet.y;
     b.yaw = yaw;
     b.cam_yaw = yaw;
@@ -1393,6 +1395,7 @@ fn put(b: &mut Player, spot: Spot, starts: &[(Vec3, f32)], body: world::Body) {
         Spot::On(_) => {
             b.position = Vec3::new(at.x, stand_y(at.x, at.z, at.y + 1.0, body) - GROUND, at.z);
             b.prev_xz = Vec2::new(at.x, at.z);
+            b.start_wall = true;
         }
         Spot::Round(_, k) => place_in_formation(b, Some((at, yaw)), k),
     }
