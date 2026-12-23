@@ -30,16 +30,19 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   of the view he runs, or backs off; from there on he steps aside. That clip turns his chest and head back to
   the view, so the arm has little left to swing. Running ahead whatever the view, as everyone else does in
   Reloaded, put the arm across his neck when he went right. The game moves every character so, gun up or
-  down: for the others, and for him with the gun down, that is a ticket of its own.
+  down: for him with the gun down that is #968, and for the others a ticket of its own.
 * **Where he goes** (FUN_0012c6c0; `along`): where his stick points, at his clip's pace, however far his body
   has still to turn. Everyone else's step goes along the body, and with that a trigger pulled as he ran toward
-  the camera swung him 0.8 m aside while he turned round to back off.
+  the camera swung him 0.8 m aside while he turned round to back off. At a stand and down a slide his step is his
+  clip's own, as everyone's is: the slope carries him, and nothing of the run goes on under it.
 * **The step to the right**, body that way and gun up, has no clip: `Sc_w1_rp_f_side_lev_r` is in none of the
   three copies of his animation set. By the code the game leaves the forward run on, with the arm stuck about
   50 degrees right of the crosshair (FUN_00150670; nobody has seen it). Reloaded puts the clip together
   (`fill_in`, **Reloaded's own**): the same step with the gun down, and from the right clavicle down the arm
   of the back step to the left, whose body faces the same side. His other side steps are the same but for that
-  arm with the gun down and up, and all his `lev` clips last 1.17 s, so the two parts keep in step.
+  arm with the gun down and up, and all his `lev` clips last 1.17 s, so the two parts keep in step. Only the arm
+  that aims has it (`SlotClips::rp_side_run`); in the first-person view he steps to the right on the gun-down
+  clip, as before (`rp_side`).
 * **When** (FUN_0011e3f0). The gun is up and its raise is over (the ready timer at 4 s or less, so as the
   first shot may leave); the MOTION playing has `aim="true"` (`Motion::aims`: not his dash, dodges,
   jump's crouch, fall and landing, nor a teleport); nothing else has the hands; and the body faces within
@@ -91,7 +94,12 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
 * An AI that comes to a stand with its back to its target turns round at its type's 90 degrees a second, the arm on
   the aim from 114 degrees off. For half a second it lies across his neck, 0.17 m from it at the nearest (the fight
   in m07_c below). By the code the game's does so too, from 104 degrees, once the gun is raised.
-* The first-person view's body keeps the spine's aim.
+* The first-person view's body keeps the spine's aim and all its own gaits. With the clip put together his raised
+  hand stood in the picture on a step to the right, the gun down or up.
+* His velocity on the move follows the stick over the 0.2 s of the clips' crossfade (`along`), where the game eases
+  it at 4.5 a second (7 to a lower speed). So when the view is flicked round very fast his movement lags the stick: by up
+  to 35 degrees with the view turning 360 degrees a second for half a second, by 2 at 90 (at 60 fps). By the code the
+  game's lags more: 54 and 19 degrees in a steady turn, computed.
 * **Point blank** the bolts leave the raised hand 0.4 to 0.5 m right of centre, as the game's would from the
   same hand: at a pillar 0.6 m wide, 1.2 m off, all 11 pass beside it (they hit it before #952); from 2 m on
   all 11 hit.
@@ -114,6 +122,10 @@ BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=125 bf_play --test
 BF_MAP=flat BF_TEST_SQUAD_SLOT=0.3,me,h_f1dead6f BF_TEST_GOTO=0,10,0,-60 BF_TEST_GO_AT=99 BF_CAMERA_PITCH=0 \
 BF_TEST_STRAFE=1,0 BF_TEST_TRIGGER=1.6-4.6 BF_VIEW_AT=8.9,0.8,9.58,90,-8 BF_ARM_AIM_LOG=1 BF_HEADING_LOG=1 \
 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=46 bf_play --test
+# running up a slope that slides him back down, the trigger held (BF_TEST_JUMP=2.8: a jump out of the slide)
+BF_MAP=e05 BF_SCRIPT=off BF_NO_SQUAD=1 BF_SLIDE_LOG=1 BF_HEADING_LOG=1 BF_TEST_NO_HOSTILES=1 BF_TEST_HEALTH=99999 \
+BF_TEST_SQUAD_SLOT=0.3,me,h_f1dead6f BF_TEST_GOTO=-20.3,-32.2,-20,-42 BF_TEST_TRIGGER=0.5-7 \
+BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=135 bf_play --test
 # driven by the AI, in a fight
 BF_MAP=flat BF_TEST_NPC=0.5,h_f1dead6f,enemy,fight,4.5,14 BF_TEST_GOTO=4.5,32,4.5,32 \
 BF_TEST_HEALTH=5000 BF_VIEW_AT=11,1.4,15,90,-6 BF_ARM_AIM_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=135 bf_play --test
@@ -174,6 +186,9 @@ the aim.
   crosshair: from his hand the line to the aim point goes back past his body there, where `direction` takes the
   view, as the game does. The bolts go to the crosshair all the same, and nothing shakes (the muzzle moves 2 cm a
   frame at most, at 60 fps).
+* **Down a slide** (the slope's recipe, at 15 and 60 fps, with the jump and without) he does as main 8ac44ecd's: every slide
+  starts and ends in the same frame, he comes to rest in it and sets off again over 0.2 s, and the jump goes straight
+  up. His place while he fires is within 3.5 cm of main's.
 * **Turning** at 360 degrees a second for half a second, the feet fall at most 23 degrees behind, the gun 11.
 * **Jumping**: the arm leaves the aim for the crouch, takes it at the launch, leaves it in the fall and is on
   it again within 0.4 s of the landing. A running jump, a dodge and a dash take it off for their clips. He
@@ -197,17 +212,18 @@ the aim.
   stays there; the first bolt of each leaves the raised hand. In two matches of bots on mp1 (90 s each, he
   raised the gun 19 times) the arm falls inside a raise twice, for a dodge and with his body 118 degrees off.
 * **Phase** (mp1) runs as it did, the arm off from the press to the chain's end. **Killed while he fires**, he
-  falls from the upright pose. His **first-person view** is main's, picture for picture, standing, running ahead
-  and stepping to the left; a step to the right plays the clip put together there too, and his raised hand is in
-  the picture.
+  falls from the upright pose.
+* His **first-person view** is main 8ac44ecd's, picture for picture: standing and moving each of the eight ways, the
+  gun down and firing (the second recipe without `BF_VIEW_AT`, with `BF_FIRST_PERSON=1`), and the same with the aim
+  button held (`BF_TEST_AIM=1`, and `BF_TEST_SQUAD=3:h_f1dead6f BF_NO_SQUAD=1` for the slot's hook), 1,020 pictures.
 * **Everyone else is unchanged**: the Seer Priest, the Lesser Priest, Tex and the feral outcast, each
   controlled (`BF_AUTOPILOT=1`, 390 frames) and driven by the AI (120), 2,040 pictures and the state logs
-  against main 24edad73's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
+  against main 8ac44ecd's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
 * **Unit tests** (`play_arm_aim.rs`): which types, the share of a frame, the way to the point, the swing, the
   feet's dead zones, the clip put together and where his running side steps come from; and `step_player` itself
   at 15 and 60 fps, for a player and an AI: the arm up, through a raise, at the limit and down, the pick each way
-  from each lean, the keyboard's diagonals under a shaken view, and where he goes. An ignored one reads the types
-  and the clip put together from the game's data.
+  from each lean, the keyboard's diagonals under a shaken view, where he goes and that a slide has none of it, and
+  the first-person view's side steps. An ignored one reads the types and the clip put together from the game's data.
 
 **Not checked against the game**: no take shows the Shadoon firing, standing or on the move. His look on the
 aim, the first bolt from the low hand, the elbow held as it was, the feet's rates, and his side steps and backing

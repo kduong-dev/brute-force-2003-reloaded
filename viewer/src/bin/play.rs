@@ -3275,7 +3275,8 @@ struct SlotClips {
     cr_side: [Option<usize>; 4],
     /// the running side steps, carried and ready (the motion sets' MT 26 / 30 / 27 / 31: f_side_run_l,
     /// f_side_run_r, b_side_run_l, b_side_run_r, every squad set's), which an AI member plays at a run
-    /// or a dash (`Gait::SideRun`, #363); same order. The Shadoon's by his MOTION table: `lev`s (#952)
+    /// or a dash (`Gait::SideRun`, #363); same order. The Shadoon's by his MOTION table, `lev`s, for where
+    /// his arm aims, walked too (#952, play_arm_aim.rs): the first-person view has his `rp_side`
     side_run: [Option<usize>; 4],
     rp_side_run: [Option<usize>; 4],
     dive: Option<usize>,
@@ -9700,12 +9701,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // move swung them round the hips: backing off turned it to face the camera, its vest filling the picture.
             // Within SIDE_FROM of the aim it runs forward (the walk with the walk; the sprint's dash, which faces its
             // move, there only), across it the set's running side steps (`side_step`'s range: its side walks with the
-            // walk, or where it has no running ones), past that the run back (the walk back with the walk)
+            // walk, where it has no running ones, and for the Shadoon, whose running ones are for the arm that aims,
+            // #952), past that the run back (the walk back with the walk)
             let rel = wrap_angle(dir_yaw - aim_yaw);
             if let Some(Gait::Side { left, back }) = side_step(rel, sides, armed) {
                 turn_to(&mut p.yaw, aim_yaw - off, TURN_RATE);
                 let i = side_index(left, back);
-                let runs = special.is_none() && (stance.rp_side_run[i].is_some() || stance.side_run[i].is_some());
+                let runs = special.is_none() && l.arm_aim.is_none() && (stance.rp_side_run[i].is_some() || stance.side_run[i].is_some());
                 if walk || !runs { Gait::Side { left, back } } else { Gait::SideRun { left, back } }
             } else if rel.abs() > 2.0 {
                 turn_to(&mut p.yaw, wrap_angle(dir_yaw + std::f32::consts::PI), TURN_RATE);
@@ -9803,7 +9805,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         _ => FADE,
     };
     p.ready_pose = ready_set;
-    let sides = special.map_or(&set.rp_side, |s| &s.side);
+    // (where his arm aims, the Shadoon's side steps are all his running ones: the same clips, but for the one put together, #952)
+    let sides = if arm_aim::aims_here(p, l) { &set.rp_side_run } else { special.map_or(&set.rp_side, |s| &s.side) };
     // (the running side steps: the ready set's with the gun up, else the carried; a special set
     // has none loaded: its side walks)
     let side_runs = if special.is_some() { sides } else if ready_set { &set.rp_side_run } else { &set.side_run };

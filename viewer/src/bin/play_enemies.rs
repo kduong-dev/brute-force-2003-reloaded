@@ -260,8 +260,10 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
-/// plays), and for the type whose arm aims, the Shadoon, the running MOVE_* too, which a player's fire
-/// on the move plays (#952, play_arm_aim.rs `pick`).
+/// plays), and for the type whose arm aims, the Shadoon, the running MOVE_* too: they are all his side steps,
+/// walked and run, where the arm aims (#952, play_arm_aim.rs `pick`, `aims_here`). The walking ones are then the
+/// first-person view's alone, and to the right they keep the gun-down clip, as the ready one is put together for
+/// that arm (`fill_in`).
 /// The dodge is the carried set's, MT_DODGE_LEFT and _RIGHT per stance ("dodge_l " for both ready
 /// states; the hounds' "side_walk_l "), which the `Action::Dodge` of a player or a member plays (#934; before, both
 /// stances took the data pick's one clip, a short dodge on a side or both for the ferals, the Confed marines' set,
@@ -291,6 +293,9 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
         let runs = [cover::MT_MOVE_LEFT, cover::MT_MOVE_RIGHT, cover::MT_MOVE_LEFT_BACK, cover::MT_MOVE_RIGHT_BACK];
         for (k, mt) in runs.into_iter().enumerate().filter(|_| arm_aims) {
             slot.rp_side_run[k] = get(mt, true).or(slot.rp_side_run[k]);
+        }
+        if arm_aims {
+            slot.rp_side[1] = get(MT_MOVE_RIGHT_SLOW, false).or(slot.rp_side[1]);
         }
     }
     // (the sequence's other idle MOTIONs, by their names, per stance: the pick takes them at its clips' ends, play_idle_pick.rs)

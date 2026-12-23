@@ -108,8 +108,8 @@ Values read from `.rdata` / `.data`; the reader is the function that loads them.
 | `0x3c054c` | 1.0 | 0x1332a0: the look stick's factor after the scheme's sensitivity | todo/126 answers Q4 |
 | `0x3c053c` | 1 (a byte) | FUN_000bf7a0: set, a lock candidate's aim point is its capsule's (vtable +0x134) point nearest the crosshair's ray; clear, its vtable +0x130 points | `play_reticle.rs` (`AimCapsule`) |
 | `0x3c0554` | 2.5 | FUN_000beb40: the outer box's size, x the lock box | `play_reticle.rs` (`OUTER_BOX`) |
-| `0x3c05b8` | 4.5 | FUN_0012c6c0: a character's acceleration toward its ground speed, a second | todo/128 leads |
-| `0x3c05bc` | 7.0 | FUN_0012c6c0: the same, slowing down | todo/128 leads |
+| `0x3c05b8` | 4.5 | FUN_0012c6c0: a character's acceleration toward its ground speed, a second | todo/128 leads; `play_arm_aim.rs` (`along`: named only, Reloaded eases over its clips' crossfade, #952) |
+| `0x3c05bc` | 7.0 | FUN_0012c6c0: the same, slowing down | todo/128 leads; `play_arm_aim.rs` (`along`: named only) |
 | `0x3a5204` | 1.01 | FUN_000481c0: brain+0x1d8 over it gives the 1.15 sight factor (1.0 in play) | todo/197 answer §1.3 |
 | `0x3c05c8` | 0.6 | FUN_0012c6c0: the stick reach of a full walk | todo/128 leads |
 | `0x3c05cc` | 1.25 | FUN_0012c6c0: the walk clip's fastest rate | todo/128 leads |

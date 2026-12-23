@@ -25,7 +25,7 @@
 //! The gun counts as up while Reloaded's own aim has it up: 0.7 s after a shot, where the game's timer runs 4 s (#277), and an AI's at
 //! its target before it is raised to fire, so a raise holds back only an arm that isn't up yet. With it down he runs facing his move.
 //! One side step's clip is missing from his set, and Reloaded puts it together (`fill_in`). The first-person view's body and a hummer's
-//! seat keep the spine's way.
+//! seat keep the spine's way, and the view the side steps it had, the one put together not among them (`aims_here`).
 //! **Not modelled**: the head, which the game turns to the aim by a controller of its own (slot 3, gun up or down, everyone's); the
 //! game's step from the arm as drawn, which through the in-time holds its arm about one game frame behind this one; the last 0.01
 //! rad, which its solver leaves.
@@ -57,10 +57,11 @@ const PASSES: usize = 3;
 const PLAYER_UP: f32 = 0.94;
 const PLAYER_DOWN: f32 = 0.819;
 const ARRIVED: f32 = 0.985;
-/// How near to one of FUN_001195c0's two limits `pick` takes a body to be on it (rad, 0.06 degrees): square to the move it faces the
-/// move (a dot product of 0 up, 0x119a07), and 45 degrees off the view it steps aside (it runs while its part across the view is under
-/// the part along it, 0x119dac). The keyboard's eight ways put a body on both exactly, and there rounding chose, another way from one
-/// frame to the next: with forward and right held he changed between the run and the side step at every frame.
+/// How near to one of FUN_001195c0's two limits `pick` takes a body to be on it (rad, 0.06 degrees), **Reloaded's own**: the limits are
+/// the game's, square to the move, where it faces the move (a dot product of 0 up, 0x119a07), and 45 degrees off the view, where it
+/// steps aside (it runs while its part across the view is under the part along it, 0x119dac). The keyboard's eight ways put a body on
+/// both exactly, and there rounding chose, another way from one frame to the next: with forward and right held he changed between the
+/// run and the side step at every frame.
 const TIE: f32 = 1e-3;
 /// The clip the Shadoon's set lacks (`fill_in`): the step to the right with his body toward it and the gun up, the ready-script of his
 /// MT_MOVE_RIGHT and MT_MOVE_RIGHT_SLOW (h_f1bd8f04, in none of the three copies of his animation set). Then the two it is put together
@@ -200,8 +201,10 @@ impl Feet {
 }
 
 /// Whether `p`'s arm does its aiming where it is: a type with the arm aim, on foot and in the third person. In the first-person view
-/// (play_first_person.rs) and a hummer's seat (play_vehicle_seated.rs) the body is posed round the spine's aim.
-fn aims_here(p: &Player, l: &Loaded) -> bool {
+/// (play_first_person.rs) and a hummer's seat (play_vehicle_seated.rs) the body is posed round the spine's aim. The view keeps the side
+/// steps he had there too (play.rs `step_player`), to the right on the gun-down clip: with the one put together his raised hand stood in
+/// the picture, gun down or up.
+pub fn aims_here(p: &Player, l: &Loaded) -> bool {
     l.arm_aim.is_some() && p.fp_body.is_none() && !vehicle_seated::seated(p)
 }
 
@@ -212,7 +215,8 @@ fn over(share: f32, dt: f32) -> f32 {
 
 /// The way (unit, in the model's frame) the gun is to point: from the hand at `hand` to the aim point `at`, or along `view` for a
 /// point near the head at `head` (`NEAR`), and along `view` too where that way goes back from the body, whose forward is -z
-/// (FUN_0011e9d0; the body's own forward, char+0x6c's, at 0x11ef40, not the view's).
+/// (FUN_0011e9d0; the body's own forward, char+0x6c's, at 0x11ef40, not the view's. The game takes the plane from the waist's node where
+/// the motion set names one, char+0x408, 0x11ef09-0x11ef3e, as no shipped set does).
 fn direction(hand: Vec3, head: Vec3, at: Vec3, view: Vec3) -> Vec3 {
     let k = ((at.distance(head) - NEAR.0) / (NEAR.1 - NEAR.0)).clamp(0.0, 1.0);
     let dir = ((at - hand).normalize_or(view) * k + view * (1.0 - k)).normalize_or(view);
@@ -334,8 +338,9 @@ pub fn feet(p: &mut Player, l: &Loaded, game: &Game, dt: f32) -> bool {
 /// FUN_001195c0's pick against the view (play_avoid.rs `pick`), which the AI's walkers have. The body faces the move, or its exact
 /// reverse for one that goes back from the view, and between 75.5 and 104.5 degrees off it whichever it is nearer to; from 45 degrees
 /// off the view it steps aside. Running ahead with the view across its path, the arm lay over his neck. With under 30 degrees left to
-/// turn the clip is the one for the heading it is turning to, where the game takes the body as it stands: the heading keeps its angle
-/// to the view while the mouse turns the view, and the body, a frame behind, would change its clip 45 degrees off it at every shake.
+/// turn the clip is the one for the heading it is turning to, **Reloaded's own**, where the game takes the body as it stands: the heading
+/// keeps its angle to the view while the mouse turns the view, and the body, a frame behind, would change its clip 45 degrees off it at
+/// every shake.
 /// None for the AI, whose own walks have the pick, and for a character whose spine aims: the game's pick is everyone's, gun up or down,
 /// and theirs is a ticket of its own.
 pub fn pick(p: &mut Player, l: &Loaded, moving: f32) -> Option<avoid::Pick> {
@@ -356,12 +361,15 @@ pub fn pick(p: &mut Player, l: &Loaded, moving: f32) -> Option<avoid::Pick> {
 /// of its gait's clip, as FUN_0012c6c0 moves every character whatever way its body faces. None where the body carries the step along
 /// itself, as everyone's does in Reloaded (play.rs `step_player`): with that, a trigger pulled as he ran toward the camera swung him
 /// 0.8 m aside and 0.3 m ahead while his body turned round to back off. So too after the gun comes down, until his body is on its move
-/// again, but not into the aim button's gaits, which go where their clips take them. The velocity is eased over the clips' crossfade
-/// (`FADE`), as steps along the body are; the game eases it at 4.5 a second.
+/// again, but not into the aim button's gaits, which go where their clips take them, nor down a slide, whose gait is a stand's: its pace
+/// of 0 eased the velocity by nothing, and the run's went on under it, for a metre as it let go and into a jump out of it. The velocity
+/// is eased over the clips' crossfade (`FADE`), as steps along the body are; the game eases it at 4.5 a second, and at 7 to a lower
+/// speed (0x3c05b8, 0x3c05bc).
 pub fn along(p: &mut Player, moving: Option<f32>, pace: f32, dt: f32) -> Option<Vec3> {
     let picked = std::mem::take(&mut p.arm_aim.picked);
     let stays = p.arm_aim.along && !p.aim;
-    let way = moving.filter(|&way| p.controlled && matches!(p.action, Action::None) && (picked || (stays && wrap_angle(way - p.yaw).abs() > TIE)));
+    let walks = p.controlled && p.gait != Gait::Idle && matches!(p.action, Action::None);
+    let way = moving.filter(|&way| walks && (picked || (stays && wrap_angle(way - p.yaw).abs() > TIE)));
     p.arm_aim.along = way.is_some();
     let was = Vec3::new(p.last_velocity.x, 0.0, p.last_velocity.z);
     way.map(|way| was.move_towards(Quat::from_rotation_y(way) * Vec3::NEG_Z * pace, pace * dt / FADE) * dt)
@@ -867,11 +875,14 @@ mod tests {
     /// Where he goes (FUN_0012c6c0, `along`): along his stick at his pace, whatever way his body has still to turn. Running toward the
     /// camera he pulls the trigger and backs off, lets it go and turns to run again, and never leaves his line nor slows, where the step
     /// along the body swung him aside; and straight to the right from a stand that leans left, he sets off to the right.
+    /// A slide down steep ground carries him itself, his stick held or not: nothing of the run goes on under it.
     #[test]
     fn he_goes_where_his_stick_points() {
         let mut game = Game::empty(Default::default());
         game.character_types.insert(Player::new(3).kind, CharacterType { turn_rate: 90.0, ..Default::default() });
-        let l = mover(&mut game, true);
+        let mut l = mover(&mut game, true);
+        // (its slide's clip, whose root stays)
+        l.clips.slide = Some(2);
         let mut world = World::new();
         let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
         for fps in [15, 60] {
@@ -906,9 +917,58 @@ mod tests {
                     step_player(&mut p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
                     assert_eq!(p.arm_aim.along, !aim, "{input}");
                 }
+                // (two seconds of it, his body turned and one clip left, then a slide downhill to his left: from its first frame he goes by
+                // his clips alone, the run's root fading out along the body and the slide's still one in. At the slide's pace of 0 the
+                // run's 4 m/s went on through it, and into a jump)
+                (p.aim, p.slide_yaw) = (false, p.cam_yaw + 1.0);
+                for frame in 0..3 * fps {
+                    p.aim_hold = 1.0;
+                    p.fire_state.keep_raised();
+                    p.sliding = if frame < 2 * fps { 0.0 } else { 1.0 };
+                    assert!(frame != 2 * fps || p.layers.len() == 1, "{input}, {fps} fps: still turning");
+                    step_player(&mut p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
+                    assert_eq!(p.arm_aim.along, frame < 2 * fps, "{input}, {fps} fps, frame {frame}");
+                    let (v, fading) = (p.last_velocity, 1.0 - p.layers.last().unwrap().weight);
+                    let along_body = (Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z).dot(v).abs();
+                    let own = (v.length() - 4.0 * fading).abs() < 0.01 && (v.length() - along_body).abs() < 0.01;
+                    assert!(frame < 2 * fps || own, "{input}, {fps} fps, frame {frame}: {v}, {fading} of the run left");
+                }
+                assert!(p.slide_on && p.last_velocity.length() < 0.01, "{input}, {fps} fps: {} m/s in the slide", p.last_velocity);
                 gaits.dedup();
                 assert!(gaits.contains(&Gait::Run) && gaits.iter().any(|g| matches!(g, Gait::RunBack | Gait::SideRun { back: true, .. })), "{gaits:?}");
                 assert!(most > 0.9 * TURN_RATE / fps as f32, "and his body did turn");
+            }
+        }
+    }
+
+    /// The first-person view steps aside as it did: on the walking side steps, whatever his pace, whose right one is the gun-down clip, where
+    /// the third person has the running ones and the clip put together, the aim button's step too.
+    #[test]
+    fn the_first_person_view_keeps_its_side_steps() {
+        let mut game = Game::empty(Default::default());
+        game.character_types.insert(Player::new(3).kind, CharacterType { turn_rate: 90.0, ..Default::default() });
+        let mut l = mover(&mut game, true);
+        // (as `enemies::table_clips` has them: 9 the clip put together, 6 the gun-down one)
+        l.model.anims.push(AnimDef { duration: 1.0, targets: l.model.anims[6].targets.clone(), name: 9, event_channel: 0, root_height: None, move_speed: None });
+        l.clips.slots.iter_mut().for_each(|s| s.rp_side_run[1] = Some(9));
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        // (across, ahead of it and behind it, right and left: the way he steps and the clip he steps on, in the view and out of it)
+        let steps = [(1.0, 0.0, false, false, 6, 9), (1.0, 1.0, false, false, 6, 9), (1.0, -1.0, false, true, 8, 8), (-1.0, 0.0, true, false, 5, 5), (-1.0, -1.0, true, true, 7, 7)];
+        for (x, y, left, back, inside, outside) in steps {
+            for (view, up, aim) in [(true, false, false), (true, true, false), (true, true, true), (false, true, false), (false, true, true)] {
+                let mut p = Player::new(3);
+                (p.controlled, p.aim, p.move_input) = (true, aim, Vec2::new(x, y).normalize());
+                p.fp_body = view.then(first_person::Raise::default);
+                for _ in 0..30 {
+                    if up {
+                        p.aim_hold = 1.0;
+                        p.fire_state.keep_raised();
+                    }
+                    step_player(&mut p, &l, &game, &[], 1.0 / 60.0, &mut state.get_mut(&mut world));
+                }
+                let gait = if view || aim { Gait::Side { left, back } } else { Gait::SideRun { left, back } };
+                assert_eq!((p.gait, p.layers.last().unwrap().clip), (gait, if view { inside } else { outside }), "({x}, {y}), in the view {view}, up {up}, aim {aim}");
             }
         }
     }
@@ -945,15 +1005,18 @@ mod tests {
     }
 
     /// His running side steps are his MOTION table's (`enemies::table_clips`: MT_MOVE_LEFT, _RIGHT and their _BACKs), the one his set lacks
-    /// among them; a type whose spine aims gets none from it, its own named as the squad's or missing, as before.
+    /// among them; a type whose spine aims gets none from it, its own named as the squad's or missing, as before. His walking ones, the
+    /// first-person view's, have the gun-down clip in that one's place, as anyone's whose ready clip is missing.
     #[test]
     fn his_running_side_steps_come_from_his_table() {
         for (up, his) in [("idle", true), ("rp_idle", false)] {
             let (mut game, mut model, mut ms) = (Game::empty(Default::default()), model(), set(up));
-            let steps = [(26, "f_side_lev_l"), (30, "f_side_lev_r"), (27, "b_side_lev_l"), (31, "b_side_lev_r")];
-            for (motion_type, script) in steps {
-                let (scripts, ready_scripts) = (vec![script.into()], vec![format!("rp_{script}")]);
-                ms.motions.push(Motion { motion_type, scripts, ready_scripts, prefix: 1, aims: true, ..Default::default() });
+            let steps = [(26, 29, "f_side_lev_l"), (30, 33, "f_side_lev_r"), (27, 28, "b_side_lev_l"), (31, 32, "b_side_lev_r")];
+            for (run, walk, script) in steps {
+                for motion_type in [run, walk] {
+                    let (scripts, ready_scripts) = (vec![script.into()], vec![format!("rp_{script}")]);
+                    ms.motions.push(Motion { motion_type, scripts, ready_scripts, prefix: 1, aims: true, ..Default::default() });
+                }
                 for name in [format!("Sc_w1_{script}"), format!("Sc_w1_rp_{script}")].iter().filter(|n| *n != LACKING[0]) {
                     model.anims.push(AnimDef { name: h(name), duration: 1.17, targets: vec![], event_channel: 0, root_height: None, move_speed: None });
                 }
@@ -963,10 +1026,11 @@ mod tests {
             game.motion_sets.insert(5, ms);
             let mut clips = pick_clips(&model, &game);
             enemies::table_clips(&mut clips, &enemies::motions(&model, &game, &t), &game, &t);
-            for (k, (_, script)) in steps.iter().enumerate() {
-                let own = model.anim_by_name(&format!("Sc_w1_rp_{script}"));
+            for (k, (_, _, script)) in steps.iter().enumerate() {
+                let [own, down] = ["rp_", ""].map(|ready| model.anim_by_name(&format!("Sc_w1_{ready}{script}")));
                 assert_eq!(clips.slots[0].rp_side_run[k], if his { own } else { None }, "{up}: {script}");
-                assert!(!his || own.is_some(), "{script}");
+                assert_eq!(clips.slots[0].rp_side[k], if k == 1 { down } else { own }, "{up}: {script}, walked");
+                assert!((!his || own.is_some()) && down.is_some(), "{script}");
             }
         }
     }
@@ -1016,8 +1080,10 @@ mod tests {
             }
             let mut clips = pick_clips(&model, &game);
             enemies::table_clips(&mut clips, &enemies::motions(&model, &game, &t), &game, &t);
-            let steps = ["Sc_w1_rp_f_side_lev_l", LACKING[0], "Sc_w1_rp_b_side_lev_l", "Sc_w1_rp_b_side_lev_r"].map(|n| model.anim_by_name(n));
-            assert!(steps.iter().all(Option::is_some) && clips.slots.iter().all(|s| s.rp_side_run == steps && s.rp_side == steps), "{steps:?}");
+            // (the arm that aims has the clip put together, the first-person view the gun-down step)
+            let steps = |right: &str| ["Sc_w1_rp_f_side_lev_l", right, "Sc_w1_rp_b_side_lev_l", "Sc_w1_rp_b_side_lev_r"].map(|n| Some(model.anim_by_name(n).expect(n)));
+            let (runs, walks) = (steps(LACKING[0]), steps(LACKING[1]));
+            assert!(clips.slots.iter().all(|s| s.rp_side_run == runs && s.rp_side == walks), "{runs:?} {walks:?}");
             println!("h_{k:08x}: {} clips off the aim", arm.unaimed.len());
         }
     }
