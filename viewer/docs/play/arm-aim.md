@@ -88,6 +88,9 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   at the 104 degrees it leaves the aim until he stops, for 0.1 to 0.5 s in the fight below; a bolt fired then
   leaves the low hand. The game's pick (FUN_001195c0) turns to its backward case at that same angle and has his
   body turn round to back off; Reloaded's walk (play_enemies.rs `steer`) doesn't.
+* An AI that comes to a stand with its back to its target turns round at its type's 90 degrees a second, the arm on
+  the aim from 114 degrees off. For half a second it lies across his neck, 0.17 m from it at the nearest (the fight
+  in m07_c below). By the code the game's does so too, from 104 degrees, once the gun is raised.
 * The first-person view's body keeps the spine's aim.
 * **Point blank** the bolts leave the raised hand 0.4 to 0.5 m right of centre, as the game's would from the
   same hand: at a pillar 0.6 m wide, 1.2 m off, all 11 pass beside it (they hit it before #952); from 2 m on
@@ -183,6 +186,10 @@ the aim.
   ray; 30 down up to 14 degrees off (15 before), as the point aimed at is near.
 * **The AI** in a match of 7 bots on mp1 (60 s, 25 bolts, 486 frames with the arm on the aim): chest -4 to 4,
   head -9 to 2, the standing feet a median 7 degrees off, the gun a median 0.9 off its goal.
+* **The campaign's two types** (m07_c's) give the deathmatch type's numbers on the test map, standing, stepping right
+  and left and backing off. In a fight in m07_c itself (the AI's recipe with `BF_MAP=m07_c`,
+  `BF_TEST_NPC=0.3,h_14dd1e54,enemy,fight,-58.0,-7.0,53`, `BF_TEST_GOTO=-58.0,0.0,-58.0,-1.0,53` and
+  `BF_VIEW_AT=-51.7,52.9,-8.5,-36.7,-6`; h_f56b2c00 is the other) the chest stays at 0 to 4 and the head at -7 to 2.
 * **As a squad mate** (Hawk's place in the test map's fight of [nav/verified.md](../nav/verified.md), #363) he plays
   his own back side steps where the pick asks for one, the back run having stood in for them; seen in
   `BF_GAIT_LOG` only.
