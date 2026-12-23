@@ -740,8 +740,9 @@ pub struct Sensor {
 }
 
 /// FUN_00054f90's first sure branch: two characters under this far apart (m, 3D, node position to node
-/// position: 225.0, 0x3a5284, against the squared distance, strictly) identify each other at once.
-const IDENTIFY_NEAR: f32 = 15.0;
+/// position: 225.0, 0x3a5284, against the squared distance, strictly) identify each other at once. A bot's hunt goes for a
+/// point this near a target it can't see (play_bot_hunt.rs, #939).
+pub(super) const IDENTIFY_NEAR: f32 = 15.0;
 /// FUN_00054f90's second branch: the seen character's stealth less this times the seconds it has been seen
 /// without a break (0.5, 0x3a4f74) against the watcher's perception.
 const IDENTIFY_RATE: f32 = 0.5;
