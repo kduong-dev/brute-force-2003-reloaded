@@ -666,6 +666,7 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   t=5.60 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT gets no nearer to Squad(3), 4.2 m off, from (-26.7, 27.4, -4.3) for 1.5 s: it goes to h_05f02d07 (-21.6, 26.2, -8.0), which sees him, 10.4 m from him (3 of the 21 points within 30 m of its own point h_121599e3 (-24.5, 27.1, -3.5) tested in 1 frames, 138 us, 138 us the most in one; refused: 2 with the sight line blocked; its head 1.13 m and its hips 0.72 m over its feet, its gun reaching 90 m): a route of 1 entries, 6.3 m to walk (#939, Reloaded's own)
   t=22.87 brain bot 1 (Brutus, No Allegiance): BOT_HUNT leaves Squad(3) alone for 15 s, or until he has moved 2 m: no point round it sees him (#939, Reloaded's own)
   t=22.87 brain bot 1 (Brutus, No Allegiance): BOT_HUNT's pick finds no one: it leaves every hostile alive alone (Squad(3) for 15.0 s more) (#939)
+  t=9.07 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT no longer leaves Squad(3) alone: he has moved 2.1 m (#939)
   ```
 
 **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps):
@@ -837,6 +838,13 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   * **mp6**: on the deck (`BF_MAP=mp6`, `BF_TEST_GOTO=-33.4,9.4,-20.6,-43.3,31.9`) the Fire Hound walked in place for
     46.0 s, now 1.5 s at most; over a player on the floor under it (`0.5,-44.6,12.8,10.6,25.1`) it ran round and round over
     his head for 22.7 s, till he died, and now leaves him alone after 2.4 s (900 frames each).
+  * **The next enemy, and one who moves**, staged (600, 600 and 450 frames). On the standing form with a Seer Slave in the
+    match too, the Fire Hound put at the wall's other side as above (`BF_BOTS="fire hound;seer slave"`, both deaf and seeing
+    2 m, by `BF_TEST_HEARING` and `BF_TEST_VISION`): it leaves the player alone at 4.93 s, is off after the Slave in the same
+    frame, 121 m by the way, and fights it from 16.67 s. Alone with him it roams from 4.93 s, and once he has moved 2.1 m
+    (`9,me,-30.3,-3.0,0,28.5` added to the warps) it's after him again, at 9.07 s. And Brutus on mp7, on his way to a point
+    that sees the player, is after him again in the frame he's moved 3.5 m, 8.07 s (`BF_TEST_GOTO=22.5,35.5,22.5,35.5,39.6`,
+    `BF_TEST_WARP="2.7,npc1,20.8,46.9,172,36.8;8,me,22.5,32.0,0,39.6"`).
   * **Other places**: Brutus, a Fire Hound and a Seer Slave put near a standing player at 22 places on mp1-4 and mp6-8, 66
     runs of 600 frames. 54 start the fight on the same frame (6 of them never do, with the rule or without). Four that never
     did now fight (all three at mp2's (-25.5, -10.5) and the Seer Slave at mp7's (22.5, 35.5), 7.47 to 11.47 s), four fight
@@ -883,6 +891,10 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     recipe 14 of the 17 types, having left him alone, walk in circles 2 to 9 m from there for the 15 s (15 and 31 m once
     each); the hounds and the Feral Shaman, which seldom turn to steps, get 21 to 46 m away. (Keeping the roam's start point
     through the look-arounds was tried and changed nothing.)
+  * **Taken up again while it runs the other way**, as the roam takes it off from him: the new route starts behind the bot.
+    Where a wall's feelers drop it to a walk in the about-turn, that takes longer than the stuck rule's 2 s, which doesn't
+    wait out a turn (as at a pad, [nav/graph.md](../nav/graph.md)) and sends it another way: 6 of the 270 times on the runs
+    above, onto routes of 30 to 41 entries for one of 3 to 20. The second staged run has one too, and sights him at 30.67 s.
   * **A leg to a point the bot can't walk** is the stuck rule's: at mp4's (-4.9, 18.3, 5.7) it walks in place for up to
     10.9 s, with the rule or without.
   * **The way to the point lost** at a corner beside the bot's own point (on mp8, at (43.0, 37.0) and (-49.7, -34.0)): he's
