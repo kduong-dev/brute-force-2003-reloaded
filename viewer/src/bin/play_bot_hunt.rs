@@ -12,15 +12,15 @@
 //!    given its target up). It makes no contact of its own: the scan sights a hostile on the way and the fight runs, which is
 //!    PURSUE's own end (a contact seen 0.1 s) done by the brain. Whatever takes the bot over, the hunt starts again once that is
 //!    over, as a base goal's start runs each time a goal above it pops (FUN_000377b0 at 0x37d85): IDLE_VARY's rule, `next_frame`
-//!    and `Hunt::last`. The one exception is a look-around of a bot that goes to no noise (below).
+//!    and `Hunt::last`. The one exception is a look-around (below).
 //!  - **When** (decision 2): after HUNT_DELAY s of calm, the frames in a row its update ran, a counted look-around's among them.
 //!    Meanwhile the personality's base goal runs: IDLE_VARY's start and its first draw, a pause or a short walk.
-//!  - **A look-around** (#913, Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a second or so. For a bot whose
-//!    personality goes to no noise itself (`only_looks`: the Lesser Priest) each one would restart the count, and the shots of a
-//!    fight elsewhere come every 1-2 s, so it would never hunt: its frames count as calm (`look`), and the hunt goes on after it,
-//!    planned again from the bot's own world point (a roam draws a new start point: the goal's end reset the route). Every
-//!    other goal over the hunt still sets it aside, and so do the look-arounds of every other bot type, which walk to a heard
-//!    shot themselves.
+//!  - **A look-around** (#913, every bot type's since #937, Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a second or
+//!    so. Every bot type draws it for a footstep and a friend's death, the Lesser Priest for a heard shot too, and each one would
+//!    restart the count: a bot that hears steps, or the Priest the shots of a fight elsewhere every 1-2 s, would hardly ever hunt.
+//!    So its frames count as calm (`look`), and the hunt goes on after it, planned again from the bot's own world point (a roam
+//!    draws a new start point: the goal's end reset the route). Every other goal over the hunt still sets it aside, a walk to a
+//!    noise among them (GOAL_INVESTIGATE, a heard shot's for every other bot type).
 //!  - **Whom** (decision 1): the nearest living character hostile to it (`damage::hostile`: in a free-for-all everyone else, the
 //!    player too), by the straight distance between their positions; those at one distance in the order of the bot's seeded
 //!    draws (`Player::random`, so that a capture repeats, #240). A candidate with no route is struck out and the next one
@@ -51,7 +51,6 @@
 //! BOT_HUNT or BOT_ROAM, the hunt's target in the target column.
 
 use bf_viewer::bf::nav::{self, Dest, Graph, NoRoute};
-use bf_viewer::bf::personality::EventEntry;
 
 use super::goals::Move;
 use super::*;
@@ -301,28 +300,21 @@ pub fn next_frame(m: &mut Player, label: &str) {
     }
 }
 
-/// Whether a bot with `personality` goes to no noise itself (#913): every goal of its entry for a heard shot
-/// (EVT_SOUND_WEAPON_FIRE, 48) only turns. Of the bot types only the Lesser Priest's does (its personality h_048852ee takes
-/// the entry from h_e1cd5297: a lone GOAL_INVESTIGATE_GUARD; the others' draw GOAL_INVESTIGATE, which walks there), so its
-/// hunt is all that takes it toward a noise.
-pub fn only_looks(game: &Game, personality: u32) -> bool {
-    game.personality_entry(personality, hearing::EVT_SOUND_WEAPON_FIRE).is_some_and(turns_only)
-}
-
-/// Whether every goal of the event entry `e` is a look-around, GOAL_INVESTIGATE_GUARD (13), and there's one.
-fn turns_only(e: &EventEntry) -> bool {
-    !e.goals.is_empty() && e.goals.iter().all(|&(g, _)| g == alarm::GOAL_INVESTIGATE_GUARD)
-}
-
-/// One frame of bot `m`'s look-around, for a bot that goes to no noise (`only_looks`): play_brain.rs `think` calls it where
-/// GOAL_INVESTIGATE_GUARD takes the frame (#913, Reloaded's own). The goal stays the game's own, turning as it does; only the
-/// hunt's count goes on through it: the frame is no set-aside (`next_frame`) and its time counts as calm (`run`), so the
-/// shots and footsteps of a fight elsewhere, each a turn of a second or less, don't keep the hunt from ever starting. After
-/// it the hunt goes on at once, its route planned again from the bot's own world point (`router.own`, which can be a way
-/// behind where it stands), a roam drawing a new start point: the goal's end reset the route. A look-around right after
-/// another goal (the fight, a walk) starts the count with its own first frame, as that goal set the hunt aside. `dt` the
-/// frame's time (s), `label` for the log.
+/// One frame of the alarm's goal over bot `m`'s hunt: play_brain.rs `think` calls it for a bot wherever that goal takes the
+/// frame (#913, every bot type's since #937; Reloaded's own). Only a look-around counts, the goal that runs being
+/// GOAL_INVESTIGATE_GUARD (`State::looks_around`): the turn on the spot every bot type draws for a footstep
+/// (EVT_SOUND_QUIET_UNIDENTIFIED, 52) and a friend's death (EVT_USER9, 77), and the Lesser Priest for a heard shot too
+/// (EVT_SOUND_WEAPON_FIRE, 48). Nothing is done for GOAL_INVESTIGATE, the others' for a shot, which walks to the noise after its
+/// turn: it sets the hunt aside (`next_frame`). The goal stays the game's own, turning as it does; only the hunt's count goes
+/// on through it: the frame is no set-aside and its time counts as calm (`run`), so steps and the shots of a fight elsewhere,
+/// each a turn of 0.1 to 1.3 s (#937's runs), don't keep the hunt from ever starting. After it the hunt goes on at once, its
+/// route planned again from the bot's own world point (`router.own`, which can be a way behind where it stands), a roam drawing
+/// a new start point: the goal's end reset the route. A look-around right after another goal (the fight, a walk) starts the
+/// count with its own first frame, as that goal set the hunt aside. `dt` the frame's time (s), `label` for the log.
 pub fn look(m: &mut Player, label: &str, dt: f32) {
+    if !m.goals.alarm.looks_around() {
+        return;
+    }
     let h = &mut m.goals.hunt;
     if !h.last {
         *h = Hunt::default();
@@ -686,12 +678,18 @@ mod tests {
         assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "the calm counted from 0 again");
     }
 
-    /// `frames` frames of a look-around over the hunt: the sense step's `next_frame`, then the alarm's goal's call of `look`.
-    fn looks(m: &mut Player, frames: usize) {
+    /// `frames` frames with `goal` as the alarm's over the hunt: the sense step's `next_frame`, then `think`'s call of `look`.
+    fn under(m: &mut Player, goal: alarm::State, frames: usize) {
+        m.goals.alarm = goal;
         for _ in 0..frames {
             next_frame(m, "test");
             look(m, "test", DT);
         }
+    }
+
+    /// `frames` frames of a look-around over the hunt: a turn on the spot, INVESTIGATE_GUARD.
+    fn looks(m: &mut Player, frames: usize) {
+        under(m, alarm::State::guarding(), frames);
     }
 
     /// #913: a look-around's frames count as calm and are no set-aside: the delay runs through them, past it the hunt goes on
@@ -749,15 +747,23 @@ mod tests {
         assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "the second look-around's one frame alone counts");
     }
 
-    /// #913: only a personality whose heard shot draws nothing but look-arounds goes to no noise: the Lesser Priest's entry is
-    /// GOAL_INVESTIGATE_GUARD alone, `default`'s GOAL_INVESTIGATE (`common/ai/personality.xml`, event 48).
+    /// #937: only the turn on the spot counts, whoever the bot is (`look` asks no personality): a walk to a noise,
+    /// GOAL_INVESTIGATE, is no look-around in its turn (the phase that looks the same as INVESTIGATE_GUARD's) or its run to the
+    /// point, and sets the hunt aside, its count starting again from 0.
     #[test]
-    fn only_a_turn_only_entry_goes_to_no_noise() {
-        let entry = |goals: &[i64]| EventEntry { goals: goals.iter().map(|&g| (g, 1.0)).collect(), ..Default::default() };
-        assert!(turns_only(&entry(&[alarm::GOAL_INVESTIGATE_GUARD])), "the Lesser Priest's");
-        assert!(!turns_only(&entry(&[alarm::GOAL_INVESTIGATE])), "`default`'s walks there");
-        assert!(!turns_only(&entry(&[alarm::GOAL_INVESTIGATE, alarm::GOAL_INVESTIGATE_GUARD])), "one that may walk");
-        assert!(!turns_only(&entry(&[])), "no goal at all");
+    fn a_walk_to_a_noise_starts_the_count_again() {
+        let mut g = line();
+        let frames = frames_up_to(HUNT_DELAY);
+        for walking in [false, true] {
+            let mut m = a_bot();
+            let everyone = [follow::Lead::of(&m), someone(&g, 2, 3, true)];
+            frame(&mut m, &mut g, &everyone);
+            under(&mut m, alarm::State::investigating(walking), frames);
+            for k in 0..frames - 1 {
+                assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "walking {walking}, frame {k}: counted from 0 again");
+            }
+            assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "walking {walking}: a whole delay of its own");
+        }
     }
 
     /// Decision 1's refusals and decision 8: with no one to hunt (the only hostile dead) the bot roams to a start point drawn at

@@ -337,6 +337,207 @@ frames that move 0.5 m/s or more:
   every plan. So Reloaded's stuck rule can fire later than the game's after an approach's 4 s re-plan.
   Found here, not changed (it would change every arena's and level's routes).
 
+## Stuck at ledges and deck edges (#915)
+
+#810's check saw bots held at ledges and deck edges and set back by the stuck rule's third stuck
+(FUN_000425b0), in 3-minute 7-bot matches before #869: on mp6 the Shadoon skipped a corner off the
+deck and was held under it from about 137.5 s until it was set back at 144.67 s; on mp1 the Seer Slave
+was held at a ledge at (-38.5, -5) from about 92 to 99 s; on mp6 the Seer Slave stood 7.5 s with "no
+floor under it" in INVESTIGATE.
+
+**Re-measured** on main with #869 (546043a4: mp1, mp2, mp3, mp4, mp6, mp7 and mp8, the default
+roster and `BF_BOTS_SEED` 1 and 2, 21 matches) and with #914 (3ee22e17: the seven arenas, the default
+roster and seeds 1 to 6, 49 matches), `BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.5
+BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`, 2700 frames:
+
+* The first case's kind is still there. The walk's look-ahead skip (FUN_00026d80) tests the corridor on
+  for walls alone (FUN_000410a0): it took a bot on mp1's walkway past its bend straight over the edge
+  (seed 2, 152.27 s), and mp6's Edward Kingman from h_1c669d53 past h_1092c3cb down the 59-degree
+  slide surface the patch refused a link over (seed 2, 59.73 s; the third stuck set it back at
+  94.87 s). The plan's first-entry drop (FUN_00041320) has the same test: it took mp1's Ugly Mutant up
+  a 0.6 m step onto the ramp's side, and it ran 15 m along the ramp's foot, 11.5 s off its own point's
+  level (seed 1, 124.33 s).
+* The second didn't come again: no bot was held at (-38.5, -5).
+* The third is cut short by #869's rule now (held 2.5 s, then put on). Its cause was the bot's floor
+  test: one test a frame at the move's end took a 15 fps dash's 0.45 m up mp6's hill as a rise of
+  0.8 m, over a step (the default roster's Seer Slave, from 91.93 s at (19.6, -34.2), put on at
+  94.53 s).
+* 546043a4 set bots back 6 times in its 21 matches (3 by #869's rule, 3 third stucks); 3ee22e17 16
+  times in its 49 (13 and 3), 7 holds by the stop of 3 s or more. With them the #914 tester's spots,
+  where walkers ran in place: mp2's Hunter Lord in a crack from (-44.4, -4.3) to (-44.3, -8.3) (seed
+  6: in it from 133.07 s, set back at 165.20 s), bots under mp2's overlapping layers of ground at
+  (-49.5, 57.0) (seed 5's Seer Slave 7.7 s from 96.20 s, and again to 152.13 s), at its ramp's foot by
+  h_07656217 (seed 3's Confed Marine, 17.60 to 20.07 s), and mp3 near (33, 38) (seed 2's Edward Kingman,
+  put on at 162.73 s).
+
+**The rules** (deathmatch bots only, `Brain::is_bot`; Reloaded's own: the game's AI never walks an
+arena's points, there being none in its deathmatch; the campaign's characters and the squad
+deathmatch's keep the game's rules):
+
+* **No skip or drop off the ground** (play_routes.rs `keep_skipped`, `keep_first`; play_nav.rs
+  `ground_way`): before the skip or the drop sends a bot straight on past a point, the straight way on
+  from where it stands is walked on the level's ground as the patch walks a link (#850: a floor under
+  the point, no step up a character can't take, no drop past the probe's, no slide surface that takes it
+  down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
+  point skipped the walk's current entry again, or the own point the drop left out goes back in first.
+* **Held to a point until the way on is walkable** (play_routes.rs `bot_step`, `hold_corner`). The walk
+  counts a point as reached from 2 m off, and the game pairs that with its corner rule (FUN_00026d80,
+  brain+0x9dc set at 0x26fe8): with the corridor to the next point blocked, the walk closes to 0.6 m of
+  the point first. That corridor looks for walls alone too, so without this the walk went on from 2 m off
+  along the very line the skip or the drop had just been refused. Where the straight way on from where a
+  bot stands to the next point isn't walkable on the ground, it is held to the point the same way, until
+  it is within 0.6 m of it; there it goes on whatever the ground, so no point it can come to holds it for
+  good. It is asked at every reach from further off, the pass test's too (FUN_00025870: at a radius under
+  1 m a point behind a character counts as passed at any distance), but not at a door's or a jump's point,
+  nor at a teleporter pad's entry, which its warp reaches (#858).
+* **A bot's ground** (play.rs `bot_climb`, `bot_lift`, `bot_ground`, play_nav.rs `on_slide`;
+  [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
+  finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets
+  every floor's triangles, FUN_00152d20); where the floor under its middle is a fall down, the ledge
+  grace's floor round its middle holds it first (the game's probe before a fall, FUN_0012b950); and the
+  drop probe is left off only on a slide surface that takes it down.
+* **An own point off its level** (play_routes.rs `relevel`): one more than 2.5 m under or 1.5 m over
+  the bot (the own point upkeep's widest search's bounds, FUN_0014f860) for over a second is picked
+  again, the nearest point in sight within 20 m on its level that its body can walk to and that the
+  upkeep keeps (`walkable_point`, `upkeep_stays`), and the route it walks, if any, is planned again from
+  it.
+* **An own point it can't walk to** (play_routes.rs `unreachable_own`): where a bot has to go to its own
+  point first and its body can't walk straight there, its own point becomes the nearest one it can walk
+  to. It is asked twice. At a plan whose way on past the own point isn't walkable either
+  (`plan_afoot`), the route is planned from the new point: the own point is the nearest in sight, which
+  can be up on a walkway the bot stands beside (mp1's Hunter Lord on this change's first round, seed 6,
+  86.67 s: on the ramp at (-5.8, 19.8), 1.5 m under h_06c109de). And at a stuck short of it, since the
+  detour plans from the own point (FUN_00042280, FUN_0005a440) and so planned the same first leg again
+  (mp2's Corporal Stout on 546043a4, seed 1: into a rock's steep slivers at (-43.6, 43.1), stuck at
+  113.60, 116.73 and 120.80 s and set back). The count of stucks in a row stays with the point it was
+  stuck at, so where the upkeep takes that one back, the third stuck there still puts the bot on
+  (FUN_000425b0).
+
+**Verified** with the same 49 matches on this change and on main with #858's teleporter pads (73d8b3f1;
+3ee22e17's counts above are from before the pads):
+
+| | main | this change |
+|---|---|---|
+| set back: by #869's rule, by a third stuck | 12, 3 | 8, 2 |
+| ... of them on mp6, on the other six | 5, 10 | 8, 2 |
+| died with no killer | 6 | 2 |
+| held by the stop 3 s or more | 3 | 3 |
+| stood 3 s or more (under 1 m across) with a route and a move asked | 13 (76.3 s) | 7 (28.9 s) |
+| over 3 m from the own point's height for 3 s or more | 12 (101.9 s) | 8 (75.5 s) |
+| stuck 2 s | 96 | 66 |
+
+The counts are small, so what the set-backs come from says more. Ten of main's 15 are what the rules are
+for: straight lines off the ground (mp1 seed 6, 158.33 s; mp2 seed 5, 35.33 s; mp6 seeds 3 and 6, 84.40
+and 67.33 s), mp2's layers and ramp's foot (seeds 2, 3 and 6: 87.93, 64.87 and 53.20 s) and own points
+off the level after a fall (mp2 seed 2, 64.20 s; mp6 seed 5, 75.73 s; mp8 seed 4, 116.27 s). None of the
+ten left is one of those ("Not done" below). (Main's other five: a steep face on mp2, seed 4, and on mp6,
+seed 2; the pit under mp6's deck, seed 5; and mp7's Feral Shaman twice, seed 3, pushing at something with
+no stop.) mp6 has more of them now because of that pit: on main three bots that slid into it fell on out
+of the level and died (seeds 3, 4 and 5, 7.27, 4.87 and 15.67 s), and now a bot stops at its foot and is
+put back.
+
+With `BF_ROUTE_LOG=1` the rules fired 180 times (`doesn't skip`, 85 of them two bots' steps in that pit),
+89 (`keeps its own point`), 73 (`held at the corner ... isn't walkable`), 10 (`can't walk to its own
+point ..., nor straight on past it`), 4 (`can't walk to its own point`, at a stuck) and 3 (`is off its
+level`). 54 of the 73 holds ended at the point, after 0.27 s in the middle and 1.13 s at most, 15 with
+another route, 3 with a put and 1 with a death. No own point kept first counted as reached in the frame
+it was kept; on this change's first round, without the hold, 14 of 97 did. The stop holds no bot within
+3 m of the #914 tester's spots (on main 129 frames under mp2's layers). On mp7, 20 of the 21 bots that
+start on the floors that only the pads lead off leave by them, at main's times.
+
+The two places its review named:
+
+* mp1's ramp beside the walkway, where the first round's Hunter Lord ran on under its route.
+  `BF_MATCH=3,-,1 BF_BOTS_SEED=2 BF_TEST_WARP="0.1,me,10.2,-28.0,,28.5;0.1,bot1,-5.6,21.5,,28.0;2.9,bot1,-5.8,19.8,,26.0"`
+  puts a bot there with h_06c109de its own. Its hunt's route starts from h_0e707563 on the ramp at 3.0 s,
+  and it is at the ramp's foot (h_0bd7d3f8) at 6.5 s. With the hold but not `plan_afoot` it pushed at the
+  walkway's side until it was stuck at 5.07 s, and was there at 10.1 s; main's was stuck at 9.67 s.
+* The edge of mp2's deck by h_03f2206f, where the first round's Ugly Mutant was held and put on. Seed 3's
+  Red Hand is held to that point from 1.9 m off at 27.87 s, for no floor on the way on, comes to it
+  1.13 s later and goes down to h_0af510f9. (Not staged: a bot stands there past the deck's edge on the
+  ledge grace, and `BF_TEST_WARP` finds no floor to put one on.)
+
+On the ground itself: at the crack's rim, (-44.96, -4.35) with the feet at 42.56, the floor under the
+middle is the crack's bottom (40.54) and `bot_ground`'s the rim (42.59); under the layers, (-49.52, 56.94)
+with the feet at 34.06, `bot_lift` lifts the bot onto the upper (34.70). The unit tests: play_nav.rs
+`a_way_on_across_a_walkway_s_bend_goes_off_its_edge` and
+`a_bot_s_drop_probe_is_off_only_on_a_slide_that_takes_it_down`; play_routes.rs
+`a_bot_s_skip_off_a_walkway_s_edge_is_taken_back`, `a_bot_s_first_entry_drop_off_a_walkway_s_edge_is_taken_back`,
+`a_bot_is_held_to_a_walkway_s_bend_until_the_way_on_is_walkable`, `a_bot_walks_to_its_own_point_kept_first`,
+`a_bot_is_let_go_within_the_corner_radius_of_a_point_with_its_own`,
+`a_bot_under_its_own_point_plans_from_one_it_can_walk_to`, `an_own_point_off_its_level`,
+`a_pick_the_upkeep_takes_back_two_links_on_doesn_t_stay` and `only_a_route_under_way_is_planned_again`;
+play.rs `a_bot_s_feet_climb_a_steep_slope_with_its_move`, `a_bot_under_a_step_s_floor_is_lifted_onto_it`
+and `a_bot_stands_over_a_crack_on_its_rims`.
+
+The campaign and the squad deathmatch are frame for frame main's (73d8b3f1's exe, `capture_diff.py
+frames`: 0 pictures differ; `state`: the lines differ in entity ids alone): e34 (300 frames,
+`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`), the tutorial (300,
+`BF_TEST_GOTO=-15.6,-87.4,-60,-75`), e23 (450, `BF_AUTOPILOT=1`) and sdm_e34 (450 each,
+`BF_MATCH=0.5,-,0,1,2` and `BF_MATCH=0.5,-,1,1,2`, the second with a bot squad). `BF_SCHEDULE_DUMP=1`
+(an mp2 deathmatch): the 781 schedule lines are main's once sorted.
+
+**Not done, or found on the way.** The ten set-backs left come from three things the rules don't reach:
+
+* **A slide off a deck isn't a drop to the stop** (7 of the 10, all on mp6). The stop's probe
+  (`ledge_ahead`, FUN_00115b00's numbers) calls a drop a change of over 2.75 m at both 0.8 and 1.2 m
+  ahead; a 59-degree slide surface falls 1.3 and 2.0 m there, so a dodge or a wide turn steps onto one,
+  and it carries the bot down. (A running bot turns at 200 degrees a second at most, play_avoid.rs
+  `move_turn`: with its next point behind it, it swings 2 to 3 m wide of the line that was tested.)
+  * Six are the pit under h_1092c3cb, a slide from the deck (30.9) down to 24.3 at (24 to 27, -20), with
+    no point on its foot's level within 17 m. By a dodge: seed 3's Subversive from 5.5 s, its third stuck
+    at 28.53 s, and seed 5's Feral Colonist from 2.73 s, put on at 18.80 s. By a run's or a dash's wide
+    turn: seed 3's Subversive again, 97.27 s; seed 4's Private Cogburn, 32.13 s; seed 6's Hunter Lord,
+    173.20 s; and seed 5's Feral Colonist again, which the stop held at the pit's rim from 19.53 to
+    21.80 s and which went down it once its route was planned again, its third stuck at 28.27 s.
+  * One is the west deck's edge: seed 3's Confed Marine, by a DODGE_SHORT_LEFT at 163.5 s, went 4.3 m
+    down over 1.8 m across in 0.8 s with no stop logged, and was put on at 173.46 s at (-25.8, 32.4).
+    (Taken for such a slide from that: its surface wasn't looked up.)
+* **The stop takes back the walls' push** (1 of the 10): on the same deck the stop slid seed 3's Red Hand,
+  turning wide in a dash, along the edge from 30.53 s (#539, `ledge_slide`), and it ended on a lip 0.6 m
+  under the deck's floor, at (-27.0, 17.7). That is over a step, so the deck's side is a wall to it there,
+  and its body is in it: `Arena::move_body` pushes it 0.29 m out each frame (Reloaded's own, the game's
+  sweep pushes nothing out), over the drop, and the stop takes that back whatever the bot does, a dodge
+  and then a dash toward the point it's held to. Put on at 34.13 s. (The player put there is pushed out as
+  far, by the deck's object 76: `BF_TEST_WARP="0.5,me,-26.98,17.66,,30.3" BF_HELD_LOG=1` in a deathmatch.)
+* **The feelers turn a bot to and fro at one spot** (2 of the 10, mp2 seed 1): FUN_00018c40's rays meet
+  an object 0.7 to 2.7 m ahead frame after frame, and its answer flips from hard left to hard right and
+  back every frame or two, so the bot's heading stays on a place with no floor and the stop holds it
+  there: the Molotov Mutant at (-28.0, 41.2), put on at 63.13 s, and Corporal Stout at (-46.1, 54.7), put
+  on at 92.67 s.
+
+The rest:
+
+* The two deaths with no killer left, both on mp6: seed 3's Supermutant (76.67 s) in a liquid that burns
+  at (-3.9, -37.1), and seed 6's Militia (132.73 s), by a run's wide turn off the south-east hill at
+  (36.9, -38.8).
+* The game's look for a point at a landing: more than 0.1 m off the height it left, FUN_0012b740 runs the
+  upkeep's 6-link search (FUN_0014f5c0), more than 1 m the 10-link one with 6 tries, and with nothing
+  found sets char+0x250 bit 6, for the nearest point at the upkeep's next refresh. Reloaded has none of
+  it, for anyone (nothing sets `OwnPoint::FORCE`); `relevel` stands in for it for bots.
+* The route planned again after `relevel` isn't held to its goal's budget: on this change's first round
+  mp6's Sgt. Gonzales (seed 4, 71.73 s) got one of 28 entries, and its attack's approach measured the next
+  at 157.8 m against its budget of 87.7 m (72.20 s).
+* A route of one entry, to a place, isn't tested: on the first round the hunt walked mp1's Hunter Lord
+  (seed 1, from 138.00 s) off the west platform after a target on the ledge under it.
+* Bots go off mp1's west platform (y 35.4 to 35.5) onto that ledge, 4 m under it at about (-45, -28) and
+  (-48 to -52, -3), and on into the pit below, by a dodge or a knockdown too; no point is on its level, so
+  `relevel` finds none. It was 3 of the first round's 9 set-backs and none of these ten. The game's dodge
+  (FUN_0003fff0's feelers) tests for walls, not drops.
+* The stop holds every move over a steep face a step or two high ("no floor under it": the face is no
+  floor, and the ledge grace takes floors within GRACE_DROP of the feet only): a 1.1 m one on mp6's hill
+  at (17, -33) held main's Feral Outcast (seed 2, put on at 152.20 s) and the first round's Red Hand. The
+  game's AI would walk off a face that short.
+* A held bot's root motion can move it 1.36 m a frame, and the climb and the drop probe leave moves of
+  1 m or more alone (the first round's Confed Marine, seed 3, put on at 157.60 s at (29.5, -37.2) on mp6).
+* A slide carries a bot off mp1's slide-flagged rim: a sliding bot isn't steered, so the stop leaves it.
+* A route found by the link walk (`start`, `Graph::away`) starts without the own point and isn't
+  tested (seen on a build of this change: mp3's Confed Marine at (-11, 14.5), seed 3).
+* The game's grace before a fall is everyone's; Reloaded gives it to bots alone, so the campaign's
+  characters still fall into cracks such as mp2's.
+* The stuck rule keeps the game's timings (the detour's -20 and the re-route's -5), so a bot in a pit
+  waits 10 to 22 s for its third stuck.
+
 ## The hunt and the roam (#810)
 
 `src/bin/play_bot_hunt.rs` (`update`, `next_frame`, `Hunt`), play_brain.rs (`Brain::bot`, `sense`, `calm`),
@@ -355,23 +556,25 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   heard shot's GOAL_INVESTIGATE (13, FUN_0004d230's hearing), a friend's call (14.1-14.3), the dodges, the hit
   reactions and the throws set it aside, and it starts again once they are over, as a base goal's start runs each
   time a goal above it pops (FUN_000377b0 at 0x37d85): `sense` calls `next_frame` each frame, as it does
-  `IdleVary::next_frame`, and a frame its update didn't run in starts it again. One goal is different for one
-  bot type, the look-around (below).
+  `IdleVary::next_frame`, and a frame its update didn't run in starts it again. One goal is different, the
+  look-around (below).
 * **When** (decision 2): after `HUNT_DELAY`, 3 s of calm (the frames in a row its update ran, and a counted
   look-around's). Meanwhile the personality's base goal runs (IDLE_VARY's start and its first draw).
-* **A look-around** (#913, Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a second or so. The Lesser
-  Priest's personality (h_048852ee, the entries from h_e1cd5297) draws it for a heard shot (EVT_SOUND_WEAPON_FIRE,
-  48) as for a footstep (52), where every other bot type draws GOAL_INVESTIGATE, which walks there, for a shot
-  (`common/ai/personality.xml`). Each look-around set the hunt aside, so with shots every 1-2 s in a fight elsewhere
-  the Priest never hunted. A bot whose heard-shot entry only turns (`only_looks`) now counts a look-around's time as
-  calm (`look`, called where the goal takes the frame, play_brain.rs `think`): the delay runs on through it, past
-  the delay the hunt goes on after it at once, its route planned again from the bot's own world point (which can be
-  a way behind where it stands: "Not done"); the goal's end resets the route, so a roam after a counted look-around
-  draws a new start point. One that starts right after another goal starts the count with its own first frame. It
-  counts and doesn't only pause, because turns can follow each other with two frames between: a paused count would
-  crawl. The goal itself is the game's and runs as before (a heard shot still turns the bot), and every other goal
-  over the hunt, the fight, a walk, a hit, still sets it aside. Other bot types' look-arounds, their footsteps'
-  turns, still set their hunts aside ("Not done").
+* **A look-around** (#913, every bot type's since #937; Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a
+  second or so (0.1 to 1.3 s in #937's runs). Every bot type draws it for a footstep (EVT_SOUND_QUIET_UNIDENTIFIED,
+  52) and, in a team match, for a friend's death (EVT_USER9, 77, at 99; the Priest's for the death's own event, 86, at
+  15). The Lesser Priest (his personality h_048852ee, the entries from h_e1cd5297) draws it for a heard shot too
+  (EVT_SOUND_WEAPON_FIRE, 48), where every other bot type draws GOAL_INVESTIGATE, which walks to the noise
+  (`common/ai/personality.xml`). Each look-around set the hunt aside, so a bot that heard steps again and again, or
+  the Priest the shots of a fight elsewhere every 1-2 s, hardly ever hunted. Now a look-around's time counts as calm:
+  play_brain.rs `think` calls `look` where the alarm's goal takes a bot's frame, and `look` does nothing unless the
+  goal that runs is INVESTIGATE_GUARD (`State::looks_around`). The delay runs on through it, and past the delay the
+  hunt goes on after it at once, its route planned again from the bot's own world point (which can be a way behind
+  where it stands: "Not done"); the goal's end resets the route, so a roam after a counted look-around draws a new
+  start point. One that starts right after another goal starts the count with its own first frame. It counts and
+  doesn't only pause, because turns can follow each other with two frames between: a paused count would crawl. The
+  goal itself is the game's and runs as before (the bot still turns to the noise), and every other goal over the hunt,
+  the fight, a walk (GOAL_INVESTIGATE's, in its turn as in its run), a hit, still sets it aside.
 * **Whom** (decisions 1 and 7): the nearest living character hostile to it (`damage::hostile`: in a free-for-all
   everyone else, the player too), by the straight distance; those at one distance in the order of the bot's seeded
   draws (`Player::random`, a shuffle of the tie, so a capture repeats). A candidate with no route is struck out and
@@ -505,8 +708,11 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   set aside starts the count again), `with_no_one_to_hunt_it_roams` (a dead target: the roam to the other start
   point, the pick again 3 s later; a target off the graph; no world point: nothing), `a_dead_target_ends_the_hunt` and
   `the_hunt_plans_again_at_its_routes_end` (planned again to the target's new point; a re-plan refused, then the
-  roam); play_idle_vary.rs `the_lock_comes_at_60_s_but_not_for_a_bot`; for #913, `a_look_around_counts_as_calm`,
-  `an_interrupted_look_arounds_time_is_dropped` and `only_a_turn_only_entry_goes_to_no_noise`.
+  roam); play_idle_vary.rs `the_lock_comes_at_60_s_but_not_for_a_bot`; for #913, `a_look_around_counts_as_calm` and
+  `an_interrupted_look_arounds_time_is_dropped`; for #937, `a_walk_to_a_noise_starts_the_count_again` and, by the
+  brain's own step, play_brain.rs `a_bots_hunt_goes_on_through_a_footstep_and_not_a_shot` (a footstep leaves the hunt
+  starting when it does with no noise; a shot's walk, heard alone or during a footstep's turn, starts the whole delay
+  again; a level character has no hunt).
 * **The look-around** (#913), against main 5148d9a9's exe: the Lesser Priest's longest stand within 0.5 m outside
   a fight (watch rows). On mp1 with the player running into a wall (`BF_MAP=mp1 BF_DEATHMATCH=1
   BF_BOTS="lesser priest" BF_TEST_GOTO=-47.5,-10.1,2.4,21.5 BF_TEST_HEALTH=5000`, 1050 frames): 48.8 s before (45
@@ -517,6 +723,37 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   match that goes its own way from the first counted look-around), in attack goals 14 and 38, firing. Main's to the
   picture and to every game line of the log: a Brutus on the first recipe, the mp3 match without the Priest, e34
   and the tutorial; the schedules (`BF_SCHEDULE_DUMP=1`, 781 lines) are main's.
+* **Every bot type's look-around** (#937), against main 73d8b3f1's exe, stands counted from every watch row, one a frame
+  (`BF_GOAL_WATCH=0.05`):
+  * The first recipe of the check above for each of the 34 characters, 2700 frames. The longest stand within 0.5 m
+    outside a fight, and the seconds spent in stands over 5 s:
+
+    | bot | this build | main (73d8b3f1) |
+    |---|---|---|
+    | Brutus | 3.3 s (the delay) | 11.4 s (58.9 s on main 5148d9a9, before #858) |
+    | the Hunter Lord | 3.4 s (the delay) | 100.5 s |
+    | the Molotov Mutant | 3.5 s (the delay) | 155.1 s |
+    | Shadoon | 3.3 s (the delay) | 9.5 s |
+    | the Lesser Priest | 3.3 s (the delay) | 3.3 s |
+    | all 34, at footsteps' turns | none | 33 bots, 1,145 s |
+    | all 34, pushing at a wall ("Not done") | 6 bots, 551 s | the two hounds, 129 s |
+
+    No turn sets a hunt aside now (34 hunts begun, one a bot, through 4,147 turns), where main's 3,739 turns set 458 of
+    its 461 aside. The Lesser Priest's run is main's to the picture (every 15th frame) and to every line of the log.
+  * Seven bots for 3 minutes on mp1, mp2 and mp3 (`BF_MATCH=3,-,7`, the default draw and `BF_BOTS_SEED=1` and 2). A
+    footstep seldom reaches a calm bot in a full match: seven of the nine play as main's to the last row, and the two
+    that don't are both mp1's. All nine together, main's in brackets: 246 kills (253), 4,181 hits (4,271), 13,094
+    rounds (13,115), the longest calm stand 3.5 s (5.1 s). With the seeds 3 to 8 too, 27 matches of which 20 play as
+    main's: 865 kills (861), 11,893 hits (11,961), 33,248 rounds (33,343), the longest calm stand 4.1 s (5.1 s).
+    (A fight with no goal that starts stands longer, on both: the watch names no goal then, and the brain's log has
+    EVT_DEBUG1 every frame.)
+  * A walk to a noise still sets the hunt aside, 227 times in those 27 matches, and no hunt starts sooner than 3 s
+    after one ends (the least 3.07 s).
+  * A friend's death, staged (`BF_TEAM=blue BF_BOTS="brutus:red;hunter lord:red;seer slave:green"`, all three deaf and
+    seeing 2 m, `BF_TEST_WARP="0.5,npc2,5.3,18.5,-90,21.35" BF_TEST_ALARM="3.6,hunter lord,death"`): Brutus turns from
+    3.80 s and hunts on at 4.80 s, main's at 7.80 s. The Hunter Lord's call for help at 10.47 s sets the hunt aside.
+  * Main's to the picture: e34, the tutorial and sdm_e34's squad deathmatch with and without a bot squad (300, 300, 450
+    and 450 frames); the schedules (`BF_SCHEDULE_DUMP=1`, 781 lines) too.
 
 **Not done, or found on the way:**
 
@@ -526,14 +763,18 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   event 93 every frame and no hide point (#453's rule, above). Edward Kingman stood 20 s the same way. The Seer Slave
   stood 15 s in its personality's attack goal 38, which stands (Reloaded doesn't run its teleport), with a target 21 to 25 m
   off: it could fire there, so the close-in leaves it.
-* **Footsteps still hold the other bots.** Every bot type answers a footstep with INVESTIGATE_GUARD, and only the
-  Lesser Priest's hunt counts through it (#913). On the first recipe of the look-around check, a Brutus in his place
-  stands up to 9.1 s (25 turns in the 70 s), on main and now alike. Taking the `only_looks` test out of
-  play_brain.rs `think` would count every bot's look-arounds.
-* **The Priest runs laps on mp1** (#913, the look-around check's first recipe). After each look-around he plans
-  again from his own world point, which is stale there: h_1d6a892f at (-20.6, 18.0), about 14 m behind him. That
-  gives a route of 8 entries and about 60 m, so he runs laps and never sights the player in 3 minutes (the #913
-  check's run). Main's Brutus does the same.
+* **A hunt pushes at a wall between it and its target** (found by #937's check; the re-plan is #810's, unchanged). On the
+  look-around check's first recipe the player runs against the outside of a parapet at about (-29.2, -2.1), and his own
+  world point, h_121599e3 at (-24.5, 27.1, -3.5), is inside it. Since #858 a pad's warp takes the bots to that side, the
+  point is theirs too, and each re-plan is PURSUE's one-entry route straight at him (162 of Brutus's 172 plans): they
+  never sight him. They spend 80% of the 3 minutes within 3 m of (-26.5, -3.7), at the parapet (main's bots 57%). A
+  footstep's turn walks most of them off it for a moment, so they pace there; six stand pushing at it: the Fire Hound
+  155.9 s, the Seer Priest 154.3 s, the Shrike Hound 149.7 s, the Seer Slave 67.8 s, Hawk 17.8 s and Flint 5.1 s. Main
+  does it too: its hounds stand there 90.3 s and 33.1 s, and a deaf Seer Slave 160.0 s on both builds. No bot stands so
+  in the 27 matches above.
+* **A re-plan from a stale own point** (#913). Before #858 the same recipe's bots ran laps instead: the Priest's own point
+  stayed h_1d6a892f at (-20.6, 18.0), about 14 m behind him, and each look-around's re-plan from it was a route of 8
+  entries and about 60 m (15 plans and 815 m in 3 minutes on main 3d9fd0d7). Since #858 the recipe no longer shows it.
 * **The turn that never seemed to finish** (#913). GOAL_INVESTIGATE_GUARD's view comes round (within acos 0.98)
   in about a second; the "138 degrees off the way" it logs is the body. A wall ahead holds the goal's walk (the
   feelers: asked mode 1, the game's own, 0x33d9f) and Reloaded doesn't turn an enemy's standing body after its

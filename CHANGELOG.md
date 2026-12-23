@@ -8,11 +8,12 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 - Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
 - A deathmatch bot that can't see, hit or reach its target no longer stands waiting: after a few seconds it runs at it, gun up, and fires once it has a clear shot.
 - Two bots no longer swap targets back and forth every frame: each sees the targets the bots before it just picked, so they settle and fire.
-- A Lesser Priest bot no longer stands still for long stretches when it hears footsteps: it looks round, then goes on hunting.
+- Deathmatch bots no longer stand still for long stretches when they hear footsteps: they look round, then go on hunting.
 - A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
 - The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
 - Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.

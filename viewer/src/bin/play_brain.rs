@@ -2633,9 +2633,9 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         b.go_home = true;
     }
     if called.busy {
-        // (#913: the hunt of a bot that goes to no noise, the Lesser Priest, counts a look-around's time as calm and goes on
-        // after it, play_bot_hunt.rs `look`; every other goal of the alarm's still sets it aside)
-        if b.bot && m.goals.alarm.looks_around() && bot_hunt::only_looks(game, b.personality) {
+        // (#913, every bot's since #937: a deathmatch bot's hunt counts a look-around's time as calm and goes on after it,
+        // play_bot_hunt.rs `look`; every other goal of the alarm's, a walk to a noise among them, still sets it aside)
+        if b.bot {
             bot_hunt::look(m, &b.label, dt);
         }
         // (a call's goal over GOAL_ALERT's 26, USER9's INVESTIGATE_GUARD at 99, erases it: drawn again after, #389. Its
@@ -4290,5 +4290,87 @@ mod tests {
         }
         think(&mut m, &tex, &lead, &[], 1, 0.0, 1.0 / 15.0, None, &[], &game, 1, None, &everyone, &[], &[]);
         assert!(matches!(m.goals.attack, Some(120 | 43)), "`default`'s attack goal: {:?}", m.goals.attack);
+    }
+
+    /// #937: a deathmatch bot of any type hunts through the footsteps it hears, by its brain's own step. `default`'s two entries
+    /// for a noise (personality.xml, both one-shots): EVT_SOUND_QUIET_UNIDENTIFIED (52) at 9, GOAL_INVESTIGATE_GUARD alone, and
+    /// EVT_SOUND_WEAPON_FIRE (48) at 13, GOAL_INVESTIGATE alone. A footstep's turn in the delay leaves the hunt starting when it
+    /// does with no noise at all; a shot's walk, heard alone or during such a turn, which it erases, starts the whole delay
+    /// again at its end; and a level character's brain has no hunt to count it.
+    #[test]
+    fn a_bots_hunt_goes_on_through_a_footstep_and_not_a_shot() {
+        use bf_viewer::bf::level::WorldPoint;
+        use bf_viewer::bf::personality::{EventEntry, Personality};
+        const DT: f32 = 1.0 / 15.0;
+        let (step, shot) = (hearing::EVT_SOUND_QUIET_UNIDENTIFIED, hearing::EVT_SOUND_WEAPON_FIRE);
+        let one = |event, priority, goal| EventEntry { event, priority, h_f167afaa: alarm::ONE_SHOT, goals: vec![(goal, 1.0)], ..Default::default() };
+        let p = 0x0bb5_86cf;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        game.personalities.insert(p, Personality { parent: 0, events: vec![
+            one(step, 9.0, alarm::GOAL_INVESTIGATE_GUARD), one(shot, 13.0, alarm::GOAL_INVESTIGATE),
+        ] });
+        // (three points 10 m apart along x: the one listening on the first, looking along -z, who it hears and hunts on the last)
+        let point = |name: u32, x: f32, links: &[u32]| WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0,
+                                                                    links: links.to_vec(), state: bf_viewer::bf::nav::VALID, cover: None };
+        let pts = [point(1, 0.0, &[2]), point(2, 10.0, &[1, 3]), point(3, 20.0, &[2])];
+        // (with `noises` heard on their frames: the frame its hunt starts on, None if not in 10 s; the frames of a turn on the spot;
+        // those of a walk, which takes it 1 m a frame along the points; and the last frame a walk's goal had)
+        let hunt_from = |bots: bool, noises: &[(usize, i64)]| {
+            let mut g = bf_viewer::bf::nav::Graph::new(&pts);
+            let mut m = Player::new(OTHER);
+            m.team = 7;
+            m.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+            m.router.own.point = Some(0);
+            if bots {
+                bot(&mut m, &game, &dm_type(p), "bot 1".into());
+            } else {
+                let mut b = Brain::bare(false);
+                b.personality = p;
+                m.brain = Some(b);
+            }
+            let mut foe = Player::new(OTHER);
+            foe.team = 7;
+            foe.npc = Some(testtools::Npc { id: 2, fight: true, face: 0.0, follow: false });
+            foe.position = pts[2].at;
+            foe.router.own.point = Some(2);
+            let lead = follow::Lead::of(&foe);
+            let (mut turned, mut walked, mut walk_end) = (0, 0, 0);
+            for k in 1..=150 {
+                m.sim_time += DT;
+                bot_hunt::next_frame(&mut m, "bot 1");
+                for &(_, event) in noises.iter().filter(|n| n.0 == k) {
+                    alarm::hear(&mut m, event, alarm::Subject::Contact(lead.who), lead.who);
+                }
+                let everyone = [follow::Lead::of(&m), lead];
+                think(&mut m, &foe, &lead, &[], 1, 0.0, DT, None, &[], &game, 1, Some(&mut g), &everyone, &[], &[]);
+                match m.goals.alarm.name() {
+                    Some("INVESTIGATE_GUARD: turns") => turned += 1,
+                    Some("INVESTIGATE: turns") => walk_end = k,
+                    Some(_) => {
+                        (walked, walk_end) = (walked + 1, k);
+                        m.position.x += 1.0;
+                    }
+                    None => {}
+                }
+                if m.goals.hunt.name().is_some() {
+                    return (Some(k), turned, walked, walk_end);
+                }
+            }
+            (None, turned, walked, walk_end)
+        };
+        let (quiet, ..) = hunt_from(true, &[]);
+        let quiet = quiet.expect("with no noise it hunts after its delay");
+        assert!((quiet as f32 * DT - bot_hunt::HUNT_DELAY).abs() < 1.5 * DT, "at 3 s: frame {quiet}");
+        // (a frame's play: the sums of the frames' times round either way)
+        let (at, turned, walked, _) = hunt_from(true, &[(10, step)]);
+        assert!(turned > 2 && walked == 0, "a footstep only turns it: {turned} frames of a turn, {walked} of a walk");
+        assert!(at.is_some_and(|k| k.abs_diff(quiet) <= 1), "and its hunt starts as with no noise (frame {quiet}): {at:?}");
+        for noises in [&[(10, shot)][..], &[(10, step), (12, shot)][..]] {
+            let (at, _, walked, end) = hunt_from(true, noises);
+            assert!(walked > 10, "{noises:?}: a shot walks it to the noise: {walked} frames");
+            assert!(at.is_some_and(|k| (k - end).abs_diff(quiet) <= 1), "{noises:?}: a whole delay after the walk's last frame, {end}: {at:?}");
+        }
+        let (at, turned, ..) = hunt_from(false, &[(10, step)]);
+        assert!(turned > 2 && at.is_none(), "a level character turns the same and has no hunt: {turned} frames, {at:?}");
     }
 }
