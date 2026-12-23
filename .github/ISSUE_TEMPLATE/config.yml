@@ -1,0 +1,7 @@
+# "New issue" offers the bug form and Discussions. The project's own tickets are written with
+# `gh issue create`, from .github/ticket-template.md.
+blank_issues_enabled: false
+contact_links:
+  - name: Ideas, questions and feedback
+    url: https://github.com/kduong-dev/brute-force-2003-reloaded/discussions
+    about: Suggest something, ask for help or say what you think of Reloaded
