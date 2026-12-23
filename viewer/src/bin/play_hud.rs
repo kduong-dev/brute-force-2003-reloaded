@@ -1988,8 +1988,9 @@ fn update_hud_widgets(
     } else {
         (2, 128.0)
     };
-    // the switch hint (play_ammo.rs's SwitchHint) names the other weapon
-    let other = (l.weapons.len() > 1).then(|| &l.weapons[(player.weapon + 1) % l.weapons.len()].def.label).filter(|_| switch_hint.0);
+    // the switch hint (play_ammo.rs's SwitchHint) names the other weapon, when the switch has one to draw (`switch_target`: an
+    // empty slot's stand-in carries the next gun's name, so it named the gun already in hand, #946)
+    let other = super::switch_target(&l.weapons, player.weapon).map(|i| &l.weapons[i].def.label).filter(|_| switch_hint.0);
     let switch_to = game.0.strings.get(&S_SWITCH_TO).cloned().unwrap_or("switch to %s.".into());
     // after a pickup: the held weapon's name over its count, its icon hidden meanwhile
     let name_shown = held_name.0 > 0.0;

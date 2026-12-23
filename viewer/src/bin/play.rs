@@ -6460,6 +6460,9 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // its type's pickup mode (`limit-weapon` h_fb08d4c6, type+0x15c): how its guns choose their
     // stance (`stance_for`) and, for Tex's, where his stowed gun hangs (`StowPlaces::draw`)
     let mode = ty.as_ref().map_or(0, |t| t.pickup_mode);
+    // (and its slots' classes: a one-gun Flint or Hawk who took the other kind of gun holds it in its class's stance in a later
+    // zone too, #946, `weapon_pickups::stance_slot`)
+    let classes = ty.as_ref().map_or([[-1; 2]; 2], |t| t.slot_classes);
     let last_gun = inventory.iter().rposition(|&w| w != 0);
     for (slot, &w) in inventory.iter().enumerate() {
         // (a carried slot left empty before a gun later: an empty stand-in as `release` leaves,
@@ -6479,6 +6482,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
             continue;
         }
         let Some(def) = game.weapons.get(&w).cloned() else { continue };
+        let slot = weapon_pickups::stance_slot(mode, classes, def.weapon_type, slot);
         if let Some(held) = build_weapon(commands, game, assets, &model, root, def, slot, mode, holsters.as_ref()) {
             weapons.push(held);
         }
@@ -8992,6 +8996,14 @@ fn shot_seed(character: usize, npc: Option<u32>) -> u32 {
     (character as u32).wrapping_mul(7919).wrapping_add(npc.map_or(0, |id| id.wrapping_mul(104_729)))
 }
 
+/// The slot the weapon switch draws with slot `weapon` in hand: the next one, round, where there is another and it has a gun
+/// (`HeldWeapon::empty`, #930), else None (FUN_0011e130 asks the slot holders for a stowed gun, FUN_00122da0 and its siblings).
+/// play_hud.rs's "switch to <weapon>" hint asks it too (#946), so it names no empty slot and never the gun already in hand.
+fn switch_target(weapons: &[HeldWeapon], weapon: usize) -> Option<usize> {
+    let to = (weapons.len() > 1).then(|| (weapon + 1) % weapons.len())?;
+    (!weapons[to].empty).then_some(to)
+}
+
 /// The switch to `p`'s other weapon starts (the weapon switch's press, `step_player`; a script's
 /// CT_TOGGLE_WEAPON, `toggle_weapon`): its switch clip, or a swap at once without one. Not while
 /// busy, nor during a skill's toggle overlay either: one overlay at a time is the demo's choice
@@ -9008,12 +9020,9 @@ fn start_switch(p: &mut Player, l: &Loaded) -> bool {
         && p.skill.toggling.is_none() && p.blade.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy()) {
         return false;
     }
-    let to = (p.weapon + 1) % l.weapons.len();
     // (the game's slot change FUN_0011e130 asks the slot holders for a stowed gun, FUN_00122da0, FUN_00122940 and FUN_00122b20
     // by the pickup mode, and says no without one: no sound, no weapon list, the burst kept)
-    if l.weapons[to].empty {
-        return false;
-    }
+    let Some(to) = switch_target(&l.weapons, p.weapon) else { return false };
     p.fire_state.reset_burst(0);                        // FUN_0022dc00
     // the two sounds are the HUD's: the weapon panel's rows (vtables 0x39f0b8 / 0x39f078, their
     // update 0xcb970) watch the slot in hand (inventory +0x1cc / +0x1d0) of their HUD entry's
