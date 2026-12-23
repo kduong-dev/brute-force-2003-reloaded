@@ -236,6 +236,9 @@ pub struct Lead {
     /// absent ones left out (FUN_00034b20, play_throw.rs)
     pub team: u8,
     pub alive: bool,
+    /// how visible he is to an enemy's scan (`skills::visibility`: 1, down to 0 as Hawk cloaks), the factor on how far off it sees him
+    /// (FUN_0004d140): a deathmatch bot's hunt asks it of the points it would see him from (play_bot_hunt.rs, #951)
+    pub visibility: f32,
 }
 
 impl Lead {
@@ -245,7 +248,8 @@ impl Lead {
     pub fn of(u: &Player) -> Lead {
         let seat = super::vehicle_ai::seat_of(u);
         Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
-               hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips), human: u.controlled, team: u.team, alive: !u.dead && !u.absent }
+               hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips), human: u.controlled, team: u.team, alive: !u.dead && !u.absent,
+               visibility: skills::visibility(u) }
     }
 }
 
@@ -969,7 +973,7 @@ mod tests {
 
     /// The leader standing at `at` on point `point`.
     fn leader(at: Vec3, point: Option<u32>) -> Lead {
-        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, human: false, team: 0, alive: true }
+        Lead { who: Who::Squad(3), at, point, class: 1, head: at, hips: at, human: false, team: 0, alive: true, visibility: 1.0 }
     }
 
     /// `has_run` (play_script_walk.rs `follow_ran` asks, #499): false until the goal's update has started
