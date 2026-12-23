@@ -8,6 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- A deathmatch bot that has come to where it can see you waits until it recognises you, then fights, instead of giving up after a few seconds.
 - Dodge rolls match the gun in your hand, and Brutus, the ferals, the Confed Marine, the priests and the Shrike Heavy roll their full distance. A roll can take you off a ledge.
 - A deathmatch bot whose target is behind a wall no longer keeps running at it: it goes round to where it can see him, or leaves him alone for 15 seconds.
 - Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
