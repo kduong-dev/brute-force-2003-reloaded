@@ -23,6 +23,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Deathmatch bots no longer stand still for long stretches when they hear footsteps: they look round, then go on hunting.
 - Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
 - A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
+- Deathmatch bots no longer run in place against a wall, a truss or a burning shore: after a few seconds they turn away or are put back on their route.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 
 #### Characters and guns
