@@ -7987,11 +7987,6 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     None => {
                         u.position.x = u.prev_xz.x;
                         u.position.z = u.prev_xz.y;
-                        // (#869: a deathmatch bot held at one spot that way is put on along its route after a while,
-                        // play_routes.rs `drop_held`: the stop is Reloaded's own, and the stuck rule is too slow out of it)
-                        if u.brain.as_ref().is_some_and(|b| b.is_bot()) {
-                            routes::drop_held(u, nav.graph.as_ref(), moved, dt);
-                        }
                         continue;
                     }
                 }
@@ -8129,6 +8124,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     u.prev_xz += d;
                 }
             }
+        }
+        // (#869, #933) a deathmatch bot whose own walk gets it nowhere is put on along its route after a while, whatever
+        // holds it: the drop stop above, a liquid's shore, a wall or an object (play_routes.rs `walk_held`)
+        for u in units.iter_mut().filter(|u| u.brain.as_ref().is_some_and(|b| b.is_bot())) {
+            routes::walk_held(u, nav.graph.as_ref(), dt);
         }
     }
     for u in &units {

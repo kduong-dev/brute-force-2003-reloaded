@@ -31,9 +31,10 @@
 //!    AI's avoidance (play_avoid.rs, the callers').
 //!  - **The door step** (#346, `door_step`, FUN_00026820): at a door point whose next entry is a
 //!    door point too, the corridor between them blocked, a half-second stand with the feelers off.
-//!  - **The drop stop's way out** (#869, `drop_held`; a deathmatch's bots only, Reloaded's own): a bot
-//!    play.rs's drop stop holds at one spot while it moves of its own is put at its route's current
-//!    point, as the stuck rule's third stuck puts it (FUN_000425b0).
+//!  - **A held bot's way out** (#869, #933, `walk_held`; a deathmatch's bots only, Reloaded's own): one
+//!    whose walk along a route gets it nowhere for a few seconds, held by play.rs's drop stop, at a
+//!    liquid's shore or against a wall or an object, is put at its route's current point, as the stuck
+//!    rule's third stuck puts it (FUN_000425b0).
 //!  - **The ground under a bot's walk** (#915; a deathmatch's bots only, Reloaded's own; viewer/docs/brain/bots.md,
 //!    "Stuck at ledges and deck edges"): where the game's walk goes straight on by a test of the walls alone, a bot's
 //!    line is tested on the level's ground too, at the plan's first-entry drop (`keep_first`), the look-ahead's skip
@@ -76,33 +77,54 @@ const STUCK_AFTER: f32 = 2.0;
 /// (#344's review: the tutorial's lava yard, both marines at the edge of a jump's landing,
 /// h_0656d0f4, kind 0x1b, 10 m over the route's next point h_03090779, for good and never stuck:
 /// the "no floor under it" hold, #539's tester found, never the drop ahead.) Any movement at all
-/// is progress when it comes closer, as the game's.
-fn progress(d2: f32, best: f32, pushing: bool) -> bool {
+/// is progress when it comes closer, as the game's; but a deathmatch bot's (`bot`) asking to move has to be HEADWAY nearer
+/// (#933).
+fn progress(d2: f32, best: f32, pushing: bool, bot: bool) -> bool {
+    if bot && pushing {
+        return d2.sqrt() < best.sqrt() - HEADWAY;
+    }
     d2 < best || (d2 == best && !pushing)
 }
+
+/// How much nearer (m) to its route's current target than its best a deathmatch bot has to come for the stuck rule to take
+/// it as getting on (`progress`, #933). Reloaded's own: the game's rule has no margin, and a body that shakes or slides
+/// along a wall it's pressed into comes a hair nearer again and again, which starts the rule's time again each time. On
+/// main (e563e976) it ran out only after 4.6 s for a Feral Outcast at a truss's leg (mp6), 6.6 s after the last one for a
+/// Seer Slave in mp4's pocket, and 10.8 s into a Fire Hound's going round and round a corner point at mp1, its turn too
+/// wide for the point's 0.6 m. The rule's detour then gets most of them away, where `walk_held` would put them on. The
+/// slowest walk (1.1 m/s) makes it in a quarter of a second.
+const HEADWAY: f32 = 0.25;
 
 /// FUN_000425b0: the point's position + 0.25 m (0x3e800000) up, where the third stuck in a row at
 /// one own point puts the character: the route's current entry's point (EAX at 0x42839-0x42857,
 /// todo/344-ai-avoidance leads §7), the one it couldn't reach.
 const WARP_LIFT: f32 = 0.25;
-/// The drop stop's way out for a deathmatch bot (#869, `drop_held`): held this long (s, the held frames added up) at one
-/// spot, it's put at its route's current point as the stuck rule's third stuck puts a character (`put_at`). Reloaded's
-/// own rule, for Reloaded's own stop: the game's AI has no ledge refusal, and never stands at an edge trying to go over
-/// it. The stuck rule alone is slow to get a bot out: it needs three stucks of STUCK_AFTER each in a row at one own point,
-/// and every new route starts its time again (a new walker's best distance is FLT_MAX), as GOAL_ATTACK's re-plan every
-/// 4 s and its restart on a change of target do. Since #928 the restarts come in bursts, not every other frame as a
-/// flickering target made them (a staged mp6 Shadoon's goal started 8 times in 3.4 s, and its third stuck came only
-/// after 2 s without one). A little over STUCK_AFTER, so the stuck rule's first detour has its turn before.
+/// A deathmatch bot's way out of a hold (#869, #933, `walk_held`): walking a route this long (s, the frames it goes added
+/// up) without getting HELD_ROOM away from one spot, it's put at its route's current point as the stuck rule's third stuck
+/// puts a character (`put_at`). Reloaded's own rule. The stuck rule alone is slow to get a bot out: it needs three stucks
+/// of STUCK_AFTER each in a row at one own point, and its time starts again with each new goal's route and each re-plan
+/// (GOAL_ATTACK's every 4 s). A little over STUCK_AFTER, so the stuck rule plans its first detour before. The count isn't
+/// begun again for that detour, though, so a bot still at the spot as its stand ends is put 0.2 to 0.7 s later, just as it
+/// sets off (8 of the 36 puts in 132 matches; 7 more came in the stand itself, the legs still going:
+/// viewer/docs/brain/bots.md, "Held at a wall, a truss or a shore").
 const HELD_OUT: f32 = 2.5;
-/// How far (m, across) a held bot may shift from where the holds began (a dodge's step, a slide along the edge) and
-/// still count as held at that spot. Reloaded's own.
-const HELD_ROOM: f32 = 1.0;
+/// How far (m, across) from where a hold began a bot still counts as held there. Reloaded's own: a body pressed into a wall
+/// shakes by up to 0.13 m or slides along it at 0.05 to 0.1 m/s (mp4, mp6, mp1), and the slowest walk, Edward Kingman's
+/// 1.1 m/s, is out of it in half a second. Not a metre, #869's for the drop stop alone: a bot turning about at a corner can
+/// be 2.6 s within that and still get on.
+const HELD_ROOM: f32 = 0.5;
+/// How near (m, across) the spot where it was held on the straight way to a character a bot is there still (`no_way`,
+/// #933). Reloaded's own.
+const NO_WAY_ROOM: f32 = 1.0;
+/// How far (m) from where that way went the character is when the way to him is another one (`no_way`, #933): as far as one
+/// a hunt left alone moves to be taken up again (#939, play_bot_hunt.rs MOVED). Reloaded's own.
+const NO_WAY_MOVED: f32 = 2.0;
 /// Holds more than this far apart (s) are separate ones: longer than the stand a detour or a re-route makes between
 /// them (DETOUR_HOLD, REROUTE_HOLD, and the pace level's step back to a walk). Reloaded's own.
 const HELD_GAP: f32 = 2.0;
-/// The slowest move (m/s) a held frame counts: a bot standing at a lip drifts over it (0.015 m/s on mp6's bridge) and
-/// has the drift undone each frame, which isn't being held, even with its move still asked (a detour's stand, its pace
-/// level 1); a walk or a run is far over it. Reloaded's own.
+/// The slowest its legs go (m/s) in a frame a hold counts: a bot standing at a lip drifts over it (0.015 m/s on mp6's
+/// bridge) and has the drift undone each frame, which isn't being held, even with its move still asked (a detour's stand,
+/// its pace level 1); a walk or a run is far over it. Reloaded's own.
 const HELD_SPEED: f32 = 0.5;
 /// A deathmatch bot's own point is off its level (#915, `level_off`, `relevel`) more than this far (m) under the bot's
 /// position less OWN_DROP: the own point upkeep's bound for its widest search (FUN_0014f860, 2.5 at [0x3a5044]; bf/nav.rs
@@ -257,8 +279,15 @@ pub struct Router {
     /// the pace near a route's end (FUN_00058590) sets it back to -1 when it forces a walk
     /// (0x585bb, 0x585cb: `end_pace`). Nothing else writes it, so it stays after the goal.
     pub step_time: f32,
-    /// the drop stop's hold on a deathmatch bot, counted to HELD_OUT (#869, `drop_held`)
-    pub hold: Option<Hold>,
+    /// a deathmatch bot's hold, counted to HELD_OUT, and a second one begun half that time into it (#869, #933, `walk_held`,
+    /// `Hold::count`)
+    holds: [Option<Hold>; 2],
+    /// a deathmatch bot's walk was stood short of a liquid that burns this frame (`shore`): held with its legs still,
+    /// where any other hold has them going (#933, `walk_held`)
+    ashore: bool,
+    /// where a deathmatch bot was held on its way straight to a character with its own world point (m, across), while it's
+    /// still there, and where that way went (#933, `walk_held`): `no_way`
+    no_way: Option<(Vec2, Vec3)>,
     /// how long (s) a deathmatch bot's own point has been off its level, counted to LEVEL_AFTER (#915, `relevel`)
     pub off_level: f32,
     /// its own point picked again by `relevel` while it walked a route (#915): the route is planned again from it to its
@@ -270,8 +299,8 @@ pub struct Router {
     pub bot: bool,
 }
 
-/// The drop stop's hold on a deathmatch bot (`Router::hold`, #869): the spot (m, across) where it first held it, how long
-/// it has held it there (s, the held frames added up), and when last (the simulation clock, s).
+/// A deathmatch bot's hold (`Router::holds`, #869, #933): the spot (m, across) where it began, how long the bot has gone
+/// on walking there (s, the frames it went added up), and when it last did (the simulation clock, s).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hold {
     at: Vec2,
@@ -280,12 +309,17 @@ pub struct Hold {
 }
 
 impl Hold {
-    /// `prev` with a held frame of `dt` s at `at` and `now` added, or a new hold when `prev` was elsewhere (HELD_ROOM)
-    /// or long ago (HELD_GAP).
-    fn count(prev: Option<Hold>, now: f32, at: Vec2, dt: f32) -> Hold {
-        match prev.filter(|h| now - h.last <= HELD_GAP && h.at.distance(at) <= HELD_ROOM) {
-            Some(h) => Hold { held: h.held + dt, last: now, ..h },
-            None => Hold { at, held: dt, last: now },
+    /// `holds`, the one that is counted to HELD_OUT and a second, with a frame of `dt` s at `at` and `now` added. A hold is
+    /// over once the bot is elsewhere (HELD_ROOM) or it was long ago (HELD_GAP). The second is begun half of HELD_OUT into
+    /// the first and goes on in its place when that's over (#933): a body pressed into a wall slides along it, mp1's Edward
+    /// Kingman half a metre from where he was first counted in 2 s, and with one spot alone his whole time began again there.
+    fn count(holds: [Option<Hold>; 2], now: f32, at: Vec2, dt: f32) -> [Option<Hold>; 2] {
+        let on = |h: &Hold| now - h.last <= HELD_GAP && h.at.distance(at) <= HELD_ROOM;
+        let [first, second] = holds.map(|h| h.filter(on).map(|h| Hold { held: h.held + dt, last: now, ..h }));
+        let new = Some(Hold { at, held: dt, last: now });
+        match first {
+            Some(h) => [first, second.or(new.filter(|_| h.held >= HELD_OUT / 2.0))],
+            None => [second.or(new), None],
         }
     }
 }
@@ -295,8 +329,8 @@ impl Default for Router {
     /// makes it (FUN_00058530: the level 1, a stand, its timer at PACE_STAND, +0x24 at -1).
     fn default() -> Self {
         Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
-                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, hold: None,
-                 off_level: 0.0, replan: false, bot: false }
+                 cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, holds: [None; 2],
+                 ashore: false, no_way: None, off_level: 0.0, replan: false, bot: false }
     }
 }
 
@@ -1198,7 +1232,7 @@ pub fn move_out(m: &mut Player, g: &mut Graph, point: Option<Vec3>) -> Way {
 /// The liquid guard on `m`'s way `dir` (xz; the steered direction, play_avoid.rs `steer`)
 /// (play_liquids.rs `burning_ahead`): the safety net behind the routes, true when its next step
 /// would go into a liquid that burns. BF_LIQUID_LOG says so twice a second.
-pub fn shore(m: &Player, dir: Vec2, dt: f32) -> bool {
+pub fn shore(m: &mut Player, dir: Vec2, dt: f32) -> bool {
     if dir.length() < 1e-4 {
         return false;
     }
@@ -1206,6 +1240,8 @@ pub fn shore(m: &Player, dir: Vec2, dt: f32) -> bool {
     if held && std::env::var("BF_LIQUID_LOG").is_ok() && (m.sim_time * 2.0).floor() != ((m.sim_time - dt) * 2.0).floor() {
         println!("t {:.2}: {} waits at a liquid that burns on its route (the routes' safety net), at {:.2}", m.sim_time, unit_name(m), m.position);
     }
+    // (#933: held there as one pressed into a wall is, `walk_held`)
+    m.router.ashore |= held && bot(m);
     held
 }
 
@@ -1324,7 +1360,7 @@ fn blocker(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
 }
 
 /// FUN_000425b0: `m` put at the point `p`, WARP_LIFT up, its feet on the floor under that: the stuck rule's third
-/// stuck, and `drop_held`'s.
+/// stuck, and `walk_held`'s.
 fn put_at(m: &mut Player, g: &Graph, p: u32) {
     let at = g.nodes[p as usize].at + Vec3::Y * WARP_LIFT;
     let feet = floor_y(at.x, at.z, at.y + STEP_UP, world::Mover::Ai.body());
@@ -1336,10 +1372,10 @@ fn put_at(m: &mut Player, g: &Graph, p: u32) {
     m.router.last = Some(m.position);
 }
 
-/// Whether the move the drop stop undid is the character's own (#869, `drop_held`): one it asks for (`Router::asked`
-/// 2 or more, as `stuck`'s `pushing`) or a dodge it plays (`Action::Dodge`, or the motion types 15 to 18, play_cover.rs
-/// MT_DODGE_LEFT to MT_DODGE_SHORT_RIGHT, as play_brain.rs `quick` takes them). Not a push's on one standing, nor a
-/// knock-back's (a hit reaction playing, `enemies::reaction_playing`: the move asked stays through it).
+/// Whether the way a character's legs go is its own (#869, `walk_held`): a move it asks for (`Router::asked` 2 or more, as
+/// `stuck`'s `pushing`) or a dodge it plays (`Action::Dodge`, or the motion types 15 to 18, play_cover.rs MT_DODGE_LEFT
+/// to MT_DODGE_SHORT_RIGHT, as play_brain.rs `quick` takes them). Not a knock-back's (a hit reaction playing,
+/// `enemies::reaction_playing`: the move asked stays through it).
 fn own_move(m: &Player) -> bool {
     let dodge = |mt: i64| (cover::MT_DODGE_LEFT..=cover::MT_DODGE_SHORT_RIGHT).contains(&mt);
     !enemies::reaction_playing(m)
@@ -1349,29 +1385,71 @@ fn own_move(m: &Player) -> bool {
             || m.enemy.drive.is_some_and(|d| dodge(d.mt)))
 }
 
-/// The drop stop has undone the whole of a move `moved` (m, across) of the deathmatch bot `m`'s this frame of `dt` s
-/// (play.rs `update_player`: a drop, no floor or a liquid ahead): held HELD_OUT at one spot that way by its own moves
-/// (`own_move`, at HELD_SPEED or more), it's put at its route's current point (`put_at`) (#869). Whether it was put;
-/// with no point to be put at, the count goes on. A frozen frame (`dt` 0: the pause menu, the item list) counts
-/// nothing.
-pub fn drop_held(m: &mut Player, g: Option<&Graph>, moved: Vec2, dt: f32) -> bool {
-    if dt <= 0.0 || moved.length() < HELD_SPEED * dt || !own_move(m) {
-        return false;
-    }
+/// A deathmatch bot `m`'s walk along a route that gets it nowhere (#869 for the drop stop, #933 for whatever else holds
+/// it; Reloaded's own), asked each frame of `dt` s once its move and every hold on it are made (play.rs `update_player`).
+/// It asks where the body is, not what stops it: the drop stop, a liquid's shore, a wall, a truss's leg, a crate. A frame
+/// counts when the bot goes by its own move (`own_move`), its legs at HELD_SPEED or more (`Player::last_velocity`: the
+/// step before anything stops it) or its walk stood short of a liquid that burns (`shore`; not in a detour's stand, its
+/// pace level 1). Gone on for HELD_OUT at one spot (`Hold::count`), over a change of goal, a new route and a detour's stand,
+/// which all start the stuck rule's time again:
+///  - it's put at its route's current point (`put_at`);
+///  - on its way straight to a character with its own world point there is no such point (FUN_000416a0's one-entry route,
+///    a bare position), and its goals would plan the same way again at the route's end for as long as they run (mp1's Tex,
+///    his target 3.7 m off behind a wall, ran in place 16.8 s in GOAL_PURSUE): the route is over, and that way is refused
+///    it from here (`no_way`).
+///
+/// Whether it was put. One in the air or on a slide goes where that takes it, one with no route has nowhere to be put, and
+/// a frozen frame (`dt` 0: the pause menu, the item list) counts nothing.
+pub fn walk_held(m: &mut Player, g: Option<&Graph>, dt: f32) -> bool {
     let (now, at) = (m.sim_time, m.position.xz());
-    let hold = Hold::count(m.router.hold, now, at, dt);
-    m.router.hold = Some(hold);
-    if hold.held < HELD_OUT {
+    let ashore = std::mem::take(&mut m.router.ashore) && m.router.cap >= 2;
+    m.router.no_way = m.router.no_way.filter(|(spot, _)| spot.distance(at) <= NO_WAY_ROOM);
+    let going = ashore || m.last_velocity.xz().length() >= HELD_SPEED;
+    if dt <= 0.0 || !going || !m.router.walking() || m.action.airborne() || m.slide_active || !own_move(m) {
         return false;
     }
-    let (Some(g), Some(p)) = (g, m.router.walker.as_ref().and_then(|w| w.current())) else { return false };
-    m.router.hold = None;
-    put_at(m, g, p);
+    m.router.holds = Hold::count(m.router.holds, now, at, dt);
+    let Some(hold) = m.router.holds[0].filter(|h| h.held >= HELD_OUT) else { return false };
+    let (Some(g), Some(w)) = (g, m.router.walker.as_mut()) else { return false };
+    let (to, aim) = (w.current(), w.target_now(g));
+    w.done |= to.is_none();
+    m.router.holds = [None; 2];
     if log_level() > 0 {
-        println!("t {now:.2}: {}: held by the drop stop {:.1} s at ({:.1}, {:.1}): put at its route's current point {} (FUN_000425b0, #869)", unit_name(m), hold.held,
-                 at.x, at.y, label(g, Some(p)));
+        let what = match to {
+            Some(p) => format!("put at its route's current point {} (FUN_000425b0, #869)", label(g, Some(p))),
+            None => "no way straight on from here, the route is over (#933)".to_string(),
+        };
+        println!("t {now:.2}: {}: its walk held {:.1} s at ({:.1}, {:.1}){}: {what}", unit_name(m), hold.held, at.x, at.y,
+                 if ashore { ", short of a liquid that burns" } else { "" });
     }
-    true
+    match to {
+        Some(p) => put_at(m, g, p),
+        None => m.router.no_way = aim.map(|aim| (at, aim)),
+    }
+    to.is_some()
+}
+
+/// Whether the way from where a deathmatch bot `m` is to the character `to` is the straight one it was held on here (#933,
+/// `walk_held`): the two's own points the same, so a plan has no search to make (FUN_000416a0's one-entry route), the bot
+/// within NO_WAY_ROOM of the spot still and the character within NO_WAY_MOVED of where that way went. The goals that run
+/// at their target ask it before they plan and take it for no route, which each has its answer to: GOAL_PURSUE ends
+/// (play_goals.rs `pursue_start`), the attack goal's approach marks its target unreachable for 2 s (`approach_route`), the
+/// close-in goes to a start point (play_bot_close.rs `route`). The hunt doesn't ask: held on that way it goes to a point
+/// that sees its target (play_bot_hunt.rs `held_there`, #939).
+pub fn no_way(m: &Player, to: Dest) -> bool {
+    let Dest::Character { at, point: Some(point) } = to else { return false };
+    let held = m.router.own.point == Some(point) && m.router.no_way.is_some_and(|(_, aim)| aim.distance(at) <= NO_WAY_MOVED);
+    if held && log_level() > 0 {
+        println!("t {:.2}: {}: held on the straight way to its target from here: no route (#933)", m.sim_time, unit_name(m));
+    }
+    held
+}
+
+/// `m` held where it stands on its straight way to `aim`, as `walk_held` leaves it, for the tests of the goals that ask
+/// `no_way`.
+#[cfg(test)]
+pub fn mark_no_way(m: &mut Player, aim: Vec3) {
+    m.router.no_way = Some((m.position.xz(), aim));
 }
 
 /// FUN_000426b0 for `m` (from the AI update, 0x1b18b): with a route and the pace level at 2 or
@@ -1379,9 +1457,10 @@ pub fn drop_held(m: &mut Player, g: Option<&Graph>, moved: Vec2, dt: f32) -> boo
 /// current target (FUN_000233d0) over the best so far (route+0x18, FLT_MAX at each new target)
 /// adds the frame's time to route+0x1c, one under or equal is the best and the time 0 (0x42760-
 /// 0x4278f: no margin, #344; `progress`, where a member asking to move that hasn't moved at all is
-/// no closer, the demo's). Past STUCK_AFTER (time 0 again; the speed factor char+0x720 at 0.01
-/// or under would be put back to 1 and nothing more: the demo's is never under 1, FUN_00048270;
-/// char+0x250 bit 0, the own point wanted, set: the demo's always is):
+/// no closer, the demo's, and a deathmatch bot has to come HEADWAY nearer, Reloaded's own, #933).
+/// Past STUCK_AFTER (time 0 again; the speed factor char+0x720 at 0.01 or under would be put back to
+/// 1 and nothing more: the demo's is never under 1, FUN_00048270; char+0x250 bit 0, the own point
+/// wanted, set: the demo's always is):
 ///  - its own point the same as at the last stuck, the count (brain+0x9c4) over 1: put at the
 ///    route's current entry's point (FUN_000425b0 with it in EAX, 0x42839-0x42857: vtable +0x48
 ///    with the point's position + 0.25 m, then FUN_0004c5e0; medium: read as a set-position, here
@@ -1399,7 +1478,7 @@ pub fn drop_held(m: &mut Player, g: Option<&Graph>, moved: Vec2, dt: f32) -> boo
 ///    `straight`, not the game's) walks the rest of its points in straight lines instead.
 fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     let me = m.position;
-    let (cap, pushing) = (m.router.cap, m.router.asked >= 2);
+    let (cap, pushing, is_bot) = (m.router.cap, m.router.asked >= 2, bot(m));
     let Some(w) = m.router.walker.as_mut().filter(|w| w.walking()) else { return };
     if cap < 2 {
         w.stuck = 0.0;
@@ -1407,7 +1486,7 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
     }
     let Some(target) = w.target_now(g) else { return };
     let d2 = target.distance_squared(me);
-    if progress(d2, w.best, pushing) {
+    if progress(d2, w.best, pushing, is_bot) {
         w.best = d2;
         w.stuck = 0.0;
     } else {
@@ -1730,64 +1809,185 @@ mod tests {
         assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "put at its route's current point 3, not its own point 2");
     }
 
-    /// The drop stop's hold (#869, `Hold::count`): held frames at one spot add up, through a detour's stand and a
-    /// dodge's step; a spot further off than HELD_ROOM, or a hold long after, starts again.
+    /// A hold (#869, `Hold::count`): the frames at one spot add up, through a detour's stand and a step inside its room; a
+    /// spot further off, or a frame long after, starts again.
     #[test]
     fn a_hold_adds_up_at_one_spot() {
         let (dt, at) = (1.0 / 15.0, Vec2::new(-21.7, 31.3));
-        let h = (1..15).fold(Hold::count(None, 0.0, at, dt), |h, k| Hold::count(Some(h), k as f32 * dt, at, dt));
+        let count = |h: Option<Hold>, now: f32, at: Vec2| Hold::count([h, None], now, at, dt)[0].unwrap();
+        let h = (1..15).fold(count(None, 0.0, at), |h, k| count(Some(h), k as f32 * dt, at));
         assert!((h.held - 15.0 * dt).abs() < 1e-4, "{}", h.held);
-        let on = Hold::count(Some(h), h.last + DETOUR_HOLD + 0.2, at + Vec2::new(0.6, 0.0), dt);
+        let on = count(Some(h), h.last + DETOUR_HOLD + 0.2, at + Vec2::new(0.4, 0.0));
         assert!((on.held - h.held - dt).abs() < 1e-4 && on.at == at, "after the stand, a step on: the same hold");
-        assert_eq!(Hold::count(Some(h), h.last + dt, at + Vec2::new(HELD_ROOM + 0.1, 0.0), dt).held, dt, "elsewhere");
-        assert_eq!(Hold::count(Some(h), h.last + HELD_GAP + 0.1, at, dt).held, dt, "long after");
+        assert_eq!(count(Some(h), h.last + dt, at + Vec2::new(HELD_ROOM + 0.1, 0.0)).held, dt, "elsewhere");
+        assert_eq!(count(Some(h), h.last + HELD_GAP + 0.1, at).held, dt, "long after");
     }
 
-    /// `drop_held` (#869): a character held past HELD_OUT at one spot is put at its route's current point (FUN_000425b0),
-    /// as the stuck rule's third stuck puts it; with no route it isn't, the count going on. Only its own move counts
-    /// (`own_move`): not one of a push's on a bot standing, a frozen frame's or a lip's drift.
+    /// A body that comes to a wall at a walk and then slides along it, as mp1's Edward Kingman (half a metre at 1.4 m/s, then
+    /// on at 0.15 m/s), is out of its hold's room after 1.9 s; the second spot's time goes on (#933, `Hold::count`), so it's
+    /// put on half of HELD_OUT later than one that stays, not 1.9 s.
     #[test]
-    fn a_held_character_is_put_on_along_its_route() {
-        let dt = 1.0 / 15.0;
-        let (run, drift) = (Vec2::new(4.5 * dt, 0.0), Vec2::new(0.0, -0.001));
+    fn a_bot_that_slides_along_a_wall_doesnt_get_its_whole_time_again() {
         let mut g = line();
+        let mut m = on_the_line(&mut g);
+        let at = |k: usize| {
+            let t = k as f32 * FRAME;
+            (11.46 + (1.4 * t).min(0.54), 0.15 * (t - 0.39).max(0.0))
+        };
+        let t = put_after(&mut m, &g, at).expect("never put");
+        assert!((t - 1.5 * HELD_OUT).abs() < 2.0 * FRAME, "after {t} s");
+    }
+
+    /// A deathmatch bot 12 m along the line on its way to 3 and on to 7, its own point 2, running.
+    fn on_the_line(g: &mut Graph) -> Player {
         let mut m = Player::new(2);
         m.position = Vec3::new(12.0, 0.0, 0.0);
         m.router.own.point = Some(1);
-        let held_frame = |m: &mut Player, g: &Graph, moved: Vec2| {
-            m.sim_time += dt;
-            drop_held(m, Some(g), moved, dt)
-        };
-        // (standing, its move asked 1: a push's move isn't its own)
-        assert!((0..60).all(|_| !held_frame(&mut m, &g, run)) && m.router.hold.is_none(), "pushed: not held");
-        m.action = Action::Dodge { left: true };
-        assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a dodge counts");
-        // a knock-back's move isn't its own either, the move asked staying through the reaction's clip
-        let playing = |mt| Some(enemies::Playing { mt, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
-        (m.action, m.router.hold, m.router.asked) = (Action::None, None, 4);
-        for mt in [enemies::MT_KNOCKDOWN, enemies::MT_DIZZY] {
-            m.enemy.motion = playing(mt);
-            assert!((0..60).all(|_| !held_frame(&mut m, &g, run)) && m.router.hold.is_none(), "knocked back: not held");
+        (m.router.bot, m.router.cap, m.router.asked) = (true, NO_CAP, 3);
+        plan(&mut m, g, Dest::Point(5), "test").unwrap();
+        m
+    }
+
+    /// A frame of 1/15 s for the bot `m` at `at` (x, z), its legs going at `v` m/s: whether `walk_held` put it on.
+    fn pressed(m: &mut Player, g: &Graph, at: (f32, f32), v: f32) -> bool {
+        m.sim_time += FRAME;
+        (m.position.x, m.position.z) = at;
+        m.last_velocity = Vec3::X * v;
+        walk_held(m, Some(g), FRAME)
+    }
+
+    /// The tests' frame (s): the captures' 15 fps.
+    const FRAME: f32 = 1.0 / 15.0;
+
+    /// The seconds of `pressed` frames, at the places `at(k)`, up to the one that puts the bot on; none in 10 s.
+    fn put_after(m: &mut Player, g: &Graph, at: impl Fn(usize) -> (f32, f32)) -> Option<f32> {
+        (1..=150).find(|&k| pressed(m, g, at(k), 4.5)).map(|k| k as f32 * FRAME)
+    }
+
+    /// `walk_held` (#933) asks where the body is, not what holds it: a bot whose legs go while a wall holds its body is put
+    /// at its route's current point (FUN_000425b0) after HELD_OUT, whether the body is still, shakes as one pressed
+    /// into a wall does or slides along it; one that walks on, at the slowest walk there is, never.
+    #[test]
+    fn a_bot_held_at_a_wall_is_put_on_along_its_route() {
+        let mut g = line();
+        let ways: [(&str, fn(usize) -> (f32, f32)); 3] = [("still", |_| (12.0, 0.0)), ("shaking", |k| (12.0 + 0.12 * (k % 2) as f32, 0.0)),
+                                                          ("sliding", |k| (12.0, 0.05 * k as f32 * FRAME))];
+        for (what, at) in ways {
+            let mut m = on_the_line(&mut g);
+            let t = put_after(&mut m, &g, at).unwrap_or_else(|| panic!("{what}: never put"));
+            assert!((t - HELD_OUT).abs() < 2.0 * FRAME, "{what}: after {t} s");
+            assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "{what}: at its route's current point 3");
+            let again = put_after(&mut m, &g, |_| (12.0, 0.0)).unwrap();
+            assert!((again - HELD_OUT).abs() < 2.0 * FRAME, "{what}: counted afresh, {again} s");
         }
-        // a bot's dodge is a motion type (15 to 18), not `Action::Dodge`, and counts with no move asked: the one
-        // playing, or the one a drive holds
-        m.router.asked = 0;
-        m.enemy.motion = playing(cover::MT_DODGE_LEFT);
-        assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a playing dodge counts");
-        (m.enemy.motion, m.router.hold) = (None, None);
-        m.enemy.drive = Some(enemies::Drive { mt: cover::MT_DODGE_SHORT_RIGHT, goal: None, ready: true, fire: false, back: false });
-        assert!(!held_frame(&mut m, &g, run) && m.router.hold.is_some(), "a driven dodge counts");
-        m.enemy.drive = None;
-        (m.action, m.router.hold, m.router.asked) = (Action::None, None, 3);
-        assert!(!drop_held(&mut m, Some(&g), Vec2::ZERO, 0.0) && m.router.hold.is_none(), "a frozen frame counts nothing");
-        assert!((0..60).all(|_| !held_frame(&mut m, &g, run)), "no route: nowhere to be put");
-        plan(&mut m, &mut g, Dest::Point(5), "test").unwrap();
-        assert!(held_frame(&mut m, &g, run), "past HELD_OUT already: put at the first held frame with a route");
-        assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "at its route's current point 3");
-        let n = (1..100).find(|_| held_frame(&mut m, &g, run)).unwrap();
-        assert!((n as f32 * dt - HELD_OUT).abs() < 2.0 * dt, "counted afresh: {n} frames");
-        assert!((0..60).all(|_| !held_frame(&mut m, &g, drift)), "drifting at the lip: not held");
-        assert_eq!(m.router.hold, None);
+        // (Edward Kingman's walk, 1.1 m/s)
+        let mut m = on_the_line(&mut g);
+        assert_eq!(put_after(&mut m, &g, |k| (12.0 + 1.1 * k as f32 * FRAME, 0.0)), None, "walking on");
+    }
+
+    /// Stood short of a liquid that burns (`shore`) a bot is held with its legs still, and put on as one at a wall is (#933);
+    /// not in a detour's stand (its pace level 1), and not standing with no shore before it.
+    #[test]
+    fn a_bot_held_at_a_burning_shore_is_put_on() {
+        let mut g = line();
+        let mut shore = |ashore: bool, cap: i32| {
+            let mut m = on_the_line(&mut g);
+            m.router.cap = cap;
+            (1..=60).find(|_| {
+                m.router.ashore = ashore;
+                pressed(&mut m, &g, (12.0, 0.0), 0.0)
+            })
+        };
+        let k = shore(true, NO_CAP).expect("at the shore: never put");
+        assert!((k as f32 * FRAME - HELD_OUT).abs() < 2.0 * FRAME, "after {k} frames");
+        assert_eq!(shore(true, 1), None, "in a detour's stand");
+        assert_eq!(shore(false, NO_CAP), None, "standing");
+    }
+
+    /// What `walk_held` doesn't count (#869, #933): a move that isn't the bot's own (`own_move`: a push's, a knock-back's),
+    /// a lip's drift, a frozen frame, a bot in the air or on a slide, one with no route. A dodge is its own, with no move
+    /// asked.
+    #[test]
+    fn only_a_bots_own_walk_counts_as_held() {
+        let mut g = line();
+        let playing = |mt| Some(enemies::Playing { mt, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
+        // 4 s against the wall for a bot changed by `with`: whether any of it counted
+        let mut counts = |v: f32, with: &dyn Fn(&mut Player)| {
+            let mut m = on_the_line(&mut g);
+            with(&mut m);
+            let put = (0..60).any(|_| pressed(&mut m, &g, (12.0, 0.0), v));
+            assert!(put || m.router.holds[0].is_none(), "counted, and not put");
+            put
+        };
+        assert!(counts(4.5, &|_| {}), "its own run");
+        assert!(!counts(4.5, &|m| m.router.asked = 1), "pushed, standing");
+        assert!(!counts(0.015, &|_| {}), "drifting at a lip");
+        for mt in [enemies::MT_KNOCKDOWN, enemies::MT_DIZZY] {
+            assert!(!counts(4.5, &|m| m.enemy.motion = playing(mt)), "knocked back, the move asked staying");
+        }
+        assert!(!counts(4.5, &|m| m.action = Action::JumpFall), "in the air");
+        assert!(!counts(4.5, &|m| m.slide_active = true), "on a slide");
+        assert!(!counts(4.5, &|m| m.router.walker = None), "no route");
+        // (its dodge: `Action::Dodge`, or the motion types 15 to 18, playing or driven)
+        assert!(counts(4.5, &|m| (m.router.asked, m.action) = (0, Action::Dodge { left: true })));
+        assert!(counts(4.5, &|m| (m.router.asked, m.enemy.motion) = (0, playing(cover::MT_DODGE_LEFT))));
+        let driven = enemies::Drive { mt: cover::MT_DODGE_SHORT_RIGHT, goal: None, ready: true, fire: false, back: false };
+        assert!(counts(4.5, &|m| (m.router.asked, m.enemy.drive) = (0, Some(driven))));
+        // (the pause menu's frames)
+        let mut m = on_the_line(&mut g);
+        m.last_velocity = Vec3::X * 4.5;
+        assert!((0..60).all(|_| !walk_held(&mut m, Some(&g), 0.0)) && m.router.holds[0].is_none(), "frozen");
+    }
+
+    /// Held on its way straight to a character with its own world point (FUN_000416a0's one entry, no point to be put at), a
+    /// bot's route is over and that way is refused it from there (`no_way`, #933): not to one on another point, nor to one
+    /// who has moved over 2 m (round the wall's corner, say), and no longer once it's a metre off.
+    #[test]
+    fn a_held_straight_way_is_refused() {
+        let mut g = line();
+        let mut m = on_the_line(&mut g);
+        let foe = |x: f32, point: Option<u32>| Dest::Character { at: Vec3::new(x, 0.0, 0.0), point };
+        plan(&mut m, &mut g, foe(15.0, Some(1)), "test").unwrap();
+        assert_eq!(m.router.walker.as_ref().and_then(|w| w.current()), None, "a bare position");
+        assert!(!no_way(&m, foe(15.0, Some(1))));
+        assert_eq!(put_after(&mut m, &g, |_| (12.0, 0.0)), None, "nowhere to be put");
+        assert_eq!(m.position.xz(), Vec2::new(12.0, 0.0));
+        let s = step(&mut m, &mut g, nav::ARRIVE, nav::ARRIVE);
+        assert!(!s.walking && !m.router.walking(), "the route is over");
+        assert!(no_way(&m, foe(15.0, Some(1))), "held on that way");
+        assert!(!no_way(&m, foe(15.0, Some(2))) && !no_way(&m, foe(15.0, None)), "another point's is another way");
+        assert!(no_way(&m, foe(16.9, Some(1))) && !no_way(&m, foe(12.9, Some(1))), "he has moved 1.9 m, 2.1 m");
+        // (0.9 m off it's still there, 1.1 m off it isn't)
+        pressed(&mut m, &g, (12.9, 0.0), 0.0);
+        assert!(no_way(&m, foe(15.0, Some(1))));
+        pressed(&mut m, &g, (13.1, 0.0), 0.0);
+        assert!(!no_way(&m, foe(15.0, Some(1))));
+    }
+
+    /// A deathmatch bot has to come HEADWAY nearer to be getting on (#933, `progress`): one that comes a millimetre nearer a
+    /// frame against a wall, or goes round and round the point it's after a hair closer each time (mp1's corner, its turn
+    /// too wide for it), gets the stuck rule's detour, where a campaign character, on the game's test, never does. The
+    /// slowest walk (1.1 m/s) is getting on for both.
+    #[test]
+    fn a_bot_gets_on_by_a_quarter_metre_not_a_hair() {
+        let mut g = line();
+        let mut walk = |bot: bool, at: &dyn Fn(f32) -> (f32, f32)| {
+            let mut m = on_the_line(&mut g);
+            m.router.bot = bot;
+            for k in 0..40 {
+                (m.position.x, m.position.z) = at(k as f32 * FRAME);
+                stuck(&mut m, &mut g, FRAME);
+            }
+            names(&g, m.router.walker.as_ref().unwrap())
+        };
+        let creep = |t: f32| (12.0 + 0.015 * t, 0.0f32);
+        let round = |t: f32| (20.0 - (0.72 - 0.001 * t) * (3.5 * t).cos(), (0.72 - 0.001 * t) * (3.5 * t).sin());
+        for (what, at) in [("against a wall", &creep as &dyn Fn(f32) -> (f32, f32)), ("round a corner point", &round)] {
+            assert_eq!(walk(true, at), [5, 7], "a bot {what}: the detour");
+            assert_eq!(walk(false, at), [3, 4, 7], "the game's test, {what}: getting on");
+        }
+        let slow = |t: f32| (12.0 + 1.1 * t, 0.0f32);
+        assert_eq!((walk(true, &slow), walk(false, &slow)), (vec![3, 4, 7], vec![3, 4, 7]), "walking");
     }
 
     /// The stuck test has no margin (FUN_000426b0, 0x42760-0x4278f): a member that jitters by a
