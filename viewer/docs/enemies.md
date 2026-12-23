@@ -30,9 +30,9 @@ and the default.xbe functions in [code-map.md](code-map.md).
   | h_e0a325b6 | Soldier | Saryl-45 | h_0bb586cf | KNOCKDOWN only |
   | h_e9a41520 | Soldier | Rail RVR | h_032b0602 | 1 : 1 : 3 |
 
-  Enemies hold one gun, in the right hand, and nothing on the back (the placements' second slot
-  is empty on every enemy; takes 26-33). Spawning the level's own enemies from their triggers is
-  #102.
+  Enemies hold one gun, in the right hand, and nothing on the back (one of the placements' two slots
+  is empty on every enemy, the second but for 13 ferals'; takes 26-33). Spawning the level's own
+  enemies from their triggers is #102.
 * `frozen` (BF_TEST_NPC's behaviour, beside `dummy` and `fight`) stands one with its brain off,
   as the takes' trainer freeze (brain mode 6): no hit reactions.
 

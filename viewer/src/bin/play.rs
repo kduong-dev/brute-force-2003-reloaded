@@ -2565,8 +2565,9 @@ pub enum Prompt {
     /// name, or "... (%d shots)" (h_e456c40f) with its rounds for a gun with no magazine and no
     /// ammo-regen (#17)
     Swap { name: String, shots: Option<i64> },
-    /// a lying gun the character's slots can't take: "%s cannot pick up %s." (h_0ff85d29) with
-    /// the character's name and the gun's, no "Hold" and no button (#17)
+    /// a lying gun the character can't take (its slots' classes, or no weapon of its own, #930): "%s
+    /// cannot pick up %s." (h_0ff85d29) with the character's name and the gun's, no "Hold" and no
+    /// button (#17)
     Refuse { who: String, name: String },
     /// a special-use object (#145, play_special_use.rs `prompt`, FUN_000aa600's RACT 6 cases): the
     /// line made from its format and words ("to bypass  (Moderate).", "to order Hawk to bypass
@@ -3331,8 +3332,9 @@ struct HeldWeapon {
     second_hand: Option<(usize, Quat, Vec3)>,
     /// no gun: the slot's stand-in from a weapon pickup's release_weapon to its grab_weapon
     /// (play_weapon_pickups.rs `release`), the game's hand holder empty then (FUN_0014dc50 finds
-    /// the slot in hand there). Its `def` stays the let-go gun's; what counts the slots' guns
-    /// leaves it out (the walk-over's ammo types, FUN_00122ed0)
+    /// the slot in hand there), or a saved slot's with no gun before one that has (`spawn_unit`).
+    /// Its `def` stays the let-go gun's; what counts the slots' guns leaves it out (the walk-over's
+    /// ammo types, FUN_00122ed0; the pickup's `stowed`), and no switch draws it (`start_switch`)
     empty: bool,
 }
 
@@ -6356,6 +6358,13 @@ fn inventory_of(p: &Player, game: &Game, chosen: bool) -> Vec<u32> {
     inventory
 }
 
+/// The slot a new body has in hand (0 the first): the first that holds a gun (FUN_00123fa0: slot 1 when its
+/// holder has one, else slot 2), so not the stand-in of an empty slot before it (`HeldWeapon::empty`, #930);
+/// the first with no gun in any.
+fn first_drawn(weapons: &[HeldWeapon]) -> usize {
+    weapons.iter().position(|w| !w.empty).unwrap_or(0)
+}
+
 /// Load a character and spawn it with its weapons and clips into `p`: its type's model (#128),
 /// and its data from the tables keyed by its type's squad name where they have it (the squad's:
 /// a squad deathmatch map's skills), else from its type (a type of its own's, whatever slot it
@@ -6479,7 +6488,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // through FUN_00123fa0, the first slot that has a gun (the second without one). A zone's opening
     // script may switch it after (play_script.rs's code 100: CT_TOGGLE_WEAPON, e34's Tex and Flint,
     // e40's Tex, Hawk and Brutus). Test hook: BF_START_WEAPON=1 starts with the second in hand
-    p.weapon = std::env::var("BF_START_WEAPON").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(weapons.len().saturating_sub(1));
+    p.weapon = std::env::var("BF_START_WEAPON").ok().and_then(|v| v.parse().ok()).unwrap_or(first_drawn(&weapons)).min(weapons.len().saturating_sub(1));
     p.weapon_dirty = true;
     p.holding = true;
     p.switching = None;
@@ -8982,13 +8991,19 @@ fn shot_seed(character: usize, npc: Option<u32>) -> u32 {
 /// skill says the character isn't free (FUN_0011e130 asking FUN_00117210: Flint's targeting on,
 /// `skills::lets_act`). Nor, the demo's own (#410, play_reach.rs), while one of Kingman's hands is on its
 /// way to or from its hip (a swap mustn't start while a hand is mid-reach). Nor through a Power
-/// Blade swing (#145, play_power_blade.rs: its overlay is the one that plays). Whether it started.
+/// Blade swing (#145, play_power_blade.rs: its overlay is the one that plays). Nor to a slot with no
+/// gun in it (`HeldWeapon::empty`, #930), so never for a character with one gun. Whether it started.
 fn start_switch(p: &mut Player, l: &Loaded) -> bool {
     if !(l.weapons.len() > 1 && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
         && p.skill.toggling.is_none() && p.blade.is_none() && !skills::overlays_blocked(p) && skills::lets_act(p) && !p.reach.busy()) {
         return false;
     }
     let to = (p.weapon + 1) % l.weapons.len();
+    // (the game's slot change FUN_0011e130 asks the slot holders for a stowed gun, FUN_00122da0, FUN_00122940 and FUN_00122b20
+    // by the pickup mode, and says no without one: no sound, no weapon list, the burst kept)
+    if l.weapons[to].empty {
+        return false;
+    }
     p.fire_state.reset_burst(0);                        // FUN_0022dc00
     // the two sounds are the HUD's: the weapon panel's rows (vtables 0x39f0b8 / 0x39f078, their
     // update 0xcb970) watch the slot in hand (inventory +0x1cc / +0x1d0) of their HUD entry's

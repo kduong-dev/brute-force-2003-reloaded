@@ -77,6 +77,8 @@ recoil, tracers that fly to what the crosshair is on (ground or pillars) and a s
 
 A switch cut short (by an enemy's hit reaction) between its `drop_weapon` and its grab gives the gun let go back to the hand (`Player::cancel_switch`, #409); before, both guns stayed stowed until the next switch. That is the demo's choice: what the game does after a cut switch isn't traced, as for a cut throw ([throwing-and-placing.md](../grenades/throwing-and-placing.md)).
 
+A switch never draws an empty slot (#930, `start_switch`): with no gun in the other one, the switch key, a script's CT_TOGGLE_WEAPON and a pickup's own switch do nothing, no sound, no weapon list, no clip (the game's slot change FUN_0011e130 asks the slots' holders first: FUN_00122da0, FUN_00122940, FUN_00122b20). So a character with one gun never switches; what one does at a lying gun is in [weapon-pickups.md](../pickups/weapon-pickups.md) "The use". A new body draws the first slot that has a gun (`first_drawn`, FUN_00123fa0).
+
 **Kingman's two hips and two hands (demo-own, the product owner's design: #409, `src/bin/play_holster.rs`; #410,
 `src/bin/play_reach.rs`).** The demo's Edward Kingman class carries Tex's Berserker and a second Kman Auto (#407), and his
 model has none of the stow hardpoints (nor Tex's SECOND_HAND), so a gun that wasn't in his hand was hidden. The type that has the

@@ -34,15 +34,17 @@
 //!    and REACH across (last frame's at KEEP of its distance), in the front half of its aim
 //!    (a pickup needs no more: other targets the dot's 0.5) and in its line of sight, the one most
 //!    in front (the dot of the aim's heading with the way to it: the tracker keeps the lowest
-//!    1 - dot). Not while scoped, in a cutscene or dead. A gate panel's or console's prompt
-//!    (play_usables.rs, the same tracker's reach and hold) stays unless a gun is more in front.
+//!    1 - dot). Not while scoped, in a cutscene or dead, nor a gun another character is picking up
+//!    (`another_takes`, #930). A gate panel's or console's prompt (play_usables.rs, the same
+//!    tracker's reach and hold) stays unless a gun is more in front.
 //!  - **The prompt** (play_hints.rs `draw_prompt`, FUN_000aa600's weapon case): the character can
 //!    take it when one of its two slots' holders takes the gun's class (FUN_000aad20 ->
 //!    FUN_000a9910 -> the holders' 0x14baa0: `CharacterType::slot_classes`, the squad's
 //!    `limit-weapon`): "Hold [X] to swap %s." (or "... (%d shots)" for a gun with no magazine prop
 //!    and no ammo-regen: the iKhan-GPL), with the blue ring; if not, "%s cannot pick up %s." with
-//!    the red ring (0xa9bf0's colours). While the use runs, no prompt, and the ring stays on the
-//!    gun in its lighter blue (take11 300.6-301.1 s).
+//!    the red ring (0xa9bf0's colours). An unarmed character is refused too, Reloaded's own
+//!    (`can_take`, #930). While the use runs, no prompt, and the ring stays on the gun in its
+//!    lighter blue (take11 300.6-301.1 s).
 //!  - **The ring** (`ring`; the ring widget 0x3a02e8, its update 0xa9bf0 and the reticle
 //!    controller's 0xa9510): it zooms in on a target from about 2.4 times its size, fading in
 //!    (`Ring::open`, `RING_IN`), and out again when there's none (`RING_OUT`); a new target takes it
@@ -57,7 +59,8 @@
 //!    FUN_00121670); once per press. On one that can't, the press only grumbles: the chatter line
 //!    f2ce8278, one time in ten (FUN_000a9910 with its argument 1).
 //!  - **The use** (`GunUse`, `step`; FUN_00121670 and FUN_00120290): the slot the gun goes to by
-//!    the type's pickup mode (`slot_for`, FUN_00121ac0); that slot is switched into the hand first
+//!    the type's pickup mode (`slot_for`, FUN_00121ac0), or, Reloaded's own, the slot in hand for a
+//!    character with one gun (`pickup_slot`, #930); that slot is switched into the hand first
 //!    if it isn't there (the normal switch clip, re-asked every frame: #52 take04's both panels);
 //!    then, with no other overlay playing and the character free, the type's drop-and-pickup
 //!    overlay (`pickup_motion`, FUN_00121920; the motion set's `<overlay>` of that motion type,
@@ -470,22 +473,69 @@ fn slot_takes(classes: [[i64; 2]; 2], slot: usize, class: i64) -> bool {
     c.iter().any(|&x| x == class && x != WTYPE_NONE)
 }
 
-/// The slot a picked-up gun of `class` goes to, 1 or 2 (0: none), FUN_00121ac0 by the type's
-/// pickup `mode` (+0x15c): 0 slot 1; 1 (Flint, Hawk) the first slot that takes the class; 2
-/// (Brutus) a cannon to slot 2, a rifle to the slot in hand (with both slots empty the slot not
-/// in hand), no pistol; 3 (Tex) a rifle or a cannon to the slot in hand (with both empty, the slot
-/// not in hand), no pistol. `in_hand` the slot in hand (1 or 2), `has` whether each slot has a gun.
-fn slot_for(mode: i64, classes: [[i64; 2]; 2], class: i64, in_hand: usize, has: [bool; 2]) -> usize {
+/// Whether a type picks up a gun of `class` at all: one of its two slots takes it (FUN_000a9910),
+/// and its pickup `mode` isn't 4, whose types are offered no gun (FUN_000bf1e0).
+fn takes_class(mode: i64, classes: [[i64; 2]; 2], class: i64) -> bool {
+    mode != 4 && (slot_takes(classes, 0, class) || slot_takes(classes, 1, class))
+}
+
+/// The game's table: the slot a picked-up gun of `class` goes to, 1 or 2 (0: none), FUN_00121ac0 by
+/// the type's pickup `mode` (+0x15c): 0 slot 1; 1 (Flint, Hawk) the first slot that takes the class;
+/// 2 (Brutus, the ferals) a cannon to slot 2, a rifle to the slot in hand (with no gun stowed the slot
+/// not in hand), no pistol; 3 (Tex) a rifle or a cannon to the slot in hand (with no gun stowed, the
+/// slot not in hand), no pistol. `in_hand` the slot in hand (1 or 2), `stowed` whether each slot has a
+/// gun put away (`stowed`). Neither has: a character with one gun, in the hand, whom Reloaded's own
+/// rule keeps from here (`pickup_slot`).
+fn slot_for(mode: i64, classes: [[i64; 2]; 2], class: i64, in_hand: usize, stowed: [bool; 2]) -> usize {
     let other = (in_hand == 1) as usize + 1;
     match mode {
         0 => 1,
         1 if slot_takes(classes, 0, class) => 1,
         1 if slot_takes(classes, 1, class) => 2,
         2 if class == 2 => 2,
-        2 if class == 1 => if !has[0] && !has[1] { other } else { in_hand },
-        3 if class == 1 || class == 2 => if !has[0] && !has[1] { other } else { in_hand },
+        2 if class == 1 => if !stowed[0] && !stowed[1] { other } else { in_hand },
+        3 if class == 1 || class == 2 => if !stowed[0] && !stowed[1] { other } else { in_hand },
         _ => 0,
     }
+}
+
+/// Whether each of the two slots has a gun put away, what the game's slot holders hold (slot 1's
+/// FUN_0014d430, slot 2's FUN_0014d450): a gun, not the stand-in of an empty slot
+/// (`HeldWeapon::empty`), and not the one in hand (`in_hand`, 0 the first slot), which has left its
+/// slot's holder for the hand's (FUN_0014d020). (Tex's second gun in berserk has left its holder too,
+/// for the second hand's, front+0x178. It counts as stowed here, which no pickup sees: one begun in
+/// berserk is dropped in its first frame, `step`, #647.)
+fn stowed(weapons: &[HeldWeapon], in_hand: usize) -> [bool; 2] {
+    [0, 1].map(|i| i != in_hand && weapons.get(i).is_some_and(|w| !w.empty))
+}
+
+/// The slot a picked-up gun of `class` goes to, 1 or 2 (0: none): the game's table (`slot_for`) for a
+/// character with a gun `stowed`. **Reloaded's own (#930, the product owner's rule)**: one with none
+/// stowed takes the gun into the slot in hand (`in_hand`, 1 or 2) whatever that slot's own classes, as
+/// long as one of the two takes the class: the new gun replaces the only one, and the character stays
+/// with one. The game has no rule that works for every gun where the type has two slots (its table does
+/// work for a cannon when the one gun is in slot 2, as the data has the Meancasts'). With the gun in
+/// slot 1 the table sends a one-gun Brutus's, feral's or Tex's gun to the slot not in hand (a feral's cannon to slot 2, a rifle too),
+/// the slot change FUN_0011e130 refuses a slot with no gun in it, no motion set has the overlay for a
+/// slot not in hand (`pickup_motion`), and the use gives up after USE_TIMEOUT with the gun still on the
+/// ground. None of the game's playable types meets it: each with two usable slots has two guns.
+/// Reloaded's own do, all ferals (`mp_feral_meancast`, three members each of the Feral Outcast Pack and
+/// the Feral Colonist Pack), and so do the campaign's one-gun ferals under the test map's control.
+fn pickup_slot(mode: i64, classes: [[i64; 2]; 2], class: i64, in_hand: usize, stowed: [bool; 2]) -> usize {
+    match stowed {
+        [false, false] if takes_class(mode, classes, class) => in_hand,
+        [false, false] => 0,
+        _ => slot_for(mode, classes, class, in_hand, stowed),
+    }
+}
+
+/// The slot (0 the first) whose stance a gun of `class` taken into `slot` is held in (`stance_for`'s):
+/// `slot` itself, but on a type whose stances are its slots' (pickup `mode` 1: Flint, Hawk) the first
+/// slot that takes the class, which is where the game's table puts the gun (`slot_for`). The two differ
+/// only for one of them with one gun (`pickup_slot`): a rifle Flint takes in place of her pistol, in
+/// her pistol's slot, is held as a rifle (#930, Reloaded's own).
+fn stance_slot(mode: i64, classes: [[i64; 2]; 2], class: i64, slot: usize) -> usize {
+    [0, 1].into_iter().find(|&i| mode == 1 && slot_takes(classes, i, class)).unwrap_or(slot)
 }
 
 /// The slot a picked-up gun goes to (1 or 2) for the demo's Edward Kingman class (#410, **demo-own**:
@@ -545,10 +595,25 @@ fn pickup_clip(p: &Player, l: &Loaded, game: &Game, u: &GunUse) -> Option<Pickup
 }
 
 /// Whether `p` can take a gun of `class` now (FUN_000a9910 for a weapon): not scoped (char+0x7a8),
-/// not using something (char+0x640), and one of its slots takes the class.
+/// not using something (char+0x640), and one of its slots takes the class. **Reloaded's own (#930):**
+/// nor an unarmed character (m04_a's Confed Marine h_13ee9801, under control through the test map's
+/// squad menu), who is refused in words: the game reads the class lists alone, offers him the swap
+/// and then plays no clip, with no slot in hand (FUN_00120c00). His slots are what's asked for, not
+/// the guns in them: a character whose only slot a pickup has left empty can fill it.
 fn can_take(p: &Player, game: &Game, class: i64) -> bool {
     let (classes, mode) = limits(game, p.kind);
-    p.scope_level == 0 && p.gun_use.as_ref().is_none_or(|u| !u.using()) && mode != 4 && (slot_takes(classes, 0, class) || slot_takes(classes, 1, class))
+    p.scope_level == 0 && p.gun_use.as_ref().is_none_or(|u| !u.using()) && takes_class(mode, classes, class)
+        && p.loaded.as_ref().is_some_and(|l| !l.weapons.is_empty())
+}
+
+/// Whether one of the `others` is picking up gun `e` (its char+0x640, from its use's start to the
+/// grab): no target then. The tracker drops such a gun before its reach test (FUN_000bf1e0, by the
+/// list FUN_000bf040 makes of what the other characters are using); FUN_000a9910 would refuse it too.
+/// Only the controlled character starts a pickup, but one that control has passed from finishes his
+/// under the AI, and before this (#930) the one taken control of could take the same gun first: the
+/// other had let his own go already and was left with an empty slot.
+fn another_takes(others: &[Player], e: Entity) -> bool {
+    others.iter().any(|m| m.gun_use.as_ref().is_some_and(|u| u.using() && u.target == e))
 }
 
 /// The character's name for the refusal ("Tex cannot pick up Jax-iP."): its type's display name
@@ -565,8 +630,8 @@ pub(super) fn character_name(p: &Player, game: &Game) -> String {
 /// Each frame after `doors`: the controlled character's target among the lying guns (see the
 /// module notes), the prompt for it, the ring, and the hold that starts a use; BF_TEST_SWAP's X.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, game: Res<GameData>,
-              mut use_panel: ResMut<UsePanel>, lying: Query<(Entity, &LyingGun, &Transform, &Visibility)>) {
+pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
+              game: Res<GameData>, mut use_panel: ResMut<UsePanel>, lying: Query<(Entity, &LyingGun, &Transform, &Visibility)>) {
     let dt = frame_dt(&time);
     let t = player.sim_time;
     // test hook: BF_TEST_SWAP=<s>[,<s>...]
@@ -588,13 +653,14 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
     let at = player.position;
     let using = player.gun_use.as_ref().filter(|u| u.using()).map(|u| u.target);
     // the candidates: in reach, in front, in sight (FUN_000bf2f0), the most in front first; none
-    // for a type that can't pick guns up (mode 4: FUN_000bf1e0), nor while a special use runs (its
-    // object stays the target to its end clip's end, play_usables.rs; #145)
+    // for a type that can't pick guns up (mode 4: FUN_000bf1e0), nor one another character is picking
+    // up (the same), nor while a special use runs (its object stays the target to its end clip's end,
+    // play_usables.rs; #145)
     let offered = !player.dead && player.loaded.is_some() && !script::blocks_input(&player) && player.scope < 0.5
         && limits(&game.0, player.kind).1 != 4 && player.special.is_none();
     let mut best: Option<(Entity, f32, Vec3, LyingGun)> = None;
     for (e, gun, g, vis) in &lying {
-        if !offered || *vis == Visibility::Hidden {
+        if !offered || *vis == Visibility::Hidden || another_takes(&squad.0, e) {
             continue;
         }
         let p = g.translation;
@@ -710,16 +776,15 @@ fn ring(use_panel: &mut UsePanel, dt: f32) {
 }
 
 /// The use's start (FUN_00121670 for a weapon, through FUN_000a9710 and the item's +0x140,
-/// FUN_0014a410): the slot the gun goes to (`slot_for`, or the demo's own for Kingman's class,
-/// `slot_in_hand`); the gun lowered (char+0x7dc = 0); the clip comes once that slot is in hand
-/// (`step`). A slot the character has no gun in isn't supported (the squad always has both): no use.
+/// FUN_0014a410): the slot the gun goes to (`pickup_slot`, or for Kingman's class `slot_in_hand`,
+/// Reloaded's own); the gun lowered (char+0x7dc = 0); the clip comes once that slot is in hand
+/// (`step`). No slot (0), or one past the character's list, starts no use; `can_take` lets neither by.
 fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool) {
     let Some(l) = p.loaded.as_ref() else { return };
     let (classes, mode) = limits(game, p.kind);
-    let has = [l.weapons.len() > 0, l.weapons.len() > 1];
     let slot = match l.holsters {
         Some(_) => slot_in_hand(p.weapon, p.switching.as_ref().map(|s| s.to)),
-        None => slot_for(mode, classes, class, p.weapon + 1, has),
+        None => pickup_slot(mode, classes, class, p.weapon + 1, stowed(&l.weapons, p.weapon)),
     };
     if slot == 0 || slot > l.weapons.len() {
         if log {
@@ -801,9 +866,9 @@ pub(super) fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
 
 /// The clips' events (FUN_00117660; see the module notes) for whoever's pickup is under way (the
 /// controlled character's; one control passed from finishes it under the AI, as the game's use
-/// update runs for any character): release_weapon's drop and grab_weapon's new gun, a use cut
-/// short, and a use whose clip is over. A use cut short after the release takes its gun at once
-/// (the demo's: the game's slot would stay empty); a dead character's just ends.
+/// update runs for any character): release_weapon's drop and grab_weapon's new gun, and a use whose
+/// clip is over. A dead character's just ends, and a new round's fresh character has none; nothing
+/// else cuts one short once its clip plays.
 #[allow(clippy::too_many_arguments)]
 fn swap(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut game: ResMut<GameData>, mut reserve: ResMut<ammo::Reserve>,
         mut events: ResMut<triggers::TriggerEvents>, mut held_name: ResMut<ammo::HeldName>, lying: Query<&LyingGun>,
@@ -904,9 +969,10 @@ fn grab(commands: &mut Commands, p: &mut Player, l: &mut Loaded, game: &mut Game
     commands.entity(u.target).despawn();
     let Some(def) = game.weapons.get(&gun.kind).cloned() else { return };
     // (its stance by the type's pickup mode, `stance_for`: Tex's rifle in his cannon's slot held as
-    // a rifle, #297)
-    let mode = limits(game, p.kind).1;
-    let Some(held) = build_weapon(commands, game, assets, &l.model, l.root, def, u.slot, mode, l.holsters.as_ref()) else { return };
+    // a rifle, #297; a one-gun Flint's in her pistol's slot too, `stance_slot`, #930)
+    let (classes, mode) = limits(game, p.kind);
+    let slot = stance_slot(mode, classes, def.weapon_type, u.slot);
+    let Some(held) = build_weapon(commands, game, assets, &l.model, l.root, def, slot, mode, l.holsters.as_ref()) else { return };
     let (size, ammo_type, regen) = (held.def.ammo.max(1), held.def.ammo_type, held.def.ammo_regen);
     if let Some(old) = l.weapons.get(u.slot) {
         commands.entity(old.entity).despawn();
@@ -1109,6 +1175,269 @@ mod tests {
         HeldWeapon { def: WeaponDef { ammo_type, ..default() }, stance: 0, entity: Entity::PLACEHOLDER, spinners: vec![], light: Entity::PLACEHOLDER,
                      data_light: false, flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::ZERO, rot: Quat::IDENTITY }, shell: None,
                      fire_dir: Vec3::NEG_Z, grip: Vec3::ZERO, foregrip: None, left: false, in_hand: None, stow: [None; 3], second_hand: None, empty }
+    }
+
+    /// The one-slot types' `limit-weapon` too (pickup mode 0: a marine's rifle, the Hunter Lord's
+    /// cannon), and that of the types that pick nothing up (mode 4: the hounds, the Seers).
+    const MARINE: [[i64; 2]; 2] = [[1, 8], [8, 8]];
+    const HUNTER_LORD: [[i64; 2]; 2] = [[2, 8], [8, 8]];
+    const HOUND: [[i64; 2]; 2] = [[8, 8], [8, 8]];
+    /// Each pickup mode with its types' slot classes (Brutus's are the ferals' too).
+    const TYPES: [(i64, [[i64; 2]; 2]); 7] = [(0, MARINE), (0, HUNTER_LORD), (1, FLINT), (1, HAWK), (2, BRUTUS), (3, TEX), (4, HOUND)];
+
+    /// #930, Reloaded's own: a character with one gun takes the new one into the slot in hand,
+    /// whichever that is and whatever its classes, when one of its two slots takes the class. So a
+    /// one-gun feral takes a cannon, a rifle and a cannon again into slot 1, where the game's table
+    /// asks for slot 2 each time, which has no gun to switch to.
+    #[test]
+    fn a_one_gun_character_takes_it_into_the_slot_in_hand() {
+        for (mode, classes) in TYPES {
+            for class in 0..=WTYPE_NONE {
+                let taken = class != WTYPE_NONE && classes.iter().flatten().any(|&c| c == class);
+                for in_hand in [1, 2] {
+                    let slot = pickup_slot(mode, classes, class, in_hand, [false, false]);
+                    assert_eq!(slot, if taken { in_hand } else { 0 }, "mode {mode} {classes:?}, class {class}, slot {in_hand} in hand");
+                }
+            }
+        }
+        for class in [2, 1] {
+            assert_eq!(pickup_slot(2, BRUTUS, class, 1, [false, false]), 1);
+            assert_eq!(slot_for(2, BRUTUS, class, 1, [false, false]), 2, "the game's table");
+        }
+        assert_eq!(pickup_slot(2, BRUTUS, 0, 1, [false, false]), 0, "no pistol");
+    }
+
+    /// #930 leaves a character with two guns the game's table: every mode and class, either slot in
+    /// hand, the slot is the one it was when the guns were counted with the one in hand among them.
+    #[test]
+    fn two_guns_keep_the_games_slots() {
+        for (mode, classes) in TYPES {
+            for class in 0..=WTYPE_NONE {
+                for (in_hand, stowed) in [(1, [false, true]), (2, [true, false])] {
+                    assert_eq!(pickup_slot(mode, classes, class, in_hand, stowed), slot_for(mode, classes, class, in_hand, [true, true]),
+                               "mode {mode} {classes:?}, class {class}, slot {in_hand} in hand");
+                }
+            }
+        }
+        // (Brutus's cannon to slot 2 with slot 1 in hand, his rifle and Tex's either to the slot in hand)
+        assert_eq!(pickup_slot(2, BRUTUS, 2, 1, [false, true]), 2);
+        assert_eq!(pickup_slot(2, BRUTUS, 1, 1, [false, true]), 1);
+        assert_eq!(pickup_slot(3, TEX, 2, 2, [true, false]), 2);
+    }
+
+    /// What the slot holders hold (FUN_0014d430, FUN_0014d450): not the gun in hand, nor an empty
+    /// slot's stand-in.
+    #[test]
+    fn a_stowed_gun_is_not_the_one_in_hand_nor_a_stand_in() {
+        let (gun, none) = (|| held(1, false), || held(1, true));
+        assert_eq!(stowed(&[], 0), [false, false]);
+        assert_eq!(stowed(&[gun()], 0), [false, false]);
+        assert_eq!(stowed(&[gun(), gun()], 0), [false, true]);
+        assert_eq!(stowed(&[gun(), gun()], 1), [true, false]);
+        // (one gun and an empty slot: a zone's save, a pickup whose gun went)
+        assert_eq!(stowed(&[none(), gun()], 1), [false, false]);
+        assert_eq!(stowed(&[gun(), none()], 0), [false, false]);
+        // (nothing in the hand, the one gun on the back)
+        assert_eq!(stowed(&[none(), gun()], 0), [false, true]);
+    }
+
+    /// A body with no model and these guns, for what reads the guns alone (`can_take`, `start_use`,
+    /// play.rs `start_switch`).
+    fn body(weapons: Vec<HeldWeapon>) -> Loaded {
+        let model = Character { bones: vec![], parent: vec![], bind_rows: vec![], bind_pos: vec![], parent_point: vec![], child_point: vec![],
+                                inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
+                                hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
+        let seated = vehicle_seated::Body::new(&model, &Game::empty(default()), None, None, None, None);
+        Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![],
+                 mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: default(),
+                 foot_rest: [0.0; 2], foot_range: default(), footstep_type: 0, jump_sound: 0, ready_pc: (0.0, 0.0), ready_npc: (0.0, 0.0), weapons,
+                 switch_clips: [None, None], reload_clips: [None, None], use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None],
+                 place_clips: [None, None], alert_clips: [None, None], throw_hand: None, skill_clips: default(), pose_clips: [None, None],
+                 eat_clips: [None, None, None], special_clips: default(), blade_clips: default(), motions: default(), seated }
+    }
+
+    /// The controlled character of type `KIND` with these guns, slot `in_hand` (0 the first) in hand.
+    fn armed(weapons: Vec<HeldWeapon>, in_hand: usize) -> Player {
+        let mut p = Player::new(0);
+        (p.kind, p.controlled, p.weapon, p.holding) = (KIND, true, in_hand, !weapons.is_empty());
+        p.loaded = Some(body(weapons));
+        p
+    }
+
+    /// The type `armed` makes, and the data with it alone: these slot classes and pickup mode.
+    const KIND: u32 = 0x930;
+    fn data(mode: i64, classes: [[i64; 2]; 2]) -> Game {
+        let mut game = Game::empty(default());
+        game.character_types.insert(KIND, bf_viewer::bf::character_type::CharacterType { slot_classes: classes, pickup_mode: mode, ..default() });
+        game
+    }
+
+    /// The use a held X starts (#930): a one-gun feral's cannon (no use came of it before) and rifle to
+    /// the slot in his hand, whether the list has one entry or a stand-in beside the gun; two guns as
+    /// the game's table has them; and with nothing in the hand and a gun on the back the table too,
+    /// which fills the hand's slot with a rifle and swaps the stowed gun for a cannon.
+    #[test]
+    fn a_held_x_starts_the_use_on_the_right_slot() {
+        let feral = data(2, BRUTUS);
+        let (gun, none) = (|| held(1, false), || held(1, true));
+        let target = Entity::from_raw(930);
+        let slot = |weapons: Vec<HeldWeapon>, in_hand: usize, class: i64| {
+            let mut p = armed(weapons, in_hand);
+            assert!(can_take(&p, &feral, class));
+            start_use(&mut p, &feral, target, class, false);
+            p.gun_use.map(|u| (u.target, u.slot))
+        };
+        for class in [2, 1] {
+            assert_eq!(slot(vec![gun()], 0, class), Some((target, 0)), "one gun, class {class}");
+            assert_eq!(slot(vec![gun(), none()], 0, class), Some((target, 0)), "the second slot empty, class {class}");
+            assert_eq!(slot(vec![none(), gun()], 1, class), Some((target, 1)), "the first slot empty, class {class}");
+        }
+        assert_eq!(slot(vec![gun(), gun()], 0, 2), Some((target, 1)), "two guns: a cannon to slot 2");
+        assert_eq!(slot(vec![gun(), gun()], 0, 1), Some((target, 0)), "two guns: a rifle to the slot in hand");
+        assert_eq!(slot(vec![none(), gun()], 0, 1), Some((target, 0)), "an empty hand takes the rifle");
+        assert_eq!(slot(vec![none(), gun()], 0, 2), Some((target, 1)), "the cannon goes to slot 2");
+    }
+
+    /// Who can take a gun (#930): a class neither slot takes is refused, and any to an unarmed
+    /// character (or one with no body yet), but not to one whose only slot a pickup has left empty.
+    #[test]
+    fn an_unarmed_character_can_take_no_gun() {
+        let marine = data(0, MARINE);
+        assert!(can_take(&armed(vec![held(1, false)], 0), &marine, 1));
+        assert!(!can_take(&armed(vec![held(1, false)], 0), &marine, 2));
+        assert!(!can_take(&armed(vec![], 0), &marine, 1), "no weapon slot in use");
+        assert!(can_take(&armed(vec![held(1, true)], 0), &marine, 1), "an emptied slot can be filled");
+        let mut bodiless = armed(vec![], 0);
+        bodiless.loaded = None;
+        assert!(!can_take(&bodiless, &marine, 1));
+        // (the types of mode 4 take none, whatever they hold)
+        assert!((0..=WTYPE_NONE).all(|class| !can_take(&armed(vec![held(1, false)], 0), &data(4, HOUND), class)));
+    }
+
+    /// A gun another character is picking up is his from his use's start to his grab (#930,
+    /// FUN_000bf1e0): not another gun, and not once he has it.
+    #[test]
+    fn a_gun_another_is_picking_up_is_his() {
+        let (his, other) = (Entity::from_raw(1), Entity::from_raw(2));
+        let mut m = armed(vec![held(1, false)], 0);
+        assert!(!another_takes(&[], his) && !another_takes(std::slice::from_ref(&m), his));
+        m.gun_use = Some(GunUse { target: his, ..GunUse::begun() });
+        assert!(another_takes(std::slice::from_ref(&m), his));
+        assert!(!another_takes(std::slice::from_ref(&m), other));
+        m.gun_use.as_mut().unwrap().released = true;
+        assert!(another_takes(std::slice::from_ref(&m), his), "his own gun let go, the new one not yet in his hand");
+        m.gun_use.as_mut().unwrap().grabbed = true;
+        assert!(!another_takes(std::slice::from_ref(&m), his));
+    }
+
+    /// `use_target` over half a second of X held, with `p` controlled and a gun of `class` lying in front
+    /// of him (too near for anything between), `others` making the squad's other members from that gun:
+    /// the prompt and the ring's colour of the first frame, and the slot of the pickup it has started.
+    fn asked(p: Player, game: Game, class: i64, others: impl Fn(Entity) -> Vec<Player>) -> (Option<Prompt>, Option<RingColour>, Option<usize>) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut game = game;
+        let mut def = held(1, false).def;
+        (def.weapon_type, def.magazine, def.display) = (class, 1, "gun".into());
+        game.weapons.insert(KIND, def);
+        let mut world = World::new();
+        let at = p.position + Vec3::new(0.0, 0.0, -0.25);
+        let gun = world.spawn((LyingGun { kind: KIND, clip: 1, name: 0 }, Transform::from_translation(at), Visibility::Visible)).id();
+        world.insert_resource(Squad(others(gun)));
+        world.insert_resource(GameData(game));
+        world.insert_resource(Player { use_held: true, cam_yaw: 0.0, ..p });
+        world.init_resource::<Guns>();
+        world.init_resource::<Time>();
+        let mut first = None;
+        for _ in 0..5 {
+            world.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(100));
+            // (play_usables.rs `target` runs before it every frame and leaves no target without a panel)
+            world.insert_resource(UsePanel::default());
+            world.run_system_once(use_target).expect("use_target");
+            let panel = world.resource::<UsePanel>();
+            first.get_or_insert((panel.prompt.clone(), panel.target.map(|_| panel.ring.colour)));
+        }
+        let (prompt, ring) = first.unwrap();
+        (prompt, ring, world.resource::<Player>().gun_use.as_ref().filter(|u| u.target == gun).map(|u| u.slot))
+    }
+
+    /// What a held X does at a lying gun (#930): a one-gun feral is offered a cannon and a rifle and
+    /// swaps the gun in his hand, a pistol is refused in words with the red ring; an unarmed marine is
+    /// refused a rifle the same way; and a gun another character is picking up is no target, no prompt,
+    /// no ring, no use, until he has it in his hand.
+    #[test]
+    fn a_held_x_at_a_lying_gun() {
+        let feral = || armed(vec![held(1, false)], 0);
+        let swap = Some(Prompt::Swap { name: "gun".into(), shots: None });
+        let refused = |p: &Player, game: &Game| Some(Prompt::Refuse { who: character_name(p, game), name: "gun".into() });
+        for class in [2, 1] {
+            assert_eq!(asked(feral(), data(2, BRUTUS), class, |_| vec![]), (swap.clone(), Some(RingColour::Usable), Some(0)), "class {class}");
+        }
+        assert_eq!(asked(feral(), data(2, BRUTUS), 0, |_| vec![]), (refused(&feral(), &data(2, BRUTUS)), Some(RingColour::Refused), None));
+        let unarmed = || armed(vec![], 0);
+        assert_eq!(asked(unarmed(), data(0, MARINE), 1, |_| vec![]), (refused(&unarmed(), &data(0, MARINE)), Some(RingColour::Refused), None));
+        let on_it = |grabbed: bool| move |gun: Entity| {
+            let mut m = armed(vec![held(1, false)], 0);
+            m.gun_use = Some(GunUse { target: gun, grabbed, ..GunUse::begun() });
+            vec![m]
+        };
+        assert_eq!(asked(feral(), data(2, BRUTUS), 2, on_it(false)), (None, None, None));
+        assert_eq!(asked(feral(), data(2, BRUTUS), 2, on_it(true)), (swap, Some(RingColour::Usable), Some(0)));
+    }
+
+    /// A switch never draws an empty slot (#930; the game's FUN_00122da0, FUN_00122940 and
+    /// FUN_00122b20 ask the slot holders for a gun), by the key or a script's CT_TOGGLE_WEAPON: no
+    /// sound, no weapon list, no switch. An empty hand draws the gun on the back, and two guns switch
+    /// as ever.
+    #[test]
+    fn a_switch_never_draws_an_empty_slot() {
+        let (gun, none) = (|| held(1, false), || held(1, true));
+        for (weapons, in_hand) in [(vec![gun(), none()], 0), (vec![none(), gun()], 1), (vec![gun()], 0), (vec![], 0)] {
+            let mut p = armed(weapons, in_hand);
+            let l = p.loaded.take().unwrap();
+            assert!(!start_switch(&mut p, &l));
+            p.loaded = Some(l);
+            assert!(!toggle_weapon(&mut p) && p.loaded.is_some());
+            assert!(p.sound_queue.is_empty() && p.switch_sound_in < 0.0, "a sound");
+            assert_eq!((p.weapon, p.hud_list, p.switching.is_some()), (in_hand, 0.0, false));
+        }
+        for (weapons, in_hand, to) in [(vec![none(), gun()], 0, 1), (vec![gun(), gun()], 0, 1), (vec![gun(), gun()], 1, 0)] {
+            let mut p = armed(weapons, in_hand);
+            assert!(toggle_weapon(&mut p));
+            // (these bodies have no switch clip: the other gun is in the hand at once)
+            assert_eq!((p.weapon, p.hud_list, p.sound_queue.len()), (to, HUD_LIST_TIME, 1));
+        }
+    }
+
+    /// The first draw (play.rs `first_drawn`, FUN_00123fa0): slot 1 when it holds a gun, else slot 2.
+    #[test]
+    fn the_first_draw_takes_the_first_gun() {
+        let (gun, none) = (|| held(1, false), || held(1, true));
+        assert_eq!(first_drawn(&[gun(), gun()]), 0);
+        assert_eq!(first_drawn(&[gun(), none()]), 0);
+        assert_eq!(first_drawn(&[none(), gun()]), 1);
+        assert_eq!(first_drawn(&[none()]), 0);
+        assert_eq!(first_drawn(&[]), 0);
+    }
+
+    /// The stance a taken gun is held in (#930): for a one-gun Flint or Hawk, whose stances are their
+    /// slots', the one of the slot its class belongs to; wherever the game's table puts a gun, and for
+    /// every other type, the slot it goes to.
+    #[test]
+    fn a_gun_in_the_other_classes_slot_keeps_its_stance() {
+        let stance = |mode, classes, class, slot| stance_for(mode, class, stance_slot(mode, classes, class, slot));
+        assert_eq!([0, 1].map(|slot| stance(1, FLINT, 1, slot)), [0, 0], "Flint's rifle, in either slot");
+        assert_eq!([0, 1].map(|slot| stance(1, FLINT, 0, slot)), [1, 1], "her pistol");
+        assert_eq!([0, 1].map(|slot| stance(1, HAWK, 1, slot)), [1, 1], "Hawk's rifle");
+        for (mode, classes) in TYPES {
+            for class in (0..WTYPE_NONE).filter(|&c| takes_class(mode, classes, c)) {
+                for (in_hand, stowed) in [(1, [false, true]), (2, [true, false])] {
+                    let slot = pickup_slot(mode, classes, class, in_hand, stowed) - 1;
+                    assert_eq!(stance_slot(mode, classes, class, slot), slot, "mode {mode}, class {class}: two guns, as before");
+                }
+            }
+        }
+        // (by the class for the ferals: a cannon in slot 1 low in both hands, a rifle in the first stance)
+        assert_eq!((stance(2, BRUTUS, 2, 0), stance(2, BRUTUS, 1, 0)), (1, 0));
     }
 
     /// The demo's Kingman class (#410) takes a pickup into the slot in his hand, slot 2 too (where

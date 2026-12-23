@@ -610,8 +610,12 @@ pub struct Placement {
     pub transform: Mat4,
     /// its `<ai>` (FUN_00188100; the whole record goes to char+0x1b8, FUN_00110cd0)
     pub ai: PlacementAi,
-    /// `<inventory><weapon name count>`: two slots (the second empty for every enemy), empty
-    /// names left out; and `<h_10dd6db2 name count>`: ammo and grenades
+    /// `<inventory><weapon name count>`: the two slots' guns in order, empty names left out (mostly
+    /// the second; the first of 13 ferals of e06, e10, m01 and m05, the Meancasts among them, whose
+    /// cannon is in slot 2 in the game, FUN_0014dd50, and so in slot 1 here. One thing shows it:
+    /// a dead controlled Meancast's panel fades out over 1.7 s with the rifle outline, slot 1's, where
+    /// slot 2 would give the cannon's. Else the game asks a slot's classes when a gun is put away,
+    /// FUN_0014d130, this doesn't, and a feral's stance is its gun's class's, #930); and `<h_10dd6db2 name count>`: ammo and grenades
     pub weapons: Vec<(u32, i64)>,
     pub items: Vec<(u32, i64)>,
     /// `<h_0f77963d inventory-drop>`: what it leaves when it dies (FUN_00156390 at 0x156666)
