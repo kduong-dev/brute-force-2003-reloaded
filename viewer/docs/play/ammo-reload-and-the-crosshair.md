@@ -151,7 +151,9 @@ in the code), checked against the weapon takes in `todo/49-*` … `todo/68-*`.
   reserve are both empty, from the dry click or the release, under the health bar at x 53, its
   letters at y 90-104 like the take's (`todo/49` take02 19 s). It goes with a switch away and is
   back after the switch back. Not for a recharging gun (it posts message 0x53, which shows
-  nothing).
+  nothing). It names what the key would draw (`switch_target`), so none where the key does nothing:
+  with one gun, or with the other slot empty (#946: an empty slot's stand-in carries the next gun's
+  name, and a member with a dry gun was told to switch to the gun in his hand).
 * **The weapon's name after a pickup**: the held gun's name over its count for 2.55 s, then
   fading out over 0.3 s; its icon is faint under it meanwhile (20%, judged by eye) and comes back
   as the name fades (the take: "Bower 20" from 7.0 s, fading 9.55-9.85 s). The names (also in

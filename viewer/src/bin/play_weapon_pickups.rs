@@ -11,24 +11,29 @@
 //!    pose; a spawn-trigger's copy of one (every multiplayer map's guns: play_pickup_spawns.rs,
 //!    #278); or a gun a character let go of: the one a swap drops, and a dead character's (the
 //!    ragdoll's start FUN_00127290 drops both slots' guns, FUN_0014dfd0; and release_weapon's
-//!    dead path, FUN_00117660 at 0x118a64: play.rs `update_weapons`), which fall and tumble as
-//!    the loose pickups do (play_pickups.rs `Thrown`). Taken, it's gone: nothing puts a placed
-//!    campaign weapon back (leads §4.6), and a copy's trigger makes the next.
+//!    dead path, FUN_00117660 at 0x118a64: play.rs `update_weapons`; not a creature's own attack,
+//!    below), which fall and tumble as the loose pickups do (play_pickups.rs `Thrown`). Taken,
+//!    it's gone: nothing puts a placed campaign weapon back (leads §4.6), and a copy's trigger
+//!    makes the next.
 //!  - **The vanish timers** (`Vanish`, the gun's +0x1a8; FUN_00157c40 counts it, at 0 the gun is
 //!    taken out of the world): outside a mission 20 s on a gun a swap or a death drops and 10 s
-//!    on one a walk-over takes rounds from; in a mission 300 s on a dead squad member's only; a
-//!    use's start stops it (`vanish`, `death_vanish`).
-//!  - **A creature's weapons too** (class 7, ammo-count -1, the 7 mm dummy model h_ff18f12d:
-//!    m04_a's Psionic Blast x2 and Breath Attack at (-207, 44.5, 76.8), a dead Shrike Hound's
-//!    Breath Attack): nothing in the code sets them apart. A placement whose h_1cb7d5f2 is false
-//!    becomes a pickup (0x14a0f7 -> FUN_0014a170) whatever its class or model; the dead's slot
-//!    guns are dropped (FUN_0014dfd0) whatever they are; the object update hands every unheld
-//!    weapon to the use candidates (FUN_00157c40 -> FUN_000ba1c0: reticule-action set, +0x71 bit
-//!    0x10 from the weapon's constructor 0x22b757 and bit 0x20 out of a holder), and neither the
-//!    candidate loop (FUN_000bd180) nor the tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class,
-//!    a model or the rounds. The squad's holders refuse class 7 (FUN_000a9910), so the prompt is
-//!    the refusal with the red ring, on next to nothing to see. Not filmed: the shot would settle
-//!    it, and where the game rests a model-less one (the demo's ground, the placement's 44.5 m).
+//!    on one a walk-over takes rounds from; in a mission 300 s on a dead squad member's only
+//!    (`vanish`, `death_vanish`). A pickup under way on a gun holds its timer: **Reloaded's own**
+//!    (#946), so one that ends without the grab counts on. The game stops it at the use's start
+//!    (FUN_00121670 at 0x121827) and nothing sets it again, so there an abandoned gun lies for good.
+//!  - **A creature's own attack** (class 7 WTYPE_NATURAL: the Seers' and the Shadoon's Psionic
+//!    Blast, the hounds' Breath Attack; ammo-count -1, the 7 mm dummy model h_ff18f12d) goes with
+//!    the character who dies (#956, **Reloaded's own rule**, the product owner's choice,
+//!    `goes_with_the_dead`): no lying gun, prompt, ring, walk-over or vanish timer, and a creature
+//!    made again has it again with its new body. The game drops it as any gun: the dead's slot
+//!    guns go whatever they are (FUN_0014dfd0), the object update hands every unheld weapon to the
+//!    use candidates (FUN_00157c40 -> FUN_000ba1c0: reticule-action set, +0x71 bit 0x10 from the
+//!    weapon's constructor 0x22b757 and bit 0x20 out of a holder), and neither the candidate loop
+//!    (FUN_000bd180) nor the tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class, a model or the
+//!    rounds; the squad's holders refuse class 7 (FUN_000a9910), so the game shows the refusal and
+//!    the red ring over next to nothing. The three m04_a places on the ground as pickups (Psionic
+//!    Blast x2, Breath Attack at (-207, 44.5, 76.8): a placement whose h_1cb7d5f2 is false becomes
+//!    a pickup whatever its class, 0x14a0f7 -> FUN_0014a170) still lie there.
 //!  - **The target** (the HUD's use tracker FUN_000bf2f0 and its caller 0xbf110): of the lying
 //!    guns at most HEIGHT above or below the controlled character's position (its node, the hips)
 //!    and REACH across (last frame's at KEEP of its distance), in the front half of its aim
@@ -140,6 +145,9 @@ const REFUSE_CHATTER: u32 = 0xF2CE_8278;
 /// WTYPE_NONE: a `limit-weapon` class that takes nothing, and the class FUN_00121920 gives an
 /// empty hand.
 const WTYPE_NONE: i64 = 8;
+/// WTYPE_NATURAL: the class of a creature's own attack (Psionic Blast, Breath Attack; the WTYPE_
+/// name table at 0x3bf714, records of 12 bytes: 0 pistol, 1 rifle, 2 cannon ... 7 natural, 8 none).
+pub(super) const WTYPE_NATURAL: i64 = 7;
 /// IFSET_AMMO_BOX (the IFSET_ name table 0x3be3cc): an ammo item's function-type; its
 /// h_e5f51266 is the ammo-type it holds (play_ammo.rs).
 const AMMO_ITEM: i64 = 14;
@@ -169,9 +177,10 @@ const VANISH_WALKED: f32 = 10.0;
 /// (FUN_000d9840 collects the objects whose update said so and hands each to FUN_000db3e0).
 /// Started outside a mission (the session's level kind isn't 0x17506391: the multiplayer maps)
 /// on a gun a swap lets go or a dead character drops (VANISH_DROPPED) and on one a walk-over
-/// takes rounds from (VANISH_WALKED), in a mission on a dead squad member's (VANISH_SQUAD_DEAD);
-/// cleared when a use starts on it (FUN_00121670 at 0x121827). A gun without one stays: a
-/// level's, a spawn-trigger's copy, the campaign's dropped guns (as every take has them).
+/// takes rounds from (VANISH_WALKED), in a mission on a dead squad member's (VANISH_SQUAD_DEAD).
+/// A pickup under way on the gun holds it (`vanish`, Reloaded's own, #946: the game's use start
+/// zeroes it, FUN_00121670 at 0x121827, and no give-up path sets it again). A gun without one
+/// stays: a level's, a spawn-trigger's copy, the campaign's dropped guns (as every take has them).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Vanish(pub f32);
 
@@ -184,6 +193,15 @@ pub fn death_vanish(mission: bool, squad: bool) -> Option<f32> {
         (true, true) => Some(VANISH_SQUAD_DEAD),
         (true, false) => None,
     }
+}
+
+/// Whether a gun of weapon `class` goes with the character who dies rather than lying on the
+/// ground (#956): a creature's own attack (`WTYPE_NATURAL`). **Reloaded's own rule**, the product
+/// owner's choice: the game drops whatever the dead's slots hold (FUN_0014dfd0), this too, and
+/// offers it over next to nothing. play.rs `update_weapons` asks it of each gun as a character
+/// dies; a placed one (m04_a's three) isn't asked.
+pub(super) fn goes_with_the_dead(class: i64) -> bool {
+    class == WTYPE_NATURAL
 }
 
 /// A lying gun the walk-over leaves alone (`walk_over`): the test map's rack, whose guns keep
@@ -320,7 +338,9 @@ impl Guns {
 /// vanish timer runs taken out of the world, whatever it has left (the sweep FUN_00088cf0 removes
 /// each object with a vanish timer above 0, 0x88d86-0x88da7: a death's or a swap's dropped gun, a
 /// walked-over one; #800 take04's 9.73 s Saryl-99 gone at the cut). A level's own and a
-/// spawn-trigger's copies have none and stay. The use target goes with it.
+/// spawn-trigger's copies have none and stay. The use target goes with it. One whose pickup was
+/// abandoned goes too: its timer was held, not zeroed (Reloaded's own, #946; the game's sweep
+/// keeps one, at 0 from its use's start).
 pub(super) fn round_sweep(world: &mut World) -> usize {
     let going: Vec<Entity> = world.query::<(Entity, &Vanish)>().iter(world).filter(|(_, v)| v.0 > 0.0).map(|(e, _)| e).collect();
     for &e in &going {
@@ -533,8 +553,9 @@ fn pickup_slot(mode: i64, classes: [[i64; 2]; 2], class: i64, in_hand: usize, st
 /// `slot` itself, but on a type whose stances are its slots' (pickup `mode` 1: Flint, Hawk) the first
 /// slot that takes the class, which is where the game's table puts the gun (`slot_for`). The two differ
 /// only for one of them with one gun (`pickup_slot`): a rifle Flint takes in place of her pistol, in
-/// her pistol's slot, is held as a rifle (#930, Reloaded's own).
-fn stance_slot(mode: i64, classes: [[i64; 2]; 2], class: i64, slot: usize) -> usize {
+/// her pistol's slot, is held as a rifle (#930, Reloaded's own). A new body asks it too (play.rs
+/// `spawn_unit`, play_gun_choice.rs `put_gun`, #946), so she holds it so in a later zone.
+pub(super) fn stance_slot(mode: i64, classes: [[i64; 2]; 2], class: i64, slot: usize) -> usize {
     [0, 1].into_iter().find(|&i| mode == 1 && slot_takes(classes, i, class)).unwrap_or(slot)
 }
 
@@ -613,7 +634,12 @@ fn can_take(p: &Player, game: &Game, class: i64) -> bool {
 /// under the AI, and before this (#930) the one taken control of could take the same gun first: the
 /// other had let his own go already and was left with an empty slot.
 fn another_takes(others: &[Player], e: Entity) -> bool {
-    others.iter().any(|m| m.gun_use.as_ref().is_some_and(|u| u.using() && u.target == e))
+    others.iter().any(|m| picking(m, e))
+}
+
+/// Whether `u`'s pickup is under way on gun `e` (its char+0x640, from its use's start to the grab).
+fn picking(u: &Player, e: Entity) -> bool {
+    u.gun_use.as_ref().is_some_and(|g| g.using() && g.target == e)
 }
 
 /// The character's name for the refusal ("Tex cannot pick up Jax-iP."): its type's display name
@@ -629,8 +655,12 @@ pub(super) fn character_name(p: &Player, game: &Game) -> String {
 
 /// Each frame after `doors`: the controlled character's target among the lying guns (see the
 /// module notes), the prompt for it, the ring, and the hold that starts a use; BF_TEST_SWAP's X.
+/// `_commands` queues nothing: it holds a sync point. A system with a deferred parameter has bevy
+/// put one after it, ahead of the systems ordered after it (`usables::activate`, `hints::draw`,
+/// `update_player`); without it (#946 took the vanish timer's removal out of here) `Update` has a
+/// sync point less and runs in another order (`BF_SCHEDULE_DUMP`, testtools/captures.md).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
+pub(super) fn use_target(_commands: Commands, time: Res<Time>, mut guns: ResMut<Guns>, mut player: ResMut<Player>, squad: Res<Squad>,
               game: Res<GameData>, mut use_panel: ResMut<UsePanel>, lying: Query<(Entity, &LyingGun, &Transform, &Visibility)>) {
     let dt = frame_dt(&time);
     let t = player.sim_time;
@@ -720,11 +750,10 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
                 if takes {
                     start_use(&mut player, &game.0, e, class, guns.log);
                     // (in use from this frame: no prompt, the ring's lighter blue; the gun's
-                    // vanish timer stopped, FUN_00121670 at 0x121827)
+                    // vanish timer waits while the use is on it, `vanish`)
                     if player.gun_use.is_some() {
                         use_panel.prompt = None;
                         use_panel.ring.colour = RingColour::InUse;
-                        commands.entity(e).remove::<Vanish>();
                     }
                 } else {
                     chatter::say(&mut player, REFUSE_CHATTER);
@@ -782,9 +811,17 @@ fn ring(use_panel: &mut UsePanel, dt: f32) {
 fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool) {
     let Some(l) = p.loaded.as_ref() else { return };
     let (classes, mode) = limits(game, p.kind);
+    // (an empty hand drawing the stowed gun asks by the slot the draw brings into the hand, as Kingman's class does:
+    // **Reloaded's own**, #946. The game's table goes by the slot in hand, front+0x1cc, the empty one until the draw's clip
+    // brings the gun in (FUN_0014d020), so where it picks that slot (as for Tex and for Brutus's rifles) no switch goes back
+    // to it and the use waits out USE_TIMEOUT, with no fire and no switch meanwhile. Here the gun being drawn is his only
+    // one (`pickup_slot`): it is dropped and replaced and the empty slot stays empty. With the empty hand at rest the table
+    // is asked as ever, and where it picks the empty slot the gun fills it and he has two)
+    let drawing = p.switching.as_ref().filter(|_| l.weapons.get(p.weapon).is_some_and(|w| w.empty)).map(|s| s.to);
+    let in_hand = drawing.unwrap_or(p.weapon);
     let slot = match l.holsters {
         Some(_) => slot_in_hand(p.weapon, p.switching.as_ref().map(|s| s.to)),
-        None => pickup_slot(mode, classes, class, p.weapon + 1, stowed(&l.weapons, p.weapon)),
+        None => pickup_slot(mode, classes, class, in_hand + 1, stowed(&l.weapons, in_hand)),
     };
     if slot == 0 || slot > l.weapons.len() {
         if log {
@@ -796,7 +833,8 @@ fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool)
     p.fire_state.lower();
     p.aim_hold = 0.0;
     if log {
-        println!("t {:.2}: {} starts the pickup: class {class} to slot {slot} (slot {} in hand, mode {mode})", p.sim_time, unit_name(p), p.weapon + 1);
+        println!("t {:.2}: {} starts the pickup: class {class} to slot {slot} (slot {} in hand{}, mode {mode})", p.sim_time, unit_name(p), p.weapon + 1,
+                 drawing.map_or(String::new(), |d| format!(", empty, drawing slot {}", d + 1)));
     }
     p.gun_use = Some(GunUse { target, slot: slot - 1, class, timeout: USE_TIMEOUT, clip: None, time: 0.0, released: false, grabbed: false,
                               release_due: false, grab_due: false });
@@ -915,14 +953,21 @@ fn swap(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Sq
 /// takes have it at the release: #52 take04 7.52 s, #61 take04 6.57 s, take11 300.73 s, matched
 /// by spectrogram. Outside a `mission` the gun's vanish timer starts (VANISH_DROPPED: 0x1189e5,
 /// the gun just left the hand, so its timer isn't running).
+/// With nothing in the hand (an empty slot's stand-in, as a pickup that fills one finds it) there's
+/// nothing to let go: no gun, no sound, no line, the stand-in kept for the grab to replace (#946; the
+/// event acts on the gun the hand holder has, "with a gun in the hand holder").
 #[allow(clippy::too_many_arguments)]
 fn release(commands: &mut Commands, p: &mut Player, l: &mut Loaded, game: &Game, reserve: &mut ammo::Reserve, globals: &Query<&GlobalTransform>,
            mission: bool, log: bool) {
+    let w = p.weapon;
+    let Some(held) = l.weapons.get_mut(w).filter(|h| !h.empty) else {
+        p.holding = false;
+        p.weapon_dirty = true;
+        return;
+    };
     if p.controlled {
         p.sound_queue.push((SWITCH_SOUNDS[0], 0.9));
     }
-    let w = p.weapon;
-    let Some(held) = l.weapons.get_mut(w) else { return };
     let ammo_type = held.def.ammo_type;
     let clip = release_rounds(reserve, ammo_type, p.ammo.get(w).map_or(0, |a| a[0]), ammo_item(game, ammo_type).is_some());
     let at = globals.get(held.entity).map_or(Transform::from_translation(p.position), |g| g.compute_transform());
@@ -1115,10 +1160,18 @@ fn walk_over(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResM
 }
 
 /// The vanish timers (`Vanish`, FUN_00157c40 for a weapon): each running one down by the frame's
-/// dt, and a gun whose time is out taken out of the world (FUN_000d9840 -> FUN_000db3e0).
-fn vanish(mut commands: Commands, time: Res<Time>, guns: Res<Guns>, player: Res<Player>, mut timed: Query<(Entity, &mut Vanish, &LyingGun)>) {
+/// dt, and a gun whose time is out taken out of the world (FUN_000d9840 -> FUN_000db3e0). One a
+/// character's pickup is under way on waits (#946): **Reloaded's own**, as the game's use zeroes
+/// the timer at its start (FUN_00121670 at 0x121827) and no give-up path sets it again, leaving an
+/// abandoned gun for good. Held so, a use that ends without the grab (its character dead, timed out,
+/// its skill on, a new round) leaves the timer to run on where it was; the grab takes the gun.
+fn vanish(mut commands: Commands, time: Res<Time>, guns: Res<Guns>, player: Res<Player>, squad: Res<Squad>,
+          mut timed: Query<(Entity, &mut Vanish, &LyingGun)>) {
     let dt = frame_dt(&time);
     for (e, mut v, gun) in &mut timed {
+        if picking(&player, e) || another_takes(&squad.0, e) {
+            continue;
+        }
         v.0 -= dt;
         if v.0 > 0.0 {
             continue;
@@ -1168,6 +1221,46 @@ mod tests {
         assert!(slot_takes([[-1; 2]; 2], 0, 7) && !slot_takes([[-1; 2]; 2], 0, 9));
         // a creature's weapon (class 7: m04_a's Psionic Blast) isn't the squad's to take
         assert!([BRUTUS, FLINT, HAWK, TEX].iter().all(|&c| !slot_takes(c, 0, 7) && !slot_takes(c, 1, 7)));
+    }
+
+    /// #956, Reloaded's own: a creature's own attack (class 7) goes with the character who dies, and no other class (the rule is by
+    /// the class, not by a list of names).
+    #[test]
+    fn only_a_natural_weapon_goes_with_the_dead() {
+        assert_eq!((0..=WTYPE_NONE).filter(|&c| goes_with_the_dead(c)).collect::<Vec<_>>(), [WTYPE_NATURAL]);
+    }
+
+    /// #956: a character who dies lets go of its guns (a lying gun with its vanish timer), but not of its own attack, which stays
+    /// on the body (play.rs `update_weapons`).
+    #[test]
+    fn the_dead_keep_their_natural_weapon() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Guns>();
+        world.insert_resource(Fx { tracer: default(), tracer_mat: default(), spark: default(), spark_mat: default() });
+        let root = world.spawn_empty().id();
+        let mut gun = |class: i64| {
+            let entity = world.spawn((Transform::default(), GlobalTransform::default(), Visibility::Inherited, ChildOf(root))).id();
+            let flash = world.spawn((Transform::default(), Visibility::Hidden)).id();
+            let light = world.spawn((Transform::default(), PointLight::default())).id();
+            let mut w = held(1, false);
+            (w.def.weapon_type, w.def.name, w.entity, w.flash, w.light) = (class, class as u32 + 1, entity, flash, light);
+            (entity, w)
+        };
+        let ((attack, natural), (rifle, real)) = (gun(WTYPE_NATURAL), gun(1));
+        let mut p = armed(vec![natural, real], 0);
+        (p.dead, p.ammo) = (true, vec![[1, 0], [6, 0]]);
+        world.insert_resource(p);
+        world.insert_resource(Squad(vec![]));
+        world.run_system_once(update_weapons).expect("update_weapons");
+        assert!(world.get::<LyingGun>(attack).is_none() && world.get::<Vanish>(attack).is_none(), "the attack doesn't lie");
+        assert_eq!(world.get::<ChildOf>(attack).map(|c| c.parent()), Some(root), "it stays on the body");
+        assert_eq!(world.get::<LyingGun>(rifle).map(|g| (g.kind, g.clip)), Some((2, 6)), "the rifle lies with its rounds");
+        assert_eq!(world.get::<Vanish>(rifle).map(|v| v.0), Some(VANISH_DROPPED));
+        assert!(world.get::<ChildOf>(rifle).is_none());
+        let p = world.resource::<Player>();
+        assert!(!p.holding && p.loaded.as_ref().is_some_and(|l| l.weapon_dropped));
     }
 
     /// A gun of `ammo_type` in a slot, or the stand-in a release leaves (`empty`).
@@ -1298,6 +1391,65 @@ mod tests {
         assert_eq!(slot(vec![none(), gun()], 0, 2), Some((target, 1)), "the cannon goes to slot 2");
     }
 
+    /// #946, Reloaded's own: a use started while an empty hand draws the stowed gun takes the slot the draw brings into the hand,
+    /// so `step` has a switch to wait for and none back to the empty slot (which the switch refuses: 5 s with no fire and no
+    /// switch). A switch between two guns keeps the slot it had.
+    #[test]
+    fn a_pickup_during_the_draw_takes_the_drawn_guns_slot() {
+        let (gun, none) = (|| held(1, false), || held(1, true));
+        let slot = |mode, classes, weapons: Vec<HeldWeapon>, in_hand: usize, class: i64| {
+            let game = data(mode, classes);
+            let mut p = armed(weapons, in_hand);
+            p.switching = Some(Switching { to: 1 - in_hand, time: 0.0, dropped: false, grabbed: false });
+            start_use(&mut p, &game, Entity::from_raw(946), class, false);
+            p.gun_use.map(|u| u.slot)
+        };
+        for (mode, classes, class) in [(2, BRUTUS, 1), (2, BRUTUS, 2), (3, TEX, 1), (3, TEX, 2), (1, FLINT, 1), (1, FLINT, 0),
+                                       (1, HAWK, 1), (1, HAWK, 0)] {
+            assert_eq!(slot(mode, classes, vec![none(), gun()], 0, class), Some(1), "mode {mode}, class {class}: drawing slot 2");
+            assert_eq!(slot(mode, classes, vec![gun(), none()], 1, class), Some(0), "mode {mode}, class {class}: drawing slot 1");
+        }
+        assert_eq!(slot(2, BRUTUS, vec![gun(), gun()], 0, 2), Some(1), "two guns: a cannon to slot 2, as before");
+        assert_eq!(slot(2, BRUTUS, vec![gun(), gun()], 0, 1), Some(0), "two guns: a rifle to the slot in hand, as before");
+    }
+
+    /// #946: the "switch to <weapon>" hint names what the switch would draw (`switch_target`): not an empty slot's stand-in, which
+    /// carries the next gun's name (the gun in hand's), and nothing where the key does nothing.
+    #[test]
+    fn the_switch_hint_names_a_gun_the_switch_draws() {
+        let (gun, none) = (|| held(1, false), || held(1, true));
+        assert_eq!(switch_target(&[gun(), gun()], 0), Some(1));
+        assert_eq!(switch_target(&[gun(), gun()], 1), Some(0));
+        assert_eq!(switch_target(&[none(), gun()], 0), Some(1), "an empty hand draws the gun on the back");
+        for (weapons, in_hand) in [(vec![gun(), none()], 0), (vec![none(), gun()], 1), (vec![gun()], 0), (vec![], 0)] {
+            assert_eq!(switch_target(&weapons, in_hand), None);
+        }
+    }
+
+    /// #946: a release with an empty slot's stand-in in hand lets go of nothing: no lying gun, no sound, the stand-in kept for the
+    /// grab to replace.
+    #[test]
+    fn a_release_with_nothing_in_hand_lets_go_of_nothing() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let stand_in = world.spawn((Transform::default(), GlobalTransform::default(), Visibility::Hidden)).id();
+        let mut w = held(1, true);
+        (w.entity, w.flash, w.light) = (stand_in, stand_in, stand_in);
+        let mut p = armed(vec![w, held(1, false)], 0);
+        p.holding = true;
+        world.insert_resource(p);
+        let let_go = |mut commands: Commands, mut p: ResMut<Player>, globals: Query<&GlobalTransform>| {
+            let mut l = p.loaded.take().unwrap();
+            release(&mut commands, &mut p, &mut l, &Game::empty(default()), &mut ammo::Reserve::with(&[]), &globals, false, false);
+            p.loaded = Some(l);
+        };
+        world.run_system_once(let_go).expect("release");
+        assert!(world.get_entity(stand_in).is_ok() && world.get::<LyingGun>(stand_in).is_none(), "nothing lies");
+        let p = world.resource::<Player>();
+        assert!(p.sound_queue.is_empty() && !p.holding && p.weapon_dirty);
+        assert!(p.loaded.as_ref().is_some_and(|l| l.weapons[0].empty));
+    }
+
     /// Who can take a gun (#930): a class neither slot takes is refused, and any to an unarmed
     /// character (or one with no body yet), but not to one whose only slot a pickup has left empty.
     #[test]
@@ -1330,12 +1482,9 @@ mod tests {
         assert!(!another_takes(std::slice::from_ref(&m), his));
     }
 
-    /// `use_target` over half a second of X held, with `p` controlled and a gun of `class` lying in front
-    /// of him (too near for anything between), `others` making the squad's other members from that gun:
-    /// the prompt and the ring's colour of the first frame, and the slot of the pickup it has started.
-    fn asked(p: Player, game: Game, class: i64, others: impl Fn(Entity) -> Vec<Player>) -> (Option<Prompt>, Option<RingColour>, Option<usize>) {
-        use bevy::ecs::system::RunSystemOnce;
-        let mut game = game;
+    /// A world with `p` controlled, holding the use key, and a gun of `class` lying in front of him (too near for anything
+    /// between), `others` making the squad's other members from that gun; and the gun.
+    fn lying_before(p: Player, mut game: Game, class: i64, others: impl Fn(Entity) -> Vec<Player>) -> (World, Entity) {
         let mut def = held(1, false).def;
         (def.weapon_type, def.magazine, def.display) = (class, 1, "gun".into());
         game.weapons.insert(KIND, def);
@@ -1347,17 +1496,78 @@ mod tests {
         world.insert_resource(Player { use_held: true, cam_yaw: 0.0, ..p });
         world.init_resource::<Guns>();
         world.init_resource::<Time>();
+        (world, gun)
+    }
+
+    /// One frame of `use_target`, 100 ms on.
+    fn use_frame(world: &mut World) {
+        use bevy::ecs::system::RunSystemOnce;
+        world.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(100));
+        // (play_usables.rs `target` runs before it every frame and leaves no target without a panel)
+        world.insert_resource(UsePanel::default());
+        world.run_system_once(use_target).expect("use_target");
+    }
+
+    /// `use_target` over half a second of X held (`lying_before`): the prompt and the ring's colour of the first frame, and the slot
+    /// of the pickup it has started.
+    fn asked(p: Player, game: Game, class: i64, others: impl Fn(Entity) -> Vec<Player>) -> (Option<Prompt>, Option<RingColour>, Option<usize>) {
+        let (mut world, gun) = lying_before(p, game, class, others);
         let mut first = None;
         for _ in 0..5 {
-            world.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(100));
-            // (play_usables.rs `target` runs before it every frame and leaves no target without a panel)
-            world.insert_resource(UsePanel::default());
-            world.run_system_once(use_target).expect("use_target");
+            use_frame(&mut world);
             let panel = world.resource::<UsePanel>();
             first.get_or_insert((panel.prompt.clone(), panel.target.map(|_| panel.ring.colour)));
         }
         let (prompt, ring) = first.unwrap();
         (prompt, ring, world.resource::<Player>().gun_use.as_ref().filter(|u| u.target == gun).map(|u| u.slot))
+    }
+
+    /// #946, Reloaded's own: a pickup under way on a lying gun holds its vanish timer, a squad member's as his does, and one that
+    /// ends without the grab leaves it running on where it was, so the gun goes when its time is out, and a new round's sweep takes
+    /// it. The game zeroes the timer at the use's start (FUN_00121670) and sets it nowhere again.
+    #[test]
+    fn an_abandoned_pickup_still_lets_the_gun_vanish() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut world, gun) = lying_before(armed(vec![held(1, false)], 0), data(2, BRUTUS), 1, |_| vec![]);
+        world.entity_mut(gun).insert(Vanish(5.0));
+        let left = |world: &World| world.get::<Vanish>(gun).map(|v| v.0);
+        let tick = |world: &mut World| {
+            world.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(100));
+            world.run_system_once(vanish).expect("vanish");
+        };
+        // (as the schedule: `use_target` before the characters' step, `vanish` after it; 4 s of it, the use's own timeout aside)
+        for _ in 0..40 {
+            use_frame(&mut world);
+            world.run_system_once(vanish).expect("vanish");
+        }
+        assert!(world.resource::<Player>().gun_use.as_ref().is_some_and(|u| u.target == gun), "the use is under way");
+        let kept = left(&world).expect("the gun keeps its timer through the use");
+        assert!(kept > 4.0, "held from the use's start, not run down over its 4 s: {kept}");
+        // (a squad member's use holds it the same: control passed on mid-use)
+        let mut member = armed(vec![held(1, false)], 0);
+        member.gun_use = world.resource_mut::<Player>().gun_use.take();
+        world.insert_resource(Squad(vec![member]));
+        for _ in 0..20 {
+            tick(&mut world);
+        }
+        assert_eq!(left(&world), Some(kept));
+        // abandoned (a death, a timeout: the use goes without the grab): it runs on from where it was, and goes at its time
+        world.resource_mut::<Squad>().0.clear();
+        tick(&mut world);
+        assert!((left(&world).unwrap() - (kept - 0.1)).abs() < 1e-4);
+        for _ in 0..60 {
+            tick(&mut world);
+        }
+        assert!(world.get_entity(gun).is_err(), "gone");
+        // and the sweep of a new round takes one abandoned with time left
+        let (mut world, gun) = lying_before(armed(vec![held(1, false)], 0), data(2, BRUTUS), 1, |_| vec![]);
+        world.entity_mut(gun).insert(Vanish(5.0));
+        for _ in 0..5 {
+            use_frame(&mut world);
+        }
+        world.resource_mut::<Player>().gun_use = None;
+        assert_eq!(round_sweep(&mut world), 1);
+        assert!(world.get_entity(gun).is_err(), "swept");
     }
 
     /// What a held X does at a lying gun (#930): a one-gun feral is offered a cannon and a rifle and
@@ -1577,6 +1787,36 @@ mod tests {
         let mut reserve = ammo::Reserve::with(&[(2, 595, 600)]);
         assert_eq!(release_rounds(&mut reserve, 2, 48, true), 43);
         assert_eq!(reserve.get(2), 600);
+    }
+
+    /// #946: a body made again holds a one-gun Flint's or Hawk's gun in the stance of its class's slot, whichever slot the list has
+    /// it in (`stance_slot`, `spawn_unit`), as her pickup held it. Ignored: it needs the game's data (BF_DATA_DIR, else
+    /// ../Brute Force/data); run it with `cargo test --bin bf_play -- --ignored a_new_body_holds_a_one_gun`.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn a_new_body_holds_a_one_gun_characters_gun_by_its_class() {
+        use bevy::ecs::world::CommandQueue;
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        let mut game = Game::load(&dir).expect("the game's data");
+        // (m02_b's level data defines the guns of the squad's common types)
+        game.load_level(&dir, "m02_b").expect("m02_b");
+        // (Flint's rifle and pistol, Hawk's pistol and rifle: the stance by the class's slot, Flint's rifle 0 and Hawk's 1)
+        for (character, class, stance) in [(1, 1, 0), (1, 0, 1), (2, 0, 0), (2, 1, 1)] {
+            let loadout = inventory_of(&Player::new(character), &game, false);
+            let gun = *loadout.iter().find(|&w| game.weapons.get(w).is_some_and(|d| d.weapon_type == class)).expect("the loadout's gun");
+            for list in [vec![gun, 0], vec![0, gun]] {
+                let mut p = Player::new(character);
+                p.enemy.weapons = Some(list.clone());
+                let (mut meshes, mut materials, mut images, mut bindposes) = (Assets::default(), Assets::default(), Assets::default(),
+                                                                              Assets::default());
+                let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
+                let (world, mut queue) = (World::new(), CommandQueue::default());
+                spawn_unit(&mut Commands::new(&mut queue, &world), &mut p, &mut game, &mut assets);
+                let l = p.loaded.expect("a body");
+                let gun = l.weapons.iter().find(|w| !w.empty).expect("its gun");
+                assert_eq!(gun.stance, stance, "character {character}, class {class}, {list:?}");
+            }
+        }
     }
 
     /// X's press arms the pickup's hold and its release disarms it; after a ride or a turret's session (#826's review,
