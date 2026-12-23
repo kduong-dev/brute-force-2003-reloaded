@@ -33,6 +33,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Dodge rolls match the gun in your hand, and Brutus, the ferals, the Confed Marine, the priests and the Shrike Heavy roll their full distance. A roll can take you off a ledge.
 - Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
 - A gun someone else is already picking up is no longer offered to you.
+- Seers, Shadoon and the hounds no longer leave their own attack behind as a pickup nobody can use when they die.
+- A dropped gun disappears after its usual time even if someone started to pick it up and didn't finish; before, it lay there for good.
 
 #### Scoring
 
