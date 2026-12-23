@@ -79,39 +79,53 @@ recoil, tracers that fly to what the crosshair is on (ground or pillars) and a s
 `BF_TEST_DODGE` and an AI member's hit and near-miss reactions) plays the `dodge_l` or
 `dodge_r` clip of the stance the gun in hand is held in, `Sc_w1_dodge_*` or `Sc_w2_dodge_*`:
 the MOTION's clip in that stance (MT_DODGE_LEFT / _RIGHT, "dodge_l " for both ready states,
-the hounds' "side_walk_l "; prefix-type 1, so the stance is char+0x5b0's). The game picks a
-one-shot MOTION's clip once, at its start (FUN_00150670, 0x15075b), so a switch of guns during
-a roll changes nothing (`Player::dodge_stance`); one under way as the roll starts gives the
-stance of the gun still in hand. The squad's four find their clips by name (`pick_clips`:
-`dodge_l` / `dodge_r` per stance); a player or member of a type of its own (a deathmatch
-character, a Feral in the squad) takes them from its MOTION table (`table_clips`).
+the hounds' "side_walk_l "; prefix-type 1, so the stance is char+0x5b0's, read at the start by
+FUN_00150670, 0x15075b). One under way as the roll starts gives the stance of the gun still in
+hand. The squad's four find their clips by name (`pick_clips`: `dodge_l` / `dodge_r` per
+stance); a player or member of a type of its own (a deathmatch character, a Feral in the squad)
+takes them from its MOTION table (`table_clips`).
+
+Reloaded keeps the clip a roll began with through a switch of guns (`Player::dodge_stance`);
+that is its own for now. The game picks it again: a change of char+0x5b0 sets char+0x260 bit
+1, and FUN_0011a440 (0x11a742-0x11a79d) takes the current MOTION's slot anew (FUN_00150420),
+one-shots too, carrying on in the new stance's clip from the same time, blended over 0.11 s.
+So there a switch begun before a roll that reaches its grab inside it changes the clip. One
+begun during a roll the game refuses (the dodge MOTIONs are block-overlay: FUN_00117210,
+FUN_0011e130), which Reloaded allows.
 
 Before, both stances played the data pick's one clip (`locomotion::pick`). Hawk rolled left on
 her second gun's `Sc_w2_dodge_l` with either gun, Tex and Flint kept their first gun's clips
 with their second, and several types played a short dodge (`dodge_short_l` / `_r`) where the
 full one is meant: Brutus and the five Feral types both ways, the ten types on the Confed
 marine's animations to the left, the two priests to the right, the Shrike Heavy both ways. The
-game's AI sends CT_DODGE_LEFT / _RIGHT for its GOAL_DODGE (0x40420, FUN_00040280), which the
-command handler 0x122040 plays as MT 15 and 16, the full dodge, and Brutus's own set has no
-short one. How far the roll carries (the clip's root motion) and how long it lasts, left /
-right:
+C key's dodge is Reloaded's own: the game's player has none (its controller, 0x1332a0, sends no
+CT_DODGE command). The game's dodge is the AI's GOAL_DODGE (0x40420, FUN_00040280), whose
+CT_DODGE_LEFT / _RIGHT the command handler 0x122040 plays as MT 15 and 16, the full dodge;
+Brutus's own set has no short one. How far the roll carries (the length of the clip's root
+motion) and how long it lasts, left / right:
 
 | | stance 1 | stance 2 |
 |---|---|---|
-| Brutus and the Feral types | 3.35 / 3.35 m, 1.23 / 1.23 s (was 1.35 / 1.30 m, 1.43 / 1.53 s, with either gun) | as stance 1 |
+| Brutus and the Feral types | 3.35 / 3.35 m, 1.23 / 1.23 s (was 1.36 / 1.30 m, 1.43 / 1.53 s, with either gun) | as stance 1 |
 | Flint | 4.47 / 4.33 m, 2.20 / 1.70 s | 4.53 / 4.33 m, 1.90 / 1.70 s |
 | Hawk | 3.60 / 3.52 m, 1.90 / 1.70 s | as stance 1 |
-| Tex | 1.95 / 1.91 m, 1.13 / 1.17 s | 2.15 / 1.91 m, 1.03 / 1.17 s |
-| the Confed marine's ten | 4.18 / 4.19 m, 1.90 / 1.83 s (the left was 2.12 m, 1.13 s) | as stance 1 (one set) |
+| Tex | 1.96 / 1.92 m, 1.13 / 1.17 s | 2.16 / 1.92 m, 1.03 / 1.17 s |
+| the Confed marine's ten | 4.19 / 4.19 m, 1.90 / 1.83 s (the left was 2.12 m, 1.13 s) | as stance 1 (one set) |
 | the Seer and Lesser Priests | 2.31 / 2.08 m, 0.80 / 0.83 s (the right was 1.83 m, 1.33 s) | as stance 1 (one set) |
 | the Shrike Heavy | 3.83 / 3.82 m, 1.37 / 1.40 s (was 2.24 / 2.21 m, 1.10 s) | as stance 1 (one set) |
 
-From a standing start a right roll ends within 0.02 m of where the clip's root does for Flint,
-Hawk, Brutus, the Ferals and the Confed Marine, but off it for Tex (1.77 m of 1.91), the Shrike
+From a standing start a right roll ends within 0.03 m of where the clip's root does for Flint,
+Hawk, Brutus, the Ferals and the Confed Marine, but off it for Tex (1.78 m of 1.92), the Shrike
 Heavy (3.56 of 3.82) and the Seer Priest (2.22 of 2.08): the dodge ends 0.2 s (`FADE`) before
-its clip and blends out, as before. The first person view's roll (not moved across the view,
-`raise`) and the footsteps' foot heights take both stances' clips. An enemy's own dodge was
-already by stance (#888).
+its clip and blends out, as before.
+
+A roll has no ledge stop. On mp6, from (21.6, -23.4), Flint's rolls off a ledge (on main too),
+and Brutus's and the Confed Marine's longer rolls now do, where main's short ones stayed on
+(Brutus: `BF_MAP=mp6 BF_CHARACTER=brutus BF_TEST_GOTO=21.6,-23.4,31.6,-23.4 BF_TEST_GO_AT=100
+BF_TEST_DODGE=2 BF_MOVE_LOG=frame`).
+
+The first person view's roll (not moved across the view, `raise`) and the footsteps' foot
+heights take both stances' clips. An enemy's own dodge was already by stance (#888).
 
 A take shows a dodge with a stance-2 gun, todo/reference/Friendly Fire.mp4 (campaign e34):
 the AI Hawk cartwheels under the controlled Tex's fire with her Rail RVR, her second gun, in
@@ -121,8 +135,9 @@ hand. As her right roll at 11.95 s ends the rifle hangs steeply down in front of
 Checked (#934) against main's e563e976, with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`:
 
 * `a_dodge_plays_its_stances_clip_and_keeps_it` (play.rs): each gun and side plays its
-  stance's clip for its length, a switch during the roll keeps it, and a switch before it
-  gives the old gun's stance until the new one is grabbed. It fails with `Clips::loco`'s clip.
+  stance's clip for its length, a switch before it gives the old gun's stance until the new one
+  is grabbed, and one begun during it (a state of Reloaded's own) keeps the clip. It fails with
+  `Clips::loco`'s clip.
 * Both sides with each gun on the flat test map (`-- --test`), before and after
   (`BF_MAP=flat BF_NO_SQUAD=1 BF_TEST_GOTO=0,0,0,-60 BF_TEST_GO_AT=100 BF_CHARACTER=<name>
   BF_MOVE_LOG=1`; right `BF_TEST_DODGE=2`, left `BF_TEST_STRAFE=-1,0 BF_TEST_DODGE=1.01`;
@@ -141,6 +156,7 @@ Checked (#934) against main's e563e976, with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTI
   motion.
 * A switch pressed 0.8 s before the dodge (Tex, `BF_TEST_SWITCH=1.2`) brings the Minigun to
   hand mid-roll and the rifle's roll goes on; one pressed during the roll (2.3) leaves it too.
+  Both are Reloaded's own: the game would change the first's clip and refuse the second.
 * The first person view's roll with a stance-2 gun (`BF_FIRST_PERSON=1`: Tex's Minigun,
   Hawk's LZR-23, Brutus's cannon) is as before but for the clip, and the footsteps
   (`BF_SOUND_LOG=1`) follow the clip playing.

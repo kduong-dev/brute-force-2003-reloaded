@@ -4211,9 +4211,10 @@ struct Player {
     /// that camera looks (#471's review)
     dodge_side: Option<bool>,
     /// the stance set (`stance_of`: 0 `Sc_w1_`, 1 `Sc_w2_`) the dodge going began with, whose clips it plays to its
-    /// end: the game picks a one-shot MOTION's clip once, at its start, from the stance of the gun in hand, char+0x5b0
-    /// (FUN_00150670 at 0x15075b; the clip it names is kept in char+0x220), so a switch of guns mid-roll changes
-    /// nothing (#934)
+    /// end (#934). The game picks a MOTION's clip at its start from the stance of the gun in hand, char+0x5b0
+    /// (FUN_00150670 at 0x15075b; the slot is kept in char+0x220), but picks it again when char+0x5b0 changes
+    /// (FUN_0011a440 calls FUN_00150420 on the current MOTION, 0x11a742-0x11a79d, one-shot or not: the new stance's
+    /// clip from the same time, over 0.11 s). Keeping the first clip through a switch is Reloaded's own for now.
     dodge_stance: usize,
     dive_from: Option<Vec3>,
     /// the idle pause going on while holding position (its GOAL_ number: IDLE_VARY_DATA_PAUSE 97,
@@ -12350,14 +12351,18 @@ mod tests {
     }
 
     /// #934: a dodge plays the clip of the stance the gun in hand is held in, the MOTION's clip in that stance (FUN_00150670
-    /// at 0x15075b), and keeps the one it began with through a switch of guns, however late in it the gun comes to hand. Before,
-    /// it played the data pick's (`Clips::loco`'s) whatever the stance. The clips are made up, each with a length of its own.
+    /// at 0x15075b), and keeps the one it began with through a switch of guns, however late in it the gun comes to hand. The
+    /// keeping is Reloaded's own for now: the game picks the current MOTION's slot again when char+0x5b0 changes (FUN_0011a440,
+    /// 0x11a742-0x11a79d, FUN_00150420), so there a switch that reaches its grab inside a roll changes its clip; and it refuses
+    /// a switch begun during one (block-overlay MOTIONs, FUN_00117210, FUN_0011e130), so the first block below is a state of
+    /// Reloaded's own. Before, a dodge played the data pick's clip (`Clips::loco`'s) whatever the stance. The clips are made
+    /// up, each with a length of its own and all much longer than the switch (1.1 s).
     #[test]
     fn a_dodge_plays_its_stances_clip_and_keeps_it() {
         use bf_viewer::bf::character::AnimDef;
         let (mut l, game) = two_gun_body();
         // (clips 2 and 3 the data pick's left and right, 4 and 5 the first stance's, 6 and 7 the second's)
-        for duration in [3.0, 3.2, 2.0, 1.8, 1.6, 1.4] {
+        for duration in [3.6, 3.8, 3.0, 2.8, 2.6, 2.4] {
             l.model.anims.push(AnimDef { name: 0, duration, targets: vec![], event_channel: 0, root_height: None, move_speed: None });
         }
         (l.clips.loco.dodge_left, l.clips.loco.dodge_right) = (Some(2), Some(3));
@@ -12389,7 +12394,7 @@ mod tests {
             assert_eq!(p.action, Action::Dodge { left });
             assert_eq!(top(&p), Some(want(first, left)), "gun {first}, left {left}: its stance's clip");
             assert!((p.action_left - l.model.anims[want(first, left)].duration).abs() < 1e-5, "and its length");
-            // (a switch during it: the other gun comes to hand, the clip stays)
+            // (a switch begun during it, which the game refuses: the other gun comes to hand, the clip stays)
             assert!(start_switch(&mut p, &l));
             while p.switching.is_some() {
                 step(&mut p);
@@ -12401,8 +12406,11 @@ mod tests {
                 let mut p = body(first);
                 assert!(start_switch(&mut p, &l));
                 step(&mut p);
+                let mut steps = 0;
                 while grabbed && p.weapon == first {
                     step(&mut p);
+                    steps += 1;
+                    assert!(steps < 60, "switching from {first}: the other gun never came to hand");
                 }
                 ask(&mut p, left);
                 step(&mut p);
