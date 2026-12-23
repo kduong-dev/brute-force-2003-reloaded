@@ -8,6 +8,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
+- A gun someone else is already picking up is no longer offered to you.
 - Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
 - AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
 - Your character's body no longer swings round when you switch guns while aiming.
