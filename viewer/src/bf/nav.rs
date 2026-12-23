@@ -173,8 +173,9 @@ pub fn kind_of(ty: u32) -> Option<u8> {
 }
 
 /// A door point or a jump's (`kind::DOOR`, `JUMP`, `LANDING`): FUN_00041320 keeps the first entry
-/// and FUN_00026d80 skips the corner rule at one (both test 6 and 0x1a-0x1b).
-fn special(kind: u8) -> bool {
+/// and FUN_00026d80 skips the corner rule at one (both test 6 and 0x1a-0x1b), as bf_play's hold of a
+/// deathmatch bot at a point does (play_routes.rs `hold_corner`, #915).
+pub fn special(kind: u8) -> bool {
     kind == kind::DOOR || (kind::JUMP..=kind::LANDING).contains(&kind)
 }
 
@@ -1941,7 +1942,7 @@ impl OwnPoint {
     pub const ASKED: u32 = 1 << 1;
     pub const WALK: u32 = 1 << 2;
     /// +0x250 bits 3-5: a frame count; the near walk goes two links on when it's 0, one else.
-    const COUNT: u32 = 0x38;
+    pub const COUNT: u32 = 0x38;
     /// +0x250 bit 6: refresh at once once +0x25c passes 2 s (FUN_0014f7a0's pick).
     pub const FORCE: u32 = 1 << 6;
 

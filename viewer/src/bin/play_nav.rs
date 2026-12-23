@@ -408,19 +408,7 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
             return Err(format!("the corridor is blocked: {what} meets {}, at ({:.1}, {:.1})", met(objects, hit), at.x, at.y));
         }
     }
-    // (the drop probe, its probes on the link: from the floors at least its reach short of the end
-    // it walks to)
-    let dir = across.normalize_or_zero();
-    let (span, reach) = (across.length(), LEDGE_PROBE[LEDGE_PROBE.len() - 1]);
-    for (i, &(at, feet)) in floors.iter().enumerate() {
-        let s = span * i as f32 / n as f32;
-        if s + reach <= span + 1e-3 && ledge_ahead(a, at, dir, feet) {
-            return Err(format!("the drop probe, at ({:.1}, {:.1})", at.x, at.y));
-        }
-    }
-    if let Some(w) = floors.windows(2).find(|w| liquids::steps_into_burning(a, w[0].0, w[0].1, w[1].0)) {
-        return Err(format!("a liquid that burns, at ({:.1}, {:.1})", w[1].0.x, w[1].0.y));
-    }
+    probes_quiet(a, &floors, across)?;
     // (a start with its own radius over 0.7, as most of the mp maps' start points have: the walk's
     // corner rule would hold a route there for good, `nav::held_for_good`)
     let ray = |p: Vec3, q: Vec3, max: f32| clear(Some(a), p, q, max);
@@ -432,6 +420,78 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
         Some(why) => Err(why),
         None => Ok(()),
     }
+}
+
+/// The patch's ground tests of a way walked (#850, `walkable`; #915, `ground_way`) after the walk
+/// itself (`walk`): along `floors` (the walk's, every LEDGE_PROBE[0] from end to end, `across` the
+/// way), the AI's drop probe (play.rs `ledge_ahead`, FUN_00115b00's numbers) quiet at each floor
+/// the way goes, where its three probes fall on the way (from the floors at least its reach short of
+/// the end), and no step into a liquid that burns (play_liquids.rs `steps_into_burning`, the AI's).
+fn probes_quiet(a: &world::Arena, floors: &[(Vec2, f32)], across: Vec2) -> Result<(), String> {
+    let n = floors.len().saturating_sub(1).max(1);
+    let dir = across.normalize_or_zero();
+    let (span, reach) = (across.length(), LEDGE_PROBE[LEDGE_PROBE.len() - 1]);
+    for (i, &(at, feet)) in floors.iter().enumerate() {
+        let s = span * i as f32 / n as f32;
+        if s + reach <= span + 1e-3 && ledge_ahead(a, at, dir, feet) {
+            return Err(format!("the drop probe, at ({:.1}, {:.1})", at.x, at.y));
+        }
+    }
+    if let Some(w) = floors.windows(2).find(|w| liquids::steps_into_burning(a, w[0].0, w[0].1, w[1].0)) {
+        return Err(format!("a liquid that burns, at ({:.1}, {:.1})", w[1].0.x, w[1].0.y));
+    }
+    Ok(())
+}
+
+/// Whether a deathmatch bot standing at `from` (across) with its feet at `feet` can walk the straight
+/// way on to the world point `to` on the level's ground, or why not (#915, Reloaded's own; asked by
+/// play_routes.rs before the walk's look-ahead skip or its reach of a point, FUN_00026d80, or the
+/// plan's first-entry drop, FUN_00041320, sends a bot straight on past a point). Each tests the
+/// corridor on for walls alone (the rays at the points' height of FUN_000410a0 and, at a reach,
+/// FUN_00026a50), which is the game's rule, and the game's AI never walks an arena's points (there is
+/// none in its deathmatch): on main (546043a4) the skip took a bot on mp1's walkway from (8.0, -13.4)
+/// past h_f130fd9b at its bend straight at h_e08025c4 (8.4, -5.5), over the walkway's edge, where the
+/// drop stop held it 3 s (`BF_BOTS_SEED=2`, 152.27 s), and took mp6's Edward Kingman from h_1c669d53
+/// past h_1092c3cb across the 59-degree slide surface the patch refused start_point3's link over, 6 m
+/// down it (seed 2, 59.73 s); the drop took mp1's Ugly Mutant from beside its own point h_fc0b6b5c
+/// straight at h_efb3465b, up a 0.6 m step onto the ramp's side, and it ran 15 m along the ramp's foot
+/// (seed 1, 124.33 s). The test is the patch's of a link (`walkable`) from where the bot stands, less
+/// what the walk tests itself (the corridor, and the corner rule at a start) and the ends' heights: a
+/// floor under the point (`point_floor`), the ground walked from the feet to it (`walk`: no step up a
+/// character can't take, no drop past LEDGE_PROBE_DROP, no slide surface that takes it down, the walk
+/// ending on the point's floor) and the drop probe and the liquids along it (`probes_quiet`).
+pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
+    let fb = point_floor(a, to).ok_or_else(|| "no floor under the point".to_string())?;
+    let floors = walk(a, (from, feet), (to.at.xz(), fb))?;
+    probes_quiet(a, &floors, to.at.xz() - from)
+}
+
+/// `ground_way` with the walker's body moved along it as well (#915, Reloaded's own: `body_walk`, as the patch tests
+/// its own links): whether a deathmatch bot's body gets from where it stands, `from` with its feet at `feet`, to the
+/// point `to`, or why not. For the picks of a bot's own point (play_routes.rs `walkable_point`, `unreachable_own`),
+/// which are rare, where the skip's and the drop's tests, at every step and plan, take `ground_way` alone: on main
+/// (546043a4) mp2's Corporal Stout (`BF_BOTS_SEED=1`) dashed into the steep slivers of a rock's collision at (-43.6,
+/// 43.1), its own point h_e0bf4ec7 behind the rock, and the ground under the rock walks.
+pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
+    ground_way(a, from, feet, to)?;
+    let fb = point_floor(a, to).ok_or_else(|| "no floor under the point".to_string())?;
+    body_walk(a, &[], (from, feet), (to.at.xz(), fb)).map_or(Ok(()), Err)
+}
+
+/// Whether a deathmatch bot with its feet at `feet` stands on the floor `f` (its height, normal and
+/// material: `Arena::floor_at`'s) as on a slide surface that takes it down (#915, Reloaded's own: the
+/// drop stop leaves such a bot alone, play.rs `update_player`, as it leaves anyone on a slide-flagged
+/// floor, so the slide takes it down): the floor slide-flagged, steep enough that the slide's push
+/// goes across (`slides_down`, the patch's test) and no more than a step under the feet. The stop's
+/// rule for the others, any slide-flagged floor or a slide's amount building up, let bots off mp1's
+/// south-west platform (its rim's floor is slide-flagged and flat, material 0x68: on main, 546043a4,
+/// the Shadoon dodged off it at 139.93 s and the Feral Shaman backed off it at 147.13 s, 7 to 8 m
+/// down) and off mp6's deck (`BF_BOTS_SEED=1`, 104.87 s: Corporal Stout's run took it onto a
+/// 26-degree slide-flagged trim 0.8 m under the deck, and down 5.1 m), with the probe saying a drop.
+/// Routes don't cross a slide surface (the patch refuses a link over one), so a bot on one is off its
+/// way.
+pub fn on_slide(f: (f32, Vec3, u8), feet: f32) -> bool {
+    world::Arena::slides(f.2) && slides_down(f.1) && feet - f.0 <= STEP_UP
 }
 
 /// How far (m) the patch's test moves the walker's body in a step (`body_walk`): half LEDGE_PROBE[0],
@@ -1285,5 +1345,46 @@ mod tests {
         assert!(slides_down(slope(23.0)));
         assert!(slides_down(slope(36.0)));
         assert!(slides_down(slope(61.0)));
+    }
+
+    /// #915: `ground_way`, a deathmatch bot's test of the straight way on past a point (play_routes.rs `keep_skipped`,
+    /// `keep_first`), on an L of walkway 3.5 m over the ground of the map editor's grid: along an arm it's walkable;
+    /// straight across the bend, which the skip's corridor (walls alone) lets a walk take, it goes off the walkway's
+    /// edge; from the ground up onto the walkway its face is too steep to stand on; a point with no floor under it (past
+    /// the grid's edge, where the map ends) isn't walked to.
+    #[test]
+    fn a_way_on_across_a_walkway_s_bend_goes_off_its_edge() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 1.0, cells: 16 };
+        let on = |x: f32, z: f32| ((-6.0..=-2.0).contains(&x) && (-6.0..=6.0).contains(&z)) || ((-6.0..=6.0).contains(&x) && (2.0..=6.0).contains(&z));
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| {
+            let (x, z) = ((k % grid.side()) as f32 - 8.0, (k / grid.side()) as f32 - 8.0);
+            if on(x, z) { 3.5 } else { 0.0 }
+        }).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let point = |x: f32, y: f32, z: f32| nav::Node { name: 0, kind: nav::kind::WORLD, at: Vec3::new(x, y, z), flags: 0xffff_4000, radius: -1.0, links: vec![],
+                                                       state: nav::VALID, cover: true, cover_point: None, dodged: false };
+        let from = Vec2::new(-4.0, -4.0);
+        assert_eq!(ground_way(&a, from, 3.5, &point(-4.0, 4.0, 4.0)), Ok(()), "along the arm to the bend");
+        assert_eq!(ground_way(&a, Vec2::new(-4.0, 4.0), 3.5, &point(4.0, 4.0, 4.0)), Ok(()), "and from it along the other");
+        let across = ground_way(&a, from, 3.5, &point(4.0, 4.0, 4.0));
+        assert!(across.is_err(), "straight across the bend: {across:?}");
+        let up = ground_way(&a, Vec2::new(0.0, -4.0), 0.0, &point(-4.0, 4.0, -4.0));
+        assert!(up.is_err(), "up onto the walkway, its face too steep to stand on: {up:?}");
+        assert_eq!(ground_way(&a, from, 3.5, &point(12.0, 0.5, -4.0)), Err("no floor under the point".to_string()));
+    }
+
+    /// #915: `on_slide`, where a deathmatch bot's drop probe is left off (play.rs `update_player`): a slide-flagged floor
+    /// steep enough to take it down (`slides_down`) no more than a step under its feet. Not a flat flagged floor, mp1's
+    /// platform rim's (material 0x68), nor one under the feet by more than a step (mp6's 26-degree trim 0.8 m under its
+    /// deck, material 0x23, where the probe saw the drop), nor a steep floor without the flag.
+    #[test]
+    fn a_bot_s_drop_probe_is_off_only_on_a_slide_that_takes_it_down() {
+        let flagged = bf_viewer::bf::collision::MATERIAL_SLIDE;
+        assert!(on_slide((10.0, slope(40.0), flagged), 10.2));
+        assert!(!on_slide((10.0, Vec3::Y, 0x68), 10.0), "mp1's flat rim");
+        assert!(!on_slide((10.0, slope(26.0), 0x23), 10.8), "mp6's trim 0.8 m down");
+        assert!(on_slide((10.0, slope(26.0), 0x23), 10.3), "the same trim stood on");
+        assert!(!on_slide((10.0, slope(40.0), 0), 10.0), "no flag");
     }
 }

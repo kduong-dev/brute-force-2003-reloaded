@@ -120,7 +120,11 @@ function is in [code-map.md](../code-map/ai.md), "AI".
      the cap at 1 for 1 s and route+0x1c -20 (moot: the cap's 1 holds the time at 0), the bits
      given back (FUN_00042240); only a search that finds nothing goes on to the re-route
      (FUN_00042490: a plain new route to the last point, the cap at 1 for 1.5 s, +0x1c -5).
-     FUN_00042620's GOAL_ATTACK_GUARD between them is for a brain out of the squad.
+     FUN_00042620's GOAL_ATTACK_GUARD between them is for a brain out of the squad. A deathmatch
+     bot stuck short of its own point, which its body can't walk the straight way to, gets the
+     nearest point it can walk to for its own point first, so the detour plans from there (#915,
+     Reloaded's own: `unreachable_own`; at the third stuck in a row at one own point it is put on, as
+     anyone; [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
 * **The pace record** ([brain+0x1a8]: its level +0, `Router::cap`; the mode asked +4,
   `Router::asked`): FUN_0004d970 moves at the lower of the two (`pace`: 1 stands, 2 walks, 3
   runs, 4 dashes, a dash in a prism a run), and the follow and Move To ask for what they want,
