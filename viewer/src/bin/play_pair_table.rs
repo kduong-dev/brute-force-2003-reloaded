@@ -90,6 +90,12 @@
 //!    bot) changes with no test, as in the game, the contacts' targets read as they stand when the bot's
 //!    brain runs: the brains before it in the frame's loop have picked, those after it not yet (#868,
 //!    play_cover.rs `retarget`; FUN_000d9770 runs the brains one after another).
+//!  - **A bot that was hurt** (#951, Reloaded's own: play_brain.rs `hit_by`) has its pair with whoever hurt it cast at the
+//!    frame's start, out of turn (`cast_hit`), so that its sense step reads where the two stand now: the pair of a calm bot can
+//!    be 1.93 s from its next test. The game casts a pair out of turn where a brain is handed a contact: FUN_0004a860's scripted
+//!    branch, which makes a contact of a goal's character, puts the pair in the table (FUN_00056e20 at 0x4a961) and casts it
+//!    (FUN_000571e0 at 0x4a979, FUN_00057730 at 0x4a98b), asking neither its reach nor its field of view. The entry keeps its
+//!    time and the pass its draws, so a match in which nobody is hurt goes as it did.
 //!
 //! **Reloaded's own:** the objects' ids, by the order the characters came in where the game's key is their
 //! name hash, and so the entries' order (above); the player as a calm brain with no target (above); the
@@ -99,12 +105,12 @@
 //! respawn's frame see the new character where `play_bots::respawn_on` put it.
 //! **Not modelled:** the other writers of an entry: GOAL_ATTACK_COVER's update casts its target's
 //! pair at each update (FUN_000571e0 at 0x3002d, FUN_00057730 at 0x3003b), GOAL_HIDE's dash end
-//! (FUN_00057280 at 0x2bc31) and FUN_0004a860's scripted branch (FUN_00056e20 at 0x4a961); a team change's
+//! (FUN_00057280 at 0x2bc31) and FUN_0004a860's scripted branch itself; a team change's
 //! rebuild (FUN_0004e030, which no deathmatch has); the turrets (their pairs are play_turret_ai.rs's, a
 //! table for each turret) and the pairs of two characters neither a bot (#564).
 //!
 //! Test hooks: `BF_PAIR_LOG=1` logs each test (the pair, why it was tested, what it cast, the bits, the
-//! interval and the next time), each character coming into or leaving the table, and the table's size
+//! interval and the next time), each cast out of turn, each character coming into or leaving the table, and the table's size
 //! once a second (`pairs:` lines on the player's clock). The brain log's `muzzle corridor to ...` lines
 //! (BF_BRAIN_LOG) for a bot come with the tests that changed its bit.
 
@@ -182,7 +188,7 @@ impl Entry {
 
 /// What the table reads of one character of the frame (`World`): who, whether it is in the world and
 /// alive, whether it is a deathmatch bot (the gate), its side, its brain's alert state (set or not) and
-/// its target, and its name for the log.
+/// its target, who hurt it since the last frame (a bot's alone, `Brain::hurt_by`, #951), and its name for the log.
 #[derive(Clone, Debug)]
 struct Facts {
     who: Who,
@@ -191,6 +197,7 @@ struct Facts {
     team: u8,
     alerted: bool,
     target: Option<Who>,
+    hurt_by: Vec<Who>,
     name: String,
 }
 
@@ -206,7 +213,8 @@ impl Facts {
             None if controlled => format!("you ({})", unit_name(u)),
             None => unit_name(u),
         };
-        Facts { who: u.who(), alive: in_world(u), bot: is_bot(u), team: u.team, alerted: u.sensor.alerted(), target: brain::target(u), name }
+        Facts { who: u.who(), alive: in_world(u), bot: is_bot(u), team: u.team, alerted: u.sensor.alerted(), target: brain::target(u),
+                hurt_by: u.brain.as_ref().map_or_else(Vec::new, |b| b.hurt_by().to_vec()), name }
     }
 }
 
@@ -308,10 +316,7 @@ fn watch(u: &Player, s: &Seen) -> (bool, bool, bool) {
 }
 
 /// FUN_000577c0 for entry `e` in the frame `w`: FUN_00057610 each way, and when either knows the other or
-/// doesn't refuse it and either has the other in reach, the ray cast between the two characters' points
-/// (FUN_00057730: `brain::line_of_sight`), clear setting both direction bits from the muzzle corridors
-/// (FUN_00057570: `brain::muzzle_line`, each the shooter in turn), blocked leaving them as they were. What it
-/// did, for the log.
+/// doesn't refuse it and either has the other in reach, the ray cast (`cast`). What it did, for the log.
 fn test(w: &World, e: &mut Entry) -> String {
     let (Some(ia), Some(ib)) = (w.index(e.a.who), w.index(e.b.who)) else { return "one of the two is gone: nothing cast".into() };
     let (ka, ra, fa) = watch(w.units[ia], &w.sight[ib]);
@@ -319,6 +324,13 @@ fn test(w: &World, e: &mut Entry) -> String {
     if !((ka || kb || fa || fb) && (ra || rb)) {
         return if ra || rb { "nothing cast (in reach, neither known, both out of the field of view)".into() } else { "nothing cast (neither in the other's reach)".into() };
     }
+    cast(w, e, ia, ib)
+}
+
+/// FUN_00057730 for entry `e`, its two characters `ia` and `ib` in the frame `w`: the ray between the two characters' points
+/// (`brain::line_of_sight`), clear setting both direction bits from the muzzle corridors (FUN_00057570: `brain::muzzle_line`, each the
+/// shooter in turn), blocked leaving them as they were. What it did, for the log.
+fn cast(w: &World, e: &mut Entry, ia: usize, ib: usize) -> String {
     e.ray = brain::line_of_sight(w.sight[ia].head, w.sight[ib].head);
     if !e.ray {
         return "the ray blocked: the muzzle bits kept".into();
@@ -348,6 +360,11 @@ impl PairTable {
                 println!("pairs: t {now:.2}: {line}");
             }
         }
+        for line in self.cast_hit(&w) {
+            if log {
+                println!("pairs: t {now:.2}: {line}");
+            }
+        }
         self.clock += dt;
         while self.clock >= shots::TICK {
             self.clock -= shots::TICK;
@@ -372,6 +389,20 @@ impl PairTable {
                      self.entries.len(), self.objects.len(), self.cursor, self.counted.0, self.counted.1);
             self.counted = (0, 0);
         }
+    }
+
+    /// Each bot hurt since the last frame (`Facts::hurt_by`) has its pair with whoever hurt it cast now (`cast`; the module notes' "A bot
+    /// that was hurt", #951), whatever its time, which it keeps. None is there with one of its own side, or dead. What it cast, for the log.
+    fn cast_hit(&mut self, w: &World) -> Vec<String> {
+        let mut said = vec![];
+        for f in &w.facts {
+            for &by in &f.hurt_by {
+                let Some(e) = self.entries.iter_mut().find(|e| e.has(f.who) && e.has(by)) else { continue };
+                let (Some(ia), Some(ib)) = (w.index(e.a.who), w.index(e.b.who)) else { continue };
+                said.push(format!("casts {} - {} out of turn, {} hurt by {}: {}", w.name(e.a.who), w.name(e.b.who), f.name, w.name(by), cast(w, e, ia, ib)));
+            }
+        }
+        said
     }
 
     /// Whether the sight ray between `me` and `other` was clear at the pair's last test (the entry's bit 0,
@@ -541,7 +572,7 @@ mod tests {
     /// A character's facts for the core's tests: `who` Npc `n`, on No Allegiance's side 7 (hostile to itself),
     /// alive, a bot or not, calm, no target.
     fn facts(n: u32, bot: bool) -> Facts {
-        Facts { who: Who::Npc(n, 0), alive: true, bot, team: 7, alerted: false, target: None, name: format!("bot {n}") }
+        Facts { who: Who::Npc(n, 0), alive: true, bot, team: 7, alerted: false, target: None, hurt_by: vec![], name: format!("bot {n}") }
     }
 
     /// A table of `n` entries due at `dues`, ids in order, nothing else.
@@ -652,6 +683,39 @@ mod tests {
         }
         let ones = picks.iter().filter(|&&k| k == 1).count();
         assert!(ones >= 50, "the target's pair tested on {ones} of 60 passes: {picks:?}");
+    }
+
+    /// #951: a bot that was hurt has its pair with whoever hurt it cast at once, the ray and both muzzle lines (tested, not clear: the test's players
+    /// hold no gun); the other pairs aren't, and no entry's time, the cursor nor the stream moves, so the table goes on as it would have.
+    #[test]
+    fn a_hurt_bots_pair_is_cast_out_of_turn() {
+        let mut players: Vec<Player> = (0..3).map(Player::new).collect();
+        for (i, u) in players.iter_mut().enumerate() {
+            u.position = Vec3::new(4.5, 0.0, -10.0 * i as f32);
+        }
+        let units: Vec<&Player> = players.iter().collect();
+        let sight: Vec<Seen> = players.iter().map(|u| {
+            let feet = u.position + Vec3::Y * GROUND;
+            Seen { who: u.who(), team: 7, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, raising: false, target: true, alive: true, visibility: 1.0,
+                   stealth: 0.5 }
+        }).collect();
+        let all = |hurt_by: Vec<Who>| -> Vec<Facts> {
+            players.iter().enumerate().map(|(i, u)| Facts { who: u.who(), hurt_by: if i == 1 { hurt_by.clone() } else { vec![] }, ..facts(i as u32, true) }).collect()
+        };
+        let world = |hurt_by: Vec<Who>| World { units: &units, sight: &sight, both: false, facts: all(hurt_by) };
+        let mut t = PairTable::default();
+        t.sync(&all(vec![]));
+        let before: Vec<f32> = t.entries.iter().map(|e| e.due).collect();
+        let (seed, cursor) = (t.seed, t.cursor);
+        assert!(t.cast_hit(&world(vec![])).is_empty(), "nobody hurt");
+        let (me, him, third) = (sight[1].who, sight[0].who, sight[2].who);
+        assert_eq!(t.bits(me, him), (false, None), "untested");
+        let said = t.cast_hit(&world(vec![him]));
+        let (ray, line) = t.bits(me, him);
+        assert!(said.len() == 1 && ray && line.is_some() && t.bits(him, me).1.is_some(), "cast each way: {said:?}");
+        assert_eq!((t.bits(me, third), t.bits(him, third)), ((false, None), (false, None)), "its pair alone");
+        assert_eq!((t.entries.iter().map(|e| e.due).collect::<Vec<_>>(), t.seed, t.cursor), (before, seed, cursor));
+        assert!(t.cast_hit(&world(vec![Who::Npc(9, 0)])).is_empty(), "one it has no pair with: its own side's, or gone");
     }
 
     /// FUN_00056e40 through `sync`: a match's start brings the characters in in the list's order, each one's pairs with

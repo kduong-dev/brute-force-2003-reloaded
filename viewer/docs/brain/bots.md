@@ -553,8 +553,8 @@ campaign brain: a base goal, which every other goal of the brain outranks.
 * **Whose**: a deathmatch slot's bot (`Brain::bot`, set by play_brain.rs `bot`, so a respawn's new brain too). Not a
   squad deathmatch's bot squads (a squad member's brain, play_bots.rs `spawn`), the test map's NPCs, the squad or a
   level's characters: their pictures are main's (below).
-* **Its rank** is EVT_BASE's, 1. It runs where `calm` runs the base goal: with no contact known, and with contacts
-  known but no fight's event queued (the target pick has given its target up). So the fight (EVT_ENEMY_SEEN, 18), a
+* **Its rank** is EVT_BASE's, 1 (17 while it goes after whoever hurt the bot: below, #951). It runs where `calm` runs the base
+  goal: with no contact known, and with contacts known but no fight's event queued (the target pick has given its target up). So the fight (EVT_ENEMY_SEEN, 18), a
   heard shot's GOAL_INVESTIGATE (13, FUN_0004d230's hearing), a friend's call (14.1-14.3), the dodges, the hit
   reactions and the throws set it aside, and it starts again once they are over, as a base goal's start runs each
   time a goal above it pops (FUN_000377b0 at 0x37d85): `sense` calls `next_frame` each frame, as it does
@@ -576,7 +576,8 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   start point. One that starts right after another goal starts the count with its own first frame. It counts and
   doesn't only pause, because turns can follow each other with two frames between: a paused count would crawl. The
   goal itself is the game's and runs as before (the bot still turns to the noise), and every other goal over the hunt,
-  the fight, a walk (GOAL_INVESTIGATE's, in its turn as in its run), a hit, still sets it aside.
+  the fight, a walk (GOAL_INVESTIGATE's, in its turn as in its run), a hit, still sets it aside. A hit ends a look-around
+  (#951, below).
 * **Whom** (decisions 1 and 7): the nearest living character hostile to it (`damage::hostile`: in a free-for-all
   everyone else, the player too), by the straight distance; those at one distance in the order of the bot's seeded
   draws (`Player::random`, a shuffle of the tie, so a capture repeats). A candidate with no route is struck out and
@@ -657,6 +658,32 @@ campaign brain: a base goal, which every other goal of the brain outranks.
     hunt is after him as before.
   * GOAL_REPOSITION_LOS_TO_TGT's own look (FUN_0002a110) isn't reused: it goes one link far, and its line runs from hips to
     hips (FUN_0004cbc0), which passes points that can't see him.
+* **Whoever hurts it** (#951, Reloaded's own; the product owner's call, 2026-12-23: a bot that is hit recognises whoever hit it and
+  fights back at once). A shot at a bot makes the shooter a contact (`attacked`,
+  [sight-and-contacts.md](sight-and-contacts.md)), but the pick of a squad type, which every deathmatch type is, takes only
+  one it has identified (0x49a70). From 15 m or more that took its scan 0.7 to 4.7 s of unbroken sight, so a bot hit from
+  behind stood or walked on, and one waiting at a view point to identify the player died there. Now:
+  * **What it knows** (play_brain.rs `hit_by`, `Sensor::hit_by`): in its next sense step whoever hurt it is a contact it has
+    identified, seen or not. Any harm a character does it counts (play.rs `take_hit`): a shot, a blast, a blade, a cloud of gas,
+    and one its stamina shield takes whole. A near miss doesn't: it makes the shooter a contact, as before. The world's pair
+    table casts their pair before that step, out of turn ([pair-table.md](pair-table.md)).
+  * **In its sight** (the ray and its gun's line clear, in reach), whatever way it faces: the pick can take him that frame, and
+    the attack goal turns it to him and fires. In a fight already, the pick's threat decides as ever (FUN_0004a3a0, #868):
+    he takes over from its target only as the greater threat.
+  * **Out of its sight**, behind a wall or too far off: the pick can't take him, so nothing is fired at the wall. The hunt goes
+    after him at once (play_bot_hunt.rs `hit_by`, `turn_on`): it doesn't wait for its 3 s of calm, it drops whoever it was after, and
+    a stand at a point that saw him ends. That is the campaign brain's own answer to a hit when it knows no enemy:
+    EVT_DAMAGED_NO_ENEMIES (30) spawns EVT_USER0 (68, "pursue contact") beside its stun, GOAL_PURSUE after whoever did it, at 17
+    in `default` (`common/ai/personality.xml`; a near miss and a grenade's blast spawn it too), a chase Reloaded's brains don't run
+    otherwise (`attacked` makes him a contact and the fight follows). The hunt ranks as that does meanwhile (`outrank`), over
+    the noises and the friends' calls and under the fight. It goes on so till the fight has him, he is dead, no way leads to him
+    or no point sees him, or 15 s have passed since his last hit (`brain::FORGET`). Of two who hurt it, it goes after the first.
+  * **A look-around ends** (play_alarm.rs `end_look`): the one a friend's death draws ranks 99, over the fight.
+  * **The 15 s it leaves a target alone** (#939) end when he hurts it.
+  * **What stays the game's**: the stun or knock-down a hit gives a bot that knew no enemy (EVT_DAMAGED_NO_ENEMIES, then
+    EVT_USER2 at 100), 0.3 s after the hit.
+  * **Not** for a hit from its own side or itself, nor for a harm no character does (lava, a fall, a damage plate, a turret's
+    shots). Nor for any other brain: the campaign's characters, the squad and a squad deathmatch's bot squads are as before.
 * **The pace** (decision 5): a run (FUN_0004d970's mode 3, `Move::held`), not PURSUE's dash (mode 4), the gun raised.
 * **Its end**: the target dead or out of the world (`follow::Lead::alive`: one waiting 6 s to respawn), and the pick
   again; its route refused; or a goal over it (above). It makes no contact of its own: the scan sights a hostile on
@@ -675,7 +702,8 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   distances and refusals, the re-plans, the ends and what set it aside (and whether its target is sighted, a contact
   now), a counted look-around and the hunt going on after it, the roam's draws, refusals and arrivals; and for #939 a
   target it gets no nearer to, the point it goes to or why there is none (each reason with how many points it refused), its
-  stand there and what ended it, the target left alone and taken up again. No line has a time of the wall clock's
+  stand there and what ended it, the target left alone and taken up again; and for #951 whoever hurt the bot, and the hunt
+  turning on him. No line has a time of the wall clock's
   (the look's cost stood in it until #951), so two runs of one recipe give the same lines. `BF_GOAL_WATCH`
   names the goal `BOT_HUNT` or `BOT_ROAM` and puts the hunt's target in the target column. From the runs below:
 
@@ -700,6 +728,9 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   t=22.87 brain bot 1 (Brutus, No Allegiance): BOT_HUNT leaves Squad(3) alone for 15 s, or until he has moved 2 m: no point round it sees him (#939, Reloaded's own)
   t=22.87 brain bot 1 (Brutus, No Allegiance): BOT_HUNT's pick finds no one: it leaves every hostile alive alone (Squad(3) for 15.0 s more) (#939)
   t=9.07 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT no longer leaves Squad(3) alone: he has moved 2.1 m (#939)
+  t=9.53 brain bot 1 (Fire Hound, No Allegiance): hurt by Squad(3) 7.5 m off: a contact, identified at once (#951, Reloaded's own)
+  t=9.53 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT no longer leaves Squad(3) alone: he has hurt it (#951)
+  t=9.53 brain bot 1 (Fire Hound, No Allegiance): hurt by Squad(3), 7.5 m off and not its target: BOT_HUNT turns on him at once, his own point h_f8f7d613 (-3.6, 19.5, -9.8): a route of 1 entries, 4.0 m to walk (#951, Reloaded's own)
   ```
 
 **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps):
@@ -930,7 +961,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     | mp8 (0.5, -10.5), Brutus | 54.67 s | 14.53 s |
     | mp8 (-10.5, 2.5), both | never | 20.93 s |
 
-    (The Fire Hound finds no point that sees him at mp8's (0.5, -10.5) and never fights him, then or now.)
+    (The Fire Hound finds no point that sees him at mp8's (0.5, -10.5) and never fights him there, unless he hits it: below.)
   * **What else ends a stand**, staged on the first recipe. The gun's line cut (`BF_TEST_MUZZLE_CUT="fire hound,0"`):
     identified at 18.27 s, he is left alone at 21.73 s, 8.3 s after it came there. He moves 3.5 m in its sight at 15 s
     (`BF_TEST_WARP="15,me,22.5,32.0,0,39.6"`): it stays, and fights from 18.33 s all the same. He moves 2.5 m, out of its
@@ -950,6 +981,34 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     lines have its clock's times).
   * **Main's to the picture**: e34 and sdm_e34's squad deathmatch with a bot squad (300 and 450 frames); the schedules
     (`BF_SCHEDULE_DUMP=1`, 781 lines) too.
+* **A bot that is hit** (#951), against main 2b738fcf's exe, which has the stand above. `BF_TEST_HURT="npc1,5:by=tex,<s>"` is a
+  hit of 5 by the player, `BF_TEST_AIM_HOSTILE=<s>` his gun; bot 1 is put in place by `BF_TEST_WARP`.
+  * **Shot in the back** from 21 m (`BF_MAP=mp8 BF_DEATHMATCH=1 BF_BOTS_SEED=3 BF_TEST_HEALTH=100000 BF_TEST_GOTO=-20,-16,-20,-16,22
+    BF_TEST_WARP="0.5,npc1,-19.7,5,180,22" BF_TEST_AIM_HOSTILE=1.2 BF_BOTS="<bot>"`, 120 frames), fifteen types. Each knows him
+    in the frame it is hit and is in its attack goal in the next. On main ten of them took 1.1 to 4.4 s to come to it, the
+    Molotov Mutant threw 2.3 s later, and the two hounds died first; the Lesser Priest and the Seer Slave were fighting already.
+  * **Waiting at a view point** (the stand's first recipe): hit at 14.53 s, the Fire Hound has him as its target there and then
+    and its first fireball lands at 17.73 s, main's at 21.47 s. Under his fire from 14.5 s on, main's died at 16.47 s without a
+    move; now its fireballs land at 16.80 and 17.07 s (it dies at the same time).
+  * **Doing something else**, hit once:
+
+    | the bot | he is | main | now |
+    |---|---|---|---|
+    | Brutus, idle (mp7) | in sight, behind it, 24 m | the hunt, at 3.0 s | fights from the hit, 1.53 s |
+    | Brutus, idle (mp1) | behind the corner's wall | the hunt, at 3.0 s | after him from the hit, 1.53 s |
+    | Brutus, in a friend's death's look-around (mp7) | in sight, 24 m | the hunt, at 3.0 s | fights from the hit, 1.40 s |
+    | Brutus, in one (mp1) | behind the wall | the hunt, at 3.0 s | after him from the hit, 1.40 s |
+    | the Fire Hound, roaming, having left him alone (mp8) | behind a wall | roams on till 20.9 s | after him from the hit, 9.53 s; fights at 17.6 s |
+    | the Fire Hound, roaming (mp8) | in sight, 36 m | roams on | fights from the hit, 9.27 s |
+    | the Shrike Heavy and the Hunter Lord, fighting another bot (mp8) | in sight, 7 m behind | on with its fight | the same: it knew him already, and he isn't the greater threat |
+
+  * **Its own side, itself and nobody** (`BF_TEST_HURT="npc2,3:by=npc1,14.5;npc2,3:by=npc2,15.5;npc2,3,16.5"` on the stand's
+    first recipe): main's to the last line.
+  * **Unit tests**: play_brain.rs `a_bot_remembers_whoever_hurt_it`, `a_hurt_bot_knows_whoever_hurt_it` (seen, unseen, its gun's
+    line cut, its own side, one gone, a level character's brain), `a_bot_hurt_in_a_fight_turns_on_the_greater_threat`,
+    `a_hurt_bot_leaves_its_look_around_and_no_noise_takes_it_off`; play_bot_hunt.rs `whoever_hurts_it_is_gone_after_at_once`,
+    `whoever_hurt_it_is_hunted_till_the_fight_has_him`, `a_hit_lifts_him_and_ends_a_stand`; play_pair_table.rs
+    `a_hurt_bots_pair_is_cast_out_of_turn`.
 
 **Not done, or found on the way:**
 

@@ -837,6 +837,24 @@ fn erase(m: &mut Player, why: &str, label: &str) {
     }
 }
 
+/// A look-around `m` is in (`State::looks_around`), if any, is over at once: its route reset and its own event popped, as when it has turned (`run`),
+/// so it isn't drawn again. For a deathmatch bot that has just been hurt (#951, Reloaded's own: play_brain.rs `think`), as one is over the fight:
+/// EVT_USER9's at 99, for a friend's death. `label` for the log.
+pub fn end_look(m: &mut Player, g: Option<&mut Graph>, label: &str) {
+    if !m.goals.alarm.looks_around() {
+        return;
+    }
+    m.goals.alarm.goal = None;
+    m.goals.alarm.queue.retain(|q| !q.own);
+    if let Some(g) = g {
+        routes::stop(m, g);
+    }
+    goals::stand(m);
+    if log_on() {
+        println!("t={:.2} brain {label}: GOAL_INVESTIGATE_GUARD ends unfinished, its event popped: it is hurt (#951, Reloaded's own)", m.sim_time);
+    }
+}
+
 /// The goal's name for the log.
 fn goal_name(g: &Goal) -> &'static str {
     match g.id {

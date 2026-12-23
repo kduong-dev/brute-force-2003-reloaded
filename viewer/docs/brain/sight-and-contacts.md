@@ -64,7 +64,8 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
 
 **Identified, and the alert state** (#389, #434; [alert.md](alert.md)): a contact is **identified** (its entry's +0x80
 bit 2, FUN_00054f90) at once within 15 m, and beyond it once its stealth less half the seconds it has been seen without a
-break comes down to the brain's perception (a standing Tex 4.7 s for an enemy). The brain's **alert state** (brain+0x770,
+break comes down to the brain's perception (a standing Tex 4.7 s for an enemy). **Reloaded's own** (#951): a deathmatch bot has
+whoever hurts it identified at once, from any distance and in its sight or not ([bots.md](bots.md), "Whoever hurts it"). The brain's **alert state** (brain+0x770,
 FUN_00047730) is 0 until a contact is identified, then 1 (2 while its attack check passed within 5 s), back to 0 when it
 knows no contact. Once it is set the sight reach is x1.15 for every candidate, not only a known contact (FUN_000481c0,
 `Sensor::engaged`), and the pace ramp takes its fast settings (#434). The first contact identified and seen posts
