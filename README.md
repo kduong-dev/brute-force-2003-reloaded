@@ -8,7 +8,7 @@ The [changelog](CHANGELOG.md) says what each version has and its known issues, a
 the [milestones](https://github.com/kduong-dev/brute-force-2003-reloaded/milestones?sort=title&direction=asc) show what is planned.
 
 [Download](#download) · [Controls](#controls) · [Changelog](CHANGELOG.md) ·
-[Report a bug](#report-a-bug) · [Build from source](viewer/docs/building.md)
+[Bugs and feedback](#bugs-and-feedback) · [Build from source](viewer/docs/building.md)
 
 ## What it is
 
@@ -82,12 +82,15 @@ files, and removing Reloaded.
 
 The hummer and chopper controls are in the zip's `README.txt`.
 
-## Report a bug
+## Bugs and feedback
 
-Open an [issue](https://github.com/kduong-dev/brute-force-2003-reloaded/issues), say what you did and what
-happened, and attach the log of that run. The logs are in the `logs` folder beside the exe, and the first
-line of each says when its run started. The newest is usually `latest.log`, and the run before it
-`previous.log`.
+**Found a bug?** Fill in the
+[bug report form](https://github.com/kduong-dev/brute-force-2003-reloaded/issues/new?template=bug-report.yml).
+Attach the log of that run if you can: it's in the `logs` folder beside the exe, usually `latest.log`, or
+`previous.log` if you have started Reloaded again since.
+
+**Ideas, questions or feedback?** Post them in
+[Discussions](https://github.com/kduong-dev/brute-force-2003-reloaded/discussions).
 
 ## For developers
 
