@@ -165,6 +165,12 @@ the aim.
 | back and right | `rp_b_side_lev_r` | 45 | 5 to 7 | -43 | 0.47 | 0.47 |
 | ahead; back | `rp_lev`; `rp_back_lev` | 0 | 0 | 0 | 0.45 | 0.45 |
 
+* **The barrel on the move** points at the aim point to 0.1 degrees on the run and the step to the left, to 2 on the
+  back run and the back steps, and swings up to 6 either way of it going ahead and right, on the clip put
+  together. Straight across with his body facing right it points along the view itself, 3 to 9 degrees under the
+  crosshair: from his hand the line to the aim point goes back past his body there, where `direction` takes the
+  view, as the game does. The bolts go to the crosshair all the same, and nothing shakes (the muzzle moves 2 cm a
+  frame at most, at 60 fps).
 * **Turning** at 360 degrees a second for half a second, the feet fall at most 23 degrees behind, the gun 11.
 * **Jumping**: the arm leaves the aim for the crouch, takes it at the launch, leaves it in the fall and is on
   it again within 0.4 s of the landing. A running jump, a dodge and a dash take it off for their clips. He
@@ -189,7 +195,7 @@ the aim.
   the picture.
 * **Everyone else is unchanged**: the Seer Priest, the Lesser Priest, Tex and the feral outcast, each
   controlled (`BF_AUTOPILOT=1`, 390 frames) and driven by the AI (120), 2,040 pictures and the state logs
-  against main 441be7f6's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
+  against main 24edad73's. The schedules are the same (`BF_SCHEDULE_DUMP=1`, sorted).
 * **Unit tests** (`play_arm_aim.rs`): which types, the share of a frame, the way to the point, the swing, the
   feet's dead zones, the clip put together and where his running side steps come from; and `step_player` itself
   at 15 and 60 fps, for a player and an AI: the arm up, through a raise, at the limit and down, the pick each way
