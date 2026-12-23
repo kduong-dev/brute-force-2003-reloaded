@@ -87,7 +87,10 @@
 //! / 31 backward: running states, FUN_00126a40, so the run's speed in FUN_0012c6c0). Their clips
 //! (`f_side_run_*`, `b_side_run_*`, `back_run`) take the run's speed too, x AI_BACK_FACTOR more in the
 //! backward case (char+0x800 = 0), so 0.64 x the type's run without the follow's boost. A player's
-//! back run keeps its clip's root (the aimed strafe is the demo's own, #170).
+//! back run keeps its clip's root (the aimed strafe is Reloaded's own, #170), but for the Shadoon's as
+//! he fires on the move: that is the game's own pick, FUN_001195c0's, and his back run and back side
+//! steps go at the run's speed as the forward ones do (#952, play_arm_aim.rs `picked`), and at their
+//! clips' root where he walks them (`side_paces`).
 //!
 //! Test hooks: `BF_SPEED_LOG=1` prints, every 0.25 s, each running or dashing character's target
 //! (the type's speed, who drives it, the boost), the speed it covers and where it is;
@@ -168,8 +171,8 @@ fn scripted_factor(in_cutscene: bool, p: &Player) -> f32 {
 
 /// A locomotion clip's gait for the ground speed: the type's `speeds[2]` or `speeds[3]`
 /// (FUN_0012c6c0: a running motion type, MT_RUN among them; MT_DASH), or a back run (`Back`:
-/// MT_BACKPEDAL and the two back side runs, running states too, #363), which only the AI's take to
-/// the run's speed.
+/// MT_BACKPEDAL and the two back side runs, running states too, #363), which the AI's take to the
+/// run's speed, and a player's only as the Shadoon's pick plays them (play_arm_aim.rs `picked`, #952).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Run,
@@ -178,7 +181,7 @@ pub enum Kind {
 }
 
 /// The ground speeds (m/s) a character's run and dash move it at now, and its back runs (None: by
-/// their clip's root, a player's).
+/// their clip's root, a player's but for the Shadoon's that his pick plays, #952).
 #[derive(Clone, Copy, Debug)]
 pub struct Targets {
     pub run: f32,
@@ -265,12 +268,13 @@ fn speeds_of(p: &Player, game: &Game) -> Option<Targets> {
     let human = p.controlled && !p.held;
     let back = if !human && p.router.avoid.view.is_some_and(|v| v.turned && v.backing) { AI_BACK_FACTOR } else { 1.0 };
     let run = ground_speed(t, Kind::Run, human, p.speed_boost) * back;
-    Some(Targets { run, dash: ground_speed(t, Kind::Dash, human, p.speed_boost) * back, back: (!human).then_some(run) })
+    Some(Targets { run, dash: ground_speed(t, Kind::Dash, human, p.speed_boost) * back, back: (!human || arm_aim::picked(p)).then_some(run) })
 }
 
 /// The gait of the clip `p.gait` plays: Run for a run and an AI's forward side run, Dash for a
 /// sprint (the demo's name for the game's dash), Back for a back run and a back side run, None for
-/// the rest (the walks keep their clip's root).
+/// the rest (the walks keep their clip's root; an aimed side step goes by its clip's kind, `scale`, and
+/// the Shadoon's by play_arm_aim.rs `aimed_side`, #952).
 pub fn gait_kind(gait: Gait) -> Option<Kind> {
     match gait {
         Gait::Run | Gait::SideRun { back: false, .. } => Some(Kind::Run),
@@ -297,7 +301,8 @@ pub struct GaitClip {
 /// speed, root displacement over the cycle (m/s, over `MIN_OWN` or left out). The same speed as
 /// the clip's `AnimDef::move_speed` (h_f9628571) within 1%. Since #363 also the side runs (forward:
 /// Run; back: Back) and the back runs (Back), which an AI member's pick plays at a run or a dash
-/// (play_avoid.rs `pick`); a player's back run keeps its root (`Targets::back` None).
+/// (play_avoid.rs `pick`); a player's back run keeps its root (`Targets::back` None), but for the
+/// Shadoon's as he fires on the move (play_arm_aim.rs `picked`, #952).
 ///
 /// The slots are those of the clips the character will play: a type of its own's MOTION table's
 /// over the by-name pick's (`enemies::table_clips` calls this again, #935). A clip that a walk, back
@@ -308,7 +313,10 @@ pub struct GaitClip {
 /// deathmatch hounds' and Shrike Heavy's MT_BACKPEDAL their back walk, the deathmatch Shrike Soldier's
 /// MT_BACKSTEP its back run; the campaign's Hunter Lord, with no MT_RUN, runs on its dash's). The aimed
 /// side steps aren't counted among those: the deathmatch Shrike Soldier's (ms_dm_lf) are its side runs'
-/// clips, and go at the run's speed as before #935.
+/// clips, and go at the run's speed as before #935. The Shadoon's side steps, walked, aimed and run, are
+/// all on his side runs' clips where his arm aims (#952), and these are then taken for clips of two gaits
+/// (play_arm_aim.rs `side_paces`): aimed ahead they go at the run's speed too (`aimed_side`), walked at
+/// their own.
 pub fn clip_speeds(model: &Character, game: &Game, slots: &[SlotClips; 2]) -> HashMap<usize, GaitClip> {
     let walks: HashSet<usize> = slots.iter().flat_map(|s| {
         [s.carry.walk, s.carry.walk_back, s.rp.walk, s.rp.walk_back, s.cr_walk, s.cr_back_walk]
@@ -345,7 +353,7 @@ const MIN_OWN: f32 = 0.5;
 /// keep their clip's, and one of a clip that two gaits play, which has none (`clip_speeds`), that of
 /// the gait it was last the newest layer for, `was` (`Layer::kind`): a hover's run that stops or breaks
 /// into a dash eases from the run's speed, not from its root's (#935). 1 for any other clip, for a kind
-/// the character keeps its root in (a player's back run), and for a clip a walk plays too while walked.
+/// the character keeps its root in (a player's back run, `Targets::back`), and for a clip a walk plays too while walked.
 pub fn scale(ground: &HashMap<usize, GaitClip>, t: Targets, clip: usize, top: Option<Kind>, was: Option<Kind>) -> f32 {
     match ground.get(&clip) {
         Some(g) => top.or(g.kind).or(was).and_then(|k| t.of(k)).map_or(1.0, |s| s / g.own),
