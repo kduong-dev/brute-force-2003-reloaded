@@ -82,7 +82,7 @@
 
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::level::{PatrolPoint, WorldPoint};
-use bf_viewer::bf::nav::{self, ChainEnd, Dest, Entry, Graph, Walker};
+use bf_viewer::bf::nav::{self, ChainEnd, Dest, Entry, Graph, NoRoute, Walker};
 
 use super::*;
 
@@ -1589,7 +1589,13 @@ fn approach_route(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str)
     let d = foe.at.distance(m.position);
     let r = budget(d, m.position.y - foe.at.y);
     let log = log_on();
-    match routes::plan_within(m, g, Dest::Character { at: foe.at, point: foe.point }, "GOAL_ATTACK's approach", Some(r)) {
+    let to = Dest::Character { at: foe.at, point: foe.point };
+    // (#933: none for a deathmatch bot held on the straight way to it from here, `no_way`)
+    let plan = match routes::no_way(m, to) {
+        true => Err(NoRoute::Unreachable),
+        false => routes::plan_within(m, g, to, "GOAL_ATTACK's approach", Some(r)),
+    };
+    match plan {
         Ok(route) => {
             let len = g.route_length(&route.entries);
             if len < r {
@@ -1716,7 +1722,9 @@ pub fn pursue_start(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Le
         return false;
     }
     let Some(g) = g else { return true };
-    let ok = routes::plan(m, g, Dest::Character { at: foe.at, point: foe.point }, "GOAL_PURSUE").is_ok();
+    let to = Dest::Character { at: foe.at, point: foe.point };
+    // (#933: refused a deathmatch bot held on the straight way to it from here, `no_way`)
+    let ok = !routes::no_way(m, to) && routes::plan(m, g, to, "GOAL_PURSUE").is_ok();
     if log {
         println!("t={:.2} brain {label}: GOAL_PURSUE {}", m.sim_time,
                  if ok { format!("after its target, {:.1} m along the route", m.router.walker.as_ref().map_or(0.0, |w| w.remaining(g, m.position))) } else { "refused: no route".into() });
@@ -2221,6 +2229,36 @@ mod tests {
             g.end_chase();
             assert_eq!((g.aside(), g.chase_event()), (None, None), "taker {k}: the event gone, the goal with it");
         }
+    }
+
+    /// A deathmatch bot held on the straight way to its target, which has its own world point (#933, play_routes.rs
+    /// `walk_held`): GOAL_PURSUE is refused and the approach finds no route while the bot is still there, instead of the
+    /// same way again. With the target 2 m from where that way went, or on another point, both plan.
+    #[test]
+    fn a_way_a_bot_was_held_on_is_no_route() {
+        let p = |name: u32, x: f32, links: &[u32]| WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0, links: links.to_vec(),
+                                                                state: nav::VALID, cover: None };
+        let mut g = Graph::new(&[p(1, 0.0, &[2]), p(2, 10.0, &[1])]);
+        let foe = |x: f32, point: u32| {
+            let at = Vec3::new(x, 0.0, 0.0);
+            Foe { who: Who::Npc(2, 0), at, point: Some(point), hips: at, blocked: 0.0, human: false }
+        };
+        let area = Leash { at: None, ..Leash::of(-1.0, -1.0, false) };
+        // GOAL_PURSUE's start and the approach's route, for a bot on point 1, held there on its way 3 m along the line or not
+        let mut goes = |held: bool, f: Foe| {
+            let mut m = Player::new(2);
+            m.router.own.point = Some(0);
+            if held {
+                routes::mark_no_way(&mut m, Vec3::X * 3.0);
+            }
+            let pursues = pursue_start(&mut m, Some(&mut g), &f, &area, "test");
+            routes::stop(&mut m, &mut g);
+            (pursues, approach_route(&mut m, Some(&mut g), &f, "test"))
+        };
+        assert_eq!(goes(false, foe(3.0, 0)), (true, true), "not held: the straight way");
+        assert_eq!(goes(true, foe(3.0, 0)), (false, false), "held on it: no route");
+        assert_eq!(goes(true, foe(-3.0, 0)), (true, true), "he's on the bot's other side now: another way");
+        assert_eq!(goes(true, foe(9.0, 1)), (true, true), "another point's: along the links");
     }
 
     /// FUN_0002e9c0's stop: (the near bound + 3 x the stand-off) / 4 (the Red Hand's and the

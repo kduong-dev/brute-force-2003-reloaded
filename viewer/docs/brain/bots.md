@@ -286,17 +286,19 @@ until it was killed at 114.47 s. #928's pair table cut the swaps, but a bot that
 still has bursts of them, so the third stuck comes late: a staged Shadoon's attack goal started 8 times
 in the 3.4 s from 105.87 s, and the third stuck put it on only at 111.33 s, after 2 s without one.
 
-**The rule** (play_routes.rs `drop_held`, Reloaded's own, bots only; the campaign's characters are as
-before): a bot the stop holds 2.5 s at one spot is put at its route's current point, as the stuck rule's
-third stuck puts it (FUN_000425b0). The 2.5 s is the held frames added up, within 1 m of where they began
-and with no more than 2 s between two, so a detour's stand or a dodge's step doesn't start them again. It
-is a little over the stuck rule's 2 s, so its first detour comes first. Only a frame of the bot's own
-move counts: one it asks for (the move asked 2 or more, as the stuck rule's `pushing`) or a dodge, not
-a push's on one standing or a knock-back's (a hit reaction playing), at 0.5 m/s or more (one standing at
-a lip drifts over it and has that undone every frame). A frozen frame (the pause menu, the item list)
-counts nothing.
+**The rule** (play_routes.rs `walk_held`, Reloaded's own, bots only; the campaign's characters are as
+before): a bot that walks a route for 2.5 s without getting half a metre from one spot is put at its
+route's current point, as the stuck rule's third stuck puts it (FUN_000425b0). #869 counted only the
+frames the drop stop held, within 1 m of where they began; since #933 the rule asks where the body is,
+not what holds it ([below](#held-at-a-wall-a-truss-or-a-shore-933)). The 2.5 s is the frames the bot goes
+added up, with no more than 2 s between two, so a detour's stand or a dodge's step doesn't start them
+again. It is a little over the stuck rule's 2 s, so its first detour comes first. Only the bot's own move
+counts: one it asks for (the move asked 2 or more, as the stuck rule's `pushing`) or a dodge, not a push's
+on one standing or a knock-back's (a hit reaction playing), its legs at 0.5 m/s or more (one standing at a
+lip drifts over it and has that undone every frame). A frozen frame (the pause menu, the item list) counts
+nothing.
 
-**Verified** on mp6 (`BF_DEATHMATCH=1 BF_MATCH=2,-,7`, 1800 frames, `BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`),
+**Verified**, as #869 merged it, on mp6 (`BF_DEATHMATCH=1 BF_MATCH=2,-,7`, 1800 frames, `BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`),
 on the tree with #928, #888, #884/#885 and #881/#883 merged, against main's build (5f25f229), counting held
 frames that move 0.5 m/s or more:
 
@@ -322,20 +324,157 @@ frames that move 0.5 m/s or more:
   these runs 3.4 to 8.3 m across, from 2.2 m down to 6.1 m up (from below the deck). Seed 15's Shrike
   Heavy, 7.5 m below the deck, goes 16.4 m across and 7.5 m up, to the point where main's third stuck puts
   it 2 s later. Nothing walks it round the edge.
-* A bot below the deck that runs against its side is stopped by the wall, not the drop stop, and the rule
-  doesn't count it: in the staged run above the Shadoon does so from about 96 to 105.87 s (the stuck rule's
-  first two stucks come there, at 97.47 and 102.87 s), and the rule puts it on only 1.3 s before the stuck
-  rule would.
-* A push on a bot that stands with its move still asked (in a detour's stand, say) counts as its own,
-  at 0.5 m/s or more: `own_move` reads the move asked, not who moved it.
-* A bot whose count reaches 2.5 s while it has no route, and is held no more after, isn't put on (seen on
-  the build before #928, with seed 28's Supermutant; no such case in these runs).
+* A bot below the deck that ran against its side was stopped by the wall, not the drop stop, and #869's
+  rule didn't count it: in the staged run above the Shadoon did so from about 96 to 105.87 s. #933's does.
+* A bot held with no route isn't put anywhere: there is no point to put it at (seen at the edge on the build
+  before #928, with seed 28's Supermutant; not there in #933's 132 matches).
 * The campaign's AI has the same stop; it isn't changed.
 * **The game keeps a route's best distance and stuck time over a re-plan in place** on its first entry
   (FUN_00012680 and FUN_00025730 reset them only when the index changes; FUN_0002e800 plans the attack
   goals' approach straight into brain+0x930), where Reloaded's `Walker::start` starts both afresh on
   every plan. So Reloaded's stuck rule can fire later than the game's after an approach's 4 s re-plan.
-  Found here, not changed (it would change every arena's and level's routes).
+  #933 tried the game's way on 15 matches: as many long stays as before (below). Not changed (it would
+  change every arena's and level's routes).
+
+### Held at a wall, a truss or a shore (#933)
+
+The drop stop isn't all that holds a walking bot. #869's tester saw bots run in place against mp6's deck
+side and the truss over its lower walkway, #939 and #951 name places on mp1, mp4 and mp7, and #869's rule
+counted none of them.
+
+**What main had left** (e563e976), from the bots' places over time and not from a rule's count: 132 matches
+(`BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BRAIN_LOG=1 BF_GOAL_WATCH=0.2 BF_ROUTE_LOG=1 BF_AI_STOP_LOG=1`, 2700
+frames). 98 are the bots' own: the default draw and `BF_BOTS_SEED` 1 to 31 on mp6, the default draw and 1 to
+10 on mp1, mp2, mp3, mp4, mp7 and mp8. One is the bridge's recipe above. 33 have a player on the map
+(`BF_TEST_GOTO` to a spot the bots reach or hear, `BF_TEST_HEALTH=100000`; 17 of them with
+`BF_TEAM=blue` and seven named bots on red). A stay is a stretch of 3 s or more in which a bot asks a move
+or its legs go and it stays within a box of 1 m by 1 m; it counts as held where, for 40% of it or more, the
+body does under 0.5 m/s while the bot goes. (The rest are look-arounds at a noise, turns with a step
+between, and walks to and fro in mp6's pit, #942.)
+
+Main had 25 held stays over 4 s, 156 s in all and the longest 16.8 s. The places, and the longest stay there
+on this build ("a wall" is whatever solid the logs don't name, a crate or a rock too):
+
+| where | what holds it | main's stays over 4 s | the longest now |
+|---|---|---|---|
+| mp1 (-24.9, -25), a player behind it | a wall | 16.8, 8.0, 7.4, 7.1, 5.8 s | none of 3 s |
+| mp1 (1.6, 29.9) | a wall | 10.8, 6.0, 4.2 s | 4.2 s |
+| mp1 (-20.0, -9.2) | a corner tighter than its turn | 5.8, 5.8, 4.2 s | 4.0 s |
+| mp3 (-14.8, 11) | a wall | 5.6, 5.0, 4.2 s | none |
+| mp3 (21.0, 18.0) | a wall | 4.8 s | none |
+| mp4 (20.5, -15.2) | a wall | 4.8 s | none |
+| mp6 (10.9, 14.3) | a wall | 5.2 s | 3.4 s |
+| mp6 (-40.8, 46.7) | a truss's leg | 4.6 s | 3.2 s |
+| mp6 (-7, 36) | the burning trench's edge | 4.2, 4.2 s | 4.0 s |
+| mp6 (0.4, 38.7) | a wall | 4.2 s | none |
+| mp7 (32.0, -27.6) | the lava's shore | 8.8, 5.8, 4.6 s | 4.0 s |
+| mp7 (-50.9, 40.6) | a wall | 8.4 s | none |
+
+Of the ticket's own cases, none was left as it was: the bridge's recipe has no stay over 4 s (3.6 s at the
+deck's side, (-26.6, 33.1)), mp6's seeds 28, 31, 13 and 24 none of 3 s, and seeds 18 and 20 have theirs at
+other places (the table's). No bot was held at an edge with no route; two were at mp1's wall (3.6 and 7.4 s), where
+GOAL_INVESTIGATE turns a bot to a noise at a walk.
+
+**Why the stuck rule is slow there.** It wants 2 s in which the bot comes no nearer, and puts it on only at
+the third time in a row at one own point:
+
+* It has no margin (FUN_000426b0, the game's): a body pressed into a wall shakes by up to 0.13 m or slides
+  along it at 0.05 m/s, and each hair nearer starts the 2 s again. A Feral Outcast at a truss's leg on mp6
+  was stuck only after 4.6 s, a Seer Slave in mp4's pocket 6.6 s after its last.
+* Each new goal's route, and each re-plan, starts it again.
+* Where a target's own world point is the bot's own, the route is one entry at the target's place
+  (FUN_000416a0), with no point to be put at. Each stuck ends the route, and the goal plans the same line
+  again: mp1's Tex ran in place for 16.8 s in GOAL_PURSUE, his target 3.7 m off behind a wall.
+
+**The rules** (play_routes.rs; deathmatch bots only, Reloaded's own):
+
+* **The count asks where the body is** (`walk_held`, once the frame's moves and every hold on them are made):
+  the rule above, whatever stops the bot: the drop stop, a wall, a truss's leg, a crate, or a liquid that
+  burns, where the routes' safety net stands it with its legs still (`shore`). The half metre is less than
+  #869's metre, which was for the drop stop's holds alone: a bot turning about at a corner can be 2.6 s
+  within a metre and still get on. A second spot is taken half of the 2.5 s into the count and goes on in its
+  place when the bot leaves the first one's half metre: a body slides along the wall it's pressed into, and
+  mp1's Edward Kingman, half a metre from his first spot after 2 s, had his whole time again (4.8 s at the wall).
+* **A quarter of a metre nearer** (`progress`, `HEADWAY`): only that is getting on to a bot's stuck rule. A
+  body that shakes, slides, or goes round and round a corner point its turn is too wide for (a Fire Hound at
+  mp1's h_0bd7d3f8, 10.8 s) gets the rule's detour after 2 s, which gets most of them away on their feet
+  before the count puts them on.
+* **A straight way it was held on is no route** (`no_way`): with no point to be put at, the count ends the
+  route instead, and the same way again is refused: a plan at a target on the bot's own world point, while the
+  bot is within a metre of there and the target within 2 m of where that way went (as far as one a hunt left
+  alone moves to be taken up again, #939). The goals have their answers to no route: GOAL_PURSUE ends, the
+  approach marks the target unreachable for 2 s, the close-in (#914) walks to a start point. The hunt has its
+  own (#939, below) and isn't asked.
+
+**Tried and left out:** the game's kept best distance and stuck time (above: on 15 matches 15 held stays over
+4 s, 76.2 s, became 15, 74.6 s, the longest 8.8 s on both); the count alone, without the quarter metre (the
+same stays, but 29 put-ons for 18 on 19 matches); a second count for a wider room (a metre in 3.5 s: it
+fired twice in 53 matches, once on a bot turning about); and the feelers off for 1.5 s as a refused bot goes
+from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the tenth 0.4 s later).
+
+**Verified** on the same 132 matches:
+
+| | main | this change |
+|---|---|---|
+| held stays of 3 s or more | 48 (236 s) | 34 (117 s) |
+| ... over 4 s | 25 (156 s) | 1 (4.2 s) |
+| the other stays over 4 s, the longest | 10, 7.2 s | 11, 8.6 s |
+| put on: by the count, by a third stuck | 16, 17 | 36, 3 |
+| stuck 2 s | 314 | 298 |
+| kills, respawns | 3795, 4020 | 3806, 4044 |
+| died with no killer, by their own hand | 20, 315 | 13, 326 |
+
+* **The one over 4 s** is a Militia's at mp1 (seed 6, 76.3 s): a second's stand, 1.8 s against the wall, then the stuck
+  rule's detour with its own second's stand; the same on main.
+* **The put-ons**: by the count 4.4 m across at the median (main's 4.6), 11.6 m the longest (mp6's seed 3, the Red
+  Hand). With `BF_ROUTE_LOG=1` each says so: "its walk held 2.5 s at (10.9, 14.3): put at its route's current point ...",
+  "... no way straight on from here, the route is over" and "held on the straight way to its target from here: no route".
+* **One bot whose target goes behind mp1's wall** (`BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=2,-,1 BF_TEAM=blue
+  BF_BOTS="tex:red" BF_TEST_HEALTH=100000 BF_TEST_GOTO=-28.2,-25.5,-28.2,-25.5,27.0
+  BF_TEST_WARP="3,me,-23.9,-24.2,-90,27.5;3.3,npc1,-21.0,-24.0,90,27.5;6,me,-28.2,-25.5,-90,27.5"`, 900 frames; also Flint,
+  Shadoon, the Hunter Lord, the Shrike Hound and Edward Kingman). Main's run in place there for 8.5 to 9.7 s, until
+  GOAL_PURSUE ends 15 s after they lost sight of him. Now they stop after 2.6 to 3.2 s, and Kingman's second time there is
+  4.0 s (4.8 s with one spot). In the pictures (`BF_VIEW_AT=-21.9,29.8,-22.3,45,-28`) main's Tex still runs into the wall at
+  19.7 s; the new one stands from 14.5 s and walks off.
+* **mp4's pocket under a leaning trunk**, (-4.9, 18.3, 5.7), one bot put before it (`BF_MAP=mp4 BF_DEATHMATCH=1
+  BF_BOTS="fire hound" BF_TEST_HEALTH=5000 BF_TEST_GOTO=-2.5,7.5,-2.5,7.5,17.5 BF_TEST_WARP=2.7,npc1,-4.0,8.0,108,19.4`, 900
+  frames; also Hawk, Brutus, the Seer Slave, the Shrike Heavy and the Confed Marine): main's stay up to 11.0 s at one spot
+  and are out of it 7.0 to 14.5 s after they came, now 3.8 s at most and out after 4.2 to 7.2 s, but for Brutus (below). In
+  the pictures (`BF_VIEW_AT=-4.8,21.5,9.8,0,-38`) main's hound runs in place until 10.3 s; the new one is out at 7.7 s.
+* **Five matches with the player hidden behind that wall of mp1's** (`BF_TEST_GOTO=-28.2,-25.5,-28.2,-25.5,27.0` and four
+  spots near it, seven bots on red), where it comes up again and again: main has 12 held stays over 4 s there (122 s, the
+  longest 19.6 s), now 4: 4.4 s three times and 9.0 s once (below). One refused there whose target then stepped out
+  (`BF_TEST_WARP=60.75,me,-23.6,-23.0,,27.5`) went for him as soon as it saw him.
+* **At 60 fps** (`BF_CAPTURE_FPS=60`, three matches of 7200 frames): main 3 held stays over 4 s, the longest 6.4 s; now
+  none, the longest 3.9 s.
+* **The campaign is main's**: e34, e06, the tutorial, m05_c and e23 (300 to 450 frames) give the same pictures, routes, stucks
+  and log lines, and `BF_STATE_LOG`s that differ in entity ids alone; `BF_SCHEDULE_DUMP=1` the same 781 lines.
+* **Tests** (each rule taken out fails one or more): play_routes.rs `a_hold_adds_up_at_one_spot`,
+  `a_bot_held_at_a_wall_is_put_on_along_its_route`, `a_bot_that_slides_along_a_wall_doesnt_get_its_whole_time_again`,
+  `a_bot_held_at_a_burning_shore_is_put_on`, `only_a_bots_own_walk_counts_as_held`, `a_held_straight_way_is_refused` and
+  `a_bot_gets_on_by_a_quarter_metre_not_a_hair`; play_goals.rs `a_way_a_bot_was_held_on_is_no_route`; play_bot_close.rs
+  `a_target_it_was_held_on_the_way_to_has_no_route`.
+
+**Not done, or found on the way**
+
+* **It's a put, not a way round.** The bot is moved to the point it was walking to, over walls and edges alike, as the
+  game's third stuck moves it.
+* **mp1's corner by h_05f02d07**, (-20.0, -9.2): the walk between its two points is tighter than a runner's turn. A bot put on
+  at the corner's point can walk straight back in: seed 71's Shrike Hound was there for 9.0 s with a put in the middle.
+* **A bot that goes to and fro isn't held.** Brutus walks about 2 m back and forth in mp4's pocket for 17 s (main's 14.5 s),
+  and bots climb and slide back at mp6's pit (#942) for up to 8.6 s, neither within half a metre of one spot for 2.5 s.
+* **A look at a noise** turns a bot with small steps at one spot, up to 7.6 s, and 14.0 s with the player hidden behind
+  mp1's wall (main's 10.6 s): the goal's own, not a hold. It has no route, so a bot it turns against a wall isn't put on
+  either.
+* **Others push it back.** The 9.0 s above are Edward Kingman's: refused after 2.5 s, he turned from the wall for 1.6 s
+  against the game's push off a bot 0.8 m beside him (FUN_000255d0's second stage), then stood and looked about.
+* **The hunt starts at the same wall again.** After GOAL_PURSUE is refused, a bot alone waits for its 3 s of calm, then hunts the
+  same target and takes the hunt's own time at the wall (1.5 to 2 s) before it looks for a point that sees him. It could ask
+  `no_way` first.
+* **A detour can plan nothing.** Where the own point #915 picks for a stuck bot (`unreachable_own`) is its route's next
+  entry, the detour strikes it out as the own point and then finds no valid next entry, so it makes no search and the bot
+  goes on at the same point. One bot in the 132 matches (mp3, seed 23, Flint at 178.66 s): main's is stuck there twice, now
+  the count puts it on 0.7 s after the first.
 
 ## Stuck at ledges and deck edges (#915)
 

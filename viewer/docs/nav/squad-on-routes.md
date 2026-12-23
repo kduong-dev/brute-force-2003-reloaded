@@ -101,8 +101,10 @@ function is in [code-map.md](../code-map/ai.md), "AI".
      current target over the best since the target was set adds the frame's time; under or equal
      to it, the best and the time 0 (asm 0x42760-0x4278f: no margin, the game's since #344; #335's
      5 cm is gone, see the demo's choices; `progress`: one asking to move whose distance is its
-     best's to the bit hasn't moved at all and is no closer, the demo's). Past 2 s (strictly), the time 0 again, and:
-     the speed factor (char+0x720, FUN_00048270's, which the follow's FUN_00020b10 keeps at 1.25
+     best's to the bit hasn't moved at all and is no closer, the demo's; a deathmatch bot has to come
+     0.25 m nearer, Reloaded's own, #933:
+     [brain/bots.md](../brain/bots.md#held-at-a-wall-a-truss-or-a-shore-933)). Past 2 s (strictly), the
+     time 0 again, and: the speed factor (char+0x720, FUN_00048270's, which the follow's FUN_00020b10 keeps at 1.25
      far from the leader) at 0.01 or under put back to 1 and nothing more (the demo's is never
      under 1); else the own point the same as at the last stuck, counting: the third in a row puts
      the character on the route's current entry's point, the one it couldn't reach
@@ -139,7 +141,9 @@ function is in [code-map.md](../code-map/ai.md), "AI".
 * **The liquid guard** (play_liquids.rs `burning_ahead`): a safety net only, the routes' points
   lying on no harmful liquid. A member whose next step would go into one holds there;
   `BF_LIQUID_LOG` says so ("on its route (the routes' safety net)"). In the runs below it never
-  acted.
+  acted. A deathmatch bot does come to a shore that way (mp7's lava, mp6's trench), and one held there
+  2.5 s is put on along its route
+  (#933, [brain/bots.md](../brain/bots.md#held-at-a-wall-a-truss-or-a-shore-933)).
 * **The demo's choices**, labelled in the code: the follow's (play_follow.rs: the route reset as a
   hold begins, a stuck bare position's route ended, the straight chase on the test map's floor;
   until #331 its formation place, its points and holds, above); the blocker's slow friend, for
