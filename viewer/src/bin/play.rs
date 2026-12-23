@@ -3171,8 +3171,8 @@ struct Clips {
     /// per weapon slot (Sc_w1_* holds the first weapon, Sc_w2_* the second): carried and ready
     /// (rp_*, raised and pointing ahead, used while aiming or firing)
     slots: [SlotClips; 2],
-    /// a level enemy's general-idle and cautious-idle MOTIONs' clips, which its idle pick takes while it stands (#620,
-    /// play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
+    /// the general-idle and cautious-idle MOTIONs' clips of a type of its own, which its idle pick takes while it stands (#620,
+    /// #932, play_idle_pick.rs; `enemies::table_clips`), per stance set as `slots` (#888: a cannon feral looks round in its
     /// `Sc_w2_` idles)
     idle: [idle_pick::Clips; 2],
     /// the motion set's special motions, where it has them (Tex's berserk set, Flint's sniper set;
@@ -4451,8 +4451,10 @@ struct Player {
     /// the brain of a joined member (`joined`) while a player controls it: `orders::taken` puts it here and `orders::released`
     /// takes it back (#265). FUN_0008a720 passes control with 0x129430, which sets char+0x834 bit 3, and FUN_00129530 then
     /// turns the brain off and the player's controller on, so nothing of the brain acts on the character a player drives:
-    /// the code keyed on `brain` (a hit's `brain::attacked`, the idle pick, the ai-triggers' pushes, the alarm lookups by
-    /// label) finds none, as it finds none on the controlled member of the test map. None for everyone else
+    /// the code keyed on `brain` (a hit's `brain::attacked`, the ai-triggers' pushes, the alarm lookups by label) finds none,
+    /// as it finds none on the controlled member of the test map. The idle pick asks for no brain (#932) and the cautious timer
+    /// stays with the character (`sensor`), so one taken over while it runs looks around under the player's hand
+    /// (play_idle_pick.rs). None for everyone else
     parked: Option<Box<brain::Brain>>,
     /// a level character that joined the player's squad when its spawn-trigger made it (play_triggers.rs `spawn_copy`:
     /// FUN_00209900 -> the player manager's 0x8d430 -> FUN_0008b400, #265: the tutorial's V-squad marines): a squad member
@@ -9031,10 +9033,9 @@ fn toggle_weapon(p: &mut Player) -> bool {
 /// living character's controller once an update (FUN_0011caa0 at 0x11dc87).
 fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::GrenadeKit], dt: f32, transforms: &mut Query<&mut Transform>) {
     p.sim_time += dt;
-    // (the character update counts the cautious-idle timer down after the AI update, #620: play_idle_pick.rs)
-    if p.brain.is_some() {
-        idle_pick::tick(p, dt);
-    }
+    // (the character update counts the cautious-idle timer down after the AI update, for every character: #620, #932,
+    // play_idle_pick.rs)
+    idle_pick::tick(p, dt);
     // (a rider drawn in a hummer's seat, #668, play_vehicle_seated.rs: its seat for this step, nothing that moves it, a kneeler
     // crouched at once)
     vehicle_seated::before_step(p, l);
@@ -9773,9 +9774,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         Some(s) => (Some(s.clip), s.once),
         None => (action_clip, once),
     };
-    // a level enemy that stands (no action, no motion over it) plays its idle MOTION's clip: the default motion's first, then the
-    // pick of general-idle or the look-around cautious-idle at each clip's end (#620, play_idle_pick.rs, FUN_00116ea0); anything
-    // else it does starts the sequence over
+    // a character of a type of its own that stands (no action, no motion over it) plays its idle MOTION's clip: the default
+    // motion's first, then the pick of general-idle or the look-around cautious-idle at each clip's end (#620, #932,
+    // play_idle_pick.rs, FUN_00116ea0); anything else it does starts the sequence over
     let mut gait_clip = gait_clip;
     let mut fresh = false;
     if idle_pick::applies(p) {
@@ -12317,6 +12318,31 @@ mod tests {
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
         }
+    }
+
+    /// #932: `step_player` counts the cautious-idle timer down for every character, one with no brain too (FUN_001195c0 at 0x1197ec,
+    /// in the movement step every character's update runs), so its look-around ends and it takes the general idle again. With the
+    /// count kept to characters with a brain, as before, the timer stayed where it was set and the pick stayed the cautious idle.
+    #[test]
+    fn a_character_with_no_brain_counts_its_cautious_timer_down() {
+        let (l, game) = two_gun_body();
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        let mut p = Player::new(OTHER);
+        p.sensor.idle_cautious = 3.0;
+        assert!(p.brain.is_none() && idle_pick::applies(&p));
+        // (the body's one clip is 1 s long: a pick a second)
+        let mut step = |p: &mut Player| step_player(p, &l, &game, &[], 1.0 / 15.0, &mut state.get_mut(&mut world));
+        for _ in 0..30 {
+            step(&mut p);
+        }
+        assert!((p.sensor.idle_cautious - 1.0).abs() < 1e-3, "two seconds gone: {}", p.sensor.idle_cautious);
+        assert_eq!(p.enemy.idle.motion(), idle_pick::Idle::Cautious);
+        for _ in 0..60 {
+            step(&mut p);
+        }
+        assert_eq!(p.sensor.idle_cautious, 0.0, "run out");
+        assert_eq!(p.enemy.idle.motion(), idle_pick::Idle::General);
     }
 
     /// #297 (FUN_0011aa20): Flint's and Hawk's guns (pickup mode 1) take their slot's stance,
