@@ -1758,7 +1758,9 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         // #482's, moves no clip. Sized at the roll's own time, its gun hand swung out to the side took the arms 0.10-0.20 m
         // in across, Brutus's right shoulder up beside his eyes behind their plane, where the arm guard leaves it, and his
         // shoulder plate filled half the picture to all of it for ten frames of his dodge, fired or not; #484's fourth review)
-        let roll = |clip: usize| [l.clips.loco.dodge_left, l.clips.loco.dodge_right, stance.and_then(|set| set.dive)].contains(&Some(clip));
+        // (the dodge's clips are both stances': a roll keeps the one it began with through a switch, #934)
+        let roll = |clip: usize| l.clips.slots.iter().flat_map(|set| [set.carry.dodge_left, set.carry.dodge_right])
+            .chain([stance.and_then(|set| set.dive)]).any(|c| c == Some(clip));
         for layer in p.layers.iter().filter(|_| total > 0.0) {
             let at = places(layer.clip, layer.once.then_some(layer.time)).seen(seen_yaw);
             for (i, x) in pair.iter_mut().enumerate() {

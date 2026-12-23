@@ -243,8 +243,9 @@ pub struct Router {
     pub dest: Option<Dest>,
     /// MOVE_OUT's route was planned for this order (the point as ordered)
     ordered: Option<Vec3>,
-    /// where the character was at its last walk step (FUN_00025870's from)
-    last: Option<Vec3>,
+    /// where the character was at its last walk step (FUN_00025870's from), which a deathmatch bot's hunt reads to tell a point it ran past
+    /// from one that was behind it (play_bot_hunt.rs, #951)
+    pub(super) last: Option<Vec3>,
     /// brain+0x9c0 / +0x9c4: the own point at the last stuck, and how many times in a row since
     stuck_at: Option<u32>,
     stuck_count: u32,

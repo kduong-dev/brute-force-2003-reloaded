@@ -260,11 +260,13 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook
-/// plays). A motion the table lacks keeps `pick_clips`' choice. `clips.loco`, the base set (the rest
-/// pose that the head height, the feet and the soles' lift are measured on at spawn, and the dodge's
-/// clips), takes stance 1's, as before #888. With no gun the gait reads stance set 0 (play.rs
-/// `step_player`: `slots[0]`), stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0
-/// at 0x12419e).
+/// plays). The dodge is the carried set's, MT_DODGE_LEFT and _RIGHT per stance ("dodge_l " for both ready
+/// states; the hounds' "side_walk_l "), which the `Action::Dodge` of a player or a member plays (#934; before, both
+/// stances took the data pick's one clip, a short dodge on a side or both for the ferals, the Confed marines' set,
+/// the priests and the Shrike Heavy). A motion the table lacks keeps `pick_clips`' choice. `clips.loco`, the
+/// base set (the rest pose that the head height, the feet and the soles' lift are measured on at spawn), takes
+/// stance 1's, as before #888. With no gun the gait reads stance set 0 (play.rs `step_player`: `slots[0]`),
+/// stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0 at 0x12419e).
 pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterType) {
     for (stance, slot) in clips.slots.iter_mut().enumerate() {
         let idle = |ready: bool| table_idle(m, game, t, stance, ready);
@@ -277,6 +279,8 @@ pub fn table_clips(clips: &mut Clips, m: &Motions, game: &Game, t: &CharacterTyp
             set.walk_back = get(MT_BACKSTEP, ready).or(set.walk_back);
             set.run_back = get(MT_BACKPEDAL, ready).or(set.run_back);
         }
+        slot.carry.dodge_left = get(cover::MT_DODGE_LEFT, false).or(slot.carry.dodge_left);
+        slot.carry.dodge_right = get(cover::MT_DODGE_RIGHT, false).or(slot.carry.dodge_right);
         let sides = [MT_MOVE_LEFT_SLOW, MT_MOVE_RIGHT_SLOW, MT_MOVE_LEFT_BACK_SLOW, MT_MOVE_RIGHT_BACK_SLOW];
         for (k, mt) in sides.into_iter().enumerate() {
             slot.rp_side[k] = get(mt, true).or(slot.rp_side[k]);

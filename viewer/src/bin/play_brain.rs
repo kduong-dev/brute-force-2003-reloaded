@@ -885,6 +885,13 @@ impl Sensor {
         self.contact(who).is_some_and(|c| c.identified)
     }
 
+    /// Whether the scan sees contact `who` this frame and has yet to identify him: his unbroken sight's clock runs (`Contact::sight`, the
+    /// entry's +0xc), and unless he comes within IDENTIFY_NEAR it has to come up to his stealth (`identifies`, FUN_00054f90). A deathmatch bot
+    /// at a point that sees its target waits for it (play_bot_hunt.rs, #951). False for one it doesn't know.
+    pub fn identifying(&self, who: Who) -> bool {
+        self.contact(who).is_some_and(|c| c.unseen == 0.0 && !c.identified)
+    }
+
     /// QG_RESET_CAUTIOUS_IDLE_TIMER (h_17b8a295, FUN_0003a4a0 at 0x3a5d7-0x3a5fa) for the brain: the awareness
     /// record's timer started at CAUTIOUS_TIME, run by the entries that carry it as they are taken (the attack
     /// goal's EVT_ENEMY_SEEN draw, the calls, EVT_SHOT_AT, the damage events), and char+0x578 = 20, the cautious
@@ -1077,6 +1084,15 @@ impl Sensor {
         self.contact(who).is_some_and(|c| c.ray)
     }
 
+    /// Contact `who`'s unseen time (s, 0 seen now) and whether he is identified, as a sense step would leave them, for the tests of the modules
+    /// that read them (play_bot_hunt.rs, #951). Nothing for one it doesn't know.
+    #[cfg(test)]
+    pub(super) fn set_seen(&mut self, who: Who, unseen: f32, identified: bool) {
+        if let Some(c) = self.contacts.iter_mut().find(|c| c.who == who) {
+            (c.unseen, c.identified) = (unseen, identified);
+        }
+    }
+
     /// Contact `who`'s sight ray and muzzle line bits (`ray`, `line`) as a sense step would leave them, for the tests of the
     /// modules that read them (play_bot_close.rs, #914; play_gun_poll.rs, #931). Nothing for one it doesn't know.
     #[cfg(test)]
@@ -1136,8 +1152,9 @@ impl Sensor {
     /// FUN_000481c0's sight factor for `who`: ENGAGED when it is a contact already, or when the alert state is
     /// set (brain+0x770, read first at 0x481ca: an alerted brain sees every candidate 15% farther; #389), else 1.
     /// (Its brain+0x1d8 branch isn't modelled: over 1.01 while GOAL_INVESTIGATE_CLOSE runs, whose start writes 1.1
-    /// there, 0x32b35, and its end 1.0, 0x32b7c; 1.0 from the constructor, 0x166aa, and a saved record's at 0x4911c.)
-    fn engaged(&self, who: Who) -> f32 {
+    /// there, 0x32b35, and its end 1.0, 0x32b7c; 1.0 from the constructor, 0x166aa, and a saved record's at 0x4911c.) A deathmatch bot's hunt
+    /// asks it of its target too (play_bot_hunt.rs `Build::of`, #951).
+    pub(super) fn engaged(&self, who: Who) -> f32 {
         if self.alert != 0 || self.knows(who) { ENGAGED } else { 1.0 }
     }
 
@@ -3975,6 +3992,19 @@ mod tests {
         assert!(t(0.5, 2.6).is_some_and(|t| (t - 4.2).abs() < 0.011), "the 4 s timer running: {:?}", t(0.5, 2.6));
         assert!(t(0.25, 3.0).is_some_and(|t| (t - 5.5).abs() < 0.011), "crouched: {:?}", t(0.25, 3.0));
         assert!(t(0.25, 2.0).is_some_and(|t| (t - 3.5).abs() < 0.011), "dashing: {:?}", t(0.25, 2.0));
+    }
+
+    /// #951: the stealthiest type in the game's data, the campaign's Hawk (8.0; a deathmatch started by the test hooks can give the player her),
+    /// crouched on a point that hides her, is identified by the least perceptive bot type (0.5, not alerted) in 17.5 s of unbroken sight: within the
+    /// longest a bot stands at a point that sees its target, the longest wait for the pair's first test (1.93 s, play_pair_table.rs) added
+    /// (play_bot_hunt.rs `VIEW_LONGEST`).
+    #[test]
+    fn the_stealthiest_target_is_identified_within_a_bots_longest_stand() {
+        let id = Ident { at: Vec3::new(0.0, GROUND + 1.0, 0.0), perception: 0.5 + PERCEPTION_BY_ALERT[0] };
+        let hawk = Seen { stealth: 8.0 + STEALTH_CROUCH + STEALTH_POINT, ..body(1, 0.0, -20.0) };
+        let t = (0..3000).map(|k| k as f32 * 0.01).find(|&s| identifies(id, &hawk, s).is_some());
+        assert!(t.is_some_and(|t| (t - 17.5).abs() < 0.011), "{t:?}");
+        assert!(t.unwrap() + 1.93 < bot_hunt::VIEW_LONGEST);
     }
 
     /// FUN_00047730 (#389, #434): 0 to 1 a step after a contact is identified, 1 to 2 while the attack check passed
