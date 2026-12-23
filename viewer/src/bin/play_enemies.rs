@@ -273,7 +273,8 @@ fn stance_two(w2: MotionClips, w1: &MotionClips) -> MotionClips {
 /// stance 1's, as the game's draw gives stance 1 with no gun (FUN_00123fa0 at 0x12419e). Last, the ground speeds
 /// are built again from the slots' clips as they now are (#935: built from the by-name pick's alone, they missed
 /// each gait clip the table gives another name, so the run or the dash that played it moved by its root), and with
-/// them the deathmatch Hunter Lord's run on his dash's clip (`speed::dash_run`).
+/// them the deathmatch Hunter Lord's run on his dash's clip (`speed::dash_run`) and, where the arm aims, the paces of
+/// his side steps (`arm_aim::side_paces`).
 pub fn table_clips(clips: &mut Clips, model: &Character, m: &Motions, game: &Game, t: &CharacterType) {
     let arm_aims = game.motion_sets.get(&t.motion_set).is_some_and(arm_aim::one_clip_stand);
     for (stance, slot) in clips.slots.iter_mut().enumerate() {

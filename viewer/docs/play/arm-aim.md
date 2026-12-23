@@ -73,8 +73,8 @@ FUN_0011e9d0, FUN_00232290, FUN_00266bf0, FUN_00280180, FUN_00119fa0, FUN_001195
   crouch at rest is no move; its transitions are. (He himself never crouches: his set has no crouch clips.)
 * **An aimed side step** (the right mouse button's, Reloaded's own: the game has no aim button) turns the body
   against its clip's gun, as everyone's does, starting from the heading he stands at (`side_off`). To the side, and
-  ahead and aside, it goes at the run's speed (5.5 m/s, 3.8 before #935; `aimed_side`), the game's rule for the side runs
-  whose clips these are; back and aside, and backing off, at its clip's own (3.9), as everyone's. In the first-person view
+  ahead and aside, it goes at the run's speed (5.5 m/s, 3.8 before #935; `aimed_side`): Reloaded's own, the speed the game
+  gives a running side step, whose clip he plays; back and aside, and backing off, at its clip's own (3.9), as everyone's. In the first-person view
   all his side steps keep their clips' own speed.
 
 **Reloaded's own, and not done**
@@ -193,7 +193,8 @@ the aim.
 | ahead; back | `rp_lev`; `rp_back_lev` | 0 | 0 | 0 | 0.45 | 0.45 |
 
 * **The barrel on the move** points at the aim point to 0.2 degrees on the run and the step to the left, to 2 (once
-  4) on the back run and the back steps, to 3 to 6 there with the trigger pulled on the way, and swings up to 6 either
+  4) on the back run and the back steps, to 3 to 6 there for a moment as the arm
+  comes up when the trigger is pulled on the way (2 once it is up), and swings up to 6 either
   way of it going ahead and right, on the clip put together. Straight across with his body facing right it points
   along the view itself, 3 to 9 degrees under the crosshair: from his hand the line to the aim point goes back past his
   body there, where `direction` takes the view, as the game does. The bolts go to the crosshair all the same, and

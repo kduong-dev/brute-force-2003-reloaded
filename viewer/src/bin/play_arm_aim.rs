@@ -381,7 +381,7 @@ pub fn side_paces(ground: &mut HashMap<usize, speed::GaitClip>, slots: &[SlotCli
 
 /// The gait whose speed the aim button's side step, across or ahead, goes at where his arm aims: the run's, whose clip it plays, as the
 /// deathmatch Shrike Soldier's does (#935). None for one he walks (`walk`), one back and aside, and any in the first-person view, which
-/// keep the clip's own pace.
+/// keep the clip's own pace. Reloaded's own, as the aim button is.
 pub fn aimed_side(p: &Player, l: &Loaded, walk: bool) -> Option<speed::Kind> {
     let ahead = matches!(p.action, Action::None) && matches!(p.gait, Gait::Side { back: false, .. });
     (p.aim && !walk && ahead && aims_here(p, l)).then_some(speed::Kind::Run)
