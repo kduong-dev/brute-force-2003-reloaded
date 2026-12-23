@@ -438,11 +438,13 @@ fn give_one(commands: &mut Commands, u: &mut Player, game: &mut Game, assets: &m
 /// The gun's rounds (the clip), or why not.
 fn put_gun(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: &mut ModelAssets, slot: usize, key: u32) -> Result<i64, String> {
     let def = game.weapons.get(&key).cloned().ok_or_else(|| format!("no weapon h_{key:08x}"))?;
-    // (the type's pickup mode, as `spawn_unit` has it)
-    let mode = game.character_types.get(&p.kind).map_or(0, |t| t.pickup_mode);
+    // (the type's pickup mode and slot classes, as `spawn_unit` has them: the gun is held in the stance it would be after the
+    // body is made again, `weapon_pickups::stance_slot`, #946)
+    let (mode, classes) = game.character_types.get(&p.kind).map_or((0, [[-1; 2]; 2]), |t| (t.pickup_mode, t.slot_classes));
     let mut l = p.loaded.take().ok_or("it has no body yet")?;
     let slot = slot.min(l.weapons.len());
-    let Some(held) = super::build_weapon(commands, game, assets, &l.model, l.root, def, slot, mode, l.holsters.as_ref()) else {
+    let stance = super::weapon_pickups::stance_slot(mode, classes, def.weapon_type, slot);
+    let Some(held) = super::build_weapon(commands, game, assets, &l.model, l.root, def, stance, mode, l.holsters.as_ref()) else {
         p.loaded = Some(l);
         return Err("the gun's model doesn't load".into());
     };
