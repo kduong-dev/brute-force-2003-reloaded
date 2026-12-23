@@ -2287,6 +2287,8 @@ mod restart;
 mod squad_hit;
 #[path = "play_heal.rs"]
 mod heal;
+#[path = "play_gun_poll.rs"]
+mod gun_poll;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -4264,7 +4266,7 @@ struct Player {
     /// seconds the upper body keeps aiming after the last shot
     aim_hold: f32,
     /// model-space yaw of the held weapon's fire direction (from the animation), smoothed; in the first-person body view
-    /// (#465) the stance's, before the upper-body clips (`step_player`)
+    /// (#465) and through a weapon switch (#931) the stance's, before the upper-body clips (`yaw_from_stance`)
     muzzle_off: f32,
     /// 0..1 blend of gun aiming (turning the arm chain onto the crosshair)
     aim_weight: f32,
@@ -7082,6 +7084,18 @@ fn stick_view(p: &Player) -> Option<avoid::View> {
     p.router.avoid.view.filter(|v| v.turned && !v.driven)
 }
 
+/// Whether the held gun's yaw (`Player::muzzle_off`, which `step_player` turns the body against the aim by) is read in the stance's
+/// pose, before the overlays, and not in the drawn one: in the first-person body view (#465), and in every view through a weapon
+/// switch (#931). A switch's clip takes the gun to the back and brings the other one round, and the standing body turned after it,
+/// once round on itself at every switch (Hawk 372 degrees, Tex 319, the player's aimed Tex 542 to and fro: `BF_GAIT_LOG`,
+/// `BF_HEADING_LOG`). The game's body keeps its facing and the clip moves the upper body alone (the player's switches,
+/// todo/51-confed-lzr-23 take02 22.0-27.5 s and todo/49-bower-20 take02 24.1-28.4 s): it turns to the view (FUN_00119fa0), by no
+/// gun's yaw, which is Reloaded's own way to put the gun on the crosshair. The other overlays keep the drawn pose outside the view: a
+/// reload sways the aimed body by the same path (with a Minigun the player's Tex up to 33 degrees off, a standing bot up to 70).
+fn yaw_from_stance(p: &Player) -> bool {
+    p.fp_body.is_some() || p.switching.is_some()
+}
+
 /// Where the feet face while standing and aiming: toward the camera heading (less the held gun's
 /// yaw) until the gun is up, then wherever the gun is actually aimed. Looking down, the crosshair
 /// lands near the character and the gun's direction drifts from the camera heading as the view
@@ -7094,8 +7108,13 @@ fn stick_view(p: &Player) -> Option<avoid::View> {
 /// AI at the type's turn rate outside a 10-degree dead zone; here at TURN_RATE, as the rise's turn
 /// is). Before #655 such a body stopped turning once the gun was up, about 70 degrees into the
 /// turn: e13's Fire Hounds stood off their target and never fired.
+///
+/// Through a weapon switch (#931, `yaw_from_stance`) they face the camera heading from its first frame on: the aim takes a few frames
+/// to go down, and its residual is measured in the drawn pose, where the clip has the gun already (Tex's feet jerked 21 degrees after
+/// it and back). Not in the first-person body view, whose turn is its own.
 fn stand_aim_yaw(p: &Player, camera_goal: f32, spine: bool) -> f32 {
-    if p.aim_weight < 0.5 || !spine {
+    let switching = p.switching.is_some() && p.fp_body.is_none();
+    if p.aim_weight < 0.5 || switching || !spine {
         return wrap_angle(camera_goal);
     }
     let excess = p.aim_residual - p.aim_residual.clamp(-AIM_SPINE_YAW, AIM_SPINE_YAW);
@@ -7172,7 +7191,7 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 #[allow(clippy::too_many_arguments)]
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                  mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>),
-                 (mut saw, mut pairs): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>),
+                 (mut saw, mut pairs, reserve): (Local<HashMap<Who, bool>>, ResMut<pair_table::PairTable>, Res<ammo::Reserve>),
                  test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
@@ -7414,6 +7433,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // whatever goal walks the route (none for one in a hummer's seat, #561)
         let free = !(m.held || !m.script_walk.is_empty() || vehicle_riders::aboard(m))
             && (m.brain.is_some() || ((slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold));
+        // (#931) the squad's weapon poll (FUN_0001a910, the AI update at 0x1b179, before the route steps), a 105's walk among
+        // them, whose brain stays on (play_gun_poll.rs)
+        if free || !m.script_walk.is_empty() {
+            gun_poll::frame(m, &sight, &game.0, &reserve, dt);
+        }
         // (#344) before them, with a level's points or not: the pace ramp (FUN_00058670 at
         // 0x1b119), the avoidance's timers (brain+0x924, 0x1b2d7; the speed record's, FUN_00048270)
         // and the characters near it for the push (play_avoid.rs)
@@ -9828,9 +9852,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         poses.push((pose, weight));
     }
     let mut pose = locomotion::blend(&poses);
-    // (the first-person body view, #465, play_first_person.rs `raise`: the stance's pose before the overlays, where its eyes
-    // take the head's place from)
-    let mut fp_base = p.fp_body.is_some().then(|| pose.clone());
+    // (the stance's pose before the overlays: what the gun's yaw is read in below in the first-person body view, #465, and through a
+    // weapon switch, #931, `yaw_from_stance`; and where the view's eyes take the head's place from, play_first_person.rs `raise`)
+    let in_view = p.fp_body.is_some();
+    let mut stance_pose = yaw_from_stance(p).then(|| pose.clone());
     // the lift for what's playing: the crouch clips' own, the stance's otherwise
     let (mut lift, mut weight) = (0.0, 0.0);
     for layer in &p.layers {
@@ -9955,19 +9980,20 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if let (Some(arms), true) = (l.mirror_arm.as_ref().filter(|_| l.reach.is_some()), p.hand > 0.0) {
         let normal = arms.torso(&l.model, &pose);
         arms.swap(&l.model, &mut pose, normal, reach::ease(p.hand));
-        // (and the first-person body view's stance pose the same, #465: the gun's yaw in it, below, is the drawn arm's)
-        if let Some(base) = fp_base.as_mut() {
+        // (and the stance's pose set aside the same, #465: the gun's yaw in it, below, is the drawn arm's)
+        if let Some(base) = stance_pose.as_mut() {
             let normal = arms.torso(&l.model, base);
             arms.swap(&l.model, base, normal, reach::ease(p.hand));
         }
     }
-    // (in the first-person body view, #465, the gun's yaw in the stance's pose before the upper-body clips, `fp_base`,
+    // (in the first-person body view, #465, the gun's yaw in the stance's pose before the upper-body clips, `stance_pose`,
     // its arms swapped as drawn for Kingman's left-side gun: the view turns the standing body and the side steps' root
     // by it, and a clip's swing of the gun isn't theirs to follow there (a switch's reach to the back swung Tex's body
     // round half a turn under the camera, his collar and the neck's cap into the picture); the clip's swing is drawn as
-    // the clip has it, moved into the picture (#482). Held through such a clip instead, the yaw went stale: a side step
-    // begun under a reload ran along the stance's heading, Flint 11 m straight ahead with A held, #465 review)
-    let gun_pose: &[(Quat, Vec3)] = fp_base.as_deref().unwrap_or(&pose);
+    // the clip has it, moved into the picture (#482). Outside the view the same through a weapon switch, #931,
+    // `yaw_from_stance`. Held through such a clip instead, the yaw went stale: a side step begun under a reload ran along
+    // the stance's heading, Flint 11 m straight ahead with A held, #465 review)
+    let gun_pose: &[(Quat, Vec3)] = stance_pose.as_deref().unwrap_or(&pose);
     if let Some(w) = l.weapons.get(p.weapon) {
         if let Some((hb, r, _)) = w.in_hand {
             let d = l.model.world(gun_pose)[hb].transform_vector3(r * w.fire_dir);
@@ -10148,8 +10174,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // and the arms and the gun as the clips, the overlays and the aim made them, shifted up into the picture as one piece,
     // where the root now is, before the joints are written: the shots, the throws and the camera see what is drawn. The
     // game's pose, before it, is the body's for the rest (`Player::last_world`: the corpse, the hit parts, #484) ----
-    let game_pose = fp_base.as_ref().map(|_| pose.clone());
-    if let Some(base) = &fp_base {
+    let view_base = stance_pose.filter(|_| in_view);
+    let game_pose = view_base.as_ref().map(|_| pose.clone());
+    if let Some(base) = &view_base {
         first_person::raise(p, l, game, &mut pose, base, dt);
     }
     if let Ok(mut tr) = transforms.get_mut(l.root) {
@@ -12205,6 +12232,89 @@ mod tests {
             (p.switching, p.holding, p.weapon_dirty) = (switching(dropped, grabbed), true, false);
             p.cancel_switch();
             assert!(p.switching.is_none() && p.holding && !p.weapon_dirty, "dropped {dropped} grabbed {grabbed}");
+        }
+    }
+
+    /// A body for `step_player` with no game data (#931): a root, a chest and the hand before it; two guns in that hand, pointing
+    /// ahead, each with an aimed idle that moves nothing (clip 0); and the switch between them (clip 1, the hand alone), which
+    /// starts a quarter turn off the aim, as about Tex's does, and swings the hand once round to the left, as the squad's switch
+    /// clips take the one gun to the back and bring the other round.
+    fn two_gun_body() -> (Loaded, Game) {
+        use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
+        // the switch's length (s; the squad's are 1.0 to 1.83), its keys, 30 degrees apart, and the names of its one channel and the
+        // hand's bone (the test's own)
+        const LENGTH: f32 = 1.1;
+        const KEYS: usize = 13;
+        const SWING: u32 = 0x931;
+        const HAND: u32 = 3;
+        let at = Vec3::new(0.0, 0.1, -0.4);
+        let mut game = Game::empty(Default::default());
+        let mut blob = vec![];
+        for k in 0..KEYS {
+            let q = Quat::from_rotation_y(std::f32::consts::TAU * (0.25 + k as f32 / (KEYS - 1) as f32));
+            // (a key holds x, y and z, its w at least 0)
+            let q = if q.w < 0.0 { -q } else { q };
+            at.to_array().iter().for_each(|c| blob.extend_from_slice(&c.to_le_bytes()));
+            [q.x, q.y, q.z].iter().for_each(|c| blob.extend_from_slice(&((c * 32767.0) as i16).to_le_bytes()));
+        }
+        game.channels.insert(SWING, Channel { data_type: DT_XFORM, keyed: false, interval: LENGTH / (KEYS - 1) as f32, frames: KEYS, offset: 0,
+                                              size: blob.len(), blob: std::sync::Arc::new(blob) });
+        let clip = |duration: f32, targets: Vec<(u32, u32)>| AnimDef { name: 0, duration, targets, event_channel: 0, root_height: None, move_speed: None };
+        let model = Character {
+            bones: vec![1, 2, HAND], parent: vec![None, Some(0), Some(1)], bind_rows: vec![Mat3::IDENTITY; 3], bind_pos: vec![Vec3::ZERO; 3],
+            parent_point: vec![Vec3::ZERO, Vec3::Y * 1.2, at], child_point: vec![Vec3::ZERO; 3], inverse_bind: vec![Mat4::IDENTITY; 3], geosets: vec![],
+            anims: vec![clip(1.0, vec![]), clip(LENGTH, vec![(HAND, SWING)])], face_anims: vec![], default_face: None, face: None,
+            hardpoints: Default::default(), part_collision: vec![vec![]; 3], part_mass_centre: vec![None; 3], part_spheres: vec![None; 3], bounds: None,
+        };
+        let idle = || Locomotion { idle: Some(0), ..Default::default() };
+        let set = || SlotClips { carry: idle(), rp: idle(), ..Default::default() };
+        let gun = |stance: usize| HeldWeapon {
+            def: Default::default(), stance, entity: Entity::PLACEHOLDER, spinners: vec![], light: Entity::PLACEHOLDER, data_light: false,
+            flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::NEG_Z * 0.5, rot: Quat::IDENTITY }, shell: None, fire_dir: Vec3::NEG_Z,
+            grip: Vec3::ZERO, foregrip: None, left: false, in_hand: Some((2, Quat::IDENTITY, Vec3::ZERO)), stow: [None; 3], second_hand: None, empty: false,
+        };
+        let switch = || Some(SwitchClip { clip: 1, duration: LENGTH, drop: 0.3, grab: 0.7, stow_events: vec![], mask: vec![false, false, true] });
+        let body = Loaded {
+            index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], clips: Clips { slots: [set(), set()], ..Default::default() },
+            aim_chain: vec![1], arm_chain: vec![1], mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false,
+            crouch_lift: HashMap::new(), foot_rest: [0.0; 2], foot_range: HashMap::new(), footstep_type: 0, jump_sound: 0, ready_pc: READY_FALLBACK,
+            ready_npc: READY_FALLBACK, weapons: vec![gun(0), gun(1)], switch_clips: [switch(), switch()], reload_clips: [None, None],
+            use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None],
+            throw_hand: None, skill_clips: Default::default(), pose_clips: [None, None], eat_clips: [None, None, None], special_clips: Default::default(),
+            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, &game, None, None, None, None), model,
+        };
+        (body, game)
+    }
+
+    /// #931: a standing, aimed body keeps its heading through a weapon switch (`yaw_from_stance`, `stand_aim_yaw`), the controlled
+    /// character's and an AI member's alike, in `step_player` itself: the clip swings the gun once round, and a body turned against
+    /// the drawn gun's yaw went round with it.
+    #[test]
+    fn the_body_keeps_its_heading_through_a_switch() {
+        let (l, game) = two_gun_body();
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        for (controlled, fps) in [(true, 15), (true, 60), (false, 15), (false, 60)] {
+            let mut p = Player::new(3);
+            (p.controlled, p.aim) = (controlled, true);
+            // (something to aim at, straight ahead)
+            p.ai_target = Some(Vec3::new(0.0, 1.3, -40.0));
+            let mut step = |p: &mut Player| step_player(p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
+            for _ in 0..fps {
+                step(&mut p);
+            }
+            let settled = p.yaw;
+            assert!(settled.abs() < 0.05 && p.aim_weight > 0.9, "aimed ahead: heading {settled}, aim {}", p.aim_weight);
+            assert!(start_switch(&mut p, &l));
+            let (mut off, mut swung) = (0.0f32, 0.0f32);
+            while p.switching.is_some() {
+                step(&mut p);
+                off = off.max(wrap_angle(p.yaw - settled).abs());
+                let barrel = p.last_world[2].transform_vector3(Vec3::NEG_Z);
+                swung = swung.max((-barrel.x).atan2(-barrel.z).abs());
+            }
+            assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
+            assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
         }
     }
 

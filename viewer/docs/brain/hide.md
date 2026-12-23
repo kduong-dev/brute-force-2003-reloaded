@@ -30,7 +30,8 @@ type with +0x1a8 bit 0 (the squad's, `player_type`, h_e78efbb2) the first slot c
 ammo; any other type, either slot. The demo reads the gun in hand only (and a character with no gun reaches everywhere: the demo's
 choice, see the guesses). The reach is FUN_0001a760's: FUN_00232520's (a bullet of type 2, a mesh projectile, adds the second
 timer x the speed and the MIRV share to the range), 0.0 for a gun of damage falloff mode 2 whose damage at that distance is under
-1.0 (only the squad's Bower 20: not modelled) and 50 m for a flagged call FUN_00023d00 never makes. Six sites:
+1.0 (only the squad's Bower 20: not modelled here; the weapon poll has it, #931) and 50 m for a flagged call FUN_00023d00 never makes.
+Six sites:
 
 | site | goal | when | then |
 |---|---|---|---|
@@ -356,7 +357,8 @@ list's E1 and E2.
   m01_a (a NEUTRAL, with no enemy to attack) and four Shadoon heads (h_115268fc, hp 2, speed 0, scenery), so the gap shows nowhere the
   demo plays. It is also the state of a character whose model is not loaded yet.
 * **One gun or both hand slots**: FUN_00023d00 asks both slots (within when either reaches; a player type counts the second only while it
-  has ammo, FUN_00023cd0); the demo reads the one gun in hand.
+  has ammo, FUN_00023cd0); the demo reads the one gun in hand. Since #931 a deathmatch bot switches to a second gun that reaches at its
+  next weapon poll (every 2 s, [bots.md](bots.md#its-guns-931)), so for it the difference is short; a level's two-gun types never switch.
 * **A refused throw start under a USER1 hide** is not modelled. FUN_0003b750 calls the running goal's end (the hide's, 0x2b850: the
   claim let go) before the new goal's start, and a draw whose every goal refuses drops the event and restores the brain's snapshot
   (0x3ba61): the hide goes on and only what lives outside the brain (the point's claim bit) stays undone. The demo leaves the hide as it

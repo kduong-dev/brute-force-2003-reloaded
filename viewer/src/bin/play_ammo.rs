@@ -370,11 +370,8 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
     let busy = u.reloading.is_some() || u.switching.is_some() || u.throwing.is_some() || u.using.is_some()
         || u.skill.toggling.is_some() || u.gun_use.is_some() || u.blade.is_some() || u.special.is_some() || second
         || !super::skills::lets_act(u);
-    // a recharging gun never reloads (FUN_00120d40's ammo-regen branch, message 0x53); the test
-    // map's NPCs (play_testtools.rs) aren't the squad: they reload from a bottomless reserve of
-    // their own (the demo's choice)
     let npc = u.npc.is_some();
-    let carried = if def.ammo_regen > 0.0 { 0 } else if npc { size } else { reserve.get(def.ammo_type) };
+    let carried = carried(u, def, reserve);
     // FUN_002327f0 runs when the cooldown is out with the trigger held (FUN_00120d40 at 0x232883);
     // for the controlled character the release too, the player controller's reload of an empty gun
     // on a trigger at 0.2 or less (0x134a73-0x134a9e: the measured reload starts). An AI has the
@@ -382,6 +379,11 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
     // (the empty cycle itself runs in the fire loop's game frames, play_shots.rs)
     let empty = u.fire_state.take_empty(0);
     let empty_cycle = clip == 0 && (empty || (u.controlled && !u.fire));
+    // (#931) with nothing to load FUN_00120d40 posts CBT_OUT_OF_AMMO or CBT_OUT_OF_CHARGE, which has the character's brain ask
+    // for a switch to its other gun (play_gun_poll.rs `ran_dry`); a hand with no gun posts nothing
+    if !busy && carried == 0 && empty_cycle && !held.empty {
+        super::gun_poll::ran_dry(u);
+    }
     if !busy && carried > 0 && clip < size && (empty_cycle || u.reload_wanted) {
         // FUN_0022daf0: the rounds leave the reserve now (the HUD's reserve drops at the start);
         // the clip shows 0 until the magazine-in event
@@ -438,6 +440,15 @@ fn reload_or_click(u: &mut Player, l: &Loaded, reserve: &mut Reserve, log: bool)
         }
     }
     clicked
+}
+
+/// The rounds `u` has to load gun `def` from: none for a recharging gun, which never reloads
+/// (FUN_00120d40's ammo-regen branch, message 0x53); a clip's worth, always, for the test map's NPCs
+/// (play_testtools.rs) and the deathmatch's bots, who aren't the squad and reload from a bottomless
+/// reserve of their own (Reloaded's choice; #866 is to give the bots a finite one); else the squad's
+/// `reserve`. The squad's weapon poll asks it of both guns (play_gun_poll.rs, #931).
+pub fn carried(u: &Player, def: &WeaponDef, reserve: &Reserve) -> i64 {
+    if def.ammo_regen > 0.0 { 0 } else if u.npc.is_some() { def.ammo.max(1) } else { reserve.get(def.ammo_type) }
 }
 
 /// The line a dry reload says (#36): CBT_OUT_OF_CHARGE (0x53) for a gun that recharges, else

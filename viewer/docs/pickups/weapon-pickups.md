@@ -206,7 +206,9 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   target as it changes (its class, the slots' classes and the mode), each use, its clip, the
   release and the grab with the rounds and the reserve, the walk-overs and the dead's drops (with
   their vanish timers), each gun that vanishes, and the spawn-triggers' gun copies, and (play.md)
-  where each gun hangs whenever that changes, with its class and stance;
+  where each gun hangs whenever that changes, with its class and stance, and (#931,
+  [squad/weapon-poll.md](../squad/weapon-poll.md)) each switch the AI's weapon poll makes, with its reason
+  (`BF_WEAPON_LOG=2`: every poll);
   `BF_FEET_LOG=1` (play.md) prints the soles' height every frame with the clip's time.
   A swap needs the gun to stay Tex's target through the hold, and `BF_TEST_GOTO` at a run
   overshoots a goal near the gun and loses it (at about 1.5 s), so a recipe walks

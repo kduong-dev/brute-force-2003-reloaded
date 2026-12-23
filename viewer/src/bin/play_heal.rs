@@ -438,14 +438,15 @@ fn use_step(m: &mut Player, store: &mut Player) -> bool {
     false
 }
 
-/// Whether `m` plays a MOTION with block-overlay (`Refusal::BlocksOverlays`): a dodge or a dive.
-fn blocking_motion(m: &Player) -> bool {
+/// Whether `m` plays a MOTION with block-overlay (`Refusal::BlocksOverlays`): a dodge or a dive. The squad's weapon poll asks it
+/// too (play_gun_poll.rs, #931: the same FUN_00117210).
+pub(super) fn blocking_motion(m: &Player) -> bool {
     matches!(m.action, Action::Dodge { .. } | Action::Dive)
 }
 
 /// Whether `m` has a MOTION with block-overlay asked, not yet playing: a dodge its brain chose (play_squad_hit.rs,
 /// `Player::dodge_request`) or a dive from a grenade that landed close (play_grenade.rs, `Player::dive_from`).
-fn blocking_motion_asked(m: &Player) -> bool {
+pub(super) fn blocking_motion_asked(m: &Player) -> bool {
     m.dodge_request.is_some() || m.dive_from.is_some()
 }
 

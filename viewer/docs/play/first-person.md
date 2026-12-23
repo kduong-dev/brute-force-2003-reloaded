@@ -179,9 +179,10 @@ degrees down, -1.4 to -1.48 rad, the torso never, behind the arms and the gun, a
   #268's tester's A4). **The aim pose's pitch is left out** (play.rs, the aim pose's `dpitch`): in the third person it bends
   the spine toward the crosshair, which from the eyes moved them 0.22-0.37 m into the chest as the aim looked down; the view
   turns the arms and the gun about the eyes to the pitch instead (`AIM_PITCH`, below). Its yaw stays. **The body turns by the gun's yaw in the stance's pose, not in the
-  clips'** (play.rs, `muzzle_off` taken from the pose before the upper-body clips, `fp_base`, with Kingman's arms swapped as
-  drawn): the raised stance turns the standing body to put the gun on the crosshair (`stand_aim_yaw`, by the barrel's yaw in
-  the pose), the side steps turn it to the aim less that yaw, and the eyes are carried by the same heading (`eye_heading`).
+  clips'** (play.rs, `muzzle_off` taken from the pose before the upper-body clips, `stance_pose`, with Kingman's arms swapped as
+  drawn; outside the view too while a weapon switch plays, `yaw_from_stance`, #931): the raised stance turns the standing body to
+  put the gun on the crosshair (`stand_aim_yaw`, by the barrel's yaw in the pose), the side steps turn it to the aim less that yaw,
+  and the eyes are carried by the same heading (`eye_heading`).
   **In the view the turn is its own since #468** (`Raise::turn`, `turn_yaw`, `follow_turn`): the gun's yaw in the ready pose
   of what the clips play (`ready_yaw`: each layer's ready counterpart, `ready_of`, posed at the same share of its loop,
   Kingman's arms swapped), low-passed as `muzzle_off` is (8/s, `TURN_FOLLOW`), the gun raised or carried, so the body stands
