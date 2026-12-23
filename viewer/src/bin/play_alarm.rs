@@ -335,9 +335,10 @@ impl State {
 
     /// Whether the goal that runs is a look-around that only turns, GOAL_INVESTIGATE_GUARD (13), and not GOAL_INVESTIGATE,
     /// which walks on after its turn: what a deathmatch bot's hunt waits under (play_bot_hunt.rs `look`, #913, every bot
-    /// type's since #937).
-    pub fn looks_around(&self) -> bool {
-        self.goal.as_ref().is_some_and(|g| g.id == GOAL_INVESTIGATE_GUARD)
+    /// type's since #937). A GOAL_INVESTIGATE to the character's own world point, `own`, is one too (#951): it is there already,
+    /// so the turn toward the point and a step or two are all there is to it.
+    pub fn looks_around(&self, own: Option<u32>) -> bool {
+        self.goal.as_ref().is_some_and(|g| g.id == GOAL_INVESTIGATE_GUARD || own == Some(g.point))
     }
 
     /// The target's own world point as the brain's contact entry has it (the entry's +0x48), if it has one.
@@ -356,11 +357,11 @@ impl State {
         State { goal: Some(goal), ..State::default() }
     }
 
-    /// A state whose goal is a heard shot's GOAL_INVESTIGATE (at 13, `default`'s), in its turn or, `walking`, its run to the
-    /// point: for the tests of what a deathmatch bot's hunt counts (play_bot_hunt.rs `look`, #937).
-    pub fn investigating(walking: bool) -> State {
+    /// A state whose goal is a heard shot's GOAL_INVESTIGATE (at 13, `default`'s) to world point `point`, in its turn or, `walking`,
+    /// its run there: for the tests of what a deathmatch bot's hunt counts (play_bot_hunt.rs `look`, #937).
+    pub fn investigating(walking: bool, point: u32) -> State {
         let phase = if walking { Phase::Close } else { Phase::Turn };
-        let goal = Goal { id: GOAL_INVESTIGATE, priority: 13.0, subject: Subject::Point(0), point: 0, way: Vec2::X, ahead: Vec3::ZERO,
+        let goal = Goal { id: GOAL_INVESTIGATE, priority: 13.0, subject: Subject::Point(point), point, way: Vec2::X, ahead: Vec3::ZERO,
                           phase, time: 0.0 };
         State { goal: Some(goal), ..State::default() }
     }
@@ -837,11 +838,34 @@ fn erase(m: &mut Player, why: &str, label: &str) {
     }
 }
 
+/// The noises and the friends' calls waiting for `m`'s brain (a shot's 48, a footstep's 52, EVT_ALARM_CLOSE_RANGE and _LONG_RANGE, 37 and 38) that are
+/// about one of `known`, the character itself or his own world point (`everyone`, the frame's characters), are gone before its step takes them. For a
+/// deathmatch bot (play_brain.rs `think`), whose hunt knows of those (play_bot_hunt.rs `known`, #951, Reloaded's own). `label` for the log.
+pub fn pass_over(m: &mut Player, known: &[Who], everyone: &[follow::Lead], label: &str) {
+    if known.is_empty() {
+        return;
+    }
+    let now = m.sim_time;
+    m.goals.alarm.inbox.retain(|c| {
+        let noise = matches!(c.event, hearing::EVT_SOUND_WEAPON_FIRE | hearing::EVT_SOUND_QUIET_UNIDENTIFIED | EVT_ALARM_CLOSE_RANGE | EVT_ALARM_LONG_RANGE);
+        let about = match c.subject {
+            Subject::Contact(who) => known.iter().copied().find(|&k| k == who),
+            Subject::Point(p) => everyone.iter().find(|l| l.point == Some(p) && known.contains(&l.who)).map(|l| l.who),
+            _ => None,
+        };
+        let Some(who) = about.filter(|_| noise) else { return true };
+        if log_on() {
+            println!("t={now:.2} brain {label}: {} from {:?} passed over: its hunt knows of {who:?} (#951, Reloaded's own)", event_name(c.event), c.from);
+        }
+        false
+    });
+}
+
 /// A look-around `m` is in (`State::looks_around`), if any, is over at once: its route reset and its own event popped, as when it has turned (`run`),
 /// so it isn't drawn again. For a deathmatch bot that has just been hurt (#951, Reloaded's own: play_brain.rs `think`), as one is over the fight:
 /// EVT_USER9's at 99, for a friend's death. `label` for the log.
 pub fn end_look(m: &mut Player, g: Option<&mut Graph>, label: &str) {
-    if !m.goals.alarm.looks_around() {
+    if !m.goals.alarm.looks_around(m.router.own.point) {
         return;
     }
     m.goals.alarm.goal = None;
@@ -851,7 +875,7 @@ pub fn end_look(m: &mut Player, g: Option<&mut Graph>, label: &str) {
     }
     goals::stand(m);
     if log_on() {
-        println!("t={:.2} brain {label}: GOAL_INVESTIGATE_GUARD ends unfinished, its event popped: it is hurt (#951, Reloaded's own)", m.sim_time);
+        println!("t={:.2} brain {label}: its look-around ends unfinished, its event popped: it is hurt (#951, Reloaded's own)", m.sim_time);
     }
 }
 
@@ -1393,6 +1417,34 @@ mod tests {
         assert_eq!(waiting(&u).len(), 1, "the noise joined the inbox");
         assert_eq!(take_relayed(&mut u), vec![48, 52]);
         assert!(take_relayed(&mut u).is_empty());
+    }
+
+    /// #951: the noises and the calls about whom a deathmatch bot's hunt knows of, himself or the world point he has as his own, are passed over. The same
+    /// about anyone else or no one, and any other event about him, a friend's death by his hand, wait on; so does everything when it knows of nobody.
+    #[test]
+    fn what_a_bot_hears_of_whom_it_knows_of_is_passed_over() {
+        // (him it knows of, whose own point is 4, and another at 5)
+        let everyone = [(2, 4), (3, 5)].map(|(id, point)| {
+            let mut u = Player::new(3);
+            u.npc = Some(testtools::Npc { id, fight: true, face: 0.0, follow: false });
+            u.router.own.point = Some(point);
+            follow::Lead::of(&u)
+        });
+        let [him, other] = everyone.map(|l| l.who);
+        let (shot, step) = (hearing::EVT_SOUND_WEAPON_FIRE, hearing::EVT_SOUND_QUIET_UNIDENTIFIED);
+        let gone = [(shot, Subject::Contact(him)), (step, Subject::Contact(him)), (EVT_ALARM_CLOSE_RANGE, Subject::Point(4)),
+                    (EVT_ALARM_LONG_RANGE, Subject::Contact(him))];
+        let kept = [(shot, Subject::Contact(other)), (step, Subject::Contact(other)), (EVT_ALARM_CLOSE_RANGE, Subject::Point(5)),
+                    (EVT_ALARM_CLOSE_RANGE, Subject::Point(6)), (EVT_ALARM_LONG_RANGE, Subject::Position(Vec3::ZERO)),
+                    (EVT_FRIEND_DEATH_NOISE, Subject::Contact(him))];
+        let mut m = Player::new(3);
+        for (event, subject) in [&gone[..], &kept[..]].concat() {
+            hear(&mut m, event, subject, other);
+        }
+        pass_over(&mut m, &[], &everyone, "test");
+        assert_eq!(waiting(&m), [&gone[..], &kept[..]].concat(), "it knows of nobody");
+        pass_over(&mut m, &[him], &everyone, "test");
+        assert_eq!(waiting(&m), kept, "it knows of him");
     }
 
     /// An event for the queue tests: its id, priority and whether its decay is the one-shot 86.86.

@@ -2704,6 +2704,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     // (EVT_TURRET queued, or its GOAL_ATTACK_GUARD running, outranks the calls too: #540)
     // (and so does a deathmatch bot's hunt after whoever hurt it: #951, play_bot_hunt.rs `outrank`)
     let outrank = alarm::outrank(alert::holds(m), toward, fight, b.go_home).max(turret_contacts::outrank(m, game, b.personality)).max(bot_hunt::outrank(m));
+    // (#951: what a deathmatch bot hears or is told of whom its hunt is after, or leaves alone, tells it nothing new: play_bot_hunt.rs `known`)
+    if b.bot {
+        let known = bot_hunt::known(m);
+        alarm::pass_over(m, &known, everyone, &b.label);
+    }
     let called = alarm::run(m, graph.as_deref_mut(), game, b.personality, &b.leash, &mut b.cover, outrank, everyone, &b.label, dt);
     b.learned.extend(called.learned);
     if called.go_home && b.home.is_some() {
@@ -3808,8 +3813,8 @@ mod tests {
 
     /// #951, the product owner's call: a bot hurt by an enemy 20 m behind its back knows him at its next sense step, where the scan needs him in its
     /// view for a time first: a contact it has identified, and its target at once while the pair's ray and its muzzle line are clear. With either
-    /// cut he is no target, so nothing is fired at the wall, and the hunt is to go after him (`bot_hunt::outrank`). One of its own side, or gone
-    /// from the world, is nothing to it, and a level character's brain, told of its shooter as before (`attacked`), has still to identify him.
+    /// cut he is no target, so nothing is fired at the wall, and the hunt is to go after him (`bot_hunt::outrank`). One of its own side, or no
+    /// target at all (here a test map's dummy), is nothing to it, and a level character's brain, told of its shooter as before (`attacked`), has still to identify him.
     #[test]
     fn a_hurt_bot_knows_whoever_hurt_it() {
         let dt = 1.0 / 15.0;
@@ -3817,10 +3822,10 @@ mod tests {
         let kind = 0x0abc_def1;
         game.character_types.insert(kind, dm_type(0x1459_01da));
         // (a bot faces -z: he is behind it)
-        let sight = |team: u8, there: bool| vec![Seen { team, ..body(0, 0.0, 0.0) }, Seen { team: 7, target: there, alive: there, ..body(1, 0.0, 20.0) }];
+        let sight = |team: u8, there: bool| vec![Seen { team, ..body(0, 0.0, 0.0) }, Seen { team: 7, target: there, ..body(1, 0.0, 20.0) }];
         let (me, him) = (body(0, 0.0, 0.0).who, body(1, 0.0, 20.0).who);
         let table = |ray: bool, line: bool| pair_table::PairTable::stub(me, him, ray, Some(Muzzle::stub(line)), Some(Muzzle::stub(true)));
-        // (is it a bot, does he hurt it, the ray, its line, its side, is he there; what it knows of him, its target, the hunt's rank)
+        // (is it a bot, does he hurt it, the ray, its line, its side, is he a target; what it knows of him, its target, the hunt's rank)
         let known = Some(true);
         for (is_bot, hurt, ray, line, team, there, contact, takes, rank) in [
             (true, false, true, true, 7, true, None, None, 0.0), (true, true, true, true, 7, true, known, Some(him), 0.0),
@@ -3839,7 +3844,7 @@ mod tests {
             let sight = sight(team, there);
             let mut profiles = vec![cover::Profile::stub(me, sight[0].hips, None), cover::Profile::stub(him, sight[1].hips, None)];
             sense(&mut m, 0, &sight, &mut profiles, &game, &table(ray, line), dt);
-            let what = format!("a bot {is_bot}, hurt {hurt}, ray {ray}, line {line}, side {team}, there {there}");
+            let what = format!("a bot {is_bot}, hurt {hurt}, ray {ray}, line {line}, side {team}, a target {there}");
             assert_eq!(m.sensor.contact(him).map(|c| c.identified), contact, "{what}");
             assert_eq!((target(&m), bot_hunt::outrank(&m)), (takes, rank), "{what}");
             assert!(m.brain.as_ref().unwrap().hurt_by().is_empty(), "told once: {what}");
@@ -4559,35 +4564,43 @@ mod tests {
         assert!(turned > 2 && at.is_none(), "a level character turns the same and has no hunt: {turned} frames, {at:?}");
     }
 
-    /// #951, by the brain's own step: a deathmatch bot after whoever hurt it goes on through a shot it hears (13, under the hunt's 17 meanwhile), which
-    /// would send it to the noise; and the look-around it is in as it's hurt ends there and then, here one at 99, a friend's death's rank (EVT_USER9),
-    /// which outranks the hunt and the fight. Its event goes with it.
-    #[test]
-    fn a_hurt_bot_leaves_its_look_around_and_no_noise_takes_it_off() {
+    /// For the tests of what a deathmatch bot does about a noise (#951): the bot on the first of three world points 10 m apart along x, with no more to its
+    /// personality than what it does about a footstep (EVT_SOUND_QUIET_UNIDENTIFIED), GOAL_INVESTIGATE_GUARD at `step`, and about a shot
+    /// (EVT_SOUND_WEAPON_FIRE), `default`'s GOAL_INVESTIGATE at 13, both one-shots; a hostile on each of the other two points; the points; and the game data.
+    fn a_listener(step: f32) -> (Player, [Player; 2], bf_viewer::bf::nav::Graph, Game) {
         use bf_viewer::bf::level::WorldPoint;
         use bf_viewer::bf::personality::{EventEntry, Personality};
-        const DT: f32 = 1.0 / 15.0;
-        let (look, shot) = (hearing::EVT_SOUND_QUIET_UNIDENTIFIED, hearing::EVT_SOUND_WEAPON_FIRE);
         let one = |event, priority, goal| EventEntry { event, priority, h_f167afaa: alarm::ONE_SHOT, goals: vec![(goal, 1.0)], ..Default::default() };
         let p = 0x0bb5_86cf;
         let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
         game.personalities.insert(p, Personality { parent: 0, events: vec![
-            one(look, 99.0, alarm::GOAL_INVESTIGATE_GUARD), one(shot, 13.0, alarm::GOAL_INVESTIGATE),
+            one(hearing::EVT_SOUND_QUIET_UNIDENTIFIED, step, alarm::GOAL_INVESTIGATE_GUARD), one(hearing::EVT_SOUND_WEAPON_FIRE, 13.0, alarm::GOAL_INVESTIGATE),
         ] });
         let point = |name: u32, x: f32, links: &[u32]| WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0,
                                                                     links: links.to_vec(), state: bf_viewer::bf::nav::VALID, cover: None };
-        let mut g = bf_viewer::bf::nav::Graph::new(&[point(1, 0.0, &[2]), point(2, 10.0, &[1, 3]), point(3, 20.0, &[2])]);
-        let mut m = Player::new(OTHER);
-        m.team = 7;
-        m.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
-        m.router.own.point = Some(0);
+        let g = bf_viewer::bf::nav::Graph::new(&[point(1, 0.0, &[2]), point(2, 10.0, &[1, 3]), point(3, 20.0, &[2])]);
+        let on = |node: u32| {
+            let mut u = Player::new(OTHER);
+            u.team = 7;
+            u.npc = Some(testtools::Npc { id: node + 1, fight: true, face: 0.0, follow: false });
+            u.position = g.nodes[node as usize].at;
+            u.router.own.point = Some(node);
+            u
+        };
+        let mut m = on(0);
         bot(&mut m, &game, &dm_type(p), "bot 1".into());
-        let mut foe = Player::new(OTHER);
-        foe.team = 7;
-        foe.npc = Some(testtools::Npc { id: 2, fight: true, face: 0.0, follow: false });
-        foe.position = Vec3::new(20.0, 0.0, 0.0);
-        foe.router.own.point = Some(2);
-        let lead = follow::Lead::of(&foe);
+        (m, [on(1), on(2)], g, game)
+    }
+
+    /// #951, by the brain's own step: a deathmatch bot after whoever hurt it goes on through a shot of someone else's (13, under the hunt's 17
+    /// meanwhile), which would send it to the noise; and the look-around it is in as it's hurt ends there and then, here one at 99, a friend's death's rank
+    /// (EVT_USER9), which outranks the hunt and the fight. Its event goes with it.
+    #[test]
+    fn a_hurt_bot_leaves_its_look_around_and_no_noise_takes_it_off() {
+        const DT: f32 = 1.0 / 15.0;
+        let (look, shot) = (hearing::EVT_SOUND_QUIET_UNIDENTIFIED, hearing::EVT_SOUND_WEAPON_FIRE);
+        let (mut m, [other, foe], mut g, game) = a_listener(99.0);
+        let (lead, another) = (follow::Lead::of(&foe), follow::Lead::of(&other));
         let sight = [Seen { who: lead.who, team: 7, ..body(0, 20.0, 0.0) }];
         let by = [lead.who];
         // (a frame: what it hears in it, and whether he hurts it; the alarm's goal and the hunt's after it)
@@ -4596,9 +4609,9 @@ mod tests {
             bot_hunt::next_frame(&mut m, "bot 1");
             bot_hunt::hit_by(&mut m, if hurt { &by } else { &[] }, None, &sight, "bot 1");
             if let Some(event) = hears {
-                alarm::hear(&mut m, event, alarm::Subject::Contact(lead.who), lead.who);
+                alarm::hear(&mut m, event, alarm::Subject::Contact(another.who), another.who);
             }
-            let everyone = [follow::Lead::of(&m), lead];
+            let everyone = [follow::Lead::of(&m), lead, another];
             think(&mut m, &foe, &lead, &[], 1, 0.0, DT, None, &[], &game, 1, Some(&mut g), &everyone, &[], &[]);
             (m.goals.alarm.name(), m.goals.hunt.name())
         };
@@ -4607,6 +4620,37 @@ mod tests {
         assert_eq!(frame(None, true), (None, Some("BOT_HUNT")), "hurt: after him");
         for _ in 0..5 {
             assert_eq!(frame(Some(shot), false), (None, Some("BOT_HUNT")), "a shot heard");
+        }
+    }
+
+    /// #951, by the brain's own step: a deathmatch bot goes on after its target through his shots and his steps, where the shot of another takes it off to
+    /// the noise; and so does its target's own while the hunt's delay runs and it is after nobody.
+    #[test]
+    fn a_bot_goes_on_through_the_noises_of_whom_it_hunts() {
+        const DT: f32 = 1.0 / 15.0;
+        let (step, shot) = (hearing::EVT_SOUND_QUIET_UNIDENTIFIED, hearing::EVT_SOUND_WEAPON_FIRE);
+        for hunts in [true, false] {
+            let (mut m, [foe, other], mut g, game) = a_listener(9.0);
+            let (lead, another) = (follow::Lead::of(&foe), follow::Lead::of(&other));
+            // (a frame with a noise of someone's in it: the alarm's goal and the hunt's after it)
+            let mut frame = |hears: Option<(i64, Who)>| {
+                m.sim_time += DT;
+                bot_hunt::next_frame(&mut m, "bot 1");
+                if let Some((event, who)) = hears {
+                    alarm::hear(&mut m, event, alarm::Subject::Contact(who), who);
+                }
+                let everyone = [follow::Lead::of(&m), lead, another];
+                think(&mut m, &foe, &lead, &[], 1, 0.0, DT, None, &[], &game, 1, Some(&mut g), &everyone, &[], &[]);
+                (m.goals.alarm.name(), m.goals.hunt.name())
+            };
+            if hunts {
+                while frame(None).1.is_none() {}
+                for event in [step, shot, step, shot] {
+                    assert_eq!(frame(Some((event, lead.who))), (None, Some("BOT_HUNT")), "its target's");
+                }
+            }
+            let who = if hunts { another.who } else { lead.who };
+            assert_eq!(frame(Some((shot, who))), (Some("INVESTIGATE: turns"), None), "hunts {hunts}");
         }
     }
 }

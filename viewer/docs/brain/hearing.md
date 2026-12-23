@@ -89,7 +89,8 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   QG_RESET_CAUTIOUS_IDLE_TIMER (the 4 s of perception +0.25, run before the start whatever it answers), and **52 at 9 ->
   INVESTIGATE_GUARD**, both one-shots; the guards' h_e1cd5297 both with INVESTIGATE_GUARD (13). The fight's 18,
   PATH_TOWARD_HOME's 20.19, GOAL_ALERT's 26 and a running call's goal (14.1-14.3) outrank both: **a brain fighting,
-  walking back or already investigating a call drops a heard shot**. A shot it has an entry for and holds as its queue's
+  walking back or already investigating a call drops a heard shot**. (A deathmatch bot passes over the noises of whom its hunt
+  knows of: Reloaded's own, #951, [bots.md](bots.md), "What it hears of whom it knows of".) A shot it has an entry for and holds as its queue's
   front makes it say **e36f9a08** ("I hear gunfire", the handler's 48 case at 0x3df26, at the delivery, once a step in the
   demo: a grenade's re-posts, above; the speaker's chatter set decides: take07-09's Ugly said it at the first shot, the gate
   refused take07's and take09's later ones). GOAL_INVESTIGATE's start

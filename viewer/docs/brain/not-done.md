@@ -10,9 +10,8 @@
   found on the way"): the corner width of #850's patch, mp2's ramp-foot crack and mp1's walkway skip (not met), one
   ledge grace width for every type (the game's is 0.8 x the type's radius), and
   healing and pickups (#864, #865). Its hunt and roam (#810: [bots.md](bots.md), "The hunt and the roam") leave the
-  fight's stands that outrank it, what #939's way round a wall doesn't cover (a target no point sees, a noisy one the
-  bot can't get away from, an about-turn longer than the stuck rule's 2 s, a leg to a point it can't walk: bots.md, "Not
-  done"), and mp7's bots on its raised floors standing in their base goal until #858 (since, they leave by the pads, but
+  fight's stands that outrank it, what #939's way round a wall doesn't cover (a target no point sees, a leg to a point
+  it can't walk: bots.md, "Not done"), and mp7's bots on its raised floors standing in their base goal until #858 (since, they leave by the pads, but
   for a bot fighting from one whose approach is over its budget; mp4's hunt since #851's walk grid). Its difficulty is
   done (#809: [bots.md](bots.md), "A bot's difficulty").
 
