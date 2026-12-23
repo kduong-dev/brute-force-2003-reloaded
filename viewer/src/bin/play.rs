@@ -4210,6 +4210,11 @@ struct Player {
     /// the stick's push in the leader's camera frame, which flips it when the member's body faces away from where
     /// that camera looks (#471's review)
     dodge_side: Option<bool>,
+    /// the stance set (`stance_of`: 0 `Sc_w1_`, 1 `Sc_w2_`) the dodge going began with, whose clips it plays to its
+    /// end: the game picks a one-shot MOTION's clip once, at its start, from the stance of the gun in hand, char+0x5b0
+    /// (FUN_00150670 at 0x15075b; the clip it names is kept in char+0x220), so a switch of guns mid-roll changes
+    /// nothing (#934)
+    dodge_stance: usize,
     dive_from: Option<Vec3>,
     /// the idle pause going on while holding position (its GOAL_ number: IDLE_VARY_DATA_PAUSE 97,
     /// _PAUSE_CAUTIOUS 98, _PAUSE_CROUCH 99; 0 none yet) and how long it has left (see
@@ -4606,7 +4611,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, killer_slot: false, killer_turret: false, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dodge_stance: 0, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -5877,8 +5882,11 @@ fn pick_clips(model: &Character, game: &Game) -> Clips {
                 sprint: if four_legged { loco.sprint } else { n("dash").or(loco.sprint) },
                 walk_back: n("back_walk").or(loco.walk_back),
                 run_back: n("back_run").or(loco.run_back),
-                dodge_left: loco.dodge_left,
-                dodge_right: loco.dodge_right,
+                // the dodge of the stance, the MOTION's `dodge_l` / `dodge_r` in it (FUN_00150670 at 0x15075b, #934): the
+                // data pick's (`loco`'s) is one set's clip for both stances, and for Brutus the short `dodge_short_l`, which
+                // no MOTION of his own set names (the full one, MT_DODGE_LEFT, is what CT_DODGE_LEFT plays)
+                dodge_left: n("dodge_l").or(loco.dodge_left),
+                dodge_right: n("dodge_r").or(loco.dodge_right),
             },
             rp: Locomotion {
                 idle: n("rp_idle"),
@@ -6039,6 +6047,7 @@ fn foot_ranges(model: &Character, game: &Game, clips: &Clips, feet: [usize; 2]) 
     let sets = clips.slots.iter().flat_map(|s| [&s.carry, &s.rp]);
     for c in [lo.walk, lo.run, lo.sprint, lo.walk_back, lo.run_back, lo.dodge_left, lo.dodge_right].into_iter()
         .chain(sets.flat_map(|l| [l.walk, l.run, l.sprint, l.walk_back, l.run_back]))
+        .chain(clips.slots.iter().flat_map(|s| [s.carry.dodge_left, s.carry.dodge_right]))
         .chain(clips.slots.iter().flat_map(|s| [s.cr_walk, s.cr_back_walk]))
         .chain(clips.slots.iter().flat_map(|s| s.rp_side.into_iter().chain(s.cr_side).chain(s.side_run).chain(s.rp_side_run))).flatten() {
         let d = model.anims[c].duration;
@@ -9204,8 +9213,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         } else if dodge_pressed {
             let side = if moving { wrap_angle(dir_yaw - p.yaw).sin() } else { -input.x };
             let left = dodge_side.unwrap_or(side > 0.0);
-            if let Some(clip) = if left { c.loco.dodge_left } else { c.loco.dodge_right } {
+            // (the stance of the gun in hand now: its clip to the roll's end, `Player::dodge_stance`)
+            if let Some(clip) = if left { stance.carry.dodge_left } else { stance.carry.dodge_right } {
                 p.action = Action::Dodge { left };
+                p.dodge_stance = stance_of(l, p.weapon);
                 p.action_left = l.model.anims[clip].duration;
                 p.queue_any(&surface.slide, 0.7);
             }
@@ -9769,7 +9780,10 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let calm_crouch = !upper_aim && !vehicle_seated::seated(p) && idle_pick::calm_crouch(p);
     let (action_clip, once) = match p.action {
         Action::None => (if sliding { slide_clip } else { None }, false),
-        Action::Dodge { left } => (if left { c.loco.dodge_left } else { c.loco.dodge_right }, true),
+        Action::Dodge { left } => {
+            let set = &c.slots[p.dodge_stance].carry;
+            (if left { set.dodge_left } else { set.dodge_right }, true)
+        }
         Action::JumpCrouch => (jump_crouch, true),
         Action::JumpLaunch => (if four { c.leg4_launch } else { jump_launch }, true),
         Action::JumpFall => (if four { c.leg4_fall } else { jump_fall }, false),
@@ -12332,6 +12346,69 @@ mod tests {
             }
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
+        }
+    }
+
+    /// #934: a dodge plays the clip of the stance the gun in hand is held in, the MOTION's clip in that stance (FUN_00150670
+    /// at 0x15075b), and keeps the one it began with through a switch of guns, however late in it the gun comes to hand. Before,
+    /// it played the data pick's (`Clips::loco`'s) whatever the stance. The clips are made up, each with a length of its own.
+    #[test]
+    fn a_dodge_plays_its_stances_clip_and_keeps_it() {
+        use bf_viewer::bf::character::AnimDef;
+        let (mut l, game) = two_gun_body();
+        // (clips 2 and 3 the data pick's left and right, 4 and 5 the first stance's, 6 and 7 the second's)
+        for duration in [3.0, 3.2, 2.0, 1.8, 1.6, 1.4] {
+            l.model.anims.push(AnimDef { name: 0, duration, targets: vec![], event_channel: 0, root_height: None, move_speed: None });
+        }
+        (l.clips.loco.dodge_left, l.clips.loco.dodge_right) = (Some(2), Some(3));
+        for (k, set) in l.clips.slots.iter_mut().enumerate() {
+            (set.carry.dodge_left, set.carry.dodge_right) = (Some(4 + 2 * k), Some(5 + 2 * k));
+        }
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        // (a press lasts a frame, as `read_input`'s does)
+        let mut step = |p: &mut Player| {
+            step_player(p, &l, &game, &[], 1.0 / 15.0, &mut state.get_mut(&mut world));
+            p.dodge_pressed = false;
+        };
+        // a body with the gun `weapon` in hand
+        let body = |weapon: usize| {
+            let mut p = Player::new(3);
+            (p.controlled, p.weapon) = (true, weapon);
+            p
+        };
+        // a dodge asked of it, as the key or an AI member's `squad_ai` asks
+        let ask = |p: &mut Player, left: bool| (p.dodge_pressed, p.dodge_side) = (true, Some(left));
+        let want = |stance: usize, left: bool| 4 + 2 * stance + usize::from(!left);
+        let top = |p: &Player| p.layers.last().map(|x| x.clip);
+        for (first, left) in [(0, true), (0, false), (1, true), (1, false)] {
+            let second = 1 - first;
+            let mut p = body(first);
+            ask(&mut p, left);
+            step(&mut p);
+            assert_eq!(p.action, Action::Dodge { left });
+            assert_eq!(top(&p), Some(want(first, left)), "gun {first}, left {left}: its stance's clip");
+            assert!((p.action_left - l.model.anims[want(first, left)].duration).abs() < 1e-5, "and its length");
+            // (a switch during it: the other gun comes to hand, the clip stays)
+            assert!(start_switch(&mut p, &l));
+            while p.switching.is_some() {
+                step(&mut p);
+                assert!(p.action == Action::Dodge { left } && top(&p) == Some(want(first, left)), "gun {}: clip {:?}", p.weapon, top(&p));
+            }
+            assert_eq!(p.weapon, second);
+            // (a switch before it: the old gun's stance until the other gun comes to hand, the new one's from then)
+            for grabbed in [false, true] {
+                let mut p = body(first);
+                assert!(start_switch(&mut p, &l));
+                step(&mut p);
+                while grabbed && p.weapon == first {
+                    step(&mut p);
+                }
+                ask(&mut p, left);
+                step(&mut p);
+                let stance = if grabbed { second } else { first };
+                assert_eq!(top(&p), Some(want(stance, left)), "switching from {first}, grabbed {grabbed}");
+            }
         }
     }
 
