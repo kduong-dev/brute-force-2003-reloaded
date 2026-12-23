@@ -2218,7 +2218,7 @@ mod body_tests {
                                       running: vec![], held: vec![], looped: false, laps: 0 });
             let mut m = walker(Vec3::new(3.0, 0.0, 4.0));
             m.script_walk = Walk::to(vec![(h("wpoint1"), Vec3::new(3.0, 0.0, 44.0))], 3, true);
-            m.layers.push(Layer { clip: 1, time: 0.0, weight: 1.0, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false });
+            m.layers.push(Layer { clip: 1, time: 0.0, weight: 1.0, once: false, rate: 1.0, fade: 0.2, script: false, in_place: false, kind: None });
             let mut squad = Squad(vec![m]);
             let mut player = Player::new(0);
             let said = std::cell::RefCell::new(String::new());

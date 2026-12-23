@@ -2996,6 +2996,9 @@ struct Layer {
     /// #500): the game moves a brain-off character by zero (FUN_0012cb40), where the run fading out
     /// over FADE would carry the body on. It is not `script`'s easing, nor a 104's own clip.
     in_place: bool,
+    /// the kind of gait it was last the newest layer for (`speed::gait_kind`: a run's, a dash's, a back run's or
+    /// none): one of a clip that two gaits play goes on at its speed as it fades out (`speed::scale`, #935)
+    kind: Option<speed::Kind>,
 }
 
 impl Layer {
@@ -3183,10 +3186,10 @@ struct Clips {
     /// (`root_stand_ins`)
     root_stand_in: HashMap<usize, usize>,
     /// the run and dash clips of the slots' sets, each with its gait and its own ground speed
-    /// (m/s), whose root step takes the game's ground speed (`speed::clip_speeds`, #345); None for
-    /// a clip a walk plays too (#935). Built from the clips the character will play: for a type of
-    /// its own, its MOTION table's (`enemies::table_clips`)
-    ground: HashMap<usize, (Option<speed::Kind>, f32)>,
+    /// (m/s), whose root step takes the game's ground speed (`speed::clip_speeds`, #345). Built from
+    /// the clips the character will play: for a type of its own, its MOTION table's
+    /// (`enemies::table_clips`, #935)
+    ground: HashMap<usize, speed::GaitClip>,
 }
 
 /// The motions a motion set's MT_TOGGLE_SPECIAL (45) transitions lead to, which a skill's toggle
@@ -9812,15 +9815,20 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (a script's clip, a 104: it begins at its own time 0, faded in over the block's transition time
     // and smoothstep-eased, and moves nothing by its root: play_script_body.rs)
     let script = scripted.as_ref().and_then(|s| s.ease);
-    if p.layers.last().map(|x| x.clip) != Some(want) || restart {
+    // (the run's and the dash's ground speed, `speed::targets`: a clip that two gaits play fades in over itself as the gait
+    // changes, for its speed to ease as it does between two clips, `speed::another_pace`, #935)
+    let (ground, kind) = (speed::targets(p, game), speed::gait_kind(p.gait));
+    let another_pace = |x: &Layer| ground.is_some_and(|t| speed::another_pace(&c.ground, t, want, x.kind, kind));
+    if p.layers.last().map(|x| x.clip) != Some(want) || restart || p.layers.last().is_some_and(another_pace) {
         // loops start in phase with the current clip (keeps feet in step), one-shots from 0
         let phase = p.layers.last().map(|x| x.time / l.model.anims[x.clip].duration.max(1e-3)).unwrap_or(0.0);
         let first = p.layers.is_empty();
         let time = if once || script.is_some() || fresh { 0.0 } else { phase * l.model.anims[want].duration };
         p.layers.push(Layer { clip: want, time, weight: if first { 1.0 } else { 0.0 }, once, rate: 1.0, fade: script.unwrap_or(fade), script: script.is_some(),
-                              in_place: script.is_some() });
+                              in_place: script.is_some(), kind });
     } else if let Some(top) = p.layers.last_mut() {
         top.wanted_again();
+        top.kind = kind;
     }
     if let (Some(s), Some(top)) = (&scripted, p.layers.last_mut()) {
         top.rate = s.rate;
@@ -9839,8 +9847,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // kind; a walk's clip that is run on goes evenly instead, `speed::even_step`)
     let mut delta = Vec3::ZERO;
     let mut poses = vec![];
-    let ground = speed::targets(p, game);
-    let top = (speed::gait_kind(p.gait), p.layers.len().saturating_sub(1));
+    let top = (kind, p.layers.len().saturating_sub(1));
     // (a script's clip fading in is smoothstep-eased, 0x280330, and the layers under it share what
     // its eased weight leaves, as their stored weights share what the linear one does)
     let (top_weight, eased) = (p.layers.last().map_or(1.0, |x| x.weight), p.layers.last().filter(|x| x.script).map(|x| script_body::smoothstep(x.weight)));
@@ -9854,7 +9861,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
             layer.time = (layer.time + dt).min(d - 1e-3);
         } else {
-            let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1)));
+            let k = ground.map_or(1.0, |t| speed::scale(&c.ground, t, layer.clip, top.0.filter(|_| i == top.1), layer.kind));
             if !layer.in_place {
                 delta += match speed::even_step(&l.model, game, &c.ground, layer.clip, dt, k) {
                     Some(step) => step * layer.weight,
@@ -12338,6 +12345,83 @@ mod tests {
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
         }
+    }
+
+    /// `two_gun_body` with legs that move it (#935): a walk (clip 2), a run (3) and a dash (4) of a second each, the root going ahead at
+    /// 1.5, 4.5 and 8 m/s, for a type that runs at 5 and dashes at 9. With `shared` it runs on its walk's clip, as the Seer Priests,
+    /// the Shadoon and the deathmatch Hunter Lord do by their MOTION tables.
+    fn moving_body(shared: bool) -> (Loaded, Game) {
+        use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
+        let (mut l, mut game) = two_gun_body();
+        for (name, speed) in [(0x9351, 1.5f32), (0x9352, 4.5), (0x9353, 8.0)] {
+            // (its first and last key: a place of three f32 and a turn of three i16, none)
+            let blob: Vec<u8> = [0.0, -speed].iter().flat_map(|z| [0.0, 0.0, *z].into_iter().flat_map(f32::to_le_bytes).chain([0; 6])).collect();
+            game.channels.insert(name, Channel { data_type: DT_XFORM, keyed: false, interval: 1.0, frames: 2, offset: 0, size: blob.len(), blob: std::sync::Arc::new(blob) });
+            l.model.anims.push(AnimDef { name, duration: 1.0, targets: vec![(1, name)], event_channel: 0, root_height: None, move_speed: None });
+        }
+        for slot in &mut l.clips.slots {
+            slot.carry = Locomotion { idle: Some(0), walk: Some(2), run: Some(if shared { 2 } else { 3 }), sprint: Some(4), ..Default::default() };
+        }
+        l.clips.ground = speed::clip_speeds(&l.model, &game, &l.clips.slots);
+        let ty = bf_viewer::bf::character_type::CharacterType { speeds: [0.0, 1.5, 5.0, 9.0], ..Default::default() };
+        game.character_types.insert(Player::new(OTHER).kind, ty);
+        (l, game)
+    }
+
+    /// The ground speed (m/s) of each step of a body through `gaits`, 60 a second, and the most clips it had playing at once in each:
+    /// whether a player controls it, the gait and its number of steps.
+    fn paces((l, game): &(Loaded, Game), gaits: &[(bool, Gait, usize)]) -> (Vec<f32>, Vec<usize>) {
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        let mut p = Player::new(OTHER);
+        let (mut speeds, mut layers) = (vec![], vec![]);
+        for &(controlled, gait, steps) in gaits {
+            p.controlled = controlled;
+            p.move_input = if gait == Gait::Idle { Vec2::ZERO } else { Vec2::Y };
+            (p.walk, p.sprint) = (gait == Gait::Walk, gait == Gait::Sprint);
+            layers.push(0);
+            for _ in 0..steps {
+                step_player(&mut p, l, game, &[], 1.0 / 60.0, &mut state.get_mut(&mut world));
+                assert_eq!(p.gait, gait);
+                speeds.push(Vec2::new(p.last_velocity.x, p.last_velocity.z).length());
+                *layers.last_mut().unwrap() = p.layers.len().max(layers[layers.len() - 1]);
+            }
+        }
+        (speeds, layers)
+    }
+
+    /// #935: a type that walks and runs on one clip changes its pace under a player as one with a clip for each, step for step: from the
+    /// walk it eases into the run over the crossfade's 0.2 s (12 steps) and back, a run never dips on its way into the dash, and a stop
+    /// falls from the run's speed. The clip's own root had the fading run at 1.5 m/s in one step, and nothing faded between the walk and
+    /// the run. One the AI drives goes by the clip's root, walked and run on alike, in one layer; taken back from it in a walk, it walks on.
+    #[test]
+    fn a_walk_and_a_run_on_one_clip_ease_as_two_clips_do() {
+        let gaits = [Gait::Walk, Gait::Run, Gait::Sprint, Gait::Run, Gait::Walk, Gait::Run, Gait::Idle].map(|g| (true, g, 30));
+        let ((two, _), (one, _)) = (paces(&moving_body(false), &gaits), paces(&moving_body(true), &gaits));
+        for (k, (a, b)) in two.iter().zip(&one).enumerate() {
+            assert!((a - b).abs() < 0.02, "step {k}: {b:.2} m/s on one clip, {a:.2} on two");
+        }
+        // (each gait's steps, from the last of the one before)
+        let gait = |k: usize| &one[k * 30 - 1..(k + 1) * 30];
+        let settled = |k: usize, speed: f32| assert!(gait(k)[13..].iter().all(|v| (v - speed).abs() < 0.02), "gait {k} at {speed} m/s: {:?}", gait(k));
+        let (climbs, falls) = (|v: &[f32]| v.windows(2).all(|w| w[1] > w[0] - 1e-3), |v: &[f32]| v.windows(2).all(|w| w[1] < w[0] + 1e-3));
+        for (k, speed) in [(1, 5.0), (2, 9.0), (3, 5.0), (4, 1.5), (5, 5.0), (6, 0.0)] {
+            settled(k, speed);
+        }
+        for k in [1, 2, 5] {
+            assert!(climbs(gait(k)), "never slower on its way up: {:?}", gait(k));
+        }
+        for k in [3, 4, 6] {
+            assert!(falls(gait(k)), "never faster on its way down: {:?}", gait(k));
+        }
+        // (a twelfth of the way a step: 0.29 m/s of the walk's 3.5 to the run)
+        assert!(one.windows(2).all(|w| (w[1] - w[0]).abs() < 0.45), "no step of more than a stop's twelfth of the run: {one:?}");
+        let (by_root, layers) = paces(&moving_body(true), &[(false, Gait::Walk, 30), (false, Gait::Run, 30)]);
+        assert!(by_root.iter().all(|v| (v - 1.5).abs() < 0.02), "the AI's, by the clip's root: {by_root:?}");
+        assert_eq!(layers, [1, 1], "and in one layer");
+        // (the player's run, handed to the AI, which walks on in the same layer: its kind is the walk's then)
+        let (back, _) = paces(&moving_body(true), &[(true, Gait::Run, 30), (false, Gait::Walk, 30), (true, Gait::Walk, 30)]);
+        assert!(back[60..].iter().all(|v| (v - 1.5).abs() < 0.02), "taken back in a walk, no burst of the run: {:?}", &back[60..]);
     }
 
     /// #932: `step_player` counts the cautious-idle timer down for every character, one with no brain too (FUN_001195c0 at 0x1197ec,
