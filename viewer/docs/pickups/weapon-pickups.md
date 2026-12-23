@@ -18,19 +18,26 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
   * the gun a swap drops, and a dead character's guns (the ragdoll's start, FUN_00127290, drops
     whatever both slots hold, FUN_0014dfd0; release_weapon's dead path, FUN_00117660 at
     0x118a64, does the same where a clip carries the event), with the rounds they had; they fall
-    and tumble as the loose pickups do ("Pickups are loose" above).
-  * a creature's weapons too, as the code has them: m04_a places Psionic Blast x2 and Breath
-    Attack (class 7, ammo-count -1, the 7 mm dummy model h_ff18f12d) at (-207, 44.5, 76.8), and a
-    dead Shrike Hound drops its Breath Attack. Nothing sets them apart: a placement whose
-    h_1cb7d5f2 is false becomes a pickup whatever its class or model (0x14a0f7 -> FUN_0014a170),
-    the dead's slot guns drop whatever they are (FUN_0014dfd0), the object update hands every
-    weapon out of a holder to the use candidates (FUN_00157c40 -> FUN_000ba1c0), and neither the
-    candidate loop (FUN_000bd180) nor the tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class,
-    a model or the rounds. The squad's holders refuse class 7, so walking there shows "Tex cannot
-    pick up Breath Attack." and the red ring over next to nothing. Not filmed (a shot at m04_a's
-    spot and over a dead hound would settle it); where the game rests a model-less one (its
-    collision-type is 0) isn't known: the demo puts it on the ground as every pickup, the
-    placement has it 2 m up.
+    and tumble as the loose pickups do ("Pickups are loose" above). Not a creature's own attack
+    (below).
+  * a creature's weapons that a level places: m04_a's Psionic Blast x2 and Breath Attack (class 7,
+    ammo-count -1, the 7 mm dummy model h_ff18f12d) at (-207, 44.5, 76.8). Nothing in the code sets
+    them apart: a placement whose h_1cb7d5f2 is false becomes a pickup whatever its class or model
+    (0x14a0f7 -> FUN_0014a170), the object update hands every weapon out of a holder to the use
+    candidates (FUN_00157c40 -> FUN_000ba1c0), and neither the candidate loop (FUN_000bd180) nor the
+    tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class, a model or the rounds. The squad's holders
+    refuse class 7, so walking there shows "Tex cannot pick up Breath Attack." and the red ring over
+    next to nothing. Not filmed (a shot at m04_a's spot would settle it); where the game rests a
+    model-less one (its collision-type is 0) isn't known: Reloaded puts it on the ground as every
+    pickup, the placement has it 2 m up.
+  * **not a dead creature's (#956, Reloaded's own, the product owner's choice;
+    `goes_with_the_dead`)**: a dead character's own attack, class 7 (the Seers' and the Shadoon's
+    Psionic Blast, the hounds' Breath Attack), goes with it: no lying gun, prompt, ring, walk-over or
+    vanish timer, whoever the character is (a level's enemy, a bot, a squad member, the player, one
+    the map editor or a test hook made), and a creature made again has its attack with its new body.
+    It stays on the body and goes when the body does. The game drops it with any gun: FUN_0014dfd0
+    drops both slots' guns whatever they are, and nothing after it looks at the class (above), so it
+    would show the refusal over next to nothing; nobody has filmed that.
   * Taken, a gun is gone for good: nothing puts a placed campaign weapon back (leads §4.6), nor
     a medkit or a box (#18). A spawn-trigger's copy comes back as its trigger's next spawn
     (#278).
@@ -331,3 +338,17 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     picture for picture and in the state log: a swap by Brutus, Tex, Flint, Hawk, Kingman (either
     hand), a two-gun feral, a marine and a Shrike Heavy, the tutorial's, five bots on mp1 for a minute,
     and the first 30 s of e06, m05_c, e34, sdm_e34 and the tutorial.
+  * #956, against main: on the flat test map (`--test`, `BF_TEST_NPC`) a Seer Priest, the Shadoon,
+    a Shrike Hound, a Fire Hound, a Confed Marine and a Shrike Soldier killed, then walked over: only
+    the two soldiers' guns lie, where main laid the creatures' attacks too and showed "Tex cannot
+    pick up Psionic Blast." or "Breath Attack." with the red ring. Tex takes the marine's Bower 20
+    and (`BF_TEST_GOTO=-12,0,-12,-4.2 BF_TEST_GO_AT=8 BF_TEST_SWAP=11`) the soldier's MK-ASLT.
+    In a deathmatch on mp1 (`BF_BOTS="13;14;15;16;lesser priest;seer slave;confed marine"`) the
+    creatures that die lay nothing and come back with their attack; the Confed Marine's gun, and a
+    Shrike Soldier's in another run, vanish 20 s after the death. A squad deathmatch on sdm_e34
+    (`BF_MATCH=1,-,0,3,2`): the player's Shadoon and a Shrike Hound lay nothing, the Shrike
+    Soldier's, Hunter Lord's and Shrike Heavy's guns do. In the campaign: m04_a's Seers lay nothing,
+    and in a test session on e34 with creatures in the squad (`BF_SCRIPT=off BF_TEST_SQUAD_SLOT=
+    "0.3,me,seer priest;0.3,1,shrike hound;0.3,2,shadoon;0.3,0,fire hound" BF_TEST_KILL=1
+    BF_TEST_DIE=12`) the player and the squad mate lay nothing, where main let go of their attacks
+    ("gone in 300 s"). m04_a's three placed ones still lie, its picture unchanged.

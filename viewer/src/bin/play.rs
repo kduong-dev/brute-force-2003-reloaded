@@ -11062,9 +11062,11 @@ fn update_weapons(
         // by what killed them, and tumbles like any loose object (see pickups::Thrown)
         // (and the one on their back: it would prop the body up, and the ragdoll can't feel it).
         // Each then lies as a pickup with the rounds it had: the ragdoll's start drops whatever
-        // both slots hold (FUN_00127290 -> FUN_0014dfd0, a creature's weapon too), and
+        // both slots hold (FUN_00127290 -> FUN_0014dfd0), and
         // release_weapon's dead path (FUN_00117660 at 0x118a64) leaves the dead's rounds in the
-        // gun (#17, play_weapon_pickups.rs). FUN_0014dfd0 starts its vanish timer: 20 s outside a
+        // gun (#17, play_weapon_pickups.rs). Not a creature's own attack, which the game drops as any
+        // other: it stays on the body and goes with it (Reloaded's own, #956,
+        // `weapon_pickups::goes_with_the_dead`). FUN_0014dfd0 starts its vanish timer: 20 s outside a
         // mission, 300 s in one for a squad member's (#278, `weapon_pickups::death_vanish`)
         // (not yet from one dead in a hummer's seat, #668: the ride's schedule sets its body down at a door after this system,
         // play_vehicle_riders.rs `seat`, and its guns go from its hands there in the next frame, with the body; dropped in the seat
@@ -11075,7 +11077,7 @@ fn update_weapons(
                 if visibility.get(w.entity).is_ok_and(|v| *v == Visibility::Hidden) {
                     continue;
                 }
-                if let Ok(g) = globals.get(w.entity) {
+                if let (false, Ok(g)) = (weapon_pickups::goes_with_the_dead(w.def.weapon_type), globals.get(w.entity)) {
                     // (an enemy's drops at its feet, #129: the takes' guns lie at the standing spot)
                     let push = if enemies::enemy(p) { Vec3::ZERO } else { p.death_push * DROP_PUSH + Vec3::Y * DROP_HOP };
                     let spin = Vec3::new(p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0, p.random(100) as f32 - 50.0) * 0.1;

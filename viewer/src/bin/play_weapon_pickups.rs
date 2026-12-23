@@ -11,24 +11,27 @@
 //!    pose; a spawn-trigger's copy of one (every multiplayer map's guns: play_pickup_spawns.rs,
 //!    #278); or a gun a character let go of: the one a swap drops, and a dead character's (the
 //!    ragdoll's start FUN_00127290 drops both slots' guns, FUN_0014dfd0; and release_weapon's
-//!    dead path, FUN_00117660 at 0x118a64: play.rs `update_weapons`), which fall and tumble as
-//!    the loose pickups do (play_pickups.rs `Thrown`). Taken, it's gone: nothing puts a placed
-//!    campaign weapon back (leads §4.6), and a copy's trigger makes the next.
+//!    dead path, FUN_00117660 at 0x118a64: play.rs `update_weapons`; not a creature's own attack,
+//!    below), which fall and tumble as the loose pickups do (play_pickups.rs `Thrown`). Taken,
+//!    it's gone: nothing puts a placed campaign weapon back (leads §4.6), and a copy's trigger
+//!    makes the next.
 //!  - **The vanish timers** (`Vanish`, the gun's +0x1a8; FUN_00157c40 counts it, at 0 the gun is
 //!    taken out of the world): outside a mission 20 s on a gun a swap or a death drops and 10 s
 //!    on one a walk-over takes rounds from; in a mission 300 s on a dead squad member's only; a
 //!    use's start stops it (`vanish`, `death_vanish`).
-//!  - **A creature's weapons too** (class 7, ammo-count -1, the 7 mm dummy model h_ff18f12d:
-//!    m04_a's Psionic Blast x2 and Breath Attack at (-207, 44.5, 76.8), a dead Shrike Hound's
-//!    Breath Attack): nothing in the code sets them apart. A placement whose h_1cb7d5f2 is false
-//!    becomes a pickup (0x14a0f7 -> FUN_0014a170) whatever its class or model; the dead's slot
-//!    guns are dropped (FUN_0014dfd0) whatever they are; the object update hands every unheld
-//!    weapon to the use candidates (FUN_00157c40 -> FUN_000ba1c0: reticule-action set, +0x71 bit
-//!    0x10 from the weapon's constructor 0x22b757 and bit 0x20 out of a holder), and neither the
-//!    candidate loop (FUN_000bd180) nor the tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class,
-//!    a model or the rounds. The squad's holders refuse class 7 (FUN_000a9910), so the prompt is
-//!    the refusal with the red ring, on next to nothing to see. Not filmed: the shot would settle
-//!    it, and where the game rests a model-less one (the demo's ground, the placement's 44.5 m).
+//!  - **A creature's own attack** (class 7 WTYPE_NATURAL: the Seers' and the Shadoon's Psionic
+//!    Blast, the hounds' Breath Attack; ammo-count -1, the 7 mm dummy model h_ff18f12d) goes with
+//!    the character who dies (#956, **Reloaded's own rule**, the product owner's choice,
+//!    `goes_with_the_dead`): no lying gun, prompt, ring, walk-over or vanish timer, and a creature
+//!    made again has it again with its new body. The game drops it as any gun: the dead's slot
+//!    guns go whatever they are (FUN_0014dfd0), the object update hands every unheld weapon to the
+//!    use candidates (FUN_00157c40 -> FUN_000ba1c0: reticule-action set, +0x71 bit 0x10 from the
+//!    weapon's constructor 0x22b757 and bit 0x20 out of a holder), and neither the candidate loop
+//!    (FUN_000bd180) nor the tracker (FUN_000bf1e0, FUN_000bf2f0) looks at a class, a model or the
+//!    rounds; the squad's holders refuse class 7 (FUN_000a9910), so the game shows the refusal and
+//!    the red ring over next to nothing. The three m04_a places on the ground as pickups (Psionic
+//!    Blast x2, Breath Attack at (-207, 44.5, 76.8): a placement whose h_1cb7d5f2 is false becomes
+//!    a pickup whatever its class, 0x14a0f7 -> FUN_0014a170) still lie there.
 //!  - **The target** (the HUD's use tracker FUN_000bf2f0 and its caller 0xbf110): of the lying
 //!    guns at most HEIGHT above or below the controlled character's position (its node, the hips)
 //!    and REACH across (last frame's at KEEP of its distance), in the front half of its aim
@@ -140,6 +143,9 @@ const REFUSE_CHATTER: u32 = 0xF2CE_8278;
 /// WTYPE_NONE: a `limit-weapon` class that takes nothing, and the class FUN_00121920 gives an
 /// empty hand.
 const WTYPE_NONE: i64 = 8;
+/// WTYPE_NATURAL: the class of a creature's own attack (Psionic Blast, Breath Attack; the WTYPE_
+/// name table at 0x3bf714, records of 12 bytes: 0 pistol, 1 rifle, 2 cannon ... 7 natural, 8 none).
+pub(super) const WTYPE_NATURAL: i64 = 7;
 /// IFSET_AMMO_BOX (the IFSET_ name table 0x3be3cc): an ammo item's function-type; its
 /// h_e5f51266 is the ammo-type it holds (play_ammo.rs).
 const AMMO_ITEM: i64 = 14;
@@ -184,6 +190,15 @@ pub fn death_vanish(mission: bool, squad: bool) -> Option<f32> {
         (true, true) => Some(VANISH_SQUAD_DEAD),
         (true, false) => None,
     }
+}
+
+/// Whether a gun of weapon `class` goes with the character who dies rather than lying on the
+/// ground (#956): a creature's own attack (`WTYPE_NATURAL`). **Reloaded's own rule**, the product
+/// owner's choice: the game drops whatever the dead's slots hold (FUN_0014dfd0), this too, and
+/// offers it over next to nothing. play.rs `update_weapons` asks it of each gun as a character
+/// dies; a placed one (m04_a's three) isn't asked.
+pub(super) fn goes_with_the_dead(class: i64) -> bool {
+    class == WTYPE_NATURAL
 }
 
 /// A lying gun the walk-over leaves alone (`walk_over`): the test map's rack, whose guns keep
@@ -1168,6 +1183,46 @@ mod tests {
         assert!(slot_takes([[-1; 2]; 2], 0, 7) && !slot_takes([[-1; 2]; 2], 0, 9));
         // a creature's weapon (class 7: m04_a's Psionic Blast) isn't the squad's to take
         assert!([BRUTUS, FLINT, HAWK, TEX].iter().all(|&c| !slot_takes(c, 0, 7) && !slot_takes(c, 1, 7)));
+    }
+
+    /// #956, Reloaded's own: a creature's own attack (class 7) goes with the character who dies, and no other class (the rule is by
+    /// the class, not by a list of names).
+    #[test]
+    fn only_a_natural_weapon_goes_with_the_dead() {
+        assert_eq!((0..=WTYPE_NONE).filter(|&c| goes_with_the_dead(c)).collect::<Vec<_>>(), [WTYPE_NATURAL]);
+    }
+
+    /// #956: a character who dies lets go of its guns (a lying gun with its vanish timer), but not of its own attack, which stays
+    /// on the body (play.rs `update_weapons`).
+    #[test]
+    fn the_dead_keep_their_natural_weapon() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Guns>();
+        world.insert_resource(Fx { tracer: default(), tracer_mat: default(), spark: default(), spark_mat: default() });
+        let root = world.spawn_empty().id();
+        let mut gun = |class: i64| {
+            let entity = world.spawn((Transform::default(), GlobalTransform::default(), Visibility::Inherited, ChildOf(root))).id();
+            let flash = world.spawn((Transform::default(), Visibility::Hidden)).id();
+            let light = world.spawn((Transform::default(), PointLight::default())).id();
+            let mut w = held(1, false);
+            (w.def.weapon_type, w.def.name, w.entity, w.flash, w.light) = (class, class as u32 + 1, entity, flash, light);
+            (entity, w)
+        };
+        let ((attack, natural), (rifle, real)) = (gun(WTYPE_NATURAL), gun(1));
+        let mut p = armed(vec![natural, real], 0);
+        (p.dead, p.ammo) = (true, vec![[1, 0], [6, 0]]);
+        world.insert_resource(p);
+        world.insert_resource(Squad(vec![]));
+        world.run_system_once(update_weapons).expect("update_weapons");
+        assert!(world.get::<LyingGun>(attack).is_none() && world.get::<Vanish>(attack).is_none(), "the attack doesn't lie");
+        assert_eq!(world.get::<ChildOf>(attack).map(|c| c.parent()), Some(root), "it stays on the body");
+        assert_eq!(world.get::<LyingGun>(rifle).map(|g| (g.kind, g.clip)), Some((2, 6)), "the rifle lies with its rounds");
+        assert_eq!(world.get::<Vanish>(rifle).map(|v| v.0), Some(VANISH_DROPPED));
+        assert!(world.get::<ChildOf>(rifle).is_none());
+        let p = world.resource::<Player>();
+        assert!(!p.holding && p.loaded.as_ref().is_some_and(|l| l.weapon_dropped));
     }
 
     /// A gun of `ammo_type` in a slot, or the stand-in a release leaves (`empty`).
