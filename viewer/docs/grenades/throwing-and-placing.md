@@ -131,6 +131,9 @@
     placed objects are met only by a step that ends within the grenade's radius (0.06 m) of a wall
     (`Arena::push_out`), so a fast throw can go through a thin wall of theirs, and their ceilings aren't met: that
     is as it was.
+    One that goes off close under a ceiling of the ship has its effects and scorch on the floor under it
+    (`under_the_deck`): the ground for them is looked for from 0.5 m over a grenade, and from there it was the deck
+    above or the ship's roof.
 * **Placing** (Roller, Sentry): the press drops the count and plays the event sound; the
   stance's `Sc_w1/w2_place_hi` clip takes it in hand at its reach event (0.23-0.47 s over the
   squad's clips: the recordings' "in hand 0.38-0.47 s", input to picture, so ~0.2-0.3 s in the

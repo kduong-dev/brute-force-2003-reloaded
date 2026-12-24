@@ -728,9 +728,13 @@ fn fly(a: &Arena, ship: u32, at: Vec3, v: &mut Vec3, dt: f32) -> Vec3 {
 /// How many ways a grenade is thrown from each place (`a_grenade_goes_through_no_wall`). With 1,187 and 2,003 ways at 15
 /// steps a second, and 701 at 30 and at 60, none was wrong either, in both ships.
 const THROWS: usize = 60;
+/// From how high over a grenade the ground its blast is put on is looked for (m), or from half way to a ceiling closer to
+/// it: play_grenade.rs `blast`, play_troop_ship.rs `under_the_deck`.
+const LOOK: f32 = 0.5;
 
 /// A grenade thrown in the rooms stays in the ship, but for one that goes out by the ramp's mouth: from places in every
-/// room, whatever way it is thrown, it goes through nothing that is drawn solid and lies inside the hull at the end.
+/// room, whatever way it is thrown, it goes through nothing that is drawn solid and lies inside the hull at the end. And
+/// wherever on its way it goes off, the ground its blast is put on is under it, not over a ceiling it is close to.
 #[test]
 fn a_grenade_goes_through_no_wall() {
     for parked in ships() {
@@ -742,10 +746,10 @@ fn a_grenade_goes_through_no_wall() {
         let hold = of(hold).into_iter().filter(|t| t[0].z < HOLD_END + 0.02 && area(t).normalize().y.abs() < 0.4);
         let walls = by_square(faces.iter().filter(|f| f.look.drawn.is_some() && f.look.stops == Stops::All).flat_map(|f| fan(&f.points).collect::<Vec<_>>())
             .chain(hold).chain(of(lining)).chain(pane.iter().map(|t| t.map(|c| c.at))));
-        let (mut out, mut wrong) = (0, vec![]);
+        let (mut out, mut close, mut wrong) = (0, 0, vec![]);
         let throws = PLACES.iter().flat_map(|&o| ways(THROWS).map(move |d| (Vec3::from(o), d))).flat_map(|(o, d)| RATES.map(|rate| (o, d, rate)));
         for (from, d, rate) in throws {
-            let (mut at, mut v, mut by_the_ramp, mut through) = (from, d * THROW, false, false);
+            let (mut at, mut v, mut by_the_ramp, mut through, mut low, mut above) = (from, d * THROW, false, false, false, None);
             for _ in 0..(FUSE * rate) as usize {
                 let to = fly(&a, ship, at, &mut v, 1.0 / rate);
                 let (way, far) = ((to - at).normalize_or_zero(), at.distance(to));
@@ -755,13 +759,21 @@ fn a_grenade_goes_through_no_wall() {
                     break;
                 }
                 at = to;
+                let over = ceiling(&a, ship, at.xz(), at.xz(), BALL, at.y, LOOK);
+                let top = over.map_or(at.y + LOOK, |c| (at.y + c) * 0.5);
+                low |= over.is_some();
+                above = above.or_else(|| a.floor_below(at.x, at.z, top, Body::Thing).filter(|f| f.0 > at.y).map(|f| (at, f.0)));
             }
             out += by_the_ramp as usize;
+            close += low as usize;
+            if let Some((at, y)) = above {
+                wrong.push(format!("from {from:.1} toward {d:.2} at {rate} steps a second: at {at:.2} its blast would be put at {y:.2}"));
+            }
             if !by_the_ramp && (through || at.x.abs() > skin.near(at.y, at.z, 0.0) + BALL) {
                 wrong.push(format!("from {from:.1} toward {d:.2} at {rate} steps a second: {} at {at:.2}", if through { "through a wall" } else { "out of the hull" }));
             }
         }
-        println!("{name}: {} grenades thrown, {out} out by the ramp, {} wrong", PLACES.len() * THROWS * RATES.len(), wrong.len());
+        println!("{name}: {} grenades thrown, {out} out by the ramp, {close} close under a ceiling, {} wrong", PLACES.len() * THROWS * RATES.len(), wrong.len());
         assert!(wrong.is_empty(), "{name}: {} grenades, the first of them:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     }
 }

@@ -856,7 +856,7 @@ fn fly_grenades(
                 // (from where it went off in the void, past the edge of a map that ends at its ground, over a hole
                 // in the editor's ground or deep under that ground, as its blast: `blast`, #674, #692)
                 let past = world::arena().is_some_and(|a| super::editor_edge::in_void(&a, at.x, at.z, at.y + 0.5));
-                let floor = if past { at.y } else { floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing) };
+                let floor = if past { at.y } else { floor_y(at.x, at.z, super::troop_ship::under_the_deck(at).y + 0.5, world::Body::Thing) };
                 bolts.0.push((g.kind, Vec3::new(at.x, floor, at.z), g.thrower));
                 continue;
             }
@@ -1191,10 +1191,12 @@ fn blast(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::a
     // be a floor found none, and its blast went to the flat floor's height, -1.05 m: a Roller on
     // e34's rock, #79. So too in the void, past the edge of a map that ends at its ground, #674, or over
     // a hole in the editor's ground or deep under that ground, #692: one that rolled off it, or into the
-    // hole, goes off in the air there, not on the void's floor far down)
+    // hole, goes off in the air there, not on the void's floor far down. Under a ceiling of the parked troop ship the
+    // floor is looked for from under that, #983)
+    let from = super::troop_ship::under_the_deck(at).y + 0.5;
     let floor = match world::arena().filter(|a| !a.is_flat() || super::editor_edge::in_void(a, at.x, at.z, at.y + 0.5)) {
-        Some(a) => a.floor_below(at.x, at.z, at.y + 0.5, world::Body::Thing).map_or(at.y, |f| f.0),
-        None => floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing),
+        Some(a) => a.floor_below(at.x, at.z, from, world::Body::Thing).map_or(at.y, |f| f.0),
+        None => floor_y(at.x, at.z, from, world::Body::Thing),
     };
     let ground = Vec3::new(at.x, floor, at.z);
     let mut burn: f32 = 0.0;

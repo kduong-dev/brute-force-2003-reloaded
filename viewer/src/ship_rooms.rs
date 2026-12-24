@@ -13,8 +13,9 @@
 //!  4. **The furniture** (`furniture::Stock`): the game's props by the ship's list, what each stops as the game has it, and walls
 //!     that keep people off what stands.
 //!  5. **On the map**: on its feet (`stand`); what stops everything as one body of the arena and what holds people alone as that
-//!     body's blocker (`Arena::place_with_blocker`). By the body's number a jump is held under the ship's ceilings (`ceiling`), and
-//!     a grenade and a muzzle on their side of its walls (`bounced`, `short_of`): on the levels nothing sweeps those.
+//!     body's blocker (`Arena::place_with_blocker`). By the body's number a jump is held under the ship's ceilings (`ceiling`; what
+//!     goes off at one finds the floor under it so too), and a grenade and a muzzle on their side of its walls (`bounced`,
+//!     `short_of`): on the levels nothing sweeps those.
 //!
 //! bf_play's play_troop_ship.rs does the rest for the troop ship: it draws and lights it, and asks for those three.
 //!

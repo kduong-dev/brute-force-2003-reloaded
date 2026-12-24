@@ -1339,8 +1339,8 @@ fn spawn_fx(
             } else if game_rule {
                 game_decals(&mut commands, &mut state, &fx, &mut materials, &game.0, u, &b, at, [hit_decals, pool_decals]);
             } else if let Some(def) = game.0.decals.get(&pick(hit_decals, &mut state)) {
-                // a splat on the ground past the hit
-                let past = at - back * (SPLAT_PAST.0 + (SPLAT_PAST.1 - SPLAT_PAST.0) * state.random());
+                // a splat on the ground past the hit (not on the deck over a ceiling of the parked troop ship, #983)
+                let past = super::troop_ship::under_the_deck(at - back * (SPLAT_PAST.0 + (SPLAT_PAST.1 - SPLAT_PAST.0) * state.random()));
                 spawn_decal(&mut commands, &mut state, &fx, &mut materials, def, past, DECAL_SCALE);
             }
         }

@@ -23,7 +23,8 @@
 //!    map editor's scenery is), which characters, shots, grenades, corpses, decals and the follow camera meet as
 //!    they meet a level's; its rails, and upright walls along the hull's leaning ones and round its furniture, hold
 //!    characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
-//!    (`ceiling_over`, play.rs `under_rock`): the upper deck is lower than a jump is high.
+//!    (`ceiling_over`, play.rs `under_rock`): the upper deck is lower than a jump is high. What goes off at a ceiling is put
+//!    on the floor under it, not on the deck above (`under_the_deck`).
 //!  - **The characters' light** (play.rs `lamp_characters`): the ship's lamps join the level's for them. On the
 //!    flat test floor, which has no level to join, they are lit by the floor's lights alone.
 //!
@@ -408,7 +409,8 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
     println!("troop ship: parked at {:.2}, turned {:.0} deg, leaning {lean:.1} deg; its feet {:.2} to {:.2} m over the ground, its ramp down {:.1} deg",
              at.translation, berth.yaw.to_degrees(), gaps.0, gaps.1, down.to_degrees());
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
-    println!("troop ship: {} parts ({} the hull, the ramp and the hold, {} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}, furniture {of_furniture}; collision {} ({} the furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
+    println!("troop ship: {} parts ({} the hull, the ramp and the hold, {} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}, \
+              furniture {of_furniture}; collision {} ({} the furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
              parts.len() + screens.len(), outside_and_hold, parts.len() + screens.len() - rooms_too, count(&ship.hull), count(&files.ramp_sheets()), count(&ship.hold),
              count(&ship.lining), faces(&ship).values().map(Vec::len).sum::<usize>(), ship.pane.len(), solid.len(), furniture.solid.len(), blocker.len(),
              furniture.blocker.len(), arena.stats().0, began.elapsed().as_secs_f32() * 1000.0);
@@ -520,6 +522,18 @@ pub(super) fn into_ship(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3
 /// corner. `to` itself without a ship.
 pub(super) fn held_in(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
     parked().map_or(to, |(a, ship)| short_of(&a, ship, from, to, radius))
+}
+
+/// How far over a grenade that goes off, a missile's blast or a wound the ground under it is looked for from (m), for the blast's
+/// effects, its scorch and the blood: play_grenade.rs `blast`, play_missile.rs `go_off`, play_fx.rs `spawn_decal_alpha`.
+const GROUND_LOOK: f32 = 0.5;
+
+/// The point `at` of such a blast or wound, lowered where a ceiling of the parked ship is less than GROUND_LOOK over it, so
+/// that the look for its ground starts under that, half way up to it. From over the ceiling the look finds the deck above or the
+/// roof: a Molotov thrown in the crew room broke on its ceiling and burned on the ship's roof. `at` itself without a ship.
+pub(super) fn under_the_deck(at: Vec3) -> Vec3 {
+    let over = world::arena().and_then(|a| ceiling_over(&a, at.xz(), at.xz(), grenade::GRENADE_RADIUS, at.y, GROUND_LOOK));
+    over.map_or(at, |c| at.with_y((at.y + c) * 0.5 - GROUND_LOOK))
 }
 
 /// Where a shot or a grenade leaves the character `p` whose muzzle or hand is at `at`: there, or, with a face of the
