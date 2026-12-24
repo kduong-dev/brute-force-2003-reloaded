@@ -1,6 +1,7 @@
 //! The troop ship with rooms inside (#983, its first part: the ship parked, its rooms walked through):
 //! what Reloaded builds from the player's own files where `BF_TROOP_SHIP` parks one
-//! (bf_play's play_troop_ship.rs). viewer/docs/maps/troop-ship.md has the whole of it.
+//! (bf_play's play_troop_ship.rs). viewer/docs/maps/troop-ship.md has the whole of it. What of it another ship can use is in
+//! `crate::ship_rooms`; what is this ship's alone is here.
 //!
 //!  - **The game's ship** is the compound archetype `SHIP` of e10 and sdm_e10: a hull with its legs down
 //!    and a ramp on a hinge. Inside it has one space, the hold at the ramp: a corridor with a slope, a
@@ -10,7 +11,7 @@
 //!    owner; the parked ships of the levels stay as the game has them.
 //!  - **What is taken from the player's files when the ship is built**: the hull's and the ramp's meshes
 //!    and collision surfaces. The hull's skin gives the rooms' walls and ceilings their shape
-//!    (`skin::Skin`), and none of the game's shape is kept in the code.
+//!    (`Skin`), and none of the game's shape is kept in the code.
 //!  - **What is done to the hull's mesh** (`Ship::build`), told apart by its welded pieces: the biggest
 //!    is the skin, drawn whole but for the windscreen's middle plate, which becomes glass, with the
 //!    skin round it drawn from inside as well. The piece the door's picture belongs to has the hold in it: its
@@ -22,7 +23,7 @@
 //!    are coarser than its drawn skin and stand as much as half a metre inside it), the skin as it is drawn
 //!    where the cockpit looks out (`OUTLOOK`), and the rooms' faces (`rooms`), all of it one body, open at the
 //!    ramp; and a blocker beside it, for people alone: the rails, and upright walls where the hull's lean out
-//!    (`rooms::Rooms::hold`) and round what stands in the rooms (`props`).
+//!    (`Walls::hold`) and round what stands in the rooms (`props`).
 //!
 //!  - **How it stands**: on its feet, as the levels' own do (`GROUND`), leaning with the ground under them
 //!    (`stand`), its ramp turned down until its foot meets the ground (`ramp_turn`).
@@ -30,26 +31,24 @@
 //! The ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
 
 use std::collections::HashMap;
-use std::f32::consts::FRAC_PI_4;
 
-use bevy::math::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles};
+use bevy::math::{Vec2, Vec3};
 use bevy::transform::components::Transform;
 
-use crate::arena::{Arena, Body};
 use crate::bf::character::{Game, Geoset};
 use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::weapon::WeaponModel;
+use crate::ship_rooms::clip::{fan, less, less_all, within, Cell, Half, Vertex};
+use crate::ship_rooms::skin::Skin;
+use crate::ship_rooms::walls::{Face, Stops};
+use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL};
 
-pub mod clip;
 pub mod props;
 pub mod rooms;
-pub mod skin;
 #[cfg(test)]
 mod tests;
 
-use clip::{fan, less, less_all, within, Cell, Half, Vertex};
-use rooms::{Face, Rooms, Stops, DOOR, HOLD_END};
-use skin::Skin;
+use rooms::{Paint, Rooms, DOOR, HOLD_END};
 
 /// The level whose archive the ship is read from: the smaller of the two that have it.
 pub const SHIP_LEVEL: &str = "sdm_e10";
@@ -94,20 +93,13 @@ const LINING: (f32, f32) = (8.4, -11.5);
 /// cockpit, where a shot would fly out of the ship, and the rest would stop one in the air over the dash. In this box
 /// what stops is the skin itself, as it is drawn (`solid`).
 const OUTLOOK: (Vec3, Vec3) = (Vec3::new(-4.0, 9.35, -15.6), Vec3::new(4.0, 11.6, -12.0));
+/// Where the hull's skin is measured inside (`Skin::of`): at which heights, from under the main deck to over the roof (it spans
+/// 2.3 to 12.3), and at which lengths, from the nose's tip to where it is last whole from the deck to the roof (its stern's
+/// plate leans from 7.0 at the roof to 7.35 at the deck): the first (m), the step, how many. Reloaded's own.
+const HEIGHTS: (f32, f32, usize) = (2.5, 0.05, 201);
+const LENGTHS: (f32, f32, usize) = (-24.0, 0.1, 311);
 /// How far a leaf of the open door is slid aside (its own width less 2 cm) and back, behind the outer one.
 const LEAF_SLID: Vec2 = Vec2::new(0.747, 0.05);
-/// The world material of the rooms' faces: HOLLOW_METAL (WMAT_HOLLOW_METAL, 2 in the name table at
-/// 0x4082e4), as the hold's own.
-const HOLLOW_METAL: u8 = 2;
-
-/// The triangles one of the game's materials is drawn on, and whether its geoset is flagged for the
-/// indoor light (`Geoset::indoor`).
-#[derive(Clone, Debug)]
-pub struct Sheet {
-    pub material: u32,
-    pub indoor: bool,
-    pub tris: Vec<[Vertex; 3]>,
-}
 
 /// The ship built: what is drawn, by what lights it, and what it collides with (corners in the ship's
 /// frame, with their world material). The ramp isn't in it: it is the game's own, posed by its joint.
@@ -121,82 +113,14 @@ pub struct Ship {
     /// the windscreen's middle plate
     pub pane: Vec<[Vertex; 3]>,
     /// the rooms
-    pub faces: Vec<Face>,
+    pub faces: Vec<Face<Paint>>,
     /// the whole ship's collision but the ramp's
     pub solid: Vec<([Vec3; 3], u8)>,
-    /// what holds people alone (`rooms::Stops::People`): its rails and the like, a blocker as the levels' objects
+    /// what holds people alone (`Stops::People`): its rails and the like, a blocker as the levels' objects
     /// have
     pub blocker: Vec<([Vec3; 3], u8)>,
     /// how wide the hull is inside, which the rooms were shaped by
     pub skin: Skin,
-}
-
-/// A drawn triangle of the hull's mesh: its corners, wound to face along their normals, and its geoset.
-struct Triangle {
-    corners: [Vertex; 3],
-    geoset: usize,
-}
-
-impl Triangle {
-    /// Whether all of it lies in the box.
-    fn in_box(&self, (lo, hi): (Vec3, Vec3)) -> bool {
-        self.corners.iter().all(|c| c.at.cmpge(lo).all() && c.at.cmple(hi).all())
-    }
-}
-
-/// The triangles of `geosets`, each wound to face along its corners' normals (as level_scene.rs winds a
-/// mesh it draws).
-fn triangles(geosets: &[Geoset]) -> Vec<Triangle> {
-    let mut out = vec![];
-    for (geoset, g) in geosets.iter().enumerate() {
-        let vertex = |i: u32| {
-            let i = i as usize;
-            Vertex { at: g.positions[i].into(), normal: g.normals.get(i).map_or(Vec3::Y, |&n| n.into()), uv: g.uvs.get(i).map_or(Vec2::ZERO, |&u| u.into()) }
-        };
-        for t in g.indices.chunks_exact(3) {
-            let mut corners = [vertex(t[0]), vertex(t[1]), vertex(t[2])];
-            let front = (corners[1].at - corners[0].at).cross(corners[2].at - corners[0].at);
-            if front.dot(corners.iter().map(|c| c.normal).sum()) < 0.0 {
-                corners.swap(1, 2);
-            }
-            out.push(Triangle { corners, geoset });
-        }
-    }
-    out
-}
-
-/// Which welded piece of the mesh each triangle belongs to (a number per piece): two triangles are in one
-/// when a chain of shared corners joins them (the same place to the millimetre).
-fn pieces(tris: &[Triangle]) -> Vec<usize> {
-    let mut numbers: HashMap<IVec3, usize> = HashMap::new();
-    let mut joined: Vec<usize> = vec![];
-    fn root(joined: &mut [usize], mut a: usize) -> usize {
-        while joined[a] != a {
-            joined[a] = joined[joined[a]];
-            a = joined[a];
-        }
-        a
-    }
-    let corners: Vec<[usize; 3]> = tris.iter().map(|t| t.corners.map(|c| {
-        let next = numbers.len();
-        let n = *numbers.entry((c.at * 1000.0).round().as_ivec3()).or_insert(next);
-        if n == next {
-            joined.push(n);
-        }
-        n
-    })).collect();
-    for [a, b, c] in &corners {
-        for other in [b, c] {
-            let (p, q) = (root(&mut joined, *a), root(&mut joined, *other));
-            joined[q] = p;
-        }
-    }
-    corners.iter().map(|c| root(&mut joined, c[0])).collect()
-}
-
-/// An empty sheet for each of `geosets`, in their order: what `Ship::build` puts the triangles in.
-fn sheets(geosets: &[Geoset]) -> Vec<Sheet> {
-    geosets.iter().map(|g| Sheet { material: g.material, indoor: g.indoor, tris: vec![] }).collect()
 }
 
 impl Ship {
@@ -211,7 +135,7 @@ impl Ship {
         let outer = sizes.iter().max_by_key(|(&p, &n)| (n, std::cmp::Reverse(p))).map(|(&p, _)| p).ok_or("the hull has no triangles")?;
         let material = |t: &Triangle| geosets[t.geoset].material;
         let hold_piece = tris.iter().zip(&piece).find(|(t, _)| material(t) == DOOR_PICTURE).map(|(_, &p)| p).ok_or("the hull has no door")?;
-        let skin = Skin::of(&tris.iter().zip(&piece).filter(|(_, &p)| p == outer).map(|(t, _)| t.corners.map(|c| c.at)).collect::<Vec<_>>());
+        let skin = Skin::of(&tris.iter().zip(&piece).filter(|(_, &p)| p == outer).map(|(t, _)| t.corners.map(|c| c.at)).collect::<Vec<_>>(), HEIGHTS, LENGTHS);
         let rooms = Rooms::of(&skin);
         let (mut hull, mut hold, mut lining, mut pane) = (sheets(geosets), sheets(geosets), sheets(geosets), vec![]);
         for (t, &p) in tris.iter().zip(&piece) {
@@ -322,75 +246,12 @@ impl Files {
     }
 }
 
-/// Where a ship stands whose feet are at `feet` in its own frame: over `at` (x, z), turned `yaw` (rad,
-/// counterclockwise from above; its nose toward -z at 0), leaning with the ground under it. That is the plane
-/// that passes nearest to `ground`'s heights under the feet (least squares), GROUND high in the ship's frame.
-/// The levels' ships lean so too, about 4 degrees with theirs.
-pub fn stand(at: Vec2, yaw: f32, feet: &[Vec3], ground: impl Fn(Vec2) -> f32) -> Transform {
-    let turned = Quat::from_rotation_y(yaw);
-    let points: Vec<Vec3> = feet.iter().map(|f| {
-        let p = turned * Vec3::new(f.x, 0.0, f.z);
-        Vec3::new(f.x, ground(at + Vec2::new(p.x, p.z)), f.z)
-    }).collect();
-    let middle = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
-    let sum = |f: fn(Vec3) -> f32| points.iter().map(|&p| f(p - middle)).sum::<f32>();
-    let (xx, xz, zz, xy, zy) = (sum(|d| d.x * d.x), sum(|d| d.x * d.z), sum(|d| d.z * d.z), sum(|d| d.x * d.y), sum(|d| d.z * d.y));
-    let det = xx * zz - xz * xz;
-    // (feet in a line, or none, hold it level)
-    let (along_x, along_z) = if det > 1e-3 { ((xy * zz - zy * xz) / det, (zy * xx - xy * xz) / det) } else { (0.0, 0.0) };
-    let height = middle.y - along_x * middle.x - along_z * middle.z;
-    let rotation = turned * Quat::from_rotation_arc(Vec3::Y, Vec3::new(-along_x, 1.0, -along_z).normalize());
-    Transform::from_translation(Vec3::new(at.x, height, at.y) - rotation * (Vec3::Y * GROUND)).with_rotation(rotation)
-}
-
 /// How far the ramp is turned down (rad) for its foot to meet the ground: the least turn that takes `foot`
 /// (its foot's place at a turn) down to the height `ground` has there. The game's own clip stops at 0.279 (16
 /// degrees, viewer/docs/maps/doors-and-gates.md), where the foot hangs 0.4 to 1 m over the ground under the
 /// levels' ships: nobody could walk up it. On level ground this comes to 0.39 (22 degrees).
 pub fn ramp_turn(foot: impl Fn(f32) -> Vec3, ground: impl Fn(Vec3) -> f32) -> f32 {
     (0..100).map(|k| RAMP_MOST * k as f32 / 100.0).find(|&turn| { let p = foot(turn); p.y <= ground(p) }).unwrap_or(RAMP_MOST)
-}
-
-/// The lowest face of the ship (`ship`, its number in the arena: `Arena::with_piece`) over a body of `radius` that goes from
-/// `from` to `to` (x, z), its middle at height `mid`: straight up from there at its axis and at eight points round it, the
-/// first of the ship's faces each look meets within `reach`. (With four round it a lamp passed between two of them, and the
-/// head that rose beside it was pushed out of it through the next wall; between eight nothing as wide as that reaches in by
-/// more than 3 cm.) A point with one of the faces in front of it, seen from where the body is, is left out: the move isn't
-/// swept yet, and its look would go up inside what the body stands against and meet the top of that from below (a jump beside
-/// the power plant ended in the air).
-pub fn ceiling(a: &Arena, ship: u32, from: Vec2, to: Vec2, radius: f32, mid: f32, reach: f32) -> Option<f32> {
-    // (and one within 2 cm of a face, as those of a body that touches a wall are)
-    const CLOSE: f32 = 0.02;
-    let middle = from.extend(mid).xzy();
-    let open = |p: &Vec3| (*p - middle).try_normalize().is_none_or(|way| a.ray_of(middle, way, middle.distance(*p) + CLOSE, ship, Body::Player).is_none());
-    let round = (0..8).filter(|_| radius > 0.0).map(|k| Vec2::from_angle(k as f32 * FRAC_PI_4) * radius);
-    std::iter::once(Vec2::ZERO).chain(round).map(|d| (to + d).extend(mid).xzy()).filter(open)
-        .filter_map(|p| a.ray_of(p, Vec3::Y, reach, ship, Body::Player)).map(|(up, _)| mid + up).reduce(f32::min)
-}
-
-/// How far from `from` toward `to` a ball of `radius` (its middle) can go in the ship (`ship`, as `ceiling` has it): to `to`, or until it touches the first face on its way, or not at all where it touches it
-/// already. Its middle stays on its side of every wall so, however sharp the corner it flies into.
-pub fn short_of(a: &Arena, ship: u32, from: Vec3, to: Vec3, radius: f32) -> Vec3 {
-    let (Some(dir), far) = ((to - from).try_normalize(), from.distance(to)) else { return to };
-    let Some((along, normal)) = a.ray_of(from, dir, far + radius, ship, Body::Thing) else { return to };
-    let free = along - radius / normal.dot(-dir).max(1e-3);
-    if free < far { from + dir * free.max(0.0) } else { to }
-}
-
-/// Where a ball of `radius` that moves from `from` to `to` (its middle) meets a face of the ship (`ship`, as `short_of`
-/// has it), and that face's normal: the ball put its radius off the face, as bf_play's play_grenade.rs puts one on the
-/// ground's slopes and in caves, or as far toward there as the next face lets it, in a corner (`short_of`).
-pub fn bounced(a: &Arena, ship: u32, from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
-    let dir = (to - from).try_normalize()?;
-    let (along, normal) = a.ray_of(from, dir, from.distance(to) + radius, ship, Body::Thing)?;
-    Some((short_of(a, ship, from, from + dir * along + normal * radius, radius), normal))
-}
-
-/// A collision material without its slide flag. The hold's and the ramp's surfaces have it in the game, where
-/// whoever moves on them is soon carried down them (bf_play's `slide`); what people walk through here
-/// has none. The hull's outside keeps it: nobody stands on the roof.
-pub fn no_slide(material: u8) -> u8 {
-    material & !MATERIAL_SLIDE
 }
 
 /// The way through the open door, out of the end wall's picture.
@@ -400,8 +261,9 @@ fn door_way() -> Cell {
 }
 
 /// The ship's collision: the hull's own surface cut where it passes through a room (the hold's without its
-/// slide flag, `no_slide`), the skin where the cockpit looks out as it is drawn (`outlook`, in place of the
-/// game's in OUTLOOK), the hold's ceiling where it is here, and the rooms' solid faces.
+/// slide flag, `no_slide`; the hull's outside keeps it: nobody stands on the roof), the skin where the
+/// cockpit looks out as it is drawn (`outlook`, in place of the game's in OUTLOOK), the hold's ceiling where
+/// it is here, and the rooms' solid faces.
 fn solid(surface: &[([Vec3; 3], u8)], rooms: &Rooms, outlook: impl Iterator<Item = [Vec3; 3]>) -> Vec<([Vec3; 3], u8)> {
     let (lo, hi) = HOLD;
     let replaced = [Cell::of_box(lo.with_y(HOLD_CEILING), hi), Cell::of_box(OUTLOOK.0, OUTLOOK.1)];

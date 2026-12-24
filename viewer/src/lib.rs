@@ -15,7 +15,8 @@ pub mod level_scene;
 pub mod shapes;
 pub mod glare;
 pub mod arena;
-// The troop ship with rooms inside (#983), built from the player's own hull mesh.
+// What a ship with rooms of Reloaded's own inside is built with, and the first of them, the troop ship (#983).
+pub mod ship_rooms;
 pub mod troop_ship;
 pub mod ale_fx;
 pub mod digest;

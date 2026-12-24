@@ -1,4 +1,4 @@
-//! Flat shapes cut by planes, for the troop ship's rooms (#983, `super`): the game's own faces that pass
+//! Flat shapes cut by planes, for a ship's rooms (#983, `super`): the game's own faces that pass
 //! through a room are cut where the room is, drawn ones and collision ones alike. Plain geometry,
 //! Reloaded's own.
 

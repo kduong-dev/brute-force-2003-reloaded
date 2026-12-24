@@ -51,7 +51,7 @@ them):
 * [Holes (#292, #296): the game's rule found, not applied](holes.md)
 * [Collision: test hooks (#292), what was checked, what isn't solid, the fallback](collision-test-hooks-and-checks.md)
 * [Moving objects (#553): collision, blocker and shots where the object is, the carry, `BF_TEST_MOVE_OBJECT`](moving-objects.md)
-* [The troop ship with rooms inside (#983, its first part): parked by `BF_TROOP_SHIP`, its rooms, light, collision and cameras, who fits, `BF_TEST_SHIP_WALK`](troop-ship.md)
+* [The troop ship with rooms inside (#983, its first part): parked by `BF_TROOP_SHIP`, its rooms and furniture, light, collision and cameras, who fits, `BF_TEST_SHIP_WALK`, and how another ship is given rooms (`ship_rooms.rs`)](troop-ship.md)
 * [Doors and gates (#261, #262, #486)](doors-and-gates.md)
 * [Gates, their wall panels and consoles (#262)](gates-wall-panels-and-consoles.md)
 * [HUD text, the movement constants from default.xbe, sliding](hud-text-movement-and-sliding.md)

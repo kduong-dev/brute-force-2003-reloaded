@@ -7,7 +7,7 @@
 //! viewer/docs/maps/troop-ship.md has the whole of it.
 //!
 //!  - **Where it stands** (`park`): over the hook's place, on its feet, leaning with the ground under them,
-//!    its ramp let down to the ground (`troop_ship::stand`, `troop_ship::ramp_turn`).
+//!    its ramp let down to the ground (`ship_rooms::stand`, `troop_ship::ramp_turn`).
 //!  - **How it is drawn**: outside, the game's hull and ramp by the map's own lights, as a level draws a
 //!    placed object (LU_GEOSET, the light-usage of the levels' own four ships). Inside, by the ship's lamps
 //!    alone: the hold, the main deck and the upper deck have a light buffer each (`level_scene::lamp_buffer`)
@@ -40,10 +40,12 @@ use bevy::render::storage::ShaderStorageBuffer;
 use bf_viewer::bf::level::{LevelLamp, LU_GEOSET};
 use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of, liquid_materials, material, outdoor_pair_into, spawn_object_parts, Lamps,
                              LevelLamps, LevelMaterial, LiquidMaterial, ObjectPart};
-use bf_viewer::troop_ship::clip::{fan, Vertex};
-use bf_viewer::troop_ship::props::{lamps, props, Lamp, Stock};
+use bf_viewer::ship_rooms::clip::{fan, Vertex};
+use bf_viewer::ship_rooms::furniture::{kinds, Stock};
+use bf_viewer::ship_rooms::{bounced, ceiling, short_of, stand, Lamp, Sheet};
+use bf_viewer::troop_ship::props::{furnish, lamps, props};
 use bf_viewer::troop_ship::rooms::{Finish, Room};
-use bf_viewer::troop_ship::{bounced, ceiling, ramp_turn, short_of, stand, Files, Sheet, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
+use bf_viewer::troop_ship::{ramp_turn, Files, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
 
 use super::*;
 
@@ -247,7 +249,7 @@ impl Looks<'_> {
     }
 
     /// What a finish of the rooms' is drawn with, in the light of `room`: a picture of the game's or a plain
-    /// colour, from its front alone or from `both` sides (`rooms::Face::both`).
+    /// colour, from its front alone or from `both` sides (`Look::sheet`).
     fn finish(&mut self, finish: Finish, room: Room, both: bool) -> LevelMaterial {
         let lights = self.rooms[&room].clone();
         let mut look = match finish {
@@ -303,7 +305,7 @@ fn written(colour: [f32; 3], share: f32) -> [f32; 3] {
 
 /// One of the ship's lamps where the ship stands (`at`), at `share` of its strength, as a level's lamp that lights
 /// neither pair's surfaces.
-fn level_lamp(l: &Lamp, at: &Transform, share: f32) -> LevelLamp {
+fn level_lamp(l: &Lamp<Room>, at: &Transform, share: f32) -> LevelLamp {
     LevelLamp { kind: 0, name: bf_viewer::bf::hash::h(LAMP_NAME), at: at.transform_point(l.at), color: written(l.colour, share), range: l.range, falloff: 3,
                 indoor: false, outdoor: false, parent: 0 }
 }
@@ -327,7 +329,7 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
     let began = Instant::now();
     let (mut game, base) = (game.0.scenery_base(), game.0.scenery_base());
     // (its furniture comes from four other archives, on threads of their own meanwhile)
-    let stock = std::thread::spawn(move || Stock::read(&base, &data_dir()));
+    let stock = std::thread::spawn(move || Stock::read(&base, &data_dir(), kinds(&props())));
     let read = game.load_scenery(&data_dir(), SHIP_LEVEL).map_err(|e| e.to_string()).and_then(|_| Files::read(&game));
     let read_ms = began.elapsed().as_secs_f32() * 1000.0;
     let (files, ship) = match read.and_then(|f| f.build().map(|s| (f, s))) {
@@ -335,7 +337,7 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
         Err(e) => return eprintln!("troop ship: not parked: {e}"),
     };
     let feet = files.feet();
-    let at = stand(berth.at, berth.yaw, &feet, ground);
+    let at = stand(berth.at, berth.yaw, &feet, bf_viewer::troop_ship::GROUND, ground);
     let down = ramp_turn(|turn| at.transform_point(files.ramp_foot(turn)), |p| ground(p.xz()));
     // its lights: the map's for the outside, each space's own for the inside
     let suns: Vec<(Vec3, [f32; 3])> = suns.iter().map(|(light, t)| { let c = light.color.to_srgba(); (t.back().as_vec3(), [c.red, c.green, c.blue]) }).collect();
@@ -369,7 +371,7 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
         for (name, why) in stock.missing() {
             eprintln!("troop ship: goes without its {name}: {why}");
         }
-        furniture = stock.furnish();
+        furniture = furnish(&stock);
         println!("troop ship: {} of {} props put down; read {}, {waited_ms:.0} ms of it waited for", furniture.count, props().len(), stock.props.summary());
         (looks.game, looks.made) = (stock.props.materials, HashMap::new());
         let mut moving = HashMap::new();
@@ -422,9 +424,9 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
 /// from both sides (a mesh each, in a fixed order).
 fn faces(ship: &Ship) -> std::collections::BTreeMap<(Room, Finish, bool), Vec<[Vertex; 3]>> {
     let mut out = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for f in ship.faces.iter().filter(|f| f.drawn) {
+    for (f, (room, finish)) in ship.faces.iter().filter_map(|f| f.look.drawn.map(|with| (f, with))) {
         let corner = |p: Vec3| Vertex { at: p, normal: f.normal, uv: f.uv(p) };
-        out.entry((f.room, f.finish, f.both)).or_default().extend(fan(&f.points).map(|t| t.map(corner)));
+        out.entry((room, finish, f.look.both)).or_default().extend(fan(&f.points).map(|t| t.map(corner)));
     }
     out
 }
@@ -485,7 +487,7 @@ fn walk(mut walk: ResMut<Walk>, mut player: ResMut<Player>) {
 }
 
 /// The lowest face of the parked ship over a body of `radius` that goes from `from` to `to` (x, z), its middle at height
-/// `mid`, within `reach` of that (`troop_ship::ceiling`). What a jump in its rooms is held under (play.rs `under_rock`), as
+/// `mid`, within `reach` of that (`ship_rooms::ceiling`). What a jump in its rooms is held under (play.rs `under_rock`), as
 /// play_editor_volume.rs `ceiling_over` finds a cave's. The game's own step stops at any face over a jump (FUN_00153810
 /// sweeps the whole move); in Reloaded only a cave's and this ship's do. None without a ship.
 pub(super) fn ceiling_over(a: &world::Arena, from: Vec2, to: Vec2, radius: f32, mid: f32, reach: f32) -> Option<f32> {
@@ -504,7 +506,7 @@ fn parked() -> Option<(Arc<world::Arena>, u32)> {
 
 /// Where a thrown grenade's step from `from` to `to` (its middle; `radius` is its ball's) meets a face of the parked
 /// ship, and that face's normal: the grenade put its radius off it, to bounce there as in a cave
-/// (play_grenade.rs `into_rock`), or short of the next face in a corner (`troop_ship::bounced`). Elsewhere a grenade
+/// (play_grenade.rs `into_rock`), or short of the next face in a corner (`ship_rooms::bounced`). Elsewhere a grenade
 /// moves its whole step and is then pushed out of the walls within its radius (`Arena::push_out`), and ceilings aren't
 /// looked for: a full throw, 0.33 m a frame at 60 frames a second, would go through the ship's walls, 14 cm thick or a
 /// single sheet, more often than not, and through every ceiling. None without a ship.
@@ -514,7 +516,7 @@ pub(super) fn into_ship(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3
 }
 
 /// Where a grenade's step from `from` ends that everything it met has brought to `to`: there, or short of a face of the
-/// parked ship between the two (`troop_ship::short_of`), as pushed out of one wall it could be past the next in a
+/// parked ship between the two (`ship_rooms::short_of`), as pushed out of one wall it could be past the next in a
 /// corner. `to` itself without a ship.
 pub(super) fn held_in(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
     parked().map_or(to, |(a, ship)| short_of(&a, ship, from, to, radius))

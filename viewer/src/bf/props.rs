@@ -125,8 +125,8 @@ impl Props {
         out
     }
 
-    /// Keep `thing` out of an archive's Game: a mesh's geosets and their materials, a material, or a surface. A mesh whose geosets name a material
-    /// the archive lacks is kept without it, as the game draws it (`level_scene::visible`).
+    /// Keep `thing` out of an archive's Game: a mesh's geosets and their materials, a material, or a surface. A mesh whose geosets
+    /// name a material the archive lacks is kept without it, as the game draws it (`level_scene::visible`).
     fn take(&mut self, game: &Game, thing: Thing) -> Result<(), String> {
         match thing {
             Thing::Mesh(name) => {

@@ -7,11 +7,13 @@ use std::path::PathBuf;
 
 use bevy::math::{Mat4, Vec3Swizzles};
 
-use super::clip::area;
-use super::props::{Furniture, Stock};
-use super::rooms::{MAIN_DECK, UPPER_DECK};
+use super::props::{furnish, props};
+use super::rooms::{Room, MAIN_DECK, UPPER_DECK};
 use super::*;
-use crate::arena::{Arena, Mover};
+use crate::arena::{Arena, Body, Mover};
+use crate::ship_rooms::clip::area;
+use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
+use crate::ship_rooms::{bounced, ceiling, short_of, stand};
 
 /// A character's body as bf_play moves it (play.rs BODY_RADIUS, BODY_HEIGHT, STEP_UP), the same for every
 /// one of them.
@@ -26,7 +28,7 @@ struct Parked {
     name: &'static str,
     ship: Ship,
     ramp: Vec<([Vec3; 3], u8)>,
-    furniture: Furniture,
+    furniture: Furniture<Room>,
 }
 
 /// A geoset of triangles with corners of their own, each facing along its winding.
@@ -115,7 +117,7 @@ impl Parked {
     }
 
     /// See `landed`: with `furniture` in it.
-    fn with(&self, furniture: &Furniture) -> (Arena, u32) {
+    fn with(&self, furniture: &Furniture<Room>) -> (Arena, u32) {
         let (a, object) = Arena::flat(GROUND).with_piece(&[&self.ship.solid[..], &self.ramp, &furniture.solid].concat(), Mat4::IDENTITY);
         (a.with_blocker(&[&self.ship.blocker[..], &furniture.blocker].concat(), Mat4::IDENTITY, object, None), object)
     }
@@ -129,14 +131,14 @@ fn real() -> Option<Parked> {
         return None;
     }
     let mut game = Game::load(&dir).expect("the game's data").scenery_base();
-    let stock = Stock::read(&game, &dir);
+    let stock = Stock::read(&game, &dir, kinds(&props()));
     assert_eq!(stock.missing().collect::<Vec<_>>(), [], "props not found");
     game.load_scenery(&dir, SHIP_LEVEL).expect("the ship's level");
     let files = Files::read(&game).expect("the ship");
     let down = ramp_turn(|turn| files.ramp_foot(turn), |_| GROUND);
     println!("the ramp down by {down:.3} rad, its foot at {:.2}; {} corners to stand on", files.ramp_foot(down), files.feet().len());
     let ramp = files.ramp_solid(down);
-    Some(Parked { name: "the game's", ship: files.build().expect("the ship's hull"), ramp, furniture: stock.furnish() })
+    Some(Parked { name: "the game's", ship: files.build().expect("the ship's hull"), ramp, furniture: furnish(&stock) })
 }
 
 /// A ship stands with its feet on the ground and leans with it: on a slope its landing pads and nose wheels
@@ -148,7 +150,7 @@ fn a_ship_stands_on_its_feet() {
     let at = Vec2::new(40.0, -25.0);
     for (slope, yaw) in [(Vec2::ZERO, 0.0), (Vec2::new(0.06, -0.03), 0.0), (Vec2::new(-0.05, 0.08), 2.2)] {
         let ground = |p: Vec2| 3.0 + slope.dot(p - at);
-        let ship = stand(at, yaw, &feet, ground);
+        let ship = stand(at, yaw, &feet, GROUND, ground);
         for p in feet.map(|f| ship.transform_point(f)) {
             assert!((p.y - ground(p.xz())).abs() < 0.02, "a foot at {p:.3} is not on the ground, {:.3}", ground(p.xz()));
         }
@@ -183,7 +185,7 @@ fn the_rooms_stay_inside_the_hull() {
             }
             worst
         };
-        let drawn = nearest(&mut ship.faces.iter().filter(|f| f.drawn).flat_map(|f| fan(&f.points).collect::<Vec<_>>()));
+        let drawn = nearest(&mut ship.faces.iter().filter(|f| f.look.drawn.is_some()).flat_map(|f| fan(&f.points).collect::<Vec<_>>()));
         let unseen = nearest(&mut ship.blocker.iter().chain(&furniture.blocker).map(|t| t.0));
         for (what, (room, at)) in [("drawn face", drawn), ("wall for people", unseen)] {
             println!("{name}: the nearest {what} is {room:.3} m inside the skin, at {at:.2}");
@@ -246,7 +248,7 @@ enum Seen {
 fn drawn(ship: &Ship) -> Vec<([Vec3; 3], Seen, bool)> {
     let of = |sheets: &[Sheet], seen: Seen| sheets.iter().flat_map(|s| &s.tris).map(|t| (t.map(|c| c.at), seen, false)).collect::<Vec<_>>();
     let mut out = [of(&ship.hull, Seen::Hull), of(&ship.lining, Seen::Hull), of(&ship.hold, Seen::Hold)].concat();
-    out.extend(ship.faces.iter().filter(|f| f.drawn).flat_map(|f| fan(&f.points).map(|t| (t, Seen::Room, f.both)).collect::<Vec<_>>()));
+    out.extend(ship.faces.iter().filter(|f| f.look.drawn.is_some()).flat_map(|f| fan(&f.points).map(|t| (t, Seen::Room, f.look.both)).collect::<Vec<_>>()));
     out.extend(ship.pane.iter().map(|t| (t.map(|c| c.at), Seen::Pane, true)));
     out
 }
@@ -314,15 +316,15 @@ fn nothing_is_seen_through_the_ship() {
 fn a_shot_meets_what_is_seen() {
     for parked in ships() {
         let (a, name, ship) = (parked.bare(), parked.name, &parked.ship);
-        let faces = |wanted: fn(&Face) -> bool| ship.faces.iter().filter(|f| wanted(f)).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let faces = |wanted: fn(&Face<Paint>) -> bool| ship.faces.iter().filter(|f| wanted(f)).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect::<Vec<_>>();
         let drawn = drawn(ship).into_iter().map(|t| t.0).chain(parked.ramp.iter().map(|t| t.0)).collect::<Vec<_>>();
         let of = |sheets: &[Sheet]| sheets.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect::<Vec<_>>();
         let pane = ship.pane.iter().map(|t| t.map(|c| c.at)).collect();
         // (the open door's leaves stand 2 cm out into the doorway behind its frame, and nothing solid with them)
         let hold = of(&ship.hold).into_iter().filter(|t| t[0].z < HOLD_END + 0.02).collect();
-        let solid = [faces(|f| f.drawn && f.stops == Stops::All), hold, of(&ship.lining), pane].concat();
-        let backed = faces(|f| f.stops == Stops::Behind);
-        let slopes = faces(|f| !f.drawn && f.stops == Stops::All);
+        let solid = [faces(|f| f.look.drawn.is_some() && f.look.stops == Stops::All), hold, of(&ship.lining), pane].concat();
+        let backed = faces(|f| f.look.stops == Stops::Behind);
+        let slopes = faces(|f| f.look.drawn.is_none() && f.look.stops == Stops::All);
         let nearest = |tris: &[[Vec3; 3]], o: Vec3, d: Vec3| tris.iter().filter_map(|t| meet(t, o, d)).map(|m| m.0).fold(f32::MAX, f32::min);
         let mut wrong = vec![];
         for (o, d) in PLACES.iter().flat_map(|&o| ways(1500).map(move |d| (Vec3::from(o), d))) {
@@ -490,7 +492,7 @@ fn nobody_walks_under_the_steps() {
         let a = parked.arena();
         let Parked { name, ship, .. } = parked;
         // (the drawn treads and steps: level faces that look up, over the main deck and not a room's floor)
-        let treads: Vec<[Vec3; 3]> = ship.faces.iter().filter(|f| f.drawn && f.normal.y > 0.9 && f.stops == Stops::Nothing && f.points[0].y > MAIN_DECK + 0.1).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect();
+        let treads: Vec<[Vec3; 3]> = ship.faces.iter().filter(|f| f.look.drawn.is_some() && f.normal.y > 0.9 && f.look.stops == Stops::Nothing && f.points[0].y > MAIN_DECK + 0.1).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect();
         let mut inside = vec![];
         for (from, to) in [(0.9, -2.7), (-4.0, -2.7), (1.0, 2.7)] {
             for k in 0..=10 {
@@ -680,7 +682,8 @@ fn a_body_is_right_wherever_it_gets() {
 }
 
 /// And wherever it can get to with running jumps as well: over the rails, on the ledge under the stairs, and behind no wall, on
-/// nothing that stands in the rooms.
+/// nothing that stands in the rooms. With jumps from every place, at 0, 2.4, 4.8 and 8 m/s and at 15, 30 and 60 steps a
+/// second, none was wrong either, in both ships.
 #[test]
 fn a_body_is_right_wherever_it_jumps() {
     for parked in ships() {
@@ -737,7 +740,7 @@ fn a_grenade_goes_through_no_wall() {
         // its collision)
         let of = |sheets: &[Sheet]| sheets.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect::<Vec<_>>();
         let hold = of(hold).into_iter().filter(|t| t[0].z < HOLD_END + 0.02 && area(t).normalize().y.abs() < 0.4);
-        let walls = by_square(faces.iter().filter(|f| f.drawn && f.stops == Stops::All).flat_map(|f| fan(&f.points).collect::<Vec<_>>())
+        let walls = by_square(faces.iter().filter(|f| f.look.drawn.is_some() && f.look.stops == Stops::All).flat_map(|f| fan(&f.points).collect::<Vec<_>>())
             .chain(hold).chain(of(lining)).chain(pane.iter().map(|t| t.map(|c| c.at))));
         let (mut out, mut wrong) = (0, vec![]);
         let throws = PLACES.iter().flat_map(|&o| ways(THROWS).map(move |d| (Vec3::from(o), d))).flat_map(|(o, d)| RATES.map(|rate| (o, d, rate)));

@@ -1,16 +1,12 @@
-//! How wide the troop ship is inside (#983, `super`): its drawn skin as a map of half widths, by height
-//! and length, made from the player's own hull mesh each time the ship is built. The rooms' walls and
-//! ceilings follow it (`super::rooms`), so no number of the game's shape is kept in the code.
+//! How wide a ship is inside (#983, `super`): its drawn skin as a map of half widths, by height and length, made from the
+//! player's own hull mesh each time the ship is built. Its rooms' walls and ceilings follow it (`super::walls::Loft`), so no
+//! number of the game's shape is kept in the code. It is made for a hull about its middle plane (x 0): what stands off to one
+//! side, a pod or an arm, needs another.
 
 use bevy::math::Vec3;
 
-/// The map's heights: the first (m), the step and how many. From under the main
-/// deck to over the roof (the hull's skin spans 2.3 to 12.3). Reloaded's own.
-const HEIGHTS: (f32, f32, usize) = (2.5, 0.05, 201);
-/// The map's lengths along the ship (z, the nose at the negative end), as HEIGHTS: from the nose's tip to
-/// where the hull is last whole from the deck to the roof (its stern's plate leans from 7.0 at the roof to
-/// 7.35 at the deck). Reloaded's own.
-const LENGTHS: (f32, f32, usize) = (-24.0, 0.1, 311);
+/// The places along one side of the map: the first (m), the step and how many.
+pub type Places = (f32, f32, usize);
 /// A crossing nearer the middle than this (m) is no side of the ship: a face that touches the middle
 /// plane. Reloaded's own.
 const MIDDLE: f32 = 1e-3;
@@ -21,14 +17,16 @@ const MIDDLE: f32 = 1e-3;
 /// The two are the same but where the hull folds inward: at the landing legs' wells, whose roofs are
 /// inside its sides.
 pub struct Skin {
+    heights: Places,
+    lengths: Places,
     near: Vec<f32>,
     far: Vec<f32>,
 }
 
 impl Skin {
-    /// The map of a skin's triangles (x across, y up, z along).
-    pub fn of(tris: &[[Vec3; 3]]) -> Skin {
-        let ((y0, dy, rows), (z0, dz, columns)) = (HEIGHTS, LENGTHS);
+    /// The map of a skin's triangles (x across, y up, z along) at these heights and lengths.
+    pub fn of(tris: &[[Vec3; 3]], heights: Places, lengths: Places) -> Skin {
+        let ((y0, dy, rows), (z0, dz, columns)) = (heights, lengths);
         let mut near = [vec![f32::MAX; rows * columns], vec![f32::MAX; rows * columns]];
         let mut far = [vec![0.0f32; rows * columns], vec![0.0f32; rows * columns]];
         for [a, b, c] in tris {
@@ -58,14 +56,14 @@ impl Skin {
             }
         }
         let least = |m: &[Vec<f32>; 2]| m[0].iter().zip(&m[1]).map(|(a, b)| if a.max(*b) == f32::MAX { 0.0 } else { a.min(*b) }).collect();
-        Skin { near: least(&near), far: least(&far) }
+        Skin { heights, lengths, near: least(&near), far: least(&far) }
     }
 
     /// The least of map `m` at height `y` over the lengths within `window` m of `z` (the two on either
     /// side of it at least; those past the map's end, behind the stern, left out), read between two heights
     /// in proportion. 0 off the map.
     fn least(&self, m: &[f32], y: f32, z: f32, window: f32) -> f32 {
-        let ((y0, dy, rows), (z0, dz, columns)) = (HEIGHTS, LENGTHS);
+        let ((y0, dy, rows), (z0, dz, columns)) = (self.heights, self.lengths);
         let (row, first, last) = ((y - y0) / dy, ((z - window - z0) / dz + 1e-3).floor(), ((z + window - z0) / dz - 1e-3).ceil().min((columns - 1) as f32));
         if row < 0.0 || row > (rows - 1) as f32 || first < 0.0 || first > last {
             return 0.0;
@@ -90,7 +88,7 @@ impl Skin {
     /// How high the hull is still `half` m wide on each side round `z` (`far`), looked for upward from
     /// `from`.
     pub fn top(&self, z: f32, half: f32, window: f32, from: f32) -> f32 {
-        let (y0, dy, rows) = HEIGHTS;
+        let (y0, dy, rows) = self.heights;
         let end = y0 + dy * (rows - 1) as f32;
         let mut y = from;
         while y + dy < end && self.far(y + dy, z, window) >= half {
@@ -103,6 +101,11 @@ impl Skin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The map of a pipe: from 2.5 m up to 12.5, and from z -24 to 7.
+    fn skin(tris: &[[Vec3; 3]]) -> Skin {
+        Skin::of(tris, (2.5, 0.05, 201), (-24.0, 0.1, 311))
+    }
 
     /// A pipe along the ship, from z -20 to 5, whose section is `section` (its corners on the right side
     /// from the bottom up, mirrored on the left).
@@ -119,17 +122,17 @@ mod tests {
     #[test]
     fn a_pipe_is_as_wide_as_it_is() {
         let mut tris = pipe(&[(3.0, 3.0), (5.0, 5.0), (5.0, 9.0), (1.0, 11.0)]);
-        let skin = Skin::of(&tris);
+        let map = skin(&tris);
         for (y, half) in [(3.5, 3.5), (4.52, 4.52), (7.0, 5.0), (10.0, 3.0), (10.51, 1.98)] {
-            assert!((skin.near(y, -6.0, 0.5) - half).abs() < 0.01 && (skin.far(y, -6.03, 0.0) - half).abs() < 0.01, "at {y}");
+            assert!((map.near(y, -6.0, 0.5) - half).abs() < 0.01 && (map.far(y, -6.03, 0.0) - half).abs() < 0.01, "at {y}");
         }
-        assert_eq!(skin.near(11.5, -6.0, 0.1), 0.0);
-        assert_eq!(skin.near(7.0, 6.0, 0.1), 0.0);
-        assert_eq!(skin.near(7.0, 9.0, 0.5), 0.0);
-        assert!((skin.top(-6.0, 3.0, 0.5, 5.0) - 10.0).abs() < 0.051);
+        assert_eq!(map.near(11.5, -6.0, 0.1), 0.0);
+        assert_eq!(map.near(7.0, 6.0, 0.1), 0.0);
+        assert_eq!(map.near(7.0, 9.0, 0.5), 0.0);
+        assert!((map.top(-6.0, 3.0, 0.5, 5.0) - 10.0).abs() < 0.051);
         // (a well: a fold 2 m from the middle up to y 5)
         tris.extend(pipe(&[(2.0, 3.0), (2.0, 5.0)]));
-        let skin = Skin::of(&tris);
+        let skin = skin(&tris);
         assert!((skin.near(4.0, -6.0, 0.5) - 2.0).abs() < 0.01 && (skin.far(4.0, -6.0, 0.5) - 4.0).abs() < 0.01);
         assert!((skin.near(7.0, -6.0, 0.5) - 5.0).abs() < 0.01);
     }
@@ -139,6 +142,6 @@ mod tests {
     fn the_nearer_side_counts() {
         let mut tris = pipe(&[(4.0, 3.0), (4.0, 9.0)]);
         tris.iter_mut().flatten().filter(|p| p.x < 0.0).for_each(|p| p.x = -3.7);
-        assert!((Skin::of(&tris).far(6.0, -6.0, 0.5) - 3.7).abs() < 0.01);
+        assert!((skin(&tris).far(6.0, -6.0, 0.5) - 3.7).abs() < 0.01);
     }
 }
