@@ -8,6 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
+- The hummer has a furnished cab with real window glass, and its driver and passenger sit in it.
 - AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
 - The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
 - The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
