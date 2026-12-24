@@ -100,8 +100,8 @@ impl Stock {
         self.props.missing.iter().map(move |(thing, why)| (name(*thing), why.as_str()))
     }
 
-    /// Puts `props` down. `fence` says between which heights (y) walls keep people off what stands in a room at a place (x, z):
-    /// from its deck to over what a jump and a step reach there (`super::walls::OUT_OF_REACH`).
+    /// Puts `props` down. `fence` says between which heights (y) walls keep people off what stands in a room, at each corner (x, z)
+    /// of it: from its deck to over what a jump and a step reach there (`super::walls::OUT_OF_REACH`).
     pub fn furnish<R: Copy + PartialEq>(&self, props: &[Prop<R>], fence: impl Fn(R, Vec2) -> (f32, f32)) -> Furniture<R> {
         let (mut out, mut stands) = (Furniture::default(), vec![]);
         for p in props {
@@ -176,10 +176,10 @@ fn fences<R: Copy + PartialEq>(stands: &[Stand<R>], reach: impl Fn(R, Vec2) -> (
         }
     }
     round.into_iter().flat_map(|(room, lo, hi)| {
-        let (foot, top) = reach(room, (lo + hi) / 2.0);
-        let corners = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)];
+        // (each corner's foot and top)
+        let corners = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)].map(|p| { let (foot, top) = reach(room, p); [foot, top].map(|y| p.extend(y).xzy()) });
         (0..4).flat_map(move |k| {
-            let [(a, b), (c, d)] = [foot, top].map(|y| (corners[k].extend(y).xzy(), corners[(k + 1) % 4].extend(y).xzy()));
+            let ([a, c], [b, d]) = (corners[k], corners[(k + 1) % 4]);
             [[a, b, d], [a, d, c], [a, d, b], [a, c, d]]
         })
     }).collect()
@@ -191,8 +191,9 @@ mod tests {
 
     /// The box round a made-up mesh, off its own origin: 0.4 wide, 1 high and 2 long.
     const BOX: (Vec3, Vec3) = (Vec3::new(1.0, 0.5, -3.0), Vec3::new(1.4, 1.5, -1.0));
-    /// A made-up room's deck, and how high its fences go.
+    /// A made-up room's deck (y).
     const DECK: f32 = 3.0;
+    /// How high the fences in it go (y).
     const TOP: f32 = 7.0;
 
     /// A prop at a place of its own, one that stands or one held by its middle.
@@ -251,6 +252,9 @@ mod tests {
         assert_eq!([count(&[alone, near]), count(&[near, alone]), count(&[alone, far]), count(&[alone, (1, near.1, near.2)])], [3, 3, 2, 2]);
         boxed(fences(&[alone, near])[2 * walls.len()..].iter().flatten().copied(), Vec3::ZERO, (Vec3::new(1.0, DECK, 0.5), Vec3::new(1.5, TOP, 2.0)), "what is between");
         assert_eq!(count(&[alone, (0, Vec2::splat(0.2), Vec2::splat(0.7))]), 1);
+        // (each of its corners as high as it is to be there)
+        let lower = super::fences(&[alone], |_, corner| (DECK, TOP - corner.x));
+        assert!(lower.len() == walls.len() && lower.iter().flatten().all(|p| p.y == DECK || p.y == TOP - p.x), "{lower:?}");
     }
 
     /// Of a prop with a surface nothing is put down, drawn or solid, where the surface is missing, and it is said; one that has

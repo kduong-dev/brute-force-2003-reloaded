@@ -8,18 +8,23 @@
 
 use bevy::math::{Vec2, Vec3};
 
+use super::body;
 use super::clip::{area, fan, Cell};
 use super::skin::Skin;
 
-/// How high over a floor and over stairs (m) the walls that hold people are kept free of the hull's leaning one: a
-/// body's 1.9 (bf_play's BODY_HEIGHT) and a little.
-pub const HEADROOM: f32 = 2.0;
+/// How high over a floor and over stairs (m) the walls that hold people are kept free of the hull's leaning one: 2 m, as high as a
+/// body is and as far as it stays under a ceiling in a jump.
+pub const HEADROOM: f32 = body::HEIGHT + body::HEAD_ROOM;
+/// How much higher than a jump gets on level ground (m) the walls are that nobody is to get over, for a ship that leans. The ceiling
+/// is higher then over the middle of a body than over the wall it is at, the wall's top lower, and a body that has risen under
+/// the ceiling flies on toward where that comes down: 7 cm all together at 6 degrees for a run's jump, and 10 at 7.8. Reloaded's own.
+const LEAN_ROOM: f32 = 0.1;
 /// How far under a room's ceiling (m) the top of a wall can be that nobody there gets over, jump as he may: his feet come no
-/// nearer to the ceiling than 2 m (his height and 0.1, bf_play's `under_rock`), and a step reaches 0.5 over them.
-pub const OUT_OF_REACH: f32 = 1.5;
+/// nearer to the ceiling than HEADROOM (bf_play's `under_rock`), a step reaches `body::STEP_UP` over them, and LEAN_ROOM is over.
+pub const OUT_OF_REACH: f32 = HEADROOM - body::STEP_UP - LEAN_ROOM;
 /// How far (m) an edge that people can step off reaches over the wall under it, in what holds them: who steps off
 /// is then in front of that wall, where it holds him, and not on its very plane, where neither of its faces would
-/// (`crate::arena`, PLANE_MARGIN: 1 cm) and he'd get in under the edge. More than a stride at 60 frames a second.
+/// (`crate::arena`, PLANE_MARGIN: 1 cm) and he'd get in under the edge.
 pub const OVERHANG: f32 = 0.1;
 /// How far (m) every wall is kept from the hull's skin at least, wherever between two stations.
 pub const CLEAR: f32 = 0.05;
@@ -171,6 +176,7 @@ impl Loft {
     /// end of the legs' wells): the four corners of a face too far out come in by their share of it, a
     /// few times over.
     pub fn inside(mut self, skin: &Skin) -> Loft {
+        /// How many parts each side of a face is looked at in.
         const ALONG: usize = 16;
         for _ in 0..40 {
             let mut moved = false;

@@ -67,14 +67,15 @@ const FOOT: f32 = 0.1;
 /// The most the ramp is turned down (rad, 29 degrees), however low the ground lies. Reloaded's own.
 const RAMP_MOST: f32 = 0.5;
 
-/// The hull's materials that are told apart: the door's picture, the windscreen's two untextured
-/// corners, and the painted side, which the windscreen's middle is drawn with.
+/// The hull's material with the picture of the door on it: the hold's end wall.
 const DOOR_PICTURE: u32 = 0x15CC_2D16;
+/// The hull's material without a picture, which the windscreen's two corners have.
 const GLASS: u32 = 0xECC9_E978;
+/// The hull's material with the painted side on it, which the windscreen's middle is drawn with.
 const PAINT: u32 = 0xEA6C_B22F;
-/// The hull's materials the rooms are drawn with: the one of the hold's own walls (texture h_f2f22203) and
-/// the one of the hull's trim (texture h_ff111bc0).
+/// The material of the hold's own walls (texture h_f2f22203), which the rooms' walls and floors have too.
 pub const WALL_MATERIAL: u32 = 0xF165_E395;
+/// The material of the hull's trim (texture h_ff111bc0), which the rooms' has too.
 pub const TRIM_MATERIAL: u32 = 0xF3A6_5FC0;
 
 /// The hold as the game has it: its walls 1.78 m from the middle, between the end over the ramp and the
@@ -93,10 +94,11 @@ const LINING: (f32, f32) = (8.4, -11.5);
 /// cockpit, where a shot would fly out of the ship, and the rest would stop one in the air over the dash. In this box
 /// what stops is the skin itself, as it is drawn (`solid`).
 const OUTLOOK: (Vec3, Vec3) = (Vec3::new(-4.0, 9.35, -15.6), Vec3::new(4.0, 11.6, -12.0));
-/// Where the hull's skin is measured inside (`Skin::of`): at which heights, from under the main deck to over the roof (it spans
-/// 2.3 to 12.3), and at which lengths, from the nose's tip to where it is last whole from the deck to the roof (its stern's
-/// plate leans from 7.0 at the roof to 7.35 at the deck): the first (m), the step, how many. Reloaded's own.
+/// At which heights the hull's skin is measured inside (`Skin::of`): the first (m), the step, how many. From under the main deck to
+/// over the roof (it spans 2.3 to 12.3). Reloaded's own.
 const HEIGHTS: (f32, f32, usize) = (2.5, 0.05, 201);
+/// At which lengths, the same way: from the nose's tip to where the skin is last whole from the deck to the roof (its stern's plate
+/// leans from 7.0 at the roof to 7.35 at the deck). Reloaded's own.
 const LENGTHS: (f32, f32, usize) = (-24.0, 0.1, 311);
 /// How far a leaf of the open door is slid aside (its own width less 2 cm) and back, behind the outer one.
 const LEAF_SLID: Vec2 = Vec2::new(0.747, 0.05);

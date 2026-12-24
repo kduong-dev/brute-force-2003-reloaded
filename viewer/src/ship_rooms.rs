@@ -17,6 +17,8 @@
 //!     goes off at one finds the floor under it so too), and a grenade and a muzzle on their side of its walls (`bounced`,
 //!     `short_of`): on the levels nothing sweeps those.
 //!
+//! What walks in the rooms is `body`: bf_play moves every character as one of that size.
+//!
 //! bf_play's play_troop_ship.rs does the rest for the troop ship: it draws and lights it, and asks for those three.
 //!
 //! A ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
@@ -31,6 +33,7 @@ use crate::arena::{Arena, Body};
 use crate::bf::character::Geoset;
 use crate::bf::collision::MATERIAL_SLIDE;
 
+pub mod body;
 pub mod clip;
 pub mod furniture;
 pub mod skin;
@@ -153,19 +156,24 @@ pub fn stand(at: Vec2, yaw: f32, feet: &[Vec3], sole: f32, ground: impl Fn(Vec2)
 }
 
 /// The lowest face of a ship (`ship`, its number in the arena: `Arena::place_with_blocker`) over a body of `radius` that goes from
-/// `from` to `to` (x, z), its middle at height `mid`: straight up from there at its axis and at eight points round it, the
-/// first of the ship's faces each look meets within `reach`. (With four round it a lamp passed between two of them, and the
-/// head that rose beside it was pushed out of it through the next wall; between eight nothing as wide as that reaches in by
-/// more than 3 cm.) A point with one of the faces in front of it, seen from where the body is, is left out: the move isn't
-/// swept yet, and its look would go up inside what the body stands against and meet the top of that from below (a jump beside
-/// the power plant ended in the air).
+/// `from` to `to` (x, z), its middle at height `mid`: straight up from there at its axis and at eight points round it, where it
+/// is and where it goes, the first of the ship's faces each look meets within `reach`. (With four round it a lamp passed
+/// between two of them, and the head that rose beside it was pushed out of it through the next wall; between eight nothing as wide
+/// as that reaches in by more than 3 cm. Where it goes isn't enough: the move is swept from where it is, at the height it has
+/// risen to, and whoever left from under a low face would start inside that.) A point with one of the faces in front of it, seen
+/// from where the body is, is left out: the move isn't swept yet, and its look would go up inside what the body stands against
+/// and meet the top of that from below (a jump beside the power plant ended in the air).
 pub fn ceiling(a: &Arena, ship: u32, from: Vec2, to: Vec2, radius: f32, mid: f32, reach: f32) -> Option<f32> {
-    // (and one within 2 cm of a face, as those of a body that touches a wall are)
+    /// A point this near a face (m) is left out too, as those of a body that touches a wall are.
     const CLOSE: f32 = 0.02;
     let middle = from.extend(mid).xzy();
     let open = |p: &Vec3| (*p - middle).try_normalize().is_none_or(|way| a.ray_of(middle, way, middle.distance(*p) + CLOSE, ship, Body::Player).is_none());
-    let round = (0..8).filter(|_| radius > 0.0).map(|k| Vec2::from_angle(k as f32 * FRAC_PI_4) * radius);
-    std::iter::once(Vec2::ZERO).chain(round).map(|d| (to + d).extend(mid).xzy()).filter(open)
+    let round = |at: Vec2| {
+        let points = (0..8).filter(move |_| radius > 0.0).map(move |k| at + Vec2::from_angle(k as f32 * FRAC_PI_4) * radius);
+        std::iter::once(at).chain(points).map(move |p| p.extend(mid).xzy())
+    };
+    // (the same place twice, of one that goes nowhere, is looked at once)
+    round(to).chain(Some(from).filter(|f| *f != to).into_iter().flat_map(round)).filter(open)
         .filter_map(|p| a.ray_of(p, Vec3::Y, reach, ship, Body::Player)).map(|(up, _)| mid + up).reduce(f32::min)
 }
 

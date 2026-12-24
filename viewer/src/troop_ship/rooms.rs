@@ -24,10 +24,11 @@ const MAIN_CEILING: f32 = 8.7;
 const OVER_WELL: f32 = 5.3;
 /// The wells' half length along the ship (m): the floor is raised between -WELL and WELL.
 const WELL: f32 = 3.42;
-/// The outer faces of the walls round the hold (the hold's own are at 1.78), and where they end at the
-/// nose and at the back room.
+/// How far from the middle (m) the walls round the hold are as the rooms beside it see them: the hold's own faces are at 1.78.
 const HOLD_WALL: f32 = 1.92;
+/// Where those walls end at the nose (z), over the ramp.
 const HOLD_FRONT: f32 = -13.67;
+/// Where they end at the back room (z): its side of the wall with the door.
 const HOLD_BACK: f32 = 2.9;
 /// The hold's own end wall (the game's, with the door in it).
 pub(super) const HOLD_END: f32 = 2.77;
@@ -35,50 +36,60 @@ pub(super) const HOLD_END: f32 = 2.77;
 /// picture of it).
 pub(super) const DOOR: (f32, f32, f32) = (0.77, 3.85, 7.81);
 
-/// The stations along the ship (z) where each room's outline is taken from the hull: the galleries
-/// beside the hold, the gunner's room in the nose, the back room, the upper deck.
+/// The stations along the ship (z) where the outline of the galleries beside the hold is taken from the hull (`Loft::main`).
 const GALLERY: [f32; 16] = [-14.2, -13.5, -12.0, -10.5, -9.0, -7.5, -6.0, -5.2, -4.2, -3.45, -3.35, -2.2, -1.2, 0.0, 1.8, 2.8];
+/// The same for the gunner's room in the nose.
 const GUNNER: [f32; 5] = [-14.2, -15.5, -17.0, -18.5, -19.8];
+/// The same for the back room.
 const BACK: [f32; 7] = [2.8, 3.4, 3.5, 4.2, 5.5, 6.8, 6.9];
+/// The same for the upper deck (`Loft::upper`).
 const UPPER: [f32; 18] = [-12.05, -11.4, -10.4, -9.2, -8.0, -7.0, -6.1, -5.2, -4.0, -3.0, -2.2, -1.0, 0.5, 1.8, 3.4, 4.7, 6.0, 6.9];
 /// The upper deck's ceiling (z, height): under the hull's roof, which is lowest over the middle of the crew room
 /// (11.15, 5 cm over it) and comes down to the windscreen (`super::tests` checks it against the player's own hull).
 const UPPER_CEILING: [(f32, f32); 6] = [(-12.05, 10.55), (-11.0, 10.93), (-10.0, 11.2), (-8.5, 11.4), (-4.2, 11.4), (-3.2, 11.1)];
-/// The ribs: how deep into a room they stand at its walls, how wide they are along the ship and how deep their
-/// beams come down from the ceiling, on the main deck and on the upper one (whose beams stay over Tex's head);
-/// and where they are, by room.
+/// The main deck's ribs (m): how deep into a room they stand at its walls, how wide they are along the ship and how deep their
+/// beams come down from the ceiling.
 const RIB: (f32, f32, f32) = (0.2, 0.22, 0.2);
+/// The same of the upper deck's, whose beams stay over Tex's head.
 const UPPER_RIB: (f32, f32, f32) = (0.12, 0.18, 0.06);
+/// Where the galleries' ribs are (z).
 const GALLERY_RIBS: [f32; 6] = [-13.4, -10.5, -7.5, -4.7, -1.7, 1.6];
+/// Where the gunner's room has its one (z).
 const GUNNER_RIB: f32 = -17.0;
+/// Where the back room has its one (z).
 const BACK_RIB: f32 = 5.4;
+/// Where the upper deck's are (z).
 const UPPER_RIBS: [f32; 4] = [-9.8, -4.0, -1.0, 2.0];
 
-/// The stairs to the upper deck: their left and right sides, their foot and their head (z), and how many
-/// treads.
+/// The left and the right side of the stairs to the upper deck (x).
 const STAIRS: (f32, f32) = (1.97, 3.65);
+/// Their foot on the main deck (z).
 const STAIRS_FOOT: f32 = 5.7;
+/// Their head on the upper deck (z).
 const STAIRS_HEAD: f32 = -2.2;
+/// How many treads they have.
 const TREADS: usize = 19;
 /// The opening over the stairs in the upper deck's floor: its two sides and its back edge (its front edge
 /// is the stairs' head).
 const OPENING: (f32, f32, f32) = (HOLD_WALL, 3.8, 1.8);
 /// Where the railings round it stand on the upper deck: the one beside it (x) and the one behind it (z).
 pub(super) const RAILINGS: (f32, f32) = (1.82, 1.86);
-/// The steps up to the left walkway and down again (over the leg's well): their two sides, how many, how
-/// deep and how high each is, and where the last ends.
+/// The two sides (x) of the steps up to the left walkway, over the leg's well, and down again.
 const STEPS: (f32, f32) = (-3.5, -1.93);
+/// How many there are on each side of the well.
 const STEP_COUNT: usize = 5;
+/// How deep and how high each is (m).
 const STEP: (f32, f32) = (0.31, 0.28);
+/// How far from the middle the last one ends (z, on either side of it).
 const STEPS_TOP: f32 = 3.45;
 /// Where the right gallery ends for people (z): the floor over the right leg's well goes on under the stairs, whose treads
 /// come down to 2.3 m over it here, just over a head as high as Tex's.
 const LEDGE_END: f32 = -0.4;
 /// How high (y) a wall stands that nobody in the galleries or the back room gets over in a jump.
 pub(super) const OVER_JUMP: f32 = MAIN_CEILING - OUT_OF_REACH;
-/// The crew room's front wall and its doorway to the cockpit (half its width, its height: its lintel is as high
-/// as the crew room's ceiling).
+/// Where the wall between the crew room and the cockpit is (z).
 const BULKHEAD: f32 = -7.0;
+/// Its doorway (m): half its width, and its height, which has its lintel as high as the crew room's ceiling.
 const DOORWAY: (f32, f32) = (0.65, 2.3);
 /// How high the front end of the cockpit's dash is (m): the foot of the windscreen.
 const DASH_END: f32 = 9.5;

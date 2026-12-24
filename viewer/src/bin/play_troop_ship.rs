@@ -61,18 +61,19 @@ const INDOOR: (Vec3, [f32; 3], [f32; 3]) = (Vec3::new(-0.35, 0.8, -0.5), [0.1, 0
 /// share they add 0.15 of his texture in the gunner's room to 0.45 in the crew room, about what the levels' own lamps
 /// do. Reloaded's own.
 const CHARACTER_SHARE: f32 = 0.12;
-/// How bright the floors' picture is against the walls', which is the same one (`Finish::Plate`), and the two
-/// plain colours of the rooms (linear): the ribs, bars and undersides, and the yellow of the hazard strips.
-/// The design's.
+/// How bright the floors' picture is against the walls', which is the same one (`Finish::Plate`). The design's.
 const PLATE: f32 = 0.8;
+/// The plain dark grey of the ribs and of the cockpit's dash (`Finish::Dark`; linear). The design's.
 const DARK: LinearRgba = LinearRgba::rgb(0.035, 0.04, 0.045);
+/// The plain yellow of the edges of the stairs and the steps, their rails, the door frames and the gun racks' bars
+/// (`Finish::Hazard`; linear). The design's.
 const HAZARD: LinearRgba = LinearRgba::rgb(0.5, 0.33, 0.03);
 /// The windscreen's middle plate: a pale blue glass seen through from both sides (linear, its opacity last).
 /// The design's.
 const GLASS: LinearRgba = LinearRgba::new(0.1, 0.3, 0.5, 0.3);
-/// The lit face of the lamps' fixtures (their one material without a picture, h_f30bd4a8) and what it is drawn with: a warm
-/// white that takes no light, the design's (linear), as the hummer's cab has it (#984).
+/// The material of the lit face of the lamps' fixtures: the one of theirs without a picture.
 const LAMP_FACE: u32 = 0xF30B_D4A8;
+/// What that face is drawn with: a warm white that takes no light (linear). The design's, and as the hummer's cab has it (#984).
 const LAMP_LIGHT: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.8);
 /// The name the ship's lamps have among a level's (`Level::lamps`), to know them by. Reloaded's own.
 const LAMP_NAME: &str = "bf_troop_ship_lamp";
@@ -152,8 +153,9 @@ struct Walk {
     camera: (usize, usize, f32),
 }
 
-/// How near (m) the walk comes to a stop before it is there: more than the radius a running character turns in
-/// (4.8 m/s at TURN_RATE: 0.53), or he'd circle a stop beside him for good. The test's own.
+/// How near (m) the walk comes to a stop before it is there: a runner turns in 0.87 m (7.8 m/s at TURN_RATE), so one much nearer
+/// would have him circle a stop beside him for good. The test's own, tried: with it all seven who walk through the ship on its page
+/// (viewer/docs/maps/troop-ship.md) get to every stop.
 const NEAR: f32 = 0.6;
 /// How long (s) he comes no nearer before the walk says he is stuck. The test's own.
 const STUCK: f32 = 1.5;
@@ -373,7 +375,7 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
         for (name, why) in stock.missing() {
             eprintln!("troop ship: goes without its {name}: {why}");
         }
-        furniture = furnish(&stock);
+        furniture = furnish(&stock, &ship.skin);
         println!("troop ship: {} of {} props put down; read {}, {waited_ms:.0} ms of it waited for", furniture.count, props().len(), stock.props.summary());
         (looks.game, looks.made) = (stock.props.materials, HashMap::new());
         let mut moving = HashMap::new();
@@ -501,18 +503,19 @@ pub(super) fn ceiling_over(a: &world::Arena, from: Vec2, to: Vec2, radius: f32, 
     ceiling(a, ship, from, to, radius, mid, reach)
 }
 
-/// The arena with the parked ship in it, and the ship's number there; None without a ship.
+/// The arena with the parked ship in it, and the ship's number there; None without a ship. The number is looked at first: without
+/// the hook nobody who asks goes to the arena for it.
 fn parked() -> Option<(Arc<world::Arena>, u32)> {
-    let ship = SHIP_OBJECT.load(Ordering::Relaxed);
-    world::arena().filter(|_| ship != NO_SHIP).map(|a| (a, ship))
+    let ship = Some(SHIP_OBJECT.load(Ordering::Relaxed)).filter(|s| *s != NO_SHIP)?;
+    Some((world::arena()?, ship))
 }
 
 /// Where a thrown grenade's step from `from` to `to` (its middle; `radius` is its ball's) meets a face of the parked
 /// ship, and that face's normal: the grenade put its radius off it, to bounce there as in a cave
 /// (play_grenade.rs `into_rock`), or short of the next face in a corner (`ship_rooms::bounced`). Elsewhere a grenade
 /// moves its whole step and is then pushed out of the walls within its radius (`Arena::push_out`), and ceilings aren't
-/// looked for: a full throw, 0.33 m a frame at 60 frames a second, would go through the ship's walls, 14 cm thick or a
-/// single sheet, more often than not, and through every ceiling. None without a ship.
+/// looked for: a Frag thrown as hard as can be goes 0.43 m a frame at 60 frames a second, and more at a run. It would go
+/// through the ship's walls, 14 cm thick or a single sheet, more often than not, and through every ceiling. None without a ship.
 pub(super) fn into_ship(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
     let (a, ship) = parked()?;
     bounced(&a, ship, from, to, radius)
@@ -533,7 +536,7 @@ const GROUND_LOOK: f32 = 0.5;
 /// that the look for its ground starts under that, half way up to it. From over the ceiling the look finds the deck above or the
 /// roof: a Molotov thrown in the crew room broke on its ceiling and burned on the ship's roof. `at` itself without a ship.
 pub(super) fn under_the_deck(at: Vec3) -> Vec3 {
-    let over = world::arena().and_then(|a| ceiling_over(&a, at.xz(), at.xz(), grenade::GRENADE_RADIUS, at.y, GROUND_LOOK));
+    let over = parked().and_then(|(a, _)| ceiling_over(&a, at.xz(), at.xz(), grenade::GRENADE_RADIUS, at.y, GROUND_LOOK));
     over.map_or(at, |c| at.with_y((at.y + c) * 0.5 - GROUND_LOOK))
 }
 
@@ -556,7 +559,7 @@ const PIVOT_ROOM: f32 = 0.15;
 /// that over the upper deck's ceiling: the Seer Priest (2.74 m) had the camera on the ship's roof there. `at` itself
 /// without a ship.
 pub(super) fn under_ceiling(at: Vec3, from: f32) -> Vec3 {
-    let over = world::arena().and_then(|a| ceiling_over(&a, at.xz(), at.xz(), 0.0, from, at.y + PIVOT_ROOM - from));
+    let over = parked().and_then(|(a, _)| ceiling_over(&a, at.xz(), at.xz(), 0.0, from, at.y + PIVOT_ROOM - from));
     over.map_or(at, |c| at.with_y(at.y.min(c - PIVOT_ROOM)))
 }
 
@@ -577,6 +580,20 @@ mod tests {
         assert_eq!(walk.stops, [Stop { at: Vec2::new(0.0, -4.0), wait: 0.0 }, Stop { at: Vec2::new(0.0, 0.5), wait: 2.0 }]);
         for bad in ["0,-15", "0,-15,1;2", "0,-15,1;"] {
             assert_eq!(Walk::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    /// The body the library builds the ship's rooms round and checks them with (`ship_rooms::body`) is the one play.rs moves the
+    /// characters as.
+    #[test]
+    fn the_rooms_are_built_for_this_body() {
+        use bf_viewer::ship_rooms::body;
+        for (what, theirs, ours) in [
+            ("radius", body::RADIUS, BODY_RADIUS), ("height", body::HEIGHT, BODY_HEIGHT), ("step", body::STEP_UP, STEP_UP), ("head room", body::HEAD_ROOM, HEAD_ROOM),
+            ("ledge", body::LEDGE, LEDGE_GRACE * BODY_RADIUS), ("ledge's drop", body::LEDGE_DROP, GRACE_DROP), ("take-off", body::TAKE_OFF, JUMP_TAKE_OFF),
+            ("gravity", body::GRAVITY, GRAVITY),
+        ] {
+            assert!((theirs - ours).abs() < 1e-4, "its {what}: {theirs} in the library, {ours} in the game");
         }
     }
 

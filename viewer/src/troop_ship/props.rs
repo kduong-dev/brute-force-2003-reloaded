@@ -11,6 +11,8 @@ use bevy::math::{Vec2, Vec3};
 
 use super::rooms::{Room, MAIN_DECK, OVER_JUMP, RAILINGS, UPPER_DECK};
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
+use crate::ship_rooms::skin::Skin;
+use crate::ship_rooms::walls::CLEAR;
 use crate::ship_rooms::Lamp;
 use crate::shapes::Paint;
 
@@ -19,26 +21,46 @@ const fn gun(mesh: u32, archetype: u32, from: &'static [&'static str]) -> Kind {
     Kind { held: true, ..Kind::new("gun", mesh, archetype, from) }
 }
 
-/// The kinds of prop that stand in the rooms: each one's name in the log, its mesh, the archetype whose collision surface it
-/// has, and levels that have both, the one to read them from first (`every_archive_named_has_the_prop` looks in each).
+// The kinds of prop that stand in the rooms: each one's name in the log, its mesh, the archetype whose collision surface it has,
+// and levels that have both, the one to read them from first (`every_archive_named_has_the_prop` looks in each). The names are the
+// files' (hashes); which props they are is the design's.
+
+/// The lockers in the galleries and the crew room.
 const LOCKERS: Kind = Kind::new("lockers", 0x190A_6926, 0x1367_6F62, &["m08_a", "m08_b", "e34"]);
+/// The crates with ammunition on them, in the galleries and, half as big, beside the gunner's desk.
 const CRATE: Kind = Kind::new("crate", 0xE58F_83EB, 0x09A6_856D, &["m08_a", "m08_b", "e34"]);
+/// An ammunition box, one on each crate.
 const AMMO_BOX: Kind = Kind::new("ammo box", 0x06E7_2A50, 0xFACD_768A, &["mp8", "e05", "e10"]);
+/// A smaller case beside it on the galleries' crates.
 const AMMO_CASE: Kind = Kind::new("ammo case", 0x0251_4828, 0x0C5B_D1B6, &["mp8", "e16", "e34"]);
+/// The barrels: among the left gallery's stores, and the two the right gallery ends at.
 const BARREL: Kind = Kind::new("barrel", 0x0AAE_DFFB, 0x1454_3A3B, &["m08_a", "m08_b", "e16"]);
+/// A case among the left gallery's stores.
 const CASE: Kind = Kind::new("case", 0xE9BD_DF08, 0xE957_126C, &["m08_a", "m08_b", "e01"]);
+/// A fuel can among the right gallery's.
 const FUEL_CAN: Kind = Kind::new("fuel can", 0xEBD7_6686, 0xE995_BC09, &["m08_a", "mp8", "e16"]);
+/// A gas cylinder beside it.
 const GAS_CYLINDER: Kind = Kind::new("gas cylinder", 0xE319_E181, 0x055C_0D49, &["m08_a", "m08_b", "e16"]);
+/// Every seat of the ship.
 const CHAIR: Kind = Kind::new("chair", 0xEA6B_B2CC, 0xFBAD_6FBA, &["mp8", "e34"]);
+/// The gunner's long desk.
 const DESK: Kind = Kind::new("desk", 0xEEAA_513A, 0x0704_86EC, &["m08_a", "m08_b", "e05"]);
+/// The back room's console.
 const TALL_CONSOLE: Kind = Kind::new("tall console", 0xF66F_2BB3, 0x08E8_2F12, &["e16", "e34"]);
+/// The back room's power plant.
 const POWER_PLANT: Kind = Kind::new("power plant", 0xE827_579C, 0x1644_F656, &["m08_a", "m08_b", "mp8"]);
+/// The panel on each side of the wall with the door.
 const WALL_PANEL: Kind = Kind::new("wall panel", 0x1823_A46E, 0x0C31_8D44, &["m08_a"]);
-/// (its archetype, h_faaeaabd, has no collision surface: what holds people there is a wall of the rooms', `Rooms::stairs`)
+/// The railings round the stairs' opening. Their archetype, h_faaeaabd, has no collision surface: what holds people there is a wall
+/// of the rooms' (`Rooms::stairs`).
 const RAILING: Kind = Kind { archetype: None, ..Kind::new("railing", 0xE4F3_B596, 0, &["m08_a", "m08_b", "e16"]) };
+/// The consoles of the cockpit and the crew room.
 const CONSOLE: Kind = Kind::new("console", 0xEE8B_B0BB, 0xE044_CD5B, &["m08_b"]);
+/// The crew room's map table.
 const TABLE: Kind = Kind::new("table", 0x1985_7058, 0xE436_8BD6, &["m08_b", "e10"]);
+/// The crew room's bunks.
 const BUNKS: Kind = Kind::new("bunks", 0x165A_3A7F, 0xF9A8_0070, &["m08_a", "e34"]);
+/// The lamps' fixtures.
 const LAMP: Kind = Kind::new("lamp", 0x15CA_3504, 0xF601_00B4, &["mp8", "e05"]);
 /// The guns on a gallery's front rack, from its nose end to its tail end.
 const FRONT_RACK: [Kind; 5] = [
@@ -56,15 +78,17 @@ const BACK_RACK: [Kind; 5] = [
 /// scroll and shine by themselves (`level_scene::LIQUID_LAYERS`). The crew room's table has it too: the design's.
 const SCREEN: u32 = 0xF43E_3C80;
 
-/// Between which heights (y) walls keep people off what stands in `room` at `at` (x, z): from its deck to over what a jump
-/// and a step reach there. In the galleries and the back room that is from the walkway and the stairs too (`OVER_JUMP`);
-/// toward the nose, where the hull comes down, from the deck (1.75 m over it), and on the upper deck under its ceilings (1.1 m).
-fn fence(room: Room, at: Vec2) -> (f32, f32) {
-    match room {
-        Room::Upper => (UPPER_DECK, UPPER_DECK + 1.5),
-        _ if at.y > -10.0 => (MAIN_DECK, OVER_JUMP),
-        _ => (MAIN_DECK, MAIN_DECK + 2.0),
+/// Between which heights (y) walls keep people off what stands in `room`, at a corner `at` (x, z) of it: from its deck to over what
+/// a jump and a step reach there. On the upper deck that is 1.1 m, under its ceilings. On the main deck it is from the walkway
+/// and the stairs too (`OVER_JUMP`), or, where the hull (`skin`) comes in over the lockers toward the nose, as high as it leaves
+/// room for the wall, 2 m at least: from the deck itself 1.75 are reached, and more in a jump down a ship that leans.
+fn fence(skin: &Skin, room: Room, at: Vec2) -> (f32, f32) {
+    if room == Room::Upper {
+        return (UPPER_DECK, UPPER_DECK + 1.5);
     }
+    let least = MAIN_DECK + 2.0;
+    let fits = |y: &f32| skin.near(*y, at.y, 0.1) > at.x.abs() + CLEAR;
+    (MAIN_DECK, (0..=14).map(|k| least + (OVER_JUMP - least) * k as f32 / 14.0).take_while(fits).last().unwrap_or(least))
 }
 
 /// The rows of `props` as they are written down.
@@ -161,9 +185,10 @@ fn fixtures() -> Vec<(f32, f32, f32, f32, Room)> {
     out
 }
 
-/// The ship's furniture put down, out of a stock of every kind in it (`props`), with the map on the crew room's table.
-pub fn furnish(stock: &Stock) -> Furniture<Room> {
-    let mut out = stock.furnish(&props(), fence);
+/// The ship's furniture put down inside a hull of this skin, out of a stock of every kind in it (`props`), with the map on the crew
+/// room's table.
+pub fn furnish(stock: &Stock, skin: &Skin) -> Furniture<Room> {
+    let mut out = stock.furnish(&props(), |room, at| fence(skin, room, at));
     // (the screens' picture twice along the table)
     if stock.props.materials.has_material(SCREEN) {
         let (y, from) = (UPPER_DECK + 0.965, Vec3::new(0.0, UPPER_DECK + 2.0, 4.1));
@@ -175,11 +200,13 @@ pub fn furnish(stock: &Stock) -> Furniture<Room> {
     out
 }
 
-/// The rooms' warm light, the cool light of the back room and the cockpit, the red of the gunner's console and
-/// the blue of the tall one (linear): the design's four colours.
+/// The rooms' warm light (linear), one of the design's four colours.
 const WARM: [f32; 3] = [1.0, 0.9, 0.75];
+/// The cool light of the back room and the cockpit, the design's.
 const COOL: [f32; 3] = [0.6, 0.8, 1.0];
+/// The red of the gunner's console, the design's.
 const RED: [f32; 3] = [1.0, 0.5, 0.3];
+/// The blue of the tall console, the design's.
 const BLUE: [f32; 3] = [0.3, 0.6, 1.0];
 
 /// The ship's lamps: where the design has them, a light by every row of fixtures and a few without one (the
