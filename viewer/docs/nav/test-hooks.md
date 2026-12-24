@@ -49,7 +49,13 @@
   point with a 1 m radius of its own instead of closing on it (the hook's choice; the pace near a
   route's points, FUN_0004d840, is a brain's, `pace_near`). The camera faces the way it goes, or keeps
   `BF_CAMERA_YAW`; with `BF_CAMERA_PITCH` and `BF_CAMERA_DISTANCE` it looks from above. The
-  level's prisms aren't read, so no radius is held to 1 m indoors.
+  level's prisms aren't read, so no radius is held to 1 m indoors. On a deathmatch arena, whose
+  points only Reloaded's bots walk, it takes their tests of the way on since #920 (play_routes.rs
+  `bot_step`: #915's of the ground, #920's of the body; before, a route it failed on an arena wasn't
+  always one a bot would fail, as mp3's 21), logged as theirs are: "doesn't skip ...",
+  "held at the corner ... isn't walkable", "goes on to ... itself: the way on from here to ... isn't
+  clear for its body: ...". On the campaign's and the squad deathmatch's maps it walks by the game's
+  step alone, as their AI does.
 * `BF_ROUTE_LOG=1` also logs the AI squad's routes (#335): each plan and why (the follow's chase
   to its leader's point, its leader over d3 from the route's end, the walk to a cover point, Move
   To, the detour, the re-route), from where, the own point, the destination (a point, or a
@@ -136,7 +142,7 @@ BF_DEATHMATCH=1 BF_MAP=mp4 BF_ROUTE_LOG=3 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1 B
 # a walk across it: start_point0 to start_point1 (h_ff763cd6), 143 m (start_point2-7: h_e47f6d6c, h_ed785dfa, h_091cc859, h_001bf8cf, h_1b12a975, h_121599e3)
 BF_DEATHMATCH=1 BF_MAP=mp4 BF_TEST_GOTO=-45.98,-56.30,-45.98,-56.30,14.82 BF_TEST_ROUTE=h_ff763cd6 BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1200 BF_CAPTURE_EVERY=75 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # a route between any two start points (#851's review, 45 s at 30 fps): BF_START=<i> starts on the i-th of the map's start points
-# in the level's order (mp4's: their names as text, 0, 1, 10-15, 2-9, so BF_START=4 is start_point12), here to start_point11
+# in the level's order (mp4's: their names as text, 0, 1, 10-15, 2-9, so BF_START=4 is start_point12 and 12 is start_point6), here to start_point11
 # (h_fc93ee6a); start_point0 h_f6710c40, start_point8-15: h_08aa8472, h_01adb4e4, h_f594defc, h_fc93ee6a, h_e79abfd0, h_ee9d8f46, h_0af91ae5, h_03fe2a73
 BF_DEATHMATCH=1 BF_MAP=mp4 BF_START=4 BF_TEST_ROUTE=h_fc93ee6a BF_ROUTE_LOG=1 BF_HELD_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=1350 BF_CAPTURE_EVERY=1350 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```

@@ -30,7 +30,8 @@ A deathmatch's bots run the same brain since #854, Reloaded's own (the game's de
 frame to frame (but a squad type's, which no drive walks) and the ledge grace for every character the AI steers; since #809
 each bot aims at a level of its own (its accuracy, FUN_00024ae0, at STANDARD, HARD or BRUTAL), and since #810 a calm bot
 hunts the nearest hostile (since #939 round a wall he's behind, or not at all for 15 s), or roams to a start point when
-there's no one to hunt; since #928 a bot sees, and finds its
+there's no one to hunt; since #951 it stands at a point that sees him till it knows him, knows whoever hits it at once and
+fights him or goes after him, and passes over the noises of whom it hunts; since #928 a bot sees, and finds its
 lines of fire, through the world's pair table on the game's schedule ([pair-table.md](pair-table.md)); and since #914 a
 bot that has stood 5 s in a fight with a target it can't fire at closes in on it, on a route with no budget; since #931 it
 switches between its two guns by the squad's weapon poll. The squad's
@@ -78,9 +79,10 @@ spawn with; the marines' mode isn't read yet.
 * [Scripted goals at a point: m01_a's escort (#655)](scripted-points.md)
 * [Event-trigger filters and scripted-goal exits (#450)](event-filters.md)
 * [GOAL_IDLE_VARY: a calm enemy's pauses, look-arounds, crouches and walks (#620)](idle-vary.md)
-* [A deathmatch bot's brain (#854)](bots.md), its name (#887), its hunt and roam (#810) and its way round a wall its
-  target is behind (#939), its difficulty (#809), its way out of a hold at an edge (#869) or a wall (#933), its routes' ground at
-  ledges and deck edges (#915), its close-in on a target it can't fire at (#914), and its guns (#931)
+* [A deathmatch bot's brain (#854)](bots.md), its name (#887), its hunt and roam (#810), its way round a wall its
+  target is behind (#939), what a hit makes it do and what it passes over (#951), its difficulty (#809), its way out of a
+  hold at an edge (#869) or a wall (#933), its routes' ground at ledges and deck edges (#915), its close-in on a target it
+  can't fire at (#914), and its guns (#931)
 * [The world's pair table: a deathmatch bot's sight on the game's schedule (#928)](pair-table.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)

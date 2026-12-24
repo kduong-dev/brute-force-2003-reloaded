@@ -125,7 +125,7 @@ const INSERT_GAP: f32 = 5.0;
 const TURN_DOT: f32 = 0.25;
 /// FUN_00058740: the time (s) the pace level is held at a walk (0x3fc00000 to the pace record's
 /// +0x2c and +0x34), after which the ramp climbs a notch each 0.17 s (play_routes.rs `pace_ramp`).
-const TURN_WALK: f32 = 1.5;
+pub(super) const TURN_WALK: f32 = 1.5;
 /// Whom each of WINGMAN's first three entries follows (FUN_0005e310 over 0x3ffc70: each 16-byte
 /// entry's second dword, or its fourth while its third is 1 and entry 0 has a route point,
 /// 0x5e3b7-0x5e3ee; no member has one in the demo): the number of an entry of the same list, 3 the
@@ -872,18 +872,27 @@ fn find_cover(m: &mut Player, g: &mut Graph, lead: &Lead, mates: &[Mate]) -> Nex
 /// point behind him), the run from gt 8.71 and there at 8.89. (States 1, 9 and 11 run it too: not
 /// in the demo.)
 fn turn_check(m: &mut Player, g: &Graph) {
-    let Some(first) = m.router.walker.as_ref().and_then(|w| w.entry_at(g, 0)) else { return };
-    let flat = |x: f32, z: f32| {
-        let d = Vec2::new(x, z);
-        if d.length_squared() < routes::FLAT_MIN { Vec2::ZERO } else { d.normalize() }
-    };
-    let dot = avoid::heading(m).dot(flat(first.x - m.position.x, first.z - m.position.z));
+    let Some(dot) = off_the_way(m, g) else { return };
     if dot < TURN_DOT {
         m.router.set_pace(2, TURN_WALK);
         if log_on() {
             println!("t {:.2}: {}: its route's first entry {:.0} deg off its facing: walks for {TURN_WALK} s (FUN_00058740)", m.sim_time, unit_name(m), dot.clamp(-1.0, 1.0).acos().to_degrees());
         }
     }
+}
+
+/// FUN_00058740's dot for `m`: of its heading and the way to its route's first entry, both flat and unit (0 when it stands on that); None with no route.
+fn off_the_way(m: &Player, g: &Graph) -> Option<f32> {
+    let first = m.router.walker.as_ref()?.entry_at(g, 0)?;
+    let way = Vec2::new(first.x - m.position.x, first.z - m.position.z);
+    let way = if way.length_squared() < routes::FLAT_MIN { Vec2::ZERO } else { way.normalize() };
+    Some(avoid::heading(m).dot(way))
+}
+
+/// Whether `m`'s route starts behind it by FUN_00058740's test (TURN_DOT): a deathmatch bot's hunt asks it of each way it starts (play_bot_hunt.rs
+/// `come_about`, #951), whose turn it isn't in the game.
+pub(super) fn starts_behind(m: &Player, g: &Graph) -> bool {
+    off_the_way(m, g).is_some_and(|dot| dot < TURN_DOT)
 }
 
 /// State 4's filter on point `p` for member `me` at `at` (the wrapper 0x3a400c, FUN_00020200: a

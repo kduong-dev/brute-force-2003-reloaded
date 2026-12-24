@@ -6,10 +6,19 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- A Confed troop ship with furnished rooms you can walk through. For now only a test setting (`BF_TROOP_SHIP`) puts it on a map.
+
+## [0.2.1] - 2026-12-25
+
+Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and
+roll more as they do in the original.
+
 ### Changed
 
 - AI squad members and deathmatch bots switch to their other gun when a target is out of reach or their gun runs dry.
-- The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard.
+- The Bots page is now optional: open it from the Bots row of Deathmatch Rules. It takes the mouse, and bots you don't set up play on Standard, so they aim less well than in 0.2.0, where they played on Hard.
 - The rules page keeps your score limit, time limit and bots count from one match to the next, until you quit.
 - Pausing a match against bots, or opening the item list or Squad Command, now stops its time limit.
 - Holding a direction in the menus keeps stepping, faster the longer you hold, as Options already did: the rules' limits and bots, the Bots page, the map carousel and every list.
@@ -24,14 +33,17 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Deathmatch bots keep to walkways, ramps and decks better: they no longer cut corners over an edge, and they find their way again after a fall.
 - A deathmatch bot held at a ledge's edge, such as mp6's Shadoon on the bridge, is put back on its route after a few seconds instead of standing there.
 - Deathmatch bots no longer run in place against a wall, a truss or a burning shore: after a few seconds they turn away or are put back on their route.
+- You and the bots can walk away from every start point on mp4: before, whoever started under its leaning tube was held there.
+- Deathmatch bots no longer run into a wall where they turn short of a point on their route, such as the corner of mp4's boardwalk ramp.
+- Deathmatch bots fight back when you hit them: they turn on whoever hurt them instead of circling, standing still or walking off toward a noise.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 
 #### Characters and guns
 
-- Hawk, Flint, Tex and the ferals hold each gun in its own pose: rifles, pistols and cannons no longer share one stance.
+- Hawk, Flint and Tex hold each gun in its own pose in deathmatch and squad deathmatch, and so do the campaign's ferals with a cannon: rifles, pistols and cannons no longer share one stance.
 - Characters no longer freeze in one pose when they stand still in deathmatch and squad deathmatch: yours, your squad and the other team breathe, shift and look round.
 - Your character's body no longer swings round when you switch guns while aiming.
-- The Seer Priest, Shadoon and the Hunter Lord run at their full speed when you play them, and so do the dashes of the ferals and the arena Brutus. In deathmatch the Hunter Lord now runs instead of skating along on his walk, and his gun no longer fills the first-person view as he does.
+- The Seer Priest, Shadoon and the Hunter Lord run at their full speed when you play them, and the ferals and the arena Brutus dash at their own type's speed: faster for most, a little slower for the Feral Meancast. In deathmatch the Hunter Lord now runs instead of skating along on his walk, and his gun no longer fills the first-person view while he runs.
 - Shadoon aims with his arm, standing or moving in any direction. Before, he bent over backwards to fire when he stood still.
 - Dodge rolls match the gun in your hand, and Brutus, the ferals, the Confed Marine, the priests and the Shrike Heavy roll their full distance. A roll can take you off a ledge.
 - Characters who carry one gun, such as the Feral Meancast and the feral packs, can swap it for a cannon: before, the prompt showed and nothing happened.
@@ -42,6 +54,17 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 #### Scoring
 
 - A Molotov Mutant's own Self-Destruct no longer takes a point off his score, and two mutants who blow up on each other each get the other's kill.
+
+### Known issues
+
+- **Only the European (PAL) disc is supported.** A Japanese/Asian disc imports with a warning, but its
+  menu text comes out garbled. US discs haven't been tested.
+- English only, for both text and voices.
+- On foot, you play with a keyboard and mouse. A gamepad works in the menus, the hummer and turrets,
+  but not on foot yet.
+- No online play, and no split-screen yet. Matches are you against bots.
+- The exe isn't signed, so Windows SmartScreen warns you the first time: click "More info", then
+  "Run anyway".
 
 ## [0.2.0] - 2026-12-22
 
@@ -264,6 +287,7 @@ drivable hummer, a flyable chopper, a first-person view, new squads and characte
   are missing scripted events, enemies or effects. The
   [open issues](https://github.com/kduong-dev/brute-force-2003-reloaded/issues) list what's known.
 
-[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kduong-dev/brute-force-2003-reloaded/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kduong-dev/brute-force-2003-reloaded/releases/tag/v0.1.0
