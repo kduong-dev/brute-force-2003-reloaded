@@ -1281,6 +1281,7 @@ fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
             p.position = Vec3::new(at.x, at.y + 1.0 - GROUND, at.z);
             p.yaw = yaw;
             p.cam_yaw = yaw;
+            p.start_wall = true;
         }
     }
     if spawn.is_some() {
@@ -1303,6 +1304,8 @@ fn player_at_start(start: usize, spawns: &triggers::SquadSpawns) -> Player {
         p.position = Vec3::new(g[0], ground + 1.0 - GROUND, g[1]);
         p.yaw = (-(g[2] - g[0])).atan2(-(g[3] - g[1]));
         p.cam_yaw = p.yaw;
+        // (#919: a start point's own place, to 5 cm, is that start point's: the test of walking off one)
+        p.start_wall = world::arena().is_some_and(|a| a.starts.iter().any(|s| s.0.xz().distance(Vec2::new(g[0], g[1])) < 0.05));
         if let Some((y, _)) = face {
             p.position.y = y - GROUND;
             p.prev_xz = Vec2::new(p.position.x, p.position.z);
@@ -4253,6 +4256,14 @@ struct Player {
     dna_done: bool,
     /// where they stood last frame (x, z)
     prev_xz: Vec2,
+    /// put on one of the map's start points and not seen standing clear of the walls since (#919): on from `player_at_start`
+    /// (BF_TEST_GOTO's start only where it is a start point's), play_bots.rs `put` and `place`, and in a match's next rounds
+    /// `stand`, for one the match's start put on a point (`Home::start_wall`), until the ground loop finds it clear
+    /// (`leave_start_wall`), on its first frame at every start point of every map but mp4's start_point6, which is in a wall.
+    /// The game stands a character on the point's own x and z, in a wall or not (0x1159c0 -> 0x1154b0: a ray down for the
+    /// ground's height, nothing pushed out), and its sweep lets it walk out of what it's in (FUN_00152d20); so while this is
+    /// on, a step up that takes it no deeper into a wall isn't refused (`steps_up`)
+    start_wall: bool,
     /// seconds left of sliding down steep ground (set while the slope carries them downhill),
     /// the way down (yaw), whether the slide clip is on, and the slide puff at their feet
     sliding: f32,
@@ -4669,6 +4680,7 @@ impl Player {
             special_events: vec![],
             disarmed: vec![],
             blade: None,
+            start_wall: false,
         }
     }
 
@@ -7963,6 +7975,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // The probe leaves alone one on a slide-flagged floor or building up a slide there,
             // which the game's slide should take down it (e40's Shrikes at (-12.9, 56.7))
             let who = world::Mover::of(u.controlled);
+            if !air {
+                leave_start_wall(&a, u, feet);
+            }
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
             // (#915) a deathmatch bot with no floor within a step of its feet where its move ends: its feet climbed along
             // the move (`bot_climb`: one frame's test held a dash up mp6's 60-degree hill with "no floor under it"); anyone
@@ -8071,7 +8086,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // moves the body up the slope with its move, and the overhang stops it (FUN_0012cd10,
             // FUN_00153810); here the move is swept level and the feet raised after
             if !steep && !air && g > feet + 1e-3
-                && !a.clear(Vec2::new(u.position.x, u.position.z), BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, world::Mover::of(u.controlled)) {
+                && !steps_up(&a, u, Vec3::new(u.prev_xz.x, y0 + GROUND, u.prev_xz.y), Vec3::new(u.position.x, g, u.position.z)) {
                 held_log(u, &format!("a step up {:.2} m into a wall (Arena::clear)", g - feet));
                 u.position.x = u.prev_xz.x;
                 u.position.z = u.prev_xz.y;
@@ -8458,6 +8473,33 @@ fn stop_log(u: &Player, why: &str, moved: Vec2, slid: Option<Vec2>) {
     }
 }
 
+/// A character on its feet, standing where the last frame left it (`prev_xz`) with them at `feet`: out of the wall its start
+/// point put it in, if it was in one, once no wall is in its body's way there (`Arena::clear`), and held by the walls as
+/// anyone is from then on (`Player::start_wall`, #919).
+fn leave_start_wall(a: &world::Arena, u: &mut Player, feet: f32) {
+    if u.start_wall && a.clear(u.prev_xz, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Mover::of(u.controlled)) {
+        u.start_wall = false;
+    }
+}
+
+/// Whether the walls let character `u` step up from `from` to `to` (its middle across and its feet's height, in both): none
+/// is in its body's way there (`Arena::clear`, #285), or, for one still in the wall its start point put it in
+/// (`Player::start_wall`), the step takes it no deeper into any (`Arena::no_deeper`, #919). mp4's start_point6 is under a
+/// leaning tube with a standing body's head in it, and `clear` put whoever started there back on it every frame, each way he
+/// went, though the step led out of the tube. BF_HELD_LOG=1 prints each step taken so, anyone's.
+fn steps_up(a: &world::Arena, u: &Player, from: Vec3, to: Vec3) -> bool {
+    let who = world::Mover::of(u.controlled);
+    if a.clear(Vec2::new(to.x, to.z), BODY_RADIUS, to.y, to.y + BODY_HEIGHT, STEP_UP, who) {
+        return true;
+    }
+    let out = u.start_wall && a.no_deeper(from, to, BODY_RADIUS, BODY_HEIGHT, STEP_UP, who);
+    if out && std::env::var("BF_HELD_LOG").is_ok() {
+        println!("t {:.2}: {} steps up {:.2} m in the wall its start point is in, from ({:.2}, {:.2}, {:.2}) to ({:.2}, {:.2}): no deeper into it (Arena::no_deeper)",
+                 u.sim_time, unit_name(u), to.y - from.y, from.x, from.y, from.z, to.x, to.z);
+    }
+    out
+}
+
 /// The longest step (m) a grounded character's move this frame is followed along the ground in
 /// (`ground_walk`): about a sprint's move at 60 fps. Reloaded's own: the game's physics step
 /// (FUN_0012cd10) runs once an update too, but its sweep (FUN_00153810) takes the move in passes,
@@ -8471,10 +8513,11 @@ const GROUND_STEP: f32 = 0.12;
 /// from there. With one test a frame, a 15 fps frame's 0.5 m sprint stepped over the floor
 /// patches of e40's cliff tops that a 60 fps one walked down, and the take-off (and so the fall's
 /// damage) hung on the frame rate (#264). A floor that would raise them into a wall (a rock's
-/// overhang, `Arena::clear`, #285) stops them at the step before it. Their feet's height where
+/// overhang, `steps_up`, #285) stops them at the step before it. Their feet's height where
 /// they stop.
 fn ground_walk(a: &world::Arena, u: &mut Player, feet: f32) -> f32 {
     let from = u.prev_xz;
+    let stood = Vec3::new(from.x, feet, from.y);
     let to = Vec2::new(u.position.x, u.position.z);
     let length = from.distance(to);
     if !(GROUND_STEP..1.0).contains(&length) {
@@ -8490,7 +8533,7 @@ fn ground_walk(a: &world::Arena, u: &mut Player, feet: f32) -> f32 {
         match floor {
             // (a step up into a wall, under a rock's overhang, isn't taken: they stop before it,
             // #285, `Arena::clear`)
-            Some((g, _, _)) if g > feet + 1e-3 && !a.clear(p, BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, world::Mover::of(u.controlled)) => {
+            Some((g, _, _)) if g > feet + 1e-3 && !steps_up(a, u, stood, Vec3::new(p.x, g, p.y)) => {
                 held_log(u, &format!("a step up {:.2} m into a wall on its way (ground_walk, Arena::clear)", g - feet));
                 let back = from.lerp(to, (k - 1) as f32 / steps as f32);
                 u.position.x = back.x;
@@ -13019,6 +13062,42 @@ mod tests {
         // (the V-Squad's Confed Marine: the Ferguson Platoon's deathmatch type, mp_common/sdm_ferg)
         assert_eq!(base_target("confed marine@mp_common/sdm_ferg"), Some(BaseTarget::Library("sdm_ferg")));
         assert_eq!(base_target("no archive"), None);
+    }
+
+    /// #919: a character put on a start point that is in a wall walks out of it. The ground rises to the west (0.25 m a metre)
+    /// under a wall leaning out over it by 15 degrees, facing west, its head against it at x -0.6: going west, `ground_walk`
+    /// takes each step up out of the wall and the ground loop's own test its last one, as it doesn't for one that came there
+    /// otherwise; neither for one going on into the wall. Clear of the wall it's held as anyone is, in it again too.
+    #[test]
+    fn a_character_put_in_a_wall_steps_up_out_of_it() {
+        let lean = 15f32.to_radians().tan() * 3.0;
+        let quad = |p: Vec3, q: Vec3, r: Vec3, s: Vec3| [([p, r, q], 0u8), ([p, s, r], 0u8)];
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let mut tris = quad(at(0.0, 0.0, -4.0), at(-lean, 3.0, -4.0), at(-lean, 3.0, 4.0), at(0.0, 0.0, 4.0)).to_vec();
+        tris.extend(quad(at(0.0, 0.0, 4.0), at(-8.0, 2.0, 4.0), at(-8.0, 2.0, -4.0), at(0.0, 0.0, -4.0)));
+        let a = world::Arena::flat(0.0).with_piece(&tris, Mat4::IDENTITY).0;
+        let ground = |x: f32| -0.25 * x;
+        assert!(a.floor_at(-0.6, 0.0, 1.0, world::Mover::Player).is_some_and(|f| (f.0 - ground(-0.6)).abs() < 1e-3), "the rising ground");
+        // (where a move from x `from` to `to` ends, and whether its last step up is taken)
+        let go = |u: &mut Player, from: f32, to: f32| {
+            u.prev_xz = Vec2::new(from, 0.0);
+            u.position = Vec3::new(to, ground(from) - GROUND, 0.0);
+            ground_walk(&a, u, ground(from));
+            let x = u.position.x;
+            (x, steps_up(&a, u, Vec3::new(from, ground(from), 0.0), Vec3::new(to, ground(to), 0.0)))
+        };
+        let mut u = Player::new(3);
+        assert_eq!(go(&mut u, -0.6, -0.9), (-0.6, false), "one that isn't on its start point: held");
+        u.start_wall = true;
+        leave_start_wall(&a, &mut u, ground(-0.6));
+        assert!(u.start_wall, "in the wall it was put in");
+        assert_eq!(go(&mut u, -0.6, -0.9), (-0.9, true), "out of it");
+        let up = |from: f32, to: f32| steps_up(&a, &u, Vec3::new(from, ground(-0.6), 0.0), Vec3::new(to, ground(-0.6) + 0.05, 0.0));
+        assert!(!up(-0.6, -0.55) && !up(-1.2, -0.8), "not further into it, nor into it from outside");
+        u.prev_xz = Vec2::new(-1.2, 0.0);
+        leave_start_wall(&a, &mut u, ground(-1.2));
+        assert!(!u.start_wall, "clear of it");
+        assert_eq!(go(&mut u, -0.6, -0.9), (-0.6, false), "in it again: held as anyone is");
     }
 
     /// #915: `bot_climb`, a deathmatch bot's feet climbed along its move where the frame's test finds no floor within a
