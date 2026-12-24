@@ -282,6 +282,11 @@ where one may step down farther and how one gets out by the ramp are written int
 `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures, the baseline 9ecbe231. The ship stands on the flat
 test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
 
+Last of all the power plant and the crew room's chair were moved a little and the gaps between the furniture and the walls closed. The
+unit tests, the walks, first person, the jumps, every kind of grenade and the frames without the hook were run again after that. The
+rest wasn't: the shots, the Frags from each place, the Rollers, "Close to a wall", the deaths, the design's camera places, the
+pictures from outside and the schedules.
+
 * **Unit tests** (`cargo test --lib -- troop_ship ship_rooms`, `viewer/src/troop_ship/tests.rs`), each on a ship made up of flat
   plates, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the game's
   ship's:
@@ -300,9 +305,10 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
   * The same in a ship that leans 6 degrees with its nose, its tail, its left or its right side down, 30 and 60 steps a second
     (`a_body_is_right_on_a_slope`): 3,394 to 3,590 places. This found the gaps now closed off ("What it stops"): a run's jump pressed
     a body in behind the lockers, the front bunks or the last console, from 2 degrees on. In the game one such jump, along the wall
-    to the cockpit, ended at the mouth of the gap. At 2, 3 and 4.5 degrees it is made by hand (`a_body_is_right_on_lesser_slopes`).
+    to the cockpit, ended at the mouth of the gap. From every place, at 2, 4 and 6 degrees, it is made by hand
+    (`a_body_is_right_after_every_jump_on_a_slope`, 7 minutes): 3,449 to 3,609 places, none wrong.
   * The same with jumps from every place, standing and at 2.4, 4.8 and 7.8 m/s, 15, 30 and 60 steps a second, and at a dash's 8.7,
-    30 and 60: 3,565 places in the game's ship, none wrong. It takes 17 to 20 minutes, so it is made by hand
+    30 and 60: 3,565 places in the game's ship, 6,139 in the made-up one, none wrong. It takes 16 to 20 minutes, so it is made by hand
     (`cargo test --lib -- --ignored --nocapture after_every_jump`), when the rooms or the way a body moves have changed.
   * The upper deck is 2.24 m high at its lowest over whoever walks there.
   * 1,800 Frags thrown from the 15 places at 33.4 m/s, the most there is (25.6 after a full hold and a runner's 7.8), go through
