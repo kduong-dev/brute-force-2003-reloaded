@@ -643,7 +643,7 @@ mod tests {
             jump_sound: 0, ready_pc: (0.1, 0.2), ready_npc: (0.2, 0.2), weapons: vec![held], switch_clips: [None, None], reload_clips: [None, None],
             use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None],
             throw_hand: None, skill_clips: Default::default(), pose_clips: [None, None], eat_clips: [None, None, None], special_clips: Default::default(),
-            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, game, None, None, None, None), model,
+            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, game, None, None, None), model,
         }
     }
 

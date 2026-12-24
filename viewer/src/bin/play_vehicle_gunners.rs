@@ -79,9 +79,10 @@ const BODY_RADIUS: f32 = 0.3;
 /// body, which mustn't block its own line. **The demo's own.**
 const LINE_SHORT: f32 = 0.3;
 
-/// Where the front passenger's view hangs when the player rides there (`pivot`): `PIVOT_OUT` m out from its seat's hips toward its door
-/// and `PIVOT_OVER` m over the hull's top (its box's, 2.27 m up; the cab's roof is 2.37), so the follow camera's boom swings round over
-/// the roof, outside the cab its body would otherwise be seen from inside. **The demo's own**, a guess.
+/// Where the front passenger's view hangs when the player rides there (`pivot`): `PIVOT_OUT` m out from its place before the window
+/// (play_vehicle_seated.rs `AT_WINDOW`) toward its door and `PIVOT_OVER` m over the hull's top (its box's, 2.27 m up; the cab's roof is
+/// 2.37), so the follow camera's boom swings round over the roof, outside the cab its body would otherwise be seen from inside. **The
+/// demo's own**, a guess.
 const PIVOT_OUT: f32 = 0.5;
 const PIVOT_OVER: f32 = 0.6;
 
@@ -465,14 +466,14 @@ fn apart(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> f32 {
     (a0 + d1 * s).distance(b0 + d2 * t)
 }
 
-/// Whether `at` is within the front passenger's reach out of its window (`in_arc`), seen from its seat's own hips (play_vehicle_ai.rs
-/// `seat_local`, in the hummer's frame as its seats were last placed, `ride_frame`): not from the body's place, which its lean moves out
-/// and up (play_vehicle_seated.rs `place`), so a target at the arc's edge came and went with the lean, the passenger's gun going up and
-/// down every other frame (#679's run of #561's "shot at in a seat", an enemy Brutus on the wall top 80 degrees round). False with no
-/// frame.
+/// Whether `at` is within the front passenger's reach out of its window (`in_arc`), seen from its place before it, over its seat
+/// (play_vehicle_ai.rs `seat_local`, play_vehicle_seated.rs `AT_WINDOW`, in the hummer's frame as its seats were last placed,
+/// `ride_frame`): not from the body's place, which its lean moves out and up (play_vehicle_seated.rs `place`), so a target at the arc's
+/// edge came and went with the lean, the passenger's gun going up and down every other frame (#679's run of #561's "shot at in a seat",
+/// an enemy Brutus on the wall top 80 degrees round). False with no frame.
 fn window_reach(at: Vec3) -> bool {
     vehicle_ai::ride_frame().is_some_and(|f| {
-        let seat = f.place.transform_point3(vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips);
+        let seat = f.place.transform_point3(vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips + super::vehicle_seated::AT_WINDOW);
         in_arc(&f, seat, at)
     })
 }
@@ -552,8 +553,8 @@ pub(super) fn pivot(p: &Player) -> Option<Vec3> {
         return None;
     }
     let f = vehicle_ai::ride_frame()?;
-    let hips = vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips;
-    Some(f.place.transform_point3(Vec3::new(hips.x + PIVOT_OUT, f.hi.y + PIVOT_OVER, hips.z)))
+    let at = vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips + super::vehicle_seated::AT_WINDOW;
+    Some(f.place.transform_point3(Vec3::new(at.x + PIVOT_OUT, f.hi.y + PIVOT_OVER, at.z)))
 }
 
 /// The gunner's controls (play.rs `read_input`, while its seat cuts the rest, play_script.rs `blocks_input`): the mouse's look (as on foot,
