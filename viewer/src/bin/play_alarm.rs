@@ -70,8 +70,8 @@
 //!    (FUN_0004e8f0), store the horizontal way to the first point of the route (brain+0x664) with the cosine (0.98,
 //!    brain+0x67c) and build a one-entry route to the place 10 m along that way from where the character stands,
 //!    **once**; GOAL_TURN's update (0x33c80) steers toward it (FUN_0004d970 mode 2) and is done once **the aim frame**
-//!    (0x10fbf0, char+0x5bc) is within acos 0.98 of the stored way (or at once when the steering's character push acts:
-//!    not modelled): the AI update's FUN_00019ed0 turns that frame toward the steering at the view's rate and, the
+//!    (0x10fbf0, char+0x5bc) is within acos 0.98 of the stored way (or at once when the steering's character push acts,
+//!    0x33dad: a deathmatch bot's alone, #951): the AI update's FUN_00019ed0 turns that frame toward the steering at the view's rate and, the
 //!    turn route being set, walks the character forward along it (#387, `update`: todo/387-hearing's turns of 161-173
 //!    degrees in 1.18-1.29 s). It has **no time limit** (todo/387-hearing answers §3: `TURN_LIMIT` is the demo's own
 //!    guard). Then CLOSE starts, the point asked
@@ -335,9 +335,10 @@ impl State {
 
     /// Whether the goal that runs is a look-around that only turns, GOAL_INVESTIGATE_GUARD (13), and not GOAL_INVESTIGATE,
     /// which walks on after its turn: what a deathmatch bot's hunt waits under (play_bot_hunt.rs `look`, #913, every bot
-    /// type's since #937).
-    pub fn looks_around(&self) -> bool {
-        self.goal.as_ref().is_some_and(|g| g.id == GOAL_INVESTIGATE_GUARD)
+    /// type's since #937). A GOAL_INVESTIGATE to the character's own world point, `own`, is one too (#951): it is there already,
+    /// so the turn toward the point and a step or two are all there is to it.
+    pub fn looks_around(&self, own: Option<u32>) -> bool {
+        self.goal.as_ref().is_some_and(|g| g.id == GOAL_INVESTIGATE_GUARD || own == Some(g.point))
     }
 
     /// The target's own world point as the brain's contact entry has it (the entry's +0x48), if it has one.
@@ -356,11 +357,11 @@ impl State {
         State { goal: Some(goal), ..State::default() }
     }
 
-    /// A state whose goal is a heard shot's GOAL_INVESTIGATE (at 13, `default`'s), in its turn or, `walking`, its run to the
-    /// point: for the tests of what a deathmatch bot's hunt counts (play_bot_hunt.rs `look`, #937).
-    pub fn investigating(walking: bool) -> State {
+    /// A state whose goal is a heard shot's GOAL_INVESTIGATE (at 13, `default`'s) to world point `point`, in its turn or, `walking`,
+    /// its run there: for the tests of what a deathmatch bot's hunt counts (play_bot_hunt.rs `look`, #937).
+    pub fn investigating(walking: bool, point: u32) -> State {
         let phase = if walking { Phase::Close } else { Phase::Turn };
-        let goal = Goal { id: GOAL_INVESTIGATE, priority: 13.0, subject: Subject::Point(0), point: 0, way: Vec2::X, ahead: Vec3::ZERO,
+        let goal = Goal { id: GOAL_INVESTIGATE, priority: 13.0, subject: Subject::Point(point), point, way: Vec2::X, ahead: Vec3::ZERO,
                           phase, time: 0.0 };
         State { goal: Some(goal), ..State::default() }
     }
@@ -837,6 +838,47 @@ fn erase(m: &mut Player, why: &str, label: &str) {
     }
 }
 
+/// The noises and the friends' calls waiting for `m`'s brain (a shot's 48, a footstep's 52, EVT_ALARM_CLOSE_RANGE and _LONG_RANGE, 37 and 38) that are
+/// about one of `known`, the character itself or his own world point (`everyone`, the frame's characters), are gone before its step takes them. For a
+/// deathmatch bot (play_brain.rs `think`), whose hunt knows of those (play_bot_hunt.rs `known`, #951, Reloaded's own). `label` for the log.
+pub fn pass_over(m: &mut Player, known: &[Who], everyone: &[follow::Lead], label: &str) {
+    if known.is_empty() {
+        return;
+    }
+    let now = m.sim_time;
+    m.goals.alarm.inbox.retain(|c| {
+        let noise = matches!(c.event, hearing::EVT_SOUND_WEAPON_FIRE | hearing::EVT_SOUND_QUIET_UNIDENTIFIED | EVT_ALARM_CLOSE_RANGE | EVT_ALARM_LONG_RANGE);
+        let about = match c.subject {
+            Subject::Contact(who) => known.iter().copied().find(|&k| k == who),
+            Subject::Point(p) => everyone.iter().find(|l| l.point == Some(p) && known.contains(&l.who)).map(|l| l.who),
+            _ => None,
+        };
+        let Some(who) = about.filter(|_| noise) else { return true };
+        if log_on() {
+            println!("t={now:.2} brain {label}: {} from {:?} passed over: its hunt knows of {who:?} (#951, Reloaded's own)", event_name(c.event), c.from);
+        }
+        false
+    });
+}
+
+/// A look-around `m` is in (`State::looks_around`), if any, is over at once: its route reset and its own event popped, as when it has turned (`run`),
+/// so it isn't drawn again. For a deathmatch bot that has just been hurt (#951, Reloaded's own: play_brain.rs `think`), as one is over the fight:
+/// EVT_USER9's at 99, for a friend's death. `label` for the log.
+pub fn end_look(m: &mut Player, g: Option<&mut Graph>, label: &str) {
+    if !m.goals.alarm.looks_around(m.router.own.point) {
+        return;
+    }
+    m.goals.alarm.goal = None;
+    m.goals.alarm.queue.retain(|q| !q.own);
+    if let Some(g) = g {
+        routes::stop(m, g);
+    }
+    goals::stand(m);
+    if log_on() {
+        println!("t={:.2} brain {label}: its look-around ends unfinished, its event popped: it is hurt (#951, Reloaded's own)", m.sim_time);
+    }
+}
+
 /// The goal's name for the log.
 fn goal_name(g: &Goal) -> &'static str {
     match g.id {
@@ -1115,7 +1157,8 @@ fn guard_turn(m: &mut Player, g: &Graph, point: u32, label: &str) -> Option<(Vec
 
 /// One frame of the goal (GOAL_INVESTIGATE's update FUN_00032980, INVESTIGATE_GUARD's 0x34320 and CLOSE's
 /// 0x32b90): the turn is GOAL_TURN's (0x33c80), done once the aim frame faces the stored way within acos 0.98 (the
-/// facing it tests is the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame char+0x5bc, not the body) or after
+/// facing it tests is the +0x1b4 object's vtable +0x30, 0x10fbf0: the aim frame char+0x5bc, not the body), or at once
+/// when the character push steers it, a deathmatch bot's (`goals::go_turn`, 0x33dad, #951), or after
 /// TURN_LIMIT s (the demo's own guard). Until then it steers toward the place 10 m along the way, fixed when it
 /// began, at mode 2; the AI update's FUN_00019ed0 turns the aim frame toward that steering at the view's rate and,
 /// the turn route at brain+0x684 being set, moves the character forward along the aim frame (char+0x5e8 = (0, 0,
@@ -1143,15 +1186,18 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
     if goal.phase == Phase::Turn {
         let way = Vec3::new(goal.way.x, 0.0, goal.way.y);
         let facing = aim_yaw(m);
+        let mut pushed = false;
         if !facing_ok(facing, way) && goal.time < TURN_LIMIT {
             // (the steering toward the turn route's place, then the AI update's view turn, the move along the view and the
             // body after it)
-            goals::go_turn(m, Some(g), goal.ahead, Move { mode: TURN_MODE, clamp: true, near: false }, dt);
-            return goals::Status::Running;
+            pushed = goals::go_turn(m, Some(g), goal.ahead, Move { mode: TURN_MODE, clamp: true, near: false }, dt);
+            if !pushed {
+                return goals::Status::Running;
+            }
         }
         if log {
             println!("t={now:.2} brain {label}: {} has turned ({:.1} s{}; the body {:.0} degrees off the way)", goal_name(goal), goal.time,
-                     if facing_ok(facing, way) { "" } else { ": given up (the demo's guard)" },
+                     if pushed { ": over, pushed off a character by it (0x33dad)" } else if facing_ok(facing, way) { "" } else { ": given up (the demo's guard)" },
                      Vec2::new(-m.yaw.sin(), -m.yaw.cos()).angle_to(goal.way).to_degrees().abs());
         }
         if goal.id == GOAL_INVESTIGATE_GUARD {
@@ -1294,6 +1340,7 @@ pub fn test_hook(player: &Player, squad: &mut [Player]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::bf::level::WorldPoint;
     use bf_viewer::bf::nav::{Entry, Node};
 
     /// The friend filter's distance is inclusive: a friend at exactly the radius is told, one a hair beyond isn't.
@@ -1375,6 +1422,34 @@ mod tests {
         assert_eq!(waiting(&u).len(), 1, "the noise joined the inbox");
         assert_eq!(take_relayed(&mut u), vec![48, 52]);
         assert!(take_relayed(&mut u).is_empty());
+    }
+
+    /// #951: the noises and the calls about whom a deathmatch bot's hunt knows of, himself or the world point he has as his own, are passed over. The same
+    /// about anyone else or no one, and any other event about him, a friend's death by his hand, wait on; so does everything when it knows of nobody.
+    #[test]
+    fn what_a_bot_hears_of_whom_it_knows_of_is_passed_over() {
+        // (him it knows of, whose own point is 4, and another at 5)
+        let everyone = [(2, 4), (3, 5)].map(|(id, point)| {
+            let mut u = Player::new(3);
+            u.npc = Some(testtools::Npc { id, fight: true, face: 0.0, follow: false });
+            u.router.own.point = Some(point);
+            follow::Lead::of(&u)
+        });
+        let [him, other] = everyone.map(|l| l.who);
+        let (shot, step) = (hearing::EVT_SOUND_WEAPON_FIRE, hearing::EVT_SOUND_QUIET_UNIDENTIFIED);
+        let gone = [(shot, Subject::Contact(him)), (step, Subject::Contact(him)), (EVT_ALARM_CLOSE_RANGE, Subject::Point(4)),
+                    (EVT_ALARM_LONG_RANGE, Subject::Contact(him))];
+        let kept = [(shot, Subject::Contact(other)), (step, Subject::Contact(other)), (EVT_ALARM_CLOSE_RANGE, Subject::Point(5)),
+                    (EVT_ALARM_CLOSE_RANGE, Subject::Point(6)), (EVT_ALARM_LONG_RANGE, Subject::Position(Vec3::ZERO)),
+                    (EVT_FRIEND_DEATH_NOISE, Subject::Contact(him))];
+        let mut m = Player::new(3);
+        for (event, subject) in [&gone[..], &kept[..]].concat() {
+            hear(&mut m, event, subject, other);
+        }
+        pass_over(&mut m, &[], &everyone, "test");
+        assert_eq!(waiting(&m), [&gone[..], &kept[..]].concat(), "it knows of nobody");
+        pass_over(&mut m, &[him], &everyone, "test");
+        assert_eq!(waiting(&m), kept, "it knows of him");
     }
 
     /// An event for the queue tests: its id, priority and whether its decay is the one-shot 86.86.
@@ -1491,6 +1566,39 @@ mod tests {
         let (t170, t97) = (time_for(170.0), time_for(97.0));
         assert!((1.05..1.35).contains(&t170), "{t170}");
         assert!((0.6..0.95).contains(&t97), "{t97}");
+    }
+
+    /// #951: a deathmatch bot's turn is over in the frame the character push steers it, as the game's is (0x33dad): someone within 1.5 m of it and ahead.
+    /// A look-around is done with that, and GOAL_INVESTIGATE runs on to its point. With no one there, or only behind it, it turns on; so does any other
+    /// character's turn, whoever is there.
+    #[test]
+    fn a_bots_turn_is_over_where_someone_pushes_it() {
+        // (it faces -z at the origin, the way it is to turn to is +x)
+        let (ahead, behind) = (Vec3::new(0.3, 0.0, -1.0), Vec3::new(0.0, 0.0, 1.2));
+        for (bot, near, over) in [(true, vec![ahead], true), (true, vec![], false), (true, vec![behind], false), (false, vec![ahead], false)] {
+            for id in [GOAL_INVESTIGATE_GUARD, GOAL_INVESTIGATE] {
+                let mut m = Player::new(3);
+                m.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+                (m.router.bot, m.router.own.point) = (bot, Some(0));
+                m.router.avoid.near = near.clone();
+                let mut g = Graph::new(&[world_point(1, 0.0, &[2]), world_point(2, 10.0, &[1])]);
+                let mut goal = Goal { id, priority: 13.0, subject: Subject::Point(1), point: 1, way: Vec2::X, ahead: Vec3::X * TURN_AHEAD, phase: Phase::Turn, time: 0.0 };
+                let status = update(&mut m, &mut g, &mut goal, &[], "test", 1.0 / 15.0);
+                let what = format!("a bot: {bot}, others at {near:?}, goal {id}");
+                if !over {
+                    assert_eq!((status, goal.phase == Phase::Turn), (goals::Status::Running, true), "{what}: it turns on");
+                } else if id == GOAL_INVESTIGATE_GUARD {
+                    assert_eq!(status, goals::Status::Done, "{what}");
+                } else {
+                    assert_eq!((status, goal.phase == Phase::Close, m.router.walking()), (goals::Status::Running, true, true), "{what}: it runs to the point");
+                }
+            }
+        }
+    }
+
+    /// A plain world point named `name` at (`x`, 0, 0), linked to those named.
+    fn world_point(name: u32, x: f32, links: &[u32]) -> WorldPoint {
+        WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0, links: links.to_vec(), state: nav::VALID, cover: None }
     }
 
     /// A graph of points of the kinds given, one each, at x = 0, 1, 2...
