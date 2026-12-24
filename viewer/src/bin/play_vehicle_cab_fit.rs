@@ -159,12 +159,12 @@ mod tests {
         }
     }
 
-    /// **Every body that can sit in the cab, through every idle its types have** (play_vehicle_cab_pose.rs `idles`) and a medkit's use where
-    /// it has the clip (over the first idle, the hands on their way to it and back as `hands_step` has them), in both seats, held against all
-    /// the cab takes up: no head, hand, arm, knee, leg or foot in anything (but as `may` says). Each idle is looked at every `STEP` s; each
-    /// model and motion set once, under the first of its types. Ignored: it needs the game's data (BF_DATA_DIR, else
-    /// ../Brute Force/data); run it with `cargo test --bin bf_play -- --ignored every_body_clears_the_cab --nocapture` (a minute and a half),
-    /// which prints each one's nearest misses.
+    /// **Every body that can sit in the cab** (each model and motion set once, with the clips of the first of its types), through its idles
+    /// (play_vehicle_cab_pose.rs `idles`) and a medkit's use where it has the clip (over the first idle, the hands on their way to it and back
+    /// as `hands_step` has them), in both seats, held against all the cab takes up: no head, hand, arm, knee, leg or foot in anything (but as
+    /// `may` says). An idle is looked at every `STEP` s, a long one `MOST` times, so not what is between two looks. Ignored: it needs the game's
+    /// data (BF_DATA_DIR, else ../Brute Force/data); run it with `cargo test --bin bf_play -- --ignored every_body_clears_the_cab --nocapture`
+    /// (a minute and a half), which prints each one's nearest misses.
     #[test]
     #[ignore = "needs the game's data"]
     fn every_body_clears_the_cab() {
@@ -185,8 +185,9 @@ mod tests {
             let Ok(model) = Character::load_type(&game, t, 0) else { continue };
             let mut clips = pick_clips(&model, &game);
             enemies::table_clips(&mut clips, &model, &enemies::motions(&model, &game, t), &game, t);
-            let set = game.motion_sets.get(&t.motion_set).map(|s| s.name);
-            let drawn = Body::new(&model, &game, clips.loco.idle, clips.slots[0].crouch_idle, set).posture != Posture::Hidden;
+            let set = game.motion_sets.get(&t.motion_set);
+            let body = Body::new(&model, &game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
+            let drawn = body.posture != Posture::Hidden;
             let idles = idles(&clips);
             let Some(s) = Sitter::new(&model, &game, &idles).filter(|_| drawn) else { continue };
             sat += 1;
@@ -199,9 +200,9 @@ mod tests {
                 let hips = seat_local(seat, Vec3::new(-1.72, 0.01, -2.88), Vec3::new(1.73, 2.27, 2.97), -0.42).hips;
                 let mut worst: HashMap<(Part, Fitting), (f32, Vec3, usize, f32)> = HashMap::new();
                 let mut look = |mut pose: Vec<(Quat, Vec3)>, hands: f32, c: usize, time: f32| {
-                    s.sit(&model, &Sit { driver: seat == Seat::Driver, hips, lean: 0.0, hands }, &mut pose);
+                    s.sit(&model, &Sit { driver: seat == Seat::Driver, hips, hands }, &mut pose);
                     let world = model.world(&pose);
-                    let root = hips + s.hips(0.0) - s.pelvis(&world);
+                    let root = hips + s.hips() - s.pelvis(&world);
                     looked += 1;
                     for (part, at) in skin(&model, &world) {
                         for (fitting, space) in &spaces {

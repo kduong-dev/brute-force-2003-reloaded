@@ -21,7 +21,8 @@
 //!  - **The cab's pose** is play_vehicle_cab_pose.rs's: upright, the feet on the mats, the driver's hands on the wheel and the passenger's on
 //!    its thighs, each body measured so its head and knees are clear of the roof, the wheel and the dashboard. Neither one's guns are
 //!    drawn there (`guns_away`: a rifle on a back is through the seat's, one in the hand in the dashboard); the passenger's are as it leans
-//!    out of its window.
+//!    out of its window. Leant out it is where and as #679 had it, whatever its seat (`at_window`, `lean_out`); on the way it goes over from
+//!    the one pose to the other (`between`).
 //!  - **The bed's pose** (`pose`, in play.rs `step_player` after the face): the rider's own idle as play.rs picks it, with the gun down while
 //!    it doesn't aim (the calm idle's arms: the ready idle aims the two bed riders' guns at each other across the bed, leads.md §5; since
 //!    #679 a rider aims at what it fires at, its gun up and its upper body turned to it, `turn_hips` and `aim_limits` in the bed, and the
@@ -125,18 +126,32 @@ pub(super) const HANDS_TIME: f32 = 0.25;
 /// How long (s) the front passenger takes to lean out of its window as it aims, and to sit back in as it stops (#679, `lean_step`):
 /// **the demo's own**, a guess (no seat in the game, play_vehicle_gunners.rs's notes): about a quick turn of the body.
 const LEAN_TIME: f32 = 0.35;
-/// Where the front passenger is before its window, from its seat's hips (m, the hummer's frame): 0.77 m from the middle line at the doors'
-/// middle, where its seat was until #984 moved it nearer the middle line and back, onto the cab's own. What leans it out, and what it can
-/// reach and see from there (`place`, `out_of_window`, play_vehicle_gunners.rs `window_reach` and `pivot`), are fitted from here (#679).
-pub(super) const AT_WINDOW: Vec3 = Vec3::new(0.26, 0.0, -0.3);
-/// How far the front passenger's hips go as it leans out (m, in the hummer's frame, at the full lean) from `AT_WINDOW`: out toward its door
+/// Where the front passenger leans out of its window from (`at_window`): this share of the way from the hull's middle line to its right
+/// side, and so far (m) back in; 0.77 m from the middle line, at the doors' middle and a seat's hips' height. **Its seat's own place until
+/// #984** (half the way, as #558's guess for the driver; the 0.1 m in from the door the product owner's, #668), which moved the seat onto the
+/// cab's own, nearer the middle line and further back. The lean, and what a leaning passenger can reach and see (`LEAN_OUT`, `OUT_SPINE`,
+/// play_vehicle_gunners.rs `window_reach` and `pivot`), are fitted from here (#679), so it leans out where it did.
+const WINDOW_SIDE: f32 = 0.5;
+const WINDOW_IN: f32 = 0.1;
+/// The floor a leaning passenger's feet are on (m over the model's origin, `lean_out`): the hull's own in the cab, 0.693 over x -1.30..1.30
+/// and z -0.8..+0.2 (#668's leads §3), which #679's lean is made for. The floor the cab has since #984 is laid 1.7 cm over it
+/// (play_vehicle_cab_design.rs `FLOOR`), and the soles of one leaning out are that far in the plate.
+const LEAN_FLOOR: f32 = 0.693;
+/// Where a front passenger leans out from whose clips hunch forward, from `at_window` (m, the hummer's frame), by the animation set its
+/// clips come from (`MotionSet::anim_set`): `brutus`, the clips of Brutus's set and of every Feral's (ms_feral_colonist plays them: the Feral
+/// Colonist, the Outcast and the two shamans, docs/character-types.md), 0.08 m down and 0.12 back. **A fit, the demo's own** (#668): it was
+/// made for their seat in the bare cab, where their snouts came through the windshield's foot and the gun on Brutus's back through the roof
+/// (docs/play/vehicles.md, "Brutus in the cab", has how it was measured), and #679's lean began there. How they sit in the cab's own seat is
+/// measured on each body (#984, play_vehicle_cab_pose.rs `Sitter::hips`).
+const LEAN_FIT: [(&str, Vec3); 1] = [("brutus", Vec3::new(0.0, -0.08, 0.12))];
+/// How far the front passenger's hips go as it leans out (m, in the hummer's frame, at the full lean) from `at_window`: out toward its door
 /// (+x) and up off the seat, so it kneels up facing the window with its feet still on the floor (`LEAN_FEET`). **The demo's own** (#679), a
 /// fit to the hull: that place is 0.77 m from the middle line, the door's plane and the cab's collision walls 1.36 (the part dump,
 /// todo/668-seated-riders/leads.md §3; bf_level's BF_ROUTE_PROBE across the cab at 1.8 to 2.2 m up met them at 1.34 and 1.38), the
 /// window's sill 1.74 m up and its top 2.26: so the hips (1.12 m out, 1.6 up) and knees stay inside the door, and with the tip
 /// (`LEAN_TILT`) the torso crosses the door's plane over the sill and the shoulders and head are out through the window's opening.
 const LEAN_OUT: f32 = 0.35;
-pub(super) const LEAN_RISE: f32 = 0.45;
+const LEAN_RISE: f32 = 0.45;
 /// How far the leaning front passenger tips its spine out of the window (degrees, about its lowest spine bone, toward the way it faces:
 /// the window), after its aim has turned the gun onto the target, its arms and head turned back by as much so they keep the aim's line
 /// (`lean_pose`). **The demo's own** (#679), a guess: the neck about 0.5 m up the spine goes 0.4 m out, so the shoulders come out past the
@@ -145,9 +160,9 @@ const LEAN_TILT: f32 = 55.0;
 /// How far out (0 to 1) a leaning front passenger is as the guns on its back are drawn again (`guns_away`): off its seat's back by then.
 /// **Reloaded's own.**
 const LEAN_OFF_BACK: f32 = 0.5;
-/// Where a leaning front passenger's ankles go (play_vehicle_cab_pose.rs `Sitter::bend`): this far ahead of its hips (m), as it faces the
-/// window (#679): **the demo's own**, under its hips, so its knees stay inside the door.
-pub(super) const LEAN_FEET: f32 = 0.1;
+/// Where a leaning front passenger's ankles go (`lean_out`): this far ahead of its hips (m), as it faces the window (#679): **the demo's
+/// own**, under its hips, so its knees stay inside the door.
+const LEAN_FEET: f32 = 0.1;
 /// How far up its tipped spine a front passenger leant out of its window has its shoulders (m, from its hips), and how far from them its
 /// gun's muzzle reaches toward its target (#679, `out_of_window`): **the demo's own**, fits to the muzzle BF_VEHICLE_LOG gave of Hawk
 /// fully leant out on the drive-by (6.07 s), [2.24, 1.81, -0.41] in the hummer, her target's hips at [8.23, 0.65, -0.70] (6.9 m from her
@@ -203,15 +218,16 @@ pub(super) struct Leg {
 
 /// How a model is drawn in a seat (`Loaded::seated`): its posture, its pelvis bone (`Bip01 Pelvis`: what a sitter's root is placed by
 /// and the AI aims at as its hips, `points`), its head bone (`Bip01 Head`, where it has one: the AI's head point), its clavicles
-/// (`Bip01 L/R Clavicle`, where it has them: the arms a front passenger's lean turns back onto the aim, `lean_pose`, #679), and its
-/// measures for the cab's seats (#984, play_vehicle_cab_pose.rs), taken as it first sits in one (`before_step`: most who are spawned never
-/// do) and None for one that can't.
+/// (`Bip01 L/R Clavicle`, where it has them: the arms a front passenger's lean turns back onto the aim, `lean_pose`, #679), where it leans
+/// out from (`LEAN_FIT`, zero for most), and its measures for the cab's seats (#984, play_vehicle_cab_pose.rs), taken as it first sits in
+/// one (`before_step`: most who are spawned never do) and None for one that can't.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Body {
     pub(super) posture: Posture,
     pelvis: usize,
     head: Option<usize>,
     clavicles: [Option<usize>; 2],
+    lean_fit: Vec3,
     cab: OnceLock<Option<Sitter>>,
 }
 
@@ -219,11 +235,11 @@ impl Body {
     /// How `model` is drawn in a seat (see the module notes): hidden for a type whose motion set (`set`, its name) is one of
     /// `HIDDEN_SETS`, or with no `Bip01 Pelvis`; kneeling for one with digitigrade legs (a `HorseLink`) and a crouch idle (`crouch`, its
     /// first stance's: play.rs `SlotClips::crouch_idle`), hidden with none; sat for one with both Biped legs, each leg's sole measured on
-    /// the standing idle (`idle`: the ankle's height over the idle's lowest skinned vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`);
-    /// hidden for anything else.
-    pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>) -> Body {
+    /// the standing idle (`idle`: the ankle's height over the idle's lowest skinned vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`),
+    /// with its fit out of the window by its animation set (`anim`, `LEAN_FIT`); hidden for anything else.
+    pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>, anim: Option<u32>) -> Body {
         let bone = |name: &str| model.bones.iter().position(|&b| b == h(name));
-        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], cab: OnceLock::new() };
+        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], lean_fit: Vec3::ZERO, cab: OnceLock::new() };
         let Some(pelvis) = bone("Bip01 Pelvis") else { return hidden };
         let head = bone("Bip01 Head");
         let hidden = Body { pelvis, head, clavicles: [bone("Bip01 L Clavicle"), bone("Bip01 R Clavicle")], ..hidden };
@@ -241,7 +257,8 @@ impl Body {
             let sole = world.get(foot).map(|w| w.w_axis.y - lowest).filter(|s| (SOLE_RANGE.0..=SOLE_RANGE.1).contains(s)).unwrap_or(SOLE_FALLBACK);
             Leg { thigh, calf, foot, sole }
         };
-        Body { posture: Posture::Sit([leg(left), leg(right)]), ..hidden }
+        let lean_fit = anim.and_then(|a| LEAN_FIT.iter().find(|&&(n, _)| h(n) == a)).map_or(Vec3::ZERO, |&(_, f)| f);
+        Body { posture: Posture::Sit([leg(left), leg(right)]), lean_fit, ..hidden }
     }
 
     /// Whether it kneels in `seat`, not sits: a kneeler in the bed.
@@ -252,6 +269,15 @@ impl Body {
     /// Its measures for the cab's seats (`before_step` has them taken before anything asks).
     fn sitter(&self) -> Option<&Sitter> {
         self.cab.get()?.as_ref()
+    }
+
+    /// Its legs as they are bent out of the window (`lean_out`): a sitter's own; for one that kneels in the bed, and so has none here
+    /// (`Posture::Kneel`), those `sitter`, its measures for the cab, has, down to the hock.
+    fn legs(&self, sitter: &Sitter) -> [Leg; 2] {
+        match self.posture {
+            Posture::Sit(legs) => legs,
+            _ => sitter.legs().map(|(thigh, calf, foot, sole)| Leg { thigh, calf, foot, sole }),
+        }
     }
 }
 
@@ -397,14 +423,21 @@ pub(super) fn leans(p: &Player) -> bool {
     p.seated.as_ref().is_some_and(|s| s.seat == Seat::Front && !s.kneels)
 }
 
+/// Where the front passenger's hips are before its window, from where its lean takes it out and up (#679; `WINDOW_SIDE`, `WINDOW_IN`), in the
+/// frame of a hummer with hull `lo..hi` and its doors' middle at `door_z` along it.
+pub(super) fn at_window(lo: Vec3, hi: Vec3, door_z: f32) -> Vec3 {
+    let middle = (lo.x + hi.x) * 0.5;
+    Vec3::new(middle + (hi.x - middle) * WINDOW_SIDE - WINDOW_IN, vehicle_ai::SEAT_HIPS, door_z)
+}
+
 /// Where the front passenger's gun's muzzle would be once it has leant out of its window to fire at `at` (#679, play_vehicle_gunners.rs
-/// `think_front`: the AI leans out only when the line from there is clear), all in the hummer's frame: its seat's `hips`
-/// (play_vehicle_ai.rs `seat_local`) moved to its window, out and up by the lean (`AT_WINDOW`, `LEAN_OUT`, `LEAN_RISE`), its shoulders
-/// `OUT_SPINE` up its spine tipped `LEAN_TILT` out of the window (`lean_pose`), and the muzzle `OUT_REACH` from them toward `at`: outside
-/// the cab's side and over the window's sill for any target within the window's reach (play_vehicle_gunners.rs `LEAN_ARC`).
+/// `think_front`: the AI leans out only when the line from there is clear), all in the hummer's frame: its `hips` before the window
+/// (`at_window`) out and up by the lean (`LEAN_OUT`, `LEAN_RISE`), its shoulders `OUT_SPINE` up its spine tipped `LEAN_TILT` out of the
+/// window (`lean_pose`), and the muzzle `OUT_REACH` from them toward `at`: outside the cab's side and over the window's sill for any target
+/// within the window's reach (play_vehicle_gunners.rs `LEAN_ARC`).
 pub(super) fn out_of_window(hips: Vec3, at: Vec3) -> Vec3 {
     let tilt = LEAN_TILT.to_radians();
-    let shoulders = hips + AT_WINDOW + Vec3::new(LEAN_OUT + OUT_SPINE * tilt.sin(), LEAN_RISE + OUT_SPINE * tilt.cos(), 0.0);
+    let shoulders = hips + Vec3::new(LEAN_OUT + OUT_SPINE * tilt.sin(), LEAN_RISE + OUT_SPINE * tilt.cos(), 0.0);
     shoulders + (at - shoulders).normalize_or_zero() * OUT_REACH
 }
 
@@ -581,20 +614,65 @@ fn facing(seat: Seat) -> Quat {
 }
 
 /// The seated pose (play.rs `step_player`, after the layers, the overlays, the aim and the face, before the joints are written): in the
-/// bed a sitter's legs bent onto its floor (`bend`, the hips `BED_HIPS` over it), in the cab the whole body as its seat, the wheel and the
-/// front passenger's lean out of its window (#679, `leant`) have it (#984, play_vehicle_cab_pose.rs `Sitter::sit`); the pose before it kept
-/// for its getting out (`stand_up`). Nothing for a kneeler (its clip kneels) or one not seated.
+/// bed a sitter's legs bent onto its floor (`bend`, the hips `BED_HIPS` over it), in the cab the whole body as its seat and the wheel have it
+/// (#984, play_vehicle_cab_pose.rs `Sitter::sit`); a front passenger's right out of its window (#679, `leant`) as `lean_out` has it, and on
+/// the way there `between` the two. The pose before it is kept for its getting out (`stand_up`). Nothing for a kneeler (its clip kneels) or
+/// one not seated.
 pub(super) fn pose(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
-    let lean = leant(p);
+    let w = leant(p);
     let Some(s) = p.seated.as_mut().filter(|s| !s.kneels) else { return };
     s.standing = Some(pose.to_vec());
+    let body = &l.seated;
     if !in_cab(s.seat) {
-        if let Posture::Sit(legs) = l.seated.posture {
-            bend(&l.model, l.seated.pelvis, &legs, vehicle_ai::BED_HIPS, pose);
+        if let Posture::Sit(legs) = body.posture {
+            bend(&l.model, body.pelvis, &legs, vehicle_ai::BED_HIPS, vehicle_ai::FEET_AHEAD, Vec3::Y, pose);
         }
-    } else if let (Some(sitter), Some(f)) = (l.seated.sitter(), vehicle_ai::ride_frame()) {
-        let hips = vehicle_ai::seat_local(s.seat, f.lo, f.hi, f.door_z).hips;
-        sitter.sit(&l.model, &Sit { driver: s.seat == Seat::Driver, hips, lean, hands: 1.0 - eased(s.busy) }, pose);
+        return;
+    }
+    let (Some(sitter), Some(f)) = (body.sitter(), vehicle_ai::ride_frame()) else { return };
+    let legs = body.legs(sitter);
+    if w >= 1.0 {
+        lean_out(&l.model, body, &legs, pose);
+        return;
+    }
+    let step = (w > 0.0).then(|| pose.to_vec());
+    let hips = vehicle_ai::seat_local(s.seat, f.lo, f.hi, f.door_z).hips;
+    sitter.sit(&l.model, &Sit { driver: s.seat == Seat::Driver, hips, hands: 1.0 - eased(s.busy) }, pose);
+    if let Some(mut out) = step {
+        lean_out(&l.model, body, &legs, &mut out);
+        between(&l.model, body.pelvis, &legs, &out, w, pose);
+    }
+}
+
+/// `pose` as a front passenger's right out of its window is (#679): its `legs` bent under its hips, which are `LEAN_RISE` higher over the
+/// floor then (`LEAN_FLOOR`; `LEAN_FIT` lower), its ankles `LEAN_FEET` ahead and its knees toward the way it faces, the window (its hip to
+/// ankle line near upright, the knee's pull up would find no side). All over the hips stays the step's: its aim, its spine tipped out
+/// (`lean_pose`).
+fn lean_out(model: &Character, body: &Body, legs: &[Leg; 2], pose: &mut [(Quat, Vec3)]) {
+    let drop = vehicle_ai::SEAT_HIPS - LEAN_FLOOR + body.lean_fit.y + LEAN_RISE;
+    bend(model, body.pelvis, legs, drop, LEAN_FEET, Vec3::NEG_Z, pose);
+}
+
+/// `pose`, a body sat in the cab, taken `w` of the way (0 to 1) to `out`, the same body right out of its window: every joint turned so far
+/// from the one to the other, then its `legs` bent again so each ankle is so far along the straight line between its two places under the
+/// hips (`pelvis`), which the hips' own way (`hips_at`) makes one along the cab's floor. (With the joints alone the feet went a quarter of a
+/// metre through it half way.)
+fn between(model: &Character, pelvis: usize, legs: &[Leg; 2], out: &[(Quat, Vec3)], w: f32, pose: &mut [(Quat, Vec3)]) {
+    let ends = [model.world(pose), model.world(out)];
+    for (now, out) in pose.iter_mut().zip(out) {
+        now.0 = now.0.slerp(out.0, w);
+    }
+    let at = |world: &[Mat4], i: usize| world[i].w_axis.truncate();
+    for leg in legs {
+        // (its ankle from the hips, the way its knee is bent from the line to it, and its foot's turn, at either end)
+        let [sat, out] = [0, 1].map(|end: usize| {
+            let world = &ends[end];
+            let (hip, knee, ankle) = (at(world, leg.thigh), at(world, leg.calf), at(world, leg.foot));
+            (ankle - at(world, pelvis), (knee - hip.midpoint(ankle)).normalize_or_zero(), world[leg.foot].to_scale_rotation_translation().1)
+        });
+        let ankle = at(&model.world(pose), pelvis) + sat.0.lerp(out.0, w);
+        reach::two_bone(model, pose, Bones { clavicle: pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, sat.1.lerp(out.1, w));
+        reach::set_world_rot(model, pose, leg.foot, sat.2.slerp(out.2, w));
     }
 }
 
@@ -613,18 +691,19 @@ pub(super) fn stand_up(m: &mut Player, visibility: &mut Query<&mut Visibility>, 
 }
 
 /// Bends `legs` in `pose` (the model's frame: up +y, forward -z) so each ankle is on a floor `drop` m under the pelvis bone's joint
-/// (`pelvis`), at its sole's height over it (`Leg::sole`), `FEET_AHEAD` ahead of its hip joint and `SPLAY / 2` out to its side: the leads'
-/// chair (leads.md §5), in the bed. The thigh and the calf are turned by play_reach.rs `two_bone`, the knee bent toward the model's up, so
-/// up and forward; the foot keeps the turn the pose gave it in the model's frame (flat, as it stands), not its calf's.
-fn bend(model: &Character, pelvis: usize, legs: &[Leg; 2], drop: f32, pose: &mut [(Quat, Vec3)]) {
+/// (`pelvis`), at its sole's height over it (`Leg::sole`), `ahead` m ahead of its hip joint (`FEET_AHEAD` in the bed) and `SPLAY / 2` out to
+/// its side: the leads' chair (leads.md §5). The thigh and the calf are turned by play_reach.rs `two_bone`, the knee bent toward `knee` (the
+/// model's up in the bed, so up and forward); the foot keeps the turn the pose gave it in the model's frame (flat, as it stands), not its
+/// calf's.
+fn bend(model: &Character, pelvis: usize, legs: &[Leg; 2], drop: f32, ahead: f32, knee: Vec3, pose: &mut [(Quat, Vec3)]) {
     let world = model.world(pose);
     let Some(floor) = world.get(pelvis).map(|w| w.w_axis.y - drop) else { return };
     for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
         let world = model.world(pose);
         let (Some(hip), Some(foot)) = (world.get(leg.thigh), world.get(leg.foot)) else { continue };
         let (hip, flat) = (hip.w_axis.truncate(), foot.to_scale_rotation_translation().1);
-        let ankle = Vec3::new(hip.x + side * SPLAY * 0.5, floor + leg.sole, hip.z - vehicle_ai::FEET_AHEAD);
-        reach::two_bone(model, pose, Bones { clavicle: pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, Vec3::Y);
+        let ankle = Vec3::new(hip.x + side * SPLAY * 0.5, floor + leg.sole, hip.z - ahead);
+        reach::two_bone(model, pose, Bones { clavicle: pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, knee);
         reach::set_world_rot(model, pose, leg.foot, flat);
     }
 }
@@ -638,15 +717,23 @@ pub(super) struct Spot {
     pub yaw: f32,
 }
 
+/// Where sitter `body`'s hips are in `seat` of a hummer with hull `lo..hi` and its doors' middle at `door_z` (its frame), `w` of the way out
+/// of the front passenger's window (0 to 1). Sat: the seat's own (play_vehicle_ai.rs `seat_local`), in the cab a little off them where its
+/// head needs it (#984, play_vehicle_cab_pose.rs `Sitter::hips`). Out (#679): `LEAN_OUT` toward its door and `LEAN_RISE` up from its place
+/// before the window (`at_window`, `LEAN_FIT`). Straight from the one to the other on the way.
+fn hips_at(body: &Body, seat: Seat, lo: Vec3, hi: Vec3, door_z: f32, w: f32) -> Vec3 {
+    let own = body.sitter().filter(|_| in_cab(seat)).map_or(Vec3::ZERO, Sitter::hips);
+    let sat = vehicle_ai::seat_local(seat, lo, hi, door_z).hips + own;
+    sat.lerp(at_window(lo, hi, door_z) + body.lean_fit + Vec3::new(LEAN_OUT, LEAN_RISE, 0.0), w)
+}
+
 /// Puts rider `m`, drawn seated in `seat` of hummer `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive), where the
 /// hummer is now: the model turned with the whole hummer (its pitch and roll too) and the seat's way, a sitter's posed pelvis bone
-/// (`Player::last_world`, this frame's step) on the seat's hips point (play_vehicle_ai.rs `seat_local`), a kneeler's floor on the kneel's
-/// point (`kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under the seat's hips (`GROUND`,
-/// straight down, as #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground. `Player::seated`'s
-/// root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands). In the cab its hips are a
-/// little off its seat's where its head needs it (#984, play_vehicle_cab_pose.rs `Sitter::hips`); a front passenger leaning out of its
-/// window (#679, `leant`) has its hips before the window (`AT_WINDOW`), `LEAN_OUT` toward its door and `LEAN_RISE` up, and is swivelled to
-/// face it (the hummer's +x), by how far it has leant.
+/// (`Player::last_world`, this frame's step) on its hips' point there (`hips_at`), a kneeler's floor on the kneel's point (play_vehicle_ai.rs
+/// `kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under its hips (`GROUND`, straight down, as
+/// #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground. `Player::seated`'s root is set. None for one
+/// not drawn seated in that seat (hidden, or its boarding frame: #561's place stands). A front passenger leaning out of its window (#679,
+/// `leant`) is swivelled to face it (the hummer's +x) by how far it has leant.
 pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Option<Spot> {
     let kneels = m.seated.as_ref().filter(|s| s.seat == seat)?.kneels;
     let w = leant(m);
@@ -656,9 +743,7 @@ pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Opt
         let at = place.transform_point3(vehicle_ai::kneel_local(seat, v.hull.lo, v.hull.hi, v.door_z));
         (Mat4::from_rotation_translation(turn, at + turn * Vec3::Y * (m.lift_now - GROUND)), at, turn)
     } else {
-        let own = l.seated.sitter().filter(|_| in_cab(seat)).map_or(Vec3::ZERO, |s| s.hips(w));
-        let out = (AT_WINDOW + Vec3::new(LEAN_OUT, LEAN_RISE, 0.0)) * w;
-        let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips + own + out);
+        let hips = place.transform_point3(hips_at(&l.seated, seat, v.hull.lo, v.hull.hi, v.door_z, w));
         let swivel = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w);
         let r = (turn * facing(seat) * swivel).normalize();
         let pelvis = m.last_world.get(l.seated.pelvis)?.w_axis.truncate();
@@ -928,7 +1013,7 @@ mod tests {
         let before = model.world(&pose);
         let drop = vehicle_ai::BED_HIPS;
         assert!((drop - 0.461).abs() < 1e-3, "{drop}");
-        bend(&model, 0, &legs, drop, &mut pose);
+        bend(&model, 0, &legs, drop, vehicle_ai::FEET_AHEAD, Vec3::Y, &mut pose);
         let world = model.world(&pose);
         let at = |i: usize| world[i].w_axis.truncate();
         for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
@@ -972,7 +1057,7 @@ mod tests {
     /// Who kneels (#984): a kneeler in the bed's seats alone, sitting in the cab's; a sitter nowhere.
     #[test]
     fn a_kneeler_sits_in_the_cab() {
-        let body = |posture: Posture| Body { posture, pelvis: 0, head: None, clavicles: [None; 2], cab: OnceLock::new() };
+        let body = |posture: Posture| Body { posture, pelvis: 0, head: None, clavicles: [None; 2], lean_fit: Vec3::ZERO, cab: OnceLock::new() };
         let kneeler = body(Posture::Kneel);
         assert_eq!([Seat::Driver, Seat::Front, Seat::BackLeft, Seat::BackRight].map(|s| kneeler.kneels(s)), [false, false, true, true]);
         let (_, legs, _) = legs();
@@ -1069,20 +1154,87 @@ mod tests {
         assert_eq!(leant(&kneeler), 0.0);
     }
 
+    /// The hull's box and its doors' middle as the levels' hummers have them (play_vehicle_ai.rs's tests, sdm_e10's).
+    const HULL: (Vec3, Vec3) = (Vec3::new(-1.72, 0.01, -2.88), Vec3::new(1.73, 2.27, 2.97));
+    const DOOR_Z: f32 = -0.42;
+
+    /// The test leg model (`legs`) with the Biped's names, as `Body::new` makes it for a type whose clips are of animation set `anim`: its
+    /// soles at `SOLE_FALLBACK`, there being no skin to measure.
+    fn body_of(anim: &str) -> (Character, Body, [Leg; 2], Vec<(Quat, Vec3)>) {
+        let (model, _, pose) = legs();
+        let names = ["Pelvis", "L Thigh", "L Calf", "L Foot", "R Thigh", "R Calf", "R Foot"];
+        let model = Character { bones: names.iter().map(|n| h(&format!("Bip01 {n}"))).collect(), ..model };
+        let body = Body::new(&model, &Game::empty(default()), None, None, None, Some(h(anim)));
+        let Posture::Sit(legs) = body.posture else { panic!("{body:?}") };
+        (model, body, legs, pose)
+    }
+
+    /// **A front passenger leant out of its window is where #679 had it** (the numbers of main's 9ecbe231, before #984 moved its seat; the
+    /// product owner approved the cab's seat for one sitting, not another lean): its hips 1.1175 m from the hull's middle, 1.6 up, at the
+    /// doors' middle, and the soles under them on the hull's floor, 0.693 up; everyone on Brutus's clips, he and the Ferals, 0.08 m lower and
+    /// 0.12 further back (`LEAN_FIT`), and nobody else. Its ankles are 0.1 ahead of its hip joints and 0.06 out from them, its knees toward
+    /// the window, its feet flat; and all but its legs is as the step has it. Sat, it is on its seat, whoever it is.
+    #[test]
+    fn a_leaning_passenger_is_where_it_was_before_the_cab() {
+        for (anim, down, back) in [("tex", 0.0f32, 0.0f32), ("brutus", 0.08, 0.12)] {
+            let (model, body, legs, step) = body_of(anim);
+            let at = hips_at(&body, Seat::Front, HULL.0, HULL.1, DOOR_Z, 1.0);
+            assert!(at.abs_diff_eq(Vec3::new(1.1175, 1.6 - down, -0.42 + back), 1e-5), "{anim}: {at}");
+            assert_eq!(hips_at(&body, Seat::Front, HULL.0, HULL.1, DOOR_Z, 0.0), vehicle_ai::seat_local(Seat::Front, HULL.0, HULL.1, DOOR_Z).hips);
+            let mut pose = step.clone();
+            lean_out(&model, &body, &legs, &mut pose);
+            let world = model.world(&pose);
+            let joint = |i: usize| world[i].w_axis.truncate();
+            for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
+                let (hip, knee, ankle) = (joint(leg.thigh), joint(leg.calf), joint(leg.foot));
+                assert!((at.y + ankle.y - 0.08 - 0.693).abs() < 1e-3, "{anim}: its sole at {}", at.y + ankle.y - 0.08);
+                assert!((ankle - hip).xz().abs_diff_eq(Vec2::new(side * 0.06, -0.1), 1e-3), "{anim}: {hip} {ankle}");
+                assert!(knee.z < hip.z.min(ankle.z) - 0.1, "{anim}: its knee toward the window: {hip} {knee} {ankle}");
+                assert!(world[leg.foot].to_scale_rotation_translation().1.angle_between(Quat::IDENTITY) < 1e-3);
+            }
+            assert_eq!(pose[0], step[0]);
+        }
+    }
+
+    /// On its way out (`between`, `hips_at`) a front passenger goes over from its seat's pose to the lean's: at either end it is that pose; the
+    /// soles go straight from the seat's floor to the lean's, never under either, and its feet no further ahead or back than at an end.
+    #[test]
+    fn a_lean_takes_the_feet_along_the_floor() {
+        let (model, body, legs, step) = body_of("tex");
+        let (mut sat, mut out) = (step.clone(), step);
+        bend(&model, 0, &legs, vehicle_ai::SEAT_HIPS - vehicle_ai::SEAT_FLOOR, 0.47, Vec3::Y, &mut sat);
+        lean_out(&model, &body, &legs, &mut out);
+        let on_the_way = |w: f32| {
+            let mut pose = sat.clone();
+            between(&model, 0, &legs, &out, w, &mut pose);
+            pose
+        };
+        let same = |a: &[(Quat, Vec3)], b: &[(Quat, Vec3)]| a.iter().zip(b).all(|(a, b)| a.0.angle_between(b.0) < 2e-3 && a.1 == b.1);
+        assert!(same(&on_the_way(0.0), &sat) && same(&on_the_way(1.0), &out));
+        for k in 0..=20 {
+            let w = k as f32 / 20.0;
+            let world = model.world(&on_the_way(w));
+            for leg in &legs {
+                let ankle = world[leg.foot].w_axis.truncate();
+                let sole = hips_at(&body, Seat::Front, HULL.0, HULL.1, DOOR_Z, w).y + ankle.y - leg.sole;
+                assert!((sole - (vehicle_ai::SEAT_FLOOR * (1.0 - w) + LEAN_FLOOR * w)).abs() < 1e-3, "{w}: {sole}");
+                assert!(ankle.z < -LEAN_FEET + 1e-3 && ankle.z > -0.47 - 1e-3, "{w}: {ankle}");
+            }
+        }
+    }
+
     /// Where the front passenger's gun would be once leant out of its window (#679, `out_of_window`, what the AI's line out is tested
     /// from): its shoulders through the window's opening (past the cab's walls, 1.34 to 1.38 m from the middle line, between the sill
     /// 1.74 m up and the top 2.26), and the muzzle `OUT_REACH` from them toward the target, outside the cab, for a target straight out of
-    /// the window, 79 degrees round toward the front or the back, 5 m up or 1 m down. Its hips are where #679 had them, whatever its seat
-    /// (#984: `AT_WINDOW`). Only a front passenger that sits leans (`leans`).
+    /// the window, 79 degrees round toward the front or the back, 5 m up or 1 m down. Only a front passenger that sits leans (`leans`).
     #[test]
     fn the_front_passengers_gun_is_out_of_its_window_once_leant() {
-        let hips = Vec3::new(0.505, 1.15, -0.12);
-        assert!((hips + AT_WINDOW).abs_diff_eq(Vec3::new(0.7675, 1.15, -0.42), 5e-3), "{}", hips + AT_WINDOW);
+        let hips = at_window(HULL.0, HULL.1, DOOR_Z);
         let tilt = LEAN_TILT.to_radians();
-        let shoulders = hips + AT_WINDOW + Vec3::new(LEAN_OUT + OUT_SPINE * tilt.sin(), LEAN_RISE + OUT_SPINE * tilt.cos(), 0.0);
+        let shoulders = hips + Vec3::new(LEAN_OUT + OUT_SPINE * tilt.sin(), LEAN_RISE + OUT_SPINE * tilt.cos(), 0.0);
         assert!(shoulders.x > 1.38 && shoulders.y > 1.74 && shoulders.y < 2.26, "{shoulders}");
         for (deg, up) in [(0.0f32, 0.0), (79.0, 0.0), (-79.0, 0.0), (0.0, 5.0), (79.0, 5.0), (-79.0, 5.0), (0.0, -1.0)] {
-            let at = hips + AT_WINDOW + Vec3::new(deg.to_radians().cos(), 0.0, -deg.to_radians().sin()) * 10.0 + Vec3::Y * up;
+            let at = hips + Vec3::new(deg.to_radians().cos(), 0.0, -deg.to_radians().sin()) * 10.0 + Vec3::Y * up;
             let gun = out_of_window(hips, at);
             assert!(gun.x > 1.38, "{deg} degrees round, {up} m up: {gun}");
             assert!(((gun - shoulders).length() - OUT_REACH).abs() < 1e-5);

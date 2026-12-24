@@ -21,8 +21,9 @@
 //!    would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in (`lining`),
 //!    made at run time from the player's own mesh, each in its own material.
 //!  - **The light** is the hull's own: the interior's materials take the buffer and the pair (outdoors, or indoors in a hangar) that the
-//!    hummer's own parts are drawn by (`Lamps`), so it is right in every place a hummer is drawn. As every level mesh, it casts no
-//!    shadow and the roof throws none on it.
+//!    hummer's own parts are drawn by (`Lamps`) as it is fitted. The map editor's light switch (#705) turns a fitted cab with its hummer; one
+//!    fitted after the switch keeps that light when the hummer is turned back. As every level mesh, it casts no shadow and the roof throws
+//!    none on it.
 //!
 //! It is only seen: no collision, so a shot, a grenade and the ride's camera meet the hummer as before. Where the riders sit in it is
 //! play_vehicle_ai.rs `seat_local`, how play_vehicle_seated.rs.
@@ -227,7 +228,7 @@ fn panes(g: &Geoset) -> Vec<(Vec3, Mesh)> {
 }
 
 /// Whether hull triangle `t` is round the cab (`CAB`).
-fn round_the_cab(t: &[Vec3; 3]) -> bool {
+pub(super) fn round_the_cab(t: &[Vec3; 3]) -> bool {
     let middle = (t[0] + t[1] + t[2]) / 3.0;
     middle.cmpge(CAB.0).all() && middle.cmple(CAB.1).all()
 }
@@ -243,10 +244,10 @@ fn lining(g: &Geoset) -> Option<Mesh> {
 }
 
 /// The interior made from the props read (play_vehicle_cab_design.rs `build`), its looks (the game's materials as `level_scene::material`
-/// makes a level's), the panes and the lining of the hull as `game` has its mesh. None where the hummer's mesh isn't loaded.
-fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>) -> Option<Made> {
+/// makes a level's), the panes and the lining of the hull as `game` has its mesh. Why not, where the hummer's mesh isn't loaded.
+fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>) -> Result<Made, String> {
     let began = Instant::now();
-    let hull = mesh_geosets(game, HULL).ok()?;
+    let hull = mesh_geosets(game, HULL)?;
     let built = design::build(&props);
     let mut cache = HashMap::new();
     let mut looks = HashMap::new();
@@ -285,7 +286,7 @@ fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mu
                  hull.iter().filter(|h| h.lining.is_some()).count(), hull.iter().map(|h| h.panes.len()).sum::<usize>(), began.elapsed().as_secs_f32() * 1e3);
     }
     let parts = built.shapes.parts.iter().map(|p| (p.look, meshes.add(p.mesh()))).collect();
-    Some(Made { parts, looks, glass: glass(), spaces: built.spaces, hull, lit: vec![] })
+    Ok(Made { parts, looks, glass: glass(), spaces: built.spaces, hull, lit: vec![] })
 }
 
 impl Made {
@@ -324,7 +325,8 @@ fn fit(mut commands: Commands, mut cabs: ResMut<Cabs>, usables: Option<Res<Usabl
             }
             let props = READING.lock().ok().map(|mut r| std::mem::replace(&mut *r, Reading::Done));
             let Some(Reading::Read(props)) = props else { return };
-            cabs.made = make(*props, &game.0, &mut meshes, &mut materials, &mut images);
+            cabs.made = make(*props, &game.0, &mut meshes, &mut materials, &mut images)
+                .map_err(|why| warn!("the hummer's cab can't be made, it stays as the game has it: {why}")).ok();
         }
         let Some(made) = cabs.made.as_mut() else { return };
         // (the model's part that draws each geoset of the hull: the one with its corners. The wheels' cut leaves the hull's parts whole)

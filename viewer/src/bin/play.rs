@@ -6775,7 +6775,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let arm_aim = set.and_then(|s| arm_aim::Arm::new(&model, s));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
     // how it is drawn in a hummer's seat (#668, play_vehicle_seated.rs): by its motion set's name and its legs
-    let seated = vehicle_seated::Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name));
+    let seated = vehicle_seated::Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
     p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, arm_aim, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
                                   ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, special_clips, blade_clips, motions, seated });
     // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
@@ -12431,7 +12431,7 @@ mod tests {
             ready_npc: READY_FALLBACK, weapons: vec![gun(0), gun(1)], switch_clips: [switch(), switch()], reload_clips: [None, None],
             use_clips: [None, None], face_clips: [None, None], throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None],
             throw_hand: None, skill_clips: Default::default(), pose_clips: [None, None], eat_clips: [None, None, None], special_clips: Default::default(),
-            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, &game, None, None, None), model,
+            blade_clips: Default::default(), motions: Default::default(), seated: vehicle_seated::Body::new(&model, &game, None, None, None, None), model,
         };
         (body, game)
     }

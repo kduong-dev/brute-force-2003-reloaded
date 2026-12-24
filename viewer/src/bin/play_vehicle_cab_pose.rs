@@ -15,8 +15,8 @@
 //!    back, the priests' capes, stays before the seat's (`tuck`);
 //!  - **the hands** (`hands`): the driver's round the wheel's rim, "a quarter to three" and a little up, the passenger's laid on its
 //!    thighs, the fingers curled round the one and loose on the other.
-//! The front passenger's goes over into the lean out of its window (#679) by `Sit::lean`. While one uses a medkit where it sits the arms are
-//! the clip's own (`Sit::hands`), but its hands stay in the room there is before the seat (`keep_in`).
+//! While one uses a medkit where it sits the arms are the clip's own (`Sit::hands`), but its hands stay in the room there is before the seat
+//! (`keep_in`). A front passenger leaning out of its window (#679) goes over from this pose to another, play_vehicle_seated.rs's own.
 //!
 //! **Each body is measured as it first gets in** (`Sitter::new`: its bind pose, its skin, its `idles`), not told by its name: how high its
 //! soles are and how long its feet, its palms and fingers, its thighs' girth, how far up and ahead its head reaches in any of its idles. A
@@ -32,7 +32,6 @@ use bf_viewer::bf::hash::h;
 use super::reach::{self, Bones};
 use super::vehicle_ai::{SEAT_FLOOR, SEAT_HIPS};
 use super::vehicle_cab_design::{BACK_AT, BACK_FACES, CONSOLE_SIDE, SEAT_X, SEAT_Z, TOE_BOARD, WHEEL_AT, WHEEL_FACES, WHEEL_RADIUS, WHEEL_UP};
-use super::vehicle_seated::{LEAN_FEET, LEAN_RISE};
 use super::*;
 
 /// How far (degrees) a trunk leans ahead of the upright in its seat, at most: the line from its lowest spine joint to between its
@@ -111,8 +110,8 @@ struct Fingers {
     thumb_curl: [f32; 2],
 }
 
-/// The fingers round the wheel's rim, the thumb over it from the other side; and lying loose on a thigh. (All 26 bodies' hands are made
-/// alike, the mutants' with a finger and a thumb of two joints each.)
+/// The fingers round the wheel's rim, the thumb over it from the other side; and lying loose on a thigh. (The bodies' hands are near enough
+/// alike for one set of angles, the mutants' too, whose finger and thumb have two joints each.)
 const GRIP: Fingers = Fingers { curl: [65.0, 70.0, 50.0], thumb: Vec3::new(-0.45, 0.55, 0.7), thumb_curl: [35.0, 30.0] };
 const REST: Fingers = Fingers { curl: [22.0, 20.0, 15.0], thumb: Vec3::new(-0.7, 0.7, 0.15), thumb_curl: [10.0, 10.0] };
 
@@ -202,8 +201,6 @@ pub(super) struct Sit {
     pub(super) driver: bool,
     /// its seat's hips in the hummer's frame (play_vehicle_ai.rs `seat_local`)
     pub(super) hips: Vec3,
-    /// how far it has leant out of its window: 0 sat, 1 out (play_vehicle_seated.rs `leant`)
-    pub(super) lean: f32,
     /// how far its hands are where the seat has them, 1, rather than where the clip does, 0
     pub(super) hands: f32,
 }
@@ -357,8 +354,8 @@ impl Sitter {
         let looks = idles.iter().flat_map(|&c| (0..LOOKS).map(move |k| (c, k as f32 / LOOKS as f32)))
             .map(|(c, share)| model.pose(game, c, model.anims[c].duration * share, None, 0.0));
         let mut poses = looks.chain(idles.is_empty().then(|| model.bind_local())).map(|mut pose| {
-            s.settle(model, 1.0, &mut pose);
-            s.straighten(model, 1.0, &mut pose);
+            s.settle(model, &mut pose);
+            s.straighten(model, &mut pose);
             pose
         }).collect::<Vec<_>>();
         let reach = poses.iter().fold(Vec3::ZERO, |most, pose| {
@@ -400,7 +397,7 @@ impl Sitter {
         if cloth.is_empty() {
             return (vec![], vec![]);
         }
-        self.bend(model, &Sit { driver: false, hips: Vec3::new(SEAT_X, SEAT_HIPS, SEAT_Z), lean: 0.0, hands: 0.0 }, pose);
+        self.bend(model, &Sit { driver: false, hips: Vec3::new(SEAT_X, SEAT_HIPS, SEAT_Z), hands: 0.0 }, pose);
         let world = model.world(pose);
         let waist = joint(&world, self.pelvis).y + WAIST;
         let hangs = |i: usize| cloth.contains(&i) && joint(&world, i).y < waist;
@@ -414,27 +411,32 @@ impl Sitter {
          cloth.iter().copied().filter(|&i| !hangs(i) && !model.parent[i].is_some_and(|p| cloth.contains(&p))).map(of).filter(down_the_back).collect())
     }
 
-    /// Where its hips are from its seat's (m, the hummer's frame): lower and further back by its head's reach, less as it leans out of its
-    /// window (`lean`, 0 to 1).
-    pub(super) fn hips(&self, lean: f32) -> Vec3 {
-        Vec3::new(0.0, -self.down, self.back) * (1.0 - lean)
+    /// Where its hips are from its seat's (m, the hummer's frame): lower and further back by its head's reach.
+    pub(super) fn hips(&self) -> Vec3 {
+        Vec3::new(0.0, -self.down, self.back)
+    }
+
+    /// Its legs, left and right, as they are bent: thigh, calf, and foot or hock, with how high that is over its sole (m). For its lean out of
+    /// the window (play_vehicle_seated.rs `Body::legs`).
+    pub(super) fn legs(&self) -> [(usize, usize, usize, f32); 2] {
+        self.legs.each_ref().map(|l| (l.thigh, l.calf, l.foot, l.sole))
     }
 
     /// The seated pose, over the step's `pose` (the model's frame: up +y, forward -z), as `how` asks (see the module notes).
     pub(super) fn sit(&self, model: &Character, how: &Sit, pose: &mut [(Quat, Vec3)]) {
-        self.settle(model, 1.0 - how.lean, pose);
-        self.straighten(model, 1.0 - how.lean, pose);
+        self.settle(model, pose);
+        self.straighten(model, pose);
         let floor = self.bend(model, how, pose);
-        self.drape(model, 1.0 - how.lean, floor, pose);
+        self.drape(model, floor, pose);
         self.tuck(model, how, pose);
         self.hold(model, how, pose);
     }
 
-    /// What hangs of a robe, by `share` of the way: each part turned up `DRAPE` about the bone it hangs by, and then (the idles swing it) as
-    /// much more as it takes for none of it to be lower than `HEM` over the `floor`, or back for none to be higher than `HEM_UP`.
-    fn drape(&self, model: &Character, share: f32, floor: f32, pose: &mut [(Quat, Vec3)]) {
+    /// What hangs of a robe: each part turned up `DRAPE` about the bone it hangs by, and then (the idles swing it) as much more as it takes
+    /// for none of it to be lower than `HEM` over the `floor`, or back for none to be higher than `HEM_UP`.
+    fn drape(&self, model: &Character, floor: f32, pose: &mut [(Quat, Vec3)]) {
         for part in &self.robe {
-            locomotion::turn(model, pose, &[part.bone], Vec3::X, DRAPE.to_radians() * share);
+            locomotion::turn(model, pose, &[part.bone], Vec3::X, DRAPE.to_radians());
             let world = model.world(pose);
             let from = joint(&world, part.bone);
             let (mut up, mut down) = (0.0f32, 0.0f32);
@@ -442,15 +444,14 @@ impl Sitter {
                 let to = |height: f32| (height / d.yz().length()).clamp(-1.0, 1.0).asin() - d.y.atan2(-d.z);
                 (up, down) = (up.max(to(floor + HEM - from.y)), down.min(to(HEM_UP)));
             }
-            locomotion::turn(model, pose, &[part.bone], Vec3::X, if up > 0.0 { up } else { down } * share);
+            locomotion::turn(model, pose, &[part.bone], Vec3::X, if up > 0.0 { up } else { down });
         }
     }
 
-    /// What hangs down its back before the seat's (`BACK_AT`), less as it leans out of its window: each part turned ahead about the bone it
-    /// hangs by, as far as it takes for none of its lower half to be further than `PADDING` behind the seat's face (the idles swing it back),
-    /// at most to hang straight down along it.
+    /// What hangs down its back before the seat's (`BACK_AT`): each part turned ahead about the bone it hangs by, as far as it takes for none
+    /// of its lower half to be further than `PADDING` behind the seat's face (the idles swing it back), at most to hang straight down along it.
     fn tuck(&self, model: &Character, how: &Sit, pose: &mut [(Quat, Vec3)]) {
-        let at = how.hips + self.hips(how.lean);
+        let at = how.hips + self.hips();
         for part in &self.cape {
             let world = model.world(pose);
             let from = joint(&world, part.bone);
@@ -460,35 +461,33 @@ impl Sitter {
             let hung: Vec<Vec2> = part.skin.iter().map(|&(b, p)| world[b].transform_point3(p) - from).map(|d| Vec2::new(d.dot(down), -d.dot(BACK_FACES))).collect();
             let length = hung.iter().map(|d| d.x).fold(0.0, f32::max);
             let ahead = hung.iter().filter(|d| d.x > length * 0.5).map(|d| d.y.atan2(d.x) - (room / d.length()).min(1.0).asin()).fold(0.0, f32::max);
-            locomotion::turn(model, pose, &[part.bone], Vec3::X, ahead * (1.0 - how.lean));
+            locomotion::turn(model, pose, &[part.bone], Vec3::X, ahead);
         }
     }
 
-    /// The hips still: the pelvis turned by `share` of the way to `level`, what is over it left as the clip has it.
-    fn settle(&self, model: &Character, share: f32, pose: &mut [(Quat, Vec3)]) {
-        let world = model.world(pose);
-        let (pelvis, spine) = (turn_of(&world, self.pelvis), turn_of(&world, self.spine[0]));
-        reach::set_world_rot(model, pose, self.pelvis, pelvis.slerp(self.level, share));
+    /// The hips still: the pelvis at `level`, what is over it left as the clip has it.
+    fn settle(&self, model: &Character, pose: &mut [(Quat, Vec3)]) {
+        let spine = turn_of(&model.world(pose), self.spine[0]);
+        reach::set_world_rot(model, pose, self.pelvis, self.level);
         reach::set_world_rot(model, pose, self.spine[0], spine);
     }
 
-    /// The trunk turned by `share` of the way to square to the front and upright: its shoulders' line across the hummer and level, over all
-    /// the spine's bones, and what it leans ahead of `LEAN` taken back about the lowest. The head looks where the clip had it look, no
-    /// further round than `LOOK`, the neck's bones (a Biped's shoulders hang by the lowest) taking their share of the way round without the
-    /// shoulders.
-    fn straighten(&self, model: &Character, share: f32, pose: &mut [(Quat, Vec3)]) {
+    /// The trunk square to the front and upright: its shoulders' line across the hummer and level, over all the spine's bones, and what it
+    /// leans ahead of `LEAN` taken back about the lowest. The head looks where the clip had it look, no further round than `LOOK`, the neck's
+    /// bones (a Biped's shoulders hang by the lowest) taking their share of the way round without the shoulders.
+    fn straighten(&self, model: &Character, pose: &mut [(Quat, Vec3)]) {
         let looks = turn_of(&model.world(pose), self.head);
         let faces = looks * self.ahead.inverse() * Vec3::NEG_Z;
         let (round, most) = ((-faces.x).atan2(-faces.z), LOOK.to_radians());
-        let looks = Quat::from_rotation_y((round.clamp(-most, most) - round) * share) * looks;
+        let looks = Quat::from_rotation_y(round.clamp(-most, most) - round) * looks;
         let shoulders = |pose: &[(Quat, Vec3)]| {
             let world = model.world(pose);
             joint(&world, self.shoulders[1]) - joint(&world, self.shoulders[0])
         };
         let line = shoulders(pose);
-        locomotion::turn(model, pose, &self.spine, Vec3::Y, line.z.atan2(line.x) * share);
+        locomotion::turn(model, pose, &self.spine, Vec3::Y, line.z.atan2(line.x));
         let line = shoulders(pose);
-        locomotion::turn(model, pose, &self.spine, Vec3::Z, -line.y.atan2(line.x) * share);
+        locomotion::turn(model, pose, &self.spine, Vec3::Z, -line.y.atan2(line.x));
         let world = model.world(pose);
         let back_to = looks * turn_of(&world, self.head).inverse();
         let (axis, angle) = if back_to.w < 0.0 { -back_to } else { back_to }.to_axis_angle();
@@ -497,20 +496,18 @@ impl Sitter {
             reach::set_world_rot(model, pose, i, turn_of(&world, i));
         }
         let up = (joint(&world, self.clavicles[0]) + joint(&world, self.clavicles[1])) * 0.5 - joint(&world, self.spine[0]);
-        let back = ((-up.z).atan2(up.y) - LEAN.to_radians()).max(0.0) * share;
+        let back = ((-up.z).atan2(up.y) - LEAN.to_radians()).max(0.0);
         locomotion::turn(model, pose, &self.spine[..1], Vec3::X, back);
         locomotion::turn(model, pose, &[self.head], Vec3::X, -back);
     }
 
     /// The legs, each bent by play_reach.rs `two_bone` so its foot is flat on the seat's mat: `DRIVER_FEET` or `FRONT_FEET` ahead of the hips
     /// (drawn back as far as its toes would be in the toe board, and not taken further back with a body that sits back), a little out from
-    /// them short of the console's side, the knees up and out. Leaning out of the window, the feet go under the hips, which are `LEAN_RISE`
-    /// higher then, and the knees the way it faces (play_vehicle_seated.rs `LEAN_FEET`). Gives the height of the seat's floor in the model's
-    /// frame.
+    /// them short of the console's side, the knees up and out. Gives the height of the seat's floor in the model's frame.
     fn bend(&self, model: &Character, how: &Sit, pose: &mut [(Quat, Vec3)]) -> f32 {
-        let at = how.hips + self.hips(how.lean);
+        let at = how.hips + self.hips();
         let hips = joint(&model.world(pose), self.pelvis);
-        let floor = hips.y - (at.y + LEAN_RISE * how.lean - SEAT_FLOOR);
+        let floor = hips.y - (at.y - SEAT_FLOOR);
         let (feet, knees) = if how.driver { (DRIVER_FEET, DRIVER_KNEES) } else { (FRONT_FEET, FRONT_KNEES) };
         for leg in &self.legs {
             for &(i, turn) in &leg.below {
@@ -518,10 +515,9 @@ impl Sitter {
             }
             let hip = joint(&model.world(pose), leg.thigh);
             let ahead = (feet + at.z - how.hips.z).min(at.z - TOE_BOARD - leg.toes);
-            let ahead = ahead + (LEAN_FEET - ahead) * how.lean;
             let out = ((hip.x - hips.x).abs() + SPLAY_EACH).min(how.hips.x.abs() - CONSOLE_SIDE - CONSOLE_GAP - leg.out);
             let ankle = Vec3::new(hips.x + leg.side * out, floor + leg.sole, hip.z - ahead);
-            let knee = Vec3::new(leg.side * knees, 1.0, 0.0).normalize().lerp(Vec3::NEG_Z, how.lean);
+            let knee = Vec3::new(leg.side * knees, 1.0, 0.0).normalize();
             reach::two_bone(model, pose, Bones { clavicle: self.pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, knee);
             reach::set_world_rot(model, pose, leg.foot, leg.flat);
         }
@@ -530,21 +526,19 @@ impl Sitter {
 
     /// The hands where the seat has them (`on_wheel`, `on_thigh`), each arm bent to it by play_reach.rs `two_bone`, the fingers with them.
     /// Using a medkit, as far as `how` has them there, the rest of the way from where the clip has them (`keep_in`): the wrist goes straight
-    /// from the one to the other, over the seat's arm (`HANDS_LIFT`). Leaning out of the window, the arm's joints turn from there to where the
-    /// step's aim put them.
+    /// from the one to the other, over the seat's arm (`HANDS_LIFT`).
     fn hold(&self, model: &Character, how: &Sit, pose: &mut [(Quat, Vec3)]) {
         if how.hands < 1.0 {
             self.keep_in(model, how, pose);
         }
-        if how.hands <= 0.0 || how.lean >= 1.0 {
+        if how.hands <= 0.0 {
             return;
         }
-        let clip = pose.to_vec();
         let world = model.world(pose);
         let lift = Vec3::Y * HANDS_LIFT * 4.0 * how.hands * (1.0 - how.hands);
         for hand in &self.hands {
             let (turn, wrist, elbow, fingers) = if how.driver {
-                let (turn, wrist) = hand.on_wheel(joint(&world, self.pelvis) + WHEEL_AT - how.hips - self.hips(how.lean));
+                let (turn, wrist) = hand.on_wheel(joint(&world, self.pelvis) + WHEEL_AT - how.hips - self.hips());
                 (turn, wrist, DRIVER_ELBOWS, &hand.grip)
             } else {
                 let leg = &self.legs[(hand.side > 0.0) as usize];
@@ -558,26 +552,23 @@ impl Sitter {
             for &(i, turn) in fingers {
                 pose[i].0 = pose[i].0.slerp(turn, how.hands);
             }
-            for i in [hand.arm.upper, hand.arm.fore, hand.arm.hand].into_iter().chain(fingers.iter().map(|f| f.0)) {
-                pose[i].0 = pose[i].0.slerp(clip[i].0, how.lean);
-            }
         }
     }
 
     /// The hands as the clip has them, kept in the room before the seat (`HANDS_OVER` and the rest): each moved back in by as far as any of
     /// its skin is out past a side of it, the elbow on the side the clip has it; both by the same from the dashboard or the wheel, so that what
-    /// is between them stays there. Less as it leans out of its window.
+    /// is between them stays there.
     fn keep_in(&self, model: &Character, how: &Sit, pose: &mut [(Quat, Vec3)]) {
         let (x, short) = if how.driver { (Vec3::NEG_X, (WHEEL_AT + WHEEL_FACES * HANDS_OFF_WHEEL, WHEEL_FACES)) } else { (Vec3::X, (Vec3::Z * HANDS_SHORT, Vec3::Z)) };
         let sides = [(Vec3::Y * HANDS_OVER, Vec3::Y), (x * HANDS_BETWEEN.0, x), (x * HANDS_BETWEEN.1, -x)];
         let world = model.world(pose);
-        let in_cab = how.hips + self.hips(how.lean) - joint(&world, self.pelvis);
+        let in_cab = how.hips + self.hips() - joint(&world, self.pelvis);
         let out = |hand: &Hand, (at, inward): (Vec3, Vec3)| {
             hand.skin.iter().map(|&(b, p)| (at - in_cab - world[b].transform_point3(p)).dot(inward)).fold(0.0, f32::max)
         };
         let back = short.1 * self.hands.iter().map(|hand| out(hand, short)).fold(0.0, f32::max);
         for hand in &self.hands {
-            let to = sides.iter().map(|&side| side.1 * out(hand, side)).fold(back, |a, b| a + b) * (1.0 - how.lean);
+            let to = sides.iter().map(|&side| side.1 * out(hand, side)).fold(back, |a, b| a + b);
             if to != Vec3::ZERO {
                 let (wrist, bent) = hand.bent(&world);
                 reach::two_bone(model, pose, hand.arm, wrist + to, bent);
@@ -683,14 +674,14 @@ mod tests {
 
     /// What a step asks of the driver, or of the front passenger, sat.
     fn sat(driver: bool) -> Sit {
-        Sit { driver, hips: Vec3::new(if driver { -SEAT_X } else { SEAT_X }, SEAT_HIPS, SEAT_Z), lean: 0.0, hands: 1.0 }
+        Sit { driver, hips: Vec3::new(if driver { -SEAT_X } else { SEAT_X }, SEAT_HIPS, SEAT_Z), hands: 1.0 }
     }
 
     /// `s` sat as `how` asks, over `pose`: its bones in the hummer's frame, where play_vehicle_seated.rs `place` puts them.
     fn seated(model: &Character, s: &Sitter, how: &Sit, mut pose: Vec<(Quat, Vec3)>) -> Vec<Mat4> {
         s.sit(model, how, &mut pose);
         let world = model.world(&pose);
-        let root = Mat4::from_translation(how.hips + s.hips(how.lean) - joint(&world, s.pelvis));
+        let root = Mat4::from_translation(how.hips + s.hips() - joint(&world, s.pelvis));
         world.iter().map(|w| root * *w).collect()
     }
 
@@ -753,28 +744,22 @@ mod tests {
         }
     }
 
-    /// A hunched idle (its spine 30 degrees ahead) sits up to `LEAN` with its head looking as it did; leant right out of its window
-    /// everything over its hips is the clip's own.
+    /// A hunched idle (its spine 30 degrees ahead) sits up to `LEAN` with its head looking as it did.
     #[test]
     fn a_hunched_back_sits_up() {
         let (model, s) = sitter();
         let mut hunched = model.bind_local();
         locomotion::turn(&model, &mut hunched, &s.spine, Vec3::X, -30f32.to_radians());
         let clip = model.world(&hunched);
-        let world = seated(&model, &s, &sat(false), hunched.clone());
+        let world = seated(&model, &s, &sat(false), hunched);
         let up = (joint(&world, s.clavicles[0]) + joint(&world, s.clavicles[1])) * 0.5 - joint(&world, s.spine[0]);
         assert!(((-up.z).atan2(up.y).to_degrees() - LEAN).abs() < 0.1, "{up}");
         assert!(turn_of(&world, HEAD).angle_between(turn_of(&clip, HEAD)) < 1e-3);
-        let out = seated(&model, &s, &Sit { lean: 1.0, ..sat(false) }, hunched);
-        let same = |i: usize| turn_of(&out, i).angle_between(turn_of(&clip, i)) < 1e-3;
-        assert!((0..BONES.len()).filter(|i| !(20..26).contains(i)).all(same));
-        let foot = joint(&out, s.legs[1].foot);
-        assert!((joint(&out, s.legs[1].thigh).z - foot.z - LEAN_FEET).abs() < 1e-3, "{foot}");
     }
 
     /// The hips and the trunk stay still (`Sitter::settle`, `straighten`): an idle that twists and tips the pelvis, and the shoulders with it,
     /// leaves the feet, the knees and the hands on the thighs where they are and the shoulders square to the front and level, and only the
-    /// head is turned as the idle has it, or as far as `LOOK`; leant right out of the window all of it is the clip's.
+    /// head is turned as the idle has it, or as far as `LOOK`.
     #[test]
     fn an_idle_that_twists_sits_square() {
         let (model, s) = sitter();
@@ -782,7 +767,7 @@ mod tests {
         locomotion::turn(&model, &mut twisted, &[s.pelvis], Vec3::Y, 30f32.to_radians());
         locomotion::turn(&model, &mut twisted, &[s.pelvis], Vec3::Z, 8f32.to_radians());
         let clip = model.world(&twisted);
-        let (still, now) = (seated(&model, &s, &sat(false), model.bind_local()), seated(&model, &s, &sat(false), twisted.clone()));
+        let (still, now) = (seated(&model, &s, &sat(false), model.bind_local()), seated(&model, &s, &sat(false), twisted));
         for i in s.legs.iter().flat_map(|l| [l.thigh, l.calf, l.foot]).chain(s.hands.iter().map(|h| h.arm.hand)) {
             assert!(joint(&now, i).distance(joint(&still, i)) < 2e-3, "bone {i}: {} for {}", joint(&now, i), joint(&still, i));
         }
@@ -793,14 +778,12 @@ mod tests {
         locomotion::turn(&model, &mut round, &s.spine, Vec3::Y, -90f32.to_radians());
         let round = turn_of(&seated(&model, &s, &sat(false), round), HEAD);
         assert!(round.angle_between(Quat::from_rotation_y(-LOOK.to_radians())) < 1e-3, "{round}");
-        let out = seated(&model, &s, &Sit { lean: 1.0, ..sat(false) }, twisted);
-        assert!([s.pelvis, s.spine[0], s.shoulders[0], HEAD].iter().all(|&i| turn_of(&out, i).angle_between(turn_of(&clip, i)) < 1e-3));
     }
 
     /// The head's room (`HEAD_UP`, `HEAD_AHEAD`): a tall one sits lower, a long one further back, by what it is over; the rest where the seat is.
     #[test]
     fn a_tall_head_sits_lower_and_a_long_one_further_back() {
-        let hips = |top: f32, nose: f32| Sitter::new(&man(top, nose), &Game::empty(default()), &[]).map(|s| s.hips(0.0));
+        let hips = |top: f32, nose: f32| Sitter::new(&man(top, nose), &Game::empty(default()), &[]).map(|s| s.hips());
         let near = |a: Option<Vec3>, b: Vec3| a.is_some_and(|a| a.abs_diff_eq(b, 1e-3));
         assert!(near(hips(0.95, 0.2), Vec3::ZERO));
         assert!(near(hips(HEAD_UP + 0.13, 0.2), Vec3::new(0.0, -0.13, 0.0)));
@@ -828,21 +811,21 @@ mod tests {
     }
 
     /// A cape (`Sitter::hang`, `tuck`): what hangs down the back is turned ahead till its end is `PADDING` behind the face of the seat's back,
-    /// however far an idle swings it out; one that hangs ahead of that stays as it is, and leant right out of the window it is the clip's.
+    /// however far an idle swings it out; one that hangs ahead of that stays as it is.
     #[test]
     fn a_cape_hangs_before_the_seats_back() {
         let (model, s) = sitter();
         assert_eq!(s.cape, vec![Cloth { bone: CAPE, skin: vec![(CAPE, CAPE_END)] }]);
-        let end = |lean: f32, swung: f32| {
+        let end = |swung: f32| {
             let mut pose = model.bind_local();
             locomotion::turn(&model, &mut pose, &[CAPE], Vec3::X, swung.to_radians());
-            let world = seated(&model, &s, &Sit { lean, ..sat(false) }, pose);
+            let world = seated(&model, &s, &sat(false), pose);
             ((world[CAPE].transform_point3(CAPE_END) - BACK_AT).dot(BACK_FACES), turn_of(&world, CAPE).angle_between(Quat::from_rotation_x(swung.to_radians())))
         };
         for swung in [0.0, -30.0] {
-            assert!((end(0.0, swung).0 + PADDING).abs() < 1e-3, "{swung}: {:?}", end(0.0, swung));
+            assert!((end(swung).0 + PADDING).abs() < 1e-3, "{swung}: {:?}", end(swung));
         }
-        assert!(end(0.0, 25.0).0 > 0.0 && end(0.0, 25.0).1 < 1e-3 && end(1.0, -30.0).1 < 1e-3, "{:?} {:?}", end(0.0, 25.0), end(1.0, -30.0));
+        assert!(end(25.0).0 > 0.0 && end(25.0).1 < 1e-3, "{:?}", end(25.0));
     }
 
     /// `model`'s bind pose, its arms hanging, with the upper arms turned up ahead by `upper` degrees and the forearms by `fore` more.
@@ -875,11 +858,11 @@ mod tests {
     }
 
     /// A medkit's clip is a standing body's (`Sitter::keep_in`): with the arms held straight out, and hanging to take the item at the hip, no
-    /// corner of a hand is past the room before either seat; the arms of one out of its window are as the clip has them.
+    /// corner of a hand is past the room before either seat.
     #[test]
     fn a_medkits_hands_stay_before_the_seat() {
         let (model, s) = sitter();
-        for (up, own) in [(0.0, Vec3::new(0.2, -0.1, 0.0)), (90.0, Vec3::new(0.2, 0.5, -0.6))] {
+        for up in [0.0, 90.0] {
             for driver in [true, false] {
                 let world = seated(&model, &s, &Sit { hands: 0.0, ..sat(driver) }, arms(&model, up, 0.0));
                 for at in s.hands.iter().flat_map(|hand| &hand.skin).map(|&(b, p)| world[b].transform_point3(p)) {
@@ -888,9 +871,6 @@ mod tests {
                     assert!(at.y > HANDS_OVER - 1e-3 && beside > HANDS_BETWEEN.0 - 1e-3 && beside < HANDS_BETWEEN.1 + 1e-3 && short > -1e-3, "arms up {up}: {at}");
                 }
             }
-            let out = seated(&model, &s, &Sit { hands: 0.0, lean: 1.0, ..sat(false) }, arms(&model, up, 0.0));
-            let hand = joint(&out, s.hands[0].arm.hand) - joint(&out, s.pelvis);
-            assert!(hand.abs_diff_eq(own, 1e-3), "arms up {up}: {hand}");
         }
     }
 }
