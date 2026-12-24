@@ -299,8 +299,8 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
     the ramp, and so is one that hasn't come to rest after 10 s.
   * The same in a ship that leans 6 degrees with its nose, its tail, its left or its right side down, 30 and 60 steps a second
     (`a_body_is_right_on_a_slope`): 3,394 to 3,590 places. This found the gaps now closed off ("What it stops"): a run's jump pressed
-    a body in behind the lockers, the front bunks or the last console, from 2 degrees on. At 2, 3 and 4.5 degrees it is made by
-    hand.
+    a body in behind the lockers, the front bunks or the last console, from 2 degrees on. In the game one such jump, along the wall
+    to the cockpit, ended at the mouth of the gap. At 2, 3 and 4.5 degrees it is made by hand (`a_body_is_right_on_lesser_slopes`).
   * The same with jumps from every place, standing and at 2.4, 4.8 and 7.8 m/s, 15, 30 and 60 steps a second, and at a dash's 8.7,
     30 and 60: 3,565 places in the game's ship, none wrong. It takes 17 to 20 minutes, so it is made by hand
     (`cargo test --lib -- --ignored --nocapture after_every_jump`), when the rooms or the way a body moves have changed.
@@ -321,22 +321,22 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
 
   | | Time (s) | Frames with a wall between him and the camera, and how far behind it at most |
   |---|---|---|
-  | Tex | 35.0 | 8 of 510, 2.11 m |
+  | Tex | 35.3 | 9 of 515, 1.80 m |
   | Flint | 34.8 | 12 of 507, 2.13 m |
-  | Brutus | 34.6 | 8 of 504, 1.73 m |
-  | Hawk | 34.9 | 12 of 508, 1.88 m |
-  | Shadoon (h_e904cfa4) | 42.7 | 11 of 603, 2.17 m |
-  | Seer Priest (h_119e707c) | 44.3 | 13 of 627, 2.15 m |
-  | Hunter Lord (h_fece10f9, at a walk, 1.4 m/s) | 126.6 | 15 of 1,862, 2.29 m |
+  | Brutus | 34.3 | 10 of 500, 1.94 m |
+  | Hawk | 34.8 | 12 of 507, 1.88 m |
+  | Shadoon (h_e904cfa4) | 42.7 | 8 of 603, 2.10 m |
+  | Seer Priest (h_119e707c) | 44.3 | 12 of 627, 1.96 m |
+  | Hunter Lord (h_fece10f9, at a walk, 1.4 m/s) | 126.3 | 15 of 1,858, 2.32 m |
 
   Most are single frames at a quick turn ("Cameras"). In one to three of a walk, where the hook turns him through 90 degrees or
   more at once, the camera is past a wall (the one beside the door, the crew room's right one), and that one frame shows the
   wall's other side or what the hull hides there. The longer runs, up to eight frames of the Hunter Lord's, are on the stairs
   and at the top of the ramp, where the camera already, or still, stands in the room above and the edge of its floor hides the
   middle of him.
-* **The walk on real maps**, made again with the gaps closed, each 46 of 46: sdm_e40 `-8,148,180` (Flint), sdm_m03 `188,12,180` (Tex) and sdm_e10 `76,92,225` (Hawk), and with
+* **The walk on real maps**, each 46 of 46: sdm_e40 `-8,148,180` (Flint), sdm_m03 `188,12,180` (Tex) and sdm_e10 `76,92,225` (Hawk), and with
   the ship leaning 5.8 degrees sdm_e40 `185,165,180` (Flint).
-* **First person** (`BF_FIRST_PERSON=1`, the same walk): a wall between the head and the camera in 0 of 508 frames with Tex.
+* **First person** (`BF_FIRST_PERSON=1`, the same walk): a wall between the head and the camera in 0 of 509 frames with Tex.
 * **Against the design's pictures**, from its twelve camera places (`BF_TEST_FREECAM`): the rooms and what stands in them are its
   own, but for "Against the design".
 * **Shots** (`BF_TEST_SHIP_WALK=<x>,<z>,<y> BF_TEST_GOTO=<the same place> BF_TEST_FIRE=hip BF_TEST_SWEEP=1,9,45
@@ -362,8 +362,8 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
   steps, at the ledge, the barrels, a locker, the power plant, the desk and the gunner's seat, up and down the stairs and over their
   rail across the back room, in the crew room both ways, through its doorway, at a bunk, out of the hold, into it and through the
   door. He gets on nothing that stands there and behind nothing, and is nowhere outside. On the main deck he rises 1.24 m, as
-  anywhere; in the crew room 0.21 to 0.48, held under the ceiling. Down the stairs from z 3.0, at 60 frames a second, he is held
-  under the lamp at (2.6, 4.0) while he passes it, flies on and comes down at their foot.
+  anywhere; in the crew room 0.21 to 0.48, held under the ceiling. Nine of them again at 60 frames a second, the same. Down the
+  stairs from z 3.0 he is held under the lamp at (2.6, 4.0) while he passes it, flies on and comes down at their foot.
 * **Deaths** (`BF_TEST_DIE=2.0`, and by his own Frag at a wall with `BF_TEST_HEALTH=5`; `BF_RAGDOLL_LOG=1 BF_RAGDOLL_CORES=1`): in
   seventeen deaths, in every room, in the doorway, on the stairs, the steps and the ramp, Tex's body stays in the room and lies on
   its floor (on the stairs it was still sliding to their foot as the run ended).

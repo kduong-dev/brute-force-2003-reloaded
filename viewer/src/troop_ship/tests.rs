@@ -694,9 +694,9 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
         // (off the steps' open side beside the door, and off the ledge under the stairs, which only a jump gets on)
         let open = (2.8..5.1).contains(&stood.z) && (-2.4..-1.4).contains(&stood.x) || stood.x > HOLD.1.x && (-3.5..0.0).contains(&stood.z);
         // (over an edge it falls from right beside it, in a capture's steps: the longest there are before a wall under it holds it.
-        // What is straight under it there is not where it comes down, in a ship that leans: behind that wall)
+        // How far down it is there says nothing: in a ship that leans, what is straight under it is behind that wall)
         let go = |p: Vec3, to: Vec2| {
-            let next = stride(&a, p, to, if open { 3.0 } else { STEP_UP })?;
+            let next = stride(&a, p, to, if open { f32::MAX } else { STEP_UP })?;
             if next.y >= p.y - STEP_UP {
                 return Ok(next);
             }
