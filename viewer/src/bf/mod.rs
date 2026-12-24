@@ -23,6 +23,7 @@ pub mod nav;
 pub mod own_types;
 pub mod personality;
 pub mod pieces;
+pub mod props;
 pub mod texture;
 pub mod triggers;
 pub mod turret;
