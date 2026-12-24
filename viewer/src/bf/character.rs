@@ -2403,6 +2403,32 @@ impl Game {
         g
     }
 
+    /// Copy the materials `ids` into `to`, with everything drawing them reads: each one's parameters, shader type, constants and
+    /// address modes, and every texture it names (its colour, a cut-out's alpha, a glow) as this Game's loaded libraries have it. A
+    /// texture's own bytes are copied out of its library, not shared as `material_subset` shares them: `to` outlives this Game, a
+    /// level's archive opened for a few props (`props::Props::read`, #984), and mustn't keep that level's whole .tex. A material or
+    /// texture `to` has already stays as it is; one this Game lacks is left out (no archive is searched for it).
+    pub(crate) fn lend_materials(&self, ids: &[u32], to: &mut Game) {
+        for &id in ids {
+            let Some(m) = self.materials.get(&id).filter(|_| !to.materials.contains_key(&id)) else { continue };
+            to.materials.insert(id, m.clone());
+            if let Some(t) = self.material_types.get(&id) {
+                to.material_types.insert(id, *t);
+            }
+            if let Some(c) = self.material_constants.get(&id) {
+                to.material_constants.insert(id, c.clone());
+            }
+            if let Some(a) = self.material_address.get(&id) {
+                to.material_address.insert(id, a.clone());
+            }
+            for name in m.values().filter(|t| !to.textures.contains_key(t)).copied().collect::<HashSet<u32>>() {
+                let Some(t) = self.textures.get(&name) else { continue };
+                let Some(bytes) = t.blob.get(t.info.offset..t.info.offset + t.info.size) else { continue };
+                to.textures.insert(name, LoadedTexture { info: TexInfo { offset: 0, ..t.info.clone() }, blob: Arc::new(bytes.to_vec()), archive: t.archive.clone() });
+            }
+        }
+    }
+
     fn parse(&self, ar: &Archive, name: &str) -> Result<Option<Element>, String> {
         match ar.get(name) {
             Some(d) => bxml::parse(d, &self.schemas).map(Some).map_err(|e| format!("{name}: {e}")),
