@@ -610,7 +610,7 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
             // and a damaged hummer's zap and fire loop (#663)
             if l.objects.iter().any(|o| o.kind == vehicles::HUMMER) {
                 // (and its cab's props, #984: on threads of their own beside what follows, waited for at the end)
-                vehicle_cab::borrow(game);
+                vehicle_cab::PROPS.borrow(game);
                 vehicle_sound::borrow(game);
                 vehicle_horn::borrow(game);
                 vehicle_damage::borrow(game);
@@ -737,7 +737,7 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                     println!("start {i} at {:.1} {:.1} {:.1}: nearest point lights {}", at.x, at.y, at.z, list.join(", "));
                 }
             }
-            vehicle_cab::wait();
+            vehicle_cab::PROPS.wait();
             Some(l)
         }
         Err(e) => {
@@ -2377,6 +2377,8 @@ mod vehicle_gunners;
 mod vehicle_boarding;
 #[path = "play_vehicle_damage.rs"]
 mod vehicle_damage;
+#[path = "play_interior.rs"]
+mod interior;
 #[path = "play_vehicle_cab.rs"]
 mod vehicle_cab;
 #[path = "play_vehicle_cab_design.rs"]

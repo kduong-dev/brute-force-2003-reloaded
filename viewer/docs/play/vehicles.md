@@ -5410,16 +5410,23 @@ archives named first are read together, a thread each; what one doesn't give (it
 of the next on its list; what none gives is in `Props::missing` and left out. Only what was asked for is kept. **Nothing of the game's is
 in the program**: hashes and places only.
 
+**An archive is unpacked once for every interior that wants something of it** (#985), as unpacking and parsing it is what a read's time goes
+to: what it gave is kept for the session, what is asked of it while it is being unpacked comes from that unpacking, and no more than four
+are unpacked at the same time (`UNPACK_AT_ONCE`), whoever asks. What a read brings back is the same either way.
+
 The cab's come from four archives, the smallest set that has them all: e16, m08_b, m14_d and mp8. play.rs `load_map` starts reading them
-on a thread as soon as it finds a hummer among the level's objects (`vehicle_cab::borrow`) and waits for it at the end (`wait`), so a cab
-is there from the first frame. A hummer the map editor puts down on a map without one starts it then, and has its windows as the game's
-until it is done (a run that must repeat, a capture's, waits for it). They're read once a session, and a map with no hummer reads nothing.
-A prop or a material that can't be read is named in a warning and left out: a panel goes plain dark.
+on a thread as soon as it finds a hummer among the level's objects (`vehicle_cab::PROPS`, a `Reader` of play_interior.rs, `borrow`) and
+waits for it at the end (`wait`), so a cab is there from the first frame. A hummer the map editor puts down on a map without one starts it
+then, and has its windows as the game's until it is done (a run that must repeat, a capture's, waits for it). They're read once a session,
+and a map with no hummer reads nothing. A prop or a material that can't be read is named in a warning and left out: a panel goes plain
+dark. An interior that can't be made at all (the hummer's own mesh not loaded, the reader failed) is said in a warning too, and the
+hummers stay as the game has them.
 
 #### Where it runs
 
-* `play_vehicle_cab.rs`: the props' thread, the interior's meshes and materials, the panes and the lining; `fit` hangs them under each
-  hummer's root, whoever drew it (a level, the map editor, a new round's #800).
+* `play_interior.rs`: what the vehicles' interiors have in common (#985): the props' thread (`Reader`), one for each interior.
+* `play_vehicle_cab.rs`: the interior's meshes and materials, the panes and the lining; `fit` hangs them under each hummer's root, whoever
+  drew it (a level, the map editor, a new round's #800).
 * `play_vehicle_cab_design.rs`: what stands where, and what each part takes up (`Space`). `play_vehicle_cab_pose.rs`: how a body sits
   there. `play_vehicle_cab_fit.rs`: the clearance log and its test.
 * `bf/props.rs` (with character.rs `Game::lend_materials`) and `shapes.rs` in the library.
@@ -5481,6 +5488,11 @@ difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules lin
   editor on sdm_e34, which has none, has it from the frame it is put down in a capture, and in a live run after 106 ms, without a wait;
   hit points down to 8 of 100, the smoke and the fire drawn before the glass as before; the wreck shows the game's burnt cab and nothing
   of ours.
+* **The map editor's light switch** (#705), thrown before the cab is there (#985; the test map, `BF_DETERMINISTIC=0`, so the capture doesn't
+  wait for the props: `BF_TEST_PLACE=0.5,hummer,0,8,180 BF_EDITOR_LIGHTING=0.2,indoor,dark
+  BF_EDITOR_EDIT="0.56,select,placed:1;0.56,light,indoor;4.0,light,level"`): the cab fitted to a hummer already lit indoors is dark with
+  it, and lit again with it once it is switched back, as one never switched. (It stayed black before: the lining and the interior had taken
+  the switched parts' light for the hummer's own.)
 * **Maps with no hummer** (sdm_e34 with a fight, m01_a's start, mp1): 80 frames, **0 differ** from main's; nothing is read.
 * **Loading**: from the program's start to the first played frame (`BF_FRAME_TIME_LOG=1`), the two builds in turn: mp8 5.92 s against
   main's 5.93 (five runs each), m08_a 5.12 against 5.03 (four each), within the runs' spread (half a second). The props take 0.3 to 0.5 s

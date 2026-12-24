@@ -6,11 +6,11 @@
 //! props). The hull outside stays as the game has it but for the windows.
 //!
 //! **What this does.** On a map with a hummer:
-//!  - **The props are read** from the four levels' archives that have them (`borrow`, bf/props.rs): play.rs `load_map` starts it on a
-//!    thread as soon as it finds a hummer among the level's objects and waits for it at its end (`wait`), by when it's usually done, so
-//!    a cab is there from the map's first frame; a hummer put down later on a map without one (the map editor's, #662) starts it then,
-//!    and gets its cab when the thread is done (at once in a run that must repeat, `determinism::on`). They're read once a session. A
-//!    map with no hummer reads and makes nothing. What couldn't be read is said in the log and left out.
+//!  - **The props are read** from the four levels' archives that have them (`PROPS`, play_interior.rs `Reader`): play.rs `load_map` starts
+//!    it on a thread as soon as it finds a hummer among the level's objects and waits for it at its end, by when it's usually done, so a
+//!    cab is there from the map's first frame; a hummer put down later on a map without one (the map editor's, #662) starts it then, and
+//!    gets its cab when the thread is done (at once in a run that must repeat, `determinism::on`). They're read once a session. A map
+//!    with no hummer reads and makes nothing. What couldn't be read is said in the log and left out.
 //!  - **The interior is made** once (`make`): one mesh a material, whatever number of hummers shares it.
 //!  - **Each hummer is fitted** (`fit`), whoever drew it: a level's, the editor's, one drawn again at a new round (#800). Under its
 //!    model's root goes one node (`Cab`) with the interior, the panes and the lining, so the wheels' cut (play_driving.rs `pose_wheels`,
@@ -22,7 +22,8 @@
 //!    made at run time from the player's own mesh, each in its own material.
 //!  - **The light** is the hull's own: the interior's materials take the buffer and the pair (outdoors, or indoors in a hangar) that the
 //!    hummer's own parts are drawn by (`Lamps`), so it is right in every place a hummer is drawn. As every level mesh, it casts no
-//!    shadow and the roof throws none on it.
+//!    shadow and the roof throws none on it. What the map editor's light switch (#705) makes of a hummer it makes of its cab with it,
+//!    fitted before the switch or after.
 //!
 //! It is only seen: no collision, so a shot, a grenade and the ride's camera meet the hummer as before. Where the riders sit in it is
 //! play_vehicle_ai.rs `seat_local`, how play_vehicle_seated.rs.
@@ -34,8 +35,6 @@
 //! (play_vehicle_cab_fit.rs). docs/play/vehicles.md, "The hummer's cab", has the recipes.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::thread::JoinHandle;
 use std::time::Instant;
 
 use bevy::app::MainScheduleOrder;
@@ -49,6 +48,8 @@ use bf_viewer::level_scene::{self, Lamps, LevelMaterial};
 use bf_viewer::shapes::{Paint, Shapes};
 
 use super::driving::Roots;
+use super::editor_indoor::OwnLook;
+use super::interior::{log, Reader};
 use super::usables::Usables;
 use super::vehicle_cab_design::{self as design, Fitting, Look, Space};
 use super::vehicles::VehicleUpdate;
@@ -87,68 +88,8 @@ pub fn plugin(app: &mut App) {
     }
 }
 
-/// Where the reading of the props is (`borrow`, `wait`, `read`): a static, since a level is loaded on a thread of its own with no world
-/// at hand (play.rs `load_map`).
-static READING: Mutex<Reading> = Mutex::new(Reading::Unasked);
-
-/// See `READING`.
-enum Reading {
-    /// no hummer yet this session
-    Unasked,
-    /// being read, since when
-    Thread(JoinHandle<Props>, Instant),
-    /// read, not yet made into an interior
-    Read(Box<Props>),
-    /// made into one (`make`), or the reader failed: nothing more to read
-    Done,
-}
-
-/// Start reading the cab's props on a thread (play.rs `load_map`, for a level with a hummer; `fit`, for one put down later), `game` giving
-/// the data's schemas and common's textures. Nothing once it has started: they're read once a session.
-pub fn borrow(game: &Game) {
-    let Ok(mut reading) = READING.lock() else { return };
-    if !matches!(*reading, Reading::Unasked) {
-        return;
-    }
-    let (base, dir) = (game.scenery_base(), data_dir());
-    *reading = Reading::Thread(std::thread::spawn(move || Props::read(&base, &dir, &design::WANTS)), Instant::now());
-}
-
-/// Wait for the reading `borrow` started, if one is on (play.rs `load_map`, at its end: the level's other work has run beside it).
-/// BF_CAB_LOG says how long the wait was, all the time the cab adds to a level's load.
-pub fn wait() {
-    read(true);
-}
-
-/// Take the reading's result as it comes in, waiting for it if asked; whether the reading is over. What couldn't be read is warned of,
-/// once.
-fn read(wait: bool) -> bool {
-    let Ok(mut reading) = READING.lock() else { return true };
-    if !matches!(&*reading, Reading::Thread(t, _) if wait || t.is_finished()) {
-        return !matches!(*reading, Reading::Unasked | Reading::Thread(..));
-    }
-    let Reading::Thread(thread, began) = std::mem::replace(&mut *reading, Reading::Done) else { return true };
-    let waited = Instant::now();
-    match thread.join() {
-        Ok(props) => {
-            for (thing, why) in &props.missing {
-                warn!("the hummer's cab goes without {thing}: {why}");
-            }
-            if log() {
-                println!("cab: read {}, {:.0} ms in all, {:.0} ms of them waited for", props.summary(), began.elapsed().as_secs_f32() * 1e3,
-                         waited.elapsed().as_secs_f32() * 1e3);
-            }
-            *reading = Reading::Read(Box::new(props));
-        }
-        Err(_) => warn!("the hummer's cab: its reader panicked, the windows stay as the game has them"),
-    }
-    true
-}
-
-/// Whether BF_CAB_LOG is set.
-pub(super) fn log() -> bool {
-    std::env::var("BF_CAB_LOG").is_ok()
-}
+/// The cab's props on their way (play.rs `load_map` starts it for a level with a hummer, `fit` for one put down later).
+pub(super) static PROPS: Reader = Reader::new("cab", "the hummer's cab", &design::WANTS);
 
 /// The interior every hummer shares, once made.
 #[derive(Resource, Default)]
@@ -243,10 +184,10 @@ fn lining(g: &Geoset) -> Option<Mesh> {
 }
 
 /// The interior made from the props read (play_vehicle_cab_design.rs `build`), its looks (the game's materials as `level_scene::material`
-/// makes a level's), the panes and the lining of the hull as `game` has its mesh. None where the hummer's mesh isn't loaded.
-fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>) -> Option<Made> {
+/// makes a level's), the panes and the lining of the hull as `game` has its mesh. Why not, where the hummer's mesh isn't loaded.
+fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>) -> Result<Made, String> {
     let began = Instant::now();
-    let hull = mesh_geosets(game, HULL).ok()?;
+    let hull = mesh_geosets(game, HULL)?;
     let built = design::build(&props);
     let mut cache = HashMap::new();
     let mut looks = HashMap::new();
@@ -285,7 +226,7 @@ fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mu
                  hull.iter().filter(|h| h.lining.is_some()).count(), hull.iter().map(|h| h.panes.len()).sum::<usize>(), began.elapsed().as_secs_f32() * 1e3);
     }
     let parts = built.shapes.parts.iter().map(|p| (p.look, meshes.add(p.mesh()))).collect();
-    Some(Made { parts, looks, glass: glass(), spaces: built.spaces, hull, lit: vec![] })
+    Ok(Made { parts, looks, glass: glass(), spaces: built.spaces, hull, lit: vec![] })
 }
 
 impl Made {
@@ -308,51 +249,58 @@ impl Made {
 
 /// Fits the cab to each hummer of the map whose model hasn't one yet (see the module notes): its windows' parts taken off and drawn as
 /// panes of glass, the lining and the interior hung under its root. Nothing on a map without a hummer, and nothing once each has its
-/// own. A hummer waits for its interior while the props are read (`borrow`), its windows as the game has them till then.
+/// own. A hummer waits for its interior while the props are read (`PROPS`), its windows as the game has them till then.
+///
+/// One the map editor's light switch has turned indoors or outdoors meanwhile (#705, play_editor_indoor.rs `OwnLook`) is fitted as it was
+/// put down: the lining takes the hull part's material and its own look with it, as a cut wheel does (play_driving.rs `pose_wheels`), and
+/// the interior and the panes take the light of the hull's own look; the switch, which runs later in every frame, turns what it finds under
+/// the hummer's root, and turns it back with the rest.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn fit(mut commands: Commands, mut cabs: ResMut<Cabs>, usables: Option<Res<Usables>>, game: Res<GameData>, roots: Roots<(Option<&Children>, Has<Fitted>)>,
-       parts: Query<(&Mesh3d, &MeshMaterial3d<LevelMaterial>)>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<LevelMaterial>>,
-       mut images: ResMut<Assets<Image>>) {
+       parts: Query<(&Mesh3d, &MeshMaterial3d<LevelMaterial>, Option<&OwnLook>)>, mut meshes: ResMut<Assets<Mesh>>,
+       mut materials: ResMut<Assets<LevelMaterial>>, mut images: ResMut<Assets<Image>>) {
     let Some(usables) = usables else { return };
     for v in usables.vehicles() {
         let object = v.object as u32;
         let Some((root, _, _, (Some(children), false))) = roots.iter().find(|(_, l, p, _)| super::driving::draws(*l, *p, object)) else { continue };
         if cabs.made.is_none() {
-            borrow(&game.0);
-            if !read(determinism::on()) {
-                return;
-            }
-            let props = READING.lock().ok().map(|mut r| std::mem::replace(&mut *r, Reading::Done));
-            let Some(Reading::Read(props)) = props else { return };
-            cabs.made = make(*props, &game.0, &mut meshes, &mut materials, &mut images);
+            let Some(props) = PROPS.take(&game.0) else { return };
+            cabs.made = make(props, &game.0, &mut meshes, &mut materials, &mut images).map_err(|why| PROPS.refuse(&why)).ok();
         }
         let Some(made) = cabs.made.as_mut() else { return };
         // (the model's part that draws each geoset of the hull: the one with its corners. The wheels' cut leaves the hull's parts whole)
         let drawn = |m: &Mesh, h: &HullPart| {
             matches!(m.attribute(Mesh::ATTRIBUTE_POSITION), Some(VertexAttributeValues::Float32x3(p)) if *p == h.positions)
         };
-        let of_hull: Vec<(usize, Entity, Handle<LevelMaterial>)> = children.iter().filter_map(|c| {
-            let (mesh, material) = parts.get(c).ok()?;
+        let of_hull: Vec<(usize, Entity, Handle<LevelMaterial>, Option<OwnLook>)> = children.iter().filter_map(|c| {
+            let (mesh, material, own) = parts.get(c).ok()?;
             let mesh = meshes.get(&mesh.0)?;
-            Some((made.hull.iter().position(|h| drawn(mesh, h))?, c, material.0.clone()))
+            Some((made.hull.iter().position(|h| drawn(mesh, h))?, c, material.0.clone(), own.cloned()))
         }).collect();
-        let Some(lamps) = of_hull.first().and_then(|(_, _, m)| materials.get(m)).map(|m| m.extension.clone()) else { continue };
+        let own_look = |(_, _, now, own): &(usize, Entity, Handle<LevelMaterial>, Option<OwnLook>)| match own {
+            Some(OwnLook::Level(m)) => m.clone(),
+            _ => now.clone(),
+        };
+        let Some(lamps) = of_hull.first().and_then(|p| materials.get(&own_look(p))).map(|m| m.extension.clone()) else { continue };
         let lit = made.lit_by(&lamps, &mut materials);
         let cab = commands.spawn((Cab, Transform::default(), Visibility::default(), Name::new("cab interior"), ChildOf(root))).id();
-        let mut hang = |mesh: &Handle<Mesh>, material: &Handle<LevelMaterial>, at: Vec3| {
-            commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::from_translation(at), NotShadowCaster, ChildOf(cab)));
+        let mut hang = |mesh: &Handle<Mesh>, material: &Handle<LevelMaterial>, at: Vec3, own: Option<&OwnLook>| {
+            let mut e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::from_translation(at), NotShadowCaster, ChildOf(cab)));
+            if let Some(own) = own {
+                e.insert(own.clone());
+            }
         };
         for ((_, mesh), material) in made.parts.iter().zip(&lit.parts) {
-            hang(mesh, material, Vec3::ZERO);
+            hang(mesh, material, Vec3::ZERO, None);
         }
         let mut windows = vec![];
-        for (i, part, own) in &of_hull {
+        for (i, part, now, own) in &of_hull {
             let h = &made.hull[*i];
             if let Some(lining) = &h.lining {
-                hang(lining, own, Vec3::ZERO);
+                hang(lining, now, Vec3::ZERO, own.as_ref());
             }
             for (at, pane) in &h.panes {
-                hang(pane, &lit.glass, *at);
+                hang(pane, &lit.glass, *at, None);
             }
             if !h.panes.is_empty() {
                 windows.push(*part);

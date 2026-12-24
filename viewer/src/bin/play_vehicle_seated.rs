@@ -320,7 +320,7 @@ pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
 fn measured(p: &Player, l: &Loaded, game: &Game) -> Option<Sitter> {
     let began = std::time::Instant::now();
     let sitter = Sitter::new(&l.model, game, &idles(&l.clips));
-    if super::vehicle_cab::log() {
+    if super::interior::log() {
         println!("cab: {} measured for its seats in {:.1} ms: {}", unit_name(p), began.elapsed().as_secs_f32() * 1e3,
                  sitter.as_ref().map_or("it can't sit in them".into(), Sitter::told));
     }
