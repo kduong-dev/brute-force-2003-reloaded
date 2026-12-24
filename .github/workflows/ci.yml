@@ -1,4 +1,4 @@
-# CI (#766): every push to main and every pull request builds Reloaded on windows-latest with
+# CI (#766): every push to main or a release branch and every pull request builds Reloaded on windows-latest with
 # stable MSVC and runs the tests that need no game data. The release workflow (release.yml) builds
 # its own way and has no cache shared with this one. No game data is in the repository, so nothing
 # here reads the game's files; build.rs leaves the exe without its icon, as a clone has no
@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/v*']
   pull_request:
 
 permissions:
