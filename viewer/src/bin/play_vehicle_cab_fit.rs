@@ -215,8 +215,9 @@ mod tests {
             let Ok(model) = Character::load_type(game, t, 0) else { continue };
             let mut clips = pick_clips(&model, game);
             enemies::table_clips(&mut clips, &model, &enemies::motions(&model, game, t), game, t);
-            let set = game.motion_sets.get(&t.motion_set).map(|s| s.name);
-            let drawn = Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set).posture != Posture::Hidden;
+            let set = game.motion_sets.get(&t.motion_set);
+            let body = Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
+            let drawn = body.posture != Posture::Hidden;
             let idles = idles(&clips);
             let Some(sitter) = Sitter::new(&model, game, &idles).filter(|_| drawn) else { continue };
             let foot = |side: &str| model.bones.iter().position(|&b| b == bf_viewer::bf::hash::h(&format!("Bip01 {side} Foot"))).unwrap_or(0);
@@ -241,9 +242,9 @@ mod tests {
         let mut looked = 0;
         let mut worst: HashMap<(Part, F), (f32, Vec3, usize, f32)> = HashMap::new();
         let mut look = |mut pose: Vec<(Quat, Vec3)>, hands: f32, c: usize, time: f32| {
-            s.sit(model, &Sit { chair, hips, lean: 0.0, hands }, &mut pose);
+            s.sit(model, &Sit { chair, hips, hands }, &mut pose);
             let world = model.world(&pose);
-            let root = hips + s.hips(&chair, 0.0) - s.pelvis(&world);
+            let root = hips + s.hips(&chair) - s.pelvis(&world);
             looked += 1;
             for (part, at) in skin(model, &world) {
                 for (fitting, space) in spaces {

@@ -10,9 +10,9 @@
 //! the root's own parts only) never meets it. What it is made of (`plan`):
 //!  - **The interior** itself: play_vehicle_cab_design.rs `build`.
 //!  - **The windows** (`WINDOWS`), taken off the model and drawn as glass (`GLASS`), a pane each (`panes`).
-//!  - **The lining**: the hull is drawn from outside only (its back faces are culled, as every level mesh's), so from inside there
-//!    would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in (`lining`),
-//!    made at run time from the player's own mesh, each in its own material.
+//!  - **The lining**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so from
+//!    inside there would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in
+//!    (`lining`), made at run time from the player's own mesh, each in its own material.
 //!
 //! It is only seen: no collision, so a shot, a grenade and the ride's camera meet the hummer as before. Where the riders sit in it is
 //! play_vehicle_ai.rs `seat_local`, how play_vehicle_seated.rs.
@@ -98,7 +98,7 @@ fn panes(g: &Geoset) -> Vec<(Vec3, Mesh)> {
 }
 
 /// Whether hull triangle `t` is round the cab (`CAB`).
-fn round_the_cab(t: &[Vec3; 3]) -> bool {
+pub(super) fn round_the_cab(t: &[Vec3; 3]) -> bool {
     let middle = (t[0] + t[1] + t[2]) / 3.0;
     middle.cmpge(CAB.0).all() && middle.cmple(CAB.1).all()
 }

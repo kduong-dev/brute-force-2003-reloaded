@@ -17,8 +17,8 @@
 //! with the constants and the parts): the seats stand lower (`SEAT_BASE`), so the hips the AI aims at (play_vehicle_ai.rs `SEAT_HIPS`) are
 //! on the cushion and the tallest head is under the roof, and 11 cm further back (`CHAIR_BACK`), for the riders' own backs; the hatch's
 //! handle is at its front edge and flatter (`HATCH_HANDLE`); the gear lever leans 2 cm to the middle, and the lamp hangs 9 cm further
-//! back. The pictures' own lights in the cab aren't drawn: the ceiling, which none of the level's lights reaches, glows a little instead
-//! (`lamplight`).
+//! back. The pictures' own lights in the cab aren't drawn: the ceiling, which faces down and so away from lights that shine from above,
+//! glows a little instead (`lamplight`). And strips that aren't in the pictures close the slits one saw out by from inside (`Builder::seals`).
 //!
 //! A prop or a material no archive gives is left out: a flat panel of ours goes without its picture, plain dark.
 
@@ -46,7 +46,7 @@ const GREEN: u32 = 0xE892_31AB;
 const PANEL: u32 = 0xFAD8_55CA;
 const VENT: u32 = 0x12E8_5A2D;
 
-/// Where the hummer itself is, for its own four materials: every level that places one.
+/// Where the hummer itself is, for its own four materials: four of the eight levels that place one (docs/play/vehicles.md has them all).
 const HUMMER: &[&str] = &["m08_b", "mp8", "e16", "m08_a"];
 
 /// Everything read for the cab, each with the archives that have it. The first choices are the four archives that have all of it between
@@ -116,8 +116,9 @@ impl Fitting {
     }
 }
 
-/// The cab's middle, at a sitter's chest: what every flat panel is seen from (`Shapes::quad`), and where the fit's rays start (the design's
-/// own check: from here to any point of the interior nothing of the hull is crossed).
+/// The cab's middle, at a sitter's chest: what the flat panels are seen from (`Shapes::quad`), all but those of the dashboard's body, which
+/// face out of its own section (`Builder::dashboard`), and where the fit's rays start (the design's own check: from here to the corners of the
+/// interior's triangles nothing of the hull is crossed).
 pub(super) const MIDDLE: Vec3 = Vec3::new(0.0, 1.3, -0.4);
 
 /// The cab floor's height, and the seats' middles: to each side of the middle line, and along the hummer. Where a rider's hips go is
@@ -209,7 +210,10 @@ impl Builder<'_, Fitting> {
             self.fitting = if s < 0.0 { Fitting::LeftDoor } else { Fitting::RightDoor };
             let p = |x: f32, y: f32, z: f32| Vec3::new(s * x, y, z);
             let green = game(GREEN, 4.0);
-            self.panel(green, [p(1.3, FLOOR, -0.88), p(1.3, 0.82, 0.72), p(1.3, 1.78, 0.72), p(1.3, 1.78, -1.0)], 0.7);
+            // (down to the floor, before the step in it and behind; the design's lower edge went straight from the toe board to the rear
+            // wall's foot, up to 8 cm over the floor)
+            self.panel(green, [p(1.3, FLOOR, -0.88), p(1.3, FLOOR, 0.3), p(1.3, 1.78, 0.3), p(1.3, 1.78, -1.0)], 0.7);
+            self.panel(green, [p(1.3, 0.82, 0.3), p(1.3, 0.82, 0.72), p(1.3, 1.78, 0.72), p(1.3, 1.78, 0.3)], 0.7);
             self.panel(green, [p(1.3, FLOOR, -0.88), p(1.3, 1.78, -1.0), p(1.3, 1.32, -1.2), p(1.3, 0.9, -1.2)], 0.7);
             self.block(DARK, p(1.23, 1.0, -0.78), p(1.3, 1.62, 0.04));
             self.picture(game(PANEL, 1.6), [p(1.228, 1.02, -0.76), p(1.228, 1.02, 0.02), p(1.228, 1.6, 0.02), p(1.228, 1.6, -0.76)]);
@@ -273,9 +277,10 @@ impl Builder<'_, Fitting> {
     /// the screen in the middle with its keys; switches, push buttons and vents; the passenger's laptop on top and grab bar below.
     fn dashboard(&mut self) {
         self.fitting = Fitting::Dashboard;
-        // (its section, z and y, from the front of its top round to the back of its underside)
-        const SECTION: [(f32, f32); 6] = [(-1.02, 1.8), (-0.84, 1.82), (-0.76, 1.76), (-0.8, 1.42), (-0.95, 1.32), (-1.18, 1.32)];
-        const HALF: f32 = 1.29;
+        // (its section, z and y, from the front of its top round to the back of its underside, at the top of the firewall, `floor`; the
+        // design's ended 2 cm before it, and 1 cm before the doors, and one saw out there over the pedals: `seals`)
+        const SECTION: [(f32, f32); 6] = [(-1.02, 1.8), (-0.84, 1.82), (-0.76, 1.76), (-0.8, 1.42), (-0.95, 1.32), (-1.2, 1.32)];
+        const HALF: f32 = 1.3;
         for (i, w) in SECTION.windows(2).enumerate() {
             let [(za, ya), (zb, yb)] = [w[0], w[1]];
             // (the top is rubber, what faces the riders grey steel)
@@ -297,6 +302,8 @@ impl Builder<'_, Fitting> {
         let face = |x: f32, y: f32, off: f32| Vec3::new(x, y, -0.76 - (1.76 - y) * 0.118 + 0.012 + off);
         let up = Vec3::new(0.0, 1.0, 0.118);
         for (x, r) in [(-0.66f32, 0.075f32), (-0.5, 0.09), (-0.34, 0.075)] {
+            // (the middle one, whose rim is over the other two's, 3 mm before them)
+            let face = |x: f32, y: f32, off: f32| face(x, y, if r > 0.08 { off + 0.003 } else { off });
             self.design.shapes.disc(BLACK, face(x, 1.665, 0.012), r + 0.01, 18, Vec3::X, up, MIDDLE);
             if self.has(DIAL) {
                 self.design.shapes.disc(DIAL, face(x, 1.665, 0.018), r + 0.006, 18, Vec3::X, up, MIDDLE);
@@ -321,6 +328,30 @@ impl Builder<'_, Fitting> {
         self.bar(YELLOW, Vec3::new(0.3, 1.44, -0.72), Vec3::new(0.78, 1.44, -0.72), 0.03, 0.03);
         for x in [0.3, 0.78] {
             self.bar(YELLOW, Vec3::new(x, 1.44, -0.72), Vec3::new(x, 1.44, -0.82), 0.03, 0.03);
+        }
+    }
+
+    /// The strips that close what the parts above leave open between them and the hull. **Not in the design.** The hull is a single skin, and
+    /// of it only what is round the cab is drawn from inside (play_vehicle_cab.rs `CAB`), so a camera in the cab saw the ground through slits
+    /// 1 to 6 cm wide: under the bonnet, by the windscreen's foot and over the pedals, and through the sides of the load bed, over the rear
+    /// wall and at its ends. (For the same reason the dashboard, the rear wall and the panels under the roof are wider than the design's.) Each
+    /// strip ends at an edge of the hull's own, a millimetre or two inside it or a little way behind it, measured on the mesh. The test
+    /// `nothing_is_seen_out_of_the_cab_but_through_its_windows` looks for what is left; without all this 1 in 285 of its lines got out.
+    fn seals(&mut self) {
+        self.fitting = Fitting::Dashboard;
+        let v = Vec3::new;
+        // (the windscreen's foot to the dashboard's top; over the rear wall to the foot of the panels under the roof, out to the hull's
+        // skin past the doors' panels; and from there to the rear window's sill)
+        self.panel(RUBBER, [v(-1.3, 1.8, -1.02), v(1.3, 1.8, -1.02), v(1.287, 1.857, -1.066), v(-1.287, 1.857, -1.066)], 1.0);
+        self.panel(RUBBER, [v(-1.355, 1.76, 0.72), v(1.355, 1.76, 0.72), v(1.355, 1.8, 0.74), v(-1.355, 1.8, 0.74)], 1.0);
+        self.panel(RUBBER, [v(-0.36, 1.8, 0.74), v(0.36, 1.8, 0.74), v(0.341, 1.8385, 0.782), v(-0.341, 1.8385, 0.782)], 1.0);
+        for s in [-1.0f32, 1.0] {
+            // (a ledge over the hull's two air intakes, whose mouths stand 4 cm out of the dashboard's top behind the windscreen's foot, and
+            // on to the pillar; a plate behind the dashboard's end, from the door's panel up to that pillar's foot; and the side of the rear
+            // window's recess, from the panel beside it to the window's frame)
+            self.block(RUBBER, v(s * 0.89, 1.79, -1.06), v(s * 1.287, 1.856, -0.95));
+            self.panel(DARK, [v(s * 1.287, 1.6, -1.066), v(s * 1.36, 1.6, -1.066), v(s * 1.36, 1.797, -1.066), v(s * 1.287, 1.857, -1.066)], 1.0);
+            self.panel(DARK, [v(s * 0.36, 1.8, 0.74), v(s * 0.36, 2.2, 0.38), v(s * 0.341, 2.155, 0.4825), v(s * 0.341, 1.8385, 0.782)], 1.0);
         }
     }
 
@@ -405,10 +436,11 @@ impl Builder<'_, Fitting> {
     fn stores(&mut self) {
         self.fitting = Fitting::Stores;
         let v = Vec3::new;
-        self.panel(game(GREEN, 4.0), [v(-1.28, 0.82, 0.72), v(1.28, 0.82, 0.72), v(1.28, 1.76, 0.72), v(-1.28, 1.76, 0.72)], 0.7);
+        // (from door to door; the design's wall ended 2 cm before them and its panels under the roof 6 cm: `seals`)
+        self.panel(game(GREEN, 4.0), [v(-1.3, 0.82, 0.72), v(1.3, 0.82, 0.72), v(1.3, 1.76, 0.72), v(-1.3, 1.76, 0.72)], 0.7);
         for s in [-1.0f32, 1.0] {
             // (either side of the rear window, leaning in under the roof's edge: they face down, as the ceiling does)
-            self.panel(ceiling(GREY, 2.6), [v(s * 0.36, 1.8, 0.74), v(s * 1.24, 1.8, 0.74), v(s * 1.24, 2.2, 0.38), v(s * 0.36, 2.2, 0.38)], 0.9);
+            self.panel(ceiling(GREY, 2.6), [v(s * 0.36, 1.8, 0.74), v(s * 1.3, 1.8, 0.74), v(s * 1.3, 2.2, 0.38), v(s * 0.36, 2.2, 0.38)], 0.9);
         }
         self.design.spaces.push((Fitting::Stores, Space::Wall { at: Vec3::Z * 0.72, inward: Vec3::NEG_Z }));
         self.block(METAL, v(-1.24, 1.42, 0.46), v(1.24, 1.46, 0.71));
@@ -443,16 +475,36 @@ pub(super) fn build(props: &Props) -> Design<Fitting> {
     b.seats();
     b.console();
     b.stores();
+    b.seals();
     b.design
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::vehicle_ai;
-    use super::super::vehicle_cab::HULL;
+    use super::super::vehicle_cab::{round_the_cab, HULL, WINDOWS};
     use super::super::vehicle_riders::Seat;
     use super::*;
     use bf_viewer::bf::weapon::mesh_geosets;
+    use std::sync::LazyLock;
+
+    /// A triangle of the game's hull: its corners and its geoset's material.
+    type HullTriangle = ([Vec3; 3], u32);
+
+    /// What the player's files give the two tests that need them, read once: the props of `WANTS`, each in the first archive it is looked for
+    /// in (`testing::read`), and the game's hull as the scenery of a level with a hummer has it. None without them (`testing::data`): the tests
+    /// are skipped.
+    static FILES: LazyLock<Option<(Props, Vec<HullTriangle>)>> = LazyLock::new(|| {
+        let (base, dir) = testing::data()?;
+        let props = testing::read(&base, &dir, &WANTS);
+        let mut level = base.scenery_base();
+        level.load_scenery(&dir, HUMMER[1]).expect("a level with a hummer");
+        let hull: Vec<HullTriangle> = mesh_geosets(&level, HULL).expect("the hummer's mesh").iter()
+            .flat_map(|g| g.indices.chunks_exact(3).map(|t| ([t[0], t[1], t[2]].map(|i| Vec3::from(g.positions[i as usize])), g.material)).collect::<Vec<_>>())
+            .collect();
+        assert!(hull.len() > 500, "{}", hull.len());
+        Some((props, hull))
+    });
 
     /// The pickers: a triangle is the chair's seat once all of it is over the foot (`is_seat`), the valve's hand wheel once all of it is past
     /// the pipe (`is_rim`).
@@ -475,34 +527,79 @@ mod tests {
         }
     }
 
-    /// With nothing of the game's read the cab is our own shapes, plain, with no picture and no prop, and all of it between the doors' inner
-    /// faces, the floor and the roof.
+    /// With nothing of the game's read the cab is our own shapes, plain, with no picture and no prop, and all of it between the floor, the
+    /// roof and the hull's sides (1.362 m from the middle line), which the `seals` go out to.
     #[test]
     fn a_cab_without_its_props_is_plain() {
         let d = build(&testing::nothing());
         assert!(d.shapes.parts.iter().all(|p| p.look == Look::Plain) && !d.shapes.parts.is_empty());
         let (lo, hi) = d.shapes.bounds().expect("some shapes");
-        assert!(lo.cmpge(Vec3::new(-1.311, 0.709, -1.201)).all() && hi.cmple(Vec3::new(1.311, 2.26, 0.741)).all(), "{lo} {hi}");
+        assert!(lo.cmpge(Vec3::new(-1.361, 0.709, -1.201)).all() && hi.cmple(Vec3::new(1.361, 2.26, 0.783)).all(), "{lo} {hi}");
     }
 
     /// With the player's files: every prop and material of `WANTS` is in the first archive it is looked for in, the cab is made with all its
     /// looks, and **nothing of it is through the hull**, the design's own check: from the cab's `MIDDLE` to every corner of the interior
-    /// no triangle of the game's hull is crossed more than 2 mm short of it. Skipped without the game's data (BF_DATA_DIR, else
-    /// ../Brute Force/data).
+    /// no triangle of the game's hull is crossed more than 2 mm short of it. Skipped without the files (`FILES`).
     #[test]
     fn nothing_of_the_cab_pokes_through_the_hull() {
-        let Some((base, dir)) = testing::data() else { return };
-        let design = build(&testing::read(&base, &dir, &WANTS));
+        let Some((props, hull)) = &*FILES else { return };
+        let design = build(props);
         for look in [Look::Screen, Look::Lit, Look::Plain, Look::Dull(GAUGE), Look::Lamplit(GREY), Look::Lamplit(HATCH), Look::Game(TREAD), Look::Game(PANEL)] {
             assert!(design.shapes.parts.iter().any(|p| p.look == look), "{look:?}");
         }
-        let mut level = base.scenery_base();
-        level.load_scenery(&dir, HUMMER[1]).expect("a level with a hummer");
-        let hull: Vec<[Vec3; 3]> = mesh_geosets(&level, HULL).expect("the hummer's mesh").iter()
-            .flat_map(|g| g.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(g.positions[i as usize]))).collect::<Vec<_>>()).collect();
-        assert!(hull.len() > 500, "{}", hull.len());
+        let hull: Vec<[Vec3; 3]> = hull.iter().map(|(t, _)| *t).collect();
         let (out, looked) = testing::through(&design.shapes, &hull, |_| MIDDLE);
         println!("{looked} corners of the cab, {} through the hull", out.len());
         assert!(out.is_empty(), "{} of {looked}: {:#?}", out.len(), &out[..out.len().min(20)]);
+    }
+
+    /// With the player's files: **nothing is seen out of the cab but through its windows** (`Builder::seals`). From eyes about the cab, each
+    /// looking `WAYS` ways round it, every line meets a side that is drawn: the interior's, the lining's (the hull's triangles `round_the_cab`
+    /// from behind), a pane's either, or the hull's own outer one. One that comes to the rest of the hull from behind is a slit one sees the
+    /// ground by. (One that meets nothing at all leaves by a crack of the game's own hull, up to 5 mm high between the side windows' panes and
+    /// the sill under them.) Skipped without the files (`FILES`).
+    #[test]
+    fn nothing_is_seen_out_of_the_cab_but_through_its_windows() {
+        const WAYS: usize = 10_000;
+        // (over the two seats, before the windscreen, before the rear window, at the doors, in the footwells and behind the seats)
+        const EYES: [Vec3; 12] = [
+            Vec3::new(-0.5, 1.9, -0.1), Vec3::new(0.5, 1.9, -0.1), Vec3::new(0.0, 2.0, -0.75), Vec3::new(0.0, 2.05, 0.45),
+            Vec3::new(-0.95, 1.65, -0.45), Vec3::new(0.95, 1.65, -0.45), Vec3::new(-1.1, 1.9, 0.3), Vec3::new(1.1, 1.9, 0.3),
+            Vec3::new(-0.8, 1.05, -0.8), Vec3::new(0.8, 1.05, -0.8), Vec3::new(-0.9, 1.3, 0.3), Vec3::new(0.9, 1.3, 0.3),
+        ];
+        let Some((props, hull)) = &*FILES else { return };
+        let out = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]);
+        // (each side that is drawn, with the way it faces; the biggest first, which stop most lines)
+        let mut drawn: Vec<([Vec3; 3], Vec3)> = vec![];
+        for part in &build(props).shapes.parts {
+            drawn.extend(part.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(part.positions[i as usize]))).map(|t| (t, out(&t))));
+        }
+        for (t, material) in hull {
+            if WINDOWS.contains(material) {
+                drawn.extend([(*t, out(t)), (*t, -out(t))]);
+            } else if round_the_cab(t) {
+                drawn.push((*t, -out(t)));
+            }
+        }
+        drawn.sort_by(|a, b| b.1.length_squared().total_cmp(&a.1.length_squared()));
+        let (mut slits, mut cracks) = (vec![], 0);
+        for eye in EYES {
+            for i in 0..WAYS {
+                // (evenly round the eye: a spiral of the golden angle)
+                let (up, turn) = (1.0 - (2 * i + 1) as f32 / WAYS as f32, i as f32 * std::f32::consts::PI * (3.0 - 5.0f32.sqrt()));
+                let way = Vec3::new(turn.cos(), 0.0, turn.sin()) * (1.0 - up * up).sqrt() + Vec3::Y * up;
+                let to = eye + way * 8.0;
+                if drawn.iter().any(|(t, faces)| faces.dot(way) < 0.0 && met(eye, to, t).is_some()) {
+                    continue;
+                }
+                match hull.iter().filter_map(|(t, _)| Some((met(eye, to, t)?, out(t)))).min_by(|a, b| a.0.total_cmp(&b.0)) {
+                    Some((k, faces)) if faces.dot(way) > 0.0 => slits.push(format!("from {eye:.2} by {:.2}", eye + way * 8.0 * k)),
+                    Some(_) => {}
+                    None => cracks += 1,
+                }
+            }
+        }
+        println!("{} lines from {} eyes: {} out by a slit, {cracks} by the hull's own cracks", WAYS * EYES.len(), EYES.len(), slits.len());
+        assert!(slits.is_empty(), "{} of {}: {:#?}", slits.len(), WAYS * EYES.len(), &slits[..slits.len().min(20)]);
     }
 }
