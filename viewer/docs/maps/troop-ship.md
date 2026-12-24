@@ -284,29 +284,30 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
 
 * **Unit tests** (`cargo test --lib -- troop_ship ship_rooms`, `viewer/src/troop_ship/tests.rs`), each on a ship made up of flat
   plates, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the game's
-  ship's, from before the changes of the review, which haven't been run yet ("Not done"):
+  ship's:
   * Every drawn face of the rooms is inside the drawn hull, the nearest 3.0 cm from it, and every corner of a prop, 7.9 cm.
   * From 15 places in the rooms, 700 looks from each, nothing is seen through a gap or from behind, and the
     outside only by the glass and the ramp's mouth. From 40 places on a sphere of 40 m round the ship, 560 looks from
     each, nothing of the rooms is seen but through those two.
   * What stops a ray is what is drawn there: 1,500 looks from each of the 15 places (the rooms bare: a prop's own collision is
     coarser than its picture).
-  * A body walks the whole way in and back. Wherever else it can get to on foot (a search, 3,500 places, made three
+  * A body walks the whole way in and back. Wherever else it can get to on foot (a search, 3,468 to 3,479 places, made three
     times) it falls no farther than off the open side of the steps beside the door (1.4 m), stands in no solid, gets under no
     steps and can go back.
-  * The same with jumps from every ninth place, 15 and 60 steps a second, at 4.8 m/s: the speed of the clips, not the 7.8 a
-    player runs at ([ground-speed.md](../play/ground-speed.md)). In the made-up ship from every place as well, at 0, 2.4, 4.8
-    and 8 m/s and 15, 30 and 60 steps a second: 6,147 places. None was wrong in either, but one that came down outside the
-    ship wasn't looked at.
-  * Since the review those jumps are made at 7.8 m/s. A body that comes down outside the ship is wrong unless it jumped out of the
-    hold, over the ramp, and so is one that hasn't come to rest after 10 s. The same is looked for in a ship that leans 6 degrees,
-    nose down and left side down (`a_body_is_right_on_a_slope`). Jumps from every place, up to a dash's 8.7 m/s, take about a
-    quarter of an hour a ship, so they are made by hand: `cargo test --lib -- --ignored --nocapture after_every_jump`.
+  * The same with jumps at 7.8 m/s, as fast as a player runs ([ground-speed.md](../play/ground-speed.md)), from every ninth place,
+    15 and 60 steps a second: 3,539 places. A body that comes down outside the ship is wrong unless it jumped out of the hold, over
+    the ramp, and so is one that hasn't come to rest after 10 s.
+  * The same in a ship that leans 6 degrees with its nose, its tail, its left or its right side down, 30 and 60 steps a second
+    (`a_body_is_right_on_a_slope`): 3,394 to 3,590 places. This found the gaps now closed off ("What it stops"): a run's jump pressed
+    a body in behind the lockers, the front bunks or the last console, from 2 degrees on. At 2, 3 and 4.5 degrees it is made by
+    hand.
+  * The same with jumps from every place, standing and at 2.4, 4.8 and 7.8 m/s, 15, 30 and 60 steps a second, and at a dash's 8.7,
+    30 and 60: 3,565 places in the game's ship, none wrong. It takes 17 to 20 minutes, so it is made by hand
+    (`cargo test --lib -- --ignored --nocapture after_every_jump`), when the rooms or the way a body moves have changed.
   * The upper deck is 2.24 m high at its lowest over whoever walks there.
-  * 1,800 Frags thrown from the 15 places at 19.6 m/s, as after a hold of 0.4 s, go through no wall, and wherever on its way one
-    went off, its blast would be on the floor under it (1,011 of them come close under a ceiling). In the bare rooms 68,880 went
-    through none once, at 15, 30 and 60 steps a second. Since the review they are thrown at 33.4 m/s, the most there is: 25.6
-    after a full hold and a runner's 7.8.
+  * 1,800 Frags thrown from the 15 places at 33.4 m/s, the most there is (25.6 after a full hold and a runner's 7.8), go through
+    no wall, and wherever on its way one went off, its blast would be on the floor under it (1,268 of them come close under a
+    ceiling). In the bare rooms 68,880 at 19.6 m/s went through none once, at 15, 30 and 60 steps a second.
   * Every level a prop's row names has it, its mesh and its collision; the first choices are four.
 * **The walk**, up the ramp, through the door, by the left walkway to the gunner's room, into the right gallery and back, up the
   stairs, through the crew room to the cockpit and back out (`BF_NO_SQUAD=1 BF_HELD_LOG=1 BF_SLIDE_LOG=1`, 720 frames; the
@@ -333,7 +334,7 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
   wall's other side or what the hull hides there. The longer runs, up to eight frames of the Hunter Lord's, are on the stairs
   and at the top of the ramp, where the camera already, or still, stands in the room above and the edge of its floor hides the
   middle of him.
-* **The walk on real maps**, each 46 of 46: sdm_e40 `-8,148,180` (Flint), sdm_m03 `188,12,180` (Tex) and sdm_e10 `76,92,225` (Hawk), and with
+* **The walk on real maps**, made again with the gaps closed, each 46 of 46: sdm_e40 `-8,148,180` (Flint), sdm_m03 `188,12,180` (Tex) and sdm_e10 `76,92,225` (Hawk), and with
   the ship leaning 5.8 degrees sdm_e40 `185,165,180` (Flint).
 * **First person** (`BF_FIRST_PERSON=1`, the same walk): a wall between the head and the camera in 0 of 508 frames with Tex.
 * **Against the design's pictures**, from its twelve camera places (`BF_TEST_FREECAM`): the rooms and what stands in them are its
@@ -357,10 +358,12 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
   at a slant to the wall) none sticks or leaves but the one sent down the ramp. The same with the rooms bare at 60 fps.
 * **Close to a wall**, 0.42 m from it (the walkway's inner wall, the hold's, the one between crew room and cockpit, the back room's
   rear one, the crew room's side): 55 of 55 shots hit it and 15 of 15 Frags stay on its near side.
-* **Jumps** (`BF_TEST_JUMP=1.15 BF_MOVE_LOG=frame`, Tex just after he sets off, at 4.5 m/s): at the well, the steps, a crate,
-  the ledge, a gun rack, a locker, the power plant, the tall console, the desk, the stairs' rail, down the stairs, at a bunk and
-  at the cockpit's seats. He gets on none of them but the ledge, and behind none. On the main deck he rises 1.24 m, as anywhere,
-  on the walkway too; in the crew room 0.21 to 0.49 m, held under the ceiling.
+* **Jumps** (`BF_TEST_JUMP=<s> BF_MOVE_LOG=frame`) at a full run, Tex at 8.2 to 9.0 m/s before most of them: along the walkway, up its
+  steps, at the ledge, the barrels, a locker, the power plant, the desk and the gunner's seat, up and down the stairs and over their
+  rail across the back room, in the crew room both ways, through its doorway, at a bunk, out of the hold, into it and through the
+  door. He gets on nothing that stands there and behind nothing, and is nowhere outside. On the main deck he rises 1.24 m, as
+  anywhere; in the crew room 0.21 to 0.48, held under the ceiling. Down the stairs from z 3.0, at 60 frames a second, he is held
+  under the lamp at (2.6, 4.0) while he passes it, flies on and comes down at their foot.
 * **Deaths** (`BF_TEST_DIE=2.0`, and by his own Frag at a wall with `BF_TEST_HEALTH=5`; `BF_RAGDOLL_LOG=1 BF_RAGDOLL_CORES=1`): in
   seventeen deaths, in every room, in the doorway, on the stairs, the steps and the ramp, Tex's body stays in the room and lies on
   its floor (on the stairs it was still sliding to their foot as the run ended).
@@ -370,10 +373,10 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
   up to, shot at, a Frag thrown in, and inside their holds), sdm_e34 and the flat floor, 1,200 frames in all, none different; the
   state logs differ in entity ids alone. The schedules hold the same 781 systems in the same order (`BF_SCHEDULE_DUMP=1`); with
   the ship one more, `park` (OnEnter(Playing)), and with the walk its reset (OnEnter(Playing)) and `walk` (Update).
-* **Times.** Parking the furnished ship takes 0.26 s, once, as the map starts (the middle one of 162 runs on the flat floor and of 23
-  on sdm_m03; 0.19 to 1.3 s, by what else the PC was doing). Its own archive is read in 77 ms of that, its props' four beside it
-  without a wait. It is 25,777 triangles (hull 3,330, ramp 116, hold 50, lining 62, rooms 3,506, glass 5, furniture 18,708), its
-  collision 11,412 and 2,964 for people alone. Frame times (sdm_m03, `BF_TEST_SETTINGS=vsync=false BF_FRAME_TIME_LOG=1`, no
+* **Times.** Parking the furnished ship takes 0.22 s, once, as the map starts (the middle one of 22 runs on the flat floor, 0.19 to
+  0.38; up to 0.5 on the real maps, and 1.3 while the PC was busy). Its own archive is read in 60 to 80 ms of that, its props' four
+  beside it without a wait. It is 25,777 triangles (hull 3,330, ramp 116, hold 50, lining 62, rooms 3,506, glass 5, furniture
+  18,708), its collision 11,412 and 3,812 for people alone. Frame times (sdm_m03, `BF_TEST_SETTINGS=vsync=false BF_FRAME_TIME_LOG=1`, no
   capture, the middle frame of 22 s) were measured with the rooms still bare, twice: 4.7 and 5.0 ms without the ship, 4.7 and 4.9
   beside it; in the crew room, the left gallery and the back room 4.6 to 4.8 the second time, and 6.5 to 6.8 the first, with builds
   running beside it. With the furniture in they are still to be measured.
@@ -382,13 +385,7 @@ test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
 
 * The rest of #983: flight and landing, floors that move with whoever stands on them (#978), the door and the ramp
   moving, sitting in the seats, the gunner's guns, damage.
-* **Still to run** since the review (its changes haven't even been compiled yet; what "Verified" says is from before them):
-  * the unit tests, with the game's own ship leaning, jumps at 7.8 m/s and Frags at 33.4;
-  * the jumps from every place in the game's own ship. The first search of them was stopped after 1 h 53 min, where a quarter of an
-    hour was to be expected: either one of its jumps never came to rest, as the test flew it, or one got out onto the hull, whose
-    outside then took hours to search. Which, and whether a player can do it, isn't known yet. Both would be named now;
-  * jumps in the game at a full run, and one down the stairs from z 3.0 under the lamp at (2.6, 4.0);
-  * the frames without the hook against the baseline's, and **frame times** with the furniture in.
+* **Frame times with the furniture in**: they were measured with the bare rooms only ("Verified").
 * **The ship's lamps light a character outside it too**, one who stands close to the hull: they join the level's as outdoor lamps,
   the only ones characters take, and a lamp knows no walls.
 * **The walkway's steps at few frames a second.** What holds a body there is a slope of 42 degrees. At 15 frames a second, a
