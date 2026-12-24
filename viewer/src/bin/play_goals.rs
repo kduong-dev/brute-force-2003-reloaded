@@ -739,10 +739,13 @@ pub fn go_facing(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, face
 /// the body, whose request is the move's yaw, follows it. The pick is forward all through: the move is the view's own.
 /// A direction the feelers made (a wall ahead) holds the walk, not the turn: the update asks FUN_000255d0 again without
 /// them (0x33d9f) and stands this frame (FUN_0004d970 mode 1, 0x33e42), the view turning on toward the plain way.
-/// (Not modelled: the push stage, which ends the goal at once, 0x33dad; and FUN_00033b00's stand for a point with
-/// few links.)
-pub fn go_turn(m: &mut Player, g: Option<&Graph>, ahead: Vec3, mv: Move, dt: f32) {
-    walk(m, g, ahead, mv, Aim::Along, false, dt);
+/// A direction the character push made (its stage 2, in either call) ends the goal at once, with no move asked: the update
+/// zeroes its output and answers 2 as it does once turned (0x33dc6, 0x33da4, 0x33dad). True then, for a deathmatch bot
+/// (#951): the push turned its view off the way for as long as the others stood there, up to `alarm`'s TURN_LIMIT.
+/// (Not modelled: that end for any other character, whose turn the push still steers, as before; and FUN_00033b00's stand
+/// for a point with few links.)
+pub fn go_turn(m: &mut Player, g: Option<&Graph>, ahead: Vec3, mv: Move, dt: f32) -> bool {
+    walk(m, g, ahead, mv, Aim::Along, false, dt)
 }
 
 /// What a walk's view and move are made from (`walk`).
@@ -756,17 +759,21 @@ enum Aim {
     Along,
 }
 
-/// `go`'s body (see there): `aim` says which view the motion is picked against and what the move is.
-fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, ready: bool, dt: f32) {
-    let (mut dir, stage) = avoid::steer(m, target);
+/// `go`'s body (see there): `aim` says which view the motion is picked against and what the move is. True, and nothing asked of
+/// the character, when a deathmatch bot's turn is over by the character push (`go_turn`).
+fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, ready: bool, dt: f32) -> bool {
+    let (mut dir, mut stage) = avoid::steer(m, target);
     let mut mv = mv;
     if matches!(aim, Aim::Along) && stage == avoid::Stage::Feelers {
         // (GOAL_TURN's update, 0x33d76-0x33e46: a direction the feelers made is asked for again without them (the stage
         // mask 1), and the character stands this frame, the mode 1 (FUN_0004d970(.., 1, 1, 0)), its view turning toward
         // what the second call gives: the plain way to the turn route's place. So a wall ahead holds the walk, never the
         // turn)
-        dir = avoid::steer_without_feelers(m, target).0;
+        (dir, stage) = avoid::steer_without_feelers(m, target);
         mv.mode = 1;
+    }
+    if matches!(aim, Aim::Along) && stage == avoid::Stage::Push && routes::bot(m) {
+        return true;
     }
     m.router.asked = mv.mode;
     if mv.near {
@@ -823,6 +830,7 @@ fn walk(m: &mut Player, g: Option<&Graph>, target: Vec3, mv: Move, aim: Aim, rea
             }
         }
     }
+    false
 }
 
 /// Whether BF_TURN_LOG is set (`turn_log`).

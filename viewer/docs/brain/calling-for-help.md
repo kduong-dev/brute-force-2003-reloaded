@@ -68,7 +68,8 @@ one shown Tex; a kill with a friend 10 m away) aren't filmed.
   INVESTIGATE_GUARD at 15, spawning USER1 and RETURN_HOME. **No call is taken while something outranks it**: the
   fight's EVT_ENEMY_SEEN (18) or PATH_TOWARD_HOME's (20.19), and these entries' decay is the one-shot 86.86,
   which FUN_0001b4b0's second pass removes when the event isn't the front of the queue at the end of the AI
-  step: **a brain already fighting, or walking home, never hears a call**, and a call that is taken
+  step: **a brain already fighting, or walking home, never hears a call** (nor does a deathmatch bot one about whom its hunt
+  knows of: Reloaded's own, #951, [bots.md](bots.md), "What it hears of whom it knows of"), and a call that is taken
   stays queued as its goal's own event until the goal is done or fails (a plain goal's pop takes its own
   event off the queue first: FUN_000230d0 at 0x379ae).
   A friend that is idle or on its patrol or walk home takes the call: the quick goals and the spawn-events
@@ -96,7 +97,7 @@ one shown Tex; a kill with a friend 10 m away) aren't filmed.
   point stored (brain+0x664, cosine 0.98 at brain+0x67c) and a one-entry route made to the place 10 m along it
   from where the character stands. GOAL_TURN's update (0x33c80) steers toward that fixed place (mode 2) and is done
   once **the aim frame** is within acos 0.98 of the stored way (its facing is the +0x1b4 object's vtable +0x30, 0x10fbf0:
-  char+0x5bc, not the body; or at once when the steering's character push acts: not modelled). The AI update's
+  char+0x5bc, not the body; or at once when the steering's character push acts, 0x33dad: a deathmatch bot's alone, #951). The AI update's
   FUN_00019ed0 turns that frame toward the steering at the view's rate (200 degrees a second for a squad type, 1.8 x the
   type's turn-rate for the rest: 162 for the mutants) and, the turn route being set, moves the character forward along it;
   the body follows the move at 400 degrees a second (#387, [hearing.md](hearing.md) "The turn": the takes' 1.2-1.3 s for

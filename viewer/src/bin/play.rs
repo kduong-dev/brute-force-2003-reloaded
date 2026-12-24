@@ -8831,6 +8831,8 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     if u.dead || amount <= 0.0 || script::in_cutscene() || u.absent || vehicles::safe_inside(u) {
         return;
     }
+    // (#951: a deathmatch bot knows whoever hurts it, one its shield keeps it from too: play_brain.rs `hit_by`)
+    brain::hit_by(u, cause.by);
     let dir = push.normalize_or(Vec3::Y);
     // an enemy's stamina shield takes it first (#129, play_enemies.rs: the deathmatch Shrikes');
     // one it takes whole draws no blood (the shield's look instead) and no CBT_DAMAGED

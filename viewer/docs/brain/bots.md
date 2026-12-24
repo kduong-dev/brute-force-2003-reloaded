@@ -405,7 +405,7 @@ the third time in a row at one own point:
   bot is within a metre of there and the target within 2 m of where that way went (as far as one a hunt left
   alone moves to be taken up again, #939). The goals have their answers to no route: GOAL_PURSUE ends, the
   approach marks the target unreachable for 2 s, the close-in (#914) walks to a start point. The hunt has its
-  own (#939, below) and isn't asked.
+  own (#939, below): it isn't refused, and looks for a point that sees its target at once there (#951).
 
 **Tried and left out:** the game's kept best distance and stuck time (above: on 15 matches 15 held stays over
 4 s, 76.2 s, became 15, 74.6 s, the longest 8.8 s on both); the count alone, without the quarter metre (the
@@ -480,7 +480,8 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   (brain+0x9c4; FUN_000426b0 puts and returns with it as it stands). So a bot put on at the corner's point, which walks back in
   (below) and is stuck there again, comes to its third stuck, up to 24 s after its first, and each stuck there after that puts
   it at once.
-* **A detour has little time.** The count isn't begun again for the stuck rule's detour. It goes on with the legs: through the 1 s
+* **A detour has little time.** The count isn't begun again for the stuck rule's detour (since #951 it is cut back where the hunt or
+  the roam turns about to a new way: `off_the_wall`, below). It goes on with the legs: through the 1 s
   stand where they keep going (7 of the 36 puts in the 132 matches came there), else from the stand's end (8 came 0.2 to 0.7 s
   after it, four of those bots already walking at about 1.5 to 2.3 m/s). Beginning it again there would give each detour its
   turn, for up to 3.5 s more at the spot: not tried.
@@ -488,14 +489,16 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   at the corner's point can walk straight back in: seed 71's Shrike Hound was there for 9.0 s with a put in the middle.
 * **A bot that goes to and fro isn't held.** Brutus walks about 2 m back and forth in mp4's pocket for 17 s (main's 14.5 s),
   and bots climb and slide back at mp6's pit (#942) for up to 8.6 s, neither within half a metre of one spot for 2.5 s.
-* **A look at a noise** turns a bot with small steps at one spot, up to 7.6 s, and 14.0 s with the player hidden behind
+* **A look at a noise** turned a bot with small steps at one spot, up to 7.6 s, and 14.0 s with the player hidden behind
   mp1's wall (main's 10.6 s): the goal's own, not a hold. It has no route, so a bot it turns against a wall isn't put on
-  either.
+  either. Since #951 a bot passes over the noises of whom it hunts, leaves alone or was held on the way to, and its turn is over
+  where another character pushes it: none of the stays of 3 s or more in those five matches is such a look now
+  ([below](#the-hunt-and-the-roam-810)).
 * **Others push it back.** The 9.0 s above are Edward Kingman's: refused after 2.5 s, he turned from the wall for 1.6 s
   against the game's push off a bot 0.8 m beside him (FUN_000255d0's second stage), then stood and looked about.
-* **The hunt starts at the same wall again.** After GOAL_PURSUE is refused, a bot alone waits for its 3 s of calm, then hunts the
-  same target and takes the hunt's own time at the wall (1.5 to 2 s) before it looks for a point that sees him. It could ask
-  `no_way` first.
+* **The hunt started at the same wall again**: after GOAL_PURSUE is refused, a bot alone waits for its 3 s of calm, then hunts the
+  same target, and took the hunt's own time at the wall (1.5 to 2 s) before it looked for a point that sees him. Since #951 it
+  asks for the refused way first (play_routes.rs `held_on`) and looks at once.
 * **A detour can plan nothing.** Where the own point #915 picks for a stuck bot (`unreachable_own`) is its route's next
   entry, the detour strikes it out as the own point and then finds no valid next entry, so it makes no search and the bot
   goes on at the same point. One bot in the 132 matches (mp3, seed 23, Flint at 178.66 s): main's is stuck there twice, now
@@ -727,7 +730,8 @@ The rest:
 ## The hunt and the roam (#810)
 
 `src/bin/play_bot_hunt.rs` (`update`, `next_frame`, `Hunt`), play_brain.rs (`Brain::bot`, `sense`, `calm`),
-play_idle_vary.rs (`update`'s `locks`), play_goals.rs (`Goals::hunt`). Before #810 a bot that knew no one ran its
+play_idle_vary.rs (`update`'s `locks`), play_goals.rs (`Goals::hunt`), and for #951 play_alarm.rs (`pass_over`, `end_look`),
+play_follow.rs (`starts_behind`) and play_pair_table.rs (`out_of_turn`, `cast_now`). Before #810 a bot that knew no one ran its
 personality's base goal, GOAL_IDLE_VARY's pauses, look-arounds and short walks (the Molotov Mutant's GOAL_IDLE), and
 after 60 s of it crouched for good: on main mp6's Feral Shaman stood from 70.5 s to the end of a 3-minute match. The
 game's deathmatch has no AI, so what a calm bot does is Reloaded's own, on the product owner's eight decisions (#810,
@@ -737,13 +741,13 @@ campaign brain: a base goal, which every other goal of the brain outranks.
 * **Whose**: a deathmatch slot's bot (`Brain::bot`, set by play_brain.rs `bot`, so a respawn's new brain too). Not a
   squad deathmatch's bot squads (a squad member's brain, play_bots.rs `spawn`), the test map's NPCs, the squad or a
   level's characters: their pictures are main's (below).
-* **Its rank** is EVT_BASE's, 1. It runs where `calm` runs the base goal: with no contact known, and with contacts
-  known but no fight's event queued (the target pick has given its target up). So the fight (EVT_ENEMY_SEEN, 18), a
-  heard shot's GOAL_INVESTIGATE (13, FUN_0004d230's hearing), a friend's call (14.1-14.3), the dodges, the hit
-  reactions and the throws set it aside, and it starts again once they are over, as a base goal's start runs each
-  time a goal above it pops (FUN_000377b0 at 0x37d85): `sense` calls `next_frame` each frame, as it does
-  `IdleVary::next_frame`, and a frame its update didn't run in starts it again. One goal is different, the
-  look-around (below).
+* **Its rank** is EVT_BASE's, 1 (17 while it goes after whoever hurt the bot: below, #951). It runs where `calm` runs
+  the base goal: with no contact known, and with contacts known but no fight's event queued (the target pick has given
+  its target up). So the fight (EVT_ENEMY_SEEN, 18), a heard shot's GOAL_INVESTIGATE (13, FUN_0004d230's hearing), a
+  friend's call (14.1-14.3; neither about whom the hunt knows of: below, #951), the dodges, the hit reactions and the
+  throws set it aside, and it starts again once they are over, as a base goal's start runs each time a goal above it
+  pops (FUN_000377b0 at 0x37d85): `sense` calls `next_frame` each frame, as it does `IdleVary::next_frame`, and a frame
+  its update didn't run in starts it again. One goal is different, the look-around (below).
 * **When** (decision 2): after `HUNT_DELAY`, 3 s of calm (the frames in a row its update ran, and a counted
   look-around's). Meanwhile the personality's base goal runs (IDLE_VARY's start and its first draw).
 * **A look-around** (#913, every bot type's since #937; Reloaded's own): GOAL_INVESTIGATE_GUARD only turns, for a
@@ -754,13 +758,18 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   (`common/ai/personality.xml`). Each look-around set the hunt aside, so a bot that heard steps again and again, or
   the Priest the shots of a fight elsewhere every 1-2 s, hardly ever hunted. Now a look-around's time counts as calm:
   play_brain.rs `think` calls `look` where the alarm's goal takes a bot's frame, and `look` does nothing unless the
-  goal that runs is INVESTIGATE_GUARD (`State::looks_around`). The delay runs on through it, and past the delay the
+  goal that runs is INVESTIGATE_GUARD, or since #951 a GOAL_INVESTIGATE to the world point the bot has as its own, which has no
+  walk to make (`State::looks_around`). With another character within 1.5 m of the bot and ahead of it (or half a metre, anywhere) the
+  turn is over at once (#951): the game's GOAL_TURN ends where its steering is the push off such a one (0x33dad; `go_turn`). Reloaded
+  hadn't modelled that end, and the push turned the bot's view off the way for as long as the other stood there, up to the turn's
+  own guard of 5 s. The delay runs on through the look-around, and past the delay the
   hunt goes on after it at once, its route planned again from the bot's own world point (which can be a way behind
   where it stands: "Not done"); the goal's end resets the route, so a roam after a counted look-around draws a new
   start point. One that starts right after another goal starts the count with its own first frame. It counts and
   doesn't only pause, because turns can follow each other with two frames between: a paused count would crawl. The
   goal itself is the game's and runs as before (the bot still turns to the noise), and every other goal over the hunt,
-  the fight, a walk (GOAL_INVESTIGATE's, in its turn as in its run), a hit, still sets it aside.
+  the fight, a walk (GOAL_INVESTIGATE's to another point, in its turn as in its run), a hit, still sets it aside. A hit ends a look-around
+  (#951, below).
 * **Whom** (decisions 1 and 7): the nearest living character hostile to it (`damage::hostile`: in a free-for-all
   everyone else, the player too), by the straight distance; those at one distance in the order of the bot's seeded
   draws (`Player::random`, a shuffle of the tie, so a capture repeats). A candidate with no route is struck out and
@@ -786,7 +795,9 @@ campaign brain: a base goal, which every other goal of the brain outranks.
     Most bots sight him by running on, sooner than by a way round, so one that still gets on isn't sent off (the fit is
     below). Whether it has a line to him from there isn't asked: with one the scan can use, it sights him within 1.93 s and
     the fight runs. The 1.5 s come before the stuck rule's 2, which end the route: the next can start with a leg to a point.
-    A look that has begun by then goes on all the same (#951). A teleporter pad on the straight line at him takes a bot off,
+    A look that has begun by then goes on all the same (#951). A bot that was held on this same way, from where it stands, before
+    the hunt began has had its time at the wall and looks at once (`held_before`, #951): its chase mostly, which #933 ends there
+    after 2.5 s ([above](#held-at-a-wall-a-truss-or-a-shore-933)). A teleporter pad on the straight line at him takes a bot off,
     76 to 91 m on mp6 and mp8. Over 10 m (`AWAY`) from where the count started it stands still until that route has ended:
     from the pad's far side the bot runs on straight at him until the stuck rule ends it, and held there it would have found
     no point that sees him.
@@ -823,24 +834,95 @@ campaign brain: a base goal, which every other goal of the brain outranks.
     (`Rules::character_type`), so the fight from a point far off mostly starts 0.7 s after the scan sees him.
     While it doesn't see him, or has him identified and only its gun's line keeps the fight from starting, a count runs that
     ends the stand at `VIEW_STAND`, 3.5 s in all: a look-around's longest turn (1.3 s) and the longest wait between two tests
-    of a pair (1.93 s, [pair-table.md](pair-table.md)). And after `VIEW_LONGEST`, 20 s there, it ends whatever the scan sees:
+    of a pair (1.93 s, [pair-table.md](pair-table.md)). And after `VIEW_LONGEST`, 22 s there, it ends whatever the scan sees:
     a sight that comes and goes starts the identification's clock again each time (FUN_00054950) and could keep the bot
-    there for good. 20 s are the table's longest and that longest wait. (That an identified target counts, and the 20 s, are
-    Reloaded's own.)
+    there for good. 22 s are the table's longest (17.5 s), that turn and that wait (20.7 s), and a little. (That an identified
+    target counts, and the 22 s, are Reloaded's own.)
   * **Off the wall** (`OFF_THE_WALL`): as it sets off, to the point or after leaving him alone, its feelers are off for
     1.5 s, the game's own time for them at a shut door (FUN_00026820, brain+0x924). The new way mostly starts behind it, and
     at a walk the feelers, which still meet the wall (FUN_00018c40), turned it one way and the plain way back the other, a
     frame each, with the turn's rate starting again at each change (FUN_00019af0): it stayed at the wall until the stuck
     rule. A dodge's side test asks the same feelers (FUN_0003fff0 by FUN_00018c40, play_vary.rs `blocked`), so a bot shot at
     in those 1.5 s takes either side as clear and may dodge into the wall, as the game's own does after a shut door (#951).
+    #933's count of its hold there ([above](#held-at-a-wall-a-truss-or-a-shore-933)) is cut back as it sets off, to leave it those
+    1.5 s too (`off_the_wall`, #951): the hunt's time at the wall and its look had used up most of the 2.5 s, and the bot was put on
+    to the first point of its new way 0.3 to 0.7 s into the turn. With nothing in its way it is half a metre off within 0.8 s.
+  * **Its way to the point lost** (#951): the stuck rule can end it short of the point at a corner beside the bot's own world point,
+    where a straight line at him brought it. It is planned again from there, once (`Unseen::lost`).
   * **Left alone** (the product owner's call, 2026-12-23, which softens decision 3): with no such point, no fight by the
-    stand's end, or its way to the point lost, he is left out of the pick for 15 s (`brain::FORGET`) or until he has moved
+    stand's end, or its way to the point lost a second time, he is left out of the pick for 15 s (`brain::FORGET`) or until he has moved
     2 m (`MOVED`), and the pick runs again: the next hostile, or the roam. It outlives a goal that sets the hunt aside
     (`Hunt::afresh`).
   * **He moves** over 2 m while the bot is on its way to the point, or stands at it and isn't waiting to identify him: the
     hunt is after him as before.
   * GOAL_REPOSITION_LOS_TO_TGT's own look (FUN_0002a110) isn't reused: it goes one link far, and its line runs from hips to
     hips (FUN_0004cbc0), which passes points that can't see him.
+* **Whoever hurts it** (#951, Reloaded's own; the product owner's call, 2026-12-23: a bot that is hit recognises whoever hit it and
+  fights back at once). A shot at a bot makes the shooter a contact (`attacked`,
+  [sight-and-contacts.md](sight-and-contacts.md)), but the pick of a squad type, which every deathmatch type is, takes only
+  one it has identified (0x49a70). From 15 m or more that took its scan 0.7 to 4.7 s of unbroken sight, so a bot hit from
+  behind stood or walked on, and one waiting at a view point to identify the player died there. Now:
+  * **What it knows** (play_brain.rs `hit_by`, `Sensor::hit_by`): in its next sense step whoever hurt it is a contact it has
+    identified, seen or not. Any harm a character does it counts (play.rs `take_hit`): a shot, a blast, a blade, a cloud of gas,
+    and one its stamina shield takes whole. A near miss doesn't: it makes the shooter a contact, as before. The world's pair
+    table casts their pair before that step, out of turn, unless he is its target already ([pair-table.md](pair-table.md)).
+  * **In its sight** (the ray and its gun's line clear, in reach), whatever way it faces: the pick can take him that frame, and
+    the attack goal turns it to him and fires. In a fight already the game's own pick stays (the product owner's decision, 2026-12-24):
+    its threat decides as ever (FUN_0004a3a0, #868), so he takes over from its target only as the greater threat.
+  * **Out of its sight**, behind a wall or too far off: the pick can't take him, so nothing is fired at the wall. The hunt goes
+    after him at once (play_bot_hunt.rs `hit_by`, `turn_on`): it doesn't wait for its 3 s of calm, it drops whoever it was after, and
+    a stand at a point that saw him ends. That is the campaign brain's own answer to a hit when it knows no enemy:
+    EVT_DAMAGED_NO_ENEMIES (30) spawns EVT_USER0 (68, "pursue contact") beside its stun, GOAL_PURSUE after whoever did it, at 17
+    in `default` (`common/ai/personality.xml`; a near miss and a grenade's blast spawn it too), a chase Reloaded's brains don't run
+    otherwise (`attacked` makes him a contact and the fight follows). The hunt ranks as that does meanwhile (`outrank`), over
+    the noises and the friends' calls and under the fight. It goes on so till the fight has him, he is dead, no way leads to him
+    or no point sees him, or 15 s have passed since his last hit (`brain::FORGET`). Of two who hurt it, it goes after the first.
+  * **Till it has seen him** (play_brain.rs `Contact::must_see`, `sighted`): one who hurt it with a line to him cut is no target of a
+    bot that has none at the first frame the ray and its gun's line are clear in. The bot has to have had him in its view, its gun's
+    line clear, for 0.4 s in a row (`LINES_HOLD`), and the hunt goes on after him till then. The game's pick asks one frame of clear
+    lines and no view (0x49a70). Beside a corner they come clear for a frame or two at a time, with the gun's sway or a step, and a bot
+    that knew him by the hit alone stopped there to fight on such a frame, its line cut again: its few rounds hit the corner 1.5 to 3 m
+    in front of it, 3.75 s later it gave him up (FUN_0002e330), and the next clear frame stopped it again. Or it was taken off its way as
+    it ran by with its back to him. Without the hit the scan sees to that: he has to come into the bot's view, and from 15 m on to stay in
+    it for up to 4.7 s. Meanwhile the pair table casts their pair every frame ([pair-table.md](pair-table.md)). A hit with both lines
+    clear makes him its target at once, whatever way it faces; but where one of them is cut again before they have been clear for 0.4 s
+    that was such a frame too, and `pick` lets him go to the hunt there and then, not after the 3.75 s. Once they have been clear so long
+    he is as any other target: given up for a blocked line, he is taken back at the first clear frame. In a fight with another none of
+    this counts. While a grenade throw, a dodge, a stun or a knock-down holds the pick, such a hit waits for it on his contact
+    (`Contact::hit`): he is its target as the pick next runs, or, where one of the lines is found cut meanwhile, one it has to see
+    first. (With no target their pair is tested every frame; with another, every 0.08 s where he is a bot after it, and every 0.53 s
+    where he is the player.)
+  * **A look-around ends** (play_alarm.rs `end_look`): the one a friend's death draws ranks 99, over the fight.
+  * **The 15 s it leaves a target alone** (#939) end when he hurts it, once: with the look for a point that sees him made since
+    (`After::looked`) and come to nothing, no such point or no fight from it, his next hits change nothing as long as he is within the 2 m
+    of where he was then (`Struck::looked`). Each of them would send the bot back to the wall it has just come from. The stand at a
+    point that look found goes on through them likewise.
+  * **What stays the game's**: the stun or knock-down a hit gives a bot that knew no enemy (EVT_DAMAGED_NO_ENEMIES, then
+    EVT_USER2 at 100), 0.3 s after the hit.
+  * **Not** for a hit from its own side or itself, nor for a harm no character does (lava, a fall, a damage plate, a turret's
+    shots). Nor for any other brain: the campaign's characters, the squad and a squad deathmatch's bot squads are as before.
+* **What it hears of whom it knows of** (#951, Reloaded's own): a noise of the one its hunt is after, or of one it leaves alone, and
+  a friend's call about him, are passed over before its brain's step takes them (play_bot_hunt.rs `known`, play_alarm.rs `pass_over`):
+  a shot (48), a footstep (52), EVT_ALARM_CLOSE_RANGE and EVT_ALARM_LONG_RANGE (37 and 38; a call names the one it is about or his own
+  world point). A friend's shot is one too: it names whom he shoots at. The goals these draw go to his own world point or turn to him,
+  where the hunt goes too, or has been and found nothing. Taken, they held a bot there for as long as they lasted: beside a player it
+  couldn't see it turned to each of his steps at a walk, 2 to 9 m from him, for the 15 s it left him alone, and by a friend's shots at
+  him it stood about, its own point his, from 13 s to its run's end at 91 s: 26 s of that in GOAL_INVESTIGATE and 44 s in the 3 s of
+  calm that each one starts again, 9 s hunting, none fighting. The campaign's chase goes on through them likewise: its GOAL_PURSUE ranks
+  17 (EVT_USER0's), over a shot's 13, a footstep's 9 and the calls' 14.1 to 14.3. What it hears of anyone else still takes it off its
+  hunt, and so does a friend's death (EVT_USER9, 99), whoever did it. In its 3 s of calm it is after nobody and takes them all, but
+  for those of one it was held on the straight way to, from where it stands (`held_before`, above): his own world point is its own,
+  and they only turned it about at the wall.
+* **A way that starts behind it** (#951, Reloaded's own: `come_about`), over acos 0.25 (75.5 degrees) off its heading, as a
+  target's mostly does that is taken up again while the roam takes the bot off from him: it comes about to it at a walk if it
+  runs, for 1.5 s, and on a leg to a world point with its feelers off for as long and #933's count of a hold it is in cut back, as
+  off the wall (`off_the_wall`). The turn at a walk is the squad's follow's to a
+  new route (FUN_00058740, play_follow.rs `turn_check`, whose test `starts_behind` is). At a run the turn is 5 m across, wider
+  than mp1's gangways, and near a wall the feelers turned the bot the long way round: it could take longer than the stuck rule's 2
+  s, which doesn't wait for a turn (as at a pad, [nav/graph.md](../nav/graph.md)) and sent the bot on a way of 30 to 41 entries
+  for one of 3 to 20. On a leg straight at the target the feelers stay on: that line is no way of the graph's and can end at a
+  wall, along which they take the bot to where it sees him. The hunt's picks and its turns on whoever hurt it and the roam's draws
+  ask it; its re-plans at a route's end don't, where the feelers bring it round a corner.
 * **The pace** (decision 5): a run (FUN_0004d970's mode 3, `Move::held`), not PURSUE's dash (mode 4), the gun raised.
 * **Its end**: the target dead or out of the world (`follow::Lead::alive`: one waiting 6 s to respawn), and the pick
   again; its route refused; or a goal over it (above). It makes no contact of its own: the scan sights a hostile on
@@ -855,13 +937,15 @@ campaign brain: a base goal, which every other goal of the brain outranks.
 * **No 60 s crouch** (decision 6): GOAL_IDLE_VARY's lock (0x28660: at 60 s of run time, [0x3a2220], PAUSE_CROUCH
   for good) is off for a bot (`update`'s `locks`), so its draws go on: on mp4 before #851's walk grid, where every
   hunt was refused, the bots drew WALK_RANDOM, PAUSE_CAUTIOUS and RETURN_HOME at 60.1 s to 73.2 s of run time.
-* **The log**: `BF_BRAIN_LOG=1` has the hunt taking over, each pick with its candidates nearest first, their
-  distances and refusals, the re-plans, the ends and what set it aside (and whether its target is sighted, a contact
-  now), a counted look-around and the hunt going on after it, the roam's draws, refusals and arrivals; and for #939 a
-  target it gets no nearer to, the point it goes to or why there is none (each reason with how many points it refused), its
-  stand there and what ended it, the target left alone and taken up again. No line has a time of the wall clock's
-  (the look's cost stood in it until #951), so two runs of one recipe give the same lines. `BF_GOAL_WATCH`
-  names the goal `BOT_HUNT` or `BOT_ROAM` and puts the hunt's target in the target column. From the runs below:
+* **The log**: `BF_BRAIN_LOG=1` has the hunt taking over, each pick with its candidates nearest first, their distances
+  and refusals, the re-plans, the ends and what set it aside (and whether its target is sighted, a contact now), a
+  counted look-around and the hunt going on after it, the roam's draws, refusals and arrivals; and for #939 a target it
+  gets no nearer to, the point it goes to or why there is none (each reason with how many points it refused), its way
+  there planned again when the walk counted the point as reached behind it, its stand there and what ended it, the
+  target left alone and taken up again; and for #951 whoever hurt the bot, the hunt turning on him, its way to a point
+  planned again once it was lost, and each noise and call passed over. No line has a time of the wall clock's (the
+  look's cost stood in it until #951), so two runs of one recipe give the same lines. `BF_GOAL_WATCH` names the goal
+  `BOT_HUNT` or `BOT_ROAM` and puts the hunt's target in the target column. From the runs below:
 
   ```
   t=3.00 brain bot 3 (Seer Slave, No Allegiance): 3 s of calm: BOT_HUNT takes its base goal's place (#810, Reloaded's own)
@@ -874,16 +958,21 @@ campaign brain: a base goal, which every other goal of the brain outranks.
   t=72.33 brain bot 1 (Hunter Lord, No Allegiance): BOT_HUNT's pick finds no one: no hostile alive
   t=72.33 brain bot 1 (Hunter Lord, No Allegiance): BOT_ROAM to start_point10 (-23.9, 26.8, -23.7) (drawn of 16 start points): a route of 7 entries, 47.9 m to walk
   t=12.87 brain bot 2 (Brutus, Red): BOT_ROAM reaches start_point12 (23.1, 29.8, -0.6): draws again
-  t=90.40 brain bot 1 (Lesser Priest, No Allegiance): a look-around (GOAL_INVESTIGATE_GUARD) over the hunt: its calm count goes on from 5.6 s (#913)
+  t=90.40 brain bot 1 (Lesser Priest, No Allegiance): a look-around (INVESTIGATE_GUARD: turns) over the hunt: its calm count goes on from 5.6 s (#913)
   t=90.93 brain bot 1 (Lesser Priest, No Allegiance): the hunt goes on after its look-around (0.5 s): its route was reset by it
   t=5.60 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT gets no nearer to Squad(3), 4.2 m off, from (-26.7, 27.4, -4.3) for 1.5 s: it goes to h_05f02d07 (-21.6, 26.2, -8.0), which sees him, 10.4 m from him (3 of the 21 points within 30 m of its own point h_121599e3 (-24.5, 27.1, -3.5) tested in 1 frames; refused: 2 with the sight line blocked; its head 1.13 m and its hips 0.72 m over its feet, its gun reaching 90 m and its sight of him 50 m): a route of 1 entries, 6.3 m to walk (#939, Reloaded's own)
-  t=13.40 brain bot 2 (Fire Hound, Red): BOT_HUNT stands at h_fe0e9b66 (2.8, 36.0, 46.9), turned to Squad(3) 22.1 m off, till it has identified him: 3.5 s at most without sight of him, 20 s in all (#939, #951)
+  t=13.40 brain bot 2 (Fire Hound, Red): BOT_HUNT stands at h_fe0e9b66 (2.8, 36.0, 46.9), turned to Squad(3) 22.1 m off, till it has identified him: 3.5 s at most of him out of its sight, or identified and its shot not clear, 22 s in all (#939, #951)
   t=18.27 brain bot 2 (Fire Hound, Red): identifies Squad(3) (FUN_00054f90: its stealth 2.60 - 0.5 x 4.73 s of unbroken sight <= its perception 0.25, 22.3 m off)
   t=18.33 brain bot 2 (Fire Hound, Red): BOT_HUNT after Squad(3) set aside by attack: stands (its target sighted: a contact now)
   t=21.73 brain bot 2 (Fire Hound, Red): BOT_HUNT leaves Squad(3) alone for 15 s, or until he has moved 2 m: 3.5 s at h_fe0e9b66 (2.8, 36.0, 46.9) and no fight: he is in its sight and identified, its shot not clear, 8.3 s after it came there (#939, Reloaded's own)
   t=22.87 brain bot 1 (Brutus, No Allegiance): BOT_HUNT leaves Squad(3) alone for 15 s, or until he has moved 2 m: no point round it sees him (#939, Reloaded's own)
   t=22.87 brain bot 1 (Brutus, No Allegiance): BOT_HUNT's pick finds no one: it leaves every hostile alive alone (Squad(3) for 15.0 s more) (#939)
   t=9.07 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT no longer leaves Squad(3) alone: he has moved 2.1 m (#939)
+  t=9.53 brain bot 1 (Fire Hound, No Allegiance): hurt by Squad(3) 7.5 m off: a contact, identified at once (#951, Reloaded's own)
+  t=9.53 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT no longer leaves Squad(3) alone: he has hurt it (#951)
+  t=9.53 brain bot 1 (Fire Hound, No Allegiance): hurt by Squad(3), 7.5 m off and not its target: BOT_HUNT turns on him at once, his own point h_f8f7d613 (-3.6, 19.5, -9.8): a route of 1 entries, 4.0 m to walk (#951, Reloaded's own)
+  t=7.73 brain bot 1 (Fire Hound, No Allegiance): BOT_HUNT's way to h_f3ea0e04 (44.4, 19.4, 44.2) is lost at (43.2, 35.6): planned again from there, once (#951)
+  t=4.40 brain bot 4 (Lesser Priest, Red): EVT_SOUND_WEAPON_FIRE (48) from Npc(1, 3759099421) passed over: its hunt knows of Squad(3) (#951, Reloaded's own)
   ```
 
 **Verified** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a scratch `BF_SAVES_DIR`, 1280 x 720 at 15 fps):
@@ -1114,7 +1203,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     | mp8 (0.5, -10.5), Brutus | 54.67 s | 14.53 s |
     | mp8 (-10.5, 2.5), both | never | 20.93 s |
 
-    (The Fire Hound finds no point that sees him at mp8's (0.5, -10.5) and never fights him, then or now.)
+    (The Fire Hound finds no point that sees him at mp8's (0.5, -10.5) and never fights him, then or now: "Not done".)
   * **What else ends a stand**, staged on the first recipe. The gun's line cut (`BF_TEST_MUZZLE_CUT="fire hound,0"`):
     identified at 18.27 s, he is left alone at 21.73 s, 8.3 s after it came there. He moves 3.5 m in its sight at 15 s
     (`BF_TEST_WARP="15,me,22.5,32.0,0,39.6"`): it stays, and fights from 18.33 s all the same. He moves 2.5 m, out of its
@@ -1134,6 +1223,195 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     lines have its clock's times).
   * **Main's to the picture**: e34 and sdm_e34's squad deathmatch with a bot squad (300 and 450 frames); the schedules
     (`BF_SCHEDULE_DUMP=1`, 781 lines) too.
+* **A bot that is hit** (#951), against main 2b738fcf's exe, which has the stand above. `BF_TEST_HURT="npc1,5:by=tex,<s>"` is a
+  hit of 5 by the player, `BF_TEST_AIM_HOSTILE=<s>` his gun; bot 1 is put in place by `BF_TEST_WARP`.
+  * **Shot at from 21 m behind** (`BF_MAP=mp8 BF_DEATHMATCH=1 BF_BOTS_SEED=3 BF_TEST_HEALTH=100000 BF_TEST_GOTO=-20,-16,-20,-16,22
+    BF_TEST_WARP="0.5,npc1,-19.7,5,180,22" BF_TEST_AIM_HOSTILE=1.2 BF_BOTS="<bot>"`, 120 frames), fifteen types. By the first hit
+    the Lesser Priest and the Seer Slave are fighting him; eight are running to the noise of the shots that missed, the Feral
+    Shaman hunts him and the Shrike Hound is in a dodge; the Fire Hound, the Molotov Mutant and Edward Kingman still have their back
+    or side to him. Each knows him in the frame it is hit and is in its attack goal in the next, the Shrike Hound 1.9 s later, once
+    its dodge is over and it has seen him for 0.4 s. On main ten of them took 1.1 to 4.4 s to come to it, the Molotov Mutant threw 2.3 s
+    later, and the two hounds died first. In the pictures (`BF_VIEW_AT=-18.0,22.6,13.5,0,-12`) Brutus, hit at 3.33 s, crouches and
+    fires from then on, where main's walks on toward him under his fire till 4.87 s.
+  * **Waiting at a view point** (the stand's first recipe): hit at 14.53 s, the Fire Hound has him as its target there and then
+    and its first fireball lands at 17.73 s, main's at 21.47 s. Under his fire from 14.5 s on, main's died at 16.47 s without a
+    move; now its fireballs land at 16.80 and 17.07 s (it dies at the same time).
+  * **Doing something else**, hit once:
+
+    | the bot | he is | main | now |
+    |---|---|---|---|
+    | Brutus, idle (mp7) | in sight, behind it, 24 m | the hunt, at 3.0 s | its target from the hit, 1.53 s; a line is cut the frame after, so it goes after him, and fights from 2.53 s |
+    | Brutus, idle (mp1) | behind the corner's wall | the hunt, at 3.0 s | after him from the hit, 1.53 s |
+    | Brutus, in a friend's death's look-around (mp7) | in sight, 24 m | the hunt, at 3.0 s | the same: from the hit, 1.40 s, and from 2.00 s |
+    | Brutus, in one (mp1) | behind the wall | the hunt, at 3.0 s | after him from the hit, 1.40 s |
+    | the Fire Hound, roaming, having left him alone (mp8, seeing 20 m) | behind a wall, 7.5 m | roams on till 20.9 s | after him from the hit, 9.53 s; no point there sees him, and it leaves him alone again at 14.13 s |
+    | the Fire Hound, roaming (mp8, seeing 26 m) | in sight, 5 m behind it, where he is put as he hits it | after him as he has moved; fights at 10.20 s, once it sights him | fights from the hit, 9.47 s |
+    | the Shrike Heavy and the Hunter Lord, fighting another bot (mp8) | in sight, 7 m behind | on with its fight | the same: it knew him already, and he isn't the greater threat |
+
+    (On mp7 the first hurts him at 4.67 s and the second at 4.13 s. Without the 0.4 s they stood where one of their lines was cut or
+    came and went, and first hurt him at 7.40 and 8.80 s.)
+
+  * **Past a corner or a wall**, hit once at 2.5 s (`BF_TEST_HURT="npc1,5:by=tex,2.5"`, 60 s), against main 9ecbe231's exe. On mp8 he
+    stands at (-20, -16) and the bot is put at (-19.7, 5) or (-14, 5) (`BF_MAP=mp8 BF_DEATHMATCH=1 BF_TEST_HEALTH=100000
+    BF_TEST_GOTO=-20,-16,-20,-16,22 BF_TEST_WARP="0.5,npc1,-19.7,5,180,22" BF_BOTS="<bot>"`); on mp1 he is at (-28.2, -25.5) behind the
+    wall, the bot at (-21, -24) facing him or with its back to him (`BF_MAP=mp1 BF_TEAM=blue BF_TEST_GOTO=-28.2,-25.5,-28.2,-25.5,27
+    BF_TEST_WARP="0.5,npc1,-21,-24,90,27.5" BF_BOTS="<bot>:red"`, or -90). How long after the hit it first hurts him; "the first clear
+    frame" is the rule without the 0.4 s, as it was first built:
+
+    | the bot | where | main | the first clear frame | now |
+    |---|---|---|---|---|
+    | Brutus | mp8, (-19.7, 5) | 6.2 s | 34.6 s | 3.3 s |
+    | Edward Kingman | the same | 7.7 s | 19.6 s | 4.0 s |
+    | the Seer Slave | the same | 7.0 s | never | 6.7 s |
+    | Brutus | mp8, (-14, 5) | 5.8 s | 24.7 s | 3.3 s |
+    | the Hunter Lord | the same | 6.4 s | 25.8 s | 2.4 s |
+    | the Hunter Lord | mp1, facing him | 9.6 s | 25.3 s | 9.0 s |
+    | the Hunter Lord | mp1, his back to him | 9.2 s | 22.1 s | 10.2 s |
+    | the Molotov Mutant | mp1, facing him | 5.7 s | 5.4 s | 31.5 s |
+    | twelve types at the four, on average | | 12.0 s | 11.2 s | 9.3 s |
+    | ... over 20 s, of the 48 | | 6 | 8 | 3 |
+    | eleven, all but the Molotov Mutant | | 12.5 s | 11.7 s | 8.5 s |
+    | ... over 20 s, of the 44 | | 6 | 8 | 1 |
+    | ... how often it hurts him in the 30 s after the hit | | 1,260 | 1,184 | 1,449 |
+    | ... its rounds that stop short of 70% of the way to him | | 6.6% | 21.7% | 4.5% |
+
+    (The Molotov Mutant's burst kills him at one blow, through a wall too: on mp8 4.2 and 7.4 s after the hit, main's 4.8 and 8.4 s; at
+    mp1's wall it comes 25 s later than main's, "Not done".) With the bot put 0.6 m to one side of there, and the Seer
+    Priest, the Fire Hound, Tex and Hawk to the other side too, 60 more runs of the eleven: 8.2 s on average, main's 12.5 s, two of them over
+    20 s (9), and he is hurt 2,001 times in the 30 s (1,723). Of the 104, 70 come over 1 s sooner than main's, 22 within 1 s and twelve later:
+    * five on mp1 by 5 to 7 s (Tex, Flint, Hawk and the two hounds, once each): main's took him at a glimpse past the wall's end, hurt him
+      one to three times, fell back and lost him; now they go on round the wall to the point that sees him, and Tex and Flint hurt him 63
+      and 47 times in the 30 s, main's 7 and 28;
+    * the Seer Priest's three by 3 to 6 s: the hit's knock-down, main's too, throws him the other way, and he has farther to go;
+    * three on mp1 by 23 to 28 s (the Fire Hound, Hawk and Tex): they came to the corner h_0b2d6ab0 (-22.6, -18.8) from its far side, facing
+      back the way they had come, got no nearer to the next point for 2 s, and the stuck rule sent them round by 29 points. Main's does
+      so too, once in its 54 runs there;
+    * Hawk's once by 1.2 s.
+  * **A fight in the open** (mp8, the bot at (-19.7, -2), 14 m from him in plain sight, under his fire from 3 s on:
+    `BF_TEST_AIM_HOSTILE=3`): main's to the last line, all twelve types.
+  * **Its own side, itself and nobody** (`BF_TEST_HURT="npc2,3:by=npc1,14.5;npc2,3:by=npc2,15.5;npc2,3,16.5"` on the stand's
+    first recipe): main's to the last line, till the first noise passed over (18.53 s: below).
+  * **Unit tests**: play_brain.rs `a_bot_remembers_whoever_hurt_it`, `a_hurt_bot_knows_whoever_hurt_it` (seen, unseen, its gun's
+    line cut, its own side, no target at all, a level character's brain), `a_bot_hurt_in_a_fight_turns_on_the_greater_threat`,
+    `a_hurt_bot_leaves_its_look_around_and_no_noise_takes_it_off`, `a_bot_hurt_past_a_corner_has_to_see_him_first`,
+    `a_bot_lets_whoever_hurt_it_go_when_his_lines_are_cut_at_once`, `a_hit_while_the_pick_is_held_waits_for_it`, and in
+    `the_ray_bit_and_its_clocks` PURSUE's end; play_bot_hunt.rs
+    `whoever_hurts_it_is_gone_after_at_once`,
+    `whoever_hurt_it_is_hunted_till_the_fight_has_him`, `a_hit_lifts_him_and_ends_a_stand`,
+    `his_next_hit_after_the_look_failed_changes_nothing`; play_pair_table.rs `a_hurt_bots_pair_is_cast_out_of_turn`,
+    `a_bot_has_its_targets_pair_wait_its_turn`.
+* **Standing and walking in place less** (#951), against main 2b738fcf's exe, which has the stand and neither the hits nor what
+  follows; "now" has main 8ac44ecd (#933's way out of a hold) merged in. A calm spell is 5 s or more within 1 m with no fight on (one
+  none of whose goals starts, EVT_DEBUG1's, is a fight).
+  * **What it hears of whom it knows of.** On mp7 the stand's two sevens round the player at (22.5, 36.1), the second also with a
+    deaf Priest, and two bots, Brutus firing at him and the Feral Shaman behind the wall (`BF_BOTS="brutus:red;feral shaman:red"
+    BF_BOTS_SEED=6 BF_TEST_GOTO=22.5,35.5,22.5,35.5,39.6 BF_TEST_WARP="1.0,npc1,6.0,45.0,0,37"`, 1350 frames). On mp6 and mp8 ten
+    matches of seven, eight of them with the player standing where bots used to turn to shots for up to 57 s (mp6's (-38.5, 41.5)
+    and (12.5, 4.5), mp8's (45.5, 34.5) and (-34.5, 30.5)):
+
+    | runs | | calm spells | the longest | in a fight | in a noise's goal |
+    |---|---|---|---|---|---|
+    | mp7, four | main | 86, 609 s | 18.2 s | 24.5% | 34.5% |
+    | | now | 12, 72 s | 8.9 s | 71.1% | 0.7% |
+    | mp6 and mp8, ten | main | 67, 717 s | 44.6 s | 56.7% | 16.3% |
+    | | now | none | | 59.7% | 5.6% |
+
+    On the stand's first recipe five of the seven never fought him on main, at their friends' shots half the time; now all seven
+    do, from 13 to 52 s on (the second seven likewise, from 20 to 49 s). mp7's 12 are the stand above, at h_fe0e9b66, till the
+    campaign's Tex is identified, the longest three up to 3.5 s more with the shot not clear (Flint, Shadoon and Tex). (On mp6 with
+    him at (12.5, 4.5) the share in a fight falls from 49.7% to 21.2%: they kill him now, and hunt him from start point to start
+    point.)
+  * **A noisy player**, running into mp1's corner (#939's first recipe), 17 types. In the 15 s a bot left him alone it stayed
+    within 10 m of where it stood 84 times of 98 (the farthest it got, a median of 6 m), turning to his steps, and Edward Kingman
+    went round within 1 m for 7.2 s. Now it gets 20 to 44 m away, a median of 33, all 94 times, and there is no calm spell; the
+    longest walk in place is 1.8 s (the Shrike Hound's, at the wall).
+  * **A way that starts behind it**, in eight runs of mp1's corner, of mp3 and of a target that moves, the rest of #951's rules
+    left out: of 258 routes started the stuck rule re-routed 6 on their first leg to a long way round; with only the feelers off 3
+    of 275, with only the walk 3 of 281; with both 0 of 279. In the runs above and below none of 2,567.
+  * **A way lost at a corner**, on mp8, the bot put beside the wall at 2.7 s. In the north-east
+    (`BF_TEST_GOTO=45.5,34.5,45.5,34.5,19.9 BF_TEST_WARP=2.7,npc1,43.1,33.1,60,20.2`) the Fire Hound's way is lost at 7.67 s,
+    planned again, and it fights from 11.20 s; Brutus, whom a pad takes off first, is held at the corner on his until #933's count
+    puts him on at 27.53 s, and fights from 28.40 s. Main's left the player alone at 7.73 and 27.67 s and never fought him. In the
+    south-west (`-55.5,-36.5` and `-52.9,-35.3,-115,20.6`) Brutus's is lost at 11.07 s, planned again, and he fights from 15.67 s,
+    where main's left him alone at 10.80 s.
+  * **#914's close-in** pushes on at a target it can't get to for 3.5 s at most (within 1 m; 4.7 s within 2 m) before
+    FUN_0002e330's 3.75 s of a blocked line end it, in 36 matches of seven on main and six staged fights: left as it is.
+  * **Seven bots** for 3 minutes on all seven arenas (`BF_MATCH=3,-,7`, the default draw and `BF_BOTS_SEED=1`, 14 matches),
+    against main 9ecbe231's exe: 391 kills and 6,245 hits (main 382 and 6,279), 72.4% of the bots' time in a fight (71.5%), no
+    look for a point in either build, one calm spell, 6.0 s of an Ugly Mutant knocked down (none), the longest walk in place 0.9 s
+    (0.8 s). A calm bot hit by someone still alive fights a median 0.07 s later, 49 of 55 times within 0.5 s; on main 0.40 s, 28 of
+    53 times within 0.5 s. One that passes over a shot of whom it hunts fights a median 2.5 s after it; main's, taken off to the
+    noise, 2.8 s. Whoever hurt a bot was let go for a line cut within the 0.4 s (`LINES_HOLD`) four times, and it had a target again
+    0.1 to 2.3 s later. In one of the 14 (mp7's default draw) a hit waits for a held pick: the Hunter Lord hits the Seer Slave in a
+    knock-down, its target dies, and his line is cut before it is up. It goes on after him and takes him 0.5 s later, as he hits it
+    again; without the wait it took him at the first clear frame, 0.1 s sooner.
+  * **Seven bots round a player at a wall** (mp1's, mp4's pocket, and mp6, mp7 and mp8; 13 matches of 3 minutes, 15 fps), against the
+    same exe: he is hit 8,619 times (main 6,172), they are in a fight 41.4% of the time (28.8%), and there are 10 calm spells, 57 s
+    (191, 1,708 s). In those fights they stall more than main's: 5 s or more within 2 m of one spot and no round 70% of the way to
+    him, hounds left out, 16 times, 116 s in all (7, 49 s). Seven, 60 s, are in one match on mp7, five of them the Molotov Mutant's,
+    standing in its throw's goal (ATTACK_MOLOTOV). No bot there is hurt by one it doesn't know, so what a hit does has no part in it:
+    they come to these spots now, where main's stood turning to noises, and what they do there is the attack goal's own. Three of the
+    matches at 60 fps:
+
+    | the player at | | he is hit | in a fight | calm spells | stalls |
+    |---|---|---|---|---|---|
+    | mp1's wall | main | 356 times | 32.6% | 7, 55 s | 5, 29 s |
+    | | now | 101 times | 16.0% | none | 1, 5 s |
+    | mp8's north-east | main | 1,005 times | 40.9% | 32, 436 s | none |
+    | | now | 1,565 times | 78.8% | none | 1, 5 s |
+    | mp6's north-west | main | 280 times | 27.7% | 14, 161 s | none |
+    | | now | 155 times | 14.1% | 1, 9 s | none |
+
+    That he is hit less at mp1's wall is chance: in that match the Molotov Mutant's blast kills him at 24.9 s, on main at 92.9 s, and he
+    comes back elsewhere, with the usual health. In the first 24.85 s he is hit 27 times, on main 20. In a second match there, its
+    bots without the Molotov Mutant, he is hit 1,356 times (main 740), and the bots' idle stays (5 s or more within 1 m of a spot, within
+    20 m of him and not hurting him) come to 38 s (69 s). With everyone free, a match each on mp1, mp6 and mp8, he is hit 193 times
+    (228), and there are 3 stalls, 18 s (3, 17 s).
+  * **The stand's and #939's recipes**: the stands end as they did (identified at 18.27 s and a fight at 18.33 s; the gun's line
+    cut, he is left alone at 21.73 s; the campaign's Hawk identified after 15.9 s), and a target is left alone for the 15 s, or
+    till he has moved 2.4 m. At the 14 places 27 of the 28 runs end in the fight, as before. #939's near form is main's to the last line
+    for its five types. Of the 66 runs at its 22 places with a target behind a wall (the Fire Hound, the Seer Slave and Brutus,
+    40 s each) 58 come to the fight on main's frame and the other eight sooner: three where main's never did (the lost ways on
+    mp8), three at one place of mp4 by 0.3 to 7.1 s (two of them put on by #933's count) and two by 0.7 and 2.7 s. That is after 6.9 s on
+    average, main's 8.0 s, a run without one counted as 40 s. With the feelers off on a leg straight at him too, 22 of the 66
+    fought later, by up to 9 s: the bot pushed at the wall, then went the long way round to a point.
+  * **With #933 merged in** (main 8ac44ecd, which takes a held bot off), against that main's exe: its five matches with the player
+    hidden behind mp1's wall ([above](#held-at-a-wall-a-truss-or-a-shore-933)). A stay is its measure, a box of 1 m with a move asked
+    or the legs going:
+
+    | five matches | main, 15 fps | now | main, 60 fps | now |
+    |---|---|---|---|---|
+    | calm spells | 31, 345 s | none | 35, 314 s | none |
+    | ... the longest | 37.8 s | | 26.0 s | |
+    | stays of 3 s or more | 30, 138 s | 7, 24 s | 35, 141 s | 6, 21 s |
+    | ... the longest | 14.0 s | 4.0 s | 7.6 s | 4.2 s |
+    | turning to a noise | 404 s | 24 s | 362 s | 27 s |
+    | in a fight | 71.0% | 75.2% | 69.5% | 69.2% |
+
+    What was left there before the last two rules, the look at once (`held_before`) and the turn's end at the push, were calm spells of
+    6.0 to 7.2 s: turns to noises held for 3.5 to 5 s by a friend beside the bot, and the hunt's own push at a wall its chase had just
+    been held at. After each of #933's refusals the hunt that starts there now looks at once (24 of 24; main's 15 all pushed on for
+    1.5 s). In its staged runs with one bot that is a fight 4.1 to 4.6 s after the refusal, main's 5.3 to 8.3 s, but for Edward
+    Kingman, who goes round to a farther point (5.7 to 8.9 s; main's 5.1 to 7.2, his shot blocked and he back at the wall twice).
+  * **The places at walls #951 names**, in those matches and 35 staged runs and matches of #933's at 15 fps, and 13 at 60: the longest
+    stay within 2.5 m of each:
+
+    | | main (8ac44ecd), 15 and 60 fps | now |
+    |---|---|---|
+    | mp1 (-24.9, -25.3) | 20.2 and 7.6 s | 6.8 and 4.2 s |
+    | mp1 (-20.0, -9.3) | 4.8 and 5.8 s | 3.8 and 3.8 s |
+    | mp4 (-4.9, 18.3, 5.7) | 3.8 and 5.2 s | the same, but the Shrike Heavy and the Seer Slave stay somewhat longer ("Not done") |
+    | mp7 (-51.0, 40.8) | none of 2.5 s | none |
+
+  * **Main's to the picture**: e34 and sdm_e34's squad deathmatch with a bot squad (300 and 450 frames, their state logs too); the
+    schedules (`BF_SCHEDULE_DUMP=1`, 781 lines).
+  * **Unit tests**: play_alarm.rs `what_a_bot_hears_of_whom_it_knows_of_is_passed_over` and
+    `a_bots_turn_is_over_where_someone_pushes_it`; play_brain.rs `a_bot_goes_on_through_the_noises_of_whom_it_hunts`;
+    play_bot_hunt.rs `it_knows_of_whom_it_is_after_and_whom_it_leaves_alone`, `held_on_the_way_to_him_before_it_looks_at_once`,
+    `it_comes_about_to_a_way_that_starts_behind_it`,
+    `the_way_to_the_point_goes_on_after_a_look_around_and_ends_when_lost`, `a_held_bots_new_way_has_time_to_start` and
+    `a_walk_to_a_noise_starts_the_count_again`; play_routes.rs `setting_off_by_another_way_cuts_a_hold_back` (each of the 97
+    changes made to #951's rules in turn fails at least one test).
 
 **Not done, or found on the way:**
 
@@ -1143,26 +1421,48 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   event 93 every frame and no hide point (#453's rule, above). Edward Kingman stood 20 s the same way. The Seer Slave
   stood 15 s in its personality's attack goal 38, which stands (Reloaded doesn't run its teleport), with a target 21 to 25 m
   off: it could fire there, so the close-in leaves it.
-* **What the way round a wall leaves** (#939, above):
+* **What the way round a wall leaves** (#939 and #951, above):
   * **A target no point sees.** Of 278 places (the middle of each stretch of floor on mp1-3 and mp6-8 whose own point doesn't
     see it: todo/939-hunt-wall/leads.md §4) the first point by links that sees him is within 15 m of him at 152, a nearer one
-    is taken over a far first one at 48, at 14 there are only far ones (#951's stand is for those), and at 64 none: there he
-    is left alone, and hunted again every 15 s.
-  * **His steps hold the bots near him.** A player who goes on running at the wall is heard: each look-around turns the bot
-    back to him at a walk, about one every 1.2 s, and in the half second between two it can't come about. On the first
-    recipe 14 of the 17 types, having left him alone, walk in circles 2 to 9 m from there for the 15 s (15 and 31 m once
-    each); the hounds and the Feral Shaman, which seldom turn to steps, get 21 to 46 m away. (Keeping the roam's start point
-    through the look-arounds was tried and changed nothing.)
-  * **Taken up again while it runs the other way**, as the roam takes it off from him: the new route starts behind the bot.
-    Where a wall's feelers drop it to a walk in the about-turn, that takes longer than the stuck rule's 2 s, which doesn't
-    wait out a turn (as at a pad, [nav/graph.md](../nav/graph.md)) and sends it another way: 6 of the 270 times on the runs
-    above, onto routes of 30 to 41 entries for one of 3 to 20. The second staged run has one too, and sights him at 30.67 s.
+    is taken over a far first one at 48, at 14 there are only far ones (#951's stand is for those), and at 64 none within 30 m:
+    4 of these have one within 40 m and 8 more within 60. On mp4's walk grid 44 of 45 places more have none. There he is left alone,
+    and hunted again every 15 s. Among them is mp8's (0.5, -10.5) for the Fire Hound, whose head is too low for the point Brutus goes to:
+    h_eb5b8af6 (4.7, 24.5), 35 m from him, would do. A look that went on past the 30 m, as far as the bot sees and shoots (36 to 95 m),
+    had it fight him there from 27.93 s, but was dropped (#951): in the tester's whole matches, nearly all of it round a player running
+    into mp1's corner, it was made 77 times and found nothing. At mp7's (22.5, 36.5), one of the 14, it had the Fire Hound and Brutus
+    fight him from 17.1 and 18.9 s; without it they do from 39.1 and 44.1 s, about as on main (38.8 and 45.0 s).
   * **A leg to a point the bot can't walk** is the stuck rule's: at mp4's (-4.9, 18.3, 5.7) it walked in place for up to
-    10.9 s, with the rule or without. Since #933 its longest stay there is 3.8 s
-    ([above](#held-at-a-wall-a-truss-or-a-shore-933)).
-  * **The way to the point lost** at a corner beside the bot's own point (on mp8, at (43.0, 37.0) and (-49.7, -34.0)): he's
-    left alone.
+    10.9 s, with the rule or without, at mp7's (-51.0, 40.8) for 8.3 s, and at mp1's (-24.9, -25.3) and (-20.0, -9.3) for 6.3 and
+    5.5 s, seen once. Since #933 no stay at mp7's or at mp1's (-20.0, -9.3) is over 5 s (the table above); at mp1's (-24.9, -25.3) one
+    of the runs at 15 fps has a stay of 6.8 s, the Hunter Lord in GOAL_PURSUE walking at the wall 3 m from him.
+  * **Later than main's at mp1's wall**, of the staged hits ("Past a corner or a wall", above). Tex and some others first hurt him 3 to 8 s
+    later: their way passes the wall's end, where the lines to him are clear for under 0.4 s, and main's take him at that glimpse. Two are
+    over 10 s later: the Fire Hound with its back to him, 33.4 s after the hit against 9.1 s, which the stuck rule sends round at the
+    corner below; and the Molotov Mutant, 31.0 s against 5.8 s. Main's takes him at a glimpse of one frame, 3.7 m off across the wall, and its
+    burst kills him through it. Now it goes on to the point that sees him, sees him 10.4 s after the hit, and its goal's run at him
+    (ATTACK_MOLOTOV) is 41.9 m by the way round: it gives him up after 10 s unseen, hunts him again and kills him on the second run.
+  * **mp1's corner h_0b2d6ab0** (-22.6, -18.8), on the way from the wall to the point behind it: a bot that comes to it from its far side
+    faces away from the next point, can get no nearer to that for 2 s, and the stuck rule sends it round by 29 points, 20 s and more. It
+    did so in 4 of 108 staged runs ("Past a corner or a wall", above), one of them main's.
+  * **mp4's pocket** at (-4.9, 18.3, 5.7) still holds a bot that is in it, for 4.8 to 18.5 s in all, and **the Shrike Heavy and the
+    Seer Slave stay there somewhat longer than on main**: 2.2 s (7.4 s at 60 fps) and up to 1.4 s. The other four staged there do as on
+    main, line for line. It goes to and fro, seldom 2.5 s at one spot, which #933's count wants, and its own world point is now
+    the one on this side of the trunk, now the one beyond, so the stucks there (five of Brutus's) seldom come to the third in a row at
+    one own point that puts it on; at 60 fps Hawk is within 1 m there for 5.2 s. The way those two start by lies behind them, so
+    their feelers are off as they come in (#951's `come_about`), they are first stuck half a metre from where main's are, and there the
+    own point is the one on the other side.
+  * **Bots of one side at one place**: where a hidden player can be fought from one spot alone, as behind mp1's wall, all the bots after
+    him come to it and stand within 1 to 3 m of each other, in each other's fire. In the five matches above, the player's health
+    100,000, they killed 29 of their own (main 17; at 60 fps 40, main 18). With a player of the usual health, who dies there and
+    comes back elsewhere, it is 1 in the same five (main 2). The bots' point isn't claimed as a cover point is (FUN_00022ba0), but
+    most of them are in the fight by then, by the brain's own moves.
+  * **A hound that stands by him and doesn't strike**: a Fire Hound or a Shrike Hound 3 to 5 m from the player, him its target, can stand
+    in its attack goal without hurting him, for 21 s at most in the matches round him at a wall (mp6's north-west), on main for 93 s there.
+    Its cause isn't traced.
   * **A pad on the straight line at him** (mp6, mp8): from the far side the bot runs on by the old route for 2 s, as before.
+  * **The 0.4 s at 60 fps** (`LINES_HOLD`): it is a fit to runs at 15 fps; of the staged hits only five were run at 60 (two first hurt him 3 to
+    4 s sooner than main's, two within 0.5 s, and Tex at mp1's wall 5.8 s later).
+  * **What the casts of every frame cost** ([pair-table.md](pair-table.md)) is counted there, not timed.
 * **A re-plan from a stale own point** (#913). Before #858 the same recipe's bots ran laps instead: the Priest's own point
   stayed h_1d6a892f at (-20.6, 18.0), about 14 m behind him, and each look-around's re-plan from it was a route of 8
   entries and about 60 m (15 plans and 815 m in 3 minutes on main 3d9fd0d7). Since #858 the recipe no longer shows it.

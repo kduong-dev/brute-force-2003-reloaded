@@ -89,7 +89,8 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   QG_RESET_CAUTIOUS_IDLE_TIMER (the 4 s of perception +0.25, run before the start whatever it answers), and **52 at 9 ->
   INVESTIGATE_GUARD**, both one-shots; the guards' h_e1cd5297 both with INVESTIGATE_GUARD (13). The fight's 18,
   PATH_TOWARD_HOME's 20.19, GOAL_ALERT's 26 and a running call's goal (14.1-14.3) outrank both: **a brain fighting,
-  walking back or already investigating a call drops a heard shot**. A shot it has an entry for and holds as its queue's
+  walking back or already investigating a call drops a heard shot**. (A deathmatch bot passes over the noises of whom its hunt
+  knows of: Reloaded's own, #951, [bots.md](bots.md), "What it hears of whom it knows of".) A shot it has an entry for and holds as its queue's
   front makes it say **e36f9a08** ("I hear gunfire", the handler's 48 case at 0x3df26, at the delivery, once a step in the
   demo: a grenade's re-posts, above; the speaker's chatter set decides: take07-09's Ugly said it at the first shot, the gate
   refused take07's and take09's later ones). GOAL_INVESTIGATE's start
@@ -109,8 +110,10 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   28.8 and 72.0 degrees per 100 ms; `avoid::body_turn`, which every enemy's body now takes, `enemies::steer`). So the walk
   bends round with the view and ends with it, the body a few degrees behind. When the feelers answer (the stage-1 branch,
   0x33d76) the update asks the steering again without them and stands that frame: the view goes on turning toward the plain
-  way and the walk waits (`avoid::steer_without_feelers`, `Aim::Along`); not modelled: the push stage (which ends the goal at
-  once) and FUN_00033b00's stand in a corridor. The takes: 161-173 degrees in **1.18-1.29 s** (take05's and take10-12's
+  way and the walk waits (`avoid::steer_without_feelers`, `Aim::Along`). A direction the character push made, in either call,
+  ends the goal at once with no move asked (0x33dc6, 0x33da4, 0x33dad; `goals::go_turn`): a deathmatch bot's alone (#951,
+  [bots.md](bots.md), "A look-around"). Not modelled: that end for anyone else, whose view the push turns off the way for as long
+  as it acts, and FUN_00033b00's stand in a corridor. The takes: 161-173 degrees in **1.18-1.29 s** (take05's and take10-12's
   GUARD, take08's and take09's INVESTIGATE), 97 in 0.79 s (take07), 68 in 0.57 (take09's third shot), 13 in 0.10 (take14);
   take04's 171 in 0.86 s was the *body's* rows (it follows the move, #444's spec 2.4): from INVESTIGATE's first row to CLOSE's
   first BACKSTEP is 1.14 s; 1.4-1.8 m from where it stood, the body 6.5-15 degrees behind the aim at the end. The demo:

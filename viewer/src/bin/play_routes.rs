@@ -613,7 +613,7 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
 /// points, there being none in its deathmatch; the campaign's characters keep the game's rules. Read from
 /// `Router::bot`, which `keep_point` sets from the brain each frame: the goals plan and walk their routes while
 /// play_brain.rs `think` has the brain out of the Player.
-fn bot(m: &Player) -> bool {
+pub fn bot(m: &Player) -> bool {
     m.router.bot
 }
 
@@ -1507,7 +1507,7 @@ fn own_move(m: &Player) -> bool {
 /// counts when the bot goes by its own move (`own_move`), its legs at HELD_SPEED or more (`Player::last_velocity`: the
 /// step before anything stops it) or its walk stood short of a liquid that burns (`shore`; not in a detour's stand, its
 /// pace level 1). Gone on for HELD_OUT at one spot (`Hold::count`), over a change of goal, a new route and a detour's stand,
-/// which all start the stuck rule's time again:
+/// which all start the stuck rule's time again (as the hunt or the roam turns about to a new way this one's is cut back: `set_off`):
 ///  - it's put at its route's current point (`put_at`);
 ///  - on its way straight to a character with its own world point there is no such point (FUN_000416a0's one-entry route,
 ///    a bare position), and its goals would plan the same way again at the route's end for as long as they run (mp1's Tex,
@@ -1550,22 +1550,51 @@ pub fn walk_held(m: &mut Player, g: Option<&Graph>, dt: f32) -> bool {
 /// within NO_WAY_ROOM of the spot still and the character within NO_WAY_MOVED of where that way went. The goals that run
 /// at their target ask it before they plan and take it for no route, which each has its answer to: GOAL_PURSUE ends
 /// (play_goals.rs `pursue_start`), the attack goal's approach marks its target unreachable for 2 s (`approach_route`), the
-/// close-in goes to a start point (play_bot_close.rs `route`). The hunt doesn't ask: held on that way it goes to a point
-/// that sees its target (play_bot_hunt.rs `held_there`, #939).
+/// close-in goes to a start point (play_bot_close.rs `route`). The hunt starts that way all the same, and at once looks for
+/// a point that sees its target (`held_on`, play_bot_hunt.rs `held_there`, #939, #951).
 pub fn no_way(m: &Player, to: Dest) -> bool {
-    let Dest::Character { at, point: Some(point) } = to else { return false };
-    let held = m.router.own.point == Some(point) && m.router.no_way.is_some_and(|(_, aim)| aim.distance(at) <= NO_WAY_MOVED);
+    let held = held_on(m, to);
     if held && log_level() > 0 {
         println!("t {:.2}: {}: held on the straight way to its target from here: no route (#933)", m.sim_time, unit_name(m));
     }
     held
 }
 
+/// `no_way`'s test with no line in the log: a deathmatch bot's hunt asks it of everyone, each frame (#951, play_bot_hunt.rs `known`).
+pub fn held_on(m: &Player, to: Dest) -> bool {
+    let Dest::Character { at, point: Some(point) } = to else { return false };
+    m.router.own.point == Some(point) && m.router.no_way.is_some_and(|(_, aim)| aim.distance(at) <= NO_WAY_MOVED)
+}
+
+/// `m` sets off by another way from where its walk was held: a deathmatch bot whose hunt has looked for a point that sees its target, or whose
+/// new way starts behind it (#951, play_bot_hunt.rs `off_the_wall`). The count of its hold (`walk_held`) is cut back to leave `room` s of
+/// HELD_OUT, the time its feelers are off for. The hunt's own 1.5 s at the wall and its look, up to 1 s at 15 fps, had used most of it up,
+/// and a bot was put on 0.3 to 0.7 s into its turn: at mp1's corner, 6 of the 91 times one of 17 types left a player behind the wall alone,
+/// up to 5.2 m on, past the wall and beside him. With nothing in the way each is half a metre off there within 0.8 s. (Not the whole of
+/// HELD_OUT again: with that a bot whose new way another one stood in was at mp1's wall for 5.6 s.)
+pub fn set_off(m: &mut Player, room: f32) {
+    for h in m.router.holds.iter_mut().flatten() {
+        h.held = h.held.min(HELD_OUT - room);
+    }
+}
+
 /// `m` held where it stands on its straight way to `aim`, as `walk_held` leaves it, for the tests of the goals that ask
-/// `no_way`.
+/// `no_way`, and of the hunt (`held_on`).
 #[cfg(test)]
 pub fn mark_no_way(m: &mut Player, aim: Vec3) {
     m.router.no_way = Some((m.position.xz(), aim));
+}
+
+/// `m`'s walk held for `held` s where it stands, as `walk_held` counts it, for the hunt's tests.
+#[cfg(test)]
+pub fn mark_held(m: &mut Player, held: f32) {
+    m.router.holds = [Some(Hold { at: m.position.xz(), held, last: m.sim_time }), None];
+}
+
+/// How long (s) that count says, 0 with none, for the hunt's tests.
+#[cfg(test)]
+pub fn held_for(m: &Player) -> f32 {
+    m.router.holds[0].map_or(0.0, |h| h.held)
 }
 
 /// FUN_000426b0 for `m` (from the AI update, 0x1b18b): with a route and the pace level at 2 or
@@ -1952,6 +1981,19 @@ mod tests {
         };
         let t = put_after(&mut m, &g, at).expect("never put");
         assert!((t - 1.5 * HELD_OUT).abs() < 2.0 * FRAME, "after {t} s");
+    }
+
+    /// #951: as a bot sets off by another way the counts of both its spots are cut back to leave it the time asked; a shorter one stays as it is.
+    #[test]
+    fn setting_off_by_another_way_cuts_a_hold_back() {
+        let hold = |held: f32| Some(Hold { at: Vec2::ZERO, held, last: 0.0 });
+        let most = HELD_OUT - 1.5;
+        for (counts, then) in [([hold(2.4), hold(1.15)], [hold(most), hold(most)]), ([hold(1.6), hold(0.35)], [hold(most), hold(0.35)]), ([hold(0.5), None], [hold(0.5), None])] {
+            let mut m = Player::new(2);
+            m.router.holds = counts;
+            set_off(&mut m, 1.5);
+            assert_eq!(m.router.holds, then, "{counts:?}");
+        }
     }
 
     /// A deathmatch bot 12 m along the line on its way to 3 and on to 7, its own point 2, running.
