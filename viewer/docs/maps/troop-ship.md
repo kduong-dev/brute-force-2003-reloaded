@@ -283,9 +283,10 @@ where one may step down farther and how one gets out by the ramp are written int
 test floor (`BF_MAP=flat BF_TROOP_SHIP=60,0`) where no other place is given.
 
 Last of all the power plant and the crew room's chair were moved a little and the gaps between the furniture and the walls closed. The
-unit tests, the walks, first person, the jumps, every kind of grenade and the frames without the hook were run again after that. The
-rest wasn't: the shots, the Frags from each place, the Rollers, "Close to a wall", the deaths, the design's camera places, the
-pictures from outside and the schedules.
+unit tests, the walks, first person, the jumps, every kind of grenade, the schedules and the frames without the hook were run again
+after that, and the shots and Frags in the two rooms those stand in: from the back room and the crew room 138 of 144 shots hit the
+ship, 6 were still flying, and 8 of 8 Frags went off in the rooms. The rest wasn't: shots and Frags from the other places, the
+Rollers, "Close to a wall", the deaths, the design's camera places and the pictures from outside.
 
 * **Unit tests** (`cargo test --lib -- troop_ship ship_rooms`, `viewer/src/troop_ship/tests.rs`), each on a ship made up of flat
   plates, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the game's
