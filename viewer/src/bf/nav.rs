@@ -173,8 +173,8 @@ pub fn kind_of(ty: u32) -> Option<u8> {
 }
 
 /// A door point or a jump's (`kind::DOOR`, `JUMP`, `LANDING`): FUN_00041320 keeps the first entry
-/// and FUN_00026d80 skips the corner rule at one (both test 6 and 0x1a-0x1b), as bf_play's hold of a
-/// deathmatch bot at a point does (play_routes.rs `hold_corner`, #915).
+/// and FUN_00026d80 skips the corner rule at one (both test 6 and 0x1a-0x1b), as bf_play's holds of
+/// a deathmatch bot at a point do (play_routes.rs `hold_corner`, #915, and `hold_to_link`, #920).
 pub fn special(kind: u8) -> bool {
     kind == kind::DOOR || (kind::JUMP..=kind::LANDING).contains(&kind)
 }
@@ -2062,6 +2062,10 @@ pub struct Walker {
     /// the wait at a teleporter pad's entry (#858's review, Reloaded's own), for the entry it
     /// names
     pub pad: Option<PadWait>,
+    /// the point the walk is held on to for the walker's body, and how far the walker was from it (m,
+    /// across) at the last step it was held (#920, Reloaded's own: bf_play's play_routes.rs
+    /// `hold_to_link` sets it, `step` never does; a new route keeps it, as the corner point)
+    pub close: Option<(u32, f32)>,
 }
 
 /// The wait at a teleporter pad's entry (#858's review, Reloaded's own; `Walker::step`). A walk at

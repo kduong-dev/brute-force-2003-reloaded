@@ -90,14 +90,15 @@
   the warp's fade-in, the squad deathmatch maps' graphs). mp2's ramp down from its plateau and
   mp7's west floor have walk points of Reloaded's own (`OWN_POINTS`), placed by hand from the floor
   grid: another arena whose data leaves out a way on foot would need its own. BF_TEST_ROUTE's
-  character has no drop stop, so a look-ahead
-  skip can take it off a walkway's edge (mp1's walk to start_point3): the hook's limit, not the
-  graph's. A character the AI steers has the ledge grace in play.rs since #854, so a bot isn't held at
-  a seam of the collision on a link the walk test passed. A character's middle drops into a crack
-  at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there (the route test's walk up
-  from start_point5): the movement's, not the graph's (no bot met it in #854's seven-bot runs). A
-  route planned again every frame never got past a corner point, whose rule takes two steps (mp2's
-  Molotov Mutant stood at h_fa005356): fixed in #854, the route kept from frame to frame. #850's patch
+  character has no drop stop, so its run could still swing it off a walkway's edge: the hook's limit,
+  not the graph's (mp1's walk to start_point3 went off one by a look-ahead skip, which the hook is
+  refused since #920, as a bot is). A character the AI steers has the ledge grace in play.rs since
+  #854, so a bot isn't held at a seam of the collision on a link the walk test passed. A character's
+  middle drops into a crack at mp2's ramp foot, 0.5-1.0 m deep, and the step-up hold keeps it there
+  (the route test's walk up from start_point5): the movement's, not the graph's (no bot met it in
+  #854's seven-bot runs). A route planned again every frame never got past a corner point, whose rule
+  takes two steps (mp2's Molotov Mutant stood at h_fa005356): fixed in #854, the route kept from frame
+  to frame. #850's patch
   tests a corridor's sides at 0.4 m where the walk's corner rule tests 0.8 m, so a patched link can
   end at a corner where the rule fires; with the route kept, such a hold lasts at most 1.6 s
   ([brain/bots.md](../brain/bots.md)).

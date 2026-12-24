@@ -882,6 +882,10 @@ pub(super) fn place(b: &mut Player, starts: &[(Vec3, f32)], n: usize) {
     b.yaw = yaw;
     b.cam_yaw = yaw;
     b.prev_xz = Vec2::new(at.x, at.z);
+    // (#919: on a start point, as `put`'s. It does nothing here on the arenas: 1 m over the point there is no step up for a
+    // wall to refuse, the sweep pushes the body out of one it's in as it falls, and a bot put so on any of their 111 start
+    // points lands clear of the walls, on mp4's start_point6 0.5 m off it, where the flag goes off)
+    b.start_wall = true;
     if let Some(npc) = b.npc.as_mut() {
         npc.face = yaw;
     }
@@ -1080,6 +1084,9 @@ struct Home {
     feet: Vec3,
     /// its facing (`Player::yaw`)
     yaw: f32,
+    /// whether the start put it on a start point (`Player::start_wall`, #919: not one in formation or on its
+    /// squad's spawn-trigger), which its rounds then do too (`stand`)
+    start_wall: bool,
 }
 
 impl MatchStart {
@@ -1205,7 +1212,7 @@ fn arrange(player: &mut Player, squad: &mut Squad, starts: &[(Vec3, f32)], point
         }
     } else if let Some(home) = home {
         // (each character where it stood: a hand-over has swapped the player with a squad member)
-        let at = |b: &Player| home.iter().find(|h| h.character == b.character).map(|h| (h.feet, h.yaw));
+        let at = |b: &Player| home.iter().find(|h| h.character == b.character);
         let first = at(player);
         stand(player, first);
         for &i in &mates {
@@ -1261,17 +1268,19 @@ fn arrange(player: &mut Player, squad: &mut Squad, starts: &[(Vec3, f32)], point
     }
     log(&lines, prefix, "the squads");
     let home = std::iter::once(&*player).chain(mates.iter().map(|&i| &squad.0[i])).enumerate()
-        .map(|(k, p)| Home { character: p.character, member: side.and_then(|s| s.get(k).copied()), feet: feet(p), yaw: p.yaw })
+        .map(|(k, p)| Home { character: p.character, member: side.and_then(|s| s.get(k).copied()), feet: feet(p), yaw: p.yaw, start_wall: p.start_wall })
         .collect();
     (mine.is_some(), home)
 }
 
-/// Puts `b` back where a character of the player's side stood at the match's start (`at`: its
-/// feet and facing; None: where it is), facing that way, its camera behind it, as `put` does.
-fn stand(b: &mut Player, at: Option<(Vec3, f32)>) {
-    let Some((feet, yaw)) = at else { return };
+/// Puts `b` back where a character of the player's side stood at the match's start (`at`; None:
+/// where it is), facing that way, its camera behind it, as `put` does, and on a start point again
+/// only where that was one (`Home::start_wall`).
+fn stand(b: &mut Player, at: Option<&Home>) {
+    let Some(&Home { feet, yaw, start_wall, .. }) = at else { return };
     b.position = feet - Vec3::Y * GROUND;
     b.prev_xz = feet.xz();
+    b.start_wall = start_wall;
     b.fall_from = feet.y;
     b.yaw = yaw;
     b.cam_yaw = yaw;
@@ -1393,6 +1402,7 @@ fn put(b: &mut Player, spot: Spot, starts: &[(Vec3, f32)], body: world::Body) {
         Spot::On(_) => {
             b.position = Vec3::new(at.x, stand_y(at.x, at.z, at.y + 1.0, body) - GROUND, at.z);
             b.prev_xz = Vec2::new(at.x, at.z);
+            b.start_wall = true;
         }
         Spot::Round(_, k) => place_in_formation(b, Some((at, yaw)), k),
     }
@@ -1701,7 +1711,8 @@ mod tests {
 
     /// A side that takes no team points (here an mp map's: none) starts each round where it
     /// started the match, each character where it stood wherever it died and whoever has control,
-    /// and the other squads spread from it as at the start.
+    /// and the other squads spread from it as at the start; on a start point again (#919) only the
+    /// one that was put on one.
     #[test]
     fn a_side_without_team_points_starts_each_round_where_it_started() {
         let points = points(&[("start_point0", 0.0, 0.0), ("start_point1", 0.0, 80.0), ("start_point10", 0.0, 50.0),
@@ -1709,6 +1720,8 @@ mod tests {
         let (starts, names) = arena_of(&points);
         let (mut player, mut squad, added) = sdm_match();
         player.position = Vec3::new(1.0, 0.0, 2.0) - Vec3::Y * GROUND;
+        // (as `player_at_start` leaves it, its squad in formation round it)
+        player.start_wall = true;
         for (k, m) in squad.0[..3].iter_mut().enumerate() {
             m.position = Vec3::new(-1.0 - k as f32, 0.0, 3.0) - Vec3::Y * GROUND;
         }
@@ -1719,13 +1732,16 @@ mod tests {
         // (they die elsewhere and control goes to member 0; the next round, unswapped:
         // `start_round_on` swaps only a side on team points)
         player.position = Vec3::new(30.0, 0.0, 30.0);
+        player.start_wall = false;
         squad.0[1].position = Vec3::new(-30.0, 0.0, 10.0);
+        squad.0[1].start_wall = true;
         std::mem::swap(&mut player, &mut squad.0[0]);
         let respawned = all(&squad);
         start_round_on(&mut player, &mut squad, &start, &respawned, 2, &starts, &names);
         assert_eq!(across(&squad.0[0]), Vec2::new(1.0, 2.0), "member 3, the first player, back where it started");
         assert_eq!(across(&player), Vec2::new(-1.0, 3.0), "member 0 back where it started");
         assert_eq!(across(&squad.0[1]), Vec2::new(-2.0, 3.0));
+        assert_eq!([&player, &squad.0[0], &squad.0[1], &squad.0[2]].map(|p| p.start_wall), [false, true, false, false], "member 3's alone a start point");
         assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), first, "the other team as at the start");
     }
 

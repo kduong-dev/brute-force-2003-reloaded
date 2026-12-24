@@ -1003,6 +1003,15 @@ impl WallSection {
         (p - q).normalize()
     }
 
+    /// How far (m) from the section a body of `radius` at `at` stands, where the wall is in its way
+    /// (`Arena::clear`): met from its front (`faces`), more than CLIMB_SLACK within the radius and
+    /// pushing the body (`normal`). None where it isn't.
+    fn in_way(&self, at: Vec2, radius: f32) -> Option<f32> {
+        let (q, face) = self.closest(at);
+        let d = at.distance(q);
+        (self.faces(at) && d < radius - CLIMB_SLACK && self.normal(at, q, face) != Vec2::ZERO).then_some(d)
+    }
+
     /// How far along unit `u` a circle of radius `r` from `a` (clear of the section) goes before
     /// it meets the section, if it does.
     fn meets(&self, a: Vec2, u: Vec2, r: f32) -> Option<f32> {
@@ -2277,7 +2286,7 @@ impl Arena {
 
     /// This arena with a placed piece's collision added (`place`): one body, its triangles placed by
     /// `at`, all of the next object number (`next_object`), which is given back.
-    fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
+    pub fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
         let object = self.next_object;
         self.next_object += 1;
         let first = self.tris.len();
@@ -3298,18 +3307,22 @@ impl Arena {
     #[allow(clippy::too_many_arguments)]
     fn wall_sections(&self, from: Vec2, to: Vec2, radius: f32, feet: f32, head: f32, step: f32, face: Option<Vec3>, who: Mover) -> Vec<WallSection> {
         let (lo, mid) = (feet + step, (feet + head) * 0.5);
+        let mut out = vec![];
+        self.each_wall(from, to, radius, face, who, |t| out.extend(WallSection::of(t, lo, head, feet, mid)));
+        out
+    }
+
+    /// The wall triangles near a move from `from` to `to`, whatever their heights
+    /// (`wall_sections`'s, which cuts them, and says which they are), each given to `each`.
+    fn each_wall(&self, from: Vec2, to: Vec2, radius: f32, face: Option<Vec3>, who: Mover, mut each: impl FnMut(&Tri)) {
         let reach = radius + SWEEP_TOUCH + 0.01;
         let (a, b) = (from.min(to) - Vec2::splat(reach), from.max(to) + Vec2::splat(reach));
         let (c0, c1) = (cell(a.x, a.y), cell(b.x, b.y));
         let mut seen = HashSet::new();
-        let mut out = vec![];
         let mut wall = |t: &Tri| {
             let wall = if t.two_sided { t.n.y < FLOOR_NORMAL } else { t.front.y < FLOOR_NORMAL };
-            if !wall || t.inner || !who.meets(t) || face.is_some_and(|f| t.terrain && t.n.x * f.x + t.n.z * f.z > 0.0) {
-                return;
-            }
-            if let Some(w) = WallSection::of(t, lo, head, feet, mid) {
-                out.push(w);
+            if wall && !t.inner && who.meets(t) && !face.is_some_and(|f| t.terrain && t.n.x * f.x + t.n.z * f.z > 0.0) {
+                each(t);
             }
         };
         for x in c0.0..=c1.0 {
@@ -3334,7 +3347,6 @@ impl Arena {
                 }
             }
         }
-        out
     }
 
     /// Whether a body standing at `at` with its feet at `feet` has no wall more than CLIMB_SLACK
@@ -3345,10 +3357,41 @@ impl Arena {
     /// the demo raises the feet to the floor after the move (play.rs), and asks this first. `who`
     /// moves (`Mover`: a hinter's wall isn't the player's, #292).
     pub fn clear(&self, at: Vec2, radius: f32, feet: f32, head: f32, step: f32, who: Mover) -> bool {
-        self.wall_sections(at, at, radius, feet, head, step, None, who).iter().all(|w| {
-            let (q, face) = w.closest(at);
-            !w.faces(at) || at.distance(q) >= radius - CLIMB_SLACK || w.normal(at, q, face) == Vec2::ZERO
-        })
+        self.wall_sections(at, at, radius, feet, head, step, None, who).iter().all(|w| w.in_way(at, radius).is_none())
+    }
+
+    /// Whether a step from where a body stands, `from` (its middle across and its feet's height),
+    /// to `to` (the same) takes it no deeper into any wall (#919): each wall in its way at `to`
+    /// (`clear`'s) is one it was in already, that the step leads out of or along, no nearer to it
+    /// than it was by more than SWEEP_ENTERS of the step's length. A wall that wasn't at the body's
+    /// heights where it stood is one it goes into. `height` the body's, `step` and `who` as
+    /// `clear` takes them.
+    ///
+    /// The measure is how far the body's middle is from the wall's section, and it's no distance
+    /// from it anywhere under a wall that leans over it: with the middle there at both places any
+    /// step passes, one further in too. That doesn't come up at mp4's start_point6, the one start
+    /// point in a wall on the game's 51 maps: its middle is under the wall at the point alone, and
+    /// the three steps let go there end 0.06, 0.16 and 0.26 m from it.
+    ///
+    /// The game has no test of a step up: its sweep (FUN_00153810) moves the body up the ground
+    /// with its move and stops it only at a contact the move goes into (FUN_00152d20: the move's
+    /// direction . the contact's normal under -0.01, SWEEP_ENTERS), so a body in a wall where its
+    /// move starts walks out of it. `clear` alone asks how near the walls are after the step,
+    /// whichever way it went. For a character its start point put in a wall (bf_play's
+    /// `Player::start_wall`), not for everyone: a body going along a wall can be in it by more than
+    /// CLIMB_SLACK, and where `clear` holds it a rule that let every such step go took it on, up banks
+    /// it can't get up now (on mp4 a run from (-45.5, 72.0) held at 21.9 m up ended at 26.8 m).
+    pub fn no_deeper(&self, from: Vec3, to: Vec3, radius: f32, height: f32, step: f32, who: Mover) -> bool {
+        let (was, at) = (Vec2::new(from.x, from.z), Vec2::new(to.x, to.z));
+        let cut = |t: &Tri, feet: f32| WallSection::of(t, feet + step, feet + height, feet, feet + height * 0.5);
+        let enters = SWEEP_ENTERS * from.distance(to);
+        let mut deeper = false;
+        self.each_wall(at, at, radius, None, who, |t| {
+            if let Some(d) = cut(t, to.y).and_then(|w| w.in_way(at, radius)) {
+                deeper |= cut(t, from.y).is_none_or(|w| d - was.distance(w.closest(was).0) < enters);
+            }
+        });
+        !deeper
     }
 
     /// The bodies (`Tri::body`) whose walls hold a body standing at `at` (as `move_body` meets
@@ -4666,6 +4709,39 @@ mod tests {
         let ceiling = arena_with(&[[p, q, r], [p, r, s]], false);
         assert!(ceiling.tris.iter().all(|t| t.front.y < -0.99));
         assert!((go(&ceiling, Vec2::new(-3.0, 0.0), Vec2::new(1.0, 0.0)).x - -0.4).abs() < 0.01);
+    }
+
+    /// #919: `no_deeper`, a step of a body that is in a wall. Under a wall leaning out over it by 15
+    /// degrees (from x 0 at the ground to x -0.8 at 3 m up, facing west), its head 0.09 m from it at
+    /// x -0.6: a step up to the west leads out of it, though `clear` finds the wall in its way there
+    /// still; one to the east, or straight up under it, takes it deeper, as a step into it from clear
+    /// of it does, and one into another wall or under an edge that was over its head.
+    #[test]
+    fn a_step_up_out_of_a_wall_goes_no_deeper() {
+        let lean = 15f32.to_radians().tan() * 3.0;
+        let (p, q, r, s) = (Vec3::new(0.0, 0.0, -2.0), Vec3::new(-lean, 3.0, -2.0), Vec3::new(-lean, 3.0, 2.0), Vec3::new(0.0, 0.0, 2.0));
+        let wall = vec![[p, r, q], [p, s, r]];
+        let asked = |a: &Arena, from: (f32, f32), to: (f32, f32)| {
+            let at = |(x, y): (f32, f32)| Vec3::new(x, y, 0.0);
+            (a.clear(Vec2::new(to.0, 0.0), 0.4, to.1, to.1 + 1.9, 0.5, Mover::Player), a.no_deeper(at(from), at(to), 0.4, 1.9, 0.5, Mover::Player))
+        };
+        let a = arena_with(&wall, false);
+        assert_eq!(asked(&a, (-0.6, 0.0), (-0.72, 0.02)), (false, true), "out of it");
+        assert_eq!(asked(&a, (-0.6, 0.0), (-0.55, 0.02)), (false, false), "further in");
+        assert_eq!(asked(&a, (-0.6, 0.0), (-0.6, 0.1)), (false, false), "straight up, the wall leaning over it");
+        assert_eq!(asked(&a, (-1.2, 0.0), (-0.8, 0.1)), (false, false), "into it from clear of it");
+        assert_eq!(asked(&a, (-0.6, 0.0), (-1.0, 0.1)), (true, true), "clear of it");
+        // (its middle under the wall at both, whose section at its heights is x -0.51..-0.13: no distance from it at
+        // either, so any step passes, this one further in; `no_deeper`'s doc says why that doesn't come up)
+        assert_eq!(asked(&a, (-0.3, 0.0), (-0.2, 0.02)), (false, true), "its middle under the wall at both");
+        // (a second wall to the west, its face at x -1.0)
+        let mut two = wall.clone();
+        two.extend(box_tris(Vec3::new(-2.0, 0.0, -2.0), Vec3::new(-1.0, 3.0, 2.0)));
+        assert_eq!(asked(&arena_with(&two, false), (-0.6, 0.0), (-0.72, 0.02)), (false, false), "out of one into another");
+        // (a beam 1.95 m up, 0.05 m over its head where it stood)
+        let beam = arena_with(&box_tris(Vec3::new(-0.3, 1.95, -2.0), Vec3::new(0.3, 2.5, 2.0)), false);
+        assert_eq!(asked(&beam, (-0.5, 0.0), (-0.55, 0.0)), (true, true), "under the beam's height");
+        assert_eq!(asked(&beam, (-0.5, 0.0), (-0.55, 0.1)), (false, false), "up beside it, away from it or not");
     }
 
     /// A twinned slope rising along x over z -2..2 from x 0 at the ground, in parts: each part's
