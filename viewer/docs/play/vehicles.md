@@ -5596,7 +5596,7 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
 * **It is fitted into the hull as that is read.** The walls, the roof, the arch, the canopy's frames, the cowl under it and the door's edges
   follow the game's shell, so their places aren't in the program: they are measured on the player's own mesh (play_cockpit_hull.rs). In 49
   cuts across the hull (`Section`) lines go out from the cabin's middle, and the lining lies 9 cm in from where they meet it (`GAP`); the
-  frames are on the glass's own edges.
+  frames run along the glass's edges, 11 cm in from them (15 at the nose).
 * **The hull's inner side**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so past
   the glass's edge one would look out between the lining and the hull. The triangles that are the shell round the cabin (`Hull::shell`) are
   drawn again facing in.
@@ -5628,7 +5628,7 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
   stay short of, what the hands hold) is its `Chair`. None of his guns is drawn. Each body is measured once, as it first sits on a chair;
   under this glass, 1.98 m over the floor, nobody has to sit lower or further back.
 * **In the air he casts no shadow** (play_cockpit.rs `shade_pilot`). The characters cast one and the level's meshes none, the chopper among
-  them, so a seated man's shadow alone would go along the ground under it. On its gear he casts his, on himself and on the cockpit's walls.
+  them, so on the ground under it there could be a seated man's alone. On its gear he casts his, on himself and on the cockpit's walls.
 * **Shot down**, he is thrown out as before, on the first clear spot of the same four; the clear line to it begins at his hips in the seat
   now (`HIPS`), where it began at a guessed seat 0.5 m further back and 0.6 lower.
 
@@ -5663,7 +5663,7 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
   second how near the pilot is to every part of it, as the cab's two (`cab fit t 2.07 brutus in the pilot's seat: ...`).
 * `cargo test --bin bf_play -- --ignored every_body_clears_the_cockpit --nocapture`: every body that can sit at the sticks (each model and
   motion set once, with the clips of the first of its types), through its idles, against what the cockpit's parts take up. An idle is looked
-  at every 0.2 s, so not what is between two looks. It needs the game's data (`BF_DATA_DIR`) and takes three minutes. Run it after any
+  at every 0.2 s, so not what is between two looks. It needs the game's data (`BF_DATA_DIR`) and takes two minutes. Run it after any
   change to the design or the pose.
 * `the_outside_is_seen_through_the_canopy_alone` (play_cockpit.rs, with the game's data, else skipped): nothing of it is through the hull but
   the door's own piece of it, and of 126,000 ways out, from five places in the cabin and from just behind every pane, none leads out but
@@ -5671,12 +5671,12 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
   open, that the game's mesh has so, and no other.
 * The flight's hooks ([above](#vehicles-10-fly-the-chopper-562)): `BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n>`, `BF_TEST_PILOT`. For a view from
   inside, `BF_TEST_FREECAM` with `BF_TEST_FREECAM_OFF` between poses and `-- --test`: over the seat of mp6's, the way the pilot looks, it is
-  `BF_MAP=mp6 BF_NO_HUD=1 BF_TEST_FREECAM=1,1.376,29.842,8.703,-61.6,-17`.
+  `BF_MAP=mp6 BF_NO_HUD=1 BF_TEST_FREECAM=1,1.376,29.842,8.703,-61.6,-17`. sdm_e10 is dark; daylight there, also under `--test`:
+  `BF_EDITOR_LIGHTING=0.2,day "BF_EDITOR_FOG=0.2,colour,0.62,0.72,0.82;0.25,start,60;0.3,end,600"`.
 
 #### Verified
 
-**Not on the last build yet**: the builds and the runs were held before the last changes were built. This is from the builds before them.
-
+(`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, the frames looked at; `BF_CAB_LOG`, `BF_VEHICLE_LOG`.)
 * **Every body, measured** (`every_body_clears_the_cockpit`, the seat and the pose as they are now): the 30 bodies that can sit (a model and
   its motion set), each through its idles, those of the first of its types, looked at every 0.2 s (60 times a clip at most). In the 4,244
   poses looked at no head comes within 5 cm of anything, and nobody's anything within 5 cm of the dashboard, the pedals, the canopy, its
@@ -5685,19 +5685,39 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
   at most, half of it; hips and thighs in the cushion, which is 7.5 cm thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3 out
   under its front edge; a Shrike Heavy's 7, everyone else's less); Tex's gun rack 16 mm in the padding of the seat's back; and the Seer
   priests' robes down through the seat, their capes 9 cm in its back.
-* **Seen in the game** (`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, the free camera, no HUD; with the seat still 7 cm higher and the last
-  gaps in the lining still open): the cockpit of a chopper each on mp6, sdm_e10 and e05, all three outdoors, from outside and from the
-  design's own views inside, beside the design's pictures; Brutus at the sticks on sdm_e10's `fv_chopper_2`, his clearances in BF_CAB_LOG
-  the test's, on its gear and in the air (pitched 14 degrees, banked 5) alike to 3 mm.
-* **Reading and making it**: 0.1 to 0.35 s on threads beside the level's own load, which waited 0 to 34 ms for it; 10 to 28 ms to make, once.
-* **Unit tests**: the hull's cuts, its shell, the glass's frames and panes, a box cut out whole; the pilot's hands on his grips, his feet
-  short of the pedals and between the consoles; a pilot drawn away from his place; and what an interior makes of a cut part.
+* **Every pilot of the cast, seen** (sdm_e10's `fv_chopper_2` on its gear; 26 types put in the player's slot in turn by
+  `BF_TEST_SQUAD_SLOT`, with the free camera inside and outside, in daylight): each sits upright, a hand round either stick and his feet on
+  the floor, and is seen so through the glass. The Seers' long fingers stand off the grips.
+* **In flight** (e05's chopper, pitched 13 to 17 degrees down and banked up to 14 either way, seen from inside and outside): the cockpit, the
+  glass and the pilot stay with it, and in thirteen looks of BF_CAB_LOG's Tex is nowhere nearer to anything than the test has him.
+* **The outside against the build before it** (d3831331; sdm_e10, nobody in it, ten views, five of them of the door): what is seen through the
+  canopy differs, and nothing else but the cut pieces, by 1 level of 255 at most. Nothing shows where the door is. (Before the triangles
+  beside it were broken at its corners there were single bright pixels round it, up to 43 levels.) With the door's node moved away, in a
+  trial build, its opening is clean from outside and from within.
+* **Flying as before** ([Vehicles 10](#vehicles-10-fly-the-chopper-562)'s recipes, against d3831331: a flight, the use button and its refusal
+  in the air, a hand-over in the air, shot down in the air and on the ground, and with 8 hit points left, which kills him, a new round, e05's
+  and e10's): the 1,922 lines the logs have of the nine flights are the same, and in the pictures only the canopy differs while he flies.
+  Once out he stands 1 to 2 cm aside of where he did: an idle moves the body it plays on a little, and at the sticks he plays the seat's.
+* **Broken** (parked, shot to pieces): nothing of the cockpit is left.
+* **A cutscene in flight** (`BF_MAP=e10 BF_SCRIPT=e10_farcast_out,8`): he is at the sticks, so no longer in the picture where he got in.
+* **The map started again in flight** (sdm_e10, `BF_TEST_PAUSE="esc@4.5;down@4.7;a@4.9;a@5.3"`): nothing is read or made again, the four
+  choppers are fitted again, and he sits there again. On e10, whose restart goes back to e06, nothing goes wrong.
+* **The first-person view on as he gets in** (`BF_TEST_FIRST_PERSON=0.5`): his head is put back.
+* **Where it has no part**: e01's and e16's scripted choppers, e34 with no vehicle, and the hummer driven on mp8 and sdm_e10: every picture
+  is the build's before it, and on the first three nothing is read.
+* **With #984's last changes merged in**: the front passenger's lean (Brutus and Tex, [the recipe above](#vehicles-the-hummers-cab-984)) is
+  #984's own build's in all 120 pictures of each; a flight, a hand-over in the air and one shot down there are, in every picture and every
+  line of the flight, the build's before the merge.
+* **`BF_SCHEDULE_DUMP`**, sorted: all there is more is `CockpitUpdate`, its three systems and the sync point after the first.
+* **Reading and making it**: 0.08 to 0.35 s on threads beside the level's own load, which waited 0 to 71 ms for it; 10 to 22 ms to make (52 in
+  one run), once a session.
+* **Unit tests**: the hull's cuts, its shell, the glass's frames and panes, a box cut out whole, the door shut without a crack; the pilot's
+  hands on his grips, his feet short of the pedals and between the consoles, no shadow of his in the air; a pilot drawn away from his place;
+  and what an interior makes of a cut part.
 
-**Still to run**, on the last build: the tests (those of the pilot's shadow and of the door's cracks have never run, and of the 126,000 ways
-out 18 still led through the last gaps when they were last looked down); every pilot of the cast, seen; the shadow in the air; the shut door
-and the outside against main's build, pixel by pixel; getting in and out, a hand-over in the air, a pilot killed, shot down and thrown out, a
-cutscene's camera, a new round; the wreck; e01 and e16; maps with no chopper; `BF_SCHEDULE_DUMP` against main's; the frame time with
-sdm_e10's four in view, and a chopper map's load time.
+**Not measured yet**: the frame time with sdm_e10's four choppers in view, and a chopper map's load time, against the build before it. **Not
+seen**: what the pilot's shadow would do on the ground under a flying chopper. Over e05 it showed there in none of seven views with a build
+that lacks `shade_pilot` either; what that takes away for certain is his shadow on himself and on the cockpit.
 
 #### Guessed, not done, found
 
@@ -5706,4 +5726,5 @@ sdm_e10's four in view, and a chopper map's load time.
 * **Not done**, the rest of #985: the door's moving, the steps, walking in at them, the climbing in and out, the seat's sliding. **Not in it**
   (the ticket's): the guns (#820; the sight on the dashboard is only a shape), a view from the seat, sticks that move and screens that show
   something true, passengers, a pilot hit through the glass. The wreck is the game's.
-* **Known**: a chopper that is copied in the map editor is plain scenery nobody can fly, and has no cockpit.
+* **Known**: a chopper that is copied in the map editor is plain scenery nobody can fly, and has no cockpit. Against a light sky the strip of
+  glass outside the canopy's frames shows as a light line along the hull.

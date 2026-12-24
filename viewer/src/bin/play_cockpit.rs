@@ -163,8 +163,9 @@ type Casting<'w, 's> = Query<'w, 's, (), (With<Mesh3d>, Without<NotShadowCaster>
 type Kept<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d), With<ShadowKept>>;
 
 /// Keeps the pilot's shadow back while his chopper is off its gear (play_chopper.rs `aloft`). A character casts one (level_scene.rs
-/// `spawn_lighting`) and the chopper, as every level mesh, none: a seated man's alone would go along the ground under it. On its gear he
-/// casts his, on himself and on the cockpit's walls. **Reloaded's own**, as the characters' shadows are.
+/// `spawn_lighting`) and the chopper, as every level mesh, none: on the ground under it there could be a seated man's alone (reasoned: in seven
+/// views over e05 none was seen there without this either). On its gear he casts his, on himself and on the cockpit's walls. **Reloaded's
+/// own**, as the characters' shadows are.
 fn shade_pilot(mut commands: Commands, ctl: Res<VehicleControl>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, casting: Casting,
                kept: Kept) {
     let aloft = ctl.piloted().is_some_and(|v| super::chopper::aloft(v.object as u32));
