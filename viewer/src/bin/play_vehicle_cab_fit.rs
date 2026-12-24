@@ -322,8 +322,8 @@ mod tests {
 
     /// How deep (m) `part` of a pilot may be in `fitting` of the cockpit: as `may` has the cab's, in the one chair. More than there: a thigh in
     /// the cushion, whose front edge is higher over the floor than the hummer's (the heavy ones' slope down through it, up to 3 cm out under
-    /// it: it is 0.075 thick); a cape in the back (the Seer Priest's); and Brutus's thigh, 2 mm in the arm of a stick. His hands may be
-    /// anywhere in the sticks, half a grip's thickness (`GRIP_SIZE`): they are round them (`the_pilot_holds_his_sticks`).
+    /// it: it is 0.075 thick); and a cape in the back (the Seer Priest's). His hands may be anywhere in the sticks, half a grip's thickness
+    /// (`GRIP_SIZE`): they are round them (`the_pilot_holds_his_sticks`).
     fn may_the_pilots(part: Part, fitting: cockpit::Fitting, robed: bool) -> f32 {
         use cockpit::Fitting::*;
         match (part, fitting) {
@@ -331,7 +331,6 @@ mod tests {
             (Part::Legs, Seat) => if robed { 0.14 } else { 0.11 },
             (Part::Trunk, SeatBack) => if robed { 0.1 } else { 0.05 },
             (Part::Hands, Sticks) => 0.023,
-            (Part::Legs, Sticks) => 0.003,
             (Part::Feet, Floor) => 0.002,
             _ => 0.0,
         }

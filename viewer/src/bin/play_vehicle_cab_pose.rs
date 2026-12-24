@@ -69,10 +69,10 @@ const PILOT_FEET: f32 = 0.5;
 const SPLAY_EACH: f32 = 0.06;
 const CONSOLE_GAP: f32 = 0.01;
 /// How far out the knees go to either side for each metre up: the driver's either side of the wheel's rim, the passenger's a little apart,
-/// the pilot's hardly, between his sticks' arms.
+/// the pilot's hardly, between his sticks' arms (at 0.08 Brutus's thigh, the widest, was 2 mm in one: it is 8 mm from it now).
 const DRIVER_KNEES: f32 = 0.45;
 const FRONT_KNEES: f32 = 0.15;
-const PILOT_KNEES: f32 = 0.08;
+const PILOT_KNEES: f32 = 0.04;
 /// The girth (m, from the bone to the skin) of a thigh whose skin gives none.
 const GIRTH_FALLBACK: f32 = 0.08;
 

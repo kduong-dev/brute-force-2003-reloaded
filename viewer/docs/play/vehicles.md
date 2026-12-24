@@ -5642,10 +5642,10 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
   its motion set), each through its idles, those of the first of its types, looked at every 0.2 s (60 times a clip at most). In the 4,244
   poses looked at no head comes within 5 cm of anything, and nobody's anything within 5 cm of the dashboard, the pedals, the canopy, its
   frames, the walls or the right console. No foot or knee is under the cushion. The nearest: a hand 13 mm from the seat's arm (Kingman's),
-  an arm 25 from it (his) and 19 from a stick (Hawk's), a thigh 8 from a stick (the Ferals'). In something: a hand in the grip it holds,
-  22 mm at most, half of it; hips and thighs in the cushion, which is 7.5 cm thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3
-  out under its front edge; a Shrike Heavy's 7, everyone else's less); **Brutus's thigh 2 mm in the arm of a stick**; Tex's gun rack 16 mm
-  in the padding of the seat's back; and the Seer priests' robes down through the seat, their capes 9 cm in its back.
+  an arm 25 from it (his) and 19 from a stick (Hawk's), a thigh 8 from a stick (Brutus's). In something: a hand in the grip it holds, 22 mm
+  at most, half of it; hips and thighs in the cushion, which is 7.5 cm thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3 out
+  under its front edge; a Shrike Heavy's 7, everyone else's less); Tex's gun rack 16 mm in the padding of the seat's back; and the Seer
+  priests' robes down through the seat, their capes 9 cm in its back.
 * **Seen in the game** (`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, the free camera, no HUD; with the seat still 7 cm higher and the last
   gaps in the lining still open): the cockpit of a chopper each on mp6, sdm_e10 and e05, all three outdoors, from outside and from the
   design's own views inside, beside the design's pictures; Brutus at the sticks on sdm_e10's `fv_chopper_2`, his clearances in BF_CAB_LOG
