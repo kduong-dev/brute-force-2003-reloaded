@@ -79,12 +79,17 @@ would put them on the table too).
   squad type, so the game's player may be alerted, and its pairs with calm bots would then run at 0.5333 s, not
   1.5 s.
 
-* **A bot that was hurt has its pair with whoever hurt it cast at once** (#951, Reloaded's own: `PairTable::cast_hit`;
-  [bots.md](bots.md), "Whoever hurts it"), at the frame's start and out of turn, so that its sense step reads the ray and its
-  gun's line as the two stand now: a calm bot's pair can be 1.93 s from its next test. The game does the same where a brain
-  is handed a contact, for a scripted goal's character: FUN_0004a860's branch puts the pair in the table (FUN_00056e20 at
-  0x4a961) and casts it (FUN_000571e0 at 0x4a979, FUN_00057730 at 0x4a98b), whatever the reach and the field of view. The
-  entry keeps its time and the pass its cursor and its draws, so a match in which nobody is hurt goes as it did.
+* **A bot that was hurt has its pair with whoever hurt it cast at once** (#951, Reloaded's own: `out_of_turn`,
+  `PairTable::cast_now`; [bots.md](bots.md), "Whoever hurts it"), at the frame's start and out of turn, so that its sense step
+  reads the ray and its gun's line as the two stand now: a calm bot's pair can be 1.93 s from its next test. Not with its own
+  target, whose pair is tested every 0.0833 s as it is. And while a bot has no target, its pair is cast every frame with each
+  contact it has to see for 0.4 s before it takes him (`Contact::must_see`): one clear test would else stand for the 0.5333 s
+  to the next. The game does the same where a brain is handed a contact, for a scripted goal's character: FUN_0004a860's
+  branch puts the pair in the table (FUN_00056e20 at 0x4a961) and casts it (FUN_000571e0 at 0x4a979, FUN_00057730 at
+  0x4a98b), whatever the reach and the field of view; and GOAL_ATTACK_COVER has its pair with its target cast as it settles at
+  its point (FUN_0002fd40's state 1, 0x3002d and 0x3003b). The entry keeps its time and the pass its cursor and its draws, so
+  a match in which nobody is hurt goes as it did. In two matches of seven bots (mp1 and mp4, 3 minutes, `BF_PAIR_LOG=1`) that is
+  155 and 251 casts in 2,700 frames, three at most in one, beside the pass's own three a frame.
 
 **What it shows** (mp1, seven bots, 60 s; the recipe below):
 
