@@ -4,7 +4,8 @@
 //! The game's chopper is an empty shell (mesh h_ed95837f, 2,088 triangles), its windows painted dark. The cockpit's walls, its arch, the
 //! windows' frames and the side door follow that shell, so their places aren't in the program: they are measured on the player's own mesh
 //! once it is read. `Section` is a cut across it, on which a line from the cabin's middle meets the hull; `framed` and `panes` read the
-//! glass's own edges; and `split` cuts a box out of it, the side door's, in exactly the places its triangles have.
+//! glass's own edges; and `split` cuts a box out of it, the side door's, in exactly the places its triangles have, with no crack round it
+//! (`cut_points`).
 //!
 //! Everything is in the model's frame: x to its right, y up, z toward its tail (its nose is at -z), in metres.
 
@@ -207,6 +208,14 @@ impl Corner {
     fn toward(self, to: Corner, share: f32) -> Corner {
         Corner { at: self.at.lerp(to.at, share), normal: self.normal.lerp(to.normal, share), uv: self.uv.lerp(to.uv, share) }
     }
+
+    /// The corner at `p`, if `p` is on the way to `to` and at neither end of it (to `EDGE`).
+    fn between(self, to: Corner, p: Vec3) -> Option<Corner> {
+        let way = to.at - self.at;
+        let share = (p - self.at).dot(way) / way.length_squared();
+        let on = p.distance(self.at + way * share) < EDGE && share.min(1.0 - share) * way.length() > EDGE;
+        on.then(|| Corner { at: p, ..self.toward(to, share) })
+    }
 }
 
 /// The convex panel `p` cut by the box between `room`'s two corners: what of it is inside (nothing, or a panel), and the panels outside.
@@ -252,9 +261,42 @@ pub(super) fn cut_panel(panel: &[Vec3], room: (Vec3, Vec3)) -> (Option<Vec<Vec3>
     ((inside.len() > 2).then(|| places(inside)), outside.into_iter().map(places).collect())
 }
 
-/// Geoset `g` of the hull with the box `room` cut out of it: what is left, and what was inside; None where nothing of it is. The triangles
-/// the box doesn't meet are left as they are, corners and all.
-pub(super) fn split(g: &Geoset, room: (Vec3, Vec3)) -> Option<(Geoset, Geoset)> {
+/// Every corner of the pieces the box `room` cuts the triangles of `geosets` into, for `split` to break the triangles beside them at. Each of
+/// the box's sides cuts a triangle right across (`cut`), so a neighbour that the box doesn't meet, or a piece cut off before, can have such a
+/// corner on a side without having it as its own. The two are then drawn each by its own rounding, and a pixel between them can stay open: a
+/// dot of what is behind in the shut door's outline.
+pub(super) fn cut_points(geosets: &[Geoset], room: (Vec3, Vec3)) -> Vec<Vec3> {
+    let mut points = vec![];
+    for t in geosets.iter().flat_map(triangles) {
+        let (inside, outside) = cut(t.map(|at| Corner { at, ..default() }).to_vec(), room);
+        if inside.len() > 2 {
+            for at in outside.iter().chain([&inside]).flatten().map(|c| c.at) {
+                if !points.contains(&at) {
+                    points.push(at);
+                }
+            }
+        }
+    }
+    points
+}
+
+/// Triangle `t` broken at those of `points` that are on its sides, so that it has them as corners: the triangles it comes to. (Each break
+/// hands on only the points after its own: the ones before it are on no side of `t`.)
+fn broken(t: [Corner; 3], points: &[Vec3]) -> Vec<[Corner; 3]> {
+    for (n, &p) in points.iter().enumerate() {
+        for i in 0..3 {
+            let [a, b, c] = [t[i], t[(i + 1) % 3], t[(i + 2) % 3]];
+            if let Some(m) = a.between(b, p) {
+                return [[a, m, c], [m, b, c]].into_iter().flat_map(|t| broken(t, &points[n + 1..])).collect();
+            }
+        }
+    }
+    vec![t]
+}
+
+/// Geoset `g` of the hull with the box `room` cut out of it: what is left, and what was inside; None where nothing changes of it. The triangles
+/// the box doesn't meet are left as they are, corners and all, but for those with one of the cut's `points` (`cut_points`) on a side.
+pub(super) fn split(g: &Geoset, room: (Vec3, Vec3), points: &[Vec3]) -> Option<(Geoset, Geoset)> {
     let corner = |i: u32| {
         let i = i as usize;
         Corner { at: g.positions.get(i).copied().unwrap_or_default().into(), normal: g.normals.get(i).copied().unwrap_or_default().into(),
@@ -262,24 +304,43 @@ pub(super) fn split(g: &Geoset, room: (Vec3, Vec3)) -> Option<(Geoset, Geoset)> 
     };
     let bare = || Geoset { positions: vec![], normals: vec![], uvs: vec![], joints: vec![], weights: vec![], indices: vec![], material: g.material,
                            indoor: g.indoor, frames: vec![] };
+    // (a panel, in triangles from its first corner)
     let add = |to: &mut Geoset, p: &[Corner]| {
-        let first = to.positions.len() as u32;
-        to.positions.extend(p.iter().map(|c| c.at.to_array()));
-        to.normals.extend(p.iter().map(|c| c.normal.to_array()));
-        to.uvs.extend(p.iter().map(|c| c.uv.to_array()));
-        to.indices.extend((1..p.len() as u32 - 1).flat_map(|k| [first, first + k, first + k + 1]));
+        for t in (1..p.len() - 1).flat_map(|k| broken([p[0], p[k], p[k + 1]], points)) {
+            let first = to.positions.len() as u32;
+            to.positions.extend(t.iter().map(|c| c.at.to_array()));
+            to.normals.extend(t.iter().map(|c| c.normal.to_array()));
+            to.uvs.extend(t.iter().map(|c| c.uv.to_array()));
+            to.indices.extend(first..first + 3);
+        }
     };
     let (mut left, mut inside) = (Geoset { positions: g.positions.clone(), normals: g.normals.clone(), uvs: g.uvs.clone(), ..bare() }, bare());
+    let mut changed = false;
     for t in g.indices.chunks_exact(3) {
-        match cut([t[0], t[1], t[2]].map(corner).to_vec(), room) {
-            (p, outside) if p.len() > 2 => {
-                add(&mut inside, &p);
-                outside.iter().for_each(|p| add(&mut left, p));
-            }
-            _ => left.indices.extend(t),
+        let own = [t[0], t[1], t[2]].map(corner);
+        let (p, outside) = cut(own.to_vec(), room);
+        if p.len() > 2 {
+            add(&mut inside, &p);
+            outside.iter().for_each(|p| add(&mut left, p));
+        } else if broken(own, points).len() > 1 {
+            add(&mut left, &own);
+        } else {
+            left.indices.extend(t);
+            continue;
         }
+        changed = true;
     }
-    (!inside.indices.is_empty()).then_some((left, inside))
+    changed.then_some((left, inside))
+}
+
+/// The sides of the triangles `t` that none of them has the other way round, between the very same two corners: the rims of what they make, and
+/// the cracks in it.
+#[cfg(test)]
+pub(super) fn open_sides(t: &[[Vec3; 3]]) -> std::collections::HashSet<[[u32; 3]; 2]> {
+    // (-0 made 0)
+    let bits = |p: Vec3| (p + Vec3::ZERO).to_array().map(f32::to_bits);
+    let sides: std::collections::HashSet<_> = t.iter().flat_map(|t| [0, 1, 2].map(|i| [bits(t[i]), bits(t[(i + 1) % 3])])).collect();
+    sides.iter().filter(|[a, b]| a != b && !sides.contains(&[*b, *a])).copied().collect()
 }
 
 #[cfg(test)]
@@ -366,18 +427,35 @@ mod tests {
         let g = geoset(3, &[[v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0), v(4.0, 4.0, 0.0)], [v(0.0, 0.0, 0.0), v(4.0, 4.0, 0.0), v(0.0, 4.0, 0.0)],
                             [v(9.0, 0.0, 0.0), v(9.5, 0.0, 0.0), v(9.0, 1.0, 0.0)]]);
         let room = (v(1.0, 1.0, f32::NEG_INFINITY), v(3.0, 2.0, f32::INFINITY));
-        let (left, inside) = split(&g, room).expect("a piece");
+        let cut = |g: &Geoset, room| split(g, room, &cut_points(std::slice::from_ref(g), room));
+        let (left, inside) = cut(&g, room).expect("a piece");
         assert!((area(&inside) - 2.0).abs() < 1e-5 && (area(&left) + area(&inside) - area(&g)).abs() < 1e-4, "{} {}", area(&left), area(&inside));
         for (p, uv) in inside.positions.iter().zip(&inside.uvs).chain(left.positions.iter().zip(&left.uvs)) {
             assert!((p[0] - uv[0]).abs() < 1e-5 && (p[1] - uv[1]).abs() < 1e-5);
         }
         assert!(inside.positions.iter().all(|p| (1.0..=3.0).contains(&p[0]) && (1.0..=2.0).contains(&p[1])));
-        assert!(inside.normals.iter().chain(&left.normals).all(|n| *n == [0.0, 0.0, 1.0]));
+        assert!(inside.normals.iter().chain(&left.normals).all(|n| Vec3::from(*n).abs_diff_eq(Vec3::Z, 1e-6)));
         assert_eq!((inside.material, triangles(&left)[triangles(&left).len() - 1]), (3, triangles(&g)[2]));
-        // (the diagonal's two triangles are cut at the same points of it)
-        let on_diagonal = |g: &Geoset| g.positions.iter().filter(|p| p[0] == p[1] && (p[0] == 1.0 || p[0] == 2.0)).count();
-        assert!(on_diagonal(&inside) == 4, "{}", on_diagonal(&inside));
-        assert!(split(&g, (v(20.0, 0.0, -1.0), v(21.0, 1.0, 1.0))).is_none());
+        assert!(cut(&g, (v(20.0, 0.0, -1.0), v(21.0, 1.0, 1.0))).is_none());
         assert_eq!(cut_panel(&[v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0), v(4.0, 4.0, 0.0)], (v(5.0, 0.0, -1.0), v(6.0, 1.0, 1.0))).0, None);
+    }
+
+    /// The cut leaves no crack (`cut_points`): of a body closed all round nothing is open after it, the piece in its place; not between the
+    /// pieces, nor beside a triangle the box doesn't meet, here of another geoset. Without the points there are cracks.
+    #[test]
+    fn a_cut_leaves_no_crack() {
+        let v = Vec3::new;
+        // (a tetrahedron, and a box in through the middle of its left face)
+        let (p, q, r, s) = (v(-2.0, 0.0, 0.3), v(-2.2, 4.0, -0.2), v(-1.9, 1.5, -4.0), v(2.0, 1.0, -1.0));
+        let body = [geoset(1, &[[p, q, r]]), geoset(2, &[[p, r, s], [q, p, s], [r, q, s]])];
+        assert!(open_sides(&body.iter().flat_map(triangles).collect::<Vec<_>>()).is_empty());
+        let room = (v(f32::NEG_INFINITY, 1.1, -2.0), v(-1.6, 2.3, -0.8));
+        let open = |points: &[Vec3]| {
+            let drawn = |g: &Geoset| split(g, room, points).map_or_else(|| triangles(g), |(left, inside)| [triangles(&left), triangles(&inside)].concat());
+            open_sides(&body.iter().flat_map(drawn).collect::<Vec<_>>()).len()
+        };
+        let points = cut_points(&body, room);
+        assert!(split(&body[1], room, &[]).is_none() && split(&body[1], room, &points).is_some_and(|(_, inside)| inside.indices.is_empty()));
+        assert!(open(&[]) > 0 && open(&points) == 0, "{} {}", open(&[]), open(&points));
     }
 }

@@ -5563,8 +5563,10 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
   drawn again facing in.
 * **The side door**: what the hull has on its left side from 2.52 to 4.2 m up between z -2.86 and -1.7 (`DOOR`) is cut out of its geosets
   along those planes (`split`) and drawn again, in the same materials, on a node of its own, with the door's inner side. It is shut, in the
-  very place the hull had it. The seat is on a node of its own too, that stands at its foot. The nodes' names are `cockpit door` and
-  `cockpit seat`, beside `cockpit`, which has all that stands still: the first two are there for the rest of #985 to move.
+  very place the hull had it. The triangles beside the cut are broken at its corners (`cut_points`): else 12 of these would lie on a side
+  that goes straight past them, and a pixel between the two could stay open. The seat is on a node of its own too, that stands at its foot.
+  The nodes' names are `cockpit door` and `cockpit seat`, beside `cockpit`, which has all that stands still: the first two are there for
+  the rest of #985 to move.
 * **The light** is the hull's own: the interior takes the lamps and the pair (outdoors, or indoors in a hangar) the chopper's parts are drawn
   by. The design's pictures have five lamps in the cabin besides. What they lit has a little light of its own instead (`lamplight`): half its
   picture's brightness for the roof and a fifth for everything else that wears one (both fits, by eye, to those pictures), and a faint grey
@@ -5626,7 +5628,8 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
   change to the design or the pose.
 * `the_outside_is_seen_through_the_canopy_alone` (play_cockpit.rs, with the game's data, else skipped): nothing of it is through the hull but
   the door's own piece of it, and of 126,000 ways out, from five places in the cabin and from just behind every pane, none leads out but
-  through the canopy.
+  through the canopy. `the_shut_door_leaves_no_crack` (the same): the hull with the door shut in it has every side of a triangle shared, or
+  open, that the game's mesh has so, and no other.
 * The flight's hooks ([above](#vehicles-10-fly-the-chopper-562)): `BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n>`, `BF_TEST_PILOT`. For a view from
   inside, `BF_TEST_FREECAM` with `BF_TEST_FREECAM_OFF` between poses and `-- --test`: over the seat of mp6's, the way the pilot looks, it is
   `BF_MAP=mp6 BF_NO_HUD=1 BF_TEST_FREECAM=1,1.376,29.842,8.703,-61.6,-17`.
@@ -5651,11 +5654,11 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 * **Unit tests**: the hull's cuts, its shell, the glass's frames and panes, a box cut out whole; the pilot's hands on his grips, his feet
   short of the pedals and between the consoles; a pilot drawn away from his place; and what an interior makes of a cut part.
 
-**Still to run**, on the last build: the tests (the one of the pilot's shadow has never run, and of the 126,000 ways out 18 still led through
-the last gaps when it last did); every pilot of the cast, seen; the shadow in the air; the shut door and the outside against main's build,
-pixel by pixel; getting in and out, a hand-over in the air, a pilot killed, shot down and thrown out, a cutscene's camera, a new round; the
-wreck; e01 and e16; maps with no chopper; `BF_SCHEDULE_DUMP` against main's; the frame time with sdm_e10's four in view, and a chopper map's
-load time.
+**Still to run**, on the last build: the tests (those of the pilot's shadow and of the door's cracks have never run, and of the 126,000 ways
+out 18 still led through the last gaps when they were last looked down); every pilot of the cast, seen; the shadow in the air; the shut door
+and the outside against main's build, pixel by pixel; getting in and out, a hand-over in the air, a pilot killed, shot down and thrown out, a
+cutscene's camera, a new round; the wreck; e01 and e16; maps with no chopper; `BF_SCHEDULE_DUMP` against main's; the frame time with
+sdm_e10's four in view, and a chopper map's load time.
 
 #### Guessed, not done, found
 

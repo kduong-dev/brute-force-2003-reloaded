@@ -43,7 +43,7 @@ use bf_viewer::bf::weapon::mesh_geosets;
 use bf_viewer::shapes::{Paint, Shapes};
 
 use super::cockpit_design::{self as design, Fitting};
-use super::cockpit_hull::{panes, split, triangles, Hull};
+use super::cockpit_hull::{cut_points, panes, split, triangles, Hull};
 use super::interior::{Fitter, HullPart, Interior, Left, Node, Plan, Reader};
 use super::interior_build::Space;
 use super::usables::Usables;
@@ -111,13 +111,14 @@ fn panes_of(canopy: &Geoset) -> Vec<(Vec3, Mesh)> {
 }
 
 /// What the cockpit makes of geoset `g` of the `hull` (see the module notes): panes of the canopy's; of any other what is left with the door
-/// cut out of it, the door's piece, and the inner side of what is left.
-fn hull_part(g: &Geoset, hull: &Hull) -> HullPart<Mesh> {
+/// cut out of it, the door's piece, and the inner side of what is left. `cut_at`: the corners of the door's cut in all of the hull
+/// (play_cockpit_hull.rs `cut_points`).
+fn hull_part(g: &Geoset, hull: &Hull, cut_at: &[Vec3]) -> HullPart<Mesh> {
     let positions = g.positions.clone();
     if g.material == CANOPY {
         return HullPart { positions, left: Left::Nothing, panes: panes_of(g), pieces: vec![] };
     }
-    let cut = split(g, design::DOOR);
+    let cut = split(g, design::DOOR, cut_at);
     let inner = mesh_of(cut.as_ref().map_or(g, |c| &c.0), |t| hull.shell(t, design::BACK), true);
     let door = cut.as_ref().and_then(|c| mesh_of(&c.1, |_| true, false));
     let left = cut.map_or(Left::Whole, |c| mesh_of(&c.0, |_| true, false).map_or(Left::Nothing, Left::Cut));
@@ -129,11 +130,13 @@ fn hull_part(g: &Geoset, hull: &Hull) -> HullPart<Mesh> {
 fn plan(props: &Props, game: &Game) -> Result<(Plan, Spaces), String> {
     let geosets = mesh_geosets(game, HULL)?;
     let hull = Hull::new(&geosets, CANOPY);
+    let cut_at = cut_points(&geosets, design::DOOR);
     let built = design::build(props, &hull);
     let mut nodes = vec![Node { name: "cockpit", at: Vec3::ZERO, shapes: built.inside.shapes }];
     nodes.insert(DOOR, Node { name: "cockpit door", at: Vec3::ZERO, shapes: built.door });
     nodes.insert(SEAT, Node { name: "cockpit seat", at: design::SEAT, shapes: built.seat });
-    Ok((Plan { nodes, hull: geosets.iter().map(|g| hull_part(g, &hull)).collect(), glass: &design::GLASS, lamplight: design::lamplight }, built.inside.spaces))
+    let hull = geosets.iter().map(|g| hull_part(g, &hull, &cut_at)).collect();
+    Ok((Plan { nodes, hull, glass: &design::GLASS, lamplight: design::lamplight }, built.inside.spaces))
 }
 
 /// Hangs the cockpit in each chopper of the map that hasn't one yet (play_interior.rs `Fitter::fit`).
@@ -185,7 +188,7 @@ fn keep_shadow(commands: &mut Commands, root: Option<Entity>, children: &Query<&
 
 #[cfg(test)]
 mod tests {
-    use super::super::cockpit_hull::middle;
+    use super::super::cockpit_hull::{middle, open_sides};
     use super::super::interior_build::{met, testing, Look};
     use super::*;
     use bevy::ecs::system::SystemState;
@@ -227,6 +230,24 @@ mod tests {
             assert_eq!(parts.map(|e| !world.entity(e).contains::<NotShadowCaster>()), casts);
         }
         assert!(parts.iter().all(|&e| !world.entity(e).contains::<ShadowKept>()));
+    }
+
+    /// With the player's files, **the shut door leaves no crack**: the hull as it is drawn from outside, the door's piece in it, is open along
+    /// the sides the game's mesh is open along and no other (play_cockpit_hull.rs `open_sides`).
+    #[test]
+    fn the_shut_door_leaves_no_crack() {
+        let Some((plan, geosets)) = made() else { return };
+        // (both wound as they are drawn)
+        let whole = |g: &Geoset| mesh_of(g, |_| true, false).map_or(vec![], |m| faces(&m));
+        let own: Vec<[Vec3; 3]> = geosets.iter().flat_map(whole).collect();
+        let drawn: Vec<[Vec3; 3]> = geosets.iter().zip(&plan.hull).flat_map(|(g, h)| {
+            let mut all = match &h.left { Left::Cut(m) => faces(m), _ => whole(g) };
+            all.extend(h.pieces.iter().filter(|p| p.0 == DOOR).flat_map(|p| faces(&p.1)));
+            all
+        }).collect();
+        let (now, before) = (open_sides(&drawn), open_sides(&own));
+        println!("{} triangles of the hull drawn as {}, {} open sides before, {} now", own.len(), drawn.len(), before.len(), now.len());
+        assert!(drawn.len() > own.len() && now == before, "{} sides are open that weren't", now.difference(&before).count());
     }
 
     /// `n` ways out all round, evenly (a golden spiral).
