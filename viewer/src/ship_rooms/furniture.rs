@@ -10,7 +10,10 @@ use std::path::Path;
 
 use bevy::math::{Mat4, Vec2, Vec3, Vec3Swizzles};
 
+use super::body::{HEIGHT, STEP_UP};
+use super::clip::{area, within, Cell};
 use super::HOLLOW_METAL;
+use crate::arena::FLOOR_NORMAL;
 use crate::bf::character::Game;
 use crate::bf::props::{Props, Thing, Want};
 use crate::level_scene::visible;
@@ -100,9 +103,11 @@ impl Stock {
         self.props.missing.iter().map(move |(thing, why)| (name(*thing), why.as_str()))
     }
 
-    /// Puts `props` down. `fence` says between which heights (y) walls keep people off what stands in a room, at each corner (x, z)
-    /// of it: from its deck to over what a jump and a step reach there (`super::walls::OUT_OF_REACH`).
-    pub fn furnish<R: Copy + PartialEq>(&self, props: &[Prop<R>], fence: impl Fn(R, Vec2) -> (f32, f32)) -> Furniture<R> {
+    /// Puts `props` down in a ship whose own triangles are `ship`, those that stop everything and those that hold people (what stands
+    /// too near one of its walls for a body to pass is closed off up to it, `fences`). `fence` says between which heights (y) walls
+    /// keep people off what stands in a room, at each corner (x, z) of it: from its deck to over what a jump and a step reach there
+    /// (`super::walls::OUT_OF_REACH`).
+    pub fn furnish<R: Copy + PartialEq>(&self, props: &[Prop<R>], ship: impl Iterator<Item = [Vec3; 3]>, fence: impl Fn(R, Vec2) -> (f32, f32)) -> Furniture<R> {
         let (mut out, mut stands) = (Furniture::default(), vec![]);
         for p in props {
             let Some(geosets) = self.props.meshes.get(&p.kind.mesh) else { continue };
@@ -123,7 +128,7 @@ impl Stock {
             }
             out.count += 1;
         }
-        out.blocker = fences(&stands, fence).into_iter().map(|t| (t, HOLLOW_METAL)).collect();
+        out.blocker = fences(&stands, &ship.collect::<Vec<_>>(), fence).into_iter().map(|t| (t, HOLLOW_METAL)).collect();
         out
     }
 }
@@ -146,27 +151,53 @@ impl<R> Default for Furniture<R> {
     }
 }
 
-/// How near (m) two props stand to each other for people to be kept out from between them (`fences`): a body's breadth
-/// (0.8, bf_play's BODY_RADIUS twice) and a little. Reloaded's own.
-const NO_WAY: f32 = 0.9;
+/// How near (m) two props stand to each other, or one to a wall, for people to be kept out from between them (`fences`): a body's
+/// breadth (0.8, `super::body::RADIUS` twice) and what one that stands upright takes up more of that in a ship that leans, as walls
+/// hold it from a step over its feet to its head (14 cm at 6 degrees). Reloaded's own.
+const NO_WAY: f32 = 0.95;
+/// What lies nearer to each other than this (m) has nothing between it to be closed off. Reloaded's own.
+const TOUCH: f32 = 0.01;
 
 /// What a prop takes up of a deck: its room, and from where to where (x, z) what it stops reaches.
 type Stand<R> = (R, Vec2, Vec2);
 
+/// What is between a stand whose deck is at height `deck` and a wall of its room, on each side of it where nobody gets through
+/// (NO_WAY): from that side, as wide as it is, to the nearest of `ship`'s triangles that would hold a body on the deck there.
+fn to_the_walls<R: Copy>((room, lo, hi): Stand<R>, deck: f32, ship: &[[Vec3; 3]]) -> Vec<Stand<R>> {
+    let middle = (lo + hi) / 2.0;
+    // (as the arena tells them: by the side a body's feet are on, whatever isn't a floor from there, a ceiling that slants down too)
+    let wall = |t: &&[Vec3; 3]| {
+        let n = area(*t);
+        n.y * n.dot(middle.extend(deck).xzy() - t[0]).signum() < FLOOR_NORMAL * n.length()
+    };
+    [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().filter_map(|way| {
+        // (the space from its middle out that way, over the heights a wall holds a body at)
+        let (side, plus, minus) = (((hi - lo) / 2.0).dot(way.abs()), way.max(Vec2::ZERO), (-way).max(Vec2::ZERO));
+        let (from, to) = (lo + (side * plus) - NO_WAY * minus, hi - (side * minus) + NO_WAY * plus);
+        let (low, high) = (from.extend(deck + STEP_UP).xzy(), to.extend(deck + HEIGHT).xzy());
+        let near = |t: &&[Vec3; 3]| t[0].max(t[1]).max(t[2]).cmpge(low).all() && t[0].min(t[1]).min(t[2]).cmple(high).all();
+        let space = Cell::of_box(low, high);
+        let free = ship.iter().filter(near).filter(wall).flat_map(|t| within(t, &space.0)).map(|p| way.dot(p.xz() - middle) - side).fold(NO_WAY, f32::min);
+        // (one that stands against the wall, or in it, needs nothing)
+        (TOUCH..NO_WAY).contains(&free).then(|| (room, from + side * plus + (NO_WAY - free) * minus, to - side * minus - (NO_WAY - free) * plus))
+    }).collect()
+}
+
 /// The walls, for people alone, that keep them off what stands at `stands`, as high as `reach` says (`Stock::furnish`). Whoever
 /// got on a chair or a bed of a low room in a jump would have his head through the ceiling, and behind a crate whose side can be
-/// walked up there may be no room for a body to come down. Four upright ones round each, and round what is between two of
-/// them where nobody gets through (NO_WAY), each met from both sides.
-fn fences<R: Copy + PartialEq>(stands: &[Stand<R>], reach: impl Fn(R, Vec2) -> (f32, f32)) -> Vec<[Vec3; 3]> {
+/// walked up there may be no room for a body to come down. Four upright ones round each, met from both sides, and round what is
+/// between two of them, or between one and a wall of the ship's (`ship`, its triangles), where nobody gets through (NO_WAY): a jump
+/// pressed a body into gaps a little narrower than it is, and it didn't get out again.
+fn fences<R: Copy + PartialEq>(stands: &[Stand<R>], ship: &[[Vec3; 3]], reach: impl Fn(R, Vec2) -> (f32, f32)) -> Vec<[Vec3; 3]> {
     let between = |a: &Stand<R>, b: &Stand<R>| {
-        // (from `hi` to `lo` along the axis they are apart on, and over what they share of the other)
+        // (from `hi` to `lo` along the axis they are apart on, and over what they share of the other; or from corner to corner)
         let (lo, hi) = (a.1.max(b.1), a.2.min(b.2));
-        let (apart, shared) = (lo - hi, hi - lo);
-        let near = |x: f32, y: f32| (0.0..NO_WAY).contains(&x) && y > 0.0;
-        (a.0 == b.0 && (near(apart.x, shared.y) || near(apart.y, shared.x))).then(|| (a.0, lo.min(hi), lo.max(hi)))
+        let apart = (lo - hi).max(Vec2::ZERO);
+        (a.0 == b.0 && apart.max_element() > TOUCH && apart.length() < NO_WAY).then(|| (a.0, lo.min(hi), lo.max(hi)))
     };
     let mut boxes = stands.to_vec();
     boxes.extend(stands.iter().enumerate().flat_map(|(k, a)| stands[..k].iter().filter_map(move |b| between(a, b))));
+    boxes.extend(stands.iter().flat_map(|s| to_the_walls(*s, reach(s.0, s.1).0, ship)));
     // (what lies within another, as what stands on a crate does, needs none of its own)
     let mut round: Vec<Stand<R>> = vec![];
     boxes.sort_by(|a, b| (b.2 - b.1).element_product().total_cmp(&(a.2 - a.1).element_product()));
@@ -235,7 +266,7 @@ mod tests {
     /// different rooms; and none round what lies within another.
     #[test]
     fn fences_stand_round_the_props() {
-        let fences = |stands: &[Stand<u8>]| fences(stands, |_, _| (DECK, TOP));
+        let fences = |stands: &[Stand<u8>]| fences(stands, &[], |_, _| (DECK, TOP));
         let stand = |room: u8, x: f32, z: f32| (room, Vec2::new(x, z), Vec2::new(x + 1.0, z + 2.0));
         let (alone, near, far) = (stand(0, 0.0, 0.0), stand(0, 1.5, 0.5), stand(0, 2.0, 0.5));
         let walls = fences(&[alone]);
@@ -250,11 +281,49 @@ mod tests {
         }
         let count = |stands: &[Stand<u8>]| fences(stands).len() / walls.len();
         assert_eq!([count(&[alone, near]), count(&[near, alone]), count(&[alone, far]), count(&[alone, (1, near.1, near.2)])], [3, 3, 2, 2]);
+        // (corner to corner, 0.71 and 1.13 m apart)
+        assert_eq!([count(&[alone, stand(0, 1.5, 2.5)]), count(&[alone, stand(0, 1.8, 2.8)])], [3, 2]);
         boxed(fences(&[alone, near])[2 * walls.len()..].iter().flatten().copied(), Vec3::ZERO, (Vec3::new(1.0, DECK, 0.5), Vec3::new(1.5, TOP, 2.0)), "what is between");
         assert_eq!(count(&[alone, (0, Vec2::splat(0.2), Vec2::splat(0.7))]), 1);
         // (each of its corners as high as it is to be there)
-        let lower = super::fences(&[alone], |_, corner| (DECK, TOP - corner.x));
+        let lower = super::fences(&[alone], &[], |_, corner| (DECK, TOP - corner.x));
         assert!(lower.len() == walls.len() && lower.iter().flatten().all(|p| p.y == DECK || p.y == TOP - p.x), "{lower:?}");
+    }
+
+    /// Between a prop and a wall of the ship's too near it to get through, the gap is closed up to where the wall holds a body that
+    /// stands on the deck: at his head for one that leans in over him. Not where there is room, nor for what he steps over or walks
+    /// up.
+    #[test]
+    fn a_gap_to_a_wall_is_closed() {
+        // (a wall along z beside the stand, from one place (x, y) of it up to another)
+        let wall = |a: (f32, f32), b: (f32, f32)| super::super::clip::fan(&[(a, -5.0), (a, 5.0), (b, 5.0), (b, -5.0)].map(|((x, y), z)| Vec3::new(x, DECK + y, z))).collect::<Vec<_>>();
+        let (lo, hi) = (Vec2::ZERO, Vec2::new(1.0, 2.0));
+        let closed = |ship: &[[Vec3; 3]]| to_the_walls((0u8, lo, hi), DECK, ship);
+        for (what, ship, to) in [
+            ("an upright wall", wall((1.6, 0.0), (1.6, 4.0)), Some(1.6)),
+            ("one that leans in", wall((2.2, 0.0), (1.2, 2.0)), Some(1.25)),
+            ("one farther off", wall((2.0, 0.0), (2.0, 4.0)), None),
+            ("a sill", wall((1.6, 0.0), (1.6, 0.4)), None),
+            ("a slope to walk up", wall((1.2, 0.0), (2.2, 0.9)), None),
+        ] {
+            let got = closed(&ship);
+            assert_eq!(got.len(), to.is_some() as usize, "{what}: {got:?}");
+            for ((_, from, end), x) in got.iter().zip(to) {
+                assert!(from.abs_diff_eq(Vec2::new(1.0, 0.0), 1e-4) && end.abs_diff_eq(Vec2::new(x, 2.0), 1e-4), "{what}: from {from:.3} to {end:.3}");
+            }
+        }
+        // (on the other three sides too: the same wall turned round the stand)
+        for (turn, from, end) in [(1, Vec2::new(0.0, 2.0), Vec2::new(1.0, 2.6)), (2, Vec2::new(-0.6, 0.0), Vec2::new(0.0, 2.0)), (3, Vec2::new(0.0, -0.6), Vec2::new(1.0, 0.0))] {
+            let middle = ((lo + hi) / 2.0).extend(0.0).xzy();
+            // (0.6 m from the side it comes to)
+            let off = if turn == 2 { 0.0 } else { 0.5 };
+            let ship: Vec<[Vec3; 3]> = wall((1.6 + off, 0.0), (1.6 + off, 4.0)).iter().map(|t| t.map(|p| {
+                let d = p - middle;
+                middle + (0..turn).fold(d, |d, _| Vec3::new(-d.z, d.y, d.x))
+            })).collect();
+            let got = closed(&ship);
+            assert!(got.len() == 1 && got[0].1.abs_diff_eq(from, 1e-4) && got[0].2.abs_diff_eq(end, 1e-4), "turned {turn} times: {got:?}, not {from} to {end}");
+        }
     }
 
     /// Of a prop with a surface nothing is put down, drawn or solid, where the surface is missing, and it is said; one that has
@@ -271,7 +340,7 @@ mod tests {
         props.missing = vec![(Thing::Surface(13), "e01: not found".into())];
         let stock = Stock { kinds: vec![whole, open, lost], props };
         assert_eq!(stock.missing().collect::<Vec<_>>(), [("lost", "e01: not found")]);
-        let put = |kind: Kind, roll: f32| { let f = stock.furnish(&[Prop { kind, roll, ..prop(false, 0.0, 0.0, Vec3::ONE) }], |_, _| (DECK, TOP)); (f.count, f.solid.len(), f.blocker.len()) };
+        let put = |kind: Kind, roll: f32| { let f = stock.furnish(&[Prop { kind, roll, ..prop(false, 0.0, 0.0, Vec3::ONE) }], std::iter::empty(), |_, _| (DECK, TOP)); (f.count, f.solid.len(), f.blocker.len()) };
         assert_eq!([put(whole, 0.0), put(whole, 180.0), put(open, 0.0), put(lost, 0.0)], [(1, 1, 16), (1, 1, 0), (1, 0, 0), (0, 0, 0)]);
     }
 }

@@ -10,6 +10,7 @@
 use bevy::math::{Vec2, Vec3};
 
 use super::rooms::{Room, MAIN_DECK, OVER_JUMP, RAILINGS, UPPER_DECK};
+use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
 use crate::ship_rooms::skin::Skin;
 use crate::ship_rooms::walls::CLEAR;
@@ -134,8 +135,10 @@ pub fn props() -> Vec<Prop<Room>> {
         r.put(CRATE, Room::Main, (s * 2.2, deck, -17.75), 0.0, 0.5);
         r.put(AMMO_BOX, Room::Main, (s * 2.2, deck + 0.75, -17.75), 70.0 * s, 1.0);
     }
-    // the back room: the power plant in its middle, the tall console, a panel each side of the door
-    r.put(POWER_PLANT, Room::Main, (0.0, deck, 5.75), 0.0, 0.36);
+    // the back room: the power plant in its middle, a little smaller than in the design (0.36) and 20 cm farther back, against the rear
+    // wall, for the two ways round it from the door, to the stairs and to the steps, which nobody fitted through in a ship that leans 6
+    // degrees; the tall console; a panel each side of the door
+    r.put(POWER_PLANT, Room::Main, (0.0, deck, 5.95), 0.0, 0.34);
     r.put(TALL_CONSOLE, Room::Main, (-3.45, deck, 6.3), 270.0, 1.0);
     r.put(WALL_PANEL, Room::Main, (1.36, deck + 1.2, 2.98), 0.0, 0.8);
     r.put(WALL_PANEL, Room::Hold, (-1.3, deck + 1.2, 2.71), 180.0, 0.8);
@@ -155,7 +158,8 @@ pub fn props() -> Vec<Prop<Room>> {
     for z in [3.05, 4.35, 5.65] {
         r.put(CONSOLE, Room::Upper, (2.35, up, z), 0.0, 0.92);
     }
-    r.put(CHAIR, Room::Upper, (1.0, up, 4.35), 0.0, 1.0);
+    // (the chair is 15 cm nearer to its console than in the design, for the way between it and the table)
+    r.put(CHAIR, Room::Upper, (1.15, up, 4.35), 0.0, 1.0);
     r.put(TABLE, Room::Upper, (-0.75, up, 4.1), 90.0, 0.72);
     r.put(LOCKERS, Room::Upper, (-2.4, up, 6.2), 0.0, 0.74);
     for (at, turn, long) in [((RAILINGS.0, up, -1.2), 0.0, 0.45), ((RAILINGS.0, up, 0.8), 0.0, 0.45), ((2.62, up, RAILINGS.1), 90.0, 0.36)] {
@@ -185,10 +189,9 @@ fn fixtures() -> Vec<(f32, f32, f32, f32, Room)> {
     out
 }
 
-/// The ship's furniture put down inside a hull of this skin, out of a stock of every kind in it (`props`), with the map on the crew
-/// room's table.
-pub fn furnish(stock: &Stock, skin: &Skin) -> Furniture<Room> {
-    let mut out = stock.furnish(&props(), |room, at| fence(skin, room, at));
+/// The ship's furniture put down in it, out of a stock of every kind in it (`props`), with the map on the crew room's table.
+pub fn furnish(stock: &Stock, ship: &Ship) -> Furniture<Room> {
+    let mut out = stock.furnish(&props(), ship.solid.iter().chain(&ship.blocker).map(|(t, _)| *t), |room, at| fence(&ship.skin, room, at));
     // (the screens' picture twice along the table)
     if stock.props.materials.has_material(SCREEN) {
         let (y, from) = (UPPER_DECK + 0.965, Vec3::new(0.0, UPPER_DECK + 2.0, 4.1));

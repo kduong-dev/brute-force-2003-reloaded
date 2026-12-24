@@ -83,7 +83,7 @@ use crate::level_scene::{visible, CUTOUT_TYPES};
 const CELL: f32 = 2.0;
 /// Surfaces at least this level (normal y) are floors; steeper ones are walls. The game counts
 /// a contact as ground within 65 degrees of up (cos 65, set up at 0x30c440 in default.xbe).
-const FLOOR_NORMAL: f32 = 0.422_618_26;
+pub(crate) const FLOOR_NORMAL: f32 = 0.422_618_26;
 /// A terrain triangle whose normal's y is under this is taken as upright (a wall face, not
 /// ground to fall down: `slope_below`): about 87 degrees. The demo's.
 const SLOPE_UPRIGHT: f32 = 0.05;

@@ -375,7 +375,7 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
         for (name, why) in stock.missing() {
             eprintln!("troop ship: goes without its {name}: {why}");
         }
-        furniture = furnish(&stock, &ship.skin);
+        furniture = furnish(&stock, &ship);
         println!("troop ship: {} of {} props put down; read {}, {waited_ms:.0} ms of it waited for", furniture.count, props().len(), stock.props.summary());
         (looks.game, looks.made) = (stock.props.materials, HashMap::new());
         let mut moving = HashMap::new();

@@ -126,9 +126,11 @@ level's objects:
   and sweeps it at the height of its feet, and a fall isn't swept: whoever jumped over a low wall, or out over the foot of a
   wall that leans out, would come down behind it. So these stand
   * along the hull's walls, at the least such a wall leaves from the floor to 2 m over it (`Walls::hold_along`);
-  * round everything that stands on a deck, round two things as one where less than 0.9 m is free between them
-    (`furniture::fences`), and round the gun racks: on the main deck as high as a jump from the walkway or the stairs reaches, or
-    as high as the hull leaves room for where it comes in toward the nose, 2 m at least;
+  * round everything that stands on a deck and round the gun racks: on the main deck as high as a jump from the walkway or the
+    stairs reaches, or as high as the hull leaves room for where it comes in toward the nose, 2 m at least;
+  * across every gap that is less than 0.95 m wide between two things, side by side or corner to corner, or between one and a wall
+    of the ship's (`furniture::fences`, `to_the_walls`): a jump pressed a body into gaps a little narrower than it is, 0.69 to 0.84 m,
+    and it didn't get out again. 0.95 is what one takes that stands upright in a ship leaning 6 degrees;
   * beside the walkway's steps on the hull's side, and across the ledge under the stairs.
 
   The stairs' rails and the railings round their opening hold people too, a metre high as they are drawn: a jump takes one
@@ -216,7 +218,9 @@ What differs from the approved design, and why:
 * The base, the shelf and the dash under the windscreen are as wide as the hull, so nobody walks round them.
 * A sill leads from the hold's floor up to the back room's, 5 cm higher; the open door's frame is flush with the
   wall.
-* The power plant and one barrel stand 15 cm from the design's places, out of the way of a body.
+* Out of the way of a body: one barrel and the crew room's chair stand 15 cm from the design's places, and the power plant is 6 %
+  smaller and 20 cm farther back, against the rear wall. The ways round it, and between the chair and the map table, were 0.91 and
+  0.92 m wide, too narrow in a ship that leans.
 * The four lamps over the crew room's aisle hang 1 m further out, over the bunks and the stairs: they come down to 2.04 m
   over the deck, into Tex's head.
 * One of the design's 23 lights is left out: the fit gave it nothing. So is the glow of the consoles' keys.
@@ -239,9 +243,10 @@ goes through these steps:
    (above).
 3. **The cuts**: `clip::less_all` takes that space out of the hull's triangles, drawn and solid.
 4. **The furniture**: rows of `furniture::Prop` (a `Kind` names the mesh, the archetype whose collision it has and the levels to
-   read them from). `Stock::read(base, folder, kinds(&props))` reads them; `Stock::furnish(&props, fence)` gives back what is
-   drawn, by room and material, what is solid, and the walls that keep people off. `fence` is asked at every corner of what
-   stands from which height to which one goes there.
+   read them from). `Stock::read(base, folder, kinds(&props))` reads them; `Stock::furnish(&props, ship, fence)` gives back what is
+   drawn, by room and material, what is solid, and the walls that keep people off. `ship` is the triangles of the ship's own, solid
+   ones and those that hold people: what stands too near one of its walls for a body is closed off up to it. `fence` is asked at
+   every corner of what stands from which height to which one goes there. A way people are to go needs 0.95 m.
 5. **On the map**: `stand` puts it on its feet; `Arena::place_with_blocker(solid, blocker, matrix, ..)` makes it solid and gives
    its number, by which `ceiling`, `bounced` and `short_of` hold a jump, a grenade and a muzzle in it.
 

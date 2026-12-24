@@ -135,7 +135,7 @@ fn real() -> Option<Parked> {
     let down = ramp_turn(|turn| files.ramp_foot(turn), |_| GROUND);
     println!("the ramp down by {down:.3} rad, its foot at {:.2}; {} corners to stand on", files.ramp_foot(down), files.feet().len());
     let (ramp, ship) = (files.ramp_solid(down), files.build().expect("the ship's hull"));
-    Some(Parked { name: "the game's", ramp, furniture: furnish(&stock, &ship.skin), ship })
+    Some(Parked { name: "the game's", ramp, furniture: furnish(&stock, &ship), ship })
 }
 
 /// A ship stands with its feet on the ground and leans with it: on a slope its landing pads and nose wheels
@@ -541,14 +541,16 @@ const DASH: f32 = 8.7;
 /// A jump still on its way after this long (s) never comes to rest: down from the upper deck to the ground is 1.5.
 const LONGEST: f32 = 10.0;
 
-/// Where a body that jumps at `from`, going `way` (m/s), comes down, moved as play.rs moves one, `dt` s a step: its rise held
-/// under the ship's ceilings (`under_rock`), its drop not swept but ended by the floor it last had under it, its move swept level
-/// with its feet where they are by then; the floor taken that is under its middle, or within LEDGE of it, no higher than a
-/// step over its feet, and one more than a step lower fallen to. An error says where there is none, or that it never comes to
-/// rest, with the last of its way.
-fn leap(a: &Arena, ship: u32, from: Vec3, way: Vec2, dt: f32) -> Result<Vec3, String> {
-    let (mut at, mut up, mut floor) = (from, TAKE_OFF, from.y);
-    let mut trail = vec![];
+/// A jump: which way and how fast it goes over the ground (x, z, m/s), and in how many steps a second it is flown.
+type Jump = (Vec2, f32);
+
+/// Where a body in the air comes down that is at `at`, rising at `up` m/s, the floor it last had under it at height `floor`: moved
+/// as play.rs moves one, its rise held under the ship's ceilings (`under_rock`), its drop not swept but ended by that floor, its
+/// move swept level with its feet where they are by then, and out of what it overlaps there; the floor taken that is under its
+/// middle, or within LEDGE of it, no higher than a step over its feet, and one more than a step lower fallen to. An error says
+/// where there is none, or that it never comes to rest, with the last of its way.
+fn aloft(a: &Arena, ship: u32, (mut at, mut up, mut floor): (Vec3, f32, f32), (way, rate): Jump) -> Result<Vec3, String> {
+    let (dt, mut trail) = (1.0 / rate, vec![]);
     for _ in 0..(LONGEST / dt) as usize {
         let (to, mut feet) = (at.xz() + way * dt, at.y + (up - GRAVITY * dt / 2.0) * dt);
         up -= GRAVITY * dt;
@@ -573,6 +575,11 @@ fn leap(a: &Arena, ship: u32, from: Vec3, way: Vec2, dt: f32) -> Result<Vec3, St
     Err(format!("still on its way after {LONGEST} s, in the world at {}", last.join(", ")))
 }
 
+/// Where a body that jumps at `from` comes down (`aloft`).
+fn leap(a: &Arena, ship: u32, from: Vec3, jump: Jump) -> Result<Vec3, String> {
+    aloft(a, ship, (from, TAKE_OFF, from.y), jump)
+}
+
 /// The eight ways a body is sent from a place (x, z), each 1 long.
 fn eight_ways() -> impl Iterator<Item = Vec2> {
     (0..8).map(|k| Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4))
@@ -588,8 +595,8 @@ struct Jumps {
 }
 
 impl Jumps {
-    /// Every one made from a place: which way and how fast (m/s), and in how many steps a second.
-    fn each(self) -> impl Iterator<Item = (Vec2, f32)> {
+    /// Every one made from a place.
+    fn each(self) -> impl Iterator<Item = Jump> {
         // (a standing one goes no way)
         self.flights.iter().flat_map(|&(speed, rate)| eight_ways().take(if speed > 0.0 { 8 } else { 1 }).map(move |way| (way * speed, rate)))
     }
@@ -631,7 +638,7 @@ const SEARCHES: [Search; 3] = [on_foot(0.0, -15.0, 0.24), on_foot(0.03, -14.99, 
 
 /// Sends a body eight ways from every place it reaches, a place each 0.2 m, on foot and in the jumps asked for. Gives back the
 /// places in the ship where it was right, in the ship's frame, and what was wrong elsewhere (`a_body_is_right_wherever_it_gets`),
-/// the first with the way it got there; from a wrong place it goes no further.
+/// the first few with the way it got there; from a wrong place it goes no further.
 fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<Vec3>, Vec<String>) {
     let (a, ship) = parked.with(&parked.furniture, lean);
     // (a place in the ship's frame: what is drawn of it, its hull and its rooms are looked at there)
@@ -663,20 +670,21 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
     let place = |p: Vec3| ((p.x / 0.2).round() as i32, (p.z / 0.2).round() as i32, (p.y / 0.4).round() as i32);
     // (the ramp's sides are open to the ground, and what lies out there isn't the ship's)
     let aboard = |p: Vec3| ours(p).y > 2.6;
-    let in_the_hold = |p: Vec3| p.x.abs() < HOLD.1.x && (HOLD.0.z..HOLD_END).contains(&p.z) && p.y < HOLD_CEILING;
+    // (in the hold, or before its door in the back room, from where a jump goes out over the ramp too when the ship's nose is down)
+    let in_the_hold = |p: Vec3| p.x.abs() < HOLD.1.x && (HOLD.0.z..HOLD_END + 1.8).contains(&p.z) && p.y < HOLD_CEILING;
     let start = lean * from;
     let start = start.with_y(a.floor_at(start.x, start.z, start.y + STEP_UP, Mover::Player).expect("a floor to start on").0);
-    // (each place reached, with where it was first reached from, and with every place it was reached from)
-    let (mut seen, mut before, mut left) = (HashMap::from([(place(start), start)]), HashMap::<_, Vec<_>>::new(), vec![start]);
+    // (each place reached, with where it was first reached from and in which jump, and with every place it was reached from)
+    let (mut seen, mut before, mut left) = (HashMap::from([(place(start), (start, None))]), HashMap::<_, Vec<_>>::new(), vec![start]);
     let (mut reached, mut wrong) = (vec![], vec![]);
-    let say = |wrong: &mut Vec<String>, seen: &HashMap<(i32, i32, i32), Vec3>, p: Vec3, what: String| {
+    let say = |wrong: &mut Vec<String>, seen: &HashMap<(i32, i32, i32), (Vec3, Option<Jump>)>, p: Vec3, what: String| {
         let mut what = format!("at {:.2} in the ship: {what}", ours(p));
-        if wrong.is_empty() {
-            let way: Vec<String> = std::iter::successors(Some(p), |p| seen.get(&place(*p)).copied()).take(12).map(|p| format!("{:.2}", ours(p))).collect();
-            what += &format!(" (the way there, backward: {})", way.join(", "));
-        }
         // (at once, as a long search may be stopped before its end)
         if wrong.len() < 20 {
+            let mut to = p;
+            for (from, jump) in (0..12).map_while(|_| { let last = seen.get(&place(to)).copied(); last.inspect(|l| to = l.0) }) {
+                what += &jump.map_or(format!(", from {:.2}", ours(from)), |(way, rate)| format!(", in a jump of {way:.1} m/s, {rate} steps a second, from {:.2}", ours(from)));
+            }
             println!("{}: {what}", parked.name);
         }
         wrong.push(what);
@@ -685,15 +693,22 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
         let (here, stood) = (place(at), ours(at));
         // (off the steps' open side beside the door, and off the ledge under the stairs, which only a jump gets on)
         let open = (2.8..5.1).contains(&stood.z) && (-2.4..-1.4).contains(&stood.x) || stood.x > HOLD.1.x && (-3.5..0.0).contains(&stood.z);
-        let on_foot = eight_ways().map(|d| ((0..3).try_fold(at, |p, _| stride(&a, p, at.xz() + d * reach, if open { 1.45 } else { STEP_UP })), None));
+        // (over an edge it falls from right beside it, in a capture's steps: the longest there are before a wall under it holds it.
+        // What is straight under it there is not where it comes down, in a ship that leans: behind that wall)
+        let go = |p: Vec3, to: Vec2| {
+            let next = stride(&a, p, to, if open { 3.0 } else { STEP_UP })?;
+            if next.y >= p.y - STEP_UP {
+                return Ok(next);
+            }
+            let down = aloft(&a, ship, (next.with_y(p.y), 0.0, next.y), (Vec2::ZERO, 15.0))?;
+            if down.y < p.y - 1.5 { Err(format!("falls {:.2} m, to {:.2}", p.y - down.y, ours(down))) } else { Ok(down) }
+        };
+        let on_foot = eight_ways().map(|d| ((0..3).try_fold(at, |p, _| go(p, at.xz() + d * reach)), None));
         let jumps = jumps.filter(|j| aboard(at) && here.0 % j.apart == 0 && here.1 % j.apart == 0);
-        let in_the_air = jumps.into_iter().flat_map(Jumps::each).map(|jump| (leap(&a, ship, at, jump.0, 1.0 / jump.1), Some(jump)));
+        let in_the_air = jumps.into_iter().flat_map(Jumps::each).map(|jump| (leap(&a, ship, at, jump), Some(jump)));
         for (to, jump) in on_foot.chain(in_the_air) {
-            // (a jump is named with what came of it)
-            let told = |what: String| match jump {
-                Some((way, rate)) => format!("{what}; in a jump from {stood:.2} going {way:.1} m/s, {rate} steps a second"),
-                None => what,
-            };
+            // (a jump that leads to no place is named with what came of it)
+            let told = |what: String| jump.map_or(what.clone(), |(way, rate)| format!("{what}, in a jump of {way:.1} m/s, {rate} steps a second; it had come there"));
             let p = match to {
                 Ok(p) => p,
                 Err(e) => {
@@ -718,12 +733,12 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
             if seen.contains_key(&place(p)) {
                 continue;
             }
-            seen.insert(place(p), at);
+            seen.insert(place(p), (at, jump));
             assert!(seen.len() < 20_000, "{}: no end to the places a body gets to, the last {stands:.2}", parked.name);
             if aboard(p) {
                 let faults = faults(stands);
                 if !faults.is_empty() {
-                    faults.into_iter().for_each(|what| say(&mut wrong, &seen, p, told(what)));
+                    faults.into_iter().for_each(|what| say(&mut wrong, &seen, p, what));
                     continue;
                 }
                 reached.push(p);
@@ -782,16 +797,31 @@ fn a_body_is_right_wherever_it_jumps() {
 /// is 5.8.
 const SLOPE: f32 = 6.0;
 
-/// The same in a ship that leans, its nose down and its left side down: the walls that are higher than a jump there are at their least
-/// there, where the deck falls or the ceiling comes down toward one. From the hold, as the ramp's foot isn't on level ground
-/// then; the game's ship, or without its data the made-up one.
+/// Searches a ship that leans `degrees`, with its nose, its tail, its left and its right side down (`right_everywhere`): a body, upright
+/// as ever, has less room between two walls there, falls toward the lower side of the ship, and gets higher up a wall where the
+/// deck falls or the ceiling comes down toward it. From the hold, as the ramp's foot isn't on level ground then.
+fn right_on_a_slope(parked: &Parked, degrees: f32) {
+    std::thread::scope(|threads| {
+        for down in [Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X] {
+            let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + down * degrees.to_radians().tan()).normalize());
+            let how = Search { lean, from: Vec3::new(0.0, 3.85, 0.0), jumps: Some(SOME_ON_A_SLOPE), ..SEARCHES[0] };
+            threads.spawn(move || right_everywhere(parked, how));
+        }
+    });
+}
+
+/// The same in a ship that leans as far as one may (SLOPE): the game's, or without its data the made-up one.
 #[test]
 fn a_body_is_right_on_a_slope() {
+    right_on_a_slope(&real().unwrap_or_else(made_up), SLOPE);
+}
+
+/// And at less: a jump that is caught at one lean may not be at another. By hand, as the next two.
+#[test]
+#[ignore = "takes some minutes"]
+fn a_body_is_right_on_lesser_slopes() {
     let parked = real().unwrap_or_else(made_up);
-    for down in [Vec3::NEG_Z, Vec3::NEG_X] {
-        let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + down * SLOPE.to_radians().tan()).normalize());
-        right_everywhere(&parked, Search { lean, from: Vec3::new(0.0, 3.85, 0.0), jumps: Some(SOME_ON_A_SLOPE), ..SEARCHES[0] });
-    }
+    [2.0, 3.0, 4.5].into_iter().for_each(|degrees| right_on_a_slope(&parked, degrees));
 }
 
 /// As `a_body_is_right_wherever_it_jumps`, with every jump (EVERY). By hand, when the rooms or the way a body moves have changed
