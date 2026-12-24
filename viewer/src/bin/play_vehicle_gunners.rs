@@ -31,10 +31,11 @@
 //!    cab blocks the way ahead. Any seated rider's upper body turns round to a new target at a rate, its trigger waiting until its gun
 //!    is round (play_vehicle_seated.rs `ease_aim`, `turning`).
 //!  - **The front passenger** (`think_front`; play_vehicle_seated.rs `lean_step`, `place`, `lean_pose`): it fires only at a target within
-//!    `LEAN_ARC` of the passenger's side (the hummer's +x), seen from its seat (`window_reach`), and, aiming, leans out of its window: over
-//!    `LEAN_TIME` it kneels up on the seat facing the window, its hips toward the door, and its upper body and gun go out through the
-//!    window's opening; it sits back in as it stops aiming. Its gun's line is held to the cab's walls as any rider's: it fires once its
-//!    gun is out of the cab. The AI's leans out **only for a clear shot** (the product owner's rule of 2026-12-11): the line from where
+//!    `LEAN_ARC` of the passenger's side (the hummer's +x), seen from its place before the window (`window_reach`; since #984 that isn't its
+//!    seat's), and, aiming, leans out of its window: over `LEAN_TIME` it kneels up on the seat facing the window, its hips toward the door,
+//!    and its upper body and gun go out through the window's opening; it sits back in as it stops aiming. Its gun's line is held to the
+//!    cab's walls as any rider's: it fires once its gun is out of the cab.
+//!    The AI's leans out **only for a clear shot** (the product owner's rule of 2026-12-11): the line from where
 //!    its gun would be once out (`out_line`, play_vehicle_seated.rs `out_of_window`) clear to one of the hostiles it may fire at
 //!    (`candidates`) within the window's reach; a blocked line keeps it sat, its gun down, not exposed. Out, it stays out `LEAN_HOLD`
 //!    after that line was last clear, so a line that flickers doesn't bob it in and out. The player's leans out as it aims, whatever the
@@ -79,9 +80,10 @@ const BODY_RADIUS: f32 = 0.3;
 /// body, which mustn't block its own line. **The demo's own.**
 const LINE_SHORT: f32 = 0.3;
 
-/// Where the front passenger's view hangs when the player rides there (`pivot`): `PIVOT_OUT` m out from its seat's hips toward its door
-/// and `PIVOT_OVER` m over the hull's top (its box's, 2.27 m up; the cab's roof is 2.37), so the follow camera's boom swings round over
-/// the roof, outside the cab its body would otherwise be seen from inside. **The demo's own**, a guess.
+/// Where the front passenger's view hangs when the player rides there (`pivot`): `PIVOT_OUT` m out from its place before the window
+/// (play_vehicle_seated.rs `at_window`) toward its door and `PIVOT_OVER` m over the hull's top (its box's, 2.27 m up; the cab's roof is
+/// 2.37), so the follow camera's boom swings round over the roof, outside the cab its body would otherwise be seen from inside.
+/// **Reloaded's own**, a guess.
 const PIVOT_OUT: f32 = 0.5;
 const PIVOT_OVER: f32 = 0.6;
 
@@ -314,7 +316,7 @@ fn out_line(m: &Player, me: usize, i: usize, sight: &[Seen]) -> Line {
     let at = sight[i].hips;
     let from = if super::vehicle_seated::leans(m) {
         vehicle_ai::ride_frame().map(|f| {
-            let hips = vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips;
+            let hips = super::vehicle_seated::at_window(f.lo, f.hi, f.door_z);
             f.place.transform_point3(super::vehicle_seated::out_of_window(hips, f.place.inverse().transform_point3(at)))
         })
     } else {
@@ -465,15 +467,14 @@ fn apart(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> f32 {
     (a0 + d1 * s).distance(b0 + d2 * t)
 }
 
-/// Whether `at` is within the front passenger's reach out of its window (`in_arc`), seen from its seat's own hips (play_vehicle_ai.rs
-/// `seat_local`, in the hummer's frame as its seats were last placed, `ride_frame`): not from the body's place, which its lean moves out
-/// and up (play_vehicle_seated.rs `place`), so a target at the arc's edge came and went with the lean, the passenger's gun going up and
-/// down every other frame (#679's run of #561's "shot at in a seat", an enemy Brutus on the wall top 80 degrees round). False with no
-/// frame.
+/// Whether `at` is within the front passenger's reach out of its window (`in_arc`), seen from its place before it (play_vehicle_seated.rs
+/// `at_window`, in the hummer's frame as its seats were last placed, `ride_frame`): not from the body's place, which its lean moves out and
+/// up (play_vehicle_seated.rs `place`), so a target at the arc's edge came and went with the lean, the passenger's gun going up and down
+/// every other frame (#679's run of #561's "shot at in a seat", an enemy Brutus on the wall top 80 degrees round). False with no frame.
 fn window_reach(at: Vec3) -> bool {
     vehicle_ai::ride_frame().is_some_and(|f| {
-        let seat = f.place.transform_point3(vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips);
-        in_arc(&f, seat, at)
+        let window = f.place.transform_point3(super::vehicle_seated::at_window(f.lo, f.hi, f.door_z));
+        in_arc(&f, window, at)
     })
 }
 
@@ -552,8 +553,8 @@ pub(super) fn pivot(p: &Player) -> Option<Vec3> {
         return None;
     }
     let f = vehicle_ai::ride_frame()?;
-    let hips = vehicle_ai::seat_local(Seat::Front, f.lo, f.hi, f.door_z).hips;
-    Some(f.place.transform_point3(Vec3::new(hips.x + PIVOT_OUT, f.hi.y + PIVOT_OVER, hips.z)))
+    let at = super::vehicle_seated::at_window(f.lo, f.hi, f.door_z);
+    Some(f.place.transform_point3(Vec3::new(at.x + PIVOT_OUT, f.hi.y + PIVOT_OVER, at.z)))
 }
 
 /// The gunner's controls (play.rs `read_input`, while its seat cuts the rest, play_script.rs `blocks_input`): the mouse's look (as on foot,

@@ -33,9 +33,10 @@
 //!   safe (the product owner's call: only the driver is, #649): unlike his, the AI's shots aimed at a rider pass the hummer and its cargo
 //!   (`shot_passes`: an instant ray, play.rs `step_player`; a bolt's sweeps, play_bolts.rs `Shot::past_ride`), so they meet the rider's
 //!   body in its seat (play.rs's AI shots, `ray_body`). Since #668 a rider is drawn sitting (play_vehicle_seated.rs): the bed's seats
-//!   are on its side boxes (`seat_local`, the `BED_*` constants), the front passenger's `FRONT_IN` further in, a kneeler kneels on the
-//!   floor (`kneel_local`), and the AI sees and aims at a seated rider's posed pelvis and head (play_vehicle_seated.rs `points`, read in
-//!   `watch`) rather than the seat's own points.
+//!   are on its side boxes (`seat_local`, the `BED_*` constants), a kneeler kneels on the floor (`kneel_local`), and the AI sees and aims
+//!   at a seated rider's posed pelvis and head (play_vehicle_seated.rs `points`, read in `watch`) rather than the seat's own points. Since
+//!   #984 the cab has seats to sit on (play_vehicle_cab.rs), and the driver's and the front passenger's are over them (`SEAT_SIDE`,
+//!   `SEAT_BACK`); the driver is drawn on his too, and seen at the seat's own points as before.
 //! * **The engine is heard** (`watch`): while the ride's hummer moves, the driver posts EVT_SOUND_QUIET_UNIDENTIFIED (52), the
 //!   movement noise (FUN_0001aeb0's event, every 0.5 s as its timer), from his seat, at a radius that grows with the speed
 //!   (`ENGINE_BASE`, `ENGINE_PER_SPEED`: play_hearing.rs `engine`); the hearing rule (FUN_0004d230) takes it to the hostile brains,
@@ -79,25 +80,21 @@ use super::vehicle_riders::{self, Seat};
 use super::vehicles::{self, VehicleControl, VehicleUpdate};
 use super::*;
 
-/// Where the driver sits in the hummer, in its model's frame: `SEAT_SIDE` of the way from the hull's middle line to the driver's side
-/// (local -x, play_vehicles.rs `Side::Driver`: a guess there, left-hand drive), at the doors' centre along it (`Vehicle::door_z`), his
-/// hips `SEAT_HIPS` m and his head `SEAT_HEAD` m over the model's origin (the ground between the wheels) and his feet on the cab's floor
-/// `SEAT_FLOOR` m up. **Invented**: the model has no seat; a man seated in a cab whose roof is 2.27 m up (sdm_e10's hull), his head
-/// node (`brain::ray_point`'s point on foot) under the roof.
-/// The front passenger's seat (#561, play_vehicle_riders.rs `Seat::Front`) is the driver's mirrored across the hull's middle line: as far
-/// to the right (local +x) at the same heights and along the hummer, then `FRONT_IN` back toward the middle line (#668). **Invented** as
-/// his. The cab floor is measured (#668's leads §3, todo/668-seated-riders/leads.md: the mesh h_fbcd676a cut by vertical lines): 0.693
-/// over x -1.30..1.30 and z -0.8..+0.2, under the seats; `SEAT_HIPS` is 0.457 over it, a chair's height, which the seated pose is built
-/// for (play_vehicle_seated.rs).
+/// Where the driver sits in the hummer, in its model's frame: `SEAT_SIDE` m from the hull's middle line on the driver's side (local -x,
+/// play_vehicles.rs `Side::Driver`: a guess there, left-hand drive), `SEAT_BACK` m behind the doors' centre along it (`Vehicle::door_z`),
+/// his hips `SEAT_HIPS` m and his head `SEAT_HEAD` m over the model's origin (the ground between the wheels) and his feet on the mat on
+/// the cab's floor, `SEAT_FLOOR` m up. The front passenger's seat (#561, play_vehicle_riders.rs `Seat::Front`) is the driver's mirrored
+/// across the hull's middle line. **Reloaded's own**: the game's hummer has no seat. Since #984 the cab has two, the interior the product
+/// owner approved (play_vehicle_cab_design.rs, whose chairs stand on these spots: x ±0.5, z -0.12, their feet on its mats, 0.71 + 0.015):
+/// they are nearer the middle and 0.3 m further back than the bare floor's were (half the way to the hull's side, x -0.86, and 0.77 for the
+/// front passenger, #668's 0.1 m in from the door; at the doors' centre), clear of the dashboard and the wheel. The hips stay at the 1.15 m
+/// they had: 0.425 over the mats, a chair's height, and the tallest head stays under the roof (play_vehicle_cab_design.rs `SEAT_BASE`).
+/// At 0.5 m from the middle the broadest rider's elbow (0.53 m out: #668's leads §5) is 0.27 m from the door's inner face.
 const SEAT_SIDE: f32 = 0.5;
+const SEAT_BACK: f32 = 0.3;
 pub(super) const SEAT_HIPS: f32 = 1.15;
 const SEAT_HEAD: f32 = 1.8;
-pub(super) const SEAT_FLOOR: f32 = 0.693;
-/// How far (m) the front passenger's seat is moved in from the driver's mirrored (`seat_points`): **the product owner's decision**
-/// (#668, 2026-12-10), so that a broad seated rider doesn't reach through the door. At the driver's mirror (x 0.8675 on sdm_e10's hull)
-/// the leads' seated Brutus and Confed marine reached 0.51-0.53 m to their right, past the door's inner face (x 1.30-1.31) and 1-2 cm
-/// past its outer skin (1.36-1.37); 0.1 m in, every character the leads measured (§5's table) clears it. [I], the leads' figure.
-const FRONT_IN: f32 = 0.1;
+pub(super) const SEAT_FLOOR: f32 = 0.725;
 /// Where the two riders in the back sit (#561, play_vehicle_riders.rs `Seat::BackLeft` and `Seat::BackRight`), in the model's frame. The
 /// bed's floor is the flat panel `BED_FLOOR` m over the model's origin (geoset h_0e40a851's quad facing up, x -0.67..0.66 and z 0.82..2.67:
 /// `bf_level` with BF_PART_DUMP=f624d98a BF_PART_VERTS=1; sdm_m03's barrel stands on it, 1.33 up in its hummer's frame, docs/play/vehicles.md
@@ -248,9 +245,9 @@ impl SeatPoints {
 }
 
 /// The points of `seat` in a hummer placed at `place` (its model's frame to the world, `Vehicle::place`) with hull `lo..hi` and its doors'
-/// centre at `door_z` along it: the driver's and the front passenger's at the doors, `SEAT_SIDE` of the way from the middle line to their
-/// side (the passenger's then `FRONT_IN` back in; `SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`, the feet on the floor under the hips), the back's on
-/// the bed's side boxes (`BED_SIDE`, `BED_Z`, `BED_FLOOR`, `BED_HIPS`, `BED_HEAD`; the feet on the bed's floor at `BED_FEET`, the box being
+/// centre at `door_z` along it: the driver's and the front passenger's `SEAT_SIDE` from the middle line on their sides, `SEAT_BACK` behind
+/// the doors' centre (`SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`, the feet on the floor under the hips), the back's on the bed's side boxes
+/// (`BED_SIDE`, `BED_Z`, `BED_FLOOR`, `BED_HIPS`, `BED_HEAD`; the feet on the bed's floor at `BED_FEET`, the box being
 /// under the hips). Where the AI sees each one sitting (a rider drawn seated, #668, by its posed pelvis and head instead:
 /// play_vehicle_seated.rs `points`), where play_vehicle_riders.rs puts a rider's pelvis (#561) and where play_vehicle_seated.rs seats it.
 pub(super) fn seat_points(seat: Seat, place: Mat4, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
@@ -264,8 +261,8 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
     let cab = (SEAT_FLOOR, SEAT_HIPS, SEAT_HEAD);
     let bed = (BED_FLOOR, BED_FLOOR + BED_HIPS, BED_FLOOR + BED_HEAD);
     let (x, z, (floor, hips, head), feet) = match seat {
-        Seat::Driver => (middle + (lo.x - middle) * SEAT_SIDE, door_z, cab, 0.0),
-        Seat::Front => (middle + (hi.x - middle) * SEAT_SIDE - FRONT_IN, door_z, cab, 0.0),
+        Seat::Driver => (middle - SEAT_SIDE, door_z + SEAT_BACK, cab, 0.0),
+        Seat::Front => (middle + SEAT_SIDE, door_z + SEAT_BACK, cab, 0.0),
         Seat::BackLeft => (middle - BED_SIDE, BED_Z, bed, BED_SIDE - BED_FEET),
         Seat::BackRight => (middle + BED_SIDE, BED_Z, bed, BED_FEET - BED_SIDE),
     };
@@ -273,8 +270,8 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
 }
 
 /// Where a kneeling rider's feet are in `seat` (#668, play_vehicle_seated.rs: a model with digitigrade legs, the Shrikes'), in the hummer's
-/// own frame: in the cab on the floor under the seat's hips, in the back on the bed's floor `BED_KNEEL_SIDE` from the middle line on the
-/// seat's side.
+/// own frame: in the back on the bed's floor `BED_KNEEL_SIDE` from the middle line on the seat's side. Nobody kneels in the cab since its
+/// seats are there (#984); its feet there are the seat's own.
 pub(super) fn kneel_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> Vec3 {
     let middle = (lo.x + hi.x) * 0.5;
     match seat {
@@ -857,7 +854,8 @@ mod tests {
         l.cmpge(LO).all() && l.cmple(HI).all()
     }
 
-    /// #558: the seat is inside the hull, on the driver's side (the model's -x) at the doors, his head over his hips over his feet.
+    /// #558: the seat is inside the hull, on the driver's side (the model's -x), a little behind the doors' centre (#984), his head over his
+    /// hips over his feet.
     #[test]
     fn the_seat_is_inside_the_hull_on_the_drivers_side() {
         let (place, door_z) = e10_place();
@@ -865,18 +863,18 @@ mod tests {
         for p in [points.hips, points.head, points.feet] {
             assert!(in_hull(place, p), "{p}");
             let l = place.inverse().transform_point3(p);
-            assert!(l.x < (LO.x + HI.x) * 0.5 && (l.z - door_z).abs() < 1e-4, "{l}");
+            assert!(l.x < (LO.x + HI.x) * 0.5 && (l.z - door_z - SEAT_BACK).abs() < 1e-4, "{l}");
         }
         assert!(points.head.y > points.hips.y && points.hips.y > points.feet.y);
-        // (in the world, turned half round: the model's -x is +x; half the way from the middle line, 0.005, to the side, -1.72)
-        assert!(points.hips.abs_diff_eq(Vec3::new(20.2 + 0.8575, 16.93 + SEAT_HIPS, -23.0 - door_z), 1e-4), "{}", points.hips);
+        // (in the world, turned half round: the model's -x is +x; 0.5 m from the middle line, 0.005, and 0.3 behind the doors' centre)
+        assert!(points.hips.abs_diff_eq(Vec3::new(20.2 + 0.495, 16.93 + SEAT_HIPS, -23.0 - door_z - 0.3), 1e-4), "{}", points.hips);
     }
 
-    /// #561: the front passenger sits as the driver does, mirrored to the hull's right (the model's +x), and since #668 `FRONT_IN` further
-    /// in, at least 0.4 m from the door's inner face (x 1.30); the two in the back sit on the bed's side boxes behind the cab (#668), either
-    /// side of the middle line, their hips over the boxes' top, their feet on the bed's floor between the boxes and their heads over the
-    /// cab's roof line (the hull's top); the feet and the hips of every seat are inside the hull's box, the head over the hips over the feet.
-    /// A kneeler's feet are on the floor: the cab's under the seat, the bed's on its panel on the seat's side.
+    /// #561: the front passenger sits as the driver does, mirrored to the hull's right (the model's +x), further from the door's inner face
+    /// (x 1.30) than the broadest rider's elbow is out (0.53 m, #668's leads); the two in the back sit on the bed's side boxes behind the
+    /// cab (#668), either side of the middle line, their hips over the boxes' top, their feet on the bed's floor between the boxes and their
+    /// heads over the cab's roof line (the hull's top); the feet and the hips of every seat are inside the hull's box, the head over the
+    /// hips over the feet. A kneeler's feet are on the floor: the cab's under the seat, the bed's on its panel on the seat's side.
     #[test]
     fn the_riders_sit_inside_the_hull() {
         let (place, door_z) = e10_place();
@@ -885,9 +883,8 @@ mod tests {
         let front = seat_points(Seat::Front, place, LO, HI, door_z);
         let middle = (LO.x + HI.x) * 0.5;
         let (d, f) = (local(driver.hips), local(front.hips));
-        // (the driver's mirror, then FRONT_IN back toward the middle line)
-        assert!((d.x - middle + (f.x - middle) + FRONT_IN).abs() < 1e-4 && (d.y - f.y).abs() < 1e-4 && (d.z - f.z).abs() < 1e-4, "{d} {f}");
-        assert!(f.x > middle && f.x < 1.30 - 0.4 && in_hull(place, front.head), "{f}");
+        assert!((d.x - middle + (f.x - middle)).abs() < 1e-4 && (d.y - f.y).abs() < 1e-4 && (d.z - f.z).abs() < 1e-4, "the driver's mirror: {d} {f}");
+        assert!(f.x > middle && f.x < 1.30 - 0.53 && in_hull(place, front.head), "{f}");
         for seat in [Seat::Front, Seat::BackLeft, Seat::BackRight] {
             let p = seat_points(seat, place, LO, HI, door_z);
             for q in [p.hips, p.feet] {

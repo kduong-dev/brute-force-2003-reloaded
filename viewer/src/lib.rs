@@ -12,6 +12,7 @@ pub mod movies;
 pub mod sha1;
 pub mod scene;
 pub mod level_scene;
+pub mod shapes;
 pub mod glare;
 pub mod arena;
 pub mod ale_fx;

@@ -27,9 +27,11 @@
 //!    point to the character (its own collision passed). A hummer that has died or gone isn't offered,
 //!    nor a flooded one (a hub under a liquid: play_vehicle_liquid.rs, #650), nor one with no ground at either door or round it to come
 //!    out on, on the water if not dry (`Vehicle::exit_anywhere`: nobody gets in who can't get out; `enter` refuses it too, the hook's way in).
-//!  - **No seat, the body parked** (`enter`): the body stays where it stood, still (its controls off:
+//!  - **The body parked** (`enter`): the body stays where it stood, still (its controls off:
 //!    play_script.rs `blocks_input`, the turret's take-over's rule), hidden (play.rs `follow_camera`; drawn
-//!    while a cutscene's camera is the picture, `hidden`) and its weapon's crosshair off (play_hud.rs).
+//!    while a cutscene's camera is the picture, `hidden`) and its weapon's crosshair off (play_hud.rs). Since #984, whose cab has seats
+//!    and windows to see them through, a hummer's driver is drawn: his model alone sits at the wheel (`drives`, play_vehicle_riders.rs
+//!    `seat`, play_vehicle_seated.rs), his place stays the parked one, so all that follows of it holds.
 //!    It is the parked body by who it is (`parks`), not by being the controlled one: a hand-over's new
 //!    character is not it. It is no target for anyone's sight (play.rs `sight_list`) and no pick for a
 //!    hostile turret's AI (play_turret_ai.rs `drive`, `aim_fire`), the ticket's choice: nothing of it is
@@ -225,19 +227,26 @@ const MESSAGE_FADE: f32 = 0.5;
 /// (#558: play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs), the way out of a hummer's path (play_vehicle_ai.rs
 /// `reacts`), the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box (play_itembox.rs, #556), the
 /// depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and `Player::lose_health`,
-/// play_damage.rs `Hit::on`, play_gas.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
-static PARKED: Mutex<Option<Who>> = Mutex::new(None);
+/// play_damage.rs `Hit::on`, play_gas.rs). With the craft it is parked in, a hummer's body being drawn in its driver's seat (`drives`,
+/// #984). Set by `enter`, cleared by `leave` and by `leave_map`.
+static PARKED: Mutex<Option<(Who, Craft)>> = Mutex::new(None);
 
 /// Whether `p` is the body parked in a vehicle (see PARKED).
 pub fn parks(p: &Player) -> bool {
-    PARKED.lock().is_ok_and(|w| *w == Some(p.who()))
+    PARKED.lock().is_ok_and(|w| w.is_some_and(|(who, _)| who == p.who()))
+}
+
+/// Whether `p` is the driver of the player's hummer (PARKED), who is drawn sitting at its wheel (#984: play_vehicle_seated.rs). Not a
+/// chopper's pilot (#562): it has no seat, and his body stays parked where he got in.
+pub(super) fn drives(p: &Player) -> bool {
+    PARKED.lock().is_ok_and(|w| *w == Some((p.who(), Craft::Hummer)))
 }
 
 /// Who the parked body is (PARKED): the driver of the player's hummer, whoever the player controls now (#561: a hand-over to a rider
 /// leaves him at the wheel, play_vehicle_riders.rs). None while no ride runs. What the AI sees in the driver's seat (play_vehicle_ai.rs
 /// `watch`) and whom a run-over is put down to (play_vehicle_impacts.rs).
 pub fn driver() -> Option<Who> {
-    PARKED.lock().ok().and_then(|w| *w)
+    PARKED.lock().ok().and_then(|w| w.map(|(who, _)| who))
 }
 
 /// Whether `p` takes no damage of any kind: it is the driver's parked body (`parks`), inside the hummer. **The product owner's
@@ -252,17 +261,17 @@ pub fn safe_inside(p: &Player) -> bool {
     parks(p) && !super::invincible::killing()
 }
 
-/// Whether the parked body `p` is kept out of the picture: it is hidden (the ride's camera has nothing to show it for) except
-/// while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`), where the body stands where it was
-/// left, as everyone else does. A rider (#561, play_vehicle_riders.rs `rides`) is drawn in its seat whatever the camera once its seat
-/// has placed it seated (#668, play_vehicle_seated.rs `shown`), and hidden until then, or for good where its model isn't drawn seated
-/// (the hunter lord, the hounds, the Shadoon). The demo's own choice.
+/// Whether `p`, aboard, is kept out of the picture. Whoever sits in a hummer's seat, a rider (#561, play_vehicle_riders.rs `rides`) or
+/// since #984 its driver (the cab's windows are see-through), is drawn there whatever the camera once the seat has placed it (#668,
+/// play_vehicle_seated.rs `shown`), and hidden until then, or for good where its model isn't drawn seated (the hunter lord, the hounds,
+/// the Shadoon). A parked body that isn't drawn in a seat, such a driver's or a chopper's pilot's, is shown only while a cutscene's camera
+/// is the picture (`cutscene_camera`: `Cutscenes::camera_shown`): it stands where it was left, as everyone else does. Reloaded's own choice.
 pub fn hidden(p: &Player, cutscene_camera: bool) -> bool {
-    (parks(p) && !cutscene_camera) || (super::vehicle_riders::rides(p) && !super::vehicle_seated::shown(p))
+    !super::vehicle_seated::shown(p) && ((parks(p) && !cutscene_camera) || super::vehicle_riders::rides(p))
 }
 
-/// The parked body set (`enter`) or cleared (a ride's end, `leave_map`).
-fn set_parked(who: Option<Who>) {
+/// The parked body set, with the craft it is in (`enter`), or cleared (a ride's end, `leave_map`).
+fn set_parked(who: Option<(Who, Craft)>) {
     if let Ok(mut w) = PARKED.lock() {
         *w = who;
     }
@@ -1643,11 +1652,19 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                     g.hold_over();
                 }
                 // (#561: a rider the player controls has its root put at the door now, not at next frame's step: a body dead in its seat is
-                // drawn from the death's frame, play_deathcam.rs, and stood in the seat for that frame)
-                if rider {
+                // drawn from the death's frame, play_deathcam.rs, and stood in the seat for that frame. So has the driver, drawn at the wheel
+                // since #984: where he is set down, or where he was parked)
+                if rider || super::vehicle_seated::shown(&player) {
                     super::vehicle_riders::place_root(&player, &mut transforms);
                     // (#668: drawn standing there in this frame, not sat in the air at the door; dead, it falls from its feet)
-                    super::vehicle_seated::stand_up(&mut player, &mut transforms);
+                    super::vehicle_seated::stand_up(&mut player, &mut vis, &mut transforms);
+                    // (the driver, alive, is drawn from the next frame, as he was before #984: the follow camera fades him in as it comes
+                    // from the hummer to him, and one frame of him whole before that was a flicker)
+                    if at_wheel && !player.dead {
+                        if let Some(Ok(mut v)) = player.loaded.as_ref().map(|l| vis.get_mut(l.root)) {
+                            *v = Visibility::Hidden;
+                        }
+                    }
                 }
                 // (#561: the riders get out with the player, before the wreck's blast and swap after this system find them in their seats. The
                 // driver's body stands where `leave` has left it; the spot it was parked on counts as taken unless it is the one just set down
@@ -1655,11 +1672,16 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 let beside = feet_of(&player, &squad, s.driver, s.parked);
                 let parked = (!(at_wheel && exit.is_some())).then_some(s.parked);
                 super::vehicle_riders::all_out(&s.vehicle, why, beside, parked, &mut player, &mut squad, &mut vis, &mut transforms, log);
-                // (#561: a driver the player handed over from, hidden at the wheel every frame below, is drawn again where his body stands)
+                // (#561: a driver the player handed over from, hidden at the wheel every frame below or drawn in his seat, #984, is drawn
+                // again where his body stands)
                 if !at_wheel {
                     if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
                         if let Some(Ok(mut v)) = d.loaded.as_ref().filter(|_| !d.vaporised).map(|l| vis.get_mut(l.root)) {
                             *v = Visibility::Inherited;
+                        }
+                        if super::vehicle_seated::shown(d) {
+                            super::vehicle_riders::place_root(d, &mut transforms);
+                            super::vehicle_seated::stand_up(d, &mut vis, &mut transforms);
                         }
                         if log {
                             // (where he stands, and how far that is from where he was last parked: a body put on a rock's top is taken off it,
@@ -1744,11 +1766,13 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     // rider's too, #561: its view is the ride's)
     player.rig.cut = true;
     // the body isn't drawn from the ride's first frame (`follow_camera` keeps it hidden after: play.rs), not a frame late, unless a
-    // cutscene's camera is the picture (`hidden`: `follow_camera` has drawn it already). Whoever the player controls (#561: play.rs
-    // `squad_control` draws the body handed over from, the driver's among them, again; and `follow_camera` draws only the player's, so the
-    // driver's, the player riding in another seat, is drawn here under a cutscene's camera)
+    // cutscene's camera is the picture (`hidden`: `follow_camera` has drawn it already) or it sits at a hummer's wheel (#984: from its first
+    // step there, play_vehicle_riders.rs `seat`). Whoever the player controls (#561: play.rs `squad_control` draws the body handed over
+    // from, the driver's among them, again; and `follow_camera` draws only the player's, so the driver's, the player riding in another
+    // seat, is drawn here under a cutscene's camera)
     let cutscene_camera = cutscenes.camera_shown(now);
-    let want = if !cutscene_camera { Some(Visibility::Hidden) } else if s.driver != player.who() { Some(Visibility::Inherited) } else { None };
+    let sits = std::iter::once(&*player).chain(squad.0.iter()).any(|m| m.who() == s.driver && super::vehicle_seated::shown(m));
+    let want = if sits { None } else if !cutscene_camera { Some(Visibility::Hidden) } else if s.driver != player.who() { Some(Visibility::Inherited) } else { None };
     if let (Some(want), Some(Ok(mut v))) = (want, s.body.map(|b| vis.get_mut(b))) {
         if *v != want {
             *v = want;
@@ -1761,7 +1785,8 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
 /// (#635), or has no ground at either door or round it (#635) to come out on, on the water if not dry.
 /// Otherwise the body is parked where it stands (hidden and still: `blocks_input`, `follow_camera`, `sight_list` and the rest read
 /// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front; and the
-/// squad's mates near the hummer board with it, a friendly NPC for a dead mate's seat (#561, play_vehicle_riders.rs `board`).
+/// squad's mates near the hummer board with it, a friendly NPC for a dead mate's seat (#561, play_vehicle_riders.rs `board`). Its model
+/// is drawn at the wheel from its next step (#984), with no blend from what it was doing (play_vehicle_seated.rs `boarded`).
 /// A chopper (`craft`, #562) is got into the same way, refused while it is off its gear or settling (`Vehicle::rolling`), and flown
 /// alone: no mate boards it (Reloaded's own; it has no seats).
 #[allow(clippy::too_many_arguments)]
@@ -1787,13 +1812,17 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player
     }
     let place = v.place();
     let parked = Vec3::new(player.position.x, player.position.y + GROUND, player.position.z);
-    set_parked(Some(player.who()));
+    set_parked(Some((player.who(), craft)));
+    if craft == Craft::Hummer {
+        super::vehicle_seated::boarded(player);
+    }
     player.leave_scope();
     player.use_held = false;
     player.rig.cut = true;
     let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
     if log {
-        println!("t {now:.2}: the player gets into {} (h_{:08x}) at {:.2} by {how}: the body ({}) parked at {parked:.2}, {:.2} m from the hull, hidden; health {:.1} of {:.1}, weapon {}; \
+        let how_drawn = if craft == Craft::Hummer { super::vehicle_seated::drawn_as(player, super::vehicle_riders::Seat::Driver) } else { "hidden" };
+        println!("t {now:.2}: the player gets into {} (h_{:08x}) at {:.2} by {how}: the body ({}) parked at {parked:.2}, {:.2} m from the hull, {how_drawn}; health {:.1} of {:.1}, weapon {}; \
                   the {}'s front is yaw {:.1}", name_of(v.name), v.name, place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health,
                  player.max_health, player.weapon, craft.word(), heading.to_degrees());
     }
@@ -1920,8 +1949,9 @@ mod tests {
         let mut other = Player::new(12);
         driver.health = 50.0;
         other.health = 50.0;
-        set_parked(Some(driver.who()));
+        set_parked(Some((driver.who(), Craft::Hummer)));
         assert!(safe_inside(&driver) && !safe_inside(&other));
+        assert!(drives(&driver) && !drives(&other));
         driver.lose_health(20.0);
         other.lose_health(20.0);
         assert_eq!((driver.health, other.health), (50.0, 30.0));

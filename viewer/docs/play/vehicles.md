@@ -45,7 +45,7 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | The prompt | "Hold [X] to drive the hummer." (the glyph line as a console's; the English `PROMPT` is the demo's) | the game has no vehicle string; its "Enter" (h_09b67ce0) is a menu word |
 | The range | within 2.5 m across the ground of the hull's nearest point (`REACH`, a console's number), the hips within 1.7 m (`HEIGHT`) of the door's height (1.2 m over the hull's floor, `DOOR_UP`); the one already offered kept to 2.5 / 0.7 = 3.6 m (the tracker's `KEEP`); from any side, whatever the aim (the aim only ranks it against what else is in reach); a clear line from the door's point to the body (`Vehicle::sees`, the hummer's own collision passed) | the ticket's "e.g. 2.5 m of its hull" |
 | The ring | on the hull's nearest point to the body, at the door's height | where a console's is on its button |
-| The seat | none: the body stays where it stood, still (`blocks_input`, as a turret's), hidden (`follow_camera`; drawn while a cutscene's camera is the picture). It is the parked body by who it is (`vehicles::parks`), not by being the controlled one, so a hand-over's new character is not hidden or cut off. Once the hummer is driven (Vehicles 3) the body rides along: each frame the hummer has moved it is put beside it where it stood when it got in (`ride_along`, [below](#the-body-rides-along)) | the ticket's choice; the model has no seat |
+| The seat | none: the body stays where it stood, still (`blocks_input`, as a turret's), hidden (`follow_camera`; drawn while a cutscene's camera is the picture). It is the parked body by who it is (`vehicles::parks`), not by being the controlled one, so a hand-over's new character is not hidden or cut off. (Since [#984](#vehicles-the-hummers-cab-984) a hummer's driver is drawn sitting at the wheel: his model alone, his place stays the parked one.) Once the hummer is driven (Vehicles 3) the body rides along: each frame the hummer has moved it is put beside it where it stood when it got in (`ride_along`, [below](#the-body-rides-along)) | the ticket's choice; the model has no seat |
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
 | The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member on foot ends the ride (below). Since Vehicles 9 (#561) the mates near the hummer get in with the player and ride in its other seats, and a hand-over to one of them keeps the ride going ([below](#vehicles-9-squad-mates-ride-along-561)) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
 | The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) and pass the ridden hummer (#630, [below](#the-move-to-ray-aboard-630)) | nothing to aim at; a centre dot would suggest the hummer fires |
@@ -87,7 +87,8 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
 * the body's controls are off (`script::blocks_input`, as for a turret) and its camera is cut every frame, as
   an uncontrolled character's is (0x70548), so it is on its full boom when the player comes back;
 * it is hidden in the frame of the take-over (`control` sets its `Visibility`; `follow_camera` keeps it so, and
-  draws it while a cutscene's camera is the picture: `vehicles::hidden`), is left out of what anyone sees (`sight_list` lists no
+  draws it while a cutscene's camera is the picture: `vehicles::hidden`; since #984 a hummer's driver is drawn at the wheel from
+  his next step), is left out of what anyone sees (`sight_list` lists no
   sight of it; a hostile turret's AI doesn't pick it either, `drive` and `aim_fire` leave it out of their `units`; an enemy that
   knew it keeps it as a contact for up to 15 s, see the table) and has no crosshair;
 * the squad menu is live (`blocks_orders`: a cutscene or a script's hold still blocks it, a ride doesn't).
@@ -2643,9 +2644,11 @@ kind 5"). What the demo borrows is the game's, unchanged:
 
 * **The driver is the contact, not a contact kind of its own** (the ticket's two choices). The body parked in the ride (play_vehicles.rs
   `parks`: hidden beside the hummer since #554, and no target) is seen at the driver's seat inside the hummer (`seat_of`) and is a
-  target there (play.rs `sight_list`): `SEAT_SIDE` 0.5 of the way from the hull's middle line to the driver's side (the model's -x,
-  play_vehicles.rs `Side::Driver`, itself a guess), at the doors' centre along it (`Vehicle::door_z`), hips 1.15 m (`SEAT_HIPS`),
-  head 1.8 m (`SEAT_HEAD`) and feet 0.7 m (`SEAT_FLOOR`) over the model's origin; invented, the model having no seat. The attack
+  target there (play.rs `sight_list`): `SEAT_SIDE` 0.5 m from the hull's middle line on the driver's side (the model's -x,
+  play_vehicles.rs `Side::Driver`, itself a guess), `SEAT_BACK` 0.3 m behind the doors' centre along it (`Vehicle::door_z`), hips
+  1.15 m (`SEAT_HIPS`), head 1.8 m (`SEAT_HEAD`) and feet 0.725 m (`SEAT_FLOOR`) over the model's origin: on the seat the cab has
+  since [#984](#vehicles-the-hummers-cab-984) (until then half the way to the hull's side, 0.86 m, at the doors' centre, over a bare
+  floor); invented, the game's model having no seat. The attack
   goals' list of characters (play_follow.rs `Lead::of`, which the cover's flank test and ATTACK_VARY's line read) has his head and
   hips at the seat too. Every rule about a kind-1 contact works on him unchanged, keyed by his `Who`: the scan, the identification,
   the sight ray, the muzzle corridor, the attack check, the target pick, the squad's broadcast, the forgetting. What isn't the seat's
@@ -3733,8 +3736,10 @@ names a sit, a seat, a ride, a chair or a bench, and no overlay does), and the h
 `play_vehicle_seated.rs`, which has **no plugin and no system** (a system added to a schedule can reorder the others,
 [testtools/captures.md](../testtools/captures.md)). It is called from:
 * play.rs `spawn_unit`: `Body::new`, each model's posture (`Loaded::seated`): sat for the Biped's legs (`Bip01 L/R Thigh`, `Calf`,
-  `Foot`), kneeling for the digitigrade (a `HorseLink`) with a crouch idle, hidden for `HIDDEN_SETS` (by the motion set's name) and the rest;
-  and a sitter's fit in the cab by the animation set its clips come from (`CAB_FIT`: `brutus`, Brutus and the Ferals).
+  `Foot`), kneeling for the digitigrade (a `HorseLink`) with a crouch idle, hidden for `HIDDEN_SETS` (by the motion set's name) and the rest.
+  (A sitter's fit in the cab was by the animation set its clips come from, `CAB_FIT`; since [#984](#vehicles-the-hummers-cab-984) each
+  body is measured and posed for the cab's seats by play_vehicle_cab_pose.rs, the driver's too, and a kneeler sits there; the fit is kept
+  for the lean out of the window, `LEAN_FIT`.)
 * play.rs `step_player`: `before_step` at its start (`Player::seated` for this step; no jump, dodge, dive or move; a kneeler crouched at
   once), the gun kept down (`upper_aim` off: the calm idle's arms; up while it aims since #679) and a kneeler's kneel the ready script's
   (`calm_crouch` off), and `pose` after the face (the legs bent by play_reach.rs `two_bone` onto the seat's floor, the pose before it kept
@@ -3904,7 +3909,8 @@ regression pairs above, the cab's sweep and the hit parts' run again or first on
 #### Guessed, not done, found
 
 * **Guessed** (each says so in its comment): Brutus's and the Ferals' place in the cab (`CAB_FIT`, 0.08 m down and 0.12 back: a fit by the
-  pixel diffs above, the margins about 0.04 and 0.07 m); the throw's tilt (`THROWN_TILT` 80 degrees, the product owner's "past about 90"
+  pixel diffs above, the margins about 0.04 and 0.07 m; since [#984](#vehicles-the-hummers-cab-984) the seat's is measured on each
+  body's own head, and this one is the lean's, `LEAN_FIT`); the throw's tilt (`THROWN_TILT` 80 degrees, the product owner's "past about 90"
   taken short so a hummer at rest on its side throws every time), its push (`THROW_OUT` 1.5 m/s), the time down (`DOWN_TIME` 1.5 s; the
   get-up's 0.45 s is the knock-down's before #471), how far over the box a bed rider sits (`ON_BOX` 0.1 m), where a kneeler kneels in the
   bed (`BED_KNEEL_SIDE` 0.4 m), the range an ankle's measured height is kept in (`SOLE_RANGE`). A thrown rider's ragdoll starts at its door
@@ -4155,11 +4161,12 @@ called from:
   among (`candidates`: seen, a contact, within its gun's reach; the target its gates gave first), nothing while its skill or its orders
   hold its fire (`gated`; play_skills.rs and play_orders.rs `holds_fire`). A bed rider fires at the first whose line from its gun is
   clear (`line_from_gun`: `fires` from the muzzle, then the contact's muzzle corridor bit), else turns its gun up on the target and
-  holds. The cab's passenger (`think_front`) takes the first within its window's reach (`window_reach`, measured from its seat) whose
-  line from where its gun would be once leant out is clear (`out_line`: play_vehicle_seated.rs `out_of_window`, then `fires` and
-  play_brain.rs `corridor`'s third bodies), aims at it, so leaning out, and fires once `line_from_gun` is clear; with none it stays
-  sat, its gun down, or, out, holds out `LEAN_HOLD` after its line was last clear. `gate` for the player in a seat, before its step;
-  the hitscan's bodies leave out everyone aboard with a rider who fires (`spares`, asked once per shooter).
+  holds. The cab's passenger (`think_front`) takes the first within its window's reach (`window_reach`, measured from its place before
+  the window, `at_window`) whose line from where its gun would be once leant out is clear (`out_line`: play_vehicle_seated.rs
+  `out_of_window`, then `fires` and play_brain.rs `corridor`'s third bodies), aims at it, so leaning out, and fires once
+  `line_from_gun` is clear; with none it stays sat, its gun down, or, out, holds out `LEAN_HOLD` after its line was last clear. `gate`
+  for the player in a seat, before its step; the hitscan's bodies leave out everyone aboard with a rider who fires (`spares`, asked
+  once per shooter).
 * play.rs `step_player`: a seated body turns its own yaw and aims its upper body (`upper_aim` on while it aims), the cab's passenger
   leans (`lean_step`; `lean_pose` after the aim's bones); the aim's target comes round at `AIM_TURN_RATE` (`ease_aim`, let go with the
   aim, `aim_off`), the bed's hips turn (`turn_hips`) within the seat's limits (`aim_limits`), and the trigger waits while the upper
@@ -5321,3 +5328,221 @@ descent, and only S (the pad's left trigger) braked the hummer.
   use key reads the repeat flag too (play_usables.rs `UseKey`), so a hold the repeat began uses nothing until E is let go
   ([../squad/squad-command-menu.md](../squad/squad-command-menu.md), "On foot (#835)"); BF_TEST_PAUSE's `repeat:` makes the OS's
   key repeat in a run now.
+
+### Vehicles: the hummer's cab (#984)
+
+The hummer's windows are glass, and behind them is a cab: a wheel, gauges, a screen and pedals for the driver; a laptop, switches, a
+grab bar and the closed roof hatch (left for #560's gunner) for the front passenger; levers, a handbrake and a radio between them;
+lockers, fuel cans, ammunition and two rifles behind. The two in the cab sit on its seats, and the driver is drawn for the first time.
+**Reloaded's own design**, which the product owner approved on 2026-12-24 (version 2 of the ticket's pictures), furnished with the game's
+own props.
+
+#### What the real game does
+
+Nothing of it. Its hummer is a breakable object nobody rides in. The mesh (h_fbcd676a) is an empty shell with a floor and a roof, and its
+three window geosets wear a dark opaque picture: the rear window (material h_efe95d2b), the two side windows (h_f4a4b7e5) and the two
+halves of the windscreen (h_e686a021). (The ticket's h_e3f722a9, h_f07ca6eb and h_ee81061c are those materials' textures.) The seats, the
+valve, the laptop and the rest stand about as scenery in other levels; no level has them all, and the game never reads one level's archive
+for another.
+
+#### What Reloaded does
+
+* **The windows** (play_vehicle_cab.rs): the three geosets come off each hummer's model, and five panes of glass take their place
+  (`GLASS`: the design's tint, 22% opaque, seen from both sides, with a faint sheen where a pane mirrors a light), each sorted among what
+  is see-through (smoke, sparks) by its own place. Nothing else of the outside changes. The far mesh h_f2ca57fc has no part in it:
+  Reloaded draws a hummer's most detailed mesh at any distance, so there is no switch to show anything wrong.
+* **The interior** (play_vehicle_cab_design.rs): every part's place, in metres in the hummer's frame. The dashboard's body, the console,
+  the shelf, the levers, the pillars and the handles are plain shapes of ours (`bf_viewer::shapes`: boxes, bars, discs, rings and flat
+  panels). The seats, the steering wheel (an oil valve's hand wheel without its pipe), the laptop (a desk's, without the desk), the
+  lamp, the lockers, the cans, the radio, the ammunition, the grenades and the rifles are 16 meshes of the game's, and the floor, the
+  door panels, the switches, the keys, the screens and the dials wear 13 more of its materials. Made once: 42 meshes (one a material,
+  4,323 triangles) that every hummer of the map shares.
+* **The lining**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so from inside there
+  would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in, made at run time from
+  the player's own mesh, 12 parts.
+* **The strips** (`Builder::seals`): the hull is a single skin, so where the interior ends short of it before the bonnet or the load bed one
+  would see the ground out there. Rubber strips, a ledge over the two air intakes and dark plates close what the design left open, 1 to 6
+  cm wide: at the windscreen's foot, over the pedals, over the rear wall and at its ends.
+* **The light** is the hull's own: the interior takes the lamps and the pair (outdoors, or indoors in a hangar) the hummer's parts are
+  drawn by as it is fitted. The map editor's light switch (#705) turns a fitted cab with its hummer; one fitted after the switch keeps
+  that light when the hummer is turned back. The ceiling faces down, away from the lights that shine from above, so it gets a glow of its
+  own (`lamplight`, a fit to the design's picture); the screens and the lamp's face are lit by themselves. As every level mesh, the interior
+  casts no shadow.
+* **It is only seen**: no collision, so shots, grenades and the ride's camera meet the hummer as before. It goes with the model when the
+  wreck takes its place: the wreck's cab is the game's.
+* **The seats moved** (play_vehicle_ai.rs `SEAT_SIDE`, `SEAT_BACK`): both stand 0.5 m from the middle line and 0.3 m behind the doors'
+  middle, over the chairs. The driver's was at x -0.86 and the passenger's at 0.77, at the doors' middle (the first was half the way to
+  the hull's side, which the design took for 0.5 m), so they moved 0.36 and 0.27 m inward as well as back. The hips stay 1.15 m up and
+  the head 1.8, so what the AI aims at is as high as before; the feet are 0.725 up, on the mats. The AI's aim, the sight rays and the hit
+  tests all read these points, and moved with them.
+
+**The two in the cab** (play_vehicle_cab_pose.rs, over the idle that plays):
+* **The driver is drawn** (until now nobody was at the wheel): his model alone. His place stays the parked one beside the hummer
+  ([above](#the-body-rides-along) and Vehicles 2), so everything that reads it is as it was, and he is as safe. A chopper's pilot stays
+  hidden, and so do the hunter lord, the hounds and the Shadoon, whom Reloaded shows in no seat (#668): at their wheel nobody is seen.
+* Both sit still, upright and square to the front, whatever their idle does (Brutus and the Ferals lean 25 degrees ahead on foot, the
+  Seers' followers 40): an idle's look-around twists hips and shoulders, and a heel went into the seat's box, a toe through the toe board
+  and a shoulder through the seat's back. The trunk breathes on, and the head looks where the idle has it look, at most 70 degrees round
+  (`LOOK`), the neck's bones sharing the turn: with the shoulders held square an idle's whole look-around would be the neck's alone, 94
+  degrees.
+* Their feet are flat on the mats, the driver's before the pedals with the wheel's rim between his knees. His hands hold the rim, a
+  quarter to three and a little up; the passenger's lie on its thighs. Using a medkit in the seat, the hands go to the clip's place over
+  0.25 s and back (`HANDS_TIME`), over the seat's arms, and there no further than the room before the seat (`keep_in`): the clip is a
+  standing body's, which takes the item at its hip and holds it out at arm's length, and here that is in the console and the dashboard.
+* **Each body is measured as it first gets in**, on its own skin and idles, not told by its name: how high a head may reach
+  (`HEAD_UP`: the four Seers sit 0.05 to 0.17 m lower), how far ahead (`HEAD_AHEAD`: Brutus and the Ferals sit 0.05 further back), how
+  long its hands and feet are, how thick its thighs. 0.3 to 1.2 ms, once a character. It replaces `CAB_FIT`, a value for Brutus's clips,
+  which only the lean has now (`LEAN_FIT`).
+* The Seers' robes are turned ahead under the thighs, the hem kept off the floor and under the wheel, and the priests' capes hang down
+  before the seat's back.
+* **The Shrikes sit** in the cab, where they knelt since #668: its seats leave no floor to kneel on. In the bed they kneel as before. As a
+  sitter, a Shrike in the front seat now leans out of the window and fires, which a kneeler never did.
+* **No guns are drawn on them** while they sit there (`guns_away`): one on the back would be through the seat's, one in the hand in the
+  dashboard. The passenger's gun is back in its hand as it starts to lean out, those on its back once it is half way out.
+* **The lean out of the window** (#679) is what it was before the cab: leant out, everyone who sat there before is where it was
+  (`at_window`, `LEAN_OUT`; Brutus and the Ferals 0.08 m lower and 0.12 further back, #668's fit, `LEAN_FIT`) and in the pose it had
+  (`lean_out`), its legs too. So its reach, its line of fire, its camera and the parts of it a shot finds are as they were. Its soles are
+  still on the hull's own floor (`LEAN_FLOOR`), 1.7 cm in the cab's.
+  **The way there is new**, as it starts at the cab's seat, 0.26 m further in and 0.3 back, and takes the same 0.35 s: the joints go over
+  from the one pose to the other, the feet along the floor (`between`). So the gun is clear of the hummer a little later (0.07 s for most,
+  no later for Tex, 0.13 for Hawk; before, it came through the door as the lean began), and so is the first shot of one whose gun is ready to
+  fire as it leans.
+
+**What isn't as in the pictures**, each for a rider's sake: the seats stand 0.1 m lower (`SEAT_BASE`: the hips the AI aims at stay where
+they were, and the tallest head is under the roof) and 0.11 m further back (`CHAIR_BACK`: the riders' own backs, Tex's gun rack and the
+priests' capes were 7 to 16 cm behind the front of the seats' backs); the hatch's handle is at the hatch's front edge and flatter (in the
+middle it was in the Seers' heads and 1.5 cm over Tex's); the gear lever leans 2 cm to the middle, off Tex's knee; the lamp hangs 9 cm
+further back, off the Seer priests' cowls. For a camera's sake: the strips (above), and with them the dashboard, the rear wall and the
+panels under the roof 1 to 6 cm wider, out to the doors; the door panels go down to the floor (their lower edge ran up to 8 cm over it, and
+the hull's bare grey showed); the middle dial stands 3 mm before the other two, whose rims it overlaps (all in one plane, which of them was
+drawn there changed with the view). The pictures' own lights in the cab aren't drawn (above). The glass is less smooth than the
+design's (`GLASS_ROUGHNESS`): as smooth as that, a pane mirrored one of the level's lights as a white spot the size of a head, like a lamp
+lit in the cab. The dials are dark, as in the pictures: on the game's console they shine cyan. The two people of the .blend were scale
+figures.
+
+**Props from other levels** (`bf_viewer::bf::props`, for the troop ship and the restored ship too): `Props::read` takes a list of `Want`s,
+each a mesh (with the materials its geosets name) or a material, by its hash, with the archives that have it, the first choice first. The
+archives named first are read together, a thread each; what one doesn't give (its file missing or damaged, or without the thing) is asked
+of the next on its list; what none gives is in `Props::missing` and left out. Only what was asked for is kept. **Nothing of the game's is
+in the program**: hashes and places only.
+
+The cab's come from four archives, the smallest set that has them all: e16, m08_b, m14_d and mp8. play.rs `load_map` starts reading them
+on a thread as soon as it finds a hummer among the level's objects (`vehicle_cab::borrow`) and waits for it at the end (`wait`), so a cab
+is there from the first frame. A hummer the map editor puts down on a map without one starts it then, and has its windows as the game's
+until it is done (a run that must repeat, a capture's, waits for it). They're read once a session, and a map with no hummer reads nothing.
+A prop or a material that can't be read is named in a warning and left out: a panel goes plain dark.
+
+#### Where it runs
+
+* `play_vehicle_cab.rs`: the props' thread, the interior's meshes and materials, the panes and the lining; `fit` hangs them under each
+  hummer's root, whoever drew it (a level, the map editor, a new round's #800).
+* `play_vehicle_cab_design.rs`: what stands where, and what each part takes up (`Space`). `play_vehicle_cab_pose.rs`: how a body sits
+  there. `play_vehicle_cab_fit.rs`: the clearance log and its test.
+* `bf/props.rs` (with character.rs `Game::lend_materials`) and `shapes.rs` in the library.
+* `play_vehicle_riders.rs` `seat` places the driver's model; `play_vehicle_seated.rs` has the pose's calls, the hands, the guns put away;
+  `play_vehicles.rs` `drives` and `hidden` say who is drawn; play.rs `weapon_fx` hides the guns.
+
+**One new system**, `fit`, in a schedule of its own, `CabUpdate`, right after the ride's `VehicleUpdate`: a hummer drawn, or drawn again,
+in a frame has its cab in that frame, and no other system's order or parameters change. In `BF_SCHEDULE_DUMP` it is the only
+difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules line for line the same.
+
+#### Test hooks
+
+* `BF_CAB_LOG=1`: what was read, from where, in how long and how much of it was waited for; what is missing; each hummer fitted; each
+  body as it is measured; and each second how near each of the two in the cab is to every part of it (`cab fit t 4.00 Brutus in the
+  driver's seat: Hands the steering wheel 0.020 at [-0.37, 1.52, -0.56]; ...`: over 0 is into it, in metres).
+* `cargo test --bin bf_play -- --ignored every_body_clears_the_cab --nocapture`: every body that can sit in the cab (each model and motion
+  set once, with the clips of the first of its types), in both seats, through its idles and a medkit's use, against what the cab's parts
+  take up. An idle is looked at every 0.2 s, so not what is between two looks. It needs the game's data (`BF_DATA_DIR`) and takes a minute
+  and a half. Run it after any change to the design or the pose.
+* The rides' hooks as before; `BF_TEST_FREECAM` with `BF_TEST_FREECAM_OFF` between poses for views from inside.
+
+#### Verified
+
+(`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, frames looked at; against main's 9ecbe231 build. "Clear" is measured on the drawn skin.)
+* **From outside and inside** (m08_b by daylight, hummer 0 at (63.8, 152.5); `BF_TEST_FREECAM` round it and in it, `BF_TEST_SQUAD_SLOT`
+  for who is aboard, no HUD): Tex, Brutus, Hawk, a militia man, a Shrike Heavy and a Seer Priest, each in both seats, seen from the front,
+  through the windscreen, through each side window, through the rear one, and from the dashboard's two ends: each on its seat with the
+  back before the seat's back, the driver's hands on the wheel, the lockers, the cans and the rifles behind them. The empty cab on mp8
+  from the design's own eight views, beside the design's pictures: every part where it stands there but for the list above.
+* **Every body, measured** (`every_body_clears_the_cab`): the 128 character types share 30 bodies that can sit (a model and its motion set);
+  each in both seats through its idles, those of the first of its types, looked at every 0.2 s (60 times a clip at most), and through a
+  medkit's use, every 0.05 s. In the 10,552 poses looked at **no head, hand, arm, knee, leg or foot is in anything**. The nearest: Tex's
+  knee 3 mm from the gear lever; McTavish's arm 6 mm from the wheel, Brutus's 6 mm from the window frame and a Feral's hand 11 mm from
+  the dashboard, as they use the medkit; the feet 10 mm and Kingman's leg 12 mm from the console; Brutus's head 27 mm under the ceiling.
+  In something by design (`may` has each with its limit): hips and thighs in their own cushion (10 cm at most; a robe further), a hand's
+  fingers round the wheel's rim, the soles on the mat, the Seer Priest's cape and Tex's gun rack 45 and 26 mm in the padding of the seat's
+  back, and the Seers' robes, wide cloth, in the console beside the seat (12 cm), the seat's box and by 27 mm the wheel.
+* **In the game** (`BF_CAB_LOG=1`, m08_b, a new pair of riders every 2.8 s by `BF_TEST_SQUAD_SLOT`, `BF_TEST_VEHICLE_ENTER` and
+  `BF_TEST_VEHICLE_LEAVE`): 26 of those bodies, a type of each, in both seats, as the test has them. Not tried: the deathmatch's Gunthar
+  Ghent, McTavish, Shrike Heavy and Shrike Soldier. They are the campaign's models on the deathmatch's own motion sets, with the same idles,
+  and their figures in the test are the campaign ones' to the millimetre. A minute aboard with Tex and Brutus, through their long idles:
+  clear throughout.
+* **Nothing pokes through the hull**: `nothing_of_the_cab_pokes_through_the_hull` tests the corners of the design's every triangle against
+  the hull's (needs the game's data, else it is skipped). The steered front tyres stay 0.38 m clear, and the doors don't open.
+* **Nothing is seen out of it but through the windows**: `nothing_is_seen_out_of_the_cab_but_through_its_windows` (the game's data again)
+  looks 10,000 ways round from each of twelve places in the cab: no line comes out by a slit. Without the strips 421 of the 120,000 did. (8
+  leave by the game's own hull, which is open up to 5 mm under the side windows' panes.) In the game (m08_b, the hummer at its own place and
+  then slid 4 m along and 3 m aside by `BF_TEST_MOVE_OBJECT`, twelve views from inside by `BF_TEST_FREECAM`): what changes with the ground
+  outside is in the windows alone, where before the strips it showed in lines under the windscreen, over the pedals and over the rear wall.
+* **The lean against main's** (sdm_e10; `BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_SQUAD_SLOT="0.5,brutus,empty;0.5,flint,empty;0.6,hawk,<type>" BF_TEST_VEHICLE_ENTER=1.5
+  BF_TEST_NPC="2.0,shrike soldier,enemy,fight,10,-22,18" BF_TEST_VARY=89 BF_TEST_NPC_HP="2.3,1,9999;5.0,1,1"`, 9000 hit points each by
+  `BF_TEST_SQUAD_HP`, a free camera outside at (2.9, 2.1, -1.9) in the hummer's frame): Brutus, Tex, Hawk, Flint, a militia man, the Feral
+  Colonist, the Outcast and the two shamans, leant out at a Shrike that stands still: the same muzzle to the centimetre; all 106 hits on
+  them and all 45 of theirs at the same times, on the same parts, for the same damage; and under the windows at most 14 of the picture's
+  402,000 pixels off by more than 12 of 255, in 21 frames of each.
+* **The Shrikes' lean has less behind it.** They kneel in the bed, so they have no sitter's legs for the lean to bend: a branch of their own
+  (`Body::legs`) gives it the ones measured for the cab, down to the hock. No unit test covers that branch, and there is nothing to compare
+  it with: on main's they knelt in that seat and never leant. A Shrike Soldier and a Shrike Heavy were looked at by the recipe above, on the
+  way out and leant out, where each fired at its target and hit it.
+* **The rides and fights** (the recipes of [Vehicles 9](#vehicles-9-squad-mates-ride-along-561) and [the riders
+  shoot](#vehicles-the-riders-shoot-679) on sdm_e10, against main's build):
+  - *Shot at in the front seat* (a passenger alone there, who can't die, and an enemy on foot, `BF_TEST_NPC`, 17 s from each place of a
+    ring round the hummer): Brutus from 36 places, 646 hits and 1,855 hit points, 619 and 1,802 on main's; Tex from 17 of them, 537 and
+    1,553 for 480 and 1,450. Right out of the window it is as on main's: Brutus 351 hits for 1,105, 11 of them in the head, for main's 348,
+    1,100 and 11; Tex 339 for 1,064, for 327 and 1,056. So it is sat, wherever the fight runs as on main's (Brutus 19, 39 and 22 hits on
+    both, on nearly the same parts). The rest is from places where it runs another way, the enemy strafing elsewhere, as the passenger sits
+    elsewhere.
+  - *Driven past two Shrikes*, on either side: the same hits on everyone aboard, within two.
+  - *Firing from the front seat*: by Brutus, handed over to the player on the way, the same leans and hits, his first shot 0.07 s later
+    (above); by the brain, with three Shrikes round the standing hummer, all 96 hits of everyone's the same, for the same damage.
+  - *Handed over at the wheel* (the player to the bed, to the front seat and back, the hummer driving on): 82 lines of the drive the same.
+  - *Rolled over by 90 degrees, and blown up with four aboard*: the logs the same.
+  - *Killed in the front seat*, as a mate and as the player: the logs the same but for the seat's new place.
+  - *Alone at the wheel and shot at*: as many strikes on the hull, 0.35 m nearer the middle, where the driver is now.
+  - *Getting in and out*: the frames are main's but for the windows and what shows through them.
+* **A medkit** used in the cab (sdm_e10, `BF_TEST_INV=Medkit:3`, 20 hit points left by `BF_TEST_SQUAD_HP`): Brutus in the front seat, and
+  Tex left at the wheel by a hand-over: the hands go to the clip's place, short of the dashboard and the wheel and over the seat's arms,
+  and back to the thighs and the rim.
+* **Its life**: a new round's hummer (#800, sdm_e10 indoors, the cab as dark as the hangar) has its cab again; one put down by the map
+  editor on sdm_e34, which has none, has it from the frame it is put down in a capture, and in a live run after 106 ms, without a wait;
+  hit points down to 8 of 100, the smoke and the fire drawn before the glass as before; the wreck shows the game's burnt cab and nothing
+  of ours.
+* **Maps with no hummer** (sdm_e34 with a fight, m01_a's start, mp1): 80 frames, **0 differ** from main's; nothing is read.
+* **Loading**: from the program's start to the first played frame (`BF_FRAME_TIME_LOG=1`), the two builds in turn: mp8 5.92 s against
+  main's 5.93 (five runs each), m08_a 5.12 against 5.03 (four each), within the runs' spread (half a second). The props take 0.3 to 0.5 s
+  on threads beside the level's own load, which waited 0 ms for them in all runs but two (1 and 8 ms); the interior is made of them in 6
+  ms.
+* **The frame time**: eight hummers in view on mp8 (two of its own four and six of seven put down by `BF_TEST_PLACE`; the camera above
+  them by `BF_TEST_FREECAM`), `BF_FRAME_TIME_LOG=1`, no pictures, `BF_TEST_SETTINGS=vsync=false`, 1280 x 720, the medians of frames 301 to
+  2,000, the two builds in turn, twelve runs each, while others built on the machine (i5-13600KF, RTX 3080): **4.94 ms a frame against
+  main's 4.87**, 0.07 more with a standard error of 0.08: inside the runs' own spread (4.57 to 5.54 and 4.73 to 5.09). The main schedules
+  take 2.43 against 2.19 ms. `fit`, looking for a hummer without a cab, takes 11 us of them with eleven hummers among 333 placed models.
+* **Unit tests**: the reader (what is asked of which archive, and a missing one passed over), the plain shapes, the design (the seats
+  stand where `seat_local` puts the riders; a cab without its props), the panes and the lining, and the pose on a plain body: the driver's
+  fists on the rim, the feet on the mats short of the toe board and the console, the hands on the thighs, a hunch sat up, a twist sat
+  square, a tall head lower, a robe ahead off the floor, a cape before the seat's back, a medkit's hands before the seat; and the lean:
+  where one leant out has its hips, soles, ankles and knees, on Brutus's clips and on another's
+  (`a_leaning_passenger_is_where_it_was_before_the_cab`), and its feet along the floor on the way (`a_lean_takes_the_feet_along_the_floor`).
+
+#### Guessed, not done, found
+
+* **Reloaded's own**, all of it: the game has no interior, no riders and no driver at the wheel. Fits, each labelled in its comment: how
+  upright and how still the two sit, where hands and feet go, the ceiling's glow, the glass.
+* **Not in it** (the ticket's): the wheel and the driver's hands don't turn with the steering; the gauges and screens show nothing true;
+  getting in and out has no animation (#877); the hatch stays shut (#560 opens it); the wreck's cab is the game's.
+* **Known**: the leaning passenger's legs still go through the door (#695). A slim body sits upright with a hand's breadth between
+  its shoulders and the seat's back. A front passenger's gun appears as it starts to lean out. A cab fitted after the map editor's light
+  switch (#705) has lit its hummer indoors or outdoors keeps that light when the hummer is turned back to its level's.
+* **Found**: seated in the **bed**, the Seers' robes hang through its floor (since #668).

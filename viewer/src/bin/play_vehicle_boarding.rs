@@ -544,7 +544,7 @@ pub(super) fn frame(v: Option<&Vehicle>, speed: f32, righting: bool, parked: Opt
             println!("t {now:.2}: {} (a mate) boards {} at its {} door into the {} seat{}, {:.2} m from the door's spot, after running {ran:.1} m in {:.1} s \
                       (it set off {:.1} m from the spot): at {:.2}, {}; health {:.1} of {:.1}, mode {} (#678)", unit_name(m), name(), side.name(), seat.name(),
                      if crosses_bed(side, seat) { " across the bed" } else { "" }, m.position.xz().distance(spot.xz()), now - c.since, c.from,
-                     points.hips + Vec3::Y * GROUND, super::vehicle_seated::drawn_as(m), m.health, m.max_health, m.command.mode.name());
+                     points.hips + Vec3::Y * GROUND, super::vehicle_seated::drawn_as(m, seat), m.health, m.max_health, m.command.mode.name());
         }
         get_in(m, v, place, seat, bodies);
         add_rider(m.who(), seat);
