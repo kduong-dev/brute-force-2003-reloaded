@@ -4257,11 +4257,12 @@ struct Player {
     /// where they stood last frame (x, z)
     prev_xz: Vec2,
     /// put on one of the map's start points and not seen standing clear of the walls since (#919): on from `player_at_start`
-    /// (BF_TEST_GOTO's start only where it is a start point's) and play_bots.rs `put`, `place` and `stand` until the ground loop
-    /// finds it clear (`leave_start_wall`), on its first frame at every start point of every map but mp4's start_point6, which is
-    /// in a wall. The game stands a character on the point's own x and z, in a wall or not (0x1159c0 -> 0x1154b0: a ray down
-    /// for the ground's height, nothing pushed out), and its sweep lets it walk out of what it's in (FUN_00152d20); so while
-    /// this is on, a step up that takes it no deeper into a wall isn't refused (`steps_up`)
+    /// (BF_TEST_GOTO's start only where it is a start point's), play_bots.rs `put` and `place`, and in a match's next rounds
+    /// `stand`, for one the match's start put on a point (`Home::start_wall`), until the ground loop finds it clear
+    /// (`leave_start_wall`), on its first frame at every start point of every map but mp4's start_point6, which is in a wall.
+    /// The game stands a character on the point's own x and z, in a wall or not (0x1159c0 -> 0x1154b0: a ray down for the
+    /// ground's height, nothing pushed out), and its sweep lets it walk out of what it's in (FUN_00152d20); so while this is
+    /// on, a step up that takes it no deeper into a wall isn't refused (`steps_up`)
     start_wall: bool,
     /// seconds left of sliding down steep ground (set while the slope carries them downhill),
     /// the way down (yaw), whether the slide clip is on, and the slide puff at their feet

@@ -96,6 +96,13 @@
       and 23-30 m off at the end in twelve directions; in the other four object 164's own walls are in
       the way (0°, along x: 3.8-3.9 m off; 292.5°: 14.6-22.7; 315°: 7.6-8.0; 337.5°: 1.5-1.6, 1 m off
       at 2.4 s). On main (24edad73, 30 fps, 8 directions) he gets 0.00 m, put back 211 times a run.
+      A bot dropped there as a match starts (play_bots.rs `place`, 1 m up: `BF_DEATHMATCH=1 BF_MAP=mp4
+      BF_MATCH=1,-,1 BF_BOTS_START=12`, 15, 30 and 60 fps) is pushed 0.39 m out on its first frame,
+      lands clear of the walls 0.5 m off the point and takes no such step; and at each of the seven
+      arenas' 111 start points (`BF_MATCH=1,-,7`, `BF_BOTS_START=0`, `7` and `14`) a bot lands clear of
+      them. In a squad match from there (`BF_MAP=mp4 BF_START=12 BF_MATCH=1,-,0,0,1
+      BF_MATCH_ROUND=2@0,9@0`, 30 fps) the player takes the 3 steps again as round 2 puts him back on
+      the point; the three put back in formation round him take none.
       The places the levels put characters on (start points, spawn-triggers, placed characters) on all
       51 maps, asked with `Arena::clear` in a scan made for it and not kept: 98 are in a wall by more
       than CLIMB_SLACK, this one alone of the start points, so no other start changes. The other 97, on

@@ -544,8 +544,9 @@ deathmatch's keep the game's rules):
   the point, no step up a character can't take, no drop past the probe's, no slide surface that takes it
   down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
   point skipped the walk's current entry again, or the own point the drop left out goes back in first.
-  Since #920 the bot's body is moved along a skip's way as well (`body_way`), as the patch moves one
-  along its links.
+  Since #920 the bot's body is moved along a skip's way as well (`body_on`), as the patch moves one
+  along its links; the log's line says which of the two refused it, "isn't walkable: ... (#915)" or
+  "isn't clear for its body: ... (#920)".
 * **Held to a point until the way on is walkable** (play_routes.rs `bot_step`, `hold_corner`). The walk
   counts a point as reached from 2 m off, and the game pairs that with its corner rule (FUN_00026d80,
   brain+0x9dc set at 0x26fe8): with the corridor to the next point blocked, the walk closes to 0.6 m of
@@ -571,7 +572,8 @@ deathmatch's keep the game's rules):
   would be the sharpest of corners, which the game takes at a walk for 1.5 s (FUN_000587d0), and one
   that was, 3.1 m past its own, turned back for it and stuck on the way. In 35 seven-bot matches, 11,718
   points reached, bots were held on to one so 85 times, for 0.17 s in the middle and 0.57 s at most, and
-  got stuck as often as on main, 70 times to its 69 ([nav/verified.md](../nav/verified.md)).
+  got stuck as often as on main, 70 times to its 69; on mp4, over 50 matches a build, 90 times to its 83,
+  which chance makes ([nav/verified.md](../nav/verified.md)).
 * **A bot's ground** (play.rs `bot_climb`, `bot_lift`, `bot_ground`, play_nav.rs `on_slide`;
   [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
   finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets

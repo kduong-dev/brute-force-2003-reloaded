@@ -856,11 +856,16 @@ alone ("Not done" below).
   and its AI walks no arena's points. Since #920 a bot whose body would meet a wall on the way on from
   where it stands, and none from the point, goes on toward the point till that way is clear
   ([walking-a-route.md](walking-a-route.md), step 3), on every arena, the patch's links being tested
-  the same way; and BF_TEST_ROUTE walks an arena as the bots do. By the game's step alone 21 of mp3's
-  240 routes stood for good after a look-ahead skip over a step of the ground, 16 by its object 50
-  (1.1 m up at (-35.7, -13.4)) and 5 at (33.4, 37.4) (0.6 m), which #915's test refuses a bot: all 240
-  arrive since. A radius of its own on each of the grid's points, the other way, would bring every walk
-  in to every point, where this holds 38 of the 3,907 points mp4's 240 walks reach.
+  the same way; and BF_TEST_ROUTE walks an arena as the bots do. A radius of its own on each of the
+  grid's points, the other way, would bring every walk in to every point, where this holds 38 of the
+  3,907 points mp4's 240 walks reach.
+* **mp3's failures were BF_TEST_ROUTE's, not the bots'.** Till #920 the hook walked an arena by the
+  game's step alone, without the test of a skip's ground the bots have made since #915, and 21 of mp3's
+  240 routes stood for good after a look-ahead skip up a step: 16 by its object 50 (1.1 m up at (-35.7,
+  -13.4)) and 5 at (33.4, 37.4) (0.6 m). It takes the bots' tests since, and all 240 arrive. That main's
+  bots refuse those two skips is read from its code (play_routes.rs `keep_skipped`) and seen in its
+  matches, where they came to them 17 times in ten and took neither; none was sent down one of the 21
+  routes ([verified.md](verified.md)).
 * **Cover points.** Four of mp4's five stand off its ground, as if placed for another: h_f3164234,
   h_e1182318 and h_e81f138e 1.4, 1.4 and 3.1 m under the terrain there, h_fa1172a2 2.3 m over it
   (h_0c7b862d 0.2 m over). The test takes a cover point at the floor under it as it takes any
@@ -933,9 +938,16 @@ point with the points it links to, and each refusal):
   point from wherever its run takes it: on mp1 BF_TEST_ROUTE's walk from start_point4 to start_point10
   turns right round at h_05f02d07, swings 1.6 m wide and stands against object 70 at (-20.0, -9.3) for
   good, before #920 and since. A bot's run turns no tighter (200 degrees a second): mp8's Supermutant
-  stuck so at (-41.0, 26.6), turning round at h_1b4efd5e, on both, and two of mp4's bots with no hold in
-  it, at (10.0, -10.9) after h_e872e06d and at (21.2, -17.5) by object 120's ramp, each till the stuck
-  rule planned its route again.
+  stuck so at (-41.0, 26.6), turning round at h_1b4efd5e, on both.
+* **Two places on mp4 still snag bots** (#920), till the stuck rule plans their route again. On the link
+  from h_07385c77 (12, -12) to h_e872e06d (8, -8) a walker is held at (10.6, -10.2) by object 155's
+  wall: 6 stucks on main's build and 6 on #920's in 62 matches each (seven bots, 3 minutes), of 8 and 12
+  in all round there. By the ramp of object 120 itself there are 6 and 10 within 6 m of it (p = 0.46, so
+  no more than chance makes); 8 of the 10 had no hold in the 8 s before, 4 of them on a route's first
+  leg (above).
+* **The trunk east of mp4's start_point6** (#919) holds a player put in its wall at (-3.6, 11.6) or
+  (-2.6, 13.0) who walks east, on main and since; the walks off the start point pass it
+  ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in").
 * **Another map's ground.** The grid is made for mp4, the one arena of the game's whose data has no
   walk graph, and was tried there alone. `walk_grid` takes its landing and its test as arguments,
   but nothing was tried on another map: whether the editor's maps (#720) can use it (their ground,

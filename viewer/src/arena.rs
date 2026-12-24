@@ -3367,6 +3367,12 @@ impl Arena {
     /// heights where it stood is one it goes into. `height` the body's, `step` and `who` as
     /// `clear` takes them.
     ///
+    /// The measure is how far the body's middle is from the wall's section, and it's no distance
+    /// from it anywhere under a wall that leans over it: with the middle there at both places any
+    /// step passes, one further in too. That doesn't come up at mp4's start_point6, the one start
+    /// point in a wall on the game's 51 maps: its middle is under the wall at the point alone, and
+    /// the three steps let go there end 0.06, 0.16 and 0.26 m from it.
+    ///
     /// The game has no test of a step up: its sweep (FUN_00153810) moves the body up the ground
     /// with its move and stops it only at a contact the move goes into (FUN_00152d20: the move's
     /// direction . the contact's normal under -0.01, SWEEP_ENTERS), so a body in a wall where its
@@ -4725,6 +4731,9 @@ mod tests {
         assert_eq!(asked(&a, (-0.6, 0.0), (-0.6, 0.1)), (false, false), "straight up, the wall leaning over it");
         assert_eq!(asked(&a, (-1.2, 0.0), (-0.8, 0.1)), (false, false), "into it from clear of it");
         assert_eq!(asked(&a, (-0.6, 0.0), (-1.0, 0.1)), (true, true), "clear of it");
+        // (its middle under the wall at both, whose section at its heights is x -0.51..-0.13: no distance from it at
+        // either, so any step passes, this one further in; `no_deeper`'s doc says why that doesn't come up)
+        assert_eq!(asked(&a, (-0.3, 0.0), (-0.2, 0.02)), (false, true), "its middle under the wall at both");
         // (a second wall to the west, its face at x -1.0)
         let mut two = wall.clone();
         two.extend(box_tris(Vec3::new(-2.0, 0.0, -2.0), Vec3::new(-1.0, 3.0, 2.0)));

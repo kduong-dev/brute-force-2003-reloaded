@@ -786,7 +786,11 @@
     neither. mp3's 240 all reach theirs, in 3.1-36.7 s, where 21 of main's stand, 16 by object 50 and 5
     at (33.4, 37.4), each after a skip #915's test refuses. Of 160 walked on main's builds too 84 logs
     are the same, and the 76 others each tell what was taken back; 55 of them arrive on both, 0.24 s
-    sooner to 0.63 s later. The 80 not walked there have nothing taken back.
+    sooner to 0.63 s later. The 80 not walked there have nothing taken back. Those 21 were the route
+    test's own, which on main has no test of a skip's ground: main's bots have #915's (9ecbe231's
+    play_routes.rs `bot_step` calls `keep_skipped`, which asks `ground_way`), and in ten of its matches
+    on mp3 they came to the two skips 17 times (2 past h_f705315d, 15 past h_f30dcd3e), refused each and
+    took neither. No bot of main's was sent down one of the 21 routes.
   - **Other arenas' routes** (the same way: 20 each on mp1, mp2, mp6, mp7 and mp8, start_point0's to
     start_point1-7 and 13 more): 99 of the 100 arrive, 92 of main's. The seven are the route test's own
     gain from #915's rules, which it takes since #920: main's went by a look-ahead skip off a walkway
@@ -812,6 +816,13 @@
     1 s or longer without coming nearer, 2,356 and 2,335 points reached, 15 and 10 stucks, 3 and 4
     set-backs, and 17 holds, each to its point within 0.33 s and with no stuck within 6 s after. Of the
     106 skips refused in the 42 matches 6 were for the body.
+  - **More matches on mp4** (the tester's: seven bots, 3 minutes, 30 fps, `BF_BOTS_SEED=1` to 50 on
+    each build): 83 stucks on main and 90 on this build, a difference chance alone makes two times in
+    three (p = 0.67, a permutation test of the counts a match), 7 set-backs on both, and 28,489 and
+    28,675 points reached. At 60 fps, 12 matches a build: 25 and 27 stucks. No difference on the other
+    maps tried either: mp7's 24 matches a build have 34 and 28 stucks (p = 0.56), mp2's 6 have 10 and
+    10, and mp3's 10 are main's line for line but for the searches' times and how a refused skip is
+    logged.
   - **Nothing else changed**: the player run along walls, rocks, railings and ramps (13 recipes at 15,
     30 and 60 fps: sdm_e34's boulders, outcrop, barracks, pit and chasm, rocks on e40 and in the
     tutorial, mp4's bank, ramp and railing, mp1's and mp3's walkways) and the AI on e34, e06, m05_c, the

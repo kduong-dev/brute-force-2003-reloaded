@@ -51,7 +51,8 @@
   `BF_CAMERA_YAW`; with `BF_CAMERA_PITCH` and `BF_CAMERA_DISTANCE` it looks from above. The
   level's prisms aren't read, so no radius is held to 1 m indoors. On a deathmatch arena, whose
   points only Reloaded's bots walk, it takes their tests of the way on since #920 (play_routes.rs
-  `bot_step`: #915's of the ground, #920's of the body), logged as theirs are: "doesn't skip ...",
+  `bot_step`: #915's of the ground, #920's of the body; before, a route it failed on an arena wasn't
+  always one a bot would fail, as mp3's 21), logged as theirs are: "doesn't skip ...",
   "held at the corner ... isn't walkable", "goes on to ... itself: the way on from here to ... isn't
   clear for its body: ...". On the campaign's and the squad deathmatch's maps it walks by the game's
   step alone, as their AI does.

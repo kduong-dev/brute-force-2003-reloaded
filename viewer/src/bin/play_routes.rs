@@ -887,7 +887,7 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
 }
 
 /// What a deathmatch bot's step took back (#915, #920), for the log: the point the walk goes to after all, the one whose
-/// way on from where the bot stands isn't walkable, and why.
+/// way on from where the bot stands isn't walkable, and why (a skip's with the test that refused it, `keep_skipped`).
 type Refused = (u32, u32, String);
 
 /// What a deathmatch bot's step took back of the walk's (`bot_step`), for the log.
@@ -919,8 +919,7 @@ impl Taken {
                              label(g, Some(*on))));
         }
         if let Some((k, on, why)) = &self.skip {
-            out.push(format!("doesn't skip {}: the corridor on is clear, but the way on to {} isn't walkable: {why} (#915)", label(g, Some(*k)),
-                             label(g, Some(*on))));
+            out.push(format!("doesn't skip {}: the corridor on is clear, but the way on to {} {why}", label(g, Some(*k)), label(g, Some(*on))));
         }
         out
     }
@@ -945,18 +944,22 @@ pub(super) fn bot_step(a: &world::Arena, w: &mut Walker, g: &mut Graph, (me, las
 }
 
 /// The walk's look-ahead skip (FUN_00026d80) taken back for a deathmatch bot (#915, Reloaded's own) where the straight
-/// way on from where it stands, `me`, to the point after the one skipped isn't walkable on the level's ground, or its
-/// body doesn't get there (since #920; play_nav.rs `body_way`): the skip's corridor test (FUN_000410a0 at the reached
-/// point's height) looks for walls alone, and on an arena, whose points the game's AI never walks, it took bots over a
-/// walkway's edge at its bend and across a slide surface (`ground_way`'s cases). The skipped point is the walk's
-/// current entry again, as the step left it before its skip: the step's target is that point's already (the skip leaves
-/// it the skipped one's) and +0x18 is FLT_MAX either way, as the friend-in-the-way rule steps a route back (`blocker`,
-/// FUN_00040f70). The point kept, the one the skip went on to, and why, for the log; None when the step skipped nothing
-/// or the way on is walkable. `a`: the level's arena.
+/// way on from where it stands, `me`, to the point after the one skipped isn't walkable on the level's ground (play_nav.rs
+/// `ground_way`), or, since #920, its body doesn't get there (`body_on`): `body_way`'s two tests, asked apart so that the
+/// why says which refused it. The skip's corridor test (FUN_000410a0 at the reached point's height) looks for walls alone,
+/// and on an arena, whose points the game's AI never walks, it took bots over a walkway's edge at its bend and across a
+/// slide surface (`ground_way`'s cases). The skipped point is the walk's current entry again, as the step left it before
+/// its skip: the step's target is that point's already (the skip leaves it the skipped one's) and +0x18 is FLT_MAX either
+/// way, as the friend-in-the-way rule steps a route back (`blocker`, FUN_00040f70). The point kept, the one the skip went
+/// on to, and why, for the log; None when the step skipped nothing or the way on is walkable. `a`: the level's arena.
 fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, me: Vec3, s: &mut Step) -> Option<Refused> {
     let k = s.skipped?;
     let on = w.current()?;
-    let why = super::nav::body_way(a, me.xz(), me.y + GROUND, &g.nodes[on as usize]).err()?;
+    let (from, feet, to) = (me.xz(), me.y + GROUND, &g.nodes[on as usize]);
+    let why = match super::nav::ground_way(a, from, feet, to) {
+        Err(why) => format!("isn't walkable: {why} (#915)"),
+        Ok(()) => format!("isn't clear for its body: {} (#920)", super::nav::body_on(a, from, feet, to).1.err()?),
+    };
     w.index -= 1;
     w.skipped = None;
     s.skipped = None;
@@ -2487,7 +2490,7 @@ mod tests {
         let mut w = Walker::start(&mut g, &across, false, Some(0));
         let mut s = skipped(&mut w, &g, 2);
         let kept = keep_skipped(&a, &mut w, &g, me, &mut s);
-        assert!(kept.as_ref().is_some_and(|&(k, on, _)| (k, on) == (2, 3)), "across the bend: {kept:?}");
+        assert!(kept.as_ref().is_some_and(|(k, on, why)| (*k, *on) == (2, 3) && why.ends_with("(#915)")), "across the bend, for the ground: {kept:?}");
         assert_eq!((w.index, w.skipped, s.skipped, w.current()), (1, None, None, Some(2)), "back to the bend");
     }
 
@@ -2632,7 +2635,8 @@ mod tests {
         let mut w = Walker::start(&mut g, &through, false, Some(0));
         let mut s = Walker::step(&mut w, &mut g, at(2.5, 0.0), at(2.5, 0.0), false, 3.0, 0.0, &|_, _, _| true);
         assert_eq!((s.skipped, w.index), (Some(1), 2), "the game's skip past 2, from 2.5 m past 1");
-        assert!(keep_skipped(&a, &mut w, &g, at(2.5, 0.0), &mut s).is_some_and(|(k, on, _)| (k, on) == (1, 2)) && w.index == 1, "back to 2");
+        let kept = keep_skipped(&a, &mut w, &g, at(2.5, 0.0), &mut s);
+        assert!(kept.as_ref().is_some_and(|(k, on, why)| (*k, *on) == (1, 2) && why.ends_with("(#920)")) && w.index == 1, "back to 2, for the body: {kept:?}");
         for planned in [true, false] {
             let mut m = Player::new(2);
             m.router.own.point = Some(0);

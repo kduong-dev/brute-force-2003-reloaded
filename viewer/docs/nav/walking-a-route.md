@@ -39,7 +39,7 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    bot's skip is taken back where the straight way on from where it stands isn't walkable on the
    ground (#915, Reloaded's own: play_routes.rs `keep_skipped`, play_nav.rs `ground_way`;
    [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)), or since #920 its body
-   doesn't get along it (`body_way`).
+   doesn't get along it (`body_on`).
 6. **Past the end**: the last point's destination bit cleared, the route reset; the walk is over.
 
 **A teleporter pad's entry** (#858, Reloaded's own: only a deathmatch arena's graph has one,

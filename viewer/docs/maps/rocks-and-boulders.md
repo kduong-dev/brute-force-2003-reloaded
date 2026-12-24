@@ -102,15 +102,22 @@
       the push-out at the end of the sweep took the player's 0.40 m out of it, the ground walk followed
       that move in its 0.12 m steps, and at the first of them, up the slope, `clear` found the tube
       within 0.35 m still and put the player back on the point, whichever way he went.
-      So a character put on a start point (`Player::start_wall`: the level's start, a bot's, a respawn)
-      takes a step up that brings it no deeper into any wall (`steps_up`, `Arena::no_deeper`: each wall
-      in its way after the step is one it was in already, and is no nearer than it was), until it first
-      stands clear of them. From then on, as anyone put anywhere else, it's held as above. On
-      start_point6 the player stands clear of the tube, 0.48 m from the point, by the second frame.
+      So a character put on a start point (`Player::start_wall`: the level's start, a bot's, a respawn,
+      and in a match's next rounds one that began it on a point, play_bots.rs `Home`) takes a step up
+      that brings it no deeper into any wall (`steps_up`, `Arena::no_deeper`: each wall in its way after
+      the step is one it was in already, and is no nearer than it was), until it first stands clear of
+      them. From then on, as anyone put anywhere else, it's held as above. On start_point6 the player
+      stands clear of the tube, 0.48 m from the point, by the second frame.
       Reloaded's own, and not the rule for everyone, though the game's sweep treats everyone alike: a
       body going along a wall can be in it by more than CLIMB_SLACK, where `clear` holds it, and with
       this rule for all a run on mp4 from (-45.5, 72.0), held at 21.9 m up, went on up the bank to
       26.8 m.
+      Not done: object 164's trunk east of start_point6. A player put at (-3.6, 11.6) is in its wall and
+      doesn't get off the spot in any of 8 directions, and one put at (-2.6, 13.0) walks off to the west
+      and the north-west alone; main's build (9ecbe231), tried walking east, holds him at both too.
+      Neither is a start point, so `clear` holds him as it does anyone. The walks off start_point6 don't
+      end in either: they come no nearer the first than 1 m and pass the second, on along the trunk to
+      (-2.46, 13.27), from where he gets away in 7 of 8 directions.
     * **A rock's steep side.** A body with its middle over a rock's face too steep to stand on,
       more than a step over the floor under it (`Arena::flank_below`: a face of a placed object or
       a blocker facing out, normal y from 0.05 to cos 65), is on it as on terrain too steep to

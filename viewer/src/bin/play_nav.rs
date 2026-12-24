@@ -470,9 +470,10 @@ pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Re
 /// `ground_way` with the walker's body moved along it as well (#915, Reloaded's own: `body_on`): whether a deathmatch
 /// bot's body gets from where it stands, `from` with its feet at `feet`, to the point `to`, or why not. For the picks of a
 /// bot's own point (play_routes.rs `walkable_point`, `unreachable_own`), which are rare, and since #920 the walk's
-/// look-ahead skip (`keep_skipped`), once a skip, where the plan's first-entry drop, at every plan, takes `ground_way`
-/// alone: on main (546043a4) mp2's Corporal Stout (`BF_BOTS_SEED=1`) dashed into the steep slivers of a rock's collision
-/// at (-43.6, 43.1), its own point h_e0bf4ec7 behind the rock, and the ground under the rock walks.
+/// look-ahead skip, once a skip (`keep_skipped`, which asks the two apart, to tell which refused it), where the plan's
+/// first-entry drop, at every plan, takes `ground_way` alone: on main (546043a4) mp2's Corporal Stout
+/// (`BF_BOTS_SEED=1`) dashed into the steep slivers of a rock's collision at (-43.6, 43.1), its own point h_e0bf4ec7
+/// behind the rock, and the ground under the rock walks.
 pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
     ground_way(a, from, feet, to)?;
     body_on(a, from, feet, to).1
@@ -1075,8 +1076,6 @@ pub struct RouteTest {
     own: Option<OwnPoint>,
     walker: Option<Walker>,
     last: Option<Vec3>,
-    /// the corner the walk held at last step (the log tells each once)
-    held: Option<u32>,
     /// the walk is over (its end, or no route)
     over: bool,
     /// the map is a deathmatch arena, where the walk is a bot's (#920, play_routes.rs `bot_step`)
@@ -1119,9 +1118,10 @@ fn label(g: &Graph, i: Option<u32>) -> String {
 /// and started (`Walker::start`, FUN_00025730), then walked (`Walker::step`, FUN_00026d80 at 2 m)
 /// with the stick held toward each steering target. On a deathmatch arena, whose points the game's AI
 /// never walks and Reloaded's bots do, it's walked as they walk it, with their tests of the way on
-/// (play_routes.rs `bot_step`, since #920: by the game's step alone 21 of the 240 routes between mp3's
-/// start points were held for good after a look-ahead skip over a step of the ground, 16 at object 50,
-/// (-34.6, -14.2), and 5 at (33.4, 37.4), which #915's test refuses a bot).
+/// (play_routes.rs `bot_step`). Till #920 it walked one by the game's step alone, without the test of a
+/// skip's ground the bots have made since #915, and 21 of the 240 routes between mp3's start points were
+/// held for good after a look-ahead skip up a step, 16 at object 50, (-34.6, -14.2), and 5 at (33.4,
+/// 37.4): this walk's fault, not the bots'.
 fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: ResMut<Player>, time: Res<Time>) {
     let t = &mut *test;
     if !t.read {
@@ -1197,18 +1197,20 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     let w = t.walker.as_mut().expect("planned above");
     let last = t.last.replace(me).unwrap_or(me);
     let next = usize::try_from(w.index).ok().and_then(|i| w.entries.get(i + 1)).map(|e| e.at);
+    // (its corner point before the step, so the log tells each hold once: the corner rule's, #915's and #920's)
+    let held = w.corner;
     let (step, taken) = match arena.as_deref().filter(|_| t.arena) {
         Some(a) => routes::bot_step(a, w, g, (me, last), false, nav::ARRIVE, p.sim_time, &ray),
         None => (w.step(g, me, last, false, nav::ARRIVE, p.sim_time, &ray), routes::Taken::default()),
     };
     if log {
         let at = format!("the character at ({:.1}, {:.1})", me.x, me.z);
-        for line in taken.told(g, t.held) {
+        for line in taken.told(g, held) {
             println!("t {:.2}: route test: {line} ({at})", p.sim_time);
         }
         if let Some(c) = step.corner.filter(|_| !taken.held()) {
             // (once a corner: what its two rays meet, FUN_00026a50's)
-            if t.held != Some(c) {
+            if held != Some(c) {
                 let what = |a: Vec3, b: Vec3| arena.as_deref().and_then(|w| w.ray_kind(a, (b - a).normalize_or_zero(), a.distance(b)))
                     .map_or("clear".to_string(), |(d, k)| format!("{k:?} at {d:.2} m"));
                 let (a, b) = (Vec3::new(me.x, g.nodes[c as usize].at.y + 0.08, me.z), next.unwrap_or(me) + Vec3::Y * 0.08);
@@ -1218,7 +1220,6 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
                          p.sim_time, label(g, Some(c)), what(a + off, b + off), a + off, b + off, what(a - off, b - off), nav::CORNER_RADIUS);
             }
         }
-        t.held = step.corner;
         if let Some((pt, kind)) = step.reached {
             // (#858: a teleporter pad's entry is reached by its warp, not within the radius)
             let how = match pt.filter(|&i| g.pad_entry(i).is_some()) {
