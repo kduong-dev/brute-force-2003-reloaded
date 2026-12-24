@@ -139,13 +139,13 @@ const WINDOW_IN: f32 = 0.1;
 const LEAN_FLOOR: f32 = 0.693;
 /// Where a front passenger leans out from whose clips hunch forward, from `at_window` (m, the hummer's frame), by the animation set its
 /// clips come from (`MotionSet::anim_set`): `brutus`, the clips of Brutus's set and of every Feral's (ms_feral_colonist plays them: the Feral
-/// Colonist, the Outcast and the two shamans, docs/character-types.md), 0.08 m down and 0.12 back. **A fit, the demo's own** (#668): it was
+/// Colonist, the Outcast and the two shamans, docs/character-types.md), 0.08 m down and 0.12 back. **A fit, Reloaded's own** (#668): it was
 /// made for their seat in the bare cab, where their snouts came through the windshield's foot and the gun on Brutus's back through the roof
 /// (docs/play/vehicles.md, "Brutus in the cab", has how it was measured), and #679's lean began there. How they sit in the cab's own seat is
 /// measured on each body (#984, play_vehicle_cab_pose.rs `Sitter::hips`).
 const LEAN_FIT: [(&str, Vec3); 1] = [("brutus", Vec3::new(0.0, -0.08, 0.12))];
 /// How far the front passenger's hips go as it leans out (m, in the hummer's frame, at the full lean) from `at_window`: out toward its door
-/// (+x) and up off the seat, so it kneels up facing the window with its feet still on the floor (`LEAN_FEET`). **The demo's own** (#679), a
+/// (+x) and up off the seat, so it kneels up facing the window with its feet still on the floor (`LEAN_FEET`). **Reloaded's own** (#679), a
 /// fit to the hull: that place is 0.77 m from the middle line, the door's plane and the cab's collision walls 1.36 (the part dump,
 /// todo/668-seated-riders/leads.md §3; bf_level's BF_ROUTE_PROBE across the cab at 1.8 to 2.2 m up met them at 1.34 and 1.38), the
 /// window's sill 1.74 m up and its top 2.26: so the hips (1.12 m out, 1.6 up) and knees stay inside the door, and with the tip
@@ -160,7 +160,7 @@ const LEAN_TILT: f32 = 55.0;
 /// How far out (0 to 1) a leaning front passenger is as the guns on its back are drawn again (`guns_away`): off its seat's back by then.
 /// **Reloaded's own.**
 const LEAN_OFF_BACK: f32 = 0.5;
-/// Where a leaning front passenger's ankles go (`lean_out`): this far ahead of its hips (m), as it faces the window (#679): **the demo's
+/// Where a leaning front passenger's ankles go (`lean_out`): this far ahead of its hips (m), as it faces the window (#679): **Reloaded's
 /// own**, under its hips, so its knees stay inside the door.
 const LEAN_FEET: f32 = 0.1;
 /// How far up its tipped spine a front passenger leant out of its window has its shoulders (m, from its hips), and how far from them its

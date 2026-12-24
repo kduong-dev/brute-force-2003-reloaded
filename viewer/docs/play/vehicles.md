@@ -4161,11 +4161,12 @@ called from:
   among (`candidates`: seen, a contact, within its gun's reach; the target its gates gave first), nothing while its skill or its orders
   hold its fire (`gated`; play_skills.rs and play_orders.rs `holds_fire`). A bed rider fires at the first whose line from its gun is
   clear (`line_from_gun`: `fires` from the muzzle, then the contact's muzzle corridor bit), else turns its gun up on the target and
-  holds. The cab's passenger (`think_front`) takes the first within its window's reach (`window_reach`, measured from its seat) whose
-  line from where its gun would be once leant out is clear (`out_line`: play_vehicle_seated.rs `out_of_window`, then `fires` and
-  play_brain.rs `corridor`'s third bodies), aims at it, so leaning out, and fires once `line_from_gun` is clear; with none it stays
-  sat, its gun down, or, out, holds out `LEAN_HOLD` after its line was last clear. `gate` for the player in a seat, before its step;
-  the hitscan's bodies leave out everyone aboard with a rider who fires (`spares`, asked once per shooter).
+  holds. The cab's passenger (`think_front`) takes the first within its window's reach (`window_reach`, measured from its place before
+  the window, `at_window`) whose line from where its gun would be once leant out is clear (`out_line`: play_vehicle_seated.rs
+  `out_of_window`, then `fires` and play_brain.rs `corridor`'s third bodies), aims at it, so leaning out, and fires once
+  `line_from_gun` is clear; with none it stays sat, its gun down, or, out, holds out `LEAN_HOLD` after its line was last clear. `gate`
+  for the player in a seat, before its step; the hitscan's bodies leave out everyone aboard with a rider who fires (`spares`, asked
+  once per shooter).
 * play.rs `step_player`: a seated body turns its own yaw and aims its upper body (`upper_aim` on while it aims), the cab's passenger
   leans (`lean_step`; `lean_pose` after the aim's bones); the aim's target comes round at `AIM_TURN_RATE` (`ease_aim`, let go with the
   aim, `aim_off`), the bed's hips turn (`turn_hips`) within the seat's limits (`aim_limits`), and the trigger waits while the upper
@@ -5356,15 +5357,17 @@ for another.
   lamp, the lockers, the cans, the radio, the ammunition, the grenades and the rifles are 16 meshes of the game's, and the floor, the
   door panels, the switches, the keys, the screens and the dials wear 13 more of its materials. Made once: 42 meshes (one a material,
   4,323 triangles) that every hummer of the map shares.
-* **The lining**: the hull is drawn from outside only (its back faces are culled, like every level mesh's), so from inside there would be
-  nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in, made at run time from the
-  player's own mesh, 12 parts.
+* **The lining**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so from inside there
+  would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in, made at run time from
+  the player's own mesh, 12 parts.
 * **The strips** (`Builder::seals`): the hull is a single skin, so where the interior ends short of it before the bonnet or the load bed one
   would see the ground out there. Rubber strips, a ledge over the two air intakes and dark plates close what the design left open, 1 to 6
   cm wide: at the windscreen's foot, over the pedals, over the rear wall and at its ends.
 * **The light** is the hull's own: the interior takes the lamps and the pair (outdoors, or indoors in a hangar) the hummer's parts are
-  drawn by. The ceiling faces down, away from everything but the ambient light, so it gets a glow of its own (`lamplight`, a fit to the
-  design's picture); the screens and the lamp's face are lit by themselves. As every level mesh, the interior casts no shadow.
+  drawn by as it is fitted. The map editor's light switch (#705) turns a fitted cab with its hummer; one fitted after the switch keeps
+  that light when the hummer is turned back. The ceiling faces down, away from the lights that shine from above, so it gets a glow of its
+  own (`lamplight`, a fit to the design's picture); the screens and the lamp's face are lit by themselves. As every level mesh, the interior
+  casts no shadow.
 * **It is only seen**: no collision, so shots, grenades and the ride's camera meet the hummer as before. It goes with the model when the
   wreck takes its place: the wreck's cab is the game's.
 * **The seats moved** (play_vehicle_ai.rs `SEAT_SIDE`, `SEAT_BACK`): both stand 0.5 m from the middle line and 0.3 m behind the doors'
@@ -5448,9 +5451,10 @@ difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules lin
 * `BF_CAB_LOG=1`: what was read, from where, in how long and how much of it was waited for; what is missing; each hummer fitted; each
   body as it is measured; and each second how near each of the two in the cab is to every part of it (`cab fit t 4.00 Brutus in the
   driver's seat: Hands the steering wheel 0.020 at [-0.37, 1.52, -0.56]; ...`: over 0 is into it, in metres).
-* `cargo test --bin bf_play -- --ignored every_body_clears_the_cab --nocapture`: every body that can sit in the cab, through every idle,
-  in both seats, against every part. It needs the game's data (`BF_DATA_DIR`) and takes a minute and a half. Run it after any change to
-  the design or the pose.
+* `cargo test --bin bf_play -- --ignored every_body_clears_the_cab --nocapture`: every body that can sit in the cab (each model and motion
+  set once, with the clips of the first of its types), in both seats, through its idles and a medkit's use, against what the cab's parts
+  take up. An idle is looked at every 0.2 s, so not what is between two looks. It needs the game's data (`BF_DATA_DIR`) and takes a minute
+  and a half. Run it after any change to the design or the pose.
 * The rides' hooks as before; `BF_TEST_FREECAM` with `BF_TEST_FREECAM_OFF` between poses for views from inside.
 
 #### Verified
@@ -5461,17 +5465,19 @@ difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules lin
   through the windscreen, through each side window, through the rear one, and from the dashboard's two ends: each on its seat with the
   back before the seat's back, the driver's hands on the wheel, the lockers, the cans and the rifles behind them. The empty cab on mp8
   from the design's own eight views, beside the design's pictures: every part where it stands there but for the list above.
-* **Every body, measured** (`every_body_clears_the_cab`): the 128 character types share 30 bodies that can sit; each in both seats through
-  every idle of its set, every 0.2 s of it (60 looks a clip at most), and through a medkit's use, every 0.05 s, 10,552 poses: **no head,
-  hand, arm, knee, leg or foot is in anything**. The nearest: Tex's knee 3 mm from the gear lever; McTavish's arm 6 mm from the wheel,
-  Brutus's 6 mm from the window frame and a Feral's hand 11 mm from the dashboard, as they use the medkit; the feet 10 mm and Kingman's
-  leg 12 mm from the console; Brutus's head 27 mm under the ceiling. In something by design (`may` has each with its limit): hips and
-  thighs in their own cushion (10 cm at most; a robe further), a hand's fingers round the wheel's rim, the soles on the mat, the Seer
-  Priest's cape and Tex's gun rack 45 and 26 mm in the padding of the seat's back, and the Seers' robes, wide cloth, in the console beside
-  the seat (12 cm), the seat's box and by 27 mm the wheel.
+* **Every body, measured** (`every_body_clears_the_cab`): the 128 character types share 30 bodies that can sit (a model and its motion set);
+  each in both seats through its idles, those of the first of its types, looked at every 0.2 s (60 times a clip at most), and through a
+  medkit's use, every 0.05 s. In the 10,552 poses looked at **no head, hand, arm, knee, leg or foot is in anything**. The nearest: Tex's
+  knee 3 mm from the gear lever; McTavish's arm 6 mm from the wheel, Brutus's 6 mm from the window frame and a Feral's hand 11 mm from
+  the dashboard, as they use the medkit; the feet 10 mm and Kingman's leg 12 mm from the console; Brutus's head 27 mm under the ceiling.
+  In something by design (`may` has each with its limit): hips and thighs in their own cushion (10 cm at most; a robe further), a hand's
+  fingers round the wheel's rim, the soles on the mat, the Seer Priest's cape and Tex's gun rack 45 and 26 mm in the padding of the seat's
+  back, and the Seers' robes, wide cloth, in the console beside the seat (12 cm), the seat's box and by 27 mm the wheel.
 * **In the game** (`BF_CAB_LOG=1`, m08_b, a new pair of riders every 2.8 s by `BF_TEST_SQUAD_SLOT`, `BF_TEST_VEHICLE_ENTER` and
-  `BF_TEST_VEHICLE_LEAVE`): the 26 types that cover those bodies, each in both seats, as the test has them. A minute aboard with Tex and
-  Brutus, through their long idles: clear throughout.
+  `BF_TEST_VEHICLE_LEAVE`): 26 of those bodies, a type of each, in both seats, as the test has them. Not tried: the deathmatch's Gunthar
+  Ghent, McTavish, Shrike Heavy and Shrike Soldier. They are the campaign's models on the deathmatch's own motion sets, with the same idles,
+  and their figures in the test are the campaign ones' to the millimetre. A minute aboard with Tex and Brutus, through their long idles:
+  clear throughout.
 * **Nothing pokes through the hull**: `nothing_of_the_cab_pokes_through_the_hull` tests the corners of the design's every triangle against
   the hull's (needs the game's data, else it is skipped). The steered front tyres stay 0.38 m clear, and the doors don't open.
 * **Nothing is seen out of it but through the windows**: `nothing_is_seen_out_of_the_cab_but_through_its_windows` (the game's data again)
@@ -5486,6 +5492,10 @@ difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules lin
   Colonist, the Outcast and the two shamans, leant out at a Shrike that stands still: the same muzzle to the centimetre; all 106 hits on
   them and all 45 of theirs at the same times, on the same parts, for the same damage; and under the windows at most 14 of the picture's
   402,000 pixels off by more than 12 of 255, in 21 frames of each.
+* **The Shrikes' lean has less behind it.** They kneel in the bed, so they have no sitter's legs for the lean to bend: a branch of their own
+  (`Body::legs`) gives it the ones measured for the cab, down to the hock. No unit test covers that branch, and there is nothing to compare
+  it with: on main's they knelt in that seat and never leant. A Shrike Soldier and a Shrike Heavy were looked at by the recipe above, on the
+  way out and leant out, where each fired at its target and hit it.
 * **The rides and fights** (the recipes of [Vehicles 9](#vehicles-9-squad-mates-ride-along-561) and [the riders
   shoot](#vehicles-the-riders-shoot-679) on sdm_e10, against main's build):
   - *Shot at in the front seat* (a passenger alone there, who can't die, and an enemy on foot, `BF_TEST_NPC`, 17 s from each place of a
@@ -5533,5 +5543,6 @@ difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules lin
 * **Not in it** (the ticket's): the wheel and the driver's hands don't turn with the steering; the gauges and screens show nothing true;
   getting in and out has no animation (#877); the hatch stays shut (#560 opens it); the wreck's cab is the game's.
 * **Known**: the leaning passenger's legs still go through the door (#695). A slim body sits upright with a hand's breadth between
-  its shoulders and the seat's back. A front passenger's gun appears as it starts to lean out.
+  its shoulders and the seat's back. A front passenger's gun appears as it starts to lean out. A cab fitted after the map editor's light
+  switch (#705) has lit its hummer indoors or outdoors keeps that light when the hummer is turned back to its level's.
 * **Found**: seated in the **bed**, the Seers' robes hang through its floor (since #668).

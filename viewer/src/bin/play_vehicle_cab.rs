@@ -17,9 +17,9 @@
 //!    the root's own parts only) never meets it, and it goes with the model when the wreck takes its place (#559).
 //!  - **The windows** (`WINDOWS`) are taken off the model and drawn as glass (`glass`), a pane each (`panes`), so that each is sorted
 //!    among what is see-through (smoke, sparks) by its own place.
-//!  - **The lining**: the hull is drawn from outside only (its back faces are culled, as every level mesh's), so from inside there
-//!    would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in (`lining`),
-//!    made at run time from the player's own mesh, each in its own material.
+//!  - **The lining**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so from
+//!    inside there would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in
+//!    (`lining`), made at run time from the player's own mesh, each in its own material.
 //!  - **The light** is the hull's own: the interior's materials take the buffer and the pair (outdoors, or indoors in a hangar) that the
 //!    hummer's own parts are drawn by (`Lamps`) as it is fitted. The map editor's light switch (#705) turns a fitted cab with its hummer; one
 //!    fitted after the switch keeps that light when the hummer is turned back. As every level mesh, it casts no shadow and the roof throws
@@ -116,7 +116,8 @@ pub fn borrow(game: &Game) {
 }
 
 /// Wait for the reading `borrow` started, if one is on (play.rs `load_map`, at its end: the level's other work has run beside it).
-/// BF_CAB_LOG says how long the wait was, all the time the cab adds to a level's load.
+/// BF_CAB_LOG says how long the wait was. That isn't all the cab costs: the thread has shared the machine with that work, and the interior
+/// is made after, in the map's first frame (`fit`).
 pub fn wait() {
     read(true);
 }
@@ -325,6 +326,8 @@ fn fit(mut commands: Commands, mut cabs: ResMut<Cabs>, usables: Option<Res<Usabl
             }
             let props = READING.lock().ok().map(|mut r| std::mem::replace(&mut *r, Reading::Done));
             let Some(Reading::Read(props)) = props else { return };
+            // (once a session, as the props are read once and spent here: if it can't be made, no hummer gets a cab from then on, a later
+            // map's neither)
             cabs.made = make(*props, &game.0, &mut meshes, &mut materials, &mut images)
                 .map_err(|why| warn!("the hummer's cab can't be made, it stays as the game has it: {why}")).ok();
         }

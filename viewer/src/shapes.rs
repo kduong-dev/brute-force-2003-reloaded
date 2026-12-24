@@ -5,9 +5,9 @@
 //! with one look goes into one mesh (`Part`), however many shapes that is, so an interior of a hundred shapes and twenty props costs
 //! as many draws as it has looks. A look is whatever the caller tells materials apart by.
 //!
-//! Only one side of a flat panel is drawn (a level's materials cull back faces), the side toward the point given with it; a box's, a
-//! bar's and a ring's outer sides are. A panel's texture is laid flat on it from the side it faces most, `scale` repeats a metre, or
-//! fills it as a picture does.
+//! Only one side of a flat panel is drawn (a level's material culls back faces unless it is two-sided), the side toward the point given
+//! with it; a box's, a bar's and a ring's outer sides are. A panel's texture is laid flat on it from the side it faces most, `scale` repeats
+//! a metre, or fills it as a picture does.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::{Mat4, Vec2, Vec3};

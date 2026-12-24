@@ -70,7 +70,7 @@ pub(super) const SCREEN_PICTURE: u32 = 0xFB19_6CA1;
 /// The lamp's lit face: the one geoset of it with no texture (h_f30bd4a8), drawn alight (`Look::Lit`).
 const LAMP_FACE: u32 = 0xF30B_D4A8;
 
-/// Where the hummer itself is, for its own four materials: every level that places one.
+/// Where the hummer itself is, for its own four materials: four of the eight levels that place one (docs/play/vehicles.md has them all).
 const HUMMER: &[&str] = &["m08_b", "mp8", "e16", "m08_a"];
 
 /// Everything read for the cab, each with the archives that have it. The first choices are the four archives that have all of it between
@@ -228,8 +228,9 @@ pub(super) struct Design {
     pub(super) spaces: Vec<(Fitting, Space)>,
 }
 
-/// The cab's middle, at a sitter's chest: what every flat panel is seen from (`Shapes::quad`), and where the fit's rays start (the design's
-/// own check: from here to the corners of the interior's triangles nothing of the hull is crossed).
+/// The cab's middle, at a sitter's chest: what the flat panels are seen from (`Shapes::quad`), all but those of the dashboard's body, which
+/// face out of its own section (`Builder::dashboard`), and where the fit's rays start (the design's own check: from here to the corners of the
+/// interior's triangles nothing of the hull is crossed).
 pub(super) const MIDDLE: Vec3 = Vec3::new(0.0, 1.3, -0.4);
 
 /// The cab floor's height, and the seats' middles: to each side of the middle line, and along the hummer. Where a rider's hips go is

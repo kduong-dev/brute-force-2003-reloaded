@@ -9,23 +9,24 @@
 //!  - **the trunk** is turned square to the front and straightened to `LEAN` (`straighten`): Brutus and the Ferals hunch 25 degrees on foot
 //!    and the Seers' followers 40, and a look-around twists the shoulders, which would go through the seat's back. The head is kept looking
 //!    the way it did, as far round as a neck goes (`LOOK`);
-//!  - **the legs** are bent onto the mats (`legs`): the driver's feet before the pedals and the wheel's rim between his knees, the
+//!  - **the legs** are bent onto the mats (`bend`): the driver's feet before the pedals and the wheel's rim between his knees, the
 //!    passenger's as on a chair; no foot in the console's side or through the toe board;
 //!  - **what hangs of a robe** from the waist lies ahead under the thighs, its hem off the floor (`drape`): the Seers'; and what hangs down a
 //!    back, the priests' capes, stays before the seat's (`tuck`);
-//!  - **the hands** (`hands`): the driver's round the wheel's rim, "a quarter to three" and a little up, the passenger's laid on its
+//!  - **the hands** (`hold`): the driver's round the wheel's rim, "a quarter to three" and a little up, the passenger's laid on its
 //!    thighs, the fingers curled round the one and loose on the other.
 //! While one uses a medkit where it sits the arms are the clip's own (`Sit::hands`), but its hands stay in the room there is before the seat
 //! (`keep_in`). A front passenger leaning out of its window (#679) goes over from this pose to another, play_vehicle_seated.rs's own.
 //!
 //! **Each body is measured as it first gets in** (`Sitter::new`: its bind pose, its skin, its `idles`), not told by its name: how high its
-//! soles are and how long its feet, its palms and fingers, its thighs' girth, how far up and ahead its head reaches in any of its idles. A
-//! head higher than `HEAD_UP` over the hips sits that much lower and one further ahead than `HEAD_AHEAD` that much further back, so the
-//! Seer Priest's cowl is under the roof and Brutus's snout short of the wheel.
+//! soles are and how long its feet, its palms and fingers, its thighs' girth, how far up and ahead its head reaches in its idles (`LOOKS`
+//! looks at each). A head higher than `HEAD_UP` over the hips sits that much lower and one further ahead than `HEAD_AHEAD` that much further
+//! back, so the Seer Priest's cowl is under the roof and Brutus's snout short of the wheel.
 //!
-//! **The numbers are fits**, made on all the bodies that can sit here (the 128 character types share 30), each in both seats and through all
-//! its idles, against what the cab's parts take up: play_vehicle_cab_fit.rs has the test, and BF_CAB_LOG measures them in the game.
-//! docs/play/vehicles.md, "The hummer's cab (#984)", has what is left of each in what.
+//! **The numbers are fits**, made on all the bodies that can sit here (the 128 character types share 30: a model and its motion set), each in
+//! both seats and through its idles (the clips of the first of its types, looked at every 0.2 s), against what the cab's parts take up:
+//! play_vehicle_cab_fit.rs has the test, and BF_CAB_LOG measures them in the game. docs/play/vehicles.md, "The hummer's cab (#984)", has
+//! what is left of each in what.
 
 use bf_viewer::bf::hash::h;
 
