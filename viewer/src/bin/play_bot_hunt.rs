@@ -20,7 +20,8 @@
 //!    restart the count: a bot that hears steps, or the Priest the shots of a fight elsewhere every 1-2 s, would hardly ever hunt.
 //!    So its frames count as calm (`look`), and the hunt goes on after it, planned again from the bot's own world point (a roam
 //!    draws a new start point: the goal's end reset the route). Every other goal over the hunt still sets it aside, a walk to a
-//!    noise among them (GOAL_INVESTIGATE, a heard shot's for every other bot type).
+//!    noise among them (GOAL_INVESTIGATE, a heard shot's for every other bot type), but for one to the bot's own world point, where
+//!    it is already (#951).
 //!  - **Whom** (decision 1): the nearest living character hostile to it (`damage::hostile`: in a free-for-all everyone else, the
 //!    player too), by the straight distance between their positions; those at one distance in the order of the bot's seeded
 //!    draws (`Player::random`, so that a capture repeats, #240). A candidate with no route is struck out and the next one
@@ -40,16 +41,38 @@
 //!    within 2 m of him across) a bot that for HELD s gets no nearer to him, with no fight started, runs to the first world point,
 //!    by links, that one could start from (`Search`, `Build::sees`: GOAL_REPOSITION_LOS_TO_TGT's look, FUN_0002a110, taken from one
 //!    link to a flood), one within the 15 m the scan identifies him at once from before any farther one (FUN_00054f90), and stands
-//!    there facing him: the scan sights him and the fight runs, as ever. With no such point, no fight from it, or the way there lost,
-//!    he is left out of the pick for 15 s or until he has moved 2 m (the product owner's call on #939), and the pick runs again: the
-//!    next hostile, or the roam. As it sets off from the wall its feelers are off for a moment (OFF_THE_WALL). Once he has moved 2 m
-//!    on the way to such a point the hunt is after him as before. For a bot that a teleporter pad on the straight line at him takes
-//!    off nothing counts till that route has ended (AWAY).
+//!    there facing him: the scan sights him and the fight runs, as ever. With no such point within 30 m of its own, no fight from it, or
+//!    the way there lost twice (it is planned again from where the stuck rule ended it, once, #951), he is left out of the pick for 15 s or
+//!    until he has moved 2 m (the product owner's call on #939), and the pick runs again: the next hostile, or the roam. As it sets off from
+//!    the wall its feelers are off for a moment (OFF_THE_WALL), and #933's count of its hold there is cut back to leave it as long
+//!    (`off_the_wall`, #951). Once he has moved 2 m on the way to such a point the hunt is after him as before. For a bot that a
+//!    teleporter pad on the straight line at him takes off nothing counts till that route has ended (AWAY). One that was held on this
+//!    same way from where it stands before the hunt began, by its chase mostly (#933, play_routes.rs `walk_held`), looks for the point at
+//!    once (`held_before`, #951).
 //!  - **How long it stands there** (#951, the product owner's call): as long as its scan sees him and has yet to identify him, wherever
 //!    he goes meanwhile (FUN_00054f90, `Sensor::identifying`: from 15 m or more that takes unbroken sight, by his stealth: 0.7 s of most
 //!    of a deathmatch's characters as they stand, 4.7 s of Reloaded's marines). Out of its sight, or identified with its shot not clear, he
 //!    is given up after VIEW_STAND s of that in all; and after VIEW_LONGEST s there whatever it sees, so that a sight that comes and goes
 //!    doesn't keep it there for good.
+//!  - **Whoever hurts it** (#951, the product owner's call: a bot that is hit recognises whoever hit it and fights back at once). Its sense
+//!    step makes him a contact it has identified and has their pair's lines cast that frame (play_brain.rs `hit_by`), so one in its sight is
+//!    its target by the game's own pick, whatever way it faces: a fight, and no hunt. One the pick can't take, a wall between them or he too
+//!    far off, the hunt goes after at once (`hit_by`, `turn_on`): the 3 s of calm aren't waited for, whoever it was after is dropped, and a
+//!    stand at a point that saw him ends. That is the campaign brain's own answer to a hit from someone it doesn't know: EVT_DAMAGED_NO_ENEMIES
+//!    spawns EVT_USER0, GOAL_PURSUE after him at 17 (a grenade's blast does too), a chase Reloaded's brains don't run otherwise. So till the
+//!    fight has him, he's dead, or 15 s pass without another hit, the hunt ranks 17 and no noise and no friend's call takes the bot off
+//!    (`outrank`). The first of two who hurt it stays the one it goes after. A hit also ends the 15 s it leaves him alone, unless its look for a
+//!    point that sees him, made since he first hurt it, has come to nothing and he is where he was then (`Struck::looked`); and a look-around
+//!    (play_brain.rs `think`: a friend's death's is over the fight).
+//!  - **What it hears of whom it knows of** (#951, Reloaded's own): a shot or a step of the one the hunt is after, or of one it leaves alone,
+//!    and a friend's call about him, are passed over (`known`, play_alarm.rs `pass_over`). They'd only send it to his own world point, or turn
+//!    it to that, and the hunt goes there too, or has been and found nothing: beside a player it couldn't see who kept shooting, or was shot
+//!    at by its friends, a bot stood for as long as that lasted. The campaign's own chase (GOAL_PURSUE at EVT_USER0's 17) isn't taken off by
+//!    them either. So are those of one it was held on the straight way to, from where it stands, before the hunt has begun (`held_before`): his
+//!    own world point is the bot's. Anyone else's still set the hunt aside.
+//!  - **A way that starts behind it** (#951, Reloaded's own): the hunt's and the roam's are come about to at a walk, for the 1.5 s the squad's follow
+//!    turns to a new route in (`come_about`, FUN_00058740), and unless it is a leg straight at the target with the feelers off and #933's count of a
+//!    hold it is in cut back, as off the wall (`off_the_wall`).
 //!  - **The pace** (decision 5): a run, FUN_0004d970's mode 3, held to the pace level and slowed near the way's end (`Move::held`,
 //!    as PURSUE asks its dash, mode 4; GOAL_INVESTIGATE's CLOSE runs at 3); the gun raised, as PURSUE's (`go`'s `ready`; `calm`
 //!    raises it unless a skill's motion holds the character, as the fight's walks).
@@ -66,7 +89,7 @@
 //! Test hooks: BF_BRAIN_LOG=1 (the hunt taking over after its delay, each pick with its candidates nearest first, their
 //! distances and refusals, the re-plans, the ends: the target dead, the route refused, the hunt set aside and by what; a
 //! counted look-around and the hunt going on after it; a target it gets no nearer to, the point that sees him or why he is left
-//! alone, and when he is taken up again, #939; the roam's draws, refusals and arrivals: nothing of the wall clock, so that two runs
+//! alone, and when he is taken up again, #939; the turn on whoever hurt it, #951; the roam's draws, refusals and arrivals: nothing of the wall clock, so that two runs
 //! of one recipe give the same lines, #951); BF_GOAL_WATCH names the goal BOT_HUNT or BOT_ROAM, the hunt's target in the target column.
 
 use bf_viewer::bf::nav::{self, Dest, Graph, NoRoute};
@@ -97,13 +120,15 @@ const HEADWAY: f32 = 0.5;
 /// stuck rule ends that route 2 s later and it plans one from where it is: held at a wall in those 2 s it would look for a point there, where
 /// none sees him, and leave him alone. The bots held at one spot strayed 7.8 m at most.
 const AWAY: f32 = 10.0;
-/// How long (s) a bot's feelers are off as it sets off from where it was held (#939): the game's own time for them at a shut door (FUN_00026820,
-/// brain+0x924 = 0x3fc00000, play_routes.rs DOOR_FEELERS_OFF), used here by Reloaded's own rule. Its new way mostly starts behind it. At a walk
+/// How long (s) a bot's feelers are off as it sets off from where it was held (#939), and as it comes about to a world point that lies behind it
+/// (#951, `come_about`): the game's own time for them at a shut door (FUN_00026820, brain+0x924 = 0x3fc00000, play_routes.rs
+/// DOOR_FEELERS_OFF), used here by Reloaded's own rule. Its new way mostly starts behind it. At a walk
 /// the feelers, which still meet the wall (FUN_00018c40), turn it one way and the plain way back the other, a frame each, and the turn's rate
 /// starts again at each change (FUN_00019af0): in #939's runs it went on walking at mp1's corner for up to 6.3 s more, until the stuck rule.
 /// The feelers are one timer (brain+0x924, `Avoid::feelers_off`), and a dodge's side test asks the same ones (FUN_0003fff0 by FUN_00018c40,
 /// play_vary.rs `blocked`): for these 1.5 s a bot that is shot at takes either side as clear and may dodge into the wall it sets off from, as
-/// the game's own does for the 1.5 s after a shut door (#951).
+/// the game's own does for the 1.5 s after a shut door (#951). #933's count of its hold there is cut back to leave it as long, too
+/// (`off_the_wall`, #951).
 const OFF_THE_WALL: f32 = 1.5;
 /// How far (m, 3D) from the bot's own world point it looks for one (#939): the farthest GOAL_ATTACK_COVER's start looks for a cover
 /// point (FUN_0002f270 called at 0x2f8e0, play_cover.rs MAX_RADIUS).
@@ -122,9 +147,14 @@ const VIEW_STAND: f32 = 3.5;
 /// identification's clock again each time (the entry's +0xc, FUN_00054950) and could keep a bot there for good. It is long enough to cut no
 /// unbroken sight short, whoever he is: the stealthiest type in the game's data, the campaign's Hawk (8.0; a match started by the test hooks can
 /// give the player her), takes 17.5 s, crouched on a point that hides her, by a type of perception 0.5 (FUN_00054f90 with FUN_00054ec0's and
-/// FUN_00054e00's scores), and the first test of the pair can come 1.93 s after the bot. In a deathmatch from the menus the most is 6.5 s and those
-/// 1.93.
-pub(super) const VIEW_LONGEST: f32 = 20.0;
+/// FUN_00054e00's scores); before that a look-around can have the bot turned from her for 1.3 s (VIEW_STAND), and the first test of the pair can
+/// come 1.93 s after it: 20.7 s, and a little. In a deathmatch from the menus the 17.5 are 6.5 at most.
+pub(super) const VIEW_LONGEST: f32 = 22.0;
+/// The hunt's rank while it goes after whoever hurt the bot (#951, `outrank`): EVT_USER0's priority in `default`, 17, whose GOAL_PURSUE ("pursue
+/// contact") EVT_DAMAGED_NO_ENEMIES (30, a hit on a brain that knows no enemy) spawns, as EVT_SHOT_AT_NO_ENEMIES (87) and EVT_GRENADE_EXPLODED (9)
+/// do (personality.xml; play_alarm.rs EVT_USER0). It is over the noises the brain hears (13 and 9) and the friends' calls (14.1 to 14.3) and under
+/// the fight's (17.4 to 18). The hunt's own rank is EVT_BASE's, 1.
+const AFTER_RANK: f32 = 17.0;
 /// How far (m) a target has moved when what the hunt found of where he was no longer goes (#939, the product owner's call): the
 /// point that saw him there, or that none did (`Struck`).
 const MOVED: f32 = 2.0;
@@ -154,6 +184,24 @@ pub struct Hunt {
     unseen: Unseen,
     /// the targets it leaves alone (#939), kept when the hunt starts afresh (`afresh`)
     struck: Vec<Struck>,
+    /// whoever hurt it, till he is its target (#951), kept likewise
+    after: Option<After>,
+    /// whether someone has hurt it since the last frame (#951, `hit_by`): `hurt`
+    hurt: bool,
+}
+
+/// Whoever hurt the bot and hasn't been its target since: the hunt goes after him before anyone else (#951, the product owner's call; `hit_by`,
+/// `Hunt::turn_on`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct After {
+    who: Who,
+    /// till when, on the bot's clock (`Player::sim_time`, s): as long after his last hit as the campaign's brain remembers a contact it doesn't see
+    /// (`brain::FORGET`, 15 s, FUN_00054950)
+    until: f32,
+    /// he has hurt it since the hunt last ran
+    fresh: bool,
+    /// it has looked for a point that sees him since he became the one it's after (`Hunt::seek`): his next hit begins that look no more
+    looked: bool,
 }
 
 /// What the hunt does about a target it gets no nearer to on the last of its way, and hasn't sighted: the fight would run (#939; the module
@@ -168,6 +216,8 @@ struct Unseen {
     search: Option<Search>,
     /// the point it took: on its way there, or standing at it
     view: Option<View>,
+    /// its way there has been lost once, and was planned again (#951)
+    lost: bool,
 }
 
 /// The look for a world point a fight against the target could start from (#939): the points round the bot's own in the order the
@@ -240,6 +290,8 @@ struct Struck {
     at: Vec3,
     /// till when, on the bot's clock (`Player::sim_time`, s)
     until: f32,
+    /// the look that came to nothing was made after he had hurt the bot (`After::looked`, #951): another hit from where he was then tells it nothing new
+    looked: bool,
 }
 
 /// The level as the hunt asks it about the points a target is seen from (#939): the unit tests give their own.
@@ -425,7 +477,7 @@ impl Search {
     fn refusals(&self) -> String {
         let said = [(Blind::Sight, "with the sight line blocked"), (Blind::Gun, "with the gun's"), (Blind::Reach, "beyond the gun's reach"),
                     (Blind::Distance, "beyond its sight of him"), (Blind::Far, "too far off to identify him at once"), (Blind::Steep, "outside its field of view"),
-                    (Blind::Short, "blocked on the way there"), (Blind::Never, "no place to go to")];
+                    (Blind::Short, "seeing him, but not from where the walk there ends"), (Blind::Never, "no place to go to")];
         said.iter().map(|&(why, what)| (self.refused.iter().filter(|r| r.1 == why).count(), what)).filter(|&(n, _)| n > 0)
             .map(|(n, what)| format!("{n} {what}")).collect::<Vec<_>>().join(", ")
     }
@@ -534,6 +586,30 @@ fn plan_to(m: &mut Player, g: &mut Graph, c: &Candidate) -> Result<(), NoRoute> 
     Ok(())
 }
 
+/// `m` comes about to the route the hunt or the roam has just started when that begins behind it (#951, Reloaded's own), as a target's mostly does that is
+/// taken up again as the roam takes the bot off from him: at a walk if it runs, the game's own turn to a new route in the squad's follow (FUN_00058740,
+/// play_follow.rs `turn_check`), and on a leg to a world point with its feelers off for as long (`off_the_wall`, the same 1.5 s), so that a wall near by
+/// doesn't turn it the long way round. Without, the turn could outlast the stuck rule's 2 s, which doesn't wait for one (play_routes.rs STUCK_AFTER), and it
+/// was sent on a way of 30 to 41 entries for one of 3 to 20. On a leg straight at the target the feelers stay on: that line is no way of the graph's and can
+/// end at a wall, along which they take the bot to where it sees him (off there too, 22 of #939's 66 placed runs fought later, one by 9 s).
+fn come_about(m: &mut Player, g: &Graph) {
+    if follow::starts_behind(m, g) {
+        if m.router.cap > 2 {
+            m.router.set_pace(2, follow::TURN_WALK);
+        }
+        if m.router.walker.as_ref().is_some_and(|w| w.current().is_some()) {
+            off_the_wall(m);
+        }
+    }
+}
+
+/// `m` turns about to a new way, off the wall it was held at or one near by: its feelers are off for OFF_THE_WALL s, and #933's count of its hold, if it is
+/// in one, is cut back to leave it as long (`routes::set_off`, #951). As it stood, that count put a bot on in the middle of its turn.
+fn off_the_wall(m: &mut Player) {
+    m.router.avoid.feelers_off = OFF_THE_WALL;
+    routes::set_off(m, OFF_THE_WALL);
+}
+
 /// A start point for the log (play_nav.rs `point_label`: its name and place); the roam draws only start points, so no names
 /// of Reloaded's own points are given (#851: the walk grid's, mp4's). A bot's close-in names the one it walks to (#914).
 pub(super) fn start_label(g: &Graph, p: u32) -> String {
@@ -602,6 +678,7 @@ pub(super) fn roam(m: &mut Player, g: &mut Graph, label: &str) -> Option<u32> {
     let (n, refused) = (drawn.of, &drawn.refused);
     if let Some(p) = drawn.got {
         m.router.stop = None;
+        come_about(m, g);
         if log_on() {
             println!("t={:.2} brain {label}: BOT_ROAM to {} (drawn of {n} start points{}): {}", m.sim_time, start_label(g, p),
                      if refused.is_empty() { String::new() } else { format!(", {} refused first", refused.len()) }, route_said(m, g));
@@ -649,26 +726,101 @@ pub fn next_frame(m: &mut Player, label: &str) {
 /// GOAL_INVESTIGATE_GUARD (`State::looks_around`): the turn on the spot every bot type draws for a footstep
 /// (EVT_SOUND_QUIET_UNIDENTIFIED, 52) and a friend's death (EVT_USER9, 77), and the Lesser Priest for a heard shot too
 /// (EVT_SOUND_WEAPON_FIRE, 48). Nothing is done for GOAL_INVESTIGATE, the others' for a shot, which walks to the noise after its
-/// turn: it sets the hunt aside (`next_frame`). The goal stays the game's own, turning as it does; only the hunt's count goes
-/// on through it: the frame is no set-aside and its time counts as calm (`run`), so steps and the shots of a fight elsewhere,
-/// each a turn of 0.1 to 1.3 s (#937's runs), don't keep the hunt from ever starting. After it the hunt goes on at once, its
-/// route planned again from the bot's own world point (`router.own`, which can be a way behind where it stands), a roam drawing
-/// a new start point: the goal's end reset the route. A look-around right after another goal (the fight, a walk) starts the
-/// count with its own first frame, as that goal set the hunt aside. `dt` the frame's time (s), `label` for the log.
+/// turn: it sets the hunt aside (`next_frame`), but for one to the bot's own world point, which has no walk to make (#951). The
+/// goal stays the game's own, turning as it does; only the hunt's count goes on through it: the frame is no set-aside and its
+/// time counts as calm (`run`), so steps and the shots of a fight elsewhere, each a turn of 0.1 to 1.3 s (#937's runs), don't
+/// keep the hunt from ever starting. After it the hunt goes on at once, its route planned again from the bot's own world point
+/// (`router.own`, which can be a way behind where it stands), a roam drawing a new start point: the goal's end reset the route. A
+/// look-around right after another goal (the fight, a walk) starts the count with its own first frame, as that goal set the hunt
+/// aside. `dt` the frame's time (s), `label` for the log.
 pub fn look(m: &mut Player, label: &str, dt: f32) {
-    if !m.goals.alarm.looks_around() {
+    if !m.goals.alarm.looks_around(m.router.own.point) {
         return;
     }
+    let what = m.goals.alarm.name().unwrap_or("?");
     let h = &mut m.goals.hunt;
     if !h.last {
         h.afresh();
         h.last = true;
     }
     if h.looked_for == 0.0 && log_on() {
-        println!("t={:.2} brain {label}: a look-around (GOAL_INVESTIGATE_GUARD) over the hunt: its calm count goes on from {:.1} s (#913)", m.sim_time, h.calm);
+        println!("t={:.2} brain {label}: a look-around ({what}) over the hunt: its calm count goes on from {:.1} s (#913)", m.sim_time, h.calm);
     }
     h.looked = true;
     h.looked_for += dt;
+}
+
+/// Who hurt bot `m` since the last frame, `by`, each a contact it has identified by now, once the target pick has run and left it `target`
+/// (#951, the product owner's call; play_brain.rs `sense`, each frame for a bot). Each hit ends the 15 s its hunt leaves him alone (`Struck`, #939), seen or
+/// not, but for one the hunt has looked for a point to see from since he hurt it (`Struck::looked`), while he is within MOVED of where he was then and isn't
+/// the target: his next hit changes nothing, or it would send the bot back to the same wall each time (#951's review). One who isn't the target is whom the
+/// hunt goes after (`Hunt::after`), the first of two, so that hits from two sides don't turn it to and fro, till he is its target, dead or out of the world
+/// (`sight`), or hasn't hurt it for `brain::FORGET` s. `label` for the log.
+pub(super) fn hit_by(m: &mut Player, by: &[Who], target: Option<Who>, sight: &[Seen], label: &str) {
+    let now = m.sim_time;
+    let h = &mut m.goals.hunt;
+    h.hurt = !by.is_empty();
+    for &who in by {
+        let at = sight.iter().find(|s| s.who == who).map(|s| s.feet.xz());
+        let settled = |s: &Struck| s.who == who && s.looked && at.is_some_and(|at| at.distance(s.at.xz()) <= MOVED);
+        if target != Some(who) && h.struck.iter().any(settled) {
+            continue;
+        }
+        if h.struck.iter().any(|s| s.who == who) {
+            h.struck.retain(|s| s.who != who);
+            if log_on() {
+                println!("t={now:.2} brain {label}: BOT_HUNT no longer leaves {who:?} alone: he has hurt it (#951)");
+            }
+        }
+        if h.after.is_none_or(|a| a.who == who || now >= a.until) {
+            h.after = Some(After { who, until: now + brain::FORGET, fresh: true, looked: h.after.is_some_and(|a| a.who == who && a.looked) });
+        }
+    }
+    h.after = h.after.filter(|a| target != Some(a.who) && now < a.until && sight.iter().any(|s| s.who == a.who && s.alive));
+}
+
+/// The target pick has let `who` go, a line to him cut too soon after he hurt bot `m` (#951, play_brain.rs `sense`, after `hit_by`): the hunt goes after him as
+/// if he had hurt it now, but he hasn't, so a look-around it is in goes on (`hurt`).
+pub(super) fn let_go(m: &mut Player, who: Who, sight: &[Seen], label: &str) {
+    let hurt = m.goals.hunt.hurt;
+    hit_by(m, &[who], None, sight, label);
+    m.goals.hunt.hurt = hurt;
+}
+
+/// Whom bot `m`'s hunt knows of already, so that a noise or a friend's call about them tells it nothing new and is passed over (#951, Reloaded's own:
+/// play_brain.rs `think`, play_alarm.rs `pass_over`): the one it is after, those it leaves alone (`Struck`, #939), and, in the hunt's delay too, one
+/// of `everyone` it was held on the straight way to, from where it stands (`held_before`). The goal such an event draws
+/// goes to his own world point, where the hunt goes too, or has been and found nothing: taken, a player who shoots or steps about behind a wall, or
+/// a friend's shots at him, held a bot beside that point for as long as they lasted (in one of #951's runs from 13 s to its end at 91 s: 70 s of that
+/// in those goals and in the calm that each one starts again, 9 s hunting, none fighting). The campaign's own chase goes on through them likewise:
+/// GOAL_PURSUE's 17 (EVT_USER0) is over a shot's 13, a footstep's 9 and the calls' 14.1 to 14.3. With the last of the three it is at that point already:
+/// a friend's shots at one behind mp1's wall had a Hunter Lord, its chase just over there, turn by small steps against the wall for 3.5 s. What a bot
+/// hears of anyone else still sets its hunt aside.
+pub(super) fn known(m: &Player, everyone: &[follow::Lead]) -> Vec<Who> {
+    let h = &m.goals.hunt;
+    let after = match h.now {
+        Now::Hunt(who) if h.last => Some(who),
+        _ => None,
+    };
+    let held = everyone.iter().filter(|l| l.who != m.who() && held_before(m, l)).map(|l| l.who);
+    after.into_iter().chain(h.struck.iter().map(|s| s.who)).chain(held).collect()
+}
+
+/// Whether `m` was held on the straight way to `l` from where it stands (#933, play_routes.rs `walk_held`, `held_on`): its walk got nowhere for 2.5 s, by
+/// its chase mostly, which ends there then. Their own world points are the same, and `l` is within 2 m of where that way went.
+fn held_before(m: &Player, l: &follow::Lead) -> bool {
+    routes::held_on(m, Dest::Character { at: l.at, point: l.point })
+}
+
+/// Whether someone has hurt bot `m` since the last frame (`hit_by`): its look-around, if it is in one, ends then (#951, play_brain.rs `think`).
+pub(super) fn hurt(m: &Player) -> bool {
+    m.goals.hunt.hurt
+}
+
+/// The rank of bot `m`'s hunt over what it hears and its friends' calls (play_brain.rs `think`: `alarm::run` takes no event and goes on with no goal
+/// under it): AFTER_RANK while it goes after whoever hurt it (#951), else 0, as every one of them outranks the hunt.
+pub(super) fn outrank(m: &Player) -> f32 {
+    if m.goals.hunt.after.is_some() { AFTER_RANK } else { 0.0 }
 }
 
 /// The hunt's update for bot `m` this frame (play_brain.rs `calm`, where the base goal runs; `g` the level's points, `everyone` the
@@ -705,10 +857,10 @@ impl Hunt {
         self.foe.filter(|_| self.ran && matches!(self.now, Now::Hunt(_)))
     }
 
-    /// The hunt started afresh: its calm from 0, no target and no way, but the targets it leaves alone kept (#939): neither a goal
-    /// over the hunt nor a look-around after one brings them back.
+    /// The hunt started afresh: its calm from 0, no target and no way, but the targets it leaves alone (#939) and whoever hurt it (#951) kept:
+    /// neither a goal over the hunt nor a look-around after one brings the first back or lets the other go.
     fn afresh(&mut self) {
-        *self = Hunt { struck: std::mem::take(&mut self.struck), ..Hunt::default() };
+        *self = Hunt { struck: std::mem::take(&mut self.struck), after: self.after, ..Hunt::default() };
     }
 
     /// One frame of the hunt for `m` (`update`).
@@ -721,6 +873,14 @@ impl Hunt {
         // (#939: one it left alone and may hunt again: the pick at once, unless it is after someone)
         if self.lift(m, everyone, label) {
             self.retry = 0.0;
+        }
+        // (#951: whoever hurt it, at once: whatever is left of the delay, whoever it is after, and from a stand he hurt it at)
+        if let Some(a) = self.after {
+            let stands = a.fresh && !a.looked && self.unseen.view.is_some_and(|v| v.stood.is_some());
+            self.after = Some(After { fresh: false, ..a });
+            if self.now != Now::Hunt(a.who) || stands {
+                self.turn_on(m, g, everyone, a, label);
+            }
         }
         // (the look-arounds since it last ran count too, #913)
         let looked = std::mem::take(&mut self.looked_for);
@@ -752,6 +912,37 @@ impl Hunt {
             }
         }
         Out::Base
+    }
+
+    /// After `a`, who hurt it (#951, logged: just now, or before a goal that was over the hunt since): the hunt's delay over and a route to him
+    /// started, as the pick starts one (`plan_to`). With none he is let go, and the hunt goes on as it was.
+    fn turn_on(&mut self, m: &mut Player, g: &mut Graph, everyone: &[follow::Lead], a: After, label: &str) {
+        let who = a.who;
+        let found = everyone.iter().find(|l| l.who == who && l.alive).map(|l| Candidate { who, at: l.at, point: l.point, d: m.position.distance(l.at) });
+        let Some(c) = found else {
+            self.after = None;
+            return;
+        };
+        let way = plan_to(m, g, &c);
+        if log_on() {
+            let what = match way {
+                Ok(()) => format!("BOT_HUNT {}, his own point {}: {}", if a.fresh { "turns on him at once" } else { "goes on after him" },
+                                  routes::label(g, c.point), route_said(m, g)),
+                Err(e) => format!("BOT_HUNT can't go after him: {}", says(e)),
+            };
+            let when = if a.fresh { "" } else { "no longer held by another goal, and " };
+            println!("t={:.2} brain {label}: {when}hurt by {who:?}, {:.1} m off and not its target: {what} (#951, Reloaded's own)", m.sim_time, c.d);
+        }
+        if way.is_err() {
+            self.after = None;
+            return;
+        }
+        come_about(m, g);
+        self.unseen = Unseen::default();
+        self.now = Now::Hunt(who);
+        self.planned = true;
+        self.foe = Some((who, c.d));
+        self.calm = self.calm.max(HUNT_DELAY);
     }
 
     /// The frame's news before the walk: a target dead or out of the world ends the hunt and the pick runs again; roaming or
@@ -803,7 +994,9 @@ impl Hunt {
             println!("t={:.2} brain {label}: BOT_HUNT leaves {:?} alone for {} s, or until he has moved {MOVED} m: {why} (#939, Reloaded's own)", m.sim_time,
                      l.who, brain::FORGET);
         }
-        self.struck.push(Struck { who: l.who, at: l.at, until: m.sim_time + brain::FORGET });
+        let looked = self.after.is_some_and(|a| a.who == l.who && a.looked);
+        self.struck.push(Struck { who: l.who, at: l.at, until: m.sim_time + brain::FORGET, looked });
+        self.after = self.after.filter(|a| a.who != l.who);
         self.foe = None;
         self.choose(m, g, everyone, label);
     }
@@ -860,6 +1053,7 @@ impl Hunt {
         }
         got.map(|c| {
             self.foe = Some((c.who, c.d));
+            come_about(m, g);
             c.who
         })
     }
@@ -912,10 +1106,10 @@ impl Hunt {
             }
         }
         // (#939: the last of the way, and it gets no nearer to him there)
-        if self.held_there(m, &l, dt.0) {
+        if self.held_there(m, &l, dt.0, label) {
             let found = self.seek(m, g, &l, label, eyes);
             if found != Found::NotYet {
-                m.router.avoid.feelers_off = OFF_THE_WALL;
+                off_the_wall(m);
             }
             match found {
                 Found::NotYet => {}
@@ -944,8 +1138,10 @@ impl Hunt {
     /// hunts' frames for seconds on end: left out, they have the look begin 1.0 s later on average, 2.5 s at the most.) A bot that a teleporter
     /// pad has taken off (AWAY) isn't held on the rest of the route from the pad's other side. A look that has begun goes on to its end, unless
     /// the bot gets nearer after all: at 15 fps the stuck rule ends the route half a second into it (play_routes.rs STUCK_AFTER), and the next
-    /// one can start with a leg to a point (#951; of #939's 706 looks one took over half a second, 9 frames).
-    fn held_there(&mut self, m: &Player, l: &follow::Lead, dt: f32) -> bool {
+    /// one can start with a leg to a point (#951; of #939's 706 looks one took over half a second, 9 frames). A bot that was held on that same way
+    /// from there before the hunt (`held_before`, #951, logged) has had its time at the wall and is held from the first frame: of #933's staged
+    /// hunts that began so (15 on main) none sighted him by running at it for HELD s more.
+    fn held_there(&mut self, m: &Player, l: &follow::Lead, dt: f32, label: &str) -> bool {
         let u = &mut self.unseen;
         if u.search.is_none() && m.router.walker.as_ref().is_some_and(|w| w.current().is_some()) {
             *u = Unseen::default();
@@ -958,7 +1154,12 @@ impl Hunt {
         if u.held > 0.0 && nearer <= HEADWAY {
             u.held += dt;
         } else {
-            *u = Unseen { held: dt, from: m.position, ..Unseen::default() };
+            let before = held_before(m, l);
+            if before && log_on() {
+                println!("t={:.2} brain {label}: BOT_HUNT was held on the straight way to {:?} from here before (#933): it looks for a point that sees him at once (#951)",
+                         m.sim_time, l.who);
+            }
+            *u = Unseen { held: if before { HELD } else { dt }, from: m.position, ..Unseen::default() };
         }
         u.held >= HELD
     }
@@ -980,11 +1181,14 @@ impl Hunt {
                 }
             }
         }
+        if let Some(a) = self.after.as_mut().filter(|a| a.who == l.who && found != Found::NotYet) {
+            a.looked = true;
+        }
         if found != Found::NotYet && log_on() {
             let built = format!("its head {:.2} m and its hips {:.2} m over its feet, its gun reaching {:.0} m and its sight of him {:.0} m", b.head, b.hips, b.reach,
                                 b.sight);
-            let took = format!("{} of the {} points within {VIEW_WITHIN} m of its own point {} tested in {} frames; refused: {}; {built}",
-                               look.tested, look.points.len(), routes::label(g, m.router.own.point), look.frames, look.refusals());
+            let took = format!("{} of the {} points within {VIEW_WITHIN} m of its own point {} tested in {} frames; refused: {}; {built}", look.tested,
+                               look.points.len(), routes::label(g, m.router.own.point), look.frames, look.refusals());
             let what = match found {
                 Found::Point(p) => {
                     let apart = b.apart(feet_at(g.nodes[p as usize].at, eyes), l);
@@ -1003,10 +1207,11 @@ impl Hunt {
     /// run, the gun up, till it is within 2 m of the point (`nav::ARRIVE`) with the lines clear from where it is, else within
     /// 0.6 m (`nav::CORNER_RADIUS`, as a walk closes to a corner); planned again when a look-around has reset it (`dt`, as in
     /// `hunt_walk`), or when the step counts the point as reached though the bot never came so near it (`came_within`, #951: at 0.6 m, or
-    /// at a start point's own 0.75, the walk asks FUN_00025870 too). Then it stands, turned to him, as long as its scan sees him and has
-    /// yet to identify him, the rest of the time VIEW_STAND s at most, VIEW_LONGEST in all (`Stand`, #951), a look-around's time counted.
-    /// The fight takes it over once the target pick has him. The stand over, or the way lost short of the point (the stuck rule), he is
-    /// left alone (`leave`; None: the walk of what it chose is the caller's).
+    /// at a start point's own 0.75, the walk asks FUN_00025870 too), or once when it is lost short of the point (#951: the stuck rule ends a way
+    /// at a corner beside the bot's own point, and from where it has got to by then the way is mostly another: `Unseen::lost`). Then it stands,
+    /// turned to him, as long as its scan sees him and has yet to identify him, the rest of the time VIEW_STAND s at most, VIEW_LONGEST in
+    /// all (`Stand`, #951), a look-around's time counted. The fight takes it over once the target pick has him. The stand over, or the way
+    /// lost a second time, he is left alone (`leave`; None: the walk of what it chose is the caller's).
     #[allow(clippy::too_many_arguments)]
     fn view_walk(&mut self, m: &mut Player, g: &mut Graph, everyone: &[follow::Lead], l: &follow::Lead, mut v: View, label: &str, dt: (f32, f32),
                  eyes: Eyes) -> Option<Out> {
@@ -1017,8 +1222,23 @@ impl Hunt {
             let was = m.router.last.unwrap_or(m.position);
             let mut s = routes::step(m, g, nav::ARRIVE, within);
             let mut there = s.reached.is_some() && came_within(was, m.position, g.nodes[v.point as usize].at) <= s.radius;
-            if !s.walking && !there && (s.reached.is_some() || dt.1 > 0.0) {
-                let why = if s.reached.is_some() { "BOT_HUNT: again, the point behind it (#951)" } else { "BOT_HUNT: again after a look-around (#939)" };
+            let lost = s.reached.is_none() && dt.1 == 0.0;
+            if !s.walking && !there && !(lost && self.unseen.lost) {
+                let to = routes::label(g, Some(v.point));
+                let (why, said) = if lost {
+                    self.unseen.lost = true;
+                    ("BOT_HUNT: again, its way lost (#951)",
+                     Some(format!("way to {to} is lost at ({:.1}, {:.1}): planned again from there, once", m.position.x, m.position.z)))
+                } else if s.reached.is_some() {
+                    let past = m.position.xz().distance(g.nodes[v.point as usize].at.xz());
+                    ("BOT_HUNT: again, the point behind it (#951)",
+                     Some(format!("walk counts {to} as reached {past:.1} m past it, which it never came within {:.1} m of: its way there planned again", s.radius)))
+                } else {
+                    ("BOT_HUNT: again after a look-around (#939)", None)
+                };
+                if let Some(said) = said.filter(|_| log_on()) {
+                    println!("t={:.2} brain {label}: BOT_HUNT's {said} (#951)", m.sim_time);
+                }
                 // (a step right after a plan is no run past anything: it only asks how far off the point is)
                 s = if routes::plan(m, g, Dest::Point(v.point), why).is_ok() { routes::step(m, g, nav::ARRIVE, within) } else { nav::Step::default() };
                 there = s.reached.is_some();
@@ -1033,8 +1253,9 @@ impl Hunt {
                 return None;
             }
             if log_on() {
-                println!("t={:.2} brain {label}: BOT_HUNT stands at {}, turned to {:?} {:.1} m off, till it has identified him: {VIEW_STAND} s at most without sight of \
-                          him, {VIEW_LONGEST} s in all (#939, #951)", m.sim_time, routes::label(g, Some(v.point)), l.who, m.position.distance(l.at));
+                println!("t={:.2} brain {label}: BOT_HUNT stands at {}, turned to {:?} {:.1} m off, till it has identified him: {VIEW_STAND} s at most of him out of its \
+                          sight, or identified and its shot not clear, {VIEW_LONGEST} s in all (#939, #951)", m.sim_time, routes::label(g, Some(v.point)), l.who,
+                         m.position.distance(l.at));
             }
         }
         let waits = m.sensor.identifying(l.who);
@@ -1305,20 +1526,26 @@ mod tests {
 
     /// #937: only the turn on the spot counts, whoever the bot is (`look` asks no personality): a walk to a noise,
     /// GOAL_INVESTIGATE, is no look-around in its turn (the phase that looks the same as INVESTIGATE_GUARD's) or its run to the
-    /// point, and sets the hunt aside, its count starting again from 0.
+    /// point, and sets the hunt aside, its count starting again from 0. One to the bot's own point counts all through (#951): it
+    /// is there already, and shot upon shot from beside it would keep the count at 0.
     #[test]
     fn a_walk_to_a_noise_starts_the_count_again() {
         let mut g = line();
         let frames = frames_up_to(HUNT_DELAY);
         for walking in [false, true] {
             let mut m = a_bot();
+            let own = m.router.own.point.expect("a point of its own");
             let everyone = [follow::Lead::of(&m), someone(&g, 2, 3, true)];
             frame(&mut m, &mut g, &everyone);
-            under(&mut m, alarm::State::investigating(walking), frames);
+            under(&mut m, alarm::State::investigating(walking, own + 1), frames);
             for k in 0..frames - 1 {
                 assert_eq!(frame(&mut m, &mut g, &everyone), Out::Base, "walking {walking}, frame {k}: counted from 0 again");
             }
             assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "walking {walking}: a whole delay of its own");
+            let mut m = a_bot();
+            frame(&mut m, &mut g, &everyone);
+            under(&mut m, alarm::State::investigating(walking, own), frames);
+            assert_eq!(frame(&mut m, &mut g, &everyone), Out::Hunts, "walking {walking}, to its own point: the time counted");
         }
     }
 
@@ -1410,6 +1637,37 @@ mod tests {
         m.goals.hunt.unseen.view.map(|v| v.point)
     }
 
+    /// #951: a way that starts behind the bot is come about to with its feelers off, and at a walk if it was running, by the follow's own test and time
+    /// (FUN_00058740); one that doesn't is run as ever. So the way to the pick's target, the roam's and the one to whoever hurt it. On a leg straight at the
+    /// target, one with the bot's own point, the feelers stay on. Where they are off, #933's count of a hold it is in leaves it as long.
+    #[test]
+    fn it_comes_about_to_a_way_that_starts_behind_it() {
+        use std::f32::consts::FRAC_PI_2;
+        // (facing along the points or away from them, and its pace level; the feelers' time off and the level then)
+        for (yaw, level, off, then) in [(-FRAC_PI_2, 3, 0.0, 3), (FRAC_PI_2, 3, OFF_THE_WALL, 2), (FRAC_PI_2, 1, OFF_THE_WALL, 1)] {
+            for way in ["the pick's", "the roam's", "to whoever hurt it", "straight at him"] {
+                let mut g = line();
+                let mut m = a_bot();
+                (m.yaw, m.router.cap) = (yaw, level);
+                routes::mark_held(&mut m, 2.4);
+                let straight = way == "straight at him";
+                let him = if straight { at_place(2, Vec3::new(6.0, 0.0, 0.0), 0) } else { someone(&g, 2, 3, true) };
+                let everyone = [follow::Lead::of(&m), him];
+                let mut h = Hunt::default();
+                match way {
+                    "the roam's" => assert_eq!(roam(&mut m, &mut g, "test"), Some(4)),
+                    "to whoever hurt it" => h.turn_on(&mut m, &mut g, &everyone, After { who: everyone[1].who, until: 15.0, fresh: true, looked: false }, "test"),
+                    _ => h.choose(&mut m, &mut g, &everyone, "test"),
+                }
+                assert!(m.router.walking(), "{way}: a route");
+                let off = if straight { 0.0 } else { off };
+                assert_eq!((m.router.avoid.feelers_off, m.router.cap), (off, then), "{way}, facing {yaw}, at level {level}");
+                // (2.5 s: play_routes.rs HELD_OUT)
+                assert_eq!(routes::held_for(&m), if off > 0.0 { 2.5 - OFF_THE_WALL } else { 2.4 }, "{way}, facing {yaw}, at level {level}: the hold");
+            }
+        }
+    }
+
     /// #939: a target with the bot's own point is a route of one entry, his place. Held short of him, with no fight started, the bot pushes on
     /// for HELD s, then goes to the first point, by links, that sees him, its feelers off as it sets off: here the first past a wall at x 15, or
     /// its own with nothing between them, to stand there turned to him.
@@ -1418,6 +1676,8 @@ mod tests {
         for (wall, sees) in [(15.0, 2), (-1.0, 0)] {
             let mut g = line();
             let mut m = a_bot();
+            // (facing him: no turn to his way)
+            m.yaw = -std::f32::consts::FRAC_PI_2;
             let everyone = [follow::Lead::of(&m), at_place(2, Vec3::new(6.0, 0.0, 0.0), 0)];
             let clear = |a: Vec3, _: Vec3| a.x > wall;
             for _ in 0..frames_up_to(HUNT_DELAY) {
@@ -1648,6 +1908,34 @@ mod tests {
         assert!(m.goals.hunt.struck.is_empty());
     }
 
+    /// #951: as a held bot sets off, to the point that sees him or, with none, away from him, #933's count of its hold (play_routes.rs `walk_held`) is cut
+    /// back: one that gets nowhere on the new way is put on OFF_THE_WALL s after it set off, not HELD_OUT after it came to the wall, 1 s after that here.
+    #[test]
+    fn a_held_bots_new_way_has_time_to_start() {
+        for wall in [15.0, 1000.0] {
+            let mut g = line();
+            let mut m = a_bot();
+            let everyone = [follow::Lead::of(&m), at_place(2, Vec3::new(6.0, 0.0, 0.0), 0)];
+            // (past the wall he is in sight; its body stays where it is, its legs going)
+            let clear = move |a: Vec3, _: Vec3| a.x > wall;
+            let (mut set_off, mut frames) = (None, 0);
+            let put = loop {
+                frame_seeing(&mut m, &mut g, &everyone, &clear);
+                if set_off.is_none() && (view(&m).is_some() || !m.goals.hunt.struck.is_empty()) {
+                    set_off = Some(m.sim_time);
+                }
+                m.last_velocity = Vec3::X * 3.0;
+                if routes::walk_held(&mut m, Some(&g), DT) {
+                    break m.sim_time;
+                }
+                frames += 1;
+                assert!(frames < 200, "the wall at {wall}: never put");
+            };
+            let set_off = set_off.expect("it sets off first");
+            assert!((put - set_off - OFF_THE_WALL).abs() < 2.0 * DT, "the wall at {wall}: set off at {set_off:.2}, put at {put:.2}");
+        }
+    }
+
     /// Walks `m` to the point that sees its target, entry by entry (`on_entry`): the frame it stops there (#939).
     fn walks_to_view(m: &mut Player, g: &mut Graph, everyone: &[follow::Lead], clear: &dyn Fn(Vec3, Vec3) -> bool) -> Out {
         for _ in 0..20 {
@@ -1737,25 +2025,29 @@ mod tests {
     }
 
     /// #951: no stand lasts for good. One whose scan sees him all the time and never identifies him, or loses him for a frame in every second, ends
-    /// after VIEW_LONGEST s; one that sees him half the time after VIEW_STAND s without.
+    /// after VIEW_LONGEST s; one that sees him half the time after VIEW_STAND s without. The time of the look-arounds in it counts: one that looks
+    /// round two frames of three, at each footstep it hears, lasts no longer by the clock.
     #[test]
     fn no_stand_lasts_for_good() {
-        // (the frames in a row he is in sight, and out of it; how long it stands, s)
-        for (seen, unseen, lasts) in [(1, 0, VIEW_LONGEST), (14, 1, VIEW_LONGEST), (5, 5, 2.0 * VIEW_STAND)] {
+        // (the frames in a row he is in sight, and out of it; those of a look-around before each frame of its own; how long it stands, s)
+        for (seen, unseen, turns, lasts) in [(1, 0, 0, VIEW_LONGEST), (14, 1, 0, VIEW_LONGEST), (5, 5, 0, 2.0 * VIEW_STAND), (1, 0, 2, VIEW_LONGEST), (0, 1, 2, VIEW_STAND)] {
             let (mut m, mut g, everyone) = at_view();
             let who = everyone[1].who;
             m.sensor.remember(who, everyone[1].hips);
-            let mut frames = 0;
+            let what = format!("{seen} frames in sight, {unseen} out of it, {turns} of a look-around");
+            let (mut own, mut frames) = (0, 0);
             loop {
-                m.sensor.set_seen(who, if frames % (seen + unseen) < seen { 0.0 } else { DT }, false);
-                frames += 1;
+                m.sensor.set_seen(who, if own % (seen + unseen) < seen { 0.0 } else { DT }, false);
+                looks(&mut m, turns);
+                own += 1;
+                frames += turns + 1;
                 if frame_seeing(&mut m, &mut g, &everyone, &past_the_wall) != Out::Hunts {
                     break;
                 }
-                assert!(frames < 1000, "{seen} frames in sight, {unseen} out of it");
+                assert!(frames < 1000, "{what}");
             }
-            assert!((frames as f32 * DT - lasts).abs() < 6.0 * DT, "{seen} frames in sight, {unseen} out of it: {:.2} s", frames as f32 * DT);
-            assert_eq!(m.goals.hunt.struck.len(), 1);
+            assert!((frames as f32 * DT - lasts).abs() < 6.0 * DT, "{what}: {:.2} s", frames as f32 * DT);
+            assert_eq!(m.goals.hunt.struck.len(), 1, "{what}");
         }
     }
 
@@ -1834,8 +2126,177 @@ mod tests {
         assert_eq!(m.goals.hunt.struck, struck);
     }
 
-    /// #939: a look-around on the way to the point (its end resets the route) and the way goes on to the same point; a way lost short of it with
-    /// no look-around (the stuck rule ends the route) and he is left alone, so that a way the bot can't walk isn't tried again and again.
+    /// `everyone` as the sense step's sight list has them (what `hit_by` reads of it: who, and alive).
+    fn in_sight(everyone: &[follow::Lead]) -> Vec<Seen> {
+        everyone.iter().map(|l| Seen { who: l.who, team: l.team, hips: l.hips, head: l.head, feet: l.at, solid: true, quick: false, raising: false, target: l.alive, alive: l.alive,
+                                       visibility: 1.0, stealth: 0.5 }).collect()
+    }
+
+    /// One frame of the bot's as `frame_seeing`'s, its lines `past_the_wall`'s, in which `by` hurt it, its target `target` (none: the pick can't have
+    /// them): the sense step's `next_frame` and `hit_by`, then the calm step's update.
+    fn hurt(m: &mut Player, g: &mut Graph, everyone: &[follow::Lead], by: &[Who], target: Option<Who>) -> Out {
+        hurt_seeing(m, g, everyone, by, target, &past_the_wall)
+    }
+
+    /// `hurt`, the level's lines as `clear` has them.
+    fn hurt_seeing(m: &mut Player, g: &mut Graph, everyone: &[follow::Lead], by: &[Who], target: Option<Who>, clear: &dyn Fn(Vec3, Vec3) -> bool) -> Out {
+        m.sim_time += DT;
+        next_frame(m, "test");
+        hit_by(m, by, target, &in_sight(everyone), "test");
+        update_by(m, g, everyone, "test", DT, Eyes { clear, floor: &flat })
+    }
+
+    /// #951, the product owner's call: whoever hurts the bot and can't be its target, behind a wall say, is the one it goes after, at once: in its first
+    /// frame of calm, past a nearer enemy, off the way to another; and it's under no noise nor friend's call meanwhile (`outrank`). The first of two
+    /// who hurt it stays the one.
+    #[test]
+    fn whoever_hurts_it_is_gone_after_at_once() {
+        let mut g = line();
+        let mut m = a_bot();
+        let everyone = [follow::Lead::of(&m), someone(&g, 2, 3, true), someone(&g, 3, 1, true)];
+        let (far, near) = (everyone[1].who, everyone[2].who);
+        let after = |m: &Player| match m.router.dest {
+            Some(Dest::Character { point, .. }) => point,
+            _ => None,
+        };
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[], None), Out::Base, "its delay");
+        assert_eq!(outrank(&m), 0.0);
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[far], None), Out::Hunts, "no 3 s of calm first");
+        assert_eq!((m.goals.hunt.watch().map(|w| w.0), after(&m), outrank(&m)), (Some(far), Some(3), AFTER_RANK));
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[near], None), Out::Hunts);
+        assert_eq!((m.goals.hunt.watch().map(|w| w.0), after(&m)), (Some(far), Some(3)), "the first of the two");
+        // (on its way to the nearer one, hurt by the other)
+        let mut m = a_bot();
+        while hurt(&mut m, &mut g, &everyone, &[], None) == Out::Base {}
+        assert_eq!((m.goals.hunt.watch().map(|w| w.0), after(&m)), (Some(near), Some(1)), "the nearest first");
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[far], None), Out::Hunts);
+        assert_eq!((m.goals.hunt.watch().map(|w| w.0), after(&m)), (Some(far), Some(3)), "off that way");
+    }
+
+    /// #951: the hunt is done with whoever hurt the bot when he's its target (the fight has him), dead, out of the world, or 15 s after his last
+    /// hit, and a goal over it doesn't make it forget him: it is after him at once when that is over. One no way leads to is let go.
+    #[test]
+    fn whoever_hurt_it_is_hunted_till_the_fight_has_him() {
+        let mut g = line();
+        let everyone = [follow::Lead::of(&a_bot()), someone(&g, 2, 3, true)];
+        let who = everyone[1].who;
+        let start = |g: &mut Graph| {
+            let mut m = a_bot();
+            assert_eq!(hurt(&mut m, g, &everyone, &[who], None), Out::Hunts);
+            m
+        };
+        let mut m = start(&mut g);
+        hit_by(&mut m, &[who], Some(who), &in_sight(&everyone), "test");
+        assert_eq!(outrank(&m), 0.0, "its target: the fight's");
+        let mut m = start(&mut g);
+        let dead = [everyone[0].clone(), someone(&g, 2, 3, false)];
+        hit_by(&mut m, &[], None, &in_sight(&dead), "test");
+        assert_eq!(outrank(&m), 0.0, "dead");
+        let mut m = start(&mut g);
+        hit_by(&mut m, &[], None, &in_sight(&everyone[..1]), "test");
+        assert_eq!(outrank(&m), 0.0, "out of the world");
+        // (hurt again 10 s after the first)
+        let mut m = start(&mut g);
+        m.sim_time += 10.0;
+        hit_by(&mut m, &[who], None, &in_sight(&everyone), "test");
+        m.sim_time += brain::FORGET - 0.1;
+        hit_by(&mut m, &[], None, &in_sight(&everyone), "test");
+        assert_eq!(outrank(&m), AFTER_RANK, "14.9 s after his last");
+        m.sim_time += 0.2;
+        hit_by(&mut m, &[], None, &in_sight(&everyone), "test");
+        assert_eq!(outrank(&m), 0.0, "15.1 s after it");
+        // (a frame of another goal: the hunt set aside, and on after him without its 3 s)
+        let mut m = start(&mut g);
+        next_frame(&mut m, "test");
+        assert_eq!(m.goals.hunt.name(), None);
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[], None), Out::Hunts, "at once again");
+        assert_eq!(m.goals.hunt.watch().map(|w| w.0), Some(who));
+        // (on the point off by itself)
+        let everyone = [everyone[0].clone(), someone(&g, 2, 5, true)];
+        let mut m = a_bot();
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[who], None), Out::Base, "no way to him");
+        assert_eq!(outrank(&m), 0.0);
+    }
+
+    /// #951: a hit ends the 15 s the hunt leaves a target alone (#939), his alone; and it ends the stand at a point that saw him, from where the
+    /// fight can't have him, a walk to such a point not.
+    #[test]
+    fn a_hit_lifts_him_and_ends_a_stand() {
+        let mut g = line();
+        let mut m = a_bot();
+        let everyone = [follow::Lead::of(&m), at_place(2, Vec3::new(6.0, 0.0, 0.0), 0)];
+        let who = everyone[1].who;
+        assert_eq!(held(&mut m, &mut g, &everyone, &|_, _| false), Out::Roams);
+        let (one, other) = (m.goals.hunt.struck[0], someone(&g, 9, 4, true));
+        m.goals.hunt.struck.push(Struck { who: other.who, at: other.at, ..one });
+        let three = [everyone[0].clone(), everyone[1].clone(), other.clone()];
+        assert_eq!(hurt(&mut m, &mut g, &three, &[who], None), Out::Hunts, "after him again");
+        assert_eq!(m.goals.hunt.struck.iter().map(|s| s.who).collect::<Vec<_>>(), vec![other.who]);
+        // (hurt on the way to the point, then on it)
+        let mut m = a_bot();
+        held(&mut m, &mut g, &everyone, &past_the_wall);
+        assert_eq!(view(&m), Some(2));
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[who], None), Out::Hunts);
+        assert_eq!(view(&m), Some(2), "on to the point");
+        let (mut m, mut g, everyone) = at_view();
+        for older in [None, Some(After { who, until: m.sim_time + 10.0, fresh: false, looked: false })] {
+            m.goals.hunt.after = older;
+            assert_eq!(hurt(&mut m, &mut g, &everyone, &[], None), Out::Hunts);
+            assert_eq!(view(&m), Some(2), "it stands there, after him for an older hit or not");
+        }
+        assert_eq!(hurt(&mut m, &mut g, &everyone, &[who], None), Out::Hunts);
+        assert_eq!(view(&m), None, "off after him");
+        assert!(matches!(m.router.dest, Some(Dest::Character { .. })), "{:?}", m.router.dest);
+    }
+
+    /// #951: a hit has the bot look for a point that sees him once. That look having come to nothing, with no such point or no fight from the one it
+    /// took, another hit from where he is tells it nothing new: he stays left alone, and the stand at the point goes on till its own end (each hit
+    /// ended the 15 s before, and sent it back to the wall it had just come from). Once he is over 2 m from there, or its target, a hit lifts him.
+    #[test]
+    fn his_next_hit_after_the_look_failed_changes_nothing() {
+        let blind = |_: Vec3, _: Vec3| false;
+        let mut g = line();
+        let everyone = [follow::Lead::of(&a_bot()), at_place(2, Vec3::new(6.0, 0.0, 0.0), 0)];
+        let who = everyone[1].who;
+        // (left alone after a hit, by no point that sees him and by the end of the stand at one, in which he hurt it again)
+        let leaves = |g: &mut Graph, clear: &dyn Fn(Vec3, Vec3) -> bool| {
+            let mut m = a_bot();
+            assert_eq!(hurt_seeing(&mut m, g, &everyone, &[who], None, clear), Out::Hunts, "after him");
+            for _ in 0..frames_up_to(HELD) - 1 {
+                frame_seeing(&mut m, g, &everyone, clear);
+            }
+            if view(&m).is_some() {
+                walks_to_view(&mut m, g, &everyone, clear);
+                assert_eq!(hurt_seeing(&mut m, g, &everyone, &[who], None, clear), Out::Hunts);
+                assert_eq!(view(&m), Some(2), "it stands there: that look came after his hit");
+                for _ in 0..frames_up_to(VIEW_STAND) {
+                    frame_seeing(&mut m, g, &everyone, clear);
+                }
+            }
+            assert_eq!((m.goals.hunt.struck.len(), m.goals.hunt.name()), (1, Some("BOT_ROAM")), "left alone");
+            m
+        };
+        for clear in [&blind as &dyn Fn(Vec3, Vec3) -> bool, &past_the_wall] {
+            let mut m = leaves(&mut g, clear);
+            for x in [0.0, 1.9] {
+                let mut there = everyone;
+                there[1].at.x += x;
+                assert_eq!(hurt_seeing(&mut m, &mut g, &there, &[who], None, clear), Out::Roams, "a hit {x} m from there");
+                assert_eq!((m.goals.hunt.struck.len(), outrank(&m)), (1, 0.0));
+            }
+            let mut there = everyone;
+            there[1].at.x += 2.1;
+            hit_by(&mut m, &[who], None, &in_sight(&there), "test");
+            assert_eq!((m.goals.hunt.struck.len(), outrank(&m)), (0, AFTER_RANK), "a hit 2.1 m from there");
+            let mut m = leaves(&mut g, clear);
+            hit_by(&mut m, &[who], Some(who), &in_sight(&everyone), "test");
+            assert_eq!((m.goals.hunt.struck.len(), outrank(&m)), (0, 0.0), "its target: the fight's");
+        }
+    }
+
+    /// #939: a look-around on the way to the point (its end resets the route) and the way goes on to the same point. One lost short of it with no
+    /// look-around (the stuck rule ends the route) is planned again from where the bot is, once (#951); lost again, he is left alone, so that a way the
+    /// bot can't walk isn't tried again and again.
     #[test]
     fn the_way_to_the_point_goes_on_after_a_look_around_and_ends_when_lost() {
         let mut g = line();
@@ -1846,10 +2307,76 @@ mod tests {
         looks(&mut m, 3);
         routes::stop(&mut m, &mut g);
         assert_eq!(frame_seeing(&mut m, &mut g, &everyone, &clear), Out::Hunts);
-        assert!(m.router.walking() && matches!(m.router.dest, Some(Dest::Point(2))) && view(&m) == Some(2), "on to it: {:?}", m.router.dest);
-        m.router.walker.as_mut().unwrap().done = true;
-        assert_eq!(frame_seeing(&mut m, &mut g, &everyone, &clear), Out::Roams, "lost");
+        for lost in [false, true] {
+            assert!(m.router.walking() && matches!(m.router.dest, Some(Dest::Point(2))) && view(&m) == Some(2), "on to it: {:?}", m.router.dest);
+            m.router.walker.as_mut().unwrap().done = true;
+            assert_eq!(frame_seeing(&mut m, &mut g, &everyone, &clear), if lost { Out::Roams } else { Out::Hunts }, "lost before: {lost}");
+        }
         assert_eq!((view(&m), m.goals.hunt.struck.len()), (None, 1));
+    }
+
+    /// #951: whom the hunt knows of already, so that a noise about them is passed over (play_alarm.rs `pass_over`): nobody in its delay, the one it is after
+    /// from then on, through a look-around too, and whom it leaves alone as long as it does, whatever it does meanwhile. A goal over the hunt sets the
+    /// one it was after aside with it.
+    #[test]
+    fn it_knows_of_whom_it_is_after_and_whom_it_leaves_alone() {
+        let blind = |_: Vec3, _: Vec3| false;
+        let mut g = line();
+        let mut m = a_bot();
+        let everyone = [follow::Lead::of(&m), at_place(2, Vec3::new(8.0, 0.0, 0.0), 0)];
+        let him = vec![everyone[1].who];
+        // (whom it knows of as the brain asks: after the sense step's `next_frame`, before the frame's own goal, which a `run` frame's is the hunt's)
+        let ask = |m: &mut Player, g: &mut Graph, run: bool| {
+            m.sim_time += DT;
+            next_frame(m, "test");
+            let who = known(m, &everyone);
+            if run {
+                update_by(m, g, &everyone, "test", DT, Eyes { clear: &blind, floor: &flat });
+            }
+            who
+        };
+        let delay = frames_up_to(HUNT_DELAY);
+        for k in 0..delay {
+            assert_eq!(ask(&mut m, &mut g, true), vec![], "the delay, frame {k}");
+        }
+        assert_eq!(ask(&mut m, &mut g, true), him, "it is after him");
+        looks(&mut m, 3);
+        assert_eq!(ask(&mut m, &mut g, false), him, "after a look-around");
+        assert_eq!(ask(&mut m, &mut g, false), vec![], "a goal over the hunt had the last frame");
+        // (after him again, and with no point that sees him he is left alone)
+        for _ in 0..delay + frames_up_to(HELD) {
+            ask(&mut m, &mut g, true);
+        }
+        assert_eq!((m.goals.hunt.struck.len(), m.goals.hunt.now), (1, Now::Roam(4)), "left alone");
+        assert_eq!(ask(&mut m, &mut g, false), him, "it roams");
+        assert_eq!(ask(&mut m, &mut g, false), him, "a goal over the roam");
+    }
+
+    /// #951: a bot that was held on the straight way to him from where it stands (#933, play_routes.rs `walk_held`) knows of him in the hunt's delay too,
+    /// and in the hunt's first frame looks for a point that sees him, where another runs at the wall for HELD s. Not once he is over 2 m from where that
+    /// way went, nor with his own world point another than the bot's.
+    #[test]
+    fn held_on_the_way_to_him_before_it_looks_at_once() {
+        // (the wall is at x 5: from point 1, at x 10, and beyond he is in sight)
+        let clear = |a: Vec3, _: Vec3| a.x > 5.0;
+        // (where he is along x, the bot at 0.5; his own point; where the way it was held on went, or none; whether it is that way: the last ends within
+        // 2 m of the bot too)
+        for (x, own, aim, held) in [(6.0, 0, None, false), (6.0, 0, Some(6.0), true), (6.0, 0, Some(4.1), true), (6.0, 0, Some(3.9), false),
+                                    (6.0, 1, Some(6.0), false), (4.3, 0, Some(2.4), true)] {
+            let mut g = line();
+            let mut m = a_bot();
+            let everyone = [follow::Lead::of(&m), at_place(2, Vec3::new(x, 0.0, 0.0), own)];
+            if let Some(aim) = aim {
+                routes::mark_no_way(&mut m, Vec3::new(aim, 0.0, 0.0));
+            }
+            let whom = if held { vec![everyone[1].who] } else { vec![] };
+            for k in 0..frames_up_to(HUNT_DELAY) {
+                next_frame(&mut m, "test");
+                assert_eq!(known(&m, &everyone), whom, "at {x}, own point {own}, held on the way to {aim:?}: the delay, frame {k}");
+                update_by(&mut m, &mut g, &everyone, "test", DT, Eyes { clear: &clear, floor: &flat });
+            }
+            assert_eq!(view(&m), held.then_some(1), "at {x}, own point {own}, held on the way to {aim:?}: the hunt's first frame");
+        }
     }
 
     /// #951: only the bot's own running counts toward HELD. A look-around neither adds its time, so that one that turned to a noise as it ran freely
