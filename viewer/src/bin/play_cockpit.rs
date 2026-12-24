@@ -1,0 +1,286 @@
+//! Vehicles (#985, under the vehicles epic #552): the chopper has a cockpit, and a canopy you can see through.
+//!
+//! **What the real game does: nothing of it.** Nobody flies the game's chopper (play_chopper.rs). Its mesh (h_ed95837f) is an empty shell, its
+//! canopy painted with a dark opaque picture. The cockpit is **Reloaded's own design**, approved by the product owner
+//! (play_cockpit_design.rs: what stands where, and which of it is the game's props). The hull outside stays as the game has it but for the
+//! canopy.
+//!
+//! **What this does.** On a map with a chopper to fly (`fv_chopper`, play_chopper.rs `CHOPPER`) the props are read, the cockpit made and hung
+//! in each of them, in the light of its own hull (play_interior.rs, which all of Reloaded's interiors share), under its model's root, so it
+//! flies with the chopper and is gone when the chopper breaks. What it is made of (`plan`), on three nodes (`INSIDE`, `DOOR`, `SEAT`):
+//!  - **The cockpit** and the bay behind it: play_cockpit_design.rs `build`, laid into the hull as play_cockpit_hull.rs measures it.
+//!  - **The canopy**, taken off the model and drawn as glass, a pane between its frames each (`panes_of`).
+//!  - **The side door**: what the hull has inside the design's box for it (play_cockpit_design.rs `DOOR`) is cut out of its geosets
+//!    (play_cockpit_hull.rs `split`), and drawn again, in the same materials, on a node of its own with the door's inner side. Shut, as it is
+//!    here, it is in the very place the hull had it.
+//!  - **The seat**, on a node of its own that stands at its foot.
+//!  - **The hull's inner side**: the hull is drawn from outside only (its back faces are culled, as every level mesh's), and the walls of
+//!    the design stand 9 cm in from it. At the canopy's edge one sees in between them, and down under the cowl into the nose: so the
+//!    triangles that are the shell round the cabin are drawn again facing in (play_cockpit_hull.rs `Hull::shell`).
+//!
+//! The door and the seat are to move as the pilot gets in and out (the rest of #985): each is all on its own node, by its `Name`, for a system
+//! to move.
+//!
+//! **The pilot** is drawn at his sticks while he flies (`seat_pilot`), as the hummer's driver is at his wheel: his model alone, sat by
+//! play_vehicle_seated.rs and play_vehicle_cab_pose.rs, turned and carried with the chopper. In the air he casts no shadow (`shade_pilot`).
+//! His place stays where he got in (play_chopper.rs), and getting in and out are as they were: at once.
+//!
+//! It is only seen: no collision, so a shot and the flight meet the chopper as before. **The scripted choppers** of e01 and e16 are another
+//! type with the same mesh, which nobody flies: they stay as the game has them, and their maps read nothing for them.
+//!
+//! **Where it runs**: `fit`, `seat_pilot` and `shade_pilot`, in that order, in `CockpitUpdate`, a schedule of its own just after the hummer's
+//! cab's (`vehicle_cab::CabUpdate`), so no other system's order moves (#240), a chopper drawn, or drawn again, in a frame has its cockpit in
+//! that frame, and the pilot is where the frame's flight has taken the chopper.
+//!
+//! **Hooks.** BF_CAB_LOG=1: what was read and from where, what is missing, each chopper fitted (play_interior.rs), and how the pilot fits
+//! (play_vehicle_cab_fit.rs). docs/play/vehicles.md, "The chopper's cockpit (#985)", has the recipes.
+
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
+use bf_viewer::bf::character::Geoset;
+use bf_viewer::bf::props::Props;
+use bf_viewer::bf::weapon::mesh_geosets;
+use bf_viewer::shapes::{Paint, Shapes};
+
+use super::cockpit_design::{self as design, Fitting};
+use super::cockpit_hull::{panes, split, triangles, Hull};
+use super::interior::{Fitter, HullPart, Interior, Left, Node, Plan, Reader};
+use super::interior_build::Space;
+use super::usables::Usables;
+use super::vehicle_cab::CabUpdate;
+use super::vehicle_riders::{self, Seat};
+use super::vehicles::VehicleControl;
+use super::*;
+
+/// The chopper's mesh (its type h_f96a4b05's most detailed one, the one Reloaded draws: 14 geosets).
+pub(super) const HULL: u32 = 0xED95_837F;
+/// The canopy's geoset by material (16 triangles; its dark picture is the texture h_fa1b42ff).
+pub(super) const CANOPY: u32 = 0xEF9C_AA6C;
+
+/// What the cockpit hangs from, each by its place in `Plan::nodes`: the chopper's own frame for all that stands still in it; the same for the
+/// side door, so that shut it is where the hull had it to the last bit; and the seat's foot for the seat.
+const INSIDE: usize = 0;
+const DOOR: usize = 1;
+const SEAT: usize = 2;
+
+/// The cockpit's schedule, run just after the hummer's cab's (see the module notes).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CockpitUpdate;
+
+/// The schedule, put after the cab's (whose plugin is added before this one: play.rs), and its systems.
+pub fn plugin(app: &mut App) {
+    app.init_schedule(CockpitUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(CabUpdate, CockpitUpdate);
+    app.init_resource::<Cockpits>().add_systems(CockpitUpdate, (fit, seat_pilot, shade_pilot).chain().run_if(in_state(AppState::Playing)));
+    if super::interior::log() {
+        app.add_systems(CockpitUpdate, super::vehicle_cab_fit::measure_pilot.after(seat_pilot).run_if(in_state(AppState::Playing)));
+    }
+}
+
+/// The cockpit's props on their way (play.rs `load_map` starts it for a level with a chopper to fly).
+pub(super) static PROPS: Reader = Reader::new("cockpit", "the chopper's cockpit", &design::WANTS);
+
+/// The cockpit every chopper shares, once made, and what it takes up.
+#[derive(Resource, Default)]
+pub(super) struct Cockpits(Option<(Interior, Spaces)>);
+
+/// What the parts of the cockpit take up (play_cockpit_design.rs `build`).
+type Spaces = Vec<(Fitting, Space)>;
+
+impl Cockpits {
+    /// What the cockpit's parts take up, for its clearance log (play_vehicle_cab_fit.rs); nothing before it is made.
+    pub(super) fn spaces(&self) -> &[(Fitting, Space)] {
+        self.0.as_ref().map_or(&[], |c| &c.1)
+    }
+}
+
+/// The triangles of hull geoset `g` that `keep` passes, as a mesh drawn from outside, or with `inside` from within; None with none.
+fn mesh_of(g: &Geoset, keep: impl Fn(&[Vec3; 3]) -> bool, inside: bool) -> Option<Mesh> {
+    let mut s = Shapes::default();
+    s.place(Paint::plain(()), g, keep, Mat4::IDENTITY, inside);
+    s.parts.pop().map(|p| p.mesh())
+}
+
+/// The canopy's panes (play_cockpit_hull.rs `panes`), each as its middle and its mesh about it.
+fn panes_of(canopy: &Geoset) -> Vec<(Vec3, Mesh)> {
+    panes(&triangles(canopy)).iter().filter_map(|pane| {
+        let mut one = Shapes::default();
+        one.place(Paint::plain(()), canopy, |t| pane.contains(t), Mat4::IDENTITY, false);
+        one.parts.pop().map(|p| p.centred())
+    }).collect()
+}
+
+/// What the cockpit makes of geoset `g` of the `hull` (see the module notes): panes of the canopy's; of any other what is left with the door
+/// cut out of it, the door's piece, and the inner side of what is left.
+fn hull_part(g: &Geoset, hull: &Hull) -> HullPart<Mesh> {
+    let positions = g.positions.clone();
+    if g.material == CANOPY {
+        return HullPart { positions, left: Left::Nothing, panes: panes_of(g), pieces: vec![] };
+    }
+    let cut = split(g, design::DOOR);
+    let inner = mesh_of(cut.as_ref().map_or(g, |c| &c.0), |t| hull.shell(t, design::BACK), true);
+    let door = cut.as_ref().and_then(|c| mesh_of(&c.1, |_| true, false));
+    let left = cut.map_or(Left::Whole, |c| mesh_of(&c.0, |_| true, false).map_or(Left::Nothing, Left::Cut));
+    HullPart { positions, left, panes: vec![], pieces: inner.map(|m| (INSIDE, m)).into_iter().chain(door.map(|m| (DOOR, m))).collect() }
+}
+
+/// The cockpit as play_interior.rs makes it: the interior with the props read (play_cockpit_design.rs `build`), and what becomes of the hull
+/// as `game` has its mesh. Why not, where the chopper's mesh isn't loaded.
+fn plan(props: &Props, game: &Game) -> Result<(Plan, Spaces), String> {
+    let geosets = mesh_geosets(game, HULL)?;
+    let hull = Hull::new(&geosets, CANOPY);
+    let built = design::build(props, &hull);
+    let mut nodes = vec![Node { name: "cockpit", at: Vec3::ZERO, shapes: built.inside.shapes }];
+    nodes.insert(DOOR, Node { name: "cockpit door", at: Vec3::ZERO, shapes: built.door });
+    nodes.insert(SEAT, Node { name: "cockpit seat", at: design::SEAT, shapes: built.seat });
+    Ok((Plan { nodes, hull: geosets.iter().map(|g| hull_part(g, &hull)).collect(), glass: &design::GLASS, lamplight: design::lamplight }, built.inside.spaces))
+}
+
+/// Hangs the cockpit in each chopper of the map that hasn't one yet (play_interior.rs `Fitter::fit`).
+fn fit(mut cockpits: ResMut<Cockpits>, usables: Option<Res<Usables>>, mut fitter: Fitter) {
+    let Some(usables) = usables else { return };
+    fitter.fit(usables.choppers(), &PROPS, &mut cockpits.0, plan);
+}
+
+/// Draws the pilot of the player's chopper in its seat, where the frame's flight has taken it (play_vehicle_riders.rs `at_controls`): from
+/// his first step there, the frame after he got in, until his ride ends (play_vehicles.rs `control` puts him back on his feet).
+fn seat_pilot(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut bodies: Query<&mut Visibility>,
+              mut transforms: Query<&mut Transform>) {
+    if let Some(v) = ctl.piloted() {
+        vehicle_riders::at_controls(v, Seat::Pilot, &mut player, &mut squad, &mut bodies, &mut transforms);
+    }
+}
+
+/// A part of the pilot's model that casts a shadow, but for now is kept from it (`keep_shadow`).
+#[derive(Component)]
+struct ShadowKept;
+
+/// The parts that cast a shadow; and those kept from it, each with its mesh.
+type Casting<'w, 's> = Query<'w, 's, (), (With<Mesh3d>, Without<NotShadowCaster>)>;
+type Kept<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d), With<ShadowKept>>;
+
+/// Keeps the pilot's shadow back while his chopper is off its gear (play_chopper.rs `aloft`). A character casts one (level_scene.rs
+/// `spawn_lighting`) and the chopper, as every level mesh, none: a seated man's alone would go along the ground under it. On its gear he
+/// casts his, on himself and on the cockpit's walls. **Reloaded's own**, as the characters' shadows are.
+fn shade_pilot(mut commands: Commands, ctl: Res<VehicleControl>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, casting: Casting,
+               kept: Kept) {
+    let aloft = ctl.piloted().is_some_and(|v| super::chopper::aloft(v.object as u32));
+    let pilot = std::iter::once(&*player).chain(squad.0.iter()).find(|u| aloft && vehicle_riders::in_seat(u) == Some(Seat::Pilot));
+    keep_shadow(&mut commands, pilot.and_then(|u| u.loaded.as_ref()).map(|l| l.root), &children, &casting, &kept);
+}
+
+/// Keeps every part under `root` from casting a shadow, or with None gives those that are kept from it theirs back: each with its mesh put on
+/// it again, as bevy looks at whether a mesh casts one only when something else of it changes (play_first_person.rs `apply` has where).
+fn keep_shadow(commands: &mut Commands, root: Option<Entity>, children: &Query<&Children>, casting: &Casting, kept: &Kept) {
+    if let Some(root) = root {
+        for part in children.iter_descendants(root).filter(|&e| casting.contains(e)) {
+            commands.entity(part).try_insert((NotShadowCaster, ShadowKept));
+        }
+        return;
+    }
+    for (part, mesh) in kept {
+        commands.entity(part).try_remove::<(NotShadowCaster, ShadowKept)>().try_insert(mesh.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::cockpit_hull::middle;
+    use super::super::interior_build::{met, testing, Look};
+    use super::*;
+    use bevy::ecs::system::SystemState;
+    use bevy::render::mesh::VertexAttributeValues;
+
+    /// A mesh's triangles, by their corners as they are wound.
+    fn faces(m: &Mesh) -> Vec<[Vec3; 3]> {
+        let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { return vec![] };
+        let i: Vec<usize> = m.indices().map(|i| i.iter().collect()).unwrap_or_default();
+        i.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(p[i]))).collect()
+    }
+
+    /// The cockpit as `plan` has it of the player's files, and the chopper's own geosets; None without the files.
+    fn made() -> Option<(Plan, Vec<Geoset>)> {
+        let (base, dir) = testing::data()?;
+        let props = testing::read(&base, &dir, &design::WANTS);
+        let mut level = base.scenery_base();
+        level.load_scenery(&dir, "e10").expect("a level with a chopper");
+        let geosets = mesh_geosets(&level, HULL).expect("the chopper's mesh");
+        Some((plan(&props, &level).expect("a cockpit").0, geosets))
+    }
+
+    /// The pilot's shadow in the air (`keep_shadow`): every part of his model that casts one is kept from it, wherever it hangs, and gets it
+    /// back after; one that never cast any is left as it is.
+    #[test]
+    fn a_pilot_in_the_air_casts_no_shadow() {
+        let mut world = World::new();
+        let root = world.spawn_empty().id();
+        let joint = world.spawn(ChildOf(root)).id();
+        let parts = [root, joint, joint].map(|under| world.spawn((Mesh3d(Handle::default()), ChildOf(under))).id());
+        world.entity_mut(parts[2]).insert(NotShadowCaster);
+        let mut state = SystemState::<(Commands, Query<&Children>, Casting, Kept)>::new(&mut world);
+        for (aloft, casts) in [(true, [false; 3]), (true, [false; 3]), (false, [true, true, false])] {
+            {
+                let (mut commands, children, casting, kept) = state.get_mut(&mut world);
+                keep_shadow(&mut commands, aloft.then_some(root), &children, &casting, &kept);
+            }
+            state.apply(&mut world);
+            assert_eq!(parts.map(|e| !world.entity(e).contains::<NotShadowCaster>()), casts);
+        }
+        assert!(parts.iter().all(|&e| !world.entity(e).contains::<ShadowKept>()));
+    }
+
+    /// `n` ways out all round, evenly (a golden spiral).
+    fn all_round(n: usize) -> impl Iterator<Item = Vec3> {
+        (0..n).map(move |k| {
+            let (y, a) = (1.0 - 2.0 * (k as f32 + 0.5) / n as f32, k as f32 * 2.399_963);
+            let r = (1.0 - y * y).sqrt();
+            Vec3::new(r * a.cos(), y, r * a.sin())
+        })
+    }
+
+    /// With the player's files, **nothing of the cockpit is through the hull** but the door's own piece of it, and **from inside the outside
+    /// is seen through the canopy alone**: whichever way one looks from the pilot's place, from the bay and from the nose, and in through any
+    /// of the panes, there is something drawn before the way leaves the hull, or it leaves it through the canopy.
+    #[test]
+    fn the_outside_is_seen_through_the_canopy_alone() {
+        let Some((plan, geosets)) = made() else { return };
+        let hull: Vec<[Vec3; 3]> = geosets.iter().flat_map(triangles).collect();
+        assert_eq!((hull.len(), plan.hull.iter().map(|h| h.panes.len()).sum::<usize>()), (2088, 9));
+        for node in &plan.nodes {
+            let mut shapes = node.shapes.clone();
+            shapes.parts.iter_mut().flat_map(|p| &mut p.positions).for_each(|p| *p = (Vec3::from(*p) + node.at).to_array());
+            let (out, looked) = testing::through(&shapes, &hull, |p| middle(p.z));
+            println!("{}: {looked} corners, {} through the hull", node.name, out.len());
+            assert!(out.is_empty(), "{} of {looked}: {:#?}", out.len(), &out[..out.len().min(20)]);
+        }
+        // (all that is drawn there but glass, as it's wound: seen from one side only)
+        let mut drawn: Vec<[Vec3; 3]> = plan.nodes.iter().flat_map(|n| {
+            let at = n.at;
+            n.shapes.parts.iter().filter(|p| !matches!(p.look, Look::Glass(_))).flat_map(move |p| faces(&p.mesh()).into_iter().map(move |t| t.map(|c| c + at)))
+        }).collect();
+        drawn.extend(plan.hull.iter().flat_map(|h| h.pieces.iter().map(|p| &p.1).chain(match &h.left { Left::Cut(m) => Some(m), _ => None })).flat_map(faces));
+        let canopy: Vec<[Vec3; 3]> = geosets.iter().filter(|g| g.material == CANOPY).flat_map(triangles).collect();
+        let inside = [Vec3::new(0.0, 3.93, -5.05), Vec3::new(0.5, 3.4, -4.6), Vec3::new(0.0, 3.6, -2.6), Vec3::new(-0.9, 3.0, -2.2), Vec3::new(0.3, 2.95, -6.9)];
+        let mut places: Vec<(Vec3, usize)> = inside.into_iter().map(|at| (at, 6000)).collect();
+        for t in &canopy {
+            for share in [Vec3::splat(1.0 / 3.0), Vec3::new(0.9, 0.05, 0.05), Vec3::new(0.05, 0.9, 0.05), Vec3::new(0.05, 0.05, 0.9)] {
+                let at = t[0] * share.x + t[1] * share.y + t[2] * share.z;
+                places.push((at + (middle(at.z) - at).normalize() * 0.01, 1500));
+            }
+        }
+        let (mut looked, mut holes) = (0, vec![]);
+        for (at, ways) in places {
+            for way in all_round(ways) {
+                let to = at + way;
+                looked += 1;
+                let blocked = drawn.iter().any(|t| (t[1] - t[0]).cross(t[2] - t[0]).dot(way) < 0.0 && met(at, to, t).is_some());
+                if !blocked && !canopy.iter().any(|t| met(at, to, t).is_some()) {
+                    let left = hull.iter().filter_map(|t| met(at, to, t)).reduce(f32::max).unwrap_or(0.0);
+                    holes.push(format!("from {at:.2} along {way:.2}: out at {:.2}", at + way * left));
+                }
+            }
+        }
+        println!("{} of {looked} ways lead out through a hole", holes.len());
+        assert!(holes.is_empty(), "{} of {looked}: {:#?}", holes.len(), holes.iter().step_by(holes.len() / 40 + 1).collect::<Vec<_>>());
+    }
+}

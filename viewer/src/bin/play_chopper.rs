@@ -1,7 +1,8 @@
 //! Vehicles 10 (#562, under the vehicles epic #552): flying a chopper. The player gets into one of a map's parked choppers as into a
-//! hummer (play_vehicles.rs, #554: the prompt, here "Hold [X] to fly the chopper.", the take-over, the body parked and hidden, the
+//! hummer (play_vehicles.rs, #554: the prompt, here "Hold [X] to fly the chopper.", the take-over, the body parked, the
 //! leave; the ride's view, play_vehicle_camera.rs, on a longer boom, `BOOM`; its HUD, play_vehicle_hud.rs, with the flight's controls
 //! on its bottom row), lifts off, flies over the map and lands; the get-out on the ground (E, the pad's X: #826) gets out beside it.
+//! Since #985 it has a cockpit, in which its pilot is seen at the sticks (play_cockpit.rs).
 //!
 //! **What the real game does: it never lets anyone fly.** `fv_chopper` (type h_f96a4b05, 400 hit points; placed on e10 6 times,
 //! sdm_e10 4, on its pads, e05 and mp6 once) stands as breakable scenery, and e16's escape chopper (the same mesh,
@@ -54,12 +55,13 @@
 //!    (`Down::Body`). Held still from under it for `STALL_TIME` with no stick input (`idle`: the left stick let go, nobody climbing)
 //!    anywhere else it can't settle (its gear on ground too steep, its hull caught), it is set down as it is (`Down::Stall`), so a pilot
 //!    is never held in the air with the get-out refused, and one steering into a bank isn't set down there. A hard landing does no damage.
-//!  - **The pilot's body** stays parked and hidden where it got in, as a turret's operator's does (play_vehicles.rs: there is no
+//!  - **The pilot's body** stays parked where it got in, as a turret's operator's does (play_vehicles.rs: there is no
 //!    ground beside a chopper in the air to carry it along on), so the AI doesn't see it, the squad stays with it and the radar is
-//!    drawn round it; the get-out in the air is refused (`AIRBORNE`); on the ground it sets it down at the chopper's side (the hummer's exit
-//!    spots, `Vehicle::exit_among`). Shot down, the pilot is put out at the chopper's side if it is on the ground, else thrown out under
-//!    it where it breaks, at the first spot clear of walls and roofs (`thrown_out`), and falls under the game's fall rule (a long fall
-//!    hurts, or kills).
+//!    drawn round it. Only his model goes along, in the cockpit's seat (#985, play_cockpit.rs `seat_pilot`; one that isn't drawn seated,
+//!    play_vehicle_seated.rs `HIDDEN_SETS`, stays hidden, as every pilot was). The get-out in the air is refused (`AIRBORNE`); on the ground
+//!    it sets him down at the chopper's side (the hummer's exit spots, `Vehicle::exit_among`). Shot down, the pilot is put out at the
+//!    chopper's side if it is on the ground, else thrown out under it where it breaks, at the first spot clear of walls and roofs
+//!    (`thrown_out`), and falls under the game's fall rule (a long fall hurts, or kills).
 //!
 //! The systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs): the flight after the take-over (`control`) and before
 //! the view (play_vehicle_camera.rs `place_view`), the engine and the beacons after the view (the listener is its eye).
@@ -262,9 +264,6 @@ const THROWN_OUT: [(Vec3, &str); 4] = [
     (Vec3::new(0.0, -2.0, 0.5), "the hull's middle"),
     (Vec3::new(0.0, -2.0, 6.0), "the boom"),
 ];
-/// The pilot's seat (in the chopper's frame): **invented**, in the canopy (`SPHERES`' second). A spot to throw him out on
-/// (`THROWN_OUT`) is taken only with nothing between it and the seat.
-const COCKPIT: Vec3 = Vec3::new(0.0, 2.5, -4.5);
 /// The engine loop's share of its volume at no load (0..1, with the spool): **invented**.
 const IDLE_VOLUME: f32 = 0.6;
 /// How far the engine loop's pitch rises with a full load (octaves): **invented**.
@@ -366,13 +365,14 @@ pub fn borrow(game: &mut Game) -> Vec<(u32, String)> {
 /// Where the pilot of chopper `v`, shot down at `now` where no spot round it has ground (in the air), is put out (play_vehicles.rs
 /// `control`): the first of `THROWN_OUT`'s spots, each on the floor there if that is higher, that is clear for a body standing there
 /// (`Arena::clear`, the player's radius, height and step, as the exits' `ground_in`) with nothing but the chopper between its chest and
-/// the pilot's seat (`COCKPIT`), so he isn't put in a wall or over a roof; the first spot where none is. Facing along the chopper.
+/// the pilot's hips in his seat (play_cockpit_design.rs `HIPS`), so he isn't put in a wall or over a roof; the first spot where none is.
+/// Facing along the chopper.
 /// **Reloaded's own**; the body falls from there under the game's fall rule. BF_VEHICLE_LOG says which.
 pub(super) fn thrown_out(v: &Vehicle, now: f32) -> Option<Exit> {
     let place = v.place();
     let own = [v.object as u32];
     let arena = world::arena();
-    let seat = place.transform_point3(COCKPIT);
+    let seat = place.transform_point3(super::cockpit_design::HIPS);
     let feet_at = |at: Vec3| {
         let mut feet = place.transform_point3(at);
         if let Some((y, _)) = arena.as_ref().and_then(|a| a.floor_below_except(feet.x, feet.z, place.w_axis.y + FOOT_REACH, world::Body::Player, &own)) {

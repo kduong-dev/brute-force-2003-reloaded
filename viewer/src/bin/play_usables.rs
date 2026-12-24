@@ -496,6 +496,11 @@ impl Usables {
         self.list.iter().filter(|u| u.craft == vehicles::Craft::Hummer).filter_map(|u| u.vehicle.as_ref())
     }
 
+    /// The map's choppers (#562), in the level's order: what gets a cockpit (#985, play_cockpit.rs).
+    pub(super) fn choppers(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
+        self.list.iter().filter(|u| u.craft == vehicles::Craft::Chopper).filter_map(|u| u.vehicle.as_ref())
+    }
+
     /// The hummer placed under `name` (#554).
     pub(super) fn vehicle(&self, name: u32) -> Option<&vehicles::Vehicle> {
         self.vehicles().find(|v| v.name == name)

@@ -14,14 +14,16 @@
 //!    hock, the third segment and the foot as they stand); the hunter lord, the hounds and the Shadoon (`HIDDEN_SETS`, by their motion
 //!    sets), and any model with neither leg, **stay hidden** (#561's state).
 //!  - **The driver** is drawn at the wheel (#984: the cab's windows are see-through, and it was empty), his model alone: his place stays the
-//!    one he is parked at beside the hummer (play_vehicles.rs `parks`), as everything that reads it has it.
+//!    one he is parked at beside the hummer (play_vehicles.rs `parks`), as everything that reads it has it. **So is the pilot of a chopper**
+//!    at its sticks (#985, play_cockpit.rs `seat_pilot`), and there even what reads a body by where it is drawn (`root`: the AI's rays, a
+//!    liquid) finds him where he is parked: he may be hundreds of metres away from it, and nobody sees or hits him in there (#562).
 //!  - **The seats** (play_vehicle_ai.rs `seat_local`): the cab's two face the hummer's front, on the seats its interior has; the bed's two
 //!    are on its side boxes, facing the middle line, troop-truck style, the feet on the bed's floor between the boxes. A kneeler kneels on
 //!    the bed's floor `BED_KNEEL_SIDE` from the middle line, facing the front.
-//!  - **The cab's pose** is play_vehicle_cab_pose.rs's: upright, the feet on the mats, the driver's hands on the wheel and the passenger's on
-//!    its thighs, each body measured so its head and knees are clear of the roof, the wheel and the dashboard. Neither one's guns are
-//!    drawn there (`guns_away`: a rifle on a back is through the seat's, one in the hand in the dashboard); the passenger's are as it leans
-//!    out of its window.
+//!  - **The pose on a chair** (`on_chair`: the cab's two seats and the pilot's) is play_vehicle_cab_pose.rs's: upright, the feet on the
+//!    floor, the driver's hands on the wheel, the passenger's on its thighs and the pilot's on his sticks, each body measured so its head and
+//!    knees are clear of the roof, the wheel and the dashboard. None of their guns is drawn there (`guns_away`: a rifle on a back is through
+//!    the seat's, one in the hand in the dashboard); the passenger's are as it leans out of its window.
 //!  - **The bed's pose** (`pose`, in play.rs `step_player` after the face): the rider's own idle as play.rs picks it, with the gun down while
 //!    it doesn't aim (the calm idle's arms: the ready idle aims the two bed riders' guns at each other across the bed, leads.md §5; since
 //!    #679 a rider aims at what it fires at, its gun up and its upper body turned to it, `turn_hips` and `aim_limits` in the bed, and the
@@ -81,7 +83,7 @@ use bf_viewer::bf::hash::h;
 
 use super::reach::{self, Bones};
 use super::vehicle_ai::{self, SeatPoints};
-use super::vehicle_cab_pose::{idles, Sit, Sitter};
+use super::vehicle_cab_pose::{idles, Chair, Sit, Sitter};
 use super::vehicle_riders::Seat;
 use super::vehicles::Vehicle;
 use super::*;
@@ -118,7 +120,7 @@ const THROW_OUT: f32 = 1.5;
 const DOWN_TIME: f32 = 1.5;
 const GET_UP_TIME: f32 = 0.45;
 
-/// How long (s) the hands of one sitting in the cab take to go from their place there to the clip's and back, as it starts and ends using a
+/// How long (s) the hands of one sitting on a chair take to go from their place there to the clip's and back, as it starts and ends using a
 /// medkit where it sits (`hands_step`): **Reloaded's own**, a guess.
 pub(super) const HANDS_TIME: f32 = 0.25;
 
@@ -180,12 +182,12 @@ const AIM_TURN_RATE: f32 = super::TURN_RATE;
 /// its side, while one that follows a target crossing it as the hummer drives by (the step's whole turn) fires on.
 const ON_AIM: f32 = 5.0;
 
-/// How a character is drawn in a hummer's seat (see the module notes), made with its model (`Body::new`).
+/// How a character is drawn in a vehicle's seat (see the module notes), made with its model (`Body::new`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Posture {
     /// sat on the seat, its Biped legs bent onto the seat's floor (`pose`)
     Sit([Leg; 2]),
-    /// kneeling on the bed's floor, its crouch idle played (`before_step`); sat as the others are in the cab
+    /// kneeling on the bed's floor, its crouch idle played (`before_step`); sat as the others are on a chair (`on_chair`)
     Kneel,
     /// not drawn: standing in the seat, hidden (#561's state)
     Hidden,
@@ -204,15 +206,15 @@ pub(super) struct Leg {
 /// How a model is drawn in a seat (`Loaded::seated`): its posture, its pelvis bone (`Bip01 Pelvis`: what a sitter's root is placed by
 /// and the AI aims at as its hips, `points`), its head bone (`Bip01 Head`, where it has one: the AI's head point), its clavicles
 /// (`Bip01 L/R Clavicle`, where it has them: the arms a front passenger's lean turns back onto the aim, `lean_pose`, #679), and its
-/// measures for the cab's seats (#984, play_vehicle_cab_pose.rs), taken as it first sits in one (`before_step`: most who are spawned never
-/// do) and None for one that can't.
+/// measures for a chair (`on_chair`: #984, #985, play_vehicle_cab_pose.rs), taken as it first sits on one (`before_step`: most who are
+/// spawned never do) and None for one that can't.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Body {
     pub(super) posture: Posture,
     pelvis: usize,
     head: Option<usize>,
     clavicles: [Option<usize>; 2],
-    cab: OnceLock<Option<Sitter>>,
+    chair: OnceLock<Option<Sitter>>,
 }
 
 impl Body {
@@ -223,7 +225,7 @@ impl Body {
     /// hidden for anything else.
     pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>) -> Body {
         let bone = |name: &str| model.bones.iter().position(|&b| b == h(name));
-        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], cab: OnceLock::new() };
+        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], chair: OnceLock::new() };
         let Some(pelvis) = bone("Bip01 Pelvis") else { return hidden };
         let head = bone("Bip01 Head");
         let hidden = Body { pelvis, head, clavicles: [bone("Bip01 L Clavicle"), bone("Bip01 R Clavicle")], ..hidden };
@@ -246,18 +248,27 @@ impl Body {
 
     /// Whether it kneels in `seat`, not sits: a kneeler in the bed.
     fn kneels(&self, seat: Seat) -> bool {
-        self.posture == Posture::Kneel && !in_cab(seat)
+        self.posture == Posture::Kneel && !on_chair(seat)
     }
 
-    /// Its measures for the cab's seats (`before_step` has them taken before anything asks).
+    /// Its measures for a chair (`before_step` has them taken before anything asks).
     fn sitter(&self) -> Option<&Sitter> {
-        self.cab.get()?.as_ref()
+        self.chair.get()?.as_ref()
     }
 }
 
-/// Whether `seat` is one of the cab's two.
-fn in_cab(seat: Seat) -> bool {
-    matches!(seat, Seat::Driver | Seat::Front)
+/// Whether `seat` is a chair with a back: the cab's two and the chopper pilot's, not the bed's side boxes.
+fn on_chair(seat: Seat) -> bool {
+    !matches!(seat, Seat::BackLeft | Seat::BackRight)
+}
+
+/// Where the hips of `seat` are in its vehicle's frame (play_vehicle_ai.rs `seat_local`); None for a hummer's until its ride's first
+/// `watch` has its hull's box (`ride_frame`), which the pilot's doesn't depend on.
+fn hips_of(seat: Seat) -> Option<Vec3> {
+    if seat == Seat::Pilot {
+        return Some(super::cockpit_design::HIPS);
+    }
+    vehicle_ai::ride_frame().map(|f| vehicle_ai::seat_local(seat, f.lo, f.hi, f.door_z).hips)
 }
 
 /// A rider drawn in its seat (`Player::seated`): set at each of its steps while it rides and its model can be drawn there
@@ -275,7 +286,7 @@ pub(super) struct Seated {
     standing: Option<Vec<(Quat, Vec3)>>,
     /// how far a front passenger has leant out of its window, 0 sat to 1 out (#679, `lean_step`)
     lean: f32,
-    /// how far the hands of one in the cab are from their place there toward the clip's, 0 to 1 (#984, `hands_step`)
+    /// how far the hands of one on a chair are from their place there toward the clip's, 0 to 1 (#984, `hands_step`)
     busy: f32,
     /// how long (s) the AI's front passenger stays leant out after its line out of the window was last clear (#679,
     /// play_vehicle_gunners.rs `think_front`, `out_hold`)
@@ -289,17 +300,17 @@ pub(super) struct Seated {
 }
 
 /// The step of rider `p` begins (play.rs `step_player`, before anything reads its input): `Player::seated` set while it has a seat in the
-/// hummer, a passenger's or since #984 the driver's (play_vehicle_riders.rs `in_seat`), and its model is drawn there (not
-/// `Posture::Hidden`; in the cab, measured for it: `Body::cab`, taken now if it never sat in one, from its idles in `game`), its root kept
-/// from the last frame's `place` for the same seat, else cleared. A seated body does nothing that moves it (its AI's goals are off, its controls
-/// cut: play_vehicle_riders.rs `still`, play_script.rs `blocks_input`): no jump, dodge or dive; a sitter stands as far as the step is
-/// concerned (no action, its legs bent after the step), a kneeler is crouched at once, its kneel's clip played without the
-/// stand-to-crouch (getting in is instant, #561). Nor does it sprint or walk (#679: a rider the player controls aims and fires from its
-/// seat, its moves off), and a front passenger's lean and hold out of its window, a bed rider's way round and the turn of its aim are kept
-/// for the same seat (`lean_step`, `out_hold`, `turn_hips`, `ease_aim`).
+/// hummer, a passenger's or since #984 the driver's, or since #985 the pilot's in a chopper (play_vehicle_riders.rs `in_seat`), and its
+/// model is drawn there (not `Posture::Hidden`; on a chair, measured for it: `Body::chair`, taken now if it never sat on one, from its
+/// idles in `game`), its root kept from the last frame's `place` for the same seat, else cleared. A seated body does nothing that moves it
+/// (its AI's goals are off, its controls cut: play_vehicle_riders.rs `still`, play_script.rs `blocks_input`): no jump, dodge or dive; a
+/// sitter stands as far as the step is concerned (no action, its legs bent after the step), a kneeler is crouched at once, its kneel's clip
+/// played without the stand-to-crouch (getting in is instant, #561). Nor does it sprint or walk (#679: a rider the player controls aims and
+/// fires from its seat, its moves off), and a front passenger's lean and hold out of its window, a bed rider's way round and the turn of its
+/// aim are kept for the same seat (`lean_step`, `out_hold`, `turn_hips`, `ease_aim`).
 pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
     let seat = super::vehicle_riders::in_seat(p).filter(|&s| {
-        l.seated.posture != Posture::Hidden && !p.dead && (!in_cab(s) || l.seated.cab.get_or_init(|| measured(p, l, game)).is_some())
+        l.seated.posture != Posture::Hidden && !p.dead && (!on_chair(s) || l.seated.chair.get_or_init(|| measured(p, l, game, s)).is_some())
     });
     let kneels = seat.is_some_and(|s| l.seated.kneels(s));
     let was = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat);
@@ -316,13 +327,14 @@ pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
     p.action = if kneels { Action::Crouched } else { Action::None };
 }
 
-/// `p`'s body measured for the cab's seats (`Sitter::new`), which BF_CAB_LOG says: how long it took and what of it isn't as the seat is.
-fn measured(p: &Player, l: &Loaded, game: &Game) -> Option<Sitter> {
+/// `p`'s body measured for the chair of its `seat` and any other (`Sitter::new`), which BF_CAB_LOG says: how long it took and what of it
+/// isn't as the seat is.
+fn measured(p: &Player, l: &Loaded, game: &Game, seat: Seat) -> Option<Sitter> {
     let began = std::time::Instant::now();
     let sitter = Sitter::new(&l.model, game, &idles(&l.clips));
     if super::interior::log() {
-        println!("cab: {} measured for its seats in {:.1} ms: {}", unit_name(p), began.elapsed().as_secs_f32() * 1e3,
-                 sitter.as_ref().map_or("it can't sit in them".into(), Sitter::told));
+        println!("cab: {} measured for the {} seat in {:.1} ms: {}", unit_name(p), seat.name(), began.elapsed().as_secs_f32() * 1e3,
+                 sitter.as_ref().zip(Chair::of(seat)).map_or("it can't sit there".into(), |(s, chair)| s.told(&chair)));
     }
     sitter
 }
@@ -363,7 +375,7 @@ fn leant(p: &Player) -> f32 {
     eased(p.seated.as_ref().map_or(0.0, |s| s.lean))
 }
 
-/// The hands of one sitting in the cab for a step of `dt` s (#984, play.rs `step_player` beside `lean_step`): toward the clip's while it
+/// The hands of one sitting on a chair for a step of `dt` s (#984, play.rs `step_player` beside `lean_step`): toward the clip's while it
 /// uses a medkit where it sits (`Player::using`: the clip has the medkit in the right one), back to the wheel or its thighs after, over
 /// `HANDS_TIME`.
 pub(super) fn hands_step(p: &mut Player, dt: f32) {
@@ -373,12 +385,12 @@ pub(super) fn hands_step(p: &mut Player, dt: f32) {
     }
 }
 
-/// Which of `p`'s guns aren't drawn (#984, play.rs `weapon_fx`): those in its hands, and those stowed on it. Of one sitting in a hummer's
-/// cab, all of them: its hands are on the wheel or its thighs, and a gun on its back or its hip would be in the seat. The front passenger's
+/// Which of `p`'s guns aren't drawn (#984, play.rs `weapon_fx`): those in its hands, and those stowed on it. Of one sitting on a chair
+/// (`on_chair`), all of them: its hands are taken, and a gun on its back or its hip would be in the seat. The front passenger's
 /// are drawn as it leans out of its window to aim: the one in its hand from the start, the others once it is off its seat's back
 /// (`LEAN_OFF_BACK`). None of anyone else's, the bed's riders among them.
 pub(super) fn guns_away(p: &Player) -> (bool, bool) {
-    p.seated.as_ref().filter(|s| in_cab(s.seat)).map_or((false, false), |s| (s.lean <= 0.0, s.lean < LEAN_OFF_BACK))
+    p.seated.as_ref().filter(|s| on_chair(s.seat)).map_or((false, false), |s| (s.lean <= 0.0, s.lean < LEAN_OFF_BACK))
 }
 
 /// The guns `m` had put away in its seat (`Player::guns_away`) drawn again, as it is out of it (`stand_up`, `throw`): in this frame, so one
@@ -545,10 +557,11 @@ pub(super) fn aim_limits(p: &Player) -> (f32, f32) {
     (yaw, AIM_PITCH)
 }
 
-/// A rider just boarded (play_vehicle_riders.rs `board`): its clips dropped so its first seated step starts its idle or kneel at full
-/// weight, no blend from the run it got in from (getting in is instant, #561), and nothing it was doing goes on, its gun's hold up after
-/// a shot (#679) and a friendly NPC's own motions too (play_enemies.rs `stop`: a stun or knock-down playing or due, a dodge; the review
-/// of #668 found a hit's stun played on the seated body, its pelvis pinned to the seat, a bed rider flat out through the side).
+/// A rider just boarded (play_vehicle_riders.rs `board`), or a driver or a pilot (play_vehicles.rs `enter`): its clips dropped so its first
+/// seated step starts its idle or kneel at full weight, no blend from the run it got in from (getting in is instant, #561), and nothing it
+/// was doing goes on, its gun's hold up after a shot (#679) and a friendly NPC's own motions too (play_enemies.rs `stop`: a stun or
+/// knock-down playing or due, a dodge; the review of #668 found a hit's stun played on the seated body, its pelvis pinned to the seat, a bed
+/// rider flat out through the side).
 pub(super) fn boarded(m: &mut Player) {
     m.layers.clear();
     m.action = Action::None;
@@ -569,32 +582,31 @@ pub(super) fn drawn_as(m: &Player, seat: Seat) -> &'static str {
     }
 }
 
-/// The turn of a sitter's model in the hummer's frame for `seat`: the cab's face the hummer's front (its -z, the model's own forward),
-/// the bed's left one turned to face +x (the middle line, from its side box at -x) and the right one -x (the product owner's troop-truck
-/// seats, #668).
+/// The turn of a sitter's model in its vehicle's frame for `seat`: the cab's and the chopper's pilot face the front (the frame's -z, the
+/// model's own forward), the bed's left one turned to face +x (the middle line, from its side box at -x) and the right one -x (the product
+/// owner's troop-truck seats, #668).
 fn facing(seat: Seat) -> Quat {
     match seat {
-        Seat::Driver | Seat::Front => Quat::IDENTITY,
+        Seat::Driver | Seat::Front | Seat::Pilot => Quat::IDENTITY,
         Seat::BackLeft => Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
         Seat::BackRight => Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
     }
 }
 
 /// The seated pose (play.rs `step_player`, after the layers, the overlays, the aim and the face, before the joints are written): in the
-/// bed a sitter's legs bent onto its floor (`bend`, the hips `BED_HIPS` over it), in the cab the whole body as its seat, the wheel and the
-/// front passenger's lean out of its window (#679, `leant`) have it (#984, play_vehicle_cab_pose.rs `Sitter::sit`); the pose before it kept
-/// for its getting out (`stand_up`). Nothing for a kneeler (its clip kneels) or one not seated.
+/// bed a sitter's legs bent onto its floor (`bend`, the hips `BED_HIPS` over it), on a chair the whole body as the seat, what its hands hold
+/// and the front passenger's lean out of its window (#679, `leant`) have it (#984, #985, play_vehicle_cab_pose.rs `Sitter::sit`); the pose
+/// before it kept for its getting out (`stand_up`). Nothing for a kneeler (its clip kneels) or one not seated.
 pub(super) fn pose(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
     let lean = leant(p);
     let Some(s) = p.seated.as_mut().filter(|s| !s.kneels) else { return };
     s.standing = Some(pose.to_vec());
-    if !in_cab(s.seat) {
-        if let Posture::Sit(legs) = l.seated.posture {
-            bend(&l.model, l.seated.pelvis, &legs, vehicle_ai::BED_HIPS, pose);
+    if let Some(chair) = Chair::of(s.seat) {
+        if let (Some(sitter), Some(hips)) = (l.seated.sitter(), hips_of(s.seat)) {
+            sitter.sit(&l.model, &Sit { chair, hips, lean, hands: 1.0 - eased(s.busy) }, pose);
         }
-    } else if let (Some(sitter), Some(f)) = (l.seated.sitter(), vehicle_ai::ride_frame()) {
-        let hips = vehicle_ai::seat_local(s.seat, f.lo, f.hi, f.door_z).hips;
-        sitter.sit(&l.model, &Sit { driver: s.seat == Seat::Driver, hips, lean, hands: 1.0 - eased(s.busy) }, pose);
+    } else if let Posture::Sit(legs) = l.seated.posture {
+        bend(&l.model, l.seated.pelvis, &legs, vehicle_ai::BED_HIPS, pose);
     }
 }
 
@@ -603,7 +615,7 @@ pub(super) fn pose(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
 /// its last step drew before its legs were bent (`Seated::standing`, its idle): its joints written and its `Player::last_world` made from
 /// it. So the frame it gets out in shows it on its feet at the door (the first build drew it sat in the air there for that frame, its
 /// root a standing body's), and one dead in its seat falls from its feet there, its ragdoll built from that pose, as #561's did. A
-/// kneeler kneels there for that frame and gets up in its next step. The guns it had put away in the cab are on it again (`draw_guns`).
+/// kneeler kneels there for that frame and gets up in its next step. The guns it had put away on a chair are on it again (`draw_guns`).
 pub(super) fn stand_up(m: &mut Player, visibility: &mut Query<&mut Visibility>, transforms: &mut Query<&mut Transform>) {
     draw_guns(m, visibility);
     let Some(standing) = m.seated.take().and_then(|s| s.standing) else { return };
@@ -638,12 +650,13 @@ pub(super) struct Spot {
     pub yaw: f32,
 }
 
-/// Puts rider `m`, drawn seated in `seat` of hummer `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive), where the
-/// hummer is now: the model turned with the whole hummer (its pitch and roll too) and the seat's way, a sitter's posed pelvis bone
+/// Puts rider `m`, drawn seated in `seat` of hummer or chopper `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive;
+/// play_cockpit.rs `seat_pilot`, after the flight), where it is now: the model turned with the whole of it (its pitch and roll too) and the
+/// seat's way, a sitter's posed pelvis bone
 /// (`Player::last_world`, this frame's step) on the seat's hips point (play_vehicle_ai.rs `seat_local`), a kneeler's floor on the kneel's
 /// point (`kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under the seat's hips (`GROUND`,
 /// straight down, as #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground. `Player::seated`'s
-/// root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands). In the cab its hips are a
+/// root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands). On a chair its hips are a
 /// little off its seat's where its head needs it (#984, play_vehicle_cab_pose.rs `Sitter::hips`); a front passenger leaning out of its
 /// window (#679, `leant`) has its hips before the window (`AT_WINDOW`), `LEAN_OUT` toward its door and `LEAN_RISE` up, and is swivelled to
 /// face it (the hummer's +x), by how far it has leant.
@@ -656,7 +669,7 @@ pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Opt
         let at = place.transform_point3(vehicle_ai::kneel_local(seat, v.hull.lo, v.hull.hi, v.door_z));
         (Mat4::from_rotation_translation(turn, at + turn * Vec3::Y * (m.lift_now - GROUND)), at, turn)
     } else {
-        let own = l.seated.sitter().filter(|_| in_cab(seat)).map_or(Vec3::ZERO, |s| s.hips(w));
+        let own = l.seated.sitter().zip(Chair::of(seat)).map_or(Vec3::ZERO, |(s, chair)| s.hips(&chair, w));
         let out = (AT_WINDOW + Vec3::new(LEAN_OUT, LEAN_RISE, 0.0)) * w;
         let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips + own + out);
         let swivel = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w);
@@ -670,17 +683,23 @@ pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Opt
     Some(Spot { root, feet, yaw: super::vehicles::heading_yaw(faces * Vec3::NEG_Z) })
 }
 
-/// Where `u`'s model is drawn while it sits in a seat (`Seated::root`, `place`): play_damage.rs `model_root` takes it over the standing
+/// Where `u`'s model is drawn while it sits in a hummer's seat (`drawn`): play_damage.rs `model_root` takes it over the standing
 /// frame, so a shot finds its part on the body as drawn (`struck_bone`'s surfaces and nearest part), and the head's node is where it is
-/// drawn (play_reticle.rs `head_point`). None for anyone else.
+/// drawn (play_reticle.rs `head_point`). None for anyone else, a chopper's pilot among them (#985): nobody sees or hits him in there
+/// (#562), so what asks this of him has him standing where he got in, his place, as it did before he was drawn.
 pub(super) fn root(u: &Player) -> Option<Mat4> {
+    u.seated.as_ref().filter(|s| s.seat != Seat::Pilot).and_then(|s| s.root)
+}
+
+/// Where `u`'s model is drawn while it sits in any seat, a chopper's pilot's too (`Seated::root`, as `place` last put it).
+pub(super) fn drawn(u: &Player) -> Option<Mat4> {
     u.seated.as_ref().and_then(|s| s.root)
 }
 
 /// Whether `p` is drawn in its seat (placed seated at least once: `place`): what keeps a rider's body shown (play_vehicles.rs `hidden`,
 /// play_vehicle_riders.rs `seat`), under a cutscene's camera too.
 pub(super) fn shown(p: &Player) -> bool {
-    root(p).is_some()
+    drawn(p).is_some()
 }
 
 /// The points the AI sees rider `m` at (play_vehicle_ai.rs `watch`): where it is drawn seated, its posed pelvis bone (the hips) and its
@@ -703,7 +722,7 @@ pub(super) fn overturned(place: Mat4) -> bool {
     place.transform_vector3(Vec3::Y).normalize_or_zero().y < THROWN_TILT.to_radians().cos()
 }
 
-/// The guns of a character's that aren't drawn while it sits in a hummer's cab (`Player::guns_away`, play.rs `weapon_fx`): what `guns_away`
+/// The guns of a character's that aren't drawn while it sits on a chair (`Player::guns_away`, play.rs `weapon_fx`): what `guns_away`
 /// last asked, and which of its weapons that hid (a bit each, `draw_guns`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Away {
@@ -944,12 +963,12 @@ mod tests {
         assert!(at(0).abs_diff_eq(Vec3::ZERO, 1e-6));
     }
 
-    /// The cab's riders face the hummer's front (the model's -z); the bed's left one faces +x, the right one -x: each toward the middle
-    /// line from its side box (play_vehicle_ai.rs `seat_local`: the left box at -x).
+    /// The cab's riders and the chopper's pilot face the front (the model's -z); the bed's left one faces +x, the right one -x: each toward
+    /// the middle line from its side box (play_vehicle_ai.rs `seat_local`: the left box at -x).
     #[test]
     fn the_bed_riders_face_each_other() {
         let forward = |s: Seat| facing(s) * Vec3::NEG_Z;
-        assert!(forward(Seat::Front).abs_diff_eq(Vec3::NEG_Z, 1e-6) && forward(Seat::Driver).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+        assert!([Seat::Front, Seat::Driver, Seat::Pilot].iter().all(|&s| forward(s).abs_diff_eq(Vec3::NEG_Z, 1e-6)));
         assert!(forward(Seat::BackLeft).abs_diff_eq(Vec3::X, 1e-6), "{}", forward(Seat::BackLeft));
         assert!(forward(Seat::BackRight).abs_diff_eq(Vec3::NEG_X, 1e-6), "{}", forward(Seat::BackRight));
     }
@@ -969,27 +988,27 @@ mod tests {
         assert!(overturned(pitched), "on its nose");
     }
 
-    /// Who kneels (#984): a kneeler in the bed's seats alone, sitting in the cab's; a sitter nowhere.
+    /// Who kneels (#984): a kneeler in the bed's seats alone, sitting on a chair; a sitter nowhere.
     #[test]
-    fn a_kneeler_sits_in_the_cab() {
-        let body = |posture: Posture| Body { posture, pelvis: 0, head: None, clavicles: [None; 2], cab: OnceLock::new() };
+    fn a_kneeler_sits_on_a_chair() {
+        let body = |posture: Posture| Body { posture, pelvis: 0, head: None, clavicles: [None; 2], chair: OnceLock::new() };
         let kneeler = body(Posture::Kneel);
-        assert_eq!([Seat::Driver, Seat::Front, Seat::BackLeft, Seat::BackRight].map(|s| kneeler.kneels(s)), [false, false, true, true]);
+        assert_eq!([Seat::Driver, Seat::Front, Seat::Pilot, Seat::BackLeft, Seat::BackRight].map(|s| kneeler.kneels(s)), [false, false, false, true, true]);
         let (_, legs, _) = legs();
         assert!(!body(Posture::Sit(legs)).kneels(Seat::BackLeft));
     }
 
-    /// The guns in the cab (#984, `guns_away`): none of the driver's or of a sat front passenger's is drawn; leaning out, the one in its
-    /// hand is from the start and those on its back once it is half way out. All of a bed rider's are, and of anyone's on foot.
+    /// The guns on a chair (#984, `guns_away`): none of the driver's, of the pilot's or of a sat front passenger's is drawn; leaning out, the
+    /// one in its hand is from the start and those on its back once it is half way out. All of a bed rider's are, and of anyone's on foot.
     #[test]
-    fn guns_are_put_away_in_the_cab() {
+    fn guns_are_put_away_on_a_chair() {
         let away = |seat: Seat, lean: f32| guns_away(&Player { seated: Some(sat(seat, lean)), ..Player::new(1) });
-        assert_eq!((away(Seat::Driver, 0.0), away(Seat::Front, 0.0)), ((true, true), (true, true)));
+        assert_eq!([Seat::Driver, Seat::Pilot, Seat::Front].map(|s| away(s, 0.0)), [(true, true); 3]);
         assert_eq!((away(Seat::Front, 0.1), away(Seat::Front, 0.5)), ((false, true), (false, false)));
         assert_eq!((away(Seat::BackLeft, 0.0), guns_away(&Player::new(1))), ((false, false), (false, false)));
     }
 
-    /// The hands of one in the cab (#984, `hands_step`): off the wheel or its thighs over `HANDS_TIME` as it uses a medkit, back after.
+    /// The hands of one on a chair (#984, `hands_step`): off the wheel or its thighs over `HANDS_TIME` as it uses a medkit, back after.
     #[test]
     fn hands_leave_their_place_for_a_medkit() {
         let mut p = Player { seated: Some(sat(Seat::Front, 0.0)), using: Some(0.0), ..Player::new(1) };
@@ -1001,6 +1020,17 @@ mod tests {
         p.using = None;
         hands_step(&mut p, HANDS_TIME);
         assert_eq!(busy(&p), Some(0.0));
+    }
+
+    /// A chopper's pilot is drawn in his seat, and what asks where his body is by its drawn place still has him where he got in (#985,
+    /// `drawn`, `root`); a hummer's driver is drawn and asked for in the one place.
+    #[test]
+    fn a_pilot_is_drawn_away_from_his_place() {
+        let root = Mat4::from_translation(Vec3::new(300.0, 80.0, -40.0));
+        let at = |seat: Seat| Player { seated: Some(Seated { root: Some(root), ..sat(seat, 0.0) }), ..Player::new(1) };
+        assert!(shown(&at(Seat::Pilot)) && drawn(&at(Seat::Pilot)) == Some(root) && self::root(&at(Seat::Pilot)).is_none());
+        assert!(shown(&at(Seat::Driver)) && drawn(&at(Seat::Driver)) == Some(root) && self::root(&at(Seat::Driver)) == Some(root));
+        assert!(!shown(&Player { seated: Some(sat(Seat::Pilot, 0.0)), ..Player::new(1) }), "not before his seat has placed him");
     }
 
     /// The product owner's list rides hidden by its motion sets' names: the hunter lord, the hounds and the Shadoon (the names' hashes are

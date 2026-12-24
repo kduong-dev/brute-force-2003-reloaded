@@ -30,7 +30,7 @@ use bf_viewer::bf::props::Props;
 use bf_viewer::bf::weapon::mesh_geosets;
 use bf_viewer::shapes::{Paint, Shapes};
 
-use super::interior::{log, Fitter, HullPart, Interior, Node, Plan, Reader};
+use super::interior::{log, Fitter, HullPart, Interior, Left, Node, Plan, Reader};
 use super::interior_build::Space;
 use super::usables::Usables;
 use super::vehicle_cab_design::{self as design, Fitting};
@@ -118,6 +118,7 @@ fn lining(g: &Geoset) -> Option<Mesh> {
 fn plan(props: &Props, game: &Game) -> Result<(Plan, Spaces), String> {
     let hull = mesh_geosets(game, HULL)?.iter().map(|g| HullPart {
         positions: g.positions.clone(),
+        left: if WINDOWS.contains(&g.material) { Left::Nothing } else { Left::Whole },
         panes: if WINDOWS.contains(&g.material) { panes(g) } else { vec![] },
         pieces: lining(g).map(|m| (0, m)).into_iter().collect(),
     }).collect();

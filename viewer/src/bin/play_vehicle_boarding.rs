@@ -240,10 +240,11 @@ fn hand(side: Side) -> &'static str {
 }
 
 /// The side a passenger's seat is on, the door a mate getting into it comes in by (play_vehicle_ai.rs `seat_local`): the driver's and
-/// the back left on the hull's -x, the driver's side; the front passenger's and the back right on its +x, the passenger's.
+/// the back left on the hull's -x, the driver's side; the front passenger's and the back right on its +x, the passenger's. (No mate comes to
+/// a chopper: its pilot's is by its one door, on its left, #985.)
 fn seat_side(seat: Seat) -> Side {
     match seat {
-        Seat::Driver | Seat::BackLeft => Side::Driver,
+        Seat::Driver | Seat::BackLeft | Seat::Pilot => Side::Driver,
         Seat::Front | Seat::BackRight => Side::Passenger,
     }
 }

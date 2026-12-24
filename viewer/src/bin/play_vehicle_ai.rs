@@ -250,12 +250,13 @@ impl SeatPoints {
 /// (`BED_SIDE`, `BED_Z`, `BED_FLOOR`, `BED_HIPS`, `BED_HEAD`; the feet on the bed's floor at `BED_FEET`, the box being
 /// under the hips). Where the AI sees each one sitting (a rider drawn seated, #668, by its posed pelvis and head instead:
 /// play_vehicle_seated.rs `points`), where play_vehicle_riders.rs puts a rider's pelvis (#561) and where play_vehicle_seated.rs seats it.
+/// A chopper's pilot's (#985) is its cockpit's own (play_cockpit_design.rs `HIPS`), whatever the hull and the doors; no AI sees him there.
 pub(super) fn seat_points(seat: Seat, place: Mat4, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
     let l = seat_local(seat, lo, hi, door_z);
     SeatPoints { hips: place.transform_point3(l.hips), head: place.transform_point3(l.head), feet: place.transform_point3(l.feet) }
 }
 
-/// `seat_points` in the hummer's own frame (its model's): see there.
+/// `seat_points` in the vehicle's own frame (its model's): see there.
 pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
     let middle = (lo.x + hi.x) * 0.5;
     let cab = (SEAT_FLOOR, SEAT_HIPS, SEAT_HEAD);
@@ -265,17 +266,21 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
         Seat::Front => (middle + SEAT_SIDE, door_z + SEAT_BACK, cab, 0.0),
         Seat::BackLeft => (middle - BED_SIDE, BED_Z, bed, BED_SIDE - BED_FEET),
         Seat::BackRight => (middle + BED_SIDE, BED_Z, bed, BED_FEET - BED_SIDE),
+        Seat::Pilot => {
+            let hips = super::cockpit_design::HIPS;
+            (hips.x, hips.z, (super::cockpit_design::FLOOR, hips.y, hips.y + SEAT_HEAD - SEAT_HIPS), 0.0)
+        }
     };
     SeatPoints { hips: Vec3::new(x, hips, z), head: Vec3::new(x, head, z), feet: Vec3::new(x + feet, floor, z) }
 }
 
 /// Where a kneeling rider's feet are in `seat` (#668, play_vehicle_seated.rs: a model with digitigrade legs, the Shrikes'), in the hummer's
 /// own frame: in the back on the bed's floor `BED_KNEEL_SIDE` from the middle line on the seat's side. Nobody kneels in the cab since its
-/// seats are there (#984); its feet there are the seat's own.
+/// seats are there (#984), nor in a chopper; its feet there are the seat's own.
 pub(super) fn kneel_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> Vec3 {
     let middle = (lo.x + hi.x) * 0.5;
     match seat {
-        Seat::Driver | Seat::Front => seat_local(seat, lo, hi, door_z).feet,
+        Seat::Driver | Seat::Front | Seat::Pilot => seat_local(seat, lo, hi, door_z).feet,
         Seat::BackLeft => Vec3::new(middle - BED_KNEEL_SIDE, BED_FLOOR, BED_Z),
         Seat::BackRight => Vec3::new(middle + BED_KNEEL_SIDE, BED_FLOOR, BED_Z),
     }

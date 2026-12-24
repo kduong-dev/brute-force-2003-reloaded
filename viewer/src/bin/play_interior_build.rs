@@ -64,8 +64,8 @@ pub(super) enum Look {
     Game(u32),
     /// one without its glow: the gauges' dials, which shine cyan on the game's console and are dark, with a red hand, in the designs
     Dull(u32),
-    /// one lit a little by the interior's own lamps, by as much as its design says: a ceiling, which faces down, away from all the level's
-    /// lights but its ambient
+    /// one lit a little by the interior's own lamps, by as much as its design says: a ceiling, which faces down, away from the lights that
+    /// shine from above
     Lamplit(u32),
     /// no picture: each shape in its own colour
     Plain,
@@ -136,6 +136,20 @@ impl Space {
     }
 }
 
+/// How far along `from` to `to` (0 at the one, 1 at the other) the triangle `t` is met, if it is, past the first.
+pub(super) fn met(from: Vec3, to: Vec3, t: &[Vec3; 3]) -> Option<f32> {
+    let (d, e1, e2) = (to - from, t[1] - t[0], t[2] - t[0]);
+    let h = d.cross(e2);
+    let a = e1.dot(h);
+    if a.abs() < 1e-9 {
+        return None;
+    }
+    let s = from - t[0];
+    let q = s.cross(e1);
+    let (u, v, k) = (s.dot(h) / a, d.dot(q) / a, e2.dot(q) / a);
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && k > 1e-4).then_some(k)
+}
+
 /// An interior: everything drawn, a mesh a look, and what it takes up, told apart by its own parts' names (`F`).
 pub(super) struct Design<F> {
     pub(super) shapes: Shapes<Look>,
@@ -173,10 +187,21 @@ impl<'a, F: Copy> Builder<'a, F> {
         }
     }
 
-    /// A flat panel facing into the interior, its texture repeating `scale` times a metre.
-    pub(super) fn panel(&mut self, paint: Paint<Look>, corners: [Vec3; 4], scale: f32) {
+    /// A flat convex panel facing into the interior, its corners in order round it, its texture repeating `scale` times a metre.
+    pub(super) fn polygon(&mut self, paint: Paint<Look>, corners: &[Vec3], scale: f32) {
         let paint = self.wall(paint);
-        self.design.shapes.quad(paint, corners, self.from, scale);
+        self.design.shapes.polygon(paint, corners, self.from, scale);
+    }
+
+    /// A `polygon` that is a piece of a curved surface, which has the normal `lit` gives at each corner (`Shapes::curved`).
+    pub(super) fn curved(&mut self, paint: Paint<Look>, corners: &[Vec3], scale: f32, lit: impl Fn(Vec3, Vec3) -> Vec3) {
+        let paint = self.wall(paint);
+        self.design.shapes.curved(paint, corners, self.from, scale, lit);
+    }
+
+    /// A `polygon` of four corners.
+    pub(super) fn panel(&mut self, paint: Paint<Look>, corners: [Vec3; 4], scale: f32) {
+        self.polygon(paint, &corners, scale);
     }
 
     /// A flat panel facing into the interior with a whole picture on it: bottom left, bottom right, top right, top left.
@@ -240,6 +265,57 @@ impl<'a, F: Copy> Builder<'a, F> {
     /// A whole prop, standing.
     pub(super) fn prop(&mut self, name: u32, at: Vec3, yaw: f32, scale: f32) {
         self.prop_part(name, at, yaw, scale, false, 0.0, |_, _| true);
+    }
+}
+
+/// What the tests of the interiors share: the player's files, and what of an interior is out through its vehicle's hull.
+#[cfg(test)]
+pub(super) mod testing {
+    use super::*;
+    use bf_viewer::bf::archive::Archive;
+    use bf_viewer::bf::bxml::SchemaSet;
+    use std::path::PathBuf;
+
+    /// Where the player's files are (BF_DATA_DIR, else ../Brute Force/data), and a game with their schemas alone, to read props into. None
+    /// without them: a test that needs them is skipped.
+    pub fn data() -> Option<(Game, PathBuf)> {
+        let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        let common = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).ok()?;
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n).expect("a schema")).expect("a schema");
+        }
+        Some((Game::empty(schemas), dir))
+    }
+
+    /// None of the game's props or materials.
+    pub fn nothing() -> Props {
+        Props { meshes: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] }
+    }
+
+    /// `wants` read from the player's files `dir`: every one of them there, and in the first archive it is looked for in.
+    pub fn read(base: &Game, dir: &std::path::Path, wants: &[Want]) -> Props {
+        let props = Props::read(base, dir, wants);
+        assert!(props.missing.is_empty(), "{:?}", props.missing);
+        let first: std::collections::BTreeSet<&str> = wants.iter().map(|w| w.from[0]).collect();
+        assert_eq!(props.archives.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(), first.into_iter().collect::<Vec<_>>());
+        props
+    }
+
+    /// The corners of `shapes` that are out through `hull` (its triangles), seen from the interior's middle there (`middle`, of a corner's
+    /// place): each with its look and how far past the hull it is, 2 mm and less let go; and how many corners were looked at.
+    pub fn through(shapes: &Shapes<Look>, hull: &[[Vec3; 3]], middle: impl Fn(Vec3) -> Vec3) -> (Vec<String>, usize) {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = vec![];
+        for part in &shapes.parts {
+            for p in part.positions.iter().map(|p| Vec3::from(*p)).filter(|p| seen.insert((*p * 1.0e3).as_ivec3())) {
+                let from = middle(p);
+                if let Some(past) = hull.iter().filter_map(|t| met(from, p, t)).reduce(f32::min).map(|k| (1.0 - k) * p.distance(from)).filter(|d| *d > 0.002) {
+                    out.push(format!("{:?} at {p:.3}, {past:.3} m past the hull", part.look));
+                }
+            }
+        }
+        (out, seen.len())
     }
 }
 

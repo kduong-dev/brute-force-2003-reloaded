@@ -122,8 +122,9 @@ use brain::Mode;
 /// still running after him from farther doesn't (since #678 that one runs to a door and gets in there: play_vehicle_boarding.rs).
 pub(super) const BOARD_RANGE: f32 = 12.0;
 
-/// A seat in the hummer. **The product owner's layout** (#561, 2026-12-10): the driver front left, one passenger front right in the cab
-/// (it has two doors), two in the back. Where each is: play_vehicle_ai.rs `seat_points`.
+/// A seat in the hummer, or the chopper's one. **The product owner's layout** (#561, 2026-12-10): the driver front left, one passenger front
+/// right in the cab (it has two doors), two in the back; and a chopper's pilot alone in his (#985). Where each is: play_vehicle_ai.rs
+/// `seat_points`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Seat {
     /// the driver's, front left (#554's guess of left-hand drive): the body parked in the ride sits here as the AI sees it
@@ -134,6 +135,9 @@ pub(super) enum Seat {
     BackLeft,
     /// the back's right one, on the right side box
     BackRight,
+    /// the chopper pilot's, on its middle line under the canopy (#985, play_cockpit_design.rs): the body parked in its ride is drawn here
+    /// (play_cockpit.rs), and nobody sees it there
+    Pilot,
 }
 
 impl Seat {
@@ -147,6 +151,7 @@ impl Seat {
             Seat::Front => "front passenger's",
             Seat::BackLeft => "back left",
             Seat::BackRight => "back right",
+            Seat::Pilot => "pilot's",
         }
     }
 }
@@ -200,10 +205,11 @@ pub(super) fn riding_in(p: &Player) -> Option<Seat> {
     RIDERS.lock().ok()?.iter().find(|(w, _)| *w == p.who()).map(|&(_, s)| s)
 }
 
-/// The seat `p` has in the player's hummer: a passenger's (`riding_in`), or the driver's for the body parked in it (play_vehicles.rs
-/// `drives`), who is drawn at the wheel (#984). What its step draws it in (play_vehicle_seated.rs `before_step`).
+/// The seat `p` has in the player's vehicle: a passenger's in the hummer (`riding_in`), or for the body parked in it (play_vehicles.rs
+/// `drives`, `flies`) the driver's, who is drawn at the wheel (#984), or in a chopper the pilot's, who is at its sticks (#985). What its step
+/// draws it in (play_vehicle_seated.rs `before_step`).
 pub(super) fn in_seat(p: &Player) -> Option<Seat> {
-    riding_in(p).or_else(|| super::vehicles::drives(p).then_some(Seat::Driver))
+    riding_in(p).or_else(|| super::vehicles::drives(p).then_some(Seat::Driver)).or_else(|| super::vehicles::flies(p).then_some(Seat::Pilot))
 }
 
 /// Whether `p` is in the player's hummer at all: its driver (the body parked beside it, `vehicles::parks`) or a rider (`rides`). What
@@ -582,17 +588,8 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
     }
     // (#984: the driver is drawn at the wheel, his model alone: his place, where the squad follows him and the ride's end finds him, stays
     // the parked one beside the hummer, play_vehicles.rs `ride_along`. Hidden, as he always was, where his model isn't drawn seated)
-    if let (Some(v), Some(d)) = (ride, super::vehicles::driver()) {
-        if let Some((m, _)) = unit_mut(&mut player, &mut squad, d).filter(|(m, _)| !m.absent && !m.vaporised) {
-            if let Some(spot) = super::vehicle_seated::place(m, v, Seat::Driver, v.place()) {
-                root_at(m, spot.root, &mut transforms);
-                if let Some(Ok(mut vis)) = m.loaded.as_ref().map(|l| bodies.get_mut(l.root)) {
-                    if *vis != Visibility::Inherited {
-                        *vis = Visibility::Inherited;
-                    }
-                }
-            }
-        }
+    if let Some(v) = ride {
+        at_controls(v, Seat::Driver, &mut player, &mut squad, &mut bodies, &mut transforms);
     }
     if list.is_empty() {
         return;
@@ -691,6 +688,21 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
         match root {
             Some(root) => root_at(m, root, &mut transforms),
             None => place_root(m, &mut transforms),
+        }
+    }
+}
+
+/// Draws the body parked in the player's ride `v` (play_vehicles.rs `driver`) in `seat`, the one at its controls: its model alone, where
+/// `v` is now (play_vehicle_seated.rs `place`), and shown. The hummer's driver (`seat`), and a chopper's pilot (#985, play_cockpit.rs
+/// `seat_pilot`). Nothing for one out of the world or vaporised, or whose model isn't drawn seated.
+pub(super) fn at_controls(v: &Vehicle, seat: Seat, player: &mut Player, squad: &mut Squad, bodies: &mut Query<&mut Visibility>,
+                          transforms: &mut Query<&mut Transform>) {
+    let Some((m, _)) = super::vehicles::driver().and_then(|d| unit_mut(player, squad, d)).filter(|(m, _)| !m.absent && !m.vaporised) else { return };
+    let Some(spot) = super::vehicle_seated::place(m, v, seat, v.place()) else { return };
+    root_at(m, spot.root, transforms);
+    if let Some(Ok(mut vis)) = m.loaded.as_ref().map(|l| bodies.get_mut(l.root)) {
+        if *vis != Visibility::Inherited {
+            *vis = Visibility::Inherited;
         }
     }
 }

@@ -59,7 +59,8 @@ too**: no motion set has a sitting clip (none of the 109 `ms_*.xml` MOTION scrip
 bench: todo/668-seated-riders/leads.md §1-§2), and the hummer has no seat (its cab is an empty box, its bed a floor between
 two side boxes over the wheel wells: leads.md §3). The rules are the product owner's decisions on the ticket (2026-12-10) and
 the pose the leads built for them (leads.md §5). Since #984 the cab has an interior of Reloaded's own with two seats, and its two sit on
-them, the driver drawn too ([the hummer's cab](../play/vehicles.md#vehicles-the-hummers-cab-984)); the bed is as #668 made it.
+them, the driver drawn too ([the hummer's cab](../play/vehicles.md#vehicles-the-hummers-cab-984)); the bed is as #668 made it. Since #985 a
+chopper's pilot, alone in it, is drawn by the same code ([the chopper's cockpit](../play/vehicles.md#vehicles-the-choppers-cockpit-985)).
 
 | | The demo's choice | Why |
 |---|---|---|

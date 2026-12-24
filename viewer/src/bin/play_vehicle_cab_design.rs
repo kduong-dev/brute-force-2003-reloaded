@@ -64,10 +64,14 @@ pub(super) const WANTS: [Want; 29] = [
 ];
 
 /// How much of its picture's brightness the lamp gives a part of the ceiling, whatever the level's light (`Look::Lamplit`): the grey steel
-/// of the lining, the darkest of its pictures, more than the hatch and the switches. **Fits** to the design's picture of the ceiling (its
-/// steel 55 to 80 in sRGB round the hatch and over the rear window; 0.5 gave 40).
-pub(super) fn lamplight(name: u32) -> f32 {
-    if name == GREY { 1.2 } else { 0.5 }
+/// of the lining, the darkest of its pictures, more than the hatch and the switches; nothing else gets any. **Fits** to the design's picture
+/// of the ceiling (its steel 55 to 80 in sRGB round the hatch and over the rear window; 0.5 gave 40).
+pub(super) fn lamplight(look: Look) -> f32 {
+    match look {
+        Look::Lamplit(GREY) => 1.2,
+        Look::Lamplit(_) => 0.5,
+        _ => 0.0,
+    }
 }
 /// How bright the props' textures are drawn, and the steering wheel's rim (the design's).
 const PROP_GAIN: f32 = 1.9;
@@ -448,8 +452,6 @@ mod tests {
     use super::super::vehicle_cab::HULL;
     use super::super::vehicle_riders::Seat;
     use super::*;
-    use bf_viewer::bf::archive::Archive;
-    use bf_viewer::bf::bxml::SchemaSet;
     use bf_viewer::bf::weapon::mesh_geosets;
 
     /// The pickers: a triangle is the chair's seat once all of it is over the foot (`is_seat`), the valve's hand wheel once all of it is past
@@ -477,24 +479,10 @@ mod tests {
     /// faces, the floor and the roof.
     #[test]
     fn a_cab_without_its_props_is_plain() {
-        let d = build(&Props { meshes: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] });
+        let d = build(&testing::nothing());
         assert!(d.shapes.parts.iter().all(|p| p.look == Look::Plain) && !d.shapes.parts.is_empty());
         let (lo, hi) = d.shapes.bounds().expect("some shapes");
         assert!(lo.cmpge(Vec3::new(-1.311, 0.709, -1.201)).all() && hi.cmple(Vec3::new(1.311, 2.26, 0.741)).all(), "{lo} {hi}");
-    }
-
-    /// How far along `from` to `to` (0 to 1) the triangle `t` is met, if it is.
-    fn meets(from: Vec3, to: Vec3, t: &[Vec3; 3]) -> Option<f32> {
-        let (d, e1, e2) = (to - from, t[1] - t[0], t[2] - t[0]);
-        let h = d.cross(e2);
-        let a = e1.dot(h);
-        if a.abs() < 1e-9 {
-            return None;
-        }
-        let s = from - t[0];
-        let q = s.cross(e1);
-        let (u, v, k) = (s.dot(h) / a, d.dot(q) / a, e2.dot(q) / a);
-        (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && k > 1e-4 && k < 1.0).then_some(k)
     }
 
     /// With the player's files: every prop and material of `WANTS` is in the first archive it is looked for in, the cab is made with all its
@@ -503,18 +491,8 @@ mod tests {
     /// ../Brute Force/data).
     #[test]
     fn nothing_of_the_cab_pokes_through_the_hull() {
-        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
-        let Ok(common) = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")) else { return };
-        let mut schemas = SchemaSet::default();
-        for n in common.find("", ".xsb") {
-            schemas.add(common.get(&n).expect("a schema")).expect("a schema");
-        }
-        let base = Game::empty(schemas);
-        let props = Props::read(&base, &dir, &WANTS);
-        assert!(props.missing.is_empty(), "{:?}", props.missing);
-        let first: std::collections::BTreeSet<&str> = WANTS.iter().map(|w| w.from[0]).collect();
-        assert_eq!(props.archives.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>(), first.into_iter().collect::<Vec<_>>());
-        let design = build(&props);
+        let Some((base, dir)) = testing::data() else { return };
+        let design = build(&testing::read(&base, &dir, &WANTS));
         for look in [Look::Screen, Look::Lit, Look::Plain, Look::Dull(GAUGE), Look::Lamplit(GREY), Look::Lamplit(HATCH), Look::Game(TREAD), Look::Game(PANEL)] {
             assert!(design.shapes.parts.iter().any(|p| p.look == look), "{look:?}");
         }
@@ -523,16 +501,8 @@ mod tests {
         let hull: Vec<[Vec3; 3]> = mesh_geosets(&level, HULL).expect("the hummer's mesh").iter()
             .flat_map(|g| g.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(g.positions[i as usize]))).collect::<Vec<_>>()).collect();
         assert!(hull.len() > 500, "{}", hull.len());
-        let mut seen = std::collections::HashSet::new();
-        let mut out = vec![];
-        for part in &design.shapes.parts {
-            for p in part.positions.iter().map(|p| Vec3::from(*p)).filter(|p| seen.insert((*p * 1.0e3).as_ivec3())) {
-                if let Some(k) = hull.iter().filter_map(|t| meets(MIDDLE, p, t)).reduce(f32::min).filter(|k| (1.0 - k) * p.distance(MIDDLE) > 0.002) {
-                    out.push(format!("{:?} at {p:.3}, {:.3} m past the hull", part.look, (1.0 - k) * p.distance(MIDDLE)));
-                }
-            }
-        }
-        println!("{} corners of the cab, {} through the hull", seen.len(), out.len());
-        assert!(out.is_empty(), "{} of {}: {:#?}", out.len(), seen.len(), &out[..out.len().min(20)]);
+        let (out, looked) = testing::through(&design.shapes, &hull, |_| MIDDLE);
+        println!("{looked} corners of the cab, {} through the hull", out.len());
+        assert!(out.is_empty(), "{} of {looked}: {:#?}", out.len(), &out[..out.len().min(20)]);
     }
 }

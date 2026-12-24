@@ -154,8 +154,9 @@ pub(super) struct Plan {
     pub(super) hull: Vec<HullPart<Mesh>>,
     /// its glass (`Look::Glass`), its windows' first: the colour (linear), and how much of what's behind it it hides
     pub(super) glass: &'static [[f32; 4]],
-    /// how much of its picture's brightness the interior's own lamps give a ceiling's material (`Look::Lamplit`)
-    pub(super) lamplight: fn(u32) -> f32,
+    /// how much of its picture's brightness the interior's own lamps give a material of the game's, whatever the level's light: a ceiling's
+    /// (`Look::Lamplit`) the most, the others' little or none; and how bright a grey (linear) they give the plain shapes (`Look::Plain`)
+    pub(super) lamplight: fn(Look) -> f32,
 }
 
 /// A node of an interior: its name, where it hangs in the vehicle's frame, and the shapes drawn there, about it.
@@ -169,10 +170,34 @@ pub(super) struct Node {
 pub(super) struct HullPart<M> {
     /// its corners, by which the model's part that draws it is known (`Fitter::hang`)
     pub(super) positions: Vec<[f32; 3]>,
+    /// what is left of that part of the model
+    pub(super) left: Left<M>,
     /// a window's panes of glass, each with its middle (`shapes::Part::centred`), drawn in place of the model's part; empty for the rest
     pub(super) panes: Vec<(Vec3, M)>,
-    /// what is drawn again in the part's own material, each with the node it hangs from (its place in `Plan::nodes`): the hull's lining
+    /// what is drawn again in the part's own material, each with the node it hangs from (its place in `Plan::nodes`): the hull's lining, and
+    /// a door cut out of it
     pub(super) pieces: Vec<(usize, M)>,
+}
+
+/// What an interior leaves of a part of its vehicle's model.
+pub(super) enum Left<M> {
+    /// all of it, as the model has it
+    Whole,
+    /// this much of it, in its own material: the rest is cut out, for a door
+    Cut(M),
+    /// nothing, and the part is taken off: a window, drawn as glass
+    Nothing,
+}
+
+impl<M> Left<M> {
+    /// The same, its mesh made into another thing: a handle.
+    fn map<T>(self, with: impl FnOnce(M) -> T) -> Left<T> {
+        match self {
+            Left::Whole => Left::Whole,
+            Left::Cut(m) => Left::Cut(with(m)),
+            Left::Nothing => Left::Nothing,
+        }
+    }
 }
 
 /// An interior, made once and shared by every vehicle of its kind.
@@ -266,14 +291,14 @@ impl Fitter<'_, '_> {
                 Look::Game(id) | Look::Dull(id) | Look::Lamplit(id) => {
                     let made = level_scene::material(&mut props.materials, &mut self.images, &mut self.materials, &Lamps::default(), &mut cache, id, false, true);
                     let mut m = self.materials.get(&made).map_or(plain, |m| m.base.clone());
-                    match look {
-                        Look::Dull(_) => (m.emissive, m.emissive_texture) = (LinearRgba::BLACK, None),
-                        Look::Lamplit(id) => (m.emissive, m.emissive_texture) = (LinearRgba::gray((plan.lamplight)(id)), m.base_color_texture.clone()),
-                        _ => {}
+                    // (one that glows by itself keeps its own glow, but for the two looks that are there to change it)
+                    let (glows, light) = (m.emissive != LinearRgba::BLACK, (plan.lamplight)(look));
+                    if matches!(look, Look::Dull(_)) || (light > 0.0 && (!glows || matches!(look, Look::Lamplit(_)))) {
+                        (m.emissive, m.emissive_texture) = (LinearRgba::gray(light), m.base_color_texture.clone().filter(|_| light > 0.0));
                     }
                     m
                 }
-                Look::Plain => plain,
+                Look::Plain => StandardMaterial { emissive: LinearRgba::gray((plan.lamplight)(look)), ..plain },
                 Look::Screen => {
                     let picture = props.materials.texture_mips(SCREEN_PICTURE)
                         .map(|mips| self.images.add(bf_viewer::scene::mip_image(&mips, TextureFormat::Rgba8UnormSrgb, default())));
@@ -286,6 +311,7 @@ impl Fitter<'_, '_> {
         }
         let hull: Vec<HullPart<Handle<Mesh>>> = plan.hull.into_iter().map(|h| HullPart {
             positions: h.positions,
+            left: h.left.map(|m| self.meshes.add(m)),
             panes: h.panes.into_iter().map(|(at, m)| (at, self.meshes.add(m))).collect(),
             pieces: h.pieces.into_iter().map(|(n, m)| (n, self.meshes.add(m))).collect(),
         }).collect();
@@ -304,7 +330,7 @@ impl Fitter<'_, '_> {
     }
 
     /// Hang `interior` in the model under `root`, `name`'s: its nodes with its parts, and what it makes of the hull's, the windows' own
-    /// taken off. Nothing where none of the hull's parts is found.
+    /// taken off and what is cut drawn with what is left of it. Nothing where none of the hull's parts is found.
     ///
     /// A vehicle the map editor's light switch has turned indoors or outdoors meanwhile (#705, play_editor_indoor.rs `OwnLook`) is fitted as
     /// it was put down: a piece of the hull takes the part's material and its own look with it, as a cut wheel does (play_driving.rs
@@ -338,7 +364,7 @@ impl Fitter<'_, '_> {
         for (node, at, look, mesh) in &interior.parts {
             hang(*node, *at, mesh, lit(*look), None);
         }
-        let mut windows = vec![];
+        let (mut cut, mut gone) = (vec![], vec![]);
         for (i, part, now, own) in &of_hull {
             let h = &interior.hull[*i];
             for (node, piece) in &h.pieces {
@@ -347,16 +373,21 @@ impl Fitter<'_, '_> {
             for (at, pane) in &h.panes {
                 hang(0, *at, pane, lit(Look::Glass(0)), None);
             }
-            if !h.panes.is_empty() {
-                windows.push(*part);
+            match &h.left {
+                Left::Whole => {}
+                Left::Cut(mesh) => cut.push((*part, mesh.clone())),
+                Left::Nothing => gone.push(*part),
             }
         }
         if log() {
-            println!("{}: {name} fitted, {} of its model's parts found, {} windows made glass, lit {}", interior.tag, of_hull.len(), windows.len(),
-                     if lamps.indoor { "indoors" } else { "outdoors" });
+            println!("{}: {name} fitted, {} of its model's parts found, {} windows made glass{}, lit {}", interior.tag, of_hull.len(), gone.len(),
+                     if cut.is_empty() { String::new() } else { format!(", {} parts cut", cut.len()) }, if lamps.indoor { "indoors" } else { "outdoors" });
         }
-        for w in windows {
-            self.commands.entity(w).despawn();
+        for (part, mesh) in cut {
+            self.commands.entity(part).insert(Mesh3d(mesh));
+        }
+        for part in gone {
+            self.commands.entity(part).despawn();
         }
         self.commands.entity(root).insert(Fitted);
     }
@@ -384,13 +415,16 @@ mod tests {
         vec![[0.0, y, 0.0], [1.0, y, 0.0], [0.0, y, 1.0]]
     }
 
-    /// An interior of one plain block on its own node, over a hull of two geosets: a wall at height 1 with a lining, and a window at height 2.
+    /// An interior of one plain block, and a door of its own, over a hull of three geosets: a wall at height 1 with a lining, a window at
+    /// height 2, and a wall at height 3 that is cut, what is left of it at height 4 and the door's piece at height 5.
     fn interior(world: &mut World) -> Interior {
         let mut shapes = Shapes::default();
         shapes.block(Paint::plain(Look::Plain), Vec3::ZERO, Vec3::ONE, 1.0);
-        let hull = vec![HullPart { positions: corners(1.0), panes: vec![], pieces: vec![(0, triangle(1.0))] },
-                        HullPart { positions: corners(2.0), panes: vec![(Vec3::Y * 2.0, triangle(0.0))], pieces: vec![] }];
-        let plan = Plan { nodes: vec![Node { name: "interior", at: Vec3::ZERO, shapes }], hull, glass: &[[0.1, 0.2, 0.3, 0.4]], lamplight: |_| 0.0 };
+        let hull = vec![HullPart { positions: corners(1.0), left: Left::Whole, panes: vec![], pieces: vec![(0, triangle(1.0))] },
+                        HullPart { positions: corners(2.0), left: Left::Nothing, panes: vec![(Vec3::Y * 2.0, triangle(0.0))], pieces: vec![] },
+                        HullPart { positions: corners(3.0), left: Left::Cut(triangle(4.0)), panes: vec![], pieces: vec![(1, triangle(5.0))] }];
+        let nodes = vec![Node { name: "interior", at: Vec3::ZERO, shapes }, Node { name: "door", at: Vec3::X, shapes: Shapes::default() }];
+        let plan = Plan { nodes, hull, glass: &[[0.1, 0.2, 0.3, 0.4]], lamplight: |_| 0.0 };
         let mut props = Props { meshes: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] };
         let mut state = SystemState::<Fitter>::new(world);
         state.get_mut(world).make("test", plan, &mut props, Instant::now())
@@ -398,7 +432,8 @@ mod tests {
 
     /// A vehicle that the map editor's light switch had turned indoors before it was fitted (`Fitter::hang`): its lining is drawn as the part
     /// it's of is now, with that part's own look on it to go back to, and the interior and the panes by the part's own light, outdoors, for
-    /// the switch to turn with the rest. The window's part is gone, and the vehicle is marked.
+    /// the switch to turn with the rest. The window's part is gone, the cut one is drawn with what is left of it and what is cut out hangs
+    /// from the door's own node, both as the switch has them too; and the vehicle is marked.
     #[test]
     fn a_vehicle_already_switched_is_fitted_in_its_own_light() {
         let mut world = World::new();
@@ -410,9 +445,8 @@ mod tests {
         let [own, switched] = [false, true].map(|indoor| world.resource_mut::<Assets<LevelMaterial>>().add(lit(indoor)));
         let mut made = interior(&mut world);
         let root = world.spawn((LevelObject(0), Transform::default())).id();
-        let wall = part(&mut world, root, 1.0, &switched);
-        let window = part(&mut world, root, 2.0, &switched);
-        for p in [wall, window] {
+        let [wall, window, cut] = [1.0, 2.0, 3.0].map(|y| part(&mut world, root, y, &switched));
+        for p in [wall, window, cut] {
             world.entity_mut(p).insert(OwnLook::Level(own.clone()));
         }
         let mut state = SystemState::<Fitter>::new(&mut world);
@@ -428,9 +462,17 @@ mod tests {
             assert!(!own && !materials.get(material).expect("made").extension.indoor);
         }
         assert!(hung.iter().any(|(m, _, at)| *at == Vec3::Y * 2.0 && matches!(materials.get(m).map(|m| m.base.alpha_mode), Some(AlphaMode::Blend))));
-        // (the wall and its lining, as the switch has the wall, its own look kept on both)
-        let mut linings = world.query::<(Entity, &MeshMaterial3d<LevelMaterial>, &OwnLook)>();
-        let linings: Vec<_> = linings.iter(&world).filter(|(_, m, o)| m.0 == switched && matches!(o, OwnLook::Level(l) if *l == own)).map(|(e, ..)| e).collect();
-        assert_eq!(linings.len(), 2);
+        // (the wall and its lining, what is left of the cut one and the door's piece, as the switch has them, each with its own look kept)
+        let mut of_hull = world.query::<(&MeshMaterial3d<LevelMaterial>, &OwnLook, &Mesh3d, &ChildOf)>();
+        let mut of_hull: Vec<(f32, Entity)> = of_hull.iter(&world).filter(|(m, o, ..)| m.0 == switched && matches!(o, OwnLook::Level(l) if *l == own)).map(|(_, _, mesh, of)| {
+            let mesh = world.resource::<Assets<Mesh>>().get(&mesh.0).expect("made");
+            let Some(VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no corners") };
+            (p[0][1], of.parent())
+        }).collect();
+        let node = |name: &str, world: &mut World| world.query::<(Entity, &Name)>().iter(world).find(|(_, n)| n.as_str() == name).expect("a node").0;
+        let (inside, door) = (node("interior", &mut world), node("door", &mut world));
+        of_hull.sort_by_key(|&(y, e)| (y as i32, e != root));
+        assert_eq!(of_hull, vec![(1.0, root), (1.0, inside), (4.0, root), (5.0, door)]);
+        assert_eq!(world.get::<Transform>(door).map(|t| t.translation), Some(Vec3::X));
     }
 }

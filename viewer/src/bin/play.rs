@@ -617,6 +617,8 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
             }
             // a map with a chopper: its engine loop the same way (#562; read already where a hummer's borrow has read it)
             if l.objects.iter().any(|o| o.kind == chopper::CHOPPER) {
+                // (and its cockpit's props, #985, as the cab's)
+                cockpit::PROPS.borrow(game);
                 chopper::borrow(game);
             }
             let a = world::Arena::install(game, &l);
@@ -738,6 +740,7 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 }
             }
             vehicle_cab::PROPS.wait();
+            cockpit::PROPS.wait();
             Some(l)
         }
         Err(e) => {
@@ -1952,6 +1955,8 @@ fn main() {
         // (the hummer's cab interior and its glass, #984: a schedule of its own just after the ride's, so the others' schedules and
         // systems keep their order)
         .add_plugins(vehicle_cab::plugin)
+        // (the chopper's cockpit, #985: one of its own just after the cab's, which must be in place first)
+        .add_plugins(cockpit::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -2389,6 +2394,12 @@ mod vehicle_cab_design;
 mod vehicle_cab_fit;
 #[path = "play_vehicle_cab_pose.rs"]
 mod vehicle_cab_pose;
+#[path = "play_cockpit.rs"]
+mod cockpit;
+#[path = "play_cockpit_design.rs"]
+mod cockpit_design;
+#[path = "play_cockpit_hull.rs"]
+mod cockpit_hull;
 #[path = "play_placed_vehicles.rs"]
 mod placed_vehicles;
 #[path = "play_stats.rs"]
