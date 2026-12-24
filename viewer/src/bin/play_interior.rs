@@ -8,8 +8,8 @@
 //! without one starts it then, and gets its interior when they're read. Each interior's are read once a session, and a map without its
 //! vehicle reads none. What more than one interior wants is unpacked once for them all (`props::Props::read`).
 //!
-//! **What can't be read** is said in the log and left out; an interior that can't be made at all is said too (`refuse`), once, and its
-//! vehicles stay as the game has them.
+//! **What can't be read** is said in the log and left out; an interior that can't be made at all is said too (`refuse`), and its vehicles
+//! stay as the game has them for the rest of the session, a later map's too: its props are read once and spent on the one try.
 //!
 //! **Made once** (`Interior`), a mesh a look, whatever number of vehicles shares it.
 //!
@@ -96,8 +96,9 @@ impl Reader {
         *reading = Reading::Thread(std::thread::spawn(move || Props::read(&base, &dir, wants)), Instant::now());
     }
 
-    /// Wait for the reading `borrow` started, if one is on. BF_CAB_LOG says how long the wait was: at the end of `load_map`, all the time
-    /// the interior adds to a level's load.
+    /// Wait for the reading `borrow` started, if one is on (play.rs `load_map`, at its end: the level's other work has run beside it).
+    /// BF_CAB_LOG says how long the wait was. That isn't all an interior costs: the thread has shared the machine with that work, and the
+    /// interior is made after, in the map's first frame (`Fitter::fit`).
     pub(super) fn wait(&self) {
         self.read(true);
     }
@@ -140,7 +141,7 @@ impl Reader {
         }
     }
 
-    /// Say that the interior can't be made, and `why`. (`take` gives its props once, so this is said once a session.)
+    /// Say that the interior can't be made, and `why`. (`take` gives its props once, so this is said once a session and nothing tries again.)
     pub(super) fn refuse(&self, why: &str) {
         warn!("{} can't be made, it stays as the game has it: {why}", self.whose);
     }

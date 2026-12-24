@@ -5423,7 +5423,7 @@ waits for it at the end (`wait`), so a cab is there from the first frame. A humm
 then, and has its windows as the game's until it is done (a run that must repeat, a capture's, waits for it). They're read once a session,
 and a map with no hummer reads nothing. A prop or a material that can't be read is named in a warning and left out: a panel goes plain
 dark. An interior that can't be made at all (the hummer's own mesh not loaded, the reader failed) is said in a warning too, and the
-hummers stay as the game has them.
+hummers stay as the game has them for the rest of the session, a later map's too.
 
 #### Where it runs
 
@@ -5558,9 +5558,9 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
   follow the game's shell, so their places aren't in the program: they are measured on the player's own mesh (play_cockpit_hull.rs). In 49
   cuts across the hull (`Section`) lines go out from the cabin's middle, and the lining lies 9 cm in from where they meet it (`GAP`); the
   frames are on the glass's own edges.
-* **The hull's inner side**: the hull is drawn from outside only (its back faces are culled, like every level mesh's), so past the glass's
-  edge one would look out between the lining and the hull. The triangles that are the shell round the cabin (`Hull::shell`) are drawn again
-  facing in.
+* **The hull's inner side**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so past
+  the glass's edge one would look out between the lining and the hull. The triangles that are the shell round the cabin (`Hull::shell`) are
+  drawn again facing in.
 * **The side door**: what the hull has on its left side from 2.52 to 4.2 m up between z -2.86 and -1.7 (`DOOR`) is cut out of its geosets
   along those planes (`split`) and drawn again, in the same materials, on a node of its own, with the door's inner side. It is shut, in the
   very place the hull had it. The seat is on a node of its own too, that stands at its foot. The nodes' names are `cockpit door` and
@@ -5620,9 +5620,10 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 * `BF_CAB_LOG=1`: the cockpit's lines begin with `cockpit:`: what was read, from where, in how long; what is missing; what it was made of;
   each chopper fitted (`cockpit: fv_chopper_2 fitted, 14 of its model's parts found, 1 windows made glass, 3 parts cut, lit outdoors`). Each
   second how near the pilot is to every part of it, as the cab's two (`cab fit t 2.07 brutus in the pilot's seat: ...`).
-* `cargo test --bin bf_play -- --ignored every_body_clears_the_cockpit --nocapture`: every body that can sit at the sticks, through every
-  idle, against every part. It needs the game's data (`BF_DATA_DIR`) and takes three minutes. Run it after any change to the design or the
-  pose.
+* `cargo test --bin bf_play -- --ignored every_body_clears_the_cockpit --nocapture`: every body that can sit at the sticks (each model and
+  motion set once, with the clips of the first of its types), through its idles, against what the cockpit's parts take up. An idle is looked
+  at every 0.2 s, so not what is between two looks. It needs the game's data (`BF_DATA_DIR`) and takes three minutes. Run it after any
+  change to the design or the pose.
 * `the_outside_is_seen_through_the_canopy_alone` (play_cockpit.rs, with the game's data, else skipped): nothing of it is through the hull but
   the door's own piece of it, and of 126,000 ways out, from five places in the cabin and from just behind every pane, none leads out but
   through the canopy.
@@ -5634,14 +5635,14 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 
 **Not on the last build yet**: the builds and the runs were held before the last changes were built. This is from the builds before them.
 
-* **Every body, measured** (`every_body_clears_the_cockpit`, the seat and the pose as they are now): the 30 bodies that can sit, each through
-  every idle of its set, every 0.2 s of it (60 looks a clip at most), 4,244 poses. No head comes within 5 cm of anything, and nobody's
-  anything within 5 cm of the dashboard, the pedals, the canopy, its frames, the walls or the right console. No foot or knee is under the
-  cushion. The nearest: a hand 13 mm from the seat's arm (Kingman's), an arm 25 from it (his) and 19 from a stick (Hawk's), a thigh 8 from
-  a stick (the Ferals'). In something: a hand in the grip it holds, 22 mm at most, half of it; hips and thighs in the cushion, which is 7.5
-  cm thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3 out under its front edge; a Shrike Heavy's 7, everyone else's less);
-  **Brutus's thigh 2 mm in the arm of a stick**; Tex's gun rack 16 mm in the padding of the seat's back; and the Seer priests' robes down
-  through the seat, their capes 9 cm in its back.
+* **Every body, measured** (`every_body_clears_the_cockpit`, the seat and the pose as they are now): the 30 bodies that can sit (a model and
+  its motion set), each through its idles, those of the first of its types, looked at every 0.2 s (60 times a clip at most). In the 4,244
+  poses looked at no head comes within 5 cm of anything, and nobody's anything within 5 cm of the dashboard, the pedals, the canopy, its
+  frames, the walls or the right console. No foot or knee is under the cushion. The nearest: a hand 13 mm from the seat's arm (Kingman's),
+  an arm 25 from it (his) and 19 from a stick (Hawk's), a thigh 8 from a stick (the Ferals'). In something: a hand in the grip it holds,
+  22 mm at most, half of it; hips and thighs in the cushion, which is 7.5 cm thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3
+  out under its front edge; a Shrike Heavy's 7, everyone else's less); **Brutus's thigh 2 mm in the arm of a stick**; Tex's gun rack 16 mm
+  in the padding of the seat's back; and the Seer priests' robes down through the seat, their capes 9 cm in its back.
 * **Seen in the game** (`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, the free camera, no HUD; with the seat still 7 cm higher and the last
   gaps in the lining still open): the cockpit of a chopper each on mp6, sdm_e10 and e05, all three outdoors, from outside and from the
   design's own views inside, beside the design's pictures; Brutus at the sticks on sdm_e10's `fv_chopper_2`, his clearances in BF_CAB_LOG

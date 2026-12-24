@@ -14,9 +14,9 @@
 //!    (play_cockpit_hull.rs `split`), and drawn again, in the same materials, on a node of its own with the door's inner side. Shut, as it is
 //!    here, it is in the very place the hull had it.
 //!  - **The seat**, on a node of its own that stands at its foot.
-//!  - **The hull's inner side**: the hull is drawn from outside only (its back faces are culled, as every level mesh's), and the walls of
-//!    the design stand 9 cm in from it. At the canopy's edge one sees in between them, and down under the cowl into the nose: so the
-//!    triangles that are the shell round the cabin are drawn again facing in (play_cockpit_hull.rs `Hull::shell`).
+//!  - **The hull's inner side**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), and
+//!    the walls of the design stand 9 cm in from it. At the canopy's edge one sees in between them, and down under the cowl into the nose:
+//!    so the triangles that are the shell round the cabin are drawn again facing in (play_cockpit_hull.rs `Hull::shell`).
 //!
 //! The door and the seat are to move as the pilot gets in and out (the rest of #985): each is all on its own node, by its `Name`, for a system
 //! to move.

@@ -48,7 +48,7 @@ const STEEL: u32 = 0x0C42_7A8C;
 const BELT: u32 = 0xE121_DFB9;
 const GRATE: u32 = 0x0BA7_15B9;
 
-/// Where the chopper itself is, for its own four materials: every level that places one, and e16's scripted one.
+/// Where the chopper itself is, for its own four materials: three of the six levels that have one (docs/play/vehicles.md has them all).
 const CHOPPER: &[&str] = &["e16", "e10", "e05"];
 
 /// Everything read for the cockpit, each with the archives that have it. The first choices are the hummer's four archives
