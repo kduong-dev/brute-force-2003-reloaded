@@ -5424,11 +5424,13 @@ hummers stay as the game has them.
 
 #### Where it runs
 
-* `play_interior.rs`: what the vehicles' interiors have in common (#985): the props' thread (`Reader`), one for each interior.
-* `play_vehicle_cab.rs`: the interior's meshes and materials, the panes and the lining; `fit` hangs them under each hummer's root, whoever
-  drew it (a level, the map editor, a new round's #800).
-* `play_vehicle_cab_design.rs`: what stands where, and what each part takes up (`Space`). `play_vehicle_cab_pose.rs`: how a body sits
-  there. `play_vehicle_cab_fit.rs`: the clearance log and its test.
+* `play_interior.rs`: what the vehicles' interiors have in common (#985): the props' thread (`Reader`), one for each interior; the meshes
+  and the materials, made of what an interior's own module has put together (`Plan`); and hanging them under each vehicle's root
+  (`Fitter::fit`), whoever drew it (a level, the map editor, a new round's #800).
+* `play_interior_build.rs`: what they are put together of: the names of the props and materials more than one of them has, the looks, the
+  builder of the plain shapes and the props, and what room each part takes up (`Space`).
+* `play_vehicle_cab.rs`: the hummer's: its hull's panes and lining, and `fit`. `play_vehicle_cab_design.rs`: what stands where in it.
+  `play_vehicle_cab_pose.rs`: how a body sits there. `play_vehicle_cab_fit.rs`: the clearance log and its test.
 * `bf/props.rs` (with character.rs `Game::lend_materials`) and `shapes.rs` in the library.
 * `play_vehicle_riders.rs` `seat` places the driver's model; `play_vehicle_seated.rs` has the pose's calls, the hands, the guns put away;
   `play_vehicles.rs` `drives` and `hidden` say who is drawn; play.rs `weapon_fx` hides the guns.
@@ -5503,6 +5505,9 @@ difference from main's 9ecbe231: 782 systems for 781, the 37 other schedules lin
   2,000, the two builds in turn, twelve runs each, while others built on the machine (i5-13600KF, RTX 3080): **4.94 ms a frame against
   main's 4.87**, 0.07 more with a standard error of 0.08: inside the runs' own spread (4.57 to 5.54 and 4.73 to 5.09). The main schedules
   take 2.43 against 2.19 ms. `fit`, looking for a hummer without a cab, takes 11 us of them with eleven hummers among 333 placed models.
+* **What it shares with other vehicles' interiors taken out of its own modules** (#985): the same cab. The recipe on sdm_e10 with a hummer
+  got into (`BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_VEHICLE_ENTER=1.5 -- --test`), 90 frames: **0 differ** from
+  the build before.
 * **Unit tests**: the reader (what is asked of which archive, and a missing one passed over), the plain shapes, the design (the seats
   stand where `seat_local` puts the riders; a cab without its props), the panes and the lining, and the pose on a plain body: the driver's
   fists on the rim, the feet on the mats short of the toe board and the console, the hands on the thighs, a hunch sat up, a twist sat

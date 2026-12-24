@@ -2379,6 +2379,8 @@ mod vehicle_boarding;
 mod vehicle_damage;
 #[path = "play_interior.rs"]
 mod interior;
+#[path = "play_interior_build.rs"]
+mod interior_build;
 #[path = "play_vehicle_cab.rs"]
 mod vehicle_cab;
 #[path = "play_vehicle_cab_design.rs"]

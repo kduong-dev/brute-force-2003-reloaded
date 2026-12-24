@@ -10,7 +10,8 @@
 //! -x; y up from the ground between the wheels; z toward its tail). The seats, the wheel's rim, the laptop, the radio, the lamp, the
 //! lockers, the cans, the ammunition and the rifles are the game's meshes, and the surfaces' pictures its textures, by name: all read
 //! from the player's own files (`WANTS`, bf/props.rs). None of them is in the program. The dashboard's body, the console, the shelf,
-//! the levers, the pillars and the handles are plain shapes (bf_viewer::shapes).
+//! the levers, the pillars and the handles are plain shapes (bf_viewer::shapes). How they are put together, and what the cab has in common
+//! with the other vehicles' interiors, is play_interior_build.rs's.
 //!
 //! **What isn't as in the pictures**, each for a rider's sake (measured by play_vehicle_cab_fit.rs, its test and BF_CAB_LOG; the numbers are
 //! with the constants and the parts): the seats stand lower (`SEAT_BASE`), so the hips the AI aims at (play_vehicle_ai.rs `SEAT_HIPS`) are
@@ -21,54 +22,29 @@
 //!
 //! A prop or a material no archive gives is left out: a flat panel of ours goes without its picture, plain dark.
 
-use bf_viewer::bf::character::Geoset;
-use bf_viewer::bf::props::{Props, Thing, Want};
-use bf_viewer::shapes::{bar_axes, bounds_of, standing, Paint, Shapes};
+use bf_viewer::bf::props::{Props, Want};
+use bf_viewer::shapes::{bounds_of, standing};
 
+use super::interior_build::*;
 use super::*;
 
-/// The game's props the cab is furnished with (a mesh's name): the two seats (a cargo hall's chair), the oil valve whose hand wheel is the
-/// steering wheel, the desk with the laptop, the wall lamp, the locker wall, the fuel can, the squad's radio, a rifle's magazine, a drink
-/// can, two grenades, two ammunition boxes, a case, and two rifles.
-const SEAT: u32 = 0xEA6B_B2CC;
+/// The game's props the cab alone is furnished with (a mesh's name; the rest are play_interior_build.rs's): the oil valve whose hand wheel is
+/// the steering wheel, the locker wall, the fuel can, a drink can, two grenades and a case.
 const VALVE: u32 = 0x1C67_C0FB;
-const DESK: u32 = 0xEEAA_513A;
-const LAMP: u32 = 0x15CA_3504;
 const LOCKERS: u32 = 0xE403_4004;
 const FUEL_CAN: u32 = 0xEBD7_6686;
-const RADIO: u32 = 0xF44F_3BC3;
-const MAGAZINE: u32 = 0xED4B_DBBD;
 const DRINK: u32 = 0x1105_3124;
 const GRENADES: u32 = 0xF022_6029;
 const GRENADE: u32 = 0x0CA6_3F27;
-const AMMO_BOX: u32 = 0x06E7_2A50;
-const AMMO_CASE: u32 = 0x0251_4828;
 const CASE: u32 = 0xE9BD_DF08;
-const RIFLE_LEFT: u32 = 0xE239_8762;
-const RIFLE_RIGHT: u32 = 0xE4E1_7885;
 
-/// The game's materials our own shapes wear: the hummer's own tread plate, grey steel, green steel and hatch (its mesh h_fbcd676a's), and
-/// off the levels' walls and consoles the door panel, the switches, the push button, the screen's frame, the keys, the circuit board, the
-/// vent and the gauge.
+/// The game's materials the cab's own shapes alone wear (the rest are play_interior_build.rs's): the hummer's own tread plate, grey steel and
+/// green steel (its mesh h_fbcd676a's, as the hatch is), and off the levels' walls the door panel and the vent.
 const TREAD: u32 = 0x0E40_A851;
 const GREY: u32 = 0xE2A2_9334;
 const GREEN: u32 = 0xE892_31AB;
-const HATCH: u32 = 0x084F_67F9;
 const PANEL: u32 = 0xFAD8_55CA;
-const SWITCHES: u32 = 0x1B5F_F571;
-const PUSH: u32 = 0xF35E_ADB4;
-const FRAME: u32 = 0x1B54_B05E;
-const KEYS: u32 = 0xF24A_C62D;
-const CIRCUIT: u32 = 0xE2ED_E348;
 const VENT: u32 = 0x12E8_5A2D;
-const GAUGE: u32 = 0x0D36_5A0C;
-/// The screens' material (h_eabb45fa, and the laptop's own, h_f43e3c80): a picture that scrolls and glows in the game (a "liquid" type,
-/// `level_scene::LIQUID_LAYERS`). Here its picture, `SCREEN_PICTURE` (texture h_fb196ca1), stands still, lit by itself (`Look::Screen`).
-const SCREEN: u32 = 0xEABB_45FA;
-const LAPTOP_SCREEN: u32 = 0xF43E_3C80;
-pub(super) const SCREEN_PICTURE: u32 = 0xFB19_6CA1;
-/// The lamp's lit face: the one geoset of it with no texture (h_f30bd4a8), drawn alight (`Look::Lit`).
-const LAMP_FACE: u32 = 0xF30B_D4A8;
 
 /// Where the hummer itself is, for its own four materials: every level that places one.
 const HUMMER: &[&str] = &["m08_b", "mp8", "e16", "m08_a"];
@@ -77,62 +53,15 @@ const HUMMER: &[&str] = &["m08_b", "mp8", "e16", "m08_a"];
 /// them, the smallest such set (31 MB packed; counted over the levels' object, material and texture lists, #984), so a cab is read from
 /// four files; the second choices stand in for a file that is missing.
 pub(super) const WANTS: [Want; 29] = [
-    mesh(SEAT, &["mp8", "e34", "m03_c"]), mesh(VALVE, &["e16", "e01", "e23"]), mesh(DESK, &["m08_b", "e05", "e23"]), mesh(LAMP, &["mp8", "e05"]),
+    mesh(CHAIR, &["mp8", "e34", "m03_c"]), mesh(VALVE, &["e16", "e01", "e23"]), mesh(DESK, &["m08_b", "e05", "e23"]), mesh(LAMP, &["mp8", "e05"]),
     mesh(LOCKERS, &["m08_b", "e34", "m01_a"]), mesh(FUEL_CAN, &["mp8", "e16", "e01"]), mesh(RADIO, &["e16", "m14_d", "e13"]),
     mesh(MAGAZINE, &["m14_d", "e34", "e40"]), mesh(DRINK, &["mp8", "e34", "m08_a"]), mesh(GRENADES, &["e16", "e01", "e34"]),
     mesh(GRENADE, &["e16", "e13", "e34"]), mesh(AMMO_BOX, &["mp8", "e01", "e40"]), mesh(AMMO_CASE, &["mp8", "e16", "e01"]),
-    mesh(CASE, &["m08_b", "e01", "m03_c"]), mesh(RIFLE_LEFT, &["m08_b", "e16", "e01"]), mesh(RIFLE_RIGHT, &["m08_b", "m14_d", "e01"]),
+    mesh(CASE, &["m08_b", "e01", "m03_c"]), mesh(RIFLES[0], &["m08_b", "e16", "e01"]), mesh(RIFLES[1], &["m08_b", "m14_d", "e01"]),
     material(TREAD, HUMMER), material(GREY, HUMMER), material(GREEN, HUMMER), material(HATCH, HUMMER), material(PANEL, &["e16", "m08_b", "mp8"]),
     material(SWITCHES, &["e16", "m08_b"]), material(PUSH, &["e16"]), material(FRAME, &["e16", "m08_b"]), material(KEYS, &["e16", "m08_b"]),
     material(CIRCUIT, &["m08_b"]), material(VENT, &["e16", "m08_b", "mp8"]), material(GAUGE, &["m14_d"]), material(SCREEN, &["e16", "m08_b"]),
 ];
-
-/// A `Want` for mesh `name`, a constant.
-const fn mesh(name: u32, from: &'static [&'static str]) -> Want {
-    Want { thing: Thing::Mesh(name), from }
-}
-
-/// A `Want` for material `name`, a constant.
-const fn material(name: u32, from: &'static [&'static str]) -> Want {
-    Want { thing: Thing::Material(name), from }
-}
-
-/// What a surface of the cab is drawn with (play_vehicle_cab.rs makes the material).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Look {
-    /// a material of the game's, by name
-    Game(u32),
-    /// one without its glow: the gauges' dials, which shine cyan on the game's console and are dark, with a red hand, in the design
-    Dull(u32),
-    /// one lit a little by the cab's lamp (`lamplight`): the ceiling, which faces down, away from all the level's lights but its ambient
-    Lamplit(u32),
-    /// no picture: each shape in its own colour
-    Plain,
-    /// the screens' picture, lit by itself
-    Screen,
-    /// alight, in its own colour: the lamp's face
-    Lit,
-}
-
-/// The plain shapes' colours (linear): the design's.
-const DARK: Paint<Look> = Paint { look: Look::Plain, colour: [0.035, 0.04, 0.045] };
-const BLACK: Paint<Look> = Paint { look: Look::Plain, colour: [0.008, 0.008, 0.01] };
-const RUBBER: Paint<Look> = Paint { look: Look::Plain, colour: [0.02, 0.021, 0.022] };
-const METAL: Paint<Look> = Paint { look: Look::Plain, colour: [0.28, 0.29, 0.3] };
-const YELLOW: Paint<Look> = Paint { look: Look::Plain, colour: [0.5, 0.33, 0.03] };
-const RED: Paint<Look> = Paint { look: Look::Plain, colour: [0.5, 0.03, 0.02] };
-const LAMP_LIGHT: Paint<Look> = Paint { look: Look::Lit, colour: [1.0, 0.93, 0.8] };
-
-/// A material of the game's, `gain` times as bright as its picture: the game's textures are dark, painted for its bright levels, and the
-/// design's pictures raise them so the cab reads through the glass (its script's own gains).
-const fn game(name: u32, gain: f32) -> Paint<Look> {
-    Paint { look: Look::Game(name), colour: [gain; 3] }
-}
-
-/// A material of the ceiling's, lit by the lamp too, `gain` times as bright as its picture in the level's own light.
-const fn ceiling(name: u32, gain: f32) -> Paint<Look> {
-    Paint { look: Look::Lamplit(name), colour: [gain; 3] }
-}
 
 /// How much of its picture's brightness the lamp gives a part of the ceiling, whatever the level's light (`Look::Lamplit`): the grey steel
 /// of the lining, the darkest of its pictures, more than the hatch and the switches. **Fits** to the design's picture of the ceiling (its
@@ -143,8 +72,6 @@ pub(super) fn lamplight(name: u32) -> f32 {
 /// How bright the props' textures are drawn, and the steering wheel's rim (the design's).
 const PROP_GAIN: f32 = 1.9;
 const RIM_GAIN: f32 = 1.0;
-/// How bright a screen's picture is, lit by itself.
-const SCREEN_GAIN: f32 = 1.0;
 
 /// A part of the cab as the clearance log names it (BF_CAB_LOG, play_vehicle_cab.rs): what a rider's body may meet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -183,49 +110,6 @@ impl Fitting {
             Fitting::Stores => "the stores",
         }
     }
-}
-
-/// What a part of the cab takes up, for the clearance log and the tests.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Space {
-    /// a box: its middle, its three axes and half its size along each
-    Block { middle: Vec3, axes: [Vec3; 3], half: Vec3 },
-    /// everything behind a wall: a point of the wall and the way into the cab
-    Wall { at: Vec3, inward: Vec3 },
-    /// a disc: its middle, the way it faces, its radius and half its thickness
-    Disc { middle: Vec3, faces: Vec3, radius: f32, half: f32 },
-    /// everything behind a cushion's face, however far: the face's middle, the way it faces (square to the hummer's x), and half its size,
-    /// across the hummer and along itself. A cushion is thin, and a body through it is out at the other side.
-    Cushion { middle: Vec3, faces: Vec3, half: Vec2 },
-}
-
-impl Space {
-    /// How deep `p` is in it (m), to its nearest face, or behind a cushion's; under 0 outside it, by how far (at least).
-    pub(super) fn depth(&self, p: Vec3) -> f32 {
-        match *self {
-            Space::Block { middle, axes, half } => {
-                let d = p - middle;
-                (0..3).map(|i| half[i] - d.dot(axes[i]).abs()).fold(f32::MAX, f32::min)
-            }
-            Space::Wall { at, inward } => (at - p).dot(inward),
-            Space::Disc { middle, faces, radius, half } => {
-                let along = (p - middle).dot(faces);
-                (half - along.abs()).min(radius - (p - middle - faces * along).length())
-            }
-            Space::Cushion { middle, faces, half } => {
-                let d = p - middle;
-                let beside = (d.x.abs() - half.x).max(d.dot(faces.cross(Vec3::X)).abs() - half.y);
-                if beside > 0.0 { (-d.dot(faces)).min(-beside) } else { -d.dot(faces) }
-            }
-        }
-    }
-}
-
-/// The cab: everything drawn, a mesh a look, and what it takes up.
-#[derive(Default)]
-pub(super) struct Design {
-    pub(super) shapes: Shapes<Look>,
-    pub(super) spaces: Vec<(Fitting, Space)>,
 }
 
 /// The cab's middle, at a sitter's chest: what every flat panel is seen from (`Shapes::quad`), and where the fit's rays start (the design's
@@ -279,10 +163,6 @@ const RIM_FROM: f32 = 0.25;
 /// square to it), and the rim's up there.
 const RIM_FACES: Vec3 = Vec3::new(0.0, -0.4226, 0.9063);
 const RIM_UP: Vec3 = Vec3::new(0.0, 0.9063, 0.4226);
-/// The desk's geosets that are the laptop, by material: its keys, case, screen's frame and screen; the rest is the desk (h_fb371286's
-/// legs and its top).
-const LAPTOP: [u32; 4] = [0x023B_13DD, 0xF110_1E8C, 0xFD17_D83C, LAPTOP_SCREEN];
-
 /// Whether triangle `t` of the chair is the seat, not its foot (`SEAT_FOOT`).
 fn is_seat(t: &[Vec3; 3]) -> bool {
     t.iter().all(|p| p.y > SEAT_FOOT)
@@ -293,100 +173,7 @@ fn is_rim(t: &[Vec3; 3]) -> bool {
     t.iter().all(|p| p.z > RIM_FROM)
 }
 
-/// The cab being put together: the parts so far, and which of them the next shape belongs to.
-struct Builder<'a> {
-    props: &'a Props,
-    design: Design,
-    fitting: Fitting,
-}
-
-impl Builder<'_> {
-    /// `paint`, or plain dark in its place where its material couldn't be read.
-    fn wall(&self, paint: Paint<Look>) -> Paint<Look> {
-        match paint.look {
-            Look::Game(id) | Look::Dull(id) | Look::Lamplit(id) if !self.props.materials.has_material(id) => DARK,
-            _ => paint,
-        }
-    }
-
-    /// Whether a picture's material was read: without it the picture is left out.
-    fn has(&self, paint: Paint<Look>) -> bool {
-        match paint.look {
-            Look::Game(id) | Look::Dull(id) | Look::Lamplit(id) => self.props.materials.has_material(id),
-            Look::Screen => self.props.materials.has_material(SCREEN) || self.props.materials.has_material(LAPTOP_SCREEN),
-            Look::Plain | Look::Lit => true,
-        }
-    }
-
-    /// A flat panel facing into the cab, its texture repeating `scale` times a metre.
-    fn panel(&mut self, paint: Paint<Look>, corners: [Vec3; 4], scale: f32) {
-        let paint = self.wall(paint);
-        self.design.shapes.quad(paint, corners, MIDDLE, scale);
-    }
-
-    /// A flat panel facing into the cab with a whole picture on it: bottom left, bottom right, top right, top left.
-    fn picture(&mut self, paint: Paint<Look>, corners: [Vec3; 4]) {
-        if self.has(paint) {
-            self.design.shapes.picture(paint, corners, MIDDLE);
-        }
-    }
-
-    /// A box between two corners, and the space it takes up; its texture repeats `scale` times a metre.
-    fn textured_block(&mut self, paint: Paint<Look>, a: Vec3, b: Vec3, scale: f32) {
-        let paint = self.wall(paint);
-        self.design.shapes.block(paint, a, b, scale);
-        self.takes_up((a + b) / 2.0, [Vec3::X, Vec3::Y, Vec3::Z], (a - b).abs() / 2.0);
-    }
-
-    /// A plain box between two corners, and the space it takes up.
-    fn block(&mut self, paint: Paint<Look>, a: Vec3, b: Vec3) {
-        self.textured_block(paint, a, b, 1.0);
-    }
-
-    /// A plain bar from `a` to `b`, and the space it takes up.
-    fn bar(&mut self, paint: Paint<Look>, a: Vec3, b: Vec3, width: f32, height: f32) {
-        self.design.shapes.bar(paint, a, b, width, height);
-        let [across, up] = bar_axes(a, b);
-        self.takes_up((a + b) / 2.0, [across, up, (b - a).normalize_or_zero()], Vec3::new(width, height, a.distance(b)) / 2.0);
-    }
-
-    /// The space a part of the cab takes up, for the clearance log.
-    fn takes_up(&mut self, middle: Vec3, axes: [Vec3; 3], half: Vec3) {
-        self.design.spaces.push((self.fitting, Space::Block { middle, axes, half }));
-    }
-
-    /// One of the game's props, stood at `at` (`shapes::standing`: its bottom's middle there, or its own middle where it's `lying`),
-    /// turned by `yaw` degrees and `scale` its size, and the space its box takes up; only the triangles `keep` passes, of the geosets with
-    /// the materials it's asked about. Nothing for one that couldn't be read.
-    #[allow(clippy::too_many_arguments)]
-    fn prop_part(&mut self, name: u32, at: Vec3, yaw: f32, scale: f32, lying: bool, roll: f32, keep: impl Fn(&Geoset, &[Vec3; 3]) -> bool) {
-        let props = self.props;
-        let Some(geosets) = props.meshes.get(&name) else { return };
-        let Some(bounds) = bounds_of(geosets, &keep) else { return };
-        // (rolled about its own middle's x, at the bottom it hangs from: the lamp, upside down under the roof)
-        let turned = standing(bounds, at, yaw, scale, lying);
-        let foot = turned.inverse().transform_point3(at);
-        let to = turned * Mat4::from_translation(foot) * Mat4::from_rotation_x(roll.to_radians()) * Mat4::from_translation(-foot);
-        for g in geosets {
-            let paint = match g.material {
-                LAPTOP_SCREEN => Paint { look: Look::Screen, colour: [SCREEN_GAIN; 3] },
-                LAMP_FACE => LAMP_LIGHT,
-                m => game(m, PROP_GAIN),
-            };
-            if self.has(paint) {
-                self.design.shapes.place(paint, g, |t| keep(g, t), to, false);
-            }
-        }
-        let (lo, hi) = bounds;
-        let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| to.transform_vector3(a).normalize_or_zero());
-        self.takes_up(to.transform_point3((lo + hi) / 2.0), axes, (hi - lo) * scale / 2.0);
-    }
-
-    /// A whole prop, standing.
-    fn prop(&mut self, name: u32, at: Vec3, yaw: f32, scale: f32) {
-        self.prop_part(name, at, yaw, scale, false, 0.0, |_, _| true);
-    }
-
+impl Builder<'_, Fitting> {
     /// The floor: the tread plate from the pedals to the seats' backs, a step up to the stores' floor, the toe board, and a rubber mat
     /// before each seat.
     fn floor(&mut self) {
@@ -507,16 +294,15 @@ impl Builder<'_> {
         let up = Vec3::new(0.0, 1.0, 0.118);
         for (x, r) in [(-0.66f32, 0.075f32), (-0.5, 0.09), (-0.34, 0.075)] {
             self.design.shapes.disc(BLACK, face(x, 1.665, 0.012), r + 0.01, 18, Vec3::X, up, MIDDLE);
-            let dial = Paint { look: Look::Dull(GAUGE), colour: [1.2; 3] };
-            if self.has(dial) {
-                self.design.shapes.disc(dial, face(x, 1.665, 0.018), r + 0.006, 18, Vec3::X, up, MIDDLE);
+            if self.has(DIAL) {
+                self.design.shapes.disc(DIAL, face(x, 1.665, 0.018), r + 0.006, 18, Vec3::X, up, MIDDLE);
             }
             let tip = Vec3::new(x - r * 0.5, 1.665 + r * 0.4, face(x, 1.7, 0.024).z);
             self.design.shapes.bar(RED, face(x, 1.665, 0.024), tip, 0.009, 0.004);
         }
         let on_face = |x0: f32, x1: f32, y0: f32, y1: f32, off: f32| [face(x0, y0, off), face(x1, y0, off), face(x1, y1, off), face(x0, y1, off)];
         self.picture(game(FRAME, 1.6), on_face(-0.17, 0.21, 1.47, 1.75, 0.008));
-        self.picture(Paint { look: Look::Screen, colour: [SCREEN_GAIN; 3] }, on_face(-0.125, 0.165, 1.505, 1.715, 0.012));
+        self.picture(ON_SCREEN, on_face(-0.125, 0.165, 1.505, 1.715, 0.012));
         self.picture(game(SWITCHES, 1.6), on_face(0.3, 0.62, 1.5, 1.74, 0.008));
         for (x0, x1, y0, y1) in [(0.68, 0.84, 1.53, 1.71), (-0.86, -0.77, 1.56, 1.7)] {
             // (the button's picture is stored head down)
@@ -566,7 +352,7 @@ impl Builder<'_> {
             let props = self.props;
             let foot = Vec3::new(x, FLOOR + SEAT_BASE, SEAT_Z + CHAIR_BACK);
             self.block(DARK, foot + Vec3::new(-0.2, -SEAT_BASE, -0.28), foot + Vec3::new(0.2, 0.0, 0.14));
-            if let Some((geosets, bounds)) = props.meshes.get(&SEAT).and_then(|g| Some((g, bounds_of(g, |_, t| is_seat(t))?))) {
+            if let Some((geosets, bounds)) = props.meshes.get(&CHAIR).and_then(|g| Some((g, bounds_of(g, |_, t| is_seat(t))?))) {
                 // (the chair looks along its mesh's +x)
                 let to = standing(bounds, foot, 90.0, SEAT_SCALE, false);
                 for g in geosets {
@@ -627,7 +413,7 @@ impl Builder<'_> {
             self.prop(FUEL_CAN, v(x, 0.82, 0.58), 0.0, 0.68);
         }
         self.prop(AMMO_CASE, v(-0.27, 0.82, 0.57), 5.0, 0.7);
-        for (x, rifle) in [(-0.68, RIFLE_LEFT), (0.68, RIFLE_RIGHT)] {
+        for (x, rifle) in [(-0.68, RIFLES[0]), (0.68, RIFLES[1])] {
             self.prop_part(rifle, v(x, 1.66, 0.635), 90.0, 0.98, true, 0.0, |_, _| true);
             for d in [-0.3, 0.28] {
                 self.bar(METAL, v(x + d, 1.58, 0.7), v(x + d, 1.6, 0.6), 0.03, 0.03);
@@ -643,8 +429,8 @@ impl Builder<'_> {
 }
 
 /// The cab's interior, with the props and materials `props` has.
-pub(super) fn build(props: &Props) -> Design {
-    let mut b = Builder { props, design: Design::default(), fitting: Fitting::Floor };
+pub(super) fn build(props: &Props) -> Design<Fitting> {
+    let mut b = Builder::new(props, Fitting::Floor, MIDDLE, PROP_GAIN);
     b.floor();
     b.doors();
     b.roof();
@@ -695,22 +481,6 @@ mod tests {
         assert!(d.shapes.parts.iter().all(|p| p.look == Look::Plain) && !d.shapes.parts.is_empty());
         let (lo, hi) = d.shapes.bounds().expect("some shapes");
         assert!(lo.cmpge(Vec3::new(-1.311, 0.709, -1.201)).all() && hi.cmple(Vec3::new(1.311, 2.26, 0.741)).all(), "{lo} {hi}");
-    }
-
-    /// How deep a point is in each kind of space (`Space::depth`): over 0 inside, to the nearest face; under 0 outside.
-    #[test]
-    fn a_space_tells_how_deep_a_point_is() {
-        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
-        let block = Space::Block { middle: Vec3::Y, axes: [Vec3::X, Vec3::Y, Vec3::Z], half: Vec3::new(0.5, 0.2, 0.1) };
-        assert!(near(block.depth(Vec3::Y), 0.1) && near(block.depth(Vec3::new(0.45, 1.0, 0.0)), 0.05) && near(block.depth(Vec3::new(0.0, 1.0, 0.3)), -0.2));
-        let wall = Space::Wall { at: Vec3::Y * 2.0, inward: Vec3::NEG_Y };
-        assert!(near(wall.depth(Vec3::new(3.0, 2.1, 0.0)), 0.1) && near(wall.depth(Vec3::Y * 1.5), -0.5));
-        let disc = Space::Disc { middle: Vec3::ZERO, faces: Vec3::Z, radius: 0.2, half: 0.02 };
-        assert!(near(disc.depth(Vec3::X * 0.1), 0.02) && near(disc.depth(Vec3::X * 0.25), -0.05) && near(disc.depth(Vec3::Z * 0.1), -0.08));
-        // (a seat's back, seen from the front: how far behind its face, right through it)
-        let back = Space::Cushion { middle: Vec3::Y, faces: Vec3::NEG_Z, half: Vec2::new(0.2, 0.3) };
-        assert!(near(back.depth(Vec3::new(0.1, 1.2, 0.4)), 0.4) && near(back.depth(Vec3::new(0.1, 1.2, -0.1)), -0.1));
-        assert!(near(back.depth(Vec3::new(0.25, 1.0, 0.4)), -0.05) && near(back.depth(Vec3::new(0.0, 1.4, 0.4)), -0.1));
     }
 
     /// How far along `from` to `to` (0 to 1) the triangle `t` is met, if it is.

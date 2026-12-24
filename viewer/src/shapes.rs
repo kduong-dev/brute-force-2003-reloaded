@@ -57,6 +57,27 @@ impl<L> Part<L> {
         }
         m
     }
+
+    /// The part as its middle (its box's) and its mesh about it: how a see-through part is hung, as the renderer sorts those by where they
+    /// hang.
+    pub fn centred(&self) -> (Vec3, Mesh)
+    where
+        L: Clone,
+    {
+        let (lo, hi) = box_round(self.positions.iter().map(|p| Vec3::from(*p))).unwrap_or_default();
+        let middle = (lo + hi) / 2.0;
+        let mut about = self.clone();
+        about.positions.iter_mut().for_each(|p| *p = (Vec3::from(*p) - middle).to_array());
+        (middle, about.mesh())
+    }
+}
+
+/// The box round `points` (its corners), None with none.
+fn box_round(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
+    points.fold(None, |b, p| match b {
+        None => Some((p, p)),
+        Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
+    })
 }
 
 /// The shapes put together so far, a part a look, in the order the looks were first used.
@@ -220,10 +241,7 @@ impl<L: Copy + PartialEq> Shapes<L> {
 
     /// The box round everything put together so far (its corners), None with nothing.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        self.parts.iter().flat_map(|p| &p.positions).map(|p| Vec3::from(*p)).fold(None, |b, p| match b {
-            None => Some((p, p)),
-            Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
-        })
+        box_round(self.parts.iter().flat_map(|p| &p.positions).map(|p| Vec3::from(*p)))
     }
 }
 
@@ -327,6 +345,17 @@ mod tests {
         let mut s = Shapes::default();
         s.bar(RED, Vec3::ZERO, Vec3::Z * 2.0, 0.4, 0.1);
         assert_eq!(s.bounds(), Some((Vec3::new(-0.2, -0.05, 0.0), Vec3::new(0.2, 0.05, 2.0))));
+    }
+
+    /// A part about its middle (`Part::centred`): the box's middle, and the mesh moved by it, so that the two together are the part.
+    #[test]
+    fn a_part_hangs_about_its_middle() {
+        let mut s = Shapes::default();
+        s.block(RED, Vec3::new(1.0, 2.0, 3.0), Vec3::new(2.0, 4.0, 7.0), 1.0);
+        let (at, mesh) = s.parts[0].centred();
+        assert_eq!(at, Vec3::new(1.5, 3.0, 5.0));
+        let Some(bevy::render::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no corners") };
+        assert_eq!(box_round(p.iter().map(|p| Vec3::from(*p))), Some((Vec3::new(-0.5, -1.0, -2.0), Vec3::new(0.5, 1.0, 2.0))));
     }
 
     /// One geoset of two triangles, upright, facing +z.

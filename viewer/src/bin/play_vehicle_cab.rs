@@ -5,25 +5,14 @@
 //! **Reloaded's own design**, approved by the product owner (play_vehicle_cab_design.rs: what stands where, and which of it is the game's
 //! props). The hull outside stays as the game has it but for the windows.
 //!
-//! **What this does.** On a map with a hummer:
-//!  - **The props are read** from the four levels' archives that have them (`PROPS`, play_interior.rs `Reader`): play.rs `load_map` starts
-//!    it on a thread as soon as it finds a hummer among the level's objects and waits for it at its end, by when it's usually done, so a
-//!    cab is there from the map's first frame; a hummer put down later on a map without one (the map editor's, #662) starts it then, and
-//!    gets its cab when the thread is done (at once in a run that must repeat, `determinism::on`). They're read once a session. A map
-//!    with no hummer reads and makes nothing. What couldn't be read is said in the log and left out.
-//!  - **The interior is made** once (`make`): one mesh a material, whatever number of hummers shares it.
-//!  - **Each hummer is fitted** (`fit`), whoever drew it: a level's, the editor's, one drawn again at a new round (#800). Under its
-//!    model's root goes one node (`Cab`) with the interior, the panes and the lining, so the wheels' cut (play_driving.rs `pose_wheels`,
-//!    the root's own parts only) never meets it, and it goes with the model when the wreck takes its place (#559).
-//!  - **The windows** (`WINDOWS`) are taken off the model and drawn as glass (`glass`), a pane each (`panes`), so that each is sorted
-//!    among what is see-through (smoke, sparks) by its own place.
+//! **What this does.** On a map with a hummer the props are read, the interior made and hung in each hummer, in the light of its own hull
+//! (play_interior.rs, which all of Reloaded's interiors share), under its model's root, so the wheels' cut (play_driving.rs `pose_wheels`,
+//! the root's own parts only) never meets it. What it is made of (`plan`):
+//!  - **The interior** itself: play_vehicle_cab_design.rs `build`.
+//!  - **The windows** (`WINDOWS`), taken off the model and drawn as glass (`GLASS`), a pane each (`panes`).
 //!  - **The lining**: the hull is drawn from outside only (its back faces are culled, as every level mesh's), so from inside there
 //!    would be nothing between the interior's own panels. The hull's triangles round the cab are drawn again facing in (`lining`),
 //!    made at run time from the player's own mesh, each in its own material.
-//!  - **The light** is the hull's own: the interior's materials take the buffer and the pair (outdoors, or indoors in a hangar) that the
-//!    hummer's own parts are drawn by (`Lamps`), so it is right in every place a hummer is drawn. As every level mesh, it casts no
-//!    shadow and the roof throws none on it. What the map editor's light switch (#705) makes of a hummer it makes of its cab with it,
-//!    fitted before the switch or after.
 //!
 //! It is only seen: no collision, so a shot, a grenade and the ride's camera meet the hummer as before. Where the riders sit in it is
 //! play_vehicle_ai.rs `seat_local`, how play_vehicle_seated.rs.
@@ -31,27 +20,20 @@
 //! **Where it runs**: `fit` in `CabUpdate`, a schedule of its own just after the ride's (`vehicles::VehicleUpdate`), so no other system's
 //! order moves (#240) and a hummer drawn, or drawn again, in a frame has its cab in that frame.
 //!
-//! **Hooks.** BF_CAB_LOG=1: what was read and from where, what is missing, each hummer fitted, and each rider's clearance in the cab
-//! (play_vehicle_cab_fit.rs). docs/play/vehicles.md, "The hummer's cab", has the recipes.
-
-use std::collections::HashMap;
-use std::time::Instant;
+//! **Hooks.** BF_CAB_LOG=1: what was read and from where, what is missing, each hummer fitted (play_interior.rs), and each rider's clearance
+//! in the cab (play_vehicle_cab_fit.rs). docs/play/vehicles.md, "The hummer's cab", has the recipes.
 
 use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
-use bevy::render::mesh::VertexAttributeValues;
-use bevy::render::storage::ShaderStorageBuffer;
 use bf_viewer::bf::character::Geoset;
 use bf_viewer::bf::props::Props;
 use bf_viewer::bf::weapon::mesh_geosets;
-use bf_viewer::level_scene::{self, Lamps, LevelMaterial};
 use bf_viewer::shapes::{Paint, Shapes};
 
-use super::driving::Roots;
-use super::editor_indoor::OwnLook;
-use super::interior::{log, Reader};
+use super::interior::{log, Fitter, HullPart, Interior, Node, Plan, Reader};
+use super::interior_build::Space;
 use super::usables::Usables;
-use super::vehicle_cab_design::{self as design, Fitting, Look, Space};
+use super::vehicle_cab_design::{self as design, Fitting};
 use super::vehicles::VehicleUpdate;
 use super::*;
 
@@ -61,13 +43,8 @@ pub(super) const HULL: u32 = 0xFBCD_676A;
 /// ticket's h_e3f722a9, h_f07ca6eb and h_ee81061c are their textures: the dark picture of a pane each.)
 pub(super) const WINDOWS: [u32; 3] = [0xEFE9_5D2B, 0xF4A4_B7E5, 0xE686_A021];
 
-/// The panes' glass: its colour (linear) and how much of what's behind it it hides: the design's, the look the product owner approved.
-const GLASS: [f32; 4] = [0.12, 0.2, 0.2, 0.22];
-/// How rough the glass is and how much it reflects (bevy's `reflectance`). **Not the design's 0.1 and 0.5**, whose pictures happen to show
-/// no light in the glass: on a level a pane mirrored one of the two outdoor lights as a round white spot as big as a head, a lamp lit in
-/// the cab (m08_b, the front passenger's window seen from beside it). With these it is a faint sheen over the pane. A fit, by eye.
-const GLASS_ROUGHNESS: f32 = 0.35;
-const GLASS_REFLECTANCE: f32 = 0.3;
+/// The panes' glass (`Plan::glass`): the design's, the look the product owner approved.
+const GLASS: [[f32; 4]; 1] = [[0.12, 0.2, 0.2, 0.22]];
 
 /// The hull's triangles that line the cab are those whose middle is in this box (m, the hummer's frame): the doors, the window frames,
 /// the roof, the firewall under the windscreen and the wall behind the seats, out to the hull's skin and no further forward or back.
@@ -91,61 +68,18 @@ pub fn plugin(app: &mut App) {
 /// The cab's props on their way (play.rs `load_map` starts it for a level with a hummer, `fit` for one put down later).
 pub(super) static PROPS: Reader = Reader::new("cab", "the hummer's cab", &design::WANTS);
 
-/// The interior every hummer shares, once made.
+/// The interior every hummer shares, once made, and what it takes up.
 #[derive(Resource, Default)]
-pub(super) struct Cabs {
-    made: Option<Made>,
-}
+pub(super) struct Cabs(Option<(Interior, Spaces)>);
+
+/// What the parts of the cab take up (play_vehicle_cab_design.rs `build`).
+type Spaces = Vec<(Fitting, Space)>;
 
 impl Cabs {
     /// What the interior takes up, for the clearance log (play_vehicle_cab_fit.rs); nothing before it's made.
     pub(super) fn spaces(&self) -> &[(Fitting, Space)] {
-        self.made.as_ref().map_or(&[], |m| &m.spaces)
+        self.0.as_ref().map_or(&[], |(_, spaces)| spaces)
     }
-}
-
-/// See `Cabs`.
-struct Made {
-    /// the interior's meshes, one a look
-    parts: Vec<(Look, Handle<Mesh>)>,
-    /// each look's material as it is drawn by no particular light, and the glass's
-    looks: HashMap<Look, StandardMaterial>,
-    glass: StandardMaterial,
-    spaces: Vec<(Fitting, Space)>,
-    /// the hull's geosets as the lining and the panes are made from them
-    hull: Vec<HullPart>,
-    /// the interior's materials as the last hummers fitted take them, by light: a level's lamps and which pair of them
-    lit: Vec<((AssetId<ShaderStorageBuffer>, bool), Lit)>,
-}
-
-/// A geoset of the hummer's mesh: its corners, by which the model's part that draws it is known (`fit`), and what the cab makes of it.
-struct HullPart {
-    positions: Vec<[f32; 3]>,
-    /// a window's panes, each with its middle (`panes`); empty for the rest of the hull
-    panes: Vec<(Vec3, Handle<Mesh>)>,
-    /// its triangles round the cab, facing in (`lining`), if it has any
-    lining: Option<Handle<Mesh>>,
-}
-
-/// The interior's materials for one light (`Made::lit`): one for each of `Made::parts`, and the glass.
-#[derive(Clone)]
-struct Lit {
-    parts: Vec<Handle<LevelMaterial>>,
-    glass: Handle<LevelMaterial>,
-}
-
-/// On the node a hummer's interior hangs from, under its model's root.
-#[derive(Component)]
-pub(super) struct Cab;
-
-/// On a hummer's model root whose cab is fitted (`fit`).
-#[derive(Component)]
-pub(super) struct Fitted;
-
-/// The glass of a window (`GLASS`), drawn from both sides.
-fn glass() -> StandardMaterial {
-    StandardMaterial { base_color: Color::linear_rgba(GLASS[0], GLASS[1], GLASS[2], GLASS[3]), perceptual_roughness: GLASS_ROUGHNESS,
-                       reflectance: GLASS_REFLECTANCE, alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..default() }
 }
 
 /// Which pane of a window a triangle is in: 0 on the driver's side of the middle line, 1 on the passenger's; the rear window, which
@@ -159,11 +93,7 @@ fn panes(g: &Geoset) -> Vec<(Vec3, Mesh)> {
     (0..2).filter_map(|n| {
         let mut one = Shapes::default();
         one.place(Paint::plain(()), g, |t| pane_of(g.material, t) == n, Mat4::IDENTITY, false);
-        let (lo, hi) = one.bounds()?;
-        let middle = (lo + hi) / 2.0;
-        let mut part = one.parts.pop()?;
-        part.positions.iter_mut().for_each(|p| *p = (Vec3::from(*p) - middle).to_array());
-        Some((middle, part.mesh()))
+        one.parts.pop().map(|p| p.centred())
     }).collect()
 }
 
@@ -183,143 +113,29 @@ fn lining(g: &Geoset) -> Option<Mesh> {
     s.parts.pop().map(|p| p.mesh())
 }
 
-/// The interior made from the props read (play_vehicle_cab_design.rs `build`), its looks (the game's materials as `level_scene::material`
-/// makes a level's), the panes and the lining of the hull as `game` has its mesh. Why not, where the hummer's mesh isn't loaded.
-fn make(mut props: Props, game: &Game, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>) -> Result<Made, String> {
-    let began = Instant::now();
-    let hull = mesh_geosets(game, HULL)?;
-    let built = design::build(&props);
-    let mut cache = HashMap::new();
-    let mut looks = HashMap::new();
-    for part in &built.shapes.parts {
-        let plain = StandardMaterial { perceptual_roughness: 0.9, reflectance: 0.2, ..default() };
-        let look = match part.look {
-            Look::Game(id) | Look::Dull(id) | Look::Lamplit(id) => {
-                let made = level_scene::material(&mut props.materials, images, materials, &Lamps::default(), &mut cache, id, false, true);
-                let mut look = materials.get(&made).map_or(plain, |m| m.base.clone());
-                match part.look {
-                    Look::Dull(_) => (look.emissive, look.emissive_texture) = (LinearRgba::BLACK, None),
-                    Look::Lamplit(id) => (look.emissive, look.emissive_texture) = (LinearRgba::gray(design::lamplight(id)), look.base_color_texture.clone()),
-                    _ => {}
-                }
-                look
-            }
-            Look::Plain => plain,
-            Look::Screen => {
-                let picture = props.materials.texture_mips(design::SCREEN_PICTURE).map(|mips| {
-                    images.add(bf_viewer::scene::mip_image(&mips, bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, default()))
-                });
-                StandardMaterial { base_color_texture: picture, unlit: true, ..default() }
-            }
-            Look::Lit => StandardMaterial { unlit: true, ..default() },
-        };
-        looks.insert(part.look, look);
-    }
-    let triangles: usize = built.shapes.parts.iter().map(|p| p.indices.len() / 3).sum();
-    let hull: Vec<HullPart> = hull.iter().map(|g| HullPart {
+/// The cab as play_interior.rs makes it: the interior with the props read (play_vehicle_cab_design.rs `build`), and the panes and the lining
+/// of the hull as `game` has its mesh. Why not, where the hummer's mesh isn't loaded.
+fn plan(props: &Props, game: &Game) -> Result<(Plan, Spaces), String> {
+    let hull = mesh_geosets(game, HULL)?.iter().map(|g| HullPart {
         positions: g.positions.clone(),
-        panes: if WINDOWS.contains(&g.material) { panes(g).into_iter().map(|(at, m)| (at, meshes.add(m))).collect() } else { vec![] },
-        lining: lining(g).map(|m| meshes.add(m)),
+        panes: if WINDOWS.contains(&g.material) { panes(g) } else { vec![] },
+        pieces: lining(g).map(|m| (0, m)).into_iter().collect(),
     }).collect();
-    if log() {
-        println!("cab: made of {} parts, {triangles} triangles, lined with {} of the hull's parts, {} panes, in {:.0} ms", built.shapes.parts.len(),
-                 hull.iter().filter(|h| h.lining.is_some()).count(), hull.iter().map(|h| h.panes.len()).sum::<usize>(), began.elapsed().as_secs_f32() * 1e3);
-    }
-    let parts = built.shapes.parts.iter().map(|p| (p.look, meshes.add(p.mesh()))).collect();
-    Ok(Made { parts, looks, glass: glass(), spaces: built.spaces, hull, lit: vec![] })
+    let built = design::build(props);
+    let nodes = vec![Node { name: "cab interior", at: Vec3::ZERO, shapes: built.shapes }];
+    Ok((Plan { nodes, hull, glass: &GLASS, lamplight: design::lamplight }, built.spaces))
 }
 
-impl Made {
-    /// The materials for a hummer drawn by `lamps` (its own parts' light), made the first time a light is asked for. A new level's lamps
-    /// let the last one's go.
-    fn lit_by(&mut self, lamps: &Lamps, materials: &mut Assets<LevelMaterial>) -> Lit {
-        let key = (lamps.lamps.id(), lamps.indoor);
-        if let Some((_, lit)) = self.lit.iter().find(|(k, _)| *k == key) {
-            return lit.clone();
-        }
-        self.lit.retain(|(k, _)| k.0 == key.0);
-        let mut add = |base: &StandardMaterial| {
-            materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps: lamps.lamps.clone(), indoor: lamps.indoor, ..default() } })
-        };
-        let lit = Lit { parts: self.parts.iter().map(|(look, _)| add(self.looks.get(look).unwrap_or(&self.glass))).collect(), glass: add(&self.glass) };
-        self.lit.push((key, lit.clone()));
-        lit
-    }
-}
-
-/// Fits the cab to each hummer of the map whose model hasn't one yet (see the module notes): its windows' parts taken off and drawn as
-/// panes of glass, the lining and the interior hung under its root. Nothing on a map without a hummer, and nothing once each has its
-/// own. A hummer waits for its interior while the props are read (`PROPS`), its windows as the game has them till then.
-///
-/// One the map editor's light switch has turned indoors or outdoors meanwhile (#705, play_editor_indoor.rs `OwnLook`) is fitted as it was
-/// put down: the lining takes the hull part's material and its own look with it, as a cut wheel does (play_driving.rs `pose_wheels`), and
-/// the interior and the panes take the light of the hull's own look; the switch, which runs later in every frame, turns what it finds under
-/// the hummer's root, and turns it back with the rest.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn fit(mut commands: Commands, mut cabs: ResMut<Cabs>, usables: Option<Res<Usables>>, game: Res<GameData>, roots: Roots<(Option<&Children>, Has<Fitted>)>,
-       parts: Query<(&Mesh3d, &MeshMaterial3d<LevelMaterial>, Option<&OwnLook>)>, mut meshes: ResMut<Assets<Mesh>>,
-       mut materials: ResMut<Assets<LevelMaterial>>, mut images: ResMut<Assets<Image>>) {
+/// Hangs the cab in each hummer of the map that hasn't one yet (play_interior.rs `Fitter::fit`).
+fn fit(mut cabs: ResMut<Cabs>, usables: Option<Res<Usables>>, mut fitter: Fitter) {
     let Some(usables) = usables else { return };
-    for v in usables.vehicles() {
-        let object = v.object as u32;
-        let Some((root, _, _, (Some(children), false))) = roots.iter().find(|(_, l, p, _)| super::driving::draws(*l, *p, object)) else { continue };
-        if cabs.made.is_none() {
-            let Some(props) = PROPS.take(&game.0) else { return };
-            cabs.made = make(props, &game.0, &mut meshes, &mut materials, &mut images).map_err(|why| PROPS.refuse(&why)).ok();
-        }
-        let Some(made) = cabs.made.as_mut() else { return };
-        // (the model's part that draws each geoset of the hull: the one with its corners. The wheels' cut leaves the hull's parts whole)
-        let drawn = |m: &Mesh, h: &HullPart| {
-            matches!(m.attribute(Mesh::ATTRIBUTE_POSITION), Some(VertexAttributeValues::Float32x3(p)) if *p == h.positions)
-        };
-        let of_hull: Vec<(usize, Entity, Handle<LevelMaterial>, Option<OwnLook>)> = children.iter().filter_map(|c| {
-            let (mesh, material, own) = parts.get(c).ok()?;
-            let mesh = meshes.get(&mesh.0)?;
-            Some((made.hull.iter().position(|h| drawn(mesh, h))?, c, material.0.clone(), own.cloned()))
-        }).collect();
-        let own_look = |(_, _, now, own): &(usize, Entity, Handle<LevelMaterial>, Option<OwnLook>)| match own {
-            Some(OwnLook::Level(m)) => m.clone(),
-            _ => now.clone(),
-        };
-        let Some(lamps) = of_hull.first().and_then(|p| materials.get(&own_look(p))).map(|m| m.extension.clone()) else { continue };
-        let lit = made.lit_by(&lamps, &mut materials);
-        let cab = commands.spawn((Cab, Transform::default(), Visibility::default(), Name::new("cab interior"), ChildOf(root))).id();
-        let mut hang = |mesh: &Handle<Mesh>, material: &Handle<LevelMaterial>, at: Vec3, own: Option<&OwnLook>| {
-            let mut e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::from_translation(at), NotShadowCaster, ChildOf(cab)));
-            if let Some(own) = own {
-                e.insert(own.clone());
-            }
-        };
-        for ((_, mesh), material) in made.parts.iter().zip(&lit.parts) {
-            hang(mesh, material, Vec3::ZERO, None);
-        }
-        let mut windows = vec![];
-        for (i, part, now, own) in &of_hull {
-            let h = &made.hull[*i];
-            if let Some(lining) = &h.lining {
-                hang(lining, now, Vec3::ZERO, own.as_ref());
-            }
-            for (at, pane) in &h.panes {
-                hang(pane, &lit.glass, *at, None);
-            }
-            if !h.panes.is_empty() {
-                windows.push(*part);
-            }
-        }
-        if log() {
-            println!("cab: {} fitted, {} of its model's parts found, {} windows made glass, lit {}", super::vehicles::name_of(v.name), of_hull.len(),
-                     windows.len(), if lamps.indoor { "indoors" } else { "outdoors" });
-        }
-        for w in windows {
-            commands.entity(w).despawn();
-        }
-        commands.entity(root).insert(Fitted);
-    }
+    fitter.fit(usables.vehicles(), &PROPS, &mut cabs.0, plan);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::render::mesh::VertexAttributeValues;
 
     /// A geoset with one triangle at each of `at`, 0.2 m high and wide, facing along `normal`.
     fn geoset(material: u32, at: &[Vec3], normal: Vec3) -> Geoset {
