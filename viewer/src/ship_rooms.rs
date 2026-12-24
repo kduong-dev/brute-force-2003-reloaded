@@ -90,6 +90,7 @@ pub fn triangles(geosets: &[Geoset]) -> Vec<Triangle> {
 pub fn pieces(tris: &[Triangle]) -> Vec<usize> {
     let mut numbers: HashMap<IVec3, usize> = HashMap::new();
     let mut joined: Vec<usize> = vec![];
+    /// The corner a chain of joined ones ends at, the way there made shorter for the next look.
     fn root(joined: &mut [usize], mut a: usize) -> usize {
         while joined[a] != a {
             joined[a] = joined[joined[a]];

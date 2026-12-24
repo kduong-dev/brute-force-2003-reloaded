@@ -19,6 +19,8 @@ const fn gun(mesh: u32, archetype: u32, from: &'static [&'static str]) -> Kind {
     Kind { held: true, ..Kind::new("gun", mesh, archetype, from) }
 }
 
+/// The kinds of prop that stand in the rooms: each one's name in the log, its mesh, the archetype whose collision surface it
+/// has, and levels that have both, the one to read them from first (`every_archive_named_has_the_prop` looks in each).
 const LOCKERS: Kind = Kind::new("lockers", 0x190A_6926, 0x1367_6F62, &["m08_a", "m08_b", "e34"]);
 const CRATE: Kind = Kind::new("crate", 0xE58F_83EB, 0x09A6_856D, &["m08_a", "m08_b", "e34"]);
 const AMMO_BOX: Kind = Kind::new("ammo box", 0x06E7_2A50, 0xFACD_768A, &["mp8", "e05", "e10"]);
@@ -38,12 +40,13 @@ const CONSOLE: Kind = Kind::new("console", 0xEE8B_B0BB, 0xE044_CD5B, &["m08_b"])
 const TABLE: Kind = Kind::new("table", 0x1985_7058, 0xE436_8BD6, &["m08_b", "e10"]);
 const BUNKS: Kind = Kind::new("bunks", 0x165A_3A7F, 0xF9A8_0070, &["m08_a", "e34"]);
 const LAMP: Kind = Kind::new("lamp", 0x15CA_3504, 0xF601_00B4, &["mp8", "e05"]);
-/// The guns on the racks, from the front rack's nose end to the back one's tail end.
+/// The guns on a gallery's front rack, from its nose end to its tail end.
 const FRONT_RACK: [Kind; 5] = [
     gun(0xE4E1_7885, 0x1507_1C7E, &["m08_a", "m08_b", "e34"]), gun(0xE239_8762, 0xF6F5_7453, &["m08_a", "m08_b", "e16"]),
     gun(0xECB9_F08A, 0xED07_5125, &["m08_a", "m08_b", "e16"]), gun(0xEA37_248C, 0x0D68_849C, &["m08_a", "m08_b", "e05"]),
     gun(0x0F64_01E4, 0x1BE3_72D2, &["m08_a", "m08_b", "mp8"]),
 ];
+/// The guns on the rack behind it, the same way (its last one is of the front rack's kinds).
 const BACK_RACK: [Kind; 5] = [
     gun(0x1AE6_F075, 0xEA4F_72A1, &["m08_b", "e34", "e05"]), gun(0xE525_74ED, 0xEB9C_563A, &["m08_a", "m08_b", "e16"]),
     gun(0xE5A4_D3C9, 0xE85E_5A79, &["m08_a", "m08_b", "mp8"]), gun(0xE67A_4D72, 0x1016_78EC, &["m08_b", "mp8", "e34"]), FRONT_RACK[1],

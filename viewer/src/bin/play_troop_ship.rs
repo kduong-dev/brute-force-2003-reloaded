@@ -82,6 +82,7 @@ const MUCH_LEAN: f32 = 10.0;
 
 /// The parked ship's number in the arena (`Arena::place_with_blocker`), what `ceiling_over` looks for; NO_SHIP without one.
 static SHIP_OBJECT: AtomicU32 = AtomicU32::new(NO_SHIP);
+/// SHIP_OBJECT while none is parked: no object's number.
 const NO_SHIP: u32 = u32::MAX;
 
 /// The numbers of a hook's value, separated by commas; None if one of them isn't a number.
