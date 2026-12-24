@@ -49,7 +49,12 @@
   point with a 1 m radius of its own instead of closing on it (the hook's choice; the pace near a
   route's points, FUN_0004d840, is a brain's, `pace_near`). The camera faces the way it goes, or keeps
   `BF_CAMERA_YAW`; with `BF_CAMERA_PITCH` and `BF_CAMERA_DISTANCE` it looks from above. The
-  level's prisms aren't read, so no radius is held to 1 m indoors.
+  level's prisms aren't read, so no radius is held to 1 m indoors. On a deathmatch arena, whose
+  points only Reloaded's bots walk, it takes their tests of the way on since #920 (play_routes.rs
+  `bot_step`: #915's of the ground, #920's of the body), logged as theirs are: "doesn't skip ...",
+  "held at the corner ... isn't walkable", "goes on to ... itself: the way on from here to ... isn't
+  clear for its body: ...". On the campaign's and the squad deathmatch's maps it walks by the game's
+  step alone, as their AI does.
 * `BF_ROUTE_LOG=1` also logs the AI squad's routes (#335): each plan and why (the follow's chase
   to its leader's point, its leader over d3 from the route's end, the walk to a cover point, Move
   To, the detour, the re-route), from where, the own point, the destination (a point, or a

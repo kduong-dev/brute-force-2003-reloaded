@@ -22,7 +22,13 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    deathmatch bot is held to a point the same way where the straight way on from where it stands
    isn't walkable on the ground, until it is within 0.6 m of the point (#915, Reloaded's own:
    play_routes.rs `hold_corner`, after the step). It is asked at every reach from further off than
-   that, step 2's pass beside a point and a point's own radius included.
+   that, step 2's pass beside a point and a point's own radius included. And where walls would hold a
+   bot's body on its way from where it stands to the next point, and none does from the point itself,
+   it goes on to the point, past the 0.6 m too, till the way on is clear of them from where it stands
+   (#920, Reloaded's own: play_routes.rs `hold_to_link`): the game turns within 0.6 m whatever is in
+   the way, off the link that was tested ([graph.md](graph.md#mp4s-walk-grid-851-reloadeds-own), "Off
+   the tested link"). Only while it comes nearer to the point: one behind it, as step 2's pass counts
+   one at any distance, it leaves behind.
 4. **The point is reached**: its kind's own step is the caller's (doors FUN_00026820, patrol
    points FUN_00026940, jumps FUN_00026520 / FUN_000267b0: `Step::reached` reports the kind). The
    squad's routes take the door step since #346 ("The door step" below).
@@ -32,7 +38,8 @@ landing (0x1b / 0x1c) gets its own point put first, so the jump is made. Then ea
    the skipped point kept (route+0x24). This update's target stays the skipped one's. A deathmatch
    bot's skip is taken back where the straight way on from where it stands isn't walkable on the
    ground (#915, Reloaded's own: play_routes.rs `keep_skipped`, play_nav.rs `ground_way`;
-   [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
+   [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)), or since #920 its body
+   doesn't get along it (`body_way`).
 6. **Past the end**: the last point's destination bit cleared, the route reset; the walk is over.
 
 **A teleporter pad's entry** (#858, Reloaded's own: only a deathmatch arena's graph has one,

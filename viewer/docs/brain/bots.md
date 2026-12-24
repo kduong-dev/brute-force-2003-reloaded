@@ -544,6 +544,8 @@ deathmatch's keep the game's rules):
   the point, no step up a character can't take, no drop past the probe's, no slide surface that takes it
   down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
   point skipped the walk's current entry again, or the own point the drop left out goes back in first.
+  Since #920 the bot's body is moved along a skip's way as well (`body_way`), as the patch moves one
+  along its links.
 * **Held to a point until the way on is walkable** (play_routes.rs `bot_step`, `hold_corner`). The walk
   counts a point as reached from 2 m off, and the game pairs that with its corner rule (FUN_00026d80,
   brain+0x9dc set at 0x26fe8): with the corridor to the next point blocked, the walk closes to 0.6 m of
@@ -554,6 +556,22 @@ deathmatch's keep the game's rules):
   good. It is asked at every reach from further off, the pass test's too (FUN_00025870: at a radius under
   1 m a point behind a character counts as passed at any distance), but not at a door's or a jump's point,
   nor at a teleporter pad's entry, which its warp reaches (#858).
+* **On to the point itself for its body** (#920, play_routes.rs `hold_to_link`). The walk turns to the
+  next point from up to 2 m short of this one, or from 0.6 m of a corner's, along a line off the link
+  the patch or the grid tested, and on mp4 that ran a walker into the corner of a boardwalk ramp's walls
+  for good ([nav/graph.md](../nav/graph.md#mp4s-walk-grid-851-reloadeds-own), "Off the tested link"). At
+  a reach the bot's body is steered from where it stands to the next point, as the patch steers one
+  along its links. Where walls hold it over 0.1 m short in all on the way, whether it gets there past
+  them or not, and from the point itself it gets there clear of them, the bot goes on to the point: to
+  0.6 m of it as at a corner's, and from there till its way on is clear of walls from where it stands,
+  or it comes no nearer (past the point, or something else in its way); a route planned anew meanwhile
+  keeps the hold. A way that only touches a corner counts, as a run turns in an arc and doesn't keep to
+  the line tested: at 15 fps such walks went round the ramp's corner on either side. The ground of the
+  way on is the rule above's. A bot that is going from the point already isn't held: the point behind it
+  would be the sharpest of corners, which the game takes at a walk for 1.5 s (FUN_000587d0), and one
+  that was, 3.1 m past its own, turned back for it and stuck on the way. In 35 seven-bot matches, 11,718
+  points reached, bots were held on to one so 85 times, for 0.17 s in the middle and 0.57 s at most, and
+  got stuck as often as on main, 70 times to its 69 ([nav/verified.md](../nav/verified.md)).
 * **A bot's ground** (play.rs `bot_climb`, `bot_lift`, `bot_ground`, play_nav.rs `on_slide`;
   [nav/ledge-stop.md](../nav/ledge-stop.md)): its feet climb along its move where one test at the end
   finds no floor within a step; a floor in its body's lower half lifts it onto it (the game's body meets

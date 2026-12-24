@@ -692,14 +692,14 @@
   [test-hooks.md](test-hooks.md), 45 s each at 30 fps, `BF_HELD_LOG=1`): 220 of 240 reach their end
   (the first version 216): the four past object 117 that the skip took into its ramp reach theirs
   now, at 30 and 60 fps (at 60: start_point12 to start_point11 in 8.3 s, to start_point15 in 11.4
-  s, start_point3 to them in 15.9 and 19.1 s); 15 start on start_point6, which holds the player, and
-  5 are held at object 120 where the walk leaves a point off its tested link (graph.md, "Not
-  done"). At 60 fps start_point0 to start_point11 and start_point15 reach theirs (10.5, 13.7 s), and
-  start_point10 to start_point13 (9.3 s; held at 30 fps); start_point1 and start_point14 to
-  start_point11 are held at object 120. A seven-bot match on mp4 for 3 minutes (`BF_MATCH=3,-,7`,
-  [brain/bots.md](../brain/bots.md)): the hunt took over 25 times, none of its 26 picks refused,
-  1,195 routes planned and none refused, 18 kills; `BF_COVER_LOG=2`: no cover point taken, the
-  filter's own refusals (graph.md). Against main a018a848's build (the merged main's source):
+  s, start_point3 to them in 15.9 and 19.1 s); 15 start on start_point6, which holds the player (till
+  #919), and 5 are held at object 120 where the walk leaves a point off its tested link (till #920:
+  graph.md, "Off the tested link"). At 60 fps start_point0 to start_point11 and start_point15 reach
+  theirs (10.5, 13.7 s), and start_point10 to start_point13 (9.3 s; held at 30 fps); start_point1 and
+  start_point14 to start_point11 are held at object 120. A seven-bot match on mp4 for 3 minutes
+  (`BF_MATCH=3,-,7`, [brain/bots.md](../brain/bots.md)): the hunt took over 25 times, none of its 26
+  picks refused, 1,195 routes planned and none refused, 18 kills; `BF_COVER_LOG=2`: no cover point
+  taken, the filter's own refusals (graph.md). Against main a018a848's build (the merged main's source):
   `capture_diff.py frames` 0 differ on e34, sdm_e34, sdm_e10, the tutorial (90 frames each), mp1
   and mp2 with seven bots (300), mp8 with seven (150) and mp4 standing at start_point0 (90); each
   other arena's `BF_ROUTE_LOG=2` log is main's line for line but for the times and the window
@@ -756,3 +756,66 @@
   entity ids (which vary from run to run); sdm_e34 with bots (300 frames, 6cf0e02e) every line the
   same, frames 173 and 189 at a dead body's skin as two runs of main's differ there; the schedules
   (`BF_SCHEDULE_DUMP=1`, sorted) main's 781 lines.
+* **Off the tested link (#920, [graph.md](graph.md#mp4s-walk-grid-851-reloadeds-own)).** Unit tests:
+  play_routes.rs `a_bot_goes_on_to_a_point_its_body_can_t_turn_short_of` (held 1.8 m short of a point
+  for two boxes in the turn after it, and not let go at the corner rule's 0.6 m but 0.3 m short, where
+  its way on is clear; let go where it comes no nearer or runs off, and not held where it is going from
+  the point already; held where it would only touch a box, not where it passes clear of both, nor where
+  the link from the point runs into them too; a skip taken back for the body; held on through a route
+  planned anew, and not held again by one planned where it came no nearer) and
+  `a_bot_isn_t_held_for_the_ground_of_its_way_on` (a point up a 45-degree slope, no wall by it). The
+  library's 314 tests and the bf_play binary's 1,911 pass with main 9ecbe231 merged in (`cargo test
+  --locked --lib --bin bf_play`, built with `CARGO_INCREMENTAL=0`, no warnings, `-D warnings` on both
+  test builds). Against main's builds, 8ac44ecd's, 1d69a7f9's and 9ecbe231's (their route tests and bots
+  walk the same, but for a Shadoon since #952):
+  - **The nine routes** (`BF_START`, `BF_TEST_ROUTE`, `BF_HELD_LOG=1`, the recipe in
+    [test-hooks.md](test-hooks.md)) reach their ends at 15, 30 and 60 fps, at 30 in: mp4's start_point1
+    to start_point11 and start_point13 18.3 and 13.4 s, start_point14 to them 13.7 and 9.1 s,
+    start_point10 to start_point13 9.9 s; mp3's start_point13 to start_point0 and start_point5 5.5 and
+    15.4 s, start_point15 to start_point2 and start_point5 24.3 and 15.1 s. Main's stand for good at
+    (22.9, -12.0) and (23.5, -18.3) on mp4, and at (-34.6, -14.2) and (33.4, 37.4) on mp3.
+  - **The turns at object 120** from places a few cm apart on the way in (`BF_TEST_GOTO`, a frame's run
+    in 8 or 16 parts, so that its frames fall differently): from the north, for (20, -16), 8 of 8 reach
+    the end at 15, 30 and 60 fps, where none of main's 6 does at 30; from the south, for (24, -16), 24
+    of 24 at 15 and at 30 fps and 16 of 16 at 60, where 4 of 8 of main's do at 15 fps.
+  - **Every route between two start points**, 45 s each at 30 fps. mp4's 240 all reach their ends,
+    start_point6's 15 in 5.8-14.8 s and the rest in 3.2-25.0 s, where 220 did before #919 and #920. 38
+    of the 3,907 points reached were held to, on 35 of the walks: 24 for walls the body would touch on
+    the way past, 7 for the ramps of objects 117 and 120, which would hold it, and 7 for a step up into
+    a wall. #915's rule, the route test's too since #920, held 4 others. The other 201 walks have
+    neither. mp3's 240 all reach theirs, in 3.1-36.7 s, where 21 of main's stand, 16 by object 50 and 5
+    at (33.4, 37.4), each after a skip #915's test refuses. Of 160 walked on main's builds too 84 logs
+    are the same, and the 76 others each tell what was taken back; 55 of them arrive on both, 0.24 s
+    sooner to 0.63 s later. The 80 not walked there have nothing taken back.
+  - **Other arenas' routes** (the same way: 20 each on mp1, mp2, mp6, mp7 and mp8, start_point0's to
+    start_point1-7 and 13 more): 99 of the 100 arrive, 92 of main's. The seven are the route test's own
+    gain from #915's rules, which it takes since #920: main's went by a look-ahead skip off a walkway
+    (mp1's start_point0 to start_point3), down a slide surface (mp6's start_point3 to start_point5 and
+    start_point12) or into a burning liquid (mp7's start_point1, 5 and 14 to 13, 8 and 5), or turned 2 m
+    short up a step (mp2's start_point9 to start_point4). mp1's start_point4 to start_point10 stands on
+    both (graph.md's "Not done"). 78 logs, mp8's 20 among them, are main's line for line. The other 15
+    that arrive on both do 0.27 s sooner to 0.90 s later; 9 points were held to for the body, all for
+    walls it would touch on the way past.
+  - **Matches** (`BF_MATCH=3,-,7`, `BF_BOTS_SEED=1` to 5 on mp1, mp2, mp3, mp4, mp6, mp7 and mp8,
+    `BF_ROUTE_LOG=2`, 30 fps), main's and these: 18,796 s of walks on both, 178 and 171 of them with the
+    bot 1 s or longer without coming nearer; 11,619 and 11,718 points reached; 69 and 70 stucks and 10
+    set-backs on both (FUN_000426b0, FUN_000425b0), 26 and 18 of them on a route's first leg with its
+    own point left out. Bots were held on to a point for their body 85 times, 79 of them for walls they
+    would have touched on the way past, for 0.17 s in the middle and 0.57 s at most, none as it was
+    going from the point. 4 stucks came within 6 s after: mp8's Supermutant's two at one turn, the first
+    on main too, and one on mp1 that swung wide on its way on (graph.md's "Not done"), and one on mp1 of
+    a bot on the floor below its points. 13 matches are main's line for line, 3 part first at a skip
+    refused for the body (two of mp1's, over a drop of 7.1 m at (8.4, -9.0), and one of mp8's by its
+    object 62), and 19 at their first hold: of those 19 bots 9 reach the next point on both, within 0.2
+    s of each other, 2 on this build alone, 5 have a new route first on both, 1 sticks on both and 2 do
+    none of these within 8 s. At 60 fps (seed 1 on each): 4,076 and 4,046 s of walks, 39 and 36 of them
+    1 s or longer without coming nearer, 2,356 and 2,335 points reached, 15 and 10 stucks, 3 and 4
+    set-backs, and 17 holds, each to its point within 0.33 s and with no stuck within 6 s after. Of the
+    106 skips refused in the 42 matches 6 were for the body.
+  - **Nothing else changed**: the player run along walls, rocks, railings and ramps (13 recipes at 15,
+    30 and 60 fps: sdm_e34's boulders, outcrop, barracks, pit and chasm, rocks on e40 and in the
+    tutorial, mp4's bank, ramp and railing, mp1's and mp3's walkways) and the AI on e34, e06, m05_c, the
+    tutorial, sdm_e34, sdm_e10 and with two bot squads on sdm_e34 (15 and 30 fps) have main's `state`
+    lines (but for the entity ids), frames (one a second) and logs, with 1d69a7f9 merged in and at 30
+    fps with 9ecbe231; `BF_TEST_ROUTE`'s logs are main's on the tutorial and sdm_e34, each arena's
+    `BF_ROUTE_LOG=2` log line for line, and `BF_SCHEDULE_DUMP=1`, sorted, its 788 lines on mp1 and e34.

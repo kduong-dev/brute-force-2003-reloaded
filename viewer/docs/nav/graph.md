@@ -373,13 +373,14 @@ own points, mp4's walk grid and the patch are bf_play's).
   not a cheap change (the floor grid every 0.5 m, and the box as play_triggers.rs tests it).
 * **The route hook's falls**, not the graph's: BF_TEST_ROUTE drives the controlled character, which
   has no drop stop (play.rs gives `ledge_ahead`'s stop only to a character the AI steers), and the
-  walk's look-ahead skip (FUN_00026d80) looks for walls only, so a skip can cut a corner over an
-  edge the links go round. mp1's walk from start_point0 to start_point3 skips h_f6b2e2b9 at
-  h_ea14e0c0 and walks off the walkway at y 26.2 at (5.6, 18.6), 5.7 m down (verified.md); each
-  link of its route passes the test. The first version's other falls (mp1's 5 and 7, mp3's 1, 5
-  and 6) were on routes over data links the prune leaves out, which now go round: mp1's
-  h_1de51485 - h_e08025c4 (a drop of 7.1 m at (8.4, -9.0), where the walkway bends round
-  h_f130fd9b) and mp3's h_e2b7bb9f - h_ebfd554f (7.1 and 9.4 m).
+  walk's look-ahead skip (FUN_00026d80) looks for walls only, so a skip could cut a corner over an
+  edge the links go round. Till #920 mp1's walk from start_point0 to start_point3 skipped h_f6b2e2b9
+  at h_ea14e0c0 and walked off the walkway at y 26.2 at (5.6, 18.6), 5.7 m down (verified.md), though
+  each link of its route passes the test. Since #920 the hook walks an arena with the bots' tests
+  (play_routes.rs `bot_step`): #915's refuses that skip, and the walk gets there in 15.8 s. The first
+  version's other falls (mp1's 5 and 7, mp3's 1, 5 and 6) were on routes over data links the prune
+  leaves out, which now go round: mp1's h_1de51485 - h_e08025c4 (a drop of 7.1 m at (8.4, -9.0), where
+  the walkway bends round h_f130fd9b) and mp3's h_e2b7bb9f - h_ebfd554f (7.1 and 9.4 m).
 * **A crack at mp2's ramp foot**, the movement's, not the graph's: a sliver of the collision
   0.5-1.0 m deep at the foot, west of its middle, by the object h_1653f7df (the floor grid's low cells
   along x -20.1 to -20.6, z 17 to 22, at y 34.9-35.1 among 35.5). The route test's walk up from
@@ -844,6 +845,22 @@ alone ("Not done" below).
   boardwalk ramp (object 117, h_12cf3fc9, of type h_fd3a04ab) near (-21, -21), where the body was
   held for good; with it all four reach their end. The route test's lines name them by hash, the
   patch's and the grid's by name.
+* **Off the tested link** (#920, Reloaded's own). The grid tests a link from its point, as the patch
+  does, and the walk leaves a point from wherever it takes it as reached (FUN_00026d80, nav.rs
+  `Walker::step`): within 2 m (ARRIVE), or 0.6 m where the corner rule holds it (CORNER_RADIUS), then
+  straight on to the next. 5 of the 240 routes between start points stuck so at a boardwalk ramp,
+  object 120 (h_ffac9afc, object 117's type): the four from start_point1 and start_point14 to
+  start_point11 and start_point13 turned 0.6 m short of the point at (24, -12) for (20, -16) and stood
+  in the ramp's walls at (22.9, -12.0), and start_point10's to start_point13 turned 2 m short of
+  (28, -20) for (24, -16) and stood at (23.5, -18.3). The game's walk has no test of its own there,
+  and its AI walks no arena's points. Since #920 a bot whose body would meet a wall on the way on from
+  where it stands, and none from the point, goes on toward the point till that way is clear
+  ([walking-a-route.md](walking-a-route.md), step 3), on every arena, the patch's links being tested
+  the same way; and BF_TEST_ROUTE walks an arena as the bots do. By the game's step alone 21 of mp3's
+  240 routes stood for good after a look-ahead skip over a step of the ground, 16 by its object 50
+  (1.1 m up at (-35.7, -13.4)) and 5 at (33.4, 37.4) (0.6 m), which #915's test refuses a bot: all 240
+  arrive since. A radius of its own on each of the grid's points, the other way, would bring every walk
+  in to every point, where this holds 38 of the 3,907 points mp4's 240 walks reach.
 * **Cover points.** Four of mp4's five stand off its ground, as if placed for another: h_f3164234,
   h_e1182318 and h_e81f138e 1.4, 1.4 and 3.1 m under the terrain there, h_fa1172a2 2.3 m over it
   (h_0c7b862d 0.2 m over). The test takes a cover point at the floor under it as it takes any
@@ -887,11 +904,12 @@ point with the points it links to, and each refusal):
 * Routes walked (`BF_TEST_ROUTE`, the mp4 recipes in [test-hooks.md](test-hooks.md)): from
   start_point0 to each of start_point1-7, all seven to the route's end, within 2 m of the point, in
   10.1-24.9 s at 30 fps with the no-skip bit (the first version, at 15 fps and skipping, 10.3-24.2 s). Every route between two start points (#851's review: 240, 45 s each at 30 fps): 220
-  reach the end (the grid's first version 216), and since #919 the 15 from start_point6, which held
-  the player ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts
-  in"), do too, in 5.8-14.8 s; 5 stick at a boardwalk ramp, object 120 ("Not done"). A seven-bot match's
-  bots plan and walk routes over it, where main's found none, and hunt over it (#810,
-  [brain/bots.md](../brain/bots.md); [verified.md](verified.md)).
+  reach the end (the grid's first version 216), since #919 the 15 from start_point6, which held the
+  player ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in"),
+  in 5.8-14.8 s, and since #920 the 5 that stuck at a boardwalk ramp, object 120 ("Off the tested
+  link"), in 9.1-18.3 s: all 240 do now. A seven-bot match's bots plan and walk routes over it, where
+  main's found none, and hunt over it (#810, [brain/bots.md](../brain/bots.md);
+  [verified.md](verified.md)).
 
 ### Not done
 
@@ -906,19 +924,18 @@ point with the points it links to, and each refusal):
   character on the ground over or under it; ATTACK_COVER measures it across, and nothing reads its
   height.
 * **mp4's two direction points in the air** stay off the graph (above); nothing walks to them.
-* **The walk leaves a point off the link the grid tested** (#920, found in #851's review; the shared
-  walk, as mp3's walks past its object 50 on main). The grid tests each link from its point
-  (`walkable`), and the walk (FUN_00026d80, nav.rs `Walker::step`) leaves a point from wherever
-  it reaches it: within 2 m (ARRIVE), or 0.6 m where the corner rule holds it (CORNER_RADIUS), and
-  goes straight to the next. 5 of the 240 routes between start points stick so at a boardwalk ramp,
-  object 120 (h_ffac9afc, object 117's type): the four from start_point1 and start_point14 to
-  start_point11 and start_point13 reach the point at (24, -12) within 0.6 m on its north side (its
-  leg on blocked by the ramp, the left ray at 3.0 m), go on toward (20, -16), and the body is held
-  on the ramp's side at (22.9, -12.0); start_point10's to start_point13 reaches (28, -20) 2 m short,
-  at (28.0, -22.0), and its way on to (24, -16) is held at (23.5, -18.3) (at 60 fps that one
-  reaches its end). A fix is the walk's (every arena's) or the test's (#850's, shared); one the
-  grid alone could make, a radius of its own on its points (a walk then reaches one within it, and
-  no corner rule runs under 0.7 m), isn't tried.
+* **A route's start isn't tested with the body** (#920). Where a plan leaves the bot's own point out
+  (FUN_00041320, play_routes.rs `keep_first`), the straight way from where it stands to the second point
+  is tested for walls by the game's corridor and on the ground by #915's `ground_way`, not by moving its
+  body along it. 18 of the 80 stucks and set-backs in 35 seven-bot matches came on such a first leg (26
+  of 79 before #920); whether the body's test would have refused those ways wasn't looked at.
+* **The way on is asked about only as the walk turns** (#920). From there it goes straight at the next
+  point from wherever its run takes it: on mp1 BF_TEST_ROUTE's walk from start_point4 to start_point10
+  turns right round at h_05f02d07, swings 1.6 m wide and stands against object 70 at (-20.0, -9.3) for
+  good, before #920 and since. A bot's run turns no tighter (200 degrees a second): mp8's Supermutant
+  stuck so at (-41.0, 26.6), turning round at h_1b4efd5e, on both, and two of mp4's bots with no hold in
+  it, at (10.0, -10.9) after h_e872e06d and at (21.2, -17.5) by object 120's ramp, each till the stuck
+  rule planned its route again.
 * **Another map's ground.** The grid is made for mp4, the one arena of the game's whose data has no
   walk graph, and was tried there alone. `walk_grid` takes its landing and its test as arguments,
   but nothing was tried on another map: whether the editor's maps (#720) can use it (their ground,

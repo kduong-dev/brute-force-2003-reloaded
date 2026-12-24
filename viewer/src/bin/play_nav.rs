@@ -42,7 +42,8 @@
 //!    this slice's), and stops at the route's end. The camera faces the way it goes, or keeps
 //!    BF_CAMERA_YAW's heading when that's set (with BF_CAMERA_PITCH / BF_CAMERA_DISTANCE a view
 //!    from above). The level's prisms aren't read (FUN_0004cb60's records), so no radius is held
-//!    to 1 m indoors.
+//!    to 1 m indoors. On a deathmatch arena it takes the bots' tests of the way on
+//!    (play_routes.rs `bot_step`, #915, #920), told in the log as theirs are.
 
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::level::WorldPoint;
@@ -141,7 +142,7 @@ fn start(mut nav: ResMut<Nav>, map: Res<MapLevel>, mut test: ResMut<RouteTest>, 
         patch_arena(g, &m.0, objects, level_triggers, doors.as_deref(), log);
     }
     *nav = Nav { graph, log };
-    *test = RouteTest::default();
+    *test = RouteTest { arena, ..RouteTest::default() };
 }
 
 /// BF_ROUTE_LOG's line for a graph: its points, links, one-way links and no-skip points.
@@ -416,10 +417,10 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
         return Err(format!("the corner rule would hold a walk for good at its start, with its own radius {:.2} (FUN_00026a50's corridor, 0.8 m \
                             either side, is blocked)", from.radius));
     }
-    match body.then(|| body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb))).flatten() {
-        Some(why) => Err(why),
-        None => Ok(()),
+    if body {
+        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb)).1?;
     }
+    Ok(())
 }
 
 /// The patch's ground tests of a way walked (#850, `walkable`; #915, `ground_way`) after the walk
@@ -466,16 +467,32 @@ pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Re
     probes_quiet(a, &floors, to.at.xz() - from)
 }
 
-/// `ground_way` with the walker's body moved along it as well (#915, Reloaded's own: `body_walk`, as the patch tests
-/// its own links): whether a deathmatch bot's body gets from where it stands, `from` with its feet at `feet`, to the
-/// point `to`, or why not. For the picks of a bot's own point (play_routes.rs `walkable_point`, `unreachable_own`),
-/// which are rare, where the skip's and the drop's tests, at every step and plan, take `ground_way` alone: on main
-/// (546043a4) mp2's Corporal Stout (`BF_BOTS_SEED=1`) dashed into the steep slivers of a rock's collision at (-43.6,
-/// 43.1), its own point h_e0bf4ec7 behind the rock, and the ground under the rock walks.
+/// `ground_way` with the walker's body moved along it as well (#915, Reloaded's own: `body_on`): whether a deathmatch
+/// bot's body gets from where it stands, `from` with its feet at `feet`, to the point `to`, or why not. For the picks of a
+/// bot's own point (play_routes.rs `walkable_point`, `unreachable_own`), which are rare, and since #920 the walk's
+/// look-ahead skip (`keep_skipped`), once a skip, where the plan's first-entry drop, at every plan, takes `ground_way`
+/// alone: on main (546043a4) mp2's Corporal Stout (`BF_BOTS_SEED=1`) dashed into the steep slivers of a rock's collision
+/// at (-43.6, 43.1), its own point h_e0bf4ec7 behind the rock, and the ground under the rock walks.
 pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
     ground_way(a, from, feet, to)?;
-    let fb = point_floor(a, to).ok_or_else(|| "no floor under the point".to_string())?;
-    body_walk(a, &[], (from, feet), (to.at.xz(), fb)).map_or(Ok(()), Err)
+    body_on(a, from, feet, to).1
+}
+
+/// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
+/// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk`, the patch's test of
+/// its own links, alone (`body_way`; #920, play_routes.rs `hold_to_link`, asked as the walk turns at a point).
+pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> (f32, Result<(), String>) {
+    match point_floor(a, to) {
+        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb)),
+        None => (0.0, Err("no floor under the point".to_string())),
+    }
+}
+
+/// `body_on` from the point `from` itself, the floor under it, to the point `to`: the link between them as the patch tests
+/// its own (#920, play_routes.rs `hold_to_link`): how far the walls held the body short, or None where it doesn't get there.
+pub fn body_link(a: &world::Arena, from: &nav::Node, to: &nav::Node) -> Option<f32> {
+    let (short, there) = body_on(a, from.at.xz(), point_floor(a, from)?, to);
+    there.is_ok().then_some(short)
 }
 
 /// Whether a deathmatch bot with its feet at `feet` stands on the floor `f` (its height, normal and
@@ -498,13 +515,15 @@ pub fn on_slide(f: (f32, Vec3, u8), feet: f32) -> bool {
 /// the walk's own spacing (`walk`). Reloaded's own.
 const PATCH_STEP: f32 = 0.2;
 
-/// Why the walker's body doesn't get from `from` to `to` (#850, the patch's test, `walkable`), or
-/// None: steered straight at `to` a PATCH_STEP at a time, as the route walk steers, and moved as the
+/// Whether the walker's body gets from `from` to `to` (#850, the patch's test, `walkable`), or why it
+/// doesn't, and before it how far (m, in all) the walls held its steps short till then (#920,
+/// `body_on`). It's steered straight at `to` a PATCH_STEP at a time, as the route walk steers, and moved as the
 /// movement moves a character: each step swept level against the walls (`Arena::move_body`, its
 /// walls from STEP_UP over the feet to BODY_HEIGHT, as play.rs `walls` sweeps every character's move,
 /// after FUN_00153810's sweep), the feet then put on the floor there (`Arena::floor_at` for the AI,
 /// from STEP_UP over them, else the ledge grace, `grace`), and a step up taken only where the body
-/// rises clear of the walls (`Arena::clear`, play.rs's ground loop's hold, #285). It gets there
+/// rises clear of the walls (`Arena::clear`, play.rs's ground loop's hold, #285, which puts a
+/// character back where it stood: the whole step held short). It gets there
 /// within nav::CORNER_RADIUS (0.6 m, the least radius a walk takes a point at) on the far end's
 /// floor (within STEP_UP of it); it doesn't get there when a step makes no headway (held), it walks
 /// off more than LEDGE_PROBE_DROP (2.75 m, where the AI's drop probe stops it) or onto no floor, a
@@ -515,36 +534,39 @@ const PATCH_STEP: f32 = 0.2;
 /// short ... by body 3 (object 44)", at (-18.9, 14.9) and (-19.5, 12.2)), and slid along them down
 /// the slope to the west, where it stood for good. Reloaded's own: the game sweeps a capsule up the
 /// slope with the move (FUN_0012cd10), and its routes have no such test.
-fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> Option<String> {
+fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
-    let (mut at, mut feet) = (from, fa);
+    let (mut at, mut feet, mut short) = (from, fa, 0.0);
     let steps = 3 * (from.distance(to) / PATCH_STEP).ceil() as usize + 10;
     for _ in 0..steps {
         let left = to - at;
         if left.length() <= nav::CORNER_RADIUS {
-            return ((feet - fb).abs() > STEP_UP).then(|| format!("the body gets there {:.1} m {} the far end's floor", (feet - fb).abs(),
-                                                                 if feet < fb { "under" } else { "over" }));
+            if (feet - fb).abs() > STEP_UP {
+                return (short, Err(format!("the body gets there {:.1} m {} the far end's floor", (feet - fb).abs(), if feet < fb { "under" } else { "over" })));
+            }
+            return (short, Ok(()));
         }
         let want = at + left.normalize() * left.length().min(PATCH_STEP);
         let next = a.move_body(at, want, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+        short += next.distance(want);
         if next.distance(at) < 0.1 * at.distance(want) {
             let by = a.holding(next, Some(want), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
             let by = by.first().map_or("nothing it touches".to_string(), |&b| body_label(objects, a.body_kind(b)));
-            return Some(format!("the body is held on the way by {by}, at ({:.1}, {:.1})", next.x, next.y));
+            return (short, Err(format!("the body is held on the way by {by}, at ({:.1}, {:.1})", next.x, next.y)));
         }
         let top = feet + STEP_UP;
         let Some((g, _, _)) = a.floor_at(next.x, next.y, top, who).or_else(|| grace(a, next, feet, top)) else {
-            return Some(format!("the body walks onto no floor, at ({:.1}, {:.1})", next.x, next.y));
+            return (short, Err(format!("the body walks onto no floor, at ({:.1}, {:.1})", next.x, next.y)));
         };
         if feet - g > LEDGE_PROBE_DROP {
-            return Some(format!("the body walks off a drop of {:.1} m, at ({:.1}, {:.1})", feet - g, next.x, next.y));
+            return (short, Err(format!("the body walks off a drop of {:.1} m, at ({:.1}, {:.1})", feet - g, next.x, next.y)));
         }
         if g > feet + 1e-3 && !a.clear(next, BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, who) {
-            return Some(format!("a step up {:.2} m would raise the body into a wall, at ({:.1}, {:.1})", g - feet, next.x, next.y));
+            return (short + next.distance(at), Err(format!("a step up {:.2} m would raise the body into a wall, at ({:.1}, {:.1})", g - feet, next.x, next.y)));
         }
         (at, feet) = (next, g);
     }
-    Some(format!("the body doesn't get there: it slides along a wall, {:.1} m from it at ({:.1}, {:.1})", at.distance(to), at.x, at.y))
+    (short, Err(format!("the body doesn't get there: it slides along a wall, {:.1} m from it at ({:.1}, {:.1})", at.distance(to), at.x, at.y)))
 }
 
 /// The ground walked from `from` to `to` (#850, the patch's test, `walkable`), each a place and the
@@ -1057,6 +1079,8 @@ pub struct RouteTest {
     held: Option<u32>,
     /// the walk is over (its end, or no route)
     over: bool,
+    /// the map is a deathmatch arena, where the walk is a bot's (#920, play_routes.rs `bot_step`)
+    arena: bool,
 }
 
 /// BF_TEST_ROUTE's destination: a position (the nearest valid point to it, found once the graph
@@ -1093,7 +1117,11 @@ fn label(g: &Graph, i: Option<u32>) -> String {
 /// BF_TEST_ROUTE (see the module notes): the controlled character's own point kept
 /// (`OwnPoint::update`, FUN_0014f860), a route planned from it once (`Graph::plan`, FUN_000416a0)
 /// and started (`Walker::start`, FUN_00025730), then walked (`Walker::step`, FUN_00026d80 at 2 m)
-/// with the stick held toward each steering target.
+/// with the stick held toward each steering target. On a deathmatch arena, whose points the game's AI
+/// never walks and Reloaded's bots do, it's walked as they walk it, with their tests of the way on
+/// (play_routes.rs `bot_step`, since #920: by the game's step alone 21 of the 240 routes between mp3's
+/// start points were held for good after a look-ahead skip over a step of the ground, 16 at object 50,
+/// (-34.6, -14.2), and 5 at (33.4, 37.4), which #915's test refuses a bot).
 fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: ResMut<Player>, time: Res<Time>) {
     let t = &mut *test;
     if !t.read {
@@ -1169,10 +1197,16 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     let w = t.walker.as_mut().expect("planned above");
     let last = t.last.replace(me).unwrap_or(me);
     let next = usize::try_from(w.index).ok().and_then(|i| w.entries.get(i + 1)).map(|e| e.at);
-    let step = w.step(g, me, last, false, nav::ARRIVE, p.sim_time, &ray);
+    let (step, taken) = match arena.as_deref().filter(|_| t.arena) {
+        Some(a) => routes::bot_step(a, w, g, (me, last), false, nav::ARRIVE, p.sim_time, &ray),
+        None => (w.step(g, me, last, false, nav::ARRIVE, p.sim_time, &ray), routes::Taken::default()),
+    };
     if log {
         let at = format!("the character at ({:.1}, {:.1})", me.x, me.z);
-        if let Some(c) = step.corner {
+        for line in taken.told(g, t.held) {
+            println!("t {:.2}: route test: {line} ({at})", p.sim_time);
+        }
+        if let Some(c) = step.corner.filter(|_| !taken.held()) {
             // (once a corner: what its two rays meet, FUN_00026a50's)
             if t.held != Some(c) {
                 let what = |a: Vec3, b: Vec3| arena.as_deref().and_then(|w| w.ray_kind(a, (b - a).normalize_or_zero(), a.distance(b)))
