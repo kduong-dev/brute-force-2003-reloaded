@@ -162,10 +162,29 @@ its milestone, as with `triage`. All the players' issues: `is:open -author:kduon
    (missing enemies, knockdown, ...) and anything that needs shared systems become follow-up
    tickets, not more rounds. When writing the spec, mark acceptance items Reloaded can't
    reach yet as blocked. Split new shared machinery into its own ticket that goes first.
-7. The lead summarises the result for the user. On their yes: merge to `main`, push, and the
-   commit's `Closes #N` closes the ticket. Then delete its worktree and branch and
-   the agents' captures for it (several GB of frames). Keep the build slot, and keep `todo/`
-   footage.
+7. The lead summarises the result for the user. The branch then waits for its release
+   ("Branches" below): merge it into `release/unreleased`, and on the user's yes push it. When the
+   release reaches `main`, the commit's `Closes #N` closes the ticket. Then delete its worktree
+   and branch and the agents' captures for it (several GB of frames). Keep the build slot, and
+   keep `todo/` footage.
+
+**Branches.** Names follow [Conventional Branch](https://conventionalbranch.org/): `<type>/<description>`,
+lowercase letters, digits and dots, words joined by single hyphens. Read the page if a name isn't
+covered here.
+- `main` is the released version and nothing else. Work reaches it only with its release.
+- `feature/<name>` for a new feature, one branch per feature and never one per milestone
+  (`feature/chopper`, `feature/troop-ship`); `bugfix/<name>` for a fix; `hotfix/<name>` for an urgent
+  fix to the released version; `chore/<name>` for docs, tools and dependencies; `release/v<x.y.z>` for
+  the next release while it is prepared.
+- `release/unreleased` is the latest release plus all the unreleased work. It is untested, local to
+  the product owner's PC and never pushed or released from.
+- A worktree made for an agent starts on a `worktree-agent-...` branch: rename it before the first
+  commit (`git branch -m feature/<name>`).
+- **Every change made ahead of its release has its line under `## [Unreleased]` in `CHANGELOG.md`**, on
+  its own branch. After any merge check that the line is still there: git can put it, without a
+  conflict, into the section of the version just released.
+- **After each release** the lead merges `main` into every working branch, then all of those into
+  `release/unreleased`, and settles the conflicts.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
 owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done. The
@@ -262,6 +281,6 @@ Relay what agents report faithfully, including what failed or wasn't tested.
   section the change touches, inside the folder; a feature with no section yet gets a new file there, added
   to the folder's `README.md` index. A new page or folder goes in the index in `viewer/docs/README.md`.
   Cite a section by its file (`viewer/docs/play/radar.md`), not by the old page name.
-- Commits go on `main` (or a branch to be merged into it) with a short imperative subject and a
-  body that explains why. End it with `Closes #N` for each ticket it finishes. Commit or push
+- Commits go on a branch named by the rules above ("Branches"), never straight on `main`, with a
+  short imperative subject and a body that explains why. End it with `Closes #N` for each ticket it finishes. Commit or push
   only when asked.

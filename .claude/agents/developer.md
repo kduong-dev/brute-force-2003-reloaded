@@ -46,7 +46,10 @@ building, test hooks and conventions.
    section you touch, and the folder's `README.md` index when you add a file (a new page or folder goes in
    `viewer/docs/README.md`). Add a row for each default.xbe function your change relies on to its area's file
    in `viewer/docs/code-map/`.
-8. Commit on your worktree branch with `Closes #<n>`. Don't merge into `main` or push: the
+8. Before your first commit name your branch by https://conventionalbranch.org/ and CLAUDE.md's
+   "Branches" (`git branch -m feature/<name>`, or `bugfix/<name>`), unless the lead gave you one
+   that is named already. Put a line for players under `## [Unreleased]` in `CHANGELOG.md`.
+   Commit with `Closes #<n>`. Don't merge into `main` or push: the
    lead does that after the review and the user's yes.
 
 Report back with:
