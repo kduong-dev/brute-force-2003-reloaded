@@ -1429,7 +1429,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     never a `name` within it, a light's or a placed thing's, which #188's listing had taken when the
     top level had none) in SELECT CAMPAIGN's listbox (six rows, the
     picked one selected with its echo; scrolling, its arrows dim with nothing more that way; the
-    wheel scrolls it too), the folder on the line over the list, the map picked's level and file
+    wheel scrolls it too; Up / Down stop at its ends and do nothing with no rows, with no sound, as
+    SELECT CAMPAIGN's, #797), the folder on the line over the list, the map picked's level and file
     under it ("On SDM Level 5 Battle of Bulgar (sdm_e34); file Dunes.json"). A loads it: its level
     behind LOADING, then the file on it, as `BF_TEST_MAP_FILE` loads one. A file that can't be read,
     or whose level the level list hasn't, is refused on the line over the list in red (game-options'
@@ -1466,7 +1467,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **IMPORT LEVEL**: the game's levels (the level tool's list but the test map: the squad
     deathmatch maps, the deathmatch arenas, the missions' zones, each by its title, with its zone
     in brackets after it where two levels share the title, as a mission's zones do), in the
-    same listbox, the level's kind and zone under it ("A mission's zone: m05_x"). A opens the
+    same listbox (with the same silent ends, #797), the level's kind and zone under it
+    ("A mission's zone: m05_x"). A opens the
     editor on that level with everything of it (its ground, buildings, enemies, triggers and
     scripts), as the level tool's switch opens one: an arena alone, as the switch plays it. Built
     on, it saves as a map on that level (#188).
@@ -1501,7 +1503,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   (`Campaign::start`'s `last_character`). Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
   NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
-  campaigns", [saves.md](saves.md). Each screen and what it draws; SELECT MISSION is #742,
+  campaigns", [saves.md](saves.md). **The two lists stop at their ends with no sound**, as the game's
+  listbox does (its input 0x102820, #797, `step_listbox`): Up / Down step the row with the move sound,
+  and at the top or the bottom, or with a list of one row, the press is taken and nothing moves or
+  plays (0x102e60 holds the index, as only the listbox's constructor, 0x102747, writes its wrap byte, so
+  it stays 0; the move sound is sent only when the index changed, 0x10296c). Before #797 they played the
+  error sound there, as the buttons and rows of the other screens still do. Each screen and what it
+  draws; SELECT MISSION is #742,
   QUICK CAMPAIGN and RESUME LAST are #743 (tests when CAMPAIGN TYPE opens, disabled style and error
   sound; A creates a quick campaign or resumes the last one directly): [mission.md](mission.md),
   [campaign.md](campaign.md) "Saved campaigns". SELECT PROFILE's own (#744): the made
@@ -1823,9 +1831,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     own: demos.xbe is another program, and its list still drops presses while one of its animations
     runs).
   * **A step is what a press does on that screen** (the game's rule): its move or change sound, and
-    its wrap. A list that stops at an end stops there in silence: the error sound a press there
-    gives is the press's alone (`Asked::repeat`, Reloaded's own rule, as its lists' ends are;
-    SELECT MISSION with no maps too). A repeat that changes nothing (a list's end, TIME LIMIT at
+    its wrap. A selection that stops at an end stops there in silence: the error sound a press there
+    gives on a button or a row is the press's alone (`Asked::repeat`, Reloaded's own rule, as its
+    ends are; SELECT MISSION with no maps too), and the listbox lists (SELECT PROFILE, SELECT
+    CAMPAIGN, the editor's two) play nothing there on a press either, as the game's (#797). A repeat
+    that changes nothing (a list's end, TIME LIMIT at
     60:00, SCORE LIMIT at its most) leaves the screen as it is, the selected item's echo running
     on: the screen's state is compared with itself after a repeat (`Menu`'s `PartialEq`), and the
     screen is laid out again only if it changed. A press is taken as before (a press at an end

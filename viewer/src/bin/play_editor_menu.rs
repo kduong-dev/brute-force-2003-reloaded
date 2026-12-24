@@ -1291,10 +1291,11 @@ fn open_load(menu: &mut Menu, cm: Option<&CampaignMenus>) {
     menu.screen = Screen::Editor(Page::Load);
 }
 
-/// A list's step (up or down, the error sound at the ends and with nothing in it): whether one was asked.
+/// A list's step (up or down, as the game's listbox it is drawn as takes it: silent at the ends and
+/// with nothing in it, `campaign::step_listbox`; #797): whether one was asked.
 fn step_list(commands: &mut Commands, sfx: &Sfx, list: &mut List, n: usize, shown: usize, asked: &Asked) -> bool {
     let mut pick = list.pick;
-    if !campaign::step_pick(commands, sfx, &mut pick, n, asked) {
+    if !campaign::step_listbox(commands, sfx, &mut pick, n, asked) {
         return false;
     }
     list.pick = pick;
