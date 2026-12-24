@@ -683,7 +683,8 @@ fn a_body_is_right_wherever_it_gets() {
 
 /// And wherever it can get to with running jumps as well: over the rails, on the ledge under the stairs, and behind no wall, on
 /// nothing that stands in the rooms. With jumps from every place, at 0, 2.4, 4.8 and 8 m/s and at 15, 30 and 60 steps a
-/// second, none was wrong either, in both ships.
+/// second, none was wrong either in the made-up ship. In the game's own that search hadn't ended after two hours, where a quarter
+/// of one was to be expected, and why isn't known yet (viewer/docs/maps/troop-ship.md, "Not done").
 #[test]
 fn a_body_is_right_wherever_it_jumps() {
     for parked in ships() {
