@@ -868,7 +868,10 @@ campaign brain: a base goal, which every other goal of the brain outranks.
     clear makes him its target at once, whatever way it faces; but where one of them is cut again before they have been clear for 0.4 s
     that was such a frame too, and `pick` lets him go to the hunt there and then, not after the 3.75 s. Once they have been clear so long
     he is as any other target: given up for a blocked line, he is taken back at the first clear frame. In a fight with another none of
-    this counts.
+    this counts. While a grenade throw, a dodge, a stun or a knock-down holds the pick, such a hit waits for it on his contact
+    (`Contact::hit`): he is its target as the pick next runs, or, where one of the lines is found cut meanwhile, one it has to see
+    first. (With no target their pair is tested every frame; with another, every 0.08 s where he is a bot after it, and every 0.53 s
+    where he is the player.)
   * **A look-around ends** (play_alarm.rs `end_look`): the one a friend's death draws ranks 99, over the fight.
   * **The 15 s it leaves a target alone** (#939) end when he hurts it, once: with the look for a point that sees him made since
     (`After::looked`) and come to nothing, no such point or no fight from it, his next hits change nothing as long as he is within the 2 m
@@ -1244,14 +1247,18 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     | the Hunter Lord | the same | 6.4 s | 25.8 s | 2.4 s |
     | the Hunter Lord | mp1, facing him | 9.6 s | 25.3 s | 9.0 s |
     | the Hunter Lord | mp1, his back to him | 9.2 s | 22.1 s | 10.2 s |
-    | eleven types at the four, on average | | 12.5 s | 11.7 s | 8.5 s |
+    | the Molotov Mutant | mp1, facing him | 5.7 s | 5.4 s | 31.5 s |
+    | twelve types at the four, on average | | 12.0 s | 11.2 s | 9.3 s |
+    | ... over 20 s, of the 48 | | 6 | 8 | 3 |
+    | eleven, all but the Molotov Mutant | | 12.5 s | 11.7 s | 8.5 s |
     | ... over 20 s, of the 44 | | 6 | 8 | 1 |
     | ... how often it hurts him in the 30 s after the hit | | 1,260 | 1,184 | 1,449 |
     | ... its rounds that stop short of 70% of the way to him | | 6.6% | 21.7% | 4.5% |
 
-    (The twelfth, the Molotov Mutant, hurts him from none of them in any build.) With the bot put 0.6 m to one side of there, and the Seer
-    Priest, the Fire Hound, Tex and Hawk to the other side too, 60 more runs: 8.2 s on average, main's 12.5 s, two of them over 20 s (9),
-    and he is hurt 2,001 times in the 30 s (1,723). Of the 104, 70 come over 1 s sooner than main's, 22 within 1 s and twelve later:
+    (The Molotov Mutant's burst kills him at one blow, through a wall too: on mp8 4.2 and 7.4 s after the hit, main's 4.8 and 8.4 s; at
+    mp1's wall it comes 25 s later than main's, "Not done".) With the bot put 0.6 m to one side of there, and the Seer
+    Priest, the Fire Hound, Tex and Hawk to the other side too, 60 more runs of the eleven: 8.2 s on average, main's 12.5 s, two of them over
+    20 s (9), and he is hurt 2,001 times in the 30 s (1,723). Of the 104, 70 come over 1 s sooner than main's, 22 within 1 s and twelve later:
     * five on mp1 by 5 to 7 s (Tex, Flint, Hawk and the two hounds, once each): main's took him at a glimpse past the wall's end, hurt him
       one to three times, fell back and lost him; now they go on round the wall to the point that sees him, and Tex and Flint hurt him 63
       and 47 times in the 30 s, main's 7 and 28;
@@ -1267,7 +1274,8 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   * **Unit tests**: play_brain.rs `a_bot_remembers_whoever_hurt_it`, `a_hurt_bot_knows_whoever_hurt_it` (seen, unseen, its gun's
     line cut, its own side, no target at all, a level character's brain), `a_bot_hurt_in_a_fight_turns_on_the_greater_threat`,
     `a_hurt_bot_leaves_its_look_around_and_no_noise_takes_it_off`, `a_bot_hurt_past_a_corner_has_to_see_him_first`,
-    `a_bot_lets_whoever_hurt_it_go_when_his_lines_are_cut_at_once`, and in `the_ray_bit_and_its_clocks` PURSUE's end; play_bot_hunt.rs
+    `a_bot_lets_whoever_hurt_it_go_when_his_lines_are_cut_at_once`, `a_hit_while_the_pick_is_held_waits_for_it`, and in
+    `the_ray_bit_and_its_clocks` PURSUE's end; play_bot_hunt.rs
     `whoever_hurts_it_is_gone_after_at_once`,
     `whoever_hurt_it_is_hunted_till_the_fight_has_him`, `a_hit_lifts_him_and_ends_a_stand`,
     `his_next_hit_after_the_look_failed_changes_nothing`; play_pair_table.rs `a_hurt_bots_pair_is_cast_out_of_turn`,
@@ -1309,18 +1317,36 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   * **#914's close-in** pushes on at a target it can't get to for 3.5 s at most (within 1 m; 4.7 s within 2 m) before
     FUN_0002e330's 3.75 s of a blocked line end it, in 36 matches of seven on main and six staged fights: left as it is.
   * **Seven bots** for 3 minutes on all seven arenas (`BF_MATCH=3,-,7`, the default draw and `BF_BOTS_SEED=1`, 14 matches),
-    against main 9ecbe231's exe: 391 kills and 6,279 hits (main 382 and 6,279), 70.5% of the bots' time in a fight (69.8%), no
-    calm spell and no look for a point in either build, the longest walk in place 0.9 s (0.8 s). A calm bot hit by someone still
-    alive fights a median 0.07 s later, 46 of 52 times within 0.5 s; on main 0.40 s, 28 of 53 times within 0.5 s. One that passes
-    over a shot of whom it hunts fights a median 2.4 s after it; main's, taken off to the noise, 2.8 s. Whoever hurt a bot was let go
-    for a line cut within the 0.4 s (`LINES_HOLD`) four times, and it had a target again 0.1 to 2.3 s later.
+    against main 9ecbe231's exe: 391 kills and 6,245 hits (main 382 and 6,279), 72.4% of the bots' time in a fight (71.5%), no
+    look for a point in either build, one calm spell, 6.0 s of an Ugly Mutant knocked down (none), the longest walk in place 0.9 s
+    (0.8 s). A calm bot hit by someone still alive fights a median 0.07 s later, 49 of 55 times within 0.5 s; on main 0.40 s, 28 of
+    53 times within 0.5 s. One that passes over a shot of whom it hunts fights a median 2.5 s after it; main's, taken off to the
+    noise, 2.8 s. Whoever hurt a bot was let go for a line cut within the 0.4 s (`LINES_HOLD`) four times, and it had a target again
+    0.1 to 2.3 s later. In one of the 14 (mp7's default draw) a hit waits for a held pick: the Hunter Lord hits the Seer Slave in a
+    knock-down, its target dies, and his line is cut before it is up. It goes on after him and takes him 0.5 s later, as he hits it
+    again; without the wait it took him at the first clear frame, 0.1 s sooner.
   * **Seven bots round a player at a wall** (mp1's, mp4's pocket, and mp6, mp7 and mp8; 13 matches of 3 minutes, 15 fps), against the
-    same exe: he is hit 7,934 times (main 6,172), they are in a fight 41.9% of the time (28.7%), and the calm spells come to 37 s
-    (1,410 s). In those fights they stall more than main's: 5 s or more within 2 m of one spot and no round 70% of the way to him, 21
-    times, 153 s in all (7, 49 s). Eight, 57 s, are in one match on mp7, six of them the Molotov Mutant's, standing in its throw's goal
-    (ATTACK_MOLOTOV). No bot there is hurt by one it doesn't know, so what a hit does has no part in it: they come to these spots
-    now, where main's stood turning to noises, and what they do there is the attack goal's own. At 60 fps, three such matches and
-    three with everyone free: 6 stalls, 34 s (8, 46 s), and he is hit 2,144 times (1,869).
+    same exe: he is hit 7,934 times (main 6,172), they are in a fight 42.1% of the time (28.8%), and there are 9 calm spells, 52 s
+    (191, 1,708 s). In those fights they stall more than main's: 5 s or more within 2 m of one spot and no round 70% of the way to
+    him, hounds left out, 21 times, 153 s in all (7, 49 s). Eight, 57 s, are in one match on mp7, six of them the Molotov Mutant's,
+    standing in its throw's goal (ATTACK_MOLOTOV). No bot there is hurt by one it doesn't know, so what a hit does has no part in it:
+    they come to these spots now, where main's stood turning to noises, and what they do there is the attack goal's own. Three of the
+    matches at 60 fps:
+
+    | the player at | | he is hit | in a fight | calm spells | stalls |
+    |---|---|---|---|---|---|
+    | mp1's wall | main | 356 times | 32.6% | 7, 55 s | 5, 29 s |
+    | | now | 134 times | 16.3% | 1, 6 s | 1, 5 s |
+    | mp8's north-east | main | 1,005 times | 40.9% | 32, 436 s | none |
+    | | now | 1,565 times | 78.8% | none | 1, 5 s |
+    | mp6's north-west | main | 280 times | 27.7% | 14, 161 s | none |
+    | | now | 252 times | 19.9% | 1, 9 s | 1, 6 s |
+
+    That he is hit less at mp1's wall is chance: in that match the Molotov Mutant's blast kills him at 24.9 s, on main at 92.9 s, and he
+    comes back elsewhere, with the usual health. In the first 24.85 s he is hit 27 times, on main 20. In a second match there, its
+    bots without the Molotov Mutant, he is hit 1,356 times (main 740), and the bots' idle stays (5 s or more within 1 m of a spot, within
+    20 m of him and not hurting him) come to 38 s (69 s). With everyone free, a match each on mp1, mp6 and mp8, he is hit 193 times
+    (228), and there are 3 stalls, 18 s (3, 17 s).
   * **The stand's and #939's recipes**: the stands end as they did (identified at 18.27 s and a fight at 18.33 s; the gun's line
     cut, he is left alone at 21.73 s; the campaign's Hawk identified after 15.9 s), and a target is left alone for the 15 s, or
     till he has moved 2.4 m. At the 14 places 27 of the 28 runs end in the fight, as before. #939's near form is main's to the last line
@@ -1364,7 +1390,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     play_bot_hunt.rs `it_knows_of_whom_it_is_after_and_whom_it_leaves_alone`, `held_on_the_way_to_him_before_it_looks_at_once`,
     `it_comes_about_to_a_way_that_starts_behind_it`,
     `the_way_to_the_point_goes_on_after_a_look_around_and_ends_when_lost`, `a_held_bots_new_way_has_time_to_start` and
-    `a_walk_to_a_noise_starts_the_count_again`; play_routes.rs `setting_off_by_another_way_cuts_a_hold_back` (each of the 91
+    `a_walk_to_a_noise_starts_the_count_again`; play_routes.rs `setting_off_by_another_way_cuts_a_hold_back` (each of the 97
     changes made to #951's rules in turn fails at least one test).
 
 **Not done, or found on the way:**
@@ -1388,6 +1414,12 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
   * **A leg to a point the bot can't walk** is the stuck rule's: at mp4's (-4.9, 18.3, 5.7) it walked in place for up to
     10.9 s, with the rule or without, at mp7's (-51.0, 40.8) for 8.3 s, and at mp1's (-24.9, -25.3) and (-20.0, -9.3) for 6.3 and
     5.5 s, seen once. Since #933 no stay at the last three is over 5 s (the table above).
+  * **Later than main's at mp1's wall**, of the staged hits ("Past a corner or a wall", above). Tex and some others first hurt him 3 to 8 s
+    later: their way passes the wall's end, where the lines to him are clear for under 0.4 s, and main's take him at that glimpse. Two are
+    over 10 s later: the Fire Hound with its back to him, 33.4 s after the hit against 9.1 s, which the stuck rule sends round at the
+    corner below; and the Molotov Mutant, 31.0 s against 5.8 s. Main's takes him at a glimpse of one frame, 3.7 m off across the wall, and its
+    burst kills him through it. Now it goes on to the point that sees him, sees him 10.4 s after the hit, and its goal's run at him
+    (ATTACK_MOLOTOV) is 41.9 m by the way round: it gives him up after 10 s unseen, hunts him again and kills him on the second run.
   * **mp1's corner h_0b2d6ab0** (-22.6, -18.8), on the way from the wall to the point behind it: a bot that comes to it from its far side
     faces away from the next point, can get no nearer to that for 2 s, and the stuck rule sends it round by 29 points, 20 s and more. It
     did so in 4 of 108 staged runs ("Past a corner or a wall", above), one of them main's.
@@ -1403,7 +1435,13 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     100,000, they killed 29 of their own (main 17; at 60 fps 40, main 18). With a player of the usual health, who dies there and
     comes back elsewhere, it is 1 in the same five (main 2). The bots' point isn't claimed as a cover point is (FUN_00022ba0), but
     most of them are in the fight by then, by the brain's own moves.
+  * **A hound that stands by him and doesn't strike**: a Fire Hound or a Shrike Hound 3 to 5 m from the player, him its target, can stand
+    in its attack goal without hurting him, for 21 s at most in the matches round him at a wall (mp6's north-west), on main for 93 s there.
+    Its cause isn't traced.
   * **A pad on the straight line at him** (mp6, mp8): from the far side the bot runs on by the old route for 2 s, as before.
+  * **The 0.4 s at 60 fps** (`LINES_HOLD`): it is a fit to runs at 15 fps; of the staged hits only five were run at 60 (two first hurt him 3 to
+    4 s sooner than main's, two within 0.5 s, and Tex at mp1's wall 5.8 s later).
+  * **What the casts of every frame cost** ([pair-table.md](pair-table.md)) is counted there, not timed.
 * **A re-plan from a stale own point** (#913). Before #858 the same recipe's bots ran laps instead: the Priest's own point
   stayed h_1d6a892f at (-20.6, 18.0), about 14 m behind him, and each look-around's re-plan from it was a route of 8
   entries and about 60 m (15 plans and 815 m in 3 minutes on main 3d9fd0d7). Since #858 the recipe no longer shows it.

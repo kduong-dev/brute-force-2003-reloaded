@@ -93,9 +93,9 @@
 //!  - **Out of turn** (#951, Reloaded's own: `out_of_turn`, `cast_now`), at the frame's start. A bot that was hurt has its pair with whoever hurt it
 //!    cast then (play_brain.rs `hit_by`), so that its sense step reads where the two stand now: the pair of a calm bot can be 1.93 s from its
 //!    next test. Not with its own target, whose pair is tested every 0.0833 s as it is. And a bot with no target has its pair cast every frame with
-//!    each contact it has to see for a while before it takes him (`Contact::must_see`): at 0.5333 s between two tests one clear one would stand
-//!    for longer than that. The game casts a pair out of turn where a brain is handed a contact, FUN_0004a860's scripted
-//!    branch, which makes a contact of a goal's character, puts the pair in the table (FUN_00056e20 at 0x4a961) and casts it
+//!    each contact it has to see for a while before it takes him (`Contact::must_see`), or whose hit waits for its target pick (`Contact::hit`): at
+//!    0.5333 s between two tests one clear one would stand for longer than that. The game casts a pair out of turn where a brain is handed a contact,
+//!    FUN_0004a860's scripted branch, which makes a contact of a goal's character, puts the pair in the table (FUN_00056e20 at 0x4a961) and casts it
 //!    (FUN_000571e0 at 0x4a979, FUN_00057730 at 0x4a98b), asking neither its reach nor its field of view; and with its target, as
 //!    GOAL_ATTACK_COVER settles at its point (FUN_0002fd40's state 1, 0x3002d and 0x3003b). The entry keeps its time and the pass its draws, so a
 //!    match in which nobody is hurt goes as it did.
@@ -106,9 +106,10 @@
 //! (30 Hz ticks of `shots::TICK`, where the game's pass takes the world update's own dt); a frame's two
 //! passes read the same positions and brain states (one capture frame is two game frames); the casts at a
 //! respawn's frame see the new character where `play_bots::respawn_on` put it.
-//! **Not modelled:** the other writers of an entry: GOAL_ATTACK_COVER's update casts its target's
-//! pair at each update (FUN_000571e0 at 0x3002d, FUN_00057730 at 0x3003b), GOAL_HIDE's dash end
-//! (FUN_00057280 at 0x2bc31) and FUN_0004a860's scripted branch itself; a team change's
+//! **Not modelled:** the other writers of an entry: GOAL_ATTACK_COVER casts its target's pair as it
+//! settles at its point (FUN_0002fd40's state 1, a single update: FUN_000571e0 at 0x3002d,
+//! FUN_00057730 at 0x3003b), GOAL_HIDE's dash end (FUN_00057280 at 0x2bc31) and FUN_0004a860's
+//! scripted branch itself; a team change's
 //! rebuild (FUN_0004e030, which no deathmatch has); the turrets (their pairs are play_turret_ai.rs's, a
 //! table for each turret) and the pairs of two characters neither a bot (#564).
 //!
@@ -223,7 +224,8 @@ impl Facts {
 
 /// Whom bot `u`'s pair is cast with out of turn this frame, and what `u` is to him then, for the log (#951; the module notes' "Out of turn"): whoever
 /// hurt it since the last frame (`Brain::hurt_by`) but its own target, whose pair is tested every INTERVAL_TARGET as it is; and, while it has no
-/// target, each contact it has to see for a while before its pick takes him (`Sensor::must_see`). Nobody for any other character.
+/// target, each contact it has to see for a while before its pick takes him, or whose hit waits for that pick (`Sensor::must_see`). Nobody for any
+/// other character.
 fn out_of_turn(u: &Player) -> Vec<(Who, &'static str)> {
     let Some(b) = u.brain.as_ref() else { return vec![] };
     let hurt = b.hurt_by().iter().filter(|&&w| brain::target(u) != Some(w)).map(|&w| (w, "hurt by"));

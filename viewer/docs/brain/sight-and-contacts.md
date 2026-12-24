@@ -61,6 +61,9 @@ clock FUN_00054950; the target pick FUN_0004a780), each frame:
   EVT_DAMAGED case makes it a kind-1 contact (FUN_00039880 with 1, 0x3ea5c-0x3eaad) and sets no bit 0, so its
   non-squad pick passes the shooter over until the scan sees it. Kept so that the tutorial's shot in the back
   turns and fights as before #547 (#547's review).
+  **A deathmatch bot's pick has a rule more** (#951, Reloaded's own): with no target, it takes whoever hurt it past a corner only once it
+  has seen him for 0.4 s, and lets one it took as he hurt it go when a line to him is cut within as long ([bots.md](bots.md), "Whoever
+  hurts it", "Till it has seen him").
 
 **Identified, and the alert state** (#389, #434; [alert.md](alert.md)): a contact is **identified** (its entry's +0x80
 bit 2, FUN_00054f90) at once within 15 m, and beyond it once its stealth less half the seconds it has been seen without a

@@ -83,7 +83,8 @@ would put them on the table too).
   `PairTable::cast_now`; [bots.md](bots.md), "Whoever hurts it"), at the frame's start and out of turn, so that its sense step
   reads the ray and its gun's line as the two stand now: a calm bot's pair can be 1.93 s from its next test. Not with its own
   target, whose pair is tested every 0.0833 s as it is. And while a bot has no target, its pair is cast every frame with each
-  contact it has to see for 0.4 s before it takes him (`Contact::must_see`): one clear test would else stand for the 0.5333 s
+  contact it has to see for 0.4 s before it takes him (`Contact::must_see`), or whose hit waits for its target pick, which a dodge,
+  say, holds (`Contact::hit`): one clear test would else stand for the 0.5333 s
   to the next. The game does the same where a brain is handed a contact, for a scripted goal's character: FUN_0004a860's
   branch puts the pair in the table (FUN_00056e20 at 0x4a961) and casts it (FUN_000571e0 at 0x4a979, FUN_00057730 at
   0x4a98b), whatever the reach and the field of view; and GOAL_ATTACK_COVER has its pair with its target cast as it settles at
@@ -175,8 +176,8 @@ hash, and so the entries' order (above); the player as a calm brain with no targ
 stream (the game's draws are its one LCG, 0x46cfd8, shared by every system) and its 30 Hz clock (the game's pass
 takes the world update's dt); a frame's two passes read one frame's places and brain states.
 
-**Not modelled:** the table's other writers: GOAL_ATTACK_COVER's update casts its target's pair at each update
-(FUN_000571e0 at 0x3002d, FUN_00057730 at 0x3003b), GOAL_HIDE's dash end (FUN_00057280 at 0x2bc31) and
+**Not modelled:** the table's other writers: GOAL_ATTACK_COVER's cast of its target's pair as it settles at its point
+(FUN_0002fd40's state 1, a single update: FUN_000571e0 at 0x3002d, FUN_00057730 at 0x3003b), GOAL_HIDE's dash end (FUN_00057280 at 0x2bc31) and
 FUN_0004a860's scripted branch itself (FUN_00056e20 at 0x4a961, "ADD OBJ TO CONTACTS"); ATTACK_COVER's flank test, which
 reads the contact's ray bit in the game, still casts its own ray (play_cover.rs, `Sensor::sees_at`); the
 chatter's look for a hostile (play_chatter.rs `scan`) and the player's nearest hostile for the squad's broadcast
@@ -212,7 +213,7 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=2,-,7 BF_VIEW_AT=-5,46,52,0,-38 BF_CAPTURE=c
   `a_pass_with_nothing_due_tests_the_soonest`, `a_match_start_inserts_every_pair_untested`,
   `only_hostile_pairs_with_a_bot_are_kept`, `a_death_takes_the_pairs_out_and_a_respawn_inserts_new_ones`,
   `a_respawned_bot_is_blind_for_its_pairs_first_interval` (on `TABLE_SEED`'s stream, pinned),
-  `a_hurt_bots_pair_is_cast_out_of_turn` (#951); play_brain.rs:
+  `a_hurt_bots_pair_is_cast_out_of_turn` and `a_bot_has_its_targets_pair_wait_its_turn` (#951); play_brain.rs:
   `a_bots_sense_step_reads_its_pairs_bits` (the reading: the ray and the muzzle line from a table, an untested
   pair's `Why::Untested`, BF_TEST_MUZZLE_CUT's cut over it, out of reach).
 * No regressions: the schedules (`BF_SCHEDULE_DUMP=1` on mp1, grouped by schedule: 781 lines) are main's, the

@@ -200,9 +200,9 @@ pub fn quick(u: &Player) -> bool {
 /// target pick takes him (`Contact::must_see`), and how long both lines have to have been clear for one it took as he hurt it to stay its target when one
 /// of them is cut (`sense`, `pick`). Reloaded's own (#951), a fit. Beside a corner the lines come clear for a frame or two at a time, with the
 /// gun's sway or a step: a bot that stopped to fight on such a frame stood there with its line cut, its few rounds going into the corner. In 44 runs of
-/// a bot hurt behind mp8's cover or mp1's wall (viewer/docs/brain/bots.md) 21.7% of the rounds stopped short of 70% of the way to him where the first
-/// clear frame was enough, 4.7% with 0.2 s and 4.5% with 0.4 s, the first damage came 11.7, 8.3 and 8.5 s after the hit on average, and in the 30 s after
-/// it he was hurt 1,184, 1,367 and 1,449 times. So that there is a wait counts, not its exact length.
+/// a bot hurt behind mp8's cover or mp1's wall (eleven types, at 15 fps: viewer/docs/brain/bots.md) 21.7% of the rounds stopped short of 70% of the way
+/// to him where the first clear frame was enough, 4.7% with 0.2 s and 4.5% with 0.4 s, the first damage came 11.7, 8.3 and 8.5 s after the hit on
+/// average, and in the 30 s after it he was hurt 1,184, 1,367 and 1,449 times. So that there is a wait counts, not its exact length.
 const LINES_HOLD: f32 = 0.4;
 /// A contact alive and unseen this long (s) is forgotten (FUN_00054950 returns 0 at 15 s).
 pub(crate) const FORGET: f32 = 15.0;
@@ -652,6 +652,10 @@ struct Contact {
     /// (`sighted`), and the hunt goes on after him till then. With both clear he is its target at once, and `pick` lets him go to the hunt if one of them
     /// is cut before that
     must_see: bool,
+    /// (#951, a deathmatch bot's alone, Reloaded's own) he hurt the bot since its target pick last ran, both its lines to him clear then and at every look
+    /// since. The pick settles it in the same step (`Sensor::settle_hits`), but for one that a grenade throw, a dodge, a stun or a knock-down holds: the
+    /// hit waits for it, and a line cut meanwhile makes him one it `must_see` (`Sensor::judge_hits`)
+    hit: bool,
     /// the corridor result last logged for it (BF_BRAIN_LOG, BF_SIGHT_LOG: change only)
     logged: Option<Muzzle>,
 }
@@ -662,12 +666,18 @@ impl Contact {
     /// bit clear until then.
     fn new(who: Who, at: Vec3) -> Contact {
         Contact { who, unseen: 0.0, last: at, sight: 0.0, identified: false, marked: false, ray: false, dark: 0.0, lit: 0.0, pair: true, line: true,
-                  blocked: 0.0, open: 0.0, must_see: false, logged: None }
+                  blocked: 0.0, open: 0.0, must_see: false, hit: false, logged: None }
     }
 
     /// Whether it has been seen (`sight`: in reach, in the character's view, the ray clear) LINES_HOLD s in a row, its muzzle line clear as long (#951).
     fn sighted(&self) -> bool {
         self.sight >= LINES_HOLD && self.open >= LINES_HOLD
+    }
+
+    /// Whether both lines to it, the sight ray and the muzzle line, have been clear LINES_HOLD s in a row (#951): of one who hurt a deathmatch bot, that no
+    /// corner is between them.
+    fn held(&self) -> bool {
+        self.lit >= LINES_HOLD && self.open >= LINES_HOLD
     }
 
     /// Whether the target pick may take it: the entry's bits 3 and 4 both set, as both of the game's choosers ask (0x49b82-0x49ba9, 0x49aa7-0x49ac6),
@@ -1106,22 +1116,45 @@ impl Sensor {
         self.contact(who).is_some_and(|c| c.ray && c.line)
     }
 
-    /// Whether both have been clear LINES_HOLD s in a row (#951): of one who hurt a deathmatch bot, that no corner is between them (`sense`).
-    fn lines_held(&self, who: Who) -> bool {
-        self.contact(who).is_some_and(|c| c.lit >= LINES_HOLD && c.open >= LINES_HOLD)
+    /// The hits on a deathmatch bot whose target is `had`, before its target pick (#951, `sense`): whoever hurt it since the pick last ran (`Contact::hit`) is one
+    /// it has to see first as soon as a line to him is cut (`Contact::must_see`), and no longer one while both are clear, his hit left for the pick. Its target
+    /// already, he is as he was, but as any other once both have been clear as long (`Contact::held`).
+    fn judge_hits(&mut self, had: Option<Who>) {
+        for c in &mut self.contacts {
+            if had == Some(c.who) {
+                c.must_see &= !c.held();
+            } else if c.hit {
+                c.hit = c.ray && c.line;
+                c.must_see = !c.hit;
+            }
+        }
     }
 
-    /// Whether a deathmatch bot with no target has to see contact `who` first, for a while, before its pick takes him (`Contact::must_see`, #951).
+    /// A deathmatch bot's target pick has run, from the target `was` to `now` (#951, `pick`): no hit waits for it any more. The one it has just taken is as any
+    /// other target, unless the bot had none and he had hurt it (`Contact::hit`): then a line cut before both have been clear as long (`Contact::held`) has
+    /// the pick let him go.
+    fn settle_hits(&mut self, was: Option<Who>, now: Option<Who>) {
+        for c in &mut self.contacts {
+            let hit = std::mem::take(&mut c.hit);
+            if was != now && now == Some(c.who) {
+                c.must_see = hit && was.is_none() && !c.held();
+            }
+        }
+    }
+
+    /// Have a deathmatch bot with no target see contact `who` first or not (`Contact::must_see`, #951), for the tests of the modules that read it
+    /// (play_pair_table.rs).
+    #[cfg(test)]
     pub(super) fn set_must_see(&mut self, who: Who, on: bool) {
         if let Some(c) = self.contacts.iter_mut().find(|c| c.who == who) {
             c.must_see = on;
         }
     }
 
-    /// The contacts it has to see first (`set_must_see`): while the bot has no target the world's pair table casts its pair with each of them every
-    /// frame (play_pair_table.rs, #951).
+    /// The contacts it has to see first (`Contact::must_see`), or may yet have to, their hit waiting for the pick (`Contact::hit`): while the bot has no
+    /// target the world's pair table casts its pair with each of them every frame (play_pair_table.rs, #951).
     pub fn must_see(&self) -> impl Iterator<Item = Who> + '_ {
-        self.contacts.iter().filter(|c| c.must_see).map(|c| c.who)
+        self.contacts.iter().filter(|c| c.must_see || c.hit).map(|c| c.who)
     }
 
     /// Whether the sight ray to contact `who` is clear, its entry's +0x80 bit 3 alone (`Contact::ray`): what the squad's weapon
@@ -1179,11 +1212,12 @@ impl Sensor {
     /// `who`, at `at` now, hurt the character, a deathmatch bot (#951, Reloaded's own: `sense`): a contact it has identified, his last place
     /// and unseen time renewed as a squadmate's broadcast renews them (`told`). Its bit 2 is set whether he is in sight or not, where
     /// FUN_00054f90 wants him within IDENTIFY_NEAR or seen long enough (`identifies`), and bit 0 with it as a shooter's is (`sense`); the ray's
-    /// and the muzzle line's bits, which the target pick asks for too, stay what the pair's test makes them. True when that identified him.
+    /// and the muzzle line's bits, which the target pick asks for too, stay what the pair's test makes them, and the hit is on his contact till that pick has
+    /// run (`Contact::hit`). True when that identified him.
     fn hit_by(&mut self, who: Who, at: Vec3) -> bool {
         self.told(who, at);
         let Some(c) = self.contacts.iter_mut().find(|c| c.who == who) else { return false };
-        c.marked = true;
+        (c.marked, c.hit) = (true, true);
         !std::mem::replace(&mut c.identified, true)
     }
 
@@ -2319,35 +2353,25 @@ pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &mut [cover::P
     }
     // (#951, Reloaded's own) whoever hurt a deathmatch bot with one of its lines to him cut is no target of its at the first frame they are clear in, but
     // once it has seen him a while (`Contact::must_see`, which counts while it has no target): it would stop to fight at the corner it comes round, or run
-    // on past with its back to him. One who hurts it with both clear is its target there and then (below), and is as any other once they have been clear
-    // as long. Its target already, he is as he was
+    // on past with its back to him. One who hurts it with both clear is its target there and then, or as the pick next runs where a dodge, say, holds it
+    // and they stay clear till then (`Contact::hit`), and is as any other once they have been clear as long. Its target already, he is as he was
     let had = b.target;
-    for &who in hit_by.iter().filter(|&&w| had != Some(w)) {
-        let cut = !m.sensor.lines_clear(who);
-        m.sensor.set_must_see(who, cut);
-    }
-    if let Some(w) = had.filter(|&w| m.sensor.lines_held(w)) {
-        m.sensor.set_must_see(w, false);
-    }
+    m.sensor.judge_hits(had);
     // the target pick (FUN_000377b0 at 0x37833 -> FUN_0004a860 -> FUN_0004a780 -> FUN_0004ab70, #547): the nearest contact
     // whose ray and muzzle line are clear (a squad type's: the most threatening one identified), else the target it had
     // unless it gives it up; EVT_ENEMY_SEEN posted about a new one, the lost target's events from the give-up
     pick(m, &mut b, sight, profiles, game);
-    // (#951: taken as he hurt it, whatever its lines to him were before: one cut again before they have been clear LINES_HOLD s has `pick` let him go,
-    // and the hunt goes after him as if he had hurt it now, where the attack goal would stand 3.75 s at the corner)
-    if let Some(w) = b.target.filter(|w| had.is_none() && hit_by.contains(w) && !m.sensor.lines_held(*w)) {
-        m.sensor.set_must_see(w, true);
-    }
-    if let Some(w) = had.filter(|&w| b.target != Some(w) && m.sensor.must_see().any(|x| x == w)) {
-        hit_by.push(w);
-    }
     // (#868) the pick in its own profile at once: FUN_000377b0 stores it as brain+0xa0 (0x37838-0x37859), which the
     // brains after it in FUN_000d9770's loop read through FUN_00049ca0 (play_cover.rs `retarget`; the order of
     // Reloaded's loop is its own, the squad list's)
     cover::retarget(profiles, me, m.who(), b.target);
-    // (#951) whoever hurt a deathmatch bot is the hunt's to go after till the pick has him (play_bot_hunt.rs `hit_by`)
+    // (#951) whoever hurt a deathmatch bot is the hunt's to go after till the pick has him (play_bot_hunt.rs `hit_by`), and again once the pick has let him
+    // go for a line cut too soon after his hit, where the attack goal would stand 3.75 s at the corner
     if b.bot {
         bot_hunt::hit_by(m, &hit_by, b.target, sight, &b.label);
+        if let Some(w) = had.filter(|&w| b.target != Some(w) && m.sensor.must_see().any(|x| x == w)) {
+            bot_hunt::let_go(m, w, sight, &b.label);
+        }
     }
     // what it fires at: the target, seen now, within the gun's reach (the shot's own; the attack
     // check doesn't test it, FUN_00024f80); `fire_gate` reads its muzzle line after
@@ -2428,7 +2452,8 @@ fn lost_event(losing: bool, c: &Contact, s: &Seen) -> Option<i64> {
 ///
 /// **Reloaded's own, a deathmatch bot's alone** (#951): with no target it takes one who hurt it with a line to him cut only once it has seen him, its
 /// muzzle line clear, LINES_HOLD s in a row (`Contact::must_see`, `Contact::takes`), and one it took as he hurt it, both lines clear, it gives up at once
-/// when one is cut before they have been clear as long. In a fight the pick is the game's as it stands (the product owner's decision).
+/// when one is cut before they have been clear as long. A hit of a step in which it returns below waits for it (`Contact::hit`). In a fight the pick is the
+/// game's as it stands (the product owner's decision).
 fn pick(m: &mut Player, b: &mut Brain, sight: &[Seen], profiles: &[cover::Profile], game: &Game) {
     // (the stun or knock-down from the reaction's start: a hit's damage event only due, `pending`, pushes no goal yet, and
     // its draw may come to NOOP; `enemies::reaction_playing`)
@@ -2490,9 +2515,7 @@ fn pick(m: &mut Player, b: &mut Brain, sight: &[Seen], profiles: &[cover::Profil
     }
     let was = b.target;
     b.target = choice.map(|x| x.0).or(kept);
-    if let Some(w) = b.target.filter(|_| was != b.target) {
-        m.sensor.set_must_see(w, false);
-    }
+    m.sensor.settle_hits(was, b.target);
     if log && was != b.target {
         let how = match (choice, b.target) {
             (Some(_), _) if squad => " (FUN_0004ab70: the most threatening contact identified, its ray and muzzle line clear)",
@@ -3939,8 +3962,8 @@ mod tests {
     }
 
     /// #951: hurt while it fights another, a bot leaves the choice to its own pick (0x49a70, the threat of FUN_0004a3a0): one who hurts it from nearer
-    /// (within 35 m, x1.1) than its target 40 m off takes it over, with its muzzle line to him cut (`cut`) in the first frame that is clear, and one
-    /// from farther (over 50 m, x0.75) doesn't, and the hunt keeps him for after the fight.
+    /// (within 35 m, x1.1) than its target 40 m off takes it over, with its muzzle line to him cut (`cut`) in the first frame that is clear, and is kept
+    /// through a cut of it in the next, as the game keeps a target; one from farther (over 50 m, x0.75) doesn't, and the hunt keeps him for after the fight.
     #[test]
     fn a_bot_hurt_in_a_fight_turns_on_the_greater_threat() {
         let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
@@ -3967,6 +3990,9 @@ mod tests {
             assert!(m.sensor.contact(him).is_some_and(|c| c.identified), "known from {z} m");
             assert_eq!(target(&m), Some(if switches { him } else { foe }), "hurt from {z} m, cut {cut}");
             assert_eq!(bot_hunt::outrank(&m), if switches { 0.0 } else { 17.0 }, "hurt from {z} m, cut {cut}");
+            let past = pair_table::PairTable::stub(me, him, true, Some(Muzzle::stub(false)), Some(Muzzle::stub(true)));
+            sense(&mut m, 0, &sight, &mut profiles, &game, &past, 1.0 / 15.0);
+            assert_eq!(target(&m), Some(if switches { him } else { foe }), "hurt from {z} m, cut {cut}: a line cut after it");
         }
     }
 
@@ -4061,11 +4087,71 @@ mod tests {
             }
             if !known && clear < hold {
                 assert_eq!(step(&mut m, cut), (None, 17.0), "{clear} clear frames, then {cut:?}: the hunt goes after him");
+                assert!(!bot_hunt::hurt(&m), "nobody hurt it in this frame: a look-around goes on");
                 assert_eq!(step(&mut m, (true, true)), (None, 17.0), "a clear frame isn't enough any more: he is behind it");
             } else {
                 assert_eq!(step(&mut m, cut), (Some(him), 0.0), "{clear} clear frames, then {cut:?}: kept");
                 hit_by(&mut m, Some(him));
                 assert_eq!(step(&mut m, cut), (Some(him), 0.0), "hurt by its own target past a corner: kept");
+            }
+        }
+    }
+
+    /// #951, Reloaded's own: with no target and its pick held by a stun or a knock-down (`enemies::reaction_playing`; a dodge or a throw holds it by the same
+    /// test), a bot hurt with both its lines to him clear keeps that hit till the pick runs. Clear till then, he is its target at once, and is let go when
+    /// one is cut before they have been clear LINES_HOLD s, the held frames counting. One cut in between, for a single frame of the hold (`cut`, true) or in the
+    /// frame the pick runs in (false), and it has to see him first, however clear they are after. All that is the same with a hit past a corner just before
+    /// (`corner`), after which it had to see him first already. Meanwhile he is the hunt's, and their pair is cast every frame (`Sensor::must_see`).
+    #[test]
+    fn a_hit_while_the_pick_is_held_waits_for_it() {
+        let dt = 1.0 / 15.0;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let kind = 0x0abc_def1;
+        game.character_types.insert(kind, dm_type(0x1459_01da));
+        let hold = (LINES_HOLD / dt).round() as usize;
+        // (he is behind its back, so that it never sees him)
+        let sight = vec![Seen { team: 7, ..body(0, 0.0, 0.0) }, Seen { team: 7, ..body(1, 0.0, 20.0) }];
+        let (me, him) = (sight[0].who, sight[1].who);
+        for (mt, corner) in [(enemies::MT_DIZZY, false), (enemies::MT_DIZZY, true), (enemies::MT_KNOCKDOWN, false), (enemies::MT_KNOCKDOWN, true)] {
+            // (how many clear frames, from his hit on, the pick is held for)
+            for (clear, cut) in [(1, None), (hold + 1, None), (2, Some(true)), (2, Some(false))] {
+                let what = format!("motion {mt}, a corner before {corner}, {clear} clear frames, cut {cut:?}");
+                let mut m = Player::new(0);
+                (m.kind, m.team, m.position) = (kind, 7, Vec3::ZERO);
+                bot(&mut m, &game, &dm_type(0x1459_01da), "test".into());
+                let step = |m: &mut Player, line: bool| {
+                    let table = pair_table::PairTable::stub(me, him, true, Some(Muzzle::stub(line)), Some(Muzzle::stub(true)));
+                    let mut profiles: Vec<cover::Profile> = sight.iter().map(|s| cover::Profile::stub(s.who, s.hips, None)).collect();
+                    sense(m, 0, &sight, &mut profiles, &game, &table, dt);
+                    (target(m), bot_hunt::outrank(m))
+                };
+                m.enemy.motion = Some(enemies::Playing { mt, clip: 0, once: true, time: 0.0, hold: 1.0, by_root: false, rate: 1.0 });
+                if corner {
+                    hit_by(&mut m, Some(him));
+                    assert_eq!(step(&mut m, false), (None, 17.0), "{what}: past the corner");
+                }
+                hit_by(&mut m, Some(him));
+                for k in 0..clear {
+                    assert_eq!(step(&mut m, true), (None, 17.0), "{what}: held, frame {k}");
+                    assert_eq!(m.sensor.must_see().collect::<Vec<_>>(), [him], "{what}: cast every frame");
+                }
+                if cut == Some(true) {
+                    assert_eq!(step(&mut m, false), (None, 17.0), "{what}: cut in the hold");
+                    assert_eq!(step(&mut m, true), (None, 17.0), "{what}: clear again in it");
+                }
+                m.enemy.motion = None;
+                if cut == Some(false) {
+                    assert_eq!(step(&mut m, false), (None, 17.0), "{what}: cut as the pick runs");
+                }
+                if cut.is_some() {
+                    for k in 0..2 * hold {
+                        assert_eq!(step(&mut m, true), (None, 17.0), "{what}: clear, but not seen, frame {k}");
+                    }
+                    continue;
+                }
+                assert_eq!(step(&mut m, true), (Some(him), 0.0), "{what}: its target as the pick runs");
+                let after = if clear > hold { (Some(him), 0.0) } else { (None, 17.0) };
+                assert_eq!(step(&mut m, false), after, "{what}: a line cut then");
             }
         }
     }

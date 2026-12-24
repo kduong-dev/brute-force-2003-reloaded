@@ -779,6 +779,14 @@ pub(super) fn hit_by(m: &mut Player, by: &[Who], target: Option<Who>, sight: &[S
     h.after = h.after.filter(|a| target != Some(a.who) && now < a.until && sight.iter().any(|s| s.who == a.who && s.alive));
 }
 
+/// The target pick has let `who` go, a line to him cut too soon after he hurt bot `m` (#951, play_brain.rs `sense`, after `hit_by`): the hunt goes after him as
+/// if he had hurt it now, but he hasn't, so a look-around it is in goes on (`hurt`).
+pub(super) fn let_go(m: &mut Player, who: Who, sight: &[Seen], label: &str) {
+    let hurt = m.goals.hunt.hurt;
+    hit_by(m, &[who], None, sight, label);
+    m.goals.hunt.hurt = hurt;
+}
+
 /// Whom bot `m`'s hunt knows of already, so that a noise or a friend's call about them tells it nothing new and is passed over (#951, Reloaded's own:
 /// play_brain.rs `think`, play_alarm.rs `pass_over`): the one it is after, those it leaves alone (`Struck`, #939), and, in the hunt's delay too, one
 /// of `everyone` it was held on the straight way to, from where it stands (`held_before`). The goal such an event draws
