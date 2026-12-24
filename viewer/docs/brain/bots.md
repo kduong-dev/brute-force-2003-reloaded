@@ -1346,9 +1346,9 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     knock-down, its target dies, and his line is cut before it is up. It goes on after him and takes him 0.5 s later, as he hits it
     again; without the wait it took him at the first clear frame, 0.1 s sooner.
   * **Seven bots round a player at a wall** (mp1's, mp4's pocket, and mp6, mp7 and mp8; 13 matches of 3 minutes, 15 fps), against the
-    same exe: he is hit 7,934 times (main 6,172), they are in a fight 42.1% of the time (28.8%), and there are 9 calm spells, 52 s
+    same exe: he is hit 8,619 times (main 6,172), they are in a fight 41.4% of the time (28.8%), and there are 10 calm spells, 57 s
     (191, 1,708 s). In those fights they stall more than main's: 5 s or more within 2 m of one spot and no round 70% of the way to
-    him, hounds left out, 21 times, 153 s in all (7, 49 s). Eight, 57 s, are in one match on mp7, six of them the Molotov Mutant's,
+    him, hounds left out, 16 times, 116 s in all (7, 49 s). Seven, 60 s, are in one match on mp7, five of them the Molotov Mutant's,
     standing in its throw's goal (ATTACK_MOLOTOV). No bot there is hurt by one it doesn't know, so what a hit does has no part in it:
     they come to these spots now, where main's stood turning to noises, and what they do there is the attack goal's own. Three of the
     matches at 60 fps:
@@ -1356,11 +1356,11 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     | the player at | | he is hit | in a fight | calm spells | stalls |
     |---|---|---|---|---|---|
     | mp1's wall | main | 356 times | 32.6% | 7, 55 s | 5, 29 s |
-    | | now | 134 times | 16.3% | 1, 6 s | 1, 5 s |
+    | | now | 101 times | 16.0% | none | 1, 5 s |
     | mp8's north-east | main | 1,005 times | 40.9% | 32, 436 s | none |
     | | now | 1,565 times | 78.8% | none | 1, 5 s |
     | mp6's north-west | main | 280 times | 27.7% | 14, 161 s | none |
-    | | now | 252 times | 19.9% | 1, 9 s | 1, 6 s |
+    | | now | 155 times | 14.1% | 1, 9 s | none |
 
     That he is hit less at mp1's wall is chance: in that match the Molotov Mutant's blast kills him at 24.9 s, on main at 92.9 s, and he
     comes back elsewhere, with the usual health. In the first 24.85 s he is hit 27 times, on main 20. In a second match there, its
@@ -1398,8 +1398,8 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
 
     | | main (8ac44ecd), 15 and 60 fps | now |
     |---|---|---|
-    | mp1 (-24.9, -25.3) | 20.2 and 7.6 s | 5.0 and 3.6 s |
-    | mp1 (-20.0, -9.3) | 4.8 and 5.8 s | 4.0 and 4.2 s |
+    | mp1 (-24.9, -25.3) | 20.2 and 7.6 s | 6.8 and 4.2 s |
+    | mp1 (-20.0, -9.3) | 4.8 and 5.8 s | 3.8 and 3.8 s |
     | mp4 (-4.9, 18.3, 5.7) | 3.8 and 5.2 s | the same, but the Shrike Heavy and the Seer Slave stay somewhat longer ("Not done") |
     | mp7 (-51.0, 40.8) | none of 2.5 s | none |
 
@@ -1433,7 +1433,8 @@ BF_MAP=mp1 BF_DEATHMATCH=1 BF_BOTS="hunter lord" BF_TEST_GOTO=-47.5,-10.1,-47.5,
     fight him from 17.1 and 18.9 s; without it they do from 39.1 and 44.1 s, about as on main (38.8 and 45.0 s).
   * **A leg to a point the bot can't walk** is the stuck rule's: at mp4's (-4.9, 18.3, 5.7) it walked in place for up to
     10.9 s, with the rule or without, at mp7's (-51.0, 40.8) for 8.3 s, and at mp1's (-24.9, -25.3) and (-20.0, -9.3) for 6.3 and
-    5.5 s, seen once. Since #933 no stay at the last three is over 5 s (the table above).
+    5.5 s, seen once. Since #933 no stay at mp7's or at mp1's (-20.0, -9.3) is over 5 s (the table above); at mp1's (-24.9, -25.3) one
+    of the runs at 15 fps has a stay of 6.8 s, the Hunter Lord in GOAL_PURSUE walking at the wall 3 m from him.
   * **Later than main's at mp1's wall**, of the staged hits ("Past a corner or a wall", above). Tex and some others first hurt him 3 to 8 s
     later: their way passes the wall's end, where the lines to him are clear for under 0.4 s, and main's take him at that glimpse. Two are
     over 10 s later: the Fire Hound with its back to him, 33.4 s after the hit against 9.1 s, which the stuck rule sends round at the
