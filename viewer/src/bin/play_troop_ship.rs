@@ -1,6 +1,6 @@
 //! The troop ship with rooms inside, parked on a map's ground by the test hook `BF_TROOP_SHIP` (#983, its
 //! first part): what the library builds from the player's own files (`bf_viewer::troop_ship`: the hull, the
-//! rooms, the open door, the collision) stood on the ground, drawn, lit and made solid. Without the hook
+//! rooms, the open door, the furniture, the collision) stood on the ground, drawn, lit and made solid. Without the hook
 //! nothing here is added to the game: no system, no resource, and every map is as it was, the parked ships
 //! of e10 and sdm_e10 among them. The ship doesn't fly, its door and ramp don't move, nobody sits in its
 //! seats and the AI knows no way through it (the parts of #983 that come later).
@@ -15,11 +15,15 @@
 //!    a weak light of the rooms' own (`INDOOR`) in place of the map's sun, by the same swap that lights a
 //!    level's indoor scenery (lamps.wgsl `indoor_swap`). The rooms' walls have the pictures of the hold's
 //!    walls and of the hull's trim, from the player's files.
+//!  - **The furniture** (`troop_ship::props`) is the game's own props, read on a thread of their own from other levels'
+//!    archives by the loader made for the hummer's cab (#984, bf/props.rs), put together into a mesh a room and
+//!    material, each drawn as the levels draw it (the screens scroll by the liquids' clock), and as solid as the
+//!    game has it. One that can't be read is said in the log and left out.
 //!  - **What it stops**: the whole of it is one placed object of the arena (`Arena::place_with_blocker`, as the
 //!    map editor's scenery is), which characters, shots, grenades, corpses, decals and the follow camera meet as
-//!    they meet a level's; its rails hold characters alone, as the levels' blockers do. A jump under its ceilings
-//!    is held as one in a cave is (`ceiling_over`, play.rs `under_rock`): the upper deck is lower than a jump is
-//!    high.
+//!    they meet a level's; its rails, and upright walls along the hull's leaning ones and round its furniture, hold
+//!    characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
+//!    (`ceiling_over`, play.rs `under_rock`): the upper deck is lower than a jump is high.
 //!  - **The characters' light** (play.rs `lamp_characters`): the ship's lamps join the level's for them. On the
 //!    flat test floor, which has no level to join, they are lit by the floor's lights alone.
 //!
@@ -34,12 +38,12 @@ use bevy::render::render_asset::RenderAssetUsages;
 use bevy::render::render_resource::Face;
 use bevy::render::storage::ShaderStorageBuffer;
 use bf_viewer::bf::level::{LevelLamp, LU_GEOSET};
-use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of, material, outdoor_pair_into, spawn_object_parts, Lamps, LevelLamps,
-                             LevelMaterial, ObjectPart};
+use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of, liquid_materials, material, outdoor_pair_into, spawn_object_parts, Lamps,
+                             LevelLamps, LevelMaterial, LiquidMaterial, ObjectPart};
 use bf_viewer::troop_ship::clip::{fan, Vertex};
-use bf_viewer::troop_ship::props::{lamps, Lamp};
+use bf_viewer::troop_ship::props::{lamps, props, Lamp, Stock};
 use bf_viewer::troop_ship::rooms::{Finish, Room};
-use bf_viewer::troop_ship::{bounced, ramp_turn, short_of, stand, Files, Sheet, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
+use bf_viewer::troop_ship::{bounced, ceiling, ramp_turn, short_of, stand, Files, Sheet, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
 
 use super::*;
 
@@ -63,6 +67,10 @@ const HAZARD: LinearRgba = LinearRgba::rgb(0.5, 0.33, 0.03);
 /// The windscreen's middle plate: a pale blue glass seen through from both sides (linear, its opacity last).
 /// The design's.
 const GLASS: LinearRgba = LinearRgba::new(0.1, 0.3, 0.5, 0.3);
+/// The lit face of the lamps' fixtures (their one material without a picture, h_f30bd4a8) and what it is drawn with: a warm
+/// white that takes no light, the design's (linear), as the hummer's cab has it (#984).
+const LAMP_FACE: u32 = 0xF30B_D4A8;
+const LAMP_LIGHT: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.8);
 /// The name the ship's lamps have among a level's (`Level::lamps`), to know them by. Reloaded's own.
 const LAMP_NAME: &str = "bf_troop_ship_lamp";
 /// The ground leaning more than this under the ship (degrees) is said in the log: its rooms are walked in
@@ -216,6 +224,15 @@ impl Looks<'_> {
         LevelMaterial { base: self.materials.get(&made).map(|m| m.base.clone()).unwrap_or_default(), extension: lights }
     }
 
+    /// What one of the props' materials is drawn with in the light of `room`: as the levels draw it, but for the lamps' own face.
+    fn prop(&mut self, id: u32, room: Room) -> LevelMaterial {
+        let lights = self.rooms[&room].clone();
+        if id == LAMP_FACE {
+            return LevelMaterial { base: StandardMaterial { base_color: LAMP_LIGHT.into(), unlit: true, ..default() }, extension: lights };
+        }
+        self.of(id, lights)
+    }
+
     /// The parts of the game's mesh `sheets`, placed by `at`: lit by the lamps of `room`, or outside (None) by the
     /// map's lights, each geoset by the pair its own flag says (LU_GEOSET, as the levels' ships are).
     fn sheets(&mut self, meshes: &mut Assets<Mesh>, sheets: &[Sheet], room: Option<Room>, at: Transform) -> Vec<ObjectPart> {
@@ -297,17 +314,20 @@ fn ground(at: Vec2) -> f32 {
     world::arena().and_then(|a| a.ground(at.x, at.y).or_else(|| a.floor_below(at.x, at.y, f32::MAX, world::Body::Player).map(|f| f.0))).unwrap_or(GROUND)
 }
 
-/// Parks the ship as the map starts, once the map is up (`setup`): reads it from the player's files, stands it on
-/// the ground, spawns what is drawn of it, puts its collision in the arena and its lamps with the level's for the
-/// characters. It goes with the map (`end_play`: its entities aren't in the map's first snapshot, the arena is the
-/// map's).
+/// Parks the ship as the map starts, once the map is up (`setup`): reads it and its furniture from the player's files,
+/// stands it on the ground, spawns what is drawn of it, puts its collision in the arena and its lamps with the level's
+/// for the characters. It goes with the map (`end_play`: its entities aren't in the map's first snapshot, the arena is
+/// the map's).
 #[allow(clippy::too_many_arguments)]
 fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map: ResMut<MapLevel>, level_lamps: Option<Res<LevelLamps>>,
         suns: Query<(&DirectionalLight, &Transform)>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<LevelMaterial>>,
-        mut images: ResMut<Assets<Image>>, mut buffers: ResMut<Assets<ShaderStorageBuffer>>, walk: Option<ResMut<Walk>>, mut player: ResMut<Player>) {
+        mut liquids: ResMut<Assets<LiquidMaterial>>, mut images: ResMut<Assets<Image>>, mut buffers: ResMut<Assets<ShaderStorageBuffer>>,
+        walk: Option<ResMut<Walk>>, mut player: ResMut<Player>) {
     SHIP_OBJECT.store(NO_SHIP, Ordering::Relaxed);
     let began = Instant::now();
-    let mut game = game.0.scenery_base();
+    let (mut game, base) = (game.0.scenery_base(), game.0.scenery_base());
+    // (its furniture comes from four other archives, on threads of their own meanwhile)
+    let stock = std::thread::spawn(move || Stock::read(&base, &data_dir()));
     let read = game.load_scenery(&data_dir(), SHIP_LEVEL).map_err(|e| e.to_string()).and_then(|_| Files::read(&game));
     let read_ms = began.elapsed().as_secs_f32() * 1000.0;
     let (files, ship) = match read.and_then(|f| f.build().map(|s| (f, s))) {
@@ -339,11 +359,40 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
     let glass = StandardMaterial { base_color: GLASS.into(), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.2, cull_mode: None, double_sided: true, ..default() };
     let glass = LevelMaterial { base: glass, extension: looks.map.clone() };
     parts.push(looks.part(&mut meshes, mesh(&ship.pane), glass, Transform::IDENTITY, 0));
+    let rooms_too = parts.len();
+    // the furniture, in the light of the room it stands in; the screens' picture moves, by its material's own class
+    let waited = Instant::now();
+    let stock = stock.join().map_err(|_| eprintln!("troop ship: its furniture's reader panicked: it goes without")).ok();
+    let waited_ms = waited.elapsed().as_secs_f32() * 1000.0;
+    let (mut furniture, mut screens) = (Default::default(), vec![]);
+    if let Some(stock) = stock {
+        for (name, why) in stock.missing() {
+            eprintln!("troop ship: goes without its {name}: {why}");
+        }
+        furniture = stock.furnish();
+        println!("troop ship: {} of {} props put down; read {}, {waited_ms:.0} ms of it waited for", furniture.count, props().len(), stock.props.summary());
+        (looks.game, looks.made) = (stock.props.materials, HashMap::new());
+        let mut moving = HashMap::new();
+        for part in &furniture.shapes.parts {
+            let (room, id) = part.look;
+            match liquid_materials(&mut looks.game, looks.images, &mut liquids, &mut moving, id, false, [0.0; 3]) {
+                Some(passes) => screens.push((meshes.add(part.mesh()), passes)),
+                None => {
+                    let look = looks.prop(id, room);
+                    parts.push(looks.part(&mut meshes, part.mesh(), look, Transform::IDENTITY, id));
+                }
+            }
+        }
+    }
     let root = commands.spawn((at, Visibility::default(), Name::new("troop ship"))).id();
     spawn_object_parts(&mut commands, &parts, root, |p| p.material.clone());
+    for (mesh, pass) in screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
+        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(root)));
+    }
     // what it stops
-    let solid: Vec<_> = ship.solid.iter().copied().chain(files.ramp_solid(down)).collect();
-    let (arena, object) = world::Arena::place_with_blocker(&solid, &ship.blocker, at.compute_matrix(), GROUND);
+    let solid = [&ship.solid[..], &files.ramp_solid(down), &furniture.solid].concat();
+    let blocker = [&ship.blocker[..], &furniture.blocker].concat();
+    let (arena, object) = world::Arena::place_with_blocker(&solid, &blocker, at.compute_matrix(), GROUND);
     SHIP_OBJECT.store(object, Ordering::Relaxed);
     // the characters' light (a map played again has the last ship's lamps)
     if let Some(level) = &mut map.0 {
@@ -356,9 +405,11 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
     let gaps = feet.iter().map(|&f| { let p = at.transform_point(f); p.y - ground(p.xz()) }).fold((f32::MAX, f32::MIN), |(lo, hi), g| (lo.min(g), hi.max(g)));
     println!("troop ship: parked at {:.2}, turned {:.0} deg, leaning {lean:.1} deg; its feet {:.2} to {:.2} m over the ground, its ramp down {:.1} deg",
              at.translation, berth.yaw.to_degrees(), gaps.0, gaps.1, down.to_degrees());
-    println!("troop ship: {} parts ({} the hull, the ramp and the hold), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}; collision {} and {} for people alone, the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
-             parts.len(), outside_and_hold, count(&ship.hull), count(&files.ramp_sheets()), count(&ship.hold), count(&ship.lining),
-             faces(&ship).values().map(Vec::len).sum::<usize>(), ship.pane.len(), solid.len(), ship.blocker.len(), arena.stats().0, began.elapsed().as_secs_f32() * 1000.0);
+    let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
+    println!("troop ship: {} parts ({} the hull, the ramp and the hold, {} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}, furniture {of_furniture}; collision {} ({} the furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
+             parts.len() + screens.len(), outside_and_hold, parts.len() + screens.len() - rooms_too, count(&ship.hull), count(&files.ramp_sheets()), count(&ship.hold),
+             count(&ship.lining), faces(&ship).values().map(Vec::len).sum::<usize>(), ship.pane.len(), solid.len(), furniture.solid.len(), blocker.len(),
+             furniture.blocker.len(), arena.stats().0, began.elapsed().as_secs_f32() * 1000.0);
     if lean > MUCH_LEAN {
         eprintln!("troop ship: the ground leans {lean:.0} degrees under it: a more level place would do better");
     }
@@ -433,18 +484,16 @@ fn walk(mut walk: ResMut<Walk>, mut player: ResMut<Player>) {
     player.move_input = Vec2::Y;
 }
 
-/// The lowest face of the parked ship over a body standing at `at` (x, z) with `radius`: straight up from `from` (a
-/// height, the body's middle) at its axis and at four points round it, the first of the ship's faces each meets
-/// within `reach`. What a jump in its rooms is held under (play.rs `under_rock`), as play_editor_volume.rs
-/// `ceiling_over` finds a cave's. The game's own step stops at any face over a jump (FUN_00153810 sweeps the whole
-/// move); in Reloaded only a cave's and this ship's do. None without a ship.
-pub(super) fn ceiling_over(a: &world::Arena, at: Vec2, radius: f32, from: f32, reach: f32) -> Option<f32> {
-    let object = SHIP_OBJECT.load(Ordering::Relaxed);
-    if object == NO_SHIP || reach <= 0.0 {
+/// The lowest face of the parked ship over a body of `radius` that goes from `from` to `to` (x, z), its middle at height
+/// `mid`, within `reach` of that (`troop_ship::ceiling`). What a jump in its rooms is held under (play.rs `under_rock`), as
+/// play_editor_volume.rs `ceiling_over` finds a cave's. The game's own step stops at any face over a jump (FUN_00153810
+/// sweeps the whole move); in Reloaded only a cave's and this ship's do. None without a ship.
+pub(super) fn ceiling_over(a: &world::Arena, from: Vec2, to: Vec2, radius: f32, mid: f32, reach: f32) -> Option<f32> {
+    let ship = SHIP_OBJECT.load(Ordering::Relaxed);
+    if ship == NO_SHIP || reach <= 0.0 {
         return None;
     }
-    [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter()
-        .filter_map(|d| a.ray_of((at + d * radius).extend(from).xzy(), Vec3::Y, reach, object, world::Body::Player).map(|(up, _)| from + up)).reduce(f32::min)
+    ceiling(a, ship, from, to, radius, mid, reach)
 }
 
 /// The arena with the parked ship in it, and the ship's number there; None without a ship.
@@ -490,7 +539,7 @@ const PIVOT_ROOM: f32 = 0.15;
 /// that over the upper deck's ceiling: the Seer Priest (2.74 m) had the camera on the ship's roof there. `at` itself
 /// without a ship.
 pub(super) fn under_ceiling(at: Vec3, from: f32) -> Vec3 {
-    let over = world::arena().and_then(|a| ceiling_over(&a, at.xz(), 0.0, from, at.y + PIVOT_ROOM - from));
+    let over = world::arena().and_then(|a| ceiling_over(&a, at.xz(), at.xz(), 0.0, from, at.y + PIVOT_ROOM - from));
     over.map_or(at, |c| at.with_y(at.y.min(c - PIVOT_ROOM)))
 }
 

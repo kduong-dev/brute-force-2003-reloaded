@@ -6,7 +6,8 @@
 //! program: `Props::read` takes what is wanted from the player's own data at run time, as `Game::load_sounds_from` does the sounds a
 //! level lacks (#639).
 //!
-//! It is given a list of `Want`s: a mesh, which brings the materials its geosets name, or a material by itself, each with the archives
+//! It is given a list of `Want`s: a mesh, which brings the materials its geosets name, a material by itself, or what an object stops
+//! (its archetype's collision surface, for a prop that people walk round: ship_rooms/furniture.rs, #983), each with the archives
 //! that have it, the first choice first. Every archive that is some want's first choice is read once, all at the same time, a thread
 //! each (`Game::load_scenery`, what the test map's scenery is built from, #185); what an archive didn't give, because its file is
 //! missing or damaged or hasn't the thing, is asked of the next one on its list. What no archive gives is in `Props::missing`, and
@@ -19,6 +20,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use bevy::math::Vec3;
+
 use super::bxml::SchemaSet;
 use super::character::{Game, Geoset};
 use super::weapon::mesh_geosets;
@@ -30,14 +33,17 @@ pub enum Thing {
     Mesh(u32),
     /// a material of the materials file (`<Material name>`), with the textures it names
     Material(u32),
+    /// what an object of the archetypes file stops (`<archetype name>`): its collision surface, one that has any
+    Surface(u32),
 }
 
 impl std::fmt::Display for Thing {
-    /// "mesh h_ea6bb2cc", "material h_fad855ca": for the logs.
+    /// "mesh h_ea6bb2cc", "material h_fad855ca", "surface h_fbad6fba": for the logs.
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Thing::Mesh(n) => write!(f, "mesh h_{n:08x}"),
             Thing::Material(n) => write!(f, "material h_{n:08x}"),
+            Thing::Surface(n) => write!(f, "surface h_{n:08x}"),
         }
     }
 }
@@ -54,6 +60,8 @@ pub struct Want {
 pub struct Props {
     /// each mesh's geosets, in the archive's order
     pub meshes: HashMap<u32, Vec<Geoset>>,
+    /// each surface's triangles with their world material (`Game::collision`), in the archetype's frame
+    pub surfaces: HashMap<u32, Vec<([Vec3; 3], u8)>>,
     /// a Game with the materials alone (those of the meshes and those asked for by themselves) and their textures, to build them from
     /// (`level_scene::material`); it has no archive to search, so a texture that wasn't there stays missing
     pub materials: Game,
@@ -79,7 +87,7 @@ impl Props {
     /// Read `wants` from the archives in `data_dir`, `base` giving the documents' schemas and common's textures (some props use them).
     /// Blocks: a first read of four archives takes about half a second, most of it unpacking them.
     pub fn read(base: &Game, data_dir: &Path, wants: &[Want]) -> Props {
-        let mut out = Props { meshes: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] };
+        let mut out = Props { meshes: HashMap::new(), surfaces: HashMap::new(), materials: Game::empty(SchemaSet::default()), missing: vec![], archives: vec![] };
         let mut wanted: Vec<usize> = (0..wants.len()).collect();
         let mut why: HashMap<usize, String> = HashMap::new();
         for round in 0..wants.iter().map(|w| w.from.len()).max().unwrap_or(0) {
@@ -117,7 +125,7 @@ impl Props {
         out
     }
 
-    /// Keep `thing` out of an archive's Game: a mesh's geosets and their materials, or a material. A mesh whose geosets name a material
+    /// Keep `thing` out of an archive's Game: a mesh's geosets and their materials, a material, or a surface. A mesh whose geosets name a material
     /// the archive lacks is kept without it, as the game draws it (`level_scene::visible`).
     fn take(&mut self, game: &Game, thing: Thing) -> Result<(), String> {
         match thing {
@@ -132,6 +140,10 @@ impl Props {
                     return Err(format!("{thing} not found"));
                 }
                 game.lend_materials(&[id], &mut self.materials);
+            }
+            Thing::Surface(archetype) => {
+                let surface = game.archetype_physics(archetype).map(|p| game.collision(p)).filter(|s| !s.is_empty());
+                self.surfaces.insert(archetype, surface.ok_or_else(|| format!("{thing} not found"))?);
             }
         }
         Ok(())
@@ -198,5 +210,20 @@ mod tests {
         }
         assert_eq!(p.missing.iter().map(|m| m.0).collect::<Vec<_>>(), vec![radio.thing, nothing.thing]);
         assert!(p.missing[1].1.starts_with("mp8: "), "{:?}", p.missing);
+    }
+
+    /// What the seat stops comes by its archetype's name: about as big as the seat is drawn, and one no archive has is reported missing.
+    /// Skipped without the game's data.
+    #[test]
+    fn a_surface_is_read_by_its_archetype() {
+        let Some((dir, base)) = data() else { return };
+        let seat = Want { thing: Thing::Surface(0xFBAD_6FBA), ..SEAT };
+        let nothing = Want { thing: Thing::Surface(0x1234_5678), ..SEAT };
+        let p = Props::read(&base, &dir, &[SEAT, seat, nothing]);
+        assert_eq!(p.missing.iter().map(|m| m.0).collect::<Vec<_>>(), vec![nothing.thing]);
+        let size = |points: &mut dyn Iterator<Item = Vec3>| { let (lo, hi) = points.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p))); hi - lo };
+        let stops = size(&mut p.surfaces[&0xFBAD_6FBA].iter().flat_map(|(t, _)| *t));
+        let drawn = size(&mut p.meshes[&0xEA6B_B2CC].iter().flat_map(|g| &g.positions).map(|p| Vec3::from(*p)));
+        assert!((stops - drawn).abs().max_element() < 0.3, "it stops {stops:.2}, drawn {drawn:.2}");
     }
 }

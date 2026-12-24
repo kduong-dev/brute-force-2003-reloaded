@@ -2975,7 +2975,7 @@ fn under_rock(p: &Player, was: f32) -> f32 {
     let (base, top) = (p.position.y + GROUND, p.head_height.max(BODY_HEIGHT) + HEAD_ROOM);
     let mid = base + was.max(0.0) + BODY_HEIGHT * 0.5;
     let (at, reach) = (p.position.xz(), base + p.height + top - mid);
-    match editor_volume::ceiling_over(&a, at, BODY_RADIUS, mid, reach).or_else(|| troop_ship::ceiling_over(&a, at, BODY_RADIUS, mid, reach)) {
+    match editor_volume::ceiling_over(&a, at, BODY_RADIUS, mid, reach).or_else(|| troop_ship::ceiling_over(&a, p.prev_xz, at, BODY_RADIUS, mid, reach)) {
         Some(c) => p.height.min(c - top - base).max(0.0),
         None => p.height,
     }

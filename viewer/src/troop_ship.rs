@@ -21,7 +21,8 @@
 //!  - **Collision**: the game's own surfaces, cut the same way where they pass through a room (the hull's
 //!    are coarser than its drawn skin and stand as much as half a metre inside it), the skin as it is drawn
 //!    where the cockpit looks out (`OUTLOOK`), and the rooms' faces (`rooms`), all of it one body, open at the
-//!    ramp; and a blocker beside it, for people alone, where the rails are.
+//!    ramp; and a blocker beside it, for people alone: the rails, and upright walls where the hull's lean out
+//!    (`rooms::Rooms::hold`) and round what stands in the rooms (`props`).
 //!
 //!  - **How it stands**: on its feet, as the levels' own do (`GROUND`), leaning with the ground under them
 //!    (`stand`), its ramp turned down until its foot meets the ground (`ramp_turn`).
@@ -29,8 +30,9 @@
 //! The ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
 
 use std::collections::HashMap;
+use std::f32::consts::FRAC_PI_4;
 
-use bevy::math::{IVec3, Quat, Vec2, Vec3};
+use bevy::math::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
 
 use crate::arena::{Arena, Body};
@@ -349,8 +351,24 @@ pub fn ramp_turn(foot: impl Fn(f32) -> Vec3, ground: impl Fn(Vec3) -> f32) -> f3
     (0..100).map(|k| RAMP_MOST * k as f32 / 100.0).find(|&turn| { let p = foot(turn); p.y <= ground(p) }).unwrap_or(RAMP_MOST)
 }
 
-/// How far from `from` toward `to` a ball of `radius` (its middle) can go in the ship (`ship`, its number in the arena:
-/// `Arena::with_piece`): to `to`, or until it touches the first face on its way, or not at all where it touches it
+/// The lowest face of the ship (`ship`, its number in the arena: `Arena::with_piece`) over a body of `radius` that goes from
+/// `from` to `to` (x, z), its middle at height `mid`: straight up from there at its axis and at eight points round it, the
+/// first of the ship's faces each look meets within `reach`. (With four round it a lamp passed between two of them, and the
+/// head that rose beside it was pushed out of it through the next wall; between eight nothing as wide as that reaches in by
+/// more than 3 cm.) A point with one of the faces in front of it, seen from where the body is, is left out: the move isn't
+/// swept yet, and its look would go up inside what the body stands against and meet the top of that from below (a jump beside
+/// the power plant ended in the air).
+pub fn ceiling(a: &Arena, ship: u32, from: Vec2, to: Vec2, radius: f32, mid: f32, reach: f32) -> Option<f32> {
+    // (and one within 2 cm of a face, as those of a body that touches a wall are)
+    const CLOSE: f32 = 0.02;
+    let middle = from.extend(mid).xzy();
+    let open = |p: &Vec3| (*p - middle).try_normalize().is_none_or(|way| a.ray_of(middle, way, middle.distance(*p) + CLOSE, ship, Body::Player).is_none());
+    let round = (0..8).filter(|_| radius > 0.0).map(|k| Vec2::from_angle(k as f32 * FRAC_PI_4) * radius);
+    std::iter::once(Vec2::ZERO).chain(round).map(|d| (to + d).extend(mid).xzy()).filter(open)
+        .filter_map(|p| a.ray_of(p, Vec3::Y, reach, ship, Body::Player)).map(|(up, _)| mid + up).reduce(f32::min)
+}
+
+/// How far from `from` toward `to` a ball of `radius` (its middle) can go in the ship (`ship`, as `ceiling` has it): to `to`, or until it touches the first face on its way, or not at all where it touches it
 /// already. Its middle stays on its side of every wall so, however sharp the corner it flies into.
 pub fn short_of(a: &Arena, ship: u32, from: Vec3, to: Vec3, radius: f32) -> Vec3 {
     let (Some(dir), far) = ((to - from).try_normalize(), from.distance(to)) else { return to };

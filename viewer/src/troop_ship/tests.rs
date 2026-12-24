@@ -1,13 +1,14 @@
 //! Checks of the troop ship's rooms (#983), each on two ships: one built from a made-up hull of a few flat
-//! plates, which needs none of the game's files, and the game's own where its data is there (BF_DATA_DIR,
-//! else ../Brute Force/data).
+//! plates, which needs none of the game's files and has no furniture, and the game's own with its props in it where its
+//! data is there (BF_DATA_DIR, else ../Brute Force/data).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use bevy::math::{Mat4, Vec3Swizzles};
 
 use super::clip::area;
+use super::props::{Furniture, Stock};
 use super::rooms::{MAIN_DECK, UPPER_DECK};
 use super::*;
 use crate::arena::{Arena, Mover};
@@ -20,11 +21,12 @@ const STEP_UP: f32 = 0.5;
 /// How far it goes at a time (m): a run's 5 m/s at 60 frames a second.
 const STRIDE: f32 = 0.085;
 
-/// A ship to check: built, with its ramp's collision, and what it's called.
+/// A ship to check: built, with its ramp's collision and its furniture, and what it's called.
 struct Parked {
     name: &'static str,
     ship: Ship,
     ramp: Vec<([Vec3; 3], u8)>,
+    furniture: Furniture,
 }
 
 /// A geoset of triangles with corners of their own, each facing along its winding.
@@ -92,23 +94,34 @@ fn made_up() -> Parked {
     skin.extend(belly);
     let geosets = [geoset(TRIM_MATERIAL, &skin), geoset(PAINT, &screen), geoset(WALL_MATERIAL, &walls), geoset(DOOR_PICTURE, &door)];
     let ramp = plate(&[Vec3::new(-1.5, GROUND, -12.9), Vec3::new(1.5, GROUND, -12.9), Vec3::new(1.5, 2.45, -4.76), Vec3::new(-1.5, 2.45, -4.76)], Vec3::Y);
-    Parked { name: "made up", ship: Ship::build(&geosets, &surface).expect("a hull with a door"), ramp: twinned(&ramp) }
+    Parked { name: "made up", ship: Ship::build(&geosets, &surface).expect("a hull with a door"), ramp: twinned(&ramp), furniture: Furniture::default() }
 }
 
 impl Parked {
-    /// The ship on level ground as bf_play's play_troop_ship.rs puts it there: its collision, its ramp's and its blocker.
+    /// The ship on level ground as bf_play's play_troop_ship.rs puts it there: its collision, its ramp's, its furniture's and its
+    /// blocker.
     fn arena(&self) -> Arena {
         self.landed().0
     }
 
     /// `arena`, with the ship's number in it.
     fn landed(&self) -> (Arena, u32) {
-        let (a, object) = Arena::flat(GROUND).with_piece(&[&self.ship.solid[..], &self.ramp].concat(), Mat4::IDENTITY);
-        (a.with_blocker(&self.ship.blocker, Mat4::IDENTITY, object, None), object as u32)
+        self.with(&self.furniture)
+    }
+
+    /// `arena` without its furniture.
+    fn bare(&self) -> Arena {
+        self.with(&Furniture::default()).0
+    }
+
+    /// See `landed`: with `furniture` in it.
+    fn with(&self, furniture: &Furniture) -> (Arena, u32) {
+        let (a, object) = Arena::flat(GROUND).with_piece(&[&self.ship.solid[..], &self.ramp, &furniture.solid].concat(), Mat4::IDENTITY);
+        (a.with_blocker(&[&self.ship.blocker[..], &furniture.blocker].concat(), Mat4::IDENTITY, object, None), object)
     }
 }
 
-/// The game's own ship, its ramp down; None without the game's data.
+/// The game's own ship, its ramp down and its furniture in it; None without the game's data.
 fn real() -> Option<Parked> {
     let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("../Brute Force/data"));
     if !dir.join(format!("{SHIP_LEVEL}.tgz")).is_file() {
@@ -116,12 +129,14 @@ fn real() -> Option<Parked> {
         return None;
     }
     let mut game = Game::load(&dir).expect("the game's data").scenery_base();
+    let stock = Stock::read(&game, &dir);
+    assert_eq!(stock.missing().collect::<Vec<_>>(), [], "props not found");
     game.load_scenery(&dir, SHIP_LEVEL).expect("the ship's level");
     let files = Files::read(&game).expect("the ship");
     let down = ramp_turn(|turn| files.ramp_foot(turn), |_| GROUND);
     println!("the ramp down by {down:.3} rad, its foot at {:.2}; {} corners to stand on", files.ramp_foot(down), files.feet().len());
     let ramp = files.ramp_solid(down);
-    Some(Parked { name: "the game's", ship: files.build().expect("the ship's hull"), ramp })
+    Some(Parked { name: "the game's", ship: files.build().expect("the ship's hull"), ramp, furniture: stock.furnish() })
 }
 
 /// A ship stands with its feet on the ground and leans with it: on a slope its landing pads and nose wheels
@@ -149,14 +164,14 @@ fn ships() -> Vec<Parked> {
     std::iter::once(made_up()).chain(real()).collect()
 }
 
-/// Every wall, floor, ceiling and rib of the rooms lies inside the hull: at points a few decimetres apart on
-/// each drawn face, the hull's skin is farther from the middle.
+/// Every wall, floor, ceiling and rib of the rooms lies inside the hull, and so does all that holds people there: at points a
+/// few decimetres apart on each face, the hull's skin is farther from the middle.
 #[test]
 fn the_rooms_stay_inside_the_hull() {
-    for Parked { name, ship, .. } in ships() {
-        let mut worst = (f32::MAX, Vec3::ZERO);
-        for f in ship.faces.iter().filter(|f| f.drawn) {
-            for [a, b, c] in fan(&f.points) {
+    for Parked { name, ship, furniture, .. } in ships() {
+        let nearest = |tris: &mut dyn Iterator<Item = [Vec3; 3]>| {
+            let mut worst = (f32::MAX, Vec3::ZERO);
+            for [a, b, c] in tris {
                 let n = ((b - a).length().max((c - a).length()) / 0.3).ceil().max(1.0) as usize;
                 for (i, j) in (0..=n).flat_map(|i| (0..=n - i).map(move |j| (i, j))) {
                     let p = a + (b - a) * (i as f32 / n as f32) + (c - a) * (j as f32 / n as f32);
@@ -166,10 +181,40 @@ fn the_rooms_stay_inside_the_hull() {
                     }
                 }
             }
+            worst
+        };
+        let drawn = nearest(&mut ship.faces.iter().filter(|f| f.drawn).flat_map(|f| fan(&f.points).collect::<Vec<_>>()));
+        let unseen = nearest(&mut ship.blocker.iter().chain(&furniture.blocker).map(|t| t.0));
+        for (what, (room, at)) in [("drawn face", drawn), ("wall for people", unseen)] {
+            println!("{name}: the nearest {what} is {room:.3} m inside the skin, at {at:.2}");
+            assert!(room > 0.0, "{name}: a {what} comes out of the hull by {:.3} m at {at:.2}", -room);
         }
-        println!("{name}: {} faces, the nearest {:.3} m inside the skin, at {:.2}", ship.faces.len(), worst.0, worst.1);
-        assert!(worst.0 > 0.0, "{name}: a face comes out of the hull by {:.3} m at {:.2}", -worst.0, worst.1);
     }
+}
+
+/// The furniture stands where there is room for it in the game's hull: every drawn corner of it is 5 cm at least inside the
+/// skin, and none is farther out of its room than the lockers' tops are, in the walls that slant over them (the design has
+/// them so too).
+#[test]
+fn the_furniture_stands_in_the_rooms() {
+    let Some(Parked { ship, furniture, .. }) = real() else { return };
+    let mut cells = Rooms::of(&ship.skin).cells;
+    cells.push(Cell::of_box(HOLD.0, HOLD.1));
+    let out_of = |p: Vec3| cells.iter().map(|c| c.0.iter().map(|h| h.n.dot(p) - h.d).fold(0.0, f32::max)).fold(f32::MAX, f32::min);
+    let corners = furniture.shapes.parts.iter().flat_map(|p| &p.positions).map(|p| Vec3::from(*p));
+    let (mut nearest, mut farthest) = ((f32::MAX, Vec3::ZERO), (0.0, Vec3::ZERO));
+    for p in corners {
+        let (inside, out) = (ship.skin.near(p.y, p.z, 0.0) - p.x.abs(), out_of(p));
+        if inside < nearest.0 {
+            nearest = (inside, p);
+        }
+        if out > farthest.0 {
+            farthest = (out, p);
+        }
+    }
+    println!("{} props, the nearest {:.3} m inside the skin, at {:.2}; {:.2} m into a wall at most, at {:.2}", furniture.count, nearest.0, nearest.1, farthest.0, farthest.1);
+    assert!(nearest.0 > 0.05, "a prop is {:.3} m inside the hull's skin at {:.2}", nearest.0, nearest.1);
+    assert!(farthest.0 < 0.3, "a prop goes {:.2} m into a wall at {:.2}", farthest.0, farthest.1);
 }
 
 /// How far along the ray from `o` along `d` it meets the triangle (m), and whether from its front.
@@ -263,11 +308,12 @@ fn nothing_is_seen_through_the_ship() {
 /// way one looks, what a ray meets of the collision is no farther than 15 cm behind the first solid thing drawn (at the
 /// edge of the game's own landing its collision and its mesh differ by 10) and no nearer than 5 cm in front of the
 /// first thing drawn at all, unless it is one of the slopes that stand for the treads of the stairs and the steps.
-/// Behind a riser that an unseen wall stands in for (`Stops::Behind`) it stops by that wall.
+/// Behind a riser that an unseen wall stands in for (`Stops::Behind`) it stops by that wall. The rooms alone: a prop's
+/// own collision surface is the game's, coarser than what is drawn of it.
 #[test]
 fn a_shot_meets_what_is_seen() {
     for parked in ships() {
-        let (a, name, ship) = (parked.arena(), parked.name, &parked.ship);
+        let (a, name, ship) = (parked.bare(), parked.name, &parked.ship);
         let faces = |wanted: fn(&Face) -> bool| ship.faces.iter().filter(|f| wanted(f)).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect::<Vec<_>>();
         let drawn = drawn(ship).into_iter().map(|t| t.0).chain(parked.ramp.iter().map(|t| t.0)).collect::<Vec<_>>();
         let of = |sheets: &[Sheet]| sheets.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect::<Vec<_>>();
@@ -364,15 +410,15 @@ fn along(a: &Arena, mut at: Vec3, x: f32, z: f32) -> Result<Vec3, String> {
     Ok(at)
 }
 
-/// The way through every room, from the ground in front of the ramp and back to it.
+/// The way through every room, from the ground in front of the ramp and back to it, between the furniture.
 fn through_the_ship() -> Vec<(f32, f32, f32)> {
     let (main, over, up) = (MAIN_DECK, 5.3, UPPER_DECK);
-    let to_the_gunner = [(-1.2, 4.3, main), (-2.7, 5.5, main), (-2.7, 2.0, over), (-2.65, -2.0, over), (-2.65, -6.0, main), (-2.65, -13.0, main), (-1.6, -14.6, main)];
-    let to_the_stairs = [(1.3, 4.4, main), (1.4, 6.3, main), (2.6, 6.4, main), (2.6, -2.7, up), (0.8, -3.5, up)];
+    let to_the_gunner = [(-1.3, 4.2, main), (-2.5, 5.2, main), (-2.6, 2.0, over), (-2.45, -2.0, over), (-2.45, -6.0, main), (-2.65, -13.0, main), (-1.6, -14.6, main)];
+    let to_the_stairs = [(1.4, 4.3, main), (1.45, 6.3, main), (2.6, 6.4, main), (2.6, -2.7, up), (0.8, -3.5, up)];
     let mut route = vec![(0.0, -4.0, 3.18), (0.0, 0.5, 3.85), (0.0, 3.3, main)];
     route.extend(to_the_gunner);
-    // the gunner's room, the right gallery as far as the well, back the way it came
-    route.extend([(0.0, -15.8, main), (1.6, -14.6, main), (2.65, -13.0, main), (2.65, -4.2, main), (2.65, -13.0, main), (1.6, -14.6, main)]);
+    // the gunner's room, the right gallery as far as the stores before the well, back the way it came
+    route.extend([(0.0, -15.8, main), (1.6, -14.6, main), (2.65, -13.0, main), (2.45, -5.2, main), (2.65, -13.0, main), (1.6, -14.6, main)]);
     route.extend(to_the_gunner.iter().rev());
     // the stairs, the crew room, the cockpit, and out
     route.extend(to_the_stairs);
@@ -487,46 +533,92 @@ fn squares(lo: Vec3, hi: Vec3) -> impl Iterator<Item = (i32, i32)> {
     (lo.x..=hi.x).flat_map(move |x| (lo.z..=hi.z).map(move |z| (x, z)))
 }
 
-/// Where a search of the ship on foot starts and how far it goes at a time: x and z on the ground in front of the
-/// ramp, and the metres it is sent each way from a place it has reached.
+/// A running jump as bf_play's play.rs has it: its take-off and the pull on it (m/s and m/s2, JUMP_TAKE_OFF and GRAVITY), and the
+/// speed of a run, which a body keeps in the air (but for a hundredth a step, left out).
+const TAKE_OFF: f32 = 6.7;
+const WEIGHT: f32 = 18.0;
+const RUN: f32 = 4.8;
+/// How many steps a second a jump and a grenade are flown in: a capture's, which are the longest, and the game's own.
+const RATES: [f32; 2] = [15.0, 60.0];
+
+/// Where a body that jumps at `from`, going `way` (m/s), comes down, moved as play.rs moves one, `dt` s a step: its rise held
+/// under the ship's ceilings (`under_rock`), its drop not swept but ended by the floor it last had under it, its move swept level
+/// with its feet where they are by then; the floor taken that is under its middle, or within 0.32 m of it, no higher than a
+/// step over its feet, and one more than a step lower fallen to. An error says where there is none.
+fn leap(a: &Arena, ship: u32, from: Vec3, way: Vec2, dt: f32) -> Result<Vec3, String> {
+    let (mut at, mut up, mut floor) = (from, TAKE_OFF, from.y);
+    loop {
+        let (to, mut feet) = (at.xz() + way * dt, at.y + (up - WEIGHT * dt / 2.0) * dt);
+        up -= WEIGHT * dt;
+        if feet > at.y {
+            let (mid, top) = (at.y + HEIGHT / 2.0, HEIGHT + 0.1);
+            feet = feet.min(ceiling(a, ship, at.xz(), to, RADIUS, mid, feet + top - mid).unwrap_or(f32::MAX) - top).max(floor);
+        }
+        let landed = up < 0.0 && feet <= floor;
+        if landed {
+            (feet, up) = (floor, 0.0);
+        }
+        let next = a.move_body(at.xz(), to, RADIUS, feet, feet + HEIGHT, STEP_UP, None, Mover::Player);
+        let under = a.floor_at(next.x, next.y, feet + STEP_UP, Mover::Player).or_else(|| a.floor_around(next.x, next.y, 0.32, feet - 0.1, feet + STEP_UP, Mover::Player));
+        floor = under.ok_or_else(|| format!("no floor under {:.2} in a jump from {from:.2} going {way:.1}", next.extend(feet).xzy()))?.0;
+        at = next.extend(feet).xzy();
+        if landed && feet - floor <= STEP_UP {
+            return Ok(at.with_y(floor));
+        }
+    }
+}
+
+/// Where a search of the ship starts and how far it goes at a time: x and z on the ground in front of the ramp, and the metres
+/// it is sent each way from a place it has reached.
 type Search = (f32, f32, f32);
 /// The searches `a_body_is_right_wherever_it_gets` makes: a gap in a floor is found only by one whose places fall in it.
 const SEARCHES: [Search; 3] = [(0.0, -15.0, 0.24), (0.03, -14.99, 0.222), (-0.07, -15.1, 0.238)];
 
-/// Sends a body eight ways from every place it reaches, a place each 0.2 m. Gives back those it reached in the ship
-/// and what was wrong there (`a_body_is_right_wherever_it_gets`), the first with the way it got there.
-fn search(parked: &Parked, a: &Arena, (x, z, reach): Search) -> (Vec<Vec3>, Vec<String>) {
+/// Sends a body eight ways from every place it reaches, a place each 0.2 m, on foot and, with `leaps`, in a running jump too from
+/// every third row and line of them in the ship, at both of RATES. Gives back those it reached in the ship and what was wrong
+/// there (`a_body_is_right_wherever_it_gets`), the first with the way it got there.
+fn search(parked: &Parked, (x, z, reach): Search, leaps: bool) -> (Vec<Vec3>, Vec<String>) {
+    let (a, ship) = parked.landed();
     // (every look is straight up or down)
-    let over_ground = by_square(drawn(&parked.ship).into_iter().map(|t| t.0).chain(parked.ramp.iter().map(|t| t.0)));
+    let furniture = parked.furniture.shapes.parts.iter().flat_map(|p| p.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(p.positions[i as usize]))));
+    let over_ground = by_square(drawn(&parked.ship).into_iter().map(|t| t.0).chain(parked.ramp.iter().map(|t| t.0)).chain(furniture));
     let look = |from: Vec3, d: Vec3| over_ground.get(&(from.x.floor() as i32, from.z.floor() as i32)).into_iter().flatten()
         .filter_map(|t| meet(t, from + Vec3::Y * 0.6, d)).map(|m| m.0).fold(f32::MAX, f32::min);
     let place = |p: Vec3| ((p.x / 0.2).round() as i32, (p.z / 0.2).round() as i32, (p.y / 0.4).round() as i32);
     // (the ramp's sides are open to the ground, and what lies out there isn't the ship's)
     let aboard = |p: Vec3| p.y > 2.6;
     let start = Vec3::new(x, GROUND, z);
-    // (each place reached, with where it was reached from)
-    let (mut seen, mut left) = (HashMap::from([(place(start), start)]), vec![start]);
+    // (each place reached, with where it was first reached from, and with every place it was reached from)
+    let (mut seen, mut before, mut left) = (HashMap::from([(place(start), start)]), HashMap::<_, Vec<_>>::new(), vec![start]);
     let (mut reached, mut wrong) = (vec![], vec![]);
+    let say = |wrong: &mut Vec<String>, seen: &HashMap<_, Vec3>, p: Vec3, what: String| wrong.push(if wrong.is_empty() {
+        let way: Vec<String> = std::iter::successors(Some(p), |p| seen.get(&place(*p)).copied()).take(12).map(|p| format!("{p:.2}")).collect();
+        format!("{what} (the way there, backward: {})", way.join(", "))
+    } else {
+        what
+    });
     while let Some(at) = left.pop() {
-        for k in 0..8 {
-            let to = at.xz() + Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * reach;
-            let drop = if (3.2..5.1).contains(&at.z.abs()) && (-4.6..-1.8).contains(&at.x) { 1.45 } else { STEP_UP };
-            let mut say = |seen: &HashMap<_, Vec3>, p: Vec3, what: String| wrong.push(if wrong.is_empty() {
-                let way: Vec<String> = std::iter::successors(Some(p), |p| seen.get(&place(*p)).copied()).take(12).map(|p| format!("{p:.2}")).collect();
-                format!("{what} (the way there, backward: {})", way.join(", "))
-            } else {
-                what
-            });
-            let p = match (0..3).try_fold(at, |p, _| stride(a, p, to, drop)) {
+        let here = place(at);
+        // (off the steps' open side beside the door, and off the ledge under the stairs, which only a jump gets on)
+        let open = (2.8..5.1).contains(&at.z) && (-2.4..-1.4).contains(&at.x) || at.x > HOLD.1.x && (-3.5..0.0).contains(&at.z);
+        let ways = (0..8).map(|k| Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4));
+        let on_foot = ways.clone().map(|d| (0..3).try_fold(at, |p, _| stride(&a, p, at.xz() + d * reach, if open { 1.45 } else { STEP_UP })));
+        let in_the_air = ways.filter(|_| leaps && aboard(at) && here.0 % 3 == 0 && here.1 % 3 == 0).flat_map(|d| RATES.map(|rate| leap(&a, ship, at, d * RUN, 1.0 / rate)));
+        for p in on_foot.chain(in_the_air) {
+            let p = match p {
                 Ok(p) => p,
                 Err(e) => {
                     if aboard(at) {
-                        say(&seen, at, e);
+                        say(&mut wrong, &seen, at, e);
                     }
                     continue;
                 }
             };
-            if (!aboard(p) && (p.x.abs() > 2.0 || !(-15.5..-4.0).contains(&p.z))) || seen.contains_key(&place(p)) {
+            if !aboard(p) && (p.x.abs() > 2.0 || !(-15.5..-4.0).contains(&p.z)) {
+                continue;
+            }
+            before.entry(place(p)).or_default().push(here);
+            if seen.contains_key(&place(p)) {
                 continue;
             }
             seen.insert(place(p), at);
@@ -539,37 +631,60 @@ fn search(parked: &Parked, a: &Arena, (x, z, reach): Search) -> (Vec<Vec3>, Vec<
             // (what is under the middle of its feet, or within their breadth of it)
             let under = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|d| look(p + d * 0.12, Vec3::NEG_Y) - 0.6);
             if under.iter().all(|u| u.abs() > 0.3) {
-                say(&seen, p, format!("the first drawn thing under {p:.2} is {:.2} m under its feet", under[0]));
+                say(&mut wrong, &seen, p, format!("the first drawn thing under {p:.2} is {:.2} m under its feet", under[0]));
             }
             let over = look(p, Vec3::Y) + 0.6;
             if over < HEIGHT - 0.05 {
-                say(&seen, p, format!("something drawn {over:.2} m over the feet at {p:.2}"));
+                say(&mut wrong, &seen, p, format!("something drawn {over:.2} m over the feet at {p:.2}"));
             }
             let beside = parked.ship.skin.near(p.y + 1.0, p.z, 0.0) - p.x.abs();
             if beside < RADIUS * 0.5 && p.z > -20.0 {
-                say(&seen, p, format!("{beside:.2} m from the hull's skin at {p:.2}"));
+                say(&mut wrong, &seen, p, format!("{beside:.2} m from the hull's skin at {p:.2}"));
             }
         }
+    }
+    // (back from the start along every way it went: where that doesn't lead, nobody gets out again)
+    let (mut home, mut left) = (HashSet::from([place(start)]), vec![place(start)]);
+    while let Some(p) = left.pop() {
+        left.extend(before.get(&p).into_iter().flatten().filter(|q| home.insert(**q)));
+    }
+    for p in reached.iter().filter(|p| !home.contains(&place(**p))) {
+        say(&mut wrong, &seen, *p, format!("no way back from {p:.2}"));
     }
     (reached, wrong)
 }
 
-/// Wherever a body can get to in the ship, from the ground in front of the ramp, it is right (`search`): it falls nowhere
-/// but off the left walkway's ends and the sides of its steps (1.4 m at most), stands in no solid, has something drawn
-/// under its feet and nothing drawn through its middle, and stays inside the hull; and it gets into every room.
+/// Searches a ship: fails where anything was wrong, where a body didn't get into every room, or where it got on the ledge under
+/// the stairs but by a jump.
+fn right_everywhere(parked: &Parked, from: Search, leaps: bool) {
+    let name = parked.name;
+    let (reached, wrong) = search(parked, from, leaps);
+    println!("{name}: {} places in the ship from {from:?}{}, {} of them wrong", reached.len(), if leaps { " with jumps" } else { "" }, wrong.len());
+    assert!(wrong.is_empty(), "{name}, from {from:?}: {} wrong, the first of them:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
+    let there = |x: f32, y: f32, z: f32| reached.iter().any(|p| p.distance(Vec3::new(x, y, z)) < 0.3);
+    for (room, x, y, z) in [("the hold", 0.0, 3.85, 0.0), ("the back room", 0.0, MAIN_DECK, 4.0), ("the left gallery", -2.7, MAIN_DECK, -8.0), ("the walkway", -2.7, 5.3, 0.0),
+                            ("the gunner's room", 1.2, MAIN_DECK, -17.2), ("the right gallery", 2.7, MAIN_DECK, -8.0), ("the crew room", 0.2, UPPER_DECK, 4.0), ("the cockpit", 0.0, UPPER_DECK, -9.6)] {
+        assert!(there(x, y, z), "{name}: nobody gets to {room}");
+    }
+    assert_eq!(there(2.6, 5.3, -2.5), leaps, "{name}: on the ledge under the stairs");
+}
+
+/// Wherever a body can get to in the ship on foot, from the ground in front of the ramp, it is right (`search`): it falls nowhere
+/// but off the open side of the steps beside the door (1.4 m at most), stands in no solid, has something drawn
+/// under its feet and nothing drawn through its middle, stays inside the hull and can go back; and it gets into every room.
 #[test]
 fn a_body_is_right_wherever_it_gets() {
     for parked in ships() {
-        let (a, name) = (parked.arena(), parked.name);
-        for from in SEARCHES {
-            let (reached, wrong) = search(&parked, &a, from);
-            println!("{name}: {} places in the ship from {from:?}, {} of them wrong", reached.len(), wrong.len());
-            assert!(wrong.is_empty(), "{name}, from {from:?}: {} wrong, the first of them:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
-            for (room, x, y, z) in [("the hold", 0.0, 3.85, 0.0), ("the back room", 0.0, MAIN_DECK, 4.0), ("the left gallery", -2.7, MAIN_DECK, -8.0), ("the walkway", -2.7, 5.3, 0.0),
-                                    ("the gunner's room", 0.0, MAIN_DECK, -17.0), ("the right gallery", 2.7, MAIN_DECK, -8.0), ("the crew room", 0.0, UPPER_DECK, 4.0), ("the cockpit", 0.0, UPPER_DECK, -10.0)] {
-                assert!(reached.iter().any(|p| p.distance(Vec3::new(x, y, z)) < 0.3), "{name}: nobody gets to {room}");
-            }
-        }
+        SEARCHES.into_iter().for_each(|from| right_everywhere(&parked, from, false));
+    }
+}
+
+/// And wherever it can get to with running jumps as well: over the rails, on the ledge under the stairs, and behind no wall, on
+/// nothing that stands in the rooms.
+#[test]
+fn a_body_is_right_wherever_it_jumps() {
+    for parked in ships() {
+        right_everywhere(&parked, SEARCHES[0], true);
     }
 }
 
@@ -607,11 +722,9 @@ fn fly(a: &Arena, ship: u32, at: Vec3, v: &mut Vec3, dt: f32) -> Vec3 {
     short_of(a, ship, at, Vec3::new(out.x, to.y, out.y), BALL)
 }
 
-/// How many ways a grenade is thrown from each place (`a_grenade_goes_through_no_wall`), and how many steps a second it
-/// flies: a capture's, which are the longest, and the game's own. With 1,187 and 2,003 ways at 15 steps, and 701 at 30
-/// and at 60, none was wrong either, in both ships.
+/// How many ways a grenade is thrown from each place (`a_grenade_goes_through_no_wall`). With 1,187 and 2,003 ways at 15
+/// steps a second, and 701 at 30 and at 60, none was wrong either, in both ships.
 const THROWS: usize = 60;
-const RATES: [f32; 2] = [15.0, 60.0];
 
 /// A grenade thrown in the rooms stays in the ship, but for one that goes out by the ramp's mouth: from places in every
 /// room, whatever way it is thrown, it goes through nothing that is drawn solid and lies inside the hull at the end.
