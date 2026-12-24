@@ -797,31 +797,32 @@ fn a_body_is_right_wherever_it_jumps() {
 /// is 5.8.
 const SLOPE: f32 = 6.0;
 
-/// Searches a ship that leans `degrees`, with its nose, its tail, its left and its right side down (`right_everywhere`): a body, upright
-/// as ever, has less room between two walls there, falls toward the lower side of the ship, and gets higher up a wall where the
-/// deck falls or the ceiling comes down toward it. From the hold, as the ramp's foot isn't on level ground then.
-fn right_on_a_slope(parked: &Parked, degrees: f32) {
+/// Searches a ship that leans each of so many `degrees`, with its nose, its tail, its left and its right side down
+/// (`right_everywhere`), all at once: a body, upright as ever, has less room between two walls there, falls toward the lower side of
+/// the ship, and gets higher up a wall where the deck falls or the ceiling comes down toward it. From the hold, as the ramp's foot
+/// isn't on level ground then. The game's ship, or without its data the made-up one.
+fn right_on_slopes(degrees: &[f32], jumps: Jumps) {
+    let parked = &real().unwrap_or_else(made_up);
     std::thread::scope(|threads| {
-        for down in [Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X] {
+        for (degrees, down) in degrees.iter().flat_map(|d| [Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X].map(|down| (d, down))) {
             let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + down * degrees.to_radians().tan()).normalize());
-            let how = Search { lean, from: Vec3::new(0.0, 3.85, 0.0), jumps: Some(SOME_ON_A_SLOPE), ..SEARCHES[0] };
+            let how = Search { lean, from: Vec3::new(0.0, 3.85, 0.0), jumps: Some(jumps), ..SEARCHES[0] };
             threads.spawn(move || right_everywhere(parked, how));
         }
     });
 }
 
-/// The same in a ship that leans as far as one may (SLOPE): the game's, or without its data the made-up one.
+/// The same in a ship that leans as far as one may (SLOPE).
 #[test]
 fn a_body_is_right_on_a_slope() {
-    right_on_a_slope(&real().unwrap_or_else(made_up), SLOPE);
+    right_on_slopes(&[SLOPE], SOME_ON_A_SLOPE);
 }
 
-/// And at less: a jump that is caught at one lean may not be at another. By hand, as the next two.
+/// And at less, with a run's jumps from every place: what catches one at one lean may not at another. By hand, as the next two.
 #[test]
 #[ignore = "takes some minutes"]
-fn a_body_is_right_on_lesser_slopes() {
-    let parked = real().unwrap_or_else(made_up);
-    [2.0, 3.0, 4.5].into_iter().for_each(|degrees| right_on_a_slope(&parked, degrees));
+fn a_body_is_right_after_every_jump_on_a_slope() {
+    right_on_slopes(&[2.0, 4.0, SLOPE], Jumps { apart: 1, ..SOME_ON_A_SLOPE });
 }
 
 /// As `a_body_is_right_wherever_it_jumps`, with every jump (EVERY). By hand, when the rooms or the way a body moves have changed
