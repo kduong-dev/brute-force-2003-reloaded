@@ -16,7 +16,7 @@ use bevy::{
 
 use crate::bf::character::{Address, Game, Geoset, H_WRAP_ALPHA};
 use crate::bf::hash::h;
-use crate::bf::level::{Level, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
+use crate::bf::level::{Level, LevelLamp, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
 use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
 use crate::bf::turret::H_TURRET_OBJECT;
@@ -986,9 +986,25 @@ pub fn light_buffer(level: &Level) -> ShaderStorageBuffer {
             floats(&mut bytes, &colour(pair.get(k)));
         }
     }
+    with_lamps(bytes, &level.lamps)
+}
+
+/// A light buffer of `lamps` alone (`light_buffer`'s layout), its pairs and indoor ambient empty for
+/// `outdoor_pair_into` and `indoor_pair_into` to fill: bf_play's troop ship has one for each of its
+/// spaces (#983, play_troop_ship.rs), so that a lamp lights the space it hangs in and not the next.
+pub fn lamp_buffer(lamps: &[LevelLamp]) -> ShaderStorageBuffer {
+    with_lamps(vec![], lamps)
+}
+
+/// The light buffer whose pairs are `bytes` (the indoor ambient, and what else is missing of the header,
+/// zero) and whose lamps are `lamps`: each its place, range, linear colour, falloff kind and pairs; one
+/// that reaches nowhere when there are none (or BF_NO_LAMPS).
+fn with_lamps(mut bytes: Vec<u8>, lamps: &[LevelLamp]) -> ShaderStorageBuffer {
+    let linear = |c: f32| Color::srgb(c, c, c).to_linear().red;
+    let floats = |b: &mut Vec<u8>, v: &[f32]| v.iter().for_each(|f| b.extend(f.to_le_bytes()));
     bytes.resize(LIGHTS_HEADER, 0);
     let mut n = 0;
-    for l in level.lamps.iter().filter(|_| std::env::var("BF_NO_LAMPS").is_err()) {
+    for l in lamps.iter().filter(|_| std::env::var("BF_NO_LAMPS").is_err()) {
         let [r, g, b] = l.color.map(linear);
         floats(&mut bytes, &[l.at.x, l.at.y, l.at.z, l.range, r, g, b, l.falloff as f32]);
         let pairs = (if l.indoor { LAMP_INDOOR } else { 0 }) | (if l.outdoor { LAMP_OUTDOOR } else { 0 });

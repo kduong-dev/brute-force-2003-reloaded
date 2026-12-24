@@ -880,8 +880,11 @@ fn fly_grenades(
         let floor = floor_y(pos.x, pos.z, tr.translation.y, world::Body::Thing) + radius;
         let mut hit = false;
         // (a step into the terrain's side, which the floor under its height doesn't find: #194's
-        // sculpted ground, `into_terrain`; a cave's wall or ceiling, #714's volume ground, `into_rock`)
-        let side = into_terrain(tr.translation, pos, radius).or_else(|| into_rock(tr.translation, pos, radius));
+        // sculpted ground, `into_terrain`; a cave's wall or ceiling, #714's volume ground, `into_rock`;
+        // the parked troop ship's, #983, `into_ship`: for a Roller only what it rolls on, as it sweeps for its walls
+        // itself, below)
+        let side = into_terrain(tr.translation, pos, radius).or_else(|| into_rock(tr.translation, pos, radius))
+            .or_else(|| super::troop_ship::into_ship(tr.translation, pos, radius).filter(|(_, n)| roller.is_none() || n.y.abs() >= super::roller::WALL_NORMAL));
         if let Some((at, _)) = side {
             pos = at;
         }
@@ -1017,6 +1020,8 @@ fn fly_grenades(
                 pos.z = q.y;
             }
         }
+        // (#983: and never through another wall of the parked troop ship by that)
+        pos = super::troop_ship::held_in(tr.translation, pos, radius);
         // timer 0: off at the first contact, where it is (no bounce)
         if hit && kit.on_contact() {
             g.landed = true;

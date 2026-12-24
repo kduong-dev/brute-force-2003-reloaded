@@ -915,7 +915,8 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     let scope = (p.scope > 0.0 && p.holding).then(|| (p.scope, third.lerp(missile::root_point(p) + Vec3::Y * SCOPE_PIVOT, p.scope)));
     // (#714) in the third person, the eye is held under the rock of the map editor's volume ground, its ceiling looked for
     // from the character's middle (`under_rock`): on a cut's frame too
-    let mid = eye.is_none().then(|| p.position.y + GROUND + p.height.max(0.0) + super::BODY_HEIGHT * 0.5);
+    let middle = p.position.y + GROUND + p.height.max(0.0) + super::BODY_HEIGHT * 0.5;
+    let mid = eye.is_none().then_some(middle);
     let held = |at: Vec3| mid.map_or(at, |m| under_rock(at, m));
     let rig = &mut p.rig;
     rig.wanted = wanted;
@@ -961,7 +962,8 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     } else {
         let inner = rig.leash.step(want, dt);
         let y = rig.height.step(inner.y, dt);
-        rig.pivot = Vec3::new(inner.x, y, inner.z);
+        // (#983) not over a ceiling of the parked troop ship the character stands under with his head in it
+        rig.pivot = troop_ship::under_ceiling(Vec3::new(inner.x, y, inner.z), middle);
     }
     if dt > 0.0 {
         rig.dir = turn_toward(rig.dir, dir, dt);

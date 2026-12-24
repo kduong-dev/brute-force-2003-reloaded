@@ -2268,16 +2268,23 @@ impl Arena {
     /// arena is read-only, so a copy with the triangles added takes its place: whoever holds the
     /// old one this frame keeps it until they let it go.
     pub fn place(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> (Arc<Arena>, u32) {
+        Arena::place_with_blocker(tris, &[], at, ground)
+    }
+
+    /// `place` for an object that has a blocker of its own as well, as most of a level's have (`place_vehicle`): `blocker`,
+    /// in the object's frame too, holds characters and lets shots, grenades and the camera by (`Tri::blocker`). The
+    /// troop ship's rooms have one for their rails (#983, `crate::troop_ship`).
+    pub fn place_with_blocker(tris: &[([Vec3; 3], u8)], blocker: &[([Vec3; 3], u8)], at: Mat4, ground: f32) -> (Arc<Arena>, u32) {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
         let (a, object) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_piece(tris, at);
-        let a = Arc::new(a);
+        let a = Arc::new(a.with_blocker(blocker, at, object, None));
         *slot = Some(a.clone());
         (a, object)
     }
 
     /// This arena with a placed piece's collision added (`place`): one body, its triangles placed by
     /// `at`, all of the next object number (`next_object`), which is given back.
-    fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
+    pub(crate) fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
         let object = self.next_object;
         self.next_object += 1;
         let first = self.tris.len();
@@ -2362,16 +2369,16 @@ impl Arena {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
         let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
         let object = a.next_object;
-        let a = Arc::new(a.with_turret(tris, &[], at, object, number).with_blocker(blocker, at, object, number));
+        let a = Arc::new(a.with_turret(tris, &[], at, object, number).with_blocker(blocker, at, object, Some(number)));
         *slot = Some(a.clone());
         (a, object)
     }
 
-    /// This arena with a placed object's blocker added (`place_vehicle`): one body, `tris` placed by
-    /// `at`, each a blocker (`Tri::blocker`, not a hinter) of object `object` and breakable `number`,
-    /// as `Arena::new` takes a level's blocker that names its owner. None (an archetype without one):
+    /// This arena with a placed object's blocker added (`place_vehicle`, `place_with_blocker`): one body, `tris`
+    /// placed by `at`, each a blocker (`Tri::blocker`, not a hinter) of object `object` and breakable `number` (if it
+    /// is one), as `Arena::new` takes a level's blocker that names its owner. None (an archetype without one):
     /// nothing added.
-    fn with_blocker(mut self, tris: &[([Vec3; 3], u8)], at: Mat4, object: u32, number: usize) -> Arena {
+    pub(crate) fn with_blocker(mut self, tris: &[([Vec3; 3], u8)], at: Mat4, object: u32, number: Option<usize>) -> Arena {
         if tris.is_empty() {
             return self;
         }
@@ -2380,7 +2387,7 @@ impl Arena {
             self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
         }
         for t in &mut self.tris[first..] {
-            t.piece = Some((number as u32, false));
+            t.piece = number.map(|n| (n as u32, false));
             t.object = Some(object);
             t.blocker = true;
         }
@@ -3612,6 +3619,22 @@ impl Arena {
         self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
 
+    /// How far along a ray `body` first meets placed object `object` (its number, `Tri::object`; one that doesn't move), if
+    /// within `max`, and that face's normal, turned to face back along the ray; the other objects and the terrain are left
+    /// out. What of the troop ship is over a character in its rooms, and what of it a grenade flies into (#983, bf_play's
+    /// play_troop_ship.rs). It is for short looks, as it goes through every cell of the grid under the ray's box: the walk
+    /// of the other rays (`ray_tri_where`) looks at a place each metre and can miss a wall in a cell it cuts the corner of.
+    pub fn ray_of(&self, origin: Vec3, dir: Vec3, max: f32, object: u32, body: Body) -> Option<(f32, Vec3)> {
+        let end = origin + dir * max;
+        let (lo, hi) = (origin.min(end), origin.max(end));
+        let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
+        let cells = (c0.0..=c1.0).flat_map(|x| (c0.1..=c1.1).map(move |z| (x, z)));
+        cells.filter_map(|c| self.cells.get(&c)).flatten().map(|&i| &self.tris[i as usize])
+            .filter(|t| t.object == Some(object) && body.meets(t) && self.solid(t))
+            .filter_map(|t| ray_triangle(&t.v, origin, dir).filter(|d| (1e-4..max).contains(d)).map(|d| (d, t.front)))
+            .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, front)| (d, if front.dot(dir) > 0.0 { -front } else { front }))
+    }
+
     /// Distance along a ray to the terrain alone (no objects or blockers), if within `max`: the
     /// sight test of the game's target search, whose world query (FUN_000df0a0 with the flags
     /// 0xfffffffa that FUN_002237c0 sets) takes the terrain and some dynamic objects but none of
@@ -4474,7 +4497,7 @@ mod tests {
         let solid = boxed(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0));
         let blocker = boxed(Vec3::new(-1.5, 0.0, -1.5), Vec3::new(1.5, 3.0, 1.5));
         let at = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
-        let a = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2).with_blocker(&blocker, at, 7, 2);
+        let a = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2).with_blocker(&blocker, at, 7, Some(2));
         assert_eq!((a.breakable(7), a.next_object), (Some(2), 8));
         assert!(a.tris.iter().filter(|t| t.blocker).all(|t| t.object == Some(7) && t.piece == Some((2, false)) && !t.hinter));
         assert_eq!(a.tris.iter().filter(|t| t.blocker).count(), blocker.len());
@@ -4492,7 +4515,25 @@ mod tests {
         assert!(go(&a, Vec2::new(15.0, 0.1), Vec2::new(20.0, 0.1)).distance(Vec2::new(20.0, 0.1)) < 1e-4);
         // (no blocker: no body more than the collision's)
         let plain = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2);
-        assert_eq!(plain.with_blocker(&[], at, 7, 2).spans.len(), 1);
+        assert_eq!(plain.with_blocker(&[], at, 7, Some(2)).spans.len(), 1);
+    }
+
+    /// #983: a look at one placed object (`ray_of`) meets its wall in a cell of the grid the look only cuts the corner of,
+    /// where the other rays' walk, a look into the grid each metre, goes by it; it gives the side of the wall that faces
+    /// back along it, and leaves out other objects before it and, for a thing, a blocker.
+    #[test]
+    fn a_look_at_one_object_meets_its_walls() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        // (in the cell from 2 to 4 m along both ways; the look goes from the one beside it to the next, past its corner)
+        let wall = boxed(Vec3::new(3.88, 0.0, 2.1), Vec3::new(3.92, 2.0, 3.9));
+        let (a, other) = Arena::flat(0.0).with_piece(&boxed(Vec3::new(3.6, 0.0, 1.0), Vec3::new(3.65, 2.0, 3.0)), Mat4::IDENTITY);
+        let (a, object) = a.with_piece(&wall, Mat4::IDENTITY);
+        let a = a.with_blocker(&boxed(Vec3::new(3.7, 0.0, 1.0), Vec3::new(3.75, 2.0, 3.0)), Mat4::IDENTITY, object, None);
+        let (from, to) = (Vec3::new(3.5, 1.0, 1.95), Vec3::new(4.1, 1.0, 2.55));
+        let look = |object, body| a.ray_of(from, (to - from).normalize(), from.distance(to), object, body);
+        let near = |hit: Option<(f32, Vec3)>, x: f32| hit.is_some_and(|(t, n)| (t - (x - 3.5) * 2f32.sqrt()).abs() < 1e-3 && n.distance(Vec3::NEG_X) < 1e-3);
+        assert!(near(look(object, Body::Thing), 3.88), "{:?}", look(object, Body::Thing));
+        assert!(near(look(object, Body::Player), 3.7) && near(look(other, Body::Thing), 3.6));
     }
 
     /// #538's review: a placed turret's use check (`Usable::sees`) casts `ray_past_object` from its

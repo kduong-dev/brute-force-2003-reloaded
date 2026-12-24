@@ -124,6 +124,13 @@
     The game's grenade meets the terrain from any side (an Ipion body), so this is nearer the game on the
     levels too; where it comes to rest after meeting a face (its bounces off it) is the demo's, as its bounces
     off a floor are (#161).
+  * **The parked troop ship's walls, decks and ceilings** (#983, [maps/troop-ship.md](../maps/troop-ship.md)) are met
+    the same way: a step that meets a face of the ship is put its radius off it and bounces there
+    (play_troop_ship.rs `into_ship`), and in a corner it is held short of the next face (`held_in`). A Roller, which
+    sweeps for its walls itself ([roller.md](roller.md)), takes only what it rolls on from this. A level's own
+    placed objects are met only by a step that ends within the grenade's radius (0.06 m) of a wall
+    (`Arena::push_out`), so a fast throw can go through a thin wall of theirs, and their ceilings aren't met: that
+    is as it was.
 * **Placing** (Roller, Sentry): the press drops the count and plays the event sound; the
   stance's `Sc_w1/w2_place_hi` clip takes it in hand at its reach event (0.23-0.47 s over the
   squad's clips: the recordings' "in hand 0.38-0.47 s", input to picture, so ~0.2-0.3 s in the

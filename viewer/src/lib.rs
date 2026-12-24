@@ -14,6 +14,8 @@ pub mod scene;
 pub mod level_scene;
 pub mod glare;
 pub mod arena;
+// The troop ship with rooms inside (#983), built from the player's own hull mesh.
+pub mod troop_ship;
 pub mod ale_fx;
 pub mod digest;
 // The game's icon picture as pixels and .ico files (#849): build.rs and the runtime icon.
