@@ -26,6 +26,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - Deathmatch bots no longer run in place against a wall, a truss or a burning shore: after a few seconds they turn away or are put back on their route.
 - You and the bots can walk away from every start point on mp4: before, whoever started under its leaning tube was held there.
 - Deathmatch bots no longer run into a wall where they turn short of a point on their route, such as the corner of mp4's boardwalk ramp.
+- Deathmatch bots fight back when you hit them: they turn on whoever hurt them instead of circling, standing still or walking off toward a noise.
 - The deathmatch arenas' teleporter pads work: they carry you and the bots, and bots use them to reach and leave mp7's raised floors.
 
 #### Characters and guns
