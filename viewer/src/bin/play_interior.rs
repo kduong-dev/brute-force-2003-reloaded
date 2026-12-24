@@ -1,6 +1,6 @@
 //! Vehicles (#985, under the vehicles epic #552): what the interiors of Reloaded's vehicles have in common, whichever vehicle they are in:
-//! the hummer's cab (play_vehicle_cab.rs, #984) so far. Each interior's own module says what it is made of (`Plan`) and which vehicles have
-//! it; here its props are read, its meshes and materials made, and it is hung in each vehicle.
+//! the hummer's cab (play_vehicle_cab.rs, #984) and the chopper's cockpit (play_cockpit.rs). Each interior's own module says what it is made
+//! of (`Plan`) and which vehicles have it; here its props are read, its meshes and materials made, and it is hung in each vehicle.
 //!
 //! **The props on their way** (`Reader`). An interior is furnished with the game's own props out of other levels' archives
 //! (`bf_viewer::bf::props`). play.rs `load_map` starts reading them on a thread as soon as it finds the vehicle among the level's objects

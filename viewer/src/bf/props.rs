@@ -2,7 +2,7 @@
 //!
 //! The game keeps a level's meshes, materials and textures in that level's own archive (`<level>.tgz`: objects-*, materials-*,
 //! textures-*) and never reads another level's. What Reloaded adds to the game is furnished with the game's own props where no level
-//! has them all (the hummer's cab interior, play_vehicle_cab.rs). The game's files can't be shipped, so nothing is copied into the
+//! has them all (the vehicles' interiors, play_interior.rs). The game's files can't be shipped, so nothing is copied into the
 //! program: `Props::read` takes what is wanted from the player's own data at run time, as `Game::load_sounds_from` does the sounds a
 //! level lacks (#639).
 //!

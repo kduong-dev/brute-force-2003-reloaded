@@ -1,5 +1,5 @@
 //! Vehicles (#985, under the vehicles epic #552): what the interiors of Reloaded's vehicles are built of, for the module of each that says what
-//! stands where (play_vehicle_cab_design.rs, the hummer's cab, #984).
+//! stands where (play_vehicle_cab_design.rs, the hummer's cab, #984; play_cockpit_design.rs, the chopper's cockpit).
 //!
 //! An interior is put together (`Builder`) of plain shapes of ours (`bf_viewer::shapes`), some of them wearing a picture of the game's, and of
 //! the game's own props, in its vehicle's own frame. What its surfaces are drawn with is told apart by `Look`, of which play_interior.rs makes

@@ -1,6 +1,6 @@
 //! Shapes of Reloaded's own, put together into few meshes (#984).
 //!
-//! What Reloaded adds to the game's models (the hummer's cab interior, play_vehicle_cab.rs) is built here in code from plain shapes,
+//! What Reloaded adds to the game's models (the vehicles' interiors, play_interior.rs) is built here in code from plain shapes,
 //! boxes, bars, rings, flat panels, and from the game's own props (`Shapes::place`), all in one frame, the model's. Everything drawn
 //! with one look goes into one mesh (`Part`), however many shapes that is, so an interior of a hundred shapes and twenty props costs
 //! as many draws as it has looks. A look is whatever the caller tells materials apart by.
