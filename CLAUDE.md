@@ -162,11 +162,11 @@ its milestone, as with `triage`. All the players' issues: `is:open -author:kduon
    (missing enemies, knockdown, ...) and anything that needs shared systems become follow-up
    tickets, not more rounds. When writing the spec, mark acceptance items Reloaded can't
    reach yet as blocked. Split new shared machinery into its own ticket that goes first.
-7. The lead summarises the result for the user. The branch then waits for its release
-   ("Branches" below): merge it into `chore/unreleased-preview`, and on the user's yes push it. When the
-   release reaches `main`, the commit's `Closes #N` closes the ticket. Then delete its worktree
-   and branch and the agents' captures for it (several GB of frames). Keep the build slot, and
-   keep `todo/` footage.
+7. The lead summarises the result for the user, then merges the branch into its version's
+   `release/v<x.y.z>` (a feature whose release has no branch yet waits on its own) and into
+   `chore/unreleased-preview`. Once the checks pass there, delete its worktree and branch and the
+   agents' captures for it (several GB of frames). Keep the build slot, and keep `todo/` footage.
+   The commit's `Closes #N` closes the ticket when the release reaches `main`.
 
 **Branches.** Names follow [Conventional Branch](https://conventionalbranch.org/): `<type>/<description>`,
 lowercase letters, digits and dots, words joined by single hyphens. Read the page if a name isn't
@@ -185,6 +185,12 @@ covered here.
 - **Every change made ahead of its release has its line under `## [Unreleased]` in `CHANGELOG.md`**, on
   its own branch. After any merge check that the line is still there: git can put it, without a
   conflict, into the section of the version just released.
+- **When a branch is deleted**, here and on GitHub: a `bugfix/`, `feature/` or `hotfix/` branch once it
+  is reviewed, tested and merged into its release branch (a hotfix into `main`) and the checks pass
+  there; a `chore/` branch once it is merged; a `release/v<x.y.z>` branch once that version is
+  published, as its tag keeps it. Look first that it has no commit that is nowhere else
+  (`git branch -d`, never `-D`). Ask the user before deleting a dropped feature's branch or any other
+  whose commits are only there.
 - **After each release** the lead merges `main` into every working branch, then rebuilds
   `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
   more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
