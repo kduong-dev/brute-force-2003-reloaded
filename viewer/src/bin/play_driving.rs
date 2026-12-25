@@ -48,9 +48,10 @@
 //!  - **Moved by another** (`drive`): a hummer that the map editor or a hook has moved since it last moved itself is taken
 //!    up from there, still; one under the world's floor (the game's -500 m, `OUT_OF_WORLD`, where the editor's deletion
 //!    sinks it too) is driven no more. Its speed is held to what its contacts hold (`MAX_SPEED`), so a fall stays bounded.
-//!  - **Flooded** (#650, play_vehicle_liquid.rs): a hummer with a wheel hub under a liquid has stalled for good. The driver's controls reach
-//!    it through `vehicle_liquid::engine`, which gives a flooded one none (it coasts and the brakes hold it, as with nothing pushed), and the
-//!    liquid's drag slows it (`Driving::slow`).
+//!  - **In a liquid** (#650, #1003, play_vehicle_liquid.rs): a hummer wades through water, the liquid's drag slowing it (`Driving::slow`) as deep
+//!    as it is in, less up a slope (`Car::climb`), its engine against it. One with the liquid over the top of its hull, or a hub in lava, has
+//!    **flooded**: it has stalled for good. The driver's controls reach it through `vehicle_liquid::engine`, which gives a flooded one none (it
+//!    coasts and the brakes hold it, as with nothing pushed), and the liquid drags it to a stop.
 //!  - **Righted** (#635, play_vehicle_righting.rs): an overturned hummer at rest is set back on its wheels when the player at its wheel asks
 //!    (Y): over `vehicle_righting::FLIP_TIME` it is turned by that module's `Flip`, not by its physics (`Car::right`, `Car::advance`: no
 //!    speed, no contacts, nothing it meets is hurt), and let go just over the ground under its four wheels, where its physics takes it again.
@@ -980,12 +981,34 @@ impl Car {
     /// game's 18 m/s^2 by the slope, along its heading, of the plane of its wheels' ground normals' mean; none with no wheel
     /// on the ground. The body's own pitch on its springs (braking, a launch) isn't in it.
     fn slope(&self) -> f32 {
-        let normal = self.wheels.iter().filter_map(|w| w.touch.map(|t| t.normal)).sum::<Vec3>().normalize_or_zero();
+        self.slope_under(&self.wheels)
+    }
+
+    /// `slope` over the ground under `wheels` alone.
+    fn slope_under(&self, wheels: &[Wheel]) -> f32 {
+        let normal = wheels.iter().filter_map(|w| w.touch.map(|t| t.normal)).sum::<Vec3>().normalize_or_zero();
         if normal == Vec3::ZERO {
             return 0.0;
         }
         let front = self.q * Vec3::NEG_Z;
         -GRAVITY * (front - normal * front.dot(normal)).normalize_or_zero().y
+    }
+
+    /// How hard the slope it climbs pulls against the way it goes (m/s^2): the ground's under its front wheels (`slope_under`), under its rear
+    /// ones or from the one pair to the other, whichever is steepest, so from its first wheels on a bank until its last are over the crest, on
+    /// a step or a bank shorter than itself too, with one pair on level ground and the other over the crest, on the ground or hanging. 0 on the
+    /// level, across a slope and down one, whichever end goes first, and with no wheel on the ground. A liquid drags a wading hummer the less,
+    /// the more this is (#1003, play_vehicle_liquid.rs `climb_share`).
+    pub(super) fn climb(&self) -> f32 {
+        if self.wheels.iter().all(|w| w.touch.is_none()) {
+            return 0.0;
+        }
+        let (front, rear) = self.wheels.split_at(2);
+        // (each wheel's middle, as it stands or hangs)
+        let middle = |i: usize| self.world(self.axle[i]) + self.q * Vec3::Y * (BUMP - self.wheels[i].extension);
+        let between = -GRAVITY * (middle(0) + middle(1) - middle(2) - middle(3)).normalize_or_zero().y;
+        let way = if self.speed() < 0.0 { 1.0 } else { -1.0 };
+        [self.slope_under(front), self.slope_under(rear), between].into_iter().fold(0.0, |most, slope| (way * slope).max(most))
     }
 
     /// A frame of `dt` s with controls `c`, in equal substeps of at most `MAX_STEP`, against `faces` (the world round it, its
@@ -1571,6 +1594,33 @@ impl Driving {
     /// None for a hummer that has never been driven (it has no car: it is where the level, the editor or a hook put it).
     pub(super) fn speed_of(&self, object: u32) -> Option<f32> {
         self.cars.iter().find(|c| c.object == object).map(|c| c.v.length())
+    }
+
+    /// Whether hummer `object`'s car goes backward (`Car::speed`): its tail then goes first through a liquid (#1003, play_vehicle_liquid.rs
+    /// `wet_line`). False for a hummer with no car.
+    pub(super) fn backs(&self, object: u32) -> bool {
+        self.cars.iter().any(|c| c.object == object && c.speed() < 0.0)
+    }
+
+    /// How hard the slope under hummer `object`'s car pulls against the way it goes (m/s^2: `Car::climb`). 0 for a hummer with no car.
+    pub(super) fn climb(&self, object: u32) -> f32 {
+        self.cars.iter().find(|c| c.object == object).map_or(0.0, |c| c.climb())
+    }
+
+    /// The drive of hummer `v` alone, its car where `v` is, moving at `velocity` (m/s, the world's): for other modules' tests.
+    #[cfg(test)]
+    pub(super) fn of(v: &Vehicle, velocity: Vec3) -> Driving {
+        let mut car = Car::new(v, v.rig.clone().expect("a hummer with wheels"), v.place());
+        car.v = velocity;
+        Driving { cars: vec![car], ..default() }
+    }
+
+    /// Stands its cars' wheels on ground that faces `normal`, where they are: for other modules' tests, which step no car.
+    #[cfg(test)]
+    pub(super) fn stand_on(&mut self, normal: Vec3) {
+        for w in self.cars.iter_mut().flat_map(|c| &mut c.wheels) {
+            w.touch = Some(Touch { at: Vec3::ZERO, normal, load: 0.0, compression: 0.0, material: 0 });
+        }
     }
 
     /// Slows hummer `object`'s car to `factor` (0..1) of its speeds: a liquid's drag on it (#650, play_vehicle_liquid.rs). Nothing for a
@@ -2228,7 +2278,7 @@ mod tests {
     fn car(place: Mat4) -> Car {
         let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: place,
                           hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) },
-                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()), wreck: None };
+                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, solid: [].into(), door_z: -0.42, rig: Some(rig()), wreck: None };
         Car::new(&v, rig(), place)
     }
 
@@ -2681,6 +2731,154 @@ mod tests {
         run(&mut k, 12.0, gas(1.0), &faces, |_, at, _| deepest = deepest.min(at.z - 2.88));
         assert!(deepest > -30.0 - 0.1, "{deepest}");
         assert!(k.speed().abs() < 0.5, "{}", k.speed());
+    }
+
+    /// A frame of `dt` s of a car in a liquid whose surface is level at `surface` m, against the faces of `ground` round it (`Car::gather`, as
+    /// `drive` gathers them), the liquid's drag taken from its speed after it as play_vehicle_liquid.rs `flood` takes it from a wading hummer's
+    /// (#1003): its hubs under, their depth (`hub_drag`), the slope it climbs (`climb_share`) and `wade_drag`.
+    fn wade_frame(car: &mut Car, dt: f32, c: Controls, ground: &[Face], surface: f32) {
+        use super::super::vehicle_liquid::{climb_share, hub_drag, top_over_hubs, wade_drag};
+        let (lo, hi) = car.gather(dt);
+        let meets = |f: &&Face| f.v[0].min(f.v[1]).min(f.v[2]).cmple(hi).all() && f.v[0].max(f.v[1]).max(f.v[2]).cmpge(lo).all();
+        let faces: Vec<Face> = ground.iter().filter(meets).copied().collect();
+        if !car.asleep || c.asked() {
+            car.asleep = false;
+            car.advance(dt, c, &faces);
+        }
+        let (place, axle) = (car.place().compute_matrix(), rig().axle);
+        let under = axle.iter().map(|&a| place.transform_point3(a).y).filter(|&y| y < surface);
+        let strength = under.map(|y| hub_drag(surface - y, top_over_hubs(&axle))).sum::<f32>() / 4.0;
+        car.slow(wade_drag(car.v.length(), strength * climb_share(car.climb()), dt));
+    }
+
+    /// `seconds` of `wade_frame` at 15 fps.
+    fn wade(car: &mut Car, seconds: f32, c: Controls, ground: &[Face], surface: f32) {
+        for _ in 0..(seconds * 15.0).round() as usize {
+            wade_frame(car, 1.0 / 15.0, c, ground, surface);
+        }
+    }
+
+    /// The product owner's rule of 2026-12-25 (#1003): a wading hummer's engine always pushes it on. Flat out on level ground it settles at a
+    /// speed lower the deeper the water, never a stop (15 m/s dry, about 8 with the surface at the hubs, about 3.5 at the top of its hull).
+    #[test]
+    fn a_wading_hummer_drives_on_slower_the_deeper_it_is() {
+        let speed = |surface: f32| {
+            let mut k = car(Mat4::IDENTITY);
+            wade(&mut k, 15.0, gas(1.0), &flat(), surface);
+            k.speed()
+        };
+        // (dry, then the surface at the hubs, at 0.9 m, the bonnet, the windows and the top of the hull)
+        let steady: Vec<f32> = [0.0, 0.6, 0.9, 1.5, 1.9, 2.4].iter().map(|&s| speed(s)).collect();
+        assert!(steady[0] > 14.0 && steady.windows(2).all(|w| w[0] > w[1] + 0.2) && steady[5] > 2.5, "{steady:?}");
+        assert!((6.0..9.0).contains(&steady[1]) && (3.6..4.8).contains(&steady[3]), "{steady:?}");
+    }
+
+    /// And it climbs out of any bank it climbs dry: from a standstill on a slope it climbs dry, wading with the surface over its hull it
+    /// climbs too, and out of the water; and out of a pool onto a bank from a standstill on the pool's flat bed.
+    #[test]
+    fn a_wading_hummer_climbs_every_bank_it_climbs_dry() {
+        let mut climbed = 0;
+        for deg in [10.0f32, 20.0, 25.0, 28.0, 30.0] {
+            let a = deg.to_radians();
+            let (start, up) = (Vec3::new(0.0, 100.0 * a.tan(), -100.0), Quat::from_rotation_x(a));
+            let mut dry = car(Mat4::from_rotation_translation(up, start));
+            run(&mut dry, 6.0, gas(1.0), &plane(deg), |_, _, _| {});
+            if dry.place().translation.y < start.y + 1.0 {
+                continue;
+            }
+            climbed += 1;
+            let mut wet = car(Mat4::from_rotation_translation(up, start));
+            wade(&mut wet, 30.0, gas(1.0), &plane(deg), start.y + 2.2);
+            assert!(wet.place().translation.y > start.y + 2.2, "{deg} degrees: {start} -> {}", wet.place().translation);
+        }
+        assert!(climbed >= 4, "{climbed}");
+        let mut k = car(Mat4::IDENTITY);
+        wade(&mut k, 20.0, gas(1.0), &ramp(25.0, -10.0), 2.2);
+        assert!(k.place().translation.y > 5.0, "{}", k.place().translation);
+    }
+
+    /// A pit as the map editor makes it (play_editor_ground.rs): Set height to `deep` m under the ground (height 0), held for 8 frames of 1/15 s at
+    /// twice that a second with a brush of `radius` m, its middle the origin, on cells of 0.5 m. Its bank is the brush's `weight`, a half cosine
+    /// over the outer `falloff` of the radius: a rounded foot and a rounded crest.
+    fn pit(radius: f32, deep: f32, falloff: f32) -> Vec<Face> {
+        let grid = world::GroundGrid { origin: Vec2::splat(-30.0), spacing: 0.5, cells: 120 };
+        let inner = radius * (1.0 - falloff);
+        let height = |p: Vec3| {
+            let out = ((p.length() - inner) / (radius - inner)).clamp(0.0, 1.0);
+            -(8.0 * 2.0 * deep / 15.0 * 0.5 * (1.0 + (std::f32::consts::PI * out).cos())).min(deep)
+        };
+        let side = grid.side();
+        let heights: Vec<f32> = (0..side * side).map(|k| height(grid.point(k % side, k / side, 0.0))).collect();
+        let cells = grid.cells as usize;
+        (0..cells * cells).flat_map(|k| grid.cell_tris(&heights, k % cells, k / cells)).map(|t| face(t[0], t[1], t[2])).collect()
+    }
+
+    /// When a hummer driven flat out from a stop on the bed of `pit`, `deep` m under the ground, at `from` (x, z) and turned `yaw` degrees, stands
+    /// on the ground over it (s), the liquid `depth` m deep on the bed (0: dry) and the frames `dt` s long. None if it hasn't in 12 s.
+    fn climbs_out(pit: &[Face], deep: f32, from: Vec2, yaw: f32, depth: f32, dt: f32) -> Option<f32> {
+        let mut k = car(Mat4::from_rotation_translation(Quat::from_rotation_y(yaw.to_radians()), Vec3::new(from.x, -deep, from.y)));
+        let frames = (1..=(12.0 / dt) as usize).find(|_| {
+            wade_frame(&mut k, dt, gas(1.0), pit, depth - deep);
+            k.place().translation.y > -0.07
+        });
+        frames.map(|n| n as f32 * dt)
+    }
+
+    /// And it gets over a rounded crest, which its hull catches on, wherever it gets over it dry, at any depth short of flooding, at 15 and at 60
+    /// fps: out of the pit it was found stuck in (#1003's first check: 3.2 m deep, its bank 6 m long and up to 42 degrees), from a stop 1 m and
+    /// 3 m before the bank's foot, up the bank at a slant, and from the foot 16 degrees off square, where a dry one is slowest over; and out of one
+    /// whose bank is shorter than itself (1.6 m up in 3), over which its front wheels hang with its rear ones on the bed. (Both banks are steeper
+    /// than the 30 degrees the engine climbs from a stop, so it takes the crest on the way it has: with the whole of the drag up the slope it came
+    /// there too slow from 2 m of water on, at a slant from 1.5, and stuck.)
+    #[test]
+    fn a_wading_hummer_gets_over_a_crest_it_gets_over_dry() {
+        let long = [(Vec2::new(0.0, 17.04), 180.0), (Vec2::new(0.0, 14.8), 180.0), (Vec2::new(-12.0, -5.1), 49.84), (Vec2::new(-1.42, 16.05), 196.0)];
+        let short = [(Vec2::new(0.0, 5.0), 180.0)];
+        for (radius, deep, starts, depths) in [(24.0, 3.2, &long[..], &[1.0, 1.5, 2.0, 2.35][..]), (12.0, 1.6, &short[..], &[1.0, 1.5][..])] {
+            let pit = pit(radius, deep, 0.25);
+            for &(from, yaw) in starts {
+                for dt in [1.0 / 15.0, 1.0 / 60.0] {
+                    let dry = climbs_out(&pit, deep, from, yaw, 0.0, dt).expect("it gets out dry");
+                    for &depth in depths {
+                        let wet = climbs_out(&pit, deep, from, yaw, depth, dt);
+                        assert!(wet.is_some_and(|t| t < dry + 1.2), "from {from} at {yaw} degrees, {depth} m deep, {dt:.3} s a frame: {wet:?} s, {dry} dry");
+                    }
+                }
+            }
+        }
+    }
+
+    /// How hard a slope pulls against the way the hummer goes (`Car::climb`): gravity along it going up it, forward or backing, and nothing on
+    /// the level, across it or down it; and with one pair of its wheels alone on the bank, that pair's, and over a step or a bank shorter than
+    /// itself, with neither on it, the slope from the one to the other.
+    #[test]
+    fn a_slope_pulls_against_a_climb_alone() {
+        // (a hummer turned `yaw` degrees from facing straight up a slope of `deg`, standing on it, then moving at `v` along its front)
+        let climb = |deg: f32, yaw: f32, v: f32| {
+            let mut k = car(Mat4::from_quat(Quat::from_rotation_x(deg.to_radians()) * Quat::from_rotation_y(yaw.to_radians())));
+            run(&mut k, 0.2, Controls::default(), &plane(deg), |_, _, _| {});
+            k.v = k.q * Vec3::NEG_Z * v;
+            k.climb()
+        };
+        let along = |deg: f32| GRAVITY * deg.to_radians().sin();
+        for (deg, yaw, v, pull) in [(0.0, 0.0, 3.0, 0.0), (20.0, 90.0, 3.0, 0.0), (20.0, 180.0, 3.0, 0.0), (20.0, 0.0, -3.0, 0.0), (10.0, 0.0, 3.0, along(10.0)),
+                                    (20.0, 0.0, 3.0, along(20.0)), (20.0, 180.0, -3.0, along(20.0)), (40.0, 0.0, 3.0, along(40.0))] {
+            let found = climb(deg, yaw, v);
+            assert!((found - pull).abs() < 0.1, "{deg} degrees, turned {yaw}, {v} m/s: {found}, not {pull}");
+        }
+        // (the ground under the front wheels and under the rear ones, in degrees up ahead, none for a pair in the air, and the hummer's own pitch: onto
+        // a bank, over its crest, down one, onto the bed; up a step, with the front wheels hanging over it, and down it; in the air)
+        for (front, rear, pitch, pull) in [(Some(20.0f32), Some(0.0f32), 0.0f32, along(20.0)), (Some(0.0), Some(20.0), 0.0, along(20.0)), (Some(-20.0), Some(20.0), 0.0, along(20.0)),
+                                           (Some(-20.0), Some(0.0), 0.0, 0.0), (Some(0.0), Some(-20.0), 0.0, 0.0), (Some(0.0), Some(0.0), 22.0, along(22.0)),
+                                           (None, Some(0.0), 22.0, along(22.0)), (Some(0.0), Some(0.0), -22.0, 0.0), (None, None, 22.0, 0.0)] {
+            let mut k = car(Mat4::from_quat(Quat::from_rotation_x(pitch.to_radians())));
+            k.v = k.q * Vec3::NEG_Z * 3.0;
+            for (i, w) in k.wheels.iter_mut().enumerate() {
+                let ground = if i < 2 { front } else { rear };
+                w.touch = ground.map(|deg| Touch { at: Vec3::ZERO, normal: Quat::from_rotation_x(deg.to_radians()) * Vec3::Y, load: 0.0, compression: 0.0, material: 0 });
+            }
+            assert!((k.climb() - pull).abs() < 0.05, "{front:?} degrees in front, {rear:?} behind, pitched {pitch}: {}, not {pull}", k.climb());
+        }
     }
 
     /// It climbs a 25 degree slope from flat ground.
