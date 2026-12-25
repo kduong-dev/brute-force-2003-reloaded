@@ -11,7 +11,8 @@
     map drawn with them needs set again to show them, until #724 places them as breakables; with it, a piece's
     place in its level's list, `<level>:<n>` in the hooks, isn't the usual one) and the doors and gates (a part on a sliding joint, h_fd8f670c:
     they need the door machinery). Every other model a level places has its own element
-    (characters, pickups, weapons, liquids, world buttons, platforms, turrets); its other 77
+    (characters, pickups, weapons, liquids (the sloped ones are listed too, #998, below), world
+    buttons, platforms, turrets); its other 77
     game-objects are OT_BODY (object-type 0, loose bodies). In the 53 level files: 23,670
     game-objects, 19,671 of them static scenery (3,823 break, 99 are doors), of 675 types; 2
     (mp3) to 80 (m03_b) types a level, 2,412 entries counted level by level.
@@ -20,11 +21,37 @@
     names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its
     origin), its parts, "no collision" for the few without a collision surface (grass, cables,
     backdrops), and how many its level places ("x11 in its level"). Read when the menu first
-    opens, once a session: each level archive up to its objecttypes (its level file, objects and
-    objecttypes; not its models, textures or sounds), on 8 threads, with common's types and
-    archetypes first as the game looks them up (FUN_00160da0, the level file's libraries
+    opens, once a session: each level archive up to its objecttypes (its level file, materials,
+    objects with their vertices, and objecttypes; not its textures or sounds), on 8 threads, with
+    common's types and archetypes first as the game looks them up (FUN_00160da0, the level file's libraries
     "common <level>"). `BF_TOOLS_LOG=1` prints every entry ("sdm_e34:0 h_0baf091a 58 m, 19 parts
     (x1 in its level) arch h_0baf091a").
+  * **Sloped liquids** (#998): after its static scenery each level lists its liquids whose surface
+    isn't level, which no pool of the map editor's can be: e40's lavafall down its volcano first of
+    all. Which (`pieces.rs` `sloped_liquid`): a placed liquid (`<water-lava-flow-object>`) whose
+    surface is of the lava's material class, spans more than 0.5 m up and down (the level ones span
+    nothing, the sloped ones 39 m and more) and which has a volume to be in. Six rows, all lava
+    ([levels/liquids-and-characters.md](../levels/liquids-and-characters.md), "Sloped liquids", lists
+    them with their sizes): `h_110dd626` (e40 and sdm_e40), `h_1a2da166` (m04_a) and `h_0124f0dc`
+    (m02_a, m02_b and m02_c). Left out: m14_c's ball of chloride `h_1c711b16`, round the whole level with
+    no volume, and the surf bands (e05's `h_ece19bac`, e40's and sdm_e40's `h_ecb03551`), level sheets of
+    water with neither a liquid class's surface nor a volume. A row and its line are marked with the liquid ("h_110dd626  lava", "liquid:
+    lava"), and the editor's search finds them by "liquid" or "lava". One is picked, turned, placed,
+    hung in the air and saved as any piece is, with its origin where it's put (e40's has its lowest
+    lava 18.1 m over its origin, so on flat ground it hangs until it's lowered: `Alt` and Page Down in the
+    editor), and differs in two things:
+    * its surface is drawn with its liquid's own materials, each pass (`level_scene::liquid_materials`,
+      `spawn_liquid_part`), on its own texture coordinates, along which they scroll: so it flows down
+      its slope, at its level's speed, however it's turned. The lava's key colour is the map's key
+      light's, as a pool's is (play.rs FLOOR_KEY on the flat test map; a level's own, on a level). The
+      see-through copy and the row's picture show it still;
+    * its collision isn't solid but the volume of a liquid of its type (`Arena::place_liquid`), read by
+      the same queries as a level's: it burns, splashes and rings as in its level, shots and bodies
+      pass through it, and the AI keeps out of it. Where the level gives its surface no volume (e40's
+      crater lake and upper fall) it burns nobody there either. Where it runs under a pool's water it
+      still burns, as e40's stream does where it runs out under the sea.
+
+    What e40 puts round its own (its smoke, its lava sounds) are objects of their own, not part of it.
   * Building a piece: from its own archive, the only data it needs (all 53 checked: its objects,
     materials, textures and collision surfaces; two of common's types placed in five missions
     are built from common.tgz, and 16 texture references in m01_a, m05_a and m05_b are common's).

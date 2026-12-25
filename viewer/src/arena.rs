@@ -20,7 +20,9 @@
 //! collision volume under their surface (a box for most); it isn't solid: characters wade and
 //! sink through it to the bed. `liquid_at` tells how deep under a surface a point is, and
 //! `liquid_inside` whether it's in a liquid's volume (#152). A liquid made movable (#625: the map
-//! editor's selection moves one) is read from its copy where it is now (`Arena::liquid_tris`).
+//! editor's selection moves one) is read from its copy where it is now (`Arena::liquid_tris`). The
+//! map editor puts liquids in too: its pools (`Arena::set_pools`, #186) and a level's sloped liquid
+//! placed as a piece of scenery, a lava flow (`Arena::place_liquid`, #998).
 //!
 //! Pickups (weapon / inventory objects and items) are placed at their spawn height in the level
 //! file (the game lets them fall); `settle_pickups` drops them onto the surface below.
@@ -185,8 +187,11 @@ pub struct Arena {
     pub start_names: Vec<u32>,
     /// doors in level object order (as `level_scene::spawn_level` returns them): open or not
     doors: Vec<AtomicBool>,
-    /// the placed liquids' types
+    /// the placed liquids' types: the level's, then those of what the map editor put in, in the order
+    /// it went in (its pools together, `pools`; a placed lava flow's, `with_liquid`, #998)
     liquids: Vec<LiquidType>,
+    /// how many of `liquids` are the level's own, the first (`is_flow`)
+    level_liquids: u32,
     /// breakable objects, in level object order: broken or not
     broken: Vec<AtomicBool>,
     /// breakable objects, in level object order: dead or not (their hit points run out: broken
@@ -260,7 +265,8 @@ pub struct Arena {
     /// with a ground
     ends_at_ground: bool,
     /// the map editor's pools on the flat test floor (#186, `PoolVolume`): the place of the first
-    /// one's liquid in `liquids` (theirs are the last) and their bodies, one each
+    /// one's liquid in `liquids` (theirs follow one another, one each; a liquid placed since, #998, is
+    /// past them) and their bodies, one each
     pools: Option<(u32, Vec<u32>)>,
 }
 
@@ -1420,6 +1426,7 @@ impl Arena {
         }
         a.mark_objects();
         a.next_object = level.objects.len() as u32;
+        a.level_liquids = a.liquids.len() as u32;
         a
     }
 
@@ -1527,8 +1534,8 @@ impl Arena {
     /// The flat test floor as an arena: nothing but its ground, a plane at `ground` under every
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
-        Arena { cells: HashMap::new(), tris: vec![], starts: vec![], start_names: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
-                breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
+        Arena { cells: HashMap::new(), tris: vec![], starts: vec![], start_names: vec![], doors: vec![], liquids: vec![], level_liquids: 0,
+                broken: vec![], dead: vec![], gone: vec![], breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
                 detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0, ground_taken: vec![],
                 taken: 0, volume: HashMap::new(), ends_at_ground: false, pools: None }
     }
@@ -1545,7 +1552,8 @@ impl Arena {
         let flags = |v: &[AtomicBool]| v.iter().map(|b| AtomicBool::new(b.load(Ordering::Relaxed))).collect();
         let moving = self.moving.read().unwrap_or_else(|e| e.into_inner()).clone();
         Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), start_names: self.start_names.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
-                broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
+                level_liquids: self.level_liquids, broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(),
+                flat: self.flat, bodies: self.bodies,
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
                 detached: flags(&self.detached),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
@@ -1777,12 +1785,12 @@ impl Arena {
     }
 
     /// Puts the map editor's pools (#186, `PoolVolume`) into the current map's arena, in place of the
-    /// last ones (`without_pools`): each its liquid's type among the liquids (after the arena's own,
-    /// which the flat floor has none of) and its volume a body of its own (`with_pools`), which the
-    /// liquid queries read as they do a level liquid's (`liquid_inside`, `liquid_at`, `liquid_below`).
-    /// The flat test floor's alone, as `set_ground`: with no arena, one of its flat ground at `flat`
-    /// is made first; a map's own arena is left as it is (None), and so is no arena when there are no
-    /// pools to put in. A copy takes the shared arena's place (as `place`'s).
+    /// last ones (`without_pools`): each its liquid's type among the liquids (after those in the arena
+    /// already: on the flat floor a lava flow placed as scenery, #998) and its volume a body of its own
+    /// (`with_pools`), which the liquid queries read as they do a level liquid's (`liquid_inside`,
+    /// `liquid_at`, `liquid_below`). The flat test floor's alone, as `set_ground`: with no arena, one
+    /// of its flat ground at `flat` is made first; a map's own arena is left as it is (None), and so is
+    /// no arena when there are no pools to put in. A copy takes the shared arena's place (as `place`'s).
     pub fn set_pools(pools: &[PoolVolume], flat: f32) -> Option<Arc<Arena>> {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
         if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && pools.is_empty()) {
@@ -1820,13 +1828,25 @@ impl Arena {
     }
 
     /// This arena without the map editor's pools (`set_pools`): their bodies emptied (`empty_body`)
-    /// and their liquids' types taken off the end of `liquids`.
+    /// and their liquids' types taken out of `liquids`. A liquid placed after them (`with_liquid`,
+    /// #998) moves down in their place: its triangles, and its copies if it has been moved
+    /// (`Moving`), name it by its new one.
     fn without_pools(mut self) -> Arena {
         let Some((first_liquid, bodies)) = self.pools.take() else { return self };
+        let n = bodies.len() as u32;
         for b in bodies {
             self.empty_body(b);
         }
-        self.liquids.truncate(first_liquid as usize);
+        self.liquids.drain(first_liquid as usize..(first_liquid + n) as usize);
+        let down = |t: &mut Tri| {
+            if let Some(l) = t.liquid.as_mut().filter(|l| **l >= first_liquid + n) {
+                *l -= n;
+            }
+        };
+        self.tris.iter_mut().for_each(down);
+        for o in self.moving.get_mut().unwrap_or_else(|e| e.into_inner()) {
+            o.base.iter_mut().chain(o.tris.iter_mut()).for_each(down);
+        }
         self
     }
 
@@ -2301,6 +2321,43 @@ impl Arena {
         (self, object)
     }
 
+    /// Puts a level's liquid that the scenery tool placed (#998: a lava flow, bf/pieces.rs
+    /// `Piece::liquid`) into the current map's arena as a level has its own (`Arena::new`): its volume
+    /// `tris` (its model's collision surface in its own frame, `physics_tris`) placed by `at`, of
+    /// liquid type `liquid`, under an object number of its own (`next_object`), given back with the
+    /// arena: the map editor's selection moves the volume and takes it out by it (`movable`,
+    /// `take_out`), as `place`'s pieces. Nothing is stopped by it (`live`): only the liquid queries
+    /// read it. As for `place`, a copy takes the shared arena's place, and with no arena one of the
+    /// flat floor's ground at `ground` is made first.
+    pub fn place_liquid(tris: &[([Vec3; 3], u8)], at: Mat4, ground: f32, liquid: LiquidType) -> (Arc<Arena>, u32) {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let (a, object) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_liquid(tris, at, liquid);
+        let a = Arc::new(a);
+        *slot = Some(a.clone());
+        (a, object)
+    }
+
+    /// This arena with a placed liquid's volume added (`place_liquid`): its type at the end of
+    /// `liquids`, and its triangles, placed by `at`, one body of that liquid and of the next object
+    /// number (`next_object`), which is given back. `has_objects` stays as it was: what asks it goes on
+    /// to cast rays at the objects, and no ray meets a liquid.
+    pub fn with_liquid(mut self, tris: &[([Vec3; 3], u8)], at: Mat4, liquid: LiquidType) -> (Arena, u32) {
+        let object = self.next_object;
+        self.next_object += 1;
+        self.liquids.push(liquid);
+        let l = self.liquids.len() as u32 - 1;
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.liquid = Some(l);
+            t.object = Some(object);
+        }
+        self.new_body(first);
+        (self, object)
+    }
+
     /// Puts a turret the map editor placed (#538), or a stand (#614: `remains` empty, no wreck), into the
     /// current map's arena, as the level's own turrets and static objects with hit points are in it (`Arena::new`: a placed object that has hit points is a breakable one):
     /// its collision `tris` (corners in its own frame, `physics_tris`, and their material) placed
@@ -2762,6 +2819,12 @@ impl Arena {
         self.liquids.get(l as usize).copied()
     }
 
+    /// Whether liquid `l` is one that the map editor's scenery tool placed (`with_liquid`, #998): neither
+    /// the level's own nor a pool.
+    fn is_flow(&self, l: u32) -> bool {
+        l >= self.level_liquids && self.pools.as_ref().is_none_or(|(first, bodies)| !(*first..*first + bodies.len() as u32).contains(&l))
+    }
+
     /// The liquid whose collision holds `p`: its index among the level's liquids, its surface over
     /// `p` (the highest of its triangles above) and its type (#152). The liquid's body is a
     /// phantom of its whole collision (FUN_002218e0), a closed volume (sdm_e13's lava and the
@@ -2773,6 +2836,12 @@ impl Arena {
     /// physics mesh) that's anywhere under it. Each face is counted once: a twin pair's second
     /// left out (`Tri::duplicate`; counted, a twinned liquid held nobody), and a point on an edge
     /// or a corner its triangles share over one of them alone (`over_once`).
+    ///
+    /// In the game each liquid is a phantom with a list of its own of what's in it (FUN_002218e0,
+    /// FUN_002213b0), so by the code a part in two liquids is in both; here it's in one, the first. Of the
+    /// levels' liquids that share space (their volumes sampled) only e40's and sdm_e40's lavafall and ocean
+    /// don't burn a character alike: the lava's stream runs out under the sea and burns there, being the first
+    /// in the level. So a flow the map editor placed comes before the rest (#998), whenever it was put in.
     pub fn liquid_inside(&self, p: Vec3) -> Option<(u32, f32, LiquidType)> {
         // (each liquid's triangles above p, and the highest)
         let mut above: Vec<(u32, u32, f32)> = vec![];
@@ -2787,7 +2856,7 @@ impl Arena {
                 None => above.push((l, 1, y)),
             }
         });
-        above.into_iter().find(|a| a.1 % 2 == 1).map(|(l, _, y)| (l, y, self.liquids[l as usize]))
+        above.into_iter().filter(|a| a.1 % 2 == 1).min_by_key(|a| !self.is_flow(a.0)).map(|(l, _, y)| (l, y, self.liquids[l as usize]))
     }
 
     /// Where a ray straight down from (x, `top`, z) first meets liquid `l`'s collision within
@@ -4174,6 +4243,7 @@ fn leaf_parts(m: &WeaponModel, moving: &HashMap<u32, crate::level_scene::Animate
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::Quat;
 
     /// A box's twelve triangles from `lo` to `hi`, each wound to face out ((v1 - v0) x (v2 - v0)
     /// away from its middle).
@@ -5434,5 +5504,118 @@ mod tests {
         let a = a.without_pools();
         assert!(a.liquid_inside(Vec3::new(-2.3, -1.0, 0.4)).is_none() && a.liquids.is_empty() && a.tris.iter().all(|t| t.liquid.is_none()));
         assert!((a.ground(0.0, 0.0).unwrap() + 1.0).abs() < 1e-5);
+    }
+
+    /// A point of a stream's volume (`stream`) at `x` along it, `z` across it and `up` of its depth over
+    /// its bed: it falls half a metre a metre along x.
+    fn in_stream(x: f32, up: f32, z: f32) -> Vec3 {
+        Vec3::new(x, up - 0.5 * x, z)
+    }
+
+    /// A sloped liquid's volume as the levels give one: a stream 8 m long, 2 m wide and 1 m deep down a
+    /// slope (`in_stream`), each face twice, wound both ways, as e40's lavafall's 168 come (84 pairs).
+    fn stream() -> Vec<([Vec3; 3], u8)> {
+        box_tris(Vec3::new(-4.0, 0.0, -1.0), Vec3::new(4.0, 1.0, 1.0)).into_iter().map(|t| t.map(|v| in_stream(v.x, v.y, v.z)))
+            .flat_map(|t| [(t, 0), ([t[0], t[2], t[1]], 0)]).collect()
+    }
+
+    /// #998: a level's sloped liquid that the map editor places (`with_liquid`) holds what's in it as in
+    /// its level, however it's turned, raised and scaled: every point of its volume, those on its
+    /// faces' shared edges too, its surface over it that of the slope there, and none over or under it.
+    /// It stops nothing: a ray and a body meet the floor alone, and no object is there to be looked at.
+    /// Its object number moves it and takes it out, and the next piece has the next.
+    #[test]
+    fn a_placed_lava_flow_holds_what_is_in_it() {
+        let lava = LiquidType { kind: 2, damage: [50.0, 50.0, 30.0], ..Default::default() };
+        let turned = |deg: f32, scale: f32, at: Vec3| Mat4::from_scale_rotation_translation(Vec3::splat(scale), Quat::from_rotation_y(deg.to_radians()), at);
+        for at in [turned(0.0, 1.0, Vec3::new(0.0, 5.0, 0.0)), turned(4.2, 1.0, Vec3::new(135.1134, 6.0, 151.177)), turned(90.0, 1.0, Vec3::new(-3.0, 8.0, 7.0)),
+                   turned(200.0, 0.5, Vec3::new(20.0, 4.0, -9.0)), turned(33.0, 2.5, Vec3::new(1.0, 9.0, 2.0))] {
+            let (a, object) = Arena::flat(0.0).with_liquid(&stream(), at, lava);
+            let height = at.x_axis.length();
+            let check = |a: &Arena, at: Mat4| {
+                for (i, k) in (0..=20).flat_map(|i| (0..=8).map(move |k| (i, k))) {
+                    let (x, z) = (i as f32 * 0.39 - 3.9, k as f32 * 0.24 - 0.96);
+                    for up in [0.02, 0.5, 0.98] {
+                        let (_, surface, t) = a.liquid_inside(at.transform_point3(in_stream(x, up, z))).unwrap_or_else(|| panic!("in at {x} {up} {z}, {at}"));
+                        assert!((surface - at.transform_point3(in_stream(x, 1.0, z)).y).abs() < 1e-3 * height && t == lava, "{surface} at {x} {up} {z}, {at}");
+                    }
+                    for up in [-0.05, 1.05] {
+                        assert!(a.liquid_inside(at.transform_point3(in_stream(x, up, z))).is_none(), "out at {x} {up} {z}, {at}");
+                    }
+                }
+            };
+            check(&a, at);
+            let mid = at.transform_point3(in_stream(0.5, 0.5, 0.1));
+            assert!((a.ray(Vec3::new(mid.x, 60.0, mid.z), Vec3::NEG_Y, 100.0).unwrap() - 60.0).abs() < 1e-3, "{at}");
+            assert_eq!(a.floor_at(mid.x, mid.z, 60.0, Mover::Ai).map(|f| f.0), Some(0.0), "{at}");
+            let past = a.move_body(Vec2::new(mid.x - 15.0, mid.z), Vec2::new(mid.x + 15.0, mid.z), 0.4, mid.y, 1.9, 0.5, None, Mover::Ai);
+            assert!((past.x - (mid.x + 15.0)).abs() < 1e-3, "{past:?}, {at}");
+            assert!(!a.has_objects());
+            assert_eq!((object, a.duplicate().with_piece(&stream(), at).1), (0, 1));
+            // (moved and turned by the selection, then deleted)
+            assert_eq!(a.movable(object, at), Ok(()));
+            let there = turned(-57.0, height, Vec3::new(40.0, 12.0, 3.0));
+            assert!(a.move_object(object, there));
+            check(&a, there);
+            assert!(a.liquid_inside(mid).is_none());
+            assert!(a.take_out(object) && a.liquid_inside(there.transform_point3(in_stream(0.5, 0.5, 0.1))).is_none());
+        }
+    }
+
+    /// #998: what's in a placed lava flow and in another liquid too (its stream run out under a pool's
+    /// water, as e40's under its sea) is in the flow, whichever went in first, and where it's moved to; over
+    /// the flow's surface and under its bed it's in the water. In two pools at once it's in the first, as
+    /// before.
+    #[test]
+    fn a_placed_lava_flow_burns_under_another_liquid() {
+        let of = |kind: i64| LiquidType { kind, ..Default::default() };
+        // (4 m deep, over and under the stream where it goes from 1 m along it to its end)
+        let pool = |at: Vec3, kind: i64| PoolVolume {
+            outline: [(1.0, -3.0), (6.0, -3.0), (6.0, 3.0), (1.0, 3.0)].map(|(x, z)| Vec2::new(at.x + x, at.z + z)).to_vec(), top: at.y + 1.0, bottom: at.y - 3.0,
+            liquid: of(kind) };
+        let (rest, there) = (Vec3::new(0.0, 4.0, 0.0), Vec3::new(-7.0, 9.0, 20.0));
+        let seen = |a: &Arena, at: Vec3| [1.3, 0.5, -0.3].map(|up| a.liquid_inside(at + in_stream(3.0, up, 0.2)).map(|l| l.2.kind));
+        let under = [Some(0), Some(2), Some(0)];
+        for pools in [vec![pool(rest, 0), pool(there, 0)], vec![pool(there, 0), pool(rest, 0), pool(rest, 1)]] {
+            let flow = |a: Arena| a.with_liquid(&stream(), Mat4::from_translation(rest), of(2));
+            let after = flow(Arena::flat(0.0).with_pools(&pools));
+            let (before, first) = flow(Arena::flat(0.0));
+            for (a, object) in [after, (before.with_pools(&pools), first)] {
+                assert_eq!((seen(&a, rest), seen(&a, there)), (under, [Some(0); 3]));
+                assert_eq!(a.movable(object, Mat4::from_translation(rest)), Ok(()));
+                assert!(a.move_object(object, Mat4::from_translation(there)));
+                assert_eq!((seen(&a, rest), seen(&a, there)), ([Some(0); 3], under));
+            }
+            assert_eq!(seen(&Arena::flat(0.0).with_pools(&pools), rest), [Some(0); 3]);
+        }
+    }
+
+    /// #998: the map editor's pools poured, changed and taken away round a placed lava flow leave it its
+    /// own type: put in after them, its type moves down as theirs go (`without_pools`), in its faces and,
+    /// moved, in its copies; and each pool keeps its own.
+    #[test]
+    fn pools_leave_a_placed_lava_flow_its_type() {
+        let of = |kind: i64| LiquidType { kind, damage: [0.0, 0.0, kind as f32], ..Default::default() };
+        let pool = |x: f32, kind: i64| PoolVolume {
+            outline: vec![Vec2::new(x - 1.0, 9.0), Vec2::new(x + 1.0, 9.0), Vec2::new(x + 1.0, 11.0), Vec2::new(x - 1.0, 11.0)], top: 0.0, bottom: -1.0, liquid: of(kind) };
+        let kind_at = |a: &Arena, at: Vec3| a.liquid_inside(at).map(|(l, _, t)| (t.kind, a.liquid(l).map(|t| t.kind)));
+        for moved in [false, true] {
+            let (rest, there) = (Mat4::from_translation(Vec3::Y * 4.0), Mat4::from_translation(Vec3::new(0.0, 4.0, 20.0)));
+            let (a, object) = Arena::flat(0.0).with_pools(&[pool(-5.0, 4), pool(5.0, 3)]).with_liquid(&stream(), rest, of(2));
+            if moved {
+                assert_eq!(a.movable(object, rest), Ok(()));
+                assert!(a.move_object(object, there));
+            }
+            let flow = if moved { there } else { rest }.transform_point3(in_stream(1.0, 0.5, 0.2));
+            let seen = |a: &Arena| (kind_at(a, flow), kind_at(a, Vec3::new(-5.2, -0.5, 10.3)), kind_at(a, Vec3::new(5.2, -0.5, 10.3)));
+            let both = |k: i64| Some((k, Some(k)));
+            assert_eq!(seen(&a), (both(2), both(4), both(3)), "{moved}");
+            let a = a.without_pools().with_pools(&[pool(5.0, 1)]);
+            assert_eq!((seen(&a), a.liquids.len()), ((both(2), None, both(1)), 2), "{moved}");
+            let a = a.without_pools().with_pools(&[pool(-5.0, 4), pool(5.0, 3), pool(15.0, 0)]);
+            assert_eq!((seen(&a), a.liquids.len()), ((both(2), both(4), both(3)), 4), "{moved}");
+            let a = a.without_pools();
+            assert_eq!((seen(&a), a.liquids.len()), ((both(2), None, None), 1), "{moved}");
+        }
     }
 }

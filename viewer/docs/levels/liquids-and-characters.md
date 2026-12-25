@@ -38,6 +38,11 @@
       out and back in, a whole entry hit each time. And a twin pair (a face that comes twice,
       wound both ways) counts once: the e40 ocean's 420 triangles are 210 such pairs, as the e40
       lava flow's 168, m02_a's lava's 720 and e05's water's 184, so before they held nobody.
+    * A part in two liquids at once is in both in the game, by the code (each is a phantom with a list
+      of its own of what's in it, FUN_002218e0, FUN_002213b0; not seen live). Here it's in one, the first
+      in the level's objects. Of the levels' liquids that share space (sampled for #998) only e40's and sdm_e40's
+      lavafall and ocean don't burn alike, and there the lava comes first: its stream runs out under the
+      sea and burns to its end.
     * Every liquid of the 19 maps that have one closes round its volume (`BF_FIND_BODIES=1`: no
       open edge, a twin pair counted once; sdm_e10's pond and its copies 40 triangles, the boxes
       12, m03_a's 8); sdm_m07's four lava quads are open sheets, under which a point is in.
@@ -92,6 +97,28 @@
     one's top at 14.40 m, its bottom at 3.45 m) in a pit whose walls are steeper than a floor
     (maps.md, "Collision": steep ground with no floor under it, #264).
   * The AI keeps out of the liquids that burn (#1): squad.md, "Liquids that burn".
+  * **Sloped liquids** (#998): 36 of the levels place 141 liquids. 22 are of the water's class, drawn
+    level whatever their models do (BF_OceanMaterialBase puts every vertex at its object's height,
+    FUN_00093210); of the other 119, seven have a model whose surface isn't level. They are of four types:
+
+    | Type | Levels | Liquid | Its surface (x, height, z) | Its volume |
+    |---|---|---|---|---|
+    | `h_110dd626` | e40, sdm_e40 | lava | 141 x 51 x 97 m, up to 63 degrees steep: a crater lake, the fall down the volcano and a stream of about 100 m | 168 faces (84 twin pairs) round the stream and the fall's foot; none under the crater lake or the upper fall, which burn nobody |
+    | `h_1a2da166` | m04_a | lava | 195 x 39 x 174 m, up to 53 degrees: down both sides of a hill into two lakes | the two lakes' |
+    | `h_0124f0dc` | m02_a, m02_b, m02_c | lava | 564 x 44 x 320 m, upright in places: four rivers with a fall each, one model | the rivers' |
+    | `h_1c711b16` | m14_c | chloride | a ball 777 m across round the whole level | none, and no damage |
+
+    None is water, sludge or toxic waste. Seven of the level sheets are placed a little tilted: six of
+    lava, sludge and toxic waste (0.2 to 2.6 degrees: m02_c's two, m03_a's, m04_c's, m07_b's, m09_b's)
+    and e05's surf band (0.4). The surf bands (e05's `h_ece19bac`, e40's and sdm_e40's `h_ecb03551`) are
+    the three liquids with no surface of a liquid class: water sheets of BF_OceanMaterialSurf (h_06591b8a),
+    level in their models, with no volume.
+
+    The map editor's scenery tool offers the four but the ball as pieces
+    ([testtools/scenery.md](../testtools/scenery.md), "Sloped liquids"): placed, one is a liquid of its type
+    in the arena (`Arena::place_liquid`), its volume placed as its surface is. What's in it and in
+    another liquid too is in the placed one, whenever it was put in (`Arena::is_flow`), so its stream
+    burns under a pool's water as e40's does under its sea.
   * The map editor's pools (#186, [editor.md](../editor.md), "Pools") are liquids of the same
     kind in the flat test map's arena: each a closed volume of one body (`Arena::set_pools`,
     `PoolVolume`) of a level's liquid type, read by these same queries, so a character wades,

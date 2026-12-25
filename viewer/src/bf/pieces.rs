@@ -27,6 +27,30 @@
 //! m04_a, m04_c, m05_b and m05_y: common's objects, as the game looks types up in common's
 //! library first, the level file's `<data-libraries>` "common <level>") and 16 references to
 //! common's textures (m01_a, m05_a, m05_b).
+//!
+//! With its static scenery a level's **sloped liquids** are listed (#998), after it: the liquids it
+//! places (`<water-lava-flow-object>`, character.rs `H_LIQUID_OBJECT`) whose drawn surface isn't
+//! level, which no pool of the map editor's can be (bf/liquids.rs, a level surface on a flat outline):
+//! e40's lavafall, down its volcano into a stream. Offered are those (`sloped_liquid`) whose surface
+//! is of the lava's material class (level_scene.rs `LIQUID_LAYERS`; the water's draws every vertex at
+//! its object's height, FUN_00093210, so no water slopes on screen, whatever its model does), spans
+//! more than SLOPED_SPAN from its lowest vertex to its highest, and which have a volume to be in (a
+//! collision surface). Of the 141 liquids 36 of the levels place, 7 have a model whose surface isn't
+//! level, of four types:
+//!  - e40's lavafall h_110dd626 (e40, sdm_e40): 141 x 51 x 97 m, a crater lake, the fall and a stream
+//!    of about 100 m. Its volume is the stream's and the fall's foot's alone, so its lake and the
+//!    upper fall burn nobody, in e40 either;
+//!  - h_1a2da166 (m04_a), lava: 195 x 39 x 174 m, down both sides of a hill into two lakes, whose
+//!    volume is the lakes' alone;
+//!  - h_0124f0dc (m02_a, m02_b, m02_c), lava: 564 x 44 x 320 m, four rivers and their falls in one
+//!    model, whose volume is the rivers' alone;
+//!  - h_1c711b16 (m14_c), chloride: a ball 777 m across round the whole level, with no volume and no
+//!    damage: a haze to look at, not a flow, so it isn't offered.
+//! None is water's, sludge's or toxic waste's. Not offered either are the three with no surface of a
+//! liquid class at all, the surf bands (e05's h_ece19bac, e40's and sdm_e40's h_ecb03551, of
+//! BF_OceanMaterialSurf, h_06591b8a): level sheets round a shore, water, with no volume. Seven more, a
+//! surf band among them, are level sheets that their level places a little tilted (0.2 to 2.6 degrees):
+//! level models, so not sloped ones here.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -36,8 +60,10 @@ use bevy::math::Vec3;
 
 use super::archive::Archive;
 use super::bxml::{self, Element, SchemaSet};
-use super::character::{Game, H_PHYSICS, H_PHYSICS_NAME};
+use super::character::{Game, LiquidType, H_LIQUID_OBJECT, H_PHYSICS, H_PHYSICS_NAME};
 use super::hash::h;
+use super::weapon::{WeaponModel, WeaponPart};
+use crate::level_scene::LIQUID_LAYERS;
 
 /// A placement's object type (`<game-object h_ff8051ee=..>`, level.rs's H_TYPE).
 const H_TYPE: u32 = 0xFF80_51EE;
@@ -57,8 +83,16 @@ const H_RADIUS: u32 = 0x1AB0_9530;
 /// At most this many archives are read at once (`scan_all`): each holds its level file parsed,
 /// a few MB to tens of MB, so the scan's peak stays bounded on a many-core PC.
 const SCAN_THREADS: usize = 8;
+/// How many of a level archive's files the scan keeps (`scan_archive`): its level file, materials,
+/// objects and their vertices (.ivd), and object types. Every one of the 54 level archives has one of
+/// each, in that order and before its textures, so the read ends at the object types.
+const SCAN_FILES: usize = 5;
+/// How far (m) a liquid's surface spans from its lowest vertex to its highest to be a sloped one
+/// (`sloped_liquid`). Reloaded's own: the levels' level surfaces of the class span nothing at all, the
+/// sloped ones 39 m and more.
+const SLOPED_SPAN: f32 = 0.5;
 
-/// A static scenery type one level places (see the module's rule).
+/// A static scenery type one level places, or a sloped liquid (see the module's rules).
 #[derive(Clone, Debug)]
 pub struct Piece {
     /// its object type (`<base name>`)
@@ -73,7 +107,7 @@ pub struct Piece {
     /// radius (h_1ab09530) plus how far its joint puts it out
     pub size: f32,
     /// whether a part names a collision surface (without one it's walked and shot through, as
-    /// in its level: grass, hanging cables)
+    /// in its level: grass, hanging cables); false for a liquid, whose surface is its volume
     pub solid: bool,
     /// its archetype is common's (two types, see the module's notes): built from common.tgz,
     /// not from the level's archive
@@ -84,6 +118,9 @@ pub struct Piece {
     /// none (the outdoor pair). A tie goes to the higher value (`most_used`: the demo's choice). How
     /// the map editor's scenery menu lights the piece "as its level" (#705)
     pub light_usage: u8,
+    /// what a sloped liquid is and does (#998, `sloped_liquid`: its objecttypes entry's settings, which
+    /// `Game::load_scenery` doesn't read); None for static scenery
+    pub liquid: Option<LiquidType>,
 }
 
 /// The light-usage a type is placed with most often (`Piece::light_usage`) of the tally `counts`
@@ -173,6 +210,30 @@ fn shape<'a>(arch: &'a Element, find: &dyn Fn(u32) -> Option<&'a Element>) -> Sh
     out
 }
 
+/// The settings of liquid type `kind` if it's a sloped liquid to offer as a piece (#998, the module's
+/// rule), by `game`'s types, models and materials: its surface of the lava's class spans more than
+/// SLOPED_SPAN in its model, and its model names a collision surface, its volume.
+pub fn sloped_liquid(game: &Game, kind: u32) -> Option<LiquidType> {
+    let liquid = game.liquids.get(&kind).copied()?;
+    let arch = *game.object_meshes.get(&kind)?;
+    let find = |a: u32| game.archetype(a).map(|x| x.0);
+    if !shape(find(arch)?, &find).solid {
+        return None;
+    }
+    let model = WeaponModel::load(game, arch).ok()?;
+    (surface_span(&model.parts, |m| game.material_type(m)) > SLOPED_SPAN).then_some(liquid)
+}
+
+/// How far (m) the surfaces of the lava's class (LIQUID_LAYERS, by `class` of their material) of a
+/// model of `parts` span from their lowest vertex to their highest in the model's frame, each part in
+/// its place; 0 without one.
+fn surface_span(parts: &[WeaponPart], class: impl Fn(u32) -> u32) -> f32 {
+    let surfaces = parts.iter().flat_map(|p| p.geosets.iter().map(move |g| (p, g))).filter(|(_, g)| class(g.material) == LIQUID_LAYERS);
+    let heights = surfaces.flat_map(|(p, g)| g.positions.iter().map(move |&v| (p.offset + p.rotation * Vec3::from(v)).y));
+    let (lo, hi) = heights.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+    (hi - lo).max(0.0)
+}
+
 /// common's object types and archetypes (common.tgz's objecttypes-common.xmb and
 /// objects-common.xmb), for the levels to fall back on.
 fn read_common(schemas: &SchemaSet, data_dir: &Path) -> Result<Library, String> {
@@ -198,42 +259,85 @@ fn read_common(schemas: &SchemaSet, data_dir: &Path) -> Result<Library, String> 
 /// static piece that never breaks, since only the object menu's breakables have hit points. Reloaded's
 /// own switch, for maps drawn with such pieces (pump jacks, tanks, racks) until the editor can place
 /// them all as breakables (#724). A map saved with them on leaves them out when it is loaded without.
-fn keeps_breaking() -> bool {
+/// The scenery tool asks it too, for what it takes for a piece before its list is in (bf_play's
+/// play_testscenery.rs `is_piece`).
+pub fn keeps_breaking() -> bool {
     std::env::var_os("BF_SCENERY_BREAKS").is_some()
 }
 
-/// One level archive's static scenery (see the module's rule), the largest first: its level
-/// file, objects and objecttypes (read up to the objecttypes, the last of the three in every
-/// level archive; its models, textures and sounds aren't kept). Common's types and archetypes
+/// The types a level's `tag` elements place (its game-objects or its liquids): how many of each, and
+/// how many with each light-usage.
+fn placed_by(level: &Element, tag: u32) -> HashMap<u32, (u32, HashMap<u8, u32>)> {
+    let mut placed: HashMap<u32, (u32, HashMap<u8, u32>)> = HashMap::new();
+    for e in level.walk().into_iter().filter(|e| e.name == tag) {
+        if let Some(k) = e.attr(H_TYPE).and_then(|v| v.as_hash()) {
+            let (count, usage) = placed.entry(k).or_default();
+            *count += 1;
+            let lu = e.attr(h("light-usage")).and_then(|v| v.as_i64()).map_or(0, |v| v.clamp(0, 255) as u8);
+            *usage.entry(lu).or_default() += 1;
+        }
+    }
+    placed
+}
+
+/// The sloped liquids (`sloped_liquid`) of those a level places (`placed`, `placed_by`'s), the largest
+/// first, by its archive `ar`'s own object types (`types`), objects (`objects`: each file's name and
+/// root) with their vertices, and materials. No liquid a level places has its type or its model in
+/// common's libraries.
+fn liquid_pieces(schemas: &SchemaSet, ar: &Archive, types: &[Element], objects: Vec<(String, Element)>,
+                 placed: HashMap<u32, (u32, HashMap<u8, u32>)>) -> Result<Vec<Piece>, String> {
+    if placed.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut game = Game::empty(schemas.clone());
+    for root in types {
+        game.add_liquid_types(root);
+        game.add_object_meshes(root, None);
+    }
+    for (n, root) in objects {
+        let ivd = Arc::new(ar.get(&n.replace(".xmb", ".ivd")).unwrap_or(&[]).to_vec());
+        game.add_objects(root, ivd, Arc::new(vec![]));
+    }
+    for n in ar.find("materials-", ".xmb") {
+        let root = bxml::parse(ar.get(&n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"))?;
+        game.add_materials(&root, |_| true);
+    }
+    let find = |a: u32| game.archetype(a).map(|x| x.0);
+    let mut out = vec![];
+    for (kind, (count, usage)) in placed {
+        let (Some(liquid), Some(&mesh)) = (sloped_liquid(&game, kind), game.object_meshes.get(&kind)) else { continue };
+        let Some(arch) = find(mesh) else { continue };
+        let s = shape(arch, &find);
+        out.push(Piece { kind, archetype: mesh, placed: count, parts: s.parts, size: s.size, solid: false, common: false, light_usage: most_used(&usage),
+                         liquid: Some(liquid) });
+    }
+    out.sort_by(|a, b| b.size.total_cmp(&a.size).then(a.kind.cmp(&b.kind)));
+    Ok(out)
+}
+
+/// One level archive's static scenery (see the module's rule), the largest first, then its sloped
+/// liquids (`liquid_pieces`, so that each piece of scenery has the place in the list it had without
+/// them): its level file, materials, objects with their vertices, and objecttypes (SCAN_FILES, read up
+/// to the objecttypes; its textures and sounds aren't kept). Common's types and archetypes
 /// first, as the game looks them up (FUN_00160da0, libraries "common <level>"). An archive with
 /// no level file has none.
 fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Library) -> Result<Vec<Piece>, String> {
-    let keep = |n: &str| n.ends_with(".xmb") && (n.starts_with("levels-") || n.starts_with("objects-") || n.starts_with("objecttypes"));
-    let ar = Archive::open_until(&data_dir.join(format!("{archive}.tgz")), keep, 3)?;
+    let keep = |n: &str| (n.ends_with(".xmb") && ["levels-", "materials-", "objects-", "objecttypes"].iter().any(|p| n.starts_with(p)))
+        || (n.starts_with("objects-") && n.ends_with(".ivd"));
+    let ar = Archive::open_until(&data_dir.join(format!("{archive}.tgz")), keep, SCAN_FILES)?;
     let parse = |n: &str| bxml::parse(ar.get(n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"));
     let Some(level) = ar.find("levels-", ".xmb").first().map(|n| parse(n)).transpose()? else { return Ok(vec![]) };
-    let objects: Vec<Element> = ar.find("objects-", ".xmb").iter().map(|n| parse(n)).collect::<Result<_, _>>()?;
+    let objects: Vec<(String, Element)> = ar.find("objects-", ".xmb").into_iter().map(|n| parse(&n).map(|e| (n, e))).collect::<Result<_, _>>()?;
+    let object_types: Vec<Element> = ar.find("objecttypes", ".xmb").iter().map(|n| parse(n)).collect::<Result<_, _>>()?;
     let mut types: HashMap<u32, TypeInfo> = HashMap::new();
-    for n in ar.find("objecttypes", ".xmb") {
-        for (k, t) in types_of(&parse(&n)?) {
-            types.entry(k).or_insert(t);
-        }
+    for (k, t) in object_types.iter().flat_map(types_of) {
+        types.entry(k).or_insert(t);
     }
-    let archetypes: HashMap<u32, &Element> = objects.iter().flat_map(archetypes_of).collect();
+    let archetypes: HashMap<u32, &Element> = objects.iter().flat_map(|(_, root)| archetypes_of(root)).collect();
     let find = |a: u32| common.archetypes.get(&a).or_else(|| archetypes.get(&a).copied());
-    // how many of each type the level places, and with which light-usage
-    let mut placed: HashMap<u32, u32> = HashMap::new();
-    let mut usage: HashMap<u32, HashMap<u8, u32>> = HashMap::new();
-    for e in level.walk().into_iter().filter(|e| e.name == h("game-object")) {
-        if let Some(k) = e.attr(H_TYPE).and_then(|v| v.as_hash()) {
-            *placed.entry(k).or_default() += 1;
-            let lu = e.attr(h("light-usage")).and_then(|v| v.as_i64()).map_or(0, |v| v.clamp(0, 255) as u8);
-            *usage.entry(k).or_default().entry(lu).or_default() += 1;
-        }
-    }
     let keeps_breaking = keeps_breaking();
     let mut out = vec![];
-    for (kind, count) in placed {
+    for (kind, (count, usage)) in placed_by(&level, h("game-object")) {
         let Some(t) = common.types.get(&kind).or_else(|| types.get(&kind)).copied() else { continue };
         if t.object_type != OT_STATIC_GEOMETRY || (t.breaks && !keeps_breaking) || t.mesh == 0 {
             continue;
@@ -244,9 +348,14 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
             continue;
         }
         out.push(Piece { kind, archetype: t.mesh, placed: count, parts: s.parts, size: s.size, solid: s.solid,
-                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used) });
+                         common: common.archetypes.contains_key(&t.mesh), light_usage: most_used(&usage), liquid: None });
     }
     out.sort_by(|a, b| b.size.total_cmp(&a.size).then(a.kind.cmp(&b.kind)));
+    // (a level whose liquids can't be read keeps its scenery)
+    match liquid_pieces(schemas, &ar, &object_types, objects, placed_by(&level, H_LIQUID_OBJECT)) {
+        Ok(liquids) => out.extend(liquids),
+        Err(e) => eprintln!("scenery: no sloped liquids from {archive}: {e}"),
+    }
     Ok(out)
 }
 
@@ -318,5 +427,76 @@ impl Game {
         self.load_textures(&ar, archive, true)?;
         kept += ar.find("textures-", ".tex").iter().filter_map(|n| ar.get(n)).map(|d| d.len()).sum::<usize>();
         Ok(kept)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bf::character::Geoset;
+    use crate::level_scene::LIQUID_WATER;
+    use bevy::math::Quat;
+
+    /// A part of a 4 m square sheet of `material` rising `rise` m along x, at `offset`, turned `rotation`.
+    fn sheet(material: u32, rise: f32, offset: Vec3, rotation: Quat) -> WeaponPart {
+        let positions = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)].map(|(x, z)| [x, x / 4.0 * rise, z]).to_vec();
+        let g = Geoset { positions, normals: vec![], uvs: vec![], joints: vec![], weights: vec![], indices: vec![0, 1, 2, 0, 2, 3], material, indoor: false,
+                         frames: vec![] };
+        WeaponPart { name: 0, physics: None, geosets: vec![g], offset, rotation, spin_axis: None, slide_axis: None, joint: None, sphere: None }
+    }
+
+    /// #998: what tells a sloped liquid from a level one is how far its surface of the lava's class spans
+    /// up and down, its parts in their places: nothing for a level sheet however high it lies, its rise
+    /// for one that rises, its side for one stood on end by its part; a water's doesn't count (it's drawn
+    /// level), nor what isn't a liquid's.
+    #[test]
+    fn a_surface_spans_what_its_lava_rises() {
+        let class = |m: u32| match m {
+            1 => LIQUID_LAYERS,
+            2 => LIQUID_WATER,
+            _ => 0,
+        };
+        let span = |parts: &[WeaponPart]| surface_span(parts, class);
+        let level = |material, y: f32| sheet(material, 0.0, Vec3::Y * y, Quat::IDENTITY);
+        assert_eq!((span(&[]), span(&[level(1, 30.0)])), (0.0, 0.0));
+        assert!((span(&[sheet(1, 3.0, Vec3::Y * 30.0, Quat::IDENTITY)]) - 3.0).abs() < 1e-5);
+        assert!((span(&[sheet(1, 0.0, Vec3::ZERO, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))]) - 4.0).abs() < 1e-5);
+        assert!((span(&[level(1, 0.0), level(1, 7.0)]) - 7.0).abs() < 1e-5);
+        assert_eq!(span(&[sheet(2, 3.0, Vec3::ZERO, Quat::IDENTITY), sheet(3, 5.0, Vec3::ZERO, Quat::IDENTITY), level(1, 1.0)]), 0.0);
+    }
+
+    /// The data folder and common's schemas, if the data is there.
+    fn data() -> Option<(std::path::PathBuf, SchemaSet)> {
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        let common = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).ok()?;
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n)?).ok()?;
+        }
+        Some((dir, schemas))
+    }
+
+    /// #998: the levels' sloped liquids are pieces after their level's scenery, each with its type's
+    /// settings: e40's lavafall in both its levels and m04_a's lava, 50 a hit and 30 a second; not
+    /// m14_c's ball of chloride (it has no volume) nor sdm_e13's lava, which is level. Skipped without the
+    /// game's data (BF_DATA_DIR, else ../Brute Force/data).
+    #[test]
+    fn the_levels_sloped_liquids_are_pieces() {
+        let Some((dir, schemas)) = data() else { return };
+        let names = ["e40", "sdm_e40", "m04_a", "m14_c", "sdm_e13"].map(String::from);
+        for (zone, found) in scan_all(&schemas, &dir, &names) {
+            let pieces = found.unwrap_or_else(|e| panic!("{zone}: {e}"));
+            let first = pieces.iter().position(|p| p.liquid.is_some()).unwrap_or(pieces.len());
+            assert!(first > 0 && pieces[..first].windows(2).all(|w| w[0].size >= w[1].size), "{zone}: its scenery first, the largest first");
+            let liquids: Vec<(u32, u32, u32, bool)> = pieces[first..].iter().map(|p| (p.kind, p.archetype, p.placed, p.solid)).collect();
+            let want: &[u32] = match zone.as_str() {
+                "e40" | "sdm_e40" => &[0x110D_D626],
+                "m04_a" => &[0x1A2D_A166],
+                _ => &[],
+            };
+            assert_eq!(liquids, want.iter().map(|&k| (k, k, 1, false)).collect::<Vec<_>>(), "{zone}");
+            assert!(pieces[first..].iter().all(|p| p.liquid.is_some_and(|l| l.kind == 2 && l.damage == [50.0, 50.0, 30.0] && l.effects.iter().all(|&e| e != 0))),
+                    "{zone}");
+        }
     }
 }

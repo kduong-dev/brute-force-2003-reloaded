@@ -170,7 +170,7 @@ tools' panels at the right are as before: the screen is edit mode's.
   "squads" before its types, NPC and squad types by where the type is defined, levels, skies and
   music banks by the level list's group, the gallery's pages by group), each heading with its
   count; a click on one folds or opens it. A list of more than 300
-  rows (the scenery's 2,412) starts folded but for the pick's category. Each list keeps its own
+  rows (the scenery's 2,418) starts folded but for the pick's category. Each list keeps its own
   search, folds and scroll (`Views`, by the tool and the list: the music menu's banks and a bank's
   tracks are two, so `e13` typed over the banks doesn't empty sdm_e13's tracks). The count line
   says "1 row", "54 rows", "1 of 54 rows matches", "19 of 149 rows match". With no tool open it
@@ -416,8 +416,8 @@ browser, so a piece is picked by sight. Demo tooling: the view, the sizes and th
 demo's.
 
 * **What's drawn.** The rows with a model are rendered as their tool spawns them: every scenery
-  piece (the 2,412, each from its own level's archive, or common's, as its level draws it:
-  `level_scene::object_parts`), every object (the pickups, weapons, grenades and breakables, from
+  piece (the 2,418, each from its own level's archive, or common's, as its level draws it:
+  `level_scene::object_parts`; a lava flow, #998, standing still), every object (the pickups, weapons, grenades and breakables, from
   the object tool's model, `testtools::object_model`; a weapon turned side on, as it isn't seen from
   its muzzle) and every character type of the NPC and squad tools (standing as a new NPC stands,
   `npc_ghost::standing`: the idle of its first gun's stance at its start, the gun in its hand, the
@@ -1090,9 +1090,9 @@ editor, so the keys, the look and the steps are the demo's.
   ground as the tool puts a piece, so a copy of something the level sinks stands higher than it (the silo's origin
   is at 28.17 in levels-sdm_e34.xml, where the terrain is at 29.29: its copy pasted where it stood is at 29.29,
   1.12 m higher), at the tool's size. Which level objects are static scenery is the tool's own list once it's in, and before
-  that bf/pieces.rs's rule on the loaded types (`testscenery::is_piece`: a `<game-object>` of type
-  OT_STATIC_GEOMETRY with a model that doesn't break; a door, whose leaves the tool's list leaves out, isn't
-  one). A turret (#623) is copied as the object tool's entry of its type, with its team, on its stand if it's on one: a
+  that bf/pieces.rs's rules on the loaded types (`testscenery::is_piece`: a `<game-object>` of type
+  OT_STATIC_GEOMETRY with a model that doesn't break (or does, with `BF_SCENERY_BREAKS` set), or a sloped
+  liquid, #998; a door, whose leaves the tool's list leaves out, isn't one). A turret (#623) is copied as the object tool's entry of its type, with its team, on its stand if it's on one: a
   placed one as it was put, a level's as its type's entry (e05's, e16's and m08_b's as "Human turret on its stand",
   m09_b's as "Shrike turret (m09)"), but not m03_b's two, whose type has no "on its stand" entry ("no tool makes a
   h_fb6e2a46 on its stand"). What no tool makes can't be copied ("no tool makes a ..."). An edit
@@ -1207,6 +1207,14 @@ editor, so the keys, the look and the steps are the demo's.
   graph ([nav/lava.md](nav/lava.md)), which doesn't move: they may lead into a moved pool, where the liquid
   guard (play_liquids.rs `burning_ahead`, which reads the queries above) holds a member at its edge (from the
   code; not tried).
+* **A lava flow** (#998): a level's liquid whose surface isn't level, as e40's lavafall down its volcano, is a
+  piece of the scenery tool's (P; "Sloped liquids" in [testtools/scenery.md](testtools/scenery.md) says which there
+  are and how one is drawn). So it's placed, moved, turned, copied, deleted, undone and saved as any piece is
+  (none can be scaled). Its volume goes with it as a level's pool's does: a liquid of its type under the
+  piece's object number (`Arena::place_liquid`, `InArena`), waded, burning and splashing where it's put, and
+  solid nowhere. Its name says what it is ("e40 h_110dd626 (lava)"). It has no light to switch (M: its
+  materials are unlit). A level's own one is copied as the piece (e40's level object pastes as "scenery e40
+  h_110dd626"); a level pool isn't a piece, and still can't be copied.
 * **What goes with a level object** (#624, `src/bin/play_editor_follow.rs`, `Follow`): what the level keeps for
   it away from its model and collision is put where the move takes it, from where the level puts it (the move
   `by` is the object's placement now times the inverse of its placement in the level, its scale left out: a
@@ -2267,7 +2275,8 @@ are the demo's.
   level's zone and the type's name), its box, round or not, its surface and its depth. #188's map file saves and
   loads the pools (held as they load to what the editor pours, `editor_pools::check`; one whose liquid the list
   hasn't is left out).
-* **Not done**: a surface raised over the ground round it floats, nothing drawn at its sides (the levels'
+* **Not done**: a pool's surface is level (for lava down a slope there are the levels' own flows, #998: "A lava
+  flow" above); a surface raised over the ground round it floats, nothing drawn at its sides (the levels'
   liquids always meet their terrain); a basin stays as dug when its pool is resized, made round or removed (the
   pour's undo fills it back); the levels' lava and shore loops are their own placed sound-triggers, not the
   liquid's, so a pool has none; the Select tool can't pick or move a pool (#641: a level's liquid it can, #625),
@@ -3105,7 +3114,7 @@ A placed thing is one of:
 | `kind` | Members |
 |---|---|
 | `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
-| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's) |
+| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's). A sloped liquid (#998, "A lava flow" above) is one too, named by its level and its liquid type: `{ "id": 1, "kind": "scenery", "level": "e40", "type": "h_110dd626", "archetype": "h_110dd626", "at": [-10, -20.149998, -40], "yaw": 0.5235989, "air": false, "sunk": 19.1 }`. A build from before #998 hasn't it in its list: it leaves the thing out, says so ("no piece e40:h_110dd626 in the scenery list") and keeps its entry in the file |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
@@ -6026,3 +6035,55 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     release.md's "How it was checked".
   * Not compared: the drags (`BF_EDITOR_DRAG`) on their own, which start from the same pick (`sel.hover`);
     a mirrored mesh against bevy's, as there is none (above).
+* **Sloped liquids** (#998, 2026-12-25; build slot 5's debug exe, for what mustn't change against the one of 45cf849c,
+  the commit it started from; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, a folder of its own for the maps and
+  the saves). e40's lavafall was level object 710 of e40 at (135.1134, 0.959105, 151.177), turned 4.2 degrees; a map
+  with the placed one in its place has that object deleted and a `scenery` entry at the same numbers with
+  `"yaw": 0.07330394, "air": true`:
+  * **The list** (`--edit BF_TOOLS_LOG=1 BF_EDITOR_TOOL=0.3,scenery BF_EDITOR_SEARCH=0.6,lava`): 2,418 pieces, 2,412
+    before, the six more at the end of their level's; "lava" leaves the six, each with its level's name and its
+    picture (`BF_EDITOR_THUMBS`), told apart at a glance. Read in 0.8 to 1.7 s, 0.8 to 1.9 before.
+  * **It looks and flows as e40's**: e40 with its own and e40 with the placed one in its place, from
+    `BF_TEST_FREECAM=0.1,175,70,60,143.7,-18` with e40's smoke off (`BF_NO_PLACED_FX=1`), every 5th of 150
+    frames. From when the piece is in (frame 15) on, 4,060 of a frame's 849,920 pixels differ on average, all on
+    the lava and nearly all by 1 of 255; 144 by more than 5, none by more than 27.
+  * On a made map (`"level": "flat"`, e40's sky and fog: `BF_EDITOR_FOG=0.1,as,e40`), at the same place under the
+    same camera: the same flow at the same time (its frame n is most like e40's frame n, 0.94, and less like
+    those 5, 10 and 20 frames off it, 0.83, 0.67 and 0.43: so the same speed too). Its colour goes with the map's key
+    light, as a pool's does, and the flat map's is whiter than e40's: with the fog and the glare off the red is the
+    same, and e40's green is 0.86 and its blue 0.79 of the made map's.
+  * Turned a quarter, with the camera turned round it alike: under 2% of the lava's 131,420 pixels differ from the
+    last, none by more than 7: the flow turns with it.
+  * **It burns as e40's** (`BF_NO_SQUAD=1 BF_TEST_PLAY=3,start BF_TEST_GOTO=180,132,180,132 BF_LIQUID_LOG=1`: Tex dropped
+    into the stream): e40's own and the placed one print the same 41 lines but for the liquid's number: 18 hit
+    points as he goes in and 18 a second (the type's 30 at Standard's 0.6), the splash h_e5902324, dead at 8.57 s. At
+    the crater lake (88, 172) and on the upper fall (100, 147) neither prints one. On the flat map, set into the
+    floor: the same hits and splashes, dead 5.4 s after going in. A frag thrown in splashes, sinks to the floor and
+    blasts there.
+    * What this found: where the stream is under e40's sea the placed one burned nobody at first, as a body was in the
+      first liquid of the two, the sea (`Arena::is_flow` since). On the flat map the same with a pool of swamp
+      water poured over the stream, saved and loaded: the legs, in the lava under the water, burn.
+  * The squad (`BF_TEST_FULL_SQUAD=1 BF_EDITOR_INVINCIBLE=0,on`, the stream across their way): the leader wades it,
+    the others wait at its edge ("waits at a liquid that burns on its route").
+  * **The edits** on the flat map (`BF_TEST_SCENERY_PLACE=6,e40:h_110dd626,0,-30,0`, then `BF_EDITOR_EDIT`): placed,
+    selected ("e40 h_110dd626 (lava)"), set 19 m into the floor, turned 30 degrees, copied, pasted, the copy deleted;
+    the deletion undone, the paste undone, done again and undone; the first lowered, saved (`BF_EDITOR_SAVE`), and
+    loaded in a new session where it was. e40's own: copied, deleted, pasted (on the ground, so 36.7 m over where e40 has
+    it), turned, deleted, both undone, saved. m04_a's and m02_a's placed and looked at.
+  * **A build without it**: 45cf849c's loads such a map without the piece, prints "placed thing 1: no piece
+    e40:h_110dd626 in the scenery list (skipped)", shows "1 problem (on the console)" and keeps the entry
+    when it saves the map.
+  * **Nothing else changes**: 45cf849c's build and this one give the same in play on e40, sdm_e13 and sdm_e34 (72
+    frames, 311 lines of `BF_STATE_LOG` and the liquid lines) and, once everything is in, on two large made maps in the
+    editor, with 24 pools of water and 20 of sludge (1,617 and 809 placed things; while they load the frames differ, as
+    the first map's do between two runs of one build). The sorted `BF_SCHEDULE_DUMP` is the same: no new system and no
+    new order.
+  * Unit tests: arena.rs `a_placed_lava_flow_holds_what_is_in_it` (turned, raised and scaled by 0.5 and 2.5,
+    moved, taken out; it stops no ray and no body), `a_placed_lava_flow_burns_under_another_liquid`,
+    `pools_leave_a_placed_lava_flow_its_type`; bf/pieces.rs `a_surface_spans_what_its_lava_rises`,
+    `the_levels_sloped_liquids_are_pieces` (needs the game's data); play_testscenery.rs
+    `a_sloped_liquid_is_marked_in_the_list`; each fails with its rule broken. `cargo test --lib`: 320 passed, 3 ignored;
+    `cargo test --bin bf_play`: 1,933 passed, 4 ignored; `cargo build --bins`: no errors or warnings.
+  * Not compared: with the original running (the placed flow is held against Reloaded's own e40); made maps with
+    pools of e40's, m02_a's, m04_a's or sdm_e13's lava or of the chloride, whose texture the branch this was built on
+    had just changed itself.

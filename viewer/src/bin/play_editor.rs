@@ -284,8 +284,9 @@ pub(super) enum Thing {
     /// 1 hostile to the squad, 0 its own side), and its light (#705, play_editor_indoor.rs `LightUse`:
     /// as its level, indoor or outdoor)
     Object { label: String, kind: super::testtools::Kind, team: Option<u8>, light: LightUse },
-    /// a level's static scenery (play_testscenery.rs): the level it's listed under, its object
-    /// type, the archetype it's built from and its light (#705)
+    /// a level's static scenery, or one of its sloped liquids (#998) (play_testscenery.rs): the level it's
+    /// listed under, its object type, the archetype it's built from and its light (#705; a liquid's
+    /// changes nothing)
     Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
     /// an NPC (play_testtools.rs): its number (`Npc::id`), character type, team and behaviour
     /// (fight, else a dummy; `frozen`: a dummy with its brain off; `follow`: it follows the

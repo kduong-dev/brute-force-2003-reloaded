@@ -811,7 +811,8 @@ pub(super) struct Selection {
 /// while it's deleted); what measures a thing's drawn box (`Things::bounds`: its outline, a level
 /// object's foot); a placed thing's collision in the arena (`InArena`, #622); the map's name (a level's
 /// static scenery is copied as its piece of the scenery tool's); the guns the weapon option gives
-/// (#629, play_gun_choice.rs); and the map editor's ground (#194: its undo and redo are steps here).
+/// (#629, play_gun_choice.rs); the map editor's ground (#194: its undo and redo are steps here); and
+/// which placed pieces are sloped liquids (#998: play_testscenery.rs `PlacedLiquid`).
 #[derive(SystemParam)]
 struct Things<'w, 's> {
     commands: Commands<'w, 's>,
@@ -836,6 +837,7 @@ struct Things<'w, 's> {
     follow: follow::Follow<'w>,
     ground: ResMut<'w, super::editor_ground::Ground>,
     edits: ResMut<'w, LevelEdits>,
+    liquids: Query<'w, 's, &'static super::testscenery::PlacedLiquid>,
 }
 
 /// What finds the thing under the pointer.
@@ -1286,15 +1288,24 @@ impl Things<'_, '_> {
     }
 
     /// The light of placed thing `key` (#705, play_editor_indoor.rs `LightUse`): a piece of scenery's or
-    /// an object's but an effect's (which has no model of its own to light); None for the rest and for
-    /// a level's own object.
+    /// an object's but an effect's (which has no model of its own to light); None for a sloped liquid
+    /// (#998: its materials are unlit, level_scene.rs `liquid_materials`), for the rest and for a level's
+    /// own object.
     fn light_of(&self, key: Key) -> Option<LightUse> {
         let Key::Placed(id) = key else { return None };
         match self.listing(id).map(|p| &p.thing) {
             Some(Thing::Object { kind, .. }) if kind.is_effect() => None,
+            Some(Thing::Scenery { .. }) if self.liquid_of(key).is_some() => None,
             Some(t) => t.light(),
             None => None,
         }
+    }
+
+    /// Which liquid placed piece `key` is, in words, if it's a sloped liquid (#998: play_testscenery.rs
+    /// `PlacedLiquid`, on its root): what its name says it is, and what has no light to switch.
+    fn liquid_of(&self, key: Key) -> Option<&'static str> {
+        let Key::Placed(_) = key else { return None };
+        self.root(key).and_then(|e| self.liquids.get(e).ok()).map(|l| l.0)
     }
 
     /// Placed thing `key`'s light switched to `to` (#705): its listing's, which play_editor_indoor.rs
@@ -1865,8 +1876,9 @@ impl Things<'_, '_> {
     /// the object tool's "Human turret on its stand" for one on a stand, `level_stand`, with the
     /// turret's team); a level object that is static scenery (#622: `testscenery::is_piece`, not a door)
     /// as the scenery tool's piece of its level and type, from its origin, turned as it is about the
-    /// vertical. A level object's copy keeps its placement's light-usage (#705: `LightUse::of_usage`).
-    /// Else why not: what no tool makes.
+    /// vertical, and so is a level's liquid whose surface isn't level (#998: e40's lavafall). A level
+    /// object's copy keeps its placement's light-usage (#705: `LightUse::of_usage`), but for a liquid's,
+    /// which has none to switch (`light_of`). Else why not: what no tool makes.
     fn copy_of(&self, key: Key, catalogue: &Catalogue, game: &Game, pieces: &super::testscenery::Lists) -> Result<(Clip, Vec3), String> {
         let pose = self.pose(key).ok_or("it's gone")?;
         match key {
@@ -1890,7 +1902,7 @@ impl Things<'_, '_> {
                 let team = self.root(key).and_then(|e| self.turrets.get(e).ok()).and_then(|t| u8::try_from(t.team).ok());
                 // (#705: its light, its placement's light-usage)
                 let placement = self.map.0.as_ref().and_then(|l| l.objects.get(i as usize));
-                let light = LightUse::of_usage(placement.map_or(0, |o| o.light_usage));
+                let light = if p.tag == H_LIQUID_OBJECT { LightUse::Level } else { LightUse::of_usage(placement.map_or(0, |o| o.light_usage)) };
                 let t = pose.translation;
                 if let Some(label) = super::testtools::object_label(catalogue, kind) {
                     let at = Vec3::new(t.x, self.base(key, &pose), t.z);
@@ -1948,13 +1960,14 @@ fn level_category(game: &Game, p: &Placed) -> &'static str {
 }
 
 /// A thing's name for the panel, the messages and the logs: a placed object's label, a piece's level
-/// and type, an NPC's number and type, a light's colour and range (#189); a level object's type in
-/// words (`level_label`), its number and its name.
+/// and type (a sloped liquid's with which it is, #998: "e40 h_110dd626 (lava)"), an NPC's number and
+/// type, a light's colour and range (#189); a level object's type in words (`level_label`), its number
+/// and its name.
 fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> String {
     match key {
         Key::Placed(id) => match things.listing(id).map(|p| &p.thing) {
             Some(Thing::Object { label, .. }) => label.clone(),
-            Some(Thing::Scenery { zone, kind, .. }) => format!("{zone} h_{kind:08x}"),
+            Some(Thing::Scenery { zone, kind, .. }) => format!("{zone} h_{kind:08x}{}", things.liquid_of(key).map_or(String::new(), |w| format!(" ({w})"))),
             Some(Thing::Npc { id: n, kind, .. }) => format!("NPC {n} ({})", game.type_label(*kind)),
             Some(Thing::Light(l)) => super::editor_lights::name(l),
             None => format!("placed {id}"),

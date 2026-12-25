@@ -4,9 +4,10 @@
 //!
 //!  - The list: the levels of the game's list (play_testworld.rs `level_list`), each with its
 //!    static scenery by bf/pieces.rs's rule (the game-objects whose type is OT_STATIC_GEOMETRY and
-//!    neither breaks nor opens), by its type's name (a hash: the data names none), the largest
-//!    first, with its size, its parts and how many its level places. Read from the archives on
-//!    threads (`pieces::scan_all`) the first time the menu opens, once a session.
+//!    doesn't open, nor breaks unless the hook `BF_SCENERY_BREAKS` has those offered too, as pieces that
+//!    never break), by its type's name (a hash: the data names none), the largest first, with its size,
+//!    its parts and how many its level places, then its sloped liquids (#998, below). Read from the
+//!    archives on threads (`pieces::scan_all`) the first time the menu opens, once a session.
 //!  - The menu: Up / Down picks, Page Up / Down jumps a level, the wheel turns the copy 15
 //!    degrees a notch, a click or Enter puts one there (the menu stays open for more), P (`\` in play,
 //!    #268: P is the first-person view's there) or Esc closes it. As the object menu's (O): a see-through copy stands at the crosshair; in the free
@@ -27,6 +28,16 @@
 //!    with none is walked and shot through, as in its level. Its triangles carry an object number of
 //!    their own (#622), kept on its root with where it was put (`editor::InArena`): the map editor's
 //!    selection (play_editor_select.rs) moves, turns and deletes a piece with its collision by it.
+//!  - **Sloped liquids** (#998): after a level's static scenery its liquids that no pool can be are
+//!    listed, those whose surface isn't level (bf/pieces.rs `sloped_liquid`: e40's lavafall down its
+//!    volcano; m04_a's and m02_a's lava), marked with what they are ("lava"). One is picked, turned,
+//!    placed, moved, copied, deleted and saved as any piece is, and differs in two things. Its surface
+//!    is drawn with its liquid's own flowing materials (level_scene.rs `liquid_materials`, each pass,
+//!    `spawn_liquid_part`), the lava's key colour the map's key light's as a pool's is
+//!    (play_editor_pools.rs: FLOOR_KEY on the flat test map, else the level's, `Level::objects_key`).
+//!    And its collision isn't solid: it's the volume of a liquid of its type (`Arena::place_liquid`),
+//!    which burns, splashes and rings as in its level (play_liquids.rs). What e40 puts round its fall
+//!    (its smoke and its sounds: objects of their own) isn't part of it, and it has no light to switch.
 //!  - Memory: one archive's data is held at a time (the last one a piece was built from), and
 //!    the pieces built (their meshes, materials and collision): every placed one, and at most
 //!    KEEP_UNPLACED others, the least recently picked dropped first.
@@ -43,8 +54,9 @@ use std::time::Instant;
 
 use super::*;
 use super::testtools::{crosshair, spot_at, Hook, Panel, Script, Spot, Tools};
+use bf_viewer::bf::liquids::kind_word;
 use bf_viewer::bf::pieces::Piece;
-use bf_viewer::level_scene::{indoor_lit, indoor_material, Lamps, LevelMaterial, ObjectPart};
+use bf_viewer::level_scene::{indoor_lit, indoor_material, Lamps, LevelMaterial, LiquidMaterial, ObjectPart};
 use super::editor_indoor::LightUse;
 
 /// How many pieces built but not placed are kept (their meshes, materials and collision), the
@@ -95,19 +107,23 @@ impl Lists {
 type ArchiveLoad = Result<(Game, usize, f32), String>;
 
 /// The archive held to build from: its name, its data and its size (bytes, `ArchiveLoad`), and
-/// the materials made from it so far (shared by its pieces).
+/// the materials made from it so far (shared by its pieces), its liquids' passes among them (#998,
+/// `liquid_materials`'s cache).
 struct Held {
     archive: String,
     game: Game,
     bytes: usize,
     cache: HashMap<u32, Handle<LevelMaterial>>,
+    liquids: HashMap<(u32, bool), Vec<Handle<LiquidMaterial>>>,
 }
 
-/// A piece built: its menu entry, its drawn parts, its collision triangles (its own frame, with
+/// A piece built: its menu entry, its drawn parts, of a sloped liquid each part's passes (#998, in the
+/// parts' order; none for static scenery), its collision triangles (its own frame, with
 /// their materials), how many are placed and when it was last wanted (`Menu::clock`).
 struct Built {
     entry: usize,
     parts: Vec<ObjectPart>,
+    passes: Vec<Vec<Handle<LiquidMaterial>>>,
     collision: Arc<Vec<([Vec3; 3], u8)>>,
     placed: u32,
     used: u64,
@@ -171,16 +187,23 @@ pub(super) struct PlacedScenery {
     pub(super) kind: u32,
 }
 
+/// On a placed piece's root, beside its `PlacedScenery`: it's a sloped liquid (#998), and which in words
+/// ("lava": bf/liquids.rs `kind_word`), for the map editor's selection (play_editor_select.rs), which
+/// names it by it and gives it no light to switch.
+#[derive(Component)]
+pub(super) struct PlacedLiquid(pub(super) &'static str);
+
 /// The see-through copy at the crosshair.
 #[derive(Component)]
 struct SceneryGhost;
 
-/// What building a piece makes: meshes, the level materials (and their textures), the lamps'
-/// buffer.
+/// What building a piece makes: meshes, the level materials and the liquids' (and their textures), the
+/// lamps' buffer.
 #[derive(bevy::ecs::system::SystemParam)]
 struct SceneAssets<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<LevelMaterial>>,
+    liquids: ResMut<'w, Assets<LiquidMaterial>>,
     images: ResMut<'w, Assets<Image>>,
     buffers: ResMut<'w, Assets<bevy::render::storage::ShaderStorageBuffer>>,
 }
@@ -229,12 +252,39 @@ fn find_piece(lists: &Lists, s: &str) -> Option<usize> {
 }
 
 /// A piece's line in the menu: its type, size, parts, how many its level places, and whether it
-/// has no collision.
+/// has no collision, or which liquid it is (`liquid_word`).
 fn label(p: &Piece) -> String {
     let size = if p.size < 10.0 { format!("{:.1} m", p.size) } else { format!("{:.0} m", p.size) };
     let parts = if p.parts > 1 { format!(", {} parts", p.parts) } else { String::new() };
-    let solid = if p.solid { "" } else { ", no collision" };
+    let solid = match liquid_word(p) {
+        Some(w) => format!(", liquid: {w}"),
+        None if p.solid => String::new(),
+        None => ", no collision".into(),
+    };
     format!("h_{:08x}  {size}{parts}{solid}  (x{} in its level)", p.kind, p.placed)
+}
+
+/// Which liquid a sloped liquid piece is, in words ("lava": the LT_ names, bf/liquids.rs `kind_word`);
+/// None for static scenery.
+fn liquid_word(p: &Piece) -> Option<&'static str> {
+    p.liquid.map(|l| kind_word(l.kind))
+}
+
+/// The editor's screen's row for `piece` of level `zone` (titled `title`), built from `archive`: its type
+/// (a sloped liquid's, #998, with which it is: "h_110dd626  lava"), its size, and to search by its
+/// archetype, how many its level places and whether it has collision ("liquid lava" for one).
+fn row(zone: &str, title: &str, archive: &str, piece: &Piece) -> super::editor_screen::ListRow {
+    let (mark, more) = match liquid_word(piece) {
+        Some(w) => (format!("  {w}"), format!(" liquid {w}")),
+        None => (String::new(), if piece.solid { "" } else { " no collision" }.into()),
+    };
+    super::editor_screen::ListRow {
+        label: format!("h_{:08x}{mark}", piece.kind),
+        category: format!("{zone}  {title}"),
+        detail: size_word(piece),
+        keys: format!("h_{:08x} x{}{more}", piece.archetype, piece.placed),
+        thumb: super::thumbs::Thumb::Scenery { archive: archive.to_string(), archetype: piece.archetype },
+    }
 }
 
 /// The archive a piece is built from: its level's, or common's for the two types it shares
@@ -256,15 +306,19 @@ pub(super) fn piece_thumb(lists: &Lists, zone: &str, archetype: u32) -> super::t
 /// Whether a level object of type `kind` (its element `tag`) on map `zone` is a piece this tool
 /// makes (#622: the map editor's selection copies a level's own static scenery as one, which this
 /// tool then makes from its listing, `find_piece`): once the list is in, whether it lists the type
-/// under `zone`; before, bf/pieces.rs's rule on the loaded types, as the scan reads the archives'
-/// (a `<game-object>` whose type is OT_STATIC_GEOMETRY, with a model, that doesn't break). The
-/// doors, whose sliding leaves the scan leaves out, are the caller's to leave out.
+/// under `zone`; before, bf/pieces.rs's rules on the loaded types, as the scan reads the archives'
+/// (a `<game-object>` whose type is OT_STATIC_GEOMETRY, with a model, that doesn't break, or does with
+/// the scan offering those too, `keeps_breaking`; a liquid whose surface isn't level, `sloped_liquid`,
+/// #998). The doors, whose sliding leaves the scan leaves out, are the caller's to leave out.
 pub(super) fn is_piece(lists: &Lists, game: &Game, zone: &str, tag: u32, kind: u32) -> bool {
     if lists.scanned {
         return lists.levels.iter().any(|l| l.zone.eq_ignore_ascii_case(zone) && l.pieces.iter().any(|p| p.kind == kind));
     }
+    if tag == bf_viewer::bf::character::H_LIQUID_OBJECT {
+        return bf_viewer::bf::pieces::sloped_liquid(game, kind).is_some();
+    }
     tag == bf_viewer::bf::hash::h("game-object") && game.object_types.get(&kind).is_some_and(|t| t.object_type == bf_viewer::bf::pieces::OT_STATIC_GEOMETRY)
-        && game.breakable(kind).is_none() && game.object_meshes.contains_key(&kind)
+        && (game.breakable(kind).is_none() || bf_viewer::bf::pieces::keeps_breaking()) && game.object_meshes.contains_key(&kind)
 }
 
 /// A see-through copy of a level material (the object menu's look: GHOST_ALPHA, a faint glow);
@@ -467,7 +521,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                     let mb = super::testworld::process_mb().map_or(String::new(), |(ws, _)| format!("; process {ws:.0} MB"));
                     println!("scenery: {archive} loaded in {secs:.2} s ({:.1} MB of vertex, collision and texture data){mb}", bytes as f32 / 1048576.0);
                 }
-                menu.held = Some(Held { archive, game: g, bytes, cache: HashMap::new() });
+                menu.held = Some(Held { archive, game: g, bytes, cache: HashMap::new(), liquids: HashMap::new() });
             }
             Err(e) => {
                 eprintln!("scenery: couldn't load {archive}: {e}");
@@ -507,6 +561,15 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             let held = menu.held.as_mut().expect("held");
             let parts = bf_viewer::level_scene::object_parts(&mut held.game, piece.archetype, &mut assets.meshes, &mut assets.materials,
                                                              &mut assets.images, &lamps, &mut held.cache);
+            // (a sloped liquid's surface flows: its own materials, each pass, #998. The lava's v0 is the
+            // map's key light's colour, as a pool's on the flat floor and a level's own liquids')
+            let passes: Vec<Vec<Handle<LiquidMaterial>>> = if piece.liquid.is_some() {
+                let key = map.0.as_ref().map_or(FLOOR_KEY, |l| l.objects_key().map_or([0.0; 3], |k| k.color));
+                parts.iter().map(|p| bf_viewer::level_scene::liquid_materials(&mut held.game, &mut assets.images, &mut assets.liquids, &mut held.liquids,
+                                                                              p.material_id, false, key).unwrap_or_default()).collect()
+            } else {
+                vec![]
+            };
             let collision: Vec<([Vec3; 3], u8)> = bf_viewer::arena::physics_tris(&held.game, piece.archetype).into_iter().map(|(t, _, m)| (t, m)).collect();
             if log {
                 let image_mb = assets.images.iter().map(|(_, i)| i.data.as_ref().map_or(0, |d| d.len())).sum::<usize>() as f32 / 1048576.0;
@@ -516,11 +579,15 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                          piece.kind, t.elapsed().as_secs_f32() * 1000.0, parts.len(), collision.len(), held.bytes as f32 / 1048576.0,
                          menu.built.len() + 1, menu.built.iter().filter(|b| b.placed > 0).count(), assets.meshes.len(), assets.images.len(),
                          assets.materials.len());
+                if let Some(l) = &piece.liquid {
+                    println!("scenery: h_{:08x} is a liquid, {}: damage {:?} (hit, unused, a second), {} passes, its volume the {} triangles",
+                             piece.kind, kind_word(l.kind), l.damage, passes.iter().map(|p| p.len()).sum::<usize>(), collision.len());
+                }
             }
             if parts.is_empty() {
                 println!("test tools: {archive} h_{:08x} has nothing to draw", piece.archetype);
             }
-            menu.built.push(Built { entry: e, parts, collision: Arc::new(collision), placed: 0, used: menu.clock });
+            menu.built.push(Built { entry: e, parts, passes, collision: Arc::new(collision), placed: 0, used: menu.clock });
             break;
         }
         if menu.loading.is_none() {
@@ -587,20 +654,40 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light };
         placements.add_as(id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
+        if let Some(w) = liquid_word(piece) {
+            commands.entity(root).insert(PlacedLiquid(w));
+        }
         let built = &mut menu.built[b];
         // (as its level lights it, #705: each part by the pair its level's light-usage for the type picks, `indoor_lit`; the
         // selection's Indoor and Outdoor are play_editor_indoor.rs `relight`'s)
         let cache = &mut menu.indoor;
-        bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| {
+        let mut scenery = |commands: &mut Commands, parts: &[ObjectPart]| bf_viewer::level_scene::spawn_object_parts(commands, parts, root, |part| {
             if indoor_lit(piece.light_usage, part.indoor) { indoor_material(&mut assets.materials, cache, &part.material) } else { part.material.clone() }
         });
-        // its collision into the map's (a piece with none leaves the arena as it is), under an object
-        // number of its own that the map editor's selection moves and deletes it by (#622, `InArena`)
+        if built.passes.is_empty() {
+            scenery(&mut commands, &built.parts);
+        } else {
+            // (a sloped liquid's surface, flowing, #998; a part of it of no liquid material, which none
+            // of the data's has, as scenery)
+            for (part, passes) in built.parts.iter().zip(&built.passes) {
+                if passes.is_empty() {
+                    scenery(&mut commands, std::slice::from_ref(part));
+                } else {
+                    bf_viewer::level_scene::spawn_liquid_part(&mut commands, part, passes, root);
+                }
+            }
+        }
+        // its collision into the map's (a piece with none leaves the arena as it is), a sloped liquid's as
+        // its volume (#998), under an object number of its own that the map editor's selection moves and
+        // deletes it by (#622, `InArena`)
         let t = Instant::now();
         let arena = if built.collision.is_empty() {
             world::arena()
         } else {
-            let (a, object) = world::Arena::place(&built.collision, place.compute_matrix(), GROUND);
+            let (a, object) = match piece.liquid {
+                Some(l) => world::Arena::place_liquid(&built.collision, place.compute_matrix(), GROUND, l),
+                None => world::Arena::place(&built.collision, place.compute_matrix(), GROUND),
+            };
             commands.entity(root).insert(super::editor::InArena { object, rest: place.compute_matrix() });
             Some(a)
         };
@@ -665,16 +752,9 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     if tools.edit && open {
         let tool = seam.of(Panel::Scenery);
         tool.rows_of("scenery", n, || (0..lists.entries.len()).map(|e| {
-            let (l, _) = lists.entries[e];
-            let level = &lists.levels[l];
+            let level = &lists.levels[lists.entries[e].0];
             let (archive, piece) = source(&lists, e);
-            super::editor_screen::ListRow {
-                label: format!("h_{:08x}", piece.kind),
-                category: format!("{}  {}", level.zone, level.title),
-                detail: size_word(piece),
-                keys: format!("h_{:08x} x{}{}", piece.archetype, piece.placed, if piece.solid { "" } else { " no collision" }),
-                thumb: super::thumbs::Thumb::Scenery { archive: archive.to_string(), archetype: piece.archetype },
-            }
+            row(&level.zone, &level.title, archive, piece)
         }).collect());
         tool.pick = (n > 0).then_some(menu.pick);
         let at = super::testtools::aim_word(&tools);
@@ -748,4 +828,26 @@ fn panel_text(lists: &Lists, menu: &Menu, tools: &Tools, placed: &Query<&PlacedS
         s += &format!("placed on this map: {}{}", list.join(", "), if counts.len() > 4 { ", ..." } else { "" });
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #998: a sloped liquid's row and line say which liquid it is and are found by "liquid" and its
+    /// kind; static scenery's are as they were, "no collision" for a piece without.
+    #[test]
+    fn a_sloped_liquid_is_marked_in_the_list() {
+        let piece = |solid, liquid| Piece { kind: 0x110D_D626, archetype: 0x110D_D626, placed: 1, parts: 1, size: 153.4, solid, common: false, light_usage: 2, liquid };
+        let lava = piece(false, Some(bf_viewer::bf::character::LiquidType { kind: 2, ..Default::default() }));
+        let r = row("e40", "Shrike Rogues", "e40", &lava);
+        assert_eq!((r.label.as_str(), r.category.as_str(), r.detail.as_str(), r.keys.as_str()),
+                   ("h_110dd626  lava", "e40  Shrike Rogues", "153 m", "h_110dd626 x1 liquid lava"));
+        assert_eq!(label(&lava), "h_110dd626  153 m, liquid: lava  (x1 in its level)");
+        let (wall, grass) = (piece(true, None), piece(false, None));
+        assert_eq!((row("e40", "", "e40", &wall).label, row("e40", "", "e40", &wall).keys), ("h_110dd626".into(), "h_110dd626 x1".to_string()));
+        assert_eq!(row("e40", "", "e40", &grass).keys, "h_110dd626 x1 no collision");
+        assert_eq!((label(&wall), label(&grass)),
+                   ("h_110dd626  153 m  (x1 in its level)".into(), "h_110dd626  153 m, no collision  (x1 in its level)".to_string()));
+    }
 }

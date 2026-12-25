@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- Map editor: lava that flows down a slope. The Scenery tool offers the levels' own lava flows, such as the lavafall on the volcano in Shrike Rogues: search for "lava". They burn as they do in their level.
+
 ### Fixed
 
 - Map editor: pools of Estuary's and Osiris's flowing lava and of the chloride are no longer drawn stretched: their texture has about the size it has in the level.

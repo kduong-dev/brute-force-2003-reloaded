@@ -642,7 +642,8 @@ fn ramp_image(images: &mut Assets<Image>, ramp: &[u8; RAMP_TEXELS]) -> Handle<Im
 /// the game's glare (answer-spec Q4), not an opacity: written as the glare's key (`glare_key`,
 /// `crate::glare`, #289).
 ///
-/// The map editor's pools draw with these too (bf_play's play_editor_pools.rs, #186).
+/// The map editor's pools draw with these too (bf_play's play_editor_pools.rs, #186), and the lava
+/// flows its scenery tool places (play_testscenery.rs, #998).
 ///
 /// Test hooks: BF_LIQUID_TEX=<hex> puts one texture on every liquid layer; BF_LIQUID_DEBUG=1 draws
 /// every liquid surface solid white; BF_LIQUID_LOG=1 prints each material's constants.
@@ -2055,6 +2056,18 @@ pub fn part_nodes(joints: &[(u32, Option<PartJoint>)], drawn: &HashSet<u32>) -> 
 pub fn spawn_object_parts(commands: &mut Commands, parts: &[ObjectPart], root: Entity, mut material: impl FnMut(&ObjectPart) -> Handle<LevelMaterial>) {
     for p in parts {
         commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(material(p)), p.at, NotShadowCaster, ChildOf(root)));
+    }
+}
+
+/// Spawns a liquid's surface `part` (`object_parts`) under `root` as `spawn_level` draws a level's lava:
+/// its mesh, in its own place, once for each of its material's `passes` (`liquid_materials`:
+/// BF_LavaMaterial's second draws the same mesh again, FUN_000920a0), casting no shadow. The mesh keeps
+/// its own texture coordinates, along which the passes' clock scrolls the textures, so a surface placed
+/// turned or raised flows down its own slope at its level's speed. For the lava flows the scenery tool
+/// places (bf_play's play_testscenery.rs, #998).
+pub fn spawn_liquid_part(commands: &mut Commands, part: &ObjectPart, passes: &[Handle<LiquidMaterial>], root: Entity) {
+    for pass in passes {
+        commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(pass.clone()), part.at, NotShadowCaster, ChildOf(root)));
     }
 }
 
