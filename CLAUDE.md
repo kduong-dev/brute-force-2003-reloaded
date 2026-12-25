@@ -202,7 +202,7 @@ covered here.
   conflict, into the section of the version just released.
 - **When a branch is deleted**, here and on GitHub: a `bugfix/`, `feature/` or `hotfix/` branch once it
   is reviewed, tested and merged into its release branch (a hotfix into `main`) and the checks pass
-  there; a `chore/` branch once it is merged; a `release/v<x.y.z>` branch once that version is
+  there ("Checks after a merge", below); a `chore/` branch once it is merged; a `release/v<x.y.z>` branch once that version is
   published, as its tag keeps it. Look first that it has no commit that is nowhere else
   (`git branch -d`, never `-D`). Ask the user before deleting a dropped feature's branch or any other
   whose commits are only there.
@@ -210,6 +210,15 @@ covered here.
   `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
   more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
   repository on this PC); check what it filled in before committing.
+
+**Checks after a merge.** The checks are `cargo build --bins` without warnings, both test suites on the
+PC (the only place with the game data) and GitHub's own run, which builds with the release's compiler.
+- **Don't run the same check on the same code twice.** When a merge gives exactly the tree that was
+  already built and tested (`git diff --stat <tested commit> <merge>` is empty), the developer's logs
+  stand: read them, and run nothing again. If it differs by anything but documents, run them.
+- **GitHub's run on every push of code to a release branch** must pass before a fix counts as done.
+- **The preview is checked once per batch** of merges, not after each, and always before a new build
+  goes behind the product owner's shortcut.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
 owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done. The
