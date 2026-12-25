@@ -214,7 +214,8 @@ the routes' stuck rule got him out of either after some seconds; the flat test f
 * To one who is over the ramp, in the cockpit say, he goes as near as he gets on the ground, 1.9 m at most, or up the ramp from in
   front if that is nearer. A follower stands still within 2 m.
 * His feelers leave the ramp out of what they meet. Everything else round the ship they see: the legs, the wheels.
-* Whoever comes to the ramp from in front, after one who is aboard, goes up it as he did.
+* Whoever comes to the ramp from in front, after one who is aboard, goes up it as he did. His feelers still take the ramp for a wall
+  there, so he can run on the spot at its foot for some seconds before he goes up ("Not done").
 
 ### Who fits
 
@@ -273,7 +274,8 @@ goes through these steps:
    ones and those that hold people: the gap to a wall that a thing's side faces is closed where it is too narrow for a body, but only
    as deep as at the wall's nearest place ("What it stops" says what that leaves open). `fence` is asked at
    every corner of what stands from which height to which one goes there. A way people are to go needs 0.95 m.
-5. **On the map**: `stand` puts it on its feet, leaning MOST_LEAN at most; `Arena::place_with_blocker(solid, blocker, matrix, ..)`
+5. **On the map**: `stand` puts it on its feet, however much the ground makes it lean: play_troop_ship.rs warns past
+   MOST_LEAN, and nothing holds it to that. `Arena::place_with_blocker(solid, blocker, matrix, ..)`
    makes it solid and gives its number, by which `ceiling`, `bounced` and `short_of` hold a jump, a grenade and a muzzle in it.
 6. **Its ramp**, if it has one that comes down to the ground toward the nose: `ramp::sides(solid, ground)` are the walls that keep people
    out of its sides, for the blocker of step 5. For the AI `ramp::Ramp::of(solid, ground, ship, rooms)` knows it, `way` leads whoever is
@@ -423,15 +425,19 @@ build's.
     spot.
   * He walks at random round, under and through the ship, 80 s at a time. On the spot, all three together: 5.9 s in 16 walks on the
     flat floor (at 04290870 31.1 s, 29.8 of it at the ramp), none in 5 on sdm_e10 (22.9) and 1.0 s in 4 on sdm_e40 (3.8). None of
-    what is left is at the ramp: on the flat floor it is at the nose wheels, whose collision is the game's own, on sdm_e40 at a leg
-    that stands on his route ("Not done").
+    what is left in these walks is at the ramp: on the flat floor it is at the nose wheels, whose collision is the game's own, on
+    sdm_e40 at a leg that stands on his route ("Not done").
+  * He walks up to the cockpit with the others close behind, 6 runs: in one of them Flint ran on the spot at the ramp's foot for 4.2 s,
+    two mates standing there already, before he came free by himself.
 * **From outside**: ten pictures from all sides, above and below show nothing of the rooms but through the glass and
   the ramp's mouth.
 * **Without the hook nothing changes.** Against the baseline: e10 and sdm_e10 with their own parked ships (walked
   up to, shot at, a Frag thrown in, and inside their holds), sdm_e34 with three bots, m03_a and the flat floor, seven runs of 1,420
   frames in all: the state logs differ in entity ids alone, and in six of the seven no frame differs. In the seventh, sdm_e10 walked up
-  to, one to three single pixels were off in 43 of 200 frames. It was then run again, 13 times with this build and 14 with the baseline:
-  every run of this one matched the baseline to the pixel, and one of the baseline's own differed from its others from 4.3 s on. The
+  to, one to three single pixels were off in 43 of 200 frames, the state logs being the same. It was then run again, 7 times with the
+  build before the last one, 6 with the last and 14 with the baseline, and none of them showed that again: all 13 matched the baseline to
+  the pixel. What made it isn't traced. (One of the baseline's own runs differed from its others in another way: from 4.3 s on, over the
+  whole picture, with only the HUD's part of the state changed.) The
   schedules hold the same 781 systems in the same order (`BF_SCHEDULE_DUMP=1`); with the ship one more, `park` (OnEnter(Playing)), and
   with the walk its reset (OnEnter(Playing)) and `walk` (Update).
 * **Times.** Parking the furnished ship takes 0.22 s, once, as the map starts (the middle one of 22 runs on the flat floor, 0.19 to
@@ -456,7 +462,11 @@ build's.
 * **One ship at a time.** play_troop_ship.rs knows the parked ship by one number (`SHIP_OBJECT`). It is taken back when the next
   map is built, not when one ends; nothing asks for it between the two today.
 * **The AI knows no way through it**: the ship isn't in the map's navigation graph. A squad left to follow waits beneath the hull, as
-  near to him as it gets; one who comes to the ramp from in front goes up it after him. A route over the map's points can lead through
+  near to him as it gets; one who comes to the ramp from in front goes up it after him, at times only after some seconds on the spot, as
+  his feelers aren't told of the ramp then. A route over the map's points can lead through
   one of the ship's legs, which costs a mate two seconds, till the routes' stuck rule finds him another.
+* **The way round the ramp takes level, open ground for granted.** It is the shorter one whatever stands there: with a rock or a drop at
+  that corner he isn't sent the other way. A point that lies under the ramp becomes the nearest place beside it, up to 2.1 m off, which
+  one who must come closer than that never reaches. One on a mound half a metre high under the hull counts as aboard and isn't led.
 * The hand-placed ship isn't in the map editor, and the editor's changes to a map's lighting don't reach the rooms'
   own lights.
