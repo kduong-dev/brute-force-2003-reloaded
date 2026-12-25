@@ -940,7 +940,7 @@ mod door_category_tests {
     /// A piece of 4 parts, 15.9 m across, placed twice, standing open if `opens` (its pose empty).
     fn piece(kind: u32, opens: bool) -> Piece {
         Piece { kind, archetype: kind, placed: 2, parts: 4, size: 15.9, solid: true, common: false,
-                open: opens.then(|| std::sync::Arc::new(vec![])), light_usage: 2, lift: None }
+                open: opens.then(|| std::sync::Arc::new(vec![])), rig: None, light_usage: 2, lift: None }
     }
 
     /// #1001: a door or gate's row is under "Doors and gates", not its level's category, and names its

@@ -1241,6 +1241,7 @@ pub struct Leaf {
 /// How a door leaf moves. Its archetype's animation set (named as the archetype) has a clip per
 /// door, or per leaf (the gates), with a target per moving part naming the channel that sets
 /// its joint (FUN_00234dc0); FUN_00234f90 places the part from its joint by the joint's type.
+#[derive(Clone, Debug)]
 pub enum LeafMotion {
     /// A sliding joint (h_fd8f670c): `axis` (object frame) times its float channel, metres a
     /// frame of `interval` s (sdm_e34's doors and gates, the tutorial's); or `travel` m eased
@@ -1252,12 +1253,12 @@ pub enum LeafMotion {
 }
 
 /// Fallback opening time (s) of a door without an animation.
-const DOOR_TIME: f32 = 0.8;
+pub(crate) const DOOR_TIME: f32 = 0.8;
 
-impl Leaf {
+impl LeafMotion {
     /// How far a sliding leaf has slid `t` s into the opening (0 for the others).
     pub fn slide(&self, t: f32, duration: f32) -> f32 {
-        let LeafMotion::Slide { travel, curve, interval, .. } = &self.motion else { return 0.0 };
+        let LeafMotion::Slide { travel, curve, interval, .. } = self else { return 0.0 };
         if curve.is_empty() {
             let k = (t / duration).clamp(0.0, 1.0);
             return travel * k * k * (3.0 - 2.0 * k);
@@ -1268,16 +1269,30 @@ impl Leaf {
         curve[i] + (curve[j] - curve[i]) * (f - i as f32).min(1.0)
     }
 
-    /// The leaf's place in its object `t` s into the opening (`duration` s long): a sliding leaf
-    /// slid along its axis, the others where their channel puts them (`Animated::pose`).
-    pub fn pose(&self, t: f32, duration: f32) -> Transform {
-        match &self.motion {
-            LeafMotion::Slide { axis, .. } => Transform { translation: self.closed.translation + *axis * self.slide(t, duration), ..self.closed },
+    /// Where a leaf that stands at `closed` when shut is in its object `t` s into the opening
+    /// (`duration` s long): a sliding leaf slid along its axis, the others where their channel puts
+    /// them (`Animated::pose`). A level's door's leaf moves so (`Leaf::pose`), and one's that the map
+    /// editor placed (#725, door_rig.rs `RigLeaf::pose`).
+    pub fn pose(&self, closed: &Transform, t: f32, duration: f32) -> Transform {
+        match self {
+            LeafMotion::Slide { axis, .. } => Transform { translation: closed.translation + *axis * self.slide(t, duration), ..*closed },
             LeafMotion::Animated(a) => {
                 let (translation, rotation) = a.pose(t);
-                Transform { translation, rotation, ..self.closed }
+                Transform { translation, rotation, ..*closed }
             }
         }
+    }
+}
+
+impl Leaf {
+    /// How far a sliding leaf has slid `t` s into the opening (0 for the others).
+    pub fn slide(&self, t: f32, duration: f32) -> f32 {
+        self.motion.slide(t, duration)
+    }
+
+    /// The leaf's place in its object `t` s into the opening (`duration` s long, `LeafMotion::pose`).
+    pub fn pose(&self, t: f32, duration: f32) -> Transform {
+        self.motion.pose(&self.closed, t, duration)
     }
 
     /// How far the leaf is from its closed place `t` s into the opening (m) and how far it's
@@ -1290,7 +1305,7 @@ impl Leaf {
 
 /// A part on a transform joint or a hinge that a clip of its archetype moves
 /// (`animated_parts`): its joint and the keys of the channel that moves it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Animated {
     pub joint: PartJoint,
     pub keys: AnimKeys,
@@ -1300,7 +1315,7 @@ pub struct Animated {
 
 /// A channel's keys, (time s from the clip's start, value), a sampled channel's frames alike
 /// (character.rs `channel_xform_keys`, `channel_angle_keys`).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum AnimKeys {
     /// a transform joint's: translation and rotation
     Xform(Vec<(f32, Vec3, Quat)>),
@@ -1474,31 +1489,10 @@ pub fn animates(moving: &HashMap<u32, Animated>, played: &Played, name: u32) -> 
 /// that clip (where a level's door rests once its anim-trigger has played the clip forward,
 /// FUN_00204bb0): a sliding leaf its float channel's last value along its joint's axis (as
 /// `Leaf::pose`), a part on a transform joint or a hinge its channel's last key (`Animated::pose`).
-/// Empty for a model no clip moves a root part of.
+/// Those parts and how they get there are door_rig.rs's (`door_rig::leaves`, #725). Empty for a model no
+/// clip moves a root part of.
 pub fn open_pose(game: &Game, arch: u32) -> Vec<(u32, Transform)> {
-    let joints = WeaponModel::joints(game, arch);
-    let clips = game.anim_sets.get(&arch).map(|a| a.as_slice()).unwrap_or_default();
-    let moving = animated_parts(game, arch);
-    let mut out = vec![];
-    // (only the parts on the root, as a door's leaves are: a clip places a part in its parent's frame)
-    for ((name, joint), on_root) in joints.iter().zip(parts_on_root(&joints)) {
-        let Some(j) = joint.filter(|_| on_root) else { continue };
-        let open = match j.kind {
-            SLIDING_JOINT => clips.iter().find_map(|c| c.targets.iter().find(|t| t.0 == *name).map(|t| t.1))
-                .and_then(|channel| game.channel_floats(channel))
-                .and_then(|(_, curve)| curve.last().copied())
-                .filter(|_| j.axis.length_squared() > 0.5)
-                .map(|slid| {
-                    let (at, turn) = joint_place(&j, 0.0);
-                    (at + j.orientation * j.axis.normalize() * slid, turn)
-                }),
-            // (`animated_parts` has the transform joints and hinges a clip moves)
-            _ => moving.get(name).map(|a| a.pose(f32::INFINITY)),
-        };
-        let Some((translation, rotation)) = open else { continue };
-        out.push((*name, Transform::from_translation(translation).with_rotation(rotation)));
-    }
-    out
+    crate::door_rig::leaves(game, arch).iter().map(|l| (l.name, l.pose(f32::INFINITY))).collect()
 }
 
 /// A sky layer: where the sky sits with the camera at the map's centre (its `<position>`), how

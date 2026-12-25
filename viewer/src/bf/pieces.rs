@@ -24,7 +24,8 @@
 //! is the placed one. A level that places a door and never plays it takes the pose from one that
 //! does (`share_poses`). The editor's browser lists these, but for three things that have a door
 //! (`NOT_DOORS`), with a few pieces that stand one way only (`STILL_DOORS`), both listed sets
-//! (`Piece::is_door`).
+//! (`Piece::is_door`). How a door gets from one to the other is its rig (`Piece::rig`, door_rig.rs):
+//! what a placed one that works opens and shuts by (#725).
 //!
 //! A door's or gate's origin is often over its floor (m09's iris h_e509629f stands 4.2 m over it,
 //! m08_a's shutter h_01ea42aa 4 m) or under it (m05's palisade h_f3e957e1 is sunk into the ground),
@@ -60,6 +61,7 @@ use super::level::transform;
 use super::triggers;
 use super::weapon::{WeaponModel, HINGE_JOINT, TRANSFORM_JOINT};
 use crate::arena::{height_over, FLOOR_NORMAL};
+use crate::door_rig::{self, DoorRig};
 use crate::level_scene::{open_pose, Played};
 
 /// A placement's object type (`<game-object h_ff8051ee=..>`, level.rs's H_TYPE).
@@ -140,6 +142,9 @@ pub struct Piece {
     /// (part name, its place in the object's frame), from its level's animation set
     /// (`level_scene::open_pose`); None for a piece that stands one way only (`STILL_DOORS` among them)
     pub open: Option<Arc<Vec<(u32, Transform)>>>,
+    /// how a door that can stand open gets there (#725): its leaves with their clips, and its doorway
+    /// (`door_rig::rig`), what makes a placed one work; None for a piece with no open pose
+    pub rig: Option<Arc<DoorRig>>,
     /// the light-usage (h_1eb6a442 on the `<game-object>`, level.rs `Placement::light_usage`: the
     /// LU_ table 0x3bf954) the level gives it most often, which the wrapper material's draw 0x9f3c0
     /// reads to pick a pair for its parts (FUN_000dcc10): 1 indoor, 2 outdoor, 3 by its geosets, 0
@@ -319,7 +324,8 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
         let Some(arch) = find(t.mesh) else { continue };
         let s = shape(arch, &find);
         out.push(Piece { kind, archetype: t.mesh, placed: count, parts: s.parts, size: s.size, solid: s.solid,
-                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None, lift: None });
+                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None, rig: None,
+                         lift: None });
     }
     // (the doors and gates among them posed open, #1001, and how high each stands over its floor)
     let type_of = |kind: u32| common.types.get(&kind).or_else(|| types.get(&kind)).copied();
@@ -331,7 +337,7 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
 }
 
 /// Gives each door and gate of `out`, a level's static scenery (#1001, the module's rule), where it
-/// stands open, and leaves out what slides and is no door. `path` is the level's archive and `ar`
+/// stands open and its rig (#725), and leaves out what slides and is no door. `path` is the level's archive and `ar`
 /// its objects files, `level` its level file, `find` its archetypes (as `shape` takes them) and
 /// `usable` whether a type is used. The Game of the archive's objects it posed them with, if any
 /// (`add_archive_objects`, for `door_lifts`).
@@ -374,6 +380,7 @@ fn pose_doors<'a>(schemas: &SchemaSet, path: &Path, ar: &Archive, level: &Elemen
         for p in out.iter_mut().filter(|p| doors.contains(&p.kind)) {
             let pose = open_pose(&game, p.archetype);
             p.open = (!pose.is_empty()).then(|| Arc::new(pose));
+            p.rig = p.open.as_ref().and_then(|_| door_rig::rig(&game, p.archetype)).map(Arc::new);
         }
         posed = Some(game);
     }
@@ -592,19 +599,22 @@ fn played_once(level: &Element) -> HashSet<u32> {
 
 /// Give each door that a level places without posing it (#1001: no anim-trigger of the level
 /// plays its type once, m01_a's h_0d8aa8f7, sdm_e10's h_1e50b5e0, m14_c's h_e509629f, m05_y's
-/// h_fda9208e and sdm_m07's copy of m07_c's dome, counted over the levels) the pose of the same
-/// type and archetype in a level that does: a door is one wherever it's placed, and the levels
-/// that have its clip end it at the same pose.
+/// h_fda9208e and sdm_m07's copy of m07_c's dome, counted over the levels) the pose, and the rig
+/// (#725), of the same type and archetype in a level that does: a door is one wherever it's placed, and
+/// the levels that have its clip end it at the same pose.
 fn share_poses(found: &mut [Option<Result<Vec<Piece>, String>>]) {
-    let mut poses: HashMap<(u32, u32), Arc<Vec<(u32, Transform)>>> = HashMap::new();
+    type Posed = (Arc<Vec<(u32, Transform)>>, Option<Arc<DoorRig>>);
+    let mut poses: HashMap<(u32, u32), Posed> = HashMap::new();
     for p in found.iter().flatten().flatten().flatten() {
         if let Some(pose) = &p.open {
-            poses.entry((p.kind, p.archetype)).or_insert_with(|| pose.clone());
+            poses.entry((p.kind, p.archetype)).or_insert_with(|| (pose.clone(), p.rig.clone()));
         }
     }
     for p in found.iter_mut().flatten().flatten().flatten() {
         if p.open.is_none() {
-            p.open = poses.get(&(p.kind, p.archetype)).cloned();
+            if let Some((pose, rig)) = poses.get(&(p.kind, p.archetype)) {
+                (p.open, p.rig) = (Some(pose.clone()), rig.clone());
+            }
         }
     }
 }
@@ -703,6 +713,8 @@ impl Game {
 #[cfg(test)]
 mod door_tests {
     use super::*;
+    use crate::door_rig::Side;
+    use bevy::math::Quat;
     use std::path::PathBuf;
     use std::sync::OnceLock;
 
@@ -818,6 +830,146 @@ mod door_tests {
         }
         let count = |f: &dyn Fn(&Piece) -> bool| all().filter(|p| f(p)).count();
         assert_eq!((count(&|p| NOT_DOORS.contains(&p.kind)), count(&|p| STILL_DOORS.contains(&p.kind)), count(&|p| p.is_door())), (7, 22, 86));
+    }
+
+    /// The rig of the first piece of type `kind` the lists have (#725).
+    fn rig(levels: &'static [(String, Vec<Piece>)], kind: u32) -> &'static DoorRig {
+        levels.iter().flat_map(|l| &l.1).find(|p| p.kind == kind).and_then(|p| p.rig.as_deref()).unwrap_or_else(|| panic!("h_{kind:08x} has no rig"))
+    }
+
+    /// Every type that stands open works too (#725), in every level that lists it, and nothing else does: its
+    /// longest clip, which way it's gone through and whether it opens by halves (the two leaves of the big
+    /// gate, the hut, the dome, the craft gate and e10's door, and the iris' segments; not the doors whose
+    /// two leaves part up and down, nor the shutter's eight, which all go up).
+    #[test]
+    fn the_doors_that_open_work() {
+        let Some(levels) = levels() else { return };
+        for (zone, p) in levels.iter().flat_map(|l| l.1.iter().map(move |p| (&l.0, p))) {
+            assert_eq!(p.rig.is_some(), p.open.is_some(), "{zone}'s h_{:08x}", p.kind);
+            if let (Some(r), Some(o)) = (&p.rig, &p.open) {
+                assert_eq!(r.open(None).len(), o.len(), "{zone}'s h_{:08x}", p.kind);
+            }
+        }
+        for (kind, clip, front, halves) in [
+            (0xF3E9_087E, 4.958, Vec3::Z, false), (0xE7FB_17BB, 1.208, Vec3::Z, false), (0xE445_003A, 1.208, Vec3::Z, false),
+            (0x09F4_2AD8, 1.208, Vec3::Z, true), (0x0792_D16A, 4.958, Vec3::Z, true), (0xF3E9_57E1, 3.967, Vec3::Z, false),
+            (0x01EA_42AA, 3.792, Vec3::X, false), (0xE509_629F, 3.292, Vec3::X, true), (0x0FB9_CDEC, 3.967, Vec3::Z, false),
+            (0xF8F6_6FA8, 4.958, Vec3::X, true), (0xFDA9_208E, 1.467, Vec3::Z, false), (0x0D8A_A8F7, 0.800, Vec3::Z, true),
+            (0x1E50_B5E0, 1.467, Vec3::Z, false), (0x0942_805A, 6.167, Vec3::X, true),
+        ] {
+            let r = rig(levels, kind);
+            assert!((r.duration(None) - clip).abs() < 0.001, "h_{kind:08x} takes {} s", r.duration(None));
+            assert_eq!((r.front, r.halves()), (front, halves), "h_{kind:08x}");
+            assert_eq!(r.flat, kind == 0x1E50_B5E0, "h_{kind:08x}");
+            // (a door without halves works whole whichever half is asked for)
+            for half in [Side::Left, Side::Right] {
+                assert_eq!(r.open(Some(half)).len() < r.leaves.len(), halves, "h_{kind:08x}");
+            }
+        }
+    }
+
+    /// One half of a door opens while the other stays shut (#725): the big gate's leaf at x -3 is its left
+    /// one, seen from its front, and at 3 its right; the iris' eight segments are three a half and one at
+    /// its foot that opens with either, so its passage is open to the floor, and the one at its top with
+    /// neither.
+    #[test]
+    fn a_door_s_halves() {
+        let Some(levels) = levels() else { return };
+        let gate = rig(levels, 0x0792_D16A);
+        let at = |s: Side| gate.open(Some(s)).iter().map(|(_, t)| t.translation.x).collect::<Vec<_>>();
+        assert_eq!((at(Side::Left), at(Side::Right)), (vec![-3.0], vec![3.0]));
+        let (lo, hi) = gate.doorway(Some(Side::Right), -0.26);
+        assert!(lo.x > -0.2 && (hi.x - 7.14).abs() < 0.01, "{lo:?} {hi:?}");
+        let iris = rig(levels, 0xE509_629F);
+        let segments = |s: Option<Side>| iris.open(s).iter().map(|o| o.0).collect::<HashSet<_>>();
+        let (left, right) = (segments(Some(Side::Left)), segments(Some(Side::Right)));
+        assert_eq!((left.len(), right.len(), left.intersection(&right).count(), left.union(&right).count()), (4, 4, 1, 7));
+        let foot = iris.leaves.iter().find(|l| l.with == [true; 2]).unwrap();
+        assert!((foot.shut.0.y + foot.shut.1.y) * 0.5 < -2.0, "{:?}", foot.shut);
+    }
+
+    /// Where someone is walking up to a door (#725, `DoorRig::plate`) against the levels' own
+    /// `<plate-detector-trigger>`s, which stand about 2.05 m to each side and 4.05 before and behind their
+    /// 3 m doors (sdm_e34's, sdm_e01's, sdm_m03's), 3.86 across and 5.58 along sdm_e10's shutter's passage
+    /// and 4.1 and 6.1 m09_c's irises': within 0.6 m across (an iris' is as wide as the iris is, 10.3 m) and
+    /// 1.4 m along.
+    #[test]
+    fn a_door_s_plate_is_the_levels() {
+        let Some(levels) = levels() else { return };
+        for (kind, lift, across, along) in [(0xE7FB_17BB_u32, -0.01, 2.05, 4.05), (0x01EA_42AA, 3.97, 3.86, 5.58), (0xE509_629F, 4.18, 5.15, 6.1)] {
+            let r = rig(levels, kind);
+            let (lo, hi) = r.plate(lift);
+            let half = (hi - lo) * 0.5;
+            let side = Vec3::ONE - Vec3::Y - r.front;
+            assert!((half.dot(side) - across).abs() < 0.6 && (half.dot(r.front) - along).abs() < 1.4, "h_{kind:08x}: {half:?}");
+            // (from the floor up)
+            assert!(lo.y <= -lift, "h_{kind:08x}: {lo:?}");
+        }
+    }
+
+    /// Where a door's two switches hang (#725, `DoorRig::switch`): beside its doorway and not in it, one
+    /// facing whoever comes from its front and one whoever comes from behind, over its own floor. The big
+    /// gate's hang on the inner faces of its jambs, as sdm_e34's do (its placements at (-6.47, -0.02, 1.79)
+    /// and (6.47, -0.02, -1.79) of the gate's frame), and the door's as m08_b's (2.42, 0.04, 0.22).
+    #[test]
+    fn a_door_s_switches_hang_beside_it() {
+        let Some(levels) = levels() else { return };
+        for p in levels.iter().flat_map(|l| &l.1) {
+            let Some(r) = &p.rig else { continue };
+            let lift = p.lift.unwrap_or(0.0);
+            let (lo, hi) = r.doorway(None, lift);
+            for back in [false, true] {
+                let (at, turn) = r.switch(p.archetype, lift, back);
+                let out = Vec3::new(turn.sin(), 0.0, turn.cos());
+                // the panel's middle, and where someone who uses it stands
+                let turned = Quat::from_rotation_y(turn);
+                let user = at + turned * Vec3::new(0.56, 1.42, 0.55);
+                for v in [at + turned * Vec3::new(0.13, 1.42, 0.0), user] {
+                    let inside = v.cmpge(lo).all() && v.cmple(hi).all();
+                    assert!(!inside, "h_{:08x}'s switch{} at {v:?} is in its doorway {lo:?} {hi:?}", p.kind, if back { " behind" } else { "" });
+                }
+                // the ramp's two are inside and outside it, the hut's both beside its one door
+                if ![0x1E50_B5E0, 0x0D8A_A8F7, 0x0942_805A, 0xF8F6_6FA8].contains(&p.kind) {
+                    let side = if back { -r.front } else { r.front };
+                    let turned_in = [0x0792_D16A].contains(&p.kind);
+                    assert!(turned_in || out.dot(side) > 0.99, "h_{:08x}: {out:?}", p.kind);
+                    assert!((user - (lo + hi) * 0.5).dot(side) > 0.0, "h_{:08x}: {user:?}", p.kind);
+                }
+            }
+        }
+        let gate = rig(levels, 0x0792_D16A);
+        let ((a, turn), (b, _)) = (gate.switch(0x0792_D16A, -0.02, false), gate.switch(0x0792_D16A, -0.02, true));
+        assert!(near(a, [-6.47, 0.02, 1.79]) && near(b, [6.47, 0.02, -1.79]) && (turn.to_degrees() - 90.0).abs() < 0.01, "{a:?} {b:?} {turn}");
+        // a door the table doesn't know: past the right side of its doorway, seen from in front of it
+        let (at, _) = gate.switch(0, 0.0, false);
+        assert!(near(at, [7.14 + 0.55, 0.0, 0.18 + 0.25]), "{at:?}");
+        let (at, turn) = gate.switch(0, 0.0, true);
+        assert!(near(at, [-7.14 - 0.55, 0.0, -0.17 - 0.25]) && (turn.to_degrees().abs() - 180.0).abs() < 0.01, "{at:?} {turn}");
+    }
+
+    /// The parts of a door's collision stood as its open pose has them (#725, `arena::stood`) are what
+    /// #1001's whole-open collision was (`arena::posed_physics_tris`), triangle for triangle, and a door
+    /// that works splits them into the ones that stay, the leaves shut and the same leaves open.
+    #[test]
+    fn a_working_door_s_collision() {
+        let (Some(levels), Some((dir, schemas))) = (levels(), data()) else { return };
+        let gate = piece(levels, "e16", 0x0792_D16A);
+        let mut game = Game::empty(schemas.clone());
+        let ar = Archive::open(&dir.join("e16.tgz"), |n| n.starts_with("objects-")).unwrap();
+        for n in ar.find("objects-", ".xmb") {
+            let blob = |ext: &str| Arc::new(ar.get(&n.replace(".xmb", ext)).unwrap_or(&[]).to_vec());
+            game.add_objects(bxml::parse(ar.get(&n).unwrap(), &schemas).unwrap(), blob(".ivd"), blob(".ipn"));
+        }
+        let parts = crate::arena::part_tris(&game, gate.archetype);
+        let (rig, pose) = (gate.rig.as_ref().unwrap(), gate.open.as_deref().unwrap());
+        let whole = crate::arena::stood(&parts, pose);
+        assert_eq!(whole, crate::arena::posed_physics_tris(&game, gate.archetype, pose).into_iter().map(|(t, _, m)| (t, m)).collect::<Vec<_>>());
+        let works = crate::arena::DoorTris::of(&parts, &rig.open(None));
+        assert_eq!((works.shut.len(), works.open.len(), works.still.len() + works.shut.len()), (48, 48, whole.len()));
+        // one leaf of its two: the other is part of what stays
+        let half = crate::arena::DoorTris::of(&parts, &rig.open(Some(Side::Left)));
+        assert_eq!((half.shut.len(), half.open.len(), half.still.len()), (24, 24, works.still.len() + 24));
+        assert!(half.shut.iter().all(|(t, _)| t.iter().all(|v| v.x < 0.2)), "the left leaf");
     }
 
     /// The still doors (#1001) are pieces the levels' lists offer, none with an open pose.
