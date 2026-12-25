@@ -48,8 +48,9 @@
 //! and on the editor's CREATE LEVEL a level's grounds at a time (#309); on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs), and
-//! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc); on JOIN SESSION's list Y / the pad's Y
-//! (Enter Code) and its ENTER CODE's typing (#789); the mouse picks and clicks (the main menu, the
+//! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc), and ENTER NAME's, the campaign's
+//! and the profile's (#878: the same keys, its START as A, its letters capitals); on JOIN SESSION's list Y /
+//! the pad's Y (Enter Code) and its ENTER CODE's typing (#789); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS,
 //! the editor's menu, and, #874, the BOTS page and DEATHMATCH RULES' BOTS row), and its wheel scrolls SELECT
 //! MISSION's carousel (up previous, down next)
@@ -61,7 +62,8 @@
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
 //! letters typed as they are: no `;`, `,` or `@` in it; erase, done and type= on SESSION NAME too,
-//! #788, and y, erase, done and type= on JOIN SESSION's list and ENTER CODE, #789) that many seconds
+//! #788, and on ENTER NAME, #878, and y, erase, done and type= on JOIN SESSION's list and ENTER CODE,
+//! #789) that many seconds
 //! after the menu first opens,
 //! a direction with a held time staying down that long (and repeating: `right@2.0:1.5`); a press
 //! with `p<n>:` before it (n 1 to 4, `p2:start@9.5`) is device n's, a simulated pad, and one without
@@ -803,7 +805,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// BF_MENU_PRESS's typing key (#309): `type=<text>` types the text, as the keyboard's letters do on
-/// the map editor menu's rename (play_editor_menu.rs).
+/// the pages that type (the map editor menu's rename, SESSION NAME, ENTER CODE and ENTER NAME).
 const TYPE: &str = "type=";
 
 /// One of BF_MENU_PRESS's presses (see the module notes): the hook's device that presses it (#787: 1
@@ -1117,8 +1119,8 @@ struct Asked {
     y: bool,
     n: bool,
     delete: bool,
-    /// the rename's Backspace (a letter off), Enter (the name taken: the pad's START too) and the
-    /// letters typed
+    /// the rename's and the other typing pages' Backspace (a letter off), Enter (the name taken: the
+    /// pad's START too, but on ENTER NAME) and the letters typed
     erase: bool,
     done: bool,
     typed: String,
@@ -1285,13 +1287,15 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     let locked = |a: u32| cheat.locks(unlocks.as_deref(), a);
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
     // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists.
-    // HOST SESSION's SESSION NAME (#788) and JOIN SESSION's ENTER CODE (#789) type as the rename does
+    // HOST SESSION's SESSION NAME (#788) and JOIN SESSION's ENTER CODE (#789) type as the rename does, and so
+    // does ENTER NAME, the campaign's and the profile's (#878)
     let page = match menu.screen {
         Screen::Editor(p) => Some(p),
         _ => None,
     };
-    let typing = page.is_some_and(editor_menu::typing) || host::typing(menu.screen) || join::typing(menu.screen);
-    let typed = if typing { editor.typed() } else { editor.skip_typing(); String::new() };
+    let typing = page.is_some_and(editor_menu::typing) || host::typing(menu.screen) || join::typing(menu.screen)
+        || campaign::typing(menu.screen);
+    let typed = if typing { editor.typed(&keys) } else { editor.skip_typing(); String::new() };
     if editor.scan(page == Some(editor_menu::Page::Create)) && page == Some(editor_menu::Page::Create) {
         menu.set_changed();
     }
@@ -1318,7 +1322,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     repeats.arm(&mut frame, time.elapsed(), time.delta());
     let (mut asked, held) = frame.merged();
     asked.wheel = wheel;
-    if asked.start && typing {
+    // (the pad's START is DONE on the pages that type, but ENTER NAME, where it presses the key selected as A
+    // does, as before its field typed: #878)
+    if asked.start && typing && !campaign::typing(menu.screen) {
         asked.start = false;
         asked.done = true;
     }

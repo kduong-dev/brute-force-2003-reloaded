@@ -1084,9 +1084,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (BACK takes a character, the whole name while it stands selected; EXTRA ALPHA switches the set;
     SPACE adds a space), the select sound for each and the error sound with nothing to take or no
     room; the PC's keys type too, as the map editor menu's rename takes them: letters, Backspace,
-    Enter (DONE, the pad's START too) and Esc (B). The longest is **19** characters (Reloaded's:
+    Enter (DONE, the pad's START too) and Esc (B). A key held with Ctrl types nothing, on every page
+    that takes typing (a shortcut, not a name; AltGr's characters type: `play_editor_menu.rs`
+    `typed_text`). The longest is **19** characters (Reloaded's:
     enough for a 12-letter profile's default; the game's buffer holds 64). **It takes the characters
-    the field can draw** (Reloaded's own rule, `play_text_entry.rs` `field_char`): the field draws in
+    the field can draw** (Reloaded's own rule, `play_text_entry.rs` `field_char`, and since #794 the one
+    rule of every name field: this one, both ENTER NAMEs and the map editor's rename): the field draws in
     the heading font (the keyboard's style `h_0000fa26`, the 24-point record's characters 46-223),
     whose atlas `h_e0afcd52` has ink for `.` to `~` and Latin-1's `¡` to `ß` (EXTRA ALPHA's capitals
     among them), and a space; anything else (the dash, the comma, `!`, `&`, lower-case accented
@@ -1449,7 +1452,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     and legends, the keys as on the campaign's name: the d-pad and A, EXTRA ALPHA, SPACE, BACK, DONE)
     with "A new name for the saved map "Dunes"" over the map's name to edit, DONE selected; the
     keyboard's letters type, Backspace takes one off, Enter or DONE (or the pad's START) takes the
-    name, B or Esc goes back with the map as it was. A name is refused in red on the line over it,
+    name, B or Esc goes back with the map as it was. The rename, and CREATE LEVEL's Name row, which
+    opens it, take the characters the field can draw and no others (#794, [HOST SESSION](#host-session)'s
+    rule, `field_char`), from the PC's keys as from the on-screen ones: a dash, a comma, `!`, `&` or a
+    lower-case accented letter adds nothing and gives the error sound, and the apostrophe is taken and
+    drawn as `´`, the name keeping it. (A map that already has such a character in its name, from its file
+    name or the level tool's Save as, still shows the missing-character box there until it is erased.)
+    A name is refused in red on the line over it,
     with the error sound: none ("A saved map needs a name"), one another saved map has in any case
     ("Another saved map is called "Fort""), or one whose file holds another map or isn't a map
     file (#188's Save as rule: "notes.json is there, and isn't a map file"). Else the file is
@@ -1502,8 +1511,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   START begins as the selected one
   (`Campaign::start`'s `last_character`). Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
-  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
-  campaigns", [saves.md](saves.md). **The two lists stop at their ends with no sound**, as the game's
+  NAME's DONE makes the campaign's file (a refusal in the same box, a name a profile has among them, #774),
+  and both ENTER NAMEs take the PC's keys ([ENTER NAME takes the PC's keyboard](#enter-name-keys), #878):
+  [campaign.md](campaign.md) "Saved campaigns", [saves.md](saves.md). **The two lists stop at their ends with no sound**, as the game's
   listbox does (its input 0x102820, #797, `step_listbox`): Up / Down step the row with the move sound,
   and at the top or the bottom, or with a list of one row, the press is taken and nothing moves or
   plays (0x102e60 holds the index, as only the listbox's constructor, 0x102747, writes its wrap byte, so
@@ -1533,6 +1543,24 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   Y New Profile). The wheel scrolls SELECT MISSION's carousel and JOIN CAMPAIGN's character spinner too (up
   previous, down next, wrapping, with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
   `Target` and `point` (play_menu.rs `Item::Campaign`).
+* <a id="enter-name-keys"></a>**ENTER NAME takes the PC's keyboard** (#878; New Profile's and New
+  Campaign's, `play_campaign_menus.rs` `keys_input`), beside the on-screen one, the d-pad and the mouse,
+  which work as before:
+  * The keys type what their caps give on the player's layout, upper-cased, as the on-screen keys give
+    capitals alone (`play_text_entry.rs` `capital_char`), and held to the characters the field draws
+    (#794, `field_char`). Space types a space (it doesn't press the selected key); W, A, S and D type
+    their letters, and the arrows still move the selection. Backspace takes a character off, the whole
+    name while the default stands selected; Enter is DONE and Esc is B. The pad's START presses the
+    selected key, as before (DONE, as the page opens).
+  * The first key typed replaces the selected default. The longest is 12, and the sounds are the on-screen
+    keys': the select sound for a character or a Backspace, the error sound for a character the field can't
+    draw or with no room left. DONE refuses the same names, a name the other kind has among them (#774: a
+    profile's for a new campaign, a campaign's for a new profile, in any case; [saves.md](saves.md)).
+  * A key held down types once (the keyboard's repeats aren't read), one held with Ctrl types nothing, the
+    key that opened the page doesn't type, and what is typed while the page isn't up never reaches the name.
+  * Test hooks: `BF_MENU_PRESS`'s `type=`, `erase` and `done` drive ENTER NAME too (with `BF_MENU_SHOT`,
+    `BF_MENU_SCREEN=name` is the campaign's, and `y` on `BF_MENU_SCREEN=profile` New Profile's). A recipe
+    for a capture is below.
 * **SELECT PROFILE from OPTIONS** (#771). The game's OPTIONS menu (`h_fdbbd519`) has a PROFILE OPTIONS
   button (`h_10905353`) whose script runs the sequence `h_f337967a`: SELECT PROFILE, then PROFILE OPTIONS.
   Reloaded's OPTIONS has it as the PROFILE tab's one row ("Profiles:", the game's words `h_f9d3643f` as its
@@ -2262,8 +2290,8 @@ path, the opening's and the credits', is checked by reading the code only, not r
 as the keyboard types it, its case kept: no `;`, `,` or `@` in it, which the hook reads itself)
 that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
 direction given a held time stays down that long, and repeats on the menu's timer as a held key
-does (`right@9.0:3.0`; #882, "A held direction" above); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788), and
-JOIN SESSION's ENTER CODE, which `y` opens from the session list (#789); a press
+does (`right@9.0:3.0`; #882, "A held direction" above); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788), both
+ENTER NAMEs (#878), and JOIN SESSION's ENTER CODE, which `y` opens from the session list (#789); a press
 with `p<n>:` before it (n from 1 to 4, any case: `p2:start@9.5`, `P3:right@10:0.5`) is simulated
 device n's, a pad of its own, and one without is device 1's, the menus' (#787: the match join pages
 give each device its quadrant; with the hook the devices there are those it names, so a run sees the
@@ -2586,6 +2614,12 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;right@7.5:3.0;lef
 # and A on to the rules (#882)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;right@5.5:3.0;left@9.0:3.0;right@12.5;a@13.5" \
   BF_MENU_FRAMES=420 BF_CAPTURE_FPS=30 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# ENTER NAME takes the PC's keys (#878; an empty scratch saves folder): New Profile's by Y; 16 letters
+# cut to 12 (the error sound); Esc; Y, Backspace on the default name and Enter (refused: empty); Y,
+# "rook-x" (the dash refused) and Backspace, Enter: the profile ROOK; its options accepted, New
+# Campaign's ENTER NAME, "rook" refused as the profile's name (#774), then "camp5" taken
+BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;type=abcdefghijklmnop@9.0;b@11.0;y@13.0;erase@15.0;done@16.0;a@19.0;y@21.0;type=rook-x@23.0;erase@24.0;done@26.0;a@30.0;a@33.0;type=rook@35.0;done@37.0;a@40.0;a@42.0;type=camp5@44.0;done@45.0" \
+  BF_MENU_FRAMES=720 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_SAVES_DIR=<the scratch folder> BF_SETTINGS=none BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
 EDITOR was checked that way (#193): the main menu with EDITOR selected (its echo and

@@ -25,6 +25,11 @@
 //! The field draws in the heading font (ENTER NAME's keyboard style h_0000fa26), which has no
 //! apostrophe: the text's apostrophes are drawn as the font's acute accent (`shown`), Reloaded's own
 //! choice, since a session's default name has one ("%s's Game ").
+//!
+//! Every name field has the one rule of what it takes and draws (#794): this page's, ENTER NAME's
+//! (play_campaign_menus.rs `keys_input`, which types capitals: `capital_char`, #878) and the map
+//! editor's rename and new map's name (play_editor_menu.rs `rename_input`) take `field_char` and draw
+//! by `shown`.
 
 use std::collections::HashMap;
 
@@ -45,7 +50,7 @@ pub struct Rules {
     pub accept: fn(char) -> Option<char>,
 }
 
-/// A character the field can draw (a session's name's rule, Reloaded's own): the field's heading font
+/// A character the field can draw (every name field's rule, Reloaded's own, #794): the field's heading font
 /// (the 24-point record, characters 46-223: play_fonts.rs `HEADING24`) has ink on its atlas h_e0afcd52
 /// for '.' to '~' and for Latin-1's '¡' (0xA1) to 'ß' (0xDF), EXTRA ALPHA's capitals among them, and
 /// moves the pen for a space as for "1". The apostrophe, which it lacks, is taken (a typographic one,
@@ -62,11 +67,24 @@ pub fn field_char(c: char) -> Option<char> {
     }
 }
 
-/// The text as the field draws it (`build`): each apostrophe as the heading font's acute accent ´ (0xB4,
-/// a tick at the glyphs' top: the atlas h_e0afcd52's nearest look), where the font, which has none,
-/// would draw 0x82's box. Reloaded's own: the game's keyboard types no apostrophe (its keys are letters,
-/// digits and EXTRA ALPHA's capitals), but a session's default name has one.
-fn shown(text: &str) -> String {
+/// A character typed on the PC's keyboard into ENTER NAME's field (#878): made a capital, as its keys'
+/// words are (h_f1eabb1b's keys type capitals alone), then `field_char`'s rule. 'é' is 'É'; 'ß', whose
+/// capitals are two letters ("SS"), stays as it is, and so does 'µ', whose capital (Greek 'Μ') the font
+/// can't draw.
+pub fn capital_char(c: char) -> Option<char> {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(one), None) => field_char(one).or_else(|| field_char(c)),
+        _ => field_char(c),
+    }
+}
+
+/// The text as a name field draws it (`build`, ENTER NAME's and the map editor's rename's): each
+/// apostrophe as the heading font's acute accent ´ (0xB4, a tick at the glyphs' top: the atlas
+/// h_e0afcd52's nearest look), where the font, which has none, would draw 0x82's box. Reloaded's own:
+/// the game's keyboard types no apostrophe (its keys are letters, digits and EXTRA ALPHA's capitals),
+/// but the PC's does and a session's default name has one.
+pub(super) fn shown(text: &str) -> String {
     text.chars().map(|c| if c == '\'' { '\u{b4}' } else { c }).collect()
 }
 
@@ -424,6 +442,39 @@ mod tests {
             for (asked, want) in asks.iter().zip(want) {
                 assert_eq!(campaign::key_step(&kb, k, asked), want, "key {k}");
             }
+        }
+    }
+
+    /// Every name a field takes (`field_char`, #794) makes a file name: a map's (play_editor_maps.rs
+    /// `file_name`) and a profile's or a campaign's (play_saves.rs `file_stem`), letters, digits, spaces, `_`
+    /// and `-` alone, whatever Windows keeps to itself among the rest.
+    #[test]
+    fn every_name_a_field_takes_makes_a_file_name() {
+        let plain = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-'));
+        let taken: Vec<char> = (0..0x3000).filter_map(char::from_u32).filter_map(field_char).collect();
+        // (the fields take most of what Windows keeps from a file name; '*' and '"' are under the font's 46)
+        assert!(['\\', '/', ':', '?', '<', '>', '|', '.'].iter().all(|c| taken.contains(c)), "the fields take them");
+        assert!(['*', '"'].iter().all(|c| !taken.contains(c)), "they're under the font's first character");
+        for c in taken {
+            let name = format!("a{c}b");
+            let map = super::super::super::editor_maps::file_name(&name);
+            assert!(map.strip_suffix(".json").is_some_and(plain), "{c:?}: {map}");
+            let save = super::super::super::saves::file_stem(&name);
+            assert!(save.as_deref().is_some_and(plain), "{c:?}: {save:?}");
+        }
+    }
+
+    /// ENTER NAME's typed characters are capitals (`capital_char`, #878), as its keys give; what the
+    /// capital can't be drawn is refused ('ÿ' has one outside the font, 'ö' one inside), but for one the
+    /// font draws as it is ('ß', 'µ').
+    #[test]
+    fn enter_name_takes_capitals() {
+        for (typed, want) in [('a', Some('A')), ('Z', Some('Z')), ('7', Some('7')), (' ', Some(' ')), ('.', Some('.')),
+                              ('\u{e9}', Some('\u{c9}')), ('\u{f6}', Some('\u{d6}')), ('\u{df}', Some('\u{df}')),
+                              ('\u{b5}', Some('\u{b5}')),
+                              ('\'', Some('\'')), ('\u{2019}', Some('\'')),
+                              ('-', None), ('^', None), ('!', None), ('\u{ff}', None), ('\u{3b1}', None), ('\n', None)] {
+            assert_eq!(capital_char(typed), want, "{typed:?}");
         }
     }
 

@@ -80,7 +80,8 @@
 //! the game's messages for the ones it can't take (`Listing`); `load::<R>(name, defaults)` one, or
 //! `load_unless_locked` for a caller that takes no defaults (a lock doesn't mark the file);
 //! `create(&record, defaults)` a new one, refused if its file is there (the game's CREATE_NEW: 0x7dbc0,
-//! 0x7e570); `save(&record, defaults)` one that is there, refused if its file isn't (the game's OPEN_EXISTING:
+//! 0x7e570), or a profile's or a campaign's of its name, which share one name space as the game's saved
+//! games (#774); `save(&record, defaults)` one that is there, refused if its file isn't (the game's OPEN_EXISTING:
 //! 0x7df10, 0x7f2c0; the install file is made when it isn't there, as the console's were at its start);
 //! `delete(kind, name)` one. A record is a `Record` (`GlobalData`, `GlobalFlags`, `GameFiles`, `ProfileSave`,
 //! `CampaignSave`; #745's `ProfileStats` and `NewProfile` in play_profile_stats.rs; a later ticket adds its own:
@@ -241,14 +242,16 @@ fn shown_reason(kind: Kind, shown: &str, detail: String) -> String {
 }
 
 /// Why a new save of this kind may not be named `name`, in the game's words, or None: an empty or blank name
-/// (h_06cd8112), a built-in profile's (h_16613b37, `Kind::reserved`), a name whose file is one of `taken`'s
-/// (h_1d9bd84c: the names the run has of that kind, compared by their files' names in any case, `file_stem`,
-/// as the store's CREATE_NEW finds the file), or one more than the game's limit (h_f8b6c887, h_0b883796). The
+/// (h_06cd8112), a built-in profile's (h_16613b37, `Kind::reserved`), a name whose file is one of `taken`'s,
+/// the names the run has of that kind, or of `others`', the names it has of the other (h_1d9bd84c: the
+/// game's saved games, profiles and campaigns alike, share one name space on u:\, so XCreateSaveGame
+/// refuses a name either has, #774: compared by their files' names in any case, `file_stem`, as the store's
+/// CREATE_NEW finds the file), or one more than the game's limit of `taken` (h_f8b6c887, h_0b883796). The
 /// checks a new save's DONE makes before `Saves::create` (FUN_00101ef0 for a profile, through the game's
 /// S.vt+0x190, 0x7dbc0): `create` makes them against the disk too, and a run without a folder, where `create`
-/// writes nothing and finds nothing, makes them here against the run's own list. For a profile (#744) and a
+/// writes nothing and finds nothing, makes them here against the run's own lists. For a profile (#744) and a
 /// campaign (#741); the install file has no name to refuse.
-pub fn name_refusal(kind: Kind, name: &str, taken: &[String]) -> Option<&'static str> {
+pub fn name_refusal(kind: Kind, name: &str, taken: &[String], others: &[String]) -> Option<&'static str> {
     if kind == Kind::Install {
         return None;
     }
@@ -259,7 +262,7 @@ pub fn name_refusal(kind: Kind, name: &str, taken: &[String]) -> Option<&'static
         return Some(RESERVED_NAME);
     }
     let stem = file_stem(name).map(|s| s.to_lowercase());
-    if taken.iter().any(|t| file_stem(t).map(|s| s.to_lowercase()) == stem) {
+    if taken.iter().chain(others).any(|t| file_stem(t).map(|s| s.to_lowercase()) == stem) {
         return Some(NAME_TAKEN);
     }
     match kind.limit() {
@@ -290,6 +293,16 @@ impl Kind {
             Kind::Install => None,
             Kind::Profile => Some("profiles"),
             Kind::Campaign => Some("campaigns"),
+        }
+    }
+
+    /// The kind whose names it shares, one name space with its own: a profile's with the campaigns', a
+    /// campaign's with the profiles' (the game's saved games on u:\, #774); none for the install file.
+    fn shares_names_with(self) -> Option<Kind> {
+        match self {
+            Kind::Install => None,
+            Kind::Profile => Some(Kind::Campaign),
+            Kind::Campaign => Some(Kind::Profile),
         }
     }
 
@@ -1482,8 +1495,9 @@ enum Reader {
     /// game's start read its files (FUN_0007b8f0, FUN_0007aa00); a later one gives the reason only (the file
     /// isn't listed, and nothing of it is taken). A lock never marks
     List,
-    /// a save's own read of the file it writes into: a failure refuses that save with its reason and marks
-    /// nothing, so a later save may write (the record was read well, or made new)
+    /// a save's own read of the file it writes into: a failure refuses that save (in `DAMAGED`'s plain words,
+    /// the path and reason on the console) and marks nothing, so a later save may write (the record was read
+    /// well, or made new)
     Save,
 }
 
@@ -1656,6 +1670,15 @@ impl Saves {
         self.say(vec![(format!("reserved|{:?}", file_key(kind, path)), text)]);
     }
 
+    /// The names, as their files give them, of the save files a kind's folder holds, read or not (nothing
+    /// is read or marked): the names it takes of the name space it shares with the other kind (`create`, #774).
+    /// None without a folder.
+    fn file_stems(&self, kind: Kind) -> Vec<String> {
+        let Some(folder) = self.dir.as_ref().zip(kind.folder()).map(|(dir, sub)| dir.join(sub)) else { return vec![] };
+        let Ok(entries) = std::fs::read_dir(folder) else { return vec![] };
+        entries.flatten().map(|e| e.path()).filter(|p| is_save_file(&p.to_string_lossy())).map(|p| stem_of(&p)).collect()
+    }
+
     /// How many saves of a kind the run takes: the ones that read and are listed, up to the game's limit, as
     /// FUN_0007aa00 counts only the saves it loads (`scan`). The install file is one.
     fn count(&mut self, kind: Kind) -> usize {
@@ -1818,6 +1841,7 @@ impl Saves {
     /// whatever it holds, a file this run couldn't read too ("A saved game by that name already exists.",
     /// h_1d9bd84c: `NAME_TAKEN`), and for one more than the game's limit (h_f8b6c887, h_0b883796: `count`);
     /// and as `save` is for a record that may not be saved, a built-in's name and an empty name (its notes).
+    /// A profile's or a campaign's name the other kind has is taken too (h_1d9bd84c, #774: `name_refusal`).
     /// The file holds only the record's sections. The install file isn't created: `save` makes it. A new
     /// profile's is its ENTER NAME's DONE (#744, play_profiles.rs), and so is a new campaign's (#741,
     /// play_campaign_menus.rs `name_input`).
@@ -1886,6 +1910,12 @@ impl Saves {
                     return Err(shown_reason(kind, NOT_WRITTEN, detail));
                 }
             }
+            // (and a saved game of the other kind of the name, in any case, read or not: the game's share one name
+            // space, XCreateSaveGame's ERROR_ALREADY_EXISTS, #774)
+            let stem = stem_of(&path).to_lowercase();
+            if kind.shares_names_with().is_some_and(|other| self.file_stems(other).iter().any(|s| s.to_lowercase() == stem)) {
+                return Err(NAME_TAKEN.into());
+            }
             if let Some((max, _, made)) = kind.limit() {
                 if self.count(kind) >= max {
                     return Err(made.into());
@@ -1894,8 +1924,10 @@ impl Saves {
             SaveFile::default()
         } else {
             if let Some(why) = self.unreadable.get(&key) {
-                // (said on the console, with the path and why, when the file was marked: `refuse`)
-                return Err(shown_reason(kind, DAMAGED, format!("{} couldn't be read this run ({why}), so it is left as it is", path.display())));
+                // (said when the file was marked, `refuse`; and here, at the save it refuses, once a run)
+                let detail = format!("{} couldn't be read this run ({why}), so it is left as it is", path.display());
+                self.report(format!("saves: {detail}"));
+                return Err(shown_reason(kind, DAMAGED, detail));
             }
             match self.read_doc(&path, kind, Reader::Save) {
                 // (`refuse` has said it on the console)
@@ -2484,8 +2516,8 @@ mod tests {
     }
 
     /// A save's own read that fails (another program holding the file as the save reads it, os error 32), and a
-    /// list's after the file's first, refuse that save with the reason and mark nothing: once the file is let
-    /// go the save writes (Windows).
+    /// list's after the file's first, mark nothing: the save is refused in plain words (the path and reason said
+    /// on the console) and the list leaves the file out; once the file is let go the save writes (Windows).
     #[cfg(windows)]
     #[test]
     fn a_failed_read_in_a_save_marks_nothing() {
@@ -2714,6 +2746,49 @@ mod tests {
         }
         assert_eq!(said(&saves, "P1.toml isn't there to save into"), 1, "{:?}", saves.said);
         assert_eq!(said(&saves, "C1.toml: no `version"), 1, "{:?}", saves.said);
+        // a file an earlier read marked: the save it refuses says the path and reason too, once
+        let mut saves = saves_in(&dir.0);
+        assert!(saves.load::<CampaignSave>("C1", &t).is_err());
+        for _ in 0..2 {
+            assert_eq!(saves.save(&CampaignSave::new("C1", &t), &t), Err(damaged.clone()));
+        }
+        assert_eq!(said(&saves, "C1.toml couldn't be read this run (no `version"), 1, "{:?}", saves.said);
+    }
+
+    /// A delete the system refuses (a folder where the file is, which no file delete removes) says so in plain
+    /// words, the path and reason on the console, and deletes nothing (#771).
+    #[test]
+    fn a_refused_delete_says_so() {
+        let dir = scratch("refused_delete");
+        let mut saves = saves_in(&dir.0);
+        for (kind, folder, word) in [(Kind::Profile, "profiles", "profile"), (Kind::Campaign, "campaigns", "campaign")] {
+            let path = dir.0.join(folder).join("X1.toml");
+            std::fs::create_dir_all(&path).unwrap();
+            assert_eq!(saves.delete(kind, "X1"), Err(format!("The {word}'s save file couldn't be deleted.")));
+            assert_eq!(said(&saves, &format!("saves: couldn't delete {}: ", path.display())), 1, "{:?}", saves.said);
+            assert!(path.is_dir());
+        }
+    }
+
+    /// A profile's name is a campaign's too, and a campaign's a profile's, in any case (#774: the game's saved
+    /// games share one name space): `create` refuses it, a file that can't be read taking its name all the
+    /// same. Each kind's saves go on in its own files.
+    #[test]
+    fn profiles_and_campaigns_share_names() {
+        let t = tree();
+        let dir = scratch("shared_names");
+        let mut saves = saves_in(&dir.0);
+        saves.create(&ProfileSave::new("Tex"), &()).unwrap();
+        saves.create(&CampaignSave::new("CAMP001", &t), &t).unwrap();
+        assert_eq!(saves.create(&CampaignSave::new("TEX", &t), &t), Err(NAME_TAKEN.into()));
+        assert_eq!(saves.create(&ProfileSave::new("camp001"), &()), Err(NAME_TAKEN.into()));
+        assert!(!dir.0.join("campaigns/TEX.toml").exists() && !dir.0.join("profiles/camp001.toml").exists());
+        std::fs::write(dir.0.join("profiles/Bad.toml"), "not a save").unwrap();
+        assert_eq!(saves.create(&CampaignSave::new("bad", &t), &t), Err(NAME_TAKEN.into()));
+        assert!(saves.unreadable.is_empty(), "nothing of it is read or marked: {:?}", saves.unreadable);
+        saves.save(&ProfileSave::new("Tex"), &()).unwrap();
+        saves.create(&CampaignSave::new("Other", &t), &t).unwrap();
+        assert_eq!(saves.list(Kind::Campaign).names, ["CAMP001", "Other"]);
     }
 
     /// BF_SAVE_LOG's survey reads every save over the game's defaults and changes nothing: it makes no file,
@@ -2883,16 +2958,22 @@ mod tests {
     #[test]
     fn names_refused() {
         let taken: Vec<String> = vec!["PLAYER001".into(), "Tex's".into()];
-        assert_eq!(name_refusal(Kind::Profile, "", &taken), Some(EMPTY_NAME));
-        assert_eq!(name_refusal(Kind::Profile, "   ", &taken), Some(EMPTY_NAME));
-        assert_eq!(name_refusal(Kind::Profile, "default", &taken), Some(RESERVED_NAME));
-        assert_eq!(name_refusal(Kind::Campaign, " INVERTED ", &taken), Some(RESERVED_NAME));
-        assert_eq!(name_refusal(Kind::Profile, "player001", &taken), Some(NAME_TAKEN));
-        assert_eq!(name_refusal(Kind::Profile, "Tex?s", &taken), Some(NAME_TAKEN));
-        assert_eq!(name_refusal(Kind::Profile, "PLAYER002", &taken), None);
+        let none: &[String] = &[];
+        assert_eq!(name_refusal(Kind::Profile, "", &taken, none), Some(EMPTY_NAME));
+        assert_eq!(name_refusal(Kind::Profile, "   ", &taken, none), Some(EMPTY_NAME));
+        assert_eq!(name_refusal(Kind::Profile, "default", &taken, none), Some(RESERVED_NAME));
+        assert_eq!(name_refusal(Kind::Campaign, " INVERTED ", &taken, none), Some(RESERVED_NAME));
+        assert_eq!(name_refusal(Kind::Profile, "player001", &taken, none), Some(NAME_TAKEN));
+        assert_eq!(name_refusal(Kind::Profile, "Tex?s", &taken, none), Some(NAME_TAKEN));
+        assert_eq!(name_refusal(Kind::Profile, "PLAYER002", &taken, none), None);
+        // the other kind's names are taken too (#774), and don't count to the limit
+        let others: Vec<String> = vec!["CAMP001".into()];
+        assert_eq!(name_refusal(Kind::Profile, "camp001", &taken, &others), Some(NAME_TAKEN));
+        assert_eq!(name_refusal(Kind::Campaign, "Player001", none, &taken), Some(NAME_TAKEN));
         let full: Vec<String> = (0..MAX_PROFILES).map(|k| format!("P{k:03}")).collect();
-        assert_eq!(name_refusal(Kind::Profile, "ONE MORE", &full), Some(MAX_PROFILES_MADE));
-        assert_eq!(name_refusal(Kind::Install, "", &taken), None);
+        assert_eq!(name_refusal(Kind::Profile, "ONE MORE", &full, none), Some(MAX_PROFILES_MADE));
+        assert_eq!(name_refusal(Kind::Profile, "ONE MORE", &taken, &full), None);
+        assert_eq!(name_refusal(Kind::Install, "", &taken, none), None);
         assert_eq!((words_id(RESERVED_NAME), words_id(EMPTY_NAME), words_id(NAME_TAKEN)), (Some(0x1661_3B37), Some(0x06CD_8112), Some(0x1D9B_D84C)));
         assert_eq!(words_id("the disk is full"), None);
     }

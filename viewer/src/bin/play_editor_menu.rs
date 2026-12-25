@@ -53,8 +53,9 @@
 //!
 //! Keys: as the other front-end screens (arrows / WASD / d-pad, Enter / Space / A, Esc / Backspace / B),
 //! and X (Delete) and Y (Y) on LOAD LEVEL, LB / RB (Q / E) a level of ground textures at a time on
-//! CREATE LEVEL; on the rename and name screens the letter keys type (a key held types once), Backspace takes a
-//! letter off, Enter takes the name, Esc goes back. The mouse points at and clicks the entries, IMPORT
+//! CREATE LEVEL; on the rename and name screens the letter keys type (a key held types once; the characters
+//! the field's font can draw, #794, any other refused with the error sound; none with Ctrl held), Backspace
+//! takes a letter off, Enter takes the name, Esc goes back. The mouse points at and clicks the entries, IMPORT
 //! LEVEL's rows, the list's arrows, the spinner's arrows, the keyboard's keys and the legends; LOAD
 //! LEVEL's rows are picked by a click, not by pointing (its Delete and Rename act on the row picked, and
 //! the pointer crosses the rows on its way to their legends: #309's review), a click on the row picked
@@ -89,6 +90,7 @@ use super::super::fonts::{self, Record};
 use super::super::mission::endmenu;
 use super::super::thumbs::picture_image;
 use super::campaign::{self, CampaignMenus, FadeIn};
+use super::text_entry;
 use super::{play, Asked, Assets2, Item, Menu, Screen, Sfx, EDITOR, MAIN, SND_CHANGE, SND_ERROR, SND_MOVE, SND_SELECT, SND_SLIDE};
 
 /// An entry of the editor's menu: its button's words and its description, the demo's own (the game has
@@ -461,6 +463,18 @@ pub(super) enum Ask {
     No,
 }
 
+/// The text the keys' events typed: each press's, not a release's or a repeat's (a key held types once,
+/// as Backspace and the keyboard's keys aren't repeated: #309's review, the Y held that opened the rename
+/// typed a "y"), without control characters (Backspace, Enter, Esc and Tab have keys of their own), and
+/// nothing while a Ctrl shortcut is held: winit gives Ctrl+V's text as "v" (it reads the layout without
+/// Ctrl), which is no paste. AltGr, which Windows reports as Ctrl and Alt held, types its characters.
+fn typed_text<'a>(events: impl Iterator<Item = &'a KeyboardInput>, keys: &ButtonInput<KeyCode>) -> String {
+    let text: String = events.filter(|e| e.state == ButtonState::Pressed && !e.repeat).filter_map(|e| e.text.as_ref())
+        .flat_map(|t| t.chars().filter(|c| !c.is_control()).collect::<Vec<char>>()).collect();
+    let shortcut = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    if shortcut { String::new() } else { text }
+}
+
 /// What the menu's input needs besides the front end's own: its data, the ground textures (and the
 /// images their pictures go into), the menus' data (the rename's keyboard), the keys typed (the rename)
 /// and the wheel (the lists).
@@ -475,12 +489,10 @@ pub(super) struct EditorParams<'w, 's> {
 }
 
 impl EditorParams<'_, '_> {
-    /// The characters typed this frame (the keys' text, but control characters: Backspace and Enter
-    /// are the rename's own keys). A key held types once: its repeats aren't taken, as Backspace's and
-    /// the keyboard's keys' aren't (#309's review: the Y held that opened the rename typed a "y").
-    pub(super) fn typed(&mut self) -> String {
-        self.keyboard.read().filter(|e| e.state == ButtonState::Pressed && !e.repeat).filter_map(|e| e.text.as_ref())
-            .flat_map(|t| t.chars().filter(|c| !c.is_control()).collect::<Vec<char>>()).collect()
+    /// The characters typed this frame (`typed_text`), with the keys held now (`keys`): the pages that
+    /// type (the rename and the new map's name, SESSION NAME, ENTER CODE and ENTER NAME) read them.
+    pub(super) fn typed(&mut self, keys: &ButtonInput<KeyCode>) -> String {
+        typed_text(self.keyboard.read(), keys)
     }
 
     /// Forget the keys typed (a screen that doesn't type), so the rename doesn't take a letter typed
@@ -1120,7 +1132,8 @@ fn build_rename(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
         Some(why) => about(commands, screen, cm, &fit(fonts::record_of(&style(cm, STYLE_ABOUT)), why, ABOUT_SIZE.x), ABOUT_AT, ABOUT_SIZE, Some(REFUSED)),
         None => about(commands, screen, cm, line, ABOUT_AT, ABOUT_SIZE, None),
     }
-    campaign::keyboard(commands, screen, cm, &assets.strings, menu, &r.name, false, r.key, r.extra, &[]);
+    // (an apostrophe drawn as ´, which the field's font has: #794)
+    campaign::keyboard(commands, screen, cm, &assets.strings, menu, &text_entry::shown(&r.name), false, r.key, r.extra, &[]);
     if let Some((item, kb)) = keyboard_of(menu) {
         for (k, (at, size)) in campaign::key_boxes(kb, menu.at + item.at, item.size).into_iter().enumerate() {
             target(commands, screen, at, size, Target::Key(k));
@@ -1510,10 +1523,11 @@ fn import_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
 
 /// The rename: the d-pad over the keys (round at the edges, as ENTER NAME's), A types the key selected
 /// (BACK takes a letter off, EXTRA ALPHA switches the set, SPACE adds a space, DONE takes the name), the
-/// keyboard's letters type, Backspace takes one off, Enter takes the name, B (Esc) back to the list with
-/// the map as it was. A name is RENAME_MOST characters at most (the error sound for more). The new map's
-/// name (`Page::Name`, #690) is typed the same way: B goes back to CREATE LEVEL with the name as it was,
-/// DONE takes it there (`finish_name`).
+/// keyboard's letters type (those the field can draw, text_entry's `field_char`, #794: another is refused
+/// with the error sound), Backspace takes one off, Enter takes the name, B (Esc) back to the list with the
+/// map as it was. A name is RENAME_MOST characters at most (the error sound for more). The new map's name
+/// (`Page::Name`, #690) is typed the same way: B goes back to CREATE LEVEL with the name as it was, DONE
+/// takes it there (`finish_name`).
 fn rename_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, p: &EditorParams, strings: &HashMap<u32, String>) {
     let Some((_, kb)) = p.cm.as_deref().and_then(|cm| cm.menus.menus.get(&campaign::M_NAME)).and_then(keyboard_of) else { return };
     let Screen::Editor(page) = menu.screen else { return };
@@ -1544,17 +1558,23 @@ fn rename_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
             None => {}
         }
     }
-    add.push_str(&asked.typed);
+    // (the PC's characters the field can draw, as every name field takes them, #794; the others refused)
+    let typed: String = asked.typed.chars().filter_map(text_entry::field_char).collect();
+    let refused = typed.chars().count() < asked.typed.chars().count();
+    add.push_str(&typed);
     if erase {
         r.refusal = None;
         let sound = if r.name.pop().is_some() { SND_SELECT } else { SND_ERROR };
         play(commands, sfx, sound);
-    } else if !add.is_empty() {
-        r.refusal = None;
+    } else if !add.is_empty() || refused {
+        // (a red refusal goes once the name changes)
+        if !add.is_empty() {
+            r.refusal = None;
+        }
         let room = RENAME_MOST.saturating_sub(r.name.chars().count());
         let n = add.chars().count();
         r.name.extend(add.chars().take(room));
-        play(commands, sfx, if room >= n { SND_SELECT } else { SND_ERROR });
+        play(commands, sfx, if room >= n && !refused { SND_SELECT } else { SND_ERROR });
     } else if done && page == Page::Name {
         finish_name(commands, menu, sfx);
     } else if done {
@@ -2142,5 +2162,57 @@ mod tests {
         assert!(delete_map(&dir, &maps[0]).is_err(), "gone already");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    /// The keys' events' text (`typed_text`): a press's alone, not a release's or a repeat's, without control
+    /// characters, and none with Ctrl held (winit's Ctrl+V is "v") but AltGr, Ctrl and Alt both.
+    #[test]
+    fn the_keys_text_is_a_press_and_no_shortcut() {
+        use bevy::input::keyboard::Key;
+        let event = |text: &str, state, repeat| KeyboardInput { key_code: KeyCode::KeyA, logical_key: Key::Character(text.into()), state,
+                                                                  text: Some(text.into()), repeat, window: Entity::PLACEHOLDER };
+        let events = [event("a", ButtonState::Pressed, false), event("a", ButtonState::Pressed, true), event("b", ButtonState::Released, false),
+                      event("\r", ButtonState::Pressed, false), event("\u{e9}", ButtonState::Pressed, false)];
+        let mut keys = ButtonInput::<KeyCode>::default();
+        assert_eq!(typed_text(events.iter(), &keys), "a\u{e9}");
+        keys.press(KeyCode::ShiftLeft);
+        assert_eq!(typed_text(events.iter(), &keys), "a\u{e9}", "Shift types");
+        keys.press(KeyCode::ControlRight);
+        assert_eq!(typed_text(events.iter(), &keys), "", "a Ctrl shortcut");
+        keys.press(KeyCode::AltRight);
+        assert_eq!(typed_text(events.iter(), &keys), "a\u{e9}", "AltGr");
+    }
+
+    /// The rename and the new map's name take what the field can draw, as every name field (#794): the rest
+    /// is refused with the error sound, the name as it was but for what's taken; a red refusal stays until
+    /// the name changes.
+    #[test]
+    fn the_rename_takes_what_the_field_draws() {
+        use super::super::asked_sounds;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(campaign::test_menus());
+        world.insert_resource(Sfx::default());
+        world.init_resource::<Grounds>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Events<KeyboardInput>>();
+        world.init_resource::<Events<MouseWheel>>();
+        let mut menu = Menu { screen: Screen::Editor(Page::Rename), ..default() };
+        menu.editor.rename.name = "Fort".to_string();
+        menu.editor.rename.refusal = Some("taken".into());
+        world.insert_resource(menu);
+        let mut type_in = |typed: &str| {
+            let asked = Asked { typed: typed.into(), ..default() };
+            asked_sounds();
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, p: EditorParams| {
+                rename_input(&mut commands, &mut menu, &asked, &sfx, &p, &HashMap::new());
+            }).expect("rename_input");
+            let r = &world.resource::<Menu>().editor.rename;
+            (r.name.clone(), r.refusal.is_some(), asked_sounds())
+        };
+        assert_eq!(type_in("-"), ("Fort".to_string(), true, vec![SND_ERROR]), "nothing taken: the refusal stays");
+        assert_eq!(type_in("'s-"), ("Fort's".to_string(), false, vec![SND_ERROR]), "the apostrophe and the s taken, the dash not");
+        assert_eq!(type_in(" 2\u{e9}"), ("Fort's 2".to_string(), false, vec![SND_ERROR]), "a lower-case \u{e9} isn't drawn");
+        assert_eq!(type_in("ab"), ("Fort's 2ab".to_string(), false, vec![SND_SELECT]), "as typed, not capitals");
     }
 }

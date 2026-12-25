@@ -35,8 +35,9 @@
 //!  * PROFILE OPTIONS edits `Profiles::edited`, the profile in force or (from OPTIONS' list) another, whose
 //!    options are then in force while the page is up, and the profile in force's again once it closes: nothing
 //!    but the menus reads them there, and only the edited profile's file is written. Meanwhile nothing is stored
-//!    into the profile in force (`options_changed` refuses), and the menus' closing puts its options back
-//!    (`Profiles::end_edit`): Reloaded's own safety nets, which no way off the page needs.
+//!    into the profile in force (`options_changed` refuses), and a map or a briefing starting puts its options
+//!    back (play_menu.rs `close_menu`, `Profiles::end_edit`): Reloaded's own safety nets, which no way off the
+//!    page needs.
 //!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load_unless_locked`), as
 //!    the game enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
 //!    through (`Saves::create`, `save`, `delete`). A run without a saves folder (a test run, `BF_SAVES_DIR`
@@ -245,7 +246,7 @@ impl Profiles {
         self.acted_on = None;
     }
 
-    /// The menus closing, or a map starting from them (play_menu.rs `close_menu`): the profile in force's saved
+    /// A map or a briefing starting from the menus (play_menu.rs `close_menu`): the profile in force's saved
     /// options in force, whatever PROFILE OPTIONS left in `Settings::profile` without its A or B (#771). No way off
     /// the page needs it: Reloaded's own safety net.
     pub fn end_edit(&mut self, settings: &mut ResMut<Settings>) {
@@ -442,11 +443,13 @@ impl ProfileParams<'_> {
     /// (0x7dbc0 writes `profile`, `coop-playerstats` and `dm-playerstats`: play_profile_stats.rs `NewProfile`,
     /// #745), "Saving..." for a second. Not put in force: the campaign's New Profile does that (`create`), and
     /// OPTIONS' list's edits it like a row's (`edit_profile`, #771). Refused, in the game's words where it has
-    /// them: an empty name, a built-in's, a name a made profile has (by its file's name), one past the limit
-    /// (`saves::name_refusal`, then the store's own checks against the disk: `Saves::create`).
+    /// them: an empty name, a built-in's, a name a made profile or a campaign has (by its file's name), one past
+    /// the limit (`saves::name_refusal` for the profiles', then the store's own checks against the disk, the
+    /// campaigns' files too: `Saves::create`, #774).
     pub fn make(&mut self, name: &str, strings: &HashMap<u32, String>) -> Result<ProfileSave, String> {
         let names = self.profiles.made_names();
-        if let Some(words) = saves::name_refusal(Kind::Profile, name, &names) {
+        // (the campaigns' names are the store's to check, their files': a run without a folder keeps none)
+        if let Some(words) = saves::name_refusal(Kind::Profile, name, &names, &[]) {
             self.profiles.note(|| format!("profiles: {name:?} isn't made: {words}"));
             return Err(words.to_string());
         }
@@ -919,9 +922,40 @@ mod tests {
         assert_eq!((keep.profiles.edited().name.as_str(), keep.profiles.current.name.as_str()), ("Hawk", "PLAYER001"));
     }
 
+    /// A new profile can't take a campaign's name, in any case (#774): refused in the game's words, nothing made.
+    #[test]
+    fn a_campaigns_name_is_taken() {
+        let dir = scratch("campaigns_name");
+        let mut world = keep_world(&dir);
+        std::fs::create_dir_all(dir.0.join("campaigns")).unwrap();
+        std::fs::write(dir.0.join("campaigns").join("Camp.toml"), "version = 1\n[campaign]\nname = \"Camp\"\n").unwrap();
+        let mut state = bevy::ecs::system::SystemState::<(ProfileParams, ResMut<Settings>)>::new(&mut world);
+        let (mut keep, _) = state.get_mut(&mut world);
+        for name in ["Camp", "CAMP", "camp"] {
+            assert_eq!(keep.make(name, &HashMap::new()), Err("A saved game by that name already exists.".into()), "{name}");
+        }
+        assert_eq!(keep.profiles.made_names(), ["PLAYER001", "Tex"]);
+        assert_eq!(files(&dir.0).iter().filter(|f| f.starts_with("profiles/")).count(), 2);
+    }
+
+    /// A profile whose file can't be deleted stays listed and in force (#771).
+    #[test]
+    fn a_profile_that_cant_be_deleted_stays() {
+        let dir = scratch("undeletable");
+        let mut world = keep_world(&dir);
+        let path = dir.0.join("profiles").join("PLAYER001.toml");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let mut state = bevy::ecs::system::SystemState::<(ProfileParams, ResMut<Settings>)>::new(&mut world);
+        let (mut keep, mut settings) = state.get_mut(&mut world);
+        assert_eq!(keep.delete(2, &mut settings), Err("The profile's save file couldn't be deleted.".into()));
+        assert_eq!(keep.profiles.made_names(), ["PLAYER001", "Tex"]);
+        assert_eq!(keep.profiles.current.name, "PLAYER001");
+    }
+
     /// A row that isn't a profile's opens nothing; while another profile's options are shown, the OPTIONS
-    /// screen's rows store nothing into the one in force; the menus' closing puts its options back, and so
-    /// does a choice of a profile.
+    /// screen's rows store nothing into the one in force; `end_edit` puts its options back, and so does a
+    /// choice of a profile.
     #[test]
     fn nothing_reaches_the_one_in_force_while_another_is_edited() {
         let dir = scratch("another_edited");
