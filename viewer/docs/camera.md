@@ -157,7 +157,7 @@ it looks along the character's aim from behind a leashed pivot at the head.
 * **Under the ceilings of the parked troop ship** (#983, [maps/troop-ship.md](maps/troop-ship.md), Reloaded's own): the
   wanted pivot is held 0.15 m under a face of the ship over the character (play_troop_ship.rs `under_ceiling`), as
   the caves hold the eye. The pivot hangs at the head's height as he stands, and the Seer Priest's (2.74 m) is over
-  the ship's upper deck's ceiling (2.30 m): the camera hung over the ship's roof. Without that ship it is the pivot
+  the ceiling of the ship's cockpit (2.3 to 2.8 m): the camera hung over the ship's roof. Without that ship it is the pivot
   unchanged.
 
 ### An object's view: a turret's (#476)

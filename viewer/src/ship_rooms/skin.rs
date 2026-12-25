@@ -59,18 +59,31 @@ impl Skin {
         Skin { heights, lengths, near: least(&near), far: least(&far) }
     }
 
+    /// The same map of a stretch whose inner folds are cut away with the rooms: what is met last is all there is.
+    pub fn whole(mut self) -> Skin {
+        self.near.clone_from(&self.far);
+        self
+    }
+
+    /// The last length it is made at (z).
+    pub fn end(&self) -> f32 {
+        let (z0, dz, columns) = self.lengths;
+        z0 + dz * (columns - 1) as f32
+    }
+
     /// The least of map `m` at height `y` over the lengths within `window` m of `z` (the two on either
-    /// side of it at least; those past the map's end, behind the stern, left out), read between two heights
-    /// in proportion. 0 off the map.
+    /// side of it at least; past an end of the map it is as at that end), read between two heights in proportion.
+    /// 0 over it and under it.
     fn least(&self, m: &[f32], y: f32, z: f32, window: f32) -> f32 {
         let ((y0, dy, rows), (z0, dz, columns)) = (self.heights, self.lengths);
-        let (row, first, last) = ((y - y0) / dy, ((z - window - z0) / dz + 1e-3).floor(), ((z + window - z0) / dz - 1e-3).ceil().min((columns - 1) as f32));
-        if row < 0.0 || row > (rows - 1) as f32 || first < 0.0 || first > last {
+        let (row, z, most) = ((y - y0) / dy, z.clamp(z0, self.end()), (columns - 1) as f32);
+        let (first, last) = (((z - window - z0) / dz + 1e-3).floor().max(0.0), ((z + window - z0) / dz - 1e-3).ceil().clamp(0.0, most));
+        if row < 0.0 || row > (rows - 1) as f32 {
             return 0.0;
         }
         let j = (row as usize).min(rows - 2);
         let share = row - j as f32;
-        (first as usize..=last as usize).map(|i| m[i * rows + j] * (1.0 - share) + m[i * rows + j + 1] * share).fold(f32::MAX, f32::min)
+        (first.min(last) as usize..=last as usize).map(|i| m[i * rows + j] * (1.0 - share) + m[i * rows + j + 1] * share).fold(f32::MAX, f32::min)
     }
 
     /// The half width inside at height `y`, the least within `window` m of `z` along the ship: how far
@@ -95,6 +108,22 @@ impl Skin {
             y += dy;
         }
         y
+    }
+}
+
+/// How wide a ship is inside along its whole length, whose skin is no one piece of its mesh from end to end: a map for each
+/// stretch of it, from the nose to the tail.
+pub struct Stretches(pub Vec<Skin>);
+
+impl Stretches {
+    /// The map of the stretch that `z` is in: the first that reaches so far back, or the last.
+    pub fn at(&self, z: f32) -> &Skin {
+        self.0.iter().find(|s| z <= s.end()).unwrap_or(&self.0[self.0.len() - 1])
+    }
+
+    /// See `Skin::near`: in the stretch at `z`.
+    pub fn near(&self, y: f32, z: f32, window: f32) -> f32 {
+        self.at(z).near(y, z, window)
     }
 }
 

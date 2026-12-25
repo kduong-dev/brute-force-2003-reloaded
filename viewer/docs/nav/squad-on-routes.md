@@ -49,7 +49,8 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   with the leader within d4 or plans again, as the game's; a bare position (the one-entry route to
   a leader sharing the member's own point), which FUN_000425b0 can't put it at, the demo ends.
   Without a level's points (the test map's floor) the chase walks straight at the leader with the
-  same tests. Gone with #331: the demo's formation place and its points (the leader's flood
+  same tests (while he is in the rooms of the parked troop ship over its ramp, #983, it ends within 2 m of the
+  place beside that, [maps/troop-ship.md](../maps/troop-ship.md), "The squad beside it"). Gone with #331: the demo's formation place and its points (the leader's flood
   sorted by the place, the four tried for a clear corridor, the leader's point for a place no one
   could stand on), the 3 m hold, the pace by the way left, the holds when the stuck handling acted
   within d0 (`Router::gave_up`, `stuck_fired`) and the planned-from position: the follow routes to

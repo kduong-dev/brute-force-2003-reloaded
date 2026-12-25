@@ -8,14 +8,14 @@ use std::path::PathBuf;
 use bevy::math::{Mat4, Quat, Vec3Swizzles};
 
 use super::props::{furnish, props};
-use super::rooms::{Room, MAIN_DECK, UPPER_DECK};
+use super::rooms::{Room, COCKPIT_DECK, LOWER_DECK, MAIN_DECK, OVER_WELL, UPPER_DECK};
 use super::*;
 use crate::arena::{Arena, Body, Mover};
 use crate::ship_rooms::body::{GRAVITY, HEAD_ROOM, HEIGHT, LEDGE, LEDGE_DROP, RADIUS, STEP_UP, TAKE_OFF};
 use crate::ship_rooms::clip::area;
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
 use crate::ship_rooms::ramp::sides;
-use crate::ship_rooms::{bounced, ceiling, short_of, stand, MOST_LEAN};
+use crate::ship_rooms::{bounced, ceiling, over_a_floor, short_of, stand, MOST_LEAN};
 
 /// How far a body goes at a time on foot (m): less than bf_play cuts a walk over the ground into (play.rs GROUND_STEP, 0.12).
 const STRIDE: f32 = 0.085;
@@ -46,16 +46,30 @@ fn twinned(tris: &[[Vec3; 3]]) -> Vec<([Vec3; 3], u8)> {
     tris.iter().flat_map(|&t| [t, [t[0], t[2], t[1]]]).map(|t| (t, HOLLOW_METAL)).collect()
 }
 
+/// A closed pipe along a ship from `z.0` to `z.1` whose section is `section`: its corners on the right side from the bottom up,
+/// mirrored on the left, with a plate across at both ends.
+fn pipe(section: &[(f32, f32)], z: (f32, f32)) -> Vec<[Vec3; 3]> {
+    let mirrored = section.iter().rev().map(|&(x, y)| (-x, y));
+    let ring: Vec<(f32, f32)> = section.iter().copied().chain(mirrored).collect();
+    let middle = ring.iter().map(|&(x, y)| Vec2::new(x, y)).sum::<Vec2>() / ring.len() as f32;
+    let ends = [(z.0, Vec3::NEG_Z), (z.1, Vec3::Z)].into_iter().flat_map(|(z, out)| plate(&ring.iter().map(|&(x, y)| Vec3::new(x, y, z)).collect::<Vec<_>>(), out));
+    let sides = (0..ring.len()).flat_map(|k| {
+        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+        plate(&[(a, z.0), (a, z.1), (b, z.1), (b, z.0)].map(|((x, y), z)| Vec3::new(x, y, z)), ((Vec2::new(a.0 + b.0, a.1 + b.1) / 2.0) - middle).extend(0.0))
+    });
+    ends.chain(sides).collect()
+}
+
 /// A ship made up of flat plates, about as wide and as high as the game's where the rooms are (numbers of
 /// this test's own): a hull of ten outlines along it whose roof slopes down to the nose, painted where the
-/// windscreen is, and a hold with a picture of a door.
+/// windscreen is, the lower stern and the tail boom that go on behind it, and a hold with a picture of a door.
 fn made_up() -> Parked {
     let outline = |z: f32| {
         let (half, roof) = (5.1 - (-13.0 - z).max(0.0) * 0.16, 12.0 - (-10.5 - z).max(0.0) * 0.5);
         [(3.0, 2.4), (half, 3.4), (half, (roof - 2.6f32).min(9.4)), (2.0, roof)].map(|(x, y)| Vec3::new(x, y, z))
     };
     let left = Vec3::new(-1.0, 1.0, 1.0);
-    let along = [-21.0, -19.0, -16.0, -14.4, -12.6, -10.5, -6.0, 0.0, 6.0, 9.0];
+    let along = [-21.0, -19.0, -16.0, -14.4, -12.6, -10.5, -6.0, 0.0, 6.0, 7.05];
     let (mut skin, mut screen, mut belly) = (vec![], vec![], vec![]);
     for z in along.windows(2) {
         let (a, b) = (outline(z[0]), outline(z[1]));
@@ -68,10 +82,12 @@ fn made_up() -> Parked {
         if z[0] == -14.4 { screen.extend(roof) } else { skin.extend(roof) }
         belly.extend(plate(&[a[0], b[0], b[0] * left, a[0] * left], Vec3::NEG_Y));
     }
-    for (z, out) in [(-21.0, Vec3::NEG_Z), (9.0, Vec3::Z)] {
+    for (z, out) in [(-21.0, Vec3::NEG_Z), (7.05, Vec3::Z)] {
         let ring: Vec<Vec3> = outline(z).into_iter().chain(outline(z).into_iter().rev().map(|p| p * left)).collect();
         skin.extend(plate(&ring, out));
     }
+    let stern = pipe(&[(2.6, 3.1), (3.5, 3.9), (4.9, 5.4), (4.8, 6.4), (3.6, 10.6)], (5.0, 11.2));
+    let boom = pipe(&[(2.2, 6.0), (3.6, 8.8), (3.6, 10.4), (3.1, 12.4), (2.0, 13.0)], (5.2, 19.0));
     // the hold: walls, ceiling, landing, slope, its end over the ramp and the picture of the door, all facing into it
     let (x, top, back) = (1.78, 9.42, HOLD_END);
     let floor = [(-13.53, 2.45), (-4.86, 2.45), (-3.19, 3.85), (back, 3.85)];
@@ -89,8 +105,8 @@ fn made_up() -> Parked {
     walls.extend(plate(&[Vec3::new(-x, 2.45, -13.53), Vec3::new(x, 2.45, -13.53), Vec3::new(x, top, -13.53), Vec3::new(-x, top, -13.53)], Vec3::Z));
     let door = plate(&[Vec3::new(-x, 3.85, back), Vec3::new(x, 3.85, back), Vec3::new(x, top, back), Vec3::new(-x, top, back)], Vec3::NEG_Z);
     walls.extend(landing);
-    let surface = [&skin, &screen, &walls, &door].map(|t| twinned(t)).concat();
-    skin.extend(belly);
+    let surface = [&skin, &screen, &stern, &boom, &walls, &door].map(|t| twinned(t)).concat();
+    [belly, stern, boom].into_iter().for_each(|piece| skin.extend(piece));
     let geosets = [geoset(TRIM_MATERIAL, &skin), geoset(PAINT, &screen), geoset(WALL_MATERIAL, &walls), geoset(DOOR_PICTURE, &door)];
     let ramp = plate(&[Vec3::new(-1.5, GROUND, -12.9), Vec3::new(1.5, GROUND, -12.9), Vec3::new(1.5, 2.45, -4.76), Vec3::new(-1.5, 2.45, -4.76)], Vec3::Y);
     Parked { name: "made up", ship: Ship::build(&geosets, &surface).expect("a hull with a door"), ramp: twinned(&ramp), furniture: Furniture::default() }
@@ -261,8 +277,9 @@ fn ways(n: usize) -> impl Iterator<Item = Vec3> {
 }
 
 /// Places in every room (x, y, z), at the height of people's eyes and of the camera behind them.
-const PLACES: [(f32, f32, f32); 15] = [(0.0, 5.6, 0.0), (0.0, 5.6, -2.0), (-2.7, 7.0, 0.0), (-2.7, 5.6, -8.0), (2.8, 5.6, -8.0), (0.0, 5.6, -13.95), (0.0, 5.3, -16.5), (-1.5, 5.6, 5.0), (3.0, 5.5, 6.2),
-    (2.8, 9.0, 0.0), (0.0, 10.6, 3.0), (0.0, 10.6, -5.5), (0.0, 10.4, -8.5), (0.0, 10.2, -10.8), (1.2, 10.2, -10.8)];
+const PLACES: [(f32, f32, f32); 24] = [(0.0, 5.6, 0.0), (0.0, 5.6, -2.0), (-2.7, 7.0, 0.0), (-2.7, 5.6, -8.0), (2.8, 5.6, -8.0), (0.0, 5.6, -13.95), (0.0, 5.3, -16.5),
+    (0.0, 5.6, 3.5), (-1.5, 5.2, 5.0), (3.0, 5.1, 6.2), (0.5, 5.2, 7.7), (-2.8, 5.4, 7.6), (2.6, 5.4, 9.0), (-2.2, 5.4, 9.4), (0.3, 9.5, 9.5), (1.2, 7.9, 8.8), (-1.5, 10.6, 12.0),
+    (-2.9, 10.0, 7.8), (1.0, 10.5, 8.2), (2.8, 9.0, 0.6), (0.0, 10.4, 3.0), (0.0, 10.6, -5.5), (0.0, 10.4, -8.5), (1.2, 10.2, -10.8)];
 
 /// Whether the ray passes the ramp's mouth: where the hold is open below, in front of its slope.
 fn through_the_ramp(o: Vec3, d: Vec3, far: f32) -> bool {
@@ -270,8 +287,8 @@ fn through_the_ramp(o: Vec3, d: Vec3, far: f32) -> bool {
 }
 
 /// Nothing of the ship is open: from places in every room, whatever way one looks, the first face met is one drawn
-/// from that side, but for the windscreen's plate and the ramp's mouth; and from outside, all round, nothing of the
-/// rooms is seen but through those two.
+/// from that side, but for the windscreen's plate and the ramp's mouth; and from outside, all round and from behind
+/// under the tail boom, whose rear end is open there, nothing of the rooms is seen but through those two.
 #[test]
 fn nothing_is_seen_through_the_ship() {
     for Parked { name, ship, .. } in ships() {
@@ -280,23 +297,28 @@ fn nothing_is_seen_through_the_ship() {
         let mut open = vec![];
         for (o, d) in PLACES.iter().flat_map(|&o| ways(700).map(move |d| (Vec3::from(o), d))) {
             let drawn = first(o, d).map_or(f32::MAX, |m| m.0);
-            let back = tris.iter().filter(|t| !t.2).filter_map(|(t, ..)| meet(t, o, d).filter(|m| !m.1)).map(|m| m.0).fold(f32::MAX, f32::min);
+            // (the open door's leaves stand 2 cm out into the doorway behind its frame: their backs are seen from the landing, and nothing is)
+            let leaf = |t: &[Vec3; 3]| t.iter().all(|p| (p.z - HOLD_END - 0.05).abs() < 0.01);
+            let back = tris.iter().filter(|t| !t.2 && !(t.1 == Seen::Hold && leaf(&t.0))).filter_map(|(t, ..)| meet(t, o, d).filter(|m| !m.1)).map(|m| m.0).fold(f32::MAX, f32::min);
             if (drawn == f32::MAX || back < drawn - 0.005) && !through_the_ramp(o, d, drawn.min(back)) {
                 open.push((o, d, back));
             }
         }
         assert!(open.is_empty(), "{name}: {} of {} looks go out of the ship or meet a face from behind, the first from {:.1} toward {:.2}, at {:.2}", open.len(), PLACES.len() * 700,
                 open[0].0, open[0].1, open[0].0 + open[0].1 * open[0].2.min(60.0));
-        // (from outside: 40 places on a sphere of 40 m, each looking at the hull's box in a grid)
+        // (from outside: 40 places on a sphere of 40 m, each looking at the hull's box in a grid; and 45 behind the tail, each
+        // looking in at the boom's rear end)
+        let round = ways(40).flat_map(|w| (0..8).flat_map(move |i| (0..5).flat_map(move |j| (0..17).map(move |k| {
+            (Vec3::new(0.0, 7.0, -6.0) + w * 40.0, Vec3::new(-5.0 + i as f32 * 1.43, 3.0 + j as f32 * 2.1, -20.5 + k as f32 * 2.2))
+        }))));
+        let behind = [17.0, 24.0, 34.0].into_iter().flat_map(|z| [-6.0, -2.0, 0.0, 2.0, 6.0].into_iter().flat_map(move |x| [1.0, 6.0, 9.0].map(|y| Vec3::new(x, y, z))))
+            .flat_map(|o| (0..15).flat_map(move |i| (0..11).map(move |j| (o, Vec3::new(-3.5 + i as f32 * 0.5, 5.5 + j as f32 * 0.5, 13.5)))));
         let mut shown = vec![];
-        for o in ways(40).map(|w| Vec3::new(0.0, 7.0, -6.0) + w * 40.0) {
-            for (i, j, k) in (0..8).flat_map(|i| (0..5).flat_map(move |j| (0..14).map(move |k| (i, j, k)))) {
-                let at = Vec3::new(-5.0 + i as f32 * 1.43, 3.0 + j as f32 * 2.1, -20.5 + k as f32 * 2.2);
-                let d = (at - o).normalize();
-                if let Some((far, Seen::Room)) = first(o, d) {
-                    if !through_the_ramp(o, d, far) {
-                        shown.push((o, o + d * far));
-                    }
+        for (o, at) in round.chain(behind) {
+            let d = (at - o).normalize();
+            if let Some((far, Seen::Room)) = first(o, d) {
+                if !through_the_ramp(o, d, far) {
+                    shown.push((o, o + d * far));
                 }
             }
         }
@@ -337,7 +359,8 @@ fn a_shot_meets_what_is_seen() {
             if hit > wall + 0.15 {
                 // (the arena's ray looks into its grid every half cell and now and then steps over the corner of one with
                 // the wall in it, on any map: found from another start on the way)
-                hit = (1..=20).map(|k| k as f32 * 0.05).filter(|&on| on < wall).map(stopped).fold(hit, f32::min);
+                let step = 1.0 / d.xz().length().max(0.02);
+                hit = (1..=50).map(|k| k as f32 / 50.0 * step).filter(|&on| on < wall).map(stopped).fold(hit, f32::min);
             }
             if hit > wall + 0.15 || (hit < first - 0.05 && (hit - slope).abs() > 0.01) {
                 wrong.push(format!("from {o:.1}: stopped at {:.2}, a wall drawn at {:.2}, the first thing at {:.2}", o + d * hit.min(60.0), o + d * wall.min(60.0), o + d * first.min(60.0)));
@@ -399,7 +422,7 @@ fn along(a: &Arena, mut at: Vec3, x: f32, z: f32) -> Result<Vec3, String> {
     let way = (z - at.z).signum();
     let mut steps = 0;
     while (z - at.z) * way > 0.05 {
-        let x = if (-1.7..5.2).contains(&at.z) { x } else { 2.7 };
+        let x = if (-0.9..5.85).contains(&at.z) { x } else { 2.7 };
         let to = Vec2::new(x, at.z + way * 0.6);
         at = step(a, at, to)?;
         steps += 1;
@@ -412,17 +435,20 @@ fn along(a: &Arena, mut at: Vec3, x: f32, z: f32) -> Result<Vec3, String> {
 
 /// The way through every room, from the ground in front of the ramp and back to it, between the furniture.
 fn through_the_ship() -> Vec<(f32, f32, f32)> {
-    let (main, over, up) = (MAIN_DECK, 5.3, UPPER_DECK);
-    let to_the_gunner = [(-1.3, 4.2, main), (-2.5, 5.2, main), (-2.6, 2.0, over), (-2.45, -2.0, over), (-2.45, -6.0, main), (-2.65, -13.0, main), (-1.6, -14.6, main)];
-    let to_the_stairs = [(1.4, 4.3, main), (1.45, 6.3, main), (2.6, 6.4, main), (2.6, -2.7, up), (0.8, -3.5, up)];
+    let (main, low, over, up, front) = (MAIN_DECK, LOWER_DECK, OVER_WELL, UPPER_DECK, COCKPIT_DECK);
+    let (machines, down) = (low + 0.25, (0.0, 5.2, low));
+    let to_the_gunner = [down, (-2.5, 6.1, low), (-2.6, 2.0, over), (-2.45, -2.0, over), (-2.45, -6.0, main), (-2.65, -13.0, main), (-1.6, -14.6, main)];
+    let to_the_stairs = [(1.3, 5.6, low), (1.3, 6.75, low), (2.6, 6.75, low), (2.6, -1.9, up), (0.8, -2.1, up)];
     let mut route = vec![(0.0, -4.0, 3.18), (0.0, 0.5, 3.85), (0.0, 3.3, main)];
     route.extend(to_the_gunner);
     // the gunner's room, the right gallery as far as the stores before the well, back the way it came
     route.extend([(0.0, -15.8, main), (1.6, -14.6, main), (2.65, -13.0, main), (2.45, -5.2, main), (2.65, -13.0, main), (1.6, -14.6, main)]);
     route.extend(to_the_gunner.iter().rev());
-    // the stairs, the crew room, the cockpit, and out
+    // the engine room, up to the machines in the middle and on both sides
+    route.extend([(0.0, 9.2, low), (0.0, 8.0, low), (1.7, 8.0, low), (2.35, 9.0, machines), (1.7, 8.0, low), (-1.7, 8.0, low), (-2.2, 9.1, machines), (-1.7, 8.0, low), down]);
+    // the stairs, the crew room, the balcony from end to end, the cockpit, and out
     route.extend(to_the_stairs);
-    route.extend([(0.2, 3.0, up), (0.0, -5.5, up), (0.0, -9.6, up), (0.0, -5.5, up)]);
+    route.extend([(0.2, 3.0, up), (0.0, 6.2, up), (0.0, 7.8, up), (-2.8, 7.8, up), (2.8, 7.8, up), (0.0, 7.8, up), (0.0, 6.2, up), (0.2, 3.0, up), (0.0, -1.9, up), (0.0, -5.5, front), (0.0, -9.6, front), (0.0, -5.5, front), (0.0, -1.9, up)]);
     route.extend(to_the_stairs.iter().rev());
     route.extend([(0.0, 3.3, main), (0.0, 0.5, 3.85), (0.0, -4.0, 3.18), (0.0, -15.0, GROUND)]);
     route
@@ -510,8 +536,8 @@ fn the_ai_gets_round_the_ramp() {
             let round = [(0.0, -14.5), (3.0, -15.5), (-3.0, -15.5), (4.0, -10.0), (-4.0, -10.0), (0.0, -5.0), (2.0, 1.0)].map(|(x, z)| (Vec3::new(x, GROUND, z), 0.1));
             // (his leader in the cockpit and the crew room, and on the ramp itself)
             let over = (0..=10).flat_map(|k| [-1.5, 0.0, 1.5].map(|x| (x, -4.0 - 0.8 * k as f32))).flat_map(|(x, z)| {
-                let on_it = a.floor_at(x, z, UPPER_DECK - 2.0, Mover::Player).map_or(UPPER_DECK, |f| f.0);
-                [UPPER_DECK, on_it].map(|y| (Vec3::new(x, y, z), 2.0))
+                let on_it = a.floor_at(x, z, UPPER_DECK - 2.0, Mover::Player).map_or(COCKPIT_DECK, |f| f.0);
+                [COCKPIT_DECK, on_it].map(|y| (Vec3::new(x, y, z), 2.0))
             });
             round.into_iter().chain(over).map(|(to, near)| {
                 let end = go(from, to, near, true);
@@ -536,8 +562,8 @@ fn the_stairs_hold_nobody() {
         let (a, name) = (parked.arena(), parked.name);
         for k in 0..=12 {
             let x = 1.9 + 0.15 * k as f32;
-            let mut at = Vec3::new(2.7, MAIN_DECK, 6.35);
-            for (z, floor) in [(-2.75, UPPER_DECK), (6.35, MAIN_DECK)] {
+            let mut at = Vec3::new(2.7, LOWER_DECK, 6.75);
+            for (z, floor) in [(-1.95, UPPER_DECK), (6.75, LOWER_DECK)] {
                 at = along(&a, at, x, z).unwrap_or_else(|e| panic!("{name}: at {x:.2} across: {e}"));
                 assert!((at.y - floor).abs() < 0.06, "{name}: at {x:.2} across: stands at {at:.2}, not on {floor}");
             }
@@ -545,29 +571,41 @@ fn the_stairs_hold_nobody() {
     }
 }
 
-/// A man as tall as Tex, the tallest of the squad (2.23 m from his soles to the top of his head as he stands: his
-/// model in his idle clip), stands up on the upper deck where he walks: over the crew room to 2.4 m either side of
-/// the middle, and over the cockpit to 1 m either side as far as the pilot's seat, nothing drawn is lower.
+/// The tallest of the game's people, the Seer Priest (2.74 m from his soles to the top of his head as he stands: his model in his
+/// idle clip; Tex, the squad's tallest, is 2.23), stands up where one walks on the upper deck: over the crew room and the balcony to
+/// 2.4 m either side of the middle nothing drawn is lower. So he does on the walkway over the well and in the cockpit's doorway, but
+/// for that Tex's height is asked: its frame is lower.
 #[test]
-fn tex_stands_up_on_the_upper_deck() {
-    /// How tall he is (m), to the top of his head.
+fn the_tallest_stand_up_on_the_upper_deck() {
+    /// How tall the two are (m), to the top of the head.
+    const PRIEST: f32 = 2.74;
+    /// See PRIEST.
     const TEX: f32 = 2.23;
-    for Parked { name, ship, .. } in ships() {
-        let tris = drawn(&ship);
-        let mut lowest = (f32::MAX, Vec3::ZERO);
-        for (x, z) in (-12..=12).flat_map(|i| (0..=172).map(move |k| (i as f32 * 0.2, -10.4 + k as f32 * 0.1))) {
-            // (over the stairs he is lower, and the rails stand in the way of the look up)
-            if (x > 1.7 && (-2.4..2.0).contains(&z)) || (x.abs() > 1.01 && z < -5.0) {
-                continue;
+    for Parked { name, ship, furniture, .. } in ships() {
+        let props = furniture.shapes.parts.iter().flat_map(|p| p.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(p.positions[i as usize]))));
+        let tris = by_square(drawn(&ship).into_iter().map(|t| t.0).chain(props));
+        let over = |from: Vec3| tris.get(&(from.x.floor() as i32, from.z.floor() as i32)).into_iter().flatten().filter_map(|t| meet(t, from, Vec3::Y)).map(|m| m.0).fold(f32::MAX, f32::min);
+        let crew = (-12..=12).flat_map(|i| (0..=149).map(move |k| (i as f32 * 0.2, -6.8 + k as f32 * 0.1)));
+        let cockpit = (-5..=5).flat_map(|i| (0..=33).map(move |k| (i as f32 * 0.2, -10.4 + k as f32 * 0.1)));
+        // (the walkway along its middle, clear of what hangs out at the hull)
+        let walkway = (-4..=4).flat_map(|i| (-30..=30).map(move |k| (-2.6 + i as f32 * 0.1, k as f32 * 0.1)));
+        // (over the stairs one is lower, and the rails stand in the way of the look up. Over the bunks and the consoles nobody stands,
+        // nor in the rear wall and the panels on it)
+        let free = |&(x, z): &(f32, f32)| !(x > 1.7 && (-1.6..2.8).contains(&z)) && !(x.abs() > 1.2 && (-7.0..7.4).contains(&z));
+        for (what, places, floor, tall) in [("the crew room and the balcony", crew.filter(free).collect::<Vec<_>>(), None, PRIEST), ("the cockpit", cockpit.collect(), Some(COCKPIT_DECK), TEX), ("the walkway", walkway.collect(), Some(OVER_WELL), PRIEST)] {
+            let mut lowest = (f32::MAX, Vec3::ZERO);
+            for (x, z) in places {
+                // (on the steps between the two parts of the crew room, from the higher one's floor on them)
+                let floor = floor.unwrap_or(if z < -2.75 { COCKPIT_DECK } else { UPPER_DECK });
+                let floor = if (-3.35..-2.75).contains(&z) { floor - 0.16 * ((z + 3.35) / 0.3).ceil() } else { floor };
+                let high = 1.4 + over(Vec3::new(x, floor + 1.4, z));
+                if high < lowest.0 {
+                    lowest = (high, Vec3::new(x, floor + high, z));
+                }
             }
-            let from = Vec3::new(x, UPPER_DECK + 1.0, z);
-            let over = tris.iter().filter_map(|(t, ..)| meet(t, from, Vec3::Y)).map(|m| m.0 + 1.0).fold(f32::MAX, f32::min);
-            if over < lowest.0 {
-                lowest = (over, from.with_y(UPPER_DECK + over));
-            }
+            println!("{name}: {what}: its lowest place is {:.3} m high, at {:.2}", lowest.0, lowest.1);
+            assert!(lowest.0 > tall, "{name}: {what} is {:.2} m high at {:.2}", lowest.0, lowest.1);
         }
-        println!("{name}: the upper deck's lowest place is {:.3} m high, at {:.2}", lowest.0, lowest.1);
-        assert!(lowest.0 > TEX, "{name}: {:.2} m high at {:.2}", lowest.0, lowest.1);
     }
 }
 
@@ -579,13 +617,13 @@ fn nobody_walks_under_the_steps() {
     for parked in ships() {
         let a = parked.arena();
         let Parked { name, ship, .. } = parked;
-        // (the drawn treads and steps: level faces that look up, over the main deck and not a room's floor)
-        let treads: Vec<[Vec3; 3]> = ship.faces.iter().filter(|f| f.look.drawn.is_some() && f.normal.y > 0.9 && f.look.stops == Stops::Nothing && f.points[0].y > MAIN_DECK + 0.1).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect();
+        // (the drawn treads and steps: level faces that look up, over the lower floor and not a room's floor)
+        let treads: Vec<[Vec3; 3]> = ship.faces.iter().filter(|f| f.look.drawn.is_some() && f.normal.y > 0.9 && f.look.stops == Stops::Nothing && f.points[0].y > LOWER_DECK + 0.1).flat_map(|f| fan(&f.points).collect::<Vec<_>>()).collect();
         let mut inside = vec![];
         for (from, to) in [(0.9, -2.7), (-4.0, -2.7), (1.0, 2.7)] {
-            for k in 0..=10 {
+            for k in 0..=13 {
                 let z = 3.2 + 0.25 * k as f32;
-                let Some((y, ..)) = a.floor_at(from, z, MAIN_DECK + 0.3, Mover::Player).filter(|f| (f.0 - MAIN_DECK).abs() < 0.06) else { continue };
+                let Some((y, ..)) = a.floor_at(from, z, MAIN_DECK + 0.3, Mover::Player).filter(|f| (LOWER_DECK - 0.06..MAIN_DECK + 0.06).contains(&f.0)) else { continue };
                 let mut at = Vec3::new(from, y, z);
                 if !a.clear(at.xz(), RADIUS, y, y + HEIGHT, STEP_UP, Mover::Player) {
                     continue;
@@ -726,6 +764,16 @@ const fn on_foot(x: f32, z: f32, reach: f32) -> Search {
 /// The searches `a_body_is_right_wherever_it_gets` makes: a gap in a floor is found only by one whose places fall in it.
 const SEARCHES: [Search; 3] = [on_foot(0.0, -15.0, 0.24), on_foot(0.03, -14.99, 0.222), on_foot(-0.07, -15.1, 0.238)];
 
+/// What `f` makes of each of `all`, in their order, worked out side by side on as many threads as the PC has processors: a search's
+/// jumps from one place, eight thousandths of a second each.
+fn side_by_side<T: Copy + Sync, R: Send>(all: &[T], f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let (each, f) = (all.len().div_ceil(std::thread::available_parallelism().map_or(1, |n| n.get())).max(1), &f);
+    std::thread::scope(|threads| {
+        let parts: Vec<_> = all.chunks(each).map(|part| threads.spawn(move || part.iter().map(|&t| f(t)).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|part| part.join().expect("a part of them")).collect()
+    })
+}
+
 /// Sends a body eight ways from every place it reaches, a place each 0.2 m, on foot and in the jumps asked for. Gives back the
 /// places in the ship where it was right, in the ship's frame, and what was wrong elsewhere (`a_body_is_right_wherever_it_gets`),
 /// the first few with the way it got there; from a wrong place it goes no further.
@@ -738,12 +786,14 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
     let over_ground = by_square(drawn(&parked.ship).into_iter().map(|t| t.0).chain(parked.ramp.iter().map(|t| t.0)).chain(furniture));
     let look = |from: Vec3, d: Vec3| over_ground.get(&(from.x.floor() as i32, from.z.floor() as i32)).into_iter().flatten()
         .filter_map(|t| meet(t, from + Vec3::Y * 0.6, d)).map(|m| m.0).fold(f32::MAX, f32::min);
+    // (on top of a railing of the upper deck, 1 m high, which one can come down on. The made-up ship has the walls there alone)
+    let on_a_railing = |p: Vec3| (p.y - UPPER_DECK - 1.0).abs() < 0.05;
     // (what is wrong with a body that stands at `p`, in the ship's frame)
     let faults = |p: Vec3| {
         let mut out = vec![];
         // (what is under the middle of its feet, or within their breadth of it)
         let under = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|d| look(p + d * 0.12, Vec3::NEG_Y) - 0.6);
-        if under.iter().all(|u| u.abs() > 0.3) {
+        if under.iter().all(|u| u.abs() > 0.3) && !on_a_railing(p) {
             out.push(format!("the first drawn thing under it is {:.2} m under its feet", under[0]));
         }
         let over = look(p, Vec3::Y) + 0.6;
@@ -763,11 +813,11 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
     // (in the hold or in its doorway, from where a dash gets out over the ramp too, and a run where the ship's nose is down)
     let in_the_hold = |p: Vec3| {
         let (half, back) = if p.z < HOLD_END { (HOLD.1.x, HOLD_END) } else { (DOOR.0 - RADIUS + 0.05, HOLD_END + RADIUS) };
-        p.x.abs() < half && (HOLD.0.z..back).contains(&p.z) && p.y < HOLD_CEILING
+        p.x.abs() < half && (HOLD.0.z..back).contains(&p.z) && p.y < hold_ceilings()[0]
     };
     let start = lean * from;
     let start = start.with_y(a.floor_at(start.x, start.z, start.y + STEP_UP, Mover::Player).expect("a floor to start on").0);
-    // (each place reached, with where it was first reached from and in which jump, and with every place it was reached from)
+    // (each place reached, with where it was first reached from and in which jump, and with every place it was reached from on foot)
     let (mut seen, mut before, mut left) = (HashMap::from([(place(start), (start, None))]), HashMap::<_, Vec<_>>::new(), vec![start]);
     let (mut reached, mut wrong) = (vec![], vec![]);
     let say = |wrong: &mut Vec<String>, seen: &HashMap<(i32, i32, i32), (Vec3, Option<Jump>)>, p: Vec3, what: String| {
@@ -784,8 +834,9 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
     };
     while let Some(at) = left.pop() {
         let (here, stood) = (place(at), ours(at));
-        // (off the steps' open side beside the door, and off the ledge under the stairs, which only a jump gets on)
-        let open = (2.8..5.1).contains(&stood.z) && (-2.4..-1.4).contains(&stood.x) || stood.x > HOLD.1.x && (-3.5..0.0).contains(&stood.z);
+        // (off the steps' open side beside the door, and off the ledge under the stairs and a railing's top, which only a jump gets on)
+        let on_a_railing = on_a_railing(stood);
+        let open = on_a_railing || (2.8..5.7).contains(&stood.z) && (-2.4..-1.4).contains(&stood.x) || stood.x > HOLD.1.x && (-3.5..0.0).contains(&stood.z);
         // (over an edge it falls from right beside it, in a capture's steps: the longest there are before a wall under it holds it.
         // How far down it is there says nothing: in a ship that leans, what is straight under it is behind that wall)
         let go = |p: Vec3, to: Vec2| {
@@ -794,11 +845,11 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
                 return Ok(next);
             }
             let down = aloft(&a, ship, (next.with_y(p.y), 0.0, next.y), (Vec2::ZERO, 15.0))?;
-            if down.y < p.y - 1.5 { Err(format!("falls {:.2} m, to {:.2}", p.y - down.y, ours(down))) } else { Ok(down) }
+            if down.y < p.y - if on_a_railing { 5.9 } else { 1.8 } { Err(format!("falls {:.2} m, to {:.2}", p.y - down.y, ours(down))) } else { Ok(down) }
         };
         let on_foot = eight_ways().map(|d| ((0..3).try_fold(at, |p, _| go(p, at.xz() + d * reach)), None));
-        let jumps = jumps.filter(|j| aboard(at) && here.0 % j.apart == 0 && here.1 % j.apart == 0);
-        let in_the_air = jumps.into_iter().flat_map(Jumps::each).map(|jump| (leap(&a, ship, at, jump), Some(jump)));
+        let jumps: Vec<Jump> = jumps.filter(|j| aboard(at) && here.0 % j.apart == 0 && here.1 % j.apart == 0).into_iter().flat_map(Jumps::each).collect();
+        let in_the_air = side_by_side(&jumps, |jump| (leap(&a, ship, at, jump), Some(jump)));
         for (to, jump) in on_foot.chain(in_the_air) {
             // (a jump that leads to no place is named with what came of it)
             let told = |what: String| jump.map_or(what.clone(), |(way, rate)| format!("{what}, in a jump of {way:.1} m/s, {rate} steps a second; it had come there"));
@@ -822,7 +873,9 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
                     continue;
                 }
             }
-            before.entry(place(p)).or_default().push(here);
+            if jump.is_none() {
+                before.entry(place(p)).or_default().push(here);
+            }
             if seen.contains_key(&place(p)) {
                 continue;
             }
@@ -839,13 +892,14 @@ fn search(parked: &Parked, Search { lean, from, reach, jumps }: Search) -> (Vec<
             left.push(p);
         }
     }
-    // (back from the start along every way it went: where that doesn't lead, nobody gets out again)
+    // (back from the start along every way it went on foot: where that doesn't lead, nobody gets out again, or only in a jump, and
+    // whoever is held on all sides by walls he can't see won't try one)
     let (mut home, mut left) = (HashSet::from([place(start)]), vec![place(start)]);
     while let Some(p) = left.pop() {
         left.extend(before.get(&p).into_iter().flatten().filter(|q| home.insert(**q)));
     }
     for p in reached.iter().filter(|p| !home.contains(&place(**p))) {
-        say(&mut wrong, &seen, *p, "no way back".into());
+        say(&mut wrong, &seen, *p, "no way back on foot".into());
     }
     (reached.into_iter().map(ours).collect(), wrong)
 }
@@ -859,8 +913,10 @@ fn right_everywhere(parked: &Parked, how: Search) {
     println!("{which}: {} places in the ship, {} wrong", reached.len(), wrong.len());
     assert!(wrong.is_empty(), "{which}: {} wrong, the first {}", wrong.len(), wrong[0]);
     let there = |x: f32, y: f32, z: f32| reached.iter().any(|p| p.distance(Vec3::new(x, y, z)) < 0.3);
-    for (room, x, y, z) in [("the hold", 0.0, 3.85, 0.0), ("the back room", 0.0, MAIN_DECK, 4.0), ("the left gallery", -2.7, MAIN_DECK, -8.0), ("the walkway", -2.7, 5.3, 0.0),
-                            ("the gunner's room", 1.2, MAIN_DECK, -17.2), ("the right gallery", 2.7, MAIN_DECK, -8.0), ("the crew room", 0.2, UPPER_DECK, 4.0), ("the cockpit", 0.0, UPPER_DECK, -9.6)] {
+    for (room, x, y, z) in [("the hold", 0.0, 3.85, 0.0), ("the landing at the door", 0.0, MAIN_DECK, 3.4), ("the back room", 0.0, LOWER_DECK, 6.0), ("the left gallery", -2.7, MAIN_DECK, -8.0),
+                            ("the walkway", -2.7, OVER_WELL, 0.0), ("the gunner's room", 1.2, MAIN_DECK, -17.2), ("the right gallery", 2.7, MAIN_DECK, -8.0), ("the engine room", 0.0, LOWER_DECK, 9.2),
+                            ("the left of its machines", -2.2, engine_room::DECK, 9.1), ("the right of them", 2.2, engine_room::DECK, 9.1), ("the crew room", 0.2, UPPER_DECK, 4.0),
+                            ("the balcony's left end", -2.8, UPPER_DECK, 7.8), ("its right end", 2.8, UPPER_DECK, 7.8), ("the crew room's front", 0.0, COCKPIT_DECK, -5.0), ("the cockpit", 0.0, COCKPIT_DECK, -9.6)] {
         assert!(there(x, y, z), "{which}: nobody gets to {room}");
     }
     // (with the ship's right side down it is reached from few places: from every one, but not from every third)
@@ -869,7 +925,7 @@ fn right_everywhere(parked: &Parked, how: Search) {
 }
 
 /// Wherever a body can get to in the ship on foot, from the ground in front of the ramp, it is right (`search`): it falls nowhere
-/// but off the open side of the steps beside the door (1.4 m at most), stands in no solid, has something drawn
+/// but off the open side of the steps beside the door (1.8 m at most), stands in no solid, has something drawn
 /// under its feet and nothing drawn through its middle, stays inside the hull and can go back; and it gets into every room.
 #[test]
 fn a_body_is_right_wherever_it_gets() {
@@ -879,12 +935,18 @@ fn a_body_is_right_wherever_it_gets() {
 }
 
 /// And wherever it can get to with running jumps as well: over the rails, on the ledge under the stairs, and behind no wall, on
-/// nothing that stands in the rooms; and every jump comes to rest, in the ship but for those out of the hold's mouth.
+/// nothing that stands in the rooms; from all of it, it gets back on foot; and every jump comes to rest, in the ship but for those out
+/// of the hold's mouth.
 #[test]
 fn a_body_is_right_wherever_it_jumps() {
     for parked in ships() {
         right_everywhere(&parked, Search { jumps: Some(SOME), ..SEARCHES[0] });
     }
+}
+
+/// The frame of a ship that leans so many `degrees`, its side toward `down` (level) the lower one.
+fn leaning(down: Vec3, degrees: f32) -> Quat {
+    Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + down * degrees.to_radians().tan()).normalize())
 }
 
 /// Searches a ship that leans each of so many `degrees`, with its nose, its tail, its left and its right side down
@@ -895,8 +957,7 @@ fn right_on_slopes(degrees: &[f32], jumps: Jumps) {
     let parked = &real().unwrap_or_else(made_up);
     std::thread::scope(|threads| {
         for (degrees, down) in degrees.iter().flat_map(|d| [Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X].map(|down| (d, down))) {
-            let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + down * degrees.to_radians().tan()).normalize());
-            let how = Search { lean, from: Vec3::new(0.0, 3.85, 0.0), jumps: Some(jumps), ..SEARCHES[0] };
+            let how = Search { lean: leaning(down, *degrees), from: Vec3::new(0.0, 3.85, 0.0), jumps: Some(jumps), ..SEARCHES[0] };
             threads.spawn(move || right_everywhere(parked, how));
         }
     });
@@ -906,6 +967,64 @@ fn right_on_slopes(degrees: &[f32], jumps: Jumps) {
 #[test]
 fn a_body_is_right_on_a_slope() {
     right_on_slopes(&[MOST_LEAN], SOME_ON_A_SLOPE);
+}
+
+/// Whoever jumps about on the ledge under the stairs comes to rest, in a ship that leans as well: with its tail down a body that was
+/// pressed into the ledge's front corner at the hull was led off its edge, stepped up on that and was led off again, without an end.
+/// Of the searches only the long ones come by there.
+#[test]
+fn nobody_hangs_at_the_ledges_corner() {
+    /// The jumps from there: at a run and at a dash, down to a capture's steps.
+    const THERE: Jumps = Jumps { apart: 1, flights: &[(RUN, 15.0), (RUN, 30.0), (RUN, 60.0), (DASH, 15.0), (DASH, 30.0), (DASH, 60.0)] };
+    for parked in ships() {
+        for lean in [Quat::IDENTITY, leaning(Vec3::Z, 4.0), leaning(Vec3::Z, MOST_LEAN)] {
+            let (a, ship) = parked.with(&parked.furniture, lean);
+            for (x, z) in (0..=4).flat_map(|i| (0..=4).map(move |k| (2.6 + 0.15 * i as f32, -3.3 + 0.1 * k as f32))) {
+                let from = lean * Vec3::new(x, OVER_WELL, z);
+                let from = from.with_y(a.floor_at(from.x, from.z, from.y + STEP_UP, Mover::Player).expect("the ledge").0);
+                for (way, rate) in THERE.each() {
+                    if let Err(e) = leap(&a, ship, from, (way, rate)) {
+                        panic!("{}: in a jump of {way:.1} m/s, {rate} steps a second, from ({x:.2}, {z:.2}) on the ledge: {e}", parked.name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whoever jumps toward the hull at an end of the walkway goes on from there on foot, in a ship that leans as well: the hull is 1.3 m
+/// wider at both ends of the well than over the rest of it, and a body that was pressed into the corner between its wall there and the
+/// one across the floor's end was held by the two, till it jumped again. Of the searches only the long ones come by there.
+#[test]
+fn nobody_is_caught_at_the_walkways_ends() {
+    /// The jumps from there: at a run and at a dash, no longer steps than a dash gets up the walkway's steps with.
+    const THERE: Jumps = Jumps { apart: 1, flights: &[(RUN, 30.0), (RUN, 60.0), (DASH, 30.0), (DASH, 60.0)] };
+    let sides = [2.0, 4.0, MOST_LEAN].into_iter().flat_map(|d| [Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X].map(|down| leaning(down, d)));
+    let leans: Vec<Quat> = std::iter::once(Quat::IDENTITY).chain(sides).collect();
+    for parked in &ships() {
+        std::thread::scope(|threads| {
+            for &lean in &leans {
+                threads.spawn(move || {
+                    let (a, ship) = parked.with(&parked.furniture, lean);
+                    let middle = (lean * Vec3::new(-2.65, OVER_WELL, 0.0)).xz();
+                    for (x, z, end) in (0..3).flat_map(|i| (0..9).flat_map(move |k| [-1.0, 1.0].map(|end| (-3.1 + 0.15 * i as f32, end * (3.6 - 0.1 * k as f32), end)))) {
+                        let from = lean * Vec3::new(x, OVER_WELL, z);
+                        let from = from.with_y(a.floor_at(from.x, from.z, from.y + STEP_UP, Mover::Player).expect("the walkway").0);
+                        for (way, rate) in THERE.each().filter(|(way, _)| way.x < -1.0) {
+                            let how = || format!("{}: in a jump of {way:.1} m/s, {rate} steps a second, from ({x:.2}, {z:.2}) at the walkway's end {end}", parked.name);
+                            let down = leap(&a, ship, from, (way, rate)).unwrap_or_else(|e| panic!("{}: {e}", how()));
+                            // (one that comes down over the well: a metre toward the walkway's middle)
+                            let stands = lean.inverse() * down;
+                            if (stands.y - OVER_WELL).abs() < 0.1 {
+                                let on = (0..12).try_fold(down, |p, _| step(&a, p, middle)).unwrap_or_else(|e| panic!("{}: {e}", how()));
+                                assert!(on.distance(down) > 0.5 || on.xz().distance(middle) < 0.1, "{}, it is held at {stands:.2}", how());
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
 }
 
 /// And at less, with a run's jumps from every place: what catches one at one lean may not at another. By hand, as the next two.
@@ -918,14 +1037,14 @@ fn a_body_is_right_after_every_jump_on_a_slope() {
 /// As `a_body_is_right_wherever_it_jumps`, with every jump (EVERY). By hand, when the rooms or the way a body moves have changed
 /// (viewer/docs/maps/troop-ship.md, "Verified", has the command).
 #[test]
-#[ignore = "takes a quarter of an hour"]
+#[ignore = "takes some minutes"]
 fn a_body_is_right_after_every_jump_in_the_made_up_ship() {
     right_everywhere(&made_up(), Search { jumps: Some(EVERY), ..SEARCHES[0] });
 }
 
 /// See `a_body_is_right_after_every_jump_in_the_made_up_ship`: the same in the game's.
 #[test]
-#[ignore = "needs the game's data, and takes a quarter of an hour"]
+#[ignore = "needs the game's data, and takes some minutes"]
 fn a_body_is_right_after_every_jump_in_the_games_ship() {
     right_everywhere(&real().expect("the game's data"), Search { jumps: Some(EVERY), ..SEARCHES[0] });
 }
@@ -981,7 +1100,8 @@ const LOOK: f32 = 0.5;
 
 /// A grenade thrown in the rooms stays in the ship, but for one that goes out by the ramp's mouth: from places in every
 /// room, whatever way it is thrown, it goes through nothing that is drawn solid and lies inside the hull at the end. And
-/// wherever on its way it goes off, the ground its blast is put on is under it, not over a ceiling it is close to.
+/// wherever on its way it goes off, the ground its blast is put on is the ship's floor under it: not over a ceiling it is close
+/// to, not outside under a leaning wall, and not behind a wall from it.
 #[test]
 fn a_grenade_goes_through_no_wall() {
     for parked in ships() {
@@ -993,34 +1113,47 @@ fn a_grenade_goes_through_no_wall() {
         let hold = of(hold).into_iter().filter(|t| t[0].z < HOLD_END + 0.02 && area(t).normalize().y.abs() < 0.4);
         let walls = by_square(faces.iter().filter(|f| f.look.drawn.is_some() && f.look.stops == Stops::All).flat_map(|f| fan(&f.points).collect::<Vec<_>>())
             .chain(hold).chain(of(lining)).chain(pane.iter().map(|t| t.map(|c| c.at))));
-        let (mut out, mut close, mut wrong) = (0, 0, vec![]);
+        // (whether one of them is on the straight way between two places)
+        let crossed = |from: Vec3, to: Vec3| {
+            let (way, far) = ((to - from).normalize_or_zero(), from.distance(to));
+            squares(from.min(to), from.max(to)).filter_map(|s| walls.get(&s)).flatten().any(|t| meet(t, from, way).is_some_and(|m| m.0 < far))
+        };
+        let (mut out, mut close, mut leaning, mut wrong) = (0, 0, 0, vec![]);
         let throws = PLACES.iter().flat_map(|&o| ways(THROWS).map(move |d| (Vec3::from(o), d))).flat_map(|(o, d)| RATES.map(|rate| (o, d, rate)));
         for (from, d, rate) in throws {
-            let (mut at, mut v, mut by_the_ramp, mut through, mut low, mut above) = (from, d * THROW, false, false, false, None);
+            let (mut at, mut v, mut by_the_ramp, mut through, mut low, mut lean, mut off) = (from, d * THROW, false, false, false, false, None);
             for _ in 0..(FUSE * rate) as usize {
                 let to = fly(&a, ship, at, &mut v, 1.0 / rate);
                 let (way, far) = ((to - at).normalize_or_zero(), at.distance(to));
-                through = squares(at.min(to), at.max(to)).filter_map(|s| walls.get(&s)).flatten().any(|t| meet(t, at, way).is_some_and(|m| m.0 < far));
+                through = crossed(at, to);
                 by_the_ramp = through_the_ramp(at, way, far);
                 if through || by_the_ramp {
                     break;
                 }
                 at = to;
-                let over = ceiling(&a, ship, at.xz(), at.xz(), BALL, at.y, LOOK);
-                let top = over.map_or(at.y + LOOK, |c| (at.y + c) * 0.5);
+                let beside = over_a_floor(&a, ship, at);
+                let over = ceiling(&a, ship, beside.xz(), beside.xz(), BALL, beside.y, LOOK);
+                let top = over.map_or(beside.y + LOOK, |c| (beside.y + c) * 0.5);
                 low |= over.is_some();
-                above = above.or_else(|| a.floor_below(at.x, at.z, top, Body::Thing).filter(|f| f.0 > at.y).map(|f| (at, f.0)));
+                lean |= beside != at;
+                let ground = a.floor_below(beside.x, beside.z, top, Body::Thing).map(|f| f.0);
+                // (no floor of the rooms is lower than the back room's; beside the ramp the hold is open down to the ground outside)
+                let right = through_the_ramp(beside, Vec3::NEG_Y, 20.0) || ground.is_some_and(|g| g > LOWER_DECK - 0.01 && g <= beside.y);
+                if !right || crossed(at, beside) {
+                    off = off.or(Some((at, beside, ground)));
+                }
             }
             out += by_the_ramp as usize;
             close += low as usize;
-            if let Some((at, y)) = above {
-                wrong.push(format!("from {from:.1} toward {d:.2} at {rate} steps a second: at {at:.2} its blast would be put at {y:.2}"));
+            leaning += lean as usize;
+            if let Some((at, beside, ground)) = off {
+                wrong.push(format!("from {from:.1} toward {d:.2} at {rate} steps a second: at {at:.2} its blast would be put on the ground under {beside:.2}: {ground:.2?}"));
             }
             if !by_the_ramp && (through || at.x.abs() > skin.near(at.y, at.z, 0.0) + BALL) {
                 wrong.push(format!("from {from:.1} toward {d:.2} at {rate} steps a second: {} at {at:.2}", if through { "through a wall" } else { "out of the hull" }));
             }
         }
-        println!("{name}: {} grenades thrown, {out} out by the ramp, {close} close under a ceiling, {} wrong", PLACES.len() * THROWS * RATES.len(), wrong.len());
+        println!("{name}: {} grenades thrown, {out} out by the ramp, {close} close under a ceiling, {leaning} over a leaning wall, {} wrong", PLACES.len() * THROWS * RATES.len(), wrong.len());
         assert!(wrong.is_empty(), "{name}: {} grenades, the first of them:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     }
 }

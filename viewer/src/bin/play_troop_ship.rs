@@ -23,8 +23,10 @@
 //!    map editor's scenery is), which characters, shots, grenades, corpses, decals and the follow camera meet as
 //!    they meet a level's; its rails, and upright walls along the hull's leaning ones, round its furniture and at the ramp's
 //!    sides, hold characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
-//!    (`ceiling_over`, play.rs `under_rock`): the upper deck is lower than a jump is high. What goes off at a ceiling is put
-//!    on the floor under it, not on the deck above (`under_the_deck`).
+//!    (`ceiling_over`, play.rs `under_rock`): most of its rooms are lower than a jump is high. What goes off at a ceiling or a
+//!    leaning wall is put on the floor under it, not on the deck above or the ground outside (`under_the_deck`).
+//!  - **The cameras** stay under its ceilings too where the character is taller than the body he is moved as: the follow camera's
+//!    pivot (`under_ceiling`) and the first-person view's eyes (`eyes_under_ceiling`).
 //!  - **The AI** goes round its ramp on the ground (`round_the_ramp`), which holds whoever walks under it.
 //!  - **The characters' light** (play.rs `lamp_characters`): the ship's lamps join the level's for them. On the
 //!    flat test floor, which has no level to join, they are lit by the floor's lights alone.
@@ -46,7 +48,7 @@ use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of
 use bf_viewer::ship_rooms::clip::{fan, Vertex};
 use bf_viewer::ship_rooms::furniture::{kinds, Stock};
 use bf_viewer::ship_rooms::ramp::Ramp;
-use bf_viewer::ship_rooms::{bounced, ceiling, short_of, stand, Lamp, Sheet, MOST_LEAN};
+use bf_viewer::ship_rooms::{bounced, ceiling, over_a_floor, short_of, stand, Lamp, Sheet, MOST_LEAN};
 use bf_viewer::troop_ship::props::{furnish, lamps, props};
 use bf_viewer::troop_ship::rooms::{Finish, Room};
 use bf_viewer::troop_ship::{ramp_turn, Files, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
@@ -537,12 +539,15 @@ pub(super) fn held_in(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
 /// effects, its scorch and the blood: play_grenade.rs `blast`, play_missile.rs `go_off`, play_fx.rs `spawn_decal_alpha`.
 const GROUND_LOOK: f32 = 0.5;
 
-/// The point `at` of such a blast or wound, lowered where a ceiling of the parked ship is less than GROUND_LOOK over it, so
-/// that the look for its ground starts under that, half way up to it. From over the ceiling the look finds the deck above or the
-/// roof: a Molotov thrown in the crew room broke on its ceiling and burned on the ship's roof. `at` itself without a ship.
+/// The point `at` of such a blast or wound, moved so that the look for its ground finds the parked ship's floor under it: off one
+/// of its leaning walls (`ship_rooms::over_a_floor`), and lowered where one of its ceilings is less than GROUND_LOOK over it, for the
+/// look to start under that, half way up to it. Through the wall the look finds the ground outside: a Frag that went off
+/// against the hull by the walkway had its blast under the ship. From over the ceiling it finds the deck above or the roof: a Molotov
+/// thrown in the crew room broke on its ceiling and burned on the ship's roof. `at` itself without a ship.
 pub(super) fn under_the_deck(at: Vec3) -> Vec3 {
-    let over = parked().and_then(|(a, _)| ceiling_over(&a, at.xz(), at.xz(), grenade::GRENADE_RADIUS, at.y, GROUND_LOOK));
-    over.map_or(at, |c| at.with_y((at.y + c) * 0.5 - GROUND_LOOK))
+    let Some((a, ship)) = parked() else { return at };
+    let at = over_a_floor(&a, ship, at);
+    ceiling_over(&a, at.xz(), at.xz(), grenade::GRENADE_RADIUS, at.y, GROUND_LOOK).map_or(at, |c| at.with_y((at.y + c) * 0.5 - GROUND_LOOK))
 }
 
 /// Where a shot or a grenade leaves the character `p` whose muzzle or hand is at `at`: there, or, with a face of the
@@ -566,6 +571,15 @@ pub(super) fn round_the_ramp(at: Vec3, to: Vec3) -> (Vec3, Option<Ramp>) {
     ramp.and_then(|r| r.way(at + feet, to + feet).map(|p| (p - feet, Some(r)))).unwrap_or((to, None))
 }
 
+/// Where those on the ground who follow somebody at `at` get nearest to him when he is in the parked ship's rooms over its ramp: beside
+/// that (`Ramp::beside`), and there they stand (play_follow.rs `chase_straight`). `at` itself elsewhere, and without a ship.
+pub(super) fn beside_the_ramp(at: Vec3) -> Vec3 {
+    if SHIP_OBJECT.load(Ordering::Relaxed) == NO_SHIP {
+        return at;
+    }
+    RAMP.read().unwrap_or_else(|e| e.into_inner()).map_or(at, |r| r.beside(at))
+}
+
 /// How far under a ceiling of the ship the follow camera's pivot is held (m, `under_ceiling`): as far as its eye is
 /// under a cave's (play_camera.rs EYE_ROOM), which keeps the picture out of it. Reloaded's own.
 const PIVOT_ROOM: f32 = 0.15;
@@ -577,6 +591,17 @@ const PIVOT_ROOM: f32 = 0.15;
 pub(super) fn under_ceiling(at: Vec3, from: f32) -> Vec3 {
     let over = parked().and_then(|(a, _)| ceiling_over(&a, at.xz(), at.xz(), 0.0, from, at.y + PIVOT_ROOM - from));
     over.map_or(at, |c| at.with_y(at.y.min(c - PIVOT_ROOM)))
+}
+
+/// The eyes `at` of the first-person view (play_first_person.rs `place_eyes`), held that view's OVERHEAD_CLEAR under the ship's
+/// ceiling and what hangs from it, over them and as far round them. People are kept under the ceilings as bodies of BODY_HEIGHT
+/// (1.9 m), and the eyes of the game's tallest are higher up: the Seer Priest's and Shadoon's 2.3 m over their feet, so where the
+/// ceiling is low, and in a jump under any, they would look over it at the hull's inside and the sky. Looked for from inside of that
+/// body's top, where nothing of the ship is, `column` its place (x, z) and `feet` its feet's height. `at` itself without a ship.
+pub(super) fn eyes_under_ceiling(column: Vec2, at: Vec3, feet: f32) -> Vec3 {
+    let Some((a, _)) = parked() else { return at };
+    let (room, from) = (first_person::OVERHEAD_CLEAR, at.y.min(feet + BODY_HEIGHT - 0.1));
+    ceiling_over(&a, column, at.xz(), room, from, at.y + room - from).map_or(at, |c| at.with_y(at.y.min(c - room)))
 }
 
 #[cfg(test)]

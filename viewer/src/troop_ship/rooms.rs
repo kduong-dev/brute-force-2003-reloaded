@@ -1,27 +1,41 @@
 //! The troop ship's rooms (#983, `super`): their walls, floors, ceilings, ribs, stairs and steps as flat
 //! faces, what of them holds a body, and the space they take up (where the game's own hull faces are cut
 //! away). All of it is Reloaded's own: the game's ship has the hold at the ramp and nothing else inside.
-//! The measures are the design's (#983's, approved by the product owner), and the walls and ceilings
-//! that follow the hull take its shape from the player's own mesh (`Skin`).
+//! The measures are the design's (#983's, approved by the product owner) but for what they asked for when they had
+//! walked through the ship: half a metre more height in the crew room, steps down from the door of the hold, and behind
+//! the back room an engine room with a balcony (`super::engine_room`). The walls and ceilings that follow the hull take
+//! its shape from the player's own mesh (`Skin`).
 //!
 //! The ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
 
 use bevy::math::{Vec2, Vec3};
 
+use super::engine_room;
 use crate::ship_rooms::clip::Cell;
-use crate::ship_rooms::skin::Skin;
-use crate::ship_rooms::walls::{Loft, Look, Station, Walls, CELL_SLACK, CLEAR, HEADROOM, OUT_OF_REACH, OVERHANG};
+use crate::ship_rooms::skin::{Skin, Stretches};
+use crate::ship_rooms::walls::{Flight, Loft, Look, Station, Walls, CELL_SLACK, CLEAR, HEADROOM, OUT_OF_REACH, OVERHANG, OVER_A_JUMP};
 
-/// The main deck's height (m): the hold's own floor is at 3.85.
+/// The main deck's height (m): of the galleries, the gunner's room and the landing behind the door. The hold's own floor is at 3.85.
 pub const MAIN_DECK: f32 = 3.9;
-/// The upper deck's height (m): 0.2 under the design's 9.0, so that a man as tall as Tex (2.23 m as he stands)
-/// has his head under its ceiling, over which the hull's roof leaves no room (`UPPER_CEILING`).
-pub const UPPER_DECK: f32 = 8.8;
-/// The main deck's ceiling (m), 0.1 under the upper deck's floor. It comes down with the hull's roof at the
-/// nose.
-const MAIN_CEILING: f32 = 8.7;
+/// The lower floor's (m): the back room's and, up to its machines, the engine room's, three steps under the door. As low as the
+/// hull's belly lets it be with both the stairs and the walkway's steps on it: under the stairs' outer edge at their foot the skin
+/// is at 3.50, and 10 cm lower the floor would end 60 cm nearer the middle there.
+pub const LOWER_DECK: f32 = 3.5;
+/// The upper deck's height (m): the crew room's and the balcony's floor. 2.8 m under the crew room's ceiling where the hull's roof
+/// is lowest over it (`UPPER_CEILING`), so that the tallest of the game's people, the Seer Priest (2.74 m), has his head clear of it.
+pub const UPPER_DECK: f32 = 8.3;
+/// The same of its front part (m), the cockpit's floor and the crew room's up to DECK_STEP: the roof is higher over that, and the
+/// hold under it stays as high as it was.
+pub const COCKPIT_DECK: f32 = 8.8;
+/// Where the upper deck steps up toward the nose (z), and the ceilings under it with it: over the top of the hold's slope, where its
+/// landing begins (-3.26).
+pub const DECK_STEP: f32 = -3.35;
+/// The three steps there: how deep each is (m).
+const DECK_STEPS: (usize, f32) = (3, 0.3);
+/// How far under the upper deck's floor (m) the main deck's ceiling is, and how much farther the hold's.
+pub(super) const BETWEEN: (f32, f32) = (0.1, 0.04);
 /// How high the floor lies over the landing legs' wells (m), whose roofs reach 5.3 at the walls.
-const OVER_WELL: f32 = 5.3;
+pub const OVER_WELL: f32 = 5.3;
 /// The wells' half length along the ship (m): the floor is raised between -WELL and WELL.
 const WELL: f32 = 3.42;
 /// How far from the middle (m) the walls round the hold are as the rooms beside it see them: the hold's own faces are at 1.78.
@@ -29,7 +43,7 @@ const HOLD_WALL: f32 = 1.92;
 /// Where those walls end at the nose (z), over the ramp.
 const HOLD_FRONT: f32 = -13.67;
 /// Where they end at the back room (z): its side of the wall with the door.
-const HOLD_BACK: f32 = 2.9;
+pub(super) const HOLD_BACK: f32 = 2.9;
 /// The hold's own end wall (the game's, with the door in it).
 pub(super) const HOLD_END: f32 = 2.77;
 /// The door as it stands open: half its width, its foot and its top (the door's own in the game's
@@ -37,62 +51,86 @@ pub(super) const HOLD_END: f32 = 2.77;
 pub(super) const DOOR: (f32, f32, f32) = (0.77, 3.85, 7.81);
 
 /// The stations along the ship (z) where the outline of the galleries beside the hold is taken from the hull (`Loft::main`).
-const GALLERY: [f32; 16] = [-14.2, -13.5, -12.0, -10.5, -9.0, -7.5, -6.0, -5.2, -4.2, -3.45, -3.35, -2.2, -1.2, 0.0, 1.8, 2.8];
+const GALLERY: [f32; 17] = [-14.2, -13.5, -12.0, -10.5, -9.0, -7.5, -6.0, -5.2, -4.2, -3.45, -3.35, -2.4, -1.4, 0.0, 1.3, 2.6, 2.8];
 /// The same for the gunner's room in the nose.
 const GUNNER: [f32; 5] = [-14.2, -15.5, -17.0, -18.5, -19.8];
-/// The same for the back room.
-const BACK: [f32; 7] = [2.8, 3.4, 3.5, 4.2, 5.5, 6.8, 6.9];
+/// The same for the back room, up to where the hull narrows (`engine_room::FRONT`).
+const BACK: [f32; 7] = [2.8, 3.4, 3.5, 4.2, 5.5, 6.4, engine_room::FRONT];
 /// The same for the upper deck (`Loft::upper`).
-const UPPER: [f32; 18] = [-12.05, -11.4, -10.4, -9.2, -8.0, -7.0, -6.1, -5.2, -4.0, -3.0, -2.2, -1.0, 0.5, 1.8, 3.4, 4.7, 6.0, 6.9];
-/// The upper deck's ceiling (z, height): under the hull's roof, which is lowest over the middle of the crew room
-/// (11.15, 5 cm over it) and comes down to the windscreen (`super::tests` checks it against the player's own hull).
-const UPPER_CEILING: [(f32, f32); 6] = [(-12.05, 10.55), (-11.0, 10.93), (-10.0, 11.2), (-8.5, 11.4), (-4.2, 11.4), (-3.2, 11.1)];
+const UPPER: [f32; 21] = [-12.05, -11.4, -10.4, -9.2, -8.0, -7.0, -6.1, -5.2, -4.4, DECK_STEP - DECK_STEPS.1, DECK_STEP - 0.1, DECK_STEP, -2.4, LOWEST.0, STAIRS_HEAD, LOWEST.1, 1.0, 2.6, 4.0, 5.5, engine_room::FRONT];
+/// Between which two places along the ship (z) its roof is lowest: 11.15 to 11.18 from -1.8 to -1.2, over the crew room's middle.
+const LOWEST: (f32, f32) = (-1.75, -0.75);
+/// The upper deck's ceiling (z, height): under the hull's roof, which comes down to the windscreen and is lowest over the crew room's
+/// middle (LOWEST), 5 cm over it. In front of that it is as high over the higher floor, and behind it climbs with the roof to the
+/// balcony (`super::tests` checks it against the player's own hull).
+const UPPER_CEILING: [(f32, f32); 9] = [(-12.05, 10.55), (-11.0, 10.93), (-10.0, 11.2), (-8.5, 11.4), (BULKHEAD, 11.6), (-3.2, 11.65), (LOWEST.0, 11.1), (LOWEST.1, 11.1), (engine_room::FRONT, 11.8)];
 /// The main deck's ribs (m): how deep into a room they stand at its walls, how wide they are along the ship and how deep their
 /// beams come down from the ceiling.
-const RIB: (f32, f32, f32) = (0.2, 0.22, 0.2);
-/// The same of the upper deck's, whose beams stay over Tex's head.
+pub(super) const RIB: (f32, f32, f32) = (0.2, 0.22, 0.2);
+/// The same of the galleries' ribs over the walkway where it goes over the well, 2.9 m under its ceiling.
+const WELL_RIB: (f32, f32, f32) = (0.2, 0.22, 0.05);
+/// The same of the upper deck's.
 const UPPER_RIB: (f32, f32, f32) = (0.12, 0.18, 0.06);
 /// Where the galleries' ribs are (z).
 const GALLERY_RIBS: [f32; 6] = [-13.4, -10.5, -7.5, -4.7, -1.7, 1.6];
 /// Where the gunner's room has its one (z).
 const GUNNER_RIB: f32 = -17.0;
-/// Where the back room has its one (z).
-const BACK_RIB: f32 = 5.4;
-/// Where the upper deck's are (z).
-const UPPER_RIBS: [f32; 4] = [-9.8, -4.0, -1.0, 2.0];
+/// Where the back room has its one (z): between the foot of the walkway's steps and of the stairs, and the end of its wall.
+const BACK_RIB: f32 = 5.95;
+/// Where the upper deck's are (z): none under the lowest of the roof, where their beams would come down to a tall head.
+const UPPER_RIBS: [f32; 4] = [-9.8, -3.9, 2.2, 5.0];
 
 /// The left and the right side of the stairs to the upper deck (x).
 const STAIRS: (f32, f32) = (1.97, 3.65);
-/// Their foot on the main deck (z).
-const STAIRS_FOOT: f32 = 5.7;
+/// Their foot on the lower floor (z). The flight lies as the design has it, 32 degrees steep and just over the edge of the well behind
+/// it (5.31 at z 3.42); it begins and ends lower, with the two floors.
+const STAIRS_FOOT: f32 = 6.35;
 /// Their head on the upper deck (z).
-const STAIRS_HEAD: f32 = -2.2;
+const STAIRS_HEAD: f32 = -1.4;
 /// How many treads they have.
 const TREADS: usize = 19;
+/// How fast (m a metre) what holds people on the stairs' right side comes in toward their foot, where the lower floor is narrower than
+/// they are: whoever comes down along it is led in, and doesn't stop at a corner.
+const LEAD_IN: f32 = 0.25;
 /// The opening over the stairs in the upper deck's floor: its two sides and its back edge (its front edge
 /// is the stairs' head).
-const OPENING: (f32, f32, f32) = (HOLD_WALL, 3.8, 1.8);
+const OPENING: (f32, f32, f32) = (HOLD_WALL, 3.8, 2.6);
 /// Where the railings round it stand on the upper deck: the one beside it (x) and the one behind it (z).
-pub(super) const RAILINGS: (f32, f32) = (1.82, 1.86);
+pub(super) const RAILINGS: (f32, f32) = (1.82, 2.66);
+/// The landing at the door, as high as the main deck and as wide as the hold's walls are apart: where its three steps down to the
+/// lower floor begin (z), how many they are and how deep each is (m). It ends 1.3 m behind the door, so that nobody has to stop in that.
+const LANDING: (f32, usize, f32) = (3.9, 3, 0.3);
 /// The two sides (x) of the steps up to the left walkway, over the leg's well, and down again.
 const STEPS: (f32, f32) = (-3.5, -1.93);
-/// How many there are on each side of the well.
-const STEP_COUNT: usize = 5;
-/// How deep and how high each is (m).
-const STEP: (f32, f32) = (0.31, 0.28);
-/// How far from the middle the last one ends (z, on either side of it).
+/// How many there are toward the nose, and how deep each is (m): the design's, 0.28 m high.
+const STEPS_FRONT: (usize, f32) = (5, 0.31);
+/// The same toward the tail, down to the lower floor: 0.26 m high, a little less steep.
+const STEPS_BACK: (usize, f32) = (7, 0.3);
+/// How far from the middle the highest of each begins (z, on either side of it).
 const STEPS_TOP: f32 = 3.45;
 /// Where the right gallery ends for people (z): the floor over the right leg's well goes on under the stairs, whose treads
 /// come down to 2.3 m over it here, just over a head as high as Tex's.
 const LEDGE_END: f32 = -0.4;
-/// How high (y) a wall stands that nobody in the galleries or the back room gets over in a jump.
-pub(super) const OVER_JUMP: f32 = MAIN_CEILING - OUT_OF_REACH;
+/// How far out from the middle people get on that ledge at the most (x). At its front the hull is wider and its wall runs at a slant,
+/// which led whoever was pressed into it in a jump off the ledge's edge: he stepped up on that and was led off again, for good. Now he
+/// comes to rest 0.3 m behind it. The way up onto the ledge is between this and the barrels (`super::props`).
+const LEDGE_SIDE: f32 = 4.2;
 /// Where the wall between the crew room and the cockpit is (z).
 const BULKHEAD: f32 = -7.0;
-/// Its doorway (m): half its width, and its height, which has its lintel as high as the crew room's ceiling.
-const DOORWAY: (f32, f32) = (0.65, 2.3);
+/// Its doorway (m): half its width, and its height, with its frame up to the ceiling.
+const DOORWAY: (f32, f32) = (0.65, 2.65);
+/// The opening in the crew room's rear wall, to the balcony (m): the same.
+pub(super) const REAR_OPENING: (f32, f32) = (1.9, 2.95);
+/// How thick (m) that wall is.
+pub(super) const REAR_WALL: f32 = 0.2;
 /// How high the front end of the cockpit's dash is (m): the foot of the windscreen.
 const DASH_END: f32 = 9.5;
+/// The beam across the hold where its ceiling steps down (m): how wide it is along the ship and how far it comes down under the
+/// lower part.
+const HOLD_BEAM: (f32, f32) = (0.24, 0.2);
+/// Where it ends (z), and the step in the ceiling is: in every ceiling of the main deck, 5 cm in front of the edge the deck over it
+/// steps down at.
+pub(super) const HOLD_STEP: f32 = DECK_STEP - 0.05;
 
 /// Which of the ship's lamps light a face (`super::props::lamps`). A lamp casts no shadow (none does in
 /// the game), so each space has its own, or they would shine through the decks.
@@ -100,7 +138,7 @@ const DASH_END: f32 = 9.5;
 pub enum Room {
     /// the game's own hold at the ramp
     Hold,
-    /// the galleries beside it, the gunner's room and the back room
+    /// the galleries beside it, the gunner's room, the back room and the engine room with its balcony
     Main,
     /// the crew room and the cockpit
     Upper,
@@ -118,31 +156,70 @@ pub enum Finish {
     Hazard,
 }
 
-/// The main deck's floor at `z`: raised over the legs' wells.
+/// The main deck's floor at `z` beside the hold and behind it: raised over the legs' wells, and lower behind them.
 fn main_floor(z: f32) -> f32 {
-    if z.abs() < WELL { OVER_WELL } else { MAIN_DECK }
+    match z {
+        z if z.abs() < WELL => OVER_WELL,
+        z if z > 0.0 => LOWER_DECK,
+        _ => MAIN_DECK,
+    }
+}
+
+/// The upper deck's floor at `z`, but for the steps between its two parts.
+pub(super) fn upper_floor(z: f32) -> f32 {
+    if z < HOLD_STEP { COCKPIT_DECK } else { UPPER_DECK }
+}
+
+/// The main deck's ceiling at `z`, under the upper deck's floor: it steps down where the higher part of that ends. It comes down with
+/// the hull's roof at the nose.
+fn main_ceiling(z: f32) -> f32 {
+    upper_floor(z) - BETWEEN.0
+}
+
+/// The hold's ceiling in front of its step (`HOLD_STEP`) and behind it: under the upper deck, and over its door (7.81). The game's
+/// own is at 9.42.
+pub(super) fn hold_ceilings() -> [f32; 2] {
+    [COCKPIT_DECK, UPPER_DECK].map(|floor| floor - BETWEEN.0 - BETWEEN.1)
+}
+
+/// How high (y) a wall stands at `z` that nobody in the galleries or the back room gets over in a jump.
+pub(super) fn over_jump(z: f32) -> f32 {
+    main_ceiling(z) - OUT_OF_REACH
 }
 
 /// The upper deck's ceiling at `z` (`UPPER_CEILING`).
-fn upper_ceiling(z: f32) -> f32 {
+pub(super) fn upper_ceiling(z: f32) -> f32 {
     let t = &UPPER_CEILING;
     let k = t.windows(2).position(|w| z <= w[1].0).unwrap_or(t.len() - 2);
     let (a, b) = (t[k], t[k + 1]);
     a.1 + (b.1 - a.1) * ((z - a.0) / (b.0 - a.0)).clamp(0.0, 1.0)
 }
 
+/// The floor on which what is at `at` (x, z) stands, in the upper deck's rooms or the lower ones.
+pub(super) fn floor_at(room: Room, at: Vec2) -> f32 {
+    match room {
+        Room::Upper => upper_floor(at.y),
+        _ if at.y >= engine_room::FRONT => engine_room::floor_at(at),
+        _ if at.x.abs() < HOLD_WALL && at.y < LANDING.0 => MAIN_DECK,
+        _ => main_floor(at.y),
+    }
+}
+
 impl Loft {
     /// A room of the main deck: at each of `stations`, the walls 0.3 m inside the hull's outer skin (the
     /// least within half a metre along) and 0.1 m inside a leg's well, at most `widest` each side; close
-    /// heights near the floor, where the hull bulges, then even ones to the ceiling (MAIN_CEILING or
-    /// `ceiling`, or 0.3 m under where the hull is still `under` m wide each side).
-    fn main(skin: &Skin, stations: &[f32], ceiling: f32, under: f32, widest: f32) -> Loft {
+    /// heights near the floor (`low`), where the hull bulges, then even ones to the ceiling (the main deck's or
+    /// `ceiling`, or 0.3 m under where the hull is still `under` m wide each side). Under the main deck's height only
+    /// the 0.1 m: the belly is there, and the room needs its width.
+    fn main(skin: &Skin, stations: &[f32], low: [f32; 4], ceiling: f32, under: f32, widest: f32) -> Loft {
+        /// Where the even heights begin (y).
+        const EVEN: f32 = MAIN_DECK + 1.7;
         let outline = |&z: &f32| {
-            let top = (skin.top(z, under, 0.5, 5.0) - 0.3).min(ceiling);
-            let heights = [0.0, 0.28, 0.5, 0.8].map(|h| MAIN_DECK + h).into_iter()
-                .chain((0..4).map(|k| MAIN_DECK + 1.7 + (top - MAIN_DECK - 1.7) * k as f32 / 3.0));
+            let top = (skin.top(z, under, 0.5, 5.0) - 0.3).min(ceiling).min(main_ceiling(z));
+            let heights = low.into_iter().chain((0..4).map(|k| EVEN + (top - EVEN) * k as f32 / 3.0));
             let wall = heights.map(|y| y.max(main_floor(z))).map(|y| {
-                Vec2::new((skin.far(y, z, 0.5) - 0.3).min(skin.near(y, z, 0.1) - 0.1).min(widest).max(0.2), y)
+                let (outer, inner) = (if y < MAIN_DECK { f32::MAX } else { skin.far(y, z, 0.5) - 0.3 }, skin.near(y, z, 0.1) - 0.1);
+                Vec2::new(outer.min(inner).min(widest).max(0.2), y)
             }).collect();
             Station { z, wall }
         };
@@ -150,12 +227,12 @@ impl Loft {
     }
 
     /// The upper deck: the walls 0.12 m inside the hull's outer skin (the least within 0.3 m along), 0.9 to
-    /// 3.9 m from the middle, at six even heights up to its own ceiling.
+    /// 3.9 m from the middle, at the lower part's floor and at six even heights from the higher part's up to its own ceiling.
     fn upper(skin: &Skin, stations: &[f32]) -> Loft {
-        let outline = |&z: &f32| Station { z, wall: (0..6).map(|k| {
-            let y = UPPER_DECK + (upper_ceiling(z) - UPPER_DECK) * k as f32 / 5.0;
-            Vec2::new((skin.far(y, z, 0.3) - 0.12).clamp(0.9, 3.9), y)
-        }).collect() };
+        let outline = |&z: &f32| {
+            let even = (0..6).map(|k| COCKPIT_DECK + (upper_ceiling(z) - COCKPIT_DECK) * k as f32 / 5.0);
+            Station { z, wall: std::iter::once(upper_floor(z)).chain(even).map(|y| Vec2::new((skin.far(y, z, 0.3) - 0.12).clamp(0.9, 3.9), y)).collect() }
+        };
         Loft(stations.iter().map(outline).collect()).inside(skin)
     }
 }
@@ -166,23 +243,23 @@ pub type Paint = (Room, Finish);
 pub type Rooms = Walls<Paint>;
 
 /// How a face of `room` is made that is drawn in `finish`: from its front, and solid.
-fn look(finish: Finish, room: Room) -> Look<Paint> {
+pub(super) fn look(finish: Finish, room: Room) -> Look<Paint> {
     Look::new((room, finish))
 }
 
 /// How the walls of `room` are, strip by strip from the floor up: the hold's own walls' picture, strip `trim` the hull's trim's.
-fn walls_of(room: Room, trim: usize) -> impl Fn(usize) -> Look<Paint> {
+pub(super) fn walls_of(room: Room, trim: usize) -> impl Fn(usize) -> Look<Paint> {
     move |i| look(if i == trim { Finish::Trim } else { Finish::Wall }, room).large()
 }
 
 impl Rooms {
-    /// The rooms inside a hull of this skin.
-    pub fn of(skin: &Skin) -> Rooms {
-        let mut r = Rooms::default();
-        let gallery = Loft::main(skin, &GALLERY, MAIN_CEILING, 2.0, 4.9);
-        let gunner = Loft::main(skin, &GUNNER, 7.0, 1.5, 3.6);
-        let back = Loft::main(skin, &BACK, MAIN_CEILING, 0.5, 4.9);
-        let upper = Loft::upper(skin, &UPPER);
+    /// The rooms inside a hull of this skin (`Ship::build` has its three stretches).
+    pub fn of(skin: &Stretches) -> Rooms {
+        let (mut r, hull) = (Rooms::default(), skin.at(0.0));
+        let gallery = Loft::main(hull, &GALLERY, [0.0, 0.28, 0.5, 0.8].map(|h| MAIN_DECK + h), f32::MAX, 2.0, 4.9);
+        let gunner = Loft::main(hull, &GUNNER, [0.0, 0.28, 0.5, 0.8].map(|h| MAIN_DECK + h), 7.0, 1.5, 3.6);
+        let back = Loft::main(hull, &BACK, [0.0, 0.25, 0.7, 1.2].map(|h| LOWER_DECK + h), f32::MAX, 0.5, 4.9);
+        let upper = Loft::upper(hull, &UPPER);
         r.galleries(&gallery);
         r.round_the_hold();
         r.gunners_room(&gallery, &gunner);
@@ -190,7 +267,8 @@ impl Rooms {
         r.stairs(&gallery, &back, &upper);
         r.walkway(&gallery, &back);
         r.upper_deck(&upper);
-        r.cockpit_front(skin, &upper);
+        r.cockpit_front(hull, &upper);
+        r.engine_room(skin, &back);
         r
     }
 
@@ -205,11 +283,7 @@ impl Rooms {
             for side in [1.0, -1.0] {
                 self.floor(a, b, side, from, plate);
                 self.cell(a, b, side, HOLD_WALL);
-                if side > 0.0 && a.z >= STAIRS_HEAD - 0.01 && b.z <= OPENING.2 + 0.01 {
-                    self.strip(a, b, side, (OPENING.1, None), true, wall);
-                } else {
-                    self.strip(a, b, side, (from, None), true, wall);
-                }
+                self.over_the_stairs(a, b, side, from, true, wall);
             }
         }
         // (the passage in front of the hold, up to its front wall)
@@ -219,11 +293,15 @@ impl Rooms {
             // (no beam across the stairs' opening)
             let from = if z > HOLD_FRONT { HOLD_WALL } else { 0.0 };
             let beams = [(-1.0, from), (1.0, from)];
-            self.rib(loft, z, RIB, look(Finish::Dark, room), if z > STAIRS_HEAD && z < OPENING.2 { &beams[..1] } else { &beams });
+            self.rib(loft, z, if z.abs() < WELL { WELL_RIB } else { RIB }, look(Finish::Dark, room), if z > STAIRS_HEAD && z < OPENING.2 { &beams[..1] } else { &beams });
         }
-        // (the right one goes on under the stairs, `stairs`)
-        self.hold_along(loft, -1.0, (GALLERY[0], GALLERY[GALLERY.len() - 1]), &GALLERY_RIBS, (RIB.0, RIB.1));
-        self.hold_along(loft, 1.0, (GALLERY[0], LEDGE_END), &GALLERY_RIBS, (RIB.0, RIB.1));
+        // (the right one goes on under the stairs, `stairs`. Over its well the left one is no wider than its steps: the hull is, by 1.3 m
+        // at both ends of the raised floor, and a jump pressed a body into the corner between its wall there and the one across that
+        // floor's end, `walkway`, where the two held it)
+        for (side, end, out) in [(-1.0, GALLERY[GALLERY.len() - 1], -STEPS.0), (1.0, LEDGE_END, LEDGE_SIDE)] {
+            self.hold_along(loft, side, (GALLERY[0], -STEPS_TOP), &GALLERY_RIBS, (RIB.0, RIB.1));
+            self.hold_within(loft, side, (-STEPS_TOP, end), &GALLERY_RIBS, (RIB.0, RIB.1), (out, f32::MAX));
+        }
         // two bars to a rack, two racks a side; people are kept off the guns, which reach in to 4.25, or one could come down
         // behind the bars in a jump
         for side in [1.0, -1.0] {
@@ -232,31 +310,52 @@ impl Rooms {
                     self.slab(Vec3::new(side * 4.38, MAIN_DECK + y, z - 0.62), Vec3::new(side * 4.45, MAIN_DECK + y + 0.07, z + 0.62), look(Finish::Hazard, room));
                 }
                 let round = [(4.5, -0.64), (4.22, -0.64), (4.22, 0.64), (4.5, 0.64)].map(|(x, dz)| Vec3::new(side * x, MAIN_DECK, z + dz));
-                round.windows(2).for_each(|w| self.hold(w[0], w[1], OVER_JUMP));
+                round.windows(2).for_each(|w| self.hold(w[0], w[1], over_jump(z)));
             }
         }
     }
 
+    /// Adds the strip of a deck's ceiling (`up`) or floor on `side` between two stations, from `from` m from the middle to the wall,
+    /// but for the opening the stairs go up through.
+    fn over_the_stairs(&mut self, a: &Station, b: &Station, side: f32, from: f32, up: bool, look: Look<Paint>) {
+        let beside = side > 0.0 && a.z >= STAIRS_HEAD - 0.01 && b.z <= OPENING.2 + 0.01;
+        if beside {
+            if from < OPENING.0 {
+                self.strip(a, b, side, (from, Some(OPENING.0)), up, look);
+            }
+            self.strip(a, b, side, (OPENING.1, None), up, look);
+        } else {
+            self.strip(a, b, side, (from, None), up, look);
+        }
+    }
+
     /// The walls round the hold as the galleries and the back room see them, with the frame of the open
-    /// door; the wall is 0.14 m thick at the sides, 0.13 m at the door.
+    /// door; the wall is 0.14 m thick at the sides, 0.13 m at the door. In it, the beam where its ceiling steps down.
     fn round_the_hold(&mut self) {
         let wall = look(Finish::Wall, Room::Main).large();
         let trim = look(Finish::Trim, Room::Main);
         let hazard = look(Finish::Hazard, Room::Main);
         let (half, foot, top) = DOOR;
+        // (as high as the ceiling beside it: it steps down between two of the galleries' stations)
+        let (step, high, low) = ([DECK_STEP - 0.1, DECK_STEP], main_ceiling(HOLD_FRONT), main_ceiling(HOLD_BACK));
         for side in [1.0, -1.0] {
             let at = |x: f32, y: f32, z: f32| Vec3::new(side * x, y, z);
-            self.face(&[at(HOLD_WALL, MAIN_DECK, HOLD_FRONT), at(HOLD_WALL, MAIN_DECK, HOLD_BACK), at(HOLD_WALL, MAIN_CEILING, HOLD_BACK), at(HOLD_WALL, MAIN_CEILING, HOLD_FRONT)], Vec3::X * side, wall);
+            self.face(&[at(HOLD_WALL, MAIN_DECK, HOLD_FRONT), at(HOLD_WALL, MAIN_DECK, step[0]), at(HOLD_WALL, high, step[0]), at(HOLD_WALL, high, HOLD_FRONT)], Vec3::X * side, wall);
+            self.face(&[at(HOLD_WALL, MAIN_DECK, step[0]), at(HOLD_WALL, MAIN_DECK, step[1]), at(HOLD_WALL, low, step[1]), at(HOLD_WALL, high, step[0])], Vec3::X * side, wall);
+            self.face(&[at(HOLD_WALL, MAIN_DECK, step[1]), at(HOLD_WALL, MAIN_DECK, HOLD_BACK), at(HOLD_WALL, low, HOLD_BACK), at(HOLD_WALL, low, step[1])], Vec3::X * side, wall);
             self.face(&[at(half, foot, HOLD_BACK), at(HOLD_WALL, foot, HOLD_BACK), at(HOLD_WALL, top, HOLD_BACK), at(half, top, HOLD_BACK)], Vec3::Z, trim);
             self.face(&[at(half, foot, HOLD_END), at(half, foot, HOLD_BACK), at(half, top, HOLD_BACK), at(half, top, HOLD_END)], Vec3::X * -side, hazard);
         }
-        self.face(&[Vec3::new(-HOLD_WALL, MAIN_DECK, HOLD_FRONT), Vec3::new(HOLD_WALL, MAIN_DECK, HOLD_FRONT), Vec3::new(HOLD_WALL, MAIN_CEILING, HOLD_FRONT), Vec3::new(-HOLD_WALL, MAIN_CEILING, HOLD_FRONT)], Vec3::NEG_Z, wall);
-        self.face(&[Vec3::new(-HOLD_WALL, top, HOLD_BACK), Vec3::new(HOLD_WALL, top, HOLD_BACK), Vec3::new(HOLD_WALL, MAIN_CEILING, HOLD_BACK), Vec3::new(-HOLD_WALL, MAIN_CEILING, HOLD_BACK)], Vec3::Z, trim);
+        self.face(&[Vec3::new(-HOLD_WALL, MAIN_DECK, HOLD_FRONT), Vec3::new(HOLD_WALL, MAIN_DECK, HOLD_FRONT), Vec3::new(HOLD_WALL, high, HOLD_FRONT), Vec3::new(-HOLD_WALL, high, HOLD_FRONT)], Vec3::NEG_Z, wall);
+        self.face(&[Vec3::new(-HOLD_WALL, top, HOLD_BACK), Vec3::new(HOLD_WALL, top, HOLD_BACK), Vec3::new(HOLD_WALL, low, HOLD_BACK), Vec3::new(-HOLD_WALL, low, HOLD_BACK)], Vec3::Z, trim);
         self.face(&[Vec3::new(-half, top, HOLD_END), Vec3::new(half, top, HOLD_END), Vec3::new(half, top, HOLD_BACK), Vec3::new(-half, top, HOLD_BACK)], Vec3::NEG_Y, hazard);
-        // (the sill: from the hold's floor, which ends at its end wall, up to the back room's, 5 cm higher)
+        // (the sill: from the hold's floor, which ends at its end wall, up to the landing, 5 cm higher)
         self.face(&[Vec3::new(-half, foot, HOLD_END - 0.05), Vec3::new(half, foot, HOLD_END - 0.05), Vec3::new(half, MAIN_DECK, HOLD_END + 0.02), Vec3::new(-half, MAIN_DECK, HOLD_END + 0.02)], Vec3::Y, look(Finish::Plate, Room::Main));
         // (the way through the door, out of the end wall)
         self.cells.push(Cell::of_box(Vec3::new(-half, foot + 0.01, HOLD_END - 0.1), Vec3::new(half, top, HOLD_BACK + 0.1)));
+        // (the hold's walls are at 1.78: its ends go a little into them)
+        let ([over, under], (wide, deep)) = (hold_ceilings(), HOLD_BEAM);
+        self.slab(Vec3::new(-1.79, under - deep, HOLD_STEP - wide), Vec3::new(1.79, over + 0.01, HOLD_STEP), look(Finish::Dark, Room::Hold));
     }
 
     /// The gunner's room in the nose: narrower and lower than the galleries it opens from.
@@ -286,8 +385,8 @@ impl Rooms {
         self.end(&loft.0[loft.0.len() - 1], Vec3::Z, wall);
     }
 
-    /// The back room behind the door: the raised floors' ends on both sides of the door, a level floor in
-    /// front of it, the rear wall.
+    /// The back room behind the door: the raised floors' ends on both sides of the door, the landing in front of it with its steps
+    /// down, and a level floor behind them, as far as the engine room.
     fn back_room(&mut self, loft: &Loft) {
         let (room, plate, wall) = (Room::Main, look(Finish::Plate, Room::Main), look(Finish::Wall, Room::Main).large());
         self.walls(loft, walls_of(room, 3));
@@ -301,41 +400,55 @@ impl Rooms {
             }
         }
         let level = loft.0[2].z;
-        self.face(&[Vec3::new(-HOLD_WALL, MAIN_DECK, HOLD_END + 0.01), Vec3::new(HOLD_WALL, MAIN_DECK, HOLD_END + 0.01), Vec3::new(HOLD_WALL, MAIN_DECK, level), Vec3::new(-HOLD_WALL, MAIN_DECK, level)], Vec3::Y, plate);
-        self.cells.push(Cell::of_box(Vec3::new(-HOLD_WALL, MAIN_DECK - CELL_SLACK, HOLD_BACK), Vec3::new(HOLD_WALL, MAIN_CEILING, level)));
+        self.cells.push(Cell::of_box(Vec3::new(-HOLD_WALL, LOWER_DECK - CELL_SLACK, HOLD_BACK), Vec3::new(HOLD_WALL, main_ceiling(level), level)));
+        let steps = Flight { x: (-HOLD_WALL, HOLD_WALL), top: LANDING.0, way: 1.0, low: LOWER_DECK, high: MAIN_DECK, count: LANDING.1, run: LANDING.2 };
+        self.face(&[Vec3::new(-HOLD_WALL, MAIN_DECK, HOLD_END + 0.01), Vec3::new(HOLD_WALL, MAIN_DECK, HOLD_END + 0.01), Vec3::new(HOLD_WALL, MAIN_DECK, steps.top), Vec3::new(-HOLD_WALL, MAIN_DECK, steps.top)], Vec3::Y, plate);
+        self.flight(&steps, plate.hollow(), look(Finish::Hazard, room).hollow());
+        let [left, right] = [-HOLD_WALL, HOLD_WALL].map(|x| steps.slope(x));
+        for k in 0..2 {
+            self.face(&[left[k], right[k], right[k + 1], left[k + 1]], Vec3::Y, Look::unseen());
+        }
         for side in [1.0, -1.0] {
             let x = side * HOLD_WALL;
             self.face(&[Vec3::new(x, MAIN_DECK, HOLD_BACK), Vec3::new(x, MAIN_DECK, level), Vec3::new(x, OVER_WELL, loft.0[1].z), Vec3::new(x, OVER_WELL, HOLD_BACK)], Vec3::X * -side, look(Finish::Trim, room));
         }
+        // (the landing's side under the stairs, and what stops there under its steps; the walkway's steps close the other)
+        let side = |y: f32, z: f32| Vec3::new(HOLD_WALL, y, z);
+        self.face(&[side(LOWER_DECK, level), side(LOWER_DECK, steps.top), side(MAIN_DECK, steps.top), side(MAIN_DECK, level)], Vec3::X, look(Finish::Trim, room));
+        self.face(&[side(LOWER_DECK, steps.top), right[0], right[1], side(MAIN_DECK, steps.top)], Vec3::X, Look::unseen());
         // (the left one's edge can be stepped off)
         let edge = |x: f32| [Vec3::new(x, OVER_WELL, HOLD_BACK), Vec3::new(x, OVER_WELL, level)];
         let (wall_side, room_side) = (edge(-HOLD_WALL), edge(OVERHANG - HOLD_WALL));
         self.face(&[wall_side[0], room_side[0], room_side[1], wall_side[1]], Vec3::Y, Look::unseen());
         self.rib(loft, BACK_RIB, RIB, look(Finish::Dark, room), &[(1.0, 0.0), (-1.0, 0.0)]);
-        // (on the right as far as the stairs)
-        self.hold_along(loft, -1.0, (BACK[0], BACK[BACK.len() - 1]), &[BACK_RIB], (RIB.0, RIB.1));
-        self.hold_along(loft, 1.0, (STAIRS_FOOT, BACK[BACK.len() - 1]), &[BACK_RIB], (RIB.0, RIB.1));
-        self.end(&loft.0[loft.0.len() - 1], Vec3::NEG_Z, wall);
+        // (on the left as wide as the walkway over the well, `galleries`; on the right from the stairs on; from the last of its stations
+        // but one the engine room's lead in to its narrower ones)
+        let end = BACK[BACK.len() - 2];
+        self.hold_within(loft, -1.0, (BACK[0], STEPS_TOP), &[BACK_RIB], (RIB.0, RIB.1), (-STEPS.0, f32::MAX));
+        self.hold_along(loft, -1.0, (STEPS_TOP, end), &[BACK_RIB], (RIB.0, RIB.1));
+        self.hold_along(loft, 1.0, (STAIRS_FOOT, end), &[BACK_RIB], (RIB.0, RIB.1));
     }
 
     /// The stairs from the back room up to the upper deck, along the hold's right side: treads with a
     /// painted edge, stringers, a rail on each side, and the edges of the opening they come up through. A
     /// body walks on a slope through the middles of the treads (the treads themselves would take it up
-    /// 0.27 m at a time) and is held by the rails, and on the right by an upright wall inside the hull's.
+    /// 0.25 m at a time) and is held by the rails, and on the right by an upright wall inside the hull's.
     fn stairs(&mut self, gallery: &Loft, back: &Loft, upper: &Loft) {
         let (room, plate, hazard, trim) = (Room::Main, look(Finish::Plate, Room::Main).hollow(), look(Finish::Hazard, Room::Main).hollow(), look(Finish::Trim, Room::Main).hollow());
         let (left, right) = STAIRS;
-        let (rise, run) = ((UPPER_DECK - MAIN_DECK) / TREADS as f32, (STAIRS_FOOT - STAIRS_HEAD) / TREADS as f32);
+        let (rise, run) = ((UPPER_DECK - LOWER_DECK) / TREADS as f32, (STAIRS_FOOT - STAIRS_HEAD) / TREADS as f32);
         // the height of the line through the treads' edges
-        let line = |z: f32| MAIN_DECK + (STAIRS_FOOT - z) * rise / run;
+        let line = |z: f32| LOWER_DECK + (STAIRS_FOOT - z) * rise / run;
         for k in 0..TREADS {
-            let (front, back, y) = (STAIRS_FOOT - run * k as f32, STAIRS_FOOT - run * (k + 1) as f32, MAIN_DECK + rise * (k + 1) as f32);
+            let (front, back, y) = (STAIRS_FOOT - run * k as f32, STAIRS_FOOT - run * (k + 1) as f32, LOWER_DECK + rise * (k + 1) as f32);
             self.slab(Vec3::new(left, y - 0.07, front + 0.03), Vec3::new(right, y, back), plate);
             self.slab(Vec3::new(left, y - 0.075, front + 0.035), Vec3::new(right, y + 0.004, front - 0.05), hazard);
         }
-        for (x, deep) in [(left + 0.03, 0.4), (right, 0.1)] {
+        // (the right one ends a little over the floor: the belly is right under it)
+        for (x, deep, foot) in [(left + 0.03, 0.4, LOWER_DECK), (right, 0.1, LOWER_DECK + 0.12)] {
             let at = |y: f32, z: f32| Vec3::new(x, y, z);
-            self.face(&[at(MAIN_DECK, STAIRS_FOOT), at(MAIN_DECK + 0.3, STAIRS_FOOT), at(UPPER_DECK, STAIRS_HEAD), at(UPPER_DECK - deep, STAIRS_HEAD), at(MAIN_DECK, STAIRS_FOOT - 0.05 - deep * 0.9)], Vec3::X, trim.sheet());
+            let under = STAIRS_FOOT - 0.05 - deep * 0.9 - (foot - LOWER_DECK) * run / rise;
+            self.face(&[at(foot, STAIRS_FOOT), at(LOWER_DECK + 0.3, STAIRS_FOOT), at(UPPER_DECK, STAIRS_HEAD), at(UPPER_DECK - deep, STAIRS_HEAD), at(foot, under)], Vec3::X, trim.sheet());
         }
         for x in [left + 0.06, right - 0.1] {
             // (the rail: a flat bar on its edge with a cap, and six posts)
@@ -359,26 +472,29 @@ impl Rooms {
             let half = |y: f32| if y >= UPPER_DECK { over.half(y) - rib } else { main.half(y) };
             let head = line(z) + HEADROOM;
             let x = (1..=8).map(|k| half(line(z) + HEADROOM * k as f32 / 8.0)).fold(right_rail, f32::min);
-            let ceiling = if z <= OPENING.2 { over.ceiling().y } else { MAIN_CEILING };
+            // (toward the foot it leads in to where the lower floor's own wall holds them, which is nearer the middle)
+            let x = x.min(back.at(STAIRS_FOOT).upright().0 + (STAIRS_FOOT - z) * LEAD_IN);
+            let ceiling = if z <= OPENING.2 { over.ceiling().y } else { main_ceiling(z) };
             (x, (1..).map(|k| head + 0.1 * k as f32).take_while(|&y| y <= ceiling && half(y) >= x).last().unwrap_or(head))
         };
         for k in 0..TREADS {
             let [(a, a_top), (b, b_top)] = [k, k + 1].map(|k| STAIRS_FOOT - run * k as f32).map(|z| { let (x, top) = wall(z); (Vec3::new(x, line(z), z), top) });
             self.face(&[a, a.with_y(a_top), b.with_y(b_top), b], Vec3::NEG_X, Look::people());
         }
-        // (and across from its foot to the hull's wall, and where the ledge under the stairs gets too low, so that nobody gets
-        // in between the two or in under them)
+        // (and across where the ledge under the stairs gets too low, so that nobody gets in under them)
         let at = Vec3::new;
-        self.hold(at(wall(STAIRS_FOOT).0, MAIN_DECK, STAIRS_FOOT), at(back.at(STAIRS_FOOT).upright().0, MAIN_DECK, STAIRS_FOOT), OVER_JUMP);
         self.hold(at(HOLD_WALL, OVER_WELL, LEDGE_END), at(gallery.at(LEDGE_END).upright().0, OVER_WELL, LEDGE_END), line(LEDGE_END));
+        // (its front edge at the hull is closed off, past where people get on it, as beside the walkway's steps on the left)
+        let front = -STEPS_TOP;
+        self.hold(at(LEDGE_SIDE - OVERHANG, MAIN_DECK, front), at(gallery.at(front).upright().0, MAIN_DECK, front), over_jump(front));
         // the slope: half a tread up at the foot, level with the deck half a tread before the head; as wide as the
         // opening, so nothing falls past the rails beside it
         let (near, far, back) = OPENING;
         let top = STAIRS_HEAD + run / 2.0;
-        self.face(&[Vec3::new(near, MAIN_DECK + rise / 2.0, STAIRS_FOOT), Vec3::new(far, MAIN_DECK + rise / 2.0, STAIRS_FOOT), Vec3::new(far, UPPER_DECK, top), Vec3::new(near, UPPER_DECK, top)], Vec3::Y, Look::unseen());
+        self.face(&[Vec3::new(near, LOWER_DECK + rise / 2.0, STAIRS_FOOT), Vec3::new(far, LOWER_DECK + rise / 2.0, STAIRS_FOOT), Vec3::new(far, UPPER_DECK, top), Vec3::new(near, UPPER_DECK, top)], Vec3::Y, Look::unseen());
         self.face(&[Vec3::new(near, UPPER_DECK, top), Vec3::new(far, UPPER_DECK, top), Vec3::new(far, UPPER_DECK, STAIRS_HEAD), Vec3::new(near, UPPER_DECK, STAIRS_HEAD)], Vec3::Y, Look::unseen());
         // the opening's edges
-        let (lo, hi) = (MAIN_CEILING, UPPER_DECK);
+        let (lo, hi) = (main_ceiling(back), UPPER_DECK);
         let edge = look(Finish::Trim, room);
         let rim = |x: f32| [Vec3::new(x, lo, STAIRS_HEAD), Vec3::new(x, lo, back), Vec3::new(x, hi, back), Vec3::new(x, hi, STAIRS_HEAD)];
         self.face(&rim(near), Vec3::X, edge);
@@ -388,94 +504,104 @@ impl Rooms {
         self.face(&across(lo, back, back), Vec3::NEG_Z, edge);
         self.cells.push(Cell::of_box(Vec3::new(near, lo - 0.05, STAIRS_HEAD), Vec3::new(far, hi + 0.05, back)));
         // the railings round the opening on the upper deck are props of the game's (`super::props`), which have no
-        // collision of their own: a metre of wall where they stand
+        // collision of their own: a wall where they stand. They are 1 m high, but nobody gets over them: the ceiling leaves his
+        // feet 0.8 to 1.1 m of a jump there, and whoever came down on top of one would have his head in it
         let (beside, behind) = RAILINGS;
-        self.hold(at(beside, hi, STAIRS_HEAD), at(beside, hi, behind), hi + 1.0);
-        self.hold(at(beside, hi, behind), at(far + 0.1, hi, behind), hi + 1.0);
+        self.hold(at(beside, hi, STAIRS_HEAD), at(beside, hi, behind), hi + OVER_A_JUMP);
+        self.hold(at(beside, hi, behind), at(upper.at(behind).upright().0, hi, behind), hi + OVER_A_JUMP);
         // (the ends of the stairs' left rail, a cross piece each, the upper one over to the railing and the lower one as high as a
         // jump: on the very plane of a wall as thin as that a body meets neither of its faces (OVERHANG), and would get in at its
         // end)
-        self.hold(at(rail - 0.1, MAIN_DECK, STAIRS_FOOT), at(rail + 0.1, MAIN_DECK, STAIRS_FOOT), OVER_JUMP);
-        self.hold(at(beside, hi, STAIRS_HEAD), at(rail + 0.1, hi, STAIRS_HEAD), hi + 1.0);
+        self.hold(at(rail - 0.1, LOWER_DECK, STAIRS_FOOT), at(rail + 0.1, LOWER_DECK, STAIRS_FOOT), over_jump(STAIRS_FOOT));
+        self.hold(at(beside, hi, STAIRS_HEAD), at(rail + 0.1, hi, STAIRS_HEAD), hi + OVER_A_JUMP);
     }
 
-    /// The left gallery's steps up over the leg's well and down again, five a side with a painted edge; a
-    /// body walks on a slope through their middles, as on the stairs. Between them and the hull's wall it can't get down:
+    /// The left gallery's steps up over the leg's well and down again, with a painted edge: five in front, and seven down to the lower
+    /// floor behind. A body walks on a slope through their middles, as on the stairs. Between them and the hull's wall it can't get down:
     /// at the back there is less room than a body takes, and in front it would be shut in by the steps and the stores.
     fn walkway(&mut self, gallery: &Loft, back: &Loft) {
         let (room, plate, hazard) = (Room::Main, look(Finish::Plate, Room::Main).hollow(), look(Finish::Hazard, Room::Main).hollow());
-        let ((left, right), (run, rise)) = (STEPS, STEP);
-        let foot = STEPS_TOP + run * STEP_COUNT as f32;
-        for way in [1.0, -1.0] {
-            for k in 0..STEP_COUNT {
-                let (z, y) = (STEPS_TOP + run * (STEP_COUNT - 1 - k) as f32, MAIN_DECK + rise * (k + 1) as f32);
-                self.slab(Vec3::new(left, MAIN_DECK, way * z), Vec3::new(right, y, way * (z + run)), plate);
-                self.slab(Vec3::new(left, y - 0.06, way * (z + run - 0.04)), Vec3::new(right, y + 0.004, way * (z + run + 0.005)), hazard);
-            }
-            self.slab(Vec3::new(left, OVER_WELL + 0.001, way * (STEPS_TOP - 0.1)), Vec3::new(right, OVER_WELL + 0.004, way * STEPS_TOP), hazard);
+        let left = STEPS.0;
+        for (way, low, (count, run), loft) in [(1.0, LOWER_DECK, STEPS_BACK, back), (-1.0, MAIN_DECK, STEPS_FRONT, gallery)] {
+            let steps = Flight { x: STEPS, top: way * STEPS_TOP, way, low, high: OVER_WELL, count, run };
+            self.flight(&steps, plate, hazard);
             self.slab(Vec3::new(left + 0.02, OVER_WELL, way * 3.4 - 0.03), Vec3::new(left + 0.08, OVER_WELL + 1.0, way * 3.4 + 0.03), look(Finish::Hazard, room));
-            // (from the deck itself, half a step before the first: they are steep, and whoever jumped at them fast on a slow
-            // machine came down more than a step under a slope that began half a step up)
-            let slope = |x: f32| [Vec3::new(x, MAIN_DECK, way * (foot + run / 2.0)), Vec3::new(x, OVER_WELL, way * (STEPS_TOP + run / 2.0)), Vec3::new(x, OVER_WELL, way * (STEPS_TOP - 0.15))];
-            // (on the right it ends over the wall the raised floor ends at beside the door)
-            let (l, r) = (slope(left), slope(OVERHANG - HOLD_WALL));
+            // (on the right the slope ends over the wall the raised floor ends at beside the door)
+            let (l, r) = (steps.slope(left), steps.slope(OVERHANG - HOLD_WALL));
             for k in 0..2 {
                 self.face(&[l[k], r[k], r[k + 1], l[k + 1]], Vec3::Y, Look::unseen());
             }
             // (their two sides, which hold a body beside them where they are higher than its step)
-            for (side, toward) in [(slope(left + OVERHANG), Vec3::NEG_X), (slope(-HOLD_WALL), Vec3::X)] {
-                self.face(&[side[0], side[1], side[2], side[2].with_y(MAIN_DECK)], toward, Look::unseen());
+            for (side, toward) in [(steps.slope(left + OVERHANG), Vec3::NEG_X), (steps.slope(-HOLD_WALL), Vec3::X)] {
+                self.face(&[side[0], side[1], side[2], side[2].with_y(low)], toward, Look::unseen());
             }
-            // (along them, at the back as far as the tall console, `super::props`, which stands level with the stairs' foot, and
-            // across to the hull at both ends, from a little inside that line: OVERHANG)
-            let (loft, end) = if way > 0.0 { (back, STAIRS_FOOT) } else { (gallery, foot) };
-            let at = |x: f32, z: f32| Vec3::new(x, MAIN_DECK, way * z);
-            self.hold(at(left, STEPS_TOP), at(left, end), OVER_JUMP);
-            for z in [STEPS_TOP, end] {
-                self.hold(at(left + OVERHANG, z), at(-loft.at(way * z).upright().0, z), OVER_JUMP);
+            // (along them, and across to the hull at both ends, from a little inside that line: OVERHANG; there from the room's own
+            // floor up, as the hull comes in under a raised one)
+            let (top, foot) = (steps.top, steps.foot());
+            self.hold(Vec3::new(left, low, top), Vec3::new(left, low, foot), over_jump(top));
+            for s in [top, foot].map(|z| loft.at(z)) {
+                self.hold(Vec3::new(left + OVERHANG, low, s.z), Vec3::new(-s.upright().0, low.max(s.floor().y), s.z), over_jump(s.z));
             }
         }
     }
 
-    /// The upper deck: walls, ceiling, the floor open over the stairs, ribs, the rear wall, and the wall
-    /// between the crew room and the cockpit with its doorway.
+    /// The upper deck: walls, ceiling, its floor in two heights with the steps between them, open over the stairs, ribs, the wall
+    /// between the crew room and the cockpit with its doorway, and the rear wall with the opening to the balcony.
     fn upper_deck(&mut self, loft: &Loft) {
         let (room, plate, wall, hazard) = (Room::Upper, look(Finish::Plate, Room::Upper), look(Finish::Wall, Room::Upper).large(), look(Finish::Hazard, Room::Upper));
-        self.walls(loft, walls_of(room, 2));
+        self.walls(loft, walls_of(room, 3));
+        let (count, run) = DECK_STEPS;
+        let wide = loft.at(DECK_STEP).floor().x;
+        let steps = Flight { x: (-wide, wide), top: DECK_STEP - run, way: 1.0, low: UPPER_DECK, high: COCKPIT_DECK, count, run };
         for (a, b) in loft.pairs() {
             for side in [1.0, -1.0] {
                 self.strip(a, b, side, (0.0, None), true, wall);
                 self.cell(a, b, side, 0.0);
-                if side > 0.0 && a.z >= STAIRS_HEAD - 0.01 && b.z <= OPENING.2 + 0.01 {
-                    self.strip(a, b, side, (0.0, Some(OPENING.0)), false, plate);
-                    self.strip(a, b, side, (OPENING.1, None), false, plate);
-                } else {
-                    self.strip(a, b, side, (0.0, None), false, plate);
+                // (the highest of the steps is level with the front's floor and in its place)
+                if b.z <= steps.top + 0.01 || a.z >= DECK_STEP - 0.01 {
+                    self.over_the_stairs(a, b, side, 0.0, false, plate);
                 }
             }
+        }
+        self.flight(&steps, plate.hollow(), hazard.hollow());
+        let [left, right] = [-wide, wide].map(|x| steps.slope(x));
+        for k in 0..2 {
+            self.face(&[left[k], right[k], right[k + 1], left[k + 1]], Vec3::Y, Look::unseen());
         }
         for z in UPPER_RIBS {
             self.rib(loft, z, UPPER_RIB, look(Finish::Dark, room), &[(1.0, 0.0), (-1.0, 0.0)]);
         }
-        self.end(&loft.0[loft.0.len() - 1], Vec3::NEG_Z, wall);
-        // the wall with the doorway: each strip of its outline from the door's side out below the lintel, from the
-        // middle out above it, the strip the lintel's height falls in cut there
-        let s = loft.at(BULKHEAD);
-        let (half, lintel) = (DOORWAY.0, UPPER_DECK + DOORWAY.1);
-        let mut heights: Vec<f32> = s.wall.iter().map(|p| p.y).chain([lintel]).collect();
-        heights.sort_by(f32::total_cmp);
-        for w in heights.windows(2).filter(|w| w[1] - w[0] > 1e-4) {
-            let from = if w[1] <= lintel + 1e-4 { half } else { 0.0 };
-            for side in [1.0, -1.0] {
-                let at = |x: f32, y: f32| Vec3::new(side * x, y, BULKHEAD);
-                self.face(&[at(from, w[0]), at(s.half(w[0]), w[0]), at(s.half(w[1]), w[1]), at(from, w[1])], Vec3::Z, wall.sheet());
-            }
-        }
-        let (thick, wide) = (0.12, 0.14);
+        // (people are held upright along the crew room's walls, which lean in over them: a jump would raise a head into them)
+        self.hold_along(loft, -1.0, (BULKHEAD, engine_room::FRONT), &UPPER_RIBS, (UPPER_RIB.0, UPPER_RIB.1));
+        self.hold_along(loft, 1.0, (BULKHEAD, STAIRS_HEAD), &UPPER_RIBS, (UPPER_RIB.0, UPPER_RIB.1));
+        self.hold_along(loft, 1.0, (OPENING.2, engine_room::FRONT), &UPPER_RIBS, (UPPER_RIB.0, UPPER_RIB.1));
+        let (cockpit, rear) = (&loft.at(BULKHEAD), &loft.0[loft.0.len() - 1]);
+        self.with_a_doorway(cockpit, BULKHEAD, COCKPIT_DECK, DOORWAY, Vec3::Z, wall.sheet());
+        self.frame(BULKHEAD, COCKPIT_DECK, DOORWAY, 0.12, hazard);
+        // (the rear wall's other side is the engine room's)
+        self.with_a_doorway(rear, rear.z, UPPER_DECK, REAR_OPENING, Vec3::NEG_Z, wall);
+        self.frame(rear.z + REAR_WALL / 2.0, UPPER_DECK, REAR_OPENING, REAR_WALL / 2.0 + 0.05, hazard);
+        let (x, z) = (REAR_OPENING.0, rear.z);
+        self.face(&[Vec3::new(-x, UPPER_DECK, z), Vec3::new(x, UPPER_DECK, z), Vec3::new(x, UPPER_DECK, z + REAR_WALL), Vec3::new(-x, UPPER_DECK, z + REAR_WALL)], Vec3::Y, plate);
+    }
+
+    /// Adds the wall across a room at `z`, as wide as its outline `s` there and from the deck at `floor` (y) to its ceiling, with a
+    /// doorway in its middle: `half` wide each side and `high`.
+    pub(super) fn with_a_doorway(&mut self, s: &Station, z: f32, floor: f32, (half, high): (f32, f32), toward: Vec3, look: Look<Paint>) {
+        let (lintel, corners) = (floor + high, || s.wall.iter().map(|p| p.y));
+        self.across(z, (floor, lintel), corners(), (|_| half, |y| s.half(y)), toward, look);
+        self.across(z, (lintel, s.ceiling().y), corners(), (|_| 0.0, |y| s.half(y)), toward, look);
+    }
+
+    /// Adds the frame round such a doorway, `thick` to each side of `z`.
+    fn frame(&mut self, z: f32, floor: f32, (half, high): (f32, f32), thick: f32, look: Look<Paint>) {
+        /// How wide it is round the opening (m).
+        const WIDE: f32 = 0.14;
+        let (lintel, at) = (floor + high, |x: f32, y: f32, dz: f32| Vec3::new(x, y, z + dz));
         for side in [1.0, -1.0] {
-            self.slab(Vec3::new(side * half, UPPER_DECK, BULKHEAD - thick), Vec3::new(side * (half + wide), lintel, BULKHEAD + thick), hazard);
+            self.slab(at(side * half, floor, -thick), at(side * (half + WIDE), lintel, thick), look);
         }
-        self.slab(Vec3::new(-half - wide, lintel, BULKHEAD - thick), Vec3::new(half + wide, lintel + wide, BULKHEAD + thick), hazard);
+        self.slab(at(-half - WIDE, lintel, -thick), at(half + WIDE, lintel + WIDE, thick), look);
     }
 
     /// The front of the cockpit: the base the pilot's consoles stand against, the shelf over it and the dash
@@ -484,9 +610,9 @@ impl Rooms {
         let room = Room::Upper;
         let s = &loft.0[0];
         // (the base's top, the shelf's front and the dash's strips: height, z, half width)
-        let base = (UPPER_DECK + 0.6, s.z + 0.03, s.half(UPPER_DECK + 0.6));
+        let base = (COCKPIT_DECK + 0.6, s.z + 0.03, s.half(COCKPIT_DECK + 0.6));
         let edge = |y: f32, z: f32| (y, z, (skin.near(y, z, 0.05) - CLEAR).max(0.2));
-        let shelf = edge(UPPER_DECK + 0.72, s.z - 0.35);
+        let shelf = edge(COCKPIT_DECK + 0.72, s.z - 0.35);
         let dash = |k: usize| edge(shelf.0 + (DASH_END - shelf.0) * k as f32 / 4.0, shelf.1 - 1.9 * k as f32 / 4.0);
         let mut heights: Vec<f32> = s.wall.iter().map(|p| p.y).filter(|&y| y < base.0).chain([base.0]).collect();
         heights.sort_by(f32::total_cmp);

@@ -6,19 +6,19 @@
 //!  - **The game's ship** is the compound archetype `SHIP` of e10 and sdm_e10: a hull with its legs down
 //!    and a ramp on a hinge. Inside it has one space, the hold at the ramp: a corridor with a slope, a
 //!    landing and an end wall that is a picture of a door. Its windscreen is painted on. The rooms
-//!    here (a back room behind that door, galleries beside the hold, a gunner's room in the nose, stairs,
-//!    a crew room and a cockpit) are Reloaded's own, designed for #983 and approved by the product
-//!    owner; the parked ships of the levels stay as the game has them.
+//!    here (a back room and an engine room behind that door, galleries beside the hold, a gunner's room in the nose, stairs,
+//!    a crew room with a balcony over the engine room, and a cockpit) are Reloaded's own, designed for #983 and approved by the
+//!    product owner; the parked ships of the levels stay as the game has them.
 //!  - **What is taken from the player's files when the ship is built**: the hull's and the ramp's meshes
 //!    and collision surfaces. The hull's skin gives the rooms' walls and ceilings their shape
 //!    (`Skin`), and none of the game's shape is kept in the code.
 //!  - **What is done to the hull's mesh** (`Ship::build`), told apart by its welded pieces: the biggest
-//!    is the skin, drawn whole but for the windscreen's middle plate, which becomes glass, with the
+//!    is the skin, all of the ship but its tail, drawn whole but for the windscreen's middle plate, which becomes glass, with the
 //!    skin round it drawn from inside as well. The piece the door's picture belongs to has the hold in it: its
-//!    ceiling comes down to 8.66 m (the game's is at 9.42, over the upper deck's floor) and its door's
-//!    two inner leaves slide behind the outer ones. Everything else that passes through a room (the
-//!    tail boom's front end, the legs' arms, pipes: all hidden inside the skin) is cut away there
-//!    (`clip`).
+//!    ceiling comes down under the upper deck's floor (`rooms::hold_ceilings`; the game's is at 9.42) and its door's
+//!    two inner leaves slide behind the outer ones. Two more pieces go on behind the skin's stern plate, their front ends inside it
+//!    (`Hull`). Whatever passes through a room (those front ends, the stern plate, the legs' arms, pipes: all hidden inside the
+//!    hull) is cut away there (`clip`).
 //!  - **Collision**: the game's own surfaces, cut the same way where they pass through a room (the hull's
 //!    are coarser than its drawn skin and stand as much as half a metre inside it), the skin as it is drawn
 //!    where the cockpit looks out (`OUTLOOK`), and the rooms' faces (`rooms`), all of it one body, open at the
@@ -38,18 +38,19 @@ use bevy::transform::components::Transform;
 use crate::bf::character::{Game, Geoset};
 use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::weapon::WeaponModel;
-use crate::ship_rooms::clip::{fan, less, less_all, within, Cell, Half, Vertex};
+use crate::ship_rooms::clip::{area, fan, less, less_all, within, Cell, Half, Vertex};
 use crate::ship_rooms::ramp::{sides, Ramp};
-use crate::ship_rooms::skin::Skin;
+use crate::ship_rooms::skin::{Places, Skin, Stretches};
 use crate::ship_rooms::walls::{Face, Stops};
 use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL};
 
+pub mod engine_room;
 pub mod props;
 pub mod rooms;
 #[cfg(test)]
 mod tests;
 
-use rooms::{Paint, Rooms, DOOR, HOLD_END};
+use rooms::{hold_ceilings, Paint, Rooms, DOOR, HOLD_END, HOLD_STEP};
 
 /// The level whose archive the ship is read from: the smaller of the two that have it.
 pub const SHIP_LEVEL: &str = "sdm_e10";
@@ -83,8 +84,6 @@ pub const TRIM_MATERIAL: u32 = 0xF3A6_5FC0;
 /// end wall with the door, up to 9.42. A triangle of the door's piece that lies within these is the
 /// hold's; the rest of the piece is the hull's underside.
 const HOLD: (Vec3, Vec3) = (Vec3::new(-1.8, 2.2, -13.6), Vec3::new(1.8, 9.5, 2.8));
-/// The hold's ceiling here (m): under the upper deck's floor.
-pub const HOLD_CEILING: f32 = 8.66;
 /// Where the windscreen's middle plate is: the painted triangles that lie within these.
 const PANE: (Vec3, Vec3) = (Vec3::new(-2.1, 9.6, -15.0), Vec3::new(2.1, 11.0, -12.0));
 /// The skin that is also drawn from inside, seen from the cockpit over its dash: what reaches over this
@@ -97,10 +96,23 @@ const LINING: (f32, f32) = (8.4, -11.5);
 const OUTLOOK: (Vec3, Vec3) = (Vec3::new(-4.0, 9.35, -15.6), Vec3::new(4.0, 11.6, -12.0));
 /// At which heights the hull's skin is measured inside (`Skin::of`): the first (m), the step, how many. From under the main deck to
 /// over the roof (it spans 2.3 to 12.3). Reloaded's own.
-const HEIGHTS: (f32, f32, usize) = (2.5, 0.05, 201);
+const HEIGHTS: Places = (2.5, 0.05, 201);
 /// At which lengths, the same way: from the nose's tip to where the skin is last whole from the deck to the roof (its stern's plate
 /// leans from 7.0 at the roof to 7.35 at the deck). Reloaded's own.
-const LENGTHS: (f32, f32, usize) = (-24.0, 0.1, 311);
+const LENGTHS: Places = (-24.0, 0.1, 311);
+/// The same behind that, where the lower stern and the tail boom make the hull: to where the lower stern has its sides from the floor
+/// up (its rear wall climbs to 10.82, 6.3 to 6.6 up under the boom, `engine_room::REAR`).
+const STERN: Places = (7.1, 0.1, 39);
+/// The same behind that, where the boom alone does: over the engine's bed (`engine_room::BED`).
+const TAIL: Places = (10.7, 0.1, 39);
+/// How far out on both sides (m) a piece reaches that makes the hull there. The others that go back past the skin's end, pipes and
+/// fins, stand on one side of the middle or reach out less.
+const SIDES: f32 = 2.0;
+/// The biggest piece's triangles that lie wholly behind this (z) are its stern plate and the end of its roof, inside the other two:
+/// they are cut away in the rooms as all else is.
+const STERN_PLATE: f32 = 6.95;
+/// Where the wall across the tail boom stands that closes it behind the main engine (z): 5 cm behind the end of its bed's own.
+const TAIL_WALL: f32 = engine_room::BED.1 + 0.05;
 /// How far a leaf of the open door is slid aside (its own width less 2 cm) and back, behind the outer one.
 const LEAF_SLID: Vec2 = Vec2::new(0.747, 0.05);
 
@@ -123,7 +135,48 @@ pub struct Ship {
     /// have
     pub blocker: Vec<([Vec3; 3], u8)>,
     /// how wide the hull is inside, which the rooms were shaped by
-    pub skin: Skin,
+    pub skin: Stretches,
+}
+
+/// The welded pieces of the hull's mesh that make its outside where the rooms are (`pieces`' numbers), told apart by their size and
+/// where they are, as the mesh names none.
+struct Hull {
+    /// the biggest, the skin of all the ship but its tail
+    body: usize,
+    /// behind it, from the belly up to 10.7 m: the lower stern
+    stern: usize,
+    /// over that and out behind it: the tail boom
+    boom: usize,
+}
+
+impl Hull {
+    /// The three among the pieces (`piece`) of `tris`. An error says what is missing.
+    fn of(tris: &[Triangle], piece: &[usize]) -> Result<Hull, String> {
+        let mut found: HashMap<usize, (usize, Vec3, Vec3)> = HashMap::new();
+        for (t, &p) in tris.iter().zip(piece) {
+            let (n, lo, hi) = found.entry(p).or_insert((0, Vec3::MAX, Vec3::MIN));
+            *n += 1;
+            t.corners.iter().for_each(|c| (*lo, *hi) = (lo.min(c.at), hi.max(c.at)));
+        }
+        // (the biggest; of two as big the lower number, so it is the same one every time)
+        let body = found.iter().max_by_key(|(&p, f)| (f.0, std::cmp::Reverse(p))).map(|(&p, _)| p).ok_or("the hull has no triangles")?;
+        let end = LENGTHS.0 + LENGTHS.1 * (LENGTHS.2 - 1) as f32;
+        let mut behind: Vec<(f32, usize)> = found.iter().filter(|(&p, (_, lo, hi))| p != body && lo.z < end && hi.z > end && lo.x < -SIDES && hi.x > SIDES).map(|(&p, f)| (f.2.z, p)).collect();
+        behind.sort_by(|a, b| a.0.total_cmp(&b.0));
+        match behind[..] {
+            [(_, stern), (_, boom)] => Ok(Hull { body, stern, boom }),
+            _ => Err(format!("the hull goes on behind its skin in {} pieces, not in 2", behind.len())),
+        }
+    }
+
+    /// How wide the ship is inside, in its three stretches. (In the two behind, each of the pieces has the other's end inside it, which
+    /// the rooms cut away.)
+    fn skin(&self, tris: &[Triangle], piece: &[usize]) -> Stretches {
+        let of = |wanted: &[usize], lengths: Places| {
+            Skin::of(&tris.iter().zip(piece).filter(|(_, p)| wanted.contains(p)).map(|(t, _)| t.corners.map(|c| c.at)).collect::<Vec<_>>(), HEIGHTS, lengths)
+        };
+        Stretches(vec![of(&[self.body], LENGTHS), of(&[self.stern, self.boom], STERN).whole(), of(&[self.boom], TAIL).whole()])
+    }
 }
 
 impl Ship {
@@ -132,20 +185,17 @@ impl Ship {
     pub fn build(geosets: &[Geoset], surface: &[([Vec3; 3], u8)]) -> Result<Ship, String> {
         let tris = triangles(geosets);
         let piece = pieces(&tris);
-        let mut sizes: HashMap<usize, usize> = HashMap::new();
-        piece.iter().for_each(|&p| *sizes.entry(p).or_default() += 1);
-        // (the biggest; of two as big the lower number, so it is the same one every time)
-        let outer = sizes.iter().max_by_key(|(&p, &n)| (n, std::cmp::Reverse(p))).map(|(&p, _)| p).ok_or("the hull has no triangles")?;
+        let pieces = Hull::of(&tris, &piece)?;
         let material = |t: &Triangle| geosets[t.geoset].material;
         let hold_piece = tris.iter().zip(&piece).find(|(t, _)| material(t) == DOOR_PICTURE).map(|(_, &p)| p).ok_or("the hull has no door")?;
-        let skin = Skin::of(&tris.iter().zip(&piece).filter(|(_, &p)| p == outer).map(|(t, _)| t.corners.map(|c| c.at)).collect::<Vec<_>>(), HEIGHTS, LENGTHS);
+        let skin = pieces.skin(&tris, &piece);
         let rooms = Rooms::of(&skin);
         let (mut hull, mut hold, mut lining, mut pane) = (sheets(geosets), sheets(geosets), sheets(geosets), vec![]);
         for (t, &p) in tris.iter().zip(&piece) {
             let put = |to: &mut Vec<Sheet>, shape: &[Vertex]| to[t.geoset].tris.extend(fan(shape));
             if p == hold_piece && t.in_box(HOLD) {
                 hold_parts(&t.corners, material(t) == DOOR_PICTURE).iter().for_each(|s| put(&mut hold, s));
-            } else if p != outer {
+            } else if p != pieces.body || t.corners.iter().all(|c| c.at.z > STERN_PLATE) {
                 less_all(&t.corners, &rooms.cells).iter().for_each(|s| put(&mut hull, s));
             } else if material(t) == GLASS || (material(t) == PAINT && t.in_box(PANE)) {
                 pane.push(t.corners);
@@ -156,6 +206,9 @@ impl Ship {
                     put(&mut lining, &[a, c, b]);
                 }
             }
+        }
+        for (geoset, t) in tail_wall(tris.iter().zip(&piece).filter(|(_, &p)| p == pieces.boom).map(|(t, _)| t)) {
+            hull[geoset].tris.push(t);
         }
         let drawn = |s: Vec<Sheet>| s.into_iter().filter(|s| !s.tris.is_empty()).collect();
         let blocker = rooms.solid(Stops::People).map(|t| (t, HOLLOW_METAL)).collect();
@@ -172,27 +225,52 @@ impl Ship {
     }
 }
 
-/// A triangle of the hold as it is drawn here: the ceiling brought down to HOLD_CEILING, a wall cut off
+/// The wall across the tail boom behind the main engine, seen from the tail, by the geoset that each of its triangles is drawn with:
+/// the boom is open underneath at its rear end, and what stood in the way of a look in there is cut away with the rooms. From the
+/// boom's middle out to its skin (`boom`, the piece's triangles) all round, and with that one's own picture, 0.35 times a metre as
+/// the rooms' big walls have theirs.
+fn tail_wall<'a>(boom: impl Iterator<Item = &'a Triangle>) -> Vec<(usize, [Vertex; 3])> {
+    let cut = |t: &Triangle| {
+        // (where its sides pass the wall's plane: two of them, or none)
+        let sides = [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (t.corners[a].at, t.corners[b].at));
+        let mut met = sides.into_iter().filter(|(a, b)| (a.z < TAIL_WALL) != (b.z < TAIL_WALL)).map(|(a, b)| a.lerp(b, (TAIL_WALL - a.z) / (b.z - a.z)));
+        Some((t.geoset, met.next()?, met.next()?))
+    };
+    let edge: Vec<(usize, Vec3, Vec3)> = boom.filter_map(cut).collect();
+    let middle = edge.iter().map(|e| (e.1 + e.2) / 2.0).sum::<Vec3>() / edge.len().max(1) as f32;
+    let corner = |at: Vec3| Vertex { at, normal: Vec3::Z, uv: Vec2::new(at.x, -at.y) * 0.35 };
+    edge.into_iter().map(|(geoset, a, b)| {
+        let (a, b) = if (a - middle).cross(b - middle).z > 0.0 { (a, b) } else { (b, a) };
+        (geoset, [middle, a, b].map(corner))
+    }).collect()
+}
+
+/// A triangle of the hold as it is drawn here: the ceiling brought down to the two heights it has here (`hold_ceilings`), a wall cut off
 /// there, and the door's picture (`door`) opened: its two inner leaves slid aside and back.
 fn hold_parts(corners: &[Vertex; 3], door: bool) -> Vec<Vec<Vertex>> {
-    if corners.iter().all(|c| c.at.y > HOLD_CEILING) {
-        return vec![corners.map(|c| Vertex { at: c.at.with_y(HOLD_CEILING), ..c }).to_vec()];
-    }
-    let below = |d: f32| Half { n: Vec3::Y, d };
-    let wall = within(corners, &[below(HOLD_CEILING)]);
-    if wall.is_empty() || !door {
-        return if wall.is_empty() { vec![] } else { vec![wall] };
-    }
-    let (half, _, top) = DOOR;
-    let mut out = less(&wall, &door_way());
-    for side in [1.0, -1.0] {
-        let across = Vec3::X * side;
-        let leaf = within(&wall, &[below(top), Half { n: -across, d: 0.0 }, Half { n: across, d: half }]);
-        if !leaf.is_empty() {
-            out.push(leaf.iter().map(|c| Vertex { at: c.at + across * LEAF_SLID.x + Vec3::Z * LEAF_SLID.y, ..*c }).collect());
+    let ([high, low], below) = (hold_ceilings(), |d: f32| Half { n: Vec3::Y, d });
+    let mut out = vec![];
+    for (ceiling, part) in [(high, Half { n: Vec3::Z, d: HOLD_STEP }), (low, Half { n: Vec3::NEG_Z, d: -HOLD_STEP })] {
+        let part = within(corners, &[part]);
+        // (all of it over the ceiling is the game's own, but for what a wall has left up there, which is flat then)
+        let shape = if part.iter().all(|c| c.at.y > ceiling) { part.iter().map(|c| Vertex { at: c.at.with_y(ceiling), ..*c }).collect() } else { within(&part, &[below(ceiling)]) };
+        if shape.len() > 2 && area(&shape).length() > 1e-5 {
+            out.push(shape);
         }
     }
-    out
+    if !door {
+        return out;
+    }
+    // (the door is all behind the step)
+    let (half, _, top) = DOOR;
+    out.into_iter().flat_map(|wall| {
+        let leaves = [1.0, -1.0].into_iter().filter_map(|side| {
+            let across = Vec3::X * side;
+            let leaf = within(&wall, &[below(top), Half { n: -across, d: 0.0 }, Half { n: across, d: half }]);
+            (!leaf.is_empty()).then(|| leaf.iter().map(|c| Vertex { at: c.at + across * LEAF_SLID.x + Vec3::Z * LEAF_SLID.y, ..*c }).collect())
+        }).collect::<Vec<_>>();
+        less(&wall, &door_way()).into_iter().chain(leaves).collect::<Vec<_>>()
+    }).collect()
 }
 
 /// The ship as the player's files have it (`SHIP`): its model with the two parts told apart, and their
@@ -276,11 +354,14 @@ fn door_way() -> Cell {
 
 /// The ship's collision: the hull's own surface cut where it passes through a room (the hold's without its
 /// slide flag, `no_slide`; the hull's outside keeps it: nobody stands on the roof), the skin where the
-/// cockpit looks out as it is drawn (`outlook`, in place of the game's in OUTLOOK), the hold's ceiling where
-/// it is here, and the rooms' solid faces.
+/// cockpit looks out as it is drawn (`outlook`, in place of the game's in OUTLOOK), the hold's ceiling at the two heights
+/// it has here, and the rooms' solid faces.
 fn solid(surface: &[([Vec3; 3], u8)], rooms: &Rooms, outlook: impl Iterator<Item = [Vec3; 3]>) -> Vec<([Vec3; 3], u8)> {
     let (lo, hi) = HOLD;
-    let replaced = [Cell::of_box(lo.with_y(HOLD_CEILING), hi), Cell::of_box(OUTLOOK.0, OUTLOOK.1)];
+    // (from the hold's front to the step in its ceiling, and from there to its end)
+    let [front, back] = hold_ceilings().map(|y| (lo.with_y(y), hi));
+    let ceilings = [(front.0, front.1.with_z(HOLD_STEP)), (back.0.with_z(HOLD_STEP), back.1)];
+    let replaced = [ceilings[0], ceilings[1], OUTLOOK].map(|(lo, hi)| Cell::of_box(lo, hi));
     let both_ways = |t: [Vec3; 3]| [t, [t[0], t[2], t[1]]];
     let mut out: Vec<([Vec3; 3], u8)> = outlook.flat_map(both_ways).map(|t| (t, HOLLOW_METAL | MATERIAL_SLIDE)).collect();
     for (t, material) in surface {
@@ -290,7 +371,10 @@ fn solid(surface: &[([Vec3; 3], u8)], rooms: &Rooms, outlook: impl Iterator<Item
             out.extend(fan(&left).map(|t| (t, material)));
         }
     }
-    let ceiling = [(lo.x, lo.z), (hi.x, lo.z), (hi.x, hi.z), (lo.x, hi.z)].map(|(x, z)| Vec3::new(x, HOLD_CEILING, z));
-    out.extend(fan(&ceiling).flat_map(both_ways).chain(rooms.solid(Stops::All)).map(|t| (t, HOLLOW_METAL)));
+    for (lo, hi) in ceilings {
+        let ceiling = [lo, lo.with_x(hi.x), hi.with_y(lo.y), lo.with_z(hi.z)];
+        out.extend(fan(&ceiling).flat_map(both_ways).map(|t| (t, HOLLOW_METAL)));
+    }
+    out.extend(rooms.solid(Stops::All).map(|t| (t, HOLLOW_METAL)));
     out
 }

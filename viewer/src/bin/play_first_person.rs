@@ -163,8 +163,9 @@ const DASH_EYES_OVER: f32 = 0.12;
 /// How far under the level's faces that rise keeps the camera (m, `room_over`): what a camera at his eyes has at the least as he runs into
 /// mp8's sloped grate (0.105 m straight up, on main), and over twice the 0.044 m from the camera to its near plane's corners (`NEAR`, the
 /// picture 55.4 degrees high at 16:9). Looked for as far round the eyes too (`headroom`): straight up alone, a lintel's edge could be right
-/// beside the camera, and a 45-degree slope 0.10 m over it is 0.07 m from it. Reloaded's own, a fit (#935).
-const OVERHEAD_CLEAR: f32 = 0.10;
+/// beside the camera, and a 45-degree slope 0.10 m over it is 0.07 m from it. Reloaded's own, a fit (#935). The parked troop ship's
+/// ceilings keep every character's eyes as far off (play_troop_ship.rs `eyes_under_ceiling`).
+pub(super) const OVERHEAD_CLEAR: f32 = 0.10;
 /// How long before he is under something low the camera starts down for it (s, `raise`, at the speed he goes): the `FADE` 0.2 s that all
 /// of the rise takes, and half as much again for a dash begun on the way (7.2 m/s from the run's 5.0). Reloaded's own (#935).
 const OVERHEAD_TIME: f32 = 0.3;
@@ -898,11 +899,12 @@ fn los_now(p: &Player, l: &Loaded) -> Option<Vec3> {
 /// eyes were left in it (Tex running into one at a 15 fps step) or behind the head (Hawk backing into one, the neck's
 /// cap in the picture, #465 test). The first frame once took the body's own heading and no wall test, and a body
 /// turned away from the aim (Brutus at his spawn, his back to a wall) put the eyes 0.7 m behind him for two frames
-/// (#465 review).
+/// (#465 review). And held under the ceilings of the parked troop ship, where there is one (#983).
 fn place_eyes(p: &Player, l: &Loaded, root: Vec3, from: Vec3, eye: Vec3, turn: f32) -> Vec3 {
     let down = (-p.cam_pitch).sin().max(0.0);
     let ahead = aim_way(p) * (LOOK_DOWN_AHEAD * down * down);
-    off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l, turn)) * eye + ahead)
+    let eyes = off_wall(from, root + Quat::from_rotation_y(eye_heading(p, l, turn)) * eye + ahead);
+    troop_ship::eyes_under_ceiling(from.xz(), eyes, p.position.y + GROUND + p.height)
 }
 
 /// The aim's heading over the ground (a unit vector).

@@ -14,8 +14,8 @@
 //!     that keep people off what stands.
 //!  5. **On the map**: on its feet (`stand`); what stops everything as one body of the arena and what holds people alone as that
 //!     body's blocker (`Arena::place_with_blocker`). By the body's number a jump is held under the ship's ceilings (`ceiling`; what
-//!     goes off at one finds the floor under it so too), and a grenade and a muzzle on their side of its walls (`bounced`,
-//!     `short_of`): on the levels nothing sweeps those.
+//!     goes off at one finds the floor under it so too, and at a leaning wall by `over_a_floor`), and a grenade and a muzzle on
+//!     their side of its walls (`bounced`, `short_of`): on the levels nothing sweeps those.
 //!  6. **Its ramp** (`ramp`), let down to the ground: what keeps people out of its sides, which goes into that blocker, and for the
 //!     AI the way round it, as it holds whoever walks under it.
 //!
@@ -31,7 +31,7 @@ use std::f32::consts::FRAC_PI_4;
 use bevy::math::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
 
-use crate::arena::{Arena, Body};
+use crate::arena::{Arena, Body, FLOOR_NORMAL};
 use crate::bf::character::Geoset;
 use crate::bf::collision::MATERIAL_SLIDE;
 
@@ -183,6 +183,29 @@ pub fn ceiling(a: &Arena, ship: u32, from: Vec2, to: Vec2, radius: f32, mid: f32
     // (the same place twice, of one that goes nowhere, is looked at once)
     round(to).chain(Some(from).filter(|f| *f != to).into_iter().flat_map(round)).filter(open)
         .filter_map(|p| a.ray_of(p, Vec3::Y, reach, ship, Body::Player)).map(|(up, _)| mid + up).reduce(f32::min)
+}
+
+/// The place next to `at` that has a floor of the ship's (`ship`, as `ceiling` has it) under it, at the same height, for what goes off
+/// close to one of its leaning walls: straight down from there is the wall, too steep for a floor (`FLOOR_NORMAL`), and whoever
+/// looks for the ground goes on through it, to what lies outside. It is moved off such a face, the way that faces, a little at a
+/// time until a floor is the first thing under it. `at` itself over a floor, where nothing of the ship is under it, and where
+/// moving finds none before the next wall: over the back of a round thing that stands at one.
+pub fn over_a_floor(a: &Arena, ship: u32, at: Vec3) -> Vec3 {
+    /// How far down the look goes: more than a room is high (the troop ship's engine room, 8.4 m).
+    const DOWN: f32 = 15.0;
+    /// How far it is moved at a time (m), and how often at the most: 3 m, more than a wall leans out over its foot (the troop
+    /// ship's over its wells, 1.9 m).
+    const STEPS: (f32, usize) = (0.1, 30);
+    let mut over = at;
+    for _ in 0..STEPS.1 {
+        let steep = a.ray_of(over, Vec3::NEG_Y, DOWN, ship, Body::Thing).filter(|f| f.1.y < FLOOR_NORMAL);
+        let Some(aside) = steep.map(|(_, n)| n.with_y(0.0).normalize_or_zero()) else { return over };
+        if a.ray_of(over, aside, 2.0 * STEPS.0, ship, Body::Thing).is_some() {
+            break;
+        }
+        over += aside * STEPS.0;
+    }
+    at
 }
 
 /// How far from `from` toward `to` a ball of `radius` (its middle) can go in the ship (`ship`, as `ceiling` has it): to `to`, or

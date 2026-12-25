@@ -95,11 +95,25 @@ impl Ramp {
         if aboard(from) || (aboard(to) && up) {
             return None;
         }
-        // (one over its lower half he comes to from in front, from where he goes on up it)
-        let behind_or_beside = (hi - to.xz()).min_element().min(to.x - lo.x);
-        let before = inside(to.xz(), self.taken) && to.z - self.foot < behind_or_beside;
-        let next = round(from.xz(), if before { to.xz().with_y(lo.y) } else { to.xz() }, self.taken);
+        let next = round(from.xz(), self.near(to), self.taken);
         Some(if next == to.xz() { goal } else { self.ship.transform_point(next.extend(from.y).xzy()) })
+    }
+
+    /// Where one on the ground gets nearest to `to`, both in the ship's frame: beside the ramp where that is over it or under it. One over its
+    /// lower half he comes to from in front, from where he goes on up it.
+    fn near(&self, to: Vec3) -> Vec2 {
+        let ((lo, hi), at) = (self.taken, to.xz());
+        let behind_or_beside = (hi - at).min_element().min(at.x - lo.x);
+        let before = inside(at, self.taken) && to.z - self.foot < behind_or_beside;
+        edge(if before { at.with_y(lo.y) } else { at }, self.taken)
+    }
+
+    /// The same of a place in the world: where those who follow somebody at `goal` stand when he is in the rooms over the ramp, as near to
+    /// him as they get. `goal` itself where it isn't over the ramp.
+    pub fn beside(&self, goal: Vec3) -> Vec3 {
+        let to = self.ship.compute_affine().inverse().transform_point3(goal);
+        let near = self.near(to);
+        if near == to.xz() { goal } else { self.ship.transform_point(near.extend(to.y).xzy()) }
     }
 
     /// Whether what a feeler met at `at` (in the world) is the ramp: within a hand's breadth of the box round it. Nothing else of
@@ -239,6 +253,11 @@ mod tests {
                 let wanted = first.map(|(x, z)| Vec3::new(x, from.1, z));
                 assert_eq!(way.is_some(), wanted.is_some(), "{what}: {way:.2?}");
                 assert!(way.zip(wanted).is_none_or(|(a, b)| a.distance(b) < 0.01), "{what}: {way:.2?}, not {wanted:.2?}");
+            }
+            // (those who follow one in the rooms over it stand behind it, or in front of its lower half; elsewhere it is his own place)
+            for (at, near) in [((0.1, 5.0, -9.5), (0.1, -8.8)), ((0.1, 5.0, -10.5), (0.1, -12.4)), ((0.1, 5.0, 2.0), (0.1, 2.0)), ((3.0, 0.0, -10.0), (3.0, -10.0))] {
+                let found = ship.compute_affine().inverse().transform_point3(ramp.beside(ship.transform_point(at.into())));
+                assert!(found.distance(Vec3::new(near.0, at.1, near.1)) < 0.01, "beside {at:?}: {found:.2}");
             }
             // (what of it a feeler meets is the ramp; the ground in front of it and a leg beside it aren't)
             let places = [(0.0, 1.0, -11.0), (1.5, 0.9, -11.2), (-1.5, 3.9, -5.2), (0.0, 0.8, -14.0), (2.0, 0.8, -9.0)];

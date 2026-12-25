@@ -22,6 +22,9 @@ const LEAN_ROOM: f32 = 0.1;
 /// How far under a room's ceiling (m) the top of a wall can be that nobody there gets over, jump as he may: his feet come no
 /// nearer to the ceiling than HEADROOM (bf_play's `under_rock`), a step reaches `body::STEP_UP` over them, and LEAN_ROOM is over.
 pub const OUT_OF_REACH: f32 = HEADROOM - body::STEP_UP - LEAN_ROOM;
+/// How high over a floor (m) a wall is that nobody gets over from there, whatever ceiling is over him: a jump and a step take his feet
+/// 1.75 m up, and farther in one down a ship that leans. Reloaded's own.
+pub const OVER_A_JUMP: f32 = 2.0;
 /// How far (m) an edge that people can step off reaches over the wall under it, in what holds them: who steps off
 /// is then in front of that wall, where it holds him, and not on its very plane, where neither of its faces would
 /// (`crate::arena`, PLANE_MARGIN: 1 cm) and he'd get in under the edge.
@@ -220,6 +223,43 @@ impl Loft {
     }
 }
 
+/// A flight of steps between two floors of a room (`Walls::flight`).
+#[derive(Clone, Copy, Debug)]
+pub struct Flight {
+    /// its two sides (x), the left one first
+    pub x: (f32, f32),
+    /// where the upper floor ends (z): the highest step is level with that and goes on from there
+    pub top: f32,
+    /// which way it goes down: 1 toward the tail, -1 toward the nose
+    pub way: f32,
+    /// the two floors (y)
+    pub low: f32,
+    pub high: f32,
+    /// how many steps it has, and how deep each is (m)
+    pub count: usize,
+    pub run: f32,
+}
+
+impl Flight {
+    /// How high each step is (m).
+    pub fn rise(&self) -> f32 {
+        (self.high - self.low) / self.count as f32
+    }
+
+    /// Where the lowest step ends (z).
+    pub fn foot(&self) -> f32 {
+        self.top + self.way * self.run * self.count as f32
+    }
+
+    /// The line a body walks on at `x`: through the middles of the steps, from the lower floor itself, half a step in front of
+    /// the first (they can be steep, and whoever jumped at some fast on a slow machine came down more than a step under a slope that
+    /// began half a step up), to the upper floor, and a little way over that.
+    pub fn slope(&self, x: f32) -> [Vec3; 3] {
+        let half = self.way * self.run / 2.0;
+        [Vec3::new(x, self.low, self.foot() + half), Vec3::new(x, self.high, self.top + half), Vec3::new(x, self.high, self.top - self.way * 0.15)]
+    }
+}
+
 /// The rooms of a ship as they are put together: their faces, and the convex cells of the space they take up, where the game's own
 /// faces are cut away (`super::clip::less_all`).
 pub struct Walls<L> {
@@ -258,24 +298,46 @@ impl<L: Copy> Walls<L> {
         self.face(&[a, b, b.with_y(top), a.with_y(top)], (b - a).cross(Vec3::Y), Look::people());
     }
 
+    /// Adds what holds people at a railing from `a` to `b` on a floor, `high` (m): such a wall no higher than that, which a jump goes
+    /// over, and a strip along its top. Whoever comes down right on the wall's plane stands on the railing there: neither side of
+    /// the wall would meet him (`crate::arena`, PLANE_MARGIN: 1 cm either side of it), and he would end inside it.
+    pub fn railing(&mut self, a: Vec3, b: Vec3, high: f32) {
+        /// How wide the strip is each side of the wall (m).
+        const HALF: f32 = 0.02;
+        let (top, out) = (a.y + high, (b - a).cross(Vec3::Y).normalize_or_zero() * HALF);
+        self.hold(a, b, top);
+        self.face(&[a - out, b - out, b + out, a + out].map(|p| p.with_y(top)), Vec3::Y, Look::people());
+    }
+
     /// Adds the upright walls that hold people along the wall of a room on `side`, between lengths `from` and `to`: at the
     /// least it leaves them there (`Station::upright`), and round its ribs (`ribs`, their z, each `depth` into the room and
     /// `width` along it), their sides led out by a rib's depth so that one walking along the wall goes past and doesn't
     /// catch. The drawn walls alone wouldn't do where a hull bulges and they lean out from their feet (over the troop
     /// ship's legs' wells by 1.9 m).
-    pub fn hold_along(&mut self, loft: &Loft, side: f32, (from, to): (f32, f32), ribs: &[f32], (depth, width): (f32, f32)) {
+    pub fn hold_along(&mut self, loft: &Loft, side: f32, stretch: (f32, f32), ribs: &[f32], rib: (f32, f32)) {
+        self.hold_within(loft, side, stretch, ribs, rib, (f32::MAX, f32::MAX));
+    }
+
+    /// The same, no farther out than `out` (m from the middle) and no higher than `up` (y): where people are to have less room than
+    /// the wall leaves them, and under a floor half way up the room.
+    pub fn hold_within(&mut self, loft: &Loft, side: f32, (from, to): (f32, f32), ribs: &[f32], (depth, width): (f32, f32), (out, up): (f32, f32)) {
         let half = width / 2.0;
         let rib = |z: f32| ribs.iter().map(|r| (half + depth - (z - r).abs()).clamp(0.0, depth)).fold(0.0, f32::max);
+        let leaves = |z: f32| loft.at(z).upright().0 - rib(z);
         let corners = ribs.iter().flat_map(|r| [r - half - depth, r - half, r + half, r + half + depth]);
         let mut along: Vec<f32> = loft.0.iter().map(|s| s.z).chain(corners).filter(|z| (from..to).contains(z)).chain([from, to]).collect();
+        along.sort_by(f32::total_cmp);
+        // (a corner too where the wall comes in past `out`)
+        let past: Vec<f32> = along.windows(2).map(|w| (w[0], w[1], leaves(w[0]) - out, leaves(w[1]) - out)).filter(|(_, _, a, b)| a * b < 0.0)
+            .map(|(z0, z1, a, b)| z0 + (z1 - z0) * a / (a - b)).collect();
+        along.extend(past);
         along.sort_by(f32::total_cmp);
         for w in along.windows(2) {
             let [(a, a_top), (b, b_top)] = [w[0], w[1]].map(|z| {
                 let s = loft.at(z);
-                let (x, top) = s.upright();
-                (Vec3::new(side * (x - rib(z)), s.floor().y, z), top)
+                (Vec3::new(side * leaves(z).min(out), s.floor().y, z), s.upright().1)
             });
-            self.face(&[a, b, b.with_y(b_top), a.with_y(a_top)], Vec3::X * -side, Look::people());
+            self.face(&[a, b, b.with_y(b_top.min(up)), a.with_y(a_top.min(up))], Vec3::X * -side, Look::people());
         }
     }
 
@@ -335,6 +397,20 @@ impl<L: Copy> Walls<L> {
         self.face(&[edge, foot, corner], Vec3::X * -side, unseen);
     }
 
+    /// Adds a wall across the ship at `z` between two heights, facing `toward`: on both sides from `inner` to `outer` m from the
+    /// middle, each at a height. So a wall with an opening is made, or the step from one room's outline to the next one's. It is flat
+    /// between the heights `at`, where one of the two has a corner (any others are left out).
+    pub fn across(&mut self, z: f32, (low, high): (f32, f32), at: impl Iterator<Item = f32>, (inner, outer): (impl Fn(f32) -> f32, impl Fn(f32) -> f32), toward: Vec3, look: Look<L>) {
+        let mut heights: Vec<f32> = at.filter(|y| *y > low && *y < high).chain([low, high]).collect();
+        heights.sort_by(f32::total_cmp);
+        for w in heights.windows(2).filter(|w| w[1] - w[0] > 1e-4) {
+            for side in [1.0, -1.0] {
+                let corner = |x: f32, y: f32| Vec3::new(side * x, y, z);
+                self.face(&[corner(inner(w[0]), w[0]), corner(outer(w[0]), w[0]), corner(outer(w[1]), w[1]), corner(inner(w[1]), w[1])], toward, look);
+            }
+        }
+    }
+
     /// Adds the wall across a room at station `s`, facing `toward`.
     pub fn end(&mut self, s: &Station, toward: Vec3, look: Look<L>) {
         for i in 0..s.wall.len() - 1 {
@@ -343,8 +419,18 @@ impl<L: Copy> Walls<L> {
     }
 
     /// Adds the cell of a room's space on `side` between two stations, from `from` m from the middle to the
-    /// wall.
+    /// wall. Where the wall bends in on its way up (the troop ship's engine room goes up into the tail boom, which is narrower than
+    /// the hull under it), one convex cell over all of it would reach out past the bend and cut what is outside the room there: a
+    /// cell each under the bend and over it.
     pub fn cell(&mut self, a: &Station, b: &Station, side: f32, from: f32) {
+        let bends_in = |s: &Station, i: usize| (s.wall[i] - s.wall[i - 1]).perp_dot(s.wall[i + 1] - s.wall[i]) < -1e-3;
+        if let Some(bend) = (1..a.wall.len() - 1).find(|&i| bends_in(a, i) || bends_in(b, i)) {
+            for part in [0..bend + 1, bend..a.wall.len()] {
+                let [a, b] = [a, b].map(|s| Station { z: s.z, wall: s.wall[part.clone()].to_vec() });
+                self.cell(&a, &b, side, from);
+            }
+            return;
+        }
         let mut points: Vec<Vec3> = [a, b].iter().flat_map(|s| (0..s.wall.len()).map(|i| s.corner(side, i))).collect();
         points.extend([a, b].iter().flat_map(|s| [s.level(side * from, false), s.level(side * from, true)]));
         let mut ways = vec![Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
@@ -395,9 +481,43 @@ impl<L: Copy> Walls<L> {
         }
     }
 
+    /// Adds a flight of steps as it is drawn: blocks from the lower floor up, one for each step, each with a painted edge, and the
+    /// edge of the upper floor. What holds a body on it is `Flight::slope`.
+    pub fn flight(&mut self, f: &Flight, tread: Look<L>, edge: Look<L>) {
+        let ((left, right), way) = (f.x, f.way);
+        for k in 0..f.count {
+            let (z, y) = (f.run * (f.count - 1 - k) as f32, f.low + f.rise() * (k + 1) as f32);
+            self.slab(Vec3::new(left, f.low, f.top + way * z), Vec3::new(right, y, f.top + way * (z + f.run)), tread);
+            self.slab(Vec3::new(left, y - 0.06, f.top + way * (z + f.run - 0.04)), Vec3::new(right, y + 0.004, f.top + way * (z + f.run + 0.005)), edge);
+        }
+        self.slab(Vec3::new(left, f.high + 0.001, f.top - way * 0.1), Vec3::new(right, f.high + 0.004, f.top), edge);
+    }
+
     /// The triangles of the faces that stop `what` (All or People), each with its twin facing the other way, as
     /// the game's collision surfaces have theirs (`crate::arena`'s notes): met from both sides.
     pub fn solid(&self, what: Stops) -> impl Iterator<Item = [Vec3; 3]> + '_ {
         self.faces.iter().filter(move |f| f.look.stops == what).flat_map(|f| fan(&f.points).flat_map(|t| [t, [t[0], t[2], t[1]]]).collect::<Vec<_>>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The space a room takes up ends at its wall wherever that bends: it holds the room, and nothing a hand's breadth out of it.
+    #[test]
+    fn a_cell_ends_at_the_wall() {
+        let wall = [(4.0, 0.0), (4.4, 1.0), (4.2, 2.0), (3.4, 3.0), (3.3, 4.0), (2.8, 5.0)].map(|(x, y)| Vec2::new(x, y)).to_vec();
+        let (a, b) = (Station { z: 0.0, wall: wall.clone() }, Station { z: 2.0, wall });
+        let mut walls: Walls<()> = Walls::default();
+        for side in [1.0, -1.0] {
+            walls.cell(&a, &b, side, 0.5);
+        }
+        let inside = |x: f32, y: f32| walls.cells.iter().any(|c| c.0.iter().all(|h| h.n.dot(Vec3::new(x, y, 1.0)) <= h.d));
+        for (y, side) in (0..=50).flat_map(|k| [1.0, -1.0].map(|side| (k as f32 * 0.1, side))) {
+            let half = a.half(y);
+            assert!(inside(side * (half - 0.01), y) && inside(side * 0.51, y), "at {y:.1} the room is {half:.2} m wide, and its cells aren't");
+            assert!(!inside(side * (half + 0.08), y) && !inside(side * 0.4, y), "at {y:.1} the room is {half:.2} m wide, and its cells reach past that");
+        }
     }
 }
