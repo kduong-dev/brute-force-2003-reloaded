@@ -11,10 +11,7 @@
   `GOAL_DODGE` 1 : `GOAL_NOOP` 3 for EVT_SHOT_AT; GUARD's take no dodge: not done); a hit's dodge,
   EVT_DAMAGED_BY_PC or EVT_DAMAGED, is by the member's own mode (#471, the rows below;
   [hits-and-deaths.md](hits-and-deaths.md)). The squad's personalities have no knock-down or stun
-  for a hit: `default`'s are never reached (the brain starts in FOLLOW and is never in FREEWILL). The class
-  squads (the Terrorist Cell, the Kingman Posse, the Mutant Horde) run the same, the squad deathmatch types'
-  WINGMAN being h_f1f9fd24 (h_ea20a17d's child, its low-health draw the four's GOAL_HEAL alone in Reloaded:
-  #712, [character-types.md](../character-types.md) "Deathmatch classes"):
+  for a hit: `default`'s are never reached (the brain starts in FOLLOW and is never in FREEWILL):
 
   | Event | Goals (weight) | Here |
   |---|---|---|
@@ -32,3 +29,12 @@
   (Stand Ground) has `PAUSE_CROUCH` alone: it kneels and stays down. (Before #318 the squad drew
   the wingman's table in every case.) `BF_AI_LOG=1` prints their idle choices ("crouch",
   "cautious", "pause") and dodges.
+
+  **The class squads (#712)**: the classes of the Terrorist Cell, the Kingman Posse, the Mutant Horde, the
+  McTavish Clan, The Red Hand and Ghent's Crew take FOLLOW's, FORMATION's, GUARD's and MOVE_OUT's personalities
+  from the squad deathmatch types, and for WINGMAN their h_f1f9fd24 ([character-types.md](../character-types.md)
+  "Deathmatch classes"). Their combat grant, idle, medkits and fire windows go by these; their hits don't. A
+  class member runs a type of its own, so its FREEWILL personality takes a hit (play.rs, the `enemies::damaged`
+  branch), which can stun it or knock it down: the two damage rows above aren't its. h_f1f9fd24 changes nine of
+  h_ea20a17d's events; in Reloaded the difference shows in Fire At Will's fire windows, 4 s alone where the four
+  draw 2 s or 4 s.

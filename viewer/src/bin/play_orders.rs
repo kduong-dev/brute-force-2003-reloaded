@@ -135,7 +135,10 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
 ///  - an AI squad member's is its mode's (`personality_of`), looked up as FUN_00018390 gives a brain's mode its own
 ///    (#712, `brain::personality_of`): a mode the type names none for, or one personality.xml lacks, takes the type's
 ///    personality-freewill, else `default`. The four, the squad deathmatch types and the classes name every mode's;
-///    a campaign enemy's type put into a slot (the T menu) names its freewill one alone, so it answers a turret by it;
+///    a campaign enemy's type put into a slot (the T menu) names its freewill one alone, so it answers a turret by it.
+///    That fallback for a slot member is Reloaded's own (only Reloaded puts such a type into a slot: the T menu and the
+///    presets' tuned members), and only EVT_TURRET takes it: the member's other events, its low health and its idle
+///    look up `personality_of` alone, which has no entry for a mode the type names none for;
 ///  - a test map NPC that follows (it reaches `think` through `follow::npc_follows`) and is a **dummy** never fires
 ///    (#364's rule), a turret no exception: None. The turret pass still makes its contact and posts the event;
 ///  - one set to fight answers by the game's rule (`goals::npc_turret_personality`, the one a standing NPC takes too: a fresh

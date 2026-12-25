@@ -447,12 +447,15 @@ pub struct Class {
 /// mp_common's 20 `sdm_*` types names these, objecttypes-sdm_*.xml): follow h_169b2725, formation
 /// h_16334a37, guard h_155e52d6, wingman h_f1f9fd24 and moveout h_0f69b8b2. The 20 `dm` types
 /// name the same follow, formation, guard and moveout, 16 of them with the wingman h_06f3949b;
-/// the classes take the squad deathmatch one, as their squads are squads. It differs from
-/// h_06f3949b (both inherit the four's h_ea20a17d) only in EVT_HEALTH_LOW's draw (GOAL_HEAL 4 :
-/// GOAL_ATTACK_SM_GUTTERBALL 1, of which Reloaded runs GOAL_HEAL) and in drawing no goal for
-/// EVT_TGT_IN_GROUP (91), which no squad mode runs here. A campaign enemy's type names its
-/// freewill one alone (the eight classes made from them): with no FOLLOW its squad member
-/// answered no EVT_TURRET, took no grant of combat and played no hit reaction.
+/// the classes take the squad deathmatch one, as their squads are squads. The two wingman ones
+/// differ: h_06f3949b adds nothing to the four's h_ea20a17d, while h_f1f9fd24 changes nine of its
+/// events (4, 5, 13, 24, 30, 35, 61, 62 and 87 in personality.xml). In Reloaded the difference
+/// shows in a class squad member's Fire At Will windows (61: RUN_LATERAL's 4 s alone, where the
+/// four draw 2 s or 4 s); the low-health draw (5) only adds GOAL_ATTACK_SM_GUTTERBALL 1 to
+/// GOAL_HEAL 4, which Reloaded can't run. A campaign enemy's type names its freewill one alone
+/// (the eight classes made from them): with no FOLLOW its squad member answered no EVT_TURRET,
+/// took no grant of combat and used no medkit. Its hits are its FREEWILL personality's, before and
+/// after (play.rs, the `enemies::damaged` branch).
 pub const SQUAD_PERSONALITIES: [u32; 6] = [0, 0x169B_2725, 0x1633_4A37, 0x155E_52D6, 0xF1F9_FD24, 0x0F69_B8B2];
 
 /// The columns of the rule every class gets, whatever its own values (`Class::apply`), with where

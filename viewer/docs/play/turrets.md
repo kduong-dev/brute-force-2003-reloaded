@@ -1785,7 +1785,10 @@ posted EVT_TURRET and answered it with nothing ("EVT_TURRET about a turret has n
 h_00000000, mode FOLLOW: no goal"), while the turret fired at them. A campaign enemy's type put into a slot
 by the T menu (or a squad of Reloaded's own made of such types) keeps its `<ai>` as the data has it and
 answers by its FREEWILL personality in every mode, Move To included (where a type that names the move-out
-personality, which has no EVT_TURRET entry, takes no goal on the way).
+personality, which has no EVT_TURRET entry, takes no goal on the way). That fallback for a slot member is
+Reloaded's own (only Reloaded puts such a type into a slot: the T menu and the presets' tuned members), and
+only EVT_TURRET takes it: the member's other events, its low health and its idle look up
+`orders::personality_of` alone, so it gets no grant of combat and uses no medkit.
 
 Verified (#712; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, compared with 0.2.1's exe): on the flat map with
 `BF_MAP=flat BF_TEST_GOTO=0,8,0,8 BF_TEST_HEALTH=99999 BF_TEST_PLACE="0.3,Human turret (e05),4.5,-30,0,0,enemy"
@@ -1804,8 +1807,9 @@ BF_TEST_SQUAD_PRESET=0.3,<squad> BF_BRAIN_LOG=1 BF_SCENERY_LOG=1`, the members s
 * **Unchanged**: the campaign squad, the five squad deathmatch squads and the V-Squad on the flat staging (150
   frames each, the campaign squad also in Stand Ground and Cover Me): **0 frames differ** from 0.2.1's, the logs
   only in decals' entity ids.
-* **Idle**: the class squads now pause (standing, 6 s) where they went cautious (12 s) between kneels, as the squad
-  deathmatch types do; their kneel is the same.
+* **Idle**: under Cover Me the class squads' draws between kneels now include FOLLOW's plain standing pause (6 s)
+  beside the crouch and the cautious pause, as the squad deathmatch types' do; under Fire At Will and Stand Ground
+  they idle as before.
 * `cargo test`: `every_class_names_a_follow_personality_that_answers_a_turret` (the game's personality.xml) and
   `a_following_npc_answers_a_turret_by_follow_else_freewill_and_a_dummy_never` (a slot member's lookup).
 
