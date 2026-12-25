@@ -15,6 +15,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - When a profile or campaign can't be saved or deleted, the message says so in plain words, without the file's full path.
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
 - The Terrorist Cell, Kingman Posse, Mutant Horde, Red Hand, McTavish Clan and Ghent's Crew now shoot enemy turrets, as do the Feral Meancast, the Seer Zealots' Lesser Priest and Seer Slave, and campaign enemies you put into a squad; before, turrets fired at them and they did nothing. Those six squads also open fire under Cover Me once they are shot at, use the squad's medkits when badly hurt, and at rest under Cover Me now and then stand easy, as the other squads do.
+- With your gun out of ammo beside something you can pick up or use, the "switch to" hint no longer draws over that prompt: only the prompt shows, as in the original, and the hint comes back once you walk away. The "switch to" hint also moves down under a skill's name or a tutorial message now, instead of overlapping it.
 
 ## [0.2.1] - 2026-12-25
 

@@ -116,6 +116,14 @@ const S_CANNOT_PICK_UP: u32 = 0x0FF8_5D29;
 /// the player view's +0x3c, the first hint line (0xaa292-0xaa2e8: the second test reads +0x3c again
 /// where +0x40, the second line, would be expected; so 40 under a first line, none for a second).
 const PROMPT_STEP: f32 = 20.0;
+
+/// How much lower than its place the use prompt's widget stands (PROMPT_STEP): 20 while the
+/// skill's name shows (`label_shown`), 40 more while the first hint line is up (`first_line`). The
+/// widget is placed the same whatever it says (0xaa130): a target's line (`draw_prompt`) and, with
+/// no target, "switch to %s." (play_hud.rs `Part::SwitchHint`, #969).
+pub(crate) fn prompt_drop(label_shown: bool, first_line: bool) -> f32 {
+    PROMPT_STEP * (label_shown as u32 + 2 * first_line as u32) as f32
+}
 /// The button icon font's atlas, h_0b630034 (256 x 512; FUN_000cd5d0 registers its 16-point
 /// record with v x 0.5 + 0.684).
 pub(crate) const ICON_ATLAS: u32 = 0x0B63_0034;
@@ -742,13 +750,15 @@ fn prompt_words(prompt: &Prompt, strings: &HashMap<u32, String>) -> (i64, String
 /// (play_usables.rs, #262), "Hold [X] to activate panel." / "... console.", or a lying gun's line
 /// (play_weapon_pickups.rs, #17: "Hold [X] to swap L-Shot-50.", "Tex cannot pick up Jax-iP.");
 /// none while scoped, as before. At the first hint line's place, lowered for the skill's name and
-/// a first hint line (PROMPT_STEP), steady; rebuilt when its text or place changes.
+/// a first hint line (`prompt_drop`), steady; rebuilt when its text or place changes. While there's
+/// a target the "switch to" line, which is the same widget's in the game, isn't drawn
+/// (play_hud.rs, #969).
 #[allow(clippy::too_many_arguments)]
 fn draw_prompt(commands: &mut Commands, hud: &mut HintHud, font: &Handle<Image>, strings: &HashMap<u32, String>, nodes: &mut Query<&mut Visibility>,
                use_panel: &UsePanel, player: &Player, stamina: &super::super::hud::StaminaBar, first_line: bool) {
     let want = use_panel.prompt.as_ref().filter(|_| player.scope < 0.5).map(|prompt| {
         let (kind, text) = prompt_words(prompt, strings);
-        let drop = PROMPT_STEP * (stamina.label_shown() as u32 + 2 * first_line as u32) as f32;
+        let drop = prompt_drop(stamina.label_shown(), first_line);
         (kind, text, drop)
     });
     if let Some((kind, text, drop)) = want.as_ref().filter(|w| hud.prompt_drawn.as_ref() != Some(&(w.1.clone(), w.2))) {

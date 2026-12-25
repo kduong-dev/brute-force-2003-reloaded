@@ -71,11 +71,14 @@ const FULL_RED: Color = Color::srgb(160.0 / 255.0, 32.0 / 255.0, 32.0 / 255.0);
 /// heavy guns'. The five pistols (weapon-type 0: the Saryl-23, Foley, MNR-7 Bio, LZR-10 and
 /// Jax-iP) name 64 x 64 (`WeaponDef::icon_size`, #64). Its top left is (463, the row's y - 25).
 const WEAPON_ICON: [f32; 2] = [128.0, 64.0];
-/// "[Y] switch to %s." once the held gun's clip and the reserve are both empty (FUN_00120d40
-/// posts message 0x52): top left under the health bar, pale blue (todo/49 take02 19 s; the same
-/// line as the pickup prompt). Here the key (Q) stands for the button's icon (the wall panel's
-/// prompt draws the game's glyph line: play_hints.rs). Measured there: "switch"'s letters span y 90-104 (14 units; with CAP 11.5 ours
-/// spanned 12.5, so CAP is scaled to 13), and TOP (the text line's top) puts them at 90.
+/// "[Y] switch to %s." while the held gun's clip and the reserve are both empty and nothing is in
+/// reach: the use prompt widget's own line (FUN_000aa600, its dry-gun test FUN_000aad50), which
+/// shows its target's line instead while it has a target (the update 0xaa130, #969). Top left
+/// under the health bar, pale blue (todo/49 take02 19 s), and lowered as the prompt is (play_hints.rs
+/// `prompt_drop`). Here the key (Q) stands for the button's icon (the wall panel's prompt draws the
+/// game's glyph line: play_hints.rs). Measured there: "switch"'s letters span y 90-104 (14 units;
+/// with CAP 11.5 ours spanned 12.5, so CAP is scaled to 13), and TOP (the text line's top, with
+/// nothing to lower it) puts them at 90.
 const SWITCH_HINT_X: f32 = 53.0;
 const SWITCH_HINT_TOP: f32 = 85.8;
 const SWITCH_HINT_CAP: f32 = 13.0;
@@ -857,9 +860,9 @@ const LABEL_X: f32 = 56.9;
 const LABEL_TOP: f32 = 85.5;
 const LABEL_CAP: f32 = 13.4;
 /// The label moves this much lower for each other message widget showing (0xc73b4-0xc73cb: 20
-/// units full screen): the player view's two hint lines (+0x3c, +0x40: play_hints.rs, #224).
-/// The switch hint, which sits in the first one's place, counts as it: **a guess** (the takes
-/// never show the two together).
+/// units full screen): the player view's two hint lines (+0x3c, +0x40: play_hints.rs, #224). Not
+/// for the use prompt's widget, "switch to" included, which moves down for the label instead
+/// (#969).
 const LABEL_STACK: f32 = 20.0;
 /// After the off the label stays at full for LABEL_HOLD, then fades at LABEL_FADE a second (the
 /// widget's alpha, 3.0 at 0x39a848, 0xc7473). The hold is measured, 0.13-0.18 s after the bar
@@ -1989,8 +1992,11 @@ fn update_hud_widgets(
         (2, 128.0)
     };
     // the switch hint (play_ammo.rs's SwitchHint) names the other weapon, when the switch has one to draw (`switch_target`: an
-    // empty slot's stand-in carries the next gun's name, so it named the gun already in hand, #946)
-    let other = super::switch_target(&l.weapons, player.weapon).map(|i| &l.weapons[i].def.label).filter(|_| switch_hint.0);
+    // empty slot's stand-in carries the next gun's name, so it named the gun already in hand, #946). It's the use prompt
+    // widget's line, so none while anything is in reach: the widget says the target's line, or nothing for a target nobody
+    // can use (FUN_000aa600, the update 0xaa130's test of its target +0x78, #969)
+    let other = super::switch_target(&l.weapons, player.weapon).map(|i| &l.weapons[i].def.label)
+        .filter(|_| switch_hint.0 && use_panel.target.is_none());
     let switch_to = game.0.strings.get(&S_SWITCH_TO).cloned().unwrap_or("switch to %s.".into());
     // after a pickup: the held weapon's name over its count, its icon hidden meanwhile
     let name_shown = held_name.0 > 0.0;
@@ -2100,6 +2106,13 @@ fn update_hud_widgets(
             }
             Part::SwitchHint => {
                 show(&mut vis, other.is_some());
+                // (the use prompt widget's place: lower for the skill's name and the first hint line, `prompt_drop`)
+                let y = SWITCH_HINT_TOP + super::triggers::hints::prompt_drop(stamina.label_shown(), hint_lines.0[0]);
+                if let Some(t) = text.as_mut() {
+                    if t.y != y {
+                        t.y = y;
+                    }
+                }
                 if let Some(name) = other {
                     set(text, &format!("Q {}", switch_to.replace("%s", name)), None);
                 }
@@ -2107,8 +2120,8 @@ fn update_hud_widgets(
             Part::SkillLabel => {
                 let name = game.0.strings.get(&stamina.label).cloned().unwrap_or_default();
                 show(&mut vis, stamina.label_alpha > 0.0 && !name.is_empty());
-                // (lower for each hint line up, the switch hint as the first: LABEL_STACK)
-                let lines = (hint_lines.0[0] || other.is_some()) as usize + hint_lines.0[1] as usize;
+                // (lower for each hint line up, not for the switch hint: LABEL_STACK)
+                let lines = hint_lines.0[0] as usize + hint_lines.0[1] as usize;
                 let y = LABEL_TOP + lines as f32 * LABEL_STACK;
                 if let Some(t) = text.as_mut() {
                     if t.y != y {
@@ -3117,6 +3130,66 @@ mod tests {
         assert!((s - 1.9).abs() < 1e-6 && (a - 0.5).abs() < 1e-6 && (off + 1.8 * 0.9 * 1.9).abs() < 1e-5);
         let (s, off, a) = tab_flash(1.0);
         assert!((s - 2.8).abs() < 1e-6 && a == 0.0 && (off + 1.8 * 1.8 * 2.8).abs() < 1e-5);
+    }
+
+    /// #969: "switch to %s." is the use prompt widget's own line (FUN_000aa600, its update 0xaa130): hidden while anything
+    /// is in reach (a target nobody can use too), and lowered as the prompt is, 20 for the skill's name, 40 for the first
+    /// hint line, 60 for both, none for the second line. The skill's name doesn't move for it, but for the hint lines alone.
+    #[test]
+    fn the_switch_hint_is_the_use_prompt_widgets_line() {
+        use bevy::ecs::system::RunSystemOnce;
+        use super::super::triggers::hints::HintLines;
+        use super::super::weapon_pickups::tests::{armed, held};
+        /// The skill's name's string id in this test.
+        const SKILL: u32 = 0x969;
+        let mut game = Game::empty(default());
+        game.strings.insert(SKILL, "Berserker".into());
+        let mut other = held(1, false);
+        other.def.label = "Confed LZR-50".into();
+        let mut world = World::new();
+        world.insert_resource(GameData(game));
+        world.insert_resource(armed(vec![held(1, false), other], 0));
+        world.insert_resource(super::super::ammo::Reserve::default());
+        world.insert_resource(super::super::ammo::SwitchHint(true));
+        world.init_resource::<super::super::ammo::HeldName>();
+        world.init_resource::<HintLines>();
+        world.init_resource::<super::super::UsePanel>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<HudImages>();
+        world.init_resource::<StaminaBar>();
+        world.init_resource::<super::super::reticle::Reticle>();
+        world.init_resource::<AmmoBlink>();
+        world.init_resource::<HudGen>();
+        world.resource_mut::<StaminaBar>().label = SKILL;
+        let hint = world.spawn((game_text("", SWITCH_HINT_X, SWITCH_HINT_TOP, SWITCH_HINT_CAP, MESSAGE_BLUE, Align::Left), Part::SwitchHint,
+                                Visibility::Hidden)).id();
+        let name = world.spawn((game_text("", LABEL_X, LABEL_TOP, LABEL_CAP, MESSAGE_BLUE, Align::Left), Part::SkillLabel, Visibility::Hidden)).id();
+        // one frame of the HUD, with the skill's name showing or not, these hint lines up and something in reach or not: the
+        // top of each of the two texts' lines while it is drawn
+        let mut frame = |label: bool, lines: [bool; 2], reach: bool| {
+            world.resource_mut::<StaminaBar>().label_alpha = if label { 1.0 } else { 0.0 };
+            world.resource_mut::<HintLines>().0 = lines;
+            world.resource_mut::<super::super::UsePanel>().target = reach.then_some(Vec3::ZERO);
+            world.run_system_once(update_hud_widgets).expect("update_hud_widgets");
+            let top = |e: Entity| (world.get::<Visibility>(e) == Some(&Visibility::Inherited)).then(|| world.get::<GameText>(e).unwrap().y);
+            (top(hint), top(name))
+        };
+        let hint_at = |drop: f32| Some(SWITCH_HINT_TOP + drop);
+        let name_at = |drop: f32| Some(LABEL_TOP + drop);
+        // alone, where it was
+        assert_eq!(frame(false, [false, false], false), (hint_at(0.0), None));
+        // something in reach: its line alone (play_hints.rs draws it), and the hint back when it goes
+        assert_eq!(frame(false, [false, false], true), (None, None));
+        assert_eq!(frame(false, [false, false], false), (hint_at(0.0), None));
+        // the skill's name up: the hint under it, the name where it is
+        assert_eq!(frame(true, [false, false], false), (hint_at(20.0), name_at(0.0)));
+        assert_eq!(frame(true, [false, false], true), (None, name_at(0.0)));
+        // the hint lines
+        assert_eq!(frame(false, [true, false], false), (hint_at(40.0), None));
+        assert_eq!(frame(false, [false, true], false), (hint_at(0.0), None));
+        assert_eq!(frame(true, [true, false], false), (hint_at(60.0), name_at(20.0)));
+        assert_eq!(frame(true, [true, true], false), (hint_at(60.0), name_at(40.0)));
+        assert_eq!(frame(true, [false, true], false), (hint_at(20.0), name_at(20.0)));
     }
 }
 
