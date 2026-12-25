@@ -34,7 +34,10 @@
 //! (#801, Reloaded's own), Game Folder (`Control::Folder`): the folder the game's files are read from, A on
 //! the front end's OPTIONS opening the first-run setup over the menu to copy them into another
 //! (`Leave::GameFolder`; play_menu.rs `change_folder`, play_setup.rs `open_change`), and Check for Updates
-//! (#770, an ON / OFF spinner: whether Reloaded asks GitHub for a newer release, play_update.rs).
+//! (#770, an ON / OFF spinner: whether Reloaded asks GitHub for a newer release, play_update.rs). And, on
+//! PROFILE (#771), the game's PROFILE OPTIONS (`Control::Profiles`): A on the front end's OPTIONS opens
+//! SELECT PROFILE without the built-ins (`Leave::Profiles`; play_campaign_menus.rs `open_profile_list`), as
+//! the game's OPTIONS button does (h_10905353, sequence h_f337967a), with the game's words and description.
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
 //!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
@@ -77,7 +80,7 @@
 //!
 //! Test hooks: play_menu.rs's BF_MENU_PRESS (with `x`, `tab_next`, `tab_prev` and holds,
 //! `right@2.0:1.5`) and BF_MENU_SCREEN=options with BF_MENU_PICK=<tab> (TABS' order: 0 AUDIO ..
-//! 4 LANGUAGE, 5 GAME FILES); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes, and
+//! 4 LANGUAGE, 5 GAME FILES, 6 PROFILE); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes, and
 //! BF_VIDEO_LOG (play_video.rs) what the Video tab applies, asks and answers.
 //!
 //! **Two hosts, one screen** (#514): the front end's OPTIONS (play_menu.rs: `Menu::options` is the
@@ -244,6 +247,10 @@ pub(super) enum Control {
     /// value without its arrows (`folder_word`); A (or a click on it) opens the first-run setup over the menu
     /// to copy them into another (`folder_pressed`), Left and Right do nothing, X leaves it.
     Folder,
+    /// the game's PROFILE OPTIONS button (#771, `PROFILE_LIST`), its words shown as a spinner's value without
+    /// arrows; A (or a click on it) opens SELECT PROFILE (`profiles_pressed`), Left and Right do nothing, X
+    /// leaves it.
+    Profiles,
 }
 
 /// A row of the screen: its label, its control and its description (one for the row, or one for
@@ -462,31 +469,41 @@ const CHECK_UPDATES: Row = Row {
              Say::Demo("Never ask whether a newer release of Reloaded is out.")],
 };
 
+/// PROFILE OPTIONS (#771): the game's OPTIONS button (h_10905353: its words h_f9d3643f "PROFILE OPTIONS" and its
+/// buddy's text h_faf7819e "Create or edit Profiles and change controller preferences."), which runs SELECT
+/// PROFILE then PROFILE OPTIONS (sequence h_f337967a). The label is Reloaded's own, as the tab is.
+const PROFILE_LIST: Row = Row { label: Say::Demo("Profiles:"), control: Control::Profiles, about: &[Say::Game(0xFAF7_819E)] };
+
 /// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
 /// Video, Gameplay, Controls, Language), with their rows, then GAME FILES (#801: Game Folder, which is no
 /// setting of the file's but the saves' install file's, play_saves.rs `GameFiles`; and #770's Check for Updates,
-/// the file's `game_files` section). The words are the demo's own, in
-/// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
+/// the file's `game_files` section) and PROFILE (#771: the game's PROFILE OPTIONS, whose options are the
+/// profiles' files', play_profiles.rs; last, so that the other tabs keep their places). The words are the demo's
+/// own, in capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
 /// debug labels). Video's rows are the ticket's six (#509): Window Mode, Resolution, Monitor, VSync,
 /// Frame Cap and Brightness. Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
 /// #510): the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity and its three toggles
 /// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`). The strip has room for
-/// five words (from x 80 to 530 with 20 between): today four show, the two without rows staying hidden; before
-/// CONTROLS and LANGUAGE get rows, GAME FILES' two rows move to another tab (as its seventh and eighth,
-/// scrolled) or the words shrink (`the_tab_strip_fits`).
-pub(super) static TABS: [Tab; 6] = [
+/// five words (from x 80 to 530 with 20 between): today five show, the two without rows staying hidden; before
+/// CONTROLS and LANGUAGE get rows, GAME FILES' two rows and PROFILE's one move to other tabs (as their seventh
+/// and later rows, scrolled) or the words shrink (`the_tab_strip_fits`).
+pub(super) static TABS: [Tab; 7] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[WINDOW_MODE, RESOLUTION, MONITOR, VSYNC, FRAME_CAP, BRIGHTNESS] },
     Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
     Tab { name: "CONTROLS", rows: &[] },
     Tab { name: "LANGUAGE", rows: &[] },
     Tab { name: "GAME FILES", rows: &[GAME_FOLDER, CHECK_UPDATES] },
+    Tab { name: "PROFILE", rows: &[PROFILE_LIST] },
 ];
+
+/// The PROFILE tab's place in `TABS` (#771), where B from OPTIONS' SELECT PROFILE comes back.
+pub(super) const PROFILE_LIST_TAB: usize = 6;
 
 /// The page that is PROFILE OPTIONS (#744): a `Page::tab` past `TABS`' (a test holds it to their count), whose
 /// rows are `PROFILE_ROWS`, drawn as the game's page (its panel, its typed title, no tab strip, its own
-/// legends) for the campaign path's New Profile (play_campaign_menus.rs).
-pub(super) const PROFILE_TAB: usize = 6;
+/// legends) for the campaign path's New Profile and OPTIONS' list (play_campaign_menus.rs).
+pub(super) const PROFILE_TAB: usize = 7;
 
 /// The rows of tab `tab`: `TABS`' own, or PROFILE OPTIONS' on `PROFILE_TAB`.
 fn rows_of(tab: usize) -> &'static [Row] {
@@ -916,7 +933,7 @@ fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
                 Control::Slider { .. } => Part::Bar(at.x),
                 Control::Spinner { .. } | Control::Video(_) if at.x < CONTROL_X + ARROW_SIZE => Part::Back,
                 Control::Spinner { .. } | Control::Video(_) if at.x >= CONTROL_X + CONTROL_SIZE.x - ARROW_SIZE => Part::On,
-                Control::Spinner { .. } | Control::Video(_) | Control::Folder => Part::Value,
+                Control::Spinner { .. } | Control::Video(_) | Control::Folder | Control::Profiles => Part::Value,
             }
         };
         return Some(Hit::Row(row, part));
@@ -1027,8 +1044,8 @@ fn step_value(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &R
             return;
         }
         Control::Video(_) => next.frame_cap = video::cap_step(next.frame_cap, dir),
-        // (a folder isn't stepped: A changes it, `folder_pressed`)
-        Control::Folder => return,
+        // (a folder and PROFILE OPTIONS aren't stepped: A opens them, `folder_pressed`, `profiles_pressed`)
+        Control::Folder | Control::Profiles => return,
     }
     let stored = store(p, next, tab);
     stored_sound(commands, sfx, stored);
@@ -1118,8 +1135,8 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
             Control::Spinner { get, set, .. } => set(&mut next, get(&defaults)),
             Control::Video(Field::Cap) => next.frame_cap = defaults.frame_cap,
             // (the window's three are staged, not settings: `reset` stages them; the game's folder is the
-            // install file's, which X leaves alone)
-            Control::Video(_) | Control::Folder => {}
+            // install file's, which X leaves alone, as it does the profiles)
+            Control::Video(_) | Control::Folder | Control::Profiles => {}
         }
     }
     next
@@ -1145,7 +1162,19 @@ fn act(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, tab
         Control::Video(_) => step_value(commands, sfx, p, row, 1, tab),
         Control::Slider { .. } => play(commands, sfx, SND_ERROR),
         Control::Folder => return folder_pressed(commands, sfx, fit),
+        Control::Profiles => return profiles_pressed(commands, sfx, fit),
     }
+    Leave::Stay
+}
+
+/// PROFILE OPTIONS' A (#771): on the front end's OPTIONS (`Fit::Menu`) `Leave::Profiles`, its host opening
+/// SELECT PROFILE, whose opening sounds the select sound; over the paused game (the game's pause menu has no
+/// profile screens) the error sound.
+fn profiles_pressed(commands: &mut Commands, sfx: &Sfx, fit: Fit) -> Leave {
+    if fit == Fit::Menu {
+        return Leave::Profiles;
+    }
+    play(commands, sfx, SND_ERROR);
     Leave::Stay
 }
 
@@ -1242,6 +1271,9 @@ pub(crate) enum Leave {
     /// menu, and comes back to the screen as it was when it closes (play_menu.rs `change_folder`); the
     /// other hosts never get it
     GameFolder,
+    /// PROFILE OPTIONS' A on the PROFILE tab (#771, `profiles_pressed`): the front end's host opens SELECT
+    /// PROFILE without the built-ins (play_campaign_menus.rs `open_profile_list`); the other hosts never get it
+    Profiles,
 }
 
 /// The screen's input this frame (its host calls it every frame the screen is up, a press or not,
@@ -1370,6 +1402,9 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
                 // (Game Folder's value is its button: a click on it is A)
                 if matches!(r.control, Control::Folder) && part != Part::Label {
                     return folder_pressed(commands, sfx, fit);
+                }
+                if matches!(r.control, Control::Profiles) && part != Part::Label {
+                    return profiles_pressed(commands, sfx, fit);
                 }
                 match part {
                     Part::Label => {}
@@ -1664,12 +1699,14 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
     if let (Some(row), Some(item)) = (rows.get(page.row), profile.items.iter().find(|i| i.name == I_ABOUT)) {
         let about = match row.control {
             Control::Spinner { get, .. } => row.about.get(get(settings)).or(row.about.first()),
-            Control::Slider { .. } | Control::Video(_) | Control::Folder => row.about.first(),
+            Control::Slider { .. } | Control::Video(_) | Control::Folder | Control::Profiles => row.about.first(),
         };
         let st = style(item.style);
         let text = match row.control {
             Control::Video(field) if field.is_tried() => video_about(field, video),
             Control::Folder => folder_about(fit, item.size.x, fonts::record_of(&st)),
+            // (over the paused game: its pause menu has no profile screens, as the game's)
+            Control::Profiles if fit != Fit::Menu => "Profiles are edited from the main menu's OPTIONS.".into(),
             _ => about.map(|s| s.text(strings)).unwrap_or_default(),
         };
         let nodes = endmenu::text_item(commands, screen, profile.at, item, &st, &text, None, 0.0);
@@ -1764,11 +1801,19 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                     commands.entity(e).insert(text);
                 }
             }
+            Control::Profiles => {
+                // (the game's button's words, as a value without arrows: A opens SELECT PROFILE)
+                let word = Say::Game(0xF9D3_643F).text(strings);
+                if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(corner, CONTROL_SIZE), &value_style, &word,
+                                                     Some(vec![colour]), 0.0).last() {
+                    commands.entity(e).insert(text);
+                }
+            }
             Control::Spinner { .. } | Control::Video(_) => {
                 let word = match row.control {
                     Control::Spinner { choices, get, .. } => choices.get(get(settings)).map(|s| s.text(strings)).unwrap_or_default(),
                     Control::Video(field) => video_word(field, video, settings, value_record),
-                    Control::Slider { .. } | Control::Folder => String::new(),
+                    Control::Slider { .. } | Control::Folder | Control::Profiles => String::new(),
                 };
                 if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(corner, CONTROL_SIZE), &value_style, &word,
                                                      Some(vec![colour]), 0.0).last() {
@@ -1866,7 +1911,7 @@ impl Frame<'_, '_> {
             p.step(dt);
         }
         match rows_of(page.tab).get(page.row).map(|r| r.control) {
-            Some(Control::Spinner { .. } | Control::Video(_) | Control::Folder) => {
+            Some(Control::Spinner { .. } | Control::Video(_) | Control::Folder | Control::Profiles) => {
                 clocks.arrows.step(dt);
                 clocks.bar = Pulse::START;
             }
@@ -2145,6 +2190,7 @@ mod tests {
                 Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
                 Control::Video(_) => panic!("the Gameplay tab has no Video row"),
                 Control::Folder => panic!("the Gameplay tab has no Game Folder row"),
+                Control::Profiles => panic!("the Gameplay tab has no PROFILE OPTIONS row"),
             }
             let mut want = [false; 7];
             want[i] = true;
@@ -2300,6 +2346,7 @@ mod tests {
                 Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
                 Control::Video(_) => panic!("PROFILE OPTIONS has no Video row"),
                 Control::Folder => panic!("PROFILE OPTIONS has no Game Folder row"),
+                Control::Profiles => panic!("PROFILE OPTIONS has no PROFILE OPTIONS row"),
             }
             assert_eq!(Settings { profile: base.profile, ..s.clone() }, base, "row {i} moves the profile's options alone");
             let p = s.profile;
@@ -2528,19 +2575,32 @@ mod tests {
         assert!(box_legends(&GameMenus::default()).is_empty());
     }
 
-    /// The tabs: AUDIO, VIDEO, GAMEPLAY and GAME FILES (#801) have rows today, so they show, in TABS' order,
-    /// and their words fit across the panel's inside (to the description box's right edge, 530) with their
-    /// gaps; so do the five settings tabs' words, for when CONTROLS and LANGUAGE get rows (six don't: TABS' note).
+    /// The tabs: AUDIO, VIDEO, GAMEPLAY, GAME FILES (#801) and PROFILE (#771) have rows today, so they show,
+    /// in TABS' order, and their words fit across the panel's inside (to the description box's right edge, 530)
+    /// with their gaps; so do the five settings tabs' words, for when CONTROLS and LANGUAGE get rows (the other
+    /// two tabs' rows then move: TABS' note).
     #[test]
     fn the_tab_strip_fits() {
-        assert_eq!(shown_tabs(), [0, 1, 2, 5]);
+        assert_eq!(shown_tabs(), [0, 1, 2, 5, 6]);
         let (_, x, w) = *tab_boxes().last().unwrap();
         assert!(x + w <= 530.0, "{}", x + w);
         let words: f32 = TABS[..5].iter().map(|t| tab_record().measure(t.name)).sum();
         let right = TAB_AT.x + words + TAB_GAP * 4.0;
         assert!(right <= 530.0, "{right}");
         let all: f32 = TABS.iter().map(|t| tab_record().measure(t.name)).sum();
-        assert!(TAB_AT.x + all + TAB_GAP * 5.0 > 530.0, "six fit now: TABS' note can go");
+        assert!(TAB_AT.x + all + TAB_GAP * (TABS.len() - 1) as f32 > 530.0, "all fit now: TABS' note can go");
+    }
+
+    /// The PROFILE tab (#771): the game's PROFILE OPTIONS button, its words and description from the string
+    /// table, which A opens on the front end alone, Left and Right leaving it and X too.
+    #[test]
+    fn the_profile_tab_holds_profile_options() {
+        let rows = TABS[PROFILE_LIST_TAB].rows;
+        assert_eq!((TABS[PROFILE_LIST_TAB].name, rows.len()), ("PROFILE", 1));
+        assert!(matches!(rows[0].control, Control::Profiles));
+        assert_eq!(rows[0].about, &[Say::Game(0xFAF7_819E)]);
+        let changed = Settings { music: 0.3, ..Settings::default() };
+        assert_eq!(reset_tab(&changed, PROFILE_LIST_TAB), changed);
     }
 
     /// The screen opens on the first tab with rows, its first row, every clock at its start; a tab

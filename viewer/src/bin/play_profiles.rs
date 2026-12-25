@@ -17,6 +17,10 @@
 //! or shows the refusal in a box; PROFILE OPTIONS' A saves its options (FUN_00105110 through 0x7df10:
 //! "Saving..." 1 s) and goes on to SELECT CAMPAIGN with it chosen (FUN_000f0780). The pause menu's AIMING
 //! (FUN_000f7960) saved a made profile with AIMING flipped, and swapped a built-in for the other built-in.
+//! **OPTIONS' PROFILE OPTIONS** (#771) opens SELECT PROFILE too, but its list is filled without the built-ins
+//! (0x105e90: FUN_00101a30's second argument 0; take01b: "New Profile" alone on a disk with no profiles), and
+//! its A takes no profile: it edits the row's in PROFILE OPTIONS (FUN_001050a0), which saves it or, on B,
+//! drops the changes, and comes back to the list (take03).
 //!
 //! **Reloaded's**:
 //!  * The profile in force is `Profiles::current`, its options `Settings::profile` (play_settings.rs), which
@@ -27,6 +31,9 @@
 //!    (FUN_00102210 through 0x7b5f0), so that a choice made in the front end is the next run's though no
 //!    campaign was started (the OPTIONS screen's AIMING was settings.toml's, kept at once, before #744).
 //!    START saves it too, with the last campaign, as the game's (#741: play_campaign_saves.rs `played`).
+//!  * PROFILE OPTIONS edits `Profiles::edited`, the profile in force or (from OPTIONS' list) another, whose
+//!    options are then in force while the page is up, and the profile in force's again once it closes: nothing
+//!    but the menus reads them there, and only the edited profile's file is written.
 //!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load_unless_locked`), as
 //!    the game enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
 //!    through (`Saves::create`, `save`, `delete`). A run without a saves folder (a test run, `BF_SAVES_DIR`
@@ -91,6 +98,9 @@ pub struct Profiles {
     /// the profile in force, as saved (a built-in's record, or a made one's: the same as its entry in `made`);
     /// its options are `Settings::profile`, `aim_hook` over them
     current: ProfileSave,
+    /// the profile PROFILE OPTIONS edits when it isn't the one in force: a row of OPTIONS' list (`edit_row`),
+    /// which the game's controller edits and takes for no player (FUN_001050a0); None otherwise
+    editing: Option<ProfileSave>,
     /// `BF_AIM_INVERT`'s AIMING, over every profile in force until a profile screen edits AIMING
     aim_hook: Option<bool>,
     /// `BF_PROFILE_LOG`
@@ -143,7 +153,7 @@ impl Profiles {
                            (DEFAULT's and INVERTED's are the game's; a new profile's PROFILE OPTIONS set its own)");
             }
         }
-        let profiles = Profiles { made, current, aim_hook, log };
+        let profiles = Profiles { made, current, editing: None, aim_hook, log };
         profiles.note(|| {
             let names: Vec<&str> = profiles.made.iter().map(|p| p.name.as_str()).collect();
             format!("profiles: {} made: {names:?}; in force: {} ({why}){}", names.len(), profiles.current.describe(&()),
@@ -172,6 +182,17 @@ impl Profiles {
     /// The profile in force (its options are `Settings::profile`).
     pub fn current(&self) -> &ProfileSave {
         &self.current
+    }
+
+    /// The profile PROFILE OPTIONS shows and saves: the one OPTIONS' list is editing (`ProfileParams::edit_row`),
+    /// else the one in force.
+    pub fn edited(&self) -> &ProfileSave {
+        self.editing.as_ref().unwrap_or(&self.current)
+    }
+
+    /// The row (`rows`) of the made profile called `name`, exactly, if there is one.
+    pub fn row_of(&self, name: &str) -> Option<usize> {
+        self.made.iter().position(|p| p.name == name).map(|k| BUILT_IN_ROWS + k)
     }
 
     /// The profile `name` names: a built-in's in any case, or a made one's (its name or its file's stem, in
@@ -348,13 +369,21 @@ impl ProfileParams<'_> {
         Some(picked)
     }
 
-    /// ENTER NAME's DONE (FUN_00101ef0): the profile `name` made, its file created with DEFAULT's options and
-    /// its two stats sections at zero (0x7dbc0 writes `profile`, `coop-playerstats` and `dm-playerstats`:
-    /// play_profile_stats.rs `NewProfile`, #745), in force and the last profile, "Saving..." for a second.
-    /// Refused, in the game's words where it has them: an empty name, a built-in's, a name a made profile has
-    /// (by its file's name), one past the limit (`saves::name_refusal`, then the store's own checks against the
-    /// disk: `Saves::create`).
+    /// ENTER NAME's DONE on the campaign's path (FUN_00101ef0): the profile `name` made (`make`), in force and
+    /// the last profile.
     pub fn create(&mut self, name: &str, settings: &mut ResMut<Settings>, strings: &HashMap<u32, String>) -> Result<(), String> {
+        let profile = self.make(name, strings)?;
+        self.set_current(profile, settings);
+        Ok(())
+    }
+
+    /// The profile `name` made, its file created with DEFAULT's options and its two stats sections at zero
+    /// (0x7dbc0 writes `profile`, `coop-playerstats` and `dm-playerstats`: play_profile_stats.rs `NewProfile`,
+    /// #745), "Saving..." for a second. Not put in force: the campaign's New Profile does that (`create`), and
+    /// OPTIONS' list's edits it like any other row (`edit_row`, #771). Refused, in the game's words where it has
+    /// them: an empty name, a built-in's, a name a made profile has (by its file's name), one past the limit
+    /// (`saves::name_refusal`, then the store's own checks against the disk: `Saves::create`).
+    pub fn make(&mut self, name: &str, strings: &HashMap<u32, String>) -> Result<ProfileSave, String> {
         let names = self.profiles.made_names();
         if let Some(words) = saves::name_refusal(Kind::Profile, name, &names) {
             self.profiles.note(|| format!("profiles: {name:?} isn't made: {words}"));
@@ -370,22 +399,39 @@ impl ProfileParams<'_> {
         made.push(profile.clone());
         made.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name)));
         self.say_saving(strings);
-        self.set_current(profile, settings);
-        Ok(())
+        Ok(profile)
     }
 
     /// PROFILE OPTIONS opens on the profile in force: its own options in force (`BF_AIM_INVERT` is done with:
     /// the page shows, and saves, the profile's AIMING).
     pub fn edit(&mut self, settings: &mut ResMut<Settings>) {
+        self.profiles.editing = None;
         self.profiles.aim_hook = None;
         put(settings, self.profiles.current.options);
     }
 
-    /// PROFILE OPTIONS' A (FUN_00105110 through 0x7df10): the options shown saved into the profile in force,
-    /// "Saving..." for a second. Refused for a built-in (the store's: 0x7df10 never saves one) and for a file
-    /// that isn't there or can't be written (the store's reason).
+    /// PROFILE OPTIONS opens on row `row` of SELECT PROFILE, the A of OPTIONS' list (FUN_001050a0, #771): that
+    /// profile's options shown and saved, the profile in force left as it is (the game's controller edits the
+    /// row's record and takes it for no player). The row of the profile in force is `edit`. False, and nothing
+    /// changes, on "New Profile".
+    pub fn edit_row(&mut self, row: usize, settings: &mut ResMut<Settings>) -> bool {
+        let Some(profile) = self.profiles.profile_at(row) else { return false };
+        self.edit(settings);
+        let current = &self.profiles.current;
+        if profile.name != current.name || profile.built_in != current.built_in {
+            self.profiles.note(|| format!("profiles: editing {} ({} stays in force)", profile.describe(&()), self.profiles.current.name));
+            put(settings, profile.options);
+            self.profiles.editing = Some(profile);
+        }
+        true
+    }
+
+    /// PROFILE OPTIONS' A (FUN_00105110 through 0x7df10): the options shown saved into the profile edited
+    /// (`Profiles::edited`), "Saving..." for a second; when that isn't the profile in force (#771), the one in
+    /// force's options are in force again, as the page closes. Refused for a built-in (the store's: 0x7df10 never
+    /// saves one) and for a file that isn't there or can't be written (the store's reason).
     pub fn accept(&mut self, settings: &mut ResMut<Settings>, strings: &HashMap<u32, String>) -> Result<(), String> {
-        let mut profile = self.profiles.current.clone();
+        let mut profile = self.profiles.edited().clone();
         profile.options = settings.profile;
         if let Err(why) = self.saves.save(&profile, &()) {
             self.profiles.note(|| format!("profiles: {:?}'s options aren't saved: {why}", profile.name));
@@ -393,13 +439,19 @@ impl ProfileParams<'_> {
         }
         self.profiles.note(|| format!("profiles: saved {}", profile.describe(&())));
         self.profiles.update_made(&profile);
-        self.profiles.current = profile;
+        if self.profiles.editing.take().is_some() {
+            put(settings, self.profiles.in_force(self.profiles.current.options));
+        } else {
+            self.profiles.current = profile;
+        }
         self.say_saving(strings);
         Ok(())
     }
 
-    /// PROFILE OPTIONS' B (0x1060d0: the page's changes dropped): the profile's saved options in force again.
+    /// PROFILE OPTIONS' B (0x1060d0: the page's changes dropped): the profile in force's saved options in force
+    /// again.
     pub fn revert(&mut self, settings: &mut ResMut<Settings>) {
+        self.profiles.editing = None;
         let options = self.profiles.in_force(self.profiles.current.options);
         put(settings, options);
     }
@@ -509,7 +561,7 @@ mod tests {
     fn profiles(made: &[&str], current: Option<&str>) -> Profiles {
         let made: Vec<ProfileSave> = made.iter().map(|n| ProfileSave::new(n)).collect();
         let current = current.and_then(|n| find(&made, n)).unwrap_or_else(|| ProfileSave::built_ins()[0].clone());
-        Profiles { made, current, aim_hook: None, log: false }
+        Profiles { made, current, editing: None, aim_hook: None, log: false }
     }
 
     /// The words the string table gives the rows (English).
@@ -630,5 +682,47 @@ mod tests {
         assert!(p.in_force(ProfileOptions::default()).aim_invert);
         p.aim_hook = None;
         assert!(!p.in_force(ProfileOptions::default()).aim_invert);
+    }
+
+    /// OPTIONS' list's A (#771): PROFILE OPTIONS on a row edits that profile and leaves the one in force: its A
+    /// saves the row's and puts the one in force's options back, its B drops the change; on the row of the
+    /// profile in force it is `edit`; "New Profile"'s row edits nothing.
+    #[test]
+    fn options_list_edits_the_rows_profile() {
+        let mut world = World::new();
+        world.insert_resource(profiles(&["PLAYER001", "Tex"], Some("PLAYER001")));
+        world.insert_resource(Saves::new(&Env::of(&[("BF_CAPTURE", "c:/caps")], None)));
+        world.init_resource::<GlobalData>();
+        world.init_resource::<Console>();
+        world.init_resource::<super::super::unlocks::CharacterCheat>();
+        world.init_resource::<Settings>();
+        let mut state = bevy::ecs::system::SystemState::<(ProfileParams, ResMut<Settings>)>::new(&mut world);
+        let (mut keep, mut settings) = state.get_mut(&mut world);
+        let none = HashMap::new();
+        let in_force = |keep: &ProfileParams| keep.profiles.current.name.clone();
+        // (PLAYER001 is row 2, in force; Tex row 3)
+        assert!(keep.edit_row(3, &mut settings));
+        assert_eq!((keep.profiles.edited().name.as_str(), in_force(&keep).as_str()), ("Tex", "PLAYER001"));
+        settings.profile.aim_invert = true;
+        keep.accept(&mut settings, &none).unwrap();
+        assert!(keep.profiles.made_at(3).unwrap().options.aim_invert, "saved into Tex");
+        assert!(!keep.profiles.made_at(2).unwrap().options.aim_invert);
+        assert!(!settings.profile.aim_invert, "PLAYER001's options in force again");
+        assert_eq!((keep.profiles.edited().name.as_str(), in_force(&keep).as_str()), ("PLAYER001", "PLAYER001"));
+        // B: the change dropped, the record as it was
+        assert!(keep.edit_row(3, &mut settings));
+        assert!(settings.profile.aim_invert, "Tex's saved options are shown");
+        settings.profile.vibration = false;
+        keep.revert(&mut settings);
+        assert!(!settings.profile.aim_invert && settings.profile.vibration);
+        assert!(keep.profiles.made_at(3).unwrap().options.vibration);
+        // the row in force: `edit`, whose A updates the one in force
+        assert!(keep.edit_row(2, &mut settings));
+        assert_eq!(keep.profiles.editing, None);
+        settings.profile.aim_invert = true;
+        keep.accept(&mut settings, &none).unwrap();
+        assert!(keep.profiles.current.options.aim_invert && settings.profile.aim_invert);
+        // New Profile's row
+        assert!(!keep.edit_row(4, &mut settings));
     }
 }

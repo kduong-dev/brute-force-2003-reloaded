@@ -415,6 +415,14 @@ Reloaded had before it.
 * **Delete Profile** (X, or the keyboard's DEL on SELECT PROFILE and SELECT CAMPAIGN; FUN_00101e50): only a made profile's (its legend grey on the others, and X does
   nothing there); the question's A deletes its file and its row (FUN_00101e10), the list back on the profile
   in force, DEFAULT if it was the one deleted; B keeps it.
+* **OPTIONS' PROFILE OPTIONS** (#771: the OPTIONS screen's PROFILE tab, [menu.md](menu.md) "SELECT PROFILE from
+  OPTIONS"; the game's OPTIONS button, sequence h_f337967a) lists **the made profiles and "New Profile", without
+  DEFAULT and INVERTED** (the game's OPTIONS controller fills the list with FUN_00101a30's second argument 0, at
+  0x105e90; take01b). A edits the row's profile and takes none (`ProfileParams::edit_row`: `Profiles::edited`
+  is the row's while the page is up, the profile in force stays): PROFILE OPTIONS' A saves that file alone
+  (`accept`), B drops the changes (`revert`), and either puts the profile in force's options back and returns to
+  the list on the edited profile. New Profile makes the profile (`make`) without putting it in force. No GARNER
+  check (the campaign path's controller runs it), and the last profile is untouched.
 * **The OPTIONS screen's AIMING and Look Sensitivity** change the profile in force under the profile's rule
   ([settings.md](settings.md) "The profile's options"): a made profile's change saved at once with
   "Saving..."; on a built-in, AIMING swaps DEFAULT and INVERTED (the last profile saved, silently: the game's
@@ -438,11 +446,9 @@ Reloaded had before it.
   and None for Reloaded's own reasons, which a screen shows as they are.
 
 **Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's ("Profile stats"
-below; a new profile's file has its stats sections since then); a profile list
-before the OPTIONS screen (the game's OPTIONS opened PROFILE OPTIONS from one) isn't there, so a made
-profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New Profile's PROFILE OPTIONS
-only; the profile per pad on JOIN is #603 and #607's; the voice mask isn't kept. The list's messages ("Unable
-to load ...", "There are too many Player Profiles ...") are said on the console, not in boxes.
+below; a new profile's file has its stats sections since then); the profile per pad on JOIN is #603 and #607's;
+the voice mask isn't kept. The list's messages ("Unable to load ...", "There are too many Player Profiles ...")
+are said on the console, not in boxes.
 
 ### How #744 was checked
 
@@ -517,6 +523,29 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
 * **Not checked**: a player's run (no test marker) on the real folder; a mouse click on the boxes'
   legends (the boxes take the pad's and the keys' A and B; a click on a SELECT PROFILE row selects it as
   before).
+
+### How #771 was checked
+
+As #744's runs, with `BF_SETTINGS=none` and a scratch `BF_MAPS_DIR` too.
+
+* **The game**: take01b (a disk with no profile: "New Profile" alone on OPTIONS' list) and take03 (B at 105 s and A at
+  123 s: the list again, PLAYER001 and "New Profile", no built-ins); the code is in the code map's `FUN_00101a30`
+  and `FUN_001050a0` rows. Reloaded's list beside take01b at 16 s and take03 at 125 s: the same rows and legends.
+* **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test --lib --bin bf_play`: 314 library
+  tests (2 ignored) and 1935 of bf_play's (4 ignored) pass. New: `profiles::tests::options_list_edits_the_rows_profile`
+  and `the_profile_tab_holds_profile_options`; the tab strip's and the screens' step tests extended.
+* **The flow** (a fresh folder; `BF_MENU_PRESS="a@0.5;down@2.0;down@2.4;down@2.8;a@3.5;tab_prev@5.0;a@6.5;a@8.0;a@10.0;right@12.0;down@12.5;right@13.0;a@14.5;a@17.0;right@18.5;b@20.0;a@22.0;b@23.5;y@25.0;a@26.5;b@28.0;up@29.5;b@31.0;b@33.0"
+  BF_MENU_FRAMES=510 BF_PROFILE_LOG=1 BF_SAVE_LOG=1`): OPTIONS, PROFILE, the list with "New Profile" alone, ENTER
+  NAME, PROFILE OPTIONS; A saves PLAYER001 (inverted, lefty); it opens again with those values; B drops a change; Y
+  makes PLAYER002; B goes back to OPTIONS on the PROFILE tab, B again to the main menu. The log says "DEFAULT stays
+  in force", and `install.toml` is never written.
+* **The profile in force** (a copy of that folder: CAMPAIGN, PLAYER001 taken, then OPTIONS): PLAYER002 edited
+  ("PLAYER001 stays in force", its file alone written), the GAMEPLAY tab then shows PLAYER001's AIMING, INVERTED; X
+  deletes PLAYER002 and the list is back on PLAYER001.
+* **Over the paused game** (`BF_MAP=sdm_e34 BF_TEST_PAUSE="esc@2;row:settings@3;a@3.5;tab_prev@5;a@7;b@9"`): the PROFILE
+  tab says "Profiles are edited from the main menu's OPTIONS.", A is the error sound, B goes back.
+* **Nothing else moved**: the campaign path's 440 frames (built-ins, made profiles, New Profile, the delete box, ENTER
+  NAME, PROFILE OPTIONS) are identical to 0.2.1's; on OPTIONS only the new tab's word differs.
 
 ## Profile stats (#745)
 
