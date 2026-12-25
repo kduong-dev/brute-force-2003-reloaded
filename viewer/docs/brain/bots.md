@@ -519,12 +519,14 @@ Two things #933 left, both Reloaded's own (play_routes.rs, deathmatch bots only)
   (mp1, mp6), which that test takes for getting on, and such a swing can carry it out of the hold's 0.5 m (HELD_ROOM),
   where the count began again: in a first build of this, mp6's Supermutant (seed 106) was passed over twice at 98.3 s,
   stopped 0.4 m on and was put only at 102.1 s, 7.1 s held in all. So a bot once passed over stays due while its body is
-  within 1 m (PASS_ROOM) of where that began, and is put in the next frame in which it doesn't get on. After 1 s of
+  within 1 m (PASS_ROOM) of where that began, and is put in the next frame in which it doesn't get on. After 1.25 s of
   passed-over frames (PASS_OUT), so that turning about inside the metre can't go on for good, it is put all the same. Past
-  the metre it has walked off and the count is over, as it is when the hunt sets off by another way (`set_off`). Both
-  numbers are Reloaded's own: the held bodies in the match logs stayed within 0.4 m of their first passed spot, those that
-  walked off were over 1 m from it within 0.6 s, and the longest run of passed-over frames without the bound was 10
-  (0.67 s).
+  the metre it has walked off and the passing over is done, as it is when the hunt sets off by another way (`set_off`) or
+  the stuck rule puts it. With no passed-over frame for over 2 s (HELD_GAP) it lapses, and the bot needs a new 2.5 s.
+  PASS_ROOM and PASS_OUT are Reloaded's own: the held bodies in the match logs stayed within 0.4 m of their first passed
+  spot and those that walked off were over 1 m from it within 0.6 s; Edward Kingman, the slowest walker, takes 0.80 to
+  0.87 s to get a metre away in replays of the logs (1.04 s from his slowest start), so a bound of 1 s could put him as he
+  walks off, and 2.5 + 1.25 s keeps a hold under 4 s.
 * **The stuck rule's own put starts its count again** (`stuck`). The game keeps the count of stucks in a row at one own
   point (brain+0x9c4) through its puts, so every later stick there put the character at once, with no detour
   (FUN_000426b0). A deathmatch bot's starts again after that put: the next stick at that own point detours first, and it
@@ -539,7 +541,8 @@ frame passed over says `but its body got on 0.21 m this frame: not put yet (#970
 **Verified** against 0.2.1's exe (0e16e09d), 90 matches of 180 s on each (`BF_ROUTE_LOG=1`, `BF_GOAL_WATCH=0.05`): the
 ticket's recipe, 19 more with a player hidden behind mp1's wall (five spots, the roster in four orders, the first of which
 is the recipe itself) and 70 of bots alone on the seven arenas (seeds 101 to 110). A stay is counted by the definition
-above, as the longest stretch that fits it, stretches that overlap as one.
+above, as the longest stretch that fits it, stretches that overlap as one. The matches ran with PASS_OUT at 1 s; none
+passed a bot over for longer than 0.53 s, so the table holds at 1.25 s.
 
 | | 0.2.1 | with #970 |
 |---|---|---|
@@ -566,10 +569,14 @@ above, as the longest stretch that fits it, stretches that overlap as one.
   matches against 16 with the third stuck's put alone, both before the count was kept over passed-over frames): after the
   hold count's put, a third stuck that would have put the bot at once tried a detour first (mp1, seed 101, Feral Outcast,
   4.1 s).
+* **Not taken** either: the ticket's "look for a nearer point to land on". A put still lands at the route's current point,
+  as the game's does (FUN_000425b0), so three puts over 12 m remain, all the third stuck's and up to 14.9 m, as many as
+  in 0.2.1.
 * Frame for frame 0.2.1's (`tools/capture_diff.py`, the logs' lines too): the tutorial, e34, e23, e06, m05_c (300 frames
   each), sdm_e34's squad deathmatch with one bot squad and with two (450 and 600) and mp1 with no bots (300).
 * **Tests** (a rule taken out, or the count started again for every character or at every put, fails one or more):
   play_routes.rs `a_bot_that_gets_on_isnt_put_in_that_frame`, `a_bot_held_again_after_getting_on_is_put_at_once`,
+  `a_passing_over_lapses_after_a_long_stand`,
   `the_last_move_is_judged_by_its_own_frame`, `a_body_gets_on_by_going_and_not_shaking` and
   `the_stuck_rules_own_put_starts_a_bots_count_again`; `walk_held`'s run at 15 and 60 fps.
 

@@ -34,9 +34,9 @@
 //!  - **A held bot's way out** (#869, #933, `walk_held`; a deathmatch's bots only, Reloaded's own): one
 //!    whose walk along a route gets it nowhere for a few seconds, held by play.rs's drop stop, at a
 //!    liquid's shore or against a wall or an object, is put at its route's current point, as the stuck
-//!    rule's third stuck puts it (FUN_000425b0). Not in a frame its body gets on in by itself, for a
-//!    second of them at the most (#970, `got_on`). And the stuck rule's own put starts its count of
-//!    stucks at one own point again (#970, `stuck`), where the game's goes on.
+//!    rule's third stuck puts it (FUN_000425b0). Not in a frame its body gets on in by itself, for
+//!    PASS_OUT of such frames at the most (#970, `got_on`). And the stuck rule's own put starts its
+//!    count of stucks at one own point again (#970, `stuck`), where the game's goes on.
 //!  - **The ground under a bot's walk** (#915; a deathmatch's bots only, Reloaded's own; viewer/docs/brain/bots.md,
 //!    "Stuck at ledges and deck edges"): where the game's walk goes straight on by a test of the walls alone, a bot's
 //!    line is tested on the level's ground too, at the plan's first-entry drop (`keep_first`), the look-ahead's skip
@@ -134,12 +134,13 @@ const HELD_GAP: f32 = 2.0;
 const HELD_SPEED: f32 = 0.5;
 /// How long (s, the frames it goes added up) a bot whose count has come up is passed over at the most while its body gets on
 /// (#970, `walk_held`): a body held again meanwhile is put then, and one that goes on turning about within PASS_ROOM of where
-/// it was first passed over, when this is up. Reloaded's own, from #970's match logs: the longest run of passed-over frames in
-/// them without the bound was 10 (0.67 s at 15 fps).
-const PASS_OUT: f32 = 1.0;
+/// it was first passed over, when this is up. Reloaded's own: longer than the slowest walker takes to get PASS_ROOM away
+/// (Edward Kingman, 0.80 to 0.87 s in replays of #970's match logs, 1.04 s from his slowest start), so he isn't put as he
+/// walks off, and short enough that HELD_OUT and this together stay under 4 s.
+const PASS_OUT: f32 = 1.25;
 /// How far (m, across) from where it was first passed over a bot is due still (#970): past that it has walked off and its count
 /// is over. Reloaded's own: the bodies #970's logs found held again were within 0.4 m of there a second later, those that had
-/// walked off 1.3 m or more away half a second later.
+/// walked off 1.3 m or more away 0.6 s later.
 const PASS_ROOM: f32 = 1.0;
 /// A deathmatch bot's own point is off its level (#915, `level_off`, `relevel`) more than this far (m) under the bot's
 /// position less OWN_DROP: the own point upkeep's bound for its widest search (FUN_0014f860, 2.5 at [0x3a5044]; bf/nav.rs
@@ -1558,7 +1559,8 @@ fn got_on(before: Vec2, now: Vec2) -> bool {
 /// Neither happens in a frame in which its body got on by itself (`got_on`, #970): the count stands, so a bot that is really
 /// held is put in the next one in which it doesn't. Nor does the count end as the body moves on out of its hold's room: once
 /// passed over it is due till the body is PASS_ROOM from where that began (it has walked off), and after PASS_OUT of
-/// passed-over frames it is put all the same.
+/// passed-over frames it is put all the same. With no passed-over frame for over HELD_GAP the passing over has lapsed, as a
+/// hold does.
 ///
 /// Whether it was put. One in the air or on a slide goes where that takes it, one with no route has nowhere to be put, and
 /// a frozen frame (`dt` 0: the pause menu, the item list) counts nothing.
@@ -1752,6 +1754,9 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
                 // `walk_held`'s puts, Reloaded's own rule's, leave the count as it is
                 if bot(m) {
                     (m.router.stuck_at, m.router.stuck_count) = (None, 0);
+                    // (and `walk_held`'s passing over is done: it began where the bot was before this put, and a put of less
+                    // than PASS_ROOM would leave it due, to be put a second time)
+                    m.router.passed = None;
                 }
                 if log {
                     println!("t {:.2}: {}: put at its route's current point {} (FUN_000425b0), {across:.1} m on", m.sim_time, unit_name(m), label(g, short_of));
@@ -2226,6 +2231,24 @@ mod tests {
         }
     }
 
+    /// #970: a passing over lapses more than HELD_GAP after its last passed-over frame, as a hold does, however near the body
+    /// has stayed: held there again, it's put only after a new HELD_OUT.
+    #[test]
+    fn a_passing_over_lapses_after_a_long_stand() {
+        for dt in RATES {
+            let mut g = line();
+            let mut m = on_the_line(&mut g);
+            pinned(&mut m, &g, dt);
+            let on = (12.0 + 4.5 * dt, 0.0);
+            assert!(!pressed(&mut m, &g, dt, on, 4.5), "passed over, at {dt}");
+            // (standing there, its legs still, inside PASS_ROOM for longer than HELD_GAP)
+            assert!((0..frames(HELD_GAP + 0.5, dt)).all(|_| !pressed(&mut m, &g, dt, on, 0.0)), "standing, at {dt}");
+            assert!(m.router.passed.is_none(), "lapsed, at {dt}");
+            let t = put_after(&mut m, &g, dt, |_| on).expect("held there: put");
+            assert!((t - HELD_OUT).abs() < 2.0 * dt, "counted anew, after {t} s at {dt}");
+        }
+    }
+
     /// #970: each move is judged by its own frame's speed: a paused frame moves nothing and keeps the last one, so a shake back
     /// after it is still one; and a long frame's move counts at that frame's length.
     #[test]
@@ -2290,8 +2313,11 @@ mod tests {
                 m.router.bot = bot;
                 // it has stuck twice in a row at its own point, 2: the third stuck puts it at its route's current point 3
                 (m.router.stuck_at, m.router.stuck_count) = (m.router.own.point, 1);
+                // (with a passing over under way, which a bot's put ends)
+                m.router.passed = Some(Passed { from: m.position.xz(), spent: FRAME, last: m.sim_time, held: HELD_OUT });
                 stick(&mut m, &mut g);
                 assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "bot {bot}: put");
+                assert!(!bot || m.router.passed.is_none(), "no longer passed over");
                 assert_eq!((m.router.stuck_at, m.router.stuck_count), if bot { (None, 0) } else { (Some(1), 2) });
                 // back at the corner, stuck at the same own point again
                 m.position = Vec3::new(12.0, 0.0, 0.0);
