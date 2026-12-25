@@ -159,10 +159,16 @@ again, and the LTO link).
 
 ## CI and the release workflow (#766, of the release epic #44)
 
-Two workflows in `.github/workflows/`, both on `windows-latest` with the stable **MSVC** toolchain
-(`stable-x86_64-pc-windows-msvc`: the release zip's target, whose static C runtime the repository's
+Two workflows in `.github/workflows/`, both on `windows-latest` with the **MSVC** toolchain of Rust 1.99.0
+(`1.99.0-x86_64-pc-windows-msvc`: the release zip's target, whose static C runtime the repository's
 `.cargo/config.toml` sets; no GNU `dlltool`, which fails on paths with spaces, and the standard
 GitHub runners are free for a public repository).
+
+**The Rust version** is pinned to 1.99.0, the one this project's PC builds and tests with. With `stable`,
+the public 0.2.1 came out built by Rust 1.101.0 while its tickets had been tested on 1.99.0. To move to a
+newer Rust, do it early in a release, never just before one: update the PC (`rustup update`), change the
+version in `ci.yml` and `release.yml` (two lines each) and in this section and `building.md`, then build and
+test as for any change.
 
 ### `ci.yml`
 
@@ -208,7 +214,7 @@ sets `persist-credentials: false`. The tag check and the notes come first, befor
    release title already names the version). The run fails when the version has no section, or an empty one
    (`The changelog`, below, says what a release's entry is). This and the tag check run before the
    build, so either fails in seconds;
-3. the toolchain, stable MSVC; then **cargo-about 0.9.3** (the version `package.ps1` requires),
+3. the toolchain, MSVC at the pinned version; then **cargo-about 0.9.3** (the version `package.ps1` requires),
    built from source on every run with `cargo install cargo-about --locked --features cli --version
    0.9.3 --force`, with no cache: the job holds `contents: write`, so it must not run an exe a
    cache key could have had swapped by a run on `main`;

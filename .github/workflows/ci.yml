@@ -30,15 +30,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # The stable MSVC toolchain the release workflow builds the zip with (viewer/docs/release.md).
+      # The MSVC toolchain the release workflow builds the zip with, at the same pinned version: the
+      # one every ticket is built and tested with (viewer/docs/release.md, "The Rust version").
       # After `rustup default`, the host triple is x86_64-pc-windows-msvc, so cargo builds for it
       # without --target. With --target, build scripts compile for the host with no rustflags and a
       # warning in viewer/build.rs would pass.
       - name: Toolchain
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component clippy
+          rustup toolchain install 1.99.0-x86_64-pc-windows-msvc --profile minimal --component clippy
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          rustup default stable-x86_64-pc-windows-msvc
+          rustup default 1.99.0-x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustc -vV
 
