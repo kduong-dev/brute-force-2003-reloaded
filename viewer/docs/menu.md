@@ -1523,11 +1523,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the path on SELECT PROFILE and SELECT CAMPAIGN, Y on SELECT PROFILE (play_menu.rs `input`;
   `BF_MENU_PRESS`'s `x` and `y`). The keyboard's DEL does the same as X there
   (`play_menu.rs` `delete_as_x`: Delete Profile / Delete Campaign on SELECT PROFILE and SELECT
-  CAMPAIGN; the editor menus keep their own delete; `BF_MENU_PRESS`'s `delete`). **The OPTIONS screen below has no list of profiles before it** (the
-  game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
-  OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
-  (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New
-  Profile's PROFILE OPTIONS only, so far. The mouse works on every screen of the path (Reloaded's
+  CAMPAIGN; the editor menus keep their own delete; `BF_MENU_PRESS`'s `delete`). The mouse works on every screen of the path (Reloaded's
   own; the game has none): pointing at a button, a list row or a keyboard key picks it (the move
   sound), and a click picks it and acts as A there (a button, a row, SELECT MISSION's middle
   picture, JOIN CAMPAIGN's first quadrant); a click on a list's arrow steps it, on SELECT MISSION's
@@ -1537,6 +1533,27 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   Y New Profile). The wheel scrolls SELECT MISSION's carousel and JOIN CAMPAIGN's character spinner too (up
   previous, down next, wrapping, with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
   `Target` and `point` (play_menu.rs `Item::Campaign`).
+* **SELECT PROFILE from OPTIONS** (#771). The game's OPTIONS menu (`h_fdbbd519`) has a PROFILE OPTIONS
+  button (`h_10905353`) whose script runs the sequence `h_f337967a`: SELECT PROFILE, then PROFILE OPTIONS.
+  Reloaded's OPTIONS has it as the PROFILE tab's one row ("Profiles:", the game's words `h_f9d3643f` as its
+  value and `h_faf7819e` under it), which opens SELECT PROFILE (`open_profile_list`, `Path::options`):
+  * **The list has no built-ins**: the made profiles and "New Profile" (the OPTIONS controller fills it
+    with FUN_00101a30's second argument 0, at 0x105e90; `todo/settings-epic/` take01b, on a disk with no
+    profile: "New Profile" alone). It opens on the row last acted on there (A, Y, X, or a new profile's
+    DONE), else on the profile in force's where it has a row, else the first: the game keeps that row's id
+    in its OPTIONS controller for the run (read from the code, not filmed). The stats panel, the legends A
+    Select, B Back, Y New Profile, X Delete Profile and the delete question are the campaign path's.
+  * **A edits the row's profile** in PROFILE OPTIONS (FUN_001050a0) and takes none: the profile in force,
+    the last profile and the character cheat stay as they are. New Profile (A on it, or Y) goes through
+    ENTER NAME to the new profile's page, again without taking it.
+  * **PROFILE OPTIONS' A saves** that profile's five options ("Saving..."; its file alone) and its **B drops**
+    the changes; both come back to the list on that profile (FUN_00105110 closes the page only when the save
+    succeeds, a failed one says why in the box; `todo/settings-epic/` take03 105 s and 123 s).
+  * The list and its pages are inside OPTIONS: what the Video tab's rows staged and A never tried (Window Mode,
+    Resolution, Monitor) stays until OPTIONS itself is left.
+  * **B** goes back to OPTIONS on the PROFILE tab, its title whole. Over the paused game the row is there with
+    "Profiles are edited from the main menu's OPTIONS." (Reloaded's own words) and A gives the error sound.
+    The tab's X legend is grey: there is nothing on it to reset.
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -1620,13 +1637,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       215 236 251, a black shadow), the open tab selected with the select-anim's echo, the strip
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
-      LANGUAGE, and Reloaded's GAME FILES (#801). A tab without rows isn't shown, nor the strip with fewer
-      than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510) and GAME FILES
-      (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the disc
-      into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS' Game
-      Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below). The strip has room for five
-      tabs' words, so GAME FILES' two rows move to another tab (or the words shrink) before CONTROLS and
-      LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or after,
+      LANGUAGE, and Reloaded's GAME FILES (#801) and PROFILE (#771). A tab without rows isn't shown, nor the
+      strip with fewer than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510),
+      GAME FILES (two rows: Game Folder, the folder the game's files are read from, and A to copy them from the
+      disc into another through the first-run setup's pages, over the menu, [setup.md](setup.md) "OPTIONS'
+      Game Folder"; and Check for Updates, ON / OFF, #770: "A newer release" below) and PROFILE (#771, last so
+      the others keep their places: the game's PROFILE OPTIONS, "SELECT PROFILE from OPTIONS" above). The strip
+      has room for five tabs' words, so GAME FILES' two rows and PROFILE's one move to other tabs (or the
+      words shrink) before CONTROLS and LANGUAGE get rows. Q / E (the pad's LB / RB) open the tab before or
+      after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -2204,7 +2223,7 @@ page (#809) with n bots, 1 to 7 (7 without a pick), on BOT 1's character, its ro
 (RANDOM, No Allegiance, STANDARD); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
 `editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
-.. 4 LANGUAGE, 5 GAME FILES; a tab without rows gives the first with); the map editor's menu (#309):
+.. 4 LANGUAGE, 5 GAME FILES, 6 PROFILE; a tab without rows gives the first with); the map editor's menu (#309):
 `editor_menu` on its entry n (0 CREATE LEVEL, 1 LOAD LEVEL, 2 IMPORT LEVEL, 3 TEST LEVEL),
 `editor_create` CREATE LEVEL on ground n (0 the checker, n the list's n-th texture, 1 without a
 pick; the list is in about a second after the screen opens: a shot at `BF_MENU_SHOT_FRAME=600`
@@ -3669,9 +3688,10 @@ what tells.
   silent at 0; the held RIGHT from 0 to 1 in 34 frames, then silent at 1. The log has every value
   on the twentieths (0.65, not 0.65000004) and 40 change sounds for the 40 steps; B went back to
   the main menu on OPTIONS, with its line.
-* **The tabs, the spinner, A and X** (the opening, then `tab_next@3.5;right@4.5;a@5.5;right@6.5;
-  x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;tab_next@11.0;tab_next@11.5;b@12.5`; 195
-  frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
+* **The tabs, the spinner, A and X** (#507's run, when AUDIO and GAMEPLAY were the only tabs with rows;
+  today GAMEPLAY is `tab_next` twice from AUDIO, and AUDIO `tab_prev` twice from GAMEPLAY: the opening,
+  then `tab_next@3.5;right@4.5;a@5.5;right@6.5;x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;
+  tab_next@11.0;tab_next@11.5;b@12.5`; 195 frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
   the value centred); RIGHT to INVERTED with its description; A stepping it back (D1); X putting
   it back, silent; A on the slider the error sound; Down on a tab of one row nothing; Q / E round
   the two tabs with the move sound. A second run gave the same 195 frames
