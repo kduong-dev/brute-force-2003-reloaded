@@ -234,8 +234,14 @@ lines. A record's own section is written again whole, its comments its own (one 
 Refused, with the game's words where it has them (each the call's error, for #741's and #744's screens to
 show): at both, a built-in profile, a built-in's name, an empty name ("Sorry, you cannot create a saved file
 with an empty name.", h_06cd8112); at a save, a file a load of this run couldn't read (or a list at its
-first read), a file that can't be read now (its reason), a file that holds another save's name
-(h_1d9bd84c). A write the system refuses is said.
+first read), a file that can't be read now, a file that holds another save's name (h_1d9bd84c). A write the
+system refuses is said.
+
+**What a screen says of a profile's or a campaign's file** (#771: `shown_reason`, Reloaded's own words, no
+path, short enough for the refusal box): "The profile's save file is missing, so it isn't saved.", "... is
+damaged or can't be read, so it isn't saved.", "... couldn't be written." and, at a delete, "... couldn't be
+deleted." (the campaign's the same). The console has the file's path and why. The install file's errors keep
+both, as only the first-run setup shows them.
 
 The game wrote its files in place and signed them (`<file>.sig`, XCalculateSignature: FUN_00079130 makes it,
 FUN_00079250 checks it, FUN_00079310 writes it); Reloaded's are text a player may edit, and aren't signed.
@@ -496,10 +502,11 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   the list back on New Profile, scrolled to P025 to New Profile.
 * **In play** (`BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1 BF_TEST_PAUSE="look:100@1.5"`): with `last_profile =
   "INVERTED"` the push gives `pitch 0.400, AIMING INVERTED`, with no folder `pitch -0.400, AIMING STANDARD`.
-  The settings screen from the pause menu (`esc@3;row:settings@3.5;a@4;tab_next@4.5;tab_next@5;right@6;...`): on
-  PLAYER001, AIMING INVERTED is saved into its file with "Saving..." on the status line, and the look after
-  the close is inverted; on DEFAULT, INVERTED comes in force and is saved as the last profile, no
-  "Saving...", and a step of Look Sensitivity after it is refused with the error sound (e47668bc).
+  The settings screen from the pause menu (`esc@3;row:settings@3.5;a@4;tab_prev@5;right@6;...`; today GAMEPLAY is
+  `tab_next` twice from AUDIO, `tab_next@4.5;tab_next@5`): on PLAYER001, AIMING INVERTED is saved into its file
+  with "Saving..." on the status line, and the look after the close is inverted; on DEFAULT, INVERTED comes in
+  force and is saved as the last profile, no "Saving...", and a step of Look Sensitivity after it is refused with
+  the error sound (e47668bc).
 * **An older settings file** (`BF_SETTINGS` a scratch file with `aim_invert = true`, `look_sensitivity`,
   `trigger_setup` and `vibration` lines; e34, 45 frames, `BF_TEST_PAUSE=look:100@1.5`), three runs after the
   review: with an empty saves folder, each of the four said as moved, the three not kept said by the
@@ -536,11 +543,12 @@ As #744's runs, with `BF_SETTINGS=none` and a scratch `BF_MAPS_DIR` too.
   code map's `FUN_00101a30` and `FUN_001050a0` rows. Reloaded's list beside take01b at 16 s and take03 at 125 s:
   the same rows and legends.
 * **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test --lib --bin bf_play`: 314 library
-  tests (2 ignored) and 1943 of bf_play's (4 ignored) pass. New: in `profiles::tests`, the row's profile edited,
+  tests (2 ignored) and 1945 of bf_play's (4 ignored) pass. New: in `profiles::tests`, the row's profile edited,
   its file alone written, a refused save kept on the page, a profile made and not taken, nothing stored into the
   one in force meanwhile and the row remembered; in the campaign menus' tests, the list's rows and window, the
-  mouse on them, and the row it opens and comes back on; `the_profile_tab_holds_profile_options`; the tab strip's
-  and the screens' step tests extended.
+  mouse on them, and the row it opens and comes back on; `the_profile_tab_holds_profile_options`;
+  `the_profile_page_keeps_the_video_tabs_staged_choice` and `saves::tests::a_refused_save_shows_plain_words`; the
+  tab strip's and the screens' step tests extended.
 * **The flow** (a fresh folder; `BF_MENU_PRESS="a@0.5;down@2.0;down@2.4;down@2.8;a@3.5;tab_prev@5.0;a@6.5;a@8.0;a@10.0;right@12.0;down@12.5;right@13.0;a@14.5;a@17.0;right@18.5;b@20.0;a@22.0;b@23.5;y@25.0;a@26.5;b@28.0;up@29.5;b@31.0;b@33.0"
   BF_MENU_FRAMES=510 BF_PROFILE_LOG=1 BF_SAVE_LOG=1`): OPTIONS, PROFILE, the list with "New Profile" alone, ENTER
   NAME, PROFILE OPTIONS; A saves PLAYER001 (inverted, lefty); it opens again with those values; B drops a change; Y
@@ -553,14 +561,18 @@ As #744's runs, with `BF_SETTINGS=none` and a scratch `BF_MAPS_DIR` too.
   465 frames, and `...;a@6.5;down@8.0;x@9.0;b@10.5;b@12.0;a@13.5` for X, 245 frames): from OPTIONS again the list
   opens on PLAYER002 after its page was edited and dropped, on New Profile after Y and B, and on PLAYER002 after X
   and B (PLAYER001 stays in force). The PROFILE tab's X legend is grey, AUDIO's lit.
+* **A refused save, and the Video tab's staged choice** (PLAYER001 in force; `BF_MENU_PRESS="a@0.5;down@2.0;down@2.4;down@2.8;a@3.5;tab_next@4.5;right@5.5;tab_prev@6.5;tab_prev@6.9;a@8.0;down@9.0;a@10.0;right@11.5;a@16.0;a@20.0;b@22.0`
+  and on): BORDERLESS staged on VIDEO, then PLAYER002's page, its file removed (or overwritten) while it is up: A
+  shows the box, "The profile's save file is missing, so it isn't saved." (or "... is damaged or can't be read,
+  ..."), its A brings the page back and B the list; the console has the path and why. VIDEO still has BORDERLESS
+  after the page's A and B, the box and New Profile's way, and WINDOWED again after leaving OPTIONS.
 * **Over the paused game** (`BF_MAP=sdm_e34 BF_TEST_PAUSE="esc@2;row:settings@3;a@3.5;tab_prev@5;a@7;b@9"`): the PROFILE
   tab says "Profiles are edited from the main menu's OPTIONS.", A is the error sound, B goes back.
 * **Nothing else moved**: the campaign path's 440 frames (built-ins, made profiles, New Profile, the delete box, ENTER
   NAME, PROFILE OPTIONS) are identical to 0.2.1's; on OPTIONS only the new tab's word differs; and the sorted
   `BF_SCHEDULE_DUMP` is 0.2.1's (707 lines).
 * **Not checked**: the mouse on the PROFILE tab's row (a test run's background window gives the OPTIONS screen no
-  mouse), and a damaged or missing profile file on this path in the game (only the refused save of a file removed
-  under the page has a test).
+  mouse).
 
 ## Profile stats (#745)
 

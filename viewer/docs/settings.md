@@ -392,6 +392,7 @@ Back only leaves (the product owner's rule), so these three are the screen's one
   window shows already). **Back with a choice staged
   and never tried drops it** (`Video::forget_staged`, called by the screen's `leave`): the rows show the window
   as it is when the screen opens again, so FULLSCREEN is never shown for a window that is still a window.
+  PROFILE OPTIONS' page doesn't (#771): its A and B go back to SELECT PROFILE's list, not out of OPTIONS.
   **AUTO stays "auto" in the file** (`Video::write_to`; it is a choice, not a monitor): a window kept on a monitor
   picked on the row is saved with that monitor, and a borderless or fullscreen window kept on AUTO is saved with
   `monitor = "auto"` and a `window_position` on the monitor it was confirmed on (the window's last place as a window if

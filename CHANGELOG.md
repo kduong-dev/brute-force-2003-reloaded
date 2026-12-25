@@ -12,6 +12,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Fixed
 
+- When a profile or campaign can't be saved or deleted, the message says so in plain words, without the file's full path.
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
 
 ## [0.2.1] - 2026-12-25

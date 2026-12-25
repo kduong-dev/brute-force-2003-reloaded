@@ -245,14 +245,13 @@ impl Profiles {
         self.acted_on = None;
     }
 
-    /// PROFILE OPTIONS' other profile left in `Settings::profile` without its A or B (the menus closing, or a map
-    /// starting from them: play_menu.rs `close_menu`): the profile in force's options back. No way off the page
-    /// needs it: Reloaded's own safety net.
+    /// The menus closing, or a map starting from them (play_menu.rs `close_menu`): the profile in force's saved
+    /// options in force, whatever PROFILE OPTIONS left in `Settings::profile` without its A or B (#771). No way off
+    /// the page needs it: Reloaded's own safety net.
     pub fn end_edit(&mut self, settings: &mut ResMut<Settings>) {
-        if self.editing.take().is_some() {
-            let options = self.in_force(self.current.options);
-            put(settings, options);
-        }
+        self.editing = None;
+        let options = self.in_force(self.current.options);
+        put(settings, options);
     }
 
     /// The profile `name` names: a built-in's in any case, or a made one's (its name or its file's stem, in
@@ -941,6 +940,11 @@ mod tests {
         settings.profile.aim_invert = true;
         keep.profiles.end_edit(&mut settings);
         assert!(keep.profiles.editing.is_none());
+        assert_eq!(settings.profile, keep.profiles.current.options);
+        // (the one in force's own page too, left without its A or B)
+        keep.edit(&mut settings);
+        settings.profile.look_sensitivity = 1.0;
+        keep.profiles.end_edit(&mut settings);
         assert_eq!(settings.profile, keep.profiles.current.options);
         assert!(keep.edit_row(3, &mut settings));
         assert!(keep.choose(2, &mut settings));

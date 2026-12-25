@@ -1549,6 +1549,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **PROFILE OPTIONS' A saves** that profile's five options ("Saving..."; its file alone) and its **B drops**
     the changes; both come back to the list on that profile (FUN_00105110 closes the page only when the save
     succeeds, a failed one says why in the box; `todo/settings-epic/` take03 105 s and 123 s).
+  * The list and its pages are inside OPTIONS: what the Video tab's rows staged and A never tried (Window Mode,
+    Resolution, Monitor) stays until OPTIONS itself is left.
   * **B** goes back to OPTIONS on the PROFILE tab, its title whole. Over the paused game the row is there with
     "Profiles are edited from the main menu's OPTIONS." (Reloaded's own words) and A gives the error sound.
     The tab's X legend is grey: there is nothing on it to reset.

@@ -2337,9 +2337,9 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     commands.insert_resource(menu);
 }
 
-/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out), and a profile PROFILE OPTIONS
-/// left in force without its A or B gives way to the one in force (#771: `Profiles::end_edit`; no way off the
-/// page needs it today).
+/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out), and the profile in force's saved
+/// options are in force, whatever PROFILE OPTIONS left without its A or B (#771: `Profiles::end_edit`; no way off
+/// the page needs it today).
 fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>,
               profiles: Option<ResMut<super::profiles::Profiles>>, settings: Option<ResMut<super::Settings>>) {
     for e in &parts {

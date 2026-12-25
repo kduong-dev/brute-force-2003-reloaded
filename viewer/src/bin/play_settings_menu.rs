@@ -1256,10 +1256,14 @@ fn box_legend_at(legends: &[(Legend, Vec2, Vec2)], at: Vec2) -> Option<Legend> {
 
 /// Back leaves the screen: what it leaves behind is put away (the host goes where its Back goes: the
 /// main menu on OPTIONS, whose opening sounds play as it opens, Back having none of its own, take02
-/// 91.4; the pause menu on SETTINGS, #514).
-fn leave(clocks: &mut Clocks, video: &mut ResMut<Video>) {
+/// 91.4; the pause menu on SETTINGS, #514). `tab` is the page left: PROFILE OPTIONS' (`PROFILE_TAB`), whose A
+/// leaves it as its B does, goes back to SELECT PROFILE's list or along the campaign path, not out of OPTIONS
+/// (#771), so what the Video tab's rows staged stays until OPTIONS is left.
+fn leave(clocks: &mut Clocks, video: &mut ResMut<Video>, tab: usize) {
     // (what the Video tab's rows staged and A never tried is dropped: the rows show the window again when the screen reopens)
-    video.forget_staged();
+    if tab != PROFILE_TAB {
+        video.forget_staged();
+    }
     clocks.timer = StepTimer::default();
     clocks.drag = None;
     clocks.hover = None;
@@ -1345,7 +1349,7 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
     }
     if asked.select {
         if sheet {
-            leave(&mut p.clocks, &mut p.video);
+            leave(&mut p.clocks, &mut p.video, page.tab);
             return Leave::Accept;
         }
         if let Some(row) = rows.get(page.row) {
@@ -1356,7 +1360,7 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
         }
     }
     if asked.back {
-        leave(&mut p.clocks, &mut p.video);
+        leave(&mut p.clocks, &mut p.video, page.tab);
         return Leave::Back;
     }
     if super::super::background::on() {
@@ -1428,7 +1432,7 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
             }
             Some(Hit::Legend(Legend::Select)) => {
                 if page.tab == PROFILE_TAB {
-                    leave(&mut p.clocks, &mut p.video);
+                    leave(&mut p.clocks, &mut p.video, page.tab);
                     return Leave::Accept;
                 }
                 if let Some(r) = rows.get(page.row) {
@@ -1439,7 +1443,7 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
                 }
             }
             Some(Hit::Legend(Legend::Back)) => {
-                leave(&mut p.clocks, &mut p.video);
+                leave(&mut p.clocks, &mut p.video, page.tab);
                 return Leave::Back;
             }
             Some(Hit::Legend(Legend::Reset)) => reset(p, page.tab),
@@ -1447,7 +1451,7 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
         }
     }
     if p.mouse.just_pressed(MouseButton::Right) {
-        leave(&mut p.clocks, &mut p.video);
+        leave(&mut p.clocks, &mut p.video, page.tab);
         return Leave::Back;
     }
     // the wheel: a tab with more rows than fit scrolls a row a notch (the selection kept in view)
@@ -2614,6 +2618,61 @@ mod tests {
         // X is grey on that tab alone, of the tabs with rows and PROFILE OPTIONS' page
         let grey: Vec<usize> = (0..=PROFILE_TAB).filter(|&t| !rows_of(t).is_empty() && !resets(t)).collect();
         assert_eq!(grey, [PROFILE_LIST_TAB]);
+    }
+
+    /// A world the screen's input runs in (`OptionsParams`): the default settings, one made profile, no saves
+    /// folder, no menu data, no window.
+    fn screen_world() -> World {
+        use super::super::super::mission::Console;
+        use super::super::super::profiles::Profiles;
+        use super::super::super::saves::{GlobalData, Saves};
+        use super::super::super::settings::Env;
+        let mut world = World::new();
+        world.init_resource::<Settings>();
+        world.insert_resource(Video::new(&Settings::default(), None, false));
+        world.init_resource::<Clocks>();
+        world.init_resource::<ButtonInput<MouseButton>>();
+        world.init_resource::<UiScale>();
+        world.init_resource::<Events<MouseWheel>>();
+        world.init_resource::<Sfx>();
+        world.insert_resource(Profiles::for_test(&["AAA"], Some("AAA")));
+        world.insert_resource(Saves::new(&Env::of(&[("BF_CAPTURE", "c:/caps")], None)));
+        world.init_resource::<GlobalData>();
+        world.init_resource::<Console>();
+        world.init_resource::<super::super::super::unlocks::CharacterCheat>();
+        world
+    }
+
+    /// The screen's input once on page `tab`, as its hosts call it: what it did, and what the Video tab then has
+    /// staged.
+    fn input_once(world: &mut World, tab: usize, asked: Asked) -> (Leave, Shown) {
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>, mut p: OptionsParams| {
+            let mut page = Page { tab, row: 0, top: 0 };
+            let left = input(&mut commands, &mut page, &asked, &Held::default(), &sfx, &mut p, Fit::Menu, false, 0.0, 0.0);
+            (left, p.video.staged)
+        }).expect("input")
+    }
+
+    /// PROFILE OPTIONS' A and B (and the right mouse button on it) go back to SELECT PROFILE's list, inside
+    /// OPTIONS, so what the Video tab's rows staged stays; leaving OPTIONS itself drops it (#771: the tester found
+    /// the profile's page dropping it).
+    #[test]
+    fn the_profile_page_keeps_the_video_tabs_staged_choice() {
+        let mut world = screen_world();
+        let start = world.resource::<Video>().staged;
+        let borderless = Shown { mode: WindowMode::Borderless, ..start };
+        world.resource_mut::<Video>().stage(borderless);
+        assert_eq!(input_once(&mut world, PROFILE_TAB, Asked { select: true, ..default() }), (Leave::Accept, borderless));
+        assert_eq!(input_once(&mut world, PROFILE_TAB, Asked { back: true, ..default() }), (Leave::Back, borderless));
+        // (the mouse isn't read under BF_BACKGROUND)
+        if !super::super::super::background::on() {
+            world.resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+            assert_eq!(input_once(&mut world, PROFILE_TAB, Asked::default()), (Leave::Back, borderless));
+            world.resource_mut::<ButtonInput<MouseButton>>().reset_all();
+        }
+        let video = TABS.iter().position(|t| t.name == "VIDEO").expect("a Video tab");
+        assert_eq!(input_once(&mut world, video, Asked { back: true, ..default() }), (Leave::Back, start));
     }
 
     /// The screen opens on the first tab with rows, its first row, every clock at its start; a tab
