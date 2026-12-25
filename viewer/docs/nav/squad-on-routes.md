@@ -110,7 +110,9 @@ function is in [code-map.md](../code-map/ai.md), "AI".
      the character on the route's current entry's point, the one it couldn't reach
      (FUN_000425b0 with it in EAX, 0x42839-0x42857: the point's position + 0.25 m, then
      FUN_0004c5e0; medium, read as a set-position; here its feet on the floor under it. Round 1
-     put it on its own point, as todo/242's leads had it: corrected from todo/344's leads §7). For
+     put it on its own point, as todo/242's leads had it: corrected from todo/344's leads §7. A
+     deathmatch bot's count starts again after a put, Reloaded's own, #970:
+     [brain/bots.md](../brain/bots.md#a-held-body-only-and-the-stuck-count-afresh-after-a-put-970)). For
      a bare position (the follow's one-entry route to a leader whose own point is the member's,
      FUN_00022d70) FUN_000425b0 does nothing and the game's member pushes on until the leader moves
      d3 off; the demo ends the route there (route+0x20), and the follow's chase holds at its end

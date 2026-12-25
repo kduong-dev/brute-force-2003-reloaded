@@ -479,12 +479,13 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   a row at one own point, the count's own put and a refusal neither: only a stuck at another own point does, in the game too
   (brain+0x9c4; FUN_000426b0 puts and returns with it as it stands). So a bot put on at the corner's point, which walks back in
   (below) and is stuck there again, comes to its third stuck, up to 24 s after its first, and each stuck there after that puts
-  it at once.
+  it at once. **Since #970** a bot's count starts again at every put
+  ([below](#a-held-body-only-and-the-stuck-count-afresh-after-a-put-970)).
 * **A detour has little time.** The count isn't begun again for the stuck rule's detour (since #951 it is cut back where the hunt or
   the roam turns about to a new way: `off_the_wall`, below). It goes on with the legs: through the 1 s
   stand where they keep going (7 of the 36 puts in the 132 matches came there), else from the stand's end (8 came 0.2 to 0.7 s
   after it, four of those bots already walking at about 1.5 to 2.3 m/s). Beginning it again there would give each detour its
-  turn, for up to 3.5 s more at the spot: not tried.
+  turn, for up to 3.5 s more at the spot: not tried. Since #970 a bot walking off isn't put in the frame its body gets on in.
 * **mp1's corner by h_05f02d07**, (-20.0, -9.2): the walk between its two points is tighter than a runner's turn. A bot put on
   at the corner's point can walk straight back in: seed 71's Shrike Hound was there for 9.0 s with a put in the middle.
 * **A bot that goes to and fro isn't held.** Brutus walks about 2 m back and forth in mp4's pocket for 17 s (main's 14.5 s),
@@ -503,6 +504,55 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   entry, the detour strikes it out as the own point and then finds no valid next entry, so it makes no search and the bot
   goes on at the same point. One bot in the 132 matches (mp3, seed 23, Flint at 178.66 s): main's is stuck there twice, now
   the count puts it on 0.7 s after the first.
+
+### A held body only, and the stuck count afresh after a put (#970)
+
+Two things #933 left, both Reloaded's own (play_routes.rs, deathmatch bots only):
+
+* **No put in the frame the body gets on** (`got_on`). The count asks where the body was over the last 2.5 s, so it could
+  run out in the very frame in which a body that had been held got free, and put it on as it walked off. A body that goes
+  at HELD_SPEED or more (0.033 m a frame at 15 fps), and not back against a move as fast in the frame before, has got on:
+  neither the put nor the straight way's refusal happens in that frame. The time stays counted, so a bot that is still held is put in the
+  next one in which it isn't going on. A held body stays, slides along its wall under HELD_SPEED, or shakes back and forth,
+  each frame undoing the one before. The test is about the last two frames, not about the distance from where the hold
+  began: a bot that sets off again after a detour's stand often goes back past that spot.
+* **A put starts the stuck count again** (`put_at`). The game keeps the count of stucks in a row at one own point
+  (brain+0x9c4) through its puts, so every later stick there put the character at once, with no detour (FUN_000426b0). A
+  deathmatch bot's starts again at each put, whichever rule made it: the next stick at that own point detours first, and it
+  takes two more to put it again. The campaign's characters keep the game's count.
+
+`BF_ROUTE_LOG=1` says how far a put moves the bot and how far its body went in that frame (`..., 2.1 m on; its body moved
+0.00 m this frame`, with `back the way it came` for a shake's return; the third stuck's put says the distance alone), and a
+frame passed over says `but its body got on 0.21 m this frame: not put yet (#970)`.
+
+**Verified** against 0.2.1's exe (0e16e09d), 91 matches of 180 s on each (`BF_ROUTE_LOG=1`, `BF_GOAL_WATCH=0.05`): the
+ticket's recipe, 20 with a player hidden behind mp1's wall (five spots, the roster in four orders) and 70 of bots alone on
+the seven arenas (seeds 101 to 110).
+
+| | 0.2.1 | with #970 |
+|---|---|---|
+| deaths | 2415 | 2414 |
+| puts by the count / by the third stuck | 72 / 10 | 63 / 6 |
+| count puts passed over | none | 34 frames, at most 10 in a row |
+| puts over 12 m / again from the same corner | 3 / 0 (longest 14.9 m) | 3 / 0 (longest 16.8 m) |
+| stays held over 4 s, all 91 (the 70 of bots alone) | 12 (3) | 15 (4) |
+
+* Of the 63 count puts none came with the body going on; one (mp6, seed 106, Supermutant, 0.06 m) came in a shake back.
+* On the ticket's test build (09c9b49b, with the change put onto it) the recipe has Shadoon put 14.9 m at 50.5, 82.9 and
+  98.9 s and Shrike Hound 15.7 m at 66.2 s; with the count reset alone, or with all of #970, no put is over 12 m. Its stays
+  over 4 s are 2, 2 and 0. On 0.2.1 the recipe has no long put either way (later fixes changed the match).
+* The five recipes of #933 (the roster in its own order): the longest stays are the same as 0.2.1's, 5.7 s at the
+  wall (-24.9, -25.3) and 3.3 s at the corner (-20.0, -9.3).
+* **The cost**: net, the three more stays over 4 s come from the matches that first differ by the reset (the 7 that first
+  differ by a skipped put have 2 before and 2 after). mp1, seed 101, Feral Outcast, 4.1 s: 0.2.1 puts him by the third stuck
+  at once, here he detours first and the count puts him 3 s later.
+  Resetting only after the stuck rule's own put, not after the hold's, was tried as a switch: on the 25 matches it got
+  through it had 10 stays over 4 s (0.2.1 10, this 13) and longest put 14.9 m. Not taken, not run on the rest.
+* Not checked frame for frame: the campaign, squad deathmatch and maps with no bots. Both rules ask a deathmatch bot's
+  brain (`bot`, `walk_held`'s caller), which none of those has.
+* **Tests** (each rule taken out, or given to every character, fails one or more): play_routes.rs
+  `a_bot_that_gets_on_isnt_put_in_that_frame`, `a_body_gets_on_by_going_and_not_shaking`,
+  `a_put_starts_a_bots_stuck_count_again`.
 
 ## Stuck at ledges and deck edges (#915)
 
