@@ -3203,7 +3203,8 @@ struct Clips {
     /// (`enemies::table_clips`, #935)
     ground: HashMap<usize, speed::GaitClip>,
     /// the dash's clip as the run of a character a player controls, its gun down, and how fast it plays there: the deathmatch
-    /// Hunter Lord's alone, Reloaded's own (`speed::dash_run`, #935)
+    /// Hunter Lord's alone, Reloaded's own (`speed::dash_run`, #935). The first-person view tells him by it for its rules that are his
+    /// alone (play_first_person.rs `hunter_lord`, #977)
     dash_run: Option<(usize, f32)>,
 }
 
@@ -12724,7 +12725,9 @@ mod tests {
     /// arm, forearm and hand, the guns in the right hand; the eyes a `los` point on the head, 1.9 m up. The dash clip (4) takes the
     /// chest, and the head and the arms with it, 0.15 m up and down once a loop, as the Hunter Lord's does his head (0.29 m a step);
     /// the gun-up run (3) takes them up and down the same and holds the right hand turned 0.6 rad; and a general idle (5, no pose of the
-    /// stance's, as the Hunter Lord's clip 10) holds it 0.8 rad, so the run's heading is well off the idle's.
+    /// stance's, as the Hunter Lord's clip 10) holds it 0.8 rad, so the run's heading is well off the idle's. His aimed side steps (6) and
+    /// his run back with the gun up (7) take the chest up and down as the runs do and swing the right hand from side to side, 0.6 rad
+    /// either way.
     fn armed_hunter_lord() -> (Loaded, Game) {
         use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
         use bf_viewer::bf::hash::h;
@@ -12771,57 +12774,205 @@ mod tests {
         l.model.anims[4].targets.push((2, 0x9771));
         l.model.anims[3].targets.extend([(2, 0x9771), (h("Bip01 R Hand"), 0x9772)]);
         l.model.anims.push(AnimDef { name: 0x9774, duration: 1.0, targets: vec![(h("Bip01 R Hand"), 0x9773)], event_channel: 0, root_height: None, move_speed: None });
+        channel(0x9775, &[(hand, 0.6), (hand, 0.0), (hand, -0.6), (hand, 0.0), (hand, 0.6)]);
+        for name in [0x9776, 0x9777] {
+            let swing = vec![(2, 0x9771), (h("Bip01 R Hand"), 0x9775)];
+            l.model.anims.push(AnimDef { name, duration: 1.0, targets: swing, event_channel: 0, root_height: None, move_speed: None });
+        }
+        for set in &mut l.clips.slots {
+            (set.rp_side, set.rp.run_back) = ([Some(6); 4], Some(7));
+        }
         l.clips.idle = std::array::from_fn(|_| idle_pick::Clips { general: Some(5), cautious: Some(5) });
         (l, game)
     }
 
-    /// #977: in the first-person view the deathmatch Hunter Lord's arms and gun go up and down with his eyes while he runs and
-    /// dashes on his dash's clip, so the gun keeps its place under the camera while the clip takes his head up and down; and the
-    /// run's heading comes in with its clip, so from his general idle the gun doesn't jump at the first step. With the gun
-    /// up on the move his arms are held as through a crouch's way, so it keeps its place too. Without that run (every other
-    /// character) the gun goes up and down with the head in both and jumps at the first step, as before.
-    #[test]
-    fn the_hunter_lords_gun_stays_with_his_eyes_as_he_runs() {
-        let dt = 1.0 / 60.0;
+    /// The gun's muzzle as the first-person view draws it, from the camera (m), in each step of a controlled `body` for `secs` seconds
+    /// at `fps` a second, `drive` moving it before each (the player and the time; #977).
+    fn drawn_muzzle((mut l, game): (Loaded, Game), fps: usize, secs: usize, drive: impl Fn(&mut Player, f32)) -> Vec<Vec3> {
         let mut world = World::new();
         world.insert_resource(Settings { first_person: true, ..Default::default() });
         let mut view = first_person::FirstPerson::from_world(&mut world);
         let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
-        for his in [true, false] {
-            let (mut l, game) = armed_hunter_lord();
-            if !his {
-                l.clips.dash_run = None;
+        let mut p = Player::new(OTHER);
+        (p.controlled, p.fp_body) = (true, Some(first_person::Raise::default()));
+        let (hand, muzzle) = l.weapons[0].in_hand.map(|(b, q, t)| (b, q * l.weapons[0].muzzle.point + t)).unwrap();
+        let mut off = vec![];
+        for step in 0..secs * fps {
+            drive(&mut p, step as f32 / fps as f32);
+            step_player(&mut p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
+            p.prev_xz = Vec2::new(p.position.x, p.position.z);
+            p.loaded = Some(l);
+            let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
+            let model = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * (p.height + p.lift_now));
+            off.push((model * first_person::drawn_world(&p)[hand]).transform_point3(muzzle) - at);
+            l = p.loaded.take().unwrap();
+        }
+        off
+    }
+
+    /// `armed_hunter_lord`, or (not `his`) the same body without the Hunter Lord's run: any other character.
+    fn hunter_lord_or_not(his: bool) -> (Loaded, Game) {
+        let (mut l, game) = armed_hunter_lord();
+        l.clips.dash_run = l.clips.dash_run.filter(|_| his);
+        (l, game)
+    }
+
+    /// The Hunter Lord's round in the tests of his gun (#977): 2 s standing, in which the general idle is picked, 2 s of dash, 3 s running
+    /// with the gun up, 2 s running with it down, and a stop.
+    fn his_round(p: &mut Player, t: f32) {
+        p.move_input = if (2.0..9.0).contains(&t) { Vec2::Y } else { Vec2::ZERO };
+        p.sprint = (2.0..4.0).contains(&t);
+        p.aim_hold = if (4.0..7.0).contains(&t) { 10.0 } else { 0.0 };
+    }
+
+    /// The farthest the muzzle goes in one of the steps from `from` to `to` s, and how far it goes across and up and down in them (m).
+    fn muzzle_moves(off: &[Vec3], fps: usize, from: f32, to: f32) -> (f32, Vec2) {
+        let steps = &off[(from * fps as f32) as usize - 1..(to * fps as f32) as usize];
+        let (low, high) = steps[1..].iter().fold((Vec3::MAX, Vec3::MIN), |(low, high), o| (low.min(*o), high.max(*o)));
+        (steps.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f32::max), (high - low).truncate())
+    }
+
+    /// #977: in the first-person view the deathmatch Hunter Lord's arms and gun go up and down with his eyes while he runs and dashes on
+    /// his dash's clip, so the gun keeps its height under the camera while the clip takes his head up and down; and the run's heading comes
+    /// in with its clip, so from his general idle the gun doesn't jump at the first step. The gun goes from one to the next of the idle, the
+    /// dash, the gun-up run, the run and the stop in the blends' own time, at 15 steps a second and at 60. Without that run (every
+    /// other character) it goes up and down with the head and jumps at the first step, as before.
+    #[test]
+    fn the_hunter_lords_gun_stays_with_his_eyes_as_he_runs() {
+        // (the most in a step as each change comes, a tenth or less over what it is: into the dash, the gun up, down again, the stop. The
+        // gun goes 0.55 m between two of these places in a blend's 0.2 s, three steps at 15 a second)
+        for (fps, most) in [(15, [0.42, 0.45, 0.285, 0.185]), (60, [0.135, 0.145, 0.096, 0.048])] {
+            let off = drawn_muzzle(hunter_lord_or_not(true), fps, 11, his_round);
+            for (k, most) in most.into_iter().enumerate() {
+                let at = [2.0, 4.0, 7.0, 9.0][k];
+                let (jump, _) = muzzle_moves(&off, fps, at, at + 0.6);
+                assert!(jump < most, "{fps} a second, {}: {jump} m in a step", ["into the dash", "the gun up", "the gun down", "the stop"][k]);
             }
-            let mut p = Player::new(OTHER);
-            (p.controlled, p.fp_body) = (true, Some(first_person::Raise::default()));
-            // (the gun's muzzle as drawn, from the camera)
-            let mut off = vec![];
-            for step in 0..420 {
-                // (2 s standing, in which the general idle is picked, 2 s of dash, then 3 s running with the gun up)
-                (p.move_input, p.sprint) = if step < 120 { (Vec2::ZERO, false) } else { (Vec2::Y, step < 240) };
-                p.aim_hold = if step < 240 { 0.0 } else { 10.0 };
-                step_player(&mut p, &l, &game, &[], dt, &mut state.get_mut(&mut world));
-                p.prev_xz = Vec2::new(p.position.x, p.position.z);
-                p.loaded = Some(l);
-                let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
-                let model = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * (p.height + p.lift_now));
-                off.push((model * first_person::drawn_world(&p)[8]).transform_point3(Vec3::NEG_Z * 0.5) - at);
-                l = p.loaded.take().unwrap();
+            for from in [3.0, 8.0] {
+                let (_, swing) = muzzle_moves(&off, fps, from, from + 1.0);
+                assert!(swing.y < 0.02, "{fps} a second: his gun under the camera from {from} s: {}", swing.y);
             }
-            assert_eq!((p.gait, p.layers.last().unwrap().clip), (Gait::Run, 3));
-            let jump = off[119..150].windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f32::max);
-            // (how far the gun goes up and down under the camera, over the last second of the dash and of the gun-up run)
-            let swing = |from: usize| {
-                let (low, high) = off[from..from + 60].iter().fold((f32::MAX, f32::MIN), |(low, high), o| (low.min(o.y), high.max(o.y)));
-                high - low
-            };
-            if his {
-                assert!(jump < 0.2, "his gun from the idle into the dash: {jump} m in a step");
-                assert!(swing(180) < 0.02, "his gun under the camera in the dash: {}", swing(180));
-                assert!(swing(360) < 0.02, "and held there with the gun up: {}", swing(360));
-            } else {
-                assert!(jump > 0.3, "without his run the heading comes in at once: {jump} m in a step");
-                assert!(swing(180) > 0.15 && swing(360) > 0.1, "and the gun goes up and down with the head: {} {}", swing(180), swing(360));
+            let other = drawn_muzzle(hunter_lord_or_not(false), fps, 11, his_round);
+            let (jump, _) = muzzle_moves(&other, fps, 2.0, 2.6);
+            assert!(jump > most[0], "{fps} a second: without his run the heading comes in at once: {jump} m in a step");
+            let (_, swing) = muzzle_moves(&other, fps, 3.0, 4.0);
+            assert!(swing.y > 0.1, "{fps} a second: and the gun goes up and down with the head: {}", swing.y);
+        }
+    }
+
+    /// #977: with the gun up on the move the Hunter Lord's gun is held where it stands raised, with `GUN_UP_SWAY`'s 7% of the way his clip
+    /// swings it, in a run, a diagonal run (on the aimed side steps' clip) and a run back alike, and comes out of each in the blend's own
+    /// time. A view that begins in the middle of such a move holds it at once, as one on all along does: without that it swung with the clip
+    /// until the gun came down. Any other character's goes with the clip.
+    #[test]
+    fn the_hunter_lords_gun_is_held_on_the_move_with_a_little_sway() {
+        let sideways = |p: &mut Player, t: f32| {
+            p.move_input = match t { t if t < 2.0 => Vec2::ZERO, t if (4.0..7.0).contains(&t) => Vec2::ONE, _ => Vec2::Y };
+        };
+        let backwards = |p: &mut Player, t: f32| {
+            his_round(p, t);
+            p.move_input *= if (4.0..7.0).contains(&t) { -1.0 } else { 1.0 };
+        };
+        for fps in [15, 60] {
+            for (way, drive) in [("running", &his_round as &dyn Fn(&mut Player, f32)), ("a diagonal", &sideways), ("backing off", &backwards)] {
+                let [his, other] = [true, false].map(|his| drawn_muzzle(hunter_lord_or_not(his), fps, 9, drive));
+                let [(_, held), (_, own)] = [&his, &other].map(|off| muzzle_moves(off, fps, 5.0, 7.0));
+                assert!(own.max_element() > 0.1, "{fps} a second, {way}: the clip's own swing: {own}");
+                let share = held.length() / own.length();
+                assert!((0.065..0.08).contains(&share), "{fps} a second, {way}: held to {held} of the clip's {own}");
+                let (out, _) = muzzle_moves(&his, fps, 7.0, 7.6);
+                assert!(out < if fps == 15 { 0.285 } else { 0.096 }, "{fps} a second, {way}: out of it by {out} m in a step");
+                // (the view put up at 5.6 s, the gun up since 4.0)
+                let late = drawn_muzzle(hunter_lord_or_not(true), fps, 7, |p, t| {
+                    drive(p, t);
+                    if (t - 5.6).abs() < 0.5 / fps as f32 {
+                        p.fp_body = Some(first_person::Raise::default());
+                    }
+                });
+                let from = (5.6 * fps as f32).round() as usize;
+                let apart = late[from..].iter().zip(&his[from..]).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+                assert!(apart < 0.01, "{fps} a second, {way}: a view begun in it is {apart} m from one on all along");
+            }
+        }
+    }
+
+    /// #977: the Hunter Lord's gun, up on the move, comes down from where it is held straight to where he carries it next, as the view looks
+    /// now: not by way of where it was drawn before it went up, as the view looked then (the view turned up or down meanwhile), nor of
+    /// where the clips going out swing it (a stop in each quarter of a diagonal's), nor up to level first (looking down).
+    #[test]
+    fn the_hunter_lords_gun_comes_down_as_the_view_looks_now() {
+        // (the farthest a gun goes in the 0.6 s after `from` from the straight line between its places at their start and end, m)
+        let astray = |off: &[Vec3], fps: usize, from: f32| {
+            let path = &off[(from * fps as f32) as usize - 1..((from + 0.6) * fps as f32) as usize];
+            let (a, way) = (path[0], path[path.len() - 1] - path[0]);
+            path.iter().map(|&o| o.distance(a + way * ((o - a).dot(way) / way.length_squared()).clamp(0.0, 1.0))).fold(0.0, f32::max)
+        };
+        for fps in [15, 60] {
+            for (before, after) in [(0.6, -0.2), (0.0, -0.9)] {
+                let round = |p: &mut Player, t: f32, first: f32| {
+                    his_round(p, t);
+                    p.sprint = false;
+                    p.cam_pitch = if t < 5.0 { first } else { after };
+                };
+                let [turned, still] = [before, after].map(|first| drawn_muzzle(hunter_lord_or_not(true), fps, 9, |p, t| round(p, t, first)));
+                let from = (6.5 * fps as f32) as usize;
+                let apart = turned[from..].iter().zip(&still[from..]).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+                assert!(apart < 0.005, "{fps} a second, from {before} to {after} rad: {apart} m from where it goes with the view so all along");
+                // (it goes 0.12 m off it, turning about his hands as it comes down; 0.17 and more by any of those other ways)
+                let astray = astray(&turned, fps, 7.0);
+                assert!(astray < 0.135, "{fps} a second, at {after} rad: {astray} m off the straight way down");
+            }
+            for stop in [6.0, 6.25, 6.5, 6.75] {
+                let off = drawn_muzzle(hunter_lord_or_not(true), fps, 8, |p, t| {
+                    p.move_input = if (2.0..stop).contains(&t) { Vec2::ONE } else { Vec2::ZERO };
+                });
+                let astray = astray(&off, fps, stop);
+                assert!(astray < 0.03, "{fps} a second, a diagonal's stop at {stop} s: {astray} m off the straight way down");
+            }
+        }
+    }
+
+    /// #977: a gun that stands under the picture in the Hunter Lord's raised arms, as his pistol does, is held up into it in a diagonal run,
+    /// its muzzle `HELD_LOW`'s 0.35 rad under the view's middle at any look; one that stands higher stays where it stands.
+    #[test]
+    fn the_hunter_lords_gun_is_held_in_the_picture() {
+        for fps in [15, 60] {
+            for pitch in [0.0, 0.3, -0.5] {
+                // (the muzzle under the view's middle, rad, the mean over a second of it, the gun turned down in his hand by `turn`)
+                let under = |turn: f32| {
+                    let (mut l, game) = hunter_lord_or_not(true);
+                    l.weapons[0].in_hand = Some((8, Quat::from_rotation_x(-turn), Vec3::ZERO));
+                    let off = drawn_muzzle((l, game), fps, 5, |p, t| {
+                        (p.move_input, p.cam_pitch) = (if t < 2.0 { Vec2::ZERO } else { Vec2::ONE }, pitch);
+                    });
+                    off[4 * fps..].iter().map(|o| (-o.y).atan2(-o.z) + pitch).sum::<f32>() / fps as f32
+                };
+                let (high, low) = (under(0.0), under(0.6));
+                assert!(high < 0.3, "{fps} a second, at {pitch} rad: a gun held high is {high} rad under the view's middle");
+                assert!((low - 0.35).abs() < 0.02, "{fps} a second, at {pitch} rad: a gun held low is {low} rad under the view's middle");
+            }
+        }
+    }
+
+    /// #977: looking down as he runs and dashes, the Hunter Lord's arms and gun are `DASH_DOWN_DROP`'s 0.12 m lower than at the default
+    /// look, where they would fill the picture, and none lower down to 0.2 rad. Any other character's stay.
+    #[test]
+    fn the_hunter_lords_gun_goes_lower_as_the_view_looks_down() {
+        for fps in [15, 60] {
+            for his in [true, false] {
+                let height = |pitch: f32| {
+                    let off = drawn_muzzle(hunter_lord_or_not(his), fps, 4, |p, t| {
+                        his_round(p, t);
+                        p.cam_pitch = pitch;
+                    });
+                    off[3 * fps..].iter().map(|o| o.y).sum::<f32>() / fps as f32
+                };
+                let level = height(0.0);
+                for (pitch, lower) in [(-0.2, 0.0), (-0.4, 0.06), (-0.6, 0.12), (-0.9, 0.12), (-1.4, 0.12)] {
+                    let down = level - height(pitch);
+                    let want = if his { lower } else { 0.0 };
+                    assert!((down - want).abs() < 0.01, "{fps} a second, his {his}, {pitch} rad: {down} m lower, not {want}");
+                }
             }
         }
     }

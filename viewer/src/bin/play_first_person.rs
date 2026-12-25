@@ -18,8 +18,8 @@
 //! **The eyes** (`FirstPerson::begin`): the head's `los` hardpoint as the character's step posed it, its
 //! bob smoothed, its turn not taken, carried over the root by the heading the body turns to, on the root where
 //! the collision has left it and kept off the walls (`raise`, `place_eyes`, `Raise::eye`); the deathmatch Hunter Lord's arms and gun
-//! go up and down with them as he runs and dashes, and are held as through a crouch's way with the gun up on the move
-//! (`dash_share`, `raise`, #977). The follow camera's rig carries the camera
+//! go up and down with them as he runs and dashes, and with the gun up on the move are held where it stands raised, a little of
+//! his stride's sway left in them (`hunter_lord`, `dash_share`, `gun_up_moves`, `raise`, #977). The follow camera's rig carries the camera
 //! there with its boom run in to nothing (play_camera.rs `Eye`), so the view eases in and out by the
 //! game's own ease, and the crosshair, the aim, the shots, the throws and the lock box see the camera
 //! where the eyes are and change nothing of their own.
@@ -163,6 +163,26 @@ const DASH_ARMS_LIFT: f32 = 0.02;
 /// them in the dash clip, filled up to a quarter of the picture once a stride. Reloaded's own, a fit: at 0.2 his body covers
 /// at most 14% of it (26% at 0, 17% at 0.1; the flat map's recipe, #977).
 const DASH_OFF_DROP: f32 = 0.2;
+/// How much lower his arms and gun go again as he runs and dashes looking down (m, `look_down`, `raise`, #977): the eyes look down on
+/// the Minigun he carries under them, and kept as near them at every look it and his left arm covered up to 84% of the picture 0.9 rad
+/// down, where 0.2.1, its camera this much higher over him as he ran (#935), had 76% and he stands with 54%. Reloaded's own, a fit:
+/// with it they cover at most 46% there once he is under way, and at no look down more than on 0.2.1 (the flat map at 0.35, 0.5, 0.7,
+/// 0.9 and 1.05 rad).
+const DASH_DOWN_DROP: f32 = 0.12;
+/// The looks down (rad under level) from which `DASH_DOWN_DROP` comes in and at which the whole of it is on (`look_down`): none in the
+/// looks a run is mostly made with, its gun's place left as it is there, and all of it where the gun itself fills the picture.
+/// Reloaded's own, a fit with it (all of it only at 0.9 left up to 37% covered 0.35 rad down, where 0.2.1 had 34%; so, 32%).
+const DASH_DOWN: [f32; 2] = [0.2, 0.6];
+/// How much of his clips' own sway is left in the Hunter Lord's arms and gun while they are held on the move with the gun up (0-1, `raise`,
+/// `gun_up_moves`, #977): the product owner's "little movement", in time with his steps as it is the clips' own. Reloaded's own, chosen
+/// by eye: unheld, the muzzle goes 294 px up and down in the 1280 px picture and 104 across in every stride of his gun-up run; with
+/// this, 17 and 6, and up to 24 and 32 in the side steps, whose clips swing it further.
+const GUN_UP_SWAY: f32 = 0.07;
+/// The lowest the Hunter Lord's gun is held on the move with the gun up and not aimed, as in a side step or a diagonal run (rad, its muzzle
+/// under the view's middle; `raise`, #977): lower, his raised arms are turned up to it. The Foley's raised muzzle is 37 degrees under it,
+/// out of the picture (its bottom edge is 27.7), and held there the pistol was never seen in a diagonal. At this, 20 degrees, it is
+/// as low as he holds it aimed; the Minigun's is 9 under and stays. Reloaded's own.
+const HELD_LOW: f32 = 0.35;
 /// How fast the arms' move into the picture, and the off hand's hold on a heavy gun's handle, come in and go out (the time
 /// constant, s): a change of the clips' move (on top of their crossfade), a weapon pickup's whole-body clip, Kingman's
 /// hand on its way to his hip holster, or the off hand coming onto the handle, blend over about three of these. The
@@ -905,6 +925,32 @@ fn dash_share(layers: &[Layer], run: Option<(usize, f32)>) -> f32 {
     run.map_or(0.0, |(clip, _)| layers.iter().filter(|x| x.clip == clip).map(|x| x.weight).sum::<f32>().min(1.0))
 }
 
+/// Whether `l` is the deathmatch Hunter Lord, for the view's rules that are his alone (#977): his run's heading coming in by the
+/// poses' share (`posed_share`), his arms and gun up and down with the eyes as he runs and dashes (`dash_share`) and held as he moves
+/// with the gun up (`gun_up_moves`). Told by `Clips::dash_run`, a flag of how he moves and not his name: only his motion set has that
+/// run (ms_dm_hunter_lord, both his characters'; play_speed.rs `dash_run`), and all three rules answer to that set's clips. A type
+/// given the run later would take them too: look at it in the view first.
+fn hunter_lord(l: &Loaded) -> bool {
+    l.clips.dash_run.is_some()
+}
+
+/// The weight (0-1) among the clips playing of the deathmatch Hunter Lord's moves with the gun up, standing (`raise`'s hold, #977): his
+/// ready set's walk and run (one clip), its back walk and run and its side steps, which a diagonal run or dash plays too, the gun up in
+/// the view (play.rs `fp_side`). Their torso swings his arms up to the eyes and round the body once a stride. None for every other
+/// character (`hunter_lord`).
+fn gun_up_moves(p: &Player, l: &Loaded, set: &SlotClips) -> f32 {
+    if !hunter_lord(l) {
+        return 0.0;
+    }
+    let up = [set.rp.walk, set.rp.run, set.rp.walk_back, set.rp.run_back];
+    p.layers.iter().filter(|x| up.iter().chain(&set.rp_side).any(|&c| c == Some(x.clip))).map(|x| x.weight).sum::<f32>().min(1.0)
+}
+
+/// How far the view looks down for the Hunter Lord's arms (0-1, `DASH_DOWN`'s smoothstep of the aim's pitch; `raise`, #977).
+fn look_down(p: &Player) -> f32 {
+    smooth((-p.cam_pitch - DASH_DOWN[0]) / (DASH_DOWN[1] - DASH_DOWN[0]))
+}
+
 /// The stance's poses' share (0-1, `is_pose`) of the clips playing: the deathmatch Hunter Lord's heading comes in by it
 /// (`raise`'s `lag`, #977).
 fn posed_share(p: &Player, l: &Loaded, set: &SlotClips) -> f32 {
@@ -1117,7 +1163,8 @@ pub struct Raise {
     restore: Vec<(usize, (Quat, Vec3))>,
     /// the arms as drawn in the last step outside the crouch's way down and up (`Kept`), and how much they are held so
     /// through it (0-1: up with those clips' weight, smoothed, and after them let go as the eyes catch up with the head,
-    /// `let_go`; `raise`, #484; the deathmatch Hunter Lord's gun-up walk and run count with the crouch's way, #977)
+    /// `let_go`; `raise`, #484). The deathmatch Hunter Lord's moves with the gun up count with the crouch's way (`gun_up_moves`, #977):
+    /// in them the arms are none once the hold has them wholly at the raised place, and from the start for a view that begins in one
     kept: Option<Kept>,
     keep: f32,
     /// the stance idle's raised place that hold goes to with the lift (`held_up`, `ready_place`), eased by `IK_TIME` toward
@@ -1626,8 +1673,9 @@ pub fn drawn_world(p: &Player) -> &[Mat4] {
 ///    player's Hunter Lord runs and dashes on, throws his head 0.29 m in every step. The eyes smooth that out, so both
 ///    arms take back as much as the eyes lag the head (and go `DASH_ARMS_LIFT` up), which keeps his Minigun in the
 ///    picture; his off arm's shoulder goes `DASH_OFF_DROP` lower, its hand kept where it is (`lower_shoulder`), so its
-///    plate doesn't flash into it. With the gun up his walk and run are one clip at 5 m/s, whose torso swings the arms up
-///    to the eyes once a stride: its weight holds them as the crouch's way does (`Raise::keep`, `Raise::raised`, below).
+///    plate doesn't flash into it. As the view looks down on them they go up to `DASH_DOWN_DROP` lower (`look_down`). With the gun
+///    up the torso of his clips swings the arms up to the eyes and round the body once a stride, walking, running, backing off and
+///    stepping sideways: the clips' weight (`gun_up_moves`) holds them as the crouch's way does, below.
 ///  - **The arms and the gun as the clips have them, moved up into the picture as one piece** (#482): both clavicles
 ///    turned and moved by the playing clips' move, in the view's frame (`offset_of`: each clip's sized in its places seen
 ///    from its eyes, `Places::seen`, by their weights, carried to ready by the lift's smoothstep, `Raise::pair`; the turn
@@ -1653,7 +1701,9 @@ pub fn drawn_world(p: &Player) -> &[Mat4] {
 ///    raised place as the lift goes up (`Raise::kept`, `Raise::keep`, `held_up`, `ready_place`, `Raise::raised`; its own
 ///    barrel turned to the crosshair's ray by the aim's weight, `aim_turn`, and by the view's pitch outside it), an
 ///    upper-body clip's arms let go to it from the held shoulders (`Raise::free`); each let go after its clips as the eyes
-///    catch up with the head (`let_go`).
+///    catch up with the head (`let_go`). The deathmatch Hunter Lord's arms are held so while he moves with the gun up
+///    (`gun_up_moves`, #977), at the raised place at once in a view that begins there and until they are let go, his gun no lower than
+///    `HELD_LOW` and with `GUN_UP_SWAY` of his clips' own sway left in them.
 ///  - The arms' joints as the step posed them, before the view moved them, are kept (`Raise::restore`) for
 ///    `headless::apply` to put back on a frame the body is seen from outside; play.rs keeps the game's pose as the
 ///    character's last (`Player::last_world`) and the drawn one apart (`keep_drawn`, `drawn_world`).
@@ -1817,7 +1867,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
                 // (the deathmatch Hunter Lord stands on his general idle, none of the stance's poses (play_idle_pick.rs),
                 // so his run's heading came in whole at its first step and turned his arms 32 degrees in it: for him it
                 // comes in by the poses' share of the blend, #977)
-                lag = if l.clips.dash_run.is_some() { lag + wrap_angle(to - lag) * posed_share(p, l, set) } else { to };
+                lag = if hunter_lord(l) { lag + wrap_angle(to - lag) * posed_share(p, l, set) } else { to };
             }
         }
         let total: f32 = p.layers.iter().map(|x| x.weight).sum();
@@ -2041,11 +2091,13 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // `DASH_ARMS_LIFT` up, moved as one after the turns, the guard and the handle so every hold stays as they made it; the
     // pickup's hold has taken the whole of the lag off already. And his off arm's shoulder goes lower, its hand kept where
     // it is: kept at its height from his head, as his gun arm's is, his left shoulder plate, level with the eyes and over
-    // them in this clip, filled up to a quarter of the picture once a stride ----
+    // them in this clip, filled up to a quarter of the picture once a stride. Looking down on them they go lower, or the gun
+    // and that arm fill the picture (`DASH_DOWN_DROP`) ----
     let steady = dash_share(&p.layers, l.clips.dash_run) * (1.0 - r.hold);
+    let up_with_eyes = (DASH_ARMS_LIFT - DASH_DOWN_DROP * look_down(p) - bob.y) * steady;
     if steady > 0.0 {
         lower_shoulder(&l.model, pose, limbs.arms[1 - hand], DASH_OFF_DROP * steady);
-        shift_arms(&l.model, pose, &limbs, Vec3::Y * ((DASH_ARMS_LIFT - bob.y) * steady));
+        shift_arms(&l.model, pose, &limbs, Vec3::Y * up_with_eyes);
     }
     // ---- the crouch's way down and up (stand2crouch, crouch2stand, none of the stance's poses: `is_pose`): the arms held in
     // the picture as they were drawn in the last step before it (`Raise::kept`), coming in with its clips' weight, smoothed,
@@ -2060,28 +2112,32 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // muzzle 15 over the picture's middle), and an upper-body clip's arms let go to it from the held shoulders (`Raise::free`:
     // a reload, a switch, a throw; #484's review) ----
     let set = l.clips.slots.get(stance_of(l, p.weapon));
-    // (and so is the deathmatch Hunter Lord's gun-up walk and run, one clip at 5 m/s: its torso swings his arms up to the eyes
-    // once a stride, the picture 94% covered by them while he fired on the move, which the arms moved with the eyes, as in his
-    // dash, bring down to 86% only, #977)
-    let his = l.clips.dash_run.is_some();
+    // (and so are the deathmatch Hunter Lord's while he moves with the gun up, `gun_up_moves`, whose clips' torso swings them up to
+    // the eyes: once a stride they covered 94% of the picture as he fired on the run and 96% in a side step, and 86% still when moved
+    // with the eyes as in his dash. In four things his hold is not the crouch's, #977. A view that begins in the middle of such a move
+    // (P, a respawn, a hand-over, another camera's end) has no arms drawn before it to hold, and holds them at the raised place at once.
+    // Once they are wholly there the arms drawn before the hold are dropped, so as the gun comes down they stay at the raised place, turned
+    // with the view, until the hold lets them go to the clips' own: the old ones are where the view looked as the hold began, and with the
+    // view turned 0.8 rad since, up or down, going back to them took the gun over 69% and 75% of the picture. A little of the clips'
+    // sway is left in them, `GUN_UP_SWAY`. And not aimed, a gun that stands under the picture in them is held up into it, `HELD_LOW`)
+    let moving = set.map_or(0.0, |set| gun_up_moves(p, l, set));
     let way_share = set.map_or(0.0, |set| {
-        let way = |clip: usize| {
-            Some(clip) == set.stand2crouch || Some(clip) == set.crouch2stand || his && (Some(clip) == set.rp.walk || Some(clip) == set.rp.run)
-        };
-        p.layers.iter().filter(|x| way(x.clip)).map(|x| x.weight).sum::<f32>().min(1.0)
+        let way = |clip: usize| Some(clip) == set.stand2crouch || Some(clip) == set.crouch2stand;
+        (p.layers.iter().filter(|x| way(x.clip)).map(|x| x.weight).sum::<f32>() + moving).min(1.0)
     });
     let view = Mat4::from_translation(eye_m) * Mat4::from_rotation_y(view_yaw);
     let done = l.model.world(pose);
-    r.keep = if r.kept.is_none() {
-        0.0
-    } else if way_share > 0.0 {
+    r.keep = if way_share > 0.0 && (r.kept.is_some() || r.keep > 0.0 || moving > 0.0) {
         r.keep.max(smooth(way_share))
     } else {
         let_go(r.keep, bob.length(), dt, ks)
     };
     r.free += (if arms_overlay(p) { 1.0 } else { 0.0 } - r.free) * ks;
-    let up = held_up(&r);
-    let place = set.and_then(|set| stand_in(p, l, set)).filter(|_| r.keep > 0.0 && r.kept.is_some() && up > 0.0).map(|clip| {
+    if moving > 0.99 && held_up(&r) >= 1.0 && r.keep > 0.999 {
+        r.kept = None;
+    }
+    let up = if r.kept.is_some() { held_up(&r) } else { 1.0 };
+    let place = set.and_then(|set| stand_in(p, l, set)).filter(|_| r.keep > 0.0 && up > 0.0).map(|clip| {
         let gun_id = held.map_or(Entity::PLACEHOLDER, |(w, _)| w.entity);
         let at = *r.places.entry((clip, gun_id, mirror.is_some()))
             .or_insert_with(|| places_of(l, game, &sk, &limbs, clip, None, hand, held, mirror));
@@ -2094,11 +2150,19 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     let raised = r.raised.as_ref();
     // (for the log: the raised arms' aim across and pitch, rad)
     let mut held_aim = (0.0, 0.0);
-    if let Some(kept) = r.kept.as_ref().filter(|_| r.keep > 0.0) {
+    if r.keep > 0.0 && (r.kept.is_some() || raised.is_some()) {
+        let kept = r.kept.as_ref();
+        // (how much they are held: his less a little on the move)
+        let by = r.keep * (1.0 - GUN_UP_SWAY * smooth(moving));
         let mix = |a: (Quat, Vec3), b: (Quat, Vec3), t: f32| (a.0.slerp(b.0, t).normalize(), a.1.lerp(b.1, t));
-        let (yaw, aim) = raised.and_then(|at| at.gun_seen(&l.model, &limbs)).filter(|_| p.aim_weight > 0.01)
+        let gun_at = raised.and_then(|at| at.gun_seen(&l.model, &limbs));
+        let (yaw, aim) = gun_at.filter(|_| p.aim_weight > 0.01)
             .map_or((0.0, 0.0), |(m, d)| aim_turn(eye_m, across, view.transform_point3(m), view.transform_vector3(d), aim_at));
-        held_aim = (yaw * p.aim_weight, aim * p.aim_weight + follow_pitch * (1.0 - p.aim_weight));
+        // (his, not aimed, as far up as brings a gun held out of the picture back into it, `HELD_LOW`: in with the move while the arms
+        // from before it are still there, as the crouch's hold it may come out of has none)
+        let low = gun_at.map_or(0.0, |(m, _)| ((-m.y).atan2(-m.z) - HELD_LOW).max(0.0));
+        let follow = if kept.is_some() { follow_pitch + low * smooth(moving) } else { view_pitch + low };
+        held_aim = (yaw * p.aim_weight, aim * p.aim_weight + follow * (1.0 - p.aim_weight));
         let pitched = turned_at(eye_m, across, held_aim.0, held_aim.1) * view;
         for h in 0..2 {
             let clavicle = limbs.arms[h].clavicle;
@@ -2107,17 +2171,22 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
                     let (_, q, t) = (done[above].inverse() * m).to_scale_rotation_translation();
                     (q, t)
                 };
-                let held_at = local(view * kept.clavicles[h]);
-                let to = raised.map_or(held_at, |at| mix(held_at, local(pitched * at.clavicles[h]), up));
-                pose[clavicle] = mix(pose[clavicle], to, r.keep);
+                let from = kept.map_or(pose[clavicle], |kept| local(view * kept.clavicles[h]));
+                let to = raised.map_or(from, |at| mix(from, local(pitched * at.clavicles[h]), up));
+                pose[clavicle] = mix(pose[clavicle], to, by);
             }
         }
-        let joints = r.keep * (1.0 - r.free);
-        for &(b, local) in &kept.joints {
-            let to = raised.and_then(|at| at.joints.iter().find(|j| j.0 == b)).map_or(local, |&(_, at)| mix(local, at, up));
+        let joints = by * (1.0 - r.free);
+        let joint = |at: Option<&Kept>, b: usize| at.and_then(|at| at.joints.iter().find(|j| j.0 == b)).map(|j| j.1);
+        for (b, own) in arm_joints(&l.model, &limbs, pose) {
+            let from = joint(kept, b).unwrap_or(own);
+            let to = joint(raised, b).map_or(from, |at| mix(from, at, up));
             pose[b] = mix(pose[b], to, joints);
         }
-    } else if way_share <= 0.0 {
+    } else {
+        r.keep = 0.0;
+    }
+    if r.keep <= 0.0 && way_share <= 0.0 {
         r.kept = Some(Kept { clavicles: [0, 1].map(|h| view.inverse() * done[limbs.arms[h].clavicle]), joints: arm_joints(&l.model, &limbs, pose), gun: None });
     }
     // test hook: BF_FIRST_PERSON_LOG=1 - twice a second (and on the first step) the eyes, how much of the head's bob they
@@ -2165,7 +2234,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         });
         let shown = |o: Offset| format!("{:.1} deg {:.3}", o.turn.to_degrees(), o.by);
         let arm_note = if steady > 0.0 {
-            format!(", the arms {:.3} m up with the eyes, the off shoulder {:.3} down", (DASH_ARMS_LIFT - bob.y) * steady, DASH_OFF_DROP * steady)
+            format!(", the arms {up_with_eyes:.3} m up with the eyes, the off shoulder {:.3} down", DASH_OFF_DROP * steady)
         } else {
             String::new()
         };

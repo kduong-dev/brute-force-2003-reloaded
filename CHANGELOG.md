@@ -9,7 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Fixed
 
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
-- In first person, the deathmatch Hunter Lord's gun stays in view while you run and dash: his arms and gun move up and down with your eyes. Before, it dipped out of the bottom of the screen for most of each stride, and jumped across it as he set off. Firing or aiming on the move, he no longer fills the screen once a stride.
+- In first person, the deathmatch Hunter Lord's gun stays in view while he runs and dashes, straight ahead or diagonally, and while he steps sideways, fires or aims on the move. Before, it dipped out of the bottom of the screen for most of each stride and jumped across it as he set off, and once a stride his arms and gun swung up over most of the screen when he fired, aimed or moved sideways. Now the raised gun only sways a little with his steps.
 
 ## [0.2.1] - 2026-12-25
 
