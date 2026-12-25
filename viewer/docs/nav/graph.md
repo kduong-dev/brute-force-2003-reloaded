@@ -234,15 +234,23 @@ no patch line on them, and their frames are the same as before (verified.md).
     nearer than it was before the step (`Arena::rises_into`). The movement lets a climbing body
     CLIMB_SLACK (5 cm) into a wall and takes the whole step back beyond that. The sweep at the feet
     it starts from met no wall there, only the raised body does (an overhang, or a face slanting
-    down over a slope), so nothing slides it past. A link whose walk passes such a face within the
-    radius works only for a walker on its very line. mp4's grid link from (12, -12) up the bank to
-    (8, -8) passes under a blocker of object 54 whose face comes down over the bank, the body 4.3 cm
-    into it on the link's own line, and a walker some 5 cm off the line (the sweep slides it there)
-    was held for good at (10.6, -10.2). Walking down, and a wall the body is already as near (one
-    beside the way, or the tube a walk off start_point6 leaves, #919), don't count. With the rule
+    down over a slope), so nothing slides it past. mp4's grid link from (12, -12) up the bank to
+    (8, -8) passes under a blocker of object 54 whose face comes down over the bank: on the link's
+    own line it comes at most 4.3 cm inside the body's radius (asked every 2 cm by a temporary
+    diagnostic, not in the repository), and at most 1.1 cm at the test's own steps, so the test
+    passed it before this rule; a walker some 5 cm off the line was held there for good, about
+    (10.3, -10.3). Walking down, and a wall the body is already as near (one beside the way, or the
+    tube a walk off start_point6 leaves, #919), don't count.
+    What it costs: the rule refuses every step up of more than 1 mm that brings a wall more than
+    0.1 mm nearer inside the radius, which is more than that link needed, so it also refuses ways
+    the walk took before: 8 of the 14 grid links mp4 loses are refused at a step of 2 cm or less,
+    and on mp7 the link h_1a191e74 - h_013d032f goes one way, though a walker took the way from
+    h_1a191e74 without a hold (it now goes round by h_098c7f92, about 1 s longer). What it keeps
+    clear is a link's own line at the test's steps, 0.2 m apart, so a walker more than the 5 cm of
+    slack off that line can still be put back, as at (28.2, -34.8), 0.16 m off the link from
+    (28, -36) to (28, -32), for three frames, on this build and on the one before. With the rule
     mp4's grid refuses 780 links of those it tests where it refused 765, and its patch 480 where it
-    refused 426; on mp7 the link h_1a191e74 - h_013d032f goes one way. The other arenas' graphs are
-    the same link for link.
+    refused 426. The graphs of mp1, mp2, mp3, mp6 and mp8 are the same link for link.
 * **mp8's doors** are open while it tests, and put back as they were after (`Doors`): the arena's
   ten anim-trigger doors open as it starts (FIRST_UPDATE, signal 13), two of them 1.6 m from
   start_point6 and start_point7, and four more open from the plate-detectors before them (signals
@@ -915,7 +923,8 @@ point with the points it links to, and each refusal):
   way (down a slope or a drop whose way back up the test refuses); one strong piece. 8,021 links
   tested, 780 refused: 656 the corridor (615 meet a placed object, 38 a blocker, 3 the terrain),
   75 the body's walk ending 0.5-1.1 m off the far end's floor ("Not done" below), 35 a step up (16
-  that would raise the body into a wall, 19 that would bring one within its radius, #986), 7 the body
+  that would raise the body into a wall, 19 that would bring one within its radius, #986; the `route
+  grid` line counts the two as one, and only the refusal lines of `=3` tell them apart), 7 the body
   held by an object or a blocker, 6 the walk's end, 1 the body sliding along a wall. 646 of 8,728
   landings found no way on to the node: the map's edge, and slopes the ground's walk doesn't take. 6
   points left out. Before #986: 7,247 links, 3,587 both ways and 73 one way, 765 refused.
@@ -962,13 +971,18 @@ point with the points it links to, and each refusal):
 * **The step-up hold doesn't slide** (#986). Where a step up would put the body over CLIMB_SLACK into
   a wall, Reloaded takes the whole step back; the game's sweep moves the body up the ground with its
   move and slides it along whatever it meets (FUN_0012cd10, FUN_00153810), so its walker would go
-  past. The link tests keep their links clear of such places; a character that strays onto one off
-  its link, on any map, is still held until it turns away.
+  past. The link tests keep a link's own line clear of such faces, at their steps (#986), so a
+  character more than the 5 cm of slack off its link, or off any link, on any map, can still be put
+  back, as at (28.2, -34.8), 0.16 m off mp4's link from (28, -36) to (28, -32), on this build and
+  the one before.
 * **Bots by the ramp of mp4's object 120** (#920) get stuck till the stuck rule plans their route
   again: 6 stucks on main's build and 10 on #920's within 6 m of it in 62 matches each (seven bots, 3
   minutes; p = 0.46, so no more than chance makes); 8 of the 10 had no hold in the 8 s before, 4 of
-  them on a route's first leg (above). The other place #920 found, at (10.6, -10.2) on the way up
-  from (12, -12) to (8, -8), is gone with its link: the grid has only the one down (#986).
+  them on a route's first leg (above).
+* **The bank at (10.6, -10.2)** (#920, #986). The grid's link up from (12, -12) to (8, -8) is gone,
+  only the one down being left, but the face over the bank isn't: a bot whose plan leaves its own
+  point out walks a first leg tested on the ground alone (above) and can still climb under it, as
+  the walk from (14, -12) did on the build before #986.
 * **The trunk east of mp4's start_point6** (#919) holds a player put in its wall at (-3.6, 11.6) or
   (-2.6, 13.0) who walks east, on main and since; the walks off the start point pass it
   ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in").

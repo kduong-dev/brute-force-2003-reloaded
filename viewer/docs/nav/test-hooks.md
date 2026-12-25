@@ -25,7 +25,9 @@
   others is in; `=2` also every link the patch's test refused, `- a -> b: length, why`), on an
   arena whose data has no walk graph (mp4) the walk grid made from its ground before the patch
   (#851, [graph.md](graph.md#mp4s-walk-grid-851-reloadeds-own): the `route grid` line, its points
-  and links, the links tested and refused, counted by why, the landings on a node that found no
+  and links, the links tested and refused, counted by why ("a step up" counts both a step into a
+  wall and, since #986, one that brings a wall within the body's radius; only `=3`'s refusal lines
+  tell them apart), the landings on a node that found no
   way there, the points left out and the time; its points are named `reloaded_<map>_grid_<n>` in
   the patch's lines, by hash in the route test's; `=3` also each of its points, `g name (place):
   to names`, and each link it refused, `- (place) -> (place): why`, each place (x, the floor, z)),

@@ -481,8 +481,9 @@ pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Resu
 }
 
 /// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
-/// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk`, the patch's test of
-/// its own links, alone (`body_way`; #920, play_routes.rs `hold_to_link`, asked as the walk turns at a point).
+/// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk` alone, the patch's
+/// test of its own links less the rule on a step up near a wall (#986), so what the movement would do (`body_way`; #920,
+/// play_routes.rs `hold_to_link`, asked as the walk turns at a point).
 pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> (f32, Result<(), String>) {
     match point_floor(a, to) {
         Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), false),
@@ -490,8 +491,9 @@ pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> (f32,
     }
 }
 
-/// `body_on` from the point `from` itself, the floor under it, to the point `to`: the link between them as the patch tests
-/// its own (#920, play_routes.rs `hold_to_link`): how far the walls held the body short, or None where it doesn't get there.
+/// `body_on` from the point `from` itself, the floor under it, to the point `to`: how far the walls held the body short on
+/// the link between them, or None where it doesn't get there (#920, play_routes.rs `hold_to_link`). That walk is the
+/// patch's test of the link less the rule on a step up near a wall (#986).
 pub fn body_link(a: &world::Arena, from: &nav::Node, to: &nav::Node) -> Option<f32> {
     let (short, there) = body_on(a, from.at.xz(), point_floor(a, from)?, to);
     there.is_ok().then_some(short)
@@ -541,10 +543,12 @@ const PATCH_STEP: f32 = 0.2;
 /// body's whole radius, nearer than it was before the step (`Arena::rises_into`). The movement lets a
 /// climbing body 5 cm into a wall (CLIMB_SLACK), and where a step up would put it further in, it
 /// takes the whole step back: the level sweep didn't meet the wall, so nothing slides it past. mp4's
-/// grid link from h_07385c77 (12, -12) up the bank to h_e872e06d (8, -8) goes under a blocker of
-/// object 54 whose face comes down over the bank, the body 4.3 cm into it on the link's own line, and
-/// a walker some 5 cm off the line was held for good at (10.6, -10.2). The bots' own checks as they
-/// walk (`body_on`) don't ask it: they ask what the movement would do.
+/// grid link from (12, -12) up the bank to (8, -8) goes under a blocker of object 54 whose face comes
+/// down over the bank, at most 4.3 cm inside the body's radius on the link's own line (asked every
+/// 2 cm by a temporary diagnostic, not in the repository) and 1.1 cm at the walk's own steps, within
+/// that slack, so the link passed before this rule; a walker some 5 cm off the line was held there for
+/// good, about (10.3, -10.3). The bots' own checks as they walk (`body_on`) don't ask this: they ask
+/// what the movement would do.
 fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), keep_radius: bool) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
     let (mut at, mut feet, mut short) = (from, fa, 0.0);
@@ -957,7 +961,9 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
 
 /// BF_ROUTE_LOG's lines for the walk grid an arena with no walk graph gets (#851, `ground_grid`):
 /// its points and links (both ways, one way), the links tested and refused (counted by why, as the
-/// prune's are), the landings on a node that found no way there, the points left out, the time;
+/// prune's are; "a step up" counts both its reasons as one, a step into a wall and one that brings a
+/// wall within the body's radius, #986, which only BF_ROUTE_LOG=3's refusal lines tell apart), the
+/// landings on a node that found no way there, the points left out, the time;
 /// with BF_ROUTE_LOG=3 each point and the points it links to (after the patch, which links the
 /// level's points to it), and each link refused, from and to as (x, the floor, z). None made: no
 /// terrain. With it, the node its first point went in as (`push_grid`).

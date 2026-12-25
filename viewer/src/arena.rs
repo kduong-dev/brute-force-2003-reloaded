@@ -3401,10 +3401,11 @@ impl Arena {
     /// Whether the step from `from` (where the body stood and its feet's height) up to `to` brings the walls nearer than they
     /// were and within `radius`, the body's whole radius, none of the CLIMB_SLACK that `clear` lets it in (#986). The movement
     /// sweeps the step level at the feet it starts from (`move_body`) and, where `clear` refuses the raise, takes the whole step
-    /// back: a face that only the raised body meets (an overhang, or one slanting down over a slope) holds it for good once it
-    /// is more than the slack into it, with nothing to slide along. For the deathmatch arenas' link test (bf_play's play_nav.rs
-    /// `body_walk`), not the movement, which asks `clear`. A wall left no nearer by the step, as one beside the way or the one a
-    /// walk out of a wall at its start point leaves (#919), isn't one. `height` the body's, `step` and `who` as `clear` takes them.
+    /// back: a face that only the raised body meets (an overhang, or one slanting down over a slope) stops it once it is more
+    /// than the slack into it, with nothing to slide along, as long as it steps that way. For the deathmatch arenas' link test
+    /// (bf_play's play_nav.rs `body_walk`), not the movement, which asks `clear`. A wall left no nearer by the step, as one
+    /// beside the way or the one a walk out of a wall at its start point leaves (#919), isn't one. `height` the body's, `step`
+    /// and `who` as `clear` takes them.
     pub fn rises_into(&self, (from, feet): (Vec2, f32), (to, raised): (Vec2, f32), radius: f32, height: f32, step: f32, who: Mover) -> bool {
         // (the nearest wall in the way of a body standing at `at` with its feet at `feet`, or `radius` where none is within it)
         let nearest = |at: Vec2, feet: f32| {
