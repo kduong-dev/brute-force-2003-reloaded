@@ -341,6 +341,45 @@ Not copied, because the rule's table doesn't list it: the sdm types' shared **AI
 Everything else is the base type's: model, clips, face block, chatter (#357's rule: no sdm chatter
 library exists for the cut characters), capsule, decals, death effect.
 
+**The one part of the AI block copied: the squad personalities (#712).** A campaign enemy's `<ai>` names its
+`personality-freewill` alone, and the squad AI draws what a member does in each command mode from the mode's
+personality ([squad/ai-table.md](squad/ai-table.md)): without them the classes in the squads (the Terrorist
+Cell, the Kingman Posse, the Mutant Horde, and the classes of the McTavish Clan, The Red Hand and Ghent's Crew)
+answered no EVT_TURRET ([play/turrets.md](play/turrets.md) "Turrets 8"), took no grant of combat after Cover Me
+and used no medkit. So `apply_seated` gives a class, for each mode the base type names nothing for, the squad
+deathmatch types' (all 20 `sdm_*` types name them). With them, as the player's squad mates:
+
+* they shoot turrets, and under Cover Me open fire once shot at;
+* they use the squad's medkits under 25% health (Edward Kingman and the Supermutant under 10%: each type's own
+  `<ai h_1a6e5c6e>`; the low-health poll posted EVT_HEALTH_LOW before too, and it was dropped for want of an
+  entry, play_heal.rs `draw`);
+* their fire windows are the modes': 3 or 5 s in Cover Me (h_169b2725's), 4 s in Fire At Will (h_f1f9fd24's);
+* at rest in Cover Me they draw FOLLOW's plain standing pause too, not only the crouch and the cautious pause.
+
+Their hit reactions are unchanged: a member that runs a type of its own takes them from its FREEWILL personality
+(play.rs, the `enemies::damaged` branch), so a hit can stun it or knock it down, and the squad's dodge rows for
+a hit (#471, [squad/ai-table.md](squad/ai-table.md)) aren't its. The presets' tuned campaign types (the Feral
+Meancast, the Seer Zealots' Lesser Priest and Seer Slave) aren't classes and get none of this: they answer a
+turret by their FREEWILL personality ([play/turrets.md](play/turrets.md) "Turrets 8").
+
+| mode | personality |
+|---|---|
+| FOLLOW | h_169b2725 |
+| FORMATION | h_16334a37 |
+| GUARD | h_155e52d6 |
+| WINGMAN | h_f1f9fd24 |
+| MOVE_OUT | h_0f69b8b2 |
+
+The freewill one is always the base's, and a base that names its own keeps them (the V-Squad's marines and the
+Confed Marine, whose follow, formation, guard and moveout are the same four and whose wingman personality stays
+their own). The wingman is the sdm types' h_f1f9fd24, as all 20 `sdm_*` types name it (the dm types mostly
+name h_06f3949b). The two aren't alike: h_06f3949b adds nothing to the four's h_ea20a17d, while h_f1f9fd24
+changes nine of its events (4, 5, 13, 24, 30, 35, 61, 62 and 87). In Reloaded the difference shows in a class
+squad member's Fire At Will windows (61: RUN_LATERAL's 4 s alone, where the four draw 2 s or 4 s); the
+low-health draw (5) only adds GOAL_ATTACK_SM_GUTTERBALL 1 to GOAL_HEAL 4, which Reloaded can't run
+([squad/heal.md](squad/heal.md)). A class's deathmatch bot fights as before: it runs FREEWILL, the base's
+([brain/bots.md](brain/bots.md)).
+
 **How one is made.** `Class::apply_seated(base, key, library, slot)` clones the base type and sets its key,
 archive `reloaded` (`CLASS_ARCHIVE`, the product owner's rename of `demo`, 2026-12-17: the map editor's NPC
 and squad lists show it as the place's prefix) and library (its squad's: the place reads "reloaded/terrorist_cell"), then

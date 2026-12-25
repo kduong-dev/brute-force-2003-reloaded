@@ -1775,6 +1775,44 @@ A squad member's dodge asked of it is played first (none in Stand Ground); else 
 check raises it before reasons 4 to 11 (0x2509c), but not while its skill holds fire (reason 0 refuses first,
 0x2507a: a stealthed Hawk). The controlled character runs none (its sensor is cleared every frame).
 
+**Which personality a squad member answers by (#712).** Its mode's (`orders::personality_of`), looked up as
+FUN_00018390 gives a brain's mode its own (`brain::personality_of`): a mode the type names nothing for, or a
+name personality.xml lacks, takes the type's `personality-freewill`, else `default`. The four and the squad
+deathmatch types name every mode's. The class squads' types (the Terrorist Cell, the Kingman Posse, the Mutant
+Horde) are made from campaign enemies, which name the freewill one alone, so `Class::apply_seated` gives them
+the sdm types' ([character-types.md](../character-types.md) "Deathmatch classes"); before #712 their members
+posted EVT_TURRET and answered it with nothing ("EVT_TURRET about a turret has no entry in personality
+h_00000000, mode FOLLOW: no goal"), while the turret fired at them. A campaign enemy's type put into a slot
+by the T menu (or a squad of Reloaded's own made of such types) keeps its `<ai>` as the data has it and
+answers by its FREEWILL personality in every mode, Move To included (where a type that names the move-out
+personality, which has no EVT_TURRET entry, takes no goal on the way). That fallback for a slot member is
+Reloaded's own (only Reloaded puts such a type into a slot: the T menu and the presets' tuned members), and
+only EVT_TURRET takes it: the member's other events, its low health and its idle look up
+`orders::personality_of` alone, so it gets no grant of combat and uses no medkit.
+
+Verified (#712; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, compared with 0.2.1's exe): on the flat map with
+`BF_MAP=flat BF_TEST_GOTO=0,8,0,8 BF_TEST_HEALTH=99999 BF_TEST_PLACE="0.3,Human turret (e05),4.5,-30,0,0,enemy"
+BF_TEST_SQUAD_PRESET=0.3,<squad> BF_BRAIN_LOG=1 BF_SCENERY_LOG=1`, the members stand 41 to 44 m from the turret.
+* **The Terrorist Cell**: the three take GOAL_ATTACK_GUARD by FOLLOW's h_169b2725 (2.93 to 3.13 s) and destroy the
+  turret at 5.00 s; in Stand Ground (`BF_TEST_ORDER=all,guard@0.45`) by h_155e52d6, its first hit at 3.40 s. 0.2.1
+  logs "no entry in personality h_00000000" for each, and the turret fires (72 shots in 22 s) with no hit on it.
+* **The Kingman Posse and the Mutant Horde** take the same goals. The Kingman Posse's turret goes at 10.47 s by the
+  Ugly Mutant alone: the Supermutant's MNR-7 Bio reaches 40 m and the turret stands about 41 m from his muzzle (his
+  bolts die short, `BF_SHOT_LOG=1`), and the Subversive's muzzle corridor is blocked.
+* **Campaign types in slots** (`BF_TEST_SQUAD_SLOT="0.3,flint,red hand@e05;0.3,brutus,terrorist@m03_c;0.3,hawk,
+  subversive@m03_c"`): each takes the goal by its FREEWILL h_f0330ad7, the turret gone at 5.60 s (0.2.1: no
+  entry). `seer_zealots` and `feral_outcast_pack`, whose tuned members are campaign types, answer by theirs too.
+* **e05 take24's staging** (the recipe above, `BF_TEST_SQUAD_PRESET=0.05,terrorist_cell`, the warps at 0.3 s): the
+  Red Hand and the Subversive take the turret at 38.8 and 40.3 m (28.33, 28.47 s) and it is destroyed at 30.47 s, +600.
+* **Unchanged**: the campaign squad, the five squad deathmatch squads and the V-Squad on the flat staging (150
+  frames each, the campaign squad also in Stand Ground and Cover Me): **0 frames differ** from 0.2.1's, the logs
+  only in decals' entity ids.
+* **Idle**: under Cover Me the class squads' draws between kneels now include FOLLOW's plain standing pause (6 s)
+  beside the crouch and the cautious pause, as the squad deathmatch types' do; under Fire At Will and Stand Ground
+  they idle as before.
+* `cargo test`: `every_class_names_a_follow_personality_that_answers_a_turret` (the game's personality.xml) and
+  `a_following_npc_answers_a_turret_by_follow_else_freewill_and_a_dummy_never` (a slot member's lookup).
+
 **The test map's NPCs (#619).** A placed NPC (the map editor's, `BF_TEST_NPC`) is a squad slot with `npc` set, so the sense
 step above already ran for it (`update_player` runs `sense` for every squad slot): a hostile turret within 50 m with a clear
 ray was its contact, allow_combat was set and its EVT_TURRET was posted, and nothing answered it. Now
