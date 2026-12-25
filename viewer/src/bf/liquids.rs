@@ -41,8 +41,8 @@ pub struct LiquidKind {
     /// the texture its picture shows: its material's `texture-0`, else its `texture-1` (0: none)
     pub texture: u32,
     /// how its level lays the surface's textures on: the uv at model (x, z) is (`uv[0]`, `uv[1]`) .
-    /// (x, z, 1), the plane that fits the surface's vertices best, or a square one (`laid`), or its largest
-    /// triangle's where no one plane fits (`laid`)
+    /// (x, z, 1), the plane that fits the surface's vertices best (grounds.rs `fit`), or a square one of
+    /// the surface's usual size where no one plane fits (`laid`)
     pub uv: [[f32; 3]; 2],
     /// the most the best plane misses one of the surface's vertices by, in repeats: over PLANE_MISS,
     /// `uv` isn't that plane (`laid`)
@@ -93,14 +93,16 @@ fn laid(g: &Geoset) -> Option<([[f32; 3]; 2], f32)> {
         return Some((uv, miss));
     }
     let Some((size, mirrored)) = usual_size(g) else { return Some((uv, miss)) };
-    // (u runs along x the way the best plane has it, v along z as the surface's handedness wants)
+    // (u runs along x the way the best plane has it, v along z as the surface's handedness wants, both
+    // from where the best plane starts them)
     let u = if uv[0][0] < 0.0 { -1.0 / size } else { 1.0 / size };
-    Some(([[u, 0.0, 0.0], [0.0, if mirrored { -u } else { u }, 0.0]], miss))
+    Some(([[u, 0.0, uv[0][2]], [0.0, if mirrored { -u } else { u }, uv[1][2]]], miss))
 }
 
 /// The side (m) of one repeat of the texture on a surface, measured along the surface, half of its area
 /// having a larger one and half a smaller; and whether most of it, seen from above, has its texture
-/// mirrored (u to v turning the other way than x to z). None without a triangle the texture lies on.
+/// mirrored (u to v turning the other way than x to z): not where the two sides are level within a
+/// thousandth, as on m14_c's ball. None without a triangle the texture lies on.
 fn usual_size(g: &Geoset) -> Option<(f32, bool)> {
     let mut sizes: Vec<(f32, f32)> = vec![];
     let mut turn = 0.0f32;
@@ -127,13 +129,14 @@ fn usual_size(g: &Geoset) -> Option<(f32, bool)> {
         sum += s.1;
         sum >= half
     })?;
-    Some((size.0, turn < 0.0))
+    Some((size.0, turn < -half * 0.002))
 }
 
 /// One level archive's liquids (see the module's notes), in the order its level first places each
 /// type: its level file's liquid objects, its object types (the liquids' and their meshes'), its
 /// objects (the models) and materials, on `base`'s textures (common's) with its own library. A type
-/// whose model has no surface of a liquid class is left out (none of the data's).
+/// whose model has no surface of a liquid class is left out (the surf bands, material class h_06591b8a:
+/// e05's h_ece19bac, e40's and sdm_e40's h_ecb03551).
 fn scan_archive(base: &Game, data_dir: &Path, archive: &str) -> Result<Vec<LiquidKind>, String> {
     let keep = |n: &str| ["levels-", "objects-", "materials-", "textures-", "objecttypes"].iter().any(|p| n.starts_with(p));
     let ar = Archive::open(&data_dir.join(format!("{archive}.tgz")), keep)?;
