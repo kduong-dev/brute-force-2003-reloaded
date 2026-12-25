@@ -1538,18 +1538,20 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   Reloaded's OPTIONS has it as the PROFILE tab's one row ("Profiles:", the game's words `h_f9d3643f` as its
   value and `h_faf7819e` under it), which opens SELECT PROFILE (`open_profile_list`, `Path::options`):
   * **The list has no built-ins**: the made profiles and "New Profile" (the OPTIONS controller fills it
-    with FUN_00101a30's second argument 0, at 0x105e90; take01b, on a disk with no profile: "New Profile"
-    alone). It opens on the profile in force where it has a row, else the first. The stats panel, the
-    legends A Select, B Back, Y New Profile, X Delete Profile and the delete question are the campaign
-    path's.
+    with FUN_00101a30's second argument 0, at 0x105e90; `todo/settings-epic/` take01b, on a disk with no
+    profile: "New Profile" alone). It opens on the row last acted on there (A, Y, X, or a new profile's
+    DONE), else on the profile in force's where it has a row, else the first: the game keeps that row's id
+    in its OPTIONS controller for the run (read from the code, not filmed). The stats panel, the legends A
+    Select, B Back, Y New Profile, X Delete Profile and the delete question are the campaign path's.
   * **A edits the row's profile** in PROFILE OPTIONS (FUN_001050a0) and takes none: the profile in force,
     the last profile and the character cheat stay as they are. New Profile (A on it, or Y) goes through
     ENTER NAME to the new profile's page, again without taking it.
   * **PROFILE OPTIONS' A saves** that profile's five options ("Saving..."; its file alone) and its **B drops**
     the changes; both come back to the list on that profile (FUN_00105110 closes the page only when the save
-    succeeds, a failed one says why in the box; take03 105 s and 123 s).
+    succeeds, a failed one says why in the box; `todo/settings-epic/` take03 105 s and 123 s).
   * **B** goes back to OPTIONS on the PROFILE tab, its title whole. Over the paused game the row is there with
-    "Profiles are edited from the main menu's OPTIONS." and A gives the error sound.
+    "Profiles are edited from the main menu's OPTIONS." (Reloaded's own words) and A gives the error sound.
+    The tab's X legend is grey: there is nothing on it to reset.
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -3684,9 +3686,10 @@ what tells.
   silent at 0; the held RIGHT from 0 to 1 in 34 frames, then silent at 1. The log has every value
   on the twentieths (0.65, not 0.65000004) and 40 change sounds for the 40 steps; B went back to
   the main menu on OPTIONS, with its line.
-* **The tabs, the spinner, A and X** (the opening, then `tab_next@3.5;right@4.5;a@5.5;right@6.5;
-  x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;tab_next@11.0;tab_next@11.5;b@12.5`; 195
-  frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
+* **The tabs, the spinner, A and X** (#507's run, when AUDIO and GAMEPLAY were the only tabs with rows;
+  today GAMEPLAY is `tab_next` twice from AUDIO, and AUDIO `tab_prev` twice from GAMEPLAY: the opening,
+  then `tab_next@3.5;right@4.5;a@5.5;right@6.5;x@7.5;tab_prev@8.5;left@9.0;x@9.5;a@10.0;down@10.5;
+  tab_next@11.0;tab_next@11.5;b@12.5`; 195 frames): GAMEPLAY's AIMING beside take03 at 23.17 s (the label, the arrows at the box's ends,
   the value centred); RIGHT to INVERTED with its description; A stepping it back (D1); X putting
   it back, silent; A on the slider the error sound; Down on a tab of one row nothing; Q / E round
   the two tabs with the move sound. A second run gave the same 195 frames

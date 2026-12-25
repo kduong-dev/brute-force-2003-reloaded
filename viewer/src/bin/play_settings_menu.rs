@@ -37,7 +37,8 @@
 //! (#770, an ON / OFF spinner: whether Reloaded asks GitHub for a newer release, play_update.rs). And, on
 //! PROFILE (#771), the game's PROFILE OPTIONS (`Control::Profiles`): A on the front end's OPTIONS opens
 //! SELECT PROFILE without the built-ins (`Leave::Profiles`; play_campaign_menus.rs `open_profile_list`), as
-//! the game's OPTIONS button does (h_10905353, sequence h_f337967a), with the game's words and description.
+//! the game's OPTIONS button does (h_10905353, sequence h_f337967a), with the game's words and description. That
+//! tab has nothing X resets, so its X legend is grey there (`resets`).
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
 //!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
@@ -93,12 +94,14 @@
 //! (`Settings::profile`, play_profiles.rs), and a change of them on the Gameplay tab goes through the
 //! profile's rule (`store`: saved into a made profile, "Saving..."; on DEFAULT or INVERTED, AIMING swaps
 //! the two and Look Sensitivity is refused with the error sound). **PROFILE OPTIONS**, the game's own page
-//! (h_edfe1721), is a third page of the screen, `PROFILE_TAB`, which the campaign path's New Profile opens
-//! (play_campaign_menus.rs, the host): its panel and typed title "PROFILE OPTIONS", its five rows
+//! (h_edfe1721), is a third page of the screen, `PROFILE_TAB`, which the campaign path's New Profile and
+//! OPTIONS' list open (#771: a row of it, or its New Profile; play_campaign_menus.rs, the host): its panel and
+//! typed title "PROFILE OPTIONS", its five rows
 //! (`PROFILE_ROWS`: AIMING, Trigger Setup, Thumbstick Setup, Look Sensitivity, Controller Vibration, with the
 //! game's descriptions, FUN_00104fd0), no tab strip, the legends A "Accept", B "Back", X "Reset to defaults".
 //! Its rows change the options in force as they are; its A is the game's Accept (`Leave::Accept`: the host
-//! saves them, FUN_00105110), its B the game's (`Leave::Back`: the host puts the saved ones back, 0x1060d0),
+//! saves them into the profile edited, `Profiles::edited`, FUN_00105110), its B the game's (`Leave::Back`: the
+//! host puts the one in force's saved ones back, 0x1060d0),
 //! its X sets the five at DEFAULT's, silent (0x1063b0).
 
 use std::collections::HashMap;
@@ -750,9 +753,9 @@ pub(super) fn open(clocks: &mut Clocks, now: f32, tab: Option<usize>) -> Page {
     Page { tab, row: 0, top: 0 }
 }
 
-/// PROFILE OPTIONS opens (#744: the campaign path's New Profile, after ENTER NAME's DONE): its page on its first
-/// row (AIMING: take01 opens on it at 18.6 s and is still on it at A, 23.5 s), every clock at its start, as
-/// `open`. The host keeps the page.
+/// PROFILE OPTIONS opens (#744: the campaign path's New Profile, after ENTER NAME's DONE; #771: A on a row of
+/// OPTIONS' list, or its New Profile's DONE): its page on its first row (AIMING: take01 opens on it at 18.6 s and
+/// is still on it at A, 23.5 s), every clock at its start, as `open`. The host keeps the page.
 pub(super) fn open_profile(clocks: &mut Clocks, now: f32) -> Page {
     clocks.restart(PROFILE_TAB, now);
     Page { tab: PROFILE_TAB, row: 0, top: 0 }
@@ -1140,6 +1143,12 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
         }
     }
     next
+}
+
+/// Whether X resets anything on tab `tab` (`reset_tab`): not where the rows are all buttons (the PROFILE tab's
+/// one, #771), so that the X legend is grey there.
+fn resets(tab: usize) -> bool {
+    rows_of(tab).iter().any(|r| !matches!(r.control, Control::Folder | Control::Profiles))
 }
 
 /// A (D1, the demo's own): a spinner steps on (round), with the change sound; on a slider, the
@@ -1705,7 +1714,7 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
         let text = match row.control {
             Control::Video(field) if field.is_tried() => video_about(field, video),
             Control::Folder => folder_about(fit, item.size.x, fonts::record_of(&st)),
-            // (over the paused game: its pause menu has no profile screens, as the game's)
+            // (over the paused game: its pause menu has no profile screens, as the game's; Reloaded's own words)
             Control::Profiles if fit != Fit::Menu => "Profiles are edited from the main menu's OPTIONS.".into(),
             _ => about.map(|s| s.text(strings)).unwrap_or_default(),
         };
@@ -1716,12 +1725,13 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
             }
         }
     }
-    // (PROFILE OPTIONS' own A "Accept" and B; OPTIONS' A "Select" and B; the X of PROFILE OPTIONS on both)
+    // (PROFILE OPTIONS' own A "Accept" and B; OPTIONS' A "Select" and B; the X of PROFILE OPTIONS on both, grey
+    // on a tab it resets nothing on)
     let own = if sheet { M_PROFILE_OPTIONS } else { M_OPTIONS };
     for (menu, name) in [(own, I_LEGEND_A), (own, I_LEGEND_B), (M_PROFILE_OPTIONS, I_LEGEND_X)] {
         if let Some((m, item)) = item_of(&cm.menus, menu, name) {
             if let ItemKind::Legend { button, label } = item.kind {
-                campaign::legend(commands, screen, cm, strings, m.at, item, button, label, true);
+                campaign::legend(commands, screen, cm, strings, m.at, item, button, label, name != I_LEGEND_X || resets(page.tab));
             }
         }
     }
@@ -2601,6 +2611,9 @@ mod tests {
         assert_eq!(rows[0].about, &[Say::Game(0xFAF7_819E)]);
         let changed = Settings { music: 0.3, ..Settings::default() };
         assert_eq!(reset_tab(&changed, PROFILE_LIST_TAB), changed);
+        // X is grey on that tab alone, of the tabs with rows and PROFILE OPTIONS' page
+        let grey: Vec<usize> = (0..=PROFILE_TAB).filter(|&t| !rows_of(t).is_empty() && !resets(t)).collect();
+        assert_eq!(grey, [PROFILE_LIST_TAB]);
     }
 
     /// The screen opens on the first tab with rows, its first row, every clock at its start; a tab

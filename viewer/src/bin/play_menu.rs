@@ -2337,12 +2337,18 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     commands.insert_resource(menu);
 }
 
-/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out).
-fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>) {
+/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out), and a profile PROFILE OPTIONS
+/// left in force without its A or B gives way to the one in force (#771: `Profiles::end_edit`; no way off the
+/// page needs it today).
+fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>,
+              profiles: Option<ResMut<super::profiles::Profiles>>, settings: Option<ResMut<super::Settings>>) {
     for e in &parts {
         commands.entity(e).despawn();
     }
     scale.0 = 1.0;
+    if let (Some(mut profiles), Some(mut settings)) = (profiles, settings) {
+        profiles.end_edit(&mut settings);
+    }
 }
 
 /// Whether a front-end sound starts: false under `BF_MUTE` (#447: the front end didn't read it, so a

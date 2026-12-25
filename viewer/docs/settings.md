@@ -217,7 +217,8 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 
 `Settings::profile` (a `saves::ProfileOptions`) holds the options of the player profile in force
 ([saves.md](saves.md) "Player profiles", `play_profiles.rs`): set as Reloaded starts from the last profile
-(DEFAULT without one), and by every choice of a profile after. They are not keys: the profile's own save file
+(DEFAULT without one), and by every choice of a profile after; while PROFILE OPTIONS edits another profile from
+OPTIONS' list (#771), that one's, until the page closes. They are not keys: the profile's own save file
 keeps a made profile's, and DEFAULT's and INVERTED's are the game's (common's profile-default.xmb and
 profile-inverted.xmb). Their names and words in a profile's file are the ones the keys had:
 
@@ -295,7 +296,7 @@ line, once there is one, wins.
 * **AIMING** (`Settings::profile.aim_invert`, the profile in force's since #744: "The profile's options"
   above): **set on the OPTIONS screen's Gameplay tab** (#510's AIMING row, which changes it at once under the
   profile's rule), in the front end and in play from the pause menu's SETTINGS (#514), and on PROFILE OPTIONS
-  for a new profile. **The pause menu's
+  (a new profile's, and any made one's from OPTIONS' PROFILE tab, #771). **The pause menu's
   own AIMING row is gone since #760** (the product owner's decision of 2026-12-13, which reverses their
   decision 10 of 2026-12-06 to keep the game's row; [play/pause-menu.md](play/pause-menu.md) "The items"):
   from #40 to #760 its spinner started from the setting and wrote it when the menu closed by anything but B
@@ -510,7 +511,7 @@ Every change is applied and saved at once, as in the front end (decision 2), and
 
 No row needs a restart, so no description changed. Aiming is this screen's GAMEPLAY row alone since #760 (the pause
 menu's own AIMING spinner, which was the same value, then `Settings::aim_invert`, and kept a moved choice as SETTINGS
-opened, is gone; the value is the profile's since #744, and the row follows the profile's rule): SETTINGS, the GAMEPLAY tab (Q from AUDIO, `tab_prev`), AIMING, Left or Right, Back, and the look
+opened, is gone; the value is the profile's since #744, and the row follows the profile's rule): SETTINGS, the GAMEPLAY tab (E twice from AUDIO, `tab_next`), AIMING, Left or Right, Back, and the look
 after the close turns the other way.
 
 ## Test hooks
@@ -550,10 +551,11 @@ SETTINGS (RESTART CHAPTER where it shows), where Right does nothing and A opens 
 chapter's box), and the logs' "AIMING is now INVERTED", "AIMING kept" and "opened on ... AIMING INVERTED" are
 gone. Aiming is set on the settings screen now; the same
 check, `BF_MAP=e34 BF_SCRIPT=off BF_SETTINGS=<file> BF_SETTINGS_LOG=1 BF_PAUSE_LOG=1
-BF_TEST_PAUSE="look:100@1.5;esc@3;row:settings@3.5;a@4;tab_prev@5;right@6;b@7;esc@8.5;look:100@9.5"`,
-logs the first push `pitch -0.400, AIMING STANDARD`, `t 6.07: gameplay.aim_invert false -> true` and its
-write, and the push after the close `pitch 0.000, AIMING INVERTED`; the file has `aim_invert = true`
-(#760; with the mouse instead of the keys in [play/pause-menu.md](play/pause-menu.md) "How it was checked").
+BF_TEST_PAUSE="look:100@1.5;esc@3;row:settings@3.5;a@4;tab_next@4.5;tab_next@5;right@6;b@7;esc@8.5;look:100@9.5"`,
+logs the first push `pitch -0.400, AIMING STANDARD` and the push after the close `pitch 0.000, AIMING INVERTED`
+(#760, whose run logged `gameplay.aim_invert false -> true` and wrote the file; since #744 AIMING is the
+profile's, "The profile's options" above, so DEFAULT is swapped for INVERTED and no settings file is written;
+with the mouse instead of the keys in [play/pause-menu.md](play/pause-menu.md) "How it was checked").
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings. `cargo test`: 127 tests pass in the
   library and 657 in the demo (24 of them new, `settings::tests`: every default writes and reads back
