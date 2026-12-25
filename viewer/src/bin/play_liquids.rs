@@ -181,6 +181,13 @@ pub fn burns_at(a: &world::Arena, p: Vec3) -> bool {
 /// his feet 0.10 m over the surface (#146's take01 has the game's at 0.05 m under it).
 const PART_REACH: f32 = 0.15;
 
+/// Whether a character standing with its feet at `feet` has a part in a liquid that burns it (`burns_at`): its feet, or, with the surface
+/// just under them, what of it reaches below them (`PART_REACH`). Where a hummer's hidden driver isn't taken and its mates aren't sent (#1003,
+/// play_vehicles.rs `ride_along`, `Vehicle::door_spot`).
+pub fn burns_standing(a: &world::Arena, feet: Vec3) -> bool {
+    burns_at(a, feet) || burns_at(a, feet - Vec3::Y * PART_REACH)
+}
+
 /// How far ahead (m) a wingman looks for ground in a liquid that burns before setting off toward
 /// its place (`burning_ahead`): the ledge probe's points (play.rs LEDGE_PROBE).
 const BURNING_AHEAD: [f32; 3] = [0.4, 0.8, 1.2];

@@ -23,10 +23,12 @@
 //!    "[Y] to flip it upright." beside "[A] to get out." (play_vehicle_hud.rs: the turret's two lines' layout), and Y asks for it. Once
 //!    offered it stays offered through a stir shorter than `STIR` (the first push of the throttle on a hummer never driven settles its body a
 //!    few centimetres onto the ground in a frame, at 1.2 m/s: the review of #635 saw the line go for 0.53 s).
-//!  - **In shallow water** (the product owner's decision, 2026-12-10): an overturned hummer is flooded for good only where it would be
-//!    once righted (play_vehicle_liquid.rs `flood` asks `upright_pose`: the hummer upright on its heading, over the ground its lowest corner
-//!    lies on, floods as one on its wheels does, a hub in lava or the liquid over its hull's top, #1003), so one that tips over in water not
-//!    over it once righted is offered and driven off once righted. One being righted isn't looked at until it lands.
+//!  - **In shallow water** (the product owner's decision, 2026-12-10: righting there is allowed, only deep water floods a hummer for good):
+//!    since #1003 an overturned hummer floods in water, sludge or waste when none of it shows as it lies (play_vehicle_liquid.rs `body_top`:
+//!    over about 3.45 m of it on its side, 2.26 on its roof), so one that tips over in water it can stand in is offered and driven off once
+//!    righted; one on its side in more than its roof's 2.41 m floods as it lands. Lava, which floods at the hubs, floods it where they
+//!    would be in it once righted (`lava_hubs` asks `upright_pose`: the hummer upright on its heading, over the ground its lowest corner
+//!    lies on). One being righted isn't looked at until it lands.
 //!  - **Where it lands** (`Flip::new`, `Car::right`): upright on its heading (`upright`), its middle where it lay across the ground, over the
 //!    highest ground under its four wheels, each looked for down from a wheel's radius over the ground the hummer lay on there (`Rest`:
 //!    the plane of the face of its box it lies on, or its lowest corner, whichever is higher there), so a wall's top, a crate's, another
@@ -125,7 +127,7 @@ pub(super) fn upright(q: Quat) -> Quat {
 }
 
 /// The placement of a hummer placed at `place` (with the level's scale), its hull's box `hull`, would have once righted (play_vehicle_liquid.rs
-/// `flood`, the product owner's rule for shallow water: see its module notes): upright on its heading (`upright`), its middle where it is
+/// `lava_hubs`, the product owner's rule for shallow liquids: see its module notes): upright on its heading (`upright`), its middle where it is
 /// across the ground, its wheels on the height its lowest corner lies at (a hummer at rest on its wheels has its origin on the ground under
 /// them). Where it lands (`Flip::new`) is that but on the ground found under each wheel, which the flood's look doesn't search.
 pub(super) fn upright_pose(place: Mat4, hull: Hull) -> Mat4 {
@@ -553,7 +555,7 @@ mod tests {
     }
 
     /// Once righted, an overturned hummer's hubs are its axles' height over the ground its lowest corner lies on, upright on its heading
-    /// with its middle where it lay: what the flood asks of a hummer on its side or its roof in shallow water.
+    /// with its middle where it lay: what the flood asks of a hummer on its side or its roof in lava.
     #[test]
     fn the_righted_pose_stands_its_hubs_over_the_ground_it_lies_on() {
         for deg in [90.0f32, 180.0] {

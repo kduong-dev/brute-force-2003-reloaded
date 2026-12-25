@@ -814,11 +814,14 @@ impl Vehicle {
     /// The spot beside `side`'s door that a squad mate on its way to get in runs to (#678, play_vehicle_boarding.rs), the hummer where it is
     /// now: the first of that side's spots with dry ground (`ground_at`) that no one of `others` (their hips) stands on (`crowded`), as the
     /// exit search takes them for a body coming out (`door_spot_with`); its feet. Where neither door has a spot with dry ground, the same on
-    /// the water (#1003: a wading hummer's mates come to a door through the liquid, as its driver gets out onto it). None where the side has
-    /// none: that door isn't free.
+    /// the water (#1003: a wading hummer's mates come to a door through the liquid, as its driver gets out onto it), but not in a liquid that
+    /// burns (play_liquids.rs `burns_standing`): the AI walks into none, and a mate sent there would stand at its shore. None where the side
+    /// has none: that door isn't free.
     pub fn door_spot(&self, side: Side, others: &[Vec3]) -> Option<Vec3> {
         let a = world::arena()?;
-        self.door_spot_dry_or_wet(self.place(), side, others, self.ground(&a, Floor::Dry), self.ground(&a, Floor::Wet))
+        let wet = self.ground(&a, Floor::Wet);
+        let cool = |s: &Spot| wet(s).filter(|&y| !super::liquids::burns_standing(&a, Vec3::new(s.at.x, y, s.at.y)));
+        self.door_spot_dry_or_wet(self.place(), side, others, self.ground(&a, Floor::Dry), cool)
     }
 
     /// `door_spot` with the grounds given (`ground`: `dry`, and `wet` with a liquid allowed over the spot): the wet ones only where neither
@@ -1833,7 +1836,9 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player
 /// hummer, if a body can stand there (`ground_at`, the line from the hull's nearest point at the door's height); else on the spot it
 /// would come out on (`Vehicle::exit`); else, while the hummer wades in a liquid (#1003, play_vehicle_liquid.rs `wet`), beside it on the
 /// water, or on the water at a door (the liquids don't reach a parked body, play_liquids.rs `run_liquids`), so that the squad follows it
-/// and the radar has it where it is, not left on the shore; where neither has ground, with the hummer gone over the edge of a map that ends at its ground
+/// and the radar has it where it is, not left on the shore; but on no spot where a liquid burns (sludge, toxic waste, lava: play_liquids.rs
+/// `burns_standing`): there it stays on the last one that doesn't, since a ride that ends without setting it down (`End::Body`) leaves
+/// it standing where it is; where neither has ground, with the hummer gone over the edge of a map that ends at its ground
 /// (#662 on #674), beside it in the air, going down with it (play_editor_edge.rs `down_with`: play.rs's ground loop finds no floor
 /// there and kills it DEATH_DEPTH under the floor, `fell_to_death`, which ends the ride, `End::Dead`); and else it stays where it was
 /// last put. Put down as a ride's end sets it down (`testtools::teleport`: a standing start), hidden still. So the squad follows it, the triggers and the radar have it where the
@@ -1859,6 +1864,8 @@ fn ride_along(s: &mut Session, player: &mut Player) {
         .or_else(|| s.vehicle.exit().map(|e| e.feet))
         // (#1003: a wading hummer takes the body on through the water with it)
         .or_else(|| wading.then(|| beside(Floor::Wet).or_else(|| s.vehicle.exit_anywhere().map(|e| e.feet))).flatten())
+        // (but nowhere it would burn: a ride can end with the body where it is parked, and it would stand in the sludge)
+        .filter(|&feet| !super::liquids::burns_standing(&a, feet))
         // (#662 on #674: a hummer gone over the edge of a map that ends at its ground takes the body down with it, beside it in the air,
         // where it dies DEATH_DEPTH under the floor as anyone gone over the edge: play_editor_edge.rs `down_with`)
         .or_else(|| super::editor_edge::down_with(&a, place, spot));
