@@ -70,7 +70,10 @@
 //! Reloaded's own.
 //!
 //! What a class does not copy from the sdm types, because the rule table doesn't list it: their
-//! shared AI block (alignment 0, vision 80, half-fov 90 ...: the demo's squad AI is its own).
+//! shared AI block (alignment 0, vision 80, half-fov 90 ...: the demo's squad AI is its own). Of it
+//! the personalities alone are copied, where the base type names none (#712,
+//! `SQUAD_PERSONALITIES`): the squad AI (play_orders.rs) draws what it does in each command mode
+//! from them.
 
 use super::character::{CameraOffsets, Game};
 use super::character_type::CharacterType;
@@ -438,9 +441,23 @@ pub struct Class {
     pub why: &'static [Why],
 }
 
+/// The squad AI personalities a class type gets for the modes its base type names none of (#712), in
+/// `TypeAi::personalities`' order (freewill, follow, formation, guard, wingman, moveout); the
+/// freewill is the base's own (0 here). The values are the squad deathmatch types' (every one of
+/// mp_common's 20 `sdm_*` types names these, objecttypes-sdm_*.xml): follow h_169b2725, formation
+/// h_16334a37, guard h_155e52d6, wingman h_f1f9fd24 and moveout h_0f69b8b2. The 20 `dm` types
+/// name the same follow, formation, guard and moveout, 16 of them with the wingman h_06f3949b;
+/// the classes take the squad deathmatch one, as their squads are squads. It differs from
+/// h_06f3949b (both inherit the four's h_ea20a17d) only in EVT_HEALTH_LOW's draw (GOAL_HEAL 4 :
+/// GOAL_ATTACK_SM_GUTTERBALL 1, of which Reloaded runs GOAL_HEAL) and in drawing no goal for
+/// EVT_TGT_IN_GROUP (91), which no squad mode runs here. A campaign enemy's type names its
+/// freewill one alone (the eight classes made from them): with no FOLLOW its squad member
+/// answered no EVT_TURRET, took no grant of combat and played no hit reaction.
+pub const SQUAD_PERSONALITIES: [u32; 6] = [0, 0x169B_2725, 0x1633_4A37, 0x155E_52D6, 0xF1F9_FD24, 0x0F69_B8B2];
+
 /// The columns of the rule every class gets, whatever its own values (`Class::apply`), with where
 /// each came from. Printed after a class's own values by `Class::report`.
-pub const RULE: [Why; 8] = [
+pub const RULE: [Why; 9] = [
     ("damage-multiplier", Origin::Real, "1: the campaign type's own (every campaign enemy's) and 19 of the 20 sdm types'"),
     ("player flag h_e78efbb2", Origin::Rule, "true on all 20 sdm types"),
     ("vulnerabilities", Origin::Rule, "none: stripped from the base type, as on 15 of the 20 sdm types (the Shrikes and hounds keep one)"),
@@ -449,6 +466,7 @@ pub const RULE: [Why; 8] = [
     ("kill reward", Origin::Rule, "0: all 20 sdm types"),
     ("skull", Origin::Rule, "the slot's, skull_tex / _flint / _brutus / _hawk for 1 - 4, on all 20 sdm types"),
     ("skill block", Origin::Real, "the base type's skill-set, stamina cost and recovery and max-stamina 100, kept"),
+    ("AI personalities", Origin::Rule, "the base type's where it names one, its freewill one always; else the squad deathmatch types' `SQUAD_PERSONALITIES`: follow h_169b2725, formation h_16334a37, guard h_155e52d6, wingman h_f1f9fd24, moveout h_0f69b8b2 (all 20 sdm types)"),
 ];
 
 /// Edward Kingman, the boss of the Terrorist Cell (his home) and the Kingman Posse: the campaign
@@ -2505,7 +2523,8 @@ impl Class {
     /// The class as a character type under `key` in the library `library` at HUD slot `slot` (its
     /// deathmatch type, `apply`, or a squad's member type, own_types.rs `OwnType::make`): `base`
     /// with the rule's columns applied (damage-multiplier 1, the player flag, no vulnerabilities or
-    /// shield, kill reward 0, radar-range `RADAR_RANGE`, the stamina update on) and the class's own
+    /// shield, kill reward 0, radar-range `RADAR_RANGE`, the stamina update on, the squad AI
+    /// personalities where the base names none: `SQUAD_PERSONALITIES`) and the class's own
     /// values (hit points, the slot as `footstep_type`, which is the footstep set too, with the
     /// slot's skull, the face, speeds, the camera block, the ammo item, the second gun `extra_gun`
     /// and its ammo item, and the guns `guns` in place of the base type's), in the archive
@@ -2523,6 +2542,12 @@ impl Class {
         t.vulnerabilities.clear();
         t.shield = None;
         t.award.amount = 0.0;
+        // (#712: its squad AI personalities, the sdm types' for the modes the base type names none of)
+        for (p, &rule) in t.ai.personalities.iter_mut().zip(&SQUAD_PERSONALITIES) {
+            if *p == 0 {
+                *p = rule;
+            }
+        }
         t.footstep_type = slot;
         t.skull = usize::try_from(slot - 1).ok().and_then(|i| SKULLS.get(i)).copied().unwrap_or(0);
         t.portrait = self.face.map_or(t.portrait, h);
@@ -2811,8 +2836,11 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bf::archive::Archive;
+    use crate::bf::bxml::{self, SchemaSet};
     use crate::bf::character::SkillData;
     use crate::bf::character_type::{Award, Shield};
+    use crate::bf::personality::{parse_personalities, Personality};
 
     /// The campaign enemies' camera block: `1.55 10 0` in all seven modes but the snipe's `0.001 0 0`
     /// (the eight bases').
@@ -2880,6 +2908,54 @@ mod tests {
         assert_eq!(t.items, vec![(0xE8C6_7904, 5), (HIGH_ROF_AMMO, 120)]);
         // the base is untouched
         assert_eq!((base.hitpoints, base.player_type, base.is_class()), (311.0, false, false));
+    }
+
+    /// The game's personalities (common.tgz's ai/personality.xmb, as `Game::load` reads it), if its data is there (BF_DATA_DIR, else
+    /// ../Brute Force/data); the test that needs them passes without it. A folder BF_DATA_DIR names must hold them (so a run that means
+    /// to test them doesn't pass by skipping).
+    fn game_personalities() -> Option<std::collections::HashMap<u32, Personality>> {
+        let named = std::env::var_os("BF_DATA_DIR");
+        let dir = named.clone().map_or_else(|| std::path::PathBuf::from("../Brute Force/data"), std::path::PathBuf::from);
+        let read = || -> Result<std::collections::HashMap<u32, Personality>, String> {
+            let ar = Archive::open(&dir.join("common.tgz"), |n: &str| n.ends_with(".xsb") || n == "personality.xmb")?;
+            let mut schemas = SchemaSet::default();
+            for n in ar.find("", ".xsb") {
+                schemas.add(ar.get(&n).ok_or("an empty schema")?).map_err(|e| format!("{n}: {e}"))?;
+            }
+            Ok(parse_personalities(&bxml::parse(ar.get("personality.xmb").ok_or("no personality.xmb")?, &schemas).map_err(|e| e.to_string())?))
+        };
+        match named {
+            Some(_) => Some(read().expect("the personalities in BF_DATA_DIR's common.tgz")),
+            None => read().ok(),
+        }
+    }
+
+    /// #712: every class made from a campaign enemy's type, which names its freewill personality alone, names the squad's for its
+    /// command modes, the sdm types', its base's freewill one kept; one whose base names its own (the V-Squad's marines) keeps them.
+    /// With the game's data, the FOLLOW one (and GUARD's and WINGMAN's) answers EVT_TURRET (95) with GOAL_ATTACK_GUARD (14).
+    #[test]
+    fn every_class_names_a_follow_personality_that_answers_a_turret() {
+        let mut enemy = campaign();
+        enemy.ai.personalities = [0x1111_1111, 0, 0, 0, 0, 0];
+        for class in CLASSES {
+            let t = class.apply(&enemy);
+            assert_eq!(t.ai.personalities, [0x1111_1111, 0x169B_2725, 0x1633_4A37, 0x155E_52D6, 0xF1F9_FD24, 0x0F69_B8B2], "{}", class.key);
+        }
+        let mut marine = campaign();
+        marine.ai.personalities = [1, 2, 3, 4, 5, 6];
+        assert_eq!(GONZALES.apply(&marine).ai.personalities, [1, 2, 3, 4, 5, 6], "its own, kept");
+        let Some(personalities) = game_personalities() else { return };
+        let mut game = Game::empty(SchemaSet::default());
+        game.personalities = personalities;
+        for class in CLASSES {
+            let t = class.apply(&enemy);
+            for (mode, p) in [(1, "FOLLOW"), (3, "GUARD"), (4, "WINGMAN")] {
+                let e = game.personality_entry(t.ai.personalities[mode], 95)
+                    .unwrap_or_else(|| panic!("{}: its {p} personality h_{:08x} has no EVT_TURRET entry", class.key, t.ai.personalities[mode]));
+                assert!(e.priority > 0.0 && e.goals.iter().any(|g| g.0 == 14), "{}: {p}'s EVT_TURRET draws {:?} at {}", class.key, e.goals, e.priority);
+            }
+            assert!(game.personality_entry(t.ai.personalities[5], 95).is_none(), "{}: Move To's answers no turret, as the four's", class.key);
+        }
     }
 
     #[test]

@@ -11,7 +11,10 @@
   `GOAL_DODGE` 1 : `GOAL_NOOP` 3 for EVT_SHOT_AT; GUARD's take no dodge: not done); a hit's dodge,
   EVT_DAMAGED_BY_PC or EVT_DAMAGED, is by the member's own mode (#471, the rows below;
   [hits-and-deaths.md](hits-and-deaths.md)). The squad's personalities have no knock-down or stun
-  for a hit: `default`'s are never reached (the brain starts in FOLLOW and is never in FREEWILL):
+  for a hit: `default`'s are never reached (the brain starts in FOLLOW and is never in FREEWILL). The class
+  squads (the Terrorist Cell, the Kingman Posse, the Mutant Horde) run the same, the squad deathmatch types'
+  WINGMAN being h_f1f9fd24 (h_ea20a17d's child, its low-health draw the four's GOAL_HEAL alone in Reloaded:
+  #712, [character-types.md](../character-types.md) "Deathmatch classes"):
 
   | Event | Goals (weight) | Here |
   |---|---|---|

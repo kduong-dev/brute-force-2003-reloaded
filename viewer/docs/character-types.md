@@ -341,6 +341,31 @@ Not copied, because the rule's table doesn't list it: the sdm types' shared **AI
 Everything else is the base type's: model, clips, face block, chatter (#357's rule: no sdm chatter
 library exists for the cut characters), capsule, decals, death effect.
 
+**The one part of the AI block copied: the squad personalities (#712).** A campaign enemy's `<ai>` names its
+`personality-freewill` alone, and the squad AI draws what a member does in each command mode from the mode's
+personality ([squad/ai-table.md](squad/ai-table.md)): without them the class squads (the Terrorist Cell, the
+Kingman Posse, the Mutant Horde) answered no EVT_TURRET ([play/turrets.md](play/turrets.md) "Turrets 8") and
+took no grant of combat after Cover Me. So `apply_seated` gives a class, for each mode the base
+type names nothing for, the squad deathmatch types' (all 20 `sdm_*` types name them). Their hit reactions are
+unchanged: a member that runs a type of its own takes them from its FREEWILL personality (play.rs, the
+`enemies::damaged` branch).
+
+| mode | personality |
+|---|---|
+| FOLLOW | h_169b2725 |
+| FORMATION | h_16334a37 |
+| GUARD | h_155e52d6 |
+| WINGMAN | h_f1f9fd24 |
+| MOVE_OUT | h_0f69b8b2 |
+
+The freewill one is always the base's, and a base that names its own keeps them (the V-Squad's marines and the
+Confed Marine, whose follow, formation, guard and moveout are the same four and whose wingman personality stays
+their own). The wingman is the sdm types' h_f1f9fd24 (the dm types' is mostly h_06f3949b): the classes are
+made by the squad deathmatch types' rule, and it differs from h_06f3949b (both inherit the four's h_ea20a17d)
+only in the low-health draw (GOAL_HEAL 4 : GOAL_ATTACK_SM_GUTTERBALL 1, of which Reloaded runs GOAL_HEAL,
+[squad/heal.md](squad/heal.md)) and in drawing no goal for EVT_TGT_IN_GROUP (91), which no squad mode runs in
+Reloaded. A class's deathmatch bot fights as before: it runs FREEWILL, the base's ([brain/bots.md](brain/bots.md)).
+
 **How one is made.** `Class::apply_seated(base, key, library, slot)` clones the base type and sets its key,
 archive `reloaded` (`CLASS_ARCHIVE`, the product owner's rename of `demo`, 2026-12-17: the map editor's NPC
 and squad lists show it as the place's prefix) and library (its squad's: the place reads "reloaded/terrorist_cell"), then

@@ -132,7 +132,10 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
 
 /// The personality EVT_TURRET's GOAL_ATTACK_GUARD is drawn from for `u`, as `think` runs the goal (#619), None when `u`
 /// answers it with no goal at all:
-///  - an AI squad member's is its mode's (`personality_of`);
+///  - an AI squad member's is its mode's (`personality_of`), looked up as FUN_00018390 gives a brain's mode its own
+///    (#712, `brain::personality_of`): a mode the type names none for, or one personality.xml lacks, takes the type's
+///    personality-freewill, else `default`. The four, the squad deathmatch types and the classes name every mode's;
+///    a campaign enemy's type put into a slot (the T menu) names its freewill one alone, so it answers a turret by it;
 ///  - a test map NPC that follows (it reaches `think` through `follow::npc_follows`) and is a **dummy** never fires
 ///    (#364's rule), a turret no exception: None. The turret pass still makes its contact and posts the event;
 ///  - one set to fight answers by the game's rule (`goals::npc_turret_personality`, the one a standing NPC takes too: a fresh
@@ -141,7 +144,7 @@ pub fn personality_of(u: &Player, game: &Game) -> u32 {
 ///    are the types that name one), any other type's FREEWILL personality, the placement's else the type's
 ///    (`goals::npc_personality`). 126 of the 128 types have the entry by it.
 fn turret_personality(u: &Player, game: &Game) -> Option<u32> {
-    let Some(npc) = u.npc else { return Some(personality_of(u, game)) };
+    let Some(npc) = u.npc else { return Some(brain::personality_of(game, personality_of(u, game), game.character_type(u.kind)).0) };
     npc.fight.then(|| goals::npc_turret_personality(u, game))
 }
 
@@ -1221,12 +1224,22 @@ mod tests {
         let ai = |squad: bool, personalities: [u32; 6]| CharacterType { player_type: squad, ai: TypeAi { personalities, ..Default::default() }, ..Default::default() };
         game.character_types.insert(both, ai(true, [freewill, follow, 0, 0, 0, 0]));
         game.character_types.insert(alone, ai(false, [freewill, 0, 0, 0, 0, 0]));
+        // (personality.xml has all three: FUN_00018390 looks a mode's up in it)
+        for p in [freewill, follow, placed] {
+            game.personalities.insert(p, Default::default());
+        }
         let mut u = Player::new(0);
         u.kind = both;
         assert_eq!(turret_personality(&u, &game), Some(follow), "a squad member: its mode's, FOLLOW");
         u.command.mode = Mode::Wingman;
-        assert_eq!(turret_personality(&u, &game), Some(0), "a member in a mode the type names nothing for: no entry, as before");
+        assert_eq!(turret_personality(&u, &game), Some(freewill), "a member in a mode the type names nothing for: the type's FREEWILL (#712)");
+        u.kind = alone;
         u.command.mode = Mode::Follow;
+        assert_eq!(turret_personality(&u, &game), Some(freewill), "a campaign enemy's type in a slot, no FOLLOW: its FREEWILL (#712)");
+        game.personalities.remove(&freewill);
+        assert_eq!(turret_personality(&u, &game), Some(brain::DEFAULT_PERSONALITY), "a FREEWILL personality.xml lacks: `default`");
+        game.personalities.insert(freewill, Default::default());
+        u.kind = both;
         u.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: true });
         assert_eq!(turret_personality(&u, &game), Some(follow), "a follower set to fight, a squad type: FOLLOW's");
         u.enemy.personality = placed;

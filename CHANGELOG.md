@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Fixed
 
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
+- The Terrorist Cell, Kingman Posse and Mutant Horde now shoot enemy turrets, and so do campaign enemies you put into a squad; before, the turrets fired at them and they did nothing. Those three squads also open fire under Cover Me once they are shot at, and between kneels they now stand at ease instead of raising their guns, as the other squads do.
 
 ## [0.2.1] - 2026-12-25
 
