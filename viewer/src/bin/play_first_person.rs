@@ -161,18 +161,20 @@ const BODY_EYE_TIME: f32 = 0.08;
 const DASH_ARMS_LIFT: f32 = 0.02;
 /// How far down the Hunter Lord's off arm's shoulder goes while his arms go with the eyes (m, `raise`, #977), its hand kept
 /// where it is: kept at its height from his head, as his gun arm's is, his left shoulder plate, level with the eyes and over
-/// them in the dash clip, filled up to a quarter of the picture once a stride. Reloaded's own, a fit: at 0.2 his body covers
-/// at most 14% of it (26% at 0, 17% at 0.1; the flat map's recipe, #977).
+/// them in the dash clip, filled up to a quarter of the picture once a stride. Reloaded's own, a fit to the hold every character
+/// had (his body over at most 14% of it at 0.2, 26% at 0 and 17% at 0.1; the flat map's recipe, #977). His own hold brings that
+/// shoulder toward the handle after it (`take_hold`), and the plate stays out of the picture without this too: 5% at 0, 0.1 and 0.2
+/// alike, and within 0.2 points of it through a reload, a throw and a medkit on the run.
 const DASH_OFF_DROP: f32 = 0.2;
 /// How much lower his arms and gun go again as he runs and dashes looking down (m, `look_down`, `raise`, #977): the eyes look down on
-/// the Minigun he carries under them, and kept as near them at every look it and his left arm covered up to 84% of the picture 0.9 rad
-/// down, where 0.2.1, its camera this much higher over him as he ran (#935), had 76% and he stands with 54%. Reloaded's own, a fit:
-/// with it they cover at most 46% there once he is under way, and at no look down more than on 0.2.1 (the flat map at 0.35, 0.5, 0.7,
-/// 0.9 and 1.05 rad).
+/// the Minigun he carries under them, and kept as near them at every look it and his left arm covered up to 68% of the picture 0.9 rad
+/// down and 48% on average as he moved, where 0.2.1, its camera this much higher over him as he ran (#935), had 76% and 35%, and he
+/// stands with 56%. Reloaded's own, a fit: with it they cover 30% on average and at most 39% once he is under way, and at no look down
+/// more than on 0.2.1 (the flat map at 0.35, 0.5, 0.7, 0.9 and 1.05 rad).
 const DASH_DOWN_DROP: f32 = 0.12;
 /// The looks down (rad under level) from which `DASH_DOWN_DROP` comes in and at which the whole of it is on (`look_down`): none in the
 /// looks a run is mostly made with, its gun's place left as it is there, and all of it where the gun itself fills the picture.
-/// Reloaded's own, a fit with it (all of it only at 0.9 left up to 37% covered 0.35 rad down, where 0.2.1 had 34%; so, 32%).
+/// Reloaded's own, a fit with it (0.35 rad down up to 28% is covered so, 32% with all of it only at 0.9, and 34% was on 0.2.1).
 const DASH_DOWN: [f32; 2] = [0.2, 0.6];
 /// How much of his clips' own sway is left in the Hunter Lord's arms and gun while they are held on the move with the gun up (0-1, `raise`,
 /// `gun_up_moves`, #977): the product owner's "little movement", in time with his steps as it is the clips' own. Reloaded's own, chosen
@@ -1133,10 +1135,10 @@ struct HandleHold {
 /// 0.24 m further in than its support point, against the gun's side, past the free part of the bar, and his arm (0.71 m) was 0.19 to 0.27 m
 /// too short for it, so the hand hung short of the bar, before it and under it. So it is on the FOREGRIP, which his clips have it 0.5 to 6 cm
 /// from, and the shoulder comes ahead by what the arm lacks at nine tenths of its length (0.8 to 0.96 in his clips): 0.13 to 0.23 m as he
-/// fires, none as he stands with the gun down. The roll and the elbow are for the picture: with his wrist over the bar, as in his clips, the
-/// forearm came down on it from the eyes' height, across the view (his arm and the Minigun over 34% of it as he fires; 28% so, and 25% with
-/// the hand off the bar), and the wrist was bent 35 to 60 degrees off his clips' (11 to 16 so). The palm and the fingers are on the bar at any
-/// roll up to 60 degrees. Reloaded's own, by eye on the Minigun and the PU Cutter.
+/// fires, up to 0.28 looking up, none as he stands with the gun down and looks level. The roll and the elbow are for the picture: with his
+/// wrist over the bar, as in his clips, the forearm came down on it from the eyes' height, across the view (his arm and the Minigun over 34%
+/// of it as he fires; 28% so, and 25% with the hand off the bar), and the wrist was bent 35 to 60 degrees off his clips' (11 to 16 so). The
+/// palm and the fingers are on the bar at any roll up to 60 degrees. Reloaded's own, by eye on the Minigun and the PU Cutter.
 const HUNTER_LORD_HOLD: HandleHold = HandleHold { inward: 0.0, roll: 0.785, stretch: 0.9, elbow: Vec2::ONE };
 
 /// The middle of a heavy gun's bar from the line through its FOREGRIP square to the barrel (m: ahead along the barrel, and up), which the hand
@@ -2143,12 +2145,19 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     let own_hold = handle_hold(l).map(|hold| HandleHold { inward: r.handle.unwrap_or(hold.inward), ..hold });
     let drawn = l.model.world(pose);
     let mut follow = [0.0f32; 2];
-    // (the off hand and its distances from holding the gun in the clips' pose: for a hold of the character's own, and the log)
+    // (the off hand and its distances from holding the gun, for a hold of the character's own and the log: with such a hold as the clips and
+    // the arms' move have the two, and not as the guard has drawn them: an arm too short for the gun falls short of it from its own shoulder,
+    // the further the higher the view looks, and his hand was up to 10 cm from the FOREGRIP in the picture so, where on the bar it is 3.5, #977.
+    // Anyone else's are the guard's, #1010)
     let mut grip_seen: Option<(usize, OffGrip)> = None;
     if let (Some((w, (bone, mr, mt))), Some(gh)) = (held.filter(|(w, _)| holds_handle(w)), main) {
         let o = 1 - gh;
         if p.second.is_none() && !busy(o) {
-            let near = off_grip(&gun(&drawn, bone, mr, mt), w, &drawn[limbs.arms[o].hand], support(o));
+            let near = if own_hold.is_some() {
+                off_grip(&(moved[gh] * gun(&world, bone, mr, mt)), w, &(moved[o] * world[limbs.arms[o].hand]), support(o))
+            } else {
+                off_grip(&gun(&drawn, bone, mr, mt), w, &drawn[limbs.arms[o].hand], support(o))
+            };
             grip_seen = Some((o, near));
             follow[o] = near.on_it(0.0);
         }
@@ -2176,11 +2185,12 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // clip throws his head up and down by 0.29 m in every step, which the eyes smooth out and his arms, posed by it, kept,
     // so his Minigun went up and down through the bottom of the picture (#935 put the camera 0.12 m higher instead). By
     // the clip's weight (`dash_share`), both clavicles take back as much as the eyes lag the head, up and down, and go
-    // `DASH_ARMS_LIFT` up, moved as one after the turns, the guard and the handle so every hold stays as they made it; the
-    // pickup's hold has taken the whole of the lag off already. And his off arm's shoulder goes lower, its hand kept where
-    // it is: kept at its height from his head, as his gun arm's is, his left shoulder plate, level with the eyes and over
-    // them in this clip, filled up to a quarter of the picture once a stride. Looking down on them they go lower, or the gun
-    // and that arm fill the picture (`DASH_DOWN_DROP`) ----
+    // `DASH_ARMS_LIFT` up, moved as one after the turns and the guard, so the gun stays in his hand as they have it (his off
+    // hand goes on its handle after this, last of all, below); the pickup's hold has taken the whole of the lag off already.
+    // And his off arm's shoulder goes lower, its hand kept where it is: kept at its height from his head, as his gun arm's is,
+    // his left shoulder plate, level with the eyes and over them in this clip, filled up to a quarter of the picture once a
+    // stride before he had that hold (`DASH_OFF_DROP`). Looking down on them they go lower, or the gun and that arm fill the
+    // picture (`DASH_DOWN_DROP`) ----
     let steady = dash_share(&p.layers, l.clips.dash_run) * (1.0 - r.hold);
     let up_with_eyes = (DASH_ARMS_LIFT - DASH_DOWN_DROP * look_down(p) - bob.y) * steady;
     if steady > 0.0 {
@@ -2276,10 +2286,10 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     }
     // ---- the off hand on a heavy gun's handle by the character's own hold (`handle_hold`: the deathmatch Hunter Lord's alone, #977), last of
     // all, as the holds above put the arms' joints back without it: on the gun where they, the move with the eyes and the sway leave it. It is on
-    // while the clips have the hand near the FOREGRIP (`OffGrip::on_it`), as every other character's, or the hold keeps the arms from going
-    // where they have it: a side step's clip swings it 0.3 m off the gun. An upper-body clip has it as far as it has the arms (`overlaid`): a
-    // reload takes it off the bar and brings it back, and as it fades out over a side step the hold keeps the hand there. With no bar to hold it
-    // comes off from where it last was on one (`Raise::gripped`) ----
+    // while the clips have the hand near the FOREGRIP (`grip_seen`, `OffGrip::on_it`), or the hold keeps the arms from going where they have
+    // it: a side step's clip swings it 0.3 m off the gun. A jump's has it up to 0.65 m off, and it goes with that. An upper-body clip has it as
+    // far as it has the arms (`overlaid`): a reload takes it off the bar and brings it back, and as it fades out over a side step the hold keeps
+    // the hand there. With no bar to hold it comes off from where it last was on one (`Raise::gripped`) ----
     if let Some(hold) = own_hold {
         let (o, now) = (1 - hand, l.model.world(pose));
         let bar = held.filter(|(w, _)| holds_handle(w) && main.is_some()).map(|(w, (bone, mr, mt))| (w, gun(&now, bone, mr, mt)));
@@ -2317,7 +2327,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // are held there (`Raise::raised`), the wall's draw back and each arm's guard (right, left), the muzzle's place in the
     // picture and how far its barrel is off the crosshair's ray and off the line to where it is aimed, each arm's wrist and
     // shoulder in the camera's space (right, up, ahead as -z), and the off hand's distances from holding a heavy gun's
-    // handle, in the clips' pose and as drawn
+    // handle, in the clips' pose (as the hold takes it, `grip_seen`) and as drawn
     if log {
         r.log_at = p.sim_time + log_every();
         let done = l.model.world(pose);

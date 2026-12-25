@@ -13003,15 +13003,17 @@ mod tests {
     const CANNON_HAND: Vec3 = Vec3::new(0.02, -0.03, -0.05);
 
     /// #977: the Hunter Lord's off hand is on the bar of the cannon he holds in every step of the view (`on_bar`, `take_hold`): standing, dashing,
-    /// running with the gun up and down, stepping sideways, though that clip swings the hand off the gun, looking down, and as he goes from one
-    /// to the other. Its hold point is at the FOREGRIP's place along the bar and as far from the bar's middle, the arm stretched to no more than
-    /// nine tenths of its length, and the elbow never jumps. A reload on the move takes the hand off it, and it is back as the reload's clip
-    /// has it by the gun again. Any other character's is on it 0.2 m further in, as before.
+    /// running with the gun up and down, stepping sideways, though that clip swings the hand off the gun, looking down and looking up, where the
+    /// arm guard draws the arm from a shoulder it is too short from, and as he goes from one to the other. Its hold point is at the FOREGRIP's
+    /// place along the bar and as far from the bar's middle, the arm stretched to no more than nine tenths of its length, and the elbow never
+    /// jumps. A reload on the move takes the hand off it, and it is back as the reload's clip has it by the gun again. Any other character's is
+    /// on it 0.2 m further in, as before.
     #[test]
     fn the_hunter_lords_off_hand_is_on_his_cannons_bar() {
         let sideways = |p: &mut Player, t: f32| {
             p.move_input = match t { t if t < 2.0 => Vec2::ZERO, t if (4.0..7.0).contains(&t) => Vec2::ONE, _ => Vec2::Y };
         };
+        let standing = |p: &mut Player, t: f32| p.aim_hold = if (2.0..4.0).contains(&t) || t > 6.0 { 10.0 } else { 0.0 };
         // (the hand in the gun's frame, which is the other hand's; where its hold point is off the FOREGRIP, m out from the barrel along the bar; and how far
         // that point is from the bar's middle, 3 cm ahead of the FOREGRIP and 3.5 under it: `BAR_MIDDLE`)
         let held = |pose: &Vec<Mat4>| pose[8].inverse() * pose[12];
@@ -13019,10 +13021,15 @@ mod tests {
             let off = hand.transform_point3(CANNON_HAND) - CANNON_FOREGRIP;
             (-off.x, Vec2::new(off.y + 0.035, off.z + 0.03).length())
         };
+        // (the elbow's most in a step: a tenth over what it goes here, 0.271 m at 15 a second and 0.0947 at 60. Standing he is bent forward, his eyes this
+        // far ahead of his shoulders, m: 0.40 to 0.48 in the game's own as he fires. So the view moves his arms ahead to show them, and the guard draws the off
+        // one from its own shoulder, too far back for it to reach the gun)
         for (fps, most) in [(15, 0.295), (60, 0.104)] {
-            for (way, drive) in [("ahead", &his_round as &dyn Fn(&mut Player, f32)), ("a diagonal", &sideways)] {
-                for pitch in [0.0, -0.9] {
-                    let poses = drawn_pose(with_a_cannon(true), fps, 11, |p, t| {
+            for (way, drive, bent) in [("ahead", &his_round as &dyn Fn(&mut Player, f32), 0.0), ("a diagonal", &sideways, 0.0), ("standing", &standing, 0.4)] {
+                for pitch in [0.0, -0.9, 0.35, 0.6, 0.9] {
+                    let (mut l, game) = with_a_cannon(true);
+                    l.model.hardpoints.insert(bf_viewer::bf::hash::h("los"), (4, Hardpoint { point: Vec3::NEG_Z * bent, rot: Quat::IDENTITY }));
+                    let poses = drawn_pose((l, game), fps, 11, |p, t| {
                         drive(p, t);
                         p.cam_pitch = pitch;
                     });
