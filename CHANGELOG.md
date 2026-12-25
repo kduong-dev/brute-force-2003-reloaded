@@ -9,10 +9,19 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Added
 
 - Options has a new Profile tab. Its Profile Options lists your saved profiles, as in the original, so you can change any of them, or make a new one, without switching to it. Before, a profile's Trigger, Thumbstick and Vibration settings could only be set as you made it.
+- On Enter Name, for a new profile or a new campaign, you can now type the name on your PC's keyboard: Backspace deletes, Enter is Done and Esc goes back. Letters come out in capitals, as on the on-screen keyboard, which still works as before.
+
+### Changed
+
+- Profiles and campaigns now share one set of names, as in the original: a new campaign can't take a profile's name, or a new profile a campaign's. The names Reloaded suggests (PLAYER001, CAMP001, QUICK001) skip one that is taken, so they are never refused.
 
 ### Fixed
 
 - A hummer no longer stalls in water that only reaches its wheels: it drives on through water, sludge and toxic waste, slower the deeper it is, and you can get in and out of it there. It stalls for good only once it is completely under, or, in lava, as soon as the lava reaches its wheel hubs.
+- The name fields (Enter Name, and the map editor's Rename and new map name) now refuse a character their font can't draw, with the error sound, instead of showing an empty box for it.
+- Done on a new profile's name now makes a sound when the name is refused, as in the original: the error sound for an empty one.
+- A name can't start with a space any more: Space on an empty or suggested name gives the error sound, as in the original.
+- In the menus, a key pressed with Ctrl held no longer types into a name or code field (Ctrl+V used to type a "v").
 - When a profile or campaign can't be saved or deleted, the message says so in plain words, without the file's full path.
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
 - The Terrorist Cell, Kingman Posse, Mutant Horde, Red Hand, McTavish Clan and Ghent's Crew now shoot enemy turrets, as do the Feral Meancast, the Seer Zealots' Lesser Priest and Seer Slave, and campaign enemies you put into a squad; before, turrets fired at them and they did nothing. Those six squads also open fire under Cover Me once they are shot at, use the squad's medkits when badly hurt, and at rest under Cover Me now and then stand easy, as the other squads do.

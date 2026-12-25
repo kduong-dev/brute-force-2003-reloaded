@@ -36,7 +36,7 @@ use bf_viewer::bf::campaign::{Campaign as Missions, Mission};
 use bf_viewer::bf::gameflags::GameFlags;
 
 use super::flags::{first_zone, Campaign, RESUME_ZONE};
-use super::saves::{CampaignSave, GlobalData, Saves, MAX_CAMPAIGNS};
+use super::saves::{name_held, CampaignSave, GlobalData, Saves, MAX_CAMPAIGNS};
 
 /// Puts the campaigns' saves in the app: the list's messages shown (`CampaignSaves`, none yet). The install
 /// file's last campaign is the `GlobalData` resource play_saves.rs's plugin reads once as Reloaded starts
@@ -78,11 +78,16 @@ pub fn played(global: &mut GlobalData, saves: &mut Saves, campaign: Option<&str>
 /// of campaigns there already (`MAX_CAMPAIGNS`: FUN_000f3d40 shows its box then). The game compares
 /// names as they are (wcscmp); Reloaded in any case, as Windows finds a file so and the store would
 /// refuse a name a file of another case has.
-pub fn default_name(names: &[String], word: &str) -> Option<String> {
+///
+/// Reloaded's own: it also passes over a name `held` has (`name_held`: the files of the campaigns' and the
+/// profiles' folders, `Saves::stems_in_use`, and the profiles made this run), so that a default is never
+/// refused (the game looks at its saved campaigns alone, so a profile named QUICK001 would have its QUICK
+/// CAMPAIGN refused every time). Those don't count toward the limit.
+pub fn default_name(names: &[String], held: &[String], word: &str) -> Option<String> {
     if names.len() >= MAX_CAMPAIGNS {
         return None;
     }
-    (1..).map(|n| format!("{word}{n:03}")).find(|name| !names.iter().any(|t| t.eq_ignore_ascii_case(name)))
+    (1..).map(|n| format!("{word}{n:03}")).find(|name| !names.iter().any(|t| t.eq_ignore_ascii_case(name)) && !name_held(held, name))
 }
 
 /// The level a saved campaign's START plays (FUN_000f4c00): the mission SELECT MISSION gives
@@ -218,14 +223,20 @@ mod tests {
     }
 
     /// New Campaign's name (0x7e1f0): CAMP001 with nothing saved, the first number free in any case, none
-    /// at the limit.
+    /// at the limit; and, Reloaded's own, a name held by a file or a profile passed over, without counting
+    /// toward the limit.
     #[test]
     fn the_default_name_is_the_first_free() {
-        assert_eq!(default_name(&[], "CAMP").as_deref(), Some("CAMP001"));
-        let names: Vec<String> = ["camp001", "QUICK001", "CAMP003"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(default_name(&names, "CAMP").as_deref(), Some("CAMP002"));
+        let strings = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(default_name(&[], &[], "CAMP").as_deref(), Some("CAMP001"));
+        let names = strings(&["camp001", "QUICK001", "CAMP003"]);
+        assert_eq!(default_name(&names, &[], "CAMP").as_deref(), Some("CAMP002"));
+        let held = strings(&["quick001", "CAMP002", "QUICK002"]);
+        assert_eq!(default_name(&[], &held, "QUICK").as_deref(), Some("QUICK003"), "a profile's name, in any case");
+        assert_eq!(default_name(&names, &held, "CAMP").as_deref(), Some("CAMP004"));
         let full: Vec<String> = (1..=MAX_CAMPAIGNS).map(|n| format!("X{n}")).collect();
-        assert_eq!(default_name(&full, "CAMP"), None);
+        assert_eq!(default_name(&full, &[], "CAMP"), None);
+        assert_eq!(default_name(&full[1..], &held, "CAMP").as_deref(), Some("CAMP001"), "held names don't count toward the limit");
     }
 
     /// START's level (FUN_000f4c00 without SELECT MISSION): the zone the flags name, m01_b at its index;

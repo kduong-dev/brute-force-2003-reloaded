@@ -34,7 +34,8 @@
 //!    the box "You have already created the maximum number of player profiles." at the limit; its DONE
 //!    makes the profile ("Saving...", 0x7dbc0) and opens PROFILE OPTIONS (h_edfe1721, play_settings_menu.rs's
 //!    page `PROFILE_TAB`: take01 18.1 s), or shows the refusal in the box, A only, whose A brings SELECT
-//!    PROFILE back on New Profile (FUN_00101ef0; take04: an empty name, DEFAULT, a name taken). PROFILE
+//!    PROFILE back on New Profile (FUN_00101ef0; take04: an empty name, DEFAULT, a name taken; a
+//!    campaign's name is taken too, #774: `profile_name_input`). PROFILE
 //!    OPTIONS' A saves the options ("Saving...", 0x7df10) and goes on to SELECT CAMPAIGN with the new profile
 //!    chosen (FUN_000f0780; take01 23.6 s); its B drops the page's changes and brings SELECT PROFILE back on
 //!    the new profile (Reloaded's own: no take shows that B, and the game's menu sequence would go back to
@@ -65,9 +66,10 @@
 //!    is the keyboard's own refusal (0x10d870: the error sound and h_06cd8112's box, no "Saving...",
 //!    as take04's profile shows); with a name it saves the campaign: "Saving..." on the status line
 //!    first (0x7e570 queues it before it looks at the name; take01 21.00-21.98 s), then its file made
-//!    (`saves::name_refusal`, then `Saves::create`); a name refused (the game's words: taken, reserved,
-//!    past the limit) gives the box (FUN_00102300). The box's A goes back to SELECT CAMPAIGN on New
-//!    Campaign (take04's profile's, 11 s).
+//!    (`saves::name_refusal`, then `Saves::create`); a name refused (the game's words: taken, by a
+//!    campaign or a made profile (#774), reserved, past the limit) gives the box (FUN_00102300). The
+//!    box's A goes back to SELECT CAMPAIGN on New Campaign (take04's profile's, 11 s). Both ENTER NAMEs
+//!    take the PC's keyboard too (#878, Reloaded's own: `keys_input`, `typing`).
 //!  * SELECT DIFFICULTY: STANDARD, HARD, BRUTAL, opening on the session's (FUN_000f1340: a new
 //!    campaign's STANDARD, a saved one's own); A stores game-options' -4, 0 or 4 (FUN_000f13c0).
 //!  * JOIN CAMPAIGN: the panel and four quadrant menus (232 x 129) the controller places: the
@@ -158,6 +160,7 @@ use super::super::saves::{self, CampaignSave, GlobalData, Kind, Saves};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
 use super::super::unlocks;
 use super::options::{self, Leave, OptionsParams};
+use super::text_entry;
 use super::{play, Asked, Clock, Held, Item, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
             SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE, TYPE_TIME};
 
@@ -744,7 +747,7 @@ pub(super) fn type_state(cm: &CampaignMenus, saves: Option<&mut Saves>, global: 
     let word = string(strings, S_QUICK);
     let word = if word.is_empty() { "QUICK".to_string() } else { word };
     let names = saves.list(Kind::Campaign).names;
-    state.quick = campaign_saves::default_name(&names, &word);
+    state.quick = campaign_saves::default_name(&names, &held_for_campaign(saves, profiles), &word);
     let (Some(global), Some(profiles)) = (global, profiles) else { return state };
     let (Some(last), Some(profile)) = (global.last_campaign.as_deref(), global.last_profile.as_deref()) else { return state };
     if profiles.named(profile).is_none() {
@@ -757,6 +760,15 @@ pub(super) fn type_state(cm: &CampaignMenus, saves: Option<&mut Saves>, global: 
         }
     }
     state
+}
+
+/// The names a new campaign's default passes over beside the campaigns listed (Reloaded's own,
+/// `campaign_saves::default_name`): the files of the campaigns' and the profiles' folders (`Saves::stems_in_use`)
+/// and the profiles made this run (a run without a saves folder has no files).
+fn held_for_campaign(saves: &Saves, profiles: Option<&Profiles>) -> Vec<String> {
+    let mut held = saves.stems_in_use(Kind::Campaign);
+    held.extend(profiles.map_or_else(Vec::new, Profiles::made_names));
+    held
 }
 
 /// A colour from a style's RGBA.
@@ -1445,7 +1457,8 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
             }
         }
         Step::Name | Step::ProfileName => {
-            keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra, &[]);
+            // (an apostrophe, typed on the PC's keyboard, drawn as ´, which the field's font has: #794)
+            keyboard(commands, screen, cm, strings, menu, &text_entry::shown(&path.name), path.fresh, path.key, path.extra, &[]);
             for item in &menu.items {
                 let ItemKind::Keyboard(kb) = &item.kind else { continue };
                 for (k, (at, size)) in key_boxes(kb, menu.at + item.at, item.size).into_iter().enumerate() {
@@ -1943,12 +1956,12 @@ fn join_or_peers(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu) {
 }
 
 /// ENTER NAME's start: a new campaign's name (0x7e1f0, `campaign_saves::default_name`: "CAMP" and the
-/// first number no campaign listed has, 1 with nothing saved; take06's CAMP002 beside CAMP001),
-/// standing selected, the selection on DONE.
-fn new_name(path: &mut Path, strings: &HashMap<u32, String>, cm: &CampaignMenus) {
+/// first number no campaign listed has, 1 with nothing saved, take06's CAMP002 beside CAMP001, and none
+/// `held` has, `held_for_campaign`), standing selected, the selection on DONE.
+fn new_name(path: &mut Path, strings: &HashMap<u32, String>, cm: &CampaignMenus, held: &[String]) {
     path.character = None;
     let word = string(strings, S_CAMP);
-    let name = campaign_saves::default_name(&path.campaigns, &word).unwrap_or_else(|| format!("{word}001"));
+    let name = campaign_saves::default_name(&path.campaigns, held, &word).unwrap_or_else(|| format!("{word}001"));
     start_name(path, name, cm, M_NAME);
 }
 
@@ -1979,7 +1992,7 @@ pub fn for_shot(name: &str, strings: &HashMap<u32, String>, cm: Option<&Campaign
     };
     let mut path = Path::default();
     if let Some(cm) = cm {
-        new_name(&mut path, strings, cm);
+        new_name(&mut path, strings, cm, &[]);
         if step == Step::SelectMission {
             path.mission = Some(0);
         }
@@ -2137,11 +2150,13 @@ pub(super) fn follow_slot(menu: &mut Menu, params: &PathParams) {
 }
 
 /// New Profile (FUN_00101d30; from A on its row or Y anywhere, 0xf66b0): the profile's ENTER NAME on
-/// "PLAYER" and the first free number (0x7e310) with the select sound, or at the limit the box saying so
-/// (A only; its A brings SELECT PROFILE back on New Profile).
-fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus, profiles: &Profiles, strings: &HashMap<u32, String>) {
+/// "PLAYER" and the first free number (0x7e310, and Reloaded's own: none `held` has, `Profiles::default_name`)
+/// with the select sound, or at the limit the box saying so (A only; its A brings SELECT PROFILE back on New
+/// Profile).
+fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus, profiles: &Profiles, held: &[String],
+               strings: &HashMap<u32, String>) {
     select_profile_row(&mut menu.path, cm, profiles, profiles.new_profile_row());
-    match profiles.default_name(strings) {
+    match profiles.default_name(strings, held) {
         Some(name) => {
             start_name(&mut menu.path, name, cm, M_PROFILE_NAME);
             go_to(commands, sfx, menu, Step::ProfileName);
@@ -2186,7 +2201,8 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
             let row = keep.profiles.new_profile_row();
             keep.profiles.note_row(row);
         }
-        new_profile(commands, menu, sfx, cm, &keep.profiles, strings);
+        let held = keep.saves.stems_in_use(Kind::Profile);
+        new_profile(commands, menu, sfx, cm, &keep.profiles, &held, strings);
     } else if asked.select && menu.path.options {
         // (a row with no profile to edit opens nothing: the profile in force isn't edited by mistake)
         if keep.edit_row(pick, settings) {
@@ -2482,11 +2498,14 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     },
                     // New Campaign: ENTER NAME, the new name standing selected, on DONE; with the
                     // limit saved, FUN_000f3d40's box instead (the session's +0x19c fails)
-                    None if campaign_saves::default_name(&menu.path.campaigns, "").is_none() => {
+                    // (the limit alone is asked: the listed campaigns)
+                    None if campaign_saves::default_name(&menu.path.campaigns, &[], "").is_none() => {
                         refuse(commands, sfx, SND_SELECT, menu, Some(S_MAX_CAMPAIGNS), string(strings, S_MAX_CAMPAIGNS));
                     }
                     None => {
-                        new_name(&mut menu.path, strings, cm);
+                        let keep = opts.profiles().0;
+                        let held = held_for_campaign(&keep.saves, Some(&keep.profiles));
+                        new_name(&mut menu.path, strings, cm, &held);
                         go_to(commands, sfx, menu, Step::Name);
                     }
                 }
@@ -2599,13 +2618,20 @@ enum Entered {
     Done,
 }
 
+/// Whether `screen` is an ENTER NAME, the campaign's or the profile's: its field takes the PC's keys as
+/// text (#878), which play_menu.rs `input` reads.
+pub(super) fn typing(screen: Screen) -> bool {
+    matches!(screen, Screen::Campaign(Step::Name | Step::ProfileName))
+}
+
 /// The campaign's ENTER NAME's presses: its keys (`keys_input`), B back to SELECT CAMPAIGN. DONE (0x10d870)
 /// with nothing typed is the keyboard's own refusal: the error sound and its box, no "Saving...". With a name
 /// the campaign is saved (the menu's A, 0x100ea0 -> FUN_000f3140 -> the session's +0x1b0, 0x7e570):
 /// "Saving..." first, whatever the name (0x7e570 queues it before it looks), then the name's rule
-/// (`saves::name_refusal`, #744's for both kinds) and its file made (`Saves::create`, over the defaults) and
-/// SELECT DIFFICULTY on STANDARD; a name refused gives the box (FUN_00102300) under the select sound the
-/// keyboard sent. Either box's A goes back to SELECT CAMPAIGN on New Campaign (take04's profile's, 11 s).
+/// (`saves::name_refusal`, #744's for both kinds: a made profile's name is taken too, as the game's saved
+/// games share one name space, #774) and its file made (`Saves::create`, over the defaults) and SELECT
+/// DIFFICULTY on STANDARD; a name refused gives the box (FUN_00102300) under the select sound the keyboard
+/// sent. Either box's A goes back to SELECT CAMPAIGN on New Campaign (take04's profile's, 11 s).
 #[allow(clippy::too_many_arguments)]
 fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, strings: &HashMap<u32, String>,
               keep: &mut ProfileParams) {
@@ -2620,7 +2646,7 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             }
             keep.console.say(&string(strings, mission::S_SAVING), 1.0);
             let name = menu.path.name.clone();
-            let made = match saves::name_refusal(Kind::Campaign, &name, &menu.path.campaigns) {
+            let made = match saves::name_refusal(Kind::Campaign, &name, &menu.path.campaigns, &keep.profiles.made_names()) {
                 Some(words) => Err(words.to_string()),
                 None => keep.saves.create(&CampaignSave::new(&name, &cm.default_flags), &cm.default_flags),
             };
@@ -2640,10 +2666,12 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
 /// The profile's ENTER NAME's presses (#744): its keys as the campaign's (`keys_input`), B back to SELECT
 /// PROFILE (on New Profile, where it was), DONE (FUN_00101ef0) the new profile made (play_profiles.rs
 /// `ProfileParams::create`: "Saving...", in force) and PROFILE OPTIONS opened on it with the select sound
-/// (take01 18.1 s), or the refusal's box, with no sound (its DONE returns 0: take04). From OPTIONS' list
-/// (#771) the profile is made and edited but not taken (`make`, `edit_profile`: FUN_00101ef0 gets the new id in
-/// the options controller's +4, the profile its page edits, and sets no player's), its row noted (`note_row`);
-/// a refused name leaves none noted (`forget_row`).
+/// (take01 18.1 s), or the refusal's box. The box's sound is the keyboard's (0x10d870, its DONE): the error
+/// sound for an empty name, its own refusal, and the select sound for any other, sent before the action
+/// that refuses it (take04's refusals were heard as silent under the music, which proves nothing). From
+/// OPTIONS' list (#771) the profile is made and edited but not taken (`make`, `edit_profile`: FUN_00101ef0
+/// gets the new id in the options controller's +4, the profile its page edits, and sets no player's), its row
+/// noted (`note_row`); a refused name leaves none noted (`forget_row`).
 #[allow(clippy::too_many_arguments)]
 fn profile_name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, opts: &mut OptionsParams,
                       strings: &HashMap<u32, String>, now: f32) {
@@ -2678,6 +2706,7 @@ fn profile_name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, s
                     select_profile_row(&mut menu.path, cm, &keep.profiles, row);
                     menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::Profile });
                     menu.screen = Screen::Campaign(Step::ProfileBox);
+                    play(commands, sfx, if name.is_empty() { SND_ERROR } else { SND_SELECT });
                 }
             }
         }
@@ -2686,7 +2715,13 @@ fn profile_name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, s
 
 /// An ENTER NAME's keys (the campaign's, the profile's: `menu` names its keyboard): the d-pad moves over
 /// the keys (round at the edges), A types the key (BACK takes the last character, SPACE adds one, EXTRA
-/// ALPHA switches the set), and says DONE's A and B for the caller.
+/// ALPHA switches the set), and says DONE's A and B for the caller. The PC's keyboard types beside them
+/// (#878, Reloaded's own: the game's name is its on-screen keyboard's alone): its characters
+/// (`asked.typed`) by every name field's rule, as capitals (play_text_entry.rs `capital_char`), Backspace
+/// (`asked.erase`) as BACK, Enter (`asked.done`) as DONE and Esc as B. The name holds the keyboard's
+/// longest (12, h_1ef5b830), and the first character typed replaces the default standing selected, as a
+/// key's does (FUN_0010d9d0); a character the field can't draw, one with no room, or a space at the
+/// name's start (the game adds a space only after a character: FUN_0010d9d0) gets the error sound.
 #[allow(clippy::too_many_arguments)]
 fn keys_input(commands: &mut Commands, path: &mut Path, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: u32) -> Entered {
     let Some(kb) = cm.menus.menus.get(&menu).and_then(|m| m.items.iter().find_map(|i| match &i.kind {
@@ -2705,41 +2740,66 @@ fn keys_input(commands: &mut Commands, path: &mut Path, asked: &Asked, sfx: &Sfx
     if asked.back {
         return Entered::Back;
     }
-    if !asked.select {
-        return Entered::Nothing;
-    }
-    let label = key.label;
-    let longest = kb.longest.max(1) as usize;
-    match label {
-        KEY_DONE => return Entered::Done,
-        KEY_BACK => {
-            // (a guess: BACK on the default name, standing selected, clears it all, as the
-            // first key typed replaces it; no take shows either)
-            if path.fresh {
-                path.name.clear();
-            } else {
-                path.name.pop();
-            }
-            path.fresh = false;
-            play(commands, sfx, SND_SELECT);
-        }
-        KEY_EXTRA => {
-            path.extra = !path.extra;
-            play(commands, sfx, SND_SELECT);
-        }
-        _ => {
-            let c = if label == KEY_SPACE { " ".to_string() } else { key_word(strings, label, path.extra) };
-            if path.fresh {
-                path.name.clear();
-                path.fresh = false;
-            }
-            if path.name.chars().count() < longest {
-                path.name.push_str(&c);
+    // (what the frame asks of the name: the key selected, typed by A or the mouse, and the PC's keys)
+    let mut add = String::new();
+    let (mut erase, mut done) = (asked.erase, asked.done);
+    if asked.select {
+        match key.label {
+            KEY_DONE => done = true,
+            KEY_BACK => erase = true,
+            KEY_EXTRA => {
+                path.extra = !path.extra;
                 play(commands, sfx, SND_SELECT);
-            } else {
-                play(commands, sfx, SND_ERROR);
+                return Entered::Nothing;
             }
+            // (A on SPACE clears a default standing selected, as on any key but DONE and EXTRA ALPHA, so
+            // the space comes first: refused below)
+            KEY_SPACE => {
+                if path.fresh {
+                    path.name.clear();
+                    path.fresh = false;
+                }
+                add.push(' ');
+            }
+            label => add.push_str(&key_word(strings, label, path.extra)),
         }
+    }
+    let typed: Vec<char> = asked.typed.chars().filter_map(text_entry::capital_char).collect();
+    let mut refused = typed.len() < asked.typed.chars().count();
+    add.extend(typed);
+    // (no name starts with a space: the game's SPACE adds one only after a character, else the error sound
+    // (FUN_0010d9d0, 0x10dab5-0x10db2d). The PC's leading spaces are dropped, the default left as it was.)
+    if path.fresh || path.name.is_empty() {
+        let kept = add.trim_start_matches(' ');
+        if kept.len() < add.len() {
+            add = kept.to_string();
+            refused = true;
+        }
+    }
+    if erase {
+        // (on the default name, standing selected, it clears it all: FUN_0010d9d0 clears the text on A on
+        // any key but DONE and EXTRA ALPHA while it stands so)
+        if path.fresh {
+            path.name.clear();
+        } else {
+            path.name.pop();
+        }
+        path.fresh = false;
+        play(commands, sfx, SND_SELECT);
+    } else if !add.is_empty() {
+        if path.fresh {
+            path.name.clear();
+            path.fresh = false;
+        }
+        let room = (kb.longest.max(1) as usize).saturating_sub(path.name.chars().count());
+        let n = add.chars().count();
+        path.name.extend(add.chars().take(room));
+        play(commands, sfx, if room >= n && !refused { SND_SELECT } else { SND_ERROR });
+    } else if refused {
+        // (nothing of what was typed is taken: the name, the default too, as it was)
+        play(commands, sfx, SND_ERROR);
+    } else if done {
+        return Entered::Done;
     }
     Entered::Nothing
 }
@@ -2913,7 +2973,7 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&C
 /// and the profile in force as the last played (FUN_00102210, 0x7b5f0, 0.5 s), starts the first
 /// mission's first zone at STANDARD (game-options' easy, 0x7c750 with -4), saves it there (0x7ede0:
 /// "Saving..." 1 s then "Saving Campaign..." 1 s) and plays the zone's pre-movies. A campaign that
-/// can't be made (a file appeared since the screen's test, an unreadable save, the limit) gives the
+/// can't be made (its file can't be written; the names and the limit are read again just before) gives the
 /// refusal in the message box, whose A comes back to CAMPAIGN TYPE (FUN_00102300's box).
 #[allow(clippy::too_many_arguments)]
 fn quick_campaign(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
@@ -3113,8 +3173,32 @@ fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
     }
 }
 
+/// A front end's menus for tests: ENTER NAME's keyboard as the data lays it out (36 one-slot keys, labelled
+/// 0x100 + k, then BACK, EXTRA ALPHA, SPACE and DONE) on both its pages, SELECT PROFILE's list of six rows
+/// (take01 12.2 s), and nothing else.
+#[cfg(test)]
+pub(super) fn test_menus() -> CampaignMenus {
+    use bf_viewer::bf::menus::Key;
+    let mut keys: Vec<Key> = (0..36).map(|k| Key { label: 0x100 + k, slot: k, width: 1 }).collect();
+    keys.extend([(KEY_BACK, 36, 4), (KEY_EXTRA, 40, 3), (KEY_SPACE, 43, 4), (KEY_DONE, 47, 3)].map(|(label, slot, width)| Key { label, slot, width }));
+    let menu = |kind| GameMenu {
+        at: Vec2::ZERO,
+        items: vec![MenuItem { kind, name: 0, style: 0, at: Vec2::ZERO, size: Vec2::new(420.0, 248.0), anims: vec![], entries: vec![] }],
+        ..default()
+    };
+    let mut menus = GameMenus::default();
+    for id in [M_NAME, M_PROFILE_NAME] {
+        let kb = Keyboard { field: 38.0, slot: 40.0, longest: 12, across: 10, rows: 5, keys: keys.clone() };
+        menus.menus.insert(id, menu(ItemKind::Keyboard(kb)));
+    }
+    menus.menus.insert(M_PROFILE, menu(ItemKind::List { rows: 6, element: Vec2::new(240.0, 180.0) }));
+    CampaignMenus { menus, images: HashMap::new(), difficulties: [-4, 0, 4], missions: Missions::default(), levels: vec![],
+                    default_flags: GameFlags::default(), characters: vec![], team_colors: vec![] }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::asked_sounds;
     use super::*;
     use bf_viewer::bf::campaign::{Mission, Zone};
     use bf_viewer::bf::gameflags::FlagValue;
@@ -3641,5 +3725,269 @@ mod tests {
         // (the tutorial now offers Tex alone: the press is taken silently, no move)
         let single = join_scroll_once(Path::default(), Asked { right: true, ..default() }, join_test_cm());
         assert_eq!(single.character, None, "one character: no move");
+    }
+
+    /// The front end's `input` on the campaign path, driven as winit drives it (keys pressed in
+    /// `ButtonInput` and their events with their text), in a world without the game's data.
+    struct Front {
+        world: World,
+        input: bevy::ecs::system::SystemId,
+    }
+
+    impl Front {
+        /// The front end on `screen`, with these profiles and saves.
+        fn new(screen: Screen, profiles: Profiles, saves: Saves) -> Front {
+            use super::super::{Assets2, AtlasFont, Presses};
+            use super::super::editor_menu::Grounds;
+            use super::super::options::Clocks;
+            use super::super::super::video::Video;
+            use super::super::super::unlocks::CharacterCheat;
+            use super::super::super::{AppState, Settings};
+            let font = || AtlasFont::new(Handle::default(), HashMap::new());
+            let mut world = World::new();
+            world.init_resource::<Settings>();
+            world.insert_resource(Video::new(&Settings::default(), None, false));
+            world.init_resource::<Clocks>();
+            world.init_resource::<ButtonInput<MouseButton>>();
+            world.init_resource::<ButtonInput<KeyCode>>();
+            world.init_resource::<UiScale>();
+            world.init_resource::<Events<bevy::input::mouse::MouseWheel>>();
+            world.init_resource::<Events<bevy::input::keyboard::KeyboardInput>>();
+            world.init_resource::<Events<CursorMoved>>();
+            world.init_resource::<Events<AppExit>>();
+            world.init_resource::<Time>();
+            world.init_resource::<Sfx>();
+            world.init_resource::<Presses>();
+            world.init_resource::<NextState<AppState>>();
+            world.insert_resource(profiles);
+            world.insert_resource(saves);
+            world.init_resource::<GlobalData>();
+            world.init_resource::<mission::Console>();
+            world.init_resource::<CharacterCheat>();
+            world.init_resource::<play_flags::Campaign>();
+            world.init_resource::<CampaignSaves>();
+            world.init_resource::<Grounds>();
+            world.init_resource::<Assets<Image>>();
+            world.insert_resource(test_menus());
+            world.insert_resource(Assets2 { maps: HashMap::new(), strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                                            button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] });
+            world.insert_resource(Menu { screen, ..default() });
+            let input = world.register_system(super::super::input);
+            Front { world, input }
+        }
+
+        /// One frame: the keys `down` pressed (their events sent) and let go after it, `held` held through it,
+        /// and the text events `events` (key, text, whether it's an OS key repeat).
+        fn frame(&mut self, down: &[KeyCode], held: &[KeyCode], events: &[(KeyCode, &str, bool)]) {
+            use bevy::input::keyboard::{Key, KeyboardInput};
+            use bevy::input::ButtonState;
+            let mut keys = self.world.resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear();
+            for &k in down.iter().chain(held) {
+                keys.press(k);
+            }
+            for &(key_code, text, repeat) in events {
+                self.world.send_event(KeyboardInput { key_code, logical_key: Key::Character(text.into()), state: ButtonState::Pressed,
+                                                      text: Some(text.into()), repeat, window: Entity::PLACEHOLDER });
+            }
+            self.world.run_system(self.input).expect("input");
+            let mut keys = self.world.resource_mut::<ButtonInput<KeyCode>>();
+            for &k in down.iter().chain(held) {
+                keys.release(k);
+            }
+            keys.clear();
+        }
+
+        /// A key pressed and let go, typing `text`.
+        fn tap(&mut self, key: KeyCode, text: &str) {
+            self.frame(&[key], &[], &[(key, text, false)]);
+        }
+
+        /// A frame with nothing pressed.
+        fn idle(&mut self) {
+            self.frame(&[], &[], &[]);
+        }
+
+        /// A pressed on a pad and let go (it types the key selected, as a click does).
+        fn pad_a(&mut self) {
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::South);
+            let pad = self.world.spawn(pad).id();
+            self.frame(&[], &[], &[]);
+            self.world.despawn(pad);
+        }
+
+        fn screen(&self) -> Screen {
+            self.world.resource::<Menu>().screen
+        }
+
+        /// The name in the field and whether it still stands selected.
+        fn name(&self) -> (String, bool) {
+            let path = &self.world.resource::<Menu>().path;
+            (path.name.clone(), path.fresh)
+        }
+
+        /// The refusal the message box holds.
+        fn refusal(&self) -> Option<(Option<u32>, String)> {
+            match &self.world.resource::<Menu>().path.ask {
+                Some(Ask::Refused { id, text, .. }) => Some((*id, text.clone())),
+                _ => None,
+            }
+        }
+
+        /// ENTER NAME opened on `name`, standing selected (as `start_name` opens it).
+        fn enter_name(&mut self, step: Step, name: &str) {
+            let mut menu = self.world.resource_mut::<Menu>();
+            menu.screen = Screen::Campaign(step);
+            menu.path.name = name.to_string();
+            menu.path.fresh = true;
+            menu.path.extra = false;
+            menu.path.key = 39;
+        }
+    }
+
+    /// Saves without a folder (a test run's).
+    fn no_folder() -> Saves {
+        Saves::new(&super::super::super::settings::Env::of(&[("BF_CAPTURE", "c:/caps")], None))
+    }
+
+    /// ENTER NAME takes the PC's keys (#878), through the front end's own input: the key that opens the page
+    /// types nothing, nor does a key held (its repeats) or a Ctrl shortcut; a character the field can't draw
+    /// is refused with the error sound, the default kept; the first one taken replaces the default, a capital;
+    /// Space types (it isn't A), AltGr's characters type; 12 at most; Backspace takes one off, the whole
+    /// default at once; the arrows move over the keys and the letters type; Esc is B, Enter DONE, and an empty
+    /// name's DONE is refused with the error sound (#774). No name starts with a space (FUN_0010d9d0): the PC's
+    /// Space leaves the default as it was, SPACE's key clears it first, and both sound the error.
+    #[test]
+    fn enter_name_takes_the_pcs_keys() {
+        let page = Screen::Campaign(Step::ProfileName);
+        let mut front = Front::new(Screen::Campaign(Step::Profile), Profiles::for_test(&[], None), no_folder());
+        front.tap(KeyCode::KeyY, "y");
+        assert_eq!(front.screen(), page);
+        front.idle();
+        assert_eq!(front.name(), ("PLAYER001".to_string(), true), "the 'y' that opened it isn't typed");
+        front.frame(&[], &[KeyCode::KeyY], &[(KeyCode::KeyY, "y", true)]);
+        assert_eq!(front.name(), ("PLAYER001".to_string(), true), "a key held types once");
+        front.frame(&[KeyCode::KeyV], &[KeyCode::ControlLeft], &[(KeyCode::KeyV, "v", false)]);
+        assert_eq!(front.name(), ("PLAYER001".to_string(), true), "Ctrl+V types nothing");
+        asked_sounds();
+        front.tap(KeyCode::Minus, "-");
+        assert_eq!((front.name(), asked_sounds()), (("PLAYER001".to_string(), true), vec![SND_ERROR]), "a dash the field can't draw");
+        front.tap(KeyCode::KeyT, "t");
+        assert_eq!((front.name(), asked_sounds()), (("T".to_string(), false), vec![SND_SELECT]));
+        front.tap(KeyCode::KeyE, "\u{e9}");
+        front.frame(&[KeyCode::KeyV], &[KeyCode::ControlLeft, KeyCode::AltRight], &[(KeyCode::KeyV, "@", false)]);
+        front.tap(KeyCode::Space, " ");
+        assert_eq!((front.name().0.as_str(), front.screen()), ("T\u{c9}@ ", page), "Space typed, A not pressed");
+        front.tap(KeyCode::KeyS, "s");
+        assert_eq!(front.name().0, "T\u{c9}@ S", "S types, the selection stays on DONE");
+        assert_eq!(front.world.resource::<Menu>().path.key, 39);
+        front.tap(KeyCode::Quote, "'");
+        for _ in 0..6 {
+            front.tap(KeyCode::KeyA, "a");
+        }
+        assert_eq!(front.name().0, "T\u{c9}@ S'AAAAAA");
+        asked_sounds();
+        front.tap(KeyCode::KeyB, "b");
+        assert_eq!((front.name().0.as_str(), asked_sounds()), ("T\u{c9}@ S'AAAAAA", vec![SND_ERROR]), "12 at most");
+        front.frame(&[KeyCode::Backspace], &[], &[(KeyCode::Backspace, "\u{8}", false)]);
+        assert_eq!((front.name().0.as_str(), asked_sounds()), ("T\u{c9}@ S'AAAAA", vec![SND_SELECT]));
+        front.tap(KeyCode::ArrowLeft, "");
+        assert_eq!(front.world.resource::<Menu>().path.key, 38, "the arrows move: DONE's left is SPACE");
+        front.frame(&[KeyCode::Escape], &[], &[(KeyCode::Escape, "\u{1b}", false)]);
+        assert_eq!(front.screen(), Screen::Campaign(Step::Profile), "Esc is B");
+        front.tap(KeyCode::KeyY, "y");
+        asked_sounds();
+        front.frame(&[KeyCode::Backspace], &[], &[(KeyCode::Backspace, "\u{8}", false)]);
+        assert_eq!((front.name(), asked_sounds()), ((String::new(), false), vec![SND_SELECT]), "the whole default at once");
+        front.frame(&[KeyCode::Enter], &[], &[(KeyCode::Enter, "\r", false)]);
+        assert_eq!(front.screen(), Screen::Campaign(Step::ProfileBox));
+        assert_eq!(front.refusal().map(|r| r.0), Some(Some(S_EMPTY_NAME)));
+        assert_eq!(asked_sounds(), vec![SND_ERROR], "an empty name: menu_error");
+
+        // (the PC's Space is no first character: the default stays as it was; its leading spaces are dropped)
+        front.enter_name(Step::ProfileName, "PLAYER001");
+        asked_sounds();
+        front.tap(KeyCode::Space, " ");
+        assert_eq!((front.name(), asked_sounds()), (("PLAYER001".to_string(), true), vec![SND_ERROR]), "a first space");
+        front.tap(KeyCode::KeyV, "  a");
+        assert_eq!((front.name(), asked_sounds()), (("A".to_string(), false), vec![SND_ERROR]), "its leading spaces dropped");
+        // (SPACE's key, on a default standing selected, clears it, and adds none to an empty name)
+        front.enter_name(Step::ProfileName, "PLAYER001");
+        front.world.resource_mut::<Menu>().path.key = 38;
+        front.pad_a();
+        assert_eq!((front.name(), asked_sounds()), ((String::new(), false), vec![SND_ERROR]), "the game's SPACE on the default");
+        front.pad_a();
+        front.tap(KeyCode::Space, " ");
+        assert_eq!((front.name(), asked_sounds()), ((String::new(), false), vec![SND_ERROR, SND_ERROR]), "an empty name takes none");
+        front.tap(KeyCode::KeyA, "a");
+        front.pad_a();
+        assert_eq!((front.name(), asked_sounds()), (("A ".to_string(), false), vec![SND_SELECT, SND_SELECT]), "after a character");
+    }
+
+    /// The default names pass over the other kind's (Reloaded's own), made this run or a file in the saves
+    /// folder, so that QUICK CAMPAIGN, New Campaign and New Profile are never refused for one.
+    #[test]
+    fn default_names_pass_over_the_other_kinds() {
+        let cm = test_menus();
+        let made = Profiles::for_test(&["QUICK001", "CAMP001"], None);
+        let state = type_state(&cm, Some(&mut no_folder()), None, Some(&made), &HashMap::new());
+        assert_eq!(state.quick.as_deref(), Some("QUICK002"), "QUICK CAMPAIGN, past a profile made");
+        let mut front = Front::new(Screen::Campaign(Step::Slot), made, no_folder());
+        // (the harness has no string table: the word New Campaign numbers, h_eedaa81e)
+        front.world.resource_mut::<super::super::Assets2>().strings.insert(S_CAMP, "CAMP".into());
+        front.frame(&[KeyCode::Enter], &[], &[]);
+        assert_eq!((front.screen(), front.name()), (Screen::Campaign(Step::Name), ("CAMP002".to_string(), true)), "New Campaign");
+
+        // (the files in the folder, in any case)
+        let dir = std::env::temp_dir().join(format!("bf_campaign_menus_test_{}_defaults", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (folder, file) in [("profiles", "quick001.toml"), ("campaigns", "Player001.toml")] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join(file), "version = 1\n").unwrap();
+        }
+        let saves = || Saves::new(&super::super::super::settings::Env::of(&[("BF_CAPTURE", "c:/caps"), (saves::DIR_HOOK, dir.to_str().unwrap())], None));
+        let state = type_state(&cm, Some(&mut saves()), None, None, &HashMap::new());
+        assert_eq!(state.quick.as_deref(), Some("QUICK002"), "QUICK CAMPAIGN, past a profile's file");
+        let mut front = Front::new(Screen::Campaign(Step::Profile), Profiles::for_test(&[], None), saves());
+        front.tap(KeyCode::KeyY, "y");
+        assert_eq!((front.screen(), front.name()), (Screen::Campaign(Step::ProfileName), ("PLAYER002".to_string(), true)), "New Profile");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A campaign can't take a made profile's name, nor a profile a campaign's, in any case (#774): refused in
+    /// the game's words under the select sound the keyboard's DONE sends; a fresh name is taken.
+    #[test]
+    fn profiles_and_campaigns_share_names_on_enter_name() {
+        let taken = (Some(0x1D9B_D84C), "A saved game by that name already exists.".to_string());
+        let mut front = Front::new(Screen::Campaign(Step::Slot), Profiles::for_test(&["Tex"], None), no_folder());
+        front.enter_name(Step::Name, "CAMP001");
+        for (key, text) in [(KeyCode::KeyT, "t"), (KeyCode::KeyE, "e"), (KeyCode::KeyX, "x")] {
+            front.tap(key, text);
+        }
+        asked_sounds();
+        front.frame(&[KeyCode::Enter], &[], &[]);
+        assert_eq!((front.screen(), front.refusal()), (Screen::Campaign(Step::CampaignBox), Some(taken.clone())), "TEX is Tex's");
+        assert_eq!(asked_sounds(), vec![SND_SELECT]);
+        front.enter_name(Step::Name, "CAMP001");
+        front.frame(&[KeyCode::Enter], &[], &[]);
+        assert_eq!(front.screen(), Screen::Campaign(Step::Difficulty), "a free name");
+        // (the profile's side: the campaign's file in the folder, whatever its case)
+        let dir = std::env::temp_dir().join(format!("bf_campaign_menus_test_{}_names", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("campaigns")).unwrap();
+        std::fs::write(dir.join("campaigns").join("Camp.toml"), "version = 1\n[campaign]\nname = \"Camp\"\n").unwrap();
+        let saves = Saves::new(&super::super::super::settings::Env::of(&[("BF_CAPTURE", "c:/caps"), (saves::DIR_HOOK, dir.to_str().unwrap())], None));
+        let mut front = Front::new(Screen::Campaign(Step::Profile), Profiles::for_test(&[], None), saves);
+        front.enter_name(Step::ProfileName, "PLAYER001");
+        for (key, text) in [(KeyCode::KeyC, "c"), (KeyCode::KeyA, "a"), (KeyCode::KeyM, "m"), (KeyCode::KeyP, "p")] {
+            front.tap(key, text);
+        }
+        asked_sounds();
+        front.frame(&[KeyCode::Enter], &[], &[]);
+        assert_eq!((front.screen(), front.refusal()), (Screen::Campaign(Step::ProfileBox), Some(taken)));
+        assert_eq!(asked_sounds(), vec![SND_SELECT]);
+        assert!(!dir.join("profiles").exists(), "nothing made");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

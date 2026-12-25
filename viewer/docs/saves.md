@@ -39,7 +39,10 @@ tree at the session's start): no file of the save.
 DEFAULT and INVERTED are built in (common's two profile files, FUN_0007a400): never saved (0x7df10 refuses
 them), so they have no file. A made profile may not take their names, in any case ("This name is reserved
 for default profiles.", h_16613b37), nor may a campaign (FUN_0007f4b0 refuses them too: the saved games
-share one set of names). A file named for one, put there by hand (`profiles\DEFAULT.toml`,
+share one set of names). Nor may one kind take a name the other has (#774): the game's profiles and
+campaigns are all saved games on u:\, whose XCreateSaveGame refuses a name either has, so New Profile
+and New Campaign alike refuse one in the game's words (h_1d9bd84c), whatever its case (`Kind::shares_names_with`,
+compared by the files' names as below). A file named for one, put there by hand (`profiles\DEFAULT.toml`,
 `inverted.toml`), is said once and left out of the list and the loads, as a file no name makes is. A file
 of another name that holds one is that file's save by the copy rule (a file's name is its own, [The
 folder](#the-folder)): `PLAYER003.toml` holding `name = "Default"` is listed and loaded as `PLAYER003`.
@@ -62,7 +65,9 @@ digits, spaces, `_` and `-` made `_`, 60 at most, and `_` after a name Windows k
 (`CON_.toml`): the map files' rule (`file_stem`; play_editor_maps.rs `file_name`). The name itself is kept
 in the file (`name = "..."`), so `x?` lists as `x?`. Two names that make one file name (`x?` and `x!`; on
 Windows `Bob` and `BOB`) can't both be made: the second's `create` finds the file there and is refused, "A
-saved game by that name already exists." (h_1d9bd84c), as the game's CREATE_NEW is. Where file names keep
+saved game by that name already exists." (h_1d9bd84c), as the game's CREATE_NEW is; a profile and a campaign
+can't both take one either, the `create` of either looking in both folders (#774, a file that can't be read
+taking its name all the same). Where file names keep
 their case (Linux), `Bob` and `BOB` are two files, and their profiles share a profile-id (`profile_id`:
 the name hash is the same in any case). A file copied under another name is the copy's (its name is its
 file's); a file whose name no save's name makes (a hand-made `x!.toml`) is said and left out.
@@ -180,8 +185,9 @@ keys are found in any case, `-` and `_` alike.
   `create` after it writes (the install file's `save`). The marks are by the file's name in any case (`Bob`
   and `BOB` are one file on Windows).
 * **A save's own read that fails, and a list's after the file's first** (another program holding it for a
-  moment), give the reason and mark nothing: the save is refused with it, the list leaves the file out with
-  its message, and a later save may write. (A load's failure marks the file whenever it comes: its caller
+  moment), mark nothing: the save is refused in plain words ("The profile's save file is damaged or can't be
+  read, so it isn't saved."; the path and reason on the console), the list leaves the file out with its
+  message, and a later save may write. (A load's failure marks the file whenever it comes: its caller
   may have taken the defaults in its place. A lock under `load_unless_locked`, below, is the one
   exception.)
 * **A lock another program holds for a moment** (#860: a backup tool, an antivirus scan, a sync client;
@@ -408,11 +414,13 @@ Reloaded had before it.
   was gone at the next start; here it holds, as the OPTIONS screen's AIMING held in settings.toml before.
   START saves it too, with the last campaign, as the game's (#741: `campaign_saves::played`).
 * **New Profile** (FUN_00101d30; A on its row, or Y on any row, 0xf66b0): ENTER NAME on "PLAYER" and the
-  first number no made profile has (0x7e310, `PLAYER%03d`, the names compared exactly), DONE lit. DONE
+  first number no made profile has (0x7e310, `PLAYER%03d`, the names compared exactly; "Default names"
+  below), DONE lit. DONE
   (FUN_00101ef0) refuses, in the game's words, an empty name, DEFAULT's or INVERTED's in any case, a name
-  whose file a made profile has, and a 31st profile (`name_refusal`, then `create`'s own checks against the
-  disk), each in the message box with A alone; or makes the profile (its file with DEFAULT's options, 0x7dbc0;
-  "Saving..." for a second), puts it in force and opens PROFILE OPTIONS on it. PROFILE OPTIONS' A saves the
+  whose file a made profile or a campaign has (#774), and a 31st profile (`name_refusal`, then `create`'s own
+  checks against the disk, both kinds' folders), each in the message box with A alone; or makes the profile
+  (its file with DEFAULT's options, 0x7dbc0; "Saving..." for a second), puts it in force and opens PROFILE
+  OPTIONS on it. PROFILE OPTIONS' A saves the
   five options (0x7df10, "Saving...") and goes on to SELECT CAMPAIGN with it chosen (FUN_000f0780); its B
   drops the page's changes and brings SELECT PROFILE back on the new profile, which stays made (Reloaded's
   own: no take shows that B, and the game's menu sequence would go back to ENTER NAME, whose DONE would
@@ -431,7 +439,8 @@ Reloaded had before it.
   and either puts the profile in force's options back and returns to the list on the edited profile. New Profile
   makes the profile (`make`) without putting it in force. No GARNER check (the campaign path's controller runs
   it), and the last profile is untouched. While another profile's options are shown, nothing is stored into the
-  one in force, and the menus' closing would put its options back (`end_edit`; Reloaded's own safety nets).
+  one in force, and a map or a briefing starting would put its options back (play_menu.rs `close_menu`,
+  `end_edit`; Reloaded's own safety nets).
 * **The OPTIONS screen's AIMING and Look Sensitivity** change the profile in force under the profile's rule
   ([settings.md](settings.md) "The profile's options"): a made profile's change saved at once with
   "Saving..."; on a built-in, AIMING swaps DEFAULT and INVERTED (the last profile saved, silently: the game's
@@ -448,11 +457,18 @@ Reloaded had before it.
   in a run that reads the settings file (a `BF_EDITOR_*` hook alone, `BF_SAVES_DIR=none`). A test run reads
   no settings file unless `BF_SETTINGS` names one.
 * **The name rule** (for a profile and a campaign: #741's ENTER NAME takes it too): `name_refusal(kind,
-  name, taken)` gives the game's words for a name a new save may not have (an empty one, h_06cd8112; a
-  built-in's, h_16613b37; a name whose file one of `taken` has, in any case, h_1d9bd84c; one past the limit,
-  h_f8b6c887 or h_0b883796), or None; `words_id(text)` gives a refusal's string-table id, so a screen shows
-  the run's language (the table's h_16613b37 breaks its line after "reserved", as take04's box shows it),
-  and None for Reloaded's own reasons, which a screen shows as they are.
+  name, taken, others)` gives the game's words for a name a new save may not have (an empty one, h_06cd8112; a
+  built-in's, h_16613b37; a name whose file one of `taken` or of `others`, the other kind's names (#774), has,
+  in any case, h_1d9bd84c; one past the limit of `taken`, h_f8b6c887 or h_0b883796), or None;
+  `words_id(text)` gives a refusal's string-table id, so a screen shows the run's language (the table's
+  h_16613b37 breaks its line after "reserved", as take04's box shows it), and None for Reloaded's own
+  reasons, which a screen shows as they are.
+* **Default names** (Reloaded's own): New Profile's `PLAYER%03d`, New Campaign's `CAMP%03d` and QUICK
+  CAMPAIGN's `QUICK%03d` pass over a number whose name a profile made this run or a save file of either
+  folder has, read or not (`Saves::stems_in_use`, `name_held`: the files' names in any case), so that a
+  default is never refused; these don't count toward the limits. The game's defaults look at their own
+  kind alone (0x7e310, 0x7e1f0), so a profile named QUICK001 would have its QUICK CAMPAIGN refused by the
+  shared names every time.
 
 **Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's ("Profile stats"
 below; a new profile's file has its stats sections since then); the profile per pad on JOIN is #603 and #607's;

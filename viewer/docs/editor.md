@@ -54,7 +54,9 @@ on their own map:
   the map (one taken since, a saved map renamed to it say, opens the keyboard on it, refused), so
   the first Ctrl+S has no question to ask; a file put there after the map is made is still asked
   about, as any is. With no name the map is nameless until its first save, `test map <n>`, as before. The name
-  is the one map's: back from the editor, CREATE LEVEL's Name row is empty again.
+  is the one map's: back from the editor, CREATE LEVEL's Name row is empty again. The Name row's keyboard,
+  and the rename's, take the characters their field can draw and no others (#794: [menu.md](menu.md) "LOAD
+  LEVEL").
 * **LOAD LEVEL**: a saved map of the maps folder, on its level, loaded on the session's first map
   as `BF_TEST_MAP_FILE` loads one (`MapFiles::load_on_first_map`; "Saving and loading a map"). The
   menu also deletes a saved map (after asking) and renames one, the file kept byte for byte but its
