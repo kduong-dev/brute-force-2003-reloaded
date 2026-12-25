@@ -33,19 +33,23 @@
       (`arena::posed_physics_tris`).
     * The editor's browser lists the doors and gates together, first, in a category of their own,
       "Doors and gates" (the product owner's request), in place of their levels': each row names its
-      level, and one that can stand open says "door" (the search finds it by that word, or by
-      "doors" for the category). With them stand six types that only stand one way (`Piece::is_door`,
-      `STILL_DOORS`): the data names no types, so m09's blade doors h_1a4f0280, h_084163ac and
-      h_13483216 (maps/doors-and-gates.md) and, picked by eye, m01's and m05's wooden door
-      h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d, which close tunnel mouths.
-      The metal wall panels h_1f45a80b and h_f8803ac5 look like gates and aren't listed there: the
-      levels line them up as fences. For a still one the menu offers no Door button, and C says it can't
-      stand open.
-    * C (in edit
-      mode: in play C is the dodge) or the `Door (C)` button sets whether the next one goes in
-      open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
-      see-through copy shows which. One already placed is opened and shut with the selection
-      ([editor.md](../editor.md), "A door's open and shut"), and a map file saves it (`pose`).
+      level. Every piece with an open pose says "opens", in the browser's row and the menu's line, so
+      the search finds those that open ("door" finds the category's rows, by its name). Three things
+      with a door aren't listed there (`NOT_DOORS`, Reloaded's own choice): e10's 55 m dropship
+      h_1e50b5e0, whose ramp is its door, m07's 55 m dome h_0942805a and the wooden hut h_0d8aa8f7.
+      They stay in their levels' categories and open as any door does. With the doors stand six types
+      that only stand one way (`Piece::is_door`, `STILL_DOORS`): the data names no types, so m09's
+      blade doors h_1a4f0280, h_084163ac and h_13483216 (maps/doors-and-gates.md) and, picked by eye,
+      m01's and m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d,
+      which close tunnel mouths. The metal wall panels h_1f45a80b and h_f8803ac5 look like gates and
+      aren't listed there: the levels line them up as fences. For a still one the menu offers no Door
+      button, and C says it can't stand open.
+    * C (in edit mode: in play C is the dodge) or the `Door (C)` button sets whether the next one
+      goes in open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
+      see-through copy shows which. It stays set while other pieces are picked, but only a piece that
+      can stand open goes in open and is saved so. One already placed is opened and shut with the
+      selection ([editor.md](../editor.md), "A door's open and shut"), and a map file saves it
+      (`pose`).
     * The openings, open, from their collision (m, measured by rays along the passage):
       h_0792d16a (e16's gates, 15.9 x 14.1 m, 6 deep) two passages 6.0 wide by 3.65 high, either
       side of a 1 m centre post; h_f3e9087e (the low barrier gate, m08_b's and e16's) 7.1 wide and
@@ -65,8 +69,10 @@
       and, undone, meets it at the leaf again.
     * Verified (the category): the browser shows "Doors and gates" first, folded until the pick is
       in it; a gate picked there has the `Door (C)` button, a blade door and a piece that's no door
-      have none, and C on the blade door says it can't stand open; the search "doors" finds 93
-      rows (the 71 that open, 22 that don't).
+      have none, and C on the blade door says it can't stand open; the search "doors" finds 86
+      rows (64 that open, 22 that don't), and "opens" finds 71 (those 64 and the seven of the
+      three things with a door). A gate placed open and then a wall, saved, make a file with one
+      `pose`.
   * The list: the doors and gates first (above), then the levels in the level menu's order (the squad deathmatch maps, the deathmatch
     arenas, the missions' zones), each its pieces, the largest first: its type's name (the data
     names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its

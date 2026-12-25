@@ -3108,7 +3108,7 @@ A placed thing is one of:
 | `kind` | Members |
 |---|---|
 | `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
-| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's), `pose` (#1001: `open` for a door or a gate standing open; `shut` or no member: shut, as every file before #1001 has it, so a map of shut doors is written as before; another word is a problem, the entry skipped and kept) |
+| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's), `pose` (#1001: `open` for a door or a gate standing open; `shut` or no member: shut, as every file before #1001 has it, so a map of shut doors is written as before; another word is a problem, the entry skipped and kept. On a piece that can't stand open `open` is kept as read and written back, with no effect. 0.2.1 passes the member over: its list has no sliding doors, whose entries it keeps, it shows the other doors shut, and saving the map with it shuts its doors) |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
@@ -3184,7 +3184,7 @@ from here as it starts.
 Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looked at:
 
 * **Edit, play, edit** on the flat floor (`--edit BF_TEST_FULL_SQUAD=1 BF_TEST_FREECAM=0.3,4.5,10,40,0,-30
-  BF_TEST_POINTER=0.3,0.5,0.65 BF_TEST_SCENERY_PLACE="0.5,sdm_e34:4,-14,-4,0"
+  BF_TEST_POINTER=0.3,0.5,0.65 BF_TEST_SCENERY_PLACE="0.5,sdm_e34:h_ebace085,-14,-4,0"
   BF_TEST_PLACE="0.5,supply crate,9,20,0;0.5,radiation barrel,11,20,0;0.5,medkit,2,22,0"
   BF_TEST_NPC="0.5,brutus,enemy,fight,4.5,10;0.5,flint,enemy,dummy,0,14;0.5,hawk,friend,dummy,10,12"
   BF_TEST_PLAY=3 BF_TEST_EDIT=9 BF_COMBAT_LOG=1`): from the first frame no squad, HUD or
@@ -3212,7 +3212,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   menu's see-through medkit hangs 4 m along the crosshair's place, then moves with the pointer
   ("along the pointer" in the panel); placed there it drops in edit mode ("5.55 m up (drops)").
 * **From play** (`--test BF_TEST_GOTO=0,10,0,10 BF_TEST_EDIT="1;7" BF_TEST_FLY=1.5,3.0,0,0.5,-1
-  BF_TEST_SCENERY=3.2,sdm_e34:13 BF_TEST_TOOL_CLOSE=4.5 BF_TEST_PLAY=5`): edit mode from the follow
+  BF_TEST_SCENERY=3.2,sdm_e34:h_f455bbb6 BF_TEST_TOOL_CLOSE=4.5 BF_TEST_PLAY=5`): edit mode from the follow
   camera's pose, the flight back and up, the scenery menu, Esc closing it and edit mode staying,
   play 72 m out along the crosshair's place (the flight down covers it in 0.75 s), and back to the
   flown pose ([0.00, 7.49, 22.54]).
@@ -3686,7 +3686,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     3.7,delete"`): placements 6 and 7 are made and the delete takes 7, the second paste, off the map, not the
     barrel (3). After a duplicate the edits are the copy's too;
   * a placed turret (`BF_TEST_PLACE` "Human turret (e05)") and a placed piece (`BF_TEST_SCENERY_PLACE=0.6,
-    sdm_e34:13,4,18,0`): Duplicate and Copy say "Can't copy Human turret (e05): a turret (its aim, use point
+    sdm_e34:h_f455bbb6,4,18,0`): Duplicate and Copy say "Can't copy Human turret (e05): a turret (its aim, use point
     and stand)" and "Can't copy sdm_e34 h_f455bbb6: a placed piece (its collision)", and nothing is made (both are
     copied since: the piece by #622, the turret by #623);
   * a level object on another's top (sdm_e34, `BF_TEST_FREECAM=0.3,-36.3,33.5,13,0,-30`): the crate 261
@@ -3703,7 +3703,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     entity ids alone. `BF_SCHEDULE_DUMP=1` gives the first round's order.
 * **Under the ground** (#769, "Under the ground" above; `--edit BF_MAP=flat BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`,
   `BF_MAPS_DIR` a scratch folder, the slot-3 build, frames looked at; the camera `BF_TEST_FREECAM=0.1,0,1.5,2,0,-18`,
-  sdm_e34's rock `BF_TEST_SCENERY_PLACE="0.3,sdm_e34:27,0,-6,0"` and a crate `BF_TEST_PLACE="0.4,supply crate,3,-6,0"`
+  sdm_e34's rock `BF_TEST_SCENERY_PLACE="0.3,sdm_e34:h_f5270370,0,-6,0"` and a crate `BF_TEST_PLACE="0.4,supply crate,3,-6,0"`
   (placed 1; the rock is placed 2 once the scenery list is in, about 2 s), `BF_EDITOR_TOOL=1.0,select`; frame n is at
   n / 15 s):
   * **Shift + Alt + the wheel, the arrows, End, undo** (`BF_EDITOR_EDIT=2.2,select,placed:2
@@ -3937,7 +3937,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * `cargo test`: 928 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
     test counts the new entry).
 * **The scenery tool's pieces in the selection** (#622; `--edit` on the flat floor, `BF_MUTE=1 BF_BACKGROUND=1
-  BF_SETTINGS=none BF_TOOLS_LOG=1 BF_MOVE_LOG=1`, the Kingman silo put down by `BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,4.5,-30,0"`
+  BF_SETTINGS=none BF_TOOLS_LOG=1 BF_MOVE_LOG=1`, the Kingman silo put down by `BF_TEST_SCENERY_PLACE="0.3,sdm_e34:h_ebace085,4.5,-30,0"`
   (h_ebace085), `BF_TEST_PLAY=4.0,start`, 230 frames; frames looked at):
   * moved 30 m east (`BF_EDITOR_EDIT="3.0,select,placed:1;3.3,move,30,0"`: "Moved sdm_e34 h_ebace085: 34.50,
     -1.05, -30.00"): Tex run through its old place (`BF_TEST_GOTO=4.5,10,4.5,-60`) reaches his goal, z -59.71;
@@ -4340,7 +4340,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * placed pieces and a turret on a hill (the skip for them in `reseat` gone; `BF_TEST_FREECAM=0.1,0,12,16,0,-30
     BF_EDITOR_TOOL=0.6,ground BF_EDITOR_GROUND="1.0,radius,14;1.0,strength,2;1.0,falloff,0.6;1.1,hold,0,-14,1.5"
     BF_TEST_PLAY=3.0,start BF_MOVE_LOG=1`, a 3.07 m hill at (0, -14), 150 frames; each run again with no hill to compare):
-    * sdm_e34's rock (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:27,0,-14,0" BF_TEST_GOTO=0,0,0,-30`): "kept on the ground" 23
+    * sdm_e34's rock (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:h_f5270370,0,-14,0" BF_TEST_GOTO=0,0,0,-30`): "kept on the ground" 23
       times (+0.133 m a frame) to "at [0.00, 2.02, -14.00]", on the hill's top (frame 44); Tex runs up the hill, meets
       the rock at z -13.5, goes round it (out to x -1.16) and on to (-0.06, -29.99), every logged position the same as on
       the flat floor to the hundredth (frames 70, 82 the same picture as the flat floor's but for its pillars, which the
@@ -4350,7 +4350,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       as the silo below, `BF_TEST_GOTO=-5,0,-5,-30`): kept on the ground to "at [-5.00, 2.02, -14.00]"; Tex goes round it (out to x -3.52)
       and ends at (-4.98, -30.22), every logged position as on the flat floor; the build before left it at the floor's
       height, its stand in the hill and its gun out of it, and held Tex at z -12.8 against it (frame 80);
-    * sdm_e34's silo (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:4,6,-14,0" BF_TEST_GOTO=6,0,6,-30`, about 14 m across, at the
+    * sdm_e34's silo (`BF_TEST_SCENERY_PLACE="0.3,sdm_e34:h_ebace085,6,-14,0" BF_TEST_GOTO=6,0,6,-30`, about 14 m across, at the
       edge of the hill's top): kept on the ground to "at [6.00, 2.02, -14.00]" with the ground under its origin, its side
       beyond the hill's top floating over the hill's falling side (its edge at about Tex's head where he stands, frames
       90-149); Tex, run at it there, is held at its edge at (7.87, -6.78), where
@@ -4377,7 +4377,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     BF_TEST_SQUAD_SLOT="0,3,brutus" BF_TEST_NPC_WEAPON="0,tex,Saryl-45" BF_TEST_PLACE="0,supply crate,2,2,0;0,Human
     turret (e05),-3,3,30,0,enemy;0,medkit h_f5123ace,0,6,0;0,Saryl-45,3,6,30;0,sentry,-1,9,0"
     BF_TEST_NPC="0,brutus,enemy,dummy,-12,12,,90,Saryl-45;0,hawk,enemy,frozen,13,-6,,180"
-    BF_TEST_SCENERY_PLACE="0,sdm_e34:27,-2,-24,0" BF_EDITOR_GROUND="0,new,32,0.5;0,brush,raise;0,strength,4;0,radius,4;
+    BF_TEST_SCENERY_PLACE="0,sdm_e34:h_f5270370,-2,-24,0" BF_EDITOR_GROUND="0,new,32,0.5;0,brush,raise;0,strength,4;0,radius,4;
     0,hold,8,8,1.0;1.5,paint,e34:1;1.5,strength,8;1.5,radius,5;1.6,hold,-6,6,0.5;2.5,liquid,sdm_e13:lava;
     2.6,pour,-12,2,-7,7" BF_EDITOR_SAVE="12.0,flat test"`, 200 frames): "saved "flat test" (8 placed, a ground of 64
     cells a side with 1 texture, 1 pool)"; the file loaded alone (`--edit BF_TEST_MAP_FILE=<it>`, 200 frames): "8 of
@@ -4605,7 +4605,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   folder a scratch one), frames looked at:
   * **Placed, selected, saved, played** (`--edit BF_TEST_FREECAM=0.1,10,7,26,0,-20 BF_TEST_POINTER=0.1,0.62,0.66
     BF_TEST_NPC="0.5,brutus,enemy,dummy,14,11" BF_TEST_PLACE="0.5,supply crate,6,13,0"
-    BF_TEST_SCENERY_PLACE="0.5,sdm_e34:4,3,3,0"
+    BF_TEST_SCENERY_PLACE="0.5,sdm_e34:h_ebace085,3,3,0"
     BF_EDITOR_LIGHT="0.2,row,8;0.2,place,9,12;0.3,row,15;0.3,place,15,13,1.5;0.4,row,0;0.4,place,5,8"
     BF_EDITOR_TOOL="1.0,lights;3.0,none;3.5,select" BF_EDITOR_EDIT="4.0,select,placed:1;4.5,move,3,0;5.0,turn,45;5.5,delete;6.0,undo;6.5,redo;7.0,undo;7.5,copy;8.0,paste,8,17;8.5,duplicate"
     BF_EDITOR_SAVE="9.5,lights test" BF_TEST_PLAY=10.5 BF_TEST_EDIT=13.5`, 225 frames): an orange (15 m), a blue
@@ -4858,7 +4858,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     0-45 differed in its box alone): hence `UNDER_GROUND`. The final build rests it as main does; its run
     in is the first build's but for frames 115-125 (no blood) and the second's but for frames 0-45.
   * The product owner's rule (`--edit BF_MAP=flat BF_GROUND_LOG=1 BF_EDGE_LOG=1 BF_TEST_FREECAM=0.2,8,8,19,0,-32`,
-    100 frames): at 0.5 s a 32 m ground, a rock 3.5 m high (`BF_TEST_SCENERY_PLACE=0.5,sdm_e34:27,8.5,6,0`), a
+    100 frames): at 0.5 s a 32 m ground, a rock 3.5 m high (`BF_TEST_SCENERY_PLACE=0.5,sdm_e34:h_f5270370,8.5,6,0`), a
     supply crate, a Human turret (e05), a medkit, an LZR-10, a light 2 m up and Hawk (a dummy), then a hole cut
     under them at 3.3 s ("Cut at [8.00, -1.05, 6.00]: 208 cells from (40, 36) to (55, 51)"): the rock, the crate,
     the turret, the light and the placed gun stay exactly where they were, the rock standing over the hole
@@ -5368,7 +5368,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * **A level at Night** (`--test BF_MAP=sdm_e34 BF_EDITOR_LIGHTING=0.1,night`, 45 frames): "now Night: 2 light
     buffers, 4 terrain layers"; the hills, the grass, the squad and the drums dark, the sky its own (a day
     sky). Edit mode to play (`--edit BF_MAP=sdm_e34 BF_EDITOR_LIGHTING=0.5,night BF_TEST_PLAY=1.5`): the play
-    from there is at Night. A scenery piece placed at the crosshair (`BF_TEST_SCENERY_PLACE=0.5,sdm_e34:4`, an
+    from there is at Night. A scenery piece placed at the crosshair (`BF_TEST_SCENERY_PLACE=0.5,sdm_e34:h_ebace085`, an
     e34 bunker's roof built at 2.4 s) with Night set before it ("Night put in 1 more light buffers") and after
     it (`2.2,night`: "now Night: 3 light buffers") is the same picture from frame 35 (only the message and a
     few pixels on the roof's edge differ); the roof's underside, lit by Night's fill from below, goes from luma
@@ -5971,7 +5971,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   window's middle (x 0.36 to 0.64, y 0.30 to 0.70; for the small things x 0.47 to 0.53, y 0.45 to 0.55):
   * the flat floor (`BF_MAP=flat`) with one of each thing the tools place (`BF_TEST_NPC="0.5,hawk,friend,dummy,6,24"
     BF_TEST_PLACE="0.5,supply crate,9,20,0;0.5,radiation barrel,11,20,0;0.5,medkit,2,22,0;0.5,Human turret (e05),0,16,0,0,friend;0.5,Human turret on its stand,13,15,0,0,friend;0.5,exp-gascan,4,24,0"
-    BF_TEST_STAYS=0.4,stays BF_TEST_SCENERY_PLACE="0.6,sdm_e34:13,4,18,0" BF_EDITOR_LIGHT="0.7,row,0;0.8,place,8,17,1.5"`),
+    BF_TEST_STAYS=0.4,stays BF_TEST_SCENERY_PLACE="0.6,sdm_e34:h_f455bbb6,4,18,0" BF_EDITOR_LIGHT="0.7,row,0;0.8,place,8,17,1.5"`),
     the window from `BF_TEST_FREECAM=4.0,6,4,32,0,-20`, then each of the nine looked at (the medkit, the
     effect's marker and the light's bulb on the small grid): 432 clicks, 88 picks of all nine;
   * e34: the console (h_09da26aa), a door (h_e7fb17bb), level objects 20 (the medkit), 528 (the iKhan-GPL),

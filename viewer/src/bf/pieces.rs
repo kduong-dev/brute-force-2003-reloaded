@@ -22,8 +22,9 @@
 //! (`Played`: the doors open and close; a looped prop only turns), and a clip of its animation set
 //! moves a part on its root. The open pose is where that clip ends (`level_scene::open_pose`); shut
 //! is the placed one. A level that places a door and never plays it takes the pose from one that
-//! does (`share_poses`). The editor's browser lists these with a few pieces that stand one way only,
-//! a listed set (`Piece::is_door`, `STILL_DOORS`).
+//! does (`share_poses`). The editor's browser lists these, but for three things that have a door
+//! (`NOT_DOORS`), with a few pieces that stand one way only (`STILL_DOORS`), both listed sets
+//! (`Piece::is_door`).
 //!
 //! Every other model a level places has an element of its own (characters, pickups, weapons,
 //! liquids h_04366a6a, world buttons h_16f22d4b, platforms, turrets), and its other
@@ -86,6 +87,13 @@ const SCAN_THREADS: usize = 8;
 /// levels line them up as fences.
 pub const STILL_DOORS: [u32; 6] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087_8CAA, 0x16C3_F73B, 0xF25A_D02D];
 
+/// The pieces with an open pose that the browser doesn't list with the doors (#1001's review, the
+/// product owner's decision: Reloaded's own choice): things with a door rather than doors, e10's
+/// 55 m dropship h_1e50b5e0, whose ramp is its door, m07_c's 55 m dome h_0942805a and the wooden hut
+/// h_0d8aa8f7 (m01_a's, sdm_e10's and m05_y's). They stand open like any door (`Piece::open`) and
+/// stay in their levels' categories.
+pub const NOT_DOORS: [u32; 3] = [0x1E50_B5E0, 0x0942_805A, 0x0D8A_A8F7];
+
 /// A static scenery type one level places (see the module's rule).
 #[derive(Clone, Debug)]
 pub struct Piece {
@@ -119,10 +127,10 @@ pub struct Piece {
 }
 
 impl Piece {
-    /// Whether the piece is a door or a gate (#1001): one that can stand open (`open`) or one of
-    /// `STILL_DOORS`, which can't.
+    /// Whether the editor's browser lists the piece with the doors and gates (#1001): one that can
+    /// stand open (`open`), but for `NOT_DOORS`, or one of `STILL_DOORS`, which can't.
     pub fn is_door(&self) -> bool {
-        self.open.is_some() || STILL_DOORS.contains(&self.kind)
+        self.open.is_some() && !NOT_DOORS.contains(&self.kind) || STILL_DOORS.contains(&self.kind)
     }
 }
 
@@ -546,6 +554,22 @@ mod door_tests {
         assert_eq!((entries, placed), (2447, 19765));
         let (doors, their) = levels.iter().flat_map(|l| &l.1).filter(|p| p.open.is_some()).fold((0, 0), |(n, k), p| (n + 1, k + p.placed));
         assert_eq!((doors, their), (71, 205));
+    }
+
+    /// The browser's doors and gates (#1001): 86 entries, the 71 that stand open but for the 7 of the
+    /// three things with a door (`NOT_DOORS`, each of which still stands open), and the 22 of
+    /// `STILL_DOORS`.
+    #[test]
+    fn the_browser_s_doors_leave_out_the_things_with_a_door() {
+        let Some(levels) = levels() else { return };
+        let all = || levels.iter().flat_map(|l| &l.1);
+        for kind in NOT_DOORS {
+            let of: Vec<&Piece> = all().filter(|p| p.kind == kind).collect();
+            assert!(!of.is_empty(), "h_{kind:08x} is in no level's list");
+            assert!(of.iter().all(|p| p.open.is_some() && !p.is_door()), "h_{kind:08x}");
+        }
+        let count = |f: &dyn Fn(&Piece) -> bool| all().filter(|p| f(p)).count();
+        assert_eq!((count(&|p| NOT_DOORS.contains(&p.kind)), count(&|p| STILL_DOORS.contains(&p.kind)), count(&|p| p.is_door())), (7, 22, 86));
     }
 
     /// The still doors (#1001) are pieces the levels' lists offer, none with an open pose.
