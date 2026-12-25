@@ -479,8 +479,8 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   a row at one own point, the count's own put and a refusal neither: only a stuck at another own point does, in the game too
   (brain+0x9c4; FUN_000426b0 puts and returns with it as it stands). So a bot put on at the corner's point, which walks back in
   (below) and is stuck there again, comes to its third stuck, up to 24 s after its first, and each stuck there after that puts
-  it at once. **Since #970** a bot's count starts again at every put
-  ([below](#a-held-body-only-and-the-stuck-count-afresh-after-a-put-970)).
+  it at once. **Since #970** a bot's count starts again after that put
+  ([below](#a-held-body-only-and-the-stuck-count-afresh-after-the-third-stucks-put-970)).
 * **A detour has little time.** The count isn't begun again for the stuck rule's detour (since #951 it is cut back where the hunt or
   the roam turns about to a new way: `off_the_wall`, below). It goes on with the legs: through the 1 s
   stand where they keep going (7 of the 36 puts in the 132 matches came there), else from the stand's end (8 came 0.2 to 0.7 s
@@ -505,7 +505,7 @@ from its wall, as #939 has a hunt's (of ten, nine left it as soon without, the t
   goes on at the same point. One bot in the 132 matches (mp3, seed 23, Flint at 178.66 s): main's is stuck there twice, now
   the count puts it on 0.7 s after the first.
 
-### A held body only, and the stuck count afresh after a put (#970)
+### A held body only, and the stuck count afresh after the third stuck's put (#970)
 
 Two things #933 left, both Reloaded's own (play_routes.rs, deathmatch bots only):
 
@@ -516,10 +516,11 @@ Two things #933 left, both Reloaded's own (play_routes.rs, deathmatch bots only)
   next one in which it isn't going on. A held body stays, slides along its wall under HELD_SPEED, or shakes back and forth,
   each frame undoing the one before. The test is about the last two frames, not about the distance from where the hold
   began: a bot that sets off again after a detour's stand often goes back past that spot.
-* **A put starts the stuck count again** (`put_at`). The game keeps the count of stucks in a row at one own point
-  (brain+0x9c4) through its puts, so every later stick there put the character at once, with no detour (FUN_000426b0). A
-  deathmatch bot's starts again at each put, whichever rule made it: the next stick at that own point detours first, and it
-  takes two more to put it again. The campaign's characters keep the game's count.
+* **The stuck rule's own put starts its count again** (`stuck`). The game keeps the count of stucks in a row at one own
+  point (brain+0x9c4) through its puts, so every later stick there put the character at once, with no detour
+  (FUN_000426b0). A deathmatch bot's starts again after that put: the next stick at that own point detours first, and it
+  takes two more to put it again. `walk_held`'s puts leave the count, so a third stick after one of them still puts at
+  once (restarting at them too held bots longer: below). The campaign's characters keep the game's count.
 
 `BF_ROUTE_LOG=1` says how far a put moves the bot and how far its body went in that frame (`..., 2.1 m on; its body moved
 0.00 m this frame`, with `back the way it came` for a shake's return; the third stuck's put says the distance alone), and a
@@ -552,7 +553,7 @@ the seven arenas (seeds 101 to 110).
   brain (`bot`, `walk_held`'s caller), which none of those has.
 * **Tests** (each rule taken out, or given to every character, fails one or more): play_routes.rs
   `a_bot_that_gets_on_isnt_put_in_that_frame`, `a_body_gets_on_by_going_and_not_shaking`,
-  `a_put_starts_a_bots_stuck_count_again`.
+  `the_stuck_rules_own_put_starts_a_bots_count_again`.
 
 ## Stuck at ledges and deck edges (#915)
 

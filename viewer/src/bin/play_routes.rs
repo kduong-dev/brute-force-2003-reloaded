@@ -1489,11 +1489,6 @@ fn put_at(m: &mut Player, g: &Graph, p: u32) {
     m.vy = 0.0;
     m.height = 0.0;
     m.router.last = Some(m.position);
-    // (#970) a deathmatch bot's count of stucks in a row at one own point starts again, Reloaded's own: the game keeps it
-    // (brain+0x9c4, FUN_000426b0) and puts at once at every stick there after the third
-    if bot(m) {
-        (m.router.stuck_at, m.router.stuck_count) = (None, 0);
-    }
 }
 
 /// Whether the way a character's legs go is its own (#869, `walk_held`): a move it asks for (`Router::asked` 2 or more, as
@@ -1704,6 +1699,12 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
             Some(p) => {
                 let across = g.nodes[p as usize].at.xz().distance(m.position.xz());
                 put_at(m, g, p);
+                // (#970) a deathmatch bot's count of stucks in a row at one own point starts again after this put, Reloaded's
+                // own: the game keeps it (brain+0x9c4, FUN_000426b0) and puts at once at every stick there after the third.
+                // `walk_held`'s puts, Reloaded's own rule's, leave the count as it is
+                if bot(m) {
+                    (m.router.stuck_at, m.router.stuck_count) = (None, 0);
+                }
                 if log {
                     println!("t {:.2}: {}: put at its route's current point {} (FUN_000425b0), {across:.1} m on", m.sim_time, unit_name(m), label(g, short_of));
                 }
@@ -2124,10 +2125,11 @@ mod tests {
         assert!(on((0.001, 0.0), (-0.04, 0.0)), "off a wall it was pinned at: its own millimetre is no way to go back along");
     }
 
-    /// #970: a put ends a deathmatch bot's count of stucks in a row at one own point, so the next stuck there detours again
-    /// rather than put it at once, whichever rule put it. A campaign character's count stays, the game's (FUN_000426b0).
+    /// #970: the stuck rule's own put ends a deathmatch bot's count of stucks in a row at one own point, so the next stuck
+    /// there detours again rather than put it at once. `walk_held`'s put leaves the count, and so does a campaign
+    /// character's put, the game's (FUN_000426b0).
     #[test]
-    fn a_put_starts_a_bots_stuck_count_again() {
+    fn the_stuck_rules_own_put_starts_a_bots_count_again() {
         let mut g = line();
         // frames with it held at 12 m till the stuck rule acts: a detour's new route, or a put
         let stick = |m: &mut Player, g: &mut Graph| {
@@ -2160,11 +2162,11 @@ mod tests {
                 assert_eq!(m.position.xz(), Vec2::new(20.0, 0.0), "the game's: put at once");
             }
         }
-        // #933's put ends it too
+        // `walk_held`'s put (#933) isn't the stuck rule's: the count stands
         let mut m = on_the_line(&mut g);
         (m.router.stuck_at, m.router.stuck_count) = (m.router.own.point, 2);
         put_after(&mut m, &g, |_| (12.0, 0.0)).expect("never put");
-        assert_eq!((m.router.stuck_at, m.router.stuck_count), (None, 0));
+        assert_eq!((m.router.stuck_at, m.router.stuck_count), (Some(1), 2));
     }
 
     /// Stood short of a liquid that burns (`shore`) a bot is held with its legs still, and put on as one at a wall is (#933);

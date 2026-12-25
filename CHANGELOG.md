@@ -10,7 +10,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 #### Bots and arenas
 
-- A deathmatch bot that keeps getting stuck at the same corner is no longer moved along its route the moment it sticks there again, and a bot that has just freed itself is no longer moved as it walks off.
+- A deathmatch bot that keeps getting stuck at the same corner is no longer moved along its route every time it sticks there, and a bot that has just freed itself is no longer moved as it walks off.
 
 ## [0.2.1] - 2026-12-25
 

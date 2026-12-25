@@ -160,7 +160,7 @@ was not repeated with the limit).
 **A deathmatch bot's way out** (#869, #933): one whose own walk gets it nowhere for 2.5 s, held by the stop
 or by anything else, is put at its route's current point, but not in a frame in which its body gets on by itself
 ([brain/bots.md](../brain/bots.md#held-at-an-edge-869),
-[#970](../brain/bots.md#a-held-body-only-and-the-stuck-count-afresh-after-a-put-970)). The campaign's characters have only
+[#970](../brain/bots.md#a-held-body-only-and-the-stuck-count-afresh-after-the-third-stucks-put-970)). The campaign's characters have only
 the stuck rule.
 
 **A deathmatch bot's ground** (#915, Reloaded's own; [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)):
