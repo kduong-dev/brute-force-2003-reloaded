@@ -58,8 +58,8 @@
       moving parts (of all of them, for a still door), along the way through: at the middle, then half
       a metre and a metre either side, the first with a floor no higher than the parts' middle. The
       floor is the level's there (its terrain, its static scenery and its blockers, the door's own left
-      out, none more than 12 m under the parts), or the door's own sill where that's a step (0.5 m) or
-      more over the level's, or where the level has none (the measure is Reloaded's own). A level's
+      out, none more than 12 m under the parts), or the door's own sill where that's more than a step
+      (0.5 m) over the level's, or where the level has none (the measure is Reloaded's own). A level's
       entry takes the middle (median) of its placements; one whose placements have no floor under them
       takes the levels' of its type. A new one goes in with its origin that high over the floor it's put
       on, so it stands as in its level (open can be walked through, shut blocks), the see-through copy

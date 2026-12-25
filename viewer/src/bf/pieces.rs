@@ -278,8 +278,8 @@ fn read_common(schemas: &SchemaSet, data_dir: &Path) -> Result<Library, String> 
 }
 
 /// One level archive's static scenery (see the module's rule), the largest first: its level
-/// file, objects and objecttypes (read up to the objecttypes, the last of the three in every
-/// level archive; its models, textures and sounds aren't kept). Common's types and archetypes
+/// file, objects, the objects' collision surfaces and objecttypes (four files, read up to the
+/// objecttypes, the last of them in every level archive; its models, textures and sounds aren't kept). Common's types and archetypes
 /// first, as the game looks them up (FUN_00160da0, libraries "common <level>"). An archive with
 /// no level file has none.
 fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Library) -> Result<Vec<Piece>, String> {

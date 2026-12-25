@@ -894,7 +894,7 @@ impl std::fmt::Debug for FreeCam {
 ///    archetype `h_xxxxxxxx`, or its place in the level's list, 0 the largest), turned that way.
 ///    BF_TEST_SCENERY_PLACE=<s>[,<level>:<piece>[,<x>,<z>[,<yaw>[,<height>]]]]: the scenery
 ///    menu's click (the picked piece at the crosshair), that piece at the crosshair, or that piece
-///    put at x, z, `height` m up (it hangs there); each placed once its archive is loaded and
+///    put at x, z, `height` m up (it hangs there; a door that much over its lift, #1001); each placed once its archive is loaded and
 ///    it's built.
 ///  - BF_TEST_SKY_MENU / BF_TEST_MUSIC_MENU / BF_TEST_LEVEL_MENU=<s>: Y / U / L (the menu opens).
 ///  - BF_TEST_SKY=<s>,<level|none|map>: that level's sky (by its archive's name, e.g. sdm_e10),
