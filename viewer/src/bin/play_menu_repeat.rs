@@ -14,7 +14,8 @@
 //!
 //! Reloaded's own rules:
 //! * a list stops at its end in silence on a repeat (`Asked::repeat`), where a press there gives the error
-//!   sound, as its lists' ends are Reloaded's;
+//!   sound, as the ends of its buttons and rows are Reloaded's (a listbox list is silent on a press too, as
+//!   the game's: `step_listbox`, #797);
 //! * a direction counts as held only once the menu has seen it pressed as a direction (`Repeats::arm`), a
 //!   device at a time: a key already down when the menu had no say (the letter that ended a typed name, the
 //!   key that skipped a movie or the credits, one held through a map) doesn't repeat until it is let go and

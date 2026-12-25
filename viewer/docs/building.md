@@ -18,7 +18,8 @@ the full order is in [game-files.md](game-files.md). Without the files `bf_play`
 ## The toolchain
 
 * Rust `stable-x86_64-pc-windows-gnu`, with WinLibs MinGW-w64 for the `dlltool` and `as` that the bundled
-  MinGW kit lacks. CI and the release build with stable MSVC.
+  MinGW kit lacks. CI and the release build with MSVC at a pinned version, 1.99.0
+  ([release.md](release.md), "The Rust version"): keep the PC on the same one.
 * The GNU `dlltool` fails on a path with a space in it. If the project's path has one, send the build
   output elsewhere in a local, uncommitted `viewer/.cargo/config.toml`:
 
