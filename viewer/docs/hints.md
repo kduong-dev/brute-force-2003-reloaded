@@ -77,6 +77,13 @@ again for each of two tests of the first hint line (the player view's +0x3c read
 0xaa2cd-0xaa2e8, where the second line's +0x40 would be expected: 40 under a first line). It
 doesn't blink. take09 and take11 show it alone.
 
+**(#969) Without a target the same widget** says "to cancel %s." during the character's own special
+use's countdown, else "switch to %s." for a dry gun (its dry-gun test FUN_000aad50), else it is
+hidden: with a target in reach it says the target's line and never falls back to "switch to", and a
+target nobody can use hides it. So the prompt and the "switch to" line never show together, and the
+line takes the prompt's place under the skill's name and the hint lines
+([ammo-reload-and-the-crosshair.md](play/ammo-reload-and-the-crosshair.md)).
+
 ### The button gates (input triggers)
 
 * **The trigger** (element h_e2b9c3a2, vtable 0x3954a8; parser FUN_00200760): `controller`
@@ -236,8 +243,9 @@ shows skips it: the plate disables timer464, starts timer391 and clears the co-o
   after a panel opens to the frame it closes in (`set_paused`, as the objectives menu); no key,
   mouse or pad press reaches the game under it. Enter, Space or the pad's A accept; Q or the
   pad's Y skip; nothing else closes one.
-* `play_hud.rs` moves the skill's name 20 units lower for each hint line up (the switch hint, in
-  the first line's place, counts as it: a guess).
+* `play_hud.rs` moves the skill's name 20 units lower for each hint line up, not for the use
+  prompt or the "switch to" line, which share its widget and move down for it instead
+  (0xc73b4-0xc73cb; #969).
 
 ### Test hooks
 
@@ -335,7 +343,7 @@ game's data (`--ignored`), the empty rows it leans on.
   reticule-action 1, so the push-button motion isn't what fires it, and the 0.5 s between take11's
   press and its sound beyond the 0.3 s hold isn't explained.) The prompt is the game's glyph line (above), and so are the disarm's (FUN_000aa600's RACT 6
   cases on a mine, with its ring: #145, [skills/special-actions.md](skills/special-actions.md)); the switch hint ("[Y]
-  switch to %s.", still play_hud.rs's text with Q) isn't.
+  switch to %s.", the same widget's line in the game, #969; still play_hud.rs's text with Q) isn't.
 * The other hints of the tutorial (the grenade plate, the mines, the sniper rifle) need the
   pickups and plates of later steps to fire on their own (#228); fired directly they draw.
 

@@ -1184,7 +1184,7 @@ fn vanish(mut commands: Commands, time: Res<Time>, guns: Res<Guns>, player: Res<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// FUN_0014dfd0's timers on a dead character's guns: 20 s outside a mission, 300 s in one for
@@ -1264,7 +1264,7 @@ mod tests {
     }
 
     /// A gun of `ammo_type` in a slot, or the stand-in a release leaves (`empty`).
-    fn held(ammo_type: i64, empty: bool) -> HeldWeapon {
+    pub(crate) fn held(ammo_type: i64, empty: bool) -> HeldWeapon {
         HeldWeapon { def: WeaponDef { ammo_type, ..default() }, stance: 0, entity: Entity::PLACEHOLDER, spinners: vec![], light: Entity::PLACEHOLDER,
                      data_light: false, flash: Entity::PLACEHOLDER, muzzle: Hardpoint { point: Vec3::ZERO, rot: Quat::IDENTITY }, shell: None,
                      fire_dir: Vec3::NEG_Z, grip: Vec3::ZERO, foregrip: None, left: false, in_hand: None, stow: [None; 3], second_hand: None, empty }
@@ -1350,7 +1350,7 @@ mod tests {
     }
 
     /// The controlled character of type `KIND` with these guns, slot `in_hand` (0 the first) in hand.
-    fn armed(weapons: Vec<HeldWeapon>, in_hand: usize) -> Player {
+    pub(crate) fn armed(weapons: Vec<HeldWeapon>, in_hand: usize) -> Player {
         let mut p = Player::new(0);
         (p.kind, p.controlled, p.weapon, p.holding) = (KIND, true, in_hand, !weapons.is_empty());
         p.loaded = Some(body(weapons));
