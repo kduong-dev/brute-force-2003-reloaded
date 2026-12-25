@@ -1123,7 +1123,8 @@ struct Asked {
     done: bool,
     typed: String,
     /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a list stops at
-    /// its end without the error sound a press there gives
+    /// its end without the error sound a press there gives (`step_pick`; a listbox list is silent either way,
+    /// `step_listbox`)
     repeat: bool,
 }
 
@@ -3699,6 +3700,43 @@ mod tests {
         assert_eq!(step(0, false), (1, vec![SND_MOVE]), "as a press does");
         assert_eq!(step(2, false), (2, vec![SND_ERROR]), "the error sound at the end on a press");
         assert_eq!(step(2, true), (2, vec![]), "none on a repeat");
+    }
+
+    /// A listbox (SELECT PROFILE's, SELECT CAMPAIGN's and the editor's lists: `campaign::step_listbox`)
+    /// takes Up and Down as the game's listbox input does (0x102820): a step moves with the move sound, a
+    /// press at an end or in an empty list is taken and moves and sounds nothing, on a press and on a held
+    /// direction's repeat alike (#797). The sounds as `asked_sounds` has them.
+    #[test]
+    fn a_listbox_is_silent_at_its_ends() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Sfx([SND_ERROR, SND_MOVE].map(|s| (s, (Handle::default(), 1.0))).into_iter().collect()));
+        asked_sounds();
+        // (the pick after one press, from `from` in a list of `n`, and the sounds it asked for)
+        let mut step = |from: usize, n: usize, up: bool, repeat: bool| -> (usize, Vec<u32>) {
+            let pick = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
+                let mut pick = from;
+                let asked = Asked { up, down: !up, repeat, ..default() };
+                assert!(campaign::step_listbox(&mut commands, &sfx, &mut pick, n, &asked), "Up and Down are always taken");
+                pick
+            }).expect("step_listbox");
+            (pick, asked_sounds())
+        };
+        assert_eq!(step(0, 3, false, false), (1, vec![SND_MOVE]), "down the list");
+        assert_eq!(step(2, 3, true, false), (1, vec![SND_MOVE]), "up the list");
+        assert_eq!(step(1, 3, false, true), (2, vec![SND_MOVE]), "a repeat moves, with its sound");
+        for repeat in [false, true] {
+            assert_eq!(step(0, 3, true, repeat), (0, vec![]), "at the top");
+            assert_eq!(step(2, 3, false, repeat), (2, vec![]), "at the bottom");
+            assert_eq!(step(0, 1, false, repeat), (0, vec![]), "a list of one row");
+            assert_eq!(step(0, 0, true, repeat), (0, vec![]), "no rows");
+            assert_eq!(step(0, 0, false, repeat), (0, vec![]), "no rows");
+        }
+        // (a press that asks no step is not the list's)
+        let taken = world.run_system_once(|mut commands: Commands, sfx: Res<Sfx>| {
+            campaign::step_listbox(&mut commands, &sfx, &mut 0, 3, &Asked { select: true, ..default() })
+        }).expect("step_listbox");
+        assert!(!taken && asked_sounds().is_empty());
     }
 
     /// The menu compares with itself (`input`, #882's review): a copy is equal until one of its screens'
