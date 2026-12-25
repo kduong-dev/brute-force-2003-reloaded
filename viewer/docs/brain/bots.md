@@ -512,9 +512,9 @@ Two things #933 left, both Reloaded's own (play_routes.rs, deathmatch bots only)
 * **No put in the frame the body gets on** (`got_on`). The count asks where the body was over the last 2.5 s, so it could
   run out in the very frame in which a body that had been held got free, and put it on as it walked off. A body that goes
   at HELD_SPEED or more (0.033 m a frame at 15 fps), and not back against a move as fast in the frame before, has got on:
-  neither the put nor the straight way's refusal happens in that frame. The time stays counted, so a bot that is still held is put in the
-  next one in which it isn't going on. A held body stays, slides along its wall under HELD_SPEED, or shakes back and forth,
-  each frame undoing the one before. The test is about the last two frames, not about the distance from where the hold
+  neither the put nor the straight way's refusal happens in that frame. The time stays counted, so a bot that is still held
+  is put in the next one in which it isn't going on. A held body stays, slides along its wall under HELD_SPEED, or shakes
+  back and forth, each frame undoing the one before. The test is about the last two frames, not about the distance from where the hold
   began: a bot that sets off again after a detour's stand often goes back past that spot.
 * **The stuck rule's own put starts its count again** (`stuck`). The game keeps the count of stucks in a row at one own
   point (brain+0x9c4) through its puts, so every later stick there put the character at once, with no detour
@@ -532,27 +532,27 @@ the seven arenas (seeds 101 to 110).
 
 | | 0.2.1 | with #970 |
 |---|---|---|
-| deaths | 2415 | 2414 |
-| puts by the count / by the third stuck | 72 / 10 | 63 / 6 |
-| count puts passed over | none | 34 frames, at most 10 in a row |
-| puts over 12 m / again from the same corner | 3 / 0 (longest 14.9 m) | 3 / 0 (longest 16.8 m) |
-| stays held over 4 s, all 91 (the 70 of bots alone) | 12 (3) | 15 (4) |
+| deaths (bots alone) | 2415 (2323) | 2415 (2326) |
+| puts by the count / by the third stuck | 72 / 10 | 62 / 8 |
+| frames passed over | none | 28, at most 5 in a row |
+| puts over 12 m / again from the same corner | 3 / 0 | 3 / 0 |
+| longest put | 14.9 m | 14.9 m |
+| stays held over 4 s (bots alone) | 12 (3) | 12 (3) |
+| longest stay | 5.7 s | 5.7 s |
 
-* Of the 63 count puts none came with the body going on; one (mp6, seed 106, Supermutant, 0.06 m) came in a shake back.
+* Of the 62 count puts none came with the body going on; one (mp6, seed 106, Supermutant, 0.06 m) came in a shake back.
 * On the ticket's test build (09c9b49b, with the change put onto it) the recipe has Shadoon put 14.9 m at 50.5, 82.9 and
-  98.9 s and Shrike Hound 15.7 m at 66.2 s; with the count reset alone, or with all of #970, no put is over 12 m. Its stays
-  over 4 s are 2, 2 and 0. On 0.2.1 the recipe has no long put either way (later fixes changed the match).
+  98.9 s and Shrike Hound 15.7 m at 66.2 s; with #970 no put is over 12 m and no stay over 4 s. On 0.2.1 the recipe has no
+  long put either way (later fixes changed the match).
 * The five recipes of #933 (the roster in its own order): the longest stays are the same as 0.2.1's, 5.7 s at the
-  wall (-24.9, -25.3) and 3.3 s at the corner (-20.0, -9.3).
-* **The cost**: net, the three more stays over 4 s come from the matches that first differ by the reset (the 7 that first
-  differ by a skipped put have 2 before and 2 after). mp1, seed 101, Feral Outcast, 4.1 s: 0.2.1 puts him by the third stuck
-  at once, here he detours first and the count puts him 3 s later.
-  Resetting only after the stuck rule's own put, not after the hold's, was tried as a switch: on the 25 matches it got
-  through it had 10 stays over 4 s (0.2.1 10, this 13) and longest put 14.9 m. Not taken, not run on the rest.
-* Not checked frame for frame: the campaign, squad deathmatch and maps with no bots. Both rules ask a deathmatch bot's
-  brain (`bot`, `walk_held`'s caller), which none of those has.
-* **Tests** (each rule taken out, or given to every character, fails one or more): play_routes.rs
-  `a_bot_that_gets_on_isnt_put_in_that_frame`, `a_body_gets_on_by_going_and_not_shaking`,
+  wall (-24.9, -25.3) and 3.3 s at the corner (-20.0, -9.3). 0.2.1 itself is past #933's 5.4 s at the wall.
+* **Not taken**: starting the count again at every put, `walk_held`'s too. It held more bots over 4 s than 0.2.1 (15
+  against 12 of these 91): after the hold count's put, a third stuck that would have put the bot at once tried a detour
+  first (mp1, seed 101, Feral Outcast, 4.1 s).
+* Frame for frame 0.2.1's (`tools/capture_diff.py`, the logs' lines too): the tutorial, e34, e23, e06, m05_c (300 frames
+  each), sdm_e34's squad deathmatch with one bot squad and with two (450 and 600) and mp1 with no bots (300).
+* **Tests** (a rule taken out, or the count started again for every character or at every put, fails one or more):
+  play_routes.rs `a_bot_that_gets_on_isnt_put_in_that_frame`, `a_body_gets_on_by_going_and_not_shaking`,
   `the_stuck_rules_own_put_starts_a_bots_count_again`.
 
 ## Stuck at ledges and deck edges (#915)
