@@ -160,10 +160,11 @@ BF_CAPTURE_FPS=30`; the free camera 16 m over the bench, so the teleport's 1.62 
   it so at the panel's left, where the demo stretched every icon over 128 x 64. The same for the
   other pistols, the Confed LZR-10, the Foley 356 Tact, the Saryl-23 and the Jax-iP (#54 take01's
   Foley icon is 64 wide too).
-* Open: the switch hint's lifetime: take20's showed 3.72 s from the empty (gone before its second
-  dry click) and 1.90 s after a switch back, where the demo's stays while the gun is dry; the game
-  posts CBT_OUT_OF_AMMO (FUN_00120d40, while +0x7e8 is clear) and the HUD's line for it isn't
-  traced (a code question). The darts in flight: the demo's three trails (bio_bullet_pistol_trail,
+* The switch hint has no lifetime, in the code or in take20 (#969): it is the use prompt widget's
+  line, up while the gun in hand is dry (FUN_000aad50), and take20 keeps it up the whole time. The
+  "3.72 s from the empty, 1.90 s after a switch back" once written here were a change in the text's
+  brightness (`todo/64-mnr7-bio/spec.md`).
+* Open: the darts in flight: the demo's three trails (bio_bullet_pistol_trail,
   0.44 m cards for 0.175 s) make a broad green haze from the gun toward the wall, where take18
   shows small green orbs (6-9 px) with faint short trails; the rule is the A10's checked one
   (#47), so it's left. The switch, generic. Blocked: the bioreactive kill (#147).
