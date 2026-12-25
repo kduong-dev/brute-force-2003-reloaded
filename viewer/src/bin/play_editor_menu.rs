@@ -1291,10 +1291,11 @@ fn open_load(menu: &mut Menu, cm: Option<&CampaignMenus>) {
     menu.screen = Screen::Editor(Page::Load);
 }
 
-/// A list's step (up or down, the error sound at the ends and with nothing in it): whether one was asked.
+/// A list's step (up or down, as the game's listbox it is drawn as takes it: silent at the ends and
+/// with nothing in it, `campaign::step_listbox`; #797): whether one was asked.
 fn step_list(commands: &mut Commands, sfx: &Sfx, list: &mut List, n: usize, shown: usize, asked: &Asked) -> bool {
     let mut pick = list.pick;
-    if !campaign::step_pick(commands, sfx, &mut pick, n, asked) {
+    if !campaign::step_listbox(commands, sfx, &mut pick, n, asked) {
         return false;
     }
     list.pick = pick;
@@ -1382,7 +1383,7 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
 /// the list (a pick moved takes the note about the last one away), A loads the map picked (its file
 /// read and checked first: one that can't be is refused on the line over the list; its floor bare if
 /// it says so, play.rs `bare_floor`), X (the pad's, the Delete key) asks to delete it, Y renames it, B
-/// back to the menu. With no map, the error sound.
+/// back to the menu. With no map, A, X and Y give the error sound (Up and Down nothing, as a listbox: #797).
 fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
     let shown = shown_rows(p.cm.as_deref());
     let load = &mut menu.editor.load;

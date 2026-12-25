@@ -22,7 +22,9 @@
 //!    ones and "New Profile" (FUN_00101a30; #744, play_profiles.rs), opening on the profile in force;
 //!    the campaigns saved, then "New Campaign" (FUN_000f1430; #741: the store's list, play_saves.rs),
 //!    opening from SELECT PROFILE on the install file's last campaign, else the first row, and back from
-//!    a later screen on the campaign taken (take06 36.8 s).
+//!    a later screen on the campaign taken (take06 36.8 s). Up / Down step the row as the listbox's
+//!    input takes them (0x102820): held at the ends with no sound, the move sound only when the row
+//!    changed (`step_listbox`; #797).
 //!  * SELECT PROFILE's buttons (#744): A takes the profile (FUN_000f55b0: in force, play_profiles.rs) or
 //!    starts New Profile; Y is New Profile from any row (0xf66b0); X on a made profile asks "Are you sure
 //!    you wish to delete this profile and lose its settings?" (FUN_00101e50: the message box alone over the
@@ -1951,6 +1953,7 @@ pub fn for_shot(name: &str, strings: &HashMap<u32, String>, cm: Option<&Campaign
 
 /// Step a selection by one up or down within `n`, the error sound at the ends (as the main
 /// menu's; a held direction's repeat stops there in silence, #882: `Asked::repeat`): whether it moved.
+/// For the menus' buttons and rows; a listbox's rows step by `step_listbox`, silent at the ends.
 pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n: usize, asked: &Asked) -> bool {
     if !(asked.up || asked.down) {
         return false;
@@ -1963,6 +1966,23 @@ pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n:
         }
         None if asked.repeat => {}
         None => play(commands, sfx, SND_ERROR),
+    }
+    true
+}
+
+/// Step a listbox's row by one up or down within `n` (SELECT PROFILE's and SELECT CAMPAIGN's, and the
+/// editor's lists, drawn as them), as the game's listbox takes it (0x102820: Up and Down are always
+/// taken, call 0x102e60, which holds the index within the rows, as only its constructor, 0x102747,
+/// writes its wrap byte +0xa4, and send `menu_selection_change` h_e29fd995 only if the index changed,
+/// 0x10296c): the move sound on a step, and at an end or with no rows nothing moves and nothing plays,
+/// on a press and on a held direction's repeat alike (#797). Whether a step was asked.
+pub(super) fn step_listbox(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n: usize, asked: &Asked) -> bool {
+    if !(asked.up || asked.down) {
+        return false;
+    }
+    if let Some(i) = if asked.up { pick.checked_sub(1) } else { Some(*pick + 1).filter(|&i| i < n) } {
+        *pick = i;
+        play(commands, sfx, SND_MOVE);
     }
     true
 }
@@ -2096,7 +2116,7 @@ fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &Campaig
     }
 }
 
-/// SELECT PROFILE's presses (#744, the module notes): Up / Down move (the error sound at the ends), A takes
+/// SELECT PROFILE's presses (#744, the module notes): Up / Down move (`step_listbox`: silent at the ends), A takes
 /// the profile (then SELECT CAMPAIGN, its list read: `show_slots`, #741) or starts New Profile, Y starts New
 /// Profile, X asks to delete a made profile (nothing on the others), B goes back to CAMPAIGN TYPE. Every A
 /// runs the GARNER check first (#740: FUN_000f55b0 calls FUN_000f5510 at 0xf55f3 for any row, Y's New Profile
@@ -2109,7 +2129,7 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
                  settings: &mut ResMut<super::super::Settings>, strings: &HashMap<u32, String>, kept: &mut CampaignSaves) {
     let n = keep.profiles.new_profile_row() + 1;
     let mut pick = menu.path.profile.min(n - 1);
-    if step_pick(commands, sfx, &mut pick, n, asked) {
+    if step_listbox(commands, sfx, &mut pick, n, asked) {
         select_profile_row(&mut menu.path, cm, &keep.profiles, pick);
     } else if asked.y || (asked.select && pick == keep.profiles.new_profile_row()) {
         // (New Profile's row has no profile: the cheat cleared, no line)
@@ -2350,7 +2370,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
         Step::Slot => {
             let mut pick = menu.path.slot;
             let saved = menu.path.campaigns.get(pick).cloned();
-            if step_pick(commands, sfx, &mut pick, slot_rows(strings, &menu.path).len(), asked) {
+            if step_listbox(commands, sfx, &mut pick, slot_rows(strings, &menu.path).len(), asked) {
                 menu.path.slot = pick;
             } else if asked.select {
                 match saved {

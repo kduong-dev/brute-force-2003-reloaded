@@ -8,6 +8,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Fixed
 
+- Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
+
 #### Bots and arenas
 
 - A deathmatch bot that keeps getting stuck at the same corner is no longer moved along its route every time it sticks there, and a bot that has just freed itself is no longer moved as it walks off.
