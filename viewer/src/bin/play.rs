@@ -12729,7 +12729,7 @@ mod tests {
     /// his run back with the gun up (7) take the chest up and down as the runs do and swing the right hand from side to side, 0.6 rad
     /// either way.
     fn armed_hunter_lord() -> (Loaded, Game) {
-        use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
+        use bf_viewer::bf::character::AnimDef;
         use bf_viewer::bf::hash::h;
         let (mut l, mut game) = hunter_lord_body();
         // (each new bone's parent and place from it, from bone 3 on: the neck, the head, the right arm's four and the left's)
@@ -12755,17 +12755,7 @@ mod tests {
             w.in_hand = Some((8, Quat::IDENTITY, Vec3::ZERO));
         }
         l.model.hardpoints.insert(h("los"), (4, Hardpoint { point: Vec3::ZERO, rot: Quat::IDENTITY }));
-        // (a channel of `keys` evenly over 1 s: a bone's places, and its turns about y)
-        let mut channel = |name: u32, keys: &[(Vec3, f32)]| {
-            let mut blob = vec![];
-            for &(at, turn) in keys {
-                let q = Quat::from_rotation_y(turn);
-                at.to_array().iter().for_each(|c| blob.extend_from_slice(&c.to_le_bytes()));
-                [q.x, q.y, q.z].iter().for_each(|c| blob.extend_from_slice(&((c * 32767.0) as i16).to_le_bytes()));
-            }
-            let interval = 1.0 / (keys.len() - 1) as f32;
-            game.channels.insert(name, Channel { data_type: DT_XFORM, keyed: false, interval, frames: keys.len(), offset: 0, size: blob.len(), blob: std::sync::Arc::new(blob) });
-        };
+        let mut channel = |name: u32, keys: &[(Vec3, f32)]| turning(&mut game, name, keys);
         let chest = |d: f32| (Vec3::Y * (1.2 + d), 0.0);
         channel(0x9771, &[chest(0.0), chest(0.15), chest(0.0), chest(-0.15), chest(0.0)]);
         let hand = Vec3::new(0.0, -0.05, -0.3);
@@ -12786,28 +12776,52 @@ mod tests {
         (l, game)
     }
 
-    /// The gun's muzzle as the first-person view draws it, from the camera (m), in each step of a controlled `body` for `secs` seconds
-    /// at `fps` a second, `drive` moving it before each (the player and the time; #977).
-    fn drawn_muzzle((mut l, game): (Loaded, Game), fps: usize, secs: usize, drive: impl Fn(&mut Player, f32)) -> Vec<Vec3> {
+    /// A channel `name` in `game`: `keys` evenly over 1 s, a bone's places and its turns about y (rad).
+    fn turning(game: &mut Game, name: u32, keys: &[(Vec3, f32)]) {
+        use bf_viewer::bf::character::{Channel, DT_XFORM};
+        let mut blob = vec![];
+        for &(at, turn) in keys {
+            let q = Quat::from_rotation_y(turn);
+            at.to_array().iter().for_each(|c| blob.extend_from_slice(&c.to_le_bytes()));
+            [q.x, q.y, q.z].iter().for_each(|c| blob.extend_from_slice(&((c * 32767.0) as i16).to_le_bytes()));
+        }
+        let interval = 1.0 / (keys.len() - 1) as f32;
+        game.channels.insert(name, Channel { data_type: DT_XFORM, keyed: false, interval, frames: keys.len(), offset: 0, size: blob.len(), blob: std::sync::Arc::new(blob) });
+    }
+
+    /// The pose the first-person view draws, each bone's frame from the camera (m, along the world's axes), in each step of a controlled
+    /// `body` for `secs` seconds at `fps` a second, `drive` moving it before each (the player and the time; #977). The camera is at its eyes, as
+    /// play has it, so its gun aims ahead and not back at the world's middle. It starts 4.5 m to the side, so it runs between the test floor's
+    /// pillars (`pillars`) and not through one, which draws its gun back and its eyes off it.
+    fn drawn_pose((mut l, game): (Loaded, Game), fps: usize, secs: usize, drive: impl Fn(&mut Player, f32)) -> Vec<Vec<Mat4>> {
         let mut world = World::new();
         world.insert_resource(Settings { first_person: true, ..Default::default() });
         let mut view = first_person::FirstPerson::from_world(&mut world);
         let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
         let mut p = Player::new(OTHER);
-        (p.controlled, p.fp_body) = (true, Some(first_person::Raise::default()));
-        let (hand, muzzle) = l.weapons[0].in_hand.map(|(b, q, t)| (b, q * l.weapons[0].muzzle.point + t)).unwrap();
-        let mut off = vec![];
+        (p.controlled, p.fp_body, p.position.x) = (true, Some(first_person::Raise::default()), 4.5);
+        let mut poses = vec![];
         for step in 0..secs * fps {
             drive(&mut p, step as f32 / fps as f32);
             step_player(&mut p, &l, &game, &[], 1.0 / fps as f32, &mut state.get_mut(&mut world));
             p.prev_xz = Vec2::new(p.position.x, p.position.z);
             p.loaded = Some(l);
             let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
-            let model = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * (p.height + p.lift_now));
-            off.push((model * first_person::drawn_world(&p)[hand]).transform_point3(muzzle) - at);
+            let turn = camera::aim_turn(&p);
+            p.rig.cut = true;
+            camera::follow_object(&mut p.rig, at, turn, Vec3::ZERO, 1.0 / fps as f32, None);
+            let model = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * (p.height + p.lift_now) - at);
+            poses.push(first_person::drawn_world(&p).iter().map(|&bone| model * bone).collect());
             l = p.loaded.take().unwrap();
         }
-        off
+        poses
+    }
+
+    /// The first gun's muzzle in those (`drawn_pose`), from the camera (m).
+    fn drawn_muzzle(body: (Loaded, Game), fps: usize, secs: usize, drive: impl Fn(&mut Player, f32)) -> Vec<Vec3> {
+        let gun = &body.0.weapons[0];
+        let (hand, muzzle) = gun.in_hand.map(|(b, q, t)| (b, q * gun.muzzle.point + t)).unwrap();
+        drawn_pose(body, fps, secs, drive).iter().map(|pose| pose[hand].transform_point3(muzzle)).collect()
     }
 
     /// `armed_hunter_lord`, or (not `his`) the same body without the Hunter Lord's run: any other character.
@@ -12840,8 +12854,8 @@ mod tests {
     #[test]
     fn the_hunter_lords_gun_stays_with_his_eyes_as_he_runs() {
         // (the most in a step as each change comes, a tenth or less over what it is: into the dash, the gun up, down again, the stop. The
-        // gun goes 0.55 m between two of these places in a blend's 0.2 s, three steps at 15 a second)
-        for (fps, most) in [(15, [0.42, 0.45, 0.285, 0.185]), (60, [0.135, 0.145, 0.096, 0.048])] {
+        // gun goes 0.54 to 0.8 m from one of these places to the next in a blend's 0.2 s, three steps at 15 a second)
+        for (fps, most) in [(15, [0.42, 0.27, 0.285, 0.185]), (60, [0.135, 0.115, 0.096, 0.048])] {
             let off = drawn_muzzle(hunter_lord_or_not(true), fps, 11, his_round);
             for (k, most) in most.into_iter().enumerate() {
                 let at = [2.0, 4.0, 7.0, 9.0][k];
@@ -12932,46 +12946,158 @@ mod tests {
         }
     }
 
-    /// #977: a gun that stands under the picture in the Hunter Lord's raised arms, as his pistol does, is held up into it in a diagonal run,
-    /// its muzzle `HELD_LOW`'s 0.35 rad under the view's middle at any look; one that stands higher stays where it stands.
-    #[test]
-    fn the_hunter_lords_gun_is_held_in_the_picture() {
-        for fps in [15, 60] {
-            for pitch in [0.0, 0.3, -0.5] {
-                // (the muzzle under the view's middle, rad, the mean over a second of it, the gun turned down in his hand by `turn`)
-                let under = |turn: f32| {
-                    let (mut l, game) = hunter_lord_or_not(true);
-                    l.weapons[0].in_hand = Some((8, Quat::from_rotation_x(-turn), Vec3::ZERO));
-                    let off = drawn_muzzle((l, game), fps, 5, |p, t| {
-                        (p.move_input, p.cam_pitch) = (if t < 2.0 { Vec2::ZERO } else { Vec2::ONE }, pitch);
-                    });
-                    off[4 * fps..].iter().map(|o| (-o.y).atan2(-o.z) + pitch).sum::<f32>() / fps as f32
-                };
-                let (high, low) = (under(0.0), under(0.6));
-                assert!(high < 0.3, "{fps} a second, at {pitch} rad: a gun held high is {high} rad under the view's middle");
-                assert!((low - 0.35).abs() < 0.02, "{fps} a second, at {pitch} rad: a gun held low is {low} rad under the view's middle");
-            }
-        }
-    }
-
     /// #977: looking down as he runs and dashes, the Hunter Lord's arms and gun are `DASH_DOWN_DROP`'s 0.12 m lower than at the default
     /// look, where they would fill the picture, and none lower down to 0.2 rad. Any other character's stay.
     #[test]
     fn the_hunter_lords_gun_goes_lower_as_the_view_looks_down() {
         for fps in [15, 60] {
-            for his in [true, false] {
-                let height = |pitch: f32| {
-                    let off = drawn_muzzle(hunter_lord_or_not(his), fps, 4, |p, t| {
-                        his_round(p, t);
+            // (how much lower than at the default look, the mean over a second of the dash)
+            let height = |his: bool, pitch: f32| {
+                let off = drawn_muzzle(hunter_lord_or_not(his), fps, 4, |p, t| {
+                    his_round(p, t);
+                    p.cam_pitch = pitch;
+                });
+                off[3 * fps..].iter().map(|o| o.y).sum::<f32>() / fps as f32
+            };
+            let level = [true, false].map(|his| height(his, 0.0));
+            for (pitch, want) in [(-0.2, 0.0), (-0.4, 0.06), (-0.6, 0.12), (-0.9, 0.12), (-1.4, 0.12)] {
+                let [his, other] = [level[0] - height(true, pitch), level[1] - height(false, pitch)];
+                assert!(other.abs() < 0.01, "{fps} a second, {pitch} rad: any other character's {other} m lower");
+                assert!((his - other - want).abs() < 0.003, "{fps} a second, {pitch} rad: his {his} m lower and any other's {other}, not {want} between them");
+            }
+        }
+    }
+
+    /// `hunter_lord_or_not` with a cannon (#977): his first gun of the heavy guns' weapon-type (2), its FOREGRIP out by the left hand, which has a
+    /// SUPPORT_HAND point 13 cm from it; and the clips that turn the right hand turn the neck instead, so both arms, as the game's clips do, and
+    /// the left hand keeps its place by the gun. In his side steps' clip (6) the left arm swings 1.2 rad out and back twice, its hand up to
+    /// 0.6 m from its place on the bar; in a reload's (1 s) once, and then the shoulder goes 0.4 m up and down again over a hand that stays by
+    /// the gun, as the Hunter Lord's own reload has it back on the handle from a shoulder that isn't where the held arms' is.
+    fn with_a_cannon(his: bool) -> (Loaded, Game) {
+        use bf_viewer::bf::hash::h;
+        let (mut l, mut game) = hunter_lord_or_not(his);
+        for (name, turns) in [(0x9782, &[0.6, 0.6][..]), (0x9783, &[0.8, 0.8]), (0x9785, &[0.6, 0.0, -0.6, 0.0, 0.6])] {
+            turning(&mut game, name, &turns.iter().map(|&turn| (Vec3::Y * 0.5, turn)).collect::<Vec<_>>());
+        }
+        for target in l.model.anims.iter_mut().flat_map(|a| &mut a.targets).filter(|t| t.0 == h("Bip01 R Hand")) {
+            *target = (h("Bip01 Neck"), target.1 + 0x10);
+        }
+        let (clavicle, upper) = (h("Bip01 L Clavicle"), h("Bip01 L UpperArm"));
+        turning(&mut game, 0x9786, &[0.0, 1.2, 0.0, 1.2, 0.0].map(|turn| (Vec3::X * -0.15, turn)));
+        l.model.anims[6].targets.push((upper, 0x9786));
+        turning(&mut game, 0x9788, &[0.0, 0.0, 0.0, 0.4, 0.0].map(|up| (Vec3::X * -0.1 + Vec3::Y * up, 0.0)));
+        turning(&mut game, 0x9789, &[(0.0, 0.0), (0.0, 1.2), (0.0, 0.0), (0.4, 0.0), (0.0, 0.0)].map(|(down, turn)| (Vec3::X * -0.15 + Vec3::NEG_Y * down, turn)));
+        let (clip, targets) = (l.model.anims.len(), vec![(clavicle, 0x9788), (upper, 0x9789)]);
+        l.model.anims.push(bf_viewer::bf::character::AnimDef { name: 0x9787, duration: 1.0, targets, event_channel: 0, root_height: None, move_speed: None });
+        let arm: Vec<bool> = l.model.bones.iter().map(|&b| b == clavicle || b == upper).collect();
+        l.reload_clips[0] = Some(OverlayClip { clip, duration: 1.0, events: vec![], mask: arm.clone(), upper: arm.clone(), whole: arm });
+        l.weapons[0].def.weapon_type = 2;
+        l.weapons[0].foregrip = Some(Hardpoint { point: CANNON_FOREGRIP, rot: Quat::IDENTITY });
+        l.model.hardpoints.insert(weapon::SUPPORT_HAND, (12, Hardpoint { point: CANNON_HAND, rot: Quat::IDENTITY }));
+        (l, game)
+    }
+
+    /// The FOREGRIP of `with_a_cannon`'s gun in its frame (m; 0.42 m left of its barrel, as the Minigun's), and the point of the left hand's
+    /// SUPPORT_HAND in its bone's.
+    const CANNON_FOREGRIP: Vec3 = Vec3::new(-0.42, 0.0, -0.16);
+    const CANNON_HAND: Vec3 = Vec3::new(0.02, -0.03, -0.05);
+
+    /// #977: the Hunter Lord's off hand is on the bar of the cannon he holds in every step of the view (`on_bar`, `take_hold`): standing, dashing,
+    /// running with the gun up and down, stepping sideways, though that clip swings the hand off the gun, looking down, and as he goes from one
+    /// to the other. Its hold point is at the FOREGRIP's place along the bar and as far from the bar's middle, the arm stretched to no more than
+    /// nine tenths of its length, and the elbow never jumps. A reload on the move takes the hand off it, and it is back as the reload's clip
+    /// has it by the gun again. Any other character's is on it 0.2 m further in, as before.
+    #[test]
+    fn the_hunter_lords_off_hand_is_on_his_cannons_bar() {
+        let sideways = |p: &mut Player, t: f32| {
+            p.move_input = match t { t if t < 2.0 => Vec2::ZERO, t if (4.0..7.0).contains(&t) => Vec2::ONE, _ => Vec2::Y };
+        };
+        // (the hand in the gun's frame, which is the other hand's; where its hold point is off the FOREGRIP, m out from the barrel along the bar; and how far
+        // that point is from the bar's middle, 3 cm ahead of the FOREGRIP and 3.5 under it: `BAR_MIDDLE`)
+        let held = |pose: &Vec<Mat4>| pose[8].inverse() * pose[12];
+        let on_bar = |hand: Mat4| {
+            let off = hand.transform_point3(CANNON_HAND) - CANNON_FOREGRIP;
+            (-off.x, Vec2::new(off.y + 0.035, off.z + 0.03).length())
+        };
+        for (fps, most) in [(15, 0.295), (60, 0.104)] {
+            for (way, drive) in [("ahead", &his_round as &dyn Fn(&mut Player, f32)), ("a diagonal", &sideways)] {
+                for pitch in [0.0, -0.9] {
+                    let poses = drawn_pose(with_a_cannon(true), fps, 11, |p, t| {
+                        drive(p, t);
                         p.cam_pitch = pitch;
                     });
-                    off[3 * fps..].iter().map(|o| o.y).sum::<f32>() / fps as f32
-                };
-                let level = height(0.0);
-                for (pitch, lower) in [(-0.2, 0.0), (-0.4, 0.06), (-0.6, 0.12), (-0.9, 0.12), (-1.4, 0.12)] {
-                    let down = level - height(pitch);
-                    let want = if his { lower } else { 0.0 };
-                    assert!((down - want).abs() < 0.01, "{fps} a second, his {his}, {pitch} rad: {down} m lower, not {want}");
+                    let first = held(&poses[0]);
+                    let (out, middle) = on_bar(first);
+                    assert!(out.abs() < 1e-3 && (middle - 0.0461).abs() < 1e-3, "{fps} a second, {way}, {pitch} rad: the hand {out} m along the bar and {middle} off its middle");
+                    let moved = poses.iter().map(|pose| held(pose).to_cols_array().iter().zip(first.to_cols_array()).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)).fold(0.0, f32::max);
+                    let place = |pose: &Vec<Mat4>, bone: usize| pose[bone].w_axis.truncate();
+                    let stretch = poses.iter().map(|pose| {
+                        let [s, e, w] = [10, 11, 12].map(|b| place(pose, b));
+                        s.distance(w) / (s.distance(e) + e.distance(w))
+                    }).fold(0.0, f32::max);
+                    let jump = poses[fps / 2..].windows(2).map(|w| place(&w[0], 11).distance(place(&w[1], 11))).fold(0.0, f32::max);
+                    assert!(moved < 1e-3, "{fps} a second, {way}, {pitch} rad: the hand moves on the bar by {moved}");
+                    assert!(stretch < 0.901, "{fps} a second, {way}, {pitch} rad: the arm stretched to {stretch} of its length");
+                    assert!(jump < most, "{fps} a second, {way}, {pitch} rad: the elbow goes {jump} m in a step");
+                }
+            }
+            let reload = drawn_pose(with_a_cannon(true), fps, 7, |p, t| {
+                sideways(p, t);
+                if (t - 5.0).abs() < 0.5 / fps as f32 {
+                    p.reloading = Some(Reload { weapon: 0, time: 0.0, fill: 0, filled: true });
+                }
+            });
+            // (how far the hand gets from its place on the bar, m)
+            let off = |from: f32, to: f32| reload[(from * fps as f32) as usize..(to * fps as f32) as usize].iter()
+                .map(|pose| held(pose).w_axis.distance(held(&reload[0]).w_axis)).fold(0.0, f32::max);
+            let [before, during, back] = [off(4.0, 5.0), off(5.0, 5.6), off(5.9, 7.0)];
+            assert!(before < 1e-3 && during > 0.2 && back < 2e-3, "{fps} a second: off the bar by {before} before a reload, {during} in it and {back} from its end on");
+            let other = drawn_pose(with_a_cannon(false), fps, 2, |_, _| {});
+            let (out, _) = on_bar(held(other.last().unwrap()));
+            assert!((out + 0.2).abs() < 0.01, "{fps} a second: any other character's hand is {} m in along the bar", -out);
+        }
+    }
+
+    /// #977: the Hunter Lord's cannon changed for another in a diagonal run, his arms held raised, and taken out of his hand and another given
+    /// him 0.3 s later, as he swaps it for one on the ground (play_weapon_pickups.rs `release`, `grab`). His arms ease to the new gun's raised
+    /// place, never past it, and his off hand goes from the one's bar to the other's, or comes off it and takes hold again, without a jump.
+    #[test]
+    fn the_hunter_lords_arms_ease_as_his_cannon_changes() {
+        // (a tenth over what they take; the gun hand at the other gun's raised place at once would turn 0.2 rad, and the off hand, let go to the
+        // clips' at once, go 0.11 m)
+        for (fps, most) in [(15, [[0.068, 0.145, 0.091, 0.041], [0.020, 0.035, 0.086, 0.102]]), (60, [[0.0255, 0.058, 0.088, 0.051], [0.009, 0.022, 0.034, 0.031]])] {
+            // (the second gun: a cannon that points 0.2 rad to the left in his hand, so his arms turn as far to the right to raise it, in it from
+            // 4 to 5.5 s; or none, the slot a gun let go leaves, from 4 to 4.3)
+            for (k, (what, to)) in [("another cannon", 5.5), ("none", 4.3)].into_iter().enumerate() {
+                let (mut l, game) = with_a_cannon(true);
+                l.weapons[1].def.weapon_type = 2;
+                l.weapons[1].foregrip = l.weapons[0].foregrip;
+                l.weapons[1].in_hand = (k == 0).then_some((8, Quat::from_rotation_y(0.2), Vec3::ZERO));
+                // (each its own entity, as in play: the arms' places are kept by it, `first_person::Raise`)
+                for (id, gun) in (1..).zip(&mut l.weapons) {
+                    gun.entity = Entity::from_raw(id);
+                }
+                let poses = drawn_pose((l, game), fps, 7, |p, t| {
+                    (p.move_input, p.weapon) = (if t < 2.0 { Vec2::ZERO } else { Vec2::ONE }, usize::from((4.0..to).contains(&t)));
+                });
+                let place = |pose: &Vec<Mat4>, bone: usize| pose[bone].w_axis.truncate();
+                let turn = |pose: &Vec<Mat4>, bone: usize| pose[bone].to_scale_rotation_translation().1;
+                // (the largest step in the 0.6 s after each change: his gun hand's, m and rad, and his off hand's and off elbow's, m)
+                for from in [4.0, to] {
+                    let s = &poses[(from * fps as f32) as usize - 1..((from + 0.6) * fps as f32) as usize];
+                    let step = |f: &dyn Fn(&Vec<Mat4>, &Vec<Mat4>) -> f32| s.windows(2).map(|w| f(&w[0], &w[1])).fold(0.0, f32::max);
+                    let steps = [step(&|a, b| place(a, 8).distance(place(b, 8))), step(&|a, b| turn(a, 8).angle_between(turn(b, 8))),
+                                 step(&|a, b| place(a, 12).distance(place(b, 12))), step(&|a, b| place(a, 11).distance(place(b, 11)))];
+                    for (j, step) in steps.into_iter().enumerate() {
+                        assert!(step < most[k][j], "{fps} a second, {what} at {from} s: his {} by {step} in a step", ["gun hand", "gun hand's turn", "off hand", "off elbow"][j]);
+                    }
+                }
+                // (how far to the right his gun hand points, rad: at rest with the one, with the other, and the farthest it goes in the change)
+                let right: Vec<f32> = poses.iter().map(|pose| { let d = pose[8].transform_vector3(Vec3::NEG_Z); d.x.atan2(-d.z) }).collect();
+                let between = |from: f32, to: f32| right[(from * fps as f32) as usize..(to * fps as f32) as usize].iter().fold((f32::MAX, f32::MIN), |(a, b), &r| (a.min(r), b.max(r)));
+                let ((_, one), (_, other), (_, far)) = (between(3.0, 4.0), between(4.7, 5.5), between(4.0, 5.0));
+                if k == 0 {
+                    assert!(other - one > 0.15 && far < other + 0.02, "{fps} a second: from {one} to {other} rad, at most {far}");
                 }
             }
         }
