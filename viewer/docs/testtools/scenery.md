@@ -35,23 +35,46 @@
     them with their sizes): `h_110dd626` (e40 and sdm_e40), `h_1a2da166` (m04_a) and `h_0124f0dc`
     (m02_a, m02_b and m02_c). Left out: m14_c's ball of chloride `h_1c711b16`, round the whole level with
     no volume, and the surf bands (e05's `h_ece19bac`, e40's and sdm_e40's `h_ecb03551`), level sheets of
-    water with neither a liquid class's surface nor a volume. A row and its line are marked with the liquid ("h_110dd626  lava", "liquid:
-    lava"), and the editor's search finds them by "liquid" or "lava". One is picked, turned, placed,
-    hung in the air and saved as any piece is, with its origin where it's put (e40's has its lowest
-    lava 18.1 m over its origin, so on flat ground it hangs until it's lowered: `Alt` and Page Down in the
-    editor), and differs in two things:
+    water with neither a liquid class's surface nor a volume. A row and its line are marked with the
+    liquid ("h_110dd626  lava", "liquid: lava"), and the editor's search finds them by "liquid" or
+    "lava". One is picked, turned, placed, hung in the air and saved as any piece is, with its origin
+    where it's put (e40's has its lowest lava 18.1 m over its origin, so on flat ground it hangs until
+    it's lowered: `Alt` and Page Down in the editor), and differs in two things:
     * its surface is drawn with its liquid's own materials, each pass (`level_scene::liquid_materials`,
       `spawn_liquid_part`), on its own texture coordinates, along which they scroll: so it flows down
       its slope, at its level's speed, however it's turned. The lava's key colour is the map's key
       light's, as a pool's is (play.rs FLOOR_KEY on the flat test map; a level's own, on a level). The
       see-through copy and the row's picture show it still;
     * its collision isn't solid but the volume of a liquid of its type (`Arena::place_liquid`), read by
-      the same queries as a level's: it burns, splashes and rings as in its level, shots and bodies
-      pass through it, and the AI keeps out of it. Where the level gives its surface no volume (e40's
-      crater lake and upper fall) it burns nobody there either. Where it runs under a pool's water it
-      still burns, as e40's stream does where it runs out under the sea.
+      the same queries as a level's: it burns as in its level, and shots and bodies pass through it.
+      Where the level gives its surface no volume (e40's crater lake and upper fall) it burns nobody
+      there either. Where it runs under a pool's water it still burns, as e40's stream does where it
+      runs out under the sea.
+
+    Its splashes and rings show on any map, whatever its level has: their names (h_e5902324, h_0cd00481,
+    h_0ec89485) are in the liquid's type, which comes with the piece from its own level's objecttypes,
+    and the effects are in the game's one effect library, common's (`effects-common.ale`). Their four
+    sounds (a shot's h_0a94d4e9, the splashes' h_1eb5691c and h_ef2c3bf6, the wading step's h_188ca605)
+    are only in the 15 lava levels' own sound libraries. They play on a made map because every test and
+    edit session, the only way to open one, loads m02_a's and mp7's too (`testmap::load_weapon_data`).
 
     What e40 puts round its own (its smoke, its lava sounds) are objects of their own, not part of it.
+
+    Known:
+    * **The AI keeps out of one only where it lies in a bed**, the ground coming up over its edges, as
+      along most of e40's. On flat ground wingmen stop with their feet in it, and through one that hangs
+      they walk on; both kill them ([squad/liquids-that-burn.md](../squad/liquids-that-burn.md), "What
+      it misses"). An enemy or a bot has the same guard (not tried).
+    * It burns where nothing is drawn: its volume reaches 3 to 5 m under its surface, which can't be
+      seen from below. Hung in the air, it burns whoever goes that near under it.
+    * Under one that hangs, `Arena::liquid_at` (the surface over a place, whatever is between) takes
+      everything for in it. An instant shot that passes under it splashes on the surface above, one fired
+      from under it doesn't splash, and a hummer's driver gets out there only if no other side is dry
+      (play_vehicles.rs `ground_in`). From the code, not tried. What burns, splashes and rings asks for the
+      volume (`liquid_inside`) and is right there.
+    * One more entry hit and splash for whoever stands in a liquid when the map's pools are made again,
+      if the flow was placed after them: the first change of the pools gives both new numbers
+      (`Arena::without_pools`), and a body knows the liquid it's in by its number. From the code, not tried.
   * Building a piece: from its own archive, the only data it needs (all 53 checked: its objects,
     materials, textures and collision surfaces; two of common's types placed in five missions
     are built from common.tgz, and 16 texture references in m01_a, m05_a and m05_b are common's).

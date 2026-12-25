@@ -205,7 +205,10 @@ pub fn burning_ahead(a: &world::Arena, u: &Player, dir: Vec2) -> bool {
 /// Whether the AI's step from `from` (its feet at `feet`) to `to` is onto ground in a liquid that
 /// burns (#1; see `burning_ahead`, PART_REACH): from outside one, any; from inside, one that isn't
 /// higher than where it is, so it can still climb out. play.rs undoes such a step, as it undoes
-/// one off a ledge.
+/// one off a ledge. One point is asked, under the body's middle, which is right for a liquid lying in a
+/// bed; a lava flow the map editor placed clear of the ground (#998) burns the feet beside that point, isn't
+/// seen where its underside is over the floor, and holds one standing in it on level ground
+/// (viewer/docs/squad/liquids-that-burn.md, "What it misses").
 pub fn steps_into_burning(a: &world::Arena, from: Vec2, feet: f32, to: Vec2) -> bool {
     let inside = burns_at(a, Vec3::new(from.x, feet - PART_REACH, from.y));
     a.floor_at(to.x, to.y, feet + STEP_UP, world::Mover::Ai).is_some_and(|(g, _, _)| (!inside || g <= feet) && burns_at(a, Vec3::new(to.x, g - PART_REACH, to.y)))

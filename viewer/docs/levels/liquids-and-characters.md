@@ -96,7 +96,8 @@
   * The tutorial's lava pits (h_ea243aea, two) are a box of collision (12 triangles, the east
     one's top at 14.40 m, its bottom at 3.45 m) in a pit whose walls are steeper than a floor
     (maps.md, "Collision": steep ground with no floor under it, #264).
-  * The AI keeps out of the liquids that burn (#1): squad.md, "Liquids that burn".
+  * The AI keeps out of the liquids that burn (#1), but not out of a lava flow placed clear of the ground
+    (#998): [squad/liquids-that-burn.md](../squad/liquids-that-burn.md).
   * **Sloped liquids** (#998): 36 of the levels place 141 liquids. 22 are of the water's class, drawn
     level whatever their models do (BF_OceanMaterialBase puts every vertex at its object's height,
     FUN_00093210); of the other 119, seven have a model whose surface isn't level. They are of four types:

@@ -1214,7 +1214,8 @@ editor, so the keys, the look and the steps are the demo's.
   piece's object number (`Arena::place_liquid`, `InArena`), waded, burning and splashing where it's put, and
   solid nowhere. Its name says what it is ("e40 h_110dd626 (lava)"). It has no light to switch (M: its
   materials are unlit). A level's own one is copied as the piece (e40's level object pastes as "scenery e40
-  h_110dd626"); a level pool isn't a piece, and still can't be copied.
+  h_110dd626"); a level pool isn't a piece, and still can't be copied. Lay one in a bed, the ground over its
+  edges: the AI doesn't keep out of one that stands clear of the ground (scenery.md, "Known").
 * **What goes with a level object** (#624, `src/bin/play_editor_follow.rs`, `Follow`): what the level keeps for
   it away from its model and collision is put where the move takes it, from where the level puts it (the move
   `by` is the object's placement now times the inverse of its placement in the level, its scale left out: a
@@ -6063,8 +6064,26 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     * What this found: where the stream is under e40's sea the placed one burned nobody at first, as a body was in the
       first liquid of the two, the sea (`Arena::is_flow` since). On the flat map the same with a pool of swamp
       water poured over the stream, saved and loaded: the legs, in the lava under the water, burn.
-  * The squad (`BF_TEST_FULL_SQUAD=1 BF_EDITOR_INVINCIBLE=0,on`, the stream across their way): the leader wades it,
-    the others wait at its edge ("waits at a liquid that burns on its route").
+  * On a level with nothing of lava in its data (sdm_e34, the piece at (-45.0866, 22.539105, 7.177), turned the same;
+    `BF_NO_SQUAD=1 BF_TEST_PLAY=20,start BF_TEST_GOTO=0,-10,1.5,-10,43.5 BF_SOUND_LOG=1`): Tex drops into it, the
+    orange splash is drawn and its sound h_ef2c3bf6 played.
+  * **The squad doesn't keep out of it unless it lies in a bed** (`BF_TEST_FULL_SQUAD=1 BF_TEST_PLAY=18,start
+    BF_TEST_GOTO=0,8,0,-44 BF_LIQUID_LOG=1` on the flat map, the piece at (-44.8866, -20.820895, -6.823), turned the
+    same, so that its stream crosses their way with its surface 0.4 m over the floor):
+    * Invincible (`BF_EDITOR_INVINCIBLE=0,on`: the hits print and take nothing), Tex wades it and the others stop at its
+      edge ("waits at a liquid that burns on its route"). Only Flint is dry: Hawk has a part in it and Brutus two or
+      three, with 4 and 5 entry hits of 18, for the 10 s to the run's end.
+    * The same with the invincibility off once Tex is over (`0,on;23.6,off`): Hawk is dead 2.8 s later, Brutus 5.0 s.
+    * Raised 3.5 m, its underside 0.2 to 1.5 m over the floor on their way, invincible: nobody waits, and all three
+      follow Tex through it, up to 11 parts in. The entry hits alone (9, 13 and 5 of 18) come to more than Hawk and
+      Brutus have (65 and 105) and to all of Flint's 90.
+    * Moved over their start (its z 7.177, `BF_TEST_GOTO=0,8,0,28`), invincible: Hawk and Flint, well inside it, stand in
+      it for all 19 s; Brutus, a metre from its edge, gets out.
+    * In a bed (a `ground` a script wrote: 0.3 m over the flow's surface at its edges and 1 m on round them, down
+      through it 0.5 m inside them, 1.2 m under it from 2.5 m in): the three wait dry for 14 s, 12 of them without the
+      invincibility. In a bed that left 0.14 m of the flow's side clear of the ground, Hawk died at it.
+
+    Why, and what it would take: [squad/liquids-that-burn.md](squad/liquids-that-burn.md), "What it misses".
   * **The edits** on the flat map (`BF_TEST_SCENERY_PLACE=6,e40:h_110dd626,0,-30,0`, then `BF_EDITOR_EDIT`): placed,
     selected ("e40 h_110dd626 (lava)"), set 19 m into the floor, turned 30 degrees, copied, pasted, the copy deleted;
     the deletion undone, the paste undone, done again and undone; the first lowered, saved (`BF_EDITOR_SAVE`), and

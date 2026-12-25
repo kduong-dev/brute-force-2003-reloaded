@@ -8,7 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Added
 
-- Map editor: lava that flows down a slope. The Scenery tool offers the levels' own lava flows, such as the lavafall on the volcano in Shrike Rogues: search for "lava". They burn as they do in their level.
+- Map editor: lava that flows down a slope. The Scenery tool offers the levels' own lava flows, such as the lavafall on the volcano in Shrike Rogues: search for "lava". They burn as they do in their level. Dig a bed for one first: your squad doesn't keep out of lava that lies on top of the ground.
 
 ### Fixed
 

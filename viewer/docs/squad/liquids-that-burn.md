@@ -33,3 +33,19 @@
     "waits at a liquid that burns" twice a second for each. Since #335 (`BF_ROUTE_LOG=1
     BF_ORDER_LOG=2` too): their routes end at the shore's points (h_1d0e6ca6, h_e5c04065), where
     they kneel 8-9 m from Brutus, and the guard never prints.
+  * **What it misses** (#998: e40's lavafall placed on the flat map; the runs are in [editor.md](../editor.md),
+    "Verified", "Sloped liquids"). Each of its tests asks about one point, 0.15 m under the floor where the
+    body's middle is going (`steps_into_burning`; the routes' test of a way too, play_nav.rs `probes_quiet`).
+    That's right for a liquid in a bed, where the ground comes up through the surface at the shore. A flow placed
+    clear of the ground (or a level's pool moved off its bed, #625: from the code) breaks it in three ways:
+    * **Its side stands over the floor.** They stop, but by their middles: Hawk's and Brutus's were 0.1 to 0.2 m
+      from the lava (Flint's 1.1 m), and their feet, which reach 0.3 to 0.5 m from their middles, in it. The guard
+      then holds them there while it burns them: from full health Hawk was dead in 3 s, Brutus in 5.
+    * **Its underside is over the floor.** The point is under the lava, not in it, so nothing stops them.
+    * **It covers where they stand.** One already in may only step up, to climb out, and flat ground has nothing
+      to climb: it stays, and burns.
+
+    In a bed whose ground covers the flow's edges they wait dry. e40's own lies so along 64% of its edge (its
+    terrain there is at or over the surface; the rocks on it not counted), and there the routes come first. A
+    guard that sees such a flow would ask about the body's whole width and height, and let one inside go for the
+    nearest way out: a ticket of its own, not part of #998.

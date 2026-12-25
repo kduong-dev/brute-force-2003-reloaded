@@ -2800,7 +2800,9 @@ impl Arena {
         }
     }
 
-    /// The liquid at (x, z) whose surface is above `feet`: its surface height and type.
+    /// The liquid at (x, z) whose surface is above `feet`: its surface height and type. Whatever is between
+    /// them: under a flow the map editor hung over the ground (#998) all of it counts, down to the floor, where
+    /// `liquid_inside` asks for the volume.
     pub fn liquid_at(&self, x: f32, z: f32, feet: f32) -> Option<(f32, LiquidType)> {
         let mut best: Option<(f32, LiquidType)> = None;
         self.liquid_tris(x, z, |t| {
