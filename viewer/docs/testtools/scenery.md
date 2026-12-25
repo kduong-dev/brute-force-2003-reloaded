@@ -64,9 +64,12 @@
       takes the levels' of its type. A new one goes in with its origin that high over the floor it's put
       on, so it stands as in its level (open can be walked through, shut blocks), the see-through copy
       shows it there, and its lowest point, where the selection looks for its ground, is that much under
-      its origin. A level's own door piece copied takes its type's lift. A map file has it (`lift`,
-      [editor.md](../editor.md)); a map from before it (0.2.1's) reads 0, so no door placed already
-      moves. The scan costs about 0.1 s more (1.1 s with the lifts, 8 threads).
+      its origin. A level's own door the level never works (no part of it slides and no anim-trigger
+      plays or loops it: m14_c's iris, the Shrike round hatches) copies as its list entry's piece and
+      takes that lift; one it works, a gate or one of m09's blade doors, isn't copied ("no tool makes
+      a ..."). A map file has it (`lift`, [editor.md](../editor.md)); a map from before it (0.2.1's)
+      reads 0, so no door placed already moves. The scan costs about 0.1 s more (1.1 s with the
+      lifts, 8 threads).
 
       | type | what | lift by level (m) |
       |---|---|---|
