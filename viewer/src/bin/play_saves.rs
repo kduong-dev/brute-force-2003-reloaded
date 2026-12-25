@@ -261,14 +261,20 @@ pub fn name_refusal(kind: Kind, name: &str, taken: &[String], others: &[String])
     if kind.reserved(name) {
         return Some(RESERVED_NAME);
     }
-    let stem = file_stem(name).map(|s| s.to_lowercase());
-    if taken.iter().chain(others).any(|t| file_stem(t).map(|s| s.to_lowercase()) == stem) {
+    if name_held(taken, name) || name_held(others, name) {
         return Some(NAME_TAKEN);
     }
     match kind.limit() {
         Some((max, _, made)) if taken.len() >= max => Some(made),
         _ => None,
     }
+}
+
+/// Whether one of `held`'s names has `name`'s file: `file_stem` in any case, as the store finds a file (its
+/// stems, `Saves::stems_in_use`, are their own). `name_refusal`'s comparison, and the default names'.
+pub fn name_held(held: &[String], name: &str) -> bool {
+    let stem = file_stem(name).map(|s| s.to_lowercase());
+    held.iter().any(|t| file_stem(t).map(|s| s.to_lowercase()) == stem)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1679,6 +1685,18 @@ impl Saves {
         entries.flatten().map(|e| e.path()).filter(|p| is_save_file(&p.to_string_lossy())).map(|p| stem_of(&p)).collect()
     }
 
+    /// The names, as their files give them, of the save files in `kind`'s folder and in the folder of the kind
+    /// it shares its names with (`Kind::shares_names_with`), listed or not: `create` refuses a new save of
+    /// `kind` for any of them. A default name passes over them (`campaign_saves::default_name`,
+    /// `Profiles::default_name`). Empty without a folder.
+    pub fn stems_in_use(&self, kind: Kind) -> Vec<String> {
+        let mut stems = self.file_stems(kind);
+        if let Some(other) = kind.shares_names_with() {
+            stems.extend(self.file_stems(other));
+        }
+        stems
+    }
+
     /// How many saves of a kind the run takes: the ones that read and are listed, up to the game's limit, as
     /// FUN_0007aa00 counts only the saves it loads (`scan`). The install file is one.
     fn count(&mut self, kind: Kind) -> usize {
@@ -2789,6 +2807,42 @@ mod tests {
         saves.save(&ProfileSave::new("Tex"), &()).unwrap();
         saves.create(&CampaignSave::new("Other", &t), &t).unwrap();
         assert_eq!(saves.list(Kind::Campaign).names, ["CAMP001", "Other"]);
+    }
+
+    /// A profile and a campaign of one name both on disk already (made before #774, or by hand): each lists,
+    /// loads, saves and deletes on its own, and `stems_in_use` has the name whichever kind asks.
+    #[test]
+    fn a_profile_and_a_campaign_of_one_name_on_disk_work() {
+        let t = tree();
+        let dir = scratch("both_kinds");
+        let mut saves = saves_in(&dir.0);
+        saves.create(&ProfileSave::new("Tex"), &()).unwrap();
+        // (`create` refuses the second, so the campaign's file is made in another folder and copied in)
+        let other = scratch("both_kinds_campaign");
+        saves_in(&other.0).create(&CampaignSave::new("Tex", &t), &t).unwrap();
+        std::fs::create_dir_all(dir.0.join("campaigns")).unwrap();
+        std::fs::copy(other.0.join("campaigns/Tex.toml"), dir.0.join("campaigns/Tex.toml")).unwrap();
+        assert_eq!(saves.list(Kind::Profile).names, ["Tex"]);
+        assert_eq!(saves.list(Kind::Campaign).names, ["Tex"]);
+        for kind in [Kind::Profile, Kind::Campaign] {
+            assert_eq!(saves.stems_in_use(kind), ["Tex", "Tex"], "{kind:?}");
+        }
+
+        let mut player = saves.load::<ProfileSave>("Tex", &()).unwrap().expect("the profile");
+        let mut campaign = saves.load::<CampaignSave>("Tex", &t).unwrap().expect("the campaign");
+        player.options.aim_invert = !player.options.aim_invert;
+        campaign.last_character = Some(h("brutus"));
+        saves.save(&player, &()).unwrap();
+        saves.save(&campaign, &t).unwrap();
+        let mut saves = saves_in(&dir.0);
+        assert_eq!(saves.load::<ProfileSave>("Tex", &()), Ok(Some(player)));
+        assert_eq!(saves.load::<CampaignSave>("Tex", &t), Ok(Some(campaign)));
+
+        saves.delete(Kind::Profile, "Tex").unwrap();
+        assert!(saves.list(Kind::Profile).names.is_empty());
+        assert_eq!(saves.list(Kind::Campaign).names, ["Tex"], "the campaign stays");
+        saves.delete(Kind::Campaign, "Tex").unwrap();
+        assert!(saves.list(Kind::Campaign).names.is_empty() && saves.stems_in_use(Kind::Profile).is_empty());
     }
 
     /// BF_SAVE_LOG's survey reads every save over the game's defaults and changes nothing: it makes no file,

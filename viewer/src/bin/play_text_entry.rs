@@ -203,9 +203,9 @@ impl TextEntry {
         Entered::Nothing
     }
 
-    /// BACK: the last character taken, or the whole text while it stands selected (as
-    /// play_campaign_menus.rs `keys_input` takes ENTER NAME's default name: a guess, no take shows
-    /// it). Whether there was anything to take.
+    /// BACK: the last character taken, or the whole text while it stands selected (FUN_0010d9d0: A on
+    /// any key but DONE and EXTRA ALPHA first clears a default standing selected, as play_campaign_menus.rs
+    /// `keys_input` does). Whether there was anything to take.
     fn erase(&mut self) -> bool {
         let had = !self.text.is_empty();
         if self.fresh {

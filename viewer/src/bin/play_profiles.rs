@@ -72,7 +72,7 @@ use bevy::prelude::*;
 
 use super::mission::Console;
 use super::profile_stats::NewProfile;
-use super::saves::{self, GlobalData, Kind, ProfileOptions, ProfileSave, Record, Saves, BUILT_INS, MAX_PROFILES};
+use super::saves::{self, name_held, GlobalData, Kind, ProfileOptions, ProfileSave, Record, Saves, BUILT_INS, MAX_PROFILES};
 use super::settings::{Env, Moved, Settings, Value};
 
 /// `BF_PROFILE_LOG`: print the profiles found as Reloaded starts, the one in force, and each change.
@@ -314,13 +314,16 @@ impl Profiles {
     /// A new profile's name (0x7e310): "PLAYER" (h_1e390aaf) and the first number from 1 that no made profile
     /// has, `%03d` (the game compares the names exactly, wcscmp); None at the limit (the game's list, the
     /// built-ins with it, at 32: `MAX_PROFILES` made), where New Profile is refused (FUN_00101d30's box,
-    /// h_f8b6c887).
-    pub fn default_name(&self, strings: &HashMap<u32, String>) -> Option<String> {
+    /// h_f8b6c887). Reloaded's own: it also passes over a name `held` has (`name_held`: the files of the
+    /// profiles' and the campaigns' folders, `Saves::stems_in_use`), so that the default is never refused
+    /// (the game looks at its saved profiles alone, so a campaign named PLAYER001 would have the default
+    /// refused); those don't count toward the limit.
+    pub fn default_name(&self, strings: &HashMap<u32, String>, held: &[String]) -> Option<String> {
         if self.made.len() >= MAX_PROFILES {
             return None;
         }
         let player = strings.get(&S_PLAYER).cloned().unwrap_or_else(|| "PLAYER".into());
-        (1..).map(|n| format!("{player}{n:03}")).find(|name| !self.made.iter().any(|p| &p.name == name))
+        (1..).map(|n| format!("{player}{n:03}")).find(|name| !self.made.iter().any(|p| &p.name == name) && !name_held(held, name))
     }
 
     /// The options a profile's give in force: its own, `BF_AIM_INVERT`'s AIMING over them while the hook holds.
@@ -669,15 +672,19 @@ mod tests {
     }
 
     /// A new profile's name (0x7e310): PLAYER and the first number no made profile has (compared exactly);
-    /// none at the limit.
+    /// none at the limit; and, Reloaded's own, a name a file holds passed over, without counting toward the
+    /// limit.
     #[test]
     fn a_new_profiles_name() {
-        assert_eq!(profiles(&[], None).default_name(&strings()).as_deref(), Some("PLAYER001"));
-        assert_eq!(profiles(&["PLAYER001", "PLAYER003"], None).default_name(&strings()).as_deref(), Some("PLAYER002"));
-        assert_eq!(profiles(&["player001"], None).default_name(&strings()).as_deref(), Some("PLAYER001"), "wcscmp: exact");
+        assert_eq!(profiles(&[], None).default_name(&strings(), &[]).as_deref(), Some("PLAYER001"));
+        assert_eq!(profiles(&["PLAYER001", "PLAYER003"], None).default_name(&strings(), &[]).as_deref(), Some("PLAYER002"));
+        assert_eq!(profiles(&["player001"], None).default_name(&strings(), &[]).as_deref(), Some("PLAYER001"), "wcscmp: exact");
+        let held = ["player001".to_string(), "PLAYER002".to_string()];
+        assert_eq!(profiles(&[], None).default_name(&strings(), &held).as_deref(), Some("PLAYER003"), "a campaign's name, in any case");
         let full: Vec<String> = (1..=MAX_PROFILES).map(|n| format!("P{n}")).collect();
         let names: Vec<&str> = full.iter().map(String::as_str).collect();
-        assert_eq!(profiles(&names, None).default_name(&strings()), None);
+        assert_eq!(profiles(&names, None).default_name(&strings(), &[]), None);
+        assert_eq!(profiles(&names[1..], None).default_name(&strings(), &held).as_deref(), Some("PLAYER003"), "held names don't count");
     }
 
     /// The last profile is found by name, a built-in's in any case, a made one's by its file's name in any

@@ -279,14 +279,15 @@ isn't carried per member: the game's `h_f02f13eb` / `h_10323f44` fields and per-
 (Reloaded has one shared squad store), and joined marines beyond the four squad types.
 
 **QUICK CAMPAIGN and RESUME LAST (#743).** CAMPAIGN TYPE's two conditional buttons are tested when
-the screen opens (`TypeState`, `play_campaign_menus.rs` `type_state`): QUICK CAMPAIGN
-(h_00245356, FUN_000f7340) needs a free `QUICK%03d` name (h_13e3990c "QUICK", 0x7e1f0, the first free
-number, 32 campaigns at most); RESUME LAST (h_1b744c5f, FUN_000f7560) needs the install file's last
-campaign to load, its `campaign/h_fa24c672` to be one of its missions' zones, and the last profile
-to be on disk (a built-in's name or a made profile, `Profiles::named`). A failed test draws the
-button in its style's disabled colour (h_ea5acf71: 100 100 100 200, FUN_000ef3a0), still selectable,
-whose A gives the error sound. The game's disk-free-block test for QUICK CAMPAIGN (over 9 blocks,
-S.vt+0x268) is dropped on PC (#743's out of scope).
+the screen opens (`TypeState`, `play_campaign_menus.rs` `type_state`): QUICK CAMPAIGN (h_00245356,
+FUN_000f7340) needs a free `QUICK%03d` name (h_13e3990c "QUICK", 0x7e1f0, the first free number, 32
+campaigns at most; Reloaded's own: a number whose name a profile or a file of either saves folder
+has isn't free, [saves.md](saves.md) "Default names"); RESUME LAST (h_1b744c5f, FUN_000f7560) needs
+the install file's last campaign to load, its `campaign/h_fa24c672` to be one of its missions'
+zones, and the last profile to be on disk (a built-in's name or a made profile, `Profiles::named`).
+A failed test draws the button in its style's disabled colour (h_ea5acf71: 100 100 100 200,
+FUN_000ef3a0), still selectable, whose A gives the error sound. The game's disk-free-block test for
+QUICK CAMPAIGN (over 9 blocks, S.vt+0x268) is dropped on PC (#743's out of scope).
 
 * **QUICK CAMPAIGN's A** (FUN_000f7230): makes a campaign of that name with the default flags
   (0x7e570, "Saving..." for 1 s; FUN_00102300; a refusal shows the game's words in the message box,
@@ -511,9 +512,10 @@ the frames looked at:
     captures show "Saving Campaign..." over the cutscene.
   * With QUICK001 saved: QUICK CAMPAIGN makes QUICK002; SELECT CAMPAIGN then lists QUICK001,
     QUICK002 and New Campaign, opening on QUICK002.
-  * QUICK CAMPAIGN's refusal (a folder in place of `QUICK001.toml`): the box says "A saved game by
-    that name already exists.", with "Saving..." on the line; A Accept comes back to CAMPAIGN TYPE
-    on QUICK CAMPAIGN.
+  * QUICK CAMPAIGN's refusal (checked with a folder in place of `QUICK001.toml`; since #794's default
+    names pass over it, only a file that appears after CAMPAIGN TYPE opened is refused): the box says "A
+    saved game by that name already exists.", with "Saving..." on the line; A Accept comes back to
+    CAMPAIGN TYPE on QUICK CAMPAIGN.
   * RESUME LAST with the made profile PLAYER001 and the save at m01_a: `profiles: chose "PLAYER001"
     ... (RESUME LAST)`, mission h_eb6caba8, m01_a (zone 0), the two status lines; only the
     campaign file was written.
@@ -580,7 +582,8 @@ the frames looked at:
   QUICK CAMPAIGN and RESUME LAST are done (#743, above), except QUICK CAMPAIGN's disk free-blocks
   test, dropped on PC. The list is sorted by name; the game lists the
   campaigns in the order its start found them, one made in the run last. The default name is the
-  first free in any case (the game compares as is). The boxes' sounds: the keyboard's are the code's
+  first free in any case (the game compares as is), past a profile's too (Reloaded's own, [saves.md](saves.md)
+  "Default names"). The boxes' sounds: the keyboard's are the code's
   (0x10d870), the lists' A and X the select sound (a guess). No take films a campaign's zone end, so
   its three status lines are the code's. The mission's end shows take12's three lines whatever is
   written: "Saving..." 358.4-360.4 s and "Saving Campaign..." 360.5-361.4 s (todo/28-tutorial

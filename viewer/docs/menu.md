@@ -1548,14 +1548,19 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   which work as before:
   * The keys type what their caps give on the player's layout, upper-cased, as the on-screen keys give
     capitals alone (`play_text_entry.rs` `capital_char`), and held to the characters the field draws
-    (#794, `field_char`). Space types a space (it doesn't press the selected key); W, A, S and D type
-    their letters, and the arrows still move the selection. Backspace takes a character off, the whole
-    name while the default stands selected; Enter is DONE and Esc is B. The pad's START presses the
-    selected key, as before (DONE, as the page opens).
+    (#794, `field_char`). Space types a space (it doesn't press the selected key), but not as the first
+    character; W, A, S and D type their letters, and the arrows still move the selection. Backspace takes
+    a character off, the whole name while the default stands selected; Enter is DONE and Esc is B. The
+    pad's START presses the selected key, as before (DONE, as the page opens).
+  * **No name starts with a space**, as the game's SPACE adds one only after a character (FUN_0010d9d0,
+    0x10dab5-0x10db2d; the error sound, menu_error). On a default standing selected the on-screen SPACE
+    clears it first, as A on any key but DONE and EXTRA ALPHA does, and adds nothing; the PC's leading
+    spaces are dropped (`type= a` types `A`), and a Space alone leaves the default as it was.
   * The first key typed replaces the selected default. The longest is 12, and the sounds are the on-screen
     keys': the select sound for a character or a Backspace, the error sound for a character the field can't
-    draw or with no room left. DONE refuses the same names, a name the other kind has among them (#774: a
-    profile's for a new campaign, a campaign's for a new profile, in any case; [saves.md](saves.md)).
+    draw, for a first space or with no room left. DONE refuses the same names, a name the other kind has
+    among them (#774: a profile's for a new campaign, a campaign's for a new profile, in any case;
+    [saves.md](saves.md)).
   * A key held down types once (the keyboard's repeats aren't read), one held with Ctrl types nothing, the
     key that opened the page doesn't type, and what is typed while the page isn't up never reaches the name.
   * Test hooks: `BF_MENU_PRESS`'s `type=`, `erase` and `done` drive ENTER NAME too (with `BF_MENU_SHOT`,

@@ -13,12 +13,13 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
-- Profiles and campaigns now share one set of names, as in the original: a new campaign can't take a profile's name, or a new profile a campaign's.
+- Profiles and campaigns now share one set of names, as in the original: a new campaign can't take a profile's name, or a new profile a campaign's. The names the game suggests (PLAYER001, CAMP001, QUICK001) skip one that is taken, so they are never refused.
 
 ### Fixed
 
 - The name fields (Enter Name, and the map editor's Rename and new map name) now refuse a character their font can't draw, with the error sound, instead of showing an empty box for it.
 - Done on a new profile's name now makes a sound when the name is refused, as in the original: the error sound for an empty one.
+- A name can't start with a space any more: Space on an empty or suggested name gives the error sound, as in the original.
 - A key pressed with Ctrl held no longer types into a name or code field (Ctrl+V used to type a "v").
 - When a profile or campaign can't be saved or deleted, the message says so in plain words, without the file's full path.
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.

@@ -414,7 +414,8 @@ Reloaded had before it.
   was gone at the next start; here it holds, as the OPTIONS screen's AIMING held in settings.toml before.
   START saves it too, with the last campaign, as the game's (#741: `campaign_saves::played`).
 * **New Profile** (FUN_00101d30; A on its row, or Y on any row, 0xf66b0): ENTER NAME on "PLAYER" and the
-  first number no made profile has (0x7e310, `PLAYER%03d`, the names compared exactly), DONE lit. DONE
+  first number no made profile has (0x7e310, `PLAYER%03d`, the names compared exactly; "Default names"
+  below), DONE lit. DONE
   (FUN_00101ef0) refuses, in the game's words, an empty name, DEFAULT's or INVERTED's in any case, a name
   whose file a made profile or a campaign has (#774), and a 31st profile (`name_refusal`, then `create`'s own
   checks against the disk, both kinds' folders), each in the message box with A alone; or makes the profile
@@ -462,6 +463,12 @@ Reloaded had before it.
   `words_id(text)` gives a refusal's string-table id, so a screen shows the run's language (the table's
   h_16613b37 breaks its line after "reserved", as take04's box shows it), and None for Reloaded's own
   reasons, which a screen shows as they are.
+* **Default names** (Reloaded's own): New Profile's `PLAYER%03d`, New Campaign's `CAMP%03d` and QUICK
+  CAMPAIGN's `QUICK%03d` pass over a number whose name a profile made this run or a save file of either
+  folder has, read or not (`Saves::stems_in_use`, `name_held`: the files' names in any case), so that a
+  default is never refused; these don't count toward the limits. The game's defaults look at their own
+  kind alone (0x7e310, 0x7e1f0), so a profile named QUICK001 would have its QUICK CAMPAIGN refused by the
+  shared names every time.
 
 **Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's ("Profile stats"
 below; a new profile's file has its stats sections since then); the profile per pad on JOIN is #603 and #607's;
