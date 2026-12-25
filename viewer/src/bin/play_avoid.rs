@@ -38,6 +38,8 @@
 //! walker's motion: its gait, its view, body and move, the pick's case, its step and its clip
 //! layers.
 
+use bf_viewer::ship_rooms::ramp::Ramp;
+
 use super::*;
 
 /// FUN_000255d0 runs only for a target off the world's origin: a squared length under this
@@ -934,12 +936,15 @@ fn steer_with(m: &mut Player, target: Vec3, skip_feelers: bool) -> (Vec2, Stage)
     if target.length_squared() < NO_TARGET {
         return (Vec2::ZERO, Stage::Plain);
     }
+    // (the ramp of the troop ship that BF_TROOP_SHIP parks, #983: whoever is on the ground is led round it, as the feelers pass
+    // under most of it, and they leave out what they meet of it)
+    let (target, ramp) = troop_ship::round_the_ramp(m.position, target);
     if off() {
         return (plain(m.position, target), Stage::Plain);
     }
     let heading = heading(m);
     if !skip_feelers {
-        if let Some(dir) = feelers(m, heading, target) {
+        if let Some(dir) = feelers(m, heading, target, ramp) {
             return (dir, Stage::Feelers);
         }
     }
@@ -958,8 +963,9 @@ fn steer_with(m: &mut Player, target: Vec3, skip_feelers: bool) -> (Vec2, Stage)
 
 /// Stage 1 for `m` (`feel`) with its heading `heading`, from its hips FEELER_DROP lower and
 /// FEELER_BACK back, tilted by the ground ahead (`rise`), against the arena; the pace drops and
-/// the speed record's timer applied. Its steer, if any; BF_AVOID_LOG says what the rays met.
-fn feelers(m: &mut Player, heading: Vec2, target: Vec3) -> Option<Vec2> {
+/// the speed record's timer applied. Its steer, if any; BF_AVOID_LOG says what the rays met. A `ramp` it is led round
+/// (`troop_ship::round_the_ramp`) it doesn't feel.
+fn feelers(m: &mut Player, heading: Vec2, target: Vec3, ramp: Option<Ramp>) -> Option<Vec2> {
     let level = m.router.cap;
     if level <= 1 || m.router.avoid.feelers_off > 0.0 {
         return None;
@@ -968,7 +974,8 @@ fn feelers(m: &mut Player, heading: Vec2, target: Vec3) -> Option<Vec2> {
     let a = &*arena;
     let origin = m.position - Vec3::Y * FEELER_DROP - Vec3::new(heading.x, 0.0, heading.y) * FEELER_BACK;
     let up = rise(a, m.position, m.position.y + GROUND, going(m));
-    let cast = |o: Vec3, d: Vec3, len: f32| a.ray_kind_normal(o, d, len).map(|(t, k, n)| Hit { at: t, met: met(k), up: n.y });
+    let known = |at: Vec3| ramp.is_some_and(|r| r.holds(at));
+    let cast = |o: Vec3, d: Vec3, len: f32| a.ray_kind_normal(o, d, len).filter(|h| !known(o + d * h.0)).map(|(t, k, n)| Hit { at: t, met: met(k), up: n.y });
     let factor = m.router.avoid.factor;
     let felt = feel(level, factor, routes::in_prism(), origin, heading, up, target, cast);
     if let Some((to, time)) = felt.pace {

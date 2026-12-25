@@ -16,10 +16,12 @@
 //!     body's blocker (`Arena::place_with_blocker`). By the body's number a jump is held under the ship's ceilings (`ceiling`; what
 //!     goes off at one finds the floor under it so too), and a grenade and a muzzle on their side of its walls (`bounced`,
 //!     `short_of`): on the levels nothing sweeps those.
+//!  6. **Its ramp** (`ramp`), let down to the ground: what keeps people out of its sides, which goes into that blocker, and for the
+//!     AI the way round it, as it holds whoever walks under it.
 //!
 //! What walks in the rooms is `body`: bf_play moves every character as one of that size.
 //!
-//! bf_play's play_troop_ship.rs does the rest for the troop ship: it draws and lights it, and asks for those three.
+//! bf_play's play_troop_ship.rs does the rest for the troop ship: it draws and lights it, and asks for those four and that way.
 //!
 //! A ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
 
@@ -36,6 +38,7 @@ use crate::bf::collision::MATERIAL_SLIDE;
 pub mod body;
 pub mod clip;
 pub mod furniture;
+pub mod ramp;
 pub mod skin;
 pub mod walls;
 
@@ -44,6 +47,11 @@ use clip::Vertex;
 /// The world material of the rooms' faces: HOLLOW_METAL (WMAT_HOLLOW_METAL, 2 in the name table at
 /// 0x4082e4), as the hold's own.
 pub const HOLLOW_METAL: u8 = 2;
+
+/// How far a ship may lean with the ground under it (degrees) for its rooms to be right for whoever walks in them. The walls that
+/// keep people off leaning ones and off the furniture have room for that much (`walls`, `furniture`), and the checks of the troop
+/// ship's rooms go that far; the steepest place it was walked at leans 5.8. Reloaded's own.
+pub const MOST_LEAN: f32 = 6.0;
 
 /// The triangles one of the game's materials is drawn on, and whether its geoset is flagged for the
 /// indoor light (`Geoset::indoor`).

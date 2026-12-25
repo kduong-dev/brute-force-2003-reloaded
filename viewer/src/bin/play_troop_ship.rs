@@ -21,10 +21,11 @@
 //!    game has it. One that can't be read is said in the log and left out.
 //!  - **What it stops**: the whole of it is one placed object of the arena (`Arena::place_with_blocker`, as the
 //!    map editor's scenery is), which characters, shots, grenades, corpses, decals and the follow camera meet as
-//!    they meet a level's; its rails, and upright walls along the hull's leaning ones and round its furniture, hold
-//!    characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
+//!    they meet a level's; its rails, and upright walls along the hull's leaning ones, round its furniture and at the ramp's
+//!    sides, hold characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
 //!    (`ceiling_over`, play.rs `under_rock`): the upper deck is lower than a jump is high. What goes off at a ceiling is put
 //!    on the floor under it, not on the deck above (`under_the_deck`).
+//!  - **The AI** goes round its ramp on the ground (`round_the_ramp`), which holds whoever walks under it.
 //!  - **The characters' light** (play.rs `lamp_characters`): the ship's lamps join the level's for them. On the
 //!    flat test floor, which has no level to join, they are lit by the floor's lights alone.
 //!
@@ -32,6 +33,7 @@
 //! at a place in it and walks him through its rooms (`Walk`).
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::RwLock;
 use std::time::Instant;
 
 use bevy::render::mesh::{Indices, PrimitiveTopology};
@@ -43,7 +45,8 @@ use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of
                              LevelLamps, LevelMaterial, LiquidMaterial, ObjectPart};
 use bf_viewer::ship_rooms::clip::{fan, Vertex};
 use bf_viewer::ship_rooms::furniture::{kinds, Stock};
-use bf_viewer::ship_rooms::{bounced, ceiling, short_of, stand, Lamp, Sheet};
+use bf_viewer::ship_rooms::ramp::Ramp;
+use bf_viewer::ship_rooms::{bounced, ceiling, short_of, stand, Lamp, Sheet, MOST_LEAN};
 use bf_viewer::troop_ship::props::{furnish, lamps, props};
 use bf_viewer::troop_ship::rooms::{Finish, Room};
 use bf_viewer::troop_ship::{ramp_turn, Files, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
@@ -77,14 +80,13 @@ const LAMP_FACE: u32 = 0xF30B_D4A8;
 const LAMP_LIGHT: LinearRgba = LinearRgba::rgb(1.0, 0.93, 0.8);
 /// The name the ship's lamps have among a level's (`Level::lamps`), to know them by. Reloaded's own.
 const LAMP_NAME: &str = "bf_troop_ship_lamp";
-/// The ground leaning more than this under the ship (degrees) is said in the log: its rooms are walked in
-/// aslant there. Reloaded's own.
-const MUCH_LEAN: f32 = 10.0;
 
 /// The parked ship's number in the arena (`Arena::place_with_blocker`), what `ceiling_over` looks for; NO_SHIP without one.
 static SHIP_OBJECT: AtomicU32 = AtomicU32::new(NO_SHIP);
 /// SHIP_OBJECT while none is parked: no object's number.
 const NO_SHIP: u32 = u32::MAX;
+/// The parked ship's ramp, for `round_the_ramp`; an old ship's while SHIP_OBJECT is none.
+static RAMP: RwLock<Option<Ramp>> = RwLock::new(None);
 
 /// The numbers of a hook's value, separated by commas; None if one of them isn't a number.
 fn numbers(v: &str) -> Option<Vec<f32>> {
@@ -395,10 +397,12 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
     for (mesh, pass) in screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
         commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(root)));
     }
-    // what it stops
-    let solid = [&ship.solid[..], &files.ramp_solid(down), &furniture.solid].concat();
-    let blocker = [&ship.blocker[..], &furniture.blocker].concat();
+    // what it stops, and what the AI has to know of it
+    let ramp = files.ramp_solid(down);
+    let solid = [&ship.solid[..], &ramp, &furniture.solid].concat();
+    let blocker = [&ship.blocker[..], &files.ramp_sides(down), &furniture.blocker].concat();
     let (arena, object) = world::Arena::place_with_blocker(&solid, &blocker, at.compute_matrix(), GROUND);
+    *RAMP.write().unwrap_or_else(|e| e.into_inner()) = ship.ramp(&ramp, at);
     SHIP_OBJECT.store(object, Ordering::Relaxed);
     // the characters' light (a map played again has the last ship's lamps)
     if let Some(level) = &mut map.0 {
@@ -417,8 +421,8 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
              parts.len() + screens.len(), outside_and_hold, parts.len() + screens.len() - rooms_too, count(&ship.hull), count(&files.ramp_sheets()), count(&ship.hold),
              count(&ship.lining), faces(&ship).values().map(Vec::len).sum::<usize>(), ship.pane.len(), solid.len(), furniture.solid.len(), blocker.len(),
              furniture.blocker.len(), arena.stats().0, began.elapsed().as_secs_f32() * 1000.0);
-    if lean > MUCH_LEAN {
-        eprintln!("troop ship: the ground leans {lean:.0} degrees under it: a more level place would do better");
+    if lean > MOST_LEAN {
+        eprintln!("troop ship: it leans {lean:.1} degrees, more than the {MOST_LEAN} its rooms are made for: a more level place would do better");
     }
     if let Some(mut walk) = walk {
         start_walk(&mut walk, &mut player, at, &arena);
@@ -442,7 +446,8 @@ fn start_walk(walk: &mut Walk, player: &mut Player, ship: Transform, arena: &wor
     let from = ship.transform_point(walk.from);
     let feet = arena.floor_below(from.x, from.z, from.y + STEP_UP, world::Body::Player).map_or(from.y, |f| f.0);
     player.position = Vec3::new(from.x, feet - GROUND, from.z);
-    (player.prev_xz, player.fall_from) = (from.xz(), feet);
+    // (no longer on the map's start point, whose walls let him out: `Player::start_wall`)
+    (player.prev_xz, player.fall_from, player.start_wall) = (from.xz(), feet, false);
     if let Some(to) = walk.way(from).filter(|to| to.length() > NEAR) {
         player.yaw = (-to.x).atan2(-to.y);
         player.cam_yaw = player.yaw;
@@ -550,6 +555,17 @@ pub(super) fn in_reach(p: &Player, at: Vec3) -> Vec3 {
     into_ship(middle, at, grenade::GRENADE_RADIUS).map_or(at, |(near, _)| near)
 }
 
+/// Where one of the AI's at `at` who makes for `to` (both at the height of the hips, as play_avoid.rs `steer` has them) goes first
+/// so that the parked ship's ramp doesn't hold him on the ground under it or beside it (`ship_rooms::ramp`), and that ramp, for his
+/// feelers to leave out. `to` itself and no ramp aboard the ship, for one who goes up it, and without one.
+pub(super) fn round_the_ramp(at: Vec3, to: Vec3) -> (Vec3, Option<Ramp>) {
+    if SHIP_OBJECT.load(Ordering::Relaxed) == NO_SHIP {
+        return (to, None);
+    }
+    let (ramp, feet) = (*RAMP.read().unwrap_or_else(|e| e.into_inner()), Vec3::Y * GROUND);
+    ramp.and_then(|r| r.way(at + feet, to + feet).map(|p| (p - feet, Some(r)))).unwrap_or((to, None))
+}
+
 /// How far under a ceiling of the ship the follow camera's pivot is held (m, `under_ceiling`): as far as its eye is
 /// under a cave's (play_camera.rs EYE_ROOM), which keeps the picture out of it. Reloaded's own.
 const PIVOT_ROOM: f32 = 0.15;
@@ -595,6 +611,17 @@ mod tests {
         ] {
             assert!((theirs - ours).abs() < 1e-4, "its {what}: {theirs} in the library, {ours} in the game");
         }
+    }
+
+    /// The walk's hook puts him on the floor under its first place, and he is no longer one who stands on a map's start point,
+    /// whom walls let out (`Player::start_wall`): in the ship he'd go through them.
+    #[test]
+    fn the_walk_starts_as_anyone_stands() {
+        let (mut walk, mut player) = (Walk::parse("1,-15,0;1,-4").expect("a walk"), Player::new(3));
+        (player.position, player.start_wall) = (Vec3::new(80.0, 0.0, 5.0), true);
+        start_walk(&mut walk, &mut player, Transform::from_xyz(10.0, 2.0, 20.0), &world::Arena::flat(1.5));
+        assert_eq!((player.position, player.prev_xz), (Vec3::new(11.0, 1.5 - GROUND, 5.0), Vec2::new(11.0, 5.0)));
+        assert!(!player.start_wall, "still as on the map's start point");
     }
 
     /// The way to a stop is over the ground from where he is, wherever the ship stands and however it is turned.

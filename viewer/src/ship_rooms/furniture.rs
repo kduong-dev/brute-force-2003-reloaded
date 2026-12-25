@@ -163,6 +163,10 @@ type Stand<R> = (R, Vec2, Vec2);
 
 /// What is between a stand whose deck is at height `deck` and a wall of its room, on each side of it where nobody gets through
 /// (NO_WAY): from that side, as wide as it is, to the nearest of `ship`'s triangles that would hold a body on the deck there.
+/// It is as deep all along as at that nearest place. So a gap that widens along a slanting wall stays open behind that, nothing is
+/// closed on a side that the wall touches or reaches into anywhere, and past a corner no wall is looked for. The troop ship has
+/// such gaps, up to 0.57 m wide along a side and 0.81 past a corner; nobody ended in one in the searches of its rooms
+/// (viewer/docs/maps/troop-ship.md, "Verified").
 fn to_the_walls<R: Copy>((room, lo, hi): Stand<R>, deck: f32, ship: &[[Vec3; 3]]) -> Vec<Stand<R>> {
     let middle = (lo + hi) / 2.0;
     // (as the arena tells them: by the side a body's feet are on, whatever isn't a floor from there, a ceiling that slants down too)
@@ -186,8 +190,8 @@ fn to_the_walls<R: Copy>((room, lo, hi): Stand<R>, deck: f32, ship: &[[Vec3; 3]]
 /// The walls, for people alone, that keep them off what stands at `stands`, as high as `reach` says (`Stock::furnish`). Whoever
 /// got on a chair or a bed of a low room in a jump would have his head through the ceiling, and behind a crate whose side can be
 /// walked up there may be no room for a body to come down. Four upright ones round each, met from both sides, and round what is
-/// between two of them, or between one and a wall of the ship's (`ship`, its triangles), where nobody gets through (NO_WAY): a jump
-/// pressed a body into gaps a little narrower than it is, and it didn't get out again.
+/// between two of them, or between one and a wall of the ship's (`ship`, its triangles; as far as `to_the_walls` goes), where nobody
+/// gets through (NO_WAY): a jump pressed a body into gaps a little narrower than it is, and it didn't get out again.
 fn fences<R: Copy + PartialEq>(stands: &[Stand<R>], ship: &[[Vec3; 3]], reach: impl Fn(R, Vec2) -> (f32, f32)) -> Vec<[Vec3; 3]> {
     let between = |a: &Stand<R>, b: &Stand<R>| {
         // (from `hi` to `lo` along the axis they are apart on, and over what they share of the other; or from corner to corner)
@@ -292,11 +296,14 @@ mod tests {
 
     /// Between a prop and a wall of the ship's too near it to get through, the gap is closed up to where the wall holds a body that
     /// stands on the deck: at his head for one that leans in over him. Not where there is room, nor for what he steps over or walks
-    /// up.
+    /// up. Beside a wall that slants along the side it is closed as deep as at the wall's nearest place, and not at all where the
+    /// wall comes up to the prop, nor for one past its corner.
     #[test]
     fn a_gap_to_a_wall_is_closed() {
         // (a wall along z beside the stand, from one place (x, y) of it up to another)
         let wall = |a: (f32, f32), b: (f32, f32)| super::super::clip::fan(&[(a, -5.0), (a, 5.0), (b, 5.0), (b, -5.0)].map(|((x, y), z)| Vec3::new(x, DECK + y, z))).collect::<Vec<_>>();
+        // (an upright one from one place (x, z) on the deck to another)
+        let slanting = |a: (f32, f32), b: (f32, f32)| super::super::clip::fan(&[(a, 0.0), (b, 0.0), (b, 4.0), (a, 4.0)].map(|((x, z), y)| Vec3::new(x, DECK + y, z))).collect::<Vec<_>>();
         let (lo, hi) = (Vec2::ZERO, Vec2::new(1.0, 2.0));
         let closed = |ship: &[[Vec3; 3]]| to_the_walls((0u8, lo, hi), DECK, ship);
         for (what, ship, to) in [
@@ -305,6 +312,9 @@ mod tests {
             ("one farther off", wall((2.0, 0.0), (2.0, 4.0)), None),
             ("a sill", wall((1.6, 0.0), (1.6, 0.4)), None),
             ("a slope to walk up", wall((1.2, 0.0), (2.2, 0.9)), None),
+            ("one that slants away", slanting((1.3, 0.0), (1.8, 2.0)), Some(1.3)),
+            ("one that comes up to it", slanting((1.0, 0.0), (1.5, 2.0)), None),
+            ("one past its corner", slanting((1.3, 2.3), (1.3, 5.0)), None),
         ] {
             let got = closed(&ship);
             assert_eq!(got.len(), to.is_some() as usize, "{what}: {got:?}");

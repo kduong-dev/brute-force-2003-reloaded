@@ -39,6 +39,7 @@ use crate::bf::character::{Game, Geoset};
 use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::weapon::WeaponModel;
 use crate::ship_rooms::clip::{fan, less, less_all, within, Cell, Half, Vertex};
+use crate::ship_rooms::ramp::{sides, Ramp};
 use crate::ship_rooms::skin::Skin;
 use crate::ship_rooms::walls::{Face, Stops};
 use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL};
@@ -163,6 +164,12 @@ impl Ship {
         let solid = solid(surface, &rooms, outlook);
         Ok(Ship { hull: drawn(hull), hold: drawn(hold), lining, pane, solid, blocker, faces: rooms.faces, skin })
     }
+
+    /// What the AI has to know of its ramp when the ship stands at `at` and the ramp's collision is `solid` there
+    /// (`Files::ramp_solid`).
+    pub fn ramp(&self, solid: &[([Vec3; 3], u8)], at: Transform) -> Option<Ramp> {
+        Ramp::of(solid, GROUND, at, self.faces.iter().flat_map(|f| &f.points).copied())
+    }
 }
 
 /// A triangle of the hold as it is drawn here: the ceiling brought down to HOLD_CEILING, a wall cut off
@@ -240,6 +247,11 @@ impl Files {
     pub fn ramp_solid(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
         let at = self.ramp_at(down);
         self.ramp_surface.iter().map(|&(t, material)| (t.map(|p| at.transform_point(p)), no_slide(material))).collect()
+    }
+
+    /// What keeps people out of the ramp's sides when it is turned `down` (`ramp::sides`), in the ship's frame.
+    pub fn ramp_sides(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
+        sides(&self.ramp_solid(down), GROUND)
     }
 
     /// The ramp's foot in the ship's frame when it is turned `down`: the lowest corner of its collision.
