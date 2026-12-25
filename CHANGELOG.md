@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Map editor: pools of some lava and water, such as the lava of the Singe and Estuary levels, are drawn with their level's own texture size instead of stretched.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and

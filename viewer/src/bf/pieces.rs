@@ -11,7 +11,8 @@
 //! list of objects that move (FUN_001590a0: object types 2, 26 OT_PLATFORM and 31
 //! OT_WORLDBUTTON). Left out of those:
 //!  - the types that break: a non-empty debris list (h_197caf14, `Game::breakable`), queued when
-//!    their hitpoints run out (FUN_00157260): the object menu's kind (play_scenery.rs);
+//!    their hitpoints run out (FUN_00157260): the object menu's kind (play_scenery.rs). With
+//!    `BF_SCENERY_BREAKS` set they are offered too, as pieces that don't break (`keeps_breaking`);
 //!  - the doors and gates: an archetype with a part on a sliding joint (h_fd8f670c), which only
 //!    the door machinery opens (level_scene.rs `Door`).
 //!
@@ -193,6 +194,14 @@ fn read_common(schemas: &SchemaSet, data_dir: &Path) -> Result<Library, String> 
     Ok(lib)
 }
 
+/// Whether the types that break are offered as well (`BF_SCENERY_BREAKS` set to anything): each as a
+/// static piece that never breaks, since only the object menu's breakables have hit points. Reloaded's
+/// own switch, for maps drawn with such pieces (pump jacks, tanks, racks) until the editor can place
+/// them all as breakables (#724). A map saved with them on leaves them out when it is loaded without.
+fn keeps_breaking() -> bool {
+    std::env::var_os("BF_SCENERY_BREAKS").is_some()
+}
+
 /// One level archive's static scenery (see the module's rule), the largest first: its level
 /// file, objects and objecttypes (read up to the objecttypes, the last of the three in every
 /// level archive; its models, textures and sounds aren't kept). Common's types and archetypes
@@ -222,10 +231,11 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
             *usage.entry(k).or_default().entry(lu).or_default() += 1;
         }
     }
+    let keeps_breaking = keeps_breaking();
     let mut out = vec![];
     for (kind, count) in placed {
         let Some(t) = common.types.get(&kind).or_else(|| types.get(&kind)).copied() else { continue };
-        if t.object_type != OT_STATIC_GEOMETRY || t.breaks || t.mesh == 0 {
+        if t.object_type != OT_STATIC_GEOMETRY || (t.breaks && !keeps_breaking) || t.mesh == 0 {
             continue;
         }
         let Some(arch) = find(t.mesh) else { continue };
