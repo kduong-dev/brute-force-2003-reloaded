@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- In first person, the deathmatch Hunter Lord's gun stays in view while you run and dash: his arms and gun move up and down with your eyes. Before, it dipped out of the bottom of the screen for most of each stride, and jumped across it as he set off. Firing or aiming on the move, he no longer fills the screen once a stride.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and

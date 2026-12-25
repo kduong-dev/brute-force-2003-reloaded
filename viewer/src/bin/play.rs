@@ -12720,121 +12720,109 @@ mod tests {
         }
     }
 
-    /// #935: in the first-person view the deathmatch Hunter Lord's camera is over his eyes while he runs and dashes on his dash's clip, by
-    /// `first_person::DASH_EYES_OVER`, so his gun, which comes up to the eyes in it, passes under the camera. It rises and comes down smoothly
-    /// and holds from the run into the dash and back; standing, walking and with the gun up it is at the eyes, and so it is all along for a
-    /// body without that run.
-    #[test]
-    fn the_hunter_lords_camera_is_over_his_gun_as_he_runs() {
-        // (his eyes: a `los` point 1.9 m over his root)
-        const EYES: f32 = 1.9;
-        let mut world = World::new();
-        world.insert_resource(Settings { first_person: true, ..Default::default() });
-        let mut view = first_person::FirstPerson::from_world(&mut world);
-        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
-        // (the gait, whether the gun is up, and how far over the eyes the camera is to end)
-        let gaits = [(Gait::Idle, false, 0.0), (Gait::Run, false, 0.12), (Gait::Sprint, false, 0.12), (Gait::Run, false, 0.12), (Gait::Run, true, 0.0),
-                     (Gait::Run, false, 0.12), (Gait::Walk, false, 0.0), (Gait::Run, false, 0.12), (Gait::Idle, false, 0.0)];
-        for his in [true, false] {
-            let (mut l, game) = hunter_lord_body();
-            l.model.hardpoints.insert(bf_viewer::bf::hash::h("los"), (0, Hardpoint { point: Vec3::Y * EYES, rot: Quat::IDENTITY }));
-            if !his {
-                l.clips.dash_run = None;
-            }
-            let mut p = Player::new(OTHER);
-            (p.controlled, p.fp_body) = (true, Some(first_person::Raise::default()));
-            let mut was = 0.0;
-            for (n, &(gait, gun_up, to)) in gaits.iter().enumerate() {
-                p.move_input = if gait == Gait::Idle { Vec2::ZERO } else { Vec2::Y };
-                (p.walk, p.sprint, p.aim_hold) = (gait == Gait::Walk, gait == Gait::Sprint, if gun_up { 10.0 } else { 0.0 });
-                let (from, to) = (was, if his { to } else { 0.0 });
-                for step in 0..90 {
-                    step_player(&mut p, &l, &game, &[], 1.0 / 60.0, &mut state.get_mut(&mut world));
-                    assert_eq!(p.gait, gait);
-                    p.loaded = Some(l);
-                    let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
-                    l = p.loaded.take().unwrap();
-                    let over = at.y - (p.position.y + p.height + p.lift_now) - EYES;
-                    assert!((over - was) * (to - from) >= -1e-6 && (over - was).abs() < 0.01, "his {his}, gait {n}, step {step}: from {was} to {over}");
-                    assert!((from.min(to) - 1e-3..from.max(to) + 1e-3).contains(&over), "his {his}, gait {n}, step {step}: {over} on the way from {from} to {to}");
-                    was = over;
-                }
-                assert!((was - to).abs() < 1e-3, "his {his}, gait {n}: {was} m over the eyes, not {to}");
-            }
+    /// `hunter_lord_body` with the Biped's head and arms (#977): a neck on the chest and the head on it, each arm's clavicle, upper
+    /// arm, forearm and hand, the guns in the right hand; the eyes a `los` point on the head, 1.9 m up. The dash clip (4) takes the
+    /// chest, and the head and the arms with it, 0.15 m up and down once a loop, as the Hunter Lord's does his head (0.29 m a step);
+    /// the gun-up run (3) takes them up and down the same and holds the right hand turned 0.6 rad; and a general idle (5, no pose of the
+    /// stance's, as the Hunter Lord's clip 10) holds it 0.8 rad, so the run's heading is well off the idle's.
+    fn armed_hunter_lord() -> (Loaded, Game) {
+        use bf_viewer::bf::character::{AnimDef, Channel, DT_XFORM};
+        use bf_viewer::bf::hash::h;
+        let (mut l, mut game) = hunter_lord_body();
+        // (each new bone's parent and place from it, from bone 3 on: the neck, the head, the right arm's four and the left's)
+        let arm = |side: &str, dir: f32, clavicle: usize| {
+            [(format!("Bip01 {side} Clavicle"), 3, Vec3::X * 0.1 * dir), (format!("Bip01 {side} UpperArm"), clavicle, Vec3::X * 0.15 * dir),
+             (format!("Bip01 {side} Forearm"), clavicle + 1, Vec3::new(0.0, -0.3, -0.05)), (format!("Bip01 {side} Hand"), clavicle + 2, Vec3::new(0.0, -0.05, -0.3))]
+        };
+        let neck = [("Bip01 Neck".to_string(), 1, Vec3::Y * 0.5), ("Bip01 Head".to_string(), 3, Vec3::Y * 0.2)];
+        for (name, parent, at) in neck.into_iter().chain(arm("R", 1.0, 5)).chain(arm("L", -1.0, 9)) {
+            let m = &mut l.model;
+            m.bones.push(h(&name));
+            m.parent.push(Some(parent));
+            m.parent_point.push(at);
+            m.child_point.push(Vec3::ZERO);
+            m.bind_rows.push(Mat3::IDENTITY);
+            m.bind_pos.push(Vec3::ZERO);
+            m.inverse_bind.push(Mat4::IDENTITY);
+            m.part_collision.push(vec![]);
+            m.part_mass_centre.push(None);
+            m.part_spheres.push(None);
         }
+        for w in &mut l.weapons {
+            w.in_hand = Some((8, Quat::IDENTITY, Vec3::ZERO));
+        }
+        l.model.hardpoints.insert(h("los"), (4, Hardpoint { point: Vec3::ZERO, rot: Quat::IDENTITY }));
+        // (a channel of `keys` evenly over 1 s: a bone's places, and its turns about y)
+        let mut channel = |name: u32, keys: &[(Vec3, f32)]| {
+            let mut blob = vec![];
+            for &(at, turn) in keys {
+                let q = Quat::from_rotation_y(turn);
+                at.to_array().iter().for_each(|c| blob.extend_from_slice(&c.to_le_bytes()));
+                [q.x, q.y, q.z].iter().for_each(|c| blob.extend_from_slice(&((c * 32767.0) as i16).to_le_bytes()));
+            }
+            let interval = 1.0 / (keys.len() - 1) as f32;
+            game.channels.insert(name, Channel { data_type: DT_XFORM, keyed: false, interval, frames: keys.len(), offset: 0, size: blob.len(), blob: std::sync::Arc::new(blob) });
+        };
+        let chest = |d: f32| (Vec3::Y * (1.2 + d), 0.0);
+        channel(0x9771, &[chest(0.0), chest(0.15), chest(0.0), chest(-0.15), chest(0.0)]);
+        let hand = Vec3::new(0.0, -0.05, -0.3);
+        channel(0x9772, &[(hand, 0.6), (hand, 0.6)]);
+        channel(0x9773, &[(hand, 0.8), (hand, 0.8)]);
+        l.model.anims[4].targets.push((2, 0x9771));
+        l.model.anims[3].targets.extend([(2, 0x9771), (h("Bip01 R Hand"), 0x9772)]);
+        l.model.anims.push(AnimDef { name: 0x9774, duration: 1.0, targets: vec![(h("Bip01 R Hand"), 0x9773)], event_channel: 0, root_height: None, move_speed: None });
+        l.clips.idle = std::array::from_fn(|_| idle_pick::Clips { general: Some(5), cautious: Some(5) });
+        (l, game)
     }
 
-    /// #935: the deathmatch Hunter Lord's camera, over his eyes as he runs and dashes, comes down to them again under a low overhead
-    /// (`first_person::headroom`): 0.10 m clear of it straight up, just ahead and to each side, or as clear as his eyes are where that is
-    /// less; never by more than all of its 0.12 m in `FADE` from one frame to the next, in under a thing or out from it; and at its whole
-    /// height between. Without the room looked for it went up through each of them: the map editor's ground as a ceiling, 10 m up, with a
-    /// slab 0.16 m over his eyes and one 0.05, a stretch that comes down at 28 degrees, as mp8's grate, to 0.04, and two slabs 0.05 m
-    /// over them that he passes beside: 0.07 m to his right, and 0.18 to his left, where only the collision's push has him near it.
+    /// #977: in the first-person view the deathmatch Hunter Lord's arms and gun go up and down with his eyes while he runs and
+    /// dashes on his dash's clip, so the gun keeps its place under the camera while the clip takes his head up and down; and the
+    /// run's heading comes in with its clip, so from his general idle the gun doesn't jump at the first step. With the gun
+    /// up on the move his arms are held as through a crouch's way, so it keeps its place too. Without that run (every other
+    /// character) the gun goes up and down with the head in both and jumps at the first step, as before.
     #[test]
-    fn the_hunter_lords_camera_keeps_under_a_low_overhead() {
-        use bf_viewer::arena::GroundGrid;
-        const EYES: f32 = 1.9;
+    fn the_hunter_lords_gun_stays_with_his_eyes_as_he_runs() {
         let dt = 1.0 / 60.0;
         let mut world = World::new();
         world.insert_resource(Settings { first_person: true, ..Default::default() });
         let mut view = first_person::FirstPerson::from_world(&mut world);
         let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
-        // (how high the ceiling is over his eyes, by how far he has gone and where across: he runs along -z at x 4.68, between the test
-        // floor's pillars)
-        let over_eyes = |s: f32, x: f32| {
-            let slope = 0.04 + (22.0 - s) * 28f32.to_radians().tan();
-            let low = |from: f32, to: f32| (from..=to).contains(&s);
-            let beside = low(25.5, 27.0) && x > 4.7 || low(28.5, 30.0) && x < 4.6;
-            if low(5.0, 6.0) { 0.16 } else if low(12.0, 13.5) || beside { 0.05 } else if low(19.0, 22.0) { slope } else { 10.0 }
-        };
-        let grid = GroundGrid { origin: Vec2::new(-12.0, -32.0), spacing: 0.25, cells: 128 };
-        for sprint in [false, true] {
-            let (mut l, game) = hunter_lord_body();
-            l.model.hardpoints.insert(bf_viewer::bf::hash::h("los"), (0, Hardpoint { point: Vec3::Y * EYES, rot: Quat::IDENTITY }));
+        for his in [true, false] {
+            let (mut l, game) = armed_hunter_lord();
+            if !his {
+                l.clips.dash_run = None;
+            }
             let mut p = Player::new(OTHER);
-            (p.controlled, p.fp_body, p.position.x) = (true, Some(first_person::Raise::default()), 4.68);
-            (p.move_input, p.sprint, p.prev_xz) = (Vec2::Y, sprint, Vec2::new(p.position.x, p.position.z));
-            let start = p.position;
-            let vertex = |k: usize| grid.origin + Vec2::new((k % grid.side()) as f32, (k / grid.side()) as f32) * grid.spacing;
-            let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| start.y + EYES + over_eyes(start.z - vertex(k).y, vertex(k).x)).collect();
-            let level = std::sync::Arc::new(world::Arena::ending_at_ground(grid, &heights, start.y + GROUND));
-            first_person::OVERHEAD.with(|a| *a.borrow_mut() = Some(level.clone()));
-            let ceiling = |at: Vec3| level.ray_normal(at - Vec3::Y, Vec3::Y, 20.0).map_or(f32::MAX, |(up, _)| at.y - 1.0 + up);
-            let (mut was, mut highest, mut in_the_open) = (None, [0.0f32; 4], [0.0f32; 3]);
-            while start.z - p.position.z < 30.0 {
+            (p.controlled, p.fp_body) = (true, Some(first_person::Raise::default()));
+            // (the gun's muzzle as drawn, from the camera)
+            let mut off = vec![];
+            for step in 0..420 {
+                // (2 s standing, in which the general idle is picked, 2 s of dash, then 3 s running with the gun up)
+                (p.move_input, p.sprint) = if step < 120 { (Vec2::ZERO, false) } else { (Vec2::Y, step < 240) };
+                p.aim_hold = if step < 240 { 0.0 } else { 10.0 };
                 step_player(&mut p, &l, &game, &[], dt, &mut state.get_mut(&mut world));
-                // (the collision, which isn't run here, leaves the root where the step put it)
                 p.prev_xz = Vec2::new(p.position.x, p.position.z);
                 p.loaded = Some(l);
-                let root = p.position;
-                // (and with the root moved by it: 0.05 m up a step, 0.1 m to the left)
-                let [(at, eyes), moved @ ..] = [Vec3::ZERO, Vec3::Y * 0.05, Vec3::NEG_X * 0.1].map(|by| {
-                    p.position = root + by;
-                    let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
-                    (at, Vec3::new(at.x, p.position.y + p.height + p.lift_now + EYES, at.z))
-                });
-                p.position = root;
+                let at = view.begin(&p, &game, false).expect("seen from its eyes").at;
+                let model = Mat4::from_rotation_translation(Quat::from_rotation_y(p.yaw), p.position + Vec3::Y * (p.height + p.lift_now));
+                off.push((model * first_person::drawn_world(&p)[8]).transform_point3(Vec3::NEG_Z * 0.5) - at);
                 l = p.loaded.take().unwrap();
-                let (gone, over) = (start.z - at.z, at.y - eyes.y);
-                for (at, eyes) in [(at, eyes)].into_iter().chain(moved) {
-                    for by in [Vec3::ZERO, Vec3::NEG_Z * 0.05, Vec3::NEG_Z * 0.1, Vec3::X * 0.1, Vec3::NEG_X * 0.1] {
-                        let face = ceiling(at + by);
-                        assert!(face - at.y > (face - eyes.y).min(0.1) - 1e-3, "dash {sprint}, {gone} m on: {} m under the face {by} from {at}", face - at.y);
-                    }
-                }
-                // (the view's first frame has it where it is to be)
-                assert!((over - was.unwrap_or(over)).abs() < 0.12 * dt / FADE + 1e-4, "dash {sprint}, {gone} m on: from {was:?} to {over}");
-                was = Some(over);
-                for (n, stretch) in [5.0..=6.0, 12.0..=13.5, 21.5..=22.0, 25.5..=27.0].into_iter().enumerate() {
-                    highest[n] = if stretch.contains(&gone) { highest[n].max(over) } else { highest[n] };
-                }
-                for (n, stretch) in [8.0..=9.0, 17.0..=18.0, 29.0..=30.0].into_iter().enumerate() {
-                    in_the_open[n] = if stretch.contains(&gone) { in_the_open[n].max(over) } else { in_the_open[n] };
-                }
             }
-            first_person::OVERHEAD.with(|a| *a.borrow_mut() = None);
-            assert!((highest[0] - 0.06).abs() < 2e-3 && highest[1..].iter().all(|&over| over < 1e-3), "dash {sprint}: under them by {highest:?}");
-            assert!(in_the_open.iter().all(|o| (o - 0.12).abs() < 5e-3), "dash {sprint}: between them by {in_the_open:?}");
+            assert_eq!((p.gait, p.layers.last().unwrap().clip), (Gait::Run, 3));
+            let jump = off[119..150].windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f32::max);
+            // (how far the gun goes up and down under the camera, over the last second of the dash and of the gun-up run)
+            let swing = |from: usize| {
+                let (low, high) = off[from..from + 60].iter().fold((f32::MAX, f32::MIN), |(low, high), o| (low.min(o.y), high.max(o.y)));
+                high - low
+            };
+            if his {
+                assert!(jump < 0.2, "his gun from the idle into the dash: {jump} m in a step");
+                assert!(swing(180) < 0.02, "his gun under the camera in the dash: {}", swing(180));
+                assert!(swing(360) < 0.02, "and held there with the gun up: {}", swing(360));
+            } else {
+                assert!(jump > 0.3, "without his run the heading comes in at once: {jump} m in a step");
+                assert!(swing(180) > 0.15 && swing(360) > 0.1, "and the gun goes up and down with the head: {} {}", swing(180), swing(360));
+            }
         }
     }
 
