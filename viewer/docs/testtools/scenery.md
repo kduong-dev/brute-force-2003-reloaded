@@ -8,7 +8,8 @@
     world's list of objects that move (FUN_001590a0: types 2, 26 OT_PLATFORM, 31
     OT_WORLDBUTTON). Left out: the types that break (a debris list, h_197caf14: the object
     menu's kind, FUN_00157260; `BF_SCENERY_BREAKS=1` offers them too, as pieces that never break, which a
-    map drawn with them needs set again to show them, until #724 places them as breakables) and the doors and gates (a part on a sliding joint, h_fd8f670c:
+    map drawn with them needs set again to show them, until #724 places them as breakables; with it, a piece's
+    place in its level's list, `<level>:<n>` in the hooks, isn't the usual one) and the doors and gates (a part on a sliding joint, h_fd8f670c:
     they need the door machinery). Every other model a level places has its own element
     (characters, pickups, weapons, liquids, world buttons, platforms, turrets); its other 77
     game-objects are OT_BODY (object-type 0, loose bodies). In the 53 level files: 23,670

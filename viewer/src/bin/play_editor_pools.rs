@@ -768,7 +768,7 @@ mod tests {
     /// A pool's surface faces up all over, at its height, with the ramp's coordinate for a water.
     #[test]
     fn a_pools_surface_faces_up() {
-        let kind = LiquidKind { name: 1, liquid: Default::default(), material: 0, texture: 0, uv: [[0.25, 0.0, 0.0], [0.0, 0.25, 0.0]], model_height: 1.0,
+        let kind = LiquidKind { name: 1, liquid: Default::default(), material: 0, texture: 0, uv: [[0.25, 0.0, 0.0], [0.0, 0.25, 0.0]], miss: 0.0, model_height: 1.0,
                                 count: 1, picture: None };
         for round in [false, true] {
             let p = pool(Vec2::new(-2.0, -1.0), Vec2::new(3.0, 1.0), round, 1.0);

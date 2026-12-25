@@ -8,7 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Fixed
 
-- Map editor: pools of some lava and water, such as the lava of the Singe and Estuary levels, are drawn with their level's own texture size instead of stretched.
+- Map editor: pools of Estuary's and Osiris's flowing lava and of the chloride are no longer drawn stretched: their texture has about the size it has in the level.
 
 ## [0.2.1] - 2026-12-25
 

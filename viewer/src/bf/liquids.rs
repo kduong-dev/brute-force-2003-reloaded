@@ -9,12 +9,14 @@
 //! (BF_LavaMaterial h_f124a774 or BF_OceanMaterialBase h_0f8904b9, level_scene.rs
 //! `liquid_materials`). Each liquid type a level places is a liquid here: its type's settings, its
 //! surface's material, how its level lays that material's textures on (`LiquidKind::uv`, fitted
-//! to the surface's vertices as a ground texture's is, or its largest triangle's own where the level
-//! lays the texture tile by tile: `laid`), its surface's height in its model (the
+//! to the surface's vertices as a ground texture's is, or a square plane of its
+//! usual size where no plane fits: `laid`), its surface's height in its model (the
 //! water's ramp coordinate) and a picture of its first texture.
 
 use std::path::Path;
 use std::sync::Arc;
+
+use bevy::math::{Vec2, Vec3};
 
 use super::archive::Archive;
 use super::bxml::{self, Element};
@@ -39,9 +41,12 @@ pub struct LiquidKind {
     /// the texture its picture shows: its material's `texture-0`, else its `texture-1` (0: none)
     pub texture: u32,
     /// how its level lays the surface's textures on: the uv at model (x, z) is (`uv[0]`, `uv[1]`) .
-    /// (x, z, 1), the plane that fits the surface's vertices best (grounds.rs `fit`), or its largest
+    /// (x, z, 1), the plane that fits the surface's vertices best, or a square one (`laid`), or its largest
     /// triangle's where no one plane fits (`laid`)
     pub uv: [[f32; 3]; 2],
+    /// the most the best plane misses one of the surface's vertices by, in repeats: over PLANE_MISS,
+    /// `uv` isn't that plane (`laid`)
+    pub miss: f32,
     /// the surface's highest vertex's height in its model (m): a water surface's ramp coordinate
     /// (level_scene.rs `water_mesh`: sdm_e10's pond and the e40 pools sit at 1, opaque; the e40
     /// ocean spans 0 to 1)
@@ -72,42 +77,57 @@ pub fn kind_word(kind: i64) -> &'static str {
     }
 }
 
-/// How far (in repeats of the texture) the best plane may miss a vertex before `laid` takes the
-/// surface as laid tile by tile. Reloaded's own: the levels' surfaces miss by 0.04 at
-/// most or by 0.47 and more.
-const TILED_MISS: f32 = 0.05;
+/// How far (in repeats of the texture) the best plane may miss a vertex before `laid` gives it up.
+/// Reloaded's own: the levels' surfaces miss by 0.04 at most or by 0.47 and more.
+const PLANE_MISS: f32 = 0.05;
 
 /// How a level lays a liquid's texture on its surface `g`: the plane that fits its vertices' uv
-/// (grounds.rs `fit`), or, where that misses one by more than TILED_MISS, the plane of the largest
-/// triangle (seen from above). A surface laid tile by tile starts its uv again at each tile, so no one
-/// plane fits it and the best one stretches the texture across the pool; inside a tile every triangle
-/// has the level's own repeat. None as for `fit`.
-fn laid(g: &Geoset) -> Option<[[f32; 3]; 2]> {
-    let (mut uv, miss) = fit(g)?;
-    if miss <= TILED_MISS {
-        return Some(uv);
+/// (grounds.rs `fit`), or, where that misses one by more than PLANE_MISS, a square one of the
+/// surface's usual size (`usual_size`). No one plane fits a wide sheet laid unevenly (e13's lava,
+/// e40's ocean), a flow whose texture follows its slopes (e40's, m02's and m04_a's lava) or a ball
+/// (m14_c's chloride), and the best one stretches the texture across the pool. The square one is
+/// Reloaded's own: a flat pool can have such a surface's size, not its flow. With what the best plane misses by; None as for `fit`.
+fn laid(g: &Geoset) -> Option<([[f32; 3]; 2], f32)> {
+    let (uv, miss) = fit(g)?;
+    if miss <= PLANE_MISS {
+        return Some((uv, miss));
     }
-    let mut largest = 0.0f32;
+    let Some((size, mirrored)) = usual_size(g) else { return Some((uv, miss)) };
+    // (u runs along x the way the best plane has it, v along z as the surface's handedness wants)
+    let u = if uv[0][0] < 0.0 { -1.0 / size } else { 1.0 / size };
+    Some(([[u, 0.0, 0.0], [0.0, if mirrored { -u } else { u }, 0.0]], miss))
+}
+
+/// The side (m) of one repeat of the texture on a surface, measured along the surface, half of its area
+/// having a larger one and half a smaller; and whether most of it, seen from above, has its texture
+/// mirrored (u to v turning the other way than x to z). None without a triangle the texture lies on.
+fn usual_size(g: &Geoset) -> Option<(f32, bool)> {
+    let mut sizes: Vec<(f32, f32)> = vec![];
+    let mut turn = 0.0f32;
     for t in g.indices.chunks_exact(3) {
         let at = [t[0] as usize, t[1] as usize, t[2] as usize];
         if at.iter().any(|&i| i >= g.positions.len() || i >= g.uvs.len()) {
             continue;
         }
-        let (p, q) = (at.map(|i| g.positions[i]), at.map(|i| g.uvs[i]));
-        let (x1, z1, x2, z2) = (p[1][0] - p[0][0], p[1][2] - p[0][2], p[2][0] - p[0][0], p[2][2] - p[0][2]);
-        // (twice its area from above: 0 for an upright or an empty triangle)
-        let area = x1 * z2 - x2 * z1;
-        if area.abs() <= largest {
-            continue;
-        }
-        largest = area.abs();
-        for (k, plane) in uv.iter_mut().enumerate() {
-            let (u1, u2) = (q[1][k] - q[0][k], q[2][k] - q[0][k]);
-            let (a, b) = ((u1 * z2 - u2 * z1) / area, (x1 * u2 - x2 * u1) / area);
-            *plane = [a, b, q[0][k] - a * p[0][0] - b * p[0][2]];
+        let p = at.map(|i| Vec3::from(g.positions[i]));
+        let q = at.map(|i| Vec2::from(g.uvs[i]));
+        // (each twice its area: on the surface, from above with its sign, in the texture with its sign)
+        let across = (p[1] - p[0]).cross(p[2] - p[0]);
+        let (area, above, texture) = (across.length(), -across.y, (q[1] - q[0]).perp_dot(q[2] - q[0]));
+        let size = (area / texture.abs()).sqrt();
+        if area > 0.0 && size.is_finite() {
+            sizes.push((size, area));
+            turn += above * texture.signum();
         }
     }
-    Some(uv)
+    sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = sizes.iter().map(|s| s.1).sum::<f32>() / 2.0;
+    let mut sum = 0.0;
+    let size = sizes.iter().find(|s| {
+        sum += s.1;
+        sum >= half
+    })?;
+    Some((size.0, turn < 0.0))
 }
 
 /// One level archive's liquids (see the module's notes), in the order its level first places each
@@ -153,11 +173,11 @@ fn scan_archive(base: &Game, data_dir: &Path, archive: &str) -> Result<Vec<Liqui
         let Some(g) = model.parts.iter().flat_map(|p| p.geosets.iter()).find(|g| [LIQUID_LAYERS, LIQUID_WATER].contains(&game.material_type(g.material))) else {
             continue;
         };
-        let Some(uv) = laid(g) else { continue };
+        let Some((uv, miss)) = laid(g) else { continue };
         let texture = ["texture-0", "texture-1"].iter().find_map(|n| game.material_param_texture(g.material, h(n)).filter(|&t| t != 0 && t != h(""))).unwrap_or(0);
         let model_height = g.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
         let picture = (texture != 0).then(|| game.texture_mips(texture)).flatten().and_then(|m| picture(&m));
-        out.push(LiquidKind { name, liquid, material: g.material, texture, uv, model_height, count, picture });
+        out.push(LiquidKind { name, liquid, material: g.material, texture, uv, miss, model_height, count, picture });
     }
     Ok(out)
 }
@@ -189,16 +209,58 @@ mod tests {
         g
     }
 
-    /// A surface laid by one plane keeps it; one that starts its uv again at each tile gets a tile's own
-    /// repeat (4 m here), not the stretched one the best plane has.
+    /// A surface laid by one plane keeps it; one no plane fits gets a square one of the size most of its
+    /// area has (4 m here), not the best plane's stretched one, the way round the surface has it, and
+    /// measured along a slope rather than from above.
     #[test]
-    fn a_tiled_surface_keeps_its_repeat() {
-        let whole = laid(&tiles(4, |_, x, z| [x / 8.0, z / 8.0])).expect("a plane");
-        assert!((whole[0][0] - 0.125).abs() < 1e-5 && whole[0][1].abs() < 1e-5 && (whole[1][1] - 0.125).abs() < 1e-5, "{whole:?}");
-        let g = tiles(4, |i, x, z| [(x - i as f32 * 4.0) / 4.0, z / 4.0]);
-        let (stretched, miss) = fit(&g).expect("a plane");
-        assert!(miss > TILED_MISS && stretched[0][0] < 0.1, "{stretched:?} {miss}");
-        let uv = laid(&g).expect("a plane");
-        assert!((uv[0][0] - 0.25).abs() < 1e-5 && uv[0][1].abs() < 1e-5 && (uv[1][1] - 0.25).abs() < 1e-5, "{uv:?}");
+    fn a_surface_no_plane_fits_keeps_its_usual_size() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        let (whole, _) = laid(&tiles(4, |_, x, z| [x / 8.0, z / 8.0])).expect("a plane");
+        assert!(near(whole[0][0], 0.125) && near(whole[0][1], 0.0) && near(whole[1][1], 0.125), "{whole:?}");
+        // (three tiles in four at 4 m a repeat, the first at 1 m; each starts its uv again)
+        let uneven = |side: f32| move |i: usize, x: f32, z: f32| {
+            let size = if i == 0 { 1.0 } else { 4.0 };
+            [(x - i as f32 * 4.0) / size, side * z / size]
+        };
+        for side in [1.0, -1.0] {
+            let g = tiles(4, uneven(side));
+            let (stretched, miss) = fit(&g).expect("a plane");
+            assert!(miss > PLANE_MISS && !near(stretched[0][0].abs(), 0.25), "{stretched:?} {miss}");
+            let (uv, _) = laid(&g).expect("a plane");
+            assert!(near(uv[0][0].abs(), 0.25) && near(uv[0][1], 0.0) && near(uv[1][0], 0.0), "{uv:?}");
+            assert!(near(uv[1][1], side * uv[0][0]), "{side}: {uv:?}");
+        }
+        // (stood up on a slope three times as long as it is wide from above, a repeat covers more of it)
+        let mut slope = tiles(4, uneven(1.0));
+        slope.positions.iter_mut().for_each(|p| p[1] = p[2] * 8f32.sqrt());
+        let (uv, _) = laid(&slope).expect("a plane");
+        assert!(near(uv[0][0].abs(), 0.25 / 3f32.sqrt()), "{uv:?}");
+    }
+
+    /// Every level's liquids with their plane and what the best one misses by, printed (what
+    /// viewer/docs/editor.md's "The list" sums up): none misses by about PLANE_MISS. Ignored: it needs the
+    /// game's data (BF_DATA_DIR, else ../Brute Force/data); run it with
+    /// `cargo test --lib -- --ignored the_levels_liquids --nocapture`.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn the_levels_liquids_and_their_planes() {
+        let dir = std::env::var_os("BF_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "../Brute Force/data".into());
+        let game = Game::load(&dir).expect("the game's data");
+        let mut names: Vec<String> = std::fs::read_dir(&dir).expect("the data").filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".tgz")).map(String::from))
+            .filter(|n| !["common", "mp_common", "splash_screen"].contains(&n.as_str())).collect();
+        names.sort();
+        let (mut liquids, mut square) = (0, 0);
+        for (a, r) in scan_all(&game.scenery_base(), &dir, &names) {
+            for k in r.unwrap_or_else(|e| panic!("{a}: {e}")) {
+                let sides = k.uv.map(|[a, b, _]| 1.0 / a.hypot(b));
+                println!("{a} h_{:08x} {}: misses {:.3}, repeats {:.1} x {:.1} m, u {:.5?} v {:.5?}", k.name, k.kind_word(), k.miss, sides[0], sides[1], k.uv[0], k.uv[1]);
+                assert!(k.miss < 0.04 || k.miss > 0.4, "{a} h_{:08x}: misses by {}, near PLANE_MISS", k.name, k.miss);
+                liquids += 1;
+                square += (k.miss > PLANE_MISS) as usize;
+            }
+        }
+        println!("{liquids} liquids, {square} of them with a square plane");
+        assert!(liquids > 50 && square > 0);
     }
 }

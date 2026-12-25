@@ -2199,11 +2199,15 @@ are the demo's.
   a level's load reads them), its surface's material and first texture, the plane its uv lies on
   (`LiquidKind::uv`, fitted as a ground texture's) and its surface's height in its model
   (`LiquidKind::model_height`: a water's ramp coordinate). 0.7 s on this machine; under `BF_CAPTURE` in the
-  frame that wants it. Where the level lays the texture tile by tile, starting it again at each tile, no one
-  plane fits (e13's and e40's lava, e40's h_1c91dbd3, m02's and m04_a's lava, m14_c's h_1c711b16: the best plane
-  misses a vertex by 0.47 to 6.2 repeats, the others by 0.04 at most), and that plane drew a pool's texture
-  stretched; those take the plane of their surface's largest triangle, which has the level's own repeat
-  (`liquids.rs` `laid`, the test `a_tiled_surface_keeps_its_repeat`).
+  frame that wants it. No one plane fits six of them, which it misses by 0.47 to 6.2 repeats at
+  a vertex (the others by 0.04 at most): two wide sheets laid unevenly (e13's lava, e40's ocean h_1c91dbd3),
+  three flows whose texture follows their slopes (e40's lavafall, m02's and m04_a's lava) and a ball (m14_c's
+  chloride h_1c711b16). The best plane drew the flows' and the ball's pools stretched, so those six take a square
+  one with the repeat half of the surface's area has more than and half less, measured along the surface: 101,
+  121, 42, 40, 47 and 1,934 m of its uv, before the material's own texture scale. That is Reloaded's own rule: a
+  flat pool gets the size, not the flow's direction (`liquids.rs` `laid`, `usual_size`; the test
+  `a_surface_no_plane_fits_keeps_its_usual_size`; the ignored one `the_levels_liquids_and_their_planes` prints
+  the list). Whether the chloride then looks like m14_c's is #991's.
 * **Pouring** (`pour`): with a liquid picked, the left button dragged over the ground marks a pool out, the
   box from where it went down to where it came up (round: the ellipse in that box, Round's choice for the
   next pool), its outline drawn on the ground in the brush's cyan while it's dragged. Its surface is at the
