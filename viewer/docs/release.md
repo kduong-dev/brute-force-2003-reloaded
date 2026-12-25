@@ -172,8 +172,18 @@ test as for any change.
 
 ### `ci.yml`
 
-Every push to `main` and every pull request, from `viewer/` (where cargo finds the repository's
-`.cargo/config.toml`):
+Every push to `main` or a release branch and every pull request, from `viewer/` (where cargo finds the
+repository's `.cargo/config.toml`). A push or pull request that changes only documents (`*.md`) starts no
+run: nothing compiled or tested here reads one.
+
+The three checks below run side by side as jobs of their own (`build`, `clippy`, `tests`; #1005), each with
+its own cache, and one that fails doesn't stop the others. Reloaded's own code is built unoptimised there
+(`CARGO_PROFILE_DEV_OPT_LEVEL: '0'`, where the dev profile has 2), as the builds are thrown away; the crates
+keep the profile's level. Measured on GitHub: with the crates cached, tests 3 min 49 s, build 3 min 15 s and
+clippy 2 min 3 s, so a run takes about 4 minutes, where one job doing all three took 10 to 41. At opt-level 2
+the tests alone took 8 min 5 s. With no cache (a new Rust version or changed crates) a run takes 20 to
+25 minutes. That each check still fails its run was shown with a commit that had an unused function in
+`glb_viewer` and a failing library test: `build` stopped on the first, `tests` on the second.
 
 * `cargo build --bins --locked` with **no warnings**: the step adds `-D warnings` through
   `--config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D",
@@ -192,7 +202,7 @@ Every push to `main` and every pull request, from `viewer/` (where cargo finds t
 * `cargo test --locked --lib --bin bf_play` with the same `--config`, one command for both test
   targets: the tests that need no game data. (Two commands in one `pwsh` step would hide the first
   one's failure: GitHub's wrapper ends with `exit $LASTEXITCODE`, the second command's code.) The
-  same flags as the build mean the tests don't compile the crates again. A fresh clone has no game
+  same flags as the build mean a warning in the tests' own code fails too. A fresh clone has no game
   data, and the tests that need it skip themselves (the suite passes on a checkout without
   `Brute Force/` or `decompiled/`, as the workflow's own checkout is; `build.rs` leaves the exe
   without its icon there).

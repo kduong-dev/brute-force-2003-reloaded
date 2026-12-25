@@ -8,7 +8,10 @@ name: CI
 on:
   push:
     branches: [main, 'release/v*']
+    # Documents alone start no run (#1005): nothing that is compiled or tested here reads one.
+    paths-ignore: &documents ['**/*.md']
   pull_request:
+    paths-ignore: *documents
 
 permissions:
   contents: read
@@ -17,8 +20,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Three jobs side by side (#1005), so a run takes as long as its slowest and one that fails hides no
+# other. Each has its own cache of the compiled libraries.
 jobs:
   check:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [build, clippy, tests]
+    env:
+      # Reloaded's own code unoptimised here (viewer/Cargo.toml's dev profile has 2, for its speed as it
+      # runs): these builds are checked and thrown away, and the crates keep their own level.
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
     runs-on: windows-latest
     defaults:
       run:
@@ -47,13 +61,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: viewer
+          key: ${{ matrix.check }}
 
       # No RUSTFLAGS variable: it would replace .cargo/config.toml's +crt-static (cargo takes the
       # variable or the config, never both). The flags ride on --config instead: the static C
       # runtime's flag plus -D warnings, so a warning fails the build as AGENTS.md asks. The build and
-      # the tests pass the same --config, so the tests don't compile the crates again, and build
-      # scripts get the flags too (a warning in viewer/build.rs fails as well).
+      # the tests pass the same --config, so a warning in the tests' own code fails too, and build
+      # scripts get the flags as well (a warning in viewer/build.rs fails as well).
       - name: Build (no warnings)
+        if: matrix.check == 'build'
         run: >-
           cargo build --bins --locked
           --config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D", "warnings"]'
@@ -64,6 +80,7 @@ jobs:
       # clippy would stop before checking bf_play. Clippy checks the dependencies in check mode, which
       # the build doesn't share anyway; .cargo/config.toml's +crt-static still applies.
       - name: Clippy (report only)
+        if: matrix.check == 'clippy'
         continue-on-error: true
         run: >-
           cargo clippy --bins --locked
@@ -71,8 +88,9 @@ jobs:
 
       # One command for both test targets: GitHub's pwsh wrapper ends with exit $LASTEXITCODE, so
       # with two commands only the second's exit code would count and a failing library test could
-      # pass hidden. The same --config as the build, so the crates aren't compiled again.
+      # pass hidden. The same --config as the build, so both build with the same flags.
       - name: Tests (no game data)
+        if: matrix.check == 'tests'
         run: >-
           cargo test --locked --lib --bin bf_play
           --config 'target.x86_64-pc-windows-msvc.rustflags=["-C", "target-feature=+crt-static", "-D", "warnings"]'
