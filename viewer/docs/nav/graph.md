@@ -218,9 +218,10 @@ no patch line on them, and their frames are the same as before (verified.md).
     level against the walls (`Arena::move_body`, its walls from STEP_UP over the feet to
     BODY_HEIGHT, as play.rs `walls` sweeps every character's move), the feet put on the floor there,
     a step up taken only where the body rises clear of the walls (`Arena::clear`, the ground loop's
-    hold, #285). It must come within CORNER_RADIUS (0.6 m) of the far end on its floor; a step that
-    makes no headway, a drop past LEDGE_PROBE_DROP, no floor, a step up into a wall or three times
-    the steps the way takes refuse it. The walk's floors and the corridor's rays follow the straight
+    hold, #285) and, since #986, brings no wall within its radius (below). It must come within
+    CORNER_RADIUS (0.6 m) of the far end on its floor; a step that makes no headway, a drop past
+    LEDGE_PROBE_DROP, no floor, a step up into a wall or three times the steps the way takes refuse
+    it. The walk's floors and the corridor's rays follow the straight
     line and miss what the body meets beside it: on mp2's ramp the route test's character, walking
     up links the rest of the test passed, was held by the steep slivers of its collision on the west
     side (BF_HELD_LOG: "held ... short ... by body 3 (object 44)", at (-18.9, 14.9) and
@@ -228,6 +229,20 @@ no patch line on them, and their frames are the same as before (verified.md).
     up to start_point0. With the body's walk the prune would leave out 10 more of the seven arenas'
     data links (3 on mp2, 1 on mp3, 2 on mp6, 3 on mp7, 1 on mp8) and keep every start point where
     it is (a diagnostic build's count); the prune is left as it was.
+  - **No step up into a wall's reach** (#986, the link tests' alone, not the bots' own checks as
+    they walk, `body_on`): no step up may bring a wall within the body's whole radius (BODY_RADIUS)
+    nearer than it was before the step (`Arena::rises_into`). The movement lets a climbing body
+    CLIMB_SLACK (5 cm) into a wall and takes the whole step back beyond that. The sweep at the feet
+    it starts from met no wall there, only the raised body does (an overhang, or a face slanting
+    down over a slope), so nothing slides it past. A link whose walk passes such a face within the
+    radius works only for a walker on its very line. mp4's grid link from (12, -12) up the bank to
+    (8, -8) passes under a blocker of object 54 whose face comes down over the bank, the body 4.3 cm
+    into it on the link's own line, and a walker some 5 cm off the line (the sweep slides it there)
+    was held for good at (10.6, -10.2). Walking down, and a wall the body is already as near (one
+    beside the way, or the tube a walk off start_point6 leaves, #919), don't count. With the rule
+    mp4's grid refuses 780 links of those it tests where it refused 765, and its patch 480 where it
+    refused 426; on mp7 the link h_1a191e74 - h_013d032f goes one way. The other arenas' graphs are
+    the same link for link.
 * **mp8's doors** are open while it tests, and put back as they were after (`Doors`): the arena's
   ten anim-trigger doors open as it starts (FIRST_UPDATE, signal 13), two of them 1.6 m from
   start_point6 and start_point7, and four more open from the plate-detectors before them (signals
@@ -269,9 +284,9 @@ builds, and mp4's its grid's too):
 | mp1 | 11 (146, 64, 15, 2, 2, 1, ...) | 146 | 17, 1; 0 (6) | 1859 | 3 (237, 1, 1) | 237 | 16 of 16 | 202 ms |
 | mp2 | 24 (44, 38, 31, then 21 single points) | 38 | 60, 27; 0 (6) | 584 | 5 (134, 1, 1, 1, 1) | 134 | 15 of 15 | 68 ms |
 | mp3 | 27 (163, 4, 2, 2, 1, ...) | 163 | 50, 5; 2 (3) | 1263 | 7 (190, 4, 3, 2, 1, 1, 1) | 190 | 16 of 16 | 116 ms |
-| mp4 | 25 (1077, the walk grid; 2; then 23 single points) | 1077 | 128, 4; 0 (2) | 426 | 3 (1100, 1, 1) | 1100 | 16 of 16, and 5 of 5 cover points | 363-423 ms (the grid's 288-340) |
+| mp4 | 25 (1077, the walk grid; 2; then 23 single points) | 1077 | 127, 4; 0 (2) | 480 | 3 (1100, 1, 1) | 1100 | 16 of 16, and 5 of 5 cover points | 363-423 ms (the grid's 288-340) |
 | mp6 | 5 (206, 1, 1, 1, 1) | 206 | 5, 0; 0 (2) | 94 | 2 (213, 1) | 213 | 16 of 16 | 113 ms |
-| mp7 | 28 (119, 34, 24, 19, 17, 4, ...) | 119 | 98, 6; 43 (4) | 1202 | 4 (242, 1, 1, 1) | 242 | 16 of 16 | 264 ms |
+| mp7 | 28 (119, 34, 24, 19, 17, 4, ...) | 119 | 97, 7; 43 (4) | 1203 | 4 (242, 1, 1, 1) | 242 | 16 of 16 | 264 ms |
 | mp8 | 88 (424, 30, 20, 20, 2, ...) | 424 | 89, 0; 0 (5) | 8950 | 63 (497, 30, 1, ...) | 497 | 16 of 16 | 846 ms |
 
 Before #858 (main's exe 6cf0e02e, run the same way): the patch the same, link for link, on mp1, mp2,
@@ -834,7 +849,9 @@ alone ("Not done" below).
   a link passes one way), are left out: a character's own point is the nearest valid point of all
   (FUN_0014f860, FUN_000ab260), and one there would be a dead end.
 * **The points** go in after the level's (`push_grid`): plain world points (h_f95afb93) named
-  `reloaded_mp4_grid_<n>`, 0.45 m over their floors (PATCH_OWN_OVER), valid, with no radius of
+  `reloaded_mp4_grid_<n>` in the order the flood made them (so which point a name is changes when
+  the link test does: since #986 the deck point at (4, -4), h_1c310dcd before, is h_16888428),
+  0.45 m over their floors (PATCH_OWN_OVER), valid, with no radius of
   their own and the arenas' flags (`OWN_FLAGS`), as Reloaded's own walk points, with the grid's
   links one way each as it tested them. As the own walk points they have the no-skip bit
   (`GRID_STATE`): the walk's look-ahead skip (FUN_00026d80: the next plain point taken at once
@@ -894,16 +911,17 @@ alone ("Not done" below).
 What it makes (`BF_DEATHMATCH=1 BF_MAP=mp4 BF_ROUTE_LOG=1`, the `route grid` line; `=3` lists each
 point with the points it links to, and each refusal):
 
-* 1,077 points, 58 of them the start points' landings, and 7,247 links: 3,587 both ways and 73 one
+* 1,077 points, 58 of them the start points' landings, and 7,233 links: 3,576 both ways and 81 one
   way (down a slope or a drop whose way back up the test refuses); one strong piece. 8,021 links
-  tested, 765 refused: 656 the corridor (615 meet a placed object, 38 a blocker, 3 the terrain),
-  75 the body's walk ending 0.5-1.1 m off the far end's floor ("Not done" below), 20 a step up that
-  would raise the body into a wall, 7 the body held by an object or a blocker, 6 the walk's end, 1
-  the body sliding along a wall. 646 of 8,728 landings found no way on to the node: the map's edge,
-  and slopes the ground's walk doesn't take. 6 points left out.
+  tested, 780 refused: 656 the corridor (615 meet a placed object, 38 a blocker, 3 the terrain),
+  75 the body's walk ending 0.5-1.1 m off the far end's floor ("Not done" below), 35 a step up (16
+  that would raise the body into a wall, 19 that would bring one within its radius, #986), 7 the body
+  held by an object or a blocker, 6 the walk's end, 1 the body sliding along a wall. 646 of 8,728
+  landings found no way on to the node: the map's edge, and slopes the ground's walk doesn't take. 6
+  points left out. Before #986: 7,247 links, 3,587 both ways and 73 one way, 765 refused.
 * The prune leaves out the data's four direction links (ends in the air). The patch links in the
   16 start points, the 5 cover points (each to six grid points 0.8-6.4 m off) and the two direction
-  points on the ground (h_0bbccc9b, h_19b2adb7), 132 links in two rounds (128 both ways, 4 one way),
+  points on the ground (h_0bbccc9b, h_19b2adb7), 131 links in two rounds (127 both ways, 4 one way),
   and leaves the two in the air off (above). The big strong component after is 1,100 points, with
   every start and cover point.
 * Routes walked (`BF_TEST_ROUTE`, the mp4 recipes in [test-hooks.md](test-hooks.md)): from
@@ -912,8 +930,10 @@ point with the points it links to, and each refusal):
   reach the end (the grid's first version 216), since #919 the 15 from start_point6, which held the
   player ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in"),
   in 5.8-14.8 s, and since #920 the 5 that stuck at a boardwalk ramp, object 120 ("Off the tested
-  link"), in 9.1-18.3 s: all 240 do now. A seven-bot match's bots plan and walk routes over it, where
-  main's found none, and hunt over it (#810, [brain/bots.md](../brain/bots.md);
+  link"), in 9.1-18.3 s: all 240 did. #986's change to the link test takes 16 one-way links from
+  the graph; the shortest way of 10 of the 240 pairs used one (8 of them routes to start_point6), and
+  those routes arrive ([verified.md](verified.md)). A seven-bot match's bots plan and walk routes
+  over it, where main's found none, and hunt over it (#810, [brain/bots.md](../brain/bots.md);
   [verified.md](verified.md)).
 
 ### Not done
@@ -939,12 +959,16 @@ point with the points it links to, and each refusal):
   turns right round at h_05f02d07, swings 1.6 m wide and stands against object 70 at (-20.0, -9.3) for
   good, before #920 and since. A bot's run turns no tighter (200 degrees a second): mp8's Supermutant
   stuck so at (-41.0, 26.6), turning round at h_1b4efd5e, on both.
-* **Two places on mp4 still snag bots** (#920), till the stuck rule plans their route again. On the link
-  from h_07385c77 (12, -12) to h_e872e06d (8, -8) a walker is held at (10.6, -10.2) by object 155's
-  wall: 6 stucks on main's build and 6 on #920's in 62 matches each (seven bots, 3 minutes), of 8 and 12
-  in all round there. By the ramp of object 120 itself there are 6 and 10 within 6 m of it (p = 0.46, so
-  no more than chance makes); 8 of the 10 had no hold in the 8 s before, 4 of them on a route's first
-  leg (above).
+* **The step-up hold doesn't slide** (#986). Where a step up would put the body over CLIMB_SLACK into
+  a wall, Reloaded takes the whole step back; the game's sweep moves the body up the ground with its
+  move and slides it along whatever it meets (FUN_0012cd10, FUN_00153810), so its walker would go
+  past. The link tests keep their links clear of such places; a character that strays onto one off
+  its link, on any map, is still held until it turns away.
+* **Bots by the ramp of mp4's object 120** (#920) get stuck till the stuck rule plans their route
+  again: 6 stucks on main's build and 10 on #920's within 6 m of it in 62 matches each (seven bots, 3
+  minutes; p = 0.46, so no more than chance makes); 8 of the 10 had no hold in the 8 s before, 4 of
+  them on a route's first leg (above). The other place #920 found, at (10.6, -10.2) on the way up
+  from (12, -12) to (8, -8), is gone with its link: the grid has only the one down (#986).
 * **The trunk east of mp4's start_point6** (#919) holds a player put in its wall at (-3.6, 11.6) or
   (-2.6, 13.0) who walks east, on main and since; the walks off the start point pass it
   ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in").
