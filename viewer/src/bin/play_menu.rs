@@ -1483,6 +1483,14 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
         if left == options::Leave::GameFolder {
             menu.folder = FolderSetup::Asked;
         }
+        // PROFILE OPTIONS' A (#771): SELECT PROFILE without the built-ins (only with game-options' data, which
+        // drew the screen)
+        if left == options::Leave::Profiles {
+            if let Some(cm) = path.cm() {
+                let (keep, _) = opts.profiles();
+                campaign::open_profile_list(&mut commands, &sfx, &mut menu, cm, &keep.profiles);
+            }
+        }
         return;
     }
     if menu.screen == Screen::Campaign(campaign::Step::ProfileOptions) {
@@ -2329,12 +2337,18 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
     commands.insert_resource(menu);
 }
 
-/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out).
-fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>) {
+/// A map starts: the menu goes (its UI scale with it: the HUD lays itself out), and the profile in force's saved
+/// options are in force, whatever PROFILE OPTIONS left without its A or B (#771: `Profiles::end_edit`; no way off
+/// the page needs it today).
+fn close_menu(mut commands: Commands, parts: Query<Entity, With<MenuPart>>, mut scale: ResMut<UiScale>,
+              profiles: Option<ResMut<super::profiles::Profiles>>, settings: Option<ResMut<super::Settings>>) {
     for e in &parts {
         commands.entity(e).despawn();
     }
     scale.0 = 1.0;
+    if let (Some(mut profiles), Some(mut settings)) = (profiles, settings) {
+        profiles.end_edit(&mut settings);
+    }
 }
 
 /// Whether a front-end sound starts: false under `BF_MUTE` (#447: the front end didn't read it, so a
@@ -2982,12 +2996,13 @@ fn b_target(screen: Screen) -> Option<Screen> {
 /// forward as one entered at the title does: B there is a step back, and A on the main menu
 /// afterwards a step forward. On HOST SESSION's path (#788) some screens have a second parent
 /// (`host::parent`: SELECT PROFILE's the mode's panel, SELECT MISSION's and SELECT CAMPAIGN's
-/// SESSION NAME), so the ancestors are every tree's (a screen is seen once).
+/// SESSION NAME), and SELECT PROFILE opened from OPTIONS has OPTIONS (`options_parent`), so the ancestors
+/// are every tree's (a screen is seen once).
 fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
     let mut left: Vec<Screen> = from.into_iter().collect();
     let mut seen: Vec<Screen> = vec![];
     while let Some(at) = left.pop() {
-        for up in [b_target(at), host::parent(at)].into_iter().flatten() {
+        for up in [b_target(at), host::parent(at), options_parent(at)].into_iter().flatten() {
             if up == to {
                 return true;
             }
@@ -2998,6 +3013,12 @@ fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
         }
     }
     false
+}
+
+/// SELECT PROFILE's other parent: OPTIONS, whose PROFILE tab opens it without the built-ins (#771,
+/// play_campaign_menus.rs `open_profile_list`), B going back there.
+fn options_parent(screen: Screen) -> Option<Screen> {
+    (screen == Screen::Campaign(campaign::Step::Profile)).then_some(Screen::Options)
 }
 
 /// The app's time for the menus' animations (s): `time.elapsed_secs()`, or under `BF_CAPTURE` the
@@ -3155,8 +3176,8 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// 1's squad; `bots`, the BOTS page of a local deathmatch (#809): n bots, 1 to 7, 7 by default, its rows
 /// as they start; `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the
 /// submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
-/// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, 5 GAME FILES, a tab without rows
-/// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
+/// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, 5 GAME FILES, 6 PROFILE, a tab
+/// without rows giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
 /// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
 /// with its Name row's keyboard open (#690), `editor_load`,
 /// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level;
@@ -3457,6 +3478,10 @@ mod tests {
                                     (c(Step::Profile), true), (c(Step::ProfileBox), false), (c(Step::Profile), true), (c(Step::ProfileName), false),
                                     (c(Step::Profile), true), (c(Step::ProfileName), false), (c(Step::ProfileBox), false), (c(Step::Profile), true),
                                     (c(Step::ProfileName), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true)]);
+        // (OPTIONS' list, #771: A on OPTIONS a step forward, its pages as the campaign path's, B back to OPTIONS)
+        walk(Some(Screen::Options), &[(c(Step::Profile), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true), (Screen::Options, true),
+                                      (c(Step::Profile), false), (c(Step::ProfileName), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true),
+                                      (Screen::Options, true), (Screen::Main, true)]);
     }
 
     /// The review's round 3 failing path: a front end entered part-way down. A run started in a map

@@ -39,6 +39,15 @@
 //!    chosen (FUN_000f0780; take01 23.6 s); its B drops the page's changes and brings SELECT PROFILE back on
 //!    the new profile (Reloaded's own: no take shows that B, and the game's menu sequence would go back to
 //!    ENTER NAME, whose DONE would then refuse the name it has just made).
+//!  * SELECT PROFILE from OPTIONS (#771: the game's OPTIONS menu's PROFILE OPTIONS button runs the sequence
+//!    h_f337967a, SELECT PROFILE then PROFILE OPTIONS; Reloaded's is the OPTIONS screen's PROFILE tab,
+//!    `open_profile_list`, `Path::options`): the same list and legends without DEFAULT and INVERTED (0x105e90:
+//!    FUN_00101a30's second argument 0; todo/settings-epic/ take01b and take03: the made ones and "New Profile"),
+//!    opening on the row last acted on there, else on the profile in force's where it has a row, else the first
+//!    (`Profiles::list_row`: the OPTIONS controller's +4, read from the code, not filmed). A edits the row's
+//!    profile in PROFILE OPTIONS and takes none (FUN_001050a0: no GARNER check), New Profile goes through ENTER
+//!    NAME to it, and its A (saved) or B (dropped) comes back to the list on that row (todo/settings-epic/ take03
+//!    105 s, 123 s); B goes back to OPTIONS.
 //!  * SELECT CAMPAIGN's buttons (#741, FUN_000f3fb0): A on a campaign reads it (`Saves::load_unless_locked`) and
 //!    goes to SELECT DIFFICULTY on the campaign's own, or shows "Unable to load ..." in the box; A on New Campaign
 //!    opens ENTER NAME, or with 32 campaigns saved the box "You have already created the maximum number of
@@ -333,7 +342,7 @@ pub enum Step {
     Join,
     /// New Profile's ENTER NAME (h_105c24bb)
     ProfileName,
-    /// PROFILE OPTIONS (h_edfe1721), the new profile's
+    /// PROFILE OPTIONS (h_edfe1721): the new profile's, or (#771) a row's of OPTIONS' list
     ProfileOptions,
     /// the message box (h_0ec41ef2) of Delete Profile's question or a refusal (`Path::ask`), alone over the
     /// background
@@ -388,10 +397,13 @@ pub struct Path {
     /// CAMPAIGN TYPE's button (0 CAMPAIGN .. 4 JOIN SESSION)
     kind: usize,
     /// SELECT PROFILE's row (0 DEFAULT, 1 INVERTED, the made profiles, then New Profile:
-    /// play_profiles.rs `Profiles::rows`) and its first row shown (a list longer than its display
-    /// count scrolls)
+    /// play_profiles.rs `Profiles::rows`) and, of the rows shown (from `first_row`), the first in view (a
+    /// list longer than its display count scrolls)
     profile: usize,
     top: usize,
+    /// SELECT PROFILE opened from OPTIONS (#771, `open_profile_list`): without the built-ins, its A editing the
+    /// row's profile and its B back to OPTIONS
+    options: bool,
     /// SELECT CAMPAIGN's row, and the rows its list shows (`ListWindow`: 33 rows with the limit of
     /// campaigns saved, 6 shown)
     slot: usize,
@@ -431,6 +443,12 @@ impl Path {
     /// PROFILE OPTIONS' page (play_settings_menu.rs `animate` runs its frame).
     pub(super) fn sheet(&self) -> options::Page {
         self.sheet
+    }
+
+    /// The first of `Profiles::rows`' rows SELECT PROFILE shows: the built-ins' first, or from OPTIONS (#771),
+    /// whose list the game fills without them (0x105e90), the first made profile's.
+    fn first_row(&self) -> usize {
+        if self.options { super::super::profiles::BUILT_IN_ROWS } else { 0 }
     }
 }
 
@@ -1407,8 +1425,11 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
             }
         }
         Step::Profile => {
-            list(commands, screen, cm, menu, &rows, path.profile, path.top, now);
-            for (t, at, size) in list_target_boxes(cm, menu, path.top, rows.len()) {
+            // (the rows shown: all of them, or OPTIONS' without the built-ins, #771)
+            let first = path.first_row();
+            let shown = rows.get(first..).unwrap_or_default();
+            list(commands, screen, cm, menu, shown, path.profile.saturating_sub(first), path.top, now);
+            for (t, at, size) in list_target_boxes(cm, menu, path.top, shown.len()) {
                 target(commands, screen, at, size, t);
             }
             // (the selected made profile's stats, #745)
@@ -1772,11 +1793,24 @@ fn window(top: usize, pick: usize, n: usize, shown: usize) -> usize {
     top.min(n.saturating_sub(shown))
 }
 
-/// SELECT PROFILE on row `row` of `profiles`' rows, the row in view.
+/// SELECT PROFILE on row `row` of `profiles`' rows, the row in view among those shown (`first_row`: a row
+/// before them is the first's, as the game's list takes its first row for an id it hasn't: FUN_00102e60).
 fn select_profile_row(path: &mut Path, cm: &CampaignMenus, profiles: &Profiles, row: usize) {
     let n = profiles.new_profile_row() + 1;
-    path.profile = row.min(n - 1);
-    path.top = window(path.top, path.profile, n, shown_rows(cm, M_PROFILE));
+    let first = path.first_row();
+    path.profile = row.clamp(first, n - 1);
+    path.top = window(path.top, path.profile - first, n - first, shown_rows(cm, M_PROFILE));
+}
+
+/// SELECT PROFILE from OPTIONS' PROFILE tab (#771): the list without DEFAULT and INVERTED, on the row last acted
+/// on there, else the profile in force's where it has a row, else the first (0x105e90's fill, FUN_00101a30, then
+/// 0x105eaa: `Profiles::list_row`), with the select sound. The campaign path's choices are kept (CAMPAIGN asks
+/// its rows anew); no session is hosted.
+pub(super) fn open_profile_list(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, cm: &CampaignMenus, profiles: &Profiles) {
+    menu.host = Default::default();
+    menu.path.options = true;
+    select_profile_row(&mut menu.path, cm, profiles, profiles.list_row());
+    go_to(commands, sfx, menu, Step::Profile);
 }
 
 /// SELECT CAMPAIGN's rows (FUN_000f1430: the campaigns saved, by name, then "New Campaign",
@@ -1865,6 +1899,8 @@ pub(super) fn open_profiles(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu,
     if fresh {
         menu.path = Path::default();
     }
+    // (never OPTIONS' list, #771: this one lists the built-ins, however that one was last left)
+    menu.path.options = false;
     select_profile_row(&mut menu.path, cm, profiles, profiles.current_row());
     go_to(commands, sfx, menu, Step::Profile);
 }
@@ -2023,6 +2059,8 @@ pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx,
         }
         (Step::Profile, Target::Row(k)) => {
             if let (Some(cm), Some(p)) = (cm, profiles) {
+                // (the target's row is among those shown)
+                let k = k + menu.path.first_row();
                 if k <= p.new_profile_row() {
                     if menu.path.profile != k {
                         select_profile_row(&mut menu.path, cm, p, k);
@@ -2124,17 +2162,41 @@ fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &Campaig
 /// enabled!" on the status line for 4 s when it is (todo/27-saving-progress/ take22: the line up while SELECT
 /// CAMPAIGN comes in), and cleared by any other row (take25), New Profile's included (the profile it makes is
 /// checked as PROFILE OPTIONS' A comes back: `sheet_input`).
+///
+/// **From OPTIONS** (#771, `Path::options`): the built-ins' rows aren't there; A edits the row's profile in
+/// PROFILE OPTIONS and takes none (FUN_001050a0, without the GARNER check, which is the campaign path's
+/// controller's); B goes back to OPTIONS: true, for the caller (`step_input`) to open it. A, Y and X note the
+/// row, which the list opens on next (`Profiles::note_row`).
 #[allow(clippy::too_many_arguments)]
-fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, keep: &mut ProfileParams,
-                 settings: &mut ResMut<super::super::Settings>, strings: &HashMap<u32, String>, kept: &mut CampaignSaves) {
+#[must_use]
+fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, opts: &mut OptionsParams,
+                 strings: &HashMap<u32, String>, kept: &mut CampaignSaves, now: f32) -> bool {
+    let (keep, settings) = opts.profiles();
     let n = keep.profiles.new_profile_row() + 1;
-    let mut pick = menu.path.profile.min(n - 1);
-    if step_listbox(commands, sfx, &mut pick, n, asked) {
-        select_profile_row(&mut menu.path, cm, &keep.profiles, pick);
+    let first = menu.path.first_row();
+    let pick = menu.path.profile.clamp(first, n - 1);
+    let mut shown = pick - first;
+    if step_listbox(commands, sfx, &mut shown, n - first, asked) {
+        select_profile_row(&mut menu.path, cm, &keep.profiles, first + shown);
     } else if asked.y || (asked.select && pick == keep.profiles.new_profile_row()) {
         // (New Profile's row has no profile: the cheat cleared, no line)
-        keep.cheat.choose(None, strings);
+        if !menu.path.options {
+            keep.cheat.choose(None, strings);
+        } else {
+            let row = keep.profiles.new_profile_row();
+            keep.profiles.note_row(row);
+        }
         new_profile(commands, menu, sfx, cm, &keep.profiles, strings);
+    } else if asked.select && menu.path.options {
+        // (a row with no profile to edit opens nothing: the profile in force isn't edited by mistake)
+        if keep.edit_row(pick, settings) {
+            keep.profiles.note_row(pick);
+            select_profile_row(&mut menu.path, cm, &keep.profiles, pick);
+            menu.path.sheet = options::open_profile(opts.clocks(), now);
+            go_to(commands, sfx, menu, Step::ProfileOptions);
+        } else {
+            play(commands, sfx, SND_ERROR);
+        }
     } else if asked.select {
         let name = keep.profiles.made_at(pick).map(|p| p.name.clone());
         if keep.cheat.choose(name.as_deref(), strings) {
@@ -2153,12 +2215,18 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
         // (the question for a made profile; nothing, no sound, on the others: FUN_00101e50's 0. The box's
         // sound is a guess, the select sound: no take's sound has it apart from the music)
         if keep.profiles.made_at(pick).is_some() {
+            if menu.path.options {
+                keep.profiles.note_row(pick);
+            }
             menu.path.ask = Some(Ask::Delete);
             go_to(commands, sfx, menu, Step::ProfileBox);
         }
+    } else if asked.back && menu.path.options {
+        return true;
     } else if asked.back && !super::host::leave_profiles(menu) {
         menu.screen = Screen::Campaign(Step::Type);
     }
+    false
 }
 
 /// The path's message box's presses (#744's profiles', #741's campaigns'). Delete Profile's A deletes the
@@ -2250,6 +2318,10 @@ fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
 /// B clears); a save the store refuses shows its reason in the box, whose A comes back here. Its B drops the
 /// page's changes and New Profile's flag (0x1060d0, the options controller's B: the flag at 0x1060f6) and
 /// brings SELECT PROFILE back on the new profile (the module notes), with no check.
+///
+/// **From OPTIONS' list** (#771, `Path::options`): A saves and B drops the edited profile's options (FUN_00105110
+/// closes the page only when the save succeeds; todo/settings-epic/ take03 105 s and 123 s), and both come back
+/// to the list on that profile; no campaign and no GARNER check.
 #[allow(clippy::too_many_arguments)]
 pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Asked, held: &Held, sfx: &Sfx, params: &mut PathParams,
                    opts: &mut OptionsParams, moved: bool, dt: f32, now: f32, strings: &HashMap<u32, String>) {
@@ -2259,10 +2331,17 @@ pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Ask
         menu.path.sheet = page;
     }
     let (keep, settings) = opts.profiles();
+    // (the profile the page shows, before its A or B puts another in force)
+    let edited = keep.profiles.edited().name.clone();
     match leave {
-        // (PROFILE OPTIONS' rows are the profile's: Game Folder, the OPTIONS sheet's, is never on its page)
-        Leave::Stay | Leave::GameFolder => {}
+        // (PROFILE OPTIONS' rows are the profile's: Game Folder and the PROFILE tab's row, the OPTIONS
+        // sheet's, are never on its page)
+        Leave::Stay | Leave::GameFolder | Leave::Profiles => {}
         Leave::Accept => match keep.accept(settings, strings) {
+            Ok(()) if menu.path.options => {
+                play(commands, sfx, SND_SELECT);
+                back_on_list(menu, params.cm.as_deref(), &keep.profiles, &edited);
+            }
             Ok(()) => {
                 play(commands, sfx, SND_SELECT);
                 // (the GARNER check on the new profile, #740: back on SELECT PROFILE with New Profile's flag
@@ -2293,13 +2372,19 @@ pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Ask
         },
         Leave::Back => {
             keep.revert(settings);
-            if let Some(cm) = params.cm.as_deref() {
-                let row = keep.profiles.current_row();
-                select_profile_row(&mut menu.path, cm, &keep.profiles, row);
-            }
-            menu.screen = Screen::Campaign(Step::Profile);
+            back_on_list(menu, params.cm.as_deref(), &keep.profiles, &edited);
         }
     }
+}
+
+/// SELECT PROFILE again as PROFILE OPTIONS closes, on the profile called `name` (the one edited: the campaign's
+/// New Profile's, or a row of OPTIONS' list, #771), else the one in force's row.
+fn back_on_list(menu: &mut Menu, cm: Option<&CampaignMenus>, profiles: &Profiles, name: &str) {
+    if let Some(cm) = cm {
+        let row = profiles.row_of(name).unwrap_or_else(|| profiles.current_row());
+        select_profile_row(&mut menu.path, cm, profiles, row);
+    }
+    menu.screen = Screen::Campaign(Step::Profile);
 }
 
 /// `input`'s presses on the screen up (see the module notes).
@@ -2324,6 +2409,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     menu.host = Default::default();
                     // SELECT PROFILE opens on the profile in force (FUN_00101a30: the controller's, else
                     // the last one)
+                    menu.path.options = false;
                     let row = keep.profiles.current_row();
                     select_profile_row(&mut menu.path, cm, &keep.profiles, row);
                     go_to(commands, sfx, menu, Step::Profile);
@@ -2357,8 +2443,13 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             }
         }
         Step::Profile => {
-            let (keep, settings) = opts.profiles();
-            profile_input(commands, menu, asked, sfx, cm, keep, settings, strings, &mut params.kept);
+            if profile_input(commands, menu, asked, sfx, cm, opts, strings, &mut params.kept, now) {
+                // (B from OPTIONS' list, #771: back to OPTIONS on its PROFILE tab, its opening again with
+                // the title whole; B itself silent, as on the front end's other screens)
+                menu.path.options = false;
+                menu.options = options::open(opts.clocks(), now, Some(options::PROFILE_LIST_TAB));
+                menu.screen = Screen::Options;
+            }
         }
         Step::ProfileName => profile_name_input(commands, menu, asked, sfx, cm, opts, strings, now),
         Step::ProfileBox | Step::CampaignBox | Step::MissionBox => {
@@ -2549,7 +2640,10 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
 /// The profile's ENTER NAME's presses (#744): its keys as the campaign's (`keys_input`), B back to SELECT
 /// PROFILE (on New Profile, where it was), DONE (FUN_00101ef0) the new profile made (play_profiles.rs
 /// `ProfileParams::create`: "Saving...", in force) and PROFILE OPTIONS opened on it with the select sound
-/// (take01 18.1 s), or the refusal's box, with no sound (its DONE returns 0: take04).
+/// (take01 18.1 s), or the refusal's box, with no sound (its DONE returns 0: take04). From OPTIONS' list
+/// (#771) the profile is made and edited but not taken (`make`, `edit_profile`: FUN_00101ef0 gets the new id in
+/// the options controller's +4, the profile its page edits, and sets no player's), its row noted (`note_row`);
+/// a refused name leaves none noted (`forget_row`).
 #[allow(clippy::too_many_arguments)]
 fn profile_name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, opts: &mut OptionsParams,
                       strings: &HashMap<u32, String>, now: f32) {
@@ -2559,15 +2653,27 @@ fn profile_name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, s
         Entered::Done => {
             let name = menu.path.name.clone();
             let (keep, settings) = opts.profiles();
-            match keep.create(&name, settings, strings) {
+            let made = if menu.path.options {
+                keep.make(&name, strings).map(|profile| {
+                    if let Some(row) = keep.profiles.row_of(&profile.name) {
+                        keep.profiles.note_row(row);
+                    }
+                    keep.edit_profile(profile, settings);
+                })
+            } else {
+                keep.create(&name, settings, strings).map(|()| keep.edit(settings))
+            };
+            match made {
                 Ok(()) => {
-                    keep.edit(settings);
-                    let row = keep.profiles.current_row();
+                    let row = keep.profiles.row_of(&keep.profiles.edited().name).unwrap_or_else(|| keep.profiles.current_row());
                     select_profile_row(&mut menu.path, cm, &keep.profiles, row);
                     menu.path.sheet = options::open_profile(opts.clocks(), now);
                     go_to(commands, sfx, menu, Step::ProfileOptions);
                 }
                 Err(why) => {
+                    if menu.path.options {
+                        keep.profiles.forget_row();
+                    }
                     let row = keep.profiles.new_profile_row();
                     select_profile_row(&mut menu.path, cm, &keep.profiles, row);
                     menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::Profile });
@@ -3292,6 +3398,101 @@ mod tests {
         assert!(asked == Asked { back: true, ..default() }, "the message box's Back");
         let (_, _, asked) = point_once(mission, Path::default(), Target::Button(1), true);
         assert!(asked == Asked::default(), "another screen's target does nothing");
+    }
+
+    /// The menus with SELECT PROFILE's list of six rows (take01 12.2 s), for the tests of its rows' window.
+    fn profile_list_cm() -> CampaignMenus {
+        let mut cm = mission_test_cm();
+        let list = MenuItem { kind: ItemKind::List { rows: 6, element: Vec2::new(240.0, 180.0) }, name: 0, style: 0, at: Vec2::ZERO,
+                              size: Vec2::new(240.0, 180.0), anims: vec![], entries: vec![] };
+        cm.menus.menus.insert(M_PROFILE, GameMenu { at: Vec2::ZERO, items: vec![list], ..default() });
+        cm
+    }
+
+    /// Ten made profiles, "P01" to "P10" (rows 2 to 11, New Profile 12), with this one in force.
+    fn ten_profiles(current: Option<&str>) -> Profiles {
+        let names: Vec<String> = (1..=10).map(|n| format!("P{n:02}")).collect();
+        Profiles::for_test(&names.iter().map(String::as_str).collect::<Vec<_>>(), current)
+    }
+
+    /// OPTIONS' list (#771) is SELECT PROFILE without the built-ins: `first_row` is the first made profile's,
+    /// and a row picked stays among those shown, the window over them.
+    #[test]
+    fn options_list_rows_start_at_the_made_profiles() {
+        let (cm, profiles) = (profile_list_cm(), ten_profiles(None));
+        let pick = |path: &mut Path, row: usize| {
+            select_profile_row(path, &cm, &profiles, row);
+            (path.profile, path.top)
+        };
+        let mut path = Path::default();
+        assert_eq!(path.first_row(), 0);
+        assert_eq!((pick(&mut path, 0), pick(&mut path, 99)), ((0, 0), (12, 7)));
+        let mut path = Path { options: true, ..default() };
+        assert_eq!(path.first_row(), super::super::super::profiles::BUILT_IN_ROWS);
+        assert_eq!(pick(&mut path, 0), (2, 0), "a built-in's row: the first made profile's");
+        assert_eq!(pick(&mut path, 99), (12, 5), "past New Profile: New Profile, the last six in view");
+        assert_eq!(pick(&mut path, 8), (8, 5), "inside the window");
+        assert_eq!(pick(&mut path, 3), (3, 1));
+    }
+
+    /// The mouse on OPTIONS' list: its rows are those shown, from the first made profile's.
+    #[test]
+    fn the_mouse_picks_options_list_rows() {
+        let point_row = |path: Path, k: usize, click: bool| {
+            use bevy::ecs::system::RunSystemOnce;
+            let mut world = World::new();
+            let mut menu = Menu::default();
+            menu.screen = Screen::Campaign(Step::Profile);
+            menu.path = path;
+            world.insert_resource(menu);
+            world.insert_resource(Sfx::default());
+            world.insert_resource(TestAsked(Asked::default()));
+            world.insert_resource(profile_list_cm());
+            world.insert_resource(ten_profiles(None));
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, mut asked: ResMut<TestAsked>,
+                                        cm: Res<CampaignMenus>, profiles: Res<Profiles>| {
+                point(&mut commands, &mut menu, &sfx, Target::Row(k), click, &mut asked.0, Some(&cm), Some(&profiles));
+            }).expect("point");
+            (world.resource::<Menu>().path.profile, world.remove_resource::<TestAsked>().unwrap().0)
+        };
+        let options = || Path { options: true, profile: 2, ..default() };
+        let select = || Asked { select: true, ..default() };
+        assert_eq!(point_row(options(), 1, false), (3, Asked::default()), "the second row shown: P02");
+        assert_eq!(point_row(options(), 3, true), (5, select()));
+        assert_eq!(point_row(options(), 10, true), (12, select()), "New Profile");
+        assert_eq!(point_row(options(), 11, true), (2, Asked::default()), "past the last");
+        assert_eq!(point_row(Path::default(), 1, false), (1, Asked::default()), "the campaign's: INVERTED");
+    }
+
+    /// OPTIONS' PROFILE tab opens the list on the row last acted on there; PROFILE OPTIONS' A and B come back to
+    /// it on the profile edited, else the one in force's; HOST SESSION's SELECT PROFILE is never that list.
+    #[test]
+    fn options_list_opens_and_comes_back_on_its_row() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut profiles = ten_profiles(Some("P02"));
+        profiles.note_row(9);
+        let mut world = World::new();
+        world.insert_resource(Menu::default());
+        world.insert_resource(Sfx::default());
+        world.insert_resource(profile_list_cm());
+        world.insert_resource(profiles);
+        world.run_system_once(|mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, cm: Res<CampaignMenus>, profiles: Res<Profiles>| {
+            open_profile_list(&mut commands, &sfx, &mut menu, &cm, &profiles);
+        }).expect("open");
+        let path = &world.resource::<Menu>().path;
+        assert_eq!((path.options, path.profile), (true, 9));
+        world.run_system_once(|mut menu: ResMut<Menu>, cm: Res<CampaignMenus>, profiles: Res<Profiles>| {
+            menu.screen = Screen::Campaign(Step::ProfileOptions);
+            back_on_list(&mut menu, Some(&cm), &profiles, "P07");
+            assert_eq!((menu.screen, menu.path.profile), (Screen::Campaign(Step::Profile), 8));
+            back_on_list(&mut menu, Some(&cm), &profiles, "gone");
+            assert_eq!(menu.path.profile, 3, "the one in force's");
+        }).expect("back");
+        world.run_system_once(|mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, cm: Res<CampaignMenus>, profiles: Res<Profiles>| {
+            open_profiles(&mut commands, &sfx, &mut menu, &cm, &profiles, false);
+        }).expect("host");
+        let path = &world.resource::<Menu>().path;
+        assert_eq!((path.options, path.profile), (false, 3));
     }
 
     /// Run SELECT MISSION's input handler once on a path, as play_menu.rs `input` does: the path

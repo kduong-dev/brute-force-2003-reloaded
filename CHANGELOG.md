@@ -6,11 +6,20 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- Options has a new Profile tab. Its Profile Options lists your saved profiles, as in the original, so you can change any of them, or make a new one, without switching to it. Before, a profile's Trigger, Thumbstick and Vibration settings could only be set as you made it.
+
 ### Fixed
 
 - A hummer no longer stalls in water that only reaches its wheels: it drives on through water, sludge and toxic waste, slower the deeper it is, and you can get in and out of it there. It stalls for good only once the liquid is over its roof, or, in lava, as soon as it reaches the wheels.
+- When a profile or campaign can't be saved or deleted, the message says so in plain words, without the file's full path.
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
 - The Terrorist Cell, Kingman Posse, Mutant Horde, Red Hand, McTavish Clan and Ghent's Crew now shoot enemy turrets, as do the Feral Meancast, the Seer Zealots' Lesser Priest and Seer Slave, and campaign enemies you put into a squad; before, turrets fired at them and they did nothing. Those six squads also open fire under Cover Me once they are shot at, use the squad's medkits when badly hurt, and at rest under Cover Me now and then stand easy, as the other squads do.
+
+#### Bots and arenas
+
+- A deathmatch bot that is just getting itself free is no longer moved along its route at that moment, and one moved after sticking three times at one spot now tries another way there before it is moved again.
 
 ## [0.2.1] - 2026-12-25
 
