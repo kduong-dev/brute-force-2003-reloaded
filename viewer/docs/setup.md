@@ -336,9 +336,10 @@ holds above the legends). A on the row (or a click on its value) opens the setup
 * Where the files can't be changed (`current_copy`): `BF_DATA_DIR` or `BF_GAME_DIR` set (a run's test
   hooks), the developers' copy (`Brute Force\data` under the working folder or the crate), none found: the
   value is "-", the description says why, and A plays the error sound.
-* The strip has room for five tabs' words (from x 80 to 530, 20 apart): four show today, CONTROLS and
-  LANGUAGE having no rows. Before they get some, GAME FILES' rows (Game Folder, and #770's Check for
-  Updates) move to another tab or the words shrink (play_settings_menu.rs `the_tab_strip_fits`).
+* The strip has room for five tabs' words (from x 80 to 530, 20 apart): five show today (PROFILE, #771,
+  the last), CONTROLS and LANGUAGE having no rows. Before they get some, GAME FILES' rows (Game Folder,
+  and #770's Check for Updates) and PROFILE's one move to other tabs or the words shrink
+  (play_settings_menu.rs `the_tab_strip_fits`).
 
 ## Where the choice is kept
 

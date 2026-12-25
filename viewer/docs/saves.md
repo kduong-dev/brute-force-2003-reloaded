@@ -234,8 +234,14 @@ lines. A record's own section is written again whole, its comments its own (one 
 Refused, with the game's words where it has them (each the call's error, for #741's and #744's screens to
 show): at both, a built-in profile, a built-in's name, an empty name ("Sorry, you cannot create a saved file
 with an empty name.", h_06cd8112); at a save, a file a load of this run couldn't read (or a list at its
-first read), a file that can't be read now (its reason), a file that holds another save's name
-(h_1d9bd84c). A write the system refuses is said.
+first read), a file that can't be read now, a file that holds another save's name (h_1d9bd84c). A write the
+system refuses is said.
+
+**What a screen says of a profile's or a campaign's file** (#771: `shown_reason`, Reloaded's own words, no
+path, short enough for the refusal box): "The profile's save file is missing, so it isn't saved.", "... is
+damaged or can't be read, so it isn't saved.", "... couldn't be written." and, at a delete, "... couldn't be
+deleted." (the campaign's the same). The console has the file's path and why. The install file's errors keep
+both, as only the first-run setup shows them.
 
 The game wrote its files in place and signed them (`<file>.sig`, XCalculateSignature: FUN_00079130 makes it,
 FUN_00079250 checks it, FUN_00079310 writes it); Reloaded's are text a player may edit, and aren't signed.
@@ -415,6 +421,17 @@ Reloaded had before it.
 * **Delete Profile** (X, or the keyboard's DEL on SELECT PROFILE and SELECT CAMPAIGN; FUN_00101e50): only a made profile's (its legend grey on the others, and X does
   nothing there); the question's A deletes its file and its row (FUN_00101e10), the list back on the profile
   in force, DEFAULT if it was the one deleted; B keeps it.
+* **OPTIONS' PROFILE OPTIONS** (#771: the OPTIONS screen's PROFILE tab, [menu.md](menu.md) "SELECT PROFILE from
+  OPTIONS"; the game's OPTIONS button, sequence h_f337967a) lists **the made profiles and "New Profile", without
+  DEFAULT and INVERTED** (the game's OPTIONS controller fills the list with FUN_00101a30's second argument 0, at
+  0x105e90; `todo/settings-epic/` take01b). The list opens on the row last acted on there (`Profiles::list_row`:
+  the game's OPTIONS controller keeps its id for the run; read from the code, not filmed). A edits the row's
+  profile and takes none (`ProfileParams::edit_row`: `Profiles::edited` is the row's while the page is up, the
+  profile in force stays): PROFILE OPTIONS' A saves that file alone (`accept`), B drops the changes (`revert`),
+  and either puts the profile in force's options back and returns to the list on the edited profile. New Profile
+  makes the profile (`make`) without putting it in force. No GARNER check (the campaign path's controller runs
+  it), and the last profile is untouched. While another profile's options are shown, nothing is stored into the
+  one in force, and the menus' closing would put its options back (`end_edit`; Reloaded's own safety nets).
 * **The OPTIONS screen's AIMING and Look Sensitivity** change the profile in force under the profile's rule
   ([settings.md](settings.md) "The profile's options"): a made profile's change saved at once with
   "Saving..."; on a built-in, AIMING swaps DEFAULT and INVERTED (the last profile saved, silently: the game's
@@ -438,11 +455,9 @@ Reloaded had before it.
   and None for Reloaded's own reasons, which a screen shows as they are.
 
 **Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's ("Profile stats"
-below; a new profile's file has its stats sections since then); a profile list
-before the OPTIONS screen (the game's OPTIONS opened PROFILE OPTIONS from one) isn't there, so a made
-profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New Profile's PROFILE OPTIONS
-only; the profile per pad on JOIN is #603 and #607's; the voice mask isn't kept. The list's messages ("Unable
-to load ...", "There are too many Player Profiles ...") are said on the console, not in boxes.
+below; a new profile's file has its stats sections since then); the profile per pad on JOIN is #603 and #607's;
+the voice mask isn't kept. The list's messages ("Unable to load ...", "There are too many Player Profiles ...")
+are said on the console, not in boxes.
 
 ### How #744 was checked
 
@@ -487,10 +502,11 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   the list back on New Profile, scrolled to P025 to New Profile.
 * **In play** (`BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1 BF_TEST_PAUSE="look:100@1.5"`): with `last_profile =
   "INVERTED"` the push gives `pitch 0.400, AIMING INVERTED`, with no folder `pitch -0.400, AIMING STANDARD`.
-  The settings screen from the pause menu (`esc@3;row:settings@3.5;a@4;tab_prev@5;right@6;...`): on
-  PLAYER001, AIMING INVERTED is saved into its file with "Saving..." on the status line, and the look after
-  the close is inverted; on DEFAULT, INVERTED comes in force and is saved as the last profile, no
-  "Saving...", and a step of Look Sensitivity after it is refused with the error sound (e47668bc).
+  The settings screen from the pause menu (`esc@3;row:settings@3.5;a@4;tab_prev@5;right@6;...`; today GAMEPLAY is
+  `tab_next` twice from AUDIO, `tab_next@4.5;tab_next@5`): on PLAYER001, AIMING INVERTED is saved into its file
+  with "Saving..." on the status line, and the look after the close is inverted; on DEFAULT, INVERTED comes in
+  force and is saved as the last profile, no "Saving...", and a step of Look Sensitivity after it is refused with
+  the error sound (e47668bc).
 * **An older settings file** (`BF_SETTINGS` a scratch file with `aim_invert = true`, `look_sensitivity`,
   `trigger_setup` and `vibration` lines; e34, 45 frames, `BF_TEST_PAUSE=look:100@1.5`), three runs after the
   review: with an empty saves folder, each of the four said as moved, the three not kept said by the
@@ -517,6 +533,46 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
 * **Not checked**: a player's run (no test marker) on the real folder; a mouse click on the boxes'
   legends (the boxes take the pad's and the keys' A and B; a click on a SELECT PROFILE row selects it as
   before).
+
+### How #771 was checked
+
+As #744's runs, with `BF_SETTINGS=none` and a scratch `BF_MAPS_DIR` too.
+
+* **The game**: `todo/settings-epic/` take01b (a disk with no profile: "New Profile" alone on OPTIONS' list) and
+  take03 (B at 105 s and A at 123 s: the list again, PLAYER001 and "New Profile", no built-ins); the code is in the
+  code map's `FUN_00101a30` and `FUN_001050a0` rows. Reloaded's list beside take01b at 16 s and take03 at 125 s:
+  the same rows and legends.
+* **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test --lib --bin bf_play`: 314 library
+  tests (2 ignored) and 1945 of bf_play's (4 ignored) pass. New: in `profiles::tests`, the row's profile edited,
+  its file alone written, a refused save kept on the page, a profile made and not taken, nothing stored into the
+  one in force meanwhile and the row remembered; in the campaign menus' tests, the list's rows and window, the
+  mouse on them, and the row it opens and comes back on; `the_profile_tab_holds_profile_options`;
+  `the_profile_page_keeps_the_video_tabs_staged_choice` and `saves::tests::a_refused_save_shows_plain_words`; the
+  tab strip's and the screens' step tests extended.
+* **The flow** (a fresh folder; `BF_MENU_PRESS="a@0.5;down@2.0;down@2.4;down@2.8;a@3.5;tab_prev@5.0;a@6.5;a@8.0;a@10.0;right@12.0;down@12.5;right@13.0;a@14.5;a@17.0;right@18.5;b@20.0;a@22.0;b@23.5;y@25.0;a@26.5;b@28.0;up@29.5;b@31.0;b@33.0"
+  BF_MENU_FRAMES=510 BF_PROFILE_LOG=1 BF_SAVE_LOG=1`): OPTIONS, PROFILE, the list with "New Profile" alone, ENTER
+  NAME, PROFILE OPTIONS; A saves PLAYER001 (inverted, lefty); it opens again with those values; B drops a change; Y
+  makes PLAYER002; B goes back to OPTIONS on the PROFILE tab, B again to the main menu. The log says "DEFAULT stays
+  in force", and `install.toml` is never written.
+* **The profile in force** (a copy of that folder: CAMPAIGN, PLAYER001 taken, then OPTIONS): PLAYER002 edited
+  ("PLAYER001 stays in force", its file alone written), the GAMEPLAY tab then shows PLAYER001's AIMING, INVERTED; X
+  deletes PLAYER002 and the list is back on PLAYER001.
+* **The row it opens on** (two made profiles, PLAYER001 in force; `BF_MENU_PRESS="a@0.5;down@2.0;down@2.4;down@2.8;a@3.5;tab_prev@5.0;a@6.5;down@8.0;a@9.0;b@11.0;b@12.5;a@14.0;y@16.0;b@18.0;b@19.5;a@21.0;up@22.5;up@23.0;x@24.0;b@25.5;b@27.0;a@28.5"`,
+  465 frames, and `...;a@6.5;down@8.0;x@9.0;b@10.5;b@12.0;a@13.5` for X, 245 frames): from OPTIONS again the list
+  opens on PLAYER002 after its page was edited and dropped, on New Profile after Y and B, and on PLAYER002 after X
+  and B (PLAYER001 stays in force). The PROFILE tab's X legend is grey, AUDIO's lit.
+* **A refused save, and the Video tab's staged choice** (PLAYER001 in force; `BF_MENU_PRESS="a@0.5;down@2.0;down@2.4;down@2.8;a@3.5;tab_next@4.5;right@5.5;tab_prev@6.5;tab_prev@6.9;a@8.0;down@9.0;a@10.0;right@11.5;a@16.0;a@20.0;b@22.0`
+  and on): BORDERLESS staged on VIDEO, then PLAYER002's page, its file removed (or overwritten) while it is up: A
+  shows the box, "The profile's save file is missing, so it isn't saved." (or "... is damaged or can't be read,
+  ..."), its A brings the page back and B the list; the console has the path and why. VIDEO still has BORDERLESS
+  after the page's A and B, the box and New Profile's way, and WINDOWED again after leaving OPTIONS.
+* **Over the paused game** (`BF_MAP=sdm_e34 BF_TEST_PAUSE="esc@2;row:settings@3;a@3.5;tab_prev@5;a@7;b@9"`): the PROFILE
+  tab says "Profiles are edited from the main menu's OPTIONS.", A is the error sound, B goes back.
+* **Nothing else moved**: the campaign path's 440 frames (built-ins, made profiles, New Profile, the delete box, ENTER
+  NAME, PROFILE OPTIONS) are identical to 0.2.1's; on OPTIONS only the new tab's word differs; and the sorted
+  `BF_SCHEDULE_DUMP` is 0.2.1's (707 lines).
+* **Not checked**: the mouse on the PROFILE tab's row (a test run's background window gives the OPTIONS screen no
+  mouse).
 
 ## Profile stats (#745)
 

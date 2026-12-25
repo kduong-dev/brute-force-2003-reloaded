@@ -197,6 +197,16 @@ const NAME_TAKEN: &str = "A saved game by that name already exists.";
 /// The game's refusal of a built-in's name for a made profile or campaign (h_16613b37: 0x7dbc0, 0x7df10 and
 /// FUN_0007f4b0 compare the name with DEFAULT's and INVERTED's; XCreateSaveGame's 0x52 too).
 const RESERVED_NAME: &str = "This name is reserved for default profiles.";
+/// What a screen says of a profile's or a campaign's file that isn't there to save into (#771: Reloaded's own
+/// words, short enough for the refusal box, without the file's path), after "The profile's save file " or "The
+/// campaign's save file " (`shown_reason`).
+const GONE: &str = "is missing, so it isn't saved.";
+/// As `GONE`, for a file that can't be read: damaged, or held by another program (Reloaded's own).
+const DAMAGED: &str = "is damaged or can't be read, so it isn't saved.";
+/// As `GONE`, for a write the system refuses, of a new save or of one that is there (Reloaded's own).
+const NOT_WRITTEN: &str = "couldn't be written.";
+/// As `GONE`, for a delete the system refuses (Reloaded's own).
+const NOT_DELETED: &str = "couldn't be deleted.";
 
 /// The string-table ids of the game's words above (string-table-en.xml): a screen shows a refusal in the
 /// run's language from its id (`words_id`), where the text here is the log's and the console's. The table's
@@ -217,6 +227,17 @@ const WORDS_IDS: [(&str, u32); 8] = [
 /// as they are.
 pub fn words_id(text: &str) -> Option<u32> {
     WORDS_IDS.iter().find(|(words, _)| *words == text).map(|&(_, id)| id)
+}
+
+/// The reason `create`, `save` and `delete` give for a save's file they can't write or delete: for a profile's
+/// or a campaign's, Reloaded's plain words (`shown`: `GONE` and the like), which a screen shows in its box as they
+/// are (#771); for the install file, `detail` itself (the file's path and why), which only the first-run setup
+/// shows (play_setup.rs). The console has the path and why of all three.
+fn shown_reason(kind: Kind, shown: &str, detail: String) -> String {
+    match kind {
+        Kind::Install => detail,
+        Kind::Profile | Kind::Campaign => format!("The {}'s save file {shown}", kind.word()),
+    }
 }
 
 /// Why a new save of this kind may not be named `name`, in the game's words, or None: an empty or blank name
@@ -1818,10 +1839,11 @@ impl Saves {
     /// Refused, with the game's words where it has them: a record that may not be saved (`Record::check`), a
     /// built-in profile's name (h_16613b37), an empty name (h_06cd8112), a file a load of this run couldn't
     /// read, or a list at its first read (never written: the module notes), a file that can't be read now (this
-    /// save's own read: its reason, which the caller shows; a later save may write), a file of another save's
-    /// name (h_1d9bd84c); and a write the system refuses, which is said. (The unlocks save through it at a zone's
-    /// and a mission's end, #739's play_unlocks.rs; the profiles their options, and the install file its last
-    /// profile, #744's play_profiles.rs; the other save tickets call it at their moments.)
+    /// save's own read; a later save may write), a file of another save's name (h_1d9bd84c); and a write the
+    /// system refuses, which is said. A profile's or a campaign's missing, unreadable or unwritable file is
+    /// refused in Reloaded's plain words, without its path (`shown_reason`, #771). (The unlocks save through it at
+    /// a zone's and a mission's end, #739's play_unlocks.rs; the profiles their options, and the install file its
+    /// last profile, #744's play_profiles.rs; the other save tickets call it at their moments.)
     pub fn save<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, false);
         if let Err(why) = &result {
@@ -1858,7 +1880,11 @@ impl Saves {
             match std::fs::symlink_metadata(&path) {
                 Ok(_) => return Err(NAME_TAKEN.into()),
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {}
-                Err(e) => return Err(format!("{} can't be looked for ({e}), so it isn't written", path.display())),
+                Err(e) => {
+                    let detail = format!("{} can't be looked for ({e}), so it isn't written", path.display());
+                    self.report(format!("saves: {detail}"));
+                    return Err(shown_reason(kind, NOT_WRITTEN, detail));
+                }
             }
             if let Some((max, _, made)) = kind.limit() {
                 if self.count(kind) >= max {
@@ -1868,10 +1894,12 @@ impl Saves {
             SaveFile::default()
         } else {
             if let Some(why) = self.unreadable.get(&key) {
-                return Err(format!("{} couldn't be read this run ({why}), so it is left as it is", path.display()));
+                // (said on the console, with the path and why, when the file was marked: `refuse`)
+                return Err(shown_reason(kind, DAMAGED, format!("{} couldn't be read this run ({why}), so it is left as it is", path.display())));
             }
             match self.read_doc(&path, kind, Reader::Save) {
-                Err(why) => return Err(format!("{} can't be read now ({why}), so it isn't written", path.display())),
+                // (`refuse` has said it on the console)
+                Err(why) => return Err(shown_reason(kind, DAMAGED, format!("{} can't be read now ({why}), so it isn't written", path.display()))),
                 Ok(Some((file, warn))) => {
                     self.say(warn.finish());
                     if kind != Kind::Install && disk_name(&file, kind, &stem_of(&path)) != record.name() {
@@ -1880,7 +1908,11 @@ impl Saves {
                     file
                 }
                 Ok(None) if kind == Kind::Install => SaveFile::default(),
-                Ok(None) => return Err(format!("{} isn't there to save into: a new {} is made with `create` (the game's save opens its saved game, OPEN_EXISTING)", path.display(), kind.word())),
+                Ok(None) => {
+                    let detail = format!("{} isn't there to save into: a new {} is made with `create` (the game's save opens its saved game, OPEN_EXISTING)", path.display(), kind.word());
+                    self.report(format!("saves: {detail}"));
+                    return Err(shown_reason(kind, GONE, detail));
+                }
             }
         };
         record.write(&mut file, defaults);
@@ -1898,7 +1930,7 @@ impl Saves {
             Err(e) => {
                 let why = format!("saves: couldn't write {}: {e}", path.display());
                 self.report(why.clone());
-                Err(why)
+                Err(shown_reason(kind, NOT_WRITTEN, why))
             }
         }
     }
@@ -1924,7 +1956,7 @@ impl Saves {
             Err(e) => {
                 let why = format!("saves: couldn't delete {}: {e}", path.display());
                 self.report(why.clone());
-                return Err(why);
+                return Err(shown_reason(kind, NOT_DELETED, why));
             }
         }
         let key = file_key(kind, &path);
@@ -2414,7 +2446,7 @@ mod tests {
             std::fs::write(&path, &text).unwrap();
             let err = saves.load::<CampaignSave>(name, &t).unwrap_err();
             assert!(err.contains(why), "{name}: {err}");
-            assert!(saves.save(&CampaignSave::new(name, &t), &t).unwrap_err().contains("couldn't be read this run"), "{name}");
+            assert_eq!(saves.save(&CampaignSave::new(name, &t), &t), Err(format!("The campaign's save file {DAMAGED}")), "{name}");
             assert_eq!(saves.create(&CampaignSave::new(name, &t), &t), Err(NAME_TAKEN.into()), "{name}: it is there");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{name} is as it was");
             assert_eq!(said(&saves, &format!("Unable to load \"{name}\".")), 1, "{name}: {:?}", saves.said);
@@ -2467,7 +2499,7 @@ mod tests {
         let path = dir.0.join("campaigns/C1.toml");
         let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
         let err = saves.save(&camp, &t).unwrap_err();
-        assert!(err.contains("can't be read now") && err.contains("os error 32"), "{err}");
+        assert_eq!(err, format!("The campaign's save file {DAMAGED}"));
         let listed = saves.list(Kind::Campaign);
         assert!(listed.names.is_empty(), "{listed:?}");
         assert_eq!(listed.messages, ["Unable to load \"C1\"."]);
@@ -2503,7 +2535,7 @@ mod tests {
         assert_eq!(said(&saves, "this run doesn't write it"), 1, "{:?}", saves.said);
         drop(lock);
         let err = saves.save(&ProfileSave::new("P1"), &()).unwrap_err();
-        assert!(err.contains("couldn't be read this run"), "{err}");
+        assert_eq!(err, format!("The profile's save file {DAMAGED}"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the player's file is as it was");
         assert!(saves.unreadable.contains_key(&file_key(Kind::Profile, &path)), "{:?}", saves.unreadable);
         assert_eq!(saves_in(&dir.0).load::<ProfileSave>("P1", &()), Ok(Some(player)), "the next run reads it");
@@ -2598,7 +2630,7 @@ mod tests {
             assert!(err.contains("version 2"), "{method}: {err}");
             assert!(saves.unreadable.contains_key(&file_key(Kind::Profile, &path)), "{method}: {:?}", saves.unreadable);
             let err = saves.save(&ProfileSave::new("P1"), &()).unwrap_err();
-            assert!(err.contains("couldn't be read this run"), "{method}: {err}");
+            assert_eq!(err, format!("The profile's save file {DAMAGED}"), "{method}");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "version = 2\n", "{method}: as it was written");
         }
     }
@@ -2616,7 +2648,7 @@ mod tests {
         let mut saves = saves_in(&dir.0);
         assert_eq!(saves.list(Kind::Campaign).messages, ["Unable to load \"camp\"."]);
         assert!(saves.load::<CampaignSave>("CAMP", &t).unwrap_err().contains("version 2"));
-        assert!(saves.save(&CampaignSave::new("CAMP", &t), &t).unwrap_err().contains("couldn't be read this run"));
+        assert_eq!(saves.save(&CampaignSave::new("CAMP", &t), &t), Err(format!("The campaign's save file {DAMAGED}")));
         assert_eq!(std::fs::read_to_string(campaigns.join("camp.toml")).unwrap(), "version = 2\n");
         assert_eq!(said(&saves, "Unable to load"), 1, "{:?}", saves.said);
     }
@@ -2654,10 +2686,34 @@ mod tests {
         std::fs::write(other.0.join("campaigns"), "x").unwrap();
         let mut saves = saves_in(&other.0);
         let err = saves.create(&CampaignSave::new("C1", &t), &t).unwrap_err();
-        assert!(err.contains("couldn't write"), "{err}");
+        assert_eq!(err, format!("The campaign's save file {NOT_WRITTEN}"));
         assert_eq!(said(&saves, "couldn't write"), 1);
         assert_eq!(std::fs::read_to_string(other.0.join("campaigns")).unwrap(), "x");
         assert_eq!(files(&other.0), ["campaigns"]);
+    }
+
+    /// What a screen shows when a made save can't be saved is short and has no path (the file gone, a damaged one;
+    /// a profile's and a campaign's), and shown as it is, no string of the game's; the console has the path and why
+    /// (#771).
+    #[test]
+    fn a_refused_save_shows_plain_words() {
+        let t = tree();
+        let dir = scratch("plain_words");
+        let mut saves = saves_in(&dir.0);
+        saves.create(&ProfileSave::new("P1"), &()).unwrap();
+        saves.create(&CampaignSave::new("C1", &t), &t).unwrap();
+        std::fs::remove_file(dir.0.join("profiles/P1.toml")).unwrap();
+        std::fs::write(dir.0.join("campaigns/C1.toml"), "not a save").unwrap();
+        let gone = saves.save(&ProfileSave::new("P1"), &()).unwrap_err();
+        let damaged = saves.save(&CampaignSave::new("C1", &t), &t).unwrap_err();
+        assert_eq!(gone, "The profile's save file is missing, so it isn't saved.");
+        assert_eq!(damaged, "The campaign's save file is damaged or can't be read, so it isn't saved.");
+        for why in [&gone, &damaged] {
+            assert!(!why.contains(['\\', '/']) && why.len() < 80, "{why}");
+            assert_eq!(words_id(why), None, "{why}");
+        }
+        assert_eq!(said(&saves, "P1.toml isn't there to save into"), 1, "{:?}", saves.said);
+        assert_eq!(said(&saves, "C1.toml: no `version"), 1, "{:?}", saves.said);
     }
 
     /// BF_SAVE_LOG's survey reads every save over the game's defaults and changes nothing: it makes no file,
@@ -2709,7 +2765,7 @@ mod tests {
         let built_in = ProfileSave { built_in: true, ..ProfileSave::new("DEFAULT") };
         assert!(saves.save(&built_in, &()).unwrap_err().contains("built-in"));
         // a save of a profile that was never made makes nothing (the game's OPEN_EXISTING)
-        assert!(saves.save(&ProfileSave::new("nobody"), &()).unwrap_err().contains("isn't there"));
+        assert_eq!(saves.save(&ProfileSave::new("nobody"), &()), Err(format!("The profile's save file {GONE}")));
         assert!(!profiles.join("nobody.toml").exists());
         // saved again under its own name: written over
         let mut bravo = saves.load::<ProfileSave>("bravo", &()).unwrap().unwrap();

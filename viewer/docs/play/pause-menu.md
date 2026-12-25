@@ -578,12 +578,12 @@ own are at the end of this section):
     INVERTED when it comes back (frame 150), its B keeps them (they aren't its to drop), and the push
     after the close gives `pitch 0.080, AIMING INVERTED, mouse x1.2 (0.00480 rad a pixel)`, 0.48 the
     other way. **AIMING flipped on the menu first** (until #760: `esc@2;row:aiming@2.5;right@3.5;row:settings@4;
-    a@4.5;tab_prev@5.5;left@6;b@7;esc@8;look:100@9`): A on SETTINGS keeps the flip ("AIMING is now
-    INVERTED", "Updating player profile..." on the status line over the screen for 1 s, frames 70-80),
-    the screen's AIMING row says INVERTED, its Left puts STANDARD back, the menu shows STANDARD, and the
-    push after the close is `pitch -0.400, AIMING STANDARD`.
-  * **First-Person View and Help Line** (e34, GAMEPLAY by `tab_prev`, which wraps past CONTROLS and
-    LANGUAGE): both set at once (`gameplay.first_person false -> true`, `gameplay.help_line false ->
+    a@4.5;tab_prev@5.5;left@6;b@7;esc@8;look:100@9`; today GAMEPLAY is `tab_next` twice from AUDIO): A on
+    SETTINGS keeps the flip ("AIMING is now INVERTED", "Updating player profile..." on the status line over the
+    screen for 1 s, frames 70-80), the screen's AIMING row says INVERTED, its Left puts STANDARD back, the menu
+    shows STANDARD, and the push after the close is `pitch -0.400, AIMING STANDARD`.
+  * **First-Person View and Help Line** (e34, GAMEPLAY by one `tab_prev` while it was the last tab shown,
+    today `tab_next` twice): both set at once (`gameplay.first_person false -> true`, `gameplay.help_line false ->
     true`); the frozen view stays as it was and is first-person in the first frame of play after the
     close (frames 140 and 155). Help Line's panel is the test map's, so e34 shows nothing of it.
   * **The pad** (`start@2;row:settings@2.5;start@3;tab_next@4;start@5;b@6;back@7` and
@@ -688,14 +688,15 @@ own are at the end of this section):
     on SETTINGS at 110 selects it (95).
   * **Aiming on the settings screen, on the next look** (a scratch `BF_SETTINGS` file, `BF_SETTINGS_LOG=1`,
     `look:100@1.5;esc@3;click:320,233@3.5;mouse:320,258@4;click:320,258@4.2;tab_prev@5;right@6;b@7;
-    wheel:-1@7.5;esc@8.5;look:100@9.5`, 170 frames): the first push gives `pitch -0.400, AIMING STANDARD`;
+    wheel:-1@7.5;esc@8.5;look:100@9.5`, 170 frames; today `tab_next@4.6;tab_next@5` for the `tab_prev@5`): the
+    first push gives `pitch -0.400, AIMING STANDARD`;
     the click on SETTINGS opens the screen ("A (a left click): Settings", AUDIO at frame 60); the hook's
     cursor and click under it do nothing (the screen reads no mouse under `BF_BACKGROUND`, the menu none
     while it is up); Q to GAMEPLAY (80, AIMING STANDARD), Right: `gameplay.aim_invert false -> true` and
-    the file written (96: INVERTED, "Move the mouse up to look down."); B: the menu on SETTINGS (108), the
-    cursor moved under the screen selecting nothing; a notch down to QUIT (118); Esc. The push after the
-    close gives `pitch 0.000, AIMING INVERTED` (+0.400 from the first's -0.400), and the file has
-    `aim_invert = true`.
+    the file written, as run before #744 gave AIMING to the profile (96: INVERTED, "Move the mouse up to look
+    down."); B: the menu on SETTINGS (108), the cursor moved under the screen selecting nothing; a notch down
+    to QUIT (118); Esc. The push after the close gives `pitch 0.000, AIMING INVERTED` (+0.400 from the first's
+    -0.400), and the file has `aim_invert = true`.
   * **The settings screen from the menu** (#514's sdm_e34 recipe, `BF_SETTINGS_LOG=1 BF_TEST_PAUSE="esc@2;
     row:settings@2.5;a@3;left@4:1.0;tab_next@6;tab_next@7;down@8;right@8.5;x@9;b@10;esc@11.5"`, 200
     frames, against main's): the same log lines (Master 1.0 to 0.8, Look Sensitivity x1.05 and back by X,
