@@ -12,6 +12,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Fixed
 
+- A hummer no longer stalls in water that only reaches its wheels: it drives on through water, sludge and toxic waste, slower the deeper it is, and you can get in and out of it there. It stalls for good only once it is completely under, or, in lava, as soon as the lava reaches its wheel hubs.
 - When a profile or campaign can't be saved or deleted, the message says so in plain words, without the file's full path.
 - Select Profile and Select Campaign make no sound when you press Up or Down at the end of the list, as in the original: before, they played the error sound. The editor's Load Level and Import Level lists stop quietly too.
 - In first person, the deathmatch Hunter Lord's gun stays in view while he runs and dashes, straight ahead or diagonally, and while he steps sideways, fires or aims on the move. Before, it dipped out of the bottom of the screen for most of each stride and jumped across it as he set off, and once a stride his arms and gun swung up over most of the screen when he fired, aimed or moved sideways. Now the raised gun only sways a little with his steps. His left hand holds the cannon's side handle; before, it hovered next to it.

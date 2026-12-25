@@ -1511,7 +1511,7 @@ mod tests {
     /// A chopper in the air at the origin, heading yaw 0 (-z).
     fn aloft_flight() -> Flight {
         let v = Vehicle { name: 0x1612_97D3, object: 3, rest: Mat4::from_translation(Vec3::new(0.0, 30.0, 0.0)), hull: vehicles::Hull { lo: Vec3::splat(-1.0), hi: Vec3::splat(1.0) },
-                          drawn: vehicles::Hull { lo: Vec3::splat(-1.0), hi: Vec3::splat(1.0) }, door_z: 0.0, rig: None, wreck: None };
+                          drawn: vehicles::Hull { lo: Vec3::splat(-1.0), hi: Vec3::splat(1.0) }, solid: [].into(), door_z: 0.0, rig: None, wreck: None };
         let gear = Gear { feet: FEET.map(|f| f.1), engine: ENGINE_POINT.1, nose: NOSE_POINT.1, found: 5 };
         let mut f = Flight::new(v, gear);
         f.phase = Phase::Flying;
