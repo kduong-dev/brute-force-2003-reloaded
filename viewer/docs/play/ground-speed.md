@@ -145,8 +145,8 @@ the dash on a straight is **8.5**, and the demo's was too slow.
     runs at the same 5.0 m/s on the ready walk's clip, and a planted foot slides about 3.5 m/s (medians
     3.3 the left, 3.7 the right). **In the dash** it slides about 3.5 too: the clip's feet cover 3.69 of the
     7.20;
-  * in the first-person view the camera goes 0.12 m over his eyes in the run and the dash, less under a low
-    overhead, as his gun came up through it once a loop there ([first-person.md](first-person.md) "The eyes").
+  * in the first-person view his arms and gun go up and down with his eyes in the run and the dash (#977), as
+    his gun came up through the camera once a loop there ([first-person.md](first-person.md) "The eyes").
 * **An AI member**: FUN_0012cb40's x0.8 for a squad type (type+0x1a8 bit 0). #33 take08 (Hawk's
   Move To): the dash levels at 6.84 (6.8). The **follow's boost**: the follow's update sets the
   brain's speed record to 1.25 each update and its chase state takes it off while the leader is
