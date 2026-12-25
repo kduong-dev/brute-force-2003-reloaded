@@ -513,7 +513,8 @@ the frames looked at:
   * With QUICK001 saved: QUICK CAMPAIGN makes QUICK002; SELECT CAMPAIGN then lists QUICK001,
     QUICK002 and New Campaign, opening on QUICK002.
   * QUICK CAMPAIGN's refusal (checked with a folder in place of `QUICK001.toml`; since #794's default
-    names pass over it, only a file that appears after CAMPAIGN TYPE opened is refused): the box says "A
+    names pass over it, and A reads the names again, so this can't be repeated that way: only a file that
+    appears in that same moment is still refused as taken): the box says "A
     saved game by that name already exists.", with "Saving..." on the line; A Accept comes back to
     CAMPAIGN TYPE on QUICK CAMPAIGN.
   * RESUME LAST with the made profile PLAYER001 and the save at m01_a: `profiles: chose "PLAYER001"

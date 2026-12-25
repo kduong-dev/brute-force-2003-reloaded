@@ -13,7 +13,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Changed
 
-- Profiles and campaigns now share one set of names, as in the original: a new campaign can't take a profile's name, or a new profile a campaign's. The names the game suggests (PLAYER001, CAMP001, QUICK001) skip one that is taken, so they are never refused.
+- Profiles and campaigns now share one set of names, as in the original: a new campaign can't take a profile's name, or a new profile a campaign's. The names Reloaded suggests (PLAYER001, CAMP001, QUICK001) skip one that is taken, so they are never refused.
 
 ### Fixed
 

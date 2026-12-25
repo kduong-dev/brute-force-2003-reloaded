@@ -2973,7 +2973,7 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&C
 /// and the profile in force as the last played (FUN_00102210, 0x7b5f0, 0.5 s), starts the first
 /// mission's first zone at STANDARD (game-options' easy, 0x7c750 with -4), saves it there (0x7ede0:
 /// "Saving..." 1 s then "Saving Campaign..." 1 s) and plays the zone's pre-movies. A campaign that
-/// can't be made (a file appeared since the screen's test, an unreadable save, the limit) gives the
+/// can't be made (its file can't be written; the names and the limit are read again just before) gives the
 /// refusal in the message box, whose A comes back to CAMPAIGN TYPE (FUN_00102300's box).
 #[allow(clippy::too_many_arguments)]
 fn quick_campaign(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
