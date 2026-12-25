@@ -98,11 +98,13 @@ jobs:
           Write-Host $section
           "notes=$notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      # Pinned, not stable: the zip is built with the version the tickets were tested with, and ci.yml
+      # uses the same (viewer/docs/release.md, "The Rust version").
       - name: Toolchain
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup toolchain install 1.99.0-x86_64-pc-windows-msvc --profile minimal
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          rustup default stable-x86_64-pc-windows-msvc
+          rustup default 1.99.0-x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustc -vV
 
