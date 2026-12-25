@@ -40,16 +40,19 @@ enum Part {
     Knees,
     Legs,
     Feet,
+    Tail,
     Trunk,
 }
 
-/// The Biped's bones by the part they move; a bone of none of these names (a coat's, a tail's) goes with the first one over it that has one.
-const BONES: [(Part, &[&str]); 6] = [
+/// The Biped's bones by the part they move; a bone of none of these names (a coat's, a robe's) goes with the first one over it that has one.
+/// Of all who are drawn in a seat the hunter lord alone has a tail (the hounds have one too).
+const BONES: [(Part, &[&str]); 7] = [
     (Part::Head, &["Bip01 Head", "Bip01 Neck"]),
     (Part::Hands, &["Bip01 L Hand", "Bip01 R Hand"]),
     (Part::Arms, &["Bip01 L Clavicle", "Bip01 R Clavicle", "Bip01 L UpperArm", "Bip01 R UpperArm", "Bip01 L Forearm", "Bip01 R Forearm"]),
     (Part::Legs, &["Bip01 L Thigh", "Bip01 R Thigh", "Bip01 L Calf", "Bip01 R Calf"]),
     (Part::Feet, &["Bip01 L Foot", "Bip01 R Foot", "Bip01 L HorseLink", "Bip01 R HorseLink"]),
+    (Part::Tail, &["Bip01 Tail"]),
     (Part::Trunk, &["Bip01", "Bip01 Pelvis", "Bip01 Spine", "Bip01 Spine1", "Bip01 Spine2", "Bip01 Spine3"]),
 ];
 
@@ -163,7 +166,7 @@ mod tests {
     use super::super::vehicle_ai::seat_local;
     use super::super::vehicle_cab_design::{build, WANTS};
     use super::super::vehicle_cab_pose::{idles, Chair, Sit, Sitter};
-    use super::super::vehicle_seated::{eased, Body, Posture, HANDS_TIME};
+    use super::super::vehicle_seated::{eased, Body, HANDS_TIME};
     use super::*;
     use bf_viewer::bf::props::Props;
     use bf_viewer::bf::weapon::mesh_geosets;
@@ -205,9 +208,9 @@ mod tests {
         (game, dir)
     }
 
-    /// Every body of `game` that can sit on a chair, given to `hold`: each model and motion set once, with the clips of the first of its types.
-    /// How many there were, and how many of them with a medkit's use.
-    fn each(game: &Game, mut hold: impl FnMut(&Subject)) -> (usize, usize) {
+    /// Every body of `game` that is drawn on the chair of `seat`, given to `hold`: each model and motion set once, with the clips of the first
+    /// of its types. How many there were, and how many of them with a medkit's use.
+    fn each(game: &Game, seat: Seat, mut hold: impl FnMut(&Subject)) -> (usize, usize) {
         let mut types: Vec<_> = game.character_types.values().collect();
         types.sort_by_key(|t| (t.archive != "common", t.key));
         let (mut seen, mut sat, mut used) = (std::collections::HashSet::new(), 0, 0);
@@ -217,9 +220,8 @@ mod tests {
             enemies::table_clips(&mut clips, &model, &enemies::motions(&model, game, t), game, t);
             let set = game.motion_sets.get(&t.motion_set);
             let body = Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
-            let drawn = body.posture != Posture::Hidden;
             let idles = idles(&clips);
-            let Some(sitter) = Sitter::new(&model, game, &idles).filter(|_| drawn) else { continue };
+            let Some(sitter) = Sitter::new(&model, game, &idles).filter(|_| body.drawn_in(seat)) else { continue };
             let foot = |side: &str| model.bones.iter().position(|&b| b == bf_viewer::bf::hash::h(&format!("Bip01 {side} Foot"))).unwrap_or(0);
             let uses: Vec<OverlayClip> = ["Sc_w1_use_item", "Sc_w2_use_item"].iter()
                 .filter_map(|n| overlay_clip(&model, game, n, [foot("L"), foot("R")])).collect();
@@ -307,7 +309,7 @@ mod tests {
         let (game, dir) = everyone();
         let spaces = build(&Props::read(&game, &dir, &WANTS)).spaces;
         let (mut looked, mut bad) = (0, vec![]);
-        let (sat, used) = each(&game, |body| {
+        let (sat, used) = each(&game, Seat::Driver, |body| {
             for (seat, own) in [(Seat::Driver, (Fitting::DriverSeat, Fitting::DriverBack)), (Seat::Front, (Fitting::FrontSeat, Fitting::FrontBack))] {
                 // (the hull's box and its doors' middle, as play_vehicle_ai.rs has them for the levels' hummers)
                 let hips = seat_local(seat, Vec3::new(-1.72, 0.01, -2.88), Vec3::new(1.73, 2.27, 2.97), -0.42).hips;
@@ -324,9 +326,12 @@ mod tests {
     /// How deep (m) `part` of a pilot may be in `fitting` of the cockpit: as `may` has the cab's, in the one chair. More than there: a thigh in
     /// the cushion, whose front edge is higher over the floor than the hummer's (the heavy ones' slope down through it, up to 3 cm out under
     /// it: it is 0.075 thick); and a cape in the back (the Seer Priest's). His hands may be anywhere in the sticks, half a grip's thickness
-    /// (`GRIP_SIZE`): they are round them (`the_pilot_holds_his_sticks`).
-    fn may_the_pilots(part: Part, fitting: cockpit::Fitting, robed: bool) -> f32 {
+    /// (`GRIP_SIZE`): they are round them (`the_pilot_holds_his_sticks`). The hunter lord (`lord`) may be in more (`LORDS`).
+    fn may_the_pilots(part: Part, fitting: cockpit::Fitting, robed: bool, lord: bool) -> f32 {
         use cockpit::Fitting::*;
+        if let Some(own) = LORDS.iter().find(|l| lord && (l.0, l.1) == (part, fitting)) {
+            return own.2;
+        }
         match (part, fitting) {
             (Part::Trunk, Seat) => if robed { 0.35 } else { 0.11 },
             (Part::Legs, Seat) => if robed { 0.14 } else { 0.11 },
@@ -336,6 +341,17 @@ mod tests {
             _ => 0.0,
         }
     }
+
+    /// What the hunter lord alone may be in, and how far (m): his tail, which the pose lays ahead of him and his idles swing, in most of what is
+    /// round him and out through the canopy; and the plates of his back in the seat's. He is drawn at the sticks all the same: **the product
+    /// owner's decision** (#985, 2026-12-25; play_vehicle_seated.rs `PILOT_SETS`). The numbers are what he is in now, a little over: more of it
+    /// is a change to look at.
+    const LORDS: [(Part, cockpit::Fitting, f32); 11] = {
+        use cockpit::Fitting::*;
+        [(Part::Tail, Canopy, 1.05), (Part::Tail, Walls, 0.9), (Part::Tail, Floor, 0.6), (Part::Tail, Seat, 0.45), (Part::Tail, SeatBack, 0.4),
+         (Part::Tail, Dashboard, 0.22), (Part::Tail, RightConsole, 0.2), (Part::Tail, LeftConsole, 0.06), (Part::Tail, Frames, 0.03),
+         (Part::Tail, Sticks, 0.03), (Part::Trunk, SeatBack, 0.27)]
+    };
 
     /// **Every body that can sit at the chopper's sticks**, through its idles (`each`, `held`; a pilot uses no medkit): no head, hand, arm,
     /// knee, leg or foot in anything the cockpit takes up (but as `may_the_pilots` says). Ignored: it needs the game's data; run it with
@@ -348,14 +364,18 @@ mod tests {
         level.load_scenery(&dir, "e10").expect("a level with a chopper");
         let hull = Hull::new(&mesh_geosets(&level, HULL).expect("the chopper's mesh"), CANOPY);
         let spaces = cockpit::build(&Props::read(&game, &dir, &cockpit::WANTS), &hull).inside.spaces;
-        let (mut looked, mut bad) = (0, vec![]);
-        let (sat, _) = each(&game, |body| {
-            let (n, over) = held(&game, body, Seat::Pilot, cockpit::HIPS, false, &spaces, cockpit::Fitting::name, |p, f| may_the_pilots(p, f, body.sitter.robed()));
+        let (mut looked, mut lords, mut bad) = (0, 0, vec![]);
+        let (sat, _) = each(&game, Seat::Pilot, |body| {
+            // (the one body with a tail)
+            let lord = parts(&body.model).contains(&Part::Tail);
+            let may = |p, f| may_the_pilots(p, f, body.sitter.robed(), lord);
+            let (n, over) = held(&game, body, Seat::Pilot, cockpit::HIPS, false, &spaces, cockpit::Fitting::name, may);
             looked += n;
+            lords += lord as usize;
             bad.extend(over);
         });
-        println!("{sat} bodies, {looked} poses looked at");
-        assert!(sat >= 26, "{sat}");
+        println!("{sat} bodies, {lords} of them the hunter lord's, {looked} poses looked at");
+        assert!(sat >= 28 && lords > 0, "{sat} {lords}");
         assert!(bad.is_empty(), "{:#?}", bad);
     }
 }

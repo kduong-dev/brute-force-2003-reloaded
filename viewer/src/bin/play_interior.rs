@@ -232,7 +232,7 @@ impl Interior {
     }
 }
 
-/// On a vehicle's model root whose interior is fitted (`Fitter::fit`).
+/// On a vehicle's model root whose interior is fitted (`Fitter::fit`), or whose model it doesn't fit (`Fitter::hang`).
 #[derive(Component)]
 pub(super) struct Fitted;
 
@@ -331,7 +331,8 @@ impl Fitter<'_, '_> {
     }
 
     /// Hang `interior` in the model under `root`, `name`'s: its nodes with its parts, and what it makes of the hull's, the windows' own
-    /// taken off and what is cut drawn with what is left of it. Nothing where none of the hull's parts is found.
+    /// taken off and what is cut drawn with what is left of it. Where none of the hull's parts is found that is said, once, and the vehicle
+    /// stays as the game has it.
     ///
     /// A vehicle the map editor's light switch has turned indoors or outdoors meanwhile (#705, play_editor_indoor.rs `OwnLook`) is fitted as
     /// it was put down: a piece of the hull takes the part's material and its own look with it, as a cut wheel does (play_driving.rs
@@ -348,7 +349,11 @@ impl Fitter<'_, '_> {
             let mesh = self.meshes.get(&mesh.0)?;
             Some((interior.hull.iter().position(|h| drawn(mesh, h))?, c, material.0.clone(), own.cloned()))
         }).collect();
-        let Some((_, _, now, own)) = of_hull.first() else { return };
+        let Some((_, _, now, own)) = of_hull.first() else {
+            warn!("{}: {name}'s model has none of the hull its interior is made for, it stays as the game has it", interior.tag);
+            self.commands.entity(root).insert(Fitted);
+            return;
+        };
         let own_look = if let Some(OwnLook::Level(m)) = own { m } else { now };
         let Some(lamps) = self.materials.get(own_look).map(|m| m.extension.clone()) else { return };
         let lit = interior.lit_by(&lamps, &mut self.materials);
@@ -431,17 +436,38 @@ mod tests {
         state.get_mut(world).make("test", plan, &mut props, Instant::now())
     }
 
+    /// A world with what `Fitter` reads and changes, empty.
+    fn world() -> World {
+        let mut world = World::new();
+        world.insert_resource(GameData(Game::empty(SchemaSet::default())));
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<LevelMaterial>>();
+        world.init_resource::<Assets<Image>>();
+        world
+    }
+
+    /// A vehicle whose model has none of the interior's hull (`Fitter::hang`) keeps its model as it is, with nothing hung in it, and is marked,
+    /// so that `Fitter::fit` doesn't try, and say so, again every frame.
+    #[test]
+    fn a_vehicle_with_another_hull_stays_as_it_is() {
+        let mut world = world();
+        let mut made = interior(&mut world);
+        let root = world.spawn((LevelObject(0), Transform::default())).id();
+        let other = part(&mut world, root, 9.0, &Handle::default());
+        let mut state = SystemState::<Fitter>::new(&mut world);
+        state.get_mut(&mut world).hang(&mut made, root, "a vehicle");
+        state.apply(&mut world);
+        assert!(world.get::<Fitted>(root).is_some());
+        assert_eq!(world.get::<Children>(root).map(|c| c.to_vec()), Some(vec![other]));
+    }
+
     /// A vehicle that the map editor's light switch had turned indoors before it was fitted (`Fitter::hang`): its lining is drawn as the part
     /// it's of is now, with that part's own look on it to go back to, and the interior and the panes by the part's own light, outdoors, for
     /// the switch to turn with the rest. The window's part is gone, the cut one is drawn with what is left of it and what is cut out hangs
     /// from the door's own node, both as the switch has them too; and the vehicle is marked.
     #[test]
     fn a_vehicle_already_switched_is_fitted_in_its_own_light() {
-        let mut world = World::new();
-        world.insert_resource(GameData(Game::empty(SchemaSet::default())));
-        world.init_resource::<Assets<Mesh>>();
-        world.init_resource::<Assets<LevelMaterial>>();
-        world.init_resource::<Assets<Image>>();
+        let mut world = world();
         let lit = |indoor: bool| LevelMaterial { base: default(), extension: Lamps { indoor, ..default() } };
         let [own, switched] = [false, true].map(|indoor| world.resource_mut::<Assets<LevelMaterial>>().add(lit(indoor)));
         let mut made = interior(&mut world);

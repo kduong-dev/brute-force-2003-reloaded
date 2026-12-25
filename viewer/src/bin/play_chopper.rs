@@ -57,11 +57,11 @@
 //!    is never held in the air with the get-out refused, and one steering into a bank isn't set down there. A hard landing does no damage.
 //!  - **The pilot's body** stays parked where it got in, as a turret's operator's does (play_vehicles.rs: there is no
 //!    ground beside a chopper in the air to carry it along on), so the AI doesn't see it, the squad stays with it and the radar is
-//!    drawn round it. Only his model goes along, in the cockpit's seat (#985, play_cockpit.rs `seat_pilot`; one that isn't drawn seated,
-//!    play_vehicle_seated.rs `HIDDEN_SETS`, stays hidden, as every pilot was). The get-out in the air is refused (`AIRBORNE`); on the ground
-//!    it sets him down at the chopper's side (the hummer's exit spots, `Vehicle::exit_among`). Shot down, the pilot is put out at the
-//!    chopper's side if it is on the ground, else thrown out under it where it breaks, at the first spot clear of walls and roofs
-//!    (`thrown_out`), and falls under the game's fall rule (a long fall hurts, or kills).
+//!    drawn round it. Only his model goes along, in the cockpit's seat (#985, play_cockpit.rs `seat_pilot`; the hounds and the Shadoon, who
+//!    aren't drawn there, play_vehicle_seated.rs `HIDDEN_SETS`, stay hidden, as every pilot was). The get-out in the air is refused
+//!    (`AIRBORNE`); on the ground it sets him down at the chopper's side (the hummer's exit spots, `Vehicle::exit_among`). Shot down, the
+//!    pilot is put out at the chopper's side if it is on the ground, else thrown out under it where it breaks, at the first spot clear of
+//!    walls and roofs (`thrown_out`), and falls under the game's fall rule (a long fall hurts, or kills).
 //!
 //! The systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs): the flight after the take-over (`control`) and before
 //! the view (play_vehicle_camera.rs `place_view`), the engine and the beacons after the view (the listener is its eye).

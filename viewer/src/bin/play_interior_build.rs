@@ -317,6 +317,24 @@ pub(super) mod testing {
         }
         (out, seen.len())
     }
+
+    /// The triangles of `shapes` that cross `hull` (its triangles), each with its look and where: a flat piece between corners that are all
+    /// within the hull (`through`) is out of it where the hull comes in between them.
+    pub fn crossing(shapes: &Shapes<Look>, hull: &[[Vec3; 3]]) -> Vec<String> {
+        // (where a side of the one goes through the other, past the side's own ends)
+        let meets = |a: &[Vec3; 3], b: &[Vec3; 3]| {
+            (0..3).map(|i| (a[i], a[(i + 1) % 3])).find_map(|(p, q)| met(p, q, b).filter(|k| *k < 1.0 - 1.0e-4).map(|k| p.lerp(q, k)))
+        };
+        let mut out = vec![];
+        for part in &shapes.parts {
+            for t in part.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(part.positions[i as usize]))) {
+                if let Some(at) = hull.iter().find_map(|h| meets(&t, h).or_else(|| meets(h, &t))) {
+                    out.push(format!("{:?} at {at:.3}", part.look));
+                }
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]

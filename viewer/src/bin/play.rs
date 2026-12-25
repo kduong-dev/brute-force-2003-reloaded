@@ -606,19 +606,25 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 collision_check(game, &l, map);
                 std::process::exit(0);
             }
+            // a map with a hummer or a chopper to fly: the props of the hummer's cab (#984) and of the chopper's cockpit (#985), read on threads
+            // of their own beside what follows and waited for at the end. The one right after the other, before any sound is read, so that the
+            // archives both are read from are unpacked once for the two (bf/props.rs)
+            let [a_hummer, a_chopper] = [vehicles::HUMMER, chopper::CHOPPER].map(|kind| l.objects.iter().any(|o| o.kind == kind));
+            if a_hummer {
+                vehicle_cab::PROPS.borrow(game);
+            }
+            if a_chopper {
+                cockpit::PROPS.borrow(game);
+            }
             // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639), the horn's (#645),
             // and a damaged hummer's zap and fire loop (#663)
-            if l.objects.iter().any(|o| o.kind == vehicles::HUMMER) {
-                // (and its cab's props, #984: on threads of their own beside what follows, waited for at the end)
-                vehicle_cab::PROPS.borrow(game);
+            if a_hummer {
                 vehicle_sound::borrow(game);
                 vehicle_horn::borrow(game);
                 vehicle_damage::borrow(game);
             }
             // a map with a chopper: its engine loop the same way (#562; read already where a hummer's borrow has read it)
-            if l.objects.iter().any(|o| o.kind == chopper::CHOPPER) {
-                // (and its cockpit's props, #985, as the cab's)
-                cockpit::PROPS.borrow(game);
+            if a_chopper {
                 chopper::borrow(game);
             }
             let a = world::Arena::install(game, &l);

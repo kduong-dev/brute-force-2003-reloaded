@@ -20,9 +20,12 @@
 //! **What isn't as in the pictures:** the seat stands 6 cm further back and 7 cm lower (`SEAT`), for the pilots' own backs and legs, he sits
 //! 2 cm higher over it (`HIPS`), and the pedals are 0.2 m nearer him (`PEDALS`); the consoles have an outer side and the dashboard a front,
 //! where the pictures' are open (a panel is drawn from one side only, so one would see through them); the door's sill and the cowl end at
-//! the hull all along it (`SHORT`), and a frame closes what is under the floor's front edge (`lining`); the steps, which are to come out of
-//! the sill as the door opens, aren't drawn. The pictures' own lamps in the cabin throw no light here: what they lit has a little light of
-//! its own instead, the roof the most (`lamplight`), and the lining's flat pieces are lit as one round wall (`lining`).
+//! the hull all along it (`SHORT`), and a frame closes what is under the floor's front edge (`lining`); the walls, the roof and the back
+//! wall are laid so that none of them goes out through the hull, which has a notch on each side of the canopy (`lining`, `back_wall`), and
+//! the door's frame goes round its opening alone (`doorway`); the canopy's frames run 7 cm in from the glass's edges, not 11 (`FRAME_IN`);
+//! the steps, which are to come out of the sill as the door opens, aren't drawn. The pictures' own lamps in the cabin throw no light here:
+//! what they lit has a little light of its own instead, the roof the most, so that the cabin is a lit one at night, as theirs is
+//! (`lamplight`), and the lining's flat pieces are lit as one round wall (`lining`).
 //!
 //! A prop or a material no archive gives is left out: a flat panel of ours goes without its picture, plain dark.
 
@@ -52,8 +55,9 @@ const GRATE: u32 = 0x0BA7_15B9;
 const CHOPPER: &[&str] = &["e16", "e10", "e05"];
 
 /// Everything read for the cockpit, each with the archives that have it. The first choices are the hummer's four archives
-/// (play_vehicle_cab_design.rs `WANTS`), so that a map with both unpacks them once, and the two that alone have the generator (e34) and, with
-/// e10, the floor's grating (sdm_e10); the second choices stand in for a file that is missing.
+/// (play_vehicle_cab_design.rs `WANTS`), so that a map with both unpacks them once (play.rs `load_map` has both read at the same time), and
+/// the two that alone have the generator (e34) and, with e10, the floor's grating (sdm_e10); the second choices stand in for a file that is
+/// missing.
 pub(super) const WANTS: [Want; 26] = [
     mesh(CHAIR, &["mp8", "e34", "m03_c"]), mesh(DESK, &["m08_b", "e05", "e23"]), mesh(LAMP, &["mp8", "e05"]), mesh(RADIO, &["e16", "m14_d", "e13"]),
     mesh(MAGAZINE, &["m14_d", "e34", "e40"]), mesh(AMMO_BOX, &["mp8", "e01", "e40"]), mesh(AMMO_CASE, &["mp8", "e16", "e01"]),
@@ -143,10 +147,27 @@ const FRONT: f32 = -6.3;
 pub(super) const BACK: f32 = -1.2;
 const ARCH: f32 = -4.0;
 /// The lining is laid between sections of the hull: this many, evenly from `FRONT` to `BACK`, and one at each of the hull's own creases among
-/// them; and this many points down each, from the glass or the roof's middle to the floor (the design's).
+/// them (the design's); and one of ours just behind the glass, this far from its last corner (m). Down each it has this many points, from the
+/// glass's edge to the floor (the design's).
 const SECTIONS: usize = 44;
 const CREASES: [f32; 5] = [-5.78, -4.12, -3.28, -2.66, -2.64];
+const BEHIND: f32 = 0.01;
 const POINTS: usize = 17;
+/// Behind the glass this many points more, from the roof's middle to where the glass's edge was. **Not as in the design**, which has its 17
+/// from the roof's middle there: its panels from the last row beside the glass to the first one behind it went across the notch, out through
+/// the hull.
+const ROOF: usize = 6;
+/// Which of the `POINTS`, counted from the glass's edge, is in the notch beside the canopy (play_cockpit_hull.rs `Section::notch`): ours. The
+/// design's go down evenly, and where one row's point was before the notch and the next one's past it, the panel between the two cut across it,
+/// through the hull; so did a row's own, all along the roof.
+const NOTCH: usize = 2;
+/// The intake in the front of each side pod ends inside the hull, aslant, between these places along it (measured on the mesh: at z -4.245
+/// beside the notch, at -4.120 0.5 m further out). Till it has ended all across the lining stays as far down as under its beginning.
+const INTAKE: (f32, f32) = (-4.25, -4.11);
+/// How far in from the glass's edges the canopy's frames run, and round the nose. **Not the design's 0.11**: the product owner's (2026-12-25),
+/// as against a light sky the strip of glass outside them showed as a light line along the hull.
+const FRAME_IN: f32 = 0.07;
+const NOSE_FRAME_IN: f32 = 0.15;
 
 /// The side door, on the left: what is cut out of the hull, everything further out than 1 m between these heights and places along it. It is
 /// to be hung by its top, along (-1.62, 4.24), and to go 0.4 m out before it turns up: straight up it would go into the hull over it.
@@ -205,55 +226,84 @@ impl Builder<'_, Fitting> {
     /// middle behind it, to the floor. What of the left side is in the door's box is the `door`'s. Gives its last points down the right side,
     /// at `BACK`. It is laid in flat pieces over the hull's creases, and lit as they lie each showed as a shard of its own: so all of it is
     /// lit as a round wall, which faces the cabin's middle everywhere.
+    ///
+    /// The panels join two rows' points in order, up from the floor, as far as both rows go. So each point must be at the same part of the hull
+    /// in every row, or a panel goes out through what comes in between: one is in the notch beside the canopy all along (`NOTCH`), and the
+    /// roof begins behind the glass, a row of its own (`ROOF`).
     fn lining(&mut self, hull: &Hull, door: &mut Builder<Fitting>) -> Vec<Vec3> {
         self.fitting = Fitting::Floor;
         self.design.spaces.push((Fitting::Floor, Space::Wall { at: Vec3::Y * FLOOR, inward: Vec3::Y }));
-        let mut places: Vec<f32> = spread(FRONT, BACK, SECTIONS).chain(CREASES).collect();
+        let behind = hull.ends().map_or(FRONT, |e| e.1) + BEHIND;
+        let mut places: Vec<f32> = spread(FRONT, BACK, SECTIONS).chain(CREASES).chain([behind]).collect();
         places.sort_by(f32::total_cmp);
+        let (intake, mut edge) = (hull.section(INTAKE.0), 0.0);
         let mut rows: Vec<(Section, Vec<Vec3>)> = places.into_iter().map(|z| {
             let s = hull.section(z);
-            let (from, foot) = (s.glass_to(), Vec3::new(s.half_width(FLOOR), FLOOR, z));
+            let foot = Vec3::new(s.half_width(FLOOR), FLOOR, z);
             let to = 90.0 + (s.middle().y - FLOOR).atan2(foot.x).to_degrees();
-            // (at the glass's edge the lining follows the hull itself, else it cuts its creases off)
-            let mut down: Vec<Vec3> = spread(from, to, POINTS).map(|a| if from > 0.0 && a <= from + 3.0 { s.at(a) } else { s.lined(a) }).collect();
-            down[POINTS - 1] = foot;
+            // (behind the glass the walls go on from where its edge was at its end, the roof's points before them)
+            let roof = if z < behind { edge = s.glass_to(); 0 } else { ROOF };
+            let notch = s.notch(edge).unwrap_or(edge + (to - edge) * NOTCH as f32 / (POINTS - 1) as f32);
+            let lined = |a: f32| {
+                let (own, under) = (s.lined(a), intake.lined(a).with_z(z));
+                let held = (INTAKE.0..INTAKE.1).contains(&z) && under.distance(s.middle()) < own.distance(s.middle());
+                if held { under } else { own }
+            };
+            // (from the glass's edge to the notch the lining follows the hull itself, else it cuts its creases off)
+            let mut down: Vec<Vec3> = spread(0.0, edge, ROOF + 1).take(roof).map(|a| s.lined(a))
+                .chain(spread(edge, notch, NOTCH + 1).take(NOTCH).map(|a| s.at(a))).chain(spread(notch, to, POINTS - NOTCH).map(lined)).collect();
+            down[roof + POINTS - 1] = foot;
             (s, down)
         }).collect();
         let lit = |c: Vec3, own: Vec3| (middle(c.z) - c).normalize_or(own);
         for pair in rows.windows(2) {
             let [(sa, a), (sb, b)] = pair else { continue };
+            let n = a.len().min(b.len());
+            let (a, b) = (&a[a.len() - n..], &b[b.len() - n..]);
             self.from = (sa.middle() + sb.middle()) / 2.0;
             door.from = self.from;
             for side in [-1.0, 1.0] {
-                for i in 0..POINTS - 1 {
+                for i in 0..n - 1 {
                     let corners = [a[i], b[i], b[i + 1], a[i + 1]].map(|p| p * Vec3::new(side, 1.0, 1.0));
-                    let paint = if i == POINTS - 2 { game(TRIM, TRIM_GAIN) } else if a[i].y > 4.0 && b[i].z > -3.9 { ceiling(WALL, WALL_GAIN) } else { game(WALL, WALL_GAIN) };
+                    let roof = a[i].y > 4.0 && b[i].z > -3.9;
+                    let paint = if i == n - 2 { game(TRIM, TRIM_GAIN) } else if roof { ceiling(WALL, WALL_GAIN) } else { game(WALL, WALL_GAIN) };
                     let (of_door, rest) = if side < 0.0 { cut_panel(&corners, (DOOR.0, DOOR.1.with_x(DOOR_LINING))) } else { (None, vec![corners.to_vec()]) };
                     rest.iter().for_each(|p| self.curved(paint, p, 0.4, lit));
                     of_door.iter().for_each(|p| door.curved(paint, p, 0.4, lit));
                 }
             }
-            let ([fa, fb], out) = ([a, b].map(|r| r[POINTS - 1]), Vec3::new(-1.0, 1.0, 1.0));
+            let ([fa, fb], out) = ([a, b].map(|r| r[n - 1]), Vec3::new(-1.0, 1.0, 1.0));
             self.panel(game(GRATE, GRATE_GAIN), [fa * out, fa, fb, fb * out], 0.5);
+        }
+        // (the roof's front edge, closed up to the hull behind the glass's last frame)
+        self.from = middle(FRONT);
+        if let Some((s, down)) = rows.iter().find(|r| r.1.len() > POINTS) {
+            let up: Vec<[Vec3; 2]> = down.iter().zip(spread(0.0, edge, ROOF + 1)).map(|(&p, a)| [p, s.short_of(a, SHORT)]).collect();
+            for (p, side) in up.windows(2).flat_map(|p| [(p, -1.0), (p, 1.0)]) {
+                self.panel(DARK, [p[0][0], p[0][1], p[1][1], p[1][0]].map(|p| p * Vec3::new(side, 1.0, 1.0)), 0.5);
+            }
         }
         // (the walls beside the pilot, at their narrowest from his knees to his shoulders)
         let near = spread(-5.5, -4.7, 5).flat_map(|z| { let s = hull.section(z); [2.9, 3.2, 3.5].map(|y| s.half_width(y)) }).fold(f32::MAX, f32::min);
         self.design.spaces.extend([-1.0, 1.0].map(|s| (Fitting::Walls, Space::Wall { at: Vec3::X * near * s, inward: Vec3::X * -s })));
-        // (under the floor's front edge a frame down to the hull: from the nose, past the cowl's edge, one saw in under the cabin)
+        // (under the floor's front edge a frame down to the hull: from the nose, past the cowl's edge, one saw in under the cabin. Two degrees a
+        // step: at three it cut across the crease low in the hull's side)
         self.from = Vec3::new(0.0, 2.0, -8.0);
         let s = hull.section(FRONT);
         let down: Vec<Vec3> = std::iter::once(Vec3::new(s.skin(FLOOR) - SHORT, FLOOR, FRONT))
-            .chain(spread(90.0, 180.0, 31).map(|a| s.short_of(a, SHORT)).filter(|p| p.y < FLOOR)).collect();
+            .chain(spread(90.0, 180.0, 46).map(|a| s.short_of(a, SHORT)).filter(|p| p.y < FLOOR)).collect();
         let out = Vec3::new(-1.0, 1.0, 1.0);
         down.windows(2).for_each(|p| self.panel(DARK, [p[0] * out, p[0], p[1], p[1] * out], 0.5));
         rows.pop().map_or(vec![], |r| r.1)
     }
 
-    /// The bay's back wall, between the lining's last points, those `down` its right side and their mirror, with a circuit board on it.
+    /// The bay's back wall, within the lining's last points, those `down` its right side and their mirror, with a circuit board on it. In
+    /// pieces round the cabin's middle, all of which are within the hull: the design's, from side to side, go out over the notches.
     fn back_wall(&mut self, down: &[Vec3]) {
-        self.from = Vec3::new(0.0, 3.3, ARCH);
+        self.from = middle(ARCH);
         let out = Vec3::new(-1.0, 1.0, 1.0);
-        down.windows(2).for_each(|p| self.panel(game(WALL, WALL_GAIN), [p[0] * out, p[0], p[1], p[1] * out], 0.4));
+        let round: Vec<Vec3> = down.iter().copied().chain(down.iter().rev().map(|&p| p * out)).collect();
+        round.windows(2).for_each(|p| self.polygon(game(WALL, WALL_GAIN), &[middle(BACK), p[0], p[1]], 0.4));
         let v = |x: f32, y: f32| Vec3::new(x, y, BACK - 0.01);
         self.picture(game(CIRCUIT, 1.6), [v(0.35, 3.1), v(0.95, 3.1), v(0.95, 3.7), v(0.35, 3.7)]);
     }
@@ -266,7 +316,7 @@ impl Builder<'_, Fitting> {
         for edge in framed(&glass) {
             let [a, b] = edge.map(|p| {
                 let to = hull.section(p.z).middle() - Vec3::Y * 0.3 - p;
-                p + to.normalize_or_zero() * if p.z > -7.5 { 0.11 } else { 0.15 }
+                p + to.normalize_or_zero() * if p.z > -7.5 { FRAME_IN } else { NOSE_FRAME_IN }
             });
             self.bar(DARK, a, b, 0.06, 0.045);
         }
@@ -277,7 +327,7 @@ impl Builder<'_, Fitting> {
             self.design.spaces.push((Fitting::Canopy, Space::Wall { at: t[0], inward }));
         }
         // (from just behind the glass's tip)
-        let tip = hull.tip().map(|z| z + 0.01);
+        let tip = hull.ends().map(|e| e.0 + 0.01);
         let edge: Vec<Vec3> = tip.into_iter().chain(spread(-8.1, FRONT, 8)).map(|z| hull.section(z).under_glass(SHORT) - Vec3::Y * 0.03).collect();
         let out = Vec3::new(-1.0, 1.0, 1.0);
         self.from = Vec3::new(0.0, 100.0, FRONT);
@@ -302,10 +352,14 @@ impl Builder<'_, Fitting> {
     /// rim.
     fn doorway(&mut self, hull: &Hull, door: &mut Builder<Fitting>) {
         self.fitting = Fitting::Bay;
-        // (the lining's edge down the front and the back of the opening, top to bottom)
+        // (the lining's edge down the front and the back of the opening, top to bottom: found from the bottom up, as at its top it is only
+        // begun, and over the notch beside the roof the lining comes down as far again)
         let sides = [DOOR.0.z, DOOR.1.z].map(|z| {
             let s = hull.section(z);
-            spread(20.0, 125.0, 40).map(|a| s.lined(a) * Vec3::new(-1.0, 1.0, 1.0)).filter(|p| (DOOR.0.y..=DOOR.1.y).contains(&p.y)).collect::<Vec<_>>()
+            let up = spread(125.0, 20.0, 40).map(|a| s.lined(a) * Vec3::new(-1.0, 1.0, 1.0));
+            let mut side: Vec<Vec3> = up.skip_while(|p| p.y < DOOR.0.y).take_while(|p| p.y <= DOOR.1.y).collect();
+            side.reverse();
+            side
         });
         // (every third point of one, and its last)
         let steps = |p: &[Vec3]| p.iter().step_by(3).chain(p.last()).copied().collect::<Vec<_>>();

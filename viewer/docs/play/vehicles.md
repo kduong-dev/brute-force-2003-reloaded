@@ -5380,8 +5380,8 @@ for another.
 **The two in the cab** (play_vehicle_cab_pose.rs, over the idle that plays):
 * **The driver is drawn** (until now nobody was at the wheel): his model alone. His place stays the parked one beside the hummer
   ([above](#the-body-rides-along) and Vehicles 2), so everything that reads it is as it was, and he is as safe. The hunter lord, the
-  hounds and the Shadoon, whom Reloaded shows in no seat (#668), stay hidden: at their wheel nobody is seen. (A chopper's pilot was too,
-  until [the chopper's cockpit](#vehicles-the-choppers-cockpit-985).)
+  hounds and the Shadoon, whom Reloaded shows in no seat of a hummer (#668), stay hidden: at their wheel nobody is seen. (A chopper's pilot
+  was too, until [the chopper's cockpit](#vehicles-the-choppers-cockpit-985), where the hunter lord is drawn as well.)
 * Both sit still, upright and square to the front, whatever their idle does (Brutus and the Ferals lean 25 degrees ahead on foot, the
   Seers' followers 40): an idle's look-around twists hips and shoulders, and a heel went into the seat's box, a toe through the toe board
   and a shoulder through the seat's back. The trunk breathes on, and the head looks where the idle has it look, at most 70 degrees round
@@ -5428,9 +5428,12 @@ archives named first are read together, a thread each; what one doesn't give (it
 of the next on its list; what none gives is in `Props::missing` and left out. Only what was asked for is kept. **Nothing of the game's is
 in the program**: hashes and places only.
 
-**An archive is unpacked once for every interior that wants something of it** (#985), as unpacking and parsing it is what a read's time goes
-to: what it gave is kept for the session, what is asked of it while it is being unpacked comes from that unpacking, and no more than four
-are unpacked at the same time (`UNPACK_AT_ONCE`), whoever asks. What a read brings back is the same either way.
+**An archive is unpacked once for all the interiors that ask something of it at the same time** (#985), as unpacking and parsing it is what a
+read's time goes to: what it gave is kept for the session, what is asked of it while it is being unpacked comes from that unpacking, and no
+more than four are unpacked at the same time (`UNPACK_AT_ONCE`), whoever asks. What is asked of it later, and it hasn't given yet, takes
+another unpacking. So play.rs `load_map` has the hummer's props and the chopper's asked for one right after the other, before it reads any
+sound: with the hummer's sounds read between the two, as it was at first, e16 and m08_b were unpacked twice. What a read brings back is the
+same either way.
 
 The cab's come from four archives, the smallest set that has them all: e16, m08_b, m14_d and mp8. play.rs `load_map` starts reading them
 on a thread as soon as it finds a hummer among the level's objects (`vehicle_cab::PROPS`, a `Reader` of play_interior.rs, `borrow`) and
@@ -5592,11 +5595,17 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
   consoles, the sticks, the pedals, the gun sight and the frames are plain shapes of ours (`bf_viewer::shapes`). The seat, the laptop, the
   radio, the drums, the generator, the locker, the gas cylinders, the lamps, the ammunition and the rifles are 13 meshes of the game's, and
   the walls, the floor, the hatch, the switches, the keys and the screens wear 13 more of its materials. Made once: some 50 meshes, about
-  7,800 triangles, that every chopper of the map shares.
+  8,500 triangles, that every chopper of the map shares.
 * **It is fitted into the hull as that is read.** The walls, the roof, the arch, the canopy's frames, the cowl under it and the door's edges
-  follow the game's shell, so their places aren't in the program: they are measured on the player's own mesh (play_cockpit_hull.rs). In 49
+  follow the game's shell, so their places aren't in the program: they are measured on the player's own mesh (play_cockpit_hull.rs). In 50
   cuts across the hull (`Section`) lines go out from the cabin's middle, and the lining lies 9 cm in from where they meet it (`GAP`); the
-  frames run along the glass's edges, 11 cm in from them (15 at the nose).
+  frames run along the glass's edges, 7 cm in from them (`FRAME_IN`; 15 at the nose).
+* **None of it goes out through the hull.** The hull has a notch on each side of the canopy, between the body under the glass and the pod. The
+  lining is laid in flat panels from the points of one cut to those of the next, and a panel with a corner on either side of the notch goes
+  out across it, though each corner is within. So one point of every cut is in the notch itself (`Section::notch`), the roof begins in a cut
+  of its own just behind the glass (`ROOF`), the walls stay under the pods' intakes until those have ended (`INTAKE`), the back wall is laid
+  in pieces round the cabin's middle, and the door's frame goes round its opening alone. (In the first build a fin stood out of the hull at
+  each of the canopy's rear corners, and a piece of the door's yellow frame over the door.)
 * **The hull's inner side**: the hull is drawn from outside only (its back faces are culled: none of its materials is two-sided), so past
   the glass's edge one would look out between the lining and the hull. The triangles that are the shell round the cabin (`Hull::shell`) are
   drawn again facing in.
@@ -5609,7 +5618,8 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
 * **The light** is the hull's own: the interior takes the lamps and the pair (outdoors, or indoors in a hangar) the chopper's parts are drawn
   by. The design's pictures have five lamps in the cabin besides. What they lit has a little light of its own instead (`lamplight`): half its
   picture's brightness for the roof and a fifth for everything else that wears one (both fits, by eye, to those pictures), and a faint grey
-  for the plain shapes, whose sides away from the level's lights were black (a guess). The lining is laid in flat pieces over the hull's
+  for the plain shapes, whose sides away from the level's lights were black (a guess). **So at night the cabin is a lit one in a dark
+  chopper**, by design: that light is there whatever the level's (the numbers are below). The lining is laid in flat pieces over the hull's
   creases and lit as one round wall. As every level mesh, the interior casts no shadow.
 * **It is only seen**: no collision, so shots and the flight meet the chopper as before. It hangs from the model, so it flies with it, and is
   gone with it when the chopper breaks.
@@ -5620,15 +5630,18 @@ that e01 and e16 fly on their scripts are another type of the same mesh (`fv_cho
 * **He is drawn at the sticks** from his first step there, the frame after he got in, until his ride ends, turned and carried with the
   chopper: his model alone (play_vehicle_riders.rs `at_controls`, which draws the hummer's driver too). His place stays where he got in
   ([above](#vehicles-10-fly-the-chopper-562)), with the squad and the radar, and nobody sees or hits him in the cockpit: what asks where
-  his body is (`vehicle_seated::root`) finds it where he got in, and only what draws him asks where he is drawn (`drawn`). The hunter lord,
-  the hounds and the Shadoon stay hidden, as in a hummer (#668): at their sticks nobody is seen.
+  his body is (`vehicle_seated::root`) finds it where he got in, and only what draws him asks where he is drawn (`drawn`). The hounds and the
+  Shadoon stay hidden, as in a hummer (#668): at their sticks nobody is seen. **The hunter lord is drawn here** (the product owner's decision,
+  2026-12-25; play_vehicle_seated.rs `PILOT_SETS`), though not in a hummer: he sits as a Shrike does. His tail, which the pose lays ahead of
+  him as it does a robe, goes out through the canopy and the hull's side under it, by up to 1 m. That is accepted.
 * **He sits as the hummer's driver does**, by the same code (play_vehicle_cab_pose.rs), over the idle that plays: the hips still, the back
   upright, the head looking where the idle has it look, the feet flat on the floor before the pedals, each hand round the grip of its stick
   with the thumb's side up. What a seat asks of who sits in it (its floor, the room over the hips and before them, its back, what the feet
   stay short of, what the hands hold) is its `Chair`. None of his guns is drawn. Each body is measured once, as it first sits on a chair;
   under this glass, 1.98 m over the floor, nobody has to sit lower or further back.
-* **In the air he casts no shadow** (play_cockpit.rs `shade_pilot`). The characters cast one and the level's meshes none, the chopper among
-  them, so on the ground under it there could be a seated man's alone. On its gear he casts his, on himself and on the cockpit's walls.
+* **He casts no shadow at the sticks** (play_cockpit.rs `shade_pilot`), on the ground or in the air, and has his again once he is out. The
+  characters cast one and the level's meshes none, the chopper among them, so his alone fell through the shut hull: with the chopper on its
+  gear a hard black patch on its left skid and the gun beside it. Nor is there one of his on himself or on the cockpit's walls.
 * **Shot down**, he is thrown out as before, on the first clear spot of the same four; the clear line to it begins at his hips in the seat
   now (`HIPS`), where it began at a guessed seat 0.5 m further back and 0.6 lower.
 
@@ -5638,12 +5651,17 @@ through its cushion and out under it. The hips are 2 cm higher over it (`HIPS`),
 near them. The consoles have an outer side and the dashboard a front, which the pictures leave open: a panel is drawn from one side only, and
 one saw through them. The door's sill ends at the hull all along it (the pictures' comes 0.3 m out through the hull at its back end), the cowl
 under the canopy goes on to the hull and to the glass's tip (`SHORT`), and a frame closes what is under the floor's front edge: past all three
-one saw the ground. The steps, which are to come out of the sill as the door opens, aren't drawn. The pictures' own lamps throw no light
-(above), and the glass is less smooth, for the hummer's reason (`GLASS_ROUGHNESS`).
+one saw the ground. The walls, the roof, the back wall and the door's frame are laid within the hull (above): the pictures' go out through it.
+The canopy's frames run 7 cm in from the glass's edges, not 11 (the product owner's decision, 2026-12-25), as the strip of glass outside them
+showed as a light line along the hull against a light sky; it is narrower now, and still there. The steps, which are to come out of the sill
+as the door opens, aren't drawn. The pictures' own lamps throw no light (above), and the glass is less smooth, for the hummer's reason
+(`GLASS_ROUGHNESS`).
 
 **The props** are read as the hummer's are ([above](#vehicles-the-hummers-cab-984); `cockpit::PROPS`), from six archives: the hummer's four
 (e16, m08_b, m14_d and mp8), and the two that have the generator (e34, and no other) and the floor's grating (sdm_e10, or e10). e10 and
-sdm_e10 have both vehicles, and unpack each archive once for the two.
+sdm_e10 have both vehicles, and unpack each archive once for the two, as both are asked for at the same time. A chopper whose model has none
+of the hull the cockpit is made for is named in a warning, once, and stays as the game has it (play_interior.rs `Fitter::hang`; so does such
+a hummer).
 
 #### Where it runs
 
@@ -5664,11 +5682,17 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 * `cargo test --bin bf_play -- --ignored every_body_clears_the_cockpit --nocapture`: every body that can sit at the sticks (each model and
   motion set once, with the clips of the first of its types), through its idles, against what the cockpit's parts take up. An idle is looked
   at every 0.2 s, so not what is between two looks. It needs the game's data (`BF_DATA_DIR`) and takes two minutes. Run it after any
-  change to the design or the pose.
-* `the_outside_is_seen_through_the_canopy_alone` (play_cockpit.rs, with the game's data, else skipped): nothing of it is through the hull but
-  the door's own piece of it, and of 126,000 ways out, from five places in the cabin and from just behind every pane, none leads out but
-  through the canopy. `the_shut_door_leaves_no_crack` (the same): the hull with the door shut in it has every side of a triangle shared, or
-  open, that the game's mesh has so, and no other.
+  change to the design or the pose. What a part of a body may be in, and how far, is `may_the_pilots`' to say; **the hunter lord has a list of
+  exceptions of his own** (`LORDS`: his tail, and the plates of his back in the seat's), a little over what he is in now, as he is drawn all
+  the same.
+* Three tests in play_cockpit.rs, with the game's data, else skipped:
+  * `nothing_of_the_cockpit_is_seen_past_the_hull`: no corner of the cockpit is through the hull, none of its triangles crosses it, and in
+    pictures of the chopper the test draws from 200 ways all round (a place every 2 cm) it is seen through the canopy alone. On the first
+    build it finds 107 triangles, and the cockpit past the hull from 93 of the ways.
+  * `the_outside_is_seen_through_the_canopy_alone`: of 126,000 ways out, from five places in the cabin and from just behind every pane, none
+    leads out but through the canopy.
+  * `the_shut_door_leaves_no_crack`: the hull with the door shut in it has every side of a triangle shared, or open, that the game's mesh has
+    so, and no other.
 * The flight's hooks ([above](#vehicles-10-fly-the-chopper-562)): `BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n>`, `BF_TEST_PILOT`. For a view from
   inside, `BF_TEST_FREECAM` with `BF_TEST_FREECAM_OFF` between poses and `-- --test`: over the seat of mp6's, the way the pilot looks, it is
   `BF_MAP=mp6 BF_NO_HUD=1 BF_TEST_FREECAM=1,1.376,29.842,8.703,-61.6,-17`. sdm_e10 is dark; daylight there, also under `--test`:
@@ -5677,47 +5701,73 @@ so a chopper drawn, or drawn again, in a frame has its cockpit in that frame, an
 #### Verified
 
 (`BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, the frames looked at; `BF_CAB_LOG`, `BF_VEHICLE_LOG`.)
-* **Every body, measured** (`every_body_clears_the_cockpit`, the seat and the pose as they are now): the 30 bodies that can sit (a model and
-  its motion set), each through its idles, those of the first of its types, looked at every 0.2 s (60 times a clip at most). In the 4,244
-  poses looked at no head comes within 5 cm of anything, and nobody's anything within 5 cm of the dashboard, the pedals, the canopy, its
-  frames, the walls or the right console. No foot or knee is under the cushion. The nearest: a hand 13 mm from the seat's arm (Kingman's),
-  an arm 25 from it (his) and 19 from a stick (Hawk's), a thigh 8 from a stick (Brutus's). In something: a hand in the grip it holds, 22 mm
-  at most, half of it; hips and thighs in the cushion, which is 7.5 cm thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3 out
-  under its front edge; a Shrike Heavy's 7, everyone else's less); Tex's gun rack 16 mm in the padding of the seat's back; and the Seer
-  priests' robes down through the seat, their capes 9 cm in its back.
+* **Every body, measured** (`every_body_clears_the_cockpit`, the seat and the pose as they are now): the 32 bodies that are drawn there (a
+  model and its motion set; two are the hunter lord's), each through its idles, those of the first of its types, looked at every 0.2 s (60
+  times a clip at most): 4,314 poses.
+  * All but the hunter lord: no head comes within 5 cm of anything, and nobody's anything within 5 cm of the dashboard, the pedals, the
+    canopy, its frames, the walls or the right console. No foot or knee is under the cushion. The nearest: a hand 13 mm from the seat's arm
+    (Kingman's), an arm 25 from it (his) and 19 from a stick (Hawk's), a thigh 8 from a stick (Brutus's), a robe 4 from the left console (the
+    Seer priests'). In something: a hand in the grip it holds, 22 mm at most, half of it; hips and thighs in the cushion, which is 7.5 cm
+    thick (Brutus's, the Ferals' and Kingman's thighs 10 cm, so 3 out under its front edge; a Shrike Heavy's 7, everyone else's less); Tex's
+    gun rack 16 mm in the padding of the seat's back; and the Seer priests' robes down through the seat, their capes 9 cm in its back.
+  * The hunter lord: his tail is in the floor, the seat, the dashboard and the consoles, 0.87 m past the walls and 1.03 past the canopy; the
+    plates of his back are 25 cm in the seat's back. The rest of him is as the others: thighs 8 cm in the cushion, his feet 46 mm short of the
+    pedals.
 * **Every pilot of the cast, seen** (sdm_e10's `fv_chopper_2` on its gear; 26 types put in the player's slot in turn by
   `BF_TEST_SQUAD_SLOT`, with the free camera inside and outside, in daylight): each sits upright, a hand round either stick and his feet on
-  the floor, and is seen so through the glass. The Seers' long fingers stand off the grips.
+  the floor, and is seen so through the glass. The Seers' long fingers stand off the grips. The hunter lord the same way, from ten places: he
+  holds both sticks, and his tail lies ahead of him on the left, out through the canopy and over the hull. With the Shadoon or one of the two
+  hounds aboard the seat is seen empty.
 * **In flight** (e05's chopper, pitched 13 to 17 degrees down and banked up to 14 either way, seen from inside and outside): the cockpit, the
   glass and the pilot stay with it, and in thirteen looks of BF_CAB_LOG's Tex is nowhere nearer to anything than the test has him.
-* **The outside against the build before it** (d3831331; sdm_e10, nobody in it, ten views, five of them of the door): what is seen through the
-  canopy differs, and nothing else but the cut pieces, by 1 level of 255 at most. Nothing shows where the door is. (Before the triangles
-  beside it were broken at its corners there were single bright pixels round it, up to 43 levels.) With the door's node moved away, in a
-  trial build, its opening is clean from outside and from within.
+* **The outside against the build before it** (feature/hummer's; nobody in it, the free camera all round, over, behind and under it and close
+  to the canopy's rear corners and the door: 129 views, sdm_e10's in daylight, at night and in its own light, mp6's and e05's in theirs): what
+  is seen through the canopy differs, and nothing of the cockpit is seen anywhere else. (In the first build 515 to 1,250 pixels were, in each
+  of five close views of the rear corners and the door.) What is left outside the canopy is up to 9 single pixels a view, on the hull itself,
+  up to 61 levels of 255 apart, and 1 or 2 levels over much of the side the door is cut from: the first build has the same pixels in the same
+  colours (all 47 in the 17 close views compared), so they come of the cut or of the hull's inner side, not of the lining. Nothing shows
+  where the door is. With the door's node moved away, in a trial build, its opening is clean from outside and from within.
+* **At night** (sdm_e10, `BF_EDITOR_LIGHTING=0.2,night`, four views): the canopy's area is 22 to 29 of 255 bright on the average, the game's dark
+  canopy 7 to 9. In a trial build without `lamplight` it is 7 to 10, so the rest of the light is the hull's own, which is the same in all three.
+* **The pilot's shadow** (sdm_e10's and e05's own light, the chopper on its gear): the first build's black patch on the left skid and the gun
+  beside it, up to 6,800 pixels in a close view, is gone, and both are as they are without a cockpit. Out again, he is in every pixel as in the
+  first build, which let him keep it there.
 * **Flying as before** ([Vehicles 10](#vehicles-10-fly-the-chopper-562)'s recipes, against d3831331: a flight, the use button and its refusal
   in the air, a hand-over in the air, shot down in the air and on the ground, and with 8 hit points left, which kills him, a new round, e05's
   and e10's): the 1,922 lines the logs have of the nine flights are the same, and in the pictures only the canopy differs while he flies.
   Once out he stands 1 to 2 cm aside of where he did: an idle moves the body it plays on a little, and at the sticks he plays the seat's.
+  After the changes of 2026-12-25 (the lining, the shadow, the hunter lord) six of the flights again, against the first build: their 2,206
+  lines are the same.
 * **Broken** (parked, shot to pieces): nothing of the cockpit is left.
 * **A cutscene in flight** (`BF_MAP=e10 BF_SCRIPT=e10_farcast_out,8`): he is at the sticks, so no longer in the picture where he got in.
 * **The map started again in flight** (sdm_e10, `BF_TEST_PAUSE="esc@4.5;down@4.7;a@4.9;a@5.3"`): nothing is read or made again, the four
   choppers are fitted again, and he sits there again. On e10, whose restart goes back to e06, nothing goes wrong.
 * **The first-person view on as he gets in** (`BF_TEST_FIRST_PERSON=0.5`): his head is put back.
+* The last three again after the changes of 2026-12-25: the same.
 * **Where it has no part**: e01's and e16's scripted choppers, e34 with no vehicle, and the hummer driven on mp8 and sdm_e10: every picture
-  is the build's before it, and on the first three nothing is read.
+  is the build's before it, and on the first three nothing is read. After the changes of 2026-12-25 the hummer on mp8 with its driver and on
+  m08_b with the squad aboard, e01's chopper from five places, e16's first ten seconds, and mp1 and sdm_e34 with no vehicle: not a pixel
+  differs.
 * **With #984's last changes merged in**: the front passenger's lean (Brutus and Tex, [the recipe above](#vehicles-the-hummers-cab-984)) is
   #984's own build's in all 120 pictures of each; a flight, a hand-over in the air and one shot down there are, in every picture and every
   line of the flight, the build's before the merge.
-* **`BF_SCHEDULE_DUMP`**, sorted: all there is more is `CockpitUpdate`, its three systems and the sync point after the first.
-* **Reading and making it**: 0.08 to 0.35 s on threads beside the level's own load, which waited 0 to 71 ms for it; 10 to 22 ms to make (52 in
-  one run), once a session.
-* **Unit tests**: the hull's cuts, its shell, the glass's frames and panes, a box cut out whole, the door shut without a crack; the pilot's
-  hands on his grips, his feet short of the pedals and between the consoles, no shadow of his in the air; a pilot drawn away from his place;
-  and what an interior makes of a cut part.
-
-**Not measured yet**: the frame time with sdm_e10's four choppers in view, and a chopper map's load time, against the build before it. **Not
-seen**: what the pilot's shadow would do on the ground under a flying chopper. Over e05 it showed there in none of seven views with a build
-that lacks `shade_pilot` either; what that takes away for certain is his shadow on himself and on the cockpit.
+* **`BF_SCHEDULE_DUMP`**, sorted: all there is more is `CockpitUpdate`, its three systems and the sync point after the first. The changes of
+  2026-12-25 add nothing to it.
+* **Reading and making it** (sdm_e10, 19 runs beside other programs): 0.04 to 0.23 s an archive, its wait for its turn with it, on threads
+  beside the level's own load, which waited 0 to 4 ms for all of them; 15 to 52 ms to make, 23 in the middle, once a session. The first build
+  unpacked two archives twice in each of its 19 runs, and the load waited up to 37 ms for it (71 in earlier runs).
+* **The load** (sdm_e10, from the program's start; the build before the cockpit, the first build and this one in turn, on a busy machine).
+  Nine rounds at above-normal priority: to the end of `load_map` 1.55, 1.56 and 1.45 s in the middle, and no more processor time with a
+  cockpit; to the end of the first frame 7.2, 7.2 and 7.5 s, where this build was between 1.5 s sooner and 3.6 later than the one without.
+  Ten rounds at the usual priority: it was the later one in nine, by 0.9 s in the middle. The tester had the first build 0.17 to 0.4 s later.
+  **What that is isn't known**: not the wait, and not the second unpacking, which was on threads of its own and is gone. It wants a quiet
+  machine.
+* **The frame time** (sdm_e10, a view of it from the front, six runs each in turn, other games running; the tester's, with the first build):
+  7.57 ms in the middle, 7.45 without a cockpit. Not measured again with the 700 triangles it has more since.
+* **Unit tests**: the hull's cuts, its notch, its shell, the glass's frames and panes, a box cut out whole, the door shut without a crack,
+  nothing of the cockpit through the hull or seen past it, the outside seen through the canopy alone; the pilot's hands on his grips, his feet
+  short of the pedals and between the consoles, no shadow of his at the sticks; who is drawn in which seat, and a pilot drawn away from his
+  place; what an interior makes of a cut part, and that a vehicle with another hull is left as it is.
 
 #### Guessed, not done, found
 
@@ -5726,5 +5776,6 @@ that lacks `shade_pilot` either; what that takes away for certain is his shadow 
 * **Not done**, the rest of #985: the door's moving, the steps, walking in at them, the climbing in and out, the seat's sliding. **Not in it**
   (the ticket's): the guns (#820; the sight on the dashboard is only a shape), a view from the seat, sticks that move and screens that show
   something true, passengers, a pilot hit through the glass. The wreck is the game's.
-* **Known**: a chopper that is copied in the map editor is plain scenery nobody can fly, and has no cockpit. Against a light sky the strip of
-  glass outside the canopy's frames shows as a light line along the hull.
+* **Known**: a map made in the editor has the choppers of the level it is made from, and no other: the editor neither puts one down nor copies
+  one ("no tool makes a h_f96a4b05"), as before the cockpit. Against a light sky the strip of glass outside the canopy's frames, 7 cm wide
+  now, still shows as a light line along the hull.

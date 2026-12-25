@@ -22,7 +22,7 @@
 //! to move.
 //!
 //! **The pilot** is drawn at his sticks while he flies (`seat_pilot`), as the hummer's driver is at his wheel: his model alone, sat by
-//! play_vehicle_seated.rs and play_vehicle_cab_pose.rs, turned and carried with the chopper. In the air he casts no shadow (`shade_pilot`).
+//! play_vehicle_seated.rs and play_vehicle_cab_pose.rs, turned and carried with the chopper. He casts no shadow there (`shade_pilot`).
 //! His place stays where he got in (play_chopper.rs), and getting in and out are as they were: at once.
 //!
 //! It is only seen: no collision, so a shot and the flight meet the chopper as before. **The scripted choppers** of e01 and e16 are another
@@ -162,14 +162,11 @@ struct ShadowKept;
 type Casting<'w, 's> = Query<'w, 's, (), (With<Mesh3d>, Without<NotShadowCaster>)>;
 type Kept<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d), With<ShadowKept>>;
 
-/// Keeps the pilot's shadow back while his chopper is off its gear (play_chopper.rs `aloft`). A character casts one (level_scene.rs
-/// `spawn_lighting`) and the chopper, as every level mesh, none: on the ground under it there could be a seated man's alone (reasoned: in seven
-/// views over e05 none was seen there without this either). On its gear he casts his, on himself and on the cockpit's walls. **Reloaded's
-/// own**, as the characters' shadows are.
-fn shade_pilot(mut commands: Commands, ctl: Res<VehicleControl>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, casting: Casting,
-               kept: Kept) {
-    let aloft = ctl.piloted().is_some_and(|v| super::chopper::aloft(v.object as u32));
-    let pilot = std::iter::once(&*player).chain(squad.0.iter()).find(|u| aloft && vehicle_riders::in_seat(u) == Some(Seat::Pilot));
+/// Keeps the pilot's shadow back as long as he is at the sticks. A character casts one (level_scene.rs `spawn_lighting`) and the chopper, as
+/// every level mesh, none: his alone fell through the shut hull, and with the chopper on its gear it was a hard black patch on the left skid
+/// and the gun beside it (sdm_e10, e05). **Reloaded's own**, as the characters' shadows are.
+fn shade_pilot(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, casting: Casting, kept: Kept) {
+    let pilot = std::iter::once(&*player).chain(squad.0.iter()).find(|u| vehicle_riders::in_seat(u) == Some(Seat::Pilot));
     keep_shadow(&mut commands, pilot.and_then(|u| u.loaded.as_ref()).map(|l| l.root), &children, &casting, &kept);
 }
 
@@ -212,20 +209,20 @@ mod tests {
         Some((plan(&props, &level).expect("a cockpit").0, geosets))
     }
 
-    /// The pilot's shadow in the air (`keep_shadow`): every part of his model that casts one is kept from it, wherever it hangs, and gets it
+    /// The pilot's shadow at the sticks (`keep_shadow`): every part of his model that casts one is kept from it, wherever it hangs, and gets it
     /// back after; one that never cast any is left as it is.
     #[test]
-    fn a_pilot_in_the_air_casts_no_shadow() {
+    fn a_pilot_at_the_sticks_casts_no_shadow() {
         let mut world = World::new();
         let root = world.spawn_empty().id();
         let joint = world.spawn(ChildOf(root)).id();
         let parts = [root, joint, joint].map(|under| world.spawn((Mesh3d(Handle::default()), ChildOf(under))).id());
         world.entity_mut(parts[2]).insert(NotShadowCaster);
         let mut state = SystemState::<(Commands, Query<&Children>, Casting, Kept)>::new(&mut world);
-        for (aloft, casts) in [(true, [false; 3]), (true, [false; 3]), (false, [true, true, false])] {
+        for (aboard, casts) in [(true, [false; 3]), (true, [false; 3]), (false, [true, true, false])] {
             {
                 let (mut commands, children, casting, kept) = state.get_mut(&mut world);
-                keep_shadow(&mut commands, aloft.then_some(root), &children, &casting, &kept);
+                keep_shadow(&mut commands, aboard.then_some(root), &children, &casting, &kept);
             }
             state.apply(&mut world);
             assert_eq!(parts.map(|e| !world.entity(e).contains::<NotShadowCaster>()), casts);
@@ -233,19 +230,27 @@ mod tests {
         assert!(parts.iter().all(|&e| !world.entity(e).contains::<ShadowKept>()));
     }
 
+    /// The game's `g` as it is drawn, wound to face outward.
+    fn whole(g: &Geoset) -> Vec<[Vec3; 3]> {
+        mesh_of(g, |_| true, false).map_or(vec![], |m| faces(&m))
+    }
+
+    /// The hull as `plan` has it drawn from outside, the shut door's piece in it, its canopy as the game has it.
+    fn outside(plan: &Plan, geosets: &[Geoset]) -> Vec<[Vec3; 3]> {
+        geosets.iter().zip(&plan.hull).flat_map(|(g, h)| {
+            let mut all = match &h.left { Left::Cut(m) => faces(m), _ => whole(g) };
+            all.extend(h.pieces.iter().filter(|p| p.0 == DOOR).flat_map(|p| faces(&p.1)));
+            all
+        }).collect()
+    }
+
     /// With the player's files, **the shut door leaves no crack**: the hull as it is drawn from outside, the door's piece in it, is open along
     /// the sides the game's mesh is open along and no other (play_cockpit_hull.rs `open_sides`).
     #[test]
     fn the_shut_door_leaves_no_crack() {
         let Some((plan, geosets)) = made() else { return };
-        // (both wound as they are drawn)
-        let whole = |g: &Geoset| mesh_of(g, |_| true, false).map_or(vec![], |m| faces(&m));
         let own: Vec<[Vec3; 3]> = geosets.iter().flat_map(whole).collect();
-        let drawn: Vec<[Vec3; 3]> = geosets.iter().zip(&plan.hull).flat_map(|(g, h)| {
-            let mut all = match &h.left { Left::Cut(m) => faces(m), _ => whole(g) };
-            all.extend(h.pieces.iter().filter(|p| p.0 == DOOR).flat_map(|p| faces(&p.1)));
-            all
-        }).collect();
+        let drawn = outside(&plan, &geosets);
         let (now, before) = (open_sides(&drawn), open_sides(&own));
         println!("{} triangles of the hull drawn as {}, {} open sides before, {} now", own.len(), drawn.len(), before.len(), now.len());
         assert!(drawn.len() > own.len() && now == before, "{} sides are open that weren't", now.difference(&before).count());
@@ -260,27 +265,90 @@ mod tests {
         })
     }
 
-    /// With the player's files, **nothing of the cockpit is through the hull** but the door's own piece of it, and **from inside the outside
-    /// is seen through the canopy alone**: whichever way one looks from the pilot's place, from the bay and from the nose, and in through any
-    /// of the panes, there is something drawn before the way leaves the hull, or it leaves it through the canopy.
+    /// The cockpit as it is drawn, all but its glass, each surface wound to face its own side.
+    fn within(plan: &Plan) -> Vec<[Vec3; 3]> {
+        let own = plan.nodes.iter().flat_map(|n| n.shapes.parts.iter().filter(|p| !matches!(p.look, Look::Glass(_))).map(|p| (n.at, p.mesh())));
+        let hulls = plan.hull.iter().flat_map(|h| &h.pieces).filter(|p| p.0 == INSIDE).map(|p| (Vec3::ZERO, p.1.clone()));
+        own.chain(hulls).flat_map(|(at, m)| faces(&m).into_iter().map(move |t| t.map(|c| c + at))).collect()
+    }
+
+    /// The pictures of the chopper `picture` makes: how far apart (m) their places are, how many there are to a side, and what is in their
+    /// middle. All of the cockpit is in them: it goes 4.2 m from there at most.
+    const CELL: f32 = 0.02;
+    const SIDE: usize = 440;
+    const SHOWN: Vec3 = Vec3::new(0.0, 3.2, -4.7);
+
+    /// The triangles `t` as they are seen from far off, `from` that way, each on the side it is wound to face alone: how near the nearest is
+    /// (m toward there from `SHOWN`) at each place of the picture, whose sides go along `right` and `up`.
+    fn picture(t: &[[Vec3; 3]], [right, up, from]: [Vec3; 3]) -> Vec<f32> {
+        let mut near = vec![f32::MIN; SIDE * SIDE];
+        for t in t.iter().filter(|t| (t[1] - t[0]).cross(t[2] - t[0]).dot(from) > 0.0) {
+            let at = t.map(|p| Vec2::new((p - SHOWN).dot(right), (p - SHOWN).dot(up)) / CELL + SIDE as f32 / 2.0);
+            let far = t.map(|p| (p - SHOWN).dot(from));
+            let (b, c) = (at[1] - at[0], at[2] - at[0]);
+            let ends = |a: usize| {
+                let [low, high] = at.iter().fold([f32::MAX, 0.0], |[low, high]: [f32; 2], p| [low.min(p[a]), high.max(p[a])]);
+                (low.ceil().max(0.0) as usize, high as usize)
+            };
+            let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+            for (x, y) in (y0..=y1.min(SIDE - 1)).flat_map(|y| (x0..=x1.min(SIDE - 1)).map(move |x| (x, y))) {
+                let p = Vec2::new(x as f32, y as f32) - at[0];
+                let (u, v) = (p.perp_dot(c) / b.perp_dot(c), b.perp_dot(p) / b.perp_dot(c));
+                if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+                    let place = &mut near[y * SIDE + x];
+                    *place = place.max(far[0] + u * (far[1] - far[0]) + v * (far[2] - far[0]));
+                }
+            }
+        }
+        near
+    }
+
+    /// With the player's files, **nothing of the cockpit is through the hull**: no corner of it, and no flat piece between corners that are
+    /// within. And **from outside it is seen through the canopy alone**: in pictures of the chopper from 200 ways all round, where the cockpit
+    /// is nearer than all the hull a pane is nearer still.
+    #[test]
+    fn nothing_of_the_cockpit_is_seen_past_the_hull() {
+        let Some((plan, geosets)) = made() else { return };
+        let hull: Vec<[Vec3; 3]> = geosets.iter().flat_map(triangles).collect();
+        assert_eq!((hull.len(), plan.hull.iter().map(|h| h.panes.len()).sum::<usize>()), (2088, 9));
+        let mut out = vec![];
+        for node in &plan.nodes {
+            let mut shapes = node.shapes.clone();
+            shapes.parts.iter_mut().flat_map(|p| &mut p.positions).for_each(|p| *p = (Vec3::from(*p) + node.at).to_array());
+            let ((corners, looked), pieces) = (testing::through(&shapes, &hull, |p| middle(p.z)), testing::crossing(&shapes, &hull));
+            println!("{}: {looked} corners, {} through the hull; {} triangles cross it", node.name, corners.len(), pieces.len());
+            out.extend(corners.into_iter().chain(pieces));
+        }
+        let (inside, hull) = (within(&plan), outside(&plan, &geosets));
+        let mut seen = vec![];
+        for from in all_round(200) {
+            let (right, up) = from.any_orthonormal_pair();
+            let [inside, hull] = [&inside, &hull].map(|t| picture(t, [right, up, from]));
+            let places: Vec<usize> = (0..SIDE * SIDE).filter(|&i| inside[i] > hull[i] + 0.001).collect();
+            if let Some(&i) = places.first() {
+                let across = |n: usize| (n as f32 - SIDE as f32 / 2.0) * CELL;
+                let at = SHOWN + right * across(i % SIDE) + up * across(i / SIDE) + from * inside[i];
+                seen.push(format!("from {from:.2}: {} places, one at {at:.2}", places.len()));
+            }
+        }
+        println!("{} triangles of the cockpit, seen past the hull from {} of 200 ways", inside.len(), seen.len());
+        let some = |v: &[String]| v.iter().step_by(v.len() / 20 + 1).cloned().collect::<Vec<_>>();
+        assert!(out.is_empty() && seen.is_empty(), "{} through the hull: {:#?}\nseen from {} ways: {:#?}", out.len(), some(&out), seen.len(),
+                some(&seen));
+    }
+
+    /// With the player's files, **from inside the outside is seen through the canopy alone**: whichever way one looks from the pilot's place,
+    /// from the bay and from the nose, and in through any of the panes, there is something drawn before the way leaves the hull, or it leaves
+    /// it through the canopy.
     #[test]
     fn the_outside_is_seen_through_the_canopy_alone() {
         let Some((plan, geosets)) = made() else { return };
         let hull: Vec<[Vec3; 3]> = geosets.iter().flat_map(triangles).collect();
-        assert_eq!((hull.len(), plan.hull.iter().map(|h| h.panes.len()).sum::<usize>()), (2088, 9));
-        for node in &plan.nodes {
-            let mut shapes = node.shapes.clone();
-            shapes.parts.iter_mut().flat_map(|p| &mut p.positions).for_each(|p| *p = (Vec3::from(*p) + node.at).to_array());
-            let (out, looked) = testing::through(&shapes, &hull, |p| middle(p.z));
-            println!("{}: {looked} corners, {} through the hull", node.name, out.len());
-            assert!(out.is_empty(), "{} of {looked}: {:#?}", out.len(), &out[..out.len().min(20)]);
-        }
-        // (all that is drawn there but glass, as it's wound: seen from one side only)
-        let mut drawn: Vec<[Vec3; 3]> = plan.nodes.iter().flat_map(|n| {
-            let at = n.at;
-            n.shapes.parts.iter().filter(|p| !matches!(p.look, Look::Glass(_))).flat_map(move |p| faces(&p.mesh()).into_iter().map(move |t| t.map(|c| c + at)))
-        }).collect();
-        drawn.extend(plan.hull.iter().flat_map(|h| h.pieces.iter().map(|p| &p.1).chain(match &h.left { Left::Cut(m) => Some(m), _ => None })).flat_map(faces));
+        // (the hull drawn from outside may come in through it, as the guns' mounts do, and is seen there)
+        let mut drawn = within(&plan);
+        let door = plan.hull.iter().flat_map(|h| &h.pieces).filter(|p| p.0 == DOOR).map(|p| &p.1);
+        let cut = plan.hull.iter().filter_map(|h| match &h.left { Left::Cut(m) => Some(m), _ => None });
+        drawn.extend(door.chain(cut).flat_map(faces));
         let canopy: Vec<[Vec3; 3]> = geosets.iter().filter(|g| g.material == CANOPY).flat_map(triangles).collect();
         let inside = [Vec3::new(0.0, 3.93, -5.05), Vec3::new(0.5, 3.4, -4.6), Vec3::new(0.0, 3.6, -2.6), Vec3::new(-0.9, 3.0, -2.2), Vec3::new(0.3, 2.95, -6.9)];
         let mut places: Vec<(Vec3, usize)> = inside.into_iter().map(|at| (at, 6000)).collect();

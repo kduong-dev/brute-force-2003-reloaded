@@ -12,7 +12,8 @@
 //!    `Bip01 L/R HorseLink` bone, the Shrikes': the seated pose's two-bone bend doesn't fit a third segment) **kneels** in the bed in the game's
 //!    own kneel, its crouch idle (`Sc_w1_rp_crouch_idle`), and sits in the cab, whose seats leave no floor to kneel on (its legs bent to the
 //!    hock, the third segment and the foot as they stand); the hunter lord, the hounds and the Shadoon (`HIDDEN_SETS`, by their motion
-//!    sets), and any model with neither leg, **stay hidden** (#561's state).
+//!    sets), and any model with neither leg, **stay hidden** (#561's state), but for the hunter lord at a chopper's sticks (`PILOT_SETS`,
+//!    #985), where he sits as a Shrike does in the cab.
 //!  - **The driver** is drawn at the wheel (#984: the cab's windows are see-through, and it was empty), his model alone: his place stays the
 //!    one he is parked at beside the hummer (play_vehicles.rs `parks`), as everything that reads it has it. **So is the pilot of a chopper**
 //!    at its sticks (#985, play_cockpit.rs `seat_pilot`), and there even what reads a body by where it is drawn (`root`: the AI's rays, a
@@ -94,6 +95,10 @@ use super::*;
 /// quadruped, which the skeleton alone would seat: its 25 bones have Biped-named legs, 0.32 / 0.27 m) and the Shadoon (127 bones, no
 /// Biped legs; its head's set too).
 const HIDDEN_SETS: [&str; 4] = ["hunter_lord", "hound", "shadoon", "shadoon_head"];
+/// Which of them are drawn at a chopper's sticks all the same: **the product owner's decision** (#985, 2026-12-25) for the hunter lord, though
+/// his tail, which the pose lays ahead of him as it does a robe (play_vehicle_cab_pose.rs `drape`), goes out through the canopy. The hounds and
+/// the Shadoon stay hidden there too.
+const PILOT_SETS: [&str; 1] = ["hunter_lord"];
 
 /// How far apart a sitter's ankles are set across its hips (m; each `SPLAY / 2` out from its own hip joint): **the leads' figure**, the
 /// standing idle's splay (leads.md §5, `sitpose.py`'s `splay`).
@@ -204,6 +209,8 @@ pub(super) enum Posture {
     Sit([Leg; 2]),
     /// kneeling on the bed's floor, its crouch idle played (`before_step`); sat as the others are on a chair (`on_chair`)
     Kneel,
+    /// sat at a chopper's sticks, as a kneeler is on a chair, and not drawn in any seat of a hummer (`PILOT_SETS`)
+    Pilot,
     /// not drawn: standing in the seat, hidden (#561's state)
     Hidden,
 }
@@ -235,18 +242,19 @@ pub(super) struct Body {
 
 impl Body {
     /// How `model` is drawn in a seat (see the module notes): hidden for a type whose motion set (`set`, its name) is one of
-    /// `HIDDEN_SETS`, or with no `Bip01 Pelvis`; kneeling for one with digitigrade legs (a `HorseLink`) and a crouch idle (`crouch`, its
-    /// first stance's: play.rs `SlotClips::crouch_idle`), hidden with none; sat for one with both Biped legs, each leg's sole measured on
-    /// the standing idle (`idle`: the ankle's height over the idle's lowest skinned vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`),
-    /// with its fit out of the window by its animation set (`anim`, `LEAN_FIT`); hidden for anything else.
+    /// `HIDDEN_SETS`, but at a chopper's sticks for one of `PILOT_SETS`, or with no `Bip01 Pelvis`; kneeling for one with digitigrade legs
+    /// (a `HorseLink`) and a crouch idle (`crouch`, its first stance's: play.rs `SlotClips::crouch_idle`), hidden with none; sat for one
+    /// with both Biped legs, each leg's sole measured on the standing idle (`idle`: the ankle's height over the idle's lowest skinned
+    /// vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`), with its fit out of the window by its animation set (`anim`, `LEAN_FIT`);
+    /// hidden for anything else.
     pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>, anim: Option<u32>) -> Body {
         let bone = |name: &str| model.bones.iter().position(|&b| b == h(name));
         let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], lean_fit: Vec3::ZERO, chair: OnceLock::new() };
         let Some(pelvis) = bone("Bip01 Pelvis") else { return hidden };
         let head = bone("Bip01 Head");
         let hidden = Body { pelvis, head, clavicles: [bone("Bip01 L Clavicle"), bone("Bip01 R Clavicle")], ..hidden };
-        if set.is_some_and(|s| HIDDEN_SETS.iter().any(|&n| h(n) == s)) {
-            return hidden;
+        if let Some(name) = HIDDEN_SETS.iter().find(|&&n| set == Some(h(n))) {
+            return if PILOT_SETS.contains(name) { Body { posture: Posture::Pilot, ..hidden } } else { hidden };
         }
         if bone("Bip01 L HorseLink").is_some() || bone("Bip01 R HorseLink").is_some() {
             return if crouch.is_some() { Body { posture: Posture::Kneel, ..hidden } } else { hidden };
@@ -263,6 +271,15 @@ impl Body {
         Body { posture: Posture::Sit([leg(left), leg(right)]), lean_fit, ..hidden }
     }
 
+    /// Whether it is drawn in `seat`, if it can sit there (`before_step`).
+    pub(super) fn drawn_in(&self, seat: Seat) -> bool {
+        match self.posture {
+            Posture::Sit(_) | Posture::Kneel => true,
+            Posture::Pilot => seat == Seat::Pilot,
+            Posture::Hidden => false,
+        }
+    }
+
     /// Whether it kneels in `seat`, not sits: a kneeler in the bed.
     fn kneels(&self, seat: Seat) -> bool {
         self.posture == Posture::Kneel && !on_chair(seat)
@@ -273,8 +290,8 @@ impl Body {
         self.chair.get()?.as_ref()
     }
 
-    /// Its legs as they are bent out of the window (`lean_out`): a sitter's own; for one that kneels in the bed, and so has none here
-    /// (`Posture::Kneel`), those `sitter`, its measures for the cab, has, down to the hock.
+    /// Its legs as they are bent out of the window (`lean_out`): a sitter's own; for one that has none here, as it kneels in the bed
+    /// (`Posture::Kneel`) or never leans (`Posture::Pilot`), those `sitter`, its measures for a chair, has, down to the hock.
     fn legs(&self, sitter: &Sitter) -> [Leg; 2] {
         match self.posture {
             Posture::Sit(legs) => legs,
@@ -327,7 +344,7 @@ pub(super) struct Seated {
 
 /// The step of rider `p` begins (play.rs `step_player`, before anything reads its input): `Player::seated` set while it has a seat in the
 /// hummer, a passenger's or since #984 the driver's, or since #985 the pilot's in a chopper (play_vehicle_riders.rs `in_seat`), and its
-/// model is drawn there (not `Posture::Hidden`; on a chair, measured for it: `Body::chair`, taken now if it never sat on one, from its
+/// model is drawn there (`Body::drawn_in`; on a chair, measured for it: `Body::chair`, taken now if it never sat on one, from its
 /// idles in `game`), its root kept from the last frame's `place` for the same seat, else cleared. A seated body does nothing that moves it
 /// (its AI's goals are off, its controls cut: play_vehicle_riders.rs `still`, play_script.rs `blocks_input`): no jump, dodge or dive; a
 /// sitter stands as far as the step is concerned (no action, its legs bent after the step), a kneeler is crouched at once, its kneel's clip
@@ -336,7 +353,7 @@ pub(super) struct Seated {
 /// aim are kept for the same seat (`lean_step`, `out_hold`, `turn_hips`, `ease_aim`).
 pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
     let seat = super::vehicle_riders::in_seat(p).filter(|&s| {
-        l.seated.posture != Posture::Hidden && !p.dead && (!on_chair(s) || l.seated.chair.get_or_init(|| measured(p, l, game, s)).is_some())
+        l.seated.drawn_in(s) && !p.dead && (!on_chair(s) || l.seated.chair.get_or_init(|| measured(p, l, game, s)).is_some())
     });
     let kneels = seat.is_some_and(|s| l.seated.kneels(s));
     let was = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat);
@@ -608,7 +625,7 @@ pub(super) fn boarded(m: &mut Player) {
 
 /// How `m` is drawn in `seat`, for BF_VEHICLE_LOG's boarding line (play_vehicle_riders.rs `board`).
 pub(super) fn drawn_as(m: &Player, seat: Seat) -> &'static str {
-    match m.loaded.as_ref().map(|l| &l.seated).filter(|b| b.posture != Posture::Hidden) {
+    match m.loaded.as_ref().map(|l| &l.seated).filter(|b| b.drawn_in(seat)) {
         Some(b) if b.kneels(seat) => "drawn kneeling from its next step (#668)",
         Some(_) => "drawn sat from its next step (#668)",
         None => "hidden (its model isn't drawn seated, #668)",
@@ -1119,11 +1136,19 @@ mod tests {
 
     /// The product owner's list rides hidden by its motion sets' names: the hunter lord, the hounds and the Shadoon (the names' hashes are
     /// the sets' `<motion-sequence name>`s, read from the data: hunter_lord 12c18328, hound ffe47d97, shadoon 0e5d21d3, shadoon_head
-    /// 115268fc).
+    /// 115268fc). At a chopper's sticks the hunter lord is drawn (#985), and no other of them; whoever isn't on the list is in every seat.
     #[test]
     fn the_hidden_sets_are_the_product_owners() {
         let hashes: Vec<u32> = HIDDEN_SETS.iter().map(|n| h(n)).collect();
         assert_eq!(hashes, vec![0x12c18328, 0xffe47d97, 0x0e5d21d3, 0x115268fc]);
+        let (model, ..) = body_of("tex");
+        let drawn = |set: &str| {
+            let body = Body::new(&model, &Game::empty(default()), None, None, Some(h(set)), None);
+            [Seat::Driver, Seat::Front, Seat::BackLeft, Seat::BackRight, Seat::Pilot].map(|s| body.drawn_in(s))
+        };
+        assert_eq!(drawn("hunter_lord"), [false, false, false, false, true]);
+        assert!(["hound", "shadoon", "shadoon_head"].iter().all(|set| drawn(set) == [false; 5]));
+        assert_eq!(drawn("tex"), [true; 5]);
     }
 
     /// A rider in `seat`, sat (not kneeling), leant out by `lean` (#679).

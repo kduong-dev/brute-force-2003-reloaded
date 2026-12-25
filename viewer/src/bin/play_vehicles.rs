@@ -270,9 +270,9 @@ pub fn safe_inside(p: &Player) -> bool {
 /// Whether `p`, aboard, is kept out of the picture. Whoever sits in a hummer's seat, a rider (#561, play_vehicle_riders.rs `rides`) or
 /// since #984 its driver (the cab's windows are see-through), or since #985 at a chopper's sticks (its canopy is), is drawn there whatever
 /// the camera once the seat has placed it (#668, play_vehicle_seated.rs `shown`), and hidden until then, or for good where its model isn't
-/// drawn seated (the hunter lord, the hounds, the Shadoon). A parked body that isn't drawn in a seat, such a driver's or pilot's, is shown
-/// only while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`): it stands where it was left, as everyone
-/// else does. Reloaded's own choice.
+/// drawn in that seat (the hounds, the Shadoon, and in a hummer the hunter lord). A parked body that isn't, such a driver's or pilot's, is
+/// shown only while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`): it stands where it was left, as
+/// everyone else does. Reloaded's own choice.
 pub fn hidden(p: &Player, cutscene_camera: bool) -> bool {
     !super::vehicle_seated::shown(p) && ((parks(p) && !cutscene_camera) || super::vehicle_riders::rides(p))
 }

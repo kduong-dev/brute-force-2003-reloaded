@@ -22,6 +22,10 @@ const EDGE: f32 = 1.0e-5;
 /// the design's).
 const CREASE: f32 = 0.985;
 
+/// How far (m) the hull goes out within a degree at the notch beside the canopy (`Section::notch`), at the least. **A fit** to the mesh: it is
+/// 0.10 to 0.67 there in every section it is cut at from z -5.35 back, and 0.08 at most on the way there from the glass's edge.
+const STEP: f32 = 0.1;
+
 /// Where the ways to the hull's nose begin (`Hull::shell`): the cabin's middle this far along it, from which the nose's end is seen too.
 const NOSE: f32 = -8.0;
 /// How far (m) from the cabin's middle the shell round it is at most: 2.58, measured on the mesh.
@@ -41,9 +45,9 @@ impl Hull {
         self.0.iter().filter(|t| t.1).map(|t| t.0).collect()
     }
 
-    /// The glass's foremost point along the chopper; None without any.
-    pub(super) fn tip(&self) -> Option<f32> {
-        self.glass().into_iter().flatten().map(|p| p.z).reduce(f32::min)
+    /// The glass's foremost and its rearmost point along the chopper; None without any.
+    pub(super) fn ends(&self) -> Option<(f32, f32)> {
+        self.glass().into_iter().flatten().map(|p| (p.z, p.z)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
     /// The hull cut across at `z`.
@@ -126,6 +130,12 @@ impl Section {
     /// The angle the glass comes down to there, to a whole degree past it; 0 where there is none.
     pub(super) fn glass_to(&self) -> f32 {
         (0..130).rev().map(|a| a as f32).find(|&a| self.out(a).1).map_or(0.0, |a| a + 1.0)
+    }
+
+    /// The angle just past the bottom of the notch beside the canopy, looked for from the angle `from` (the glass's edge) down to level: the
+    /// first degree over which the hull goes out by more than `STEP`, from the body under the canopy to the pod beside it. None without one.
+    pub(super) fn notch(&self, from: f32) -> Option<f32> {
+        (from.ceil() as u32..90).map(|a| a as f32).find(|&a| self.out(a + 1.0).0 - self.out(a).0 > STEP).map(|a| a + 1.0)
     }
 
     /// The hull at `angle`, `short` of it.
@@ -354,11 +364,15 @@ mod tests {
                  joints: vec![], weights: vec![], indices: (0..p.len() as u32).collect(), material, indoor: false, frames: vec![] }
     }
 
+    /// A wall 10 m long, its end at z 0 from `a` to `b`.
+    fn wall(a: Vec3, b: Vec3) -> [[Vec3; 3]; 2] {
+        [[a, b - Vec3::Z * 10.0, b], [a, a - Vec3::Z * 10.0, b - Vec3::Z * 10.0]]
+    }
+
     /// A square tube 4 m wide and 3 m high (its walls at x -2 and 2, y 2 and 5), from z -10 to 0, its right wall of glass (material 9),
     /// drawn from outside.
     fn tube() -> Vec<Geoset> {
         let v = Vec3::new;
-        let wall = |a: Vec3, b: Vec3| [[a, b - Vec3::Z * 10.0, b], [a, a - Vec3::Z * 10.0, b - Vec3::Z * 10.0]];
         let (bl, br, tr, tl) = (v(-2.0, 2.0, 0.0), v(2.0, 2.0, 0.0), v(2.0, 5.0, 0.0), v(-2.0, 5.0, 0.0));
         vec![geoset(1, &[wall(bl, br), wall(tr, tl), wall(tl, bl)].concat()), geoset(9, &wall(br, tr))]
     }
@@ -380,7 +394,22 @@ mod tests {
         // (none of it past its ends)
         assert_eq!(hull.section(1.0).at(0.0), hull.section(1.0).middle());
         assert_eq!(hull.section(1.0).half_width(3.0), 0.0);
-        assert_eq!(hull.tip(), Some(-10.0));
+        assert_eq!(hull.ends(), Some((-10.0, 0.0)));
+        // (nor any notch in it)
+        assert_eq!(s.notch(0.0), None);
+    }
+
+    /// The notch beside the canopy (`Section::notch`): the first whole degree past its bottom, here at 48.4 degrees round, looked for from
+    /// the angle given on.
+    #[test]
+    fn a_section_finds_the_notch() {
+        let v = |x: f32, y: f32| Vec3::new(x, y, 0.0);
+        // (down the body's side to the notch, up over it and round the pod)
+        let round = [v(0.0, 5.0), v(0.5, 5.0), v(0.9, 4.1), v(1.2, 4.5), v(2.0, 4.4), v(2.0, 2.0)];
+        let hull = Hull::new(&[geoset(1, &round.windows(2).flat_map(|p| wall(p[0], p[1])).collect::<Vec<_>>())], 9);
+        let s = hull.section(-5.0);
+        assert_eq!((s.notch(0.0), s.notch(37.0), s.notch(49.0)), (Some(49.0), Some(49.0), None));
+        assert!(s.at(48.0).x < 0.9 && s.at(49.0).x > 1.2 && s.lined(49.0).distance(s.middle()) < s.at(48.0).distance(s.middle()) + 0.02);
     }
 
     /// The shell round the cabin (`Hull::shell`): the tube's walls, the one behind something that comes in through it too; not what comes in,
