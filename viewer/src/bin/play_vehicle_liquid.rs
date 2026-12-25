@@ -166,10 +166,10 @@ const WADE_QUADRATIC: f32 = 0.5;
 const WADE_AT_HUBS: f32 = 0.12;
 /// How hard a slope has to pull against a wading hummer that climbs it (m/s^2: `Driving::climb`) for the liquid to drag it no more
 /// (`climb_share`): **invented**, two thirds of the pull its engine starts with (play_driving.rs `LAUNCH`, 9), which is the game's gravity
-/// (18 m/s^2) along a slope of 19.5 degrees. Fitted in the first pit of the physics test `a_wading_hummer_gets_over_a_crest_it_gets_over_dry`, at
-/// up to 60 degrees off square and from its bank's foot to 27 m before it: the hummer gets out wherever it does dry (with 5 and 7.5 it did
-/// too, with 9 it stuck at a slant). And it still climbs a steady slope of up to 15 degrees about as fast as it wades on the level (4.5 to
-/// 4.8 m/s with 1 m of liquid over its hubs).
+/// (18 m/s^2) along a slope of 19.5 degrees. Fitted in the first pit of the physics test `a_wading_hummer_gets_over_a_crest_it_gets_over_dry`: in 1 to
+/// 2.35 m of water the hummer makes each of the 372 climbs a dry one makes there (up to 58 degrees off square, its front wheels from the bank's
+/// foot to 25 m before it, at 15 and 60 fps), with 5 too; with 7.5 one of them sticks, with 9 two and with 12 thirty. And it still climbs a
+/// steady slope of up to 15 degrees about as fast as it wades on the level (4.5 to 4.8 m/s with 1 m of liquid over its hubs).
 const WADE_CLIMB: f32 = 6.0;
 /// How often the bow wave bursts after a plunge's first `PLUNGE_WAVES`, while a wading hummer moves at `WAVE_FROM` or faster (s):
 /// **invented**. A wading hummer drives on in the liquid for as long as its driver likes, where a flooded one stopped in a second, and waves
