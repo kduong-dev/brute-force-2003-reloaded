@@ -176,6 +176,21 @@ covered here.
   (`feature/chopper`, `feature/troop-ship`); `bugfix/<name>` for a fix; `hotfix/<name>` for an urgent
   fix to the released version; `chore/<name>` for docs, tools and dependencies; `release/v<x.y.z>` for
   the next release while it is prepared.
+- **A feature branch carries its own feature only**, so a release can take it without taking anything
+  else. It starts from `main`, and nothing but `main` is merged into it: never another feature, a
+  release branch or the preview. A feature that can't work without another starts from that one's
+  branch, its ticket says so, and it can't ship before it.
+- **A release takes whole branches, by name.** Its `release/v<x.y.z>` starts from `main`, and only
+  branches the lead means to ship are merged in. Before each merge read
+  `git log --oneline release/v<x.y.z>..<branch>`: every commit must belong to that ticket or to a
+  feature that ships with it.
+- **A feature ships when it's ready.** Once reviewed and tested it goes into the next feature release
+  (a new minor version, not a fix release), whatever version it was planned for; the lead moves its
+  ticket to that milestone. Milestones are a plan, not a gate. An unfinished feature never holds a
+  release up.
+- **Push a feature branch** once its first round is built and its tests pass, and again after each
+  later round that does: GitHub is its backup. A `bugfix/` branch isn't pushed: its work gets there
+  with its release branch.
 - `chore/unreleased-preview` is the latest release plus all the unreleased work, to play and to find
   conflicts early. It is untested, local to the product owner's PC and never pushed. Changes go one
   way, into it: never release from it, merge it into another branch or start a branch from it, and
