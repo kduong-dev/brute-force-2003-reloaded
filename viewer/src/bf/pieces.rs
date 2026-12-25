@@ -22,7 +22,8 @@
 //! (`Played`: the doors open and close; a looped prop only turns), and a clip of its animation set
 //! moves a part on its root. The open pose is where that clip ends (`level_scene::open_pose`); shut
 //! is the placed one. A level that places a door and never plays it takes the pose from one that
-//! does (`share_poses`).
+//! does (`share_poses`). The editor's browser lists these with a few pieces that stand one way only,
+//! a listed set (`Piece::is_door`, `STILL_DOORS`).
 //!
 //! Every other model a level places has an element of its own (characters, pickups, weapons,
 //! liquids h_04366a6a, world buttons h_16f22d4b, platforms, turrets), and its other
@@ -75,6 +76,16 @@ const H_RADIUS: u32 = 0x1AB0_9530;
 /// a few MB to tens of MB, so the scan's peak stays bounded on a many-core PC.
 const SCAN_THREADS: usize = 8;
 
+/// The door and gate pieces with no open pose, which stand one way only, that the map editor's
+/// browser lists with the doors (#1001, the product owner's request). The data flags no type as a
+/// door and names none, so these are a listed set: m09's blade doors (h_1a4f0280, h_084163ac,
+/// h_13483216: viewer/docs/maps/doors-and-gates.md; a level loops their axes) and, picked by eye
+/// from the pieces' pictures and where the levels put them (Reloaded's own choice), m01's and
+/// m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d, which close
+/// tunnel mouths. Not the metal wall panels h_1f45a80b and h_f8803ac5, which look like gates: the
+/// levels line them up as fences.
+pub const STILL_DOORS: [u32; 6] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087_8CAA, 0x16C3_F73B, 0xF25A_D02D];
+
 /// A static scenery type one level places (see the module's rule).
 #[derive(Clone, Debug)]
 pub struct Piece {
@@ -97,7 +108,7 @@ pub struct Piece {
     pub common: bool,
     /// a door's open pose (#1001, see the module's rule): where each of the parts that move stands,
     /// (part name, its place in the object's frame), from its level's animation set
-    /// (`level_scene::open_pose`); None for a piece that isn't a door, which stands one way only
+    /// (`level_scene::open_pose`); None for a piece that stands one way only (`STILL_DOORS` among them)
     pub open: Option<Arc<Vec<(u32, Transform)>>>,
     /// the light-usage (h_1eb6a442 on the `<game-object>`, level.rs `Placement::light_usage`: the
     /// LU_ table 0x3bf954) the level gives it most often, which the wrapper material's draw 0x9f3c0
@@ -105,6 +116,14 @@ pub struct Piece {
     /// none (the outdoor pair). A tie goes to the higher value (`most_used`: the demo's choice). How
     /// the map editor's scenery menu lights the piece "as its level" (#705)
     pub light_usage: u8,
+}
+
+impl Piece {
+    /// Whether the piece is a door or a gate (#1001): one that can stand open (`open`) or one of
+    /// `STILL_DOORS`, which can't.
+    pub fn is_door(&self) -> bool {
+        self.open.is_some() || STILL_DOORS.contains(&self.kind)
+    }
 }
 
 /// The light-usage a type is placed with most often (`Piece::light_usage`) of the tally `counts`
@@ -527,6 +546,17 @@ mod door_tests {
         assert_eq!((entries, placed), (2447, 19765));
         let (doors, their) = levels.iter().flat_map(|l| &l.1).filter(|p| p.open.is_some()).fold((0, 0), |(n, k), p| (n + 1, k + p.placed));
         assert_eq!((doors, their), (71, 205));
+    }
+
+    /// The still doors (#1001) are pieces the levels' lists offer, none with an open pose.
+    #[test]
+    fn the_still_doors_are_listed_and_stand_one_way() {
+        let Some(levels) = levels() else { return };
+        for kind in STILL_DOORS {
+            let of: Vec<&Piece> = levels.iter().flat_map(|l| &l.1).filter(|p| p.kind == kind).collect();
+            assert!(!of.is_empty(), "h_{kind:08x} is in no level's list");
+            assert!(of.iter().all(|p| p.open.is_none() && p.is_door()), "h_{kind:08x}");
+        }
     }
 
     /// An open door's collision is where its parts are drawn: e16's gate (its two leaves 24 triangles

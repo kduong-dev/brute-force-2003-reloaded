@@ -8,7 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Added
 
-- The map editor's scenery list now offers the levels' sliding doors and gates, among them the campaign's big gates. A door or gate stands shut or open all the way: press C or the Door button before you put it down, or on a selected one. The other doors the list already had can stand open too. A placed door doesn't move. An older version leaves the sliding doors out of such a map and shows the others shut.
+- The map editor's scenery list now offers the levels' sliding doors and gates, among them the campaign's big gates, and lists all doors and gates together under "Doors and gates". A door or gate stands shut or open all the way: press C or the Door button before you put it down, or on a selected one. The other doors the list already had can stand open too. A placed door doesn't move. An older version leaves the sliding doors out of such a map and shows the others shut.
 
 ## [0.2.1] - 2026-12-25
 

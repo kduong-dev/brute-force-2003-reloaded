@@ -31,7 +31,17 @@
       key, as the level's anim-trigger leaves it (FUN_00204bb0, FUN_00234f90). Shut is as placed,
       the joint's rest. The collision is the parts' surfaces where they're drawn
       (`arena::posed_physics_tris`).
-    * The piece's line says "door", and the screen's search finds it by that word. C (in edit
+    * The editor's browser lists the doors and gates together, first, in a category of their own,
+      "Doors and gates" (the product owner's request), in place of their levels': each row names its
+      level, and one that can stand open says "door" (the search finds it by that word, or by
+      "doors" for the category). With them stand six types that only stand one way (`Piece::is_door`,
+      `STILL_DOORS`): the data names no types, so m09's blade doors h_1a4f0280, h_084163ac and
+      h_13483216 (maps/doors-and-gates.md) and, picked by eye, m01's and m05's wooden door
+      h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d, which close tunnel mouths.
+      The metal wall panels h_1f45a80b and h_f8803ac5 look like gates and aren't listed there: the
+      levels line them up as fences. For a still one the menu offers no Door button, and C says it can't
+      stand open.
+    * C (in edit
       mode: in play C is the dodge) or the `Door (C)` button sets whether the next one goes in
       open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
       see-through copy shows which. One already placed is opened and shut with the selection
@@ -50,8 +60,14 @@
       map h_f3e9087e, h_0fb9cdec, h_e509629f and a gate turned a quarter: a character and a hummer
       go through the open ones and stop at the shut ones' leaves, a shot passes the one and hits the
       other. A map with a door's `pose` saves and loads; m08_a, the tutorial and e16 with its own
-      gate opened give frames identical to 0.2.1's, and `BF_SCHEDULE_DUMP` is unchanged.
-  * The list: the levels in the level menu's order (the squad deathmatch maps, the deathmatch
+      gate opened give frames identical to 0.2.1's, and `BF_SCHEDULE_DUMP` is unchanged. A shut
+      gate selected and opened (`BF_EDITOR_EDIT=<s>,door,open`) lets the pointer through its passage
+      and, undone, meets it at the leaf again.
+    * Verified (the category): the browser shows "Doors and gates" first, folded until the pick is
+      in it; a gate picked there has the `Door (C)` button, a blade door and a piece that's no door
+      have none, and C on the blade door says it can't stand open; the search "doors" finds 93
+      rows (the 71 that open, 22 that don't).
+  * The list: the doors and gates first (above), then the levels in the level menu's order (the squad deathmatch maps, the deathmatch
     arenas, the missions' zones), each its pieces, the largest first: its type's name (the data
     names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its
     origin), its parts, "no collision" for the few without a collision surface (grass, cables,

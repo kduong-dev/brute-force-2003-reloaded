@@ -343,7 +343,7 @@ const THUMB_MIN: f32 = 12.0;
 /// `wheel_lines`). The demo's, for lists of thousands.
 const WHEEL_ROWS: usize = 3;
 /// A list of at most this many rows starts with every category open; a longer one (the scenery's
-/// 2,412) with only the pick's (the demo's).
+/// 2,447) with only the pick's (the demo's).
 const OPEN_UP_TO: usize = 300;
 /// How fast the search box's caret blinks (s on, s off; the demo's).
 const CARET_BLINK: f32 = 0.5;
@@ -785,15 +785,19 @@ enum Line {
     Row(usize),
 }
 
-/// A list's categories: their names in the order their first rows come ("" first if there is one),
-/// and each row's category (an index into them).
+/// A list's categories: their names ("" first if there is one, then the scenery's doors and gates,
+/// #1001, then the others in the order their first rows come) and each row's category (an index into
+/// them).
 fn categories(rows: &[ListRow]) -> (Vec<String>, Vec<usize>) {
     let mut names: Vec<String> = vec![];
     // (by the rows' own names, so `names` can grow meanwhile)
     let mut index: HashMap<&str, usize> = HashMap::new();
-    if rows.iter().any(|r| r.category.is_empty()) {
-        names.push(String::new());
-        index.insert("", 0);
+    // (those listed first, whichever rows come first: the doors' rows are among the levels')
+    for first in ["", super::testscenery::DOORS_CATEGORY] {
+        if rows.iter().any(|r| r.category == first) {
+            index.insert(first, names.len());
+            names.push(first.to_string());
+        }
     }
     let mut of = Vec::with_capacity(rows.len());
     for r in rows {
@@ -2650,6 +2654,17 @@ mod tests {
         assert!(two[1].ends_with("..."), "{two:?}");
         assert_eq!(wrap("   indented", r, 280.0, 3), ["   indented"]);
         assert!(wrap("", r, 280.0, 3).is_empty());
+    }
+
+    /// The scenery's doors and gates (#1001) come first though their rows are among the levels', after
+    /// the rows of no category.
+    #[test]
+    fn the_doors_and_gates_come_first() {
+        let doors = super::super::testscenery::DOORS_CATEGORY;
+        let rows = [row("a", "e16"), row("gate", doors), row("b", "e16"), row("off", ""), row("door", doors)];
+        let (names, of) = categories(&rows);
+        assert_eq!(names, ["", doors, "e16"]);
+        assert_eq!(of, [2, 1, 2, 0, 1]);
     }
 
     /// The search keeps the rows every word typed is in, by name, category, detail or keys, in any case.

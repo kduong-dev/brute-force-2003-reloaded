@@ -167,11 +167,12 @@ tools' panels at the right are as before: the screen is edit mode's.
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
-  categories' headings (scenery by level, objects by group, the NPC tool's predefined squads under
+  categories' headings (scenery by level, but for its doors and gates, which stand first in a category
+  of their own, "Doors and gates" (#1001: [testtools/scenery.md](testtools/scenery.md)); objects by group, the NPC tool's predefined squads under
   "squads" before its types, NPC and squad types by where the type is defined, levels, skies and
   music banks by the level list's group, the gallery's pages by group), each heading with its
   count; a click on one folds or opens it. A list of more than 300
-  rows (the scenery's 2,412) starts folded but for the pick's category. Each list keeps its own
+  rows (the scenery's 2,447) starts folded but for the pick's category. Each list keeps its own
   search, folds and scroll (`Views`, by the tool and the list: the music menu's banks and a bank's
   tracks are two, so `e13` typed over the banks doesn't empty sdm_e13's tracks). The count line
   says "1 row", "54 rows", "1 of 54 rows matches", "19 of 149 rows match". With no tool open it
@@ -417,7 +418,7 @@ browser, so a piece is picked by sight. Demo tooling: the view, the sizes and th
 demo's.
 
 * **What's drawn.** The rows with a model are rendered as their tool spawns them: every scenery
-  piece (the 2,412, each from its own level's archive, or common's, as its level draws it:
+  piece (the 2,447, each from its own level's archive, or common's, as its level draws it:
   `level_scene::object_parts`), every object (the pickups, weapons, grenades and breakables, from
   the object tool's model, `testtools::object_model`; a weapon turned side on, as it isn't seen from
   its muzzle) and every character type of the NPC and squad tools (standing as a new NPC stands,
@@ -1185,7 +1186,7 @@ editor, so the keys, the look and the steps are the demo's.
   the clip that opens them, its collision with them, under an arena number of its own again (the old one is taken
   out). A step of the history, kept in its listing: a copy, a paste and an undone deletion hold the pose, and the
   map file saves it (`pose`). A level's own door isn't opened or shut ("... is the level's own: place a door from
-  the scenery list to stand it open or shut"): the level's triggers work it. Anything else isn't a door.
+  the scenery list to stand it open or shut"): the level's triggers work it. Anything else can't stand open.
 * **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
   A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate), a gun given to an
   NPC (#629), a piece's light switched (#705), a door opened or shut (#1001) and an NPC taken

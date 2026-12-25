@@ -2705,7 +2705,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             let was = match (k, things.door_of(k, cx.pieces)) {
                 (Key::Placed(_), Some(o)) => o,
                 (Key::Level(_), _) => return cx.say(format!("{name} is the level's own: place a door from the scenery list to stand it open or shut")),
-                _ => return cx.say(format!("{name} isn't a door")),
+                _ => return cx.say(format!("{name} can't stand open")),
             };
             let to = want.unwrap_or(!was);
             let word = if to { "open" } else { "shut" };

@@ -74,8 +74,10 @@
       dome, e16's prop h_e1dc5844, m08_b's special-use panel (never played: #145).
     * **The map editor's doors** (#1001, [testtools/scenery.md](../testtools/scenery.md), "Doors and
       gates"): its scenery list offers these doors, sliding and turning, as still pieces, shut or
-      standing at the end of their clip (`bf/pieces.rs` `pose_doors`, `level_scene::open_pose`).
-      A placed one never moves; one that opens when you come to it is #725.
+      standing at the end of their clip (`bf/pieces.rs` `pose_doors`, `level_scene::open_pose`). Its
+      browser lists them first, together with the pieces that are doors but stand one way only, m09's
+      blade doors (below) among them (`STILL_DOORS`). A placed one never moves; one that opens when
+      you come to it is #725.
     * **Looping props** (#486). An object with parts its clips move that an anim-trigger's OPERATE
       entry plays in a loop mode (AC_PLAY or AC_RESUME with AM_FORWARD_LOOP, 1, or
       AM_BACKWARD_LOOP, 4: the mode table FUN_000cdc40 gives both the wrap 0xef2532de; 228

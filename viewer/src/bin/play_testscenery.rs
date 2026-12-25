@@ -18,7 +18,9 @@
 //!    end of the clip that opens them (bf/pieces.rs `Piece::open`), drawn and collided so. In edit
 //!    mode `DOOR_KEY` (or the screen's button) sets the copy's, and the selection has its own
 //!    (play_editor_select.rs) for one already placed; a new one is shut until asked otherwise
-//!    (Reloaded's own choice: the game's doors and gates start shut).
+//!    (Reloaded's own choice: the game's doors and gates start shut). The editor's browser lists them
+//!    together, first, under `DOORS_CATEGORY` instead of their levels' categories, with the doors and
+//!    hatches that only stand one way (bf/pieces.rs `Piece::is_door`); each row there names its level.
 //!  - Loading: a picked piece is built from its own archive, read on a thread
 //!    (`Game::load_scenery`: its objects, materials and textures), and drawn as its level draws
 //!    its objects (level_scene.rs `object_parts`: its materials, cut-outs, glows, grass), lit by
@@ -64,6 +66,10 @@ const FLOOR_FROM: f32 = 50.0;
 pub(super) const DOOR_KEY: KeyCode = KeyCode::KeyC;
 /// The door's button's place among the menu's buttons, after `copy_buttons`' four.
 const DOOR_BUTTON: usize = 4;
+/// The category of the editor's browser that the doors and gates are listed under, in place of their
+/// levels' (#1001, the product owner's request): the pieces `Piece::is_door` takes. The browser puts
+/// it first (play_editor_screen.rs `categories`). Reloaded's own.
+pub(super) const DOORS_CATEGORY: &str = "Doors and gates";
 
 /// A level of the list and its static scenery, from the scan.
 struct LevelPieces {
@@ -108,7 +114,8 @@ impl Lists {
 }
 
 /// The door's button (#1001), the menu's copy's and the selection's, naming `DOOR_KEY`: `open`
-/// Some(true) lit, "Door: open", Some(false) "Door: shut"; None for what isn't a door (plain "Door").
+/// Some(true) lit, "Door: open", Some(false) "Door: shut"; None for what can't stand open (plain
+/// "Door", in the selection's panel, whose buttons stay put).
 pub(super) fn door_button(open: Option<bool>) -> super::editor_screen::ToolButton {
     let text = open.map_or_else(|| "Door (C)".to_string(), |o| format!("Door: {} (C)", if o { "open" } else { "shut" }));
     super::editor_screen::ToolButton { text, on: open == Some(true) }
@@ -289,6 +296,29 @@ fn label(p: &Piece) -> String {
     format!("h_{:08x}  {size}{parts}{door}{solid}  (x{} in its level)", p.kind, p.placed)
 }
 
+/// The editor's screen's row for `piece` of level `zone` (titled `title`), built from `archive`: its
+/// type, its size, and to search by its archetype, how many its level places and whether it has
+/// collision. A door or gate (`Piece::is_door`) goes under `DOORS_CATEGORY` instead of its level's
+/// category, its level named in its detail (and searched by with the level's title); one that can
+/// stand open says "door" (#1001).
+fn row(zone: &str, title: &str, archive: &str, piece: &Piece) -> super::editor_screen::ListRow {
+    let solid = if piece.solid { "" } else { " no collision" };
+    let keys = format!("h_{:08x} x{}{solid}", piece.archetype, piece.placed);
+    let (category, detail, keys) = if piece.is_door() {
+        let door = if piece.open.is_some() { "door  " } else { "" };
+        (DOORS_CATEGORY.to_string(), format!("{zone}  {door}{}", size_word(piece)), format!("{keys} {title}"))
+    } else {
+        (format!("{zone}  {title}"), size_word(piece), keys)
+    };
+    super::editor_screen::ListRow {
+        label: format!("h_{:08x}", piece.kind),
+        category,
+        detail,
+        keys,
+        thumb: super::thumbs::Thumb::Scenery { archive: archive.to_string(), archetype: piece.archetype },
+    }
+}
+
 /// The archive a piece is built from: its level's, or common's for the two types it shares
 /// (`Piece::common`).
 fn source(lists: &Lists, entry: usize) -> (&str, &Piece) {
@@ -433,7 +463,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             menu.open = !menu.open;
             format!("The door goes in {}", if menu.open { "open" } else { "shut" })
         } else {
-            "That piece isn't a door".into()
+            "That piece can't stand open".into()
         };
         status.message = Some((message, super::testtools::MESSAGE_TIME));
     }
@@ -762,23 +792,15 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     if text.0 != s {
         text.0 = s;
     }
-    // the editor's screen: the pieces under their levels (the type, its size; its archetype and
-    // whether it has collision to search by; its thumbnail by the archive it's built from, as
-    // `source` names it, #521), the pick, the copy's options and what's under way
+    // the editor's screen: the pieces under their levels, the doors and gates under their own
+    // category (`row`; its thumbnail by the archive it's built from, as `source` names it, #521),
+    // the pick, the copy's options and what's under way
     if tools.edit && open {
         let tool = seam.of(Panel::Scenery);
         tool.rows_of("scenery", n, || (0..lists.entries.len()).map(|e| {
-            let (l, _) = lists.entries[e];
-            let level = &lists.levels[l];
+            let level = &lists.levels[lists.entries[e].0];
             let (archive, piece) = source(&lists, e);
-            super::editor_screen::ListRow {
-                label: format!("h_{:08x}", piece.kind),
-                category: format!("{}  {}", level.zone, level.title),
-                // (the search finds "door" by it, #1001)
-                detail: if piece.open.is_some() { format!("door  {}", size_word(piece)) } else { size_word(piece) },
-                keys: format!("h_{:08x} x{}{}", piece.archetype, piece.placed, if piece.solid { "" } else { " no collision" }),
-                thumb: super::thumbs::Thumb::Scenery { archive: archive.to_string(), archetype: piece.archetype },
-            }
+            row(&level.zone, &level.title, archive, piece)
         }).collect());
         tool.pick = (n > 0).then_some(menu.pick);
         let at = super::testtools::aim_word(&tools);
@@ -796,7 +818,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             format!("a click: placed {:.1} m along {at}, where it hangs", tools.air)
         };
         let mut buttons = super::testtools::copy_buttons();
-        buttons.push(door_button((n > 0 && source(&lists, menu.pick).1.open.is_some()).then_some(menu.open)));
+        // (a door's open or shut is offered only for a pick that can stand open, #1001)
+        if n > 0 && source(&lists, menu.pick).1.open.is_some() {
+            buttons.push(door_button(Some(menu.open)));
+        }
         tool.show(buttons, format!("{first}\n{second}"));
     }
 }
@@ -858,4 +883,28 @@ fn panel_text<'a>(lists: &Lists, menu: &Menu, tools: &Tools, placed: impl Iterat
         s += &format!("placed on this map: {}{}", list.join(", "), if counts.len() > 4 { ", ..." } else { "" });
     }
     s
+}
+
+#[cfg(test)]
+mod door_category_tests {
+    use super::*;
+
+    /// #1001: a door or gate's row is under "Doors and gates", not its level's category, and names its
+    /// level; one that can stand open says "door". The others are as they were.
+    #[test]
+    fn a_door_s_row_is_under_the_doors_and_gates() {
+        let piece = |kind, open: bool| Piece { kind, archetype: kind, placed: 2, parts: 4, size: 15.9, solid: true, common: false,
+                                                open: open.then(|| std::sync::Arc::new(vec![])), light_usage: 2 };
+        let says = |r: super::super::editor_screen::ListRow| (r.label, r.category, r.detail, r.keys);
+        let gate = piece(0x0792_D16A, true);
+        assert_eq!(says(row("e16", "Devil's Highway", "e16", &gate)),
+                   ("h_0792d16a".into(), "Doors and gates".into(), "e16  door  16 m".into(), "h_0792d16a x2 Devil's Highway".to_string()));
+        // a still one (a blade door) goes there too, with no "door" for the search to take it for one that opens
+        let blade = piece(bf_viewer::bf::pieces::STILL_DOORS[0], false);
+        let (_, category, detail, _) = says(row("m09_b", "The Hive", "m09_b", &blade));
+        assert_eq!((category.as_str(), detail.as_str()), (DOORS_CATEGORY, "m09_b  16 m"));
+        let wall = piece(0x0BAF_091A, false);
+        assert_eq!(says(row("e16", "Devil's Highway", "e16", &wall)),
+                   ("h_0baf091a".into(), "e16  Devil's Highway".into(), "16 m".into(), "h_0baf091a x2".to_string()));
+    }
 }
