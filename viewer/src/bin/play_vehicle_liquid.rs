@@ -1,42 +1,55 @@
-//! Vehicles: a hummer in deep liquid (#650, under the vehicles epic #552). Driven into a pond until the liquid is over a wheel hub, the
-//! hummer **floods**: its engine stops, nothing the driver pushes does anything, the water drags it to a stop where it rests on the bed,
-//! a splash and rings mark it, and it stays flooded, so it is never driven out. A hummer in liquid that doesn't reach a hub is as it was.
+//! Vehicles: a hummer in liquid (#650, #1003, under the vehicles epic #552). A hummer drives **through** water, sludge and toxic waste, slower the
+//! deeper it is, and **floods** only when the liquid is over the top of its hull: its engine stops for good, nothing the driver pushes does
+//! anything, the liquid drags it to a stop where it rests on the bed, and it is never driven out. In **lava** it floods as soon as a wheel hub is
+//! under. Splashes, rings and a bow wave mark it in any of them. A liquid that doesn't reach a hub is nothing.
 //!
 //! **What the real game does: nothing like it.** A hummer is a type-2 game object that no rule of the engine moves (play_driving.rs), and the
 //! liquids are phantom volumes (FUN_002218e0) that report the hit parts of characters and the OBJECT bodies of grenades and missiles
-//! (FUN_00221af0), not a scenery object, so nothing floods, floats or sinks there. This is the product owner's decision (#650): **every rule
-//! and number below is the demo's own, invented**, each said so where it stands, and docs/play/vehicles.md has them in a table. What the
-//! splash and the rings take from the game, in shape: an object going into a liquid splashes where it meets the surface at h_1f6de6f9's
-//! 0.4 m/s or faster, big for a bounding radius from h_e12e7b9d's 0.1 m, which a hummer's far exceeds (FUN_00221af0 0x221ba2-0x221c16:
-//! play_liquids.rs `object_enters`); and a wading part rings the surface at most every 0.2 s, once its surface point has moved h_049350bb's
-//! 0.1 m from the last ring's (FUN_00221ec0: play_liquids.rs `wade`).
+//! (FUN_00221af0), not a scenery object, so nothing floods, floats or sinks there. This is the product owner's decision (#650, and #1003 of
+//! 2026-12-25, which changed the rule from a hub in any liquid to the hull's top in water: "the hummer isn't fully submerged yet it already
+//! dies out"): **every rule and number below is Reloaded's own, invented**, each said so where it stands, and docs/play/vehicles.md has them in
+//! a table. What the splash and the rings take from the game, in shape: an object going into a liquid splashes where it meets the surface at
+//! h_1f6de6f9's 0.4 m/s or faster, big for a bounding radius from h_e12e7b9d's 0.1 m, which a hummer's far exceeds (FUN_00221af0
+//! 0x221ba2-0x221c16: play_liquids.rs `object_enters`); and a wading part rings the surface at most every 0.2 s, once its surface point has
+//! moved h_049350bb's 0.1 m from the last ring's (FUN_00221ec0: play_liquids.rs `wade`).
 //!
-//!  - **Flooded** (`flood`): a wheel's hub, the model's axle centre (`Rig::axle`, 0.572 m over the ground: the ticket's "the wheel hubs"),
-//!    inside a liquid (`Arena::liquid_inside`: the liquids are closed volumes, so the surface is over the hub). One hub is enough. Each
-//!    hummer on the map is looked at when it has moved since the last look (and the first time), driven or put there by the map editor or a
-//!    hook, and each flooded one every frame. **Latched**: a hummer once flooded is flooded until the map ends (`FLOODED`), wherever it
-//!    is taken after, so it stays stalled. A liquid under the hubs, however long the drive through it, is nothing: no splash, no drag, no stall.
-//!    An overturned hummer (#635: past 45 degrees, on its side or its roof, play_vehicle_righting.rs `overturned`) is looked at where its
-//!    hubs would be once righted (`vehicle_righting::upright_hubs`: upright on its heading over the ground its lowest corner lies on), the
-//!    product owner's rule (2026-12-10): one that tips over in water shallower than its hubs is not flooded and can be righted, only deep
-//!    water floods it for good; one being righted is looked at once it has landed. A hummer tipping over in water between its hubs' height
-//!    on its wheels (0.572 m) and their height leaning on two wheels at 45 degrees (0.40 m) floods as it leans, before it is overturned.
+//!  - **Flooded** (`flood`, `floods`): the hummer's hubs are the model's axle centres (`Rig::axle`, 0.572 m over the ground at rest), and it
+//!    floods when one is in **lava** (`stalls_at_hubs`, the liquid-type LT_LAVA), or, in any other liquid, when the liquid is over **the top of
+//!    its hull** (`over_the_top`): every one of its body's highest points as it stands (`body_top`: the collision mesh's, `Vehicle::solid`, and
+//!    the four corners of its cab's drawn roof and roll bar, `CAB_TOP`, 2.41 m over the ground at rest; the aerial over it, to 2.89 m, is
+//!    left out). A level hummer's top is its roof; a tilted one's is the edge or corner that stands highest. Sludge and toxic waste are with water,
+//!    by the product owner's words ("water, sludge or waste up to just under the hummer's top"), though by the game's data they burn the people
+//!    in them (play_liquids.rs `burns_at`: what they do to those aboard is #713). Each hummer on the map is looked at when it has moved since
+//!    the last look (and the first time), driven or put there by the map editor or a hook, and each flooded one every frame. **Latched**: a
+//!    hummer once flooded is flooded until the map ends (`FLOODED`), wherever it is taken after, so it stays stalled.
+//!    An overturned hummer (#635: past 45 degrees, on its side or its roof, play_vehicle_righting.rs `overturned`) is looked at where its hubs and
+//!    hull would be once righted (`vehicle_righting::upright_pose`: upright on its heading over the ground its lowest corner
+//!    lies on), the product owner's rule (2026-12-10): one that tips over in water not over it once righted can be righted; one being righted
+//!    is looked at once it has landed.
 //!  - **The engine** (`engine`, called by play_driving.rs `drive`): a flooded hummer's driver pushes nothing (the controls are zeroed, the
 //!    `driver` flag kept), so the throttle does nothing, the steering and the brake with it, and the hummer is never woken again once it
 //!    rests; with nothing pushed it coasts, and the brakes hold it under `HOLD_SPEED`. The hummer's sound stops with it: the engine fades
-//!    out and the tyres make no skid (play_vehicle_sound.rs), the horn is dead (play_vehicle_horn.rs).
-//!  - **The drag and the rest** (`drag`, `Driving::slow`): with a hub under, the water slows the hummer's speeds each frame by
-//!    1 / (1 + (`DRAG_LINEAR` + `DRAG_QUADRATIC` x speed) x the share of the hubs under x dt), more with the speed (a hummer at 11 m/s with
-//!    every hub under stops in about 4 m) and with the hubs that are under. No buoyancy: the liquids aren't solid
-//!    (the characters walk on their beds, play_liquids.rs), so the hummer's wheels already stand on the bed, and "sinking to rest on the
-//!    bed" is the drag stopping it there and nothing lifting it, and its sleep (`Car::settle`) holding it.
+//!    out (play_vehicle_sound.rs), the horn is dead (play_vehicle_horn.rs). A wading hummer keeps its engine and its horn; only its tyres,
+//!    under the liquid, make no skid (`wet`).
+//!  - **Wading** (`flood`, `wade_drag`, `Driving::slow`): with a hub under and not flooded, the liquid slows the hummer's speeds each frame by
+//!    1 / (1 + (`WADE_LINEAR` + `WADE_QUADRATIC` x speed) x strength x dt), the strength from `WADE_AT_HUBS` with the surface at the hubs to 1
+//!    with it at the hull's top, averaged over the four hubs (`wade_strength`), so that it wades slower the deeper it is: flat out on level
+//!    ground 7.9 m/s with the surface at the hubs, 5.4 with it at 0.9 m, 4.1 at 1.5, 3.6 at 1.9 and 3.2 at the top (15 dry). The drag is nothing
+//!    at a standstill, so the engine always moves it: it climbs out of any bank it climbs dry.
+//!  - **The drag and the rest of a flooded one** (`drag`): the water drags it to a stop, by 1 / (1 + (`DRAG_LINEAR` + `DRAG_QUADRATIC` x speed) x
+//!    the share of the hubs under x dt), more with the speed (a hummer at 11 m/s with every hub under stops in about 4 m) and with the hubs that
+//!    are under. No buoyancy: the liquids aren't solid (the characters walk on their beds, play_liquids.rs), so the hummer's wheels already
+//!    stand on the bed, and "sinking to rest on the bed" is the drag stopping it there and nothing lifting it, and its sleep (`Car::settle`)
+//!    holding it. A wreck keeps this drag too, flooded or not: it has no engine to wade with (#807).
 //!  - **The splash and the rings** (`flood`): each hub going under splashes big (`LIQUID_BIG_SPLASH`: the type's effect and sound,
 //!    `liquids::splash`) at the surface over it if the hummer moves at the type's `splash_speed` or faster (a hummer set down in the water,
 //!    or creeping into it, splashes nothing, as a slow object doesn't); and each hub under rings at its surface point as a wading part does
-//!    (`next_ring`, the type's `LIQUID_WADE` effect), so a hummer plowing in leaves a wake while it moves. Nothing for a hub over the surface.
+//!    (`next_ring`, the type's `LIQUID_WADE` effect), so a hummer plowing in leaves a wake while it moves. A hub that has gone under counts
+//!    until it has come `HUB_OUT` out again (`holding`), so one bobbing at the waterline splashes once. Nothing for a hub over the surface.
 //!  - **The bow wave** (`bow_wave`, #650's second round: the hubs' splash alone, about 24 faint puffs a hub, read as one small grey puff at
-//!    15 m/s and hid behind the hull from the chase camera): while a flooded hummer moves at `WAVE_FROM` or faster it starts the liquid type's
-//!    **own effects more than once** every `WAVE_EVERY` s, at the points of its hull's outline that are in the liquid (`wet_line`: the nose,
+//!    15 m/s and hid behind the hull from the chase camera): while a hummer with a hub under, wading or flooded, moves at `WAVE_FROM` or faster
+//!    it starts the liquid type's **own effects more than once** (every `WAVE_EVERY` s for a plunge's first `PLUNGE_WAVES`, then every
+//!    `WADE_WAVE_EVERY` while it wades, `wave_due`), at the points of its hull's outline that are in the liquid (`wet_line`: the nose,
 //!    the front wheels, the middle and the rear wheels of both flanks), the nearest the bow first: how many points, `burst_count` of the speed's
 //!    strength (`wave_strength`, 0 at `WAVE_FROM` to 1 at `WAVE_FULL`; the speed the drag leaves it, so the wave dies as the hummer slows).
 //!    A point makes a jet (the type's shot-in-liquid effect, `LIQUID_SHOT`: the brightest and tallest of its four) and a flank's also a fan
@@ -45,28 +58,33 @@
 //!    thrown) and started `BOW_LIFT` over the surface (the fan's tall jets another metre) so that the plume stands over the roof, **drawn
 //!    without their own rings** (`liquids::spray_above`, `Player::sprays`, `AleEffect::without_rings`: an effect's ring is born where the effect
 //!    starts, so the rings of the jets and clouds started up there hung in the air, a column of flat rings along the flank: the review's visual
-//!    flaw); the first wave's nose and front flank bursts also play the type's big-splash sound, and each wave rings the surface (the type's
+//!    flaw); a plunge's first wave's nose and front flank bursts also play the type's big-splash sound, and each wave rings the surface (the type's
 //!    wade effect, at `wave_sp`) at every point, so the water round the hull is ringed all along it and **every ring of the wave lies on the
 //!    surface**. **No new effect or sound**: the game's effect system has no size or count for an effect (a spawn is a place,
 //!    a rotation, the effect and its user parameter, which moves a few curves only between 0 and 0.973), so the size is the number of spawns
 //!    and where and how tilted they are. A creep under `WAVE_FROM` has none.
 //!  - **Not got into again** (play_vehicles.rs `Vehicle::usable`, `enter`): the prompt doesn't offer a flooded hummer and `enter` refuses it
-//!    ("the hummer is flooded": the demo's pick of the ticket's two answers, refusing over a dead engine to sit in). **Got out of** (play_vehicles.rs
-//!    `Vehicle::exit_among`): where no door spot has dry ground the exit finds one on the water, the sludge or the lava, for any hummer, flooded
-//!    or not (the product owner's rule); and a flooded hummer's driver is never kept in: a last pass takes a steep or far floor (`Floor::Last`),
-//!    and where even that has none the ride ends with the body where it is parked.
+//!    ("the hummer is flooded": Reloaded's pick of the ticket's two answers, refusing over a dead engine to sit in). A wading one is got into
+//!    and out of as a dry one is (#1003), by the exit rule's spots on the water; its squad mates come to a door through the water too
+//!    (play_vehicles.rs `Vehicle::door_spot`). **Got out of** (play_vehicles.rs `Vehicle::exit_among`): where no door spot has dry ground the
+//!    exit finds one on the water, the sludge or the lava, for any hummer, flooded or not (the product owner's rule); and a flooded hummer's
+//!    driver is never kept in: a last pass takes a steep or far floor (`Floor::Last`), and where even that has none the ride ends with the body
+//!    where it is parked. While a hummer wades, its driver's hidden body rides along beside it on the water (play_vehicles.rs `ride_along`), so
+//!    the squad, the triggers and the radar have it where the hummer is; the liquids don't reach a parked body (play_liquids.rs `run_liquids`).
 //!
 //! Test hooks: none of its own; BF_TEST_MOVE_OBJECT, BF_TEST_DRIVE, BF_TEST_VEHICLE_ENTER and BF_TEST_VEHICLE_LEAVE drive a hummer into a pond
-//! and out of it again, and BF_TEST_VEHICLE_WALLED (play_vehicles.rs) gives the press of A at the pond the answer of a hummer with no ground at
-//! either door. BF_VEHICLE_LOG=1 logs the flood (the hummer, where, how fast, the hubs under and how deep, the liquid), each hub's
-//! splash (or why it made none), each ring and each bow wave (its strength and bursts), besides play_vehicles.rs's own lines for the ride's end
-//! on the water, a flooded hummer in the body's reach (the prompt leaves it out) and a refused entry (the hook with the hummer's name:
-//! `BF_TEST_VEHICLE_ENTER=<s>,fv_hummer_0`).
+//! and out of it again, the map editor's pools (#186) and its hummer (#662) stage any depth, and BF_TEST_VEHICLE_WALLED (play_vehicles.rs) gives
+//! the press of A at the pond the answer of a hummer with no ground at either door. BF_VEHICLE_LOG=1 logs a hummer going into a liquid and out
+//! of it, once a second while it wades (where, the depth over its hubs and under its top, the drag's strength and the speed), the flood (the
+//! hummer, where, how fast, why, the liquid), each hub's splash (or why it made none), each ring and each bow wave (its strength and bursts),
+//! besides play_vehicles.rs's own lines for the ride's end on the water, a flooded hummer in the body's reach (the prompt leaves it out) and a
+//! refused entry (the hook with the hummer's name: `BF_TEST_VEHICLE_ENTER=<s>,fv_hummer_0`).
 //!
 //! Its system runs in the ride's schedule (`VehicleUpdate`) after the view (play_vehicle_camera.rs `place_view`, so after the drive that
 //! precedes it) and after the hummer's sounds (play_vehicle_sound.rs `hum`, play_vehicle_horn.rs `sound`), which read `flooded`: pinned, so that
-//! the engine and the horn stop **the frame after** a hub goes under, whatever order the schedule's unordered systems sort into (without the
-//! pin it was the same frame or the next, by the sort); no other schedule's order moves (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
+//! the engine and the horn stop **the frame after** the liquid is over the hummer, whatever order the schedule's unordered systems sort into
+//! (without the pin it was the same frame or the next, by the sort); no other schedule's order moves (`BF_SCHEDULE_DUMP`,
+//! docs/testtools/captures.md).
 
 use std::sync::Mutex;
 
@@ -129,6 +147,39 @@ const BOW_LIFT: f32 = 0.5;
 const SEED_NUDGE: f32 = 0.013;
 /// How many points the hull's wet line has (`wet_line`), the most bursts a wave makes.
 const WET_POINTS: usize = 9;
+/// What a liquid drags a **wading** hummer (hubs under, not flooded: #1003) with at full strength (`wade_strength`, 1) at any speed (1/s:
+/// `wade_drag`): **invented**. It and `WADE_QUADRATIC` set how fast a wading hummer runs, its engine against them: flat out on level ground
+/// 7.9 m/s with the surface at the hubs and 3.2 with it at the hull's top, 15 dry (the physics test
+/// `a_wading_hummer_drives_on_slower_the_deeper_it_is`; docs/play/vehicles.md has the depths between). Nothing at a standstill (it is times
+/// the speed, as is all of `wade_drag`), so the engine always moves it, and climbs it out of any bank it climbs dry.
+const WADE_LINEAR: f32 = 1.0;
+/// What a liquid drags a wading hummer with for each m/s of its speed at full strength (1/m: `wade_drag`): **invented** (see `WADE_LINEAR`),
+/// a little over what drags a flooded one (`DRAG_QUADRATIC`), as the whole of the hull's side is what a wading hummer at its top meets.
+const WADE_QUADRATIC: f32 = 0.5;
+/// The part of the whole drag (`wade_strength`) a hub just under the surface feels: **invented**, the tyres' share of the hull's front that
+/// the liquid meets there (a tyre is about an eighth of the hummer's front face).
+const WADE_AT_HUBS: f32 = 0.12;
+/// How often the bow wave bursts after a plunge's first `PLUNGE_WAVES`, while a wading hummer moves at `WAVE_FROM` or faster (s):
+/// **invented**. A wading hummer drives on in the liquid for as long as its driver likes, where a flooded one stopped in a second, and waves
+/// at `WAVE_EVERY` for as long would fill the game's particle budget (play.rs `MAX_PARTICLES`).
+const WADE_WAVE_EVERY: f32 = 0.3;
+/// How many bow waves a plunge has at `WAVE_EVERY` before a wading hummer's come at `WADE_WAVE_EVERY` (`wave_due`): the number the pond
+/// ride's plunge had (#650: docs/play/vehicles.md).
+const PLUNGE_WAVES: u32 = 8;
+/// How far over the surface a hub that has gone under has to come to count as out (m): **invented**, so that a hummer bobbing on its
+/// springs at the waterline splashes once (`holding`).
+const HUB_OUT: f32 = 0.1;
+/// The top of the hummer's cab, in its own frame: the four corners of its drawn roof's extent, at the height of the roll bar across it
+/// (2.41 m over the ground the hummer stands on at rest, the drawn body's highest point). Measured on the model (BF_PART_DUMP=f624d98a):
+/// the roll bar is h_0970a3b2's (x -1.37..1.37, z 0.08..0.28, up to 2.41), the roof panels h_065da9ac's (up to 2.37, z -1.07..0.62); **the
+/// aerial**, the thin rod h_e2a29334 (x -1.18..-1.13, up to 2.89), **is left out**. The collision mesh's top is 2.27 (`Vehicle::solid`),
+/// so the drawn roof stands 14 cm over it: with these a hummer floods only when the liquid is over everything of the body that shows.
+const CAB_TOP: [Vec3; 4] = [Vec3::new(-1.37, 2.41, -1.07), Vec3::new(1.37, 2.41, -1.07), Vec3::new(-1.37, 2.41, 0.62), Vec3::new(1.37, 2.41, 0.62)];
+/// The points of the body within this of the highest count as its top (m: `body_top`): **invented**, so that a level hummer's top is the
+/// whole of its roof (the four corners of `CAB_TOP`) and not whichever rounded highest.
+const TOP_LEVEL: f32 = 0.05;
+/// How often a wading hummer's line is in the log (BF_VEHICLE_LOG, s).
+const WADE_LOG_EVERY: f32 = 1.0;
 
 /// The hummers that have flooded (their level objects, as `Vehicle::object`): a hummer that is in it has a dead engine and is not got into
 /// again. Written by `flood`, read by the prompt and the ride (`Vehicle::usable`, `enter`), the drive (`engine`) and the sounds, which
@@ -136,9 +187,29 @@ const WET_POINTS: usize = 9;
 /// resource of this module and no schedule's order moves. The map's (`leave_map`).
 static FLOODED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
+/// The hummers with a wheel hub in a liquid (their level objects), wading or flooded, as the last look at each saw it (`flood`): what makes
+/// their tyres silent (play_vehicle_sound.rs) and keeps a wading one's driver's body beside it on the water (play_vehicles.rs `ride_along`).
+/// A static as `FLOODED` is, and for the same reason. The map's (`leave_map`).
+static WET: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
 /// Whether the hummer of level object `object` has flooded (see FLOODED).
 pub fn flooded(object: u32) -> bool {
     FLOODED.lock().is_ok_and(|f| f.contains(&object))
+}
+
+/// Whether the hummer of level object `object` has a wheel hub in a liquid (see `WET`).
+pub fn wet(object: u32) -> bool {
+    WET.lock().is_ok_and(|f| f.contains(&object))
+}
+
+/// WET with `object` in it or not.
+fn set_wet(object: u32, in_it: bool) {
+    if let Ok(mut f) = WET.lock() {
+        f.retain(|&o| o != object);
+        if in_it {
+            f.push(object);
+        }
+    }
 }
 
 /// FLOODED with `object` in it.
@@ -185,6 +256,81 @@ fn drag(speed: f32, share: f32, dt: f32) -> f32 {
     1.0 / (1.0 + (DRAG_LINEAR + DRAG_QUADRATIC * speed) * share * dt)
 }
 
+/// Whether a liquid of type `kind` (`LiquidType::kind`, the LT_ names: 0 ocean water, 1 swamp water, 2 lava, 3 toxic waste, 4 sludge, 5
+/// chloride) floods a hummer as soon as a wheel hub of it is under: **lava** alone, the hummer's old rule (#650), which the product owner's
+/// decision of 2026-12-25 (#1003) left it with. In every other liquid it takes the liquid over the top of the hull (`over_the_top`). Sludge
+/// and toxic waste are among the others by the ticket's words, though the game's data has them burn the people in them (`LiquidType::damage`).
+fn stalls_at_hubs(kind: i64) -> bool {
+    kind == 2
+}
+
+/// The highest points of a hummer's body where it stands at `place` (its model's placement, or the righted pose of an overturned one,
+/// play_vehicle_righting.rs `upright_pose`): those of its collision mesh (`solid`, `Vehicle::solid`) and of its cab's drawn top
+/// (`CAB_TOP`) within `TOP_LEVEL` of the highest of them, in the world. A gun or an aerial is in neither. A level hummer's is the roof's
+/// four corners, a tilted one's an edge or a corner of the body, whichever stands highest.
+fn body_top(place: Mat4, solid: &[Vec3]) -> Vec<Vec3> {
+    let at: Vec<Vec3> = solid.iter().chain(CAB_TOP.iter()).map(|&p| place.transform_point3(p)).collect();
+    let highest = at.iter().fold(f32::MIN, |h, p| h.max(p.y));
+    at.into_iter().filter(|p| p.y >= highest - TOP_LEVEL).collect()
+}
+
+/// The liquid over the whole top of a hummer's body (`top`, `body_top`), by `inside` (as `hubs_under`'s): every one of its highest points
+/// is under a liquid, so none of the hummer shows. None when any of them is over the surface.
+fn over_the_top(top: &[Vec3], inside: impl Fn(Vec3) -> Option<(f32, LiquidType)>) -> Option<LiquidType> {
+    top.iter().map(|&p| inside(p).map(|(_, t)| t)).collect::<Option<Vec<_>>>()?.first().copied()
+}
+
+/// Why a hummer floods (`floods`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Why {
+    /// a hub of it is in a liquid that burns the engine at the hubs (`stalls_at_hubs`): the liquid's type
+    Hubs(i64),
+    /// the liquid is over the top of its hull (`over_the_top`): the liquid's type
+    Under(i64),
+}
+
+/// Whether, and why, a hummer floods with the hubs `under` a liquid and the liquid `over` its top (`over_the_top`): a hub in lava
+/// (`stalls_at_hubs`), or the liquid, whichever it is, over its top. A hub in any other liquid floods nothing: it wades.
+fn floods(under: &[Option<Under>; 4], over: Option<LiquidType>) -> Option<Why> {
+    under.iter().flatten().find(|u| stalls_at_hubs(u.liquid.kind)).map(|u| Why::Hubs(u.liquid.kind)).or_else(|| over.map(|t| Why::Under(t.kind)))
+}
+
+/// The height of the hull's top over a hummer's hubs (m, in its own frame): `CAB_TOP` above the mean of `axle` (`Rig::axle`), 1.84 m on
+/// the hummer.
+pub(super) fn top_over_hubs(axle: &[Vec3; 4]) -> f32 {
+    CAB_TOP[0].y - axle.iter().map(|a| a.y).sum::<f32>() / 4.0
+}
+
+/// The part of the whole drag of a hub with the liquid's surface `over` m over it, `span` the height of the hull's top over the hubs
+/// (`top_over_hubs`): `WADE_AT_HUBS` with the surface just over it, growing evenly to 1 at the top.
+pub(super) fn hub_drag(over: f32, span: f32) -> f32 {
+    WADE_AT_HUBS + (1.0 - WADE_AT_HUBS) * (over / span).clamp(0.0, 1.0)
+}
+
+/// How strongly a liquid drags a wading hummer (`wade_drag`), 0..1: the mean over its four hubs of each's part (`hub_drag`), nothing for a
+/// hub over the surface. So a hummer wades slower the deeper it is.
+fn wade_strength(under: &[Option<Under>; 4], span: f32) -> f32 {
+    under.iter().flatten().map(|u| hub_drag(u.surface - u.hub.y, span)).sum::<f32>() / 4.0
+}
+
+/// What a wading hummer's speeds are multiplied by in a frame of `dt` s at `strength` (`wade_strength`), at `speed` m/s:
+/// 1 / (1 + (`WADE_LINEAR` + `WADE_QUADRATIC` x speed) x strength x dt). **Invented** (see the numbers); implicit, as `drag`, so it never
+/// reverses it, and nothing at a standstill, so it never holds an engine that pushes.
+pub(super) fn wade_drag(speed: f32, strength: f32, dt: f32) -> f32 {
+    1.0 / (1.0 + (WADE_LINEAR + WADE_QUADRATIC * speed) * strength * dt)
+}
+
+/// Whether a hub that went under is still in the liquid: under, or less than `HUB_OUT` over its surface (`inside` as `hubs_under`'s).
+fn holding(hub: Vec3, inside: impl Fn(Vec3) -> Option<(f32, LiquidType)>) -> bool {
+    inside(hub - Vec3::Y * HUB_OUT).is_some()
+}
+
+/// Whether the bow wave of a hummer may burst again at sim time `now` after its last ones (`last`: when the last was and how many there
+/// have been): at once for the first, then every `WAVE_EVERY` s for the plunge's `PLUNGE_WAVES`, then every `WADE_WAVE_EVERY` s.
+fn wave_due(last: Option<(f32, u32)>, now: f32) -> bool {
+    last.is_none_or(|(at, n)| now - at >= if n < PLUNGE_WAVES { WAVE_EVERY } else { WADE_WAVE_EVERY })
+}
+
 /// The last ring a hub under a liquid made (a wade entry's: FUN_00222310, FUN_00221ec0): where its surface point was and when (sim time);
 /// the entry's first is where it went under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -210,15 +356,17 @@ fn next_ring(last: Ring, p: Vec3, now: f32, t: &LiquidType) -> Option<(Vec3, f32
     Some((Vec3::new(d.x, 0.0, d.z).normalize(), sp, moved))
 }
 
-/// What `flood` remembers of a flooded hummer between frames.
+/// What `flood` remembers of a hummer in a liquid, wading or flooded, between frames.
 #[derive(Clone, Copy, Debug, Default)]
 struct Wet {
     /// the hummer's level object
     object: u32,
-    /// its hubs that are under a liquid, with the last ring of each (None: over the surface)
+    /// its hubs that are in a liquid (`holding`), with the last ring of each (None: out of it)
     rings: [Option<Ring>; 4],
-    /// when its last bow wave burst (sim time) and how many there have been (`bow_wave`)
+    /// when its last bow wave burst (sim time) and how many there have been (`bow_wave`, `wave_due`)
     waves: Option<(f32, u32)>,
+    /// when its last wading line was in the log (sim time)
+    logged: f32,
 }
 
 /// The flood's state for the map: what `flood` remembers between frames. The map's (`leave_map`).
@@ -226,8 +374,9 @@ struct Wet {
 struct Flood {
     /// each hummer's place the last time it was looked at (its level object): one that hasn't moved is not looked at again before it floods
     seen: Vec<(u32, Mat4)>,
-    /// each flooded hummer's own memory (`Wet`: its hubs' last rings and its last bow wave), made the first time it is looked at after it
-    /// floods and kept to the map's end (`forget`)
+    /// the own memory of each hummer in a liquid (`Wet`: its hubs' last rings and its last bow wave), made when a hub first goes under; a
+    /// wading hummer's is dropped when its hubs are all out, so that going in again splashes again, a flooded one's is kept to the map's end
+    /// (`forget`)
     wet: Vec<Wet>,
 }
 
@@ -258,13 +407,18 @@ fn forget(state: &mut Flood) {
     if let Ok(mut f) = FLOODED.lock() {
         f.clear();
     }
+    if let Ok(mut f) = WET.lock() {
+        f.clear();
+    }
 }
 
 /// The frame's flood: for each of the map's hummers with wheels that has moved since it was last looked at (the first time too) or has
-/// flooded already, which of its hubs are under a liquid (`hubs_under`); the first hub under floods it (`set_flooded`, logged); each hub
-/// going under splashes (if it moves at the type's `splash_speed`: `liquids::splash`) and rings as it goes (`next_ring`); and the hubs under
-/// drag it (`drag`, `Driving::slow`), more the more of them. Nothing while the game's clock is stopped. The effects and sounds are queued on
-/// the player's (`Player::splashes`, `world_sounds`: play.rs spawns and plays them next frame).
+/// flooded already, which of its hubs are under a liquid (`hubs_under`) and whether the liquid is over its top (`over_the_top`); it floods
+/// if a hub is in lava or the liquid is over its top (`floods`, `set_flooded`, logged), or it wades. Each hub going under splashes (if it
+/// moves at the type's `splash_speed`: `liquids::splash`) and rings as it goes (`next_ring`), the bow wave bursts while it is fast enough,
+/// and the liquid drags it: a flooded one (or a wreck) to a stop (`drag`), a wading one as deep as it is in (`wade_drag`,
+/// `Driving::slow`). Nothing while the game's clock is stopped. The effects and sounds are queued on the player's (`Player::splashes`,
+/// `world_sounds`: play.rs spawns and plays them next frame).
 fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut driving: ResMut<Driving>, mut player: ResMut<Player>, mut state: ResMut<Flood>) {
     let dt = frame_dt(&time);
     let (Some(a), Some(usables)) = (world::arena(), usables) else { return };
@@ -273,6 +427,7 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
     }
     let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
     let state = &mut *state;
+    let inside = |p: Vec3| a.liquid_inside(p).map(|(_, surface, liquid)| (surface, liquid));
     for v in usables.vehicles() {
         let Some(rig) = v.rig.as_ref() else { continue };
         let (object, place) = (v.object as u32, v.place());
@@ -288,32 +443,54 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
         if !was && (!moved || driving.flipping(object)) {
             continue;
         }
-        // (an overturned one, #635, where its hubs would be once righted: the product owner's rule for shallow water)
-        let hubs = if super::vehicle_righting::overturned(place) { super::vehicle_righting::upright_hubs(place, v.hull, rig.axle) }
-                   else { rig.axle.map(|p| place.transform_point3(p)) };
-        let under = hubs_under(&hubs, |p| a.liquid_inside(p).map(|(_, surface, liquid)| (surface, liquid)));
-        let count = under.iter().flatten().count();
-        if !was && count == 0 {
+        // (an overturned one, #635, as it would stand once righted: the product owner's rule for shallow water)
+        let pose = if super::vehicle_righting::overturned(place) { super::vehicle_righting::upright_pose(place, v.hull) } else { place };
+        let hubs = rig.axle.map(|p| pose.transform_point3(p));
+        let under = hubs_under(&hubs, inside);
+        let k = state.wet.iter().position(|w| w.object == object);
+        // (a hub that went under counts until it has come `HUB_OUT` out again)
+        let held: [bool; 4] = std::array::from_fn(|i| under[i].is_some() || (k.is_some_and(|k| state.wet[k].rings[i].is_some()) && holding(hubs[i], inside)));
+        if !held.contains(&true) && !was {
+            if let Some(k) = k {
+                state.wet.remove(k);
+                if log {
+                    println!("t {now:.2}: {} is out of the liquid at {:.2}", vehicles::name_of(v.name), place.w_axis.truncate());
+                }
+            }
+            set_wet(object, false);
             continue;
         }
+        set_wet(object, held.contains(&true));
+        let count = under.iter().flatten().count();
         let speed = driving.speed_of(object).unwrap_or(0.0);
         let name = vehicles::name_of(v.name);
+        let k = k.unwrap_or_else(|| {
+            // (a hummer that comes in under `WAVE_FROM`, or is found standing in it, has no plunge: any wave of its later is a wading one)
+            let waves = (speed < WAVE_FROM).then_some((f32::MIN, PLUNGE_WAVES));
+            state.wet.push(Wet { object, waves, logged: now, ..default() });
+            if log && !was && count > 0 {
+                let kind = under.iter().flatten().next().map(|u| u.liquid.kind).unwrap_or_default();
+                println!("t {now:.2}: {name} goes into a liquid at {:.2}, moving {speed:.2} m/s: liquid type {kind} is over {count} of its hubs", place.w_axis.truncate());
+            }
+            state.wet.len() - 1
+        });
+        let top = body_top(pose, &v.solid);
+        // (only what has a hub under can have its top under: the top is over the hubs)
+        let over = if count > 0 { over_the_top(&top, inside) } else { None };
         if !was {
-            set_flooded(object);
-            if log {
-                let first = under.iter().flatten().next().map(|u| u.liquid.kind).unwrap_or_default();
-                let which: Vec<String> = under.iter().enumerate().filter_map(|(i, u)| u.map(|u| format!("{} {:.2} m under", WHEELS[i], u.surface - u.hub.y))).collect();
-                println!("t {now:.2}: {name} floods at {:.2}, moving {speed:.2} m/s: liquid type {first} is over {count} of its hubs ({}); its engine stalls for good",
-                         place.w_axis.truncate(), which.join(", "));
+            if let Some(why) = floods(&under, over) {
+                set_flooded(object);
+                if log {
+                    let which: Vec<String> = under.iter().enumerate().filter_map(|(i, u)| u.map(|u| format!("{} {:.2} m under", WHEELS[i], u.surface - u.hub.y))).collect();
+                    let why = match why {
+                        Why::Hubs(kind) => format!("liquid type {kind} is over {count} of its hubs"),
+                        Why::Under(kind) => format!("liquid type {kind} is over the top of its hull ({:.2} m over its origin)", top[0].y - place.w_axis.y),
+                    };
+                    println!("t {now:.2}: {name} floods at {:.2}, moving {speed:.2} m/s: {why} ({}); its engine stalls for good", place.w_axis.truncate(), which.join(", "));
+                }
             }
         }
-        let k = match state.wet.iter().position(|w| w.object == object) {
-            Some(k) => k,
-            None => {
-                state.wet.push(Wet { object, ..default() });
-                state.wet.len() - 1
-            }
-        };
+        let flooded = flooded(object);
         let (entries, waves) = {
             let w = &mut state.wet[k];
             (&mut w.rings, &mut w.waves)
@@ -349,12 +526,16 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
                     }
                 }
                 // (a hub come out: its entry is gone, as a wade entry goes when its part comes out)
-                (None, Some(_)) => entries[i] = None,
+                (None, Some(_)) => {
+                    if !held[i] {
+                        entries[i] = None;
+                    }
+                }
                 (None, None) => {}
             }
         }
-        // (the bow wave: while it moves fast enough, every `WAVE_EVERY` s)
-        if let Some(strength) = wave_strength(speed).filter(|_| waves.is_none_or(|(at, _)| now - at >= WAVE_EVERY)) {
+        // (the bow wave: while it moves fast enough, `wave_due`)
+        if let Some(strength) = wave_strength(speed).filter(|_| count > 0 && wave_due(*waves, now)) {
             let first = waves.is_none();
             let n = waves.map_or(0, |(_, n)| n) + 1;
             *waves = Some((now, n));
@@ -365,7 +546,22 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
             }
         }
         if count > 0 {
-            driving.slow(object, drag(speed, count as f32 / 4.0, dt));
+            // (a flooded hummer, and a wreck, which has no engine to wade with, are dragged to a stop; a wading one as deep as it is in)
+            let factor = if flooded || driving.wrecked(object) {
+                drag(speed, count as f32 / 4.0, dt)
+            } else {
+                let (scale, _, _) = place.to_scale_rotation_translation();
+                let strength = wade_strength(&under, top_over_hubs(&rig.axle) * scale.y);
+                if log && now - state.wet[k].logged >= WADE_LOG_EVERY {
+                    state.wet[k].logged = now;
+                    let depth = under.iter().flatten().map(|u| u.surface - u.hub.y).sum::<f32>() / count as f32;
+                    let short = under.iter().flatten().next().map(|u| top[0].y - u.surface).unwrap_or_default();
+                    println!("t {now:.2}: {name} wades at {:.2}: {depth:.2} m over its hubs, its top {short:.2} m over the surface, drag strength {strength:.2}, {speed:.2} m/s",
+                             place.w_axis.truncate());
+                }
+                wade_drag(speed, strength, dt)
+            };
+            driving.slow(object, factor);
         }
     }
 }
@@ -608,7 +804,7 @@ mod tests {
         let mut state = Flood::default();
         set_flooded(object);
         state.seen.push((object, Mat4::IDENTITY));
-        state.wet.push(Wet { object, rings: [Some(Ring { at: Vec3::new(1.0, 2.0, 3.0), time: 4.0 }), None, None, None], waves: Some((4.0, 3)) });
+        state.wet.push(Wet { object, rings: [Some(Ring { at: Vec3::new(1.0, 2.0, 3.0), time: 4.0 }), None, None, None], waves: Some((4.0, 3)), ..Default::default() });
         assert!(flooded(object));
         assert_ne!(engine(object, push), push);
         forget(&mut state);
@@ -722,5 +918,136 @@ mod tests {
         let mut u = Player::new(1);
         assert_eq!(bow_wave(&mut u, |_| None, place, &line, 1.0, true), Made::default());
         assert!(u.splashes.is_empty() && u.sprays.is_empty() && u.world_sounds.is_empty(), "nothing in the liquid, nothing made");
+    }
+
+    /// The sdm_e10 hummer's measured hull (BF_VEHICLE_LOG's "box": the collision's, top 2.27 m).
+    fn hull() -> Hull {
+        Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }
+    }
+
+    /// A few points of a body as its collision mesh has them, the nose's and the tail's top edges at 1.2 and 1.6 m and the underside's, under
+    /// the cab's drawn top (`CAB_TOP`).
+    fn solid() -> Vec<Vec3> {
+        [-1.3f32, 1.3].iter().flat_map(|&x| [Vec3::new(x, 1.2, -2.88), Vec3::new(x, 1.6, 2.97), Vec3::new(x, 0.3, 0.0)]).collect()
+    }
+
+    /// A flat liquid of `kind` with its surface at `height`, as `hubs_under` and `over_the_top` take it.
+    fn level(kind: i64, height: f32) -> impl Fn(Vec3) -> Option<(f32, LiquidType)> + Copy {
+        move |p: Vec3| (p.y < height).then_some((height, LiquidType { kind, ..water() }))
+    }
+
+    /// Why a hummer at `place` floods (`floods`) in the liquid `inside`.
+    fn judge(place: Mat4, inside: impl Fn(Vec3) -> Option<(f32, LiquidType)> + Copy) -> Option<Why> {
+        let axle = hubs(0.0);
+        let under = hubs_under(&axle.map(|a| place.transform_point3(a)), inside);
+        floods(&under, over_the_top(&body_top(place, &solid()), inside))
+    }
+
+    /// The product owner's rule of 2026-12-25 (#1003): a level hummer wades in water, sludge and toxic waste (and the other waters) with
+    /// the surface anywhere up to the roof, over the collision's top (2.27 m) too, and floods only when the liquid is over the whole of
+    /// the roof (2.41 m). (The hub rule of #650, which it replaces for these, floods at the first of these heights.)
+    #[test]
+    fn water_floods_a_hummer_only_over_the_top_of_its_hull() {
+        for kind in [0, 1, 3, 4, 5] {
+            for height in [0.6, 1.5, 1.9, 2.2, 2.3, 2.4] {
+                assert_eq!(judge(Mat4::IDENTITY, level(kind, height)), None, "kind {kind} at {height} m: it wades");
+            }
+            for height in [2.42, 3.0, 10.0] {
+                assert_eq!(judge(Mat4::IDENTITY, level(kind, height)), Some(Why::Under(kind)), "kind {kind} at {height} m: submerged");
+            }
+        }
+        // (the roof's four corners are the top of a level hummer, not the collision mesh below)
+        let top = body_top(Mat4::IDENTITY, &solid());
+        assert_eq!(top.len(), 4);
+        assert!(top.iter().all(|p| (p.y - 2.41).abs() < 1e-5), "{top:?}");
+        // (half of the roof over the pool is not all of it)
+        let half = |p: Vec3| (p.x < 0.0 && p.y < 3.0).then_some((3.0, water()));
+        assert_eq!(judge(Mat4::IDENTITY, half), None);
+    }
+
+    /// Lava keeps the hub rule: it floods a hummer as soon as a hub is under, and not before.
+    #[test]
+    fn lava_floods_a_hummer_at_its_hubs() {
+        assert!(stalls_at_hubs(2) && [0, 1, 3, 4, 5].iter().all(|&k| !stalls_at_hubs(k)));
+        assert_eq!(judge(Mat4::IDENTITY, level(2, 0.5)), None, "under the hubs");
+        assert_eq!(judge(Mat4::IDENTITY, level(2, 0.6)), Some(Why::Hubs(2)));
+        // (and by a single hub of them: a bank of lava on the left alone)
+        let bank = |p: Vec3| (p.x < 0.0 && p.y < 0.7).then_some((0.7, LiquidType { kind: 2, ..water() }));
+        assert_eq!(judge(Mat4::IDENTITY, bank), Some(Why::Hubs(2)));
+    }
+
+    /// A tilted hummer is judged by its highest point as it stands: nose up 25 degrees the front of the roof shows over water the level
+    /// roof would be under, nose up 50 degrees the nose's tip stands higher still.
+    #[test]
+    fn a_tilted_hummer_floods_by_the_highest_point_of_its_body() {
+        for (deg, low, high) in [(25.0f32, 2.5, 2.7), (50.0, 2.9, 3.1)] {
+            let place = Mat4::from_quat(Quat::from_rotation_x(deg.to_radians()));
+            let top = body_top(place, &solid());
+            let highest = solid().iter().chain(CAB_TOP.iter()).map(|&p| place.transform_point3(p).y).fold(f32::MIN, f32::max);
+            assert!(!top.is_empty() && top.iter().all(|p| p.y >= highest - TOP_LEVEL), "{deg}: {top:?}");
+            assert!(low < highest && highest < high, "{deg}: {highest}");
+            assert_eq!(judge(place, level(1, low)), None, "{deg} at {low} m: its front shows");
+            assert_eq!(judge(place, level(1, high)), Some(Why::Under(1)), "{deg} at {high} m");
+        }
+    }
+
+    /// An overturned hummer is judged as it would stand once righted (`vehicle_righting::upright_pose`): on its roof in water over the
+    /// hubs' height and under its own top, it wades and can be righted, and it floods only where it would once on its wheels.
+    #[test]
+    fn an_overturned_hummer_is_judged_on_its_wheels() {
+        // (on its roof, the roof down at height 0: its hubs are 1.84 m up)
+        let roofed = Mat4::from_rotation_translation(Quat::from_rotation_z(std::f32::consts::PI), Vec3::new(0.0, 2.41, 0.0));
+        let righted = super::super::vehicle_righting::upright_pose(roofed, hull());
+        assert!((righted.transform_point3(Vec3::Y).y - righted.transform_point3(Vec3::ZERO).y - 1.0).abs() < 1e-5, "on its wheels");
+        assert_eq!(judge(righted, level(1, 0.8)), None, "wades, righted");
+        assert_eq!(judge(righted, level(1, 3.0)), Some(Why::Under(1)));
+    }
+
+    /// The wading drag: nothing for a hummer with no hub under, `WADE_AT_HUBS` with the surface just over the hubs, the more the deeper and
+    /// 1 with it at the top; it takes a share of the speed that never reverses it, and nothing from a standstill, so the engine always moves
+    /// it; at a bonnet's depth it takes a plunge from 15 m/s to under 8 in a quarter of a second.
+    #[test]
+    fn the_wading_drag_grows_with_the_depth_and_never_holds_it() {
+        let span = CAB_TOP[0].y - hubs(0.0)[0].y;
+        let strength = |height: f32| wade_strength(&hubs_under(&hubs(0.0), level(1, height)), span);
+        assert_eq!(strength(0.5), 0.0);
+        assert!((strength(0.573) - WADE_AT_HUBS).abs() < 1e-3, "{}", strength(0.573));
+        let steps: Vec<f32> = [0.6, 0.9, 1.5, 1.9, 2.2, 2.41].iter().map(|&h| strength(h)).collect();
+        assert!(steps.windows(2).all(|w| w[0] < w[1]) && (steps[5] - 1.0).abs() < 1e-5 && strength(3.0) == 1.0, "{steps:?}");
+        for dt in [1.0 / 120.0, 1.0 / 15.0, 0.5, 100.0] {
+            for v in [0.001, 3.0, 30.0] {
+                let f = wade_drag(v, 1.0, dt);
+                assert!(f > 0.0 && f < 1.0, "step {dt}, {v} m/s: {f}");
+            }
+        }
+        assert_eq!(wade_drag(5.0, 0.0, 1.0 / 15.0), 1.0, "no hub under, no drag");
+        // (what it takes of a speed goes to nothing with the speed)
+        assert!(0.001 * (1.0 - wade_drag(0.001, 1.0, 1.0 / 15.0)) < 1e-4);
+        let (mut v, mut t) = (15.0f32, 0.0f32);
+        while t < 0.25 - 1e-4 {
+            v *= wade_drag(v, strength(1.5), 1.0 / 60.0);
+            t += 1.0 / 60.0;
+        }
+        assert!(v < 8.0 && v > 3.0, "a plunge at a bonnet's depth: {v} m/s");
+    }
+
+    /// The bow wave: at once, then every `WAVE_EVERY` s for a plunge's `PLUNGE_WAVES`, then every `WADE_WAVE_EVERY`.
+    #[test]
+    fn a_plunge_throws_its_waves_fast_and_a_wade_slowly() {
+        assert!(wave_due(None, 0.0));
+        for n in 1..PLUNGE_WAVES {
+            assert!(wave_due(Some((1.0, n)), 1.0 + WAVE_EVERY + 1e-4) && !wave_due(Some((1.0, n)), 1.0 + WAVE_EVERY * 0.5), "wave {n}");
+        }
+        assert!(!wave_due(Some((1.0, PLUNGE_WAVES)), 1.0 + WAVE_EVERY * 2.0));
+        assert!(wave_due(Some((1.0, PLUNGE_WAVES)), 1.0 + WADE_WAVE_EVERY + 1e-4));
+    }
+
+    /// A hub that has gone under counts until it is `HUB_OUT` over the surface, so a hummer bobbing at the waterline splashes once.
+    #[test]
+    fn a_hub_that_went_under_holds_until_it_is_well_out() {
+        let hub = Vec3::new(0.0, 0.572, 0.0);
+        assert!(holding(hub, level(1, 0.572 - HUB_OUT + 0.01)), "a little over the surface");
+        assert!(!holding(hub, level(1, 0.572 - HUB_OUT - 0.01)), "well out");
+        assert!(holding(hub, level(1, 1.0)) && !holding(hub, |_| None));
     }
 }

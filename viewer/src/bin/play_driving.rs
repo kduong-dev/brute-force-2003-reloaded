@@ -48,9 +48,10 @@
 //!  - **Moved by another** (`drive`): a hummer that the map editor or a hook has moved since it last moved itself is taken
 //!    up from there, still; one under the world's floor (the game's -500 m, `OUT_OF_WORLD`, where the editor's deletion
 //!    sinks it too) is driven no more. Its speed is held to what its contacts hold (`MAX_SPEED`), so a fall stays bounded.
-//!  - **Flooded** (#650, play_vehicle_liquid.rs): a hummer with a wheel hub under a liquid has stalled for good. The driver's controls reach
-//!    it through `vehicle_liquid::engine`, which gives a flooded one none (it coasts and the brakes hold it, as with nothing pushed), and the
-//!    liquid's drag slows it (`Driving::slow`).
+//!  - **In a liquid** (#650, #1003, play_vehicle_liquid.rs): a hummer wades through water, the liquid's drag slowing it (`Driving::slow`) as deep
+//!    as it is in, its engine against it. One with the liquid over the top of its hull, or a hub in lava, has **flooded**: it has stalled for
+//!    good. The driver's controls reach it through `vehicle_liquid::engine`, which gives a flooded one none (it coasts and the brakes hold it,
+//!    as with nothing pushed), and the liquid drags it to a stop.
 //!  - **Righted** (#635, play_vehicle_righting.rs): an overturned hummer at rest is set back on its wheels when the player at its wheel asks
 //!    (Y): over `vehicle_righting::FLIP_TIME` it is turned by that module's `Flip`, not by its physics (`Car::right`, `Car::advance`: no
 //!    speed, no contacts, nothing it meets is hurt), and let go just over the ground under its four wheels, where its physics takes it again.
@@ -2228,7 +2229,7 @@ mod tests {
     fn car(place: Mat4) -> Car {
         let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: place,
                           hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) },
-                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()), wreck: None };
+                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, solid: [].into(), door_z: -0.42, rig: Some(rig()), wreck: None };
         Car::new(&v, rig(), place)
     }
 
@@ -2681,6 +2682,62 @@ mod tests {
         run(&mut k, 12.0, gas(1.0), &faces, |_, at, _| deepest = deepest.min(at.z - 2.88));
         assert!(deepest > -30.0 - 0.1, "{deepest}");
         assert!(k.speed().abs() < 0.5, "{}", k.speed());
+    }
+
+    /// A car run as `run` does it in a liquid whose surface is level at `surface` m, the liquid's drag taken from its speed after each frame
+    /// as play_vehicle_liquid.rs `flood` takes it from a wading hummer's (#1003): its hubs under, their depth, `hub_drag` and `wade_drag`.
+    fn wade(car: &mut Car, seconds: f32, c: Controls, faces: &[Face], surface: f32) {
+        use super::super::vehicle_liquid::{hub_drag, top_over_hubs, wade_drag};
+        let (dt, axle) = (1.0 / 15.0, rig().axle);
+        for _ in 0..(seconds / dt).round() as usize {
+            if !car.asleep || c.asked() {
+                car.asleep = false;
+                car.advance(dt, c, faces);
+            }
+            let place = car.place().compute_matrix();
+            let under = axle.iter().map(|&a| place.transform_point3(a).y).filter(|&y| y < surface);
+            let strength = under.map(|y| hub_drag(surface - y, top_over_hubs(&axle))).sum::<f32>() / 4.0;
+            car.slow(wade_drag(car.v.length(), strength, dt));
+        }
+    }
+
+    /// The product owner's rule of 2026-12-25 (#1003): a wading hummer's engine always pushes it on. Flat out on level ground it settles at a
+    /// speed lower the deeper the water, never a stop (15 m/s dry, 7.9 with the surface at the hubs, 3.2 at the top of its hull).
+    #[test]
+    fn a_wading_hummer_drives_on_slower_the_deeper_it_is() {
+        let speed = |surface: f32| {
+            let mut k = car(Mat4::IDENTITY);
+            wade(&mut k, 15.0, gas(1.0), &flat(), surface);
+            k.speed()
+        };
+        // (dry, then the surface at the hubs, at 0.9 m, the bonnet, the windows and the top of the hull)
+        let steady: Vec<f32> = [0.0, 0.6, 0.9, 1.5, 1.9, 2.4].iter().map(|&s| speed(s)).collect();
+        assert!(steady[0] > 14.0 && steady.windows(2).all(|w| w[0] > w[1] + 0.2) && steady[5] > 2.5, "{steady:?}");
+        assert!((6.0..9.0).contains(&steady[1]) && (3.6..4.8).contains(&steady[3]), "{steady:?}");
+    }
+
+    /// And it climbs out of any bank it climbs dry: from a standstill on a slope it climbs dry, wading with the surface over its hull it
+    /// climbs too, and out of the water; and out of a pool onto a bank from a standstill on the pool's flat bed.
+    #[test]
+    fn a_wading_hummer_climbs_every_bank_it_climbs_dry() {
+        let mut climbed = 0;
+        for deg in [10.0f32, 20.0, 25.0, 28.0, 30.0] {
+            let a = deg.to_radians();
+            let (start, up) = (Vec3::new(0.0, 100.0 * a.tan(), -100.0), Quat::from_rotation_x(a));
+            let mut dry = car(Mat4::from_rotation_translation(up, start));
+            run(&mut dry, 6.0, gas(1.0), &plane(deg), |_, _, _| {});
+            if dry.place().translation.y < start.y + 1.0 {
+                continue;
+            }
+            climbed += 1;
+            let mut wet = car(Mat4::from_rotation_translation(up, start));
+            wade(&mut wet, 30.0, gas(1.0), &plane(deg), start.y + 2.2);
+            assert!(wet.place().translation.y > start.y + 2.2, "{deg} degrees: {start} -> {}", wet.place().translation);
+        }
+        assert!(climbed >= 4, "{climbed}");
+        let mut k = car(Mat4::IDENTITY);
+        wade(&mut k, 20.0, gas(1.0), &ramp(25.0, -10.0), 2.2);
+        assert!(k.place().translation.y > 5.0, "{}", k.place().translation);
     }
 
     /// It climbs a 25 degree slope from flat ground.

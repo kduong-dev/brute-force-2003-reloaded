@@ -42,8 +42,9 @@
 //!    take-over and, for the player's own leave, at the leave; read from another level where the map's libraries lack it
 //!    (m03_c and e16).
 //!  - **A flooded hummer is silent** (#650, play_vehicle_liquid.rs `flooded`; the demo's own): its engine stops (fading out over `FADE_OUT`,
-//!    "the engine has flooded" in the log) the frame after a hub goes under a liquid and does not start again, and its tyres make no
-//!    skid. Its knocks still play.
+//!    "the engine has flooded" in the log) the frame after the liquid is over the top of its hull (in lava, over a hub) and does not start
+//!    again, and its tyres make no skid. Its knocks still play. A **wading** one (#1003: hubs in a liquid, not flooded) keeps its engine and
+//!    its knocks, and only its tyres, under the liquid, make no skid (play_vehicle_liquid.rs `wet`).
 //!
 //! The sounds go through the demo's usual paths: the engine is a looping voice of its own as the Minigun's spin loop is
 //! (play_minigun.rs: `Voice` with its class's slider, the volume `Voice::own` set each frame, `BF_MUTE`), its pitch set live
@@ -545,7 +546,9 @@ pub(super) fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleContr
                 }
             }
         }
-        if let Some(level) = squeal_level(h.squeal.side, h.squeal.brake, h.speed).filter(|_| !super::vehicle_liquid::flooded(h.object)) {
+        // (tyres in a liquid make no skid: a wading hummer's, #1003, or a flooded one's)
+        let under = super::vehicle_liquid::wet(h.object) || super::vehicle_liquid::flooded(h.object);
+        if let Some(level) = squeal_level(h.squeal.side, h.squeal.brake, h.speed).filter(|_| !under) {
             let at = squeal_place(&h.squeal);
             let since_crash = hum.crashed.iter().find(|(o, _)| *o == h.object).and_then(|(_, t)| crash_held(now - t));
             if let Some(since) = since_crash {
