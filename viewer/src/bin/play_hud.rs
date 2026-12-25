@@ -925,6 +925,7 @@ enum Part {
     Ammo(usize),
     Crosshair,
     /// "Q switch to <other weapon>." while the held gun and its reserve are empty
+    /// and nothing to use is in reach (#969)
     SwitchHint,
     /// the special skill's name while it's on (and a moment after), under the bars
     SkillLabel,

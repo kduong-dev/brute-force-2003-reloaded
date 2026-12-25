@@ -327,7 +327,8 @@ impl HintWorld {
 }
 
 /// Which hint lines are up (shown, blinking or not), for the skill's name under the bars, which
-/// stands 20 lower for each (0xc73b4-0xc73cb; play_hud.rs).
+/// stands 20 lower for each (0xc73b4-0xc73cb; play_hud.rs), and for the drop of the use prompt and
+/// the switch hint (`prompt_drop`).
 #[derive(Resource, Default)]
 pub(crate) struct HintLines(pub(crate) [bool; 2]);
 
