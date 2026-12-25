@@ -164,7 +164,7 @@ const DASH_ARMS_LIFT: f32 = 0.02;
 /// them in the dash clip, filled up to a quarter of the picture once a stride. Reloaded's own, a fit to the hold every character
 /// had (his body over at most 14% of it at 0.2, 26% at 0 and 17% at 0.1; the flat map's recipe, #977). His own hold brings that
 /// shoulder toward the handle after it (`take_hold`), and the plate stays out of the picture without this too: 5% at 0, 0.1 and 0.2
-/// alike, and within 0.2 points of it through a reload, a throw and a medkit on the run.
+/// alike, and within 0.2 points of it through a reload and a medkit on the run (a throw wasn't measured).
 const DASH_OFF_DROP: f32 = 0.2;
 /// How much lower his arms and gun go again as he runs and dashes looking down (m, `look_down`, `raise`, #977): the eyes look down on
 /// the Minigun he carries under them, and kept as near them at every look it and his left arm covered up to 68% of the picture 0.9 rad
@@ -1135,7 +1135,7 @@ struct HandleHold {
 /// 0.24 m further in than its support point, against the gun's side, past the free part of the bar, and his arm (0.71 m) was 0.19 to 0.27 m
 /// too short for it, so the hand hung short of the bar, before it and under it. So it is on the FOREGRIP, which his clips have it 0.5 to 6 cm
 /// from, and the shoulder comes ahead by what the arm lacks at nine tenths of its length (0.8 to 0.96 in his clips): 0.13 to 0.23 m as he
-/// fires, up to 0.28 looking up, none as he stands with the gun down and looks level. The roll and the elbow are for the picture: with his
+/// fires, up to 0.28 looking up (0.36 with the gun down), none as he stands with the gun down and looks level. The roll and the elbow are for the picture: with his
 /// wrist over the bar, as in his clips, the forearm came down on it from the eyes' height, across the view (his arm and the Minigun over 34%
 /// of it as he fires; 28% so, and 25% with the hand off the bar), and the wrist was bent 35 to 60 degrees off his clips' (11 to 16 so). The
 /// palm and the fingers are on the bar at any roll up to 60 degrees. Reloaded's own, by eye on the Minigun and the PU Cutter.

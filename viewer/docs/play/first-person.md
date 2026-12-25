@@ -412,7 +412,7 @@ degrees down, -1.4 to -1.48 rad, the torso never, behind the arms and the gun, a
   put on after the hand, put the arm's joints back without it. Now **his hand goes on last of all**, on the gun as everything
   else has left it, so the two move as one; its support point on the FOREGRIP itself, the game's `off_hand_attach`, which his
   clips have it 0.5-6 cm from; the hand rolled 45 degrees back round the bar; **its shoulder brought straight toward it by what
-  the arm lacks** at nine tenths of its length (0.13-0.23 m as he fires, up to 0.28 looking up, up to 0.13 as he runs with the
+  the arm lacks** at nine tenths of its length (0.13-0.23 m as he fires, up to 0.28 looking up and 0.36 with the gun down, up to 0.13 as he runs with the
   gun down, none as he stands looking level); and the elbow bent out and down in equal parts. It is one place on the gun, with
   the gun up and down. The roll and the elbow keep the forearm low on the picture's left: with the wrist over the bar, as his
   clips have it, it came down on it from the height of the eyes, across the view. The hand is on while his clips have it near
