@@ -18,7 +18,7 @@ use crate::bf::character::{Address, Game, Geoset, H_WRAP_ALPHA};
 use crate::bf::hash::h;
 use crate::bf::level::{Level, LevelLight, SkySpin, LU_GEOSET, LU_INDOOR};
 use crate::bf::texture::Mips;
-use crate::bf::triggers::{act, Class, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
+use crate::bf::triggers::{act, Class, Trigger, AC_PLAY, AC_RESUME, AM_BACKWARD, AM_BACKWARD_LOOP, AM_FORWARD};
 use crate::bf::turret::H_TURRET_OBJECT;
 use crate::bf::weapon::{joint_place, part_parents, parts_on_root, PartJoint, WeaponModel, HINGE_JOINT, SLIDING_JOINT, TRANSFORM_JOINT};
 use crate::scene::mip_image;
@@ -1421,8 +1421,14 @@ impl Played {
     /// What the level's anim-triggers play: each trigger's OPERATE entries with AC_PLAY or
     /// AC_RESUME (the two commands FUN_00204bb0 plays a clip for here), on its first object.
     pub fn of(level: &Level) -> Played {
+        Played::of_triggers(&level.triggers)
+    }
+
+    /// `of` from a level file's triggers alone (`triggers::read`): the scenery scan has them and no
+    /// `Level` (#1001, bf/pieces.rs).
+    pub fn of_triggers(triggers: &[Trigger]) -> Played {
         let mut played = Played::default();
-        for t in level.triggers.iter().filter(|t| matches!(t.class, Class::Anim)) {
+        for t in triggers.iter().filter(|t| matches!(t.class, Class::Anim)) {
             let Some(&object) = t.objects.first() else { continue };
             for e in t.entries.iter().filter(|e| e.action == act::OPERATE && [AC_PLAY, AC_RESUME].contains(&e.anim_command())) {
                 if [AM_FORWARD, AM_BACKWARD].contains(&e.anim_mode()) {
@@ -1461,6 +1467,38 @@ impl Played {
 /// for it is never read, `Played::only_loops`).
 pub fn animates(moving: &HashMap<u32, Animated>, played: &Played, name: u32) -> bool {
     !moving.is_empty() && (played.is_played_once(name) || !played.loops(name).is_empty())
+}
+
+/// Where archetype `arch`'s moving parts stand with its door open (#1001): for each part on its
+/// root that a clip of its animation set moves, the part's place in the object's frame at the end of
+/// that clip (where a level's door rests once its anim-trigger has played the clip forward,
+/// FUN_00204bb0): a sliding leaf its float channel's last value along its joint's axis (as
+/// `Leaf::pose`), a part on a transform joint or a hinge its channel's last key (`Animated::pose`).
+/// Empty for a model no clip moves a root part of.
+pub fn open_pose(game: &Game, arch: u32) -> Vec<(u32, Transform)> {
+    let joints = WeaponModel::joints(game, arch);
+    let clips = game.anim_sets.get(&arch).map(|a| a.as_slice()).unwrap_or_default();
+    let moving = animated_parts(game, arch);
+    let mut out = vec![];
+    // (only the parts on the root, as a door's leaves are: a clip places a part in its parent's frame)
+    for ((name, joint), on_root) in joints.iter().zip(parts_on_root(&joints)) {
+        let Some(j) = joint.filter(|_| on_root) else { continue };
+        let open = match j.kind {
+            SLIDING_JOINT => clips.iter().find_map(|c| c.targets.iter().find(|t| t.0 == *name).map(|t| t.1))
+                .and_then(|channel| game.channel_floats(channel))
+                .and_then(|(_, curve)| curve.last().copied())
+                .filter(|_| j.axis.length_squared() > 0.5)
+                .map(|slid| {
+                    let (at, turn) = joint_place(&j, 0.0);
+                    (at + j.orientation * j.axis.normalize() * slid, turn)
+                }),
+            // (`animated_parts` has the transform joints and hinges a clip moves)
+            _ => moving.get(name).map(|a| a.pose(f32::INFINITY)),
+        };
+        let Some((translation, rotation)) = open else { continue };
+        out.push((*name, Transform::from_translation(translation).with_rotation(rotation)));
+    }
+    out
 }
 
 /// A sky layer: where the sky sits with the camera at the map's centre (its `<position>`), how
@@ -2048,14 +2086,14 @@ pub fn part_nodes(joints: &[(u32, Option<PartJoint>)], drawn: &HashSet<u32>) -> 
 }
 
 /// Spawns `parts` (`object_parts`) under `root`, each with its own material or `material` in its
-/// place (a see-through copy's). The scenery casts no shadow: the game lights it per vertex by
+/// place (a see-through copy's), and gives their entities back in `parts`' order (#1001: a door
+/// moves them to open and shut it). The scenery casts no shadow: the game lights it per vertex by
 /// the level's lights (all `enable-static`), unshadowed, so building interiors are lit like the
 /// walls outside (a shadow-casting roof made them black) and a jungle canopy doesn't shade the
 /// whole floor; characters still cast theirs.
-pub fn spawn_object_parts(commands: &mut Commands, parts: &[ObjectPart], root: Entity, mut material: impl FnMut(&ObjectPart) -> Handle<LevelMaterial>) {
-    for p in parts {
-        commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(material(p)), p.at, NotShadowCaster, ChildOf(root)));
-    }
+pub fn spawn_object_parts(commands: &mut Commands, parts: &[ObjectPart], root: Entity, mut material: impl FnMut(&ObjectPart) -> Handle<LevelMaterial>)
+                          -> Vec<Entity> {
+    parts.iter().map(|p| commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(material(p)), p.at, NotShadowCaster, ChildOf(root))).id()).collect()
 }
 
 /// Spawn the level's terrain, placed objects and sky; returns the doors (closed).

@@ -72,6 +72,7 @@ const LIQUID_STEP: f32 = 0.25;
 const FRONT_SLACK: f32 = 0.01;
 
 use bevy::math::{Mat4, Vec2, Vec3};
+use bevy::transform::components::Transform;
 
 use crate::bf::character::{Game, LiquidType, H_LIQUID_OBJECT, OBJECT_GAME};
 use crate::bf::collision::{MATERIAL_ID, MATERIAL_SLIDE};
@@ -4114,7 +4115,19 @@ pub fn remains_of(game: &Game, kind: u32) -> Vec<u32> {
 /// part), flagged if they belong to a part that moves as a door leaf (`leaf_parts`), with their
 /// material.
 pub fn physics_tris(game: &Game, arch: u32) -> Vec<([Vec3; 3], bool, u8)> {
-    WeaponModel::load(game, arch).map_or(vec![], |m| model_physics(game, arch, &m))
+    posed_physics_tris(game, arch, &[])
+}
+
+/// `physics_tris` with each part that `pose` names standing where it puts it (#1001: a door open,
+/// `level_scene::open_pose`; the part's surface moves with its drawn place).
+pub fn posed_physics_tris(game: &Game, arch: u32, pose: &[(u32, Transform)]) -> Vec<([Vec3; 3], bool, u8)> {
+    let Ok(mut m) = WeaponModel::load(game, arch) else { return vec![] };
+    for p in &mut m.parts {
+        if let Some((_, at)) = pose.iter().find(|(name, _)| *name == p.name) {
+            (p.offset, p.rotation) = (at.translation, at.rotation);
+        }
+    }
+    model_physics(game, arch, &m)
 }
 
 /// `physics_tris` of archetype `arch`'s model `m`, its parts placed as `m` has them.

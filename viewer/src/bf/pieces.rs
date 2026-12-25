@@ -9,17 +9,27 @@
 //! and a mesh archetype (`mesh-name`). The game fixes such an object's physics bodies in place (its
 //! parts on fixed joints, h_0fb850ce, at 100 x the type's mass) and never puts it on the world's
 //! list of objects that move (FUN_001590a0: object types 2, 26 OT_PLATFORM and 31
-//! OT_WORLDBUTTON). Left out of those:
-//!  - the types that break: a non-empty debris list (h_197caf14, `Game::breakable`), queued when
-//!    their hitpoints run out (FUN_00157260): the object menu's kind (play_scenery.rs);
-//!  - the doors and gates: an archetype with a part on a sliding joint (h_fd8f670c), which only
-//!    the door machinery opens (level_scene.rs `Door`).
+//! OT_WORLDBUTTON). Left out of those are the types that break: a non-empty debris list
+//! (h_197caf14, `Game::breakable`), queued when their hitpoints run out (FUN_00157260): the object
+//! menu's kind (play_scenery.rs).
+//!
+//! The doors and gates are listed with the rest (#1001): a placed one stands still, as scenery, shut
+//! as its level places it or open (`Piece::open`). The level doors are what the door machinery moves
+//! (level_scene.rs `Door`): the data flags none of them, so a piece is a door by what its parts do.
+//! Its type isn't one that's used (a reticule action, h_e92285dc, of 0: only the special-use panel
+//! h_effacfe2 of these has one), its archetype has a part on a sliding joint (h_fd8f670c), or on a
+//! transform joint or a hinge while an anim-trigger of the level plays an object of the type once
+//! (`Played`: the doors open and close; a looped prop only turns), and a clip of its animation set
+//! moves a part on its root. The open pose is where that clip ends (`level_scene::open_pose`); shut
+//! is the placed one. A level that places a door and never plays it takes the pose from one that
+//! does (`share_poses`).
 //!
 //! Every other model a level places has an element of its own (characters, pickups, weapons,
 //! liquids h_04366a6a, world buttons h_16f22d4b, platforms, turrets), and its other
 //! game-objects are OT_BODY (object-type 0, loose bodies: 77 in all). Counted in the 53 level
-//! files: 23,670 game-objects, 19,671 of them static scenery (3,823 break, 99 are doors), of 675
-//! object types; 2 (mp3) to 80 (m03_b) types a level, 2,412 counted level by level.
+//! files: 23,670 game-objects, 19,765 of them listed (3,823 break; 5 are h_00629a1b, which slides
+//! and is no door), of 680 object types; 2 (mp3) to 82 (m03_b) types a level, 2,447 counted level
+//! by level, 71 of those doors (205 placements).
 //!
 //! A level's static scenery is drawn from its own archive (each of the 53 checked): its objects,
 //! materials, textures and collision surfaces, but for two of common's types (placed in m02_a,
@@ -27,16 +37,20 @@
 //! library first, the level file's `<data-libraries>` "common <level>") and 16 references to
 //! common's textures (m01_a, m05_a, m05_b).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use bevy::math::Vec3;
+use bevy::transform::components::Transform;
 
 use super::archive::Archive;
 use super::bxml::{self, Element, SchemaSet};
 use super::character::{Game, H_PHYSICS, H_PHYSICS_NAME};
 use super::hash::h;
+use super::triggers;
+use super::weapon::{HINGE_JOINT, TRANSFORM_JOINT};
+use crate::level_scene::{open_pose, Played};
 
 /// A placement's object type (`<game-object h_ff8051ee=..>`, level.rs's H_TYPE).
 const H_TYPE: u32 = 0xFF80_51EE;
@@ -44,6 +58,10 @@ const H_TYPE: u32 = 0xFF80_51EE;
 pub const OT_STATIC_GEOMETRY: i64 = 2;
 /// A type's debris list (h_197caf14): it breaks (character.rs `ObjectType::debris`).
 const H_DEBRIS_LIST: u32 = 0x197C_AF14;
+/// A type's reticule action, `h_e92285dc` on its entry (RACT_: 0 none, 1 use, 2 pickup, 3 lock, 6
+/// special use; triggers.rs reads the same attribute of its property triggers): a type that's used
+/// (the special-use panel h_effacfe2 has 1, the doors 0) is no door.
+const H_RETICULE: u32 = 0xE922_85DC;
 /// An archetype's parts (`<h_e487418a><PART part-name archetype-name>`) and the joints that place
 /// them (`<h_151ace78 child-part><h_002cbac5 Type><parent-point><child-point>`), as
 /// weapon.rs reads them.
@@ -77,6 +95,10 @@ pub struct Piece {
     /// its archetype is common's (two types, see the module's notes): built from common.tgz,
     /// not from the level's archive
     pub common: bool,
+    /// a door's open pose (#1001, see the module's rule): where each of the parts that move stands,
+    /// (part name, its place in the object's frame), from its level's animation set
+    /// (`level_scene::open_pose`); None for a piece that isn't a door, which stands one way only
+    pub open: Option<Arc<Vec<(u32, Transform)>>>,
     /// the light-usage (h_1eb6a442 on the `<game-object>`, level.rs `Placement::light_usage`: the
     /// LU_ table 0x3bf954) the level gives it most often, which the wrapper material's draw 0x9f3c0
     /// reads to pick a pair for its parts (FUN_000dcc10): 1 indoor, 2 outdoor, 3 by its geosets, 0
@@ -101,6 +123,7 @@ struct TypeInfo {
     object_type: i64,
     mesh: u32,
     breaks: bool,
+    usable: bool,
 }
 
 /// Object types and archetypes by name: common's, which every level falls back on.
@@ -116,7 +139,8 @@ fn name_of(e: &Element) -> u32 {
 }
 
 /// An objecttypes file's entries that carry `<base object-type>`: (type name, what the scan
-/// needs). The mesh sits on the entry (`<h_e275fb80 mesh-name>`) or on its base.
+/// needs). The mesh sits on the entry (`<h_e275fb80 mesh-name>`) or on its base, the reticule
+/// action (`H_RETICULE`) on the entry.
 fn types_of(root: &Element) -> Vec<(u32, TypeInfo)> {
     let mut out = vec![];
     for t in root.walk() {
@@ -130,6 +154,7 @@ fn types_of(root: &Element) -> Vec<(u32, TypeInfo)> {
             object_type: b.attr(h("object-type")).and_then(|v| v.as_i64()).unwrap_or(-1),
             mesh,
             breaks: t.child(H_DEBRIS_LIST).is_some_and(|d| !d.children.is_empty()),
+            usable: t.attr(H_RETICULE).and_then(|v| v.as_i64()).is_some_and(|v| v != 0),
         }));
     }
     out
@@ -140,12 +165,14 @@ fn archetypes_of(root: &Element) -> HashMap<u32, &Element> {
     root.children_named(h("archetype-library")).flat_map(|l| l.children_named(h("archetype"))).map(|a| (name_of(a), a)).collect()
 }
 
-/// What the scan says of an archetype: parts, size, collision, and whether a part slides (a door).
+/// What the scan says of an archetype: parts, size, collision, and whether a part slides, or turns
+/// about a transform joint or a hinge (a door's: the module's rule).
 struct Shape {
     parts: u32,
     size: f32,
     solid: bool,
-    sliding: bool,
+    slides: bool,
+    swings: bool,
 }
 
 /// An archetype's `Shape`, its parts looked up with `find`.
@@ -156,10 +183,10 @@ fn shape<'a>(arch: &'a Element, find: &dyn Fn(u32) -> Option<&'a Element>) -> Sh
         .map(|e| (e.attr(h("part-name")).and_then(|v| v.as_hash()), e.attr(h("archetype-name")).and_then(|v| v.as_hash()).unwrap_or(0)))
         .collect()).unwrap_or_default();
     if parts.is_empty() {
-        return Shape { parts: 1, size: 2.0 * radius(arch), solid: solid(arch), sliding: false };
+        return Shape { parts: 1, size: 2.0 * radius(arch), solid: solid(arch), slides: false, swings: false };
     }
     let joints: Vec<&Element> = arch.walk().into_iter().filter(|e| e.name == H_JOINT).collect();
-    let mut out = Shape { parts: parts.len() as u32, size: 0.0, solid: false, sliding: false };
+    let mut out = Shape { parts: parts.len() as u32, size: 0.0, solid: false, slides: false, swings: false };
     for (part, pa) in parts {
         let Some(a) = find(pa) else { continue };
         let joint = joints.iter().find(|j| j.attr(h("child-part")).and_then(|v| v.as_hash()) == part).and_then(|j| j.children.first());
@@ -167,7 +194,9 @@ fn shape<'a>(arch: &'a Element, find: &dyn Fn(u32) -> Option<&'a Element>) -> Sh
             .filter(|f| f.len() >= 3).map_or(Vec3::ZERO, |f| Vec3::new(f[0], f[1], f[2]));
         out.size = out.size.max(2.0 * ((point("parent-point") + point("child-point")).length() + radius(a)));
         out.solid |= solid(a);
-        out.sliding |= joint.and_then(|d| d.attr(h("Type"))).and_then(|v| v.as_hash()) == Some(SLIDING_JOINT);
+        let kind = joint.and_then(|d| d.attr(h("Type"))).and_then(|v| v.as_hash());
+        out.slides |= kind == Some(SLIDING_JOINT);
+        out.swings |= kind == Some(TRANSFORM_JOINT) || kind == Some(HINGE_JOINT);
     }
     out
 }
@@ -200,7 +229,8 @@ fn read_common(schemas: &SchemaSet, data_dir: &Path) -> Result<Library, String> 
 /// no level file has none.
 fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Library) -> Result<Vec<Piece>, String> {
     let keep = |n: &str| n.ends_with(".xmb") && (n.starts_with("levels-") || n.starts_with("objects-") || n.starts_with("objecttypes"));
-    let ar = Archive::open_until(&data_dir.join(format!("{archive}.tgz")), keep, 3)?;
+    let path = data_dir.join(format!("{archive}.tgz"));
+    let ar = Archive::open_until(&path, keep, 3)?;
     let parse = |n: &str| bxml::parse(ar.get(n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"));
     let Some(level) = ar.find("levels-", ".xmb").first().map(|n| parse(n)).transpose()? else { return Ok(vec![]) };
     let objects: Vec<Element> = ar.find("objects-", ".xmb").iter().map(|n| parse(n)).collect::<Result<_, _>>()?;
@@ -230,14 +260,95 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
         }
         let Some(arch) = find(t.mesh) else { continue };
         let s = shape(arch, &find);
-        if s.sliding {
-            continue;
-        }
         out.push(Piece { kind, archetype: t.mesh, placed: count, parts: s.parts, size: s.size, solid: s.solid,
-                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used) });
+                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None });
     }
+    // (the doors and gates among them posed open, #1001)
+    let usable = |kind: u32| common.types.get(&kind).or_else(|| types.get(&kind)).is_some_and(|t| t.usable);
+    pose_doors(schemas, &path, &ar, &level, &find, &usable, &mut out)?;
     out.sort_by(|a, b| b.size.total_cmp(&a.size).then(a.kind.cmp(&b.kind)));
     Ok(out)
+}
+
+/// Gives each door and gate of `out`, a level's static scenery (#1001, the module's rule), where it
+/// stands open, and leaves out what slides and is no door. `path` is the level's archive and `ar`
+/// its objects files, `level` its level file, `find` its archetypes (as `shape` takes them) and
+/// `usable` whether a type is used.
+fn pose_doors<'a>(schemas: &SchemaSet, path: &Path, ar: &Archive, level: &Element, find: &dyn Fn(u32) -> Option<&'a Element>,
+                  usable: &dyn Fn(u32) -> bool, out: &mut Vec<Piece>) -> Result<(), String> {
+    // (the types with a part that slides, listed only as doors; those that may be doors: these and
+    // the ones with a part that turns, which the level must play once too)
+    let (mut sliders, mut doors, mut swing) = (HashSet::new(), HashSet::new(), HashSet::new());
+    for p in out.iter() {
+        let Some(arch) = find(p.archetype) else { continue };
+        let s = shape(arch, find);
+        if s.slides {
+            sliders.insert(p.kind);
+        }
+        // (common has one archetype with a moving joint, h_1ca3fd4f, named by no static type)
+        if !p.common && !usable(p.kind) {
+            if s.slides {
+                doors.insert(p.kind);
+            } else if s.swings {
+                swing.insert(p.kind);
+            }
+        }
+    }
+    if !swing.is_empty() {
+        let once = played_once(level);
+        doors.extend(swing.into_iter().filter(|k| once.contains(k)));
+    }
+    if !doors.is_empty() {
+        // (their clips: the animation files, the archive's first two; a multiplayer map's are empty.
+        // A Game of the level's objects and those sets reads the pose)
+        let anims = Archive::open_until(path, |n| n.starts_with("animations-") && (n.ends_with(".xmb") || n.ends_with(".chnl")), 2)?;
+        let mut game = Game::empty(schemas.clone());
+        let sets: HashSet<u32> = out.iter().filter(|p| doors.contains(&p.kind)).map(|p| p.archetype).collect();
+        for n in anims.find("animations-", ".xmb").into_iter().filter(|n| anims.get(n).is_some_and(|d| !d.is_empty())) {
+            let root = bxml::parse(anims.get(&n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"))?;
+            game.add_animations(&root, Arc::new(anims.get(&n.replace(".xmb", ".chnl")).unwrap_or(&[]).to_vec()), Some(&sets));
+        }
+        for n in ar.find("objects-", ".xmb") {
+            let root = bxml::parse(ar.get(&n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"))?;
+            game.add_objects(root, Arc::new(vec![]), Arc::new(vec![]));
+        }
+        for p in out.iter_mut().filter(|p| doors.contains(&p.kind)) {
+            let pose = open_pose(&game, p.archetype);
+            p.open = (!pose.is_empty()).then(|| Arc::new(pose));
+        }
+    }
+    // (what slides and is no door stays left out, as before #1001: h_00629a1b, 417 m across, in
+    // m01_a, m01_b and m05_y)
+    out.retain(|p| p.open.is_some() || !sliders.contains(&p.kind));
+    Ok(())
+}
+
+/// The object types of which `level` (a level file) has an object that one of its anim-triggers
+/// plays once (`Played`: a door opens and closes; a prop only loops), for the module's door rule.
+fn played_once(level: &Element) -> HashSet<u32> {
+    let all = level.walk();
+    let played = Played::of_triggers(&triggers::read(&all));
+    all.iter().filter(|e| e.name == h("game-object") && played.is_played_once(name_of(e)))
+        .filter_map(|e| e.attr(H_TYPE).and_then(|v| v.as_hash())).collect()
+}
+
+/// Give each door that a level places without posing it (#1001: no anim-trigger of the level
+/// plays its type once, m01_a's h_0d8aa8f7, sdm_e10's h_1e50b5e0, m14_c's h_e509629f, m05_y's
+/// h_fda9208e and sdm_m07's copy of m07_c's dome, counted over the levels) the pose of the same
+/// type and archetype in a level that does: a door is one wherever it's placed, and the levels
+/// that have its clip end it at the same pose.
+fn share_poses(found: &mut [Option<Result<Vec<Piece>, String>>]) {
+    let mut poses: HashMap<(u32, u32), Arc<Vec<(u32, Transform)>>> = HashMap::new();
+    for p in found.iter().flatten().flatten().flatten() {
+        if let Some(pose) = &p.open {
+            poses.entry((p.kind, p.archetype)).or_insert_with(|| pose.clone());
+        }
+    }
+    for p in found.iter_mut().flatten().flatten().flatten() {
+        if p.open.is_none() {
+            p.open = poses.get(&(p.kind, p.archetype)).cloned();
+        }
+    }
 }
 
 /// Every archive of `archives`' static scenery (`scan_archive`), in the list's order: common
@@ -270,6 +381,7 @@ pub fn scan_all(schemas: &SchemaSet, data_dir: &Path, archives: &[String]) -> Ve
             }
         }
     });
+    share_poses(&mut found);
     archives.iter().zip(found).map(|(a, r)| (a.clone(), r.unwrap_or_else(|| Err("not read".into())))).collect()
 }
 
@@ -308,5 +420,138 @@ impl Game {
         self.load_textures(&ar, archive, true)?;
         kept += ar.find("textures-", ".tex").iter().filter_map(|n| ar.get(n)).map(|d| d.len()).sum::<usize>();
         Ok(kept)
+    }
+}
+
+/// The doors and gates the scan finds in the real levels (#1001), and what it mustn't take for one.
+/// Skipped without the game's data (BF_DATA_DIR, else ../Brute Force/data).
+#[cfg(test)]
+mod door_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    /// The data folder and common's schemas, if the data is there.
+    fn data() -> Option<(PathBuf, SchemaSet)> {
+        let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("../Brute Force/data"));
+        let common = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")).ok()?;
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n)?).ok()?;
+        }
+        Some((dir, schemas))
+    }
+
+    /// Every level archive's pieces (a level's name, its `scan_all` result), scanned once for the
+    /// tests; None without the data.
+    fn levels() -> Option<&'static [(String, Vec<Piece>)]> {
+        static LEVELS: OnceLock<Option<Vec<(String, Vec<Piece>)>>> = OnceLock::new();
+        LEVELS.get_or_init(|| {
+            let (dir, schemas) = data()?;
+            let mut zones: Vec<String> = std::fs::read_dir(&dir).ok()?.filter_map(|e| e.ok())
+                .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".tgz")).map(String::from))
+                .filter(|n| !["common", "mp_common", "splash_screen"].contains(&n.as_str())).collect();
+            zones.sort();
+            Some(scan_all(&schemas, &dir, &zones).into_iter().map(|(z, r)| (z, r.expect("every level is read"))).collect())
+        }).as_deref()
+    }
+
+    /// The pieces of type `kind` in level `zone`'s list.
+    fn piece(levels: &'static [(String, Vec<Piece>)], zone: &str, kind: u32) -> &'static Piece {
+        levels.iter().find(|l| l.0 == zone).and_then(|l| l.1.iter().find(|p| p.kind == kind))
+            .unwrap_or_else(|| panic!("{zone} has no piece h_{kind:08x}"))
+    }
+
+    /// Where `p`'s moving parts stand open, by part name; panics if it has no open pose.
+    fn open(p: &Piece) -> Vec<(u32, Vec3, f32)> {
+        let pose = p.open.as_ref().unwrap_or_else(|| panic!("h_{:08x} is no door", p.kind));
+        let mut out: Vec<(u32, Vec3, f32)> = pose.iter().map(|(n, t)| (*n, t.translation, t.rotation.to_axis_angle().1.to_degrees())).collect();
+        out.sort_by_key(|o| o.0);
+        out
+    }
+
+    /// `at` within 1 cm of `want`.
+    fn near(at: Vec3, want: [f32; 3]) -> bool {
+        at.distance(Vec3::from(want)) < 0.01
+    }
+
+    /// A door's open pose is the end of its clip: e16's two gates that slide (h_0792d16a's leaves
+    /// 3.918 m up from their parent points, h_f3e9087e's 2.741 m down), m09_b's Shrike gates (h_0fb9cdec's
+    /// one leaf 6 m up, the iris h_e509629f's eight segments out, turned 61 degrees), m05_x's
+    /// h_f3e957e1 (5.86 m up) and e10's hinge h_1e50b5e0 (16 degrees about its joint).
+    #[test]
+    fn the_doors_open_to_the_end_of_their_clips() {
+        let Some(levels) = levels() else { return };
+        let gate = open(piece(levels, "e16", 0x0792_D16A));
+        assert_eq!(gate.iter().map(|g| g.0).collect::<Vec<_>>(), [0x059F_1162, 0xF99E_8BBA]);
+        assert!(near(gate[0].1, [-3.0, 5.918, 0.0]) && near(gate[1].1, [3.0, 5.918, 0.0]), "{gate:?}");
+        let low = open(piece(levels, "e16", 0xF3E9_087E));
+        assert!(low.len() == 1 && near(low[0].1, [0.0, -2.741, 0.0]), "{low:?}");
+        let up = open(piece(levels, "m09_b", 0x0FB9_CDEC));
+        assert!(up.len() == 1 && near(up[0].1, [0.0, 6.0, 0.0]), "{up:?}");
+        let iris = open(piece(levels, "m09_b", 0xE509_629F));
+        assert_eq!(iris.len(), 8);
+        for (n, at, turned) in &iris {
+            let out = at.y.hypot(at.z);
+            assert!((5.8..6.4).contains(&out) && (*turned - 61.0).abs() < 1.0, "h_{n:08x} {at:?} {turned}");
+        }
+        let door = open(piece(levels, "m05_x", 0xF3E9_57E1));
+        assert!(door.len() == 1 && near(door[0].1, [0.0, 5.86, 0.0]), "{door:?}");
+        let hinge = open(piece(levels, "e10", 0x1E50_B5E0));
+        assert!(hinge.len() == 1 && (hinge[0].2 - 16.0).abs() < 0.5, "{hinge:?}");
+    }
+
+    /// What opens: the levels' thirteen door types and m07_c's dome, each in every level that places
+    /// it (the levels that never play theirs too: m14_c's iris, m01_a's h_0d8aa8f7, sdm_e10's hinge).
+    /// Not what else moves: m08_b's special-use panel is used, e16's h_166c721a and m03_a's
+    /// h_ead1c899 only loop, and h_00629a1b, which slides and is no door, is left out as before (the
+    /// list's counts rest on it: 2,412 entries and 19,671 placements before #1001, the sliding doors'
+    /// 35 and 94 more).
+    #[test]
+    fn only_doors_open_and_they_open_wherever_they_stand() {
+        let Some(levels) = levels() else { return };
+        let doors: std::collections::BTreeSet<u32> = levels.iter().flat_map(|l| &l.1).filter(|p| p.open.is_some()).map(|p| p.kind).collect();
+        assert_eq!(doors.into_iter().collect::<Vec<_>>(), [0x01EA_42AA, 0x0792_D16A, 0x0942_805A, 0x09F4_2AD8, 0x0D8A_A8F7, 0x0FB9_CDEC, 0x1E50_B5E0,
+                                                           0xE445_003A, 0xE509_629F, 0xE7FB_17BB, 0xF3E9_087E, 0xF3E9_57E1, 0xF8F6_6FA8, 0xFDA9_208E]);
+        for (zone, p) in levels.iter().flat_map(|l| l.1.iter().map(move |p| (&l.0, p))) {
+            let elsewhere = levels.iter().flat_map(|l| &l.1).find(|q| q.kind == p.kind && q.open.is_some());
+            if let Some(q) = elsewhere {
+                assert_eq!(p.open.as_deref(), q.open.as_deref(), "{zone}'s h_{:08x}", p.kind);
+            }
+        }
+        for (zone, kind) in [("m08_b", 0xEFFA_CFE2), ("e16", 0x166C_721A), ("m03_a", 0xEAD1_C899)] {
+            assert!(piece(levels, zone, kind).open.is_none(), "{zone}'s h_{kind:08x}");
+        }
+        assert!(!levels.iter().flat_map(|l| &l.1).any(|p| p.kind == 0x0062_9A1B));
+        let (entries, placed) = levels.iter().flat_map(|l| &l.1).fold((0, 0), |(n, k), p| (n + 1, k + p.placed));
+        assert_eq!((entries, placed), (2447, 19765));
+        let (doors, their) = levels.iter().flat_map(|l| &l.1).filter(|p| p.open.is_some()).fold((0, 0), |(n, k), p| (n + 1, k + p.placed));
+        assert_eq!((doors, their), (71, 205));
+    }
+
+    /// An open door's collision is where its parts are drawn: e16's gate (its two leaves 24 triangles
+    /// each) has its leaves' triangles 3.918 m higher than shut and every other one where it was.
+    #[test]
+    fn an_open_door_s_collision_moves_with_its_leaves() {
+        let (Some(levels), Some((dir, schemas))) = (levels(), data()) else { return };
+        let gate = piece(levels, "e16", 0x0792_D16A);
+        let mut game = Game::empty(schemas.clone());
+        let ar = Archive::open(&dir.join("e16.tgz"), |n| n.starts_with("objects-")).unwrap();
+        for n in ar.find("objects-", ".xmb") {
+            let blob = |ext: &str| Arc::new(ar.get(&n.replace(".xmb", ext)).unwrap_or(&[]).to_vec());
+            game.add_objects(bxml::parse(ar.get(&n).unwrap(), &schemas).unwrap(), blob(".ivd"), blob(".ipn"));
+        }
+        let shut = crate::arena::posed_physics_tris(&game, gate.archetype, &[]);
+        let open = crate::arena::posed_physics_tris(&game, gate.archetype, gate.open.as_deref().unwrap());
+        assert_eq!(shut.len(), open.len());
+        let mut moved = 0;
+        for (a, b) in shut.iter().zip(&open) {
+            if a.0 == b.0 {
+                continue;
+            }
+            moved += 1;
+            assert!((0..3).all(|k| (b.0[k] - a.0[k] - Vec3::new(0.0, 3.918, 0.0)).length() < 0.01), "{a:?} {b:?}");
+        }
+        assert_eq!(moved, 48);
     }
 }

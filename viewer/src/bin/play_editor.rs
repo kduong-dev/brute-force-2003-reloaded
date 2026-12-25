@@ -285,8 +285,9 @@ pub(super) enum Thing {
     /// as its level, indoor or outdoor)
     Object { label: String, kind: super::testtools::Kind, team: Option<u8>, light: LightUse },
     /// a level's static scenery (play_testscenery.rs): the level it's listed under, its object
-    /// type, the archetype it's built from and its light (#705)
-    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
+    /// type, the archetype it's built from, its light (#705) and, for a door or a gate (#1001,
+    /// `Piece::open`), whether it stands open
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, open: bool },
     /// an NPC (play_testtools.rs): its number (`Npc::id`), character type, team and behaviour
     /// (fight, else a dummy; `frozen`: a dummy with its brain off; `follow`: it follows the
     /// controlled character, #364), the level placement it was spawned from (its weapons and
@@ -493,6 +494,18 @@ impl Placements {
         }
     }
 
+    /// A placed door or gate opened or shut (#1001, the selection's): its listing keeps it, and the
+    /// scenery tool draws and collides it so from the next frame. Whether it's a piece of scenery.
+    pub(super) fn set_open(&mut self, id: u32, to: bool) -> bool {
+        match self.list.iter_mut().find(|p| p.id == id).map(|p| &mut p.thing) {
+            Some(Thing::Scenery { open, .. }) => {
+                *open = to;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// An NPC taken off the map (Delete, the hooks): struck off the list.
     pub(super) fn remove_npc(&mut self, npc: u32) {
         self.list.retain(|p| !matches!(p.thing, Thing::Npc { id, .. } if id == npc));
@@ -541,7 +554,9 @@ pub(super) fn describe(thing: &Thing) -> String {
     match thing {
         Thing::Object { label, kind, team, light } => format!("object {label} ({kind:?}{}{})", team.map_or(String::new(), |t| format!(", team {t}")),
                                                              light_words(*light)),
-        Thing::Scenery { zone, kind, archetype, light } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{})", light_words(*light)),
+        Thing::Scenery { zone, kind, archetype, light, open } => {
+            format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{}{})", light_words(*light), if *open { ", open" } else { "" })
+        }
         Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };
             let follows = if *follow { ", follow" } else { "" };
@@ -1186,7 +1201,7 @@ pub(super) fn placed_of(scenery: u32, objects: u32, npcs: u32, lights: u32) -> P
             p.add_as(id, thing(k), Vec3::ZERO, 0.0, false, None);
         }
     };
-    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level });
+    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, open: false });
     add(objects, &|_| Thing::Object { label: "Supply crate".into(), kind: super::testtools::Kind::Breakable(0x09a6_856d), team: None, light: LightUse::Level });
     add(npcs, &|k| Thing::Npc { id: k + 1, kind: 3, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None });
     add(lights, &|_| Thing::Light(lamp));
@@ -1262,7 +1277,7 @@ mod tests {
     /// before; a move sets it, and takes it off.
     #[test]
     fn a_remake_keeps_its_depth_in_the_ground() {
-        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level };
+        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, open: false };
         let mut p = Placements::default();
         p.sink_next(3, 0.4);
         p.add_as(3, rock(), Vec3::new(1.0, -0.4, 2.0), 0.0, false, None);

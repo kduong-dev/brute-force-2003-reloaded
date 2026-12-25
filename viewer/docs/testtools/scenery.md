@@ -7,12 +7,50 @@
     a mesh archetype. The game fixes such an object's physics bodies and never adds it to the
     world's list of objects that move (FUN_001590a0: types 2, 26 OT_PLATFORM, 31
     OT_WORLDBUTTON). Left out: the types that break (a debris list, h_197caf14: the object
-    menu's kind, FUN_00157260) and the doors and gates (a part on a sliding joint, h_fd8f670c:
-    they need the door machinery). Every other model a level places has its own element
-    (characters, pickups, weapons, liquids, world buttons, platforms, turrets); its other 77
-    game-objects are OT_BODY (object-type 0, loose bodies). In the 53 level files: 23,670
-    game-objects, 19,671 of them static scenery (3,823 break, 99 are doors), of 675 types; 2
-    (mp3) to 80 (m03_b) types a level, 2,412 entries counted level by level.
+    menu's kind, FUN_00157260). The doors and gates are listed with the rest (#1001, "Doors and
+    gates" below); the one other type with a sliding part, h_00629a1b (417 m across, placed 5
+    times in m01_a, m01_b and m05_y), stays left out, as it was. Every other model a level places
+    has its own element (characters, pickups, weapons, liquids, world buttons, platforms,
+    turrets); its other 77 game-objects are OT_BODY (object-type 0, loose bodies). In the 53
+    level files: 23,670 game-objects, 19,765 of them offered here (3,823 break, 5 are
+    h_00629a1b), of 680 types; 2 (mp3) to 82 (m03_b) types a level, 2,447 entries counted level by
+    level.
+  * **Doors and gates** (#1001). A door's piece stands still like any scenery, shut or open. No
+    attribute flags a door, so `bf/pieces.rs` reads it from what the parts do: a type that isn't
+    used (a reticule action, h_e92285dc, of 0: of these only the special-use panel h_effacfe2 has
+    another), an archetype with a part on a sliding joint (h_fd8f670c), or on a transform joint or
+    a hinge while an anim-trigger of the level plays an object of the type once (a door opens and
+    closes, a prop only loops: `level_scene::Played`), and a clip of the level's animation set that
+    moves a part on its root. A level that places a door and never plays it takes the pose of one
+    that does (m14_c's iris h_e509629f, m01_a's and sdm_e10's h_0d8aa8f7, sdm_e10's hinge
+    h_1e50b5e0, m05_y's h_fda9208e, sdm_m07's copy of m07_c's dome). In the data: the door survey's
+    13 types and m07_c's dome, 71 entries and 205 placements, of which the sliding types' 35
+    entries and 94 placements are new to the list.
+    * Open is where the clip ends (`level_scene::open_pose`): a sliding leaf its float channel's
+      last value along its joint's axis, a part on a transform joint or a hinge its channel's last
+      key, as the level's anim-trigger leaves it (FUN_00204bb0, FUN_00234f90). Shut is as placed,
+      the joint's rest. The collision is the parts' surfaces where they're drawn
+      (`arena::posed_physics_tris`).
+    * The piece's line says "door", and the screen's search finds it by that word. C (in edit
+      mode: in play C is the dodge) or the `Door (C)` button sets whether the next one goes in
+      open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
+      see-through copy shows which. One already placed is opened and shut with the selection
+      ([editor.md](../editor.md), "A door's open and shut"), and a map file saves it (`pose`).
+    * The openings, open, from their collision (m, measured by rays along the passage):
+      h_0792d16a (e16's gates, 15.9 x 14.1 m, 6 deep) two passages 6.0 wide by 3.65 high, either
+      side of a 1 m centre post; h_f3e9087e (the low barrier gate, m08_b's and e16's) 7.1 wide and
+      open above, the leaf sunk into the ground (shut, a 1.75 m wall); the Shrike gate h_0fb9cdec
+      4.3 wide (3.6 at 0.6 m up, where the frame juts in) by 5.9 high; the Shrike iris h_e509629f a
+      4.4 m radius circle about its origin (its lower half underground when stood on the ground, as
+      its origin goes where it's put); h_09f42ad8, h_e7fb17bb doors 3.0 x 3.2, too narrow for a
+      hummer (3.45 wide).
+    * Verified (#1001): `bf::pieces` tests (the open poses are the ends of the clips, only doors
+      open and they open wherever they stand, an open door's collision moves with its leaves). In
+      the game, with `BF_CAPTURE`, h_0792d16a set beside e16's own, open and shut, and on the flat
+      map h_f3e9087e, h_0fb9cdec, h_e509629f and a gate turned a quarter: a character and a hummer
+      go through the open ones and stop at the shut ones' leaves, a shot passes the one and hits the
+      other. A map with a door's `pose` saves and loads; m08_a, the tutorial and e16 with its own
+      gate opened give frames identical to 0.2.1's, and `BF_SCHEDULE_DUMP` is unchanged.
   * The list: the levels in the level menu's order (the squad deathmatch maps, the deathmatch
     arenas, the missions' zones), each its pieces, the largest first: its type's name (the data
     names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its
