@@ -1383,7 +1383,7 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
 /// the list (a pick moved takes the note about the last one away), A loads the map picked (its file
 /// read and checked first: one that can't be is refused on the line over the list; its floor bare if
 /// it says so, play.rs `bare_floor`), X (the pad's, the Delete key) asks to delete it, Y renames it, B
-/// back to the menu. With no map, the error sound.
+/// back to the menu. With no map, A, X and Y give the error sound (Up and Down nothing, as a listbox: #797).
 fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
     let shown = shown_rows(p.cm.as_deref());
     let load = &mut menu.editor.load;

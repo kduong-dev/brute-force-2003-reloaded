@@ -1123,7 +1123,8 @@ struct Asked {
     done: bool,
     typed: String,
     /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a list stops at
-    /// its end without the error sound a press there gives
+    /// its end without the error sound a press there gives (`step_pick`; a listbox list is silent either way,
+    /// `step_listbox`)
     repeat: bool,
 }
 

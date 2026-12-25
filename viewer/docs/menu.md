@@ -1508,7 +1508,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   and at the top or the bottom, or with a list of one row, the press is taken and nothing moves or
   plays (0x102e60 holds the index, as only the listbox's constructor, 0x102747, writes its wrap byte, so
   it stays 0; the move sound is sent only when the index changed, 0x10296c). Before #797 they played the
-  error sound there, as the buttons and rows of the other screens still do. Each screen and what it
+  error sound there, as the buttons and rows of the other screens still do. Checked with `BF_SOUND_LOG` on
+  a walk past both ends of the lists (the error sound 8 times before, never after; 6 move sounds both
+  times) and of the editor's LOAD LEVEL and IMPORT LEVEL (4 before, none after; 6 both times), and by the
+  test `a_listbox_is_silent_at_its_ends`. Each screen and what it
   draws; SELECT MISSION is #742,
   QUICK CAMPAIGN and RESUME LAST are #743 (tests when CAMPAIGN TYPE opens, disabled style and error
   sound; A creates a quick campaign or resumes the last one directly): [mission.md](mission.md),
