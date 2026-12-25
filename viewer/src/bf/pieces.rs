@@ -26,6 +26,12 @@
 //! (`NOT_DOORS`), with a few pieces that stand one way only (`STILL_DOORS`), both listed sets
 //! (`Piece::is_door`).
 //!
+//! A door's or gate's origin is often over its floor (m09's iris h_e509629f stands 4.2 m over it,
+//! m08_a's shutter h_01ea42aa 4 m) or under it (m05's palisade h_f3e957e1 is sunk into the ground),
+//! so its `lift`, how far its origin stands over the floor of its doorway in its level's
+//! placements, is measured with the scan (`door_lifts`) from the level's own collision, and the
+//! map editor puts a new one that high over the floor it's placed on.
+//!
 //! Every other model a level places has an element of its own (characters, pickups, weapons,
 //! liquids h_04366a6a, world buttons h_16f22d4b, platforms, turrets), and its other
 //! game-objects are OT_BODY (object-type 0, loose bodies: 77 in all). Counted in the 53 level
@@ -43,15 +49,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use bevy::math::Vec3;
+use bevy::math::{Mat4, Vec3};
 use bevy::transform::components::Transform;
 
 use super::archive::Archive;
 use super::bxml::{self, Element, SchemaSet};
 use super::character::{Game, H_PHYSICS, H_PHYSICS_NAME};
 use super::hash::h;
+use super::level::transform;
 use super::triggers;
-use super::weapon::{HINGE_JOINT, TRANSFORM_JOINT};
+use super::weapon::{WeaponModel, HINGE_JOINT, TRANSFORM_JOINT};
+use crate::arena::{height_over, FLOOR_NORMAL};
 use crate::level_scene::{open_pose, Played};
 
 /// A placement's object type (`<game-object h_ff8051ee=..>`, level.rs's H_TYPE).
@@ -74,8 +82,22 @@ const SLIDING_JOINT: u32 = 0xFD8F_670C;
 /// An archetype's bounding radius (m), `h_1ab09530` (0 on a compound: its parts carry theirs).
 const H_RADIUS: u32 = 0x1AB0_9530;
 /// At most this many archives are read at once (`scan_all`): each holds its level file parsed,
-/// a few MB to tens of MB, so the scan's peak stays bounded on a many-core PC.
+/// a few MB to tens of MB, and its collision surfaces (4 MB at most), so the scan's peak stays
+/// bounded on a many-core PC.
 const SCAN_THREADS: usize = 8;
+
+/// How far from the middle of a door's moving parts along its thin axis (m) its floor is looked
+/// for, in turn: the first sample with a floor under it is taken (#1001, `floor_of`). Reloaded's
+/// own: the samples round a doorway agree to 10 cm in the levels' placements.
+const FLOOR_SAMPLES: [f32; 5] = [0.0, 0.5, -0.5, 1.0, -1.0];
+/// A door's own floor more than this (m) over the level's is the one walked through (#1001): a
+/// step a character can't take (play.rs STEP_UP).
+const OWN_FLOOR_STEP: f32 = 0.5;
+/// A level floor more than this (m) under a door's moving parts' lowest point isn't its doorway's
+/// (#1001): Reloaded's own, past the deepest the levels' doors stand over their floor.
+const FLOOR_DEPTH: f32 = 12.0;
+/// The joints a door's parts move on (weapon.rs): a sliding leaf, a transform joint or a hinge.
+const DOOR_JOINTS: [u32; 3] = [SLIDING_JOINT, TRANSFORM_JOINT, HINGE_JOINT];
 
 /// The door and gate pieces with no open pose, which stand one way only, that the map editor's
 /// browser lists with the doors (#1001, the product owner's request). The data flags no type as a
@@ -124,6 +146,12 @@ pub struct Piece {
     /// none (the outdoor pair). A tie goes to the higher value (`most_used`: the demo's choice). How
     /// the map editor's scenery menu lights the piece "as its level" (#705)
     pub light_usage: u8,
+    /// how far (m) a door's or gate's origin (`is_door`) stands over the floor of its doorway (#1001,
+    /// `door_lifts`): the middle (`middle`) of its level's placements of it, or of the levels' where
+    /// its level's have no floor under them. The map editor puts a new one's origin this far over the
+    /// floor it's placed on, so it stands as in its level. None for a piece that isn't a door, and
+    /// for a door with no floor under any placement (put as before, its origin on the floor)
+    pub lift: Option<f32>,
 }
 
 impl Piece {
@@ -255,9 +283,12 @@ fn read_common(schemas: &SchemaSet, data_dir: &Path) -> Result<Library, String> 
 /// first, as the game looks them up (FUN_00160da0, libraries "common <level>"). An archive with
 /// no level file has none.
 fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Library) -> Result<Vec<Piece>, String> {
-    let keep = |n: &str| n.ends_with(".xmb") && (n.starts_with("levels-") || n.starts_with("objects-") || n.starts_with("objecttypes"));
+    // (the objects' collision surfaces too, for the doors' floors (#1001, `door_lifts`); they come
+    // before the objects file in every level archive)
+    let keep = |n: &str| n.ends_with(".xmb") && (n.starts_with("levels-") || n.starts_with("objects-") || n.starts_with("objecttypes"))
+        || n.starts_with("objects-") && n.ends_with(".ipn");
     let path = data_dir.join(format!("{archive}.tgz"));
-    let ar = Archive::open_until(&path, keep, 3)?;
+    let ar = Archive::open_until(&path, keep, 4)?;
     let parse = |n: &str| bxml::parse(ar.get(n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"));
     let Some(level) = ar.find("levels-", ".xmb").first().map(|n| parse(n)).transpose()? else { return Ok(vec![]) };
     let objects: Vec<Element> = ar.find("objects-", ".xmb").iter().map(|n| parse(n)).collect::<Result<_, _>>()?;
@@ -288,11 +319,13 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
         let Some(arch) = find(t.mesh) else { continue };
         let s = shape(arch, &find);
         out.push(Piece { kind, archetype: t.mesh, placed: count, parts: s.parts, size: s.size, solid: s.solid,
-                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None });
+                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used), open: None, lift: None });
     }
-    // (the doors and gates among them posed open, #1001)
-    let usable = |kind: u32| common.types.get(&kind).or_else(|| types.get(&kind)).is_some_and(|t| t.usable);
-    pose_doors(schemas, &path, &ar, &level, &find, &usable, &mut out)?;
+    // (the doors and gates among them posed open, #1001, and how high each stands over its floor)
+    let type_of = |kind: u32| common.types.get(&kind).or_else(|| types.get(&kind)).copied();
+    let usable = |kind: u32| type_of(kind).is_some_and(|t| t.usable);
+    let posed = pose_doors(schemas, &path, &ar, &level, &find, &usable, &mut out)?;
+    door_lifts(schemas, &ar, posed, &level, &find, &type_of, &mut out)?;
     out.sort_by(|a, b| b.size.total_cmp(&a.size).then(a.kind.cmp(&b.kind)));
     Ok(out)
 }
@@ -300,9 +333,11 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
 /// Gives each door and gate of `out`, a level's static scenery (#1001, the module's rule), where it
 /// stands open, and leaves out what slides and is no door. `path` is the level's archive and `ar`
 /// its objects files, `level` its level file, `find` its archetypes (as `shape` takes them) and
-/// `usable` whether a type is used.
+/// `usable` whether a type is used. The Game of the archive's objects it posed them with, if any
+/// (`add_archive_objects`, for `door_lifts`).
 fn pose_doors<'a>(schemas: &SchemaSet, path: &Path, ar: &Archive, level: &Element, find: &dyn Fn(u32) -> Option<&'a Element>,
-                  usable: &dyn Fn(u32) -> bool, out: &mut Vec<Piece>) -> Result<(), String> {
+                  usable: &dyn Fn(u32) -> bool, out: &mut Vec<Piece>) -> Result<Option<Game>, String> {
+    let mut posed = None;
     // (the types with a part that slides, listed only as doors; those that may be doors: these and
     // the ones with a part that turns, which the level must play once too)
     let (mut sliders, mut doors, mut swing) = (HashSet::new(), HashSet::new(), HashSet::new());
@@ -335,18 +370,214 @@ fn pose_doors<'a>(schemas: &SchemaSet, path: &Path, ar: &Archive, level: &Elemen
             let root = bxml::parse(anims.get(&n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"))?;
             game.add_animations(&root, Arc::new(anims.get(&n.replace(".xmb", ".chnl")).unwrap_or(&[]).to_vec()), Some(&sets));
         }
-        for n in ar.find("objects-", ".xmb") {
-            let root = bxml::parse(ar.get(&n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"))?;
-            game.add_objects(root, Arc::new(vec![]), Arc::new(vec![]));
-        }
+        add_archive_objects(&mut game, schemas, ar)?;
         for p in out.iter_mut().filter(|p| doors.contains(&p.kind)) {
             let pose = open_pose(&game, p.archetype);
             p.open = (!pose.is_empty()).then(|| Arc::new(pose));
         }
+        posed = Some(game);
     }
     // (what slides and is no door stays left out, as before #1001: h_00629a1b, 417 m across, in
     // m01_a, m01_b and m05_y)
     out.retain(|p| p.open.is_some() || !sliders.contains(&p.kind));
+    Ok(posed)
+}
+
+/// Adds archive `ar`'s objects files to `game`, their collision surfaces read (.ipn) but not their
+/// meshes (.ivd): what a door is posed from (`pose_doors`) and measured with (`door_lifts`).
+fn add_archive_objects(game: &mut Game, schemas: &SchemaSet, ar: &Archive) -> Result<(), String> {
+    for n in ar.find("objects-", ".xmb") {
+        let root = bxml::parse(ar.get(&n).unwrap_or(&[]), schemas).map_err(|e| format!("{n}: {e}"))?;
+        let ipn = Arc::new(ar.get(&n.replace(".xmb", ".ipn")).unwrap_or(&[]).to_vec());
+        game.add_objects(root, Arc::new(vec![]), ipn);
+    }
+    Ok(())
+}
+
+/// A level's floors a door is measured against (`floor_of`): the walkable triangles (no steeper than
+/// the arena's floors, `FLOOR_NORMAL`, facing up by their winding) of its terrain, its static
+/// scenery and its blockers that are over a point sampled, each with the object it belongs to (its
+/// number among the level's `<game-object>`s; None: the terrain's).
+struct Floors(Vec<([Vec3; 3], Option<usize>)>);
+
+impl Floors {
+    /// The highest floor at (x, z) no higher than `top` that isn't object `own`'s.
+    fn below(&self, x: f32, z: f32, top: f32, own: usize) -> Option<f32> {
+        self.0.iter().filter(|(_, o)| *o != Some(own)).filter_map(|(t, _)| height_over(t, x, z)).filter(|&y| y <= top).reduce(f32::max)
+    }
+}
+
+/// Whether the triangle `t` can be stood on: no steeper than the arena's floors, its face up.
+fn walkable(t: &[Vec3; 3]) -> bool {
+    (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().y >= FLOOR_NORMAL
+}
+
+/// A door archetype as its floor is measured: the box round the triangles of the parts that move
+/// (all of them if none does: a still door) in the object's frame, and the triangles of the parts
+/// that stay (its sill or floor).
+struct Doorway {
+    lo: Vec3,
+    hi: Vec3,
+    own: Vec<[Vec3; 3]>,
+}
+
+/// The `Doorway` of archetype `arch` of `game`, None without collision.
+fn doorway(game: &Game, arch: u32) -> Option<Doorway> {
+    let model = WeaponModel::load_bare(game, arch).ok()?;
+    let parents = model.parents();
+    // (a part moves if its joint or one above it does)
+    let moves = |mut i: usize| loop {
+        if model.parts[i].joint.is_some_and(|j| DOOR_JOINTS.contains(&j.kind)) {
+            break true;
+        }
+        match parents[i] {
+            Some(up) => i = up,
+            None => break false,
+        }
+    };
+    let (mut moving, mut own) = (vec![], vec![]);
+    for (i, p) in model.parts.iter().enumerate() {
+        let place = Transform::from_translation(p.offset).with_rotation(p.rotation);
+        let tris = p.physics.map(|s| game.collision(s)).unwrap_or_default();
+        let tris = tris.into_iter().map(|(t, _)| t.map(|v| place.transform_point(v)));
+        if moves(i) { moving.extend(tris) } else { own.extend(tris) }
+    }
+    if moving.is_empty() {
+        std::mem::swap(&mut moving, &mut own);
+    }
+    let (lo, hi) = moving.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    (!moving.is_empty()).then_some(Doorway { lo, hi, own })
+}
+
+/// Where a door's floor is looked for (`FLOOR_SAMPLES`): from the middle of the doorway's box along
+/// its thin axis across the ground (the way through it), in the level's frame by the object's
+/// transform `at`.
+fn sample_points(d: &Doorway, at: Mat4) -> [Vec3; 5] {
+    let (middle, size) = ((d.lo + d.hi) * 0.5, d.hi - d.lo);
+    let through = if size.x < size.z { Vec3::X } else { Vec3::Z };
+    FLOOR_SAMPLES.map(|s| at.transform_point3(Vec3::new(middle.x, 0.0, middle.z) + through * s))
+}
+
+/// How high (m) the origin of the door placed by `at` stands over the floor of its doorway: at the
+/// first of its samples (`sample_points`) with a floor no higher than the middle of its moving parts,
+/// the level's (`floors`, but its own object `own`'s, and no more than FLOOR_DEPTH under the parts),
+/// or its own where that's a step over it (OWN_FLOOR_STEP) or there's none of the level's. None with
+/// no floor at any sample.
+fn floor_of(d: &Doorway, at: Mat4, floors: &Floors, own: usize) -> Option<f32> {
+    let origin = at.w_axis.y;
+    let top = origin + (d.lo.y + d.hi.y) * 0.5;
+    let sill: Vec<[Vec3; 3]> = d.own.iter().map(|t| t.map(|v| at.transform_point3(v))).filter(walkable).collect();
+    for p in sample_points(d, at) {
+        let level = floors.below(p.x, p.z, top, own).filter(|&y| y > origin + d.lo.y - FLOOR_DEPTH);
+        let mine = sill.iter().filter_map(|t| height_over(t, p.x, p.z)).filter(|&y| y <= top).reduce(f32::max);
+        let floor = match (level, mine) {
+            (Some(l), Some(m)) if m - l > OWN_FLOOR_STEP => Some(m),
+            _ => level.or(mine),
+        };
+        if let Some(floor) = floor {
+            return Some(origin - floor);
+        }
+    }
+    None
+}
+
+/// The middle of `values` (the mean of the two middle ones of an even count), to the centimetre; None
+/// of none.
+fn middle(mut values: Vec<f32>) -> Option<f32> {
+    values.sort_by(f32::total_cmp);
+    let n = values.len();
+    (n > 0).then(|| ((values[(n - 1) / 2] + values[n / 2]) * 50.0).round() / 100.0)
+}
+
+/// Gives each piece of `out` that may be a door or gate (a part that slides or turns, or one of
+/// `STILL_DOORS`) the `lift` of level `level`'s placements of it (#1001, `Piece::lift`): each
+/// placement's origin over the floor of its doorway (`floor_of`), the middle of them (`middle`).
+/// The floors are the level's terrain, its static scenery and its blockers (`Floors`), which `ar`'s
+/// objects files have; `posed` is the Game of them if `pose_doors` read one, `find` the level's
+/// archetypes and `type_of` its object types.
+fn door_lifts<'a>(schemas: &SchemaSet, ar: &Archive, posed: Option<Game>, level: &Element, find: &dyn Fn(u32) -> Option<&'a Element>,
+                  type_of: &dyn Fn(u32) -> Option<TypeInfo>, out: &mut [Piece]) -> Result<(), String> {
+    let candidate = |p: &Piece| !p.common && (STILL_DOORS.contains(&p.kind) || find(p.archetype).is_some_and(|a| {
+        let s = shape(a, find);
+        s.slides || s.swings
+    }));
+    let doors: HashMap<u32, u32> = out.iter().filter(|p| candidate(p)).map(|p| (p.kind, p.archetype)).collect();
+    if doors.is_empty() {
+        return Ok(());
+    }
+    let game = match posed {
+        Some(game) => game,
+        None => {
+            let mut game = Game::empty(schemas.clone());
+            add_archive_objects(&mut game, schemas, ar)?;
+            game
+        }
+    };
+    let all = level.walk();
+    let place = |e: &Element| e.child(h("transform")).and_then(|t| t.text.as_ref()).and_then(|t| transform(&t.floats()));
+    let objects: Vec<&Element> = all.iter().copied().filter(|e| e.name == h("game-object")).collect();
+    let type_at = |e: &Element| e.attr(H_TYPE).and_then(|v| v.as_hash());
+    // (the doors' placements, each with its doorway and the points it's sampled at)
+    let mut ways: HashMap<u32, Option<Doorway>> = HashMap::new();
+    let mut at_doors = vec![];
+    for (i, e) in objects.iter().enumerate() {
+        let Some((kind, &archetype)) = type_at(e).and_then(|k| doors.get_key_value(&k)) else { continue };
+        let Some(at) = place(e) else { continue };
+        if let Some(d) = ways.entry(archetype).or_insert_with(|| doorway(&game, archetype)) {
+            at_doors.push((i, *kind, archetype, at, sample_points(d, at)));
+        }
+    }
+    let points: Vec<Vec3> = at_doors.iter().flat_map(|d| d.4).collect();
+    // (the floors over those points alone: a level's terrain has tens of thousands of triangles)
+    let near = |t: &[Vec3; 3]| {
+        let (lo, hi) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+        points.iter().any(|p| p.x >= lo.x - 0.01 && p.x <= hi.x + 0.01 && p.z >= lo.z - 0.01 && p.z <= hi.z + 0.01)
+    };
+    let mut floors = Floors(vec![]);
+    let surface = |e: &Element| e.attr(H_PHYSICS_NAME).and_then(|v| v.as_hash()).filter(|&n| n != 0 && n != h(""));
+    for (t, _) in all.iter().filter(|e| e.name == h("blocks")).filter_map(|e| surface(e)).flat_map(|s| game.collision(s)) {
+        if walkable(&t) && near(&t) {
+            floors.0.push((t, None));
+        }
+    }
+    // (the static scenery, and the blockers: a character's floor, one of an object's left out with it)
+    let mut shapes: HashMap<u32, Vec<[Vec3; 3]>> = HashMap::new();
+    let mut named: HashMap<u32, usize> = HashMap::new();
+    for (i, e) in objects.iter().enumerate() {
+        let name = name_of(e);
+        if name != 0 && name != h("") {
+            named.insert(name, i);
+        }
+        let Some(t) = type_at(e).and_then(type_of).filter(|t| t.object_type == OT_STATIC_GEOMETRY && t.mesh != 0) else { continue };
+        let Some(at) = place(e) else { continue };
+        let tris = shapes.entry(t.mesh).or_insert_with(|| {
+            let Ok(m) = WeaponModel::load_bare(&game, t.mesh) else { return vec![] };
+            m.parts.iter().flat_map(|p| {
+                let at = Transform::from_translation(p.offset).with_rotation(p.rotation);
+                p.physics.map(|s| game.collision(s)).unwrap_or_default().into_iter().map(move |(t, _)| t.map(|v| at.transform_point(v)))
+            }).collect()
+        });
+        for t in tris.iter().map(|t| t.map(|v| at.transform_point3(v))).filter(|t| walkable(t) && near(t)) {
+            floors.0.push((t, Some(i)));
+        }
+    }
+    for e in all.iter().filter(|e| e.name == h("blocker")) {
+        let (Some(s), Some(at)) = (surface(e), place(e)) else { continue };
+        let owner = e.attr(h("object-instance")).and_then(|v| v.as_hash()).and_then(|n| named.get(&n).copied());
+        for t in game.collision(s).into_iter().map(|(t, _)| t.map(|v| at.transform_point3(v))).filter(|t| walkable(t) && near(t)) {
+            floors.0.push((t, owner));
+        }
+    }
+    let mut lifts: HashMap<(u32, u32), Vec<f32>> = HashMap::new();
+    for (i, kind, archetype, at, _) in at_doors {
+        let Some(Some(d)) = ways.get(&archetype) else { continue };
+        if let Some(lift) = floor_of(d, at, &floors, i) {
+            lifts.entry((kind, archetype)).or_default().push(lift);
+        }
+    }
+    for p in out {
+        p.lift = lifts.remove(&(p.kind, p.archetype)).and_then(middle);
+    }
     Ok(())
 }
 
@@ -375,6 +606,22 @@ fn share_poses(found: &mut [Option<Result<Vec<Piece>, String>>]) {
         if p.open.is_none() {
             p.open = poses.get(&(p.kind, p.archetype)).cloned();
         }
+    }
+}
+
+/// Give each door (`is_door`, once posed) whose level's placements had no floor under them the middle
+/// of the levels' lifts of its type and archetype (`middle`), and take the lift from every piece that
+/// isn't a door (`Piece::lift`, #1001).
+fn share_lifts(found: &mut [Option<Result<Vec<Piece>, String>>]) {
+    let mut lifts: HashMap<(u32, u32), Vec<f32>> = HashMap::new();
+    for p in found.iter().flatten().flatten().flatten() {
+        if let Some(lift) = p.lift.filter(|_| p.is_door()) {
+            lifts.entry((p.kind, p.archetype)).or_default().push(lift);
+        }
+    }
+    let shared: HashMap<(u32, u32), f32> = lifts.into_iter().filter_map(|(k, v)| middle(v).map(|m| (k, m))).collect();
+    for p in found.iter_mut().flatten().flatten().flatten() {
+        p.lift = if p.is_door() { p.lift.or_else(|| shared.get(&(p.kind, p.archetype)).copied()) } else { None };
     }
 }
 
@@ -409,6 +656,7 @@ pub fn scan_all(schemas: &SchemaSet, data_dir: &Path, archives: &[String]) -> Ve
         }
     });
     share_poses(&mut found);
+    share_lifts(&mut found);
     archives.iter().zip(found).map(|(a, r)| (a.clone(), r.unwrap_or_else(|| Err("not read".into())))).collect()
 }
 
@@ -581,6 +829,85 @@ mod door_tests {
             assert!(!of.is_empty(), "h_{kind:08x} is in no level's list");
             assert!(of.iter().all(|p| p.open.is_none() && p.is_door()), "h_{kind:08x}");
         }
+    }
+
+    /// A door's lift is how far its origin stands over the floor of its doorway in its level (#1001),
+    /// the middle of its level's placements: m09's iris and blade doors stand 4.2 m over their floors,
+    /// m08_a's shutter 4 m, m01_a's craft gate 1.91 m, the small gate 1 to 1.33 m and the wooden door
+    /// 2.4 m; a gate sunk into the ground has one under 0 (m05_a's palisade's three are -1.75, -0.89
+    /// and -0.09, m09_c's Shrike gate is sunk 1.6 m), and a floor hatch stands on it. Every door has
+    /// one, and nothing else (the dropship, the dome and the hut are none).
+    #[test]
+    fn a_door_s_lift_is_its_origin_s_height_over_its_level_s_floor() {
+        let Some(levels) = levels() else { return };
+        for (zone, kind, want) in [("m08_a", 0x01EA_42AA, 4.01), ("e10", 0x01EA_42AA, 3.97), ("m09_b", 0xE509_629F, 4.2),
+                                   ("m14_c", 0xE509_629F, 4.26), ("e16", 0xF3E9_087E, 1.02), ("e23", 0xF3E9_087E, 1.33),
+                                   ("m01_a", 0xF8F6_6FA8, 1.91), ("m05_a", 0xF3E9_57E1, -0.89), ("m09_c", 0x0FB9_CDEC, -1.6),
+                                   ("e16", 0x0792_D16A, -0.26), ("m01_a", 0xF087_8CAA, 2.38), ("m09_b", 0x1A4F_0280, 4.2),
+                                   ("m09_a", 0xF25A_D02D, 4.18), ("m01_a", 0xFDA9_208E, 0.01)] {
+            let lift = piece(levels, zone, kind).lift.unwrap_or_else(|| panic!("{zone}'s h_{kind:08x} has no lift"));
+            assert!((lift - want).abs() < 0.015, "{zone}'s h_{kind:08x}: {lift}");
+        }
+        for (zone, p) in levels.iter().flat_map(|l| l.1.iter().map(move |p| (&l.0, p))) {
+            assert_eq!(p.lift.is_some(), p.is_door(), "{zone}'s h_{:08x}", p.kind);
+        }
+    }
+
+    /// The middle of the lifts measured, to the centimetre (#1001): the mean of the two middle ones of
+    /// an even count; none of none.
+    #[test]
+    fn the_middle_of_the_lifts() {
+        assert_eq!(middle(vec![]), None);
+        assert_eq!(middle(vec![-0.886]), Some(-0.89));
+        assert_eq!(middle(vec![3.97, 2.35, 4.01]), Some(3.97));
+        assert_eq!(middle(vec![1.0, 1.02, 1.33, 1.17]), Some(1.1));
+    }
+
+    /// A square of floor, two triangles with their faces up, at height `y` over `x0..x1` and `z0..z1`,
+    /// object `of`'s (None: the terrain's).
+    fn square(floors: &mut Floors, y: f32, x: (f32, f32), z: (f32, f32), of: Option<usize>) {
+        let v = |a: f32, b: f32| Vec3::new(a, y, b);
+        floors.0.push(([v(x.0, z.0), v(x.0, z.1), v(x.1, z.0)], of));
+        floors.0.push(([v(x.1, z.0), v(x.0, z.1), v(x.1, z.1)], of));
+    }
+
+    /// The floor a door's lift is measured against (#1001, `floor_of`), on made-up floors: the level's
+    /// under its doorway (no higher than the middle of its parts, so not a roof over it, nor its own
+    /// object's, nor one deep under it), or its own sill where that stands a step or more over the
+    /// level's; looked for half a metre and a metre either side where there's none in the middle.
+    #[test]
+    fn a_door_s_floor_is_the_level_s_or_its_own_sill_a_step_over_it() {
+        // a leaf 4 m wide and 4 m high, thin along z, its origin at its foot's middle, at (10, 5, -3)
+        let at = Mat4::from_translation(Vec3::new(10.0, 5.0, -3.0));
+        let way = |sill: Option<f32>| Doorway {
+            lo: Vec3::new(-2.0, 0.0, -0.2),
+            hi: Vec3::new(2.0, 4.0, 0.2),
+            own: sill.map_or(vec![], |y| {
+                let mut f = Floors(vec![]);
+                square(&mut f, y, (-2.0, 2.0), (-0.3, 0.3), None);
+                f.0.into_iter().map(|(t, _)| t).collect()
+            }),
+        };
+        let ground = |y: f32| {
+            let mut f = Floors(vec![]);
+            square(&mut f, y, (0.0, 20.0), (-13.0, 7.0), None);
+            f
+        };
+        let lift = |sill: Option<f32>, floors: &Floors, own: usize| floor_of(&way(sill), at, floors, own).map(|l| (l * 100.0).round() / 100.0);
+        assert_eq!(lift(None, &ground(3.0), 0), Some(2.0));
+        // a roof over the doorway isn't its floor, nor its own object's; another's is
+        let mut roofed = ground(3.0);
+        square(&mut roofed, 9.5, (0.0, 20.0), (-13.0, 7.0), None);
+        square(&mut roofed, 4.0, (0.0, 20.0), (-13.0, 7.0), Some(7));
+        assert_eq!((lift(None, &roofed, 7), lift(None, &roofed, 6)), (Some(2.0), Some(1.0)));
+        // its own sill 1.5 m over the ground is walked through; 0.3 m over, the ground is
+        assert_eq!((lift(Some(-0.5), &ground(3.0), 0), lift(Some(-1.7), &ground(3.0), 0)), (Some(0.5), Some(2.0)));
+        // no level floor: its own; a floor far below isn't the doorway's
+        assert_eq!((lift(Some(-0.5), &Floors(vec![]), 0), lift(None, &ground(-9.0), 0)), (Some(0.5), None));
+        // a hole under the middle: half a metre along the way through (the thin axis, z)
+        let mut holed = Floors(vec![]);
+        square(&mut holed, 3.0, (0.0, 20.0), (-2.6, 7.0), None);
+        assert_eq!(lift(None, &holed, 0), Some(2.0));
     }
 
     /// An open door's collision is where its parts are drawn: e16's gate (its two leaves 24 triangles

@@ -77,7 +77,9 @@
       standing at the end of their clip (`bf/pieces.rs` `pose_doors`, `level_scene::open_pose`). Its
       browser lists them first, but for e10's dropship, m07's dome and the wooden hut (`NOT_DOORS`),
       together with the pieces that are doors but stand one way only, m09's blade doors (below) among
-      them (`STILL_DOORS`). A placed one never moves; one that opens when you come to it is #725.
+      them (`STILL_DOORS`). Each goes in at the height it has over the floor in its level
+      (`Piece::lift`, measured from the level's collision). A placed one never moves; one that opens
+      when you come to it is #725.
     * **Looping props** (#486). An object with parts its clips move that an anim-trigger's OPERATE
       entry plays in a loop mode (AC_PLAY or AC_RESUME with AM_FORWARD_LOOP, 1, or
       AM_BACKWARD_LOOP, 4: the mode table FUN_000cdc40 gives both the wrap 0xef2532de; 228

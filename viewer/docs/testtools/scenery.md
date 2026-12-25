@@ -50,14 +50,53 @@
       can stand open goes in open and is saved so. One already placed is opened and shut with the
       selection ([editor.md](../editor.md), "A door's open and shut"), and a map file saves it
       (`pose`).
+    * **Its height** (`Piece::lift`). A door's origin often isn't on its floor: the iris and the
+      blade doors have it 4.2 m over theirs, the shutter 4 m, the wooden door 2.4 m, the craft gate
+      1.91 m, the small gate 1 to 1.3 m, and the levels sink gates into their ground (the palisade by
+      0.1 to 2.6 m). The scan measures it in each level (`bf/pieces.rs` `door_lifts`): at each of a
+      level's placements of the type, how far the origin stands over the floor under the middle of its
+      moving parts (of all of them, for a still door), along the way through: at the middle, then half
+      a metre and a metre either side, the first with a floor no higher than the parts' middle. The
+      floor is the level's there (its terrain, its static scenery and its blockers, the door's own left
+      out, none more than 12 m under the parts), or the door's own sill where that's a step (0.5 m) or
+      more over the level's, or where the level has none (the measure is Reloaded's own). A level's
+      entry takes the middle (median) of its placements; one whose placements have no floor under them
+      takes the levels' of its type. A new one goes in with its origin that high over the floor it's put
+      on, so it stands as in its level (open can be walked through, shut blocks), the see-through copy
+      shows it there, and its lowest point, where the selection looks for its ground, is that much under
+      its origin. A level's own door piece copied takes its type's lift. A map file has it (`lift`,
+      [editor.md](../editor.md)); a map from before it (0.2.1's) reads 0, so no door placed already
+      moves. The scan costs about 0.1 s more (1.1 s with the lifts, 8 threads).
+
+      | type | what | lift by level (m) |
+      |---|---|---|
+      | h_01ea42aa | shutter | e10 3.97, m08_a 4.01, m08_b 3.97, mp8 4.0, sdm_e10 3.97 |
+      | h_0792d16a | big gate | e16 -0.26, e23 -0.28, e34 -0.36, m03_b -0.38, m03_c -0.18, m08_a 0.03, m08_b -0.05, sdm_e34 0.0, sdm_m03 -0.38, tutorial -0.17 |
+      | h_09f42ad8 | slide door | -0.03 to 0.13 |
+      | h_e445003a | door | -0.09 |
+      | h_e7fb17bb | door | -0.03 to 0.15 |
+      | h_0fb9cdec | Shrike gate | m09_a -0.87, m09_b -1.09, m09_c -1.6, m09_x -1.04, m14_a 0.03, m14_b 0.03, m14_c 0.29, m14_d -0.38 |
+      | h_e509629f | Shrike iris | m09_a 4.18, m09_b 4.2, m09_c 4.21, m09_x 4.22, m14_b 4.2, m14_c 4.26 |
+      | h_f3e9087e | small gate | e01 1.02, e16 1.02, e23 1.33, m08_b 1.17 |
+      | h_f3e957e1 | palisade | e06 -0.36, m05_a -0.89, m05_c -0.59, m05_d -1.25, m05_x -0.93 |
+      | h_f8f66fa8 | craft gate | m01_a 1.91 |
+      | h_fda9208e | m01's tree hatch | 0.0 to 0.01 |
+      | h_1a4f0280, h_084163ac, h_13483216 | blade doors (still) | 4.13 to 4.2 |
+      | h_f0878caa | wooden door (still) | 2.38 to 2.4 |
+      | h_16c3f73b, h_f25ad02d | round hatches (still) | 4.1 to 4.22 |
+
+      The palisade's and the Shrike gate's placements differ by metres, as their levels sink them to
+      fit the ground; a level's own middle is taken. The three things with a door (`NOT_DOORS`) have no
+      lift and go in as before, their origin on the floor: e10's dropship stands in its level with its
+      origin under the ground, which a 55 m ship on open ground can't, and the dome's and the hut's
+      floors are at their origins (the dome's own, its terrain cut out under it).
     * The openings, open, from their collision (m, measured by rays along the passage):
       h_0792d16a (e16's gates, 15.9 x 14.1 m, 6 deep) two passages 6.0 wide by 3.65 high, either
       side of a 1 m centre post; h_f3e9087e (the low barrier gate, m08_b's and e16's) 7.1 wide and
       open above, the leaf sunk into the ground (shut, a 1.75 m wall); the Shrike gate h_0fb9cdec
       4.3 wide (3.6 at 0.6 m up, where the frame juts in) by 5.9 high; the Shrike iris h_e509629f a
-      4.4 m radius circle about its origin (its lower half underground when stood on the ground, as
-      its origin goes where it's put); h_09f42ad8, h_e7fb17bb doors 3.0 x 3.2, too narrow for a
-      hummer (3.45 wide).
+      4.4 m radius circle about its origin (stood its lift over the floor, the circle's lowest point
+      is at the floor); h_09f42ad8, h_e7fb17bb doors 3.0 x 3.2, too narrow for a hummer (3.45 wide).
     * Verified (#1001): `bf::pieces` tests (the open poses are the ends of the clips, only doors
       open and they open wherever they stand, an open door's collision moves with its leaves). In
       the game, with `BF_CAPTURE`, h_0792d16a set beside e16's own, open and shut, and on the flat
@@ -73,6 +112,21 @@
       rows (64 that open, 22 that don't), and "opens" finds 71 (those 64 and the seven of the
       three things with a door). A gate placed open and then a wall, saved, make a file with one
       `pose`.
+    * Verified (the height, #1001): tests for the lift of each type in a level (every door has one,
+      nothing else does), the floor it's measured from on made-up floors, the median, the map file's
+      `lift` and a door's lowest point. In the game, with `BF_CAPTURE`: each type put down with one
+      click where its level's own door stood, that one deleted (`BF_TEST_SCENERY`, the pointer on the
+      doorway's floor), stands as the level's does, shut and open, the shutter, big gate, slide doors,
+      craft gate, Shrike gate and iris to 2 cm; the palisade takes its level's middle, 0.87 m over its
+      deepest gate (the one compared). The small gate (its floor is its own sill), m01's tree hatch (its
+      leaf 14.8 m from its origin), the dome and the ramp were shot on the flat floor instead. Saved and
+      walked from the floor (`BF_TEST_GOTO`, `BF_MOVE_LOG`), every open one lets a character through
+      where it stops them shut (the craft gate's opening is 2.5 m off its middle; at floor height, as
+      before this, nobody got through). The ramp walks as before: under it shut, up it open. On a hill
+      the shutter goes in 4.01 m over the slope and follows the ground lowered under it; moved, turned,
+      raised, copied, pasted, duplicated, opened, undone, redone, sunk and dropped, it keeps its lift,
+      and the map saved, loaded and saved again is the same byte for byte. A map 0.2.1 saved loads and
+      saves byte for byte the same, and 0.2.1 opens a new map with the doors where they are.
   * The list: the doors and gates first (above), then the levels in the level menu's order (the squad deathmatch maps, the deathmatch
     arenas, the missions' zones), each its pieces, the largest first: its type's name (the data
     names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its
@@ -92,8 +146,8 @@
     (`level_scene::object_parts`, the code `spawn_level` uses: cut-outs, glows, grass lit from
     above, glow decals), lit by the map's lights (on a level, its lamps too), casting no shadow.
   * A piece's origin goes where it's put, as its level places it: on the ground, a building's
-    floor is the ground's (what its level sinks into its terrain goes under the floor). The
-    wheel turns it about its origin.
+    floor is the ground's (what its level sinks into its terrain goes under the floor). A door's
+    goes its lift over the floor ("Its height" above). The wheel turns it about its origin.
   * Collision: its parts' collision surfaces (`arena::physics_tris`) are added to the map's
     arena, solid like its own placed objects (`Arena::place`: the arena is copied with them
     added, as it's shared read-only; 7-12 ms on m09_b's 149,166 triangles, none for a piece

@@ -273,10 +273,13 @@ pub(super) struct FilePlacement {
 /// A piece of scenery that's a door or a gate standing open (#1001) has `"pose": "open"`; shut is the
 /// default and isn't written, so a file from before #1001 reads every door shut. A build from before
 /// it passes the member over (one whose list has no sliding doors can't place those, `Kept`).
+/// A door's or gate's origin stands over its floor (`Piece::lift`, `"lift"`, m), and its `at` is its
+/// origin as every piece's is: written only when it isn't 0, so a file from before #1001 and one of
+/// no door read as they did, and a build that passes it over still puts it at `at`, where it stood.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FileThing {
     Object { what: ObjectKind, key: u32, team: Option<u8>, label: String, light: LightUse },
-    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, open: bool },
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, open: bool, lift: f32 },
     Npc { number: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, gun: Option<u32> },
     Light(Lamp),
 }
@@ -951,7 +954,7 @@ fn placement_json(p: &FilePlacement) -> Value {
             m.push(("label", Value::text(label.clone())));
             light_json(&mut m, *light);
         }
-        FileThing::Scenery { zone, kind, archetype, light, open } => {
+        FileThing::Scenery { zone, kind, archetype, light, open, lift } => {
             m.push(("kind", Value::text("scenery")));
             m.push(("level", Value::text(zone.clone())));
             m.push(("type", hash(*kind)));
@@ -959,6 +962,9 @@ fn placement_json(p: &FilePlacement) -> Value {
             light_json(&mut m, *light);
             if *open {
                 m.push(("pose", Value::text("open")));
+            }
+            if *lift != 0.0 {
+                m.push(("lift", Value::f32(*lift)));
             }
         }
         FileThing::Npc { number, kind, team, fight, follow, frozen, placement, gun } => {
@@ -1022,6 +1028,16 @@ fn light_at(v: &Value) -> Result<LightUse, String> {
     }
 }
 
+/// Member `lift` (a piece of scenery's, `placement_json`, #1001): how far (m) its `at`, its origin,
+/// stands over its lowest point (`Thing::lift`), 0 if it's missing (a file from before #1001, or a
+/// piece that has none); else a number within MAX_REACH of 0, or why it isn't.
+fn lift_at(v: &Value) -> Result<f32, String> {
+    match v.get("lift") {
+        None | Some(Value::Null) => Ok(0.0),
+        Some(l) => l.as_f32().filter(|l| l.is_finite() && l.abs() <= MAX_REACH).ok_or_else(|| format!("its lift isn't within {MAX_REACH} m of 0")),
+    }
+}
+
 /// Member `pose` (a piece of scenery's, #1001): whether it stands open. "Shut" if it's missing, or why
 /// it can't be.
 fn open_at(v: &Value) -> Result<bool, String> {
@@ -1057,6 +1073,7 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
             archetype: hash_at(v, "archetype")?,
             light: light_at(v)?,
             open: open_at(v)?,
+            lift: lift_at(v)?,
         },
         "npc" => FileThing::Npc {
             number: id_at(v, "number", "NPC number")?,
@@ -1997,8 +2014,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
                     continue;
                 }
             },
-            Thing::Scenery { zone, kind, archetype, light, open } => {
-                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, open: *open }
+            Thing::Scenery { zone, kind, archetype, light, open, .. } => {
+                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, open: *open, lift: p.thing.lift() }
             }
             &Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
                 FileThing::Npc { number: id, kind, team, fight, follow, frozen, placement, gun: weapon }
@@ -2315,11 +2332,11 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
                 },
                 None => Err(format!("no grenade type h_{key:08x} in the loaded data")),
             },
-            FileThing::Scenery { zone, kind, archetype, light, open } => {
+            FileThing::Scenery { zone, kind, archetype, light, open, lift } => {
                 if reading.pieces.scanned() && !reading.pieces.has(zone, *kind) {
                     Err(format!("no piece {zone}:h_{kind:08x} in the scenery list"))
                 } else {
-                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, open: *open };
+                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light, open: *open, lift: Some(*lift) };
                     Ok((thing, format!("{zone}:h_{kind:08x}"), Some((zone.clone(), *kind))))
                 }
             }
@@ -2533,7 +2550,7 @@ mod tests {
                                 at: Vec3::new(3.0, -1.05, 4.5), yaw: 1.0 / 3.0, air: false, sunk: 0.0 },
                 FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new(), light: LightUse::Level },
                                 at: Vec3::new(1e-7, 2.5, -3.25), yaw: 0.0, air: true, sunk: 0.0 },
-                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor, open: true },
+                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor, open: true, lift: -0.89 },
                                 at: Vec3::new(-10.0, -1.05, 10.0), yaw: std::f32::consts::PI, air: false, sunk: 0.0 },
                 FilePlacement { id: 5, thing: FileThing::Npc { number: 3, kind: 0x5555_aaaa, team: 1, fight: false, follow: true, frozen: true,
                                                                placement: Some(0x0102_0304), gun: Some(0x0a0b_0c0d) },
@@ -2663,7 +2680,7 @@ mod tests {
     #[test]
     fn a_sunk_piece_round_trips() {
         let piece = |id, sunk: f32| FilePlacement { id, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d,
-                                                                                    light: LightUse::Level, open: false },
+                                                                                    light: LightUse::Level, open: false, lift: 0.0 },
                                                     at: Vec3::new(1.0, -1.05 - sunk, 2.0), yaw: 0.5, air: false, sunk };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![piece(1, 0.4), piece(2, 1.0 / 3.0), piece(3, 0.0)], ..default() };
         let text = map.to_json();
@@ -2692,7 +2709,7 @@ mod tests {
     #[test]
     fn an_open_door_round_trips() {
         let door = |id, open| FilePlacement { id, thing: FileThing::Scenery { zone: "e16".into(), kind: 0x0792_d16a, archetype: 0x0792_d16a,
-                                                                               light: LightUse::Level, open },
+                                                                               light: LightUse::Level, open, lift: 0.0 },
                                               at: Vec3::new(1.0, -1.05, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![door(1, true), door(2, false)], ..default() };
         let text = map.to_json();
@@ -2716,6 +2733,36 @@ mod tests {
             assert_eq!(m.kept.placed.len(), 1);
         }
         assert_eq!(VERSION, 1);
+    }
+
+    /// #1001: a door's lift is written only when it isn't 0 (under 0 too, a gate sunk into the
+    /// ground) and read back exactly, with its `at` as it was; a file without it (a map from before
+    /// #1001) reads 0 and puts the piece where its `at` says, and a lift that isn't a number within
+    /// MAX_REACH of 0 skips its entry, saying why, and keeps it.
+    #[test]
+    fn a_door_s_lift_round_trips() {
+        let door = |id, lift: f32| FilePlacement { id, thing: FileThing::Scenery { zone: "m09_b".into(), kind: 0xe509_629f, archetype: 0xe509_629f,
+                                                                                    light: LightUse::Level, open: false, lift },
+                                                   at: Vec3::new(1.0, -1.05 + lift, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![door(1, 4.2), door(2, -0.89), door(3, 0.0)], ..default() };
+        let text = map.to_json();
+        assert_eq!(text.matches("\"lift\"").count(), 2, "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        let entry = |extra: &str| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "scenery", "level": "m09_b", "type": "h_e509629f", "archetype": "h_e509629f", "at": [1, 2, 3]{extra} }} ] }}"#)
+        };
+        let (old, problems) = MapFile::from_json(&entry("")).expect("read");
+        assert!(problems.is_empty() && old.placed[0].at == Vec3::new(1.0, 2.0, 3.0), "{problems:?}");
+        assert!(matches!(old.placed[0].thing, FileThing::Scenery { lift, .. } if lift == 0.0), "{:?}", old.placed);
+        for bad in [r#", "lift": 20000"#, r#", "lift": "high""#] {
+            let (m, problems) = MapFile::from_json(&entry(bad)).expect("read");
+            assert!(m.placed.is_empty() && problems.len() == 1 && problems[0].contains("lift"), "{bad}: {problems:?}");
+            assert_eq!(m.kept.placed.len(), 1);
+        }
     }
 
     /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a

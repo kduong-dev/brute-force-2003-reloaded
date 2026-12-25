@@ -113,6 +113,12 @@ impl Lists {
     pub(super) fn opens(&self, zone: &str, kind: u32) -> bool {
         find_piece(self, &format!("{zone}:h_{kind:08x}")).is_some_and(|i| source(self, i).1.open.is_some())
     }
+
+    /// The lift of level `zone`'s piece of type (or archetype) `kind` (#1001, `Piece::lift`, 0 for a
+    /// piece that has none): None before the list is in, when it isn't known.
+    pub(super) fn lift(&self, zone: &str, kind: u32) -> Option<f32> {
+        self.scanned.then(|| find_piece(self, &format!("{zone}:h_{kind:08x}")).map_or(0.0, |i| source(self, i).1.lift.unwrap_or(0.0)))
+    }
 }
 
 /// The door's button (#1001), the menu's copy's and the selection's, naming `DOOR_KEY`: `open`
@@ -165,12 +171,16 @@ impl Built {
     }
 }
 
-/// Where a placement goes: the crosshair's spot when it was asked for (a click), or the hooks'
-/// x, z and height above the floor there.
+/// Where a placement goes: the crosshair's spot when it was asked for (a click), the hooks'
+/// x, z and height above the floor there, or a listing's place (the selection's or a map file's, made
+/// again): the spot of its lowest point, for the listing's "in the air", its origin exactly and its
+/// lift between the two (a door's, #1001, `Thing::lift`). A new one stands its piece's lift over its
+/// spot (`Piece::lift`), so a door stands as in its level.
 #[derive(Clone, Copy)]
 enum Where {
     Spot(Spot),
     At(Vec2, f32),
+    Listed { spot: Spot, origin: Vec3, lift: f32 },
 }
 
 /// A placement waiting for its piece to be built: the entry, where, its turn (rad), the number the map
@@ -515,7 +525,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         // (the selection's: each piece by its level and type, put where its listing has it)
         for r in std::mem::take(&mut menu.remakes) {
-            let super::editor::Thing::Scenery { zone, kind, light, open, .. } = &r.thing else { continue };
+            let super::editor::Thing::Scenery { zone, kind, light, open, lift, .. } = &r.thing else { continue };
             // (one given up on is told back, `Asks::unmade`: a map file's load counts it done, #188's
             // review)
             let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
@@ -530,9 +540,20 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 asks.unmade.push((r.id, format!("its archive {archive} couldn't be loaded")));
                 continue;
             }
-            let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
-            let at = if r.air && r.at.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
-            menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id), light: *light, open: *open });
+            // (its listing's place is its origin, but for a copy of a level's door made before the list
+            // was in, which has no lift yet (#1001): its place is its lowest point, and the lift is the
+            // type's)
+            let (lift, origin) = match lift {
+                Some(lift) => (*lift, r.at),
+                None => {
+                    let lift = source(&lists, entry).1.lift.unwrap_or(0.0);
+                    (lift, r.at + Vec3::Y * lift)
+                }
+            };
+            let low = origin - Vec3::Y * lift;
+            let below = Vec3::new(low.x, floor_y(low.x, low.z, low.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), low.z);
+            let spot = if r.air && low.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: low, below } } else { Spot::Ground(low) };
+            menu.pending.push(Pending { entry, at: Where::Listed { spot, origin, lift }, yaw: r.yaw, id: Some(r.id), light: *light, open: *open });
         }
     }
     // the open menu's keys
@@ -678,14 +699,17 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             continue;
         };
         let p = menu.pending.remove(k);
-        let at = match p.at {
-            Where::Spot(s) => s,
+        let (zone, piece) = (lists.levels[lists.entries[p.entry].0].zone.clone(), source(&lists, p.entry).1);
+        // (the spot of its lowest point, its origin and the lift between them, #1001: see `Where`)
+        let lifted = |spot: Spot| (spot, spot.at() + Vec3::Y * piece.lift.unwrap_or(0.0), piece.lift.unwrap_or(0.0));
+        let (at, origin, lift) = match p.at {
+            Where::Listed { spot, origin, lift } => (spot, origin, lift),
+            Where::Spot(s) => lifted(s),
             Where::At(xz, up) => {
                 let below = Vec3::new(xz.x, floor_y(xz.x, xz.y, player.position.y + GROUND + FLOOR_FROM, world::Body::Character), xz.y);
-                if up > super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * up, below } } else { Spot::Ground(below) }
+                lifted(if up > super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * up, below } } else { Spot::Ground(below) })
             }
         };
-        let (zone, piece) = (lists.levels[lists.entries[p.entry].0].zone.clone(), source(&lists, p.entry).1);
         // (a new one takes the next number, where the selection's and a map file's have theirs; with
         // none left, MAX_ID given, it isn't placed, saying so: #188's review)
         let Some(id) = p.id.or_else(|| placements.reserve()) else {
@@ -694,10 +718,11 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             status.message = Some((why, super::testtools::MESSAGE_TIME));
             continue;
         };
-        let place = Transform::from_translation(at.at()).with_rotation(Quat::from_rotation_y(p.yaw));
+        let place = Transform::from_translation(origin).with_rotation(Quat::from_rotation_y(p.yaw));
         let root = commands.spawn((place, Visibility::default(), Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
-        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light, open: p.open };
-        placements.add_as(id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
+        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light, open: p.open,
+                                                    lift: Some(lift) };
+        placements.add_as(id, thing, origin, p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
         // (as its level lights it, #705: each part by the pair its level's light-usage for the type picks, `indoor_lit`; the
@@ -729,12 +754,16 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             status.message = Some((format!("Placed {zone} h_{:08x}", piece.kind), super::testtools::MESSAGE_TIME));
         }
         if log {
-            let how = match at {
+            let mut how = match at {
                 Spot::Ground(_) => "on the ground".to_string(),
                 Spot::Air { at, below } => format!("{:.2} m up (hangs)", at.y - below.y),
             };
+            // (a door's origin is its lift over its lowest point, #1001)
+            if lift != 0.0 {
+                how += &format!(", its origin {lift:.2} m over its floor");
+            }
             println!("t {:.2}: placed scenery {zone} h_{:08x} (arch h_{:08x}, {:.1} m) at {:.2} {how} turned {:.0} deg{}: {} collision triangles; arena {} triangles (made in {arena_ms:.0} ms); {} placed on this map",
-                     player.sim_time, piece.kind, piece.archetype, piece.size, at.at(), p.yaw.to_degrees(), if open { ", open" } else { "" }, collision.len(),
+                     player.sim_time, piece.kind, piece.archetype, piece.size, origin, p.yaw.to_degrees(), if open { ", open" } else { "" }, collision.len(),
                      arena.map_or(0, |a| a.stats().0), menu.placed);
         }
     }
@@ -788,11 +817,13 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             menu.ghost = Some((root, i, shown));
         }
     }
-    if let Some((e, ..)) = menu.ghost {
+    if let Some((e, i, _)) = menu.ghost {
         if let Ok((mut t, mut v)) = ghosts.get_mut(e) {
             match spot {
+                // (a door its lift over the spot, as it will go in, #1001)
                 Some(s) => {
-                    *t = Transform::from_translation(s.at()).with_rotation(Quat::from_rotation_y(menu.yaw));
+                    let lift = source(&lists, i).1.lift.unwrap_or(0.0);
+                    *t = Transform::from_translation(s.at() + Vec3::Y * lift).with_rotation(Quat::from_rotation_y(menu.yaw));
                     *v = Visibility::Inherited;
                 }
                 None => *v = Visibility::Hidden,
@@ -909,7 +940,7 @@ mod door_category_tests {
     /// A piece of 4 parts, 15.9 m across, placed twice, standing open if `opens` (its pose empty).
     fn piece(kind: u32, opens: bool) -> Piece {
         Piece { kind, archetype: kind, placed: 2, parts: 4, size: 15.9, solid: true, common: false,
-                open: opens.then(|| std::sync::Arc::new(vec![])), light_usage: 2 }
+                open: opens.then(|| std::sync::Arc::new(vec![])), light_usage: 2, lift: None }
     }
 
     /// #1001: a door or gate's row is under "Doors and gates", not its level's category, and names its
@@ -945,7 +976,7 @@ mod door_category_tests {
         let placed: Vec<FilePlacement> = [0, 1].map(|entry| {
             let p = new_pending(&lists, entry, Where::At(Vec2::ZERO, 0.0), 0.0, true);
             let piece = source(&lists, p.entry).1;
-            let thing = FileThing::Scenery { zone: "e16".into(), kind: piece.kind, archetype: piece.archetype, light: p.light, open: p.open };
+            let thing = FileThing::Scenery { zone: "e16".into(), kind: piece.kind, archetype: piece.archetype, light: p.light, open: p.open, lift: 0.0 };
             FilePlacement { id: entry as u32 + 1, thing, at: Vec3::ZERO, yaw: p.yaw, air: false, sunk: 0.0 }
         }).into();
         let text = MapFile { level: "flat".into(), placed, ..default() }.to_json();

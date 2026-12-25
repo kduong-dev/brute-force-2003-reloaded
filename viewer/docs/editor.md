@@ -1038,7 +1038,8 @@ editor, so the keys, the look and the steps are the demo's.
   ground being the highest floor under it at most a step (0.5 m, play.rs `STEP_UP`) over its lowest point
   (`ground_of`; a character's floor for an NPC), or the terrain where there's none so near (a move onto a
   hill): a drag looks from where the thing was the frame before, so it follows a slope or a ramp up and goes
-  down off a ledge or a platform, as a character walks. A level object's lowest point is its drawn box's
+  down off a ledge or a platform, as a character walks. A door's or gate's lowest point is its lift under its
+  origin ("A door's open and shut" below). A level object's lowest point is its drawn box's
   foot (`Things::foot`), and its own faces are never its ground (`Arena::floor_below_except`, #187: looked for
   from a step over its foot, a thin object's own top would hold it up), so End stands a crate on the floor of
   the building it's in, not on the terrain under the floor, and Ctrl+D seats a level object's copy on the floor
@@ -1091,7 +1092,7 @@ editor, so the keys, the look and the steps are the demo's.
   crate"); a level's static scenery (#622) as the scenery tool's piece of its level and type, which that tool
   makes from its level's archive (sdm_e34's Kingman silo h_ebace085, level object 268, pastes as "scenery
   sdm_e34 h_ebace085"): turned as the level turns it about the vertical (a tilt isn't kept), its origin on the
-  ground as the tool puts a piece, so a copy of something the level sinks stands higher than it (the silo's origin
+  ground as the tool puts a piece (a door's its lift over it, #1001), so a copy of something the level sinks stands higher than it (the silo's origin
   is at 28.17 in levels-sdm_e34.xml, where the terrain is at 29.29: its copy pasted where it stood is at 29.29,
   1.12 m higher), at the tool's size. Which level objects are static scenery is the tool's own list once it's in, and before
   that bf/pieces.rs's rule on the loaded types (`testscenery::is_piece`: a `<game-object>` of type
@@ -1187,6 +1188,15 @@ editor, so the keys, the look and the steps are the demo's.
   out). A step of the history, kept in its listing: a copy, a paste and an undone deletion hold the pose, and the
   map file saves it (`pose`). A level's own door isn't opened or shut ("... is the level's own: place a door from
   the scenery list to stand it open or shut"): the level's triggers work it. Anything else can't stand open.
+  A placed door or gate (`Piece::is_door`) stands its **lift** over the floor it's put on, as it does over its
+  level's ([testtools/scenery.md](testtools/scenery.md), "Its height"): its origin that far up (under the
+  floor for a gate its level sinks), the see-through copy showing it there. Its lowest point, where its ground
+  is looked for, is that much under its origin (`listed_base`, `listed_rest`), so a move keeps it on the
+  ground, up a slope as down, how far it's raised or sunk is counted from there, Alt takes it on under,
+  End stands it as it was put, the ground sculpted under it takes it along, and a copy, a paste, a
+  duplicate, undo, redo and the open/shut toggle keep it. The map file has it (`lift`, below). A door
+  from a map saved before this one had it (0.2.1's, or an earlier build's) has none and stays where it was,
+  its lowest point its origin as before; delete it and place it again to stand it as in its level.
 * **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
   A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate), a gun given to an
   NPC (#629), a piece's light switched (#705), a door opened or shut (#1001) and an NPC taken
@@ -3108,13 +3118,13 @@ A placed thing is one of:
 | `kind` | Members |
 |---|---|
 | `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
-| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's), `pose` (#1001: `open` for a door or a gate standing open; `shut` or no member: shut, as every file before #1001 has it, so a map of shut doors is written as before; another word is a problem, the entry skipped and kept. On a piece that can't stand open `open` is kept as read and written back, with no effect. 0.2.1 passes the member over: its list has no sliding doors, whose entries it keeps, it shows the other doors shut, and saving the map with it shuts its doors) |
+| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's), `lift` (#1001: how far, m, a door's or gate's `at`, its origin, stands over the floor it was put on, under 0 for a sunk one; written only where it isn't 0, so a map of no doors and one from before it are as before, and its doors stay where they were; past 10000 or not a number is a problem, the entry skipped and kept. A build from before passes it over: it puts the piece at `at`, where it stood, and its save has no `lift`), `pose` (#1001: `open` for a door or a gate standing open; `shut` or no member: shut, as every file before #1001 has it, so a map of shut doors is written as before; another word is a problem, the entry skipped and kept. On a piece that can't stand open `open` is kept as read and written back, with no effect. 0.2.1 passes the member over: its list has no sliding doors, whose entries it keeps, it shows the other doors shut, and saving the map with it shuts its doors) |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
 ...; #189's `lights` the first) is a new member at the top that an older demo leaves alone and writes back after
 its own ("Kept", above): `lights` came in at version 1, and so did #699's `fog`, #704's `lighting`, #705's
-`light`, `shade` and `indoor`, and #769's `sunk`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+`light`, `shade` and `indoor`, #769's `sunk` and #1001's `pose` and `lift`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
 team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
 written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
 

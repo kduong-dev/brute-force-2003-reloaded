@@ -84,7 +84,7 @@ use crate::level_scene::{visible, CUTOUT_TYPES};
 const CELL: f32 = 2.0;
 /// Surfaces at least this level (normal y) are floors; steeper ones are walls. The game counts
 /// a contact as ground within 65 degrees of up (cos 65, set up at 0x30c440 in default.xbe).
-const FLOOR_NORMAL: f32 = 0.422_618_26;
+pub(crate) const FLOOR_NORMAL: f32 = 0.422_618_26;
 /// A terrain triangle whose normal's y is under this is taken as upright (a wall face, not
 /// ground to fall down: `slope_below`): about 87 degrees. The demo's.
 const SLOPE_UPRIGHT: f32 = 0.05;
@@ -2854,18 +2854,9 @@ impl Arena {
         Some(t.v[0].y + (t.v[1].y - t.v[0].y) * u + (t.v[2].y - t.v[0].y) * v)
     }
 
-    /// Height of triangle `t` at (x, z), if (x, z) is over it (with a little slack, 1e-4 of its
-    /// size: a floor's edge holds a foot on it).
+    /// Height of triangle `t` at (x, z), if (x, z) is over it (`height_over`).
     fn height_on(t: &Tri, x: f32, z: f32) -> Option<f32> {
-        let p = Vec2::new(x, z);
-        let [a, b, c] = t.v.map(|v| Vec2::new(v.x, v.z));
-        let d = (b - a).perp_dot(c - a);
-        if d.abs() < 1e-8 {
-            return None;
-        }
-        let u = (p - a).perp_dot(c - a) / d;
-        let v = (b - a).perp_dot(p - a) / d;
-        (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001).then(|| t.v[0].y + (t.v[1].y - t.v[0].y) * u + (t.v[2].y - t.v[0].y) * v)
+        height_over(&t.v, x, z)
     }
 
     /// The terrain's height at (x, z), if there is terrain there (the flat floor's ground
@@ -4091,6 +4082,21 @@ fn ray_triangle(v: &[Vec3; 3], origin: Vec3, dir: Vec3) -> Option<f32> {
         return None;
     }
     Some(e2.dot(qv) / det)
+}
+
+/// The height at (x, z) of the triangle of corners `v`, if (x, z) is over it (with a little slack,
+/// 1e-4 of its size: a floor's edge holds a foot on it). The arena's floor queries
+/// (`Arena::height_on`), and the scenery scan's look for a door's floor (bf/pieces.rs, #1001).
+pub(crate) fn height_over(v: &[Vec3; 3], x: f32, z: f32) -> Option<f32> {
+    let p = Vec2::new(x, z);
+    let [a, b, c] = v.map(|v| Vec2::new(v.x, v.z));
+    let d = (b - a).perp_dot(c - a);
+    if d.abs() < 1e-8 {
+        return None;
+    }
+    let s = (p - a).perp_dot(c - a) / d;
+    let t = (b - a).perp_dot(p - a) / d;
+    (s >= -1e-4 && t >= -1e-4 && s + t <= 1.0001).then(|| v[0].y + (v[1].y - v[0].y) * s + (v[2].y - v[0].y) * t)
 }
 
 /// A placed object's triangles in its own frame (`physics_tris`, or `model_tris` on a level

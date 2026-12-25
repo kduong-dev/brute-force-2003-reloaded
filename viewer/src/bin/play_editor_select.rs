@@ -407,6 +407,20 @@ fn depth_under(ground: f32, base: f32) -> f32 {
     if d > SUNK_MIN { d } else { 0.0 }
 }
 
+/// The height the floor under a placed object or piece is looked for from (`Things::base`): its
+/// lowest point, its listing's place, but a door's piece's its lift under it (#1001, `Thing::lift`: a
+/// door's origin stands that far over its floor, and under it for a gate sunk into the ground), as
+/// far up as it's set into the ground (#769, `Placement::sunk`: where it would stand on it).
+fn listed_base(p: &Placement) -> f32 {
+    p.at.y + p.sunk - p.thing.lift()
+}
+
+/// The least a placed object's or piece's origin goes over the ground (m, `Things::rest`), its pose
+/// at `y`: how far it's been taken up from its listing's place since, over a door's lift (#1001).
+fn listed_rest(p: &Placement, y: f32) -> f32 {
+    (y - p.at.y).max(0.0) + p.thing.lift()
+}
+
 /// What a move up or down keeps a thing to (`edit`'s steps, `dragged`, `drag_lie`): its origin's least
 /// height over the ground (`Things::rest`; None, a level object's: no stop), whether it goes under the
 /// ground with Alt (`Things::sinks`, #769) and how far it's set into it now (`Things::sunk`), and whether
@@ -1506,16 +1520,17 @@ impl Things<'_, '_> {
     }
 
     /// The height the floor under it is looked for from: a placed object's or piece's lowest point
-    /// (its listing's place, moved with it), as far up as it's set into the ground (#769,
-    /// `Placement::sunk`: where it would stand on it, so the floor it's set into is still its ground
-    /// however deep, not the one under that or the terrain); a level object's (but a pickup's or a gun's)
+    /// (`listed_base`: its listing's place, moved with it, a door's its lift under it), as far up as
+    /// it's set into the ground (#769, `Placement::sunk`: where it would stand on it, so the floor
+    /// it's set into is still its ground however deep, not the one under that or the terrain); a level
+    /// object's (but a pickup's or a gun's)
     /// the foot of its drawn box at `pose` (`Things::foot`; its origin if it has none drawn); else its
     /// origin (an NPC's feet, a loose object's, which lies low; a light's middle at `pose`, its lowest
     /// point, not its listing's, which a drag moves only as it ends: #189's review, its selection's "m
     /// up" off by what the drag had climbed).
     fn base(&self, key: Key, pose: &Transform) -> f32 {
         match (self.class(key), key) {
-            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).map_or(pose.translation.y, |p| p.at.y + p.sunk),
+            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).map_or(pose.translation.y, listed_base),
             (Class::Solid, Key::Level(_)) => self.foot(key, pose).unwrap_or(pose.translation.y),
             _ => pose.translation.y,
         }
@@ -1527,13 +1542,14 @@ impl Things<'_, '_> {
     }
 
     /// The least its origin goes over the ground (m), a move down's stop: a placed object's or piece's
-    /// lift over its lowest point (its listing's place), which Alt takes it past, under the ground
+    /// lift over its lowest point (`listed_rest`: a door's, #1001, under 0 for one sunk into the
+    /// ground), which Alt takes it past, under the ground
     /// (#769: `sinks`); 0 for an NPC (its feet), a loose object (it's seated on the ground as it's put
     /// down, `PutDown`) and a light (its middle is its lowest point); none for a level object, which
     /// goes into the floor if it's moved down so (End stands it on the floor again: `Op::Drop`).
     fn rest(&self, key: Key, pose: &Transform) -> Option<f32> {
         match (self.class(key), key) {
-            (Class::Hung | Class::Solid, Key::Placed(id)) => Some(self.listing(id).map_or(0.0, |p| (pose.translation.y - p.at.y).max(0.0))),
+            (Class::Hung | Class::Solid, Key::Placed(id)) => Some(self.listing(id).map_or(0.0, |p| listed_rest(p, pose.translation.y))),
             (Class::Solid, Key::Level(_)) => None,
             _ => Some(0.0),
         }
@@ -1894,7 +1910,8 @@ impl Things<'_, '_> {
         self.asks.remake.push(Remake { id, thing: thing.clone(), at, yaw, air, same });
     }
 
-    /// What a copy of it is (`Clip`) and where its original's lowest point is (a piece's origin): a
+    /// What a copy of it is (`Clip`) and where its original's lowest point is (a door's piece's its
+    /// lift under its origin, #1001): a
     /// placed thing's from its listing; a level object's pickup, gun or breakable as the object tool's
     /// entry of its type, if it has one, from its foot (`Things::base`), a hummer as the object tool's
     /// (#662: drivable, ahead of the scenery tool's static piece of it), and a turret the same way (#623:
@@ -1908,9 +1925,10 @@ impl Things<'_, '_> {
         match key {
             Key::Placed(_) => {
                 let r = self.record(key).filter(|_| self.here(key)).ok_or("it's gone")?;
+                let low = r.at - Vec3::Y * r.thing.lift();
                 // (one set into the ground keeps its depth, under 0: #769, `Clip::sunk`)
-                let height = if r.air { (r.at.y - self.ground(key, r.at.x, r.at.z, r.at.y)).max(0.0) } else if r.sunk > 0.0 { -r.sunk } else { 0.0 };
-                Ok((Clip { thing: r.thing, yaw: r.yaw, air: r.air, height }, r.at))
+                let height = if r.air { (low.y - self.ground(key, low.x, low.z, low.y)).max(0.0) } else if r.sunk > 0.0 { -r.sunk } else { 0.0 };
+                Ok((Clip { thing: r.thing, yaw: r.yaw, air: r.air, height }, low))
             }
             Key::Level(i) => {
                 let (_, p, _) = self.level(i).ok_or("it's gone")?;
@@ -1942,8 +1960,14 @@ impl Things<'_, '_> {
                 let door = self.doors.as_ref().is_some_and(|d| d.list.iter().any(|s| s.door.object == i));
                 let archetype = placement.and_then(|o| o.archetype);
                 match archetype.filter(|_| !door && super::testscenery::is_piece(pieces, game, &zone, p.tag, p.kind)) {
-                    // (a level's own doors are left out above: a piece copied from one of the others is shut)
-                    Some(archetype) => Ok((Clip { thing: Thing::Scenery { zone, kind: p.kind, archetype, light, open: false }, yaw: yaw_of(&pose), air: false, height: 0.0 }, t)),
+                    // (a level's own doors are left out above: a piece copied from one of the others is
+                    // shut; its lowest point its type's lift under its origin, #1001, once the list is in)
+                    Some(archetype) => {
+                        let lift = pieces.lift(&zone, p.kind);
+                        let thing = Thing::Scenery { zone, kind: p.kind, archetype, light, open: false, lift };
+                        let low = t - Vec3::Y * thing.lift();
+                        Ok((Clip { thing, yaw: yaw_of(&pose), air: false, height: 0.0 }, low))
+                    }
                     None => Err(format!("no tool makes a {} (the object tool's are pickups, guns and breakables, the scenery tool's static scenery)",
                                         level_label(game, catalogue, &p))),
                 }
@@ -2724,8 +2748,9 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
     }
 }
 
-/// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
-/// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step.
+/// A copy of `clip` made with its lowest point at `at` (an object's place, an NPC's feet; a door's
+/// piece's origin is its lift over it, #1001) by its tool (`Asks`), under a number of its own, and
+/// selected once it's there; a step.
 /// Not with no number left for it (`Placements::reserve` gives none; for an NPC, no NPC number, which
 /// its tool takes: `Tools::npcs_full`), nor a light past the most a map takes (#189,
 /// play_editor_lights.rs `refusal`): no step then, and why (play_editor.rs `no_number`, #188's review,
@@ -2738,7 +2763,7 @@ fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, a
         return Err(why);
     }
     let Some(id) = things.placements.reserve() else { return Err(super::editor::no_number(verb, what)) };
-    things.remake(id, &clip.thing, at, clip.yaw, clip.air, clip.sunk(), false);
+    things.remake(id, &clip.thing, at + Vec3::Y * clip.thing.lift(), clip.yaw, clip.air, clip.sunk(), false);
     sel.expected.insert(id);
     sel.history.push(Step::Add { key: Key::Placed(id), record: None });
     sel.select_made = Some(id);
@@ -3242,6 +3267,38 @@ mod tests {
         assert_eq!(h.depth(), format!("undo {} / redo 0", UNDO_STEPS - 2));
     }
 
+    /// #1001: a door's piece stands its lift over the floor it's placed on (under it for a gate sunk
+    /// into the ground), so its lowest point, where its ground is looked for, is under its origin by
+    /// it (the depth Alt set it to added back), a move down stops it standing on the floor, its height
+    /// over the floor the same as in its level, and Alt takes it on under; a piece of no lift as
+    /// before, its origin its lowest point.
+    #[test]
+    fn a_door_s_lowest_point_is_its_lift_under_its_origin() {
+        let listed = |lift: f32, y: f32, sunk: f32| {
+            let mut p = Placements::default();
+            p.sink_next(1, sunk);
+            let thing = Thing::Scenery { zone: "m09_b".into(), kind: 0xE509_629F, archetype: 1, light: LightUse::Level, open: false, lift: Some(lift) };
+            p.add_as(1, thing, Vec3::new(0.0, y, 0.0), 0.0, false, None);
+            p.get(1).expect("listed").clone()
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        // on ground at 10: an iris 4.2 over it, a sunk palisade 0.89 under it, a wall on it
+        for (lift, y) in [(4.2, 14.2), (-0.89, 9.11), (0.0, 10.0)] {
+            let p = listed(lift, y, 0.0);
+            assert!(near(listed_base(&p), 10.0) && near(listed_rest(&p, y), lift), "{lift}: {}", listed_base(&p));
+            // moved up 2 m since its listing: its least height is as far over the ground, and more
+            assert!(near(listed_rest(&p, y + 2.0), lift + 2.0));
+            // Page Down to the ground stops it on it (its origin `lift` over), Alt goes under it
+            let up = UpDown { rest: Some(listed_rest(&p, y)), sinks: true, sunk: 0.0, placed: true };
+            let (stop, lie) = up.to(y - 1.0, y, 10.0, false);
+            assert!(near(stop, y) && lie == Lie::default(), "{lift}: {stop}");
+            let (under, lie) = up.to(y - 0.5, y, 10.0, true);
+            assert!(near(under, y - 0.5) && near(lie.sunk, 0.5) && !lie.air, "{lift}: {under} {lie:?}");
+            // set 0.5 in with Alt, its ground is still the floor
+            assert!(near(listed_base(&listed(lift, y - 0.5, 0.5)), 10.0));
+        }
+    }
+
     /// A step's word: a turn where it stood, else a move; a placing; a deletion.
     #[test]
     fn a_step_says_what_it_was() {
@@ -3339,7 +3396,7 @@ mod tests {
         assert_eq!((depth_under(ground, ground - 0.001), depth_under(ground, ground + 1.0)), (0.0, 0.0));
         assert!((depth_under(ground, ground - 0.01) - 0.01).abs() < 1e-5);
         // (a copy keeps the depth its height gives, but one in the air)
-        let rock = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level, open: false };
+        let rock = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level, open: false, lift: Some(0.0) };
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         assert!(sinks(&rock) && !sinks(&npc));
         // (nor a hummer, the review's: its drive's wheel rays would start inside the floor)
@@ -3353,7 +3410,7 @@ mod tests {
     #[test]
     fn each_tool_takes_its_own_asks() {
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
-        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Indoor, open: true };
+        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Indoor, open: true, lift: Some(0.0) };
         let mut asks = Asks::default();
         assert!(asks.empty());
         for (id, thing) in [(1, npc), (2, piece)] {
