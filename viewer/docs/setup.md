@@ -542,6 +542,37 @@ its 10th and 14th frames once on a busy machine (drawn at its 16th), so shots an
 
 ## How it was checked
 
+### #840, #841, #872 and #873 (v0.2.2)
+
+Against the exe of release/v0.2.2 at 8f0551cd (before them), each run with `BF_MUTE=1 BF_BACKGROUND=1
+BF_SETTINGS=none` and scratch `BF_SAVES_DIR`, `BF_MAPS_DIR`, APPDATA and LOCALAPPDATA, by a scratch script
+that runs the exe, takes pictures of its window (PrintWindow), posts key presses to it and sends it an empty
+message every 50 ms (`SendMessageTimeout`), so a held window thread shows as a late answer.
+
+* **#872**, the install file naming `\\192.0.2.1\share\game`: before, no window for 22.5 s; after, the
+  window at 2.1 s, "Looking for the game's files..." with the folder at 3 s and at 18 s, the gone page at
+  22.9 s, no answer later than 0.5 s. With a local game folder, the window and the title at the same times as
+  before (some 1.5 to 2.5 s and 5 to 7 s, both exes, with builds running beside them), and 200 captured frames
+  (`BF_CAPTURE`, `BF_NO_INTRO=1`) identical to the old exe's.
+* **#873**, Look again pressed once Windows had forgotten the share's failure (some 30 s after it), so that
+  it took 21 s again: before, the window didn't answer for 18.7 s; after, no later than 0.47 s: "Looking..."
+  at once, "Still looking: ..." after a second with Next and Quit on, a second Enter did nothing, Right and
+  Enter (Next) went to the disc page, and the answer 19 s after the press was not used ("menu: the look for
+  the game's files answered after it was given up"). With a local folder whose files were gone, then put back
+  (renamed within a scratch folder of hard links): the pages and their words as before, then the title.
+* **#840**, a copy the old exe made of the disc's files (and one the new one made) chosen as the disc:
+  before, "the US (NTSC-U)", "the movies 0.00 GB" and "They are all in this folder already"; after, "Europe
+  (PAL)", "A copy Reloaded made of it.", and no movies or launcher to convert. `BF_TEST_SETUP_FAIL=browse`
+  with `BF_TEST_PICK` showed "The window to choose it in didn't work".
+* **#841**, ffmpeg put in place as the copy began (`BF_FFMPEG` naming a file copied there then) and the
+  conversion cancelled: before, the last page asked to install ffmpeg; after, it doesn't. A saved map with a
+  long name and 3 problems (`BF_TEST_MAP_FILE`, `--edit`): before, the status line was cut at "...the extra
+  turret a..."; after, the name is cut and ": 3 problems (on the console)" is whole. OPTIONS' Game Folder
+  (`BF_MENU_PRESS` as #801's below, `BF_TEST_PICK`): before, Esc on its last page did nothing; after, it goes
+  back to OPTIONS' GAME FILES tab.
+
+`cargo test --locked --lib --bin bf_play`: the library's 316 (2 ignored) and bf_play's 1992 (4 ignored).
+
 ### #830 (the missing folder)
 
 The Look again page draws from the last answer of a background look. It starts at most one
