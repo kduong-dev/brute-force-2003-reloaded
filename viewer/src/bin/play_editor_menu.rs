@@ -1264,7 +1264,7 @@ pub(super) fn test_level(commands: &mut Commands, menu: &mut Menu, next: &mut Ne
     super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true, None);
 }
 
-/// The menu: up and down move the selection (the error sound at the ends), A opens the entry's screen or
+/// The menu: up and down move the selection (round at the ends, `campaign::step_pick`), A opens the entry's screen or
 /// (TEST LEVEL) loads the test map into the editor, B goes back to the main menu on EDITOR (no sound: the
 /// main menu plays its opening ones).
 fn menu_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
@@ -1316,7 +1316,7 @@ fn step_list(commands: &mut Commands, sfx: &Sfx, list: &mut List, n: usize, show
     true
 }
 
-/// CREATE LEVEL: up and down the rows, left and right the row's value (round its choices, the change
+/// CREATE LEVEL: up and down the rows (round at the ends), left and right the row's value (round its choices, the change
 /// sound; the Name row has none to step, the error sound), LB and RB the ground a level's textures at a
 /// time, A on the Name row opens its keyboard (`start_name`, #690), A on another builds the map on the
 /// bare test floor (play.rs `bare_floor`; the error sound while the list of textures is still coming),
