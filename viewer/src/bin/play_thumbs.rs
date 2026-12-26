@@ -82,6 +82,7 @@ use bevy::render::storage::ShaderStorageBuffer;
 use bevy::render::view::{NoIndirectDrawing, RenderLayers};
 
 use super::*;
+use bf_viewer::engine_glow::halo;
 use bf_viewer::level_scene::{Lamps, LevelMaterial};
 use bf_viewer::own_models;
 
@@ -1400,6 +1401,15 @@ fn spawn_job(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, job: Bu
             Mat::Plain(m) => e.insert(MeshMaterial3d(m)),
             Mat::Level(m) => e.insert(MeshMaterial3d(m)),
         };
+    }
+    // (the halos of an own model's engines, #1022. VIEW has the capital ship from its bow, where there's
+    // none to be seen)
+    if let Thumb::Scenery { archive, archetype } = &thumb {
+        if let Some(own) = own_models::of_piece(archive, *archetype) {
+            for at in own.halos() {
+                commands.spawn((halo(&mut make.meshes, at), layer.clone(), ChildOf(root)));
+            }
+        }
     }
     let place = Transform::from_translation(stage + view.translation).with_rotation(view.rotation);
     let projection = Projection::Perspective(PerspectiveProjection { fov: FOV, near, far: 100_000.0, aspect_ratio: 1.0 });

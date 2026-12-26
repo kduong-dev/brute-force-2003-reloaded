@@ -20,6 +20,7 @@
 //!    used: it hands a model over some frames later (a capture has to repeat to the frame), makes no
 //!    smaller levels of the textures, and takes only a mesh's first vertex colours, which the far file has
 //!    all white (its real ones are its second: `mesh_of`).
+//!  - **Its engines' light** isn't the files': engine_glow.rs makes it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,6 +38,7 @@ use crate::bf::hash::h;
 use crate::bf::level::LU_GEOSET;
 use crate::bf::pieces::Piece;
 use crate::bf::texture::{MipLevel, Mips};
+use crate::engine_glow::{insides, Engine};
 use crate::level_scene::{Lamps, LevelMaterial, ObjectPart};
 use crate::scene::mip_image;
 
@@ -74,6 +76,8 @@ pub struct OwnModel {
     /// its rooms: what faces into one of them the sun doesn't reach, so it's flagged indoor
     /// (`ObjectPart::indoor`) as the game flags a building's rooms
     rooms: &'static [Room],
+    /// its engines, whose nozzles' insides and halos are made by code (engine_glow.rs)
+    engines: &'static [Engine],
     /// the near model's .glb
     near: &'static [u8],
     /// the far model's .glb
@@ -142,6 +146,13 @@ pub static MODELS: [OwnModel; 1] = [OwnModel {
         Room::Box(Vec3::new(-80.6, -5.0, 31.0), Vec3::new(-77.4, -1.5, 36.0)),
         Room::Box(Vec3::new(-84.9, -5.0, -40.8), Vec3::new(-73.1, 42.52, -33.2)),
         Room::Box(Vec3::new(-76.3, -5.0, -34.2), Vec3::new(-73.15, -1.5, -31.0)),
+    ],
+    // (`capital_ship.py` POD, twice, and TAIL, by its SCALE. All three are lit, as the model has them. No
+    // movie shows that: the two pods burn in MB05, MB15 and MB19, and only the tail in MB03)
+    engines: &[
+        Engine { rim: Vec3::new(-308.26, 6.61, 59.50), mouth: 10.70, disc: 8.68, depth: 9.92 },
+        Engine { rim: Vec3::new(-308.26, 6.61, -59.50), mouth: 10.70, disc: 8.68, depth: 9.92 },
+        Engine { rim: Vec3::new(-360.33, 2.48, 0.0), mouth: 13.39, disc: 9.30, depth: 9.92 },
     ],
     near: include_bytes!("../assets/own/capital-ship.glb"),
     far: include_bytes!("../assets/own/capital-ship-far.glb"),
@@ -213,7 +224,8 @@ impl OwnModel {
     /// each of the files' shapes is parted in two, its triangles that face into a room and the rest. The far
     /// model wears the near one's materials, found by their names: its file has no textures, and its vertex
     /// colours are the near one's, divided by the textures' mean brightness (`capital_ship.py` MEAN), so
-    /// without them it would be too bright.
+    /// without them it would be too bright. Its nozzles' insides are left out of both, and `insides`' are one
+    /// more part of each.
     pub fn parts(&self, meshes: &mut Assets<Mesh>, materials: &mut Assets<LevelMaterial>, images: &mut Assets<Image>, lamps: &Lamps,
                  inside: &Lamps) -> Result<Parts, String> {
         let (near, far) = (File::open(self.near)?, File::open(self.far)?);
@@ -229,7 +241,10 @@ impl OwnModel {
             let halves: Vec<_> = prims.iter().flat_map(|p| [(p, false), (p, true)]).collect();
             let shapes = side_by_side(&halves, |((_, at, prim), indoor)| {
                 let bumps = look_of(prim)?.1.normal_map_texture.is_some();
-                file.mesh_of(prim, bumps, self.lift, |t| self.faces_a_room(t.map(|p| at.transform_point3(p))) == *indoor)
+                file.mesh_of(prim, bumps, self.lift, |t| {
+                    let t = t.map(|p| at.transform_point3(p));
+                    self.faces_a_room(t) == *indoor && !self.engines.iter().any(|e| e.holds(t))
+                })
             });
             let mut parts = vec![];
             for ((&(node, at, ref prim), indoor), mesh) in halves.into_iter().zip(shapes) {
@@ -242,9 +257,24 @@ impl OwnModel {
                 parts.push(ObjectPart { mesh: meshes.add(mesh), material: material.clone(), at: Transform::from_matrix(up * at), slide: None, name: h(node),
                                         material_id: 0, indoor });
             }
+            if !self.engines.is_empty() {
+                let material = made.entry(("engines' insides".to_string(), false)).or_insert_with(|| {
+                    materials.add(LevelMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: lamps.clone() })
+                });
+                parts.push(ObjectPart { mesh: meshes.add(insides(self.engines)), material: material.clone(), at: Transform::from_matrix(up), slide: None,
+                                        name: h("engines"), material_id: 0, indoor: false });
+            }
             Ok(parts)
         };
         Ok(Parts { near: parts_of(&near)?, far: parts_of(&far)? })
+    }
+
+    /// Where its engines' halos go (`Engine::halo`), in its own frame, from its lowest point up.
+    pub fn halos(&self) -> impl Iterator<Item = Transform> + '_ {
+        self.engines.iter().map(|e| {
+            let at = e.halo();
+            at.with_translation(at.translation + Vec3::Y * self.keel)
+        })
     }
 
     /// Whether `p`, in its .glb files' frame, is in one of its rooms.
@@ -564,7 +594,9 @@ mod tests {
     }
 
     /// Both levels of detail are made ready to draw: every part with a normal and a colour a corner, a
-    /// tangent where its material has a normal map, no triangle lost to the parting into rooms and the rest;
+    /// tangent where its material has a normal map, no triangle lost to the parting into rooms and the rest,
+    /// but for the nozzles' insides, each file's disc and bowl (of 16 sides near by and 10 far off), which are
+    /// drawn once more, by one part that no light changes;
     /// what faces into a room flagged indoor and lit by its own lights, the rest not; the far parts coloured (its
     /// file's first colours are all white) and wearing the near ones' textures.
     #[test]
@@ -584,9 +616,11 @@ mod tests {
                 assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some(), material.base.normal_map_texture.is_some());
                 assert_eq!(material.extension.lamps, if p.indoor { inside.lamps.clone() } else { out.lamps.clone() });
             }
-            for (model, file) in [(&parts.near, m.near), (&parts.far, m.far)] {
-                let drawn: usize = model.iter().map(|p| meshes.get(&p.mesh).unwrap().indices().unwrap().len() / 3).sum();
-                assert_eq!(drawn, triangles(&File::open(file).unwrap()));
+            for (model, file, sides) in [(&parts.near, m.near, 16), (&parts.far, m.far, 10)] {
+                let count = |mesh: &Mesh| mesh.indices().unwrap().len() / 3;
+                let drawn: usize = model.iter().map(|p| count(meshes.get(&p.mesh).unwrap())).sum();
+                assert_eq!(drawn, triangles(&File::open(file).unwrap()) - m.engines.len() * sides * 3 + count(&insides(m.engines)));
+                assert_eq!(model.iter().filter(|p| materials.get(&p.material).unwrap().base.unlit).count(), 1);
                 for p in model {
                     let mesh = meshes.get(&p.mesh).unwrap();
                     let Some(VertexAttributeValues::Float32x3(places)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no places") };

@@ -14,8 +14,9 @@ pub mod scene;
 pub mod level_scene;
 pub mod glare;
 pub mod arena;
-// Reloaded's own models, built into the program (#1022).
+// Reloaded's own models, built into the program, and the light of their engines (#1022).
 pub mod own_models;
+pub mod engine_glow;
 pub mod ale_fx;
 pub mod digest;
 // The game's icon picture as pixels and .ico files (#849): build.rs and the runtime icon.

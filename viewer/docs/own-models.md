@@ -3,9 +3,9 @@
 Things made for Reloaded, not the game's, built into the program and put on a map by the map editor as its
 scenery is. The first is the Confederation's **capital ship**, the squad's ship in the game's movies, 800 m
 long: the game's data has pictures of it and no model. `src/own_models.rs` (the library: what the models
-are, reading their files), `src/arena/solids.rs` (their collision) and in bf_play
-`src/bin/play_placed_models.rs` (one on a map). The game has nothing like this: where nothing else is said,
-what's here and its values are Reloaded's own.
+are, reading their files), `src/engine_glow.rs` (the light of their engines), `src/arena/solids.rs` (their
+collision) and in bf_play `src/bin/play_placed_models.rs` (one on a map). The game has nothing like this:
+where nothing else is said, what's here and its values are Reloaded's own.
 
 ## The files
 
@@ -143,6 +143,77 @@ delete, undo, the light switch. What's different is for its size:
   darkens them by the room they're in.)
 * **Shadows and fog** as other placed scenery: it takes the map's fog, and casts no shadow (none does).
 
+## Its engines
+
+In the movies the ship's nozzles hold a pale, almost white light with a soft green halo round it. The files
+have a disc at the bottom of each nozzle that gives off more light than the screen can show, so it was
+plain white, in a dark bowl. `src/engine_glow.rs` and its shader, `engine_glow.wgsl`, make the light
+instead, **by code alone**: there's no picture in it, the .glb files and their script are as they were, and
+a map says nothing about it. Both models have it, it goes where the ship goes, and it stands still.
+
+**What the movies show**, measured in the frames of four of them (640 x 480, the picture 432 lines of it),
+in linear light, with what's behind the halo taken away. The nozzles are 10.7 m in radius on the two side
+engines and 13.4 m on the middle one:
+
+| Movie | Seen | In the middle (of 255) | The halo's red : green : blue | It falls to 1 / e in |
+|---|---|---|---|---|
+| MB15 | from behind, far off, over black space | (212, 250, 212), (213, 249, 209) | 0.46 : 1 : 0.49, 0.51 : 1 : 0.56 | 3.8 and 4.0 pixels: 1.6 and 1.7 radii |
+| MB19 | from behind and above, nearest, over a blue planet | (243, 252, 251), (239, 252, 250) | 0.47 : 1 : 0.93, 0.41 : 1 : 1.03 | 4.8 and 5.5 pixels: 0.52 and 0.59 radii |
+| MB05 | from the side and behind | (229, 252, 190) | 0.59 : 1 : 0.43, 0.57 : 1 : 0.38 | 2.8 pixels toward the bow, 1.8 down: 0.45 and 0.29 radii |
+| MB03 | from above the stern | (228, 252, 218), the nozzle round it (137, 153, 116) | | nothing to be measured past the nozzle |
+
+* The halo falls off as an exponential does, round the light, and it's the camera's, not light in the air:
+  it's 2 to 5 pixels near by as far off (in MB15 it stays 3.8 to 4.0 while the ship flies off and its
+  engines draw together from 25.6 pixels to 21.7), and in MB19 it's drawn out into a star along the
+  picture's sides (left out here). None of the movies shows a plume, so there's none.
+* **Which engines burn**: the two side ones in MB05, MB15 and MB19, the middle one alone in MB03; no movie
+  shows all three. Here all three do, as they did in the model's files. Each is a line of `engines` in
+  own_models.rs.
+* In MB05 and MB19 the plates beside the nozzles are lit green as well. Here nothing beyond the nozzles is:
+  the hull is to stay dark (the product owner). What's to be seen of green over it is the halo in front of
+  it.
+
+**How it's made**
+
+* **The inside** (`insides`): the disc, pale in the middle and greener to its edge, and the bowl, lit
+  green, brightest at the disc. They're drawn in place of the files' own, which are left out by where they
+  are (`Engine::holds`), as one more part of each model, of a material that no light changes and fog does.
+* **The halo** (`halo`): the light's glare, as the camera has it. It's no picture on a card: the shader
+  gives each pixel light by how far it looks past the middle of what the rim leaves to be seen of the disc.
+  So it's round, with the light in its middle, from wherever it's seen, and there's nothing in it to
+  shimmer. It's held to be where the line of sight goes through the rim's plane: what stands in front of
+  the nozzle hides it, the middle engine's housing or a rock, and the ship's walls round the nozzle, all on
+  the plane's other side, don't cut it off at a line. It's whole from right behind, and goes down evenly to
+  nothing at 90 degrees, where the last of the nozzle's inside is out of sight; at MB05's 50 degrees it's
+  0.19 of the core at the disc's edge, for the 0.14 to 0.28 measured there.
+* **Its size** is MB19's near by (`FADE`, 0.55 of the nozzle's radius) and MB15's far off (`SPREAD`, 0.9 of
+  a hundred of the picture's height): the greater of the two, which is the second from 620 m off for the
+  side engines and from 780 m for the middle one.
+* It's drawn by a pipeline of its own, among the see-through things, and not as a new kind of bevy's
+  materials: that puts systems into `PreUpdate` and `PostUpdate`, and bevy sorted both anew (60 of the
+  one's 64 systems and 115 of the other's 154 moved, [testtools/captures.md](testtools/captures.md)). As it
+  is, every schedule's order is what it was.
+
+**Measured and by eye.** From the movies: the halo's colour, its size and its fall, and how bright it is at
+the disc's edge. By eye, beside their frames: the light of the disc and the bowl (the movies' numbers are
+what the whole comes to, halo and all), and the angles at which the halo goes. (An earlier form, light in
+the air behind the rim, was right from behind, but from an angle its middle was 0.8 to 1.1 radii off the
+light, as a plume's is.) What it comes to, on the sky battle map from the movies' angles and distances (the
+halo's own numbers from the picture with it less the one without):
+
+| | The movies | Here |
+|---|---|---|
+| In the middle, near by (MB19) | (243, 252, 251), (239, 252, 250) | (245, 255, 238) |
+| In the middle, far off (MB15) | (212, 250, 212), (213, 249, 209) | (224, 255, 214), (226, 255, 216) |
+| The halo falls to 1 / e in, near by (MB19) | 0.52 and 0.59 radii | 0.52 radii |
+| Far off (MB15) | 0.89 and 0.92 of a hundred of the height | 0.89 and 0.90 of a hundred |
+| Its colour (MB15) | 0.46 : 1 : 0.49, 0.51 : 1 : 0.56 | 0.48 : 1 : 0.52 |
+| Its middle from the light's | on it | 0.13 radii off at MB19's angle, 0.01 at MB05's, 0.16 and 0.26 at MB15's, where the three run into each other |
+
+The see-through copy at the pointer has the lit insides and no halo. The editor's picture of the ship is
+taken from its bow, as every piece's is from its front, so no nozzle is to be seen in it and it's the same
+as before, to the byte. (The halos are put in it all the same, for a picture that would see them.)
+
 ## Its collision
 
 The third file is what's walked on, shot and flown into: the ship's shapes without their small detail, 2,018
@@ -182,6 +253,7 @@ Measured on the machine this was built on, a debug build beside four other build
 | Made, once a map | 0.3 s (58 runs: 0.14 to 1.0 s, the slow ones beside other builds): pictures and their smaller levels, meshes, collision (`BF_TOOLS_LOG`: "made in") |
 | Put in the arena | 60 ms (66 times: 36 to 243 ms), each time one is placed or stands still again after a move |
 | A frame with the whole ship in view | 3.9 ms without the ship, 3.9 with the near model, 4.2 with the far one (medians, 1280 x 720, no VSync, 447 m off its box); in a second round, with more running beside it, 6.7, 6.6 and 6.8 |
+| The engines' light | nothing to be told: 8.3 and 8.8 ms a frame without it and 7.9 and 8.5 with it, 260 m behind the stern; 6.9 and 8.0 without and 6.2 and 6.9 with it, 40 m behind the middle engine, whose halo is all over the picture there (medians, the two in turn, on the busy machine) |
 
 So the ship can't be told from none in the frame's time; what's felt is the third of a second as it's
 first made (a loading map's, or the first look at it in the list).
@@ -200,7 +272,8 @@ takes 16 to 17 s, with the ship or without (this branch and that one merged for 
    the front, y up; the nodes may be moved and turned, not mirrored.
 2. Add an `OwnModel` to `MODELS` in own_models.rs: a name (kept for good, as players' maps name it), its
    title, its length, its keel (the lowest point under the files' origin), the world material a step on it
-   sounds like, its rooms.
+   sounds like, its rooms, its engines (each nozzle's rim, radii and depth in the files' frame, pointing
+   straight aft; none: `&[]`).
 3. The tests of own_models.rs go over every model of the list (the sizes agree, both levels can be drawn).
    Those of arena/solids.rs are about the ship alone: its solids are closed and are met as they should be.
    Give a new one the same.
@@ -220,7 +293,8 @@ takes 16 to 17 s, with the ship or without (this branch and that one merged for 
 repository.)
 
 * **Unit tests**: the files and what's in them, the names, the three files' sizes, both levels made ready,
-  the rooms, the colours, the pictures' smaller levels (own_models.rs); the solids, their cells, the same
+  the rooms, the colours, the pictures' smaller levels (own_models.rs); how the engines' halo falls off,
+  their insides, which of a file's triangles are theirs (engine_glow.rs); the solids, their cells, the same
   answers as from each on its own, moved and stood still again, the troop ship through the bay
   (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches, what of a
   map file waits for the ship (play_placed_models.rs); a map file's entry, and one of a name or a source
@@ -258,6 +332,21 @@ repository.)
   (frames 585, 615, 645 and 675; the map has to be in by 38 s). Then in daylight, on the flat map with
   sdm_e40's sky. The rooms, whose walls aren't as dark, lose little: the hall's middling pixel is 36 for the
   44 it was with 6, and 19 for 23 on a map without an indoor light.
+* **Its engines**: beside the movies' frames, at their scale, from MB19's angle (394 m off), MB05's (600 m)
+  and MB15's (1,884 m); from right behind, at 40, 75 and 90 degrees and more, and from 6 m to 1,900 m off;
+  in a nozzle, beside its rim and under it: no edge, and no line where it meets the hull. With either model
+  at any distance; in a map's fog and out of it. From 100 degrees round on the pictures are the ones
+  without it, to the pixel. Two runs of the same views gave the same pictures, and in 121 frames of a
+  camera that goes round the stern the light goes down evenly, never by more than 2.6 of a hundred of the
+  whole from one frame to the next. Moved, turned, copied, pasted, deleted, undone and redone, it goes with
+  the ship, and the selection's box is as before. Six levels, the test map and two made maps, all without
+  the ship: the pictures and the state logs the same as before. The views of the flat map, the ship at (0,
+  -1.05, -170), yaw 0:
+  ```sh
+  BF_TEST_MAP_FILE=<map>.json BF_TEST_HELP=0.2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=211 BF_CAPTURE_EVERY=15 \
+  BF_TEST_FREECAM="0.3,-620,100,-170,-90,-1.5;5.5,-385,95,-110.5,-90,-2;6.5,-450,110,31.5,-45,-5.7;7.5,-375,92,140,-15,0;8.5,-308,92,150,0,0;9.5,-170,110,130,30,-4;10.5,-1200,160,-170,-90,-3" \
+  bf_play --edit
+  ```
 * **Lit and in fog**: on sdm_e34 the rooms take the level's indoor light and the deck its sun; on the test
   map the rooms are dark till a light is put in them; the map's fog takes the ship as it does the rocks
   beside it.

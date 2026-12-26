@@ -25,6 +25,8 @@
 //!    these parts there.
 //!    What's left is the map's ambient light, the ship's own lamps, and any light the map's maker puts
 //!    in (play_editor_lights.rs). The selection's light switch turns all of it, as any piece's.
+//!  - **Its engines' halos** (engine_glow.rs in the library) are hung under the root by `dress`, whichever of
+//!    the two models shows, and go where it goes.
 //!
 //! Test hooks: BF_OWN_DETAIL=<near|far> shows that model at any distance; with BF_TOOLS_LOG each model
 //! made, put in, changed to its far one and stood still again is a line of the log. The scenery tool's
@@ -36,6 +38,7 @@ use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::render::storage::ShaderStorageBuffer;
 use bf_viewer::arena::Solids;
+use bf_viewer::engine_glow::halo;
 use bf_viewer::level_scene::{indoor_lit, indoor_material, indoor_pair_into, no_lights, outdoor_pair_into, pairs_of, spawn_object_parts, touch_materials,
                              Lamps, LevelMaterial, ObjectPart};
 use bf_viewer::own_models::{of_piece, OwnModel, Parts, GROUP, MODELS, SOURCE};
@@ -191,6 +194,7 @@ pub struct ModelsUpdate;
 pub fn plugin(app: &mut App) {
     app.init_schedule(ModelsUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_effects::StaysUpdate, ModelsUpdate);
+    bf_viewer::engine_glow::plugin(app);
     app.init_resource::<OwnModels>()
         .add_systems(ModelsUpdate, (dress, release, detail, settle).chain().run_if(super::testtools::active))
         .add_systems(LightingUpdate, rooms_light.after(MapLit).run_if(super::testtools::active));
@@ -198,10 +202,10 @@ pub fn plugin(app: &mut App) {
 
 /// A model the scenery tool just put down (its root, with the far parts under it) given the rest: its near
 /// model beside them, the parts inside it lit as an indoor part is (`indoor_lit`, as the tool does the far
-/// ones), and its collision in the map's (`Arena::stand_solids`), under the number the selection moves and
-/// deletes it by.
+/// ones), its engines' halos, and its collision in the map's (`Arena::stand_solids`), under the number the
+/// selection moves and deletes it by.
 fn dress(mut commands: Commands, mut own: ResMut<OwnModels>, new: Query<(Entity, &PlacedScenery, &Transform, Option<&Children>), Without<Dressed>>,
-         mut materials: ResMut<Assets<LevelMaterial>>, player: Res<Player>) {
+         mut materials: ResMut<Assets<LevelMaterial>>, mut meshes: ResMut<Assets<Mesh>>, player: Res<Player>) {
     for (root, piece, at, children) in &new {
         if of_piece(&piece.zone, piece.kind).is_none() {
             continue;
@@ -213,13 +217,16 @@ fn dress(mut commands: Commands, mut own: ResMut<OwnModels>, new: Query<(Entity,
         spawn_object_parts(&mut commands, &m.parts.near, near, |part| {
             if indoor_lit(lit, part.indoor) { indoor_material(&mut materials, &mut own.indoor, &part.material) } else { part.material.clone() }
         });
+        let far = children.map_or(vec![], |c| c.iter().collect());
+        for at in m.model.halos() {
+            commands.spawn((halo(&mut meshes, at), ChildOf(root)));
+        }
         let (t, rest) = (Instant::now(), at.compute_matrix());
         let object = world::Arena::stand_solids(&m.solids, rest, None, GROUND);
         if std::env::var("BF_TOOLS_LOG").is_ok() {
             println!("t {:.2}: own models: {} put in at {:.2} as arena object {object} in {:.0} ms; arena {} triangles", player.sim_time, m.model.name, at.translation,
                      t.elapsed().as_secs_f32() * 1000.0, world::arena().map_or(0, |a| a.stats().0));
         }
-        let far = children.map_or(vec![], |c| c.iter().collect());
         commands.entity(root).insert((Dressed { kind: piece.kind, near, far, shows_far: None, moved: None }, InArena { object, rest }));
     }
 }
