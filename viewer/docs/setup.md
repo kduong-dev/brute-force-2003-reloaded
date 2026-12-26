@@ -348,7 +348,8 @@ holds above the legends). A on the row (or a click on its value) opens the setup
   copy runs; a cancelled or failed copy leaves the old folder in use.
 * The last page: "The new folder is ready", the folder, the copy's summary, that Reloaded reads the files
   from there from now on and that the old folder is left as it was (named, "delete it when you like, to
-  free its space": safe, as the new folder can't be in it, above), and **Back to OPTIONS** (START too),
+  free its space": safe, as the new folder can't be in it, above), and **Back to OPTIONS** (START, and Esc
+  and B too: #841, they did nothing there),
   back on the GAME FILES tab with the new folder. No tick box (#770): Check for Updates is on that tab.
   The copy page's **Use it without them** (the files in, their conversion cancelled or stopped) leads here
   too, the page then saying what that leaves out as the first-run setup's does (#770's review).
@@ -416,8 +417,9 @@ a sentence beside it doesn't break mid-word. Reloaded's version ("v0.1.0 (alpha)
 
 * **Keyboard:** Tab and Shift+Tab, or the arrows, move the focus (the arrows by rows: the body's buttons,
   then the bottom row); Enter or Space presses the button in focus; Esc or Backspace is Back (Cancel on
-  the copy page, which asks, Keep copying on its question, Quit on the first; nothing on a page with none
-  of those, the last, whose legend leaves them out: play_setup.rs `BACKS`).
+  the copy page, which asks, Keep copying on its question, Quit on the first, Back to OPTIONS on OPTIONS'
+  Game Folder's last page (#841); nothing on a page with none of those, the first run's last, whose legend
+  leaves them out: play_setup.rs `BACKS`, `backs`).
 * **Pad:** the d-pad moves the focus, A presses, B is Back, START is the page's way on (Next, Use it
   anyway, Continue without, Play, Back to OPTIONS, Keep copying on the copy's question), and never Cancel
   or Cancel the copy (`way_on`: during the copy START does nothing; #801's review).

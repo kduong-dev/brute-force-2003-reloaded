@@ -71,8 +71,9 @@
 //! each frame while it is up.
 //!
 //! **Input**: the keyboard (Tab and Shift+Tab, the arrows: the focus; Enter or Space: the button in focus;
-//! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first;
-//! nothing on a page without those, the last, whose legend then leaves Esc and B out: `BACKS`), a
+//! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first,
+//! Back to OPTIONS on OPTIONS' Game Folder's last page; nothing on a page without those, the first run's
+//! last, whose legend then leaves Esc and B out: `backs`), a
 //! pad (the d-pad, A, B, START: the page's way on, never Cancel) and the mouse (Bevy's `Interaction` on
 //! each button: a click acts when the button is let go of over it, `look::heard`, and a hover moves the
 //! focus to it; a Browse dialog's close forgets the mouse's state, as the dialog took it while it was up).
@@ -308,10 +309,10 @@ const SHORTCUT: &str = "shortcut";
 /// Every button's id, for BF_TEST_SETUP's check of its steps.
 const IDS: [&str; 16] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN, UPDATES, SHORTCUT];
 /// The buttons Esc, Backspace and the pad's B press (`Setup::act`), the first of them the page has that is on:
-/// Keep copying on the copy's question, Cancel on the copy (which asks), Back, Quit on the first page. A page
-/// with none of them, on or off, has a legend without those keys (`Setup::content`, play_setup_look.rs
-/// `LEGEND_NO_BACK`):
-/// the last page, its Play the only way on, and the first with the files there, whose Play now stands where
+/// Keep copying on the copy's question, Cancel on the copy (which asks), Back, Quit on the first page; and, on
+/// OPTIONS' Game Folder's last page, its Back to OPTIONS (`Setup::backs`, #841). A page with none of them, on
+/// or off, has a legend without those keys (`Setup::content`, play_setup_look.rs `LEGEND_NO_BACK`): the first
+/// run's last page, its Play the only way on, and the first with the files there, whose Play now stands where
 /// Quit was (#833's review).
 const BACKS: [&str; 4] = [KEEP, CANCEL, BACK, QUIT];
 /// The moments a BF_TEST_SETUP step may wait for, besides the pages' names (the module notes).
@@ -2285,7 +2286,7 @@ impl Setup {
             }
             Act::Back => {
                 // (on the copy's question, Keep copying; on the copy, Cancel, which asks)
-                let back = BACKS.into_iter().find(|id| buttons.iter().any(|(b, _, on)| b == id && *on));
+                let back = self.backs().find(|id| buttons.iter().any(|(b, _, on)| b == id && *on));
                 if let Some(id) = back {
                     self.press(world, id);
                 }
@@ -2540,12 +2541,20 @@ impl Setup {
         }
     }
 
+    /// The buttons Esc and B press on the page up, in the order they are looked for: `BACKS`, and on OPTIONS'
+    /// Game Folder's last page its one button, "Back to OPTIONS", which is Play under another name (#841: they
+    /// did nothing there, where the disc page's button of the same words is a real Back).
+    fn backs(&self) -> impl Iterator<Item = &'static str> {
+        let last = self.page == Page::Done && matches!(self.came, Came::Change { .. });
+        BACKS.into_iter().chain(last.then_some(PLAY))
+    }
+
     /// What the page up shows (`Content`), from where the setup is (`page_content`), and whether its legend
-    /// names Esc and B: where the page has a button they press, on or off (`BACKS`: a Cancel that is off while
+    /// names Esc and B: where the page has a button they press, on or off (`backs`: a Cancel that is off while
     /// the copy stops keeps the legend as it was).
     fn content(&self) -> Content {
         let mut c = self.page_content();
-        let back = c.buttons().any(|b| BACKS.contains(&b.id));
+        let back = c.buttons().any(|b| self.backs().any(|id| id == b.id));
         c.back = back;
         c
     }
@@ -3594,10 +3603,10 @@ mod tests {
         assert_eq!(answer, Err(unexpected(super::super::release::said_where())));
     }
 
-    /// The legend names Esc and B where the page has a button they press (`BACKS`), and not where it hasn't:
-    /// the last page, OPTIONS' Game Folder's last page, and the first page with the files there, Play now in
-    /// Quit's place (#833's review: "Esc or (B): back" on the last page, where they did nothing). The panel
-    /// drawn says it (play_setup_look.rs `LEGEND_NO_BACK`).
+    /// The legend names Esc and B where the page has a button they press (`backs`), and not where it hasn't:
+    /// the first run's last page, and the first page with the files there, Play now in Quit's place (#833's
+    /// review: "Esc or (B): back" on the last page, where they did nothing). OPTIONS' Game Folder's last page
+    /// has one, "Back to OPTIONS" (#841). The panel drawn says it (play_setup_look.rs `LEGEND_NO_BACK`).
     #[test]
     fn the_legend_says_esc_where_it_presses() {
         let mut world = World::new();
@@ -3613,7 +3622,20 @@ mod tests {
         assert!(back(Came::Missing, Page::Disc) && back(Came::Missing, Page::Folder) && back(Came::Missing, Page::Ffmpeg), "Back");
         assert!(back(Came::Missing, Page::Copy), "Cancel");
         assert!(!back(Came::Missing, Page::Done), "Play alone");
-        assert!(!back(Came::Change { current: PathBuf::from("C:/R/game") }, Page::Done), "Back to OPTIONS is its Play");
+        assert!(back(Came::Change { current: PathBuf::from("C:/R/game") }, Page::Done), "Back to OPTIONS is its Play, which Esc and B press (#841)");
+        // (and they do press it there, and nothing on the first run's last page, whose Play starts the game)
+        let pressed = |came: Came| {
+            let mut world = World::new();
+            world.init_resource::<Assets<Font>>();
+            let screen = world.spawn_empty().id();
+            let mut setup = Setup::new(screen, came, None, None);
+            setup.go(Page::Done);
+            setup.draw(&mut world, setup.content());
+            setup.act(&mut world, Act::Back);
+            setup.leaving
+        };
+        assert_eq!(pressed(Came::Change { current: PathBuf::from("C:/R/game") }), Some(Screen::Off));
+        assert_eq!(pressed(Came::Missing), None);
         // (the panel drawn: its legend, the last page's and then the disc page's)
         let legend = |world: &mut World| world.query::<&Text>().iter(world).map(|t| t.0.clone()).find(|t| t.starts_with("Enter or (A)"));
         let mut setup = Setup::new(screen, Came::Missing, None, None);
