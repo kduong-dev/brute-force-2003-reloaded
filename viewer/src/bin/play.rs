@@ -10460,6 +10460,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 let push = if ai { grenade::ai_throw_velocity(facing, power, mass) } else { grenade::throw_velocity(camera::aim_turn(p), power, mass) };
                 (hand + grenade::throw_nudge(), push + carry)
             };
+            // (#917) a hand through a wall the thrower is up against, or moved over one by the world-axis nudge, lets it
+            // go on his side of the wall; one still in the wall his start point put him in (#919) lets it go as it is
+            let pos = if p.start_wall { pos } else { grenade::release_point(p.position, pos) };
             p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team), by });
         }
     }

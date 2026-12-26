@@ -124,6 +124,25 @@
     The game's grenade meets the terrain from any side (an Ipion body), so this is nearer the game on the
     levels too; where it comes to rest after meeting a face (its bounces off it) is the demo's, as its bounces
     off a floor are (#161).
+  * **It doesn't go through a face (#917).** The floor's check looks under a step's end, and the walls' push
+    meets a wall within the ball's radius of that end, so a grenade fast enough (25 m/s is 0.4 m a step at
+    60 fps, 1.7 m at a capture's 15) went through a thin wall, a ledge or a roof and flew on where nothing
+    was: on mp1 beside start_point1 a Frag thrown steeply down passed the parapet at z 21.2 and fell 19 m
+    into the chasm. Now, after those rules, the first face the step from its old place to its new one crosses
+    (`Arena::ray_normal`: the terrain, the placed objects and the flat floor, not the blockers or the
+    liquids) is where it meets the world: its middle its radius off the face, back along the step, its speed
+    turned from the one the step began with, off a wall (a steep face) as off a wall, and off anything else as
+    off a floor, along the face's normal (a first contact, which arms its fuse; a Roller hops off it)
+    (play_grenade.rs `through`). A hand through a wall that the thrower is against lets the grenade go on his
+    side of it (`release_point`; one whose start point put him in a wall, #919, as before). The game's grenade
+    is an Ipion body, which meets every face. A throw that crosses nothing is as before: the flat floor's and
+    e40's Frags, sdm_e34's and e34's rock-wall throws, a Roller's 25 s of hops on e34 and a Molotov give the
+    same state and log lines in both builds (entity ids aside). Checked (`BF_MAP=mp1
+    BF_TEST_GOTO=4.79,24.46,4.79,24.46,20.9 BF_CAMERA_PITCH=-1.047 BF_TEST_THROW=1.5,0.1
+    BF_TEST_INV=Frag:3 BF_GRENADE_LOG=1 BF_CAPTURE_FRAMES=75`): before, "down 1.20 s after leaving the hand,
+    17.1 m from the thrower", its blast at (4.51, 0.81, 1.88); now down 0.13 s after, 3.0 m out, its blast at
+    (4.52, 19.88, 23.20) on the floor in front of him. A copy of the flight that threw 2088 throws round there
+    ended 1080 of them far below at 15 fps and 688 at 60; with the change none, as at 1/480 s steps none.
 * **Placing** (Roller, Sentry): the press drops the count and plays the event sound; the
   stance's `Sc_w1/w2_place_hi` clip takes it in hand at its reach event (0.23-0.47 s over the
   squad's clips: the recordings' "in hand 0.38-0.47 s", input to picture, so ~0.2-0.3 s in the

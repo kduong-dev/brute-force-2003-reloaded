@@ -630,8 +630,8 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
             // AI thrower's, who stands somewhere else, maybe on a ledge)
             let at = if t.team.is_some() { t.pos } else { player.position };
             let feet = floor_y(at.x, at.z, if t.team.is_some() { t.pos.y } else { player.position.y + GROUND + 1.0 }, world::Body::Player);
-            println!("t {:.2}: {} leaves the hand {:.2} m over the floor at the thrower's feet at {:.1} m/s, {:.1} degrees up (mass {:.1})", player.sim_time,
-                     kit.def.label, t.pos.y - feet, v.length(), v.y.atan2(Vec2::new(v.x, v.z).length()).to_degrees(), kit.def.mass);
+            println!("t {:.2}: {} leaves the hand {:.2} m over the floor at the thrower's feet at {:.1} m/s, {:.1} degrees up (mass {:.1}), from {:.2}", player.sim_time,
+                     kit.def.label, t.pos.y - feet, v.length(), v.y.atan2(Vec2::new(v.x, v.z).length()).to_degrees(), kit.def.mass, t.pos);
         }
         // (an AI thrower's is thrown by "no one", OTHER: no squad member's own, so no thrower's share of its blast)
         commands.entity(e).insert(Grenade { kind: t.kind, velocity: t.velocity, fuse, landed: t.landed, set_off: false, spin,
@@ -875,6 +875,8 @@ fn fly_grenades(
         // panel, it settles back 0.15 m at most and stays against it, pressed toward its point)
         let rebound = if roller.is_some() { 0.0 } else { 0.5 };
         g.velocity.y -= GRENADE_GRAVITY * dt;
+        // (as the step begins: a face the step goes through turns it from these, `through`, #917)
+        let (v0, spin0) = (g.velocity, g.spin);
         let speed = g.velocity.length();
         let mut pos = tr.translation + g.velocity * dt;
         let floor = floor_y(pos.x, pos.z, tr.translation.y, world::Body::Thing) + radius;
@@ -890,29 +892,7 @@ fn fly_grenades(
                 pos.y = floor;
             }
             hit = true;
-            if !g.landed {
-                if std::env::var("BF_GRENADE_LOG").is_ok() {
-                    // (from the controlled character for his own throws; an AI thrower's from where it left the hand: the
-                    // controlled character isn't the thrower, and the thrower moves on)
-                    let (origin, from) = if g.team.is_some() { (g.from, "the hand it left") } else { (p.position, "the thrower") };
-                    println!("t {:.2}: {} down {:.2} s after leaving the hand, {:.1} m from {from}", p.sim_time, kit.def.label,
-                             p.sim_time - g.launched, Vec2::new(pos.x - origin.x, pos.z - origin.z).length());
-                }
-                // squadmates close by dive away from a thrown one (EVT_GRENADE_NEAR ->
-                // GOAL_DIVE); not from one set down (a Roller, a Sentry). The test map's NPCs set
-                // to fight dive too; its dummies stand where they were put
-                // (an AI thrower's only for those hostile to its side: EVT_GRENADE_NEAR's scan takes
-                // a hostile's grenade within 10 m, a friend's within 7, FUN_00043f00; the friends'
-                // dive isn't in the demo, #386)
-                if !kit.placed() {
-                    let side = g.team;
-                    for m in squad.0.iter_mut().filter(|m| !m.dead && m.npc.is_none_or(|n| n.fight) && m.position.distance(pos) < DIVE_RADIUS
-                                                           && side.is_none_or(|t| damage::hostile(t, m.team))) {
-                        m.dive_from = Some(pos);
-                    }
-                }
-            }
-            g.landed = true;
+            first_contact(&mut g, pos, kit, p, &mut squad);
             if let Some(r) = roller {
                 // a Roller hops off again, its way along the ground taken toward its drive
                 // (play_roller.rs `hop`: the takes' ball flies straight between ground contacts)
@@ -923,16 +903,7 @@ fn fly_grenades(
                              Vec2::new(g.velocity.x, g.velocity.z).length(), r.drive.length());
                 }
             } else if let Some((_, n)) = side {
-                // off the slope by the floor's rule along its normal: RESTITUTION of the speed into
-                // it back out, GROUND_FRICTION of the speed along it kept, none back out under the
-                // floor's resting speed
-                let into = g.velocity.dot(n);
-                if into < 0.0 {
-                    let along = g.velocity - n * into;
-                    let out = -into * RESTITUTION;
-                    g.velocity = along * GROUND_FRICTION + if out < REST_SPEED { Vec3::ZERO } else { n * out };
-                    g.spin *= GROUND_FRICTION;
-                }
+                off_face(&mut g, n);
             } else if g.velocity.y < 0.0 {
                 g.velocity.y = -g.velocity.y * RESTITUTION;
                 g.velocity.x *= GROUND_FRICTION;
@@ -1005,16 +976,27 @@ fn fly_grenades(
             let q = a.push_out(at, radius, pos.y - radius, pos.y + radius, 0.0, world::Body::Thing);
             if q != at {
                 hit = true;
-                let n = (q - at).normalize_or_zero();
-                let v = Vec2::new(g.velocity.x, g.velocity.z);
-                let vn = v.dot(n);
-                if vn < 0.0 {
-                    let v = v - n * vn * (1.0 + rebound);
-                    g.velocity.x = v.x;
-                    g.velocity.z = v.y;
-                }
+                off_wall(&mut g.velocity, (q - at).normalize_or_zero(), rebound);
                 pos.x = q.x;
                 pos.z = q.y;
+            }
+        }
+        // (#917) the rules above look at where the step ends, so a fast grenade can have gone through a wall, a ledge or a
+        // roof to a place past it: it's met where it went through, turned from the velocity the step began with (`through`)
+        if let Some((at, n)) = world::arena().and_then(|a| through(&a, tr.translation, pos, radius)) {
+            (g.velocity, g.spin) = (v0, spin0);
+            pos = at;
+            hit = true;
+            if n.y.abs() < world::FLOOR_NORMAL {
+                off_wall(&mut g.velocity, Vec2::new(n.x, n.z).normalize_or_zero(), rebound);
+            } else {
+                // a floor or a roof: armed by it as by a floor, and off it along its normal
+                first_contact(&mut g, pos, kit, p, &mut squad);
+                if let Some(r) = roller {
+                    super::roller::hop(&mut g.velocity, r.drive, n);
+                } else {
+                    off_face(&mut g, n);
+                }
             }
         }
         // timer 0: off at the first contact, where it is (no bounce)
@@ -1040,6 +1022,89 @@ fn fly_grenades(
             tr.rotation = Quat::from_scaled_axis(spin) * tr.rotation;
         }
     }
+}
+
+/// A grenade's first contact, at `pos` (the contact handler 0x149510: it arms the fuse, +0x1dc bit 1): its line in
+/// BF_GRENADE_LOG and the squadmates' dive; nothing on the contacts after.
+fn first_contact(g: &mut Grenade, pos: Vec3, kit: &GrenadeKit, p: &Player, squad: &mut Squad) {
+    if !g.landed {
+        if std::env::var("BF_GRENADE_LOG").is_ok() {
+            // (from the controlled character for his own throws; an AI thrower's from where it left the hand: the
+            // controlled character isn't the thrower, and the thrower moves on)
+            let (origin, from) = if g.team.is_some() { (g.from, "the hand it left") } else { (p.position, "the thrower") };
+            println!("t {:.2}: {} down {:.2} s after leaving the hand, {:.1} m from {from}", p.sim_time, kit.def.label,
+                     p.sim_time - g.launched, Vec2::new(pos.x - origin.x, pos.z - origin.z).length());
+        }
+        // squadmates close by dive away from a thrown one (EVT_GRENADE_NEAR ->
+        // GOAL_DIVE); not from one set down (a Roller, a Sentry). The test map's NPCs set
+        // to fight dive too; its dummies stand where they were put
+        // (an AI thrower's only for those hostile to its side: EVT_GRENADE_NEAR's scan takes
+        // a hostile's grenade within 10 m, a friend's within 7, FUN_00043f00; the friends'
+        // dive isn't in the demo, #386)
+        if !kit.placed() {
+            let side = g.team;
+            for m in squad.0.iter_mut().filter(|m| !m.dead && m.npc.is_none_or(|n| n.fight) && m.position.distance(pos) < DIVE_RADIUS
+                                                   && side.is_none_or(|t| damage::hostile(t, m.team))) {
+                m.dive_from = Some(pos);
+            }
+        }
+    }
+    g.landed = true;
+}
+
+/// Off a face of normal `n` (facing the side the grenade meets it from) by the floor's rule along its normal:
+/// RESTITUTION of the speed into it back out, GROUND_FRICTION of the speed along it and of the spin kept, none back out
+/// under the floor's resting speed; nothing for one leaving it.
+fn off_face(g: &mut Grenade, n: Vec3) {
+    let into = g.velocity.dot(n);
+    if into < 0.0 {
+        let along = g.velocity - n * into;
+        let out = -into * RESTITUTION;
+        g.velocity = along * GROUND_FRICTION + if out < REST_SPEED { Vec3::ZERO } else { n * out };
+        g.spin *= GROUND_FRICTION;
+    }
+}
+
+/// Off a wall as the walls' push turns a grenade: the speed into it along the ground (`n` the wall's way out on the
+/// ground, x and z) taken out, and `rebound` of it back out.
+fn off_wall(velocity: &mut Vec3, n: Vec2, rebound: f32) {
+    let v = Vec2::new(velocity.x, velocity.z);
+    let vn = v.dot(n);
+    if vn < 0.0 {
+        let v = v - n * vn * (1.0 + rebound);
+        velocity.x = v.x;
+        velocity.z = v.y;
+    }
+}
+
+/// (#917) Where a grenade's step from `from` to `to` (its middle, `radius` its ball's), `to` where the flight's rules
+/// left it, went through a face of the world: the first face the step crosses (`Arena::ray_normal`, the shots' ray: the
+/// terrain, the objects and the flat floor, neither the blockers nor the liquids, `Body::Thing`'s), the grenade put where
+/// its ball meets it, its middle `radius` off the face back along the step (so one that went through a floor at a wall's
+/// foot isn't left on the wall's plane and let through it, as one grazing throw in 2088 at 60 fps was), with the face's
+/// normal, facing back along the step. None where the step crosses nothing: a floor the rules put it on is under `to`,
+/// and a wall they pushed it off is short of the way. Without this the floor's
+/// check looked under `to`'s own place alone and the walls' push met a wall within the ball's radius of `to`, so a
+/// grenade at 25 m/s (0.4 m a step at 60 fps, 1.7 m at a capture's 15) went through a thin wall, a ledge or a roof and
+/// flew on where nothing was: on mp1 a Frag thrown steeply down beside start_point1 passed the parapet at z 21.2 and fell
+/// 18 m into the chasm. The demo's own, as `into_terrain`: the game's grenade is an Ipion body (FUN_0016a250's world),
+/// which meets every face.
+fn through(a: &world::Arena, from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
+    let step = to - from;
+    let len = step.length();
+    if len < 1e-4 {
+        return None;
+    }
+    let dir = step / len;
+    let (t, n) = a.ray_normal(from, dir, len)?;
+    Some((from + dir * (t - radius / dir.dot(n).abs().max(1e-3)).max(0.0), n))
+}
+
+/// Where a grenade let go at `pos` by a character whose middle is at `body` starts: on his side of any face between his
+/// axis at the hand's height and the hand (the hand through a wall he's up against, or the throw's move along the world's
+/// axes, `throw_nudge`, taking it over one), where without it the flight began past the wall (#917).
+pub fn release_point(body: Vec3, pos: Vec3) -> Vec3 {
+    world::arena().and_then(|a| through(&a, Vec3::new(body.x, pos.y, body.z), pos, GRENADE_RADIUS)).map_or(pos, |(at, _)| at)
 }
 
 /// Whether a grenade's canister stays where it lies after it goes off, until its effects have
@@ -1280,6 +1345,63 @@ fn tint(mut commands: Commands, time: Res<Time>, mut tint: ResMut<ScreenTint>, m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A quad's two triangles from corner `a` along `u` and `v`, of material 0, for `Arena::with_piece`.
+    fn quad(a: Vec3, u: Vec3, v: Vec3) -> [([Vec3; 3], u8); 2] {
+        [([a, a + u, a + u + v], 0), ([a, a + u + v, a + v], 0)]
+    }
+
+    /// #917: a step that goes through a face ends at it, `radius` off it: a capture's 1.7 m step through a thin wall,
+    /// through a ledge it passes the edge of on the way down (where the floor's check, under the end's own place, finds
+    /// only the floor far below), and up through a roof; a step short of a face, or one that only nears it, is left alone.
+    #[test]
+    fn a_step_through_a_face_is_met_there() {
+        let (up, across) = (Vec3::Y * 3.0, Vec3::Z * 4.0);
+        let tris: Vec<_> = [
+            // a thin wall across x = 2, a ledge at y = 2 over x 6 to 8, a roof at y = 5 over x 10 to 12
+            quad(Vec3::new(2.0, 0.0, -2.0), up, across),
+            quad(Vec3::new(6.0, 2.0, -2.0), Vec3::X * 2.0, across),
+            quad(Vec3::new(10.0, 5.0, -2.0), Vec3::X * 2.0, across),
+        ].concat();
+        let a = world::Arena::flat(0.0).with_piece(&tris, Mat4::IDENTITY).0;
+        let met = |from: Vec3, to: Vec3| through(&a, from, to, GRENADE_RADIUS);
+        // the wall: met 6 cm short of it, its normal back along the step
+        let (at, n) = met(Vec3::new(1.0, 1.0, 0.0), Vec3::new(2.7, 1.0, 0.0)).unwrap();
+        assert!((at.x - (2.0 - GRENADE_RADIUS)).abs() < 1e-4 && (n + Vec3::X).length() < 1e-4, "{at} {n}");
+        assert!(met(Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.9, 1.0, 0.0)).is_none(), "short of it");
+        // the ledge: down past its edge at x = 8 to below it, the end over the floor far down
+        let (at, n) = met(Vec3::new(7.0, 3.0, 0.0), Vec3::new(8.4, 1.2, 0.0)).unwrap();
+        assert!((at.y - (2.0 + GRENADE_RADIUS)).abs() < 1e-4 && (n - Vec3::Y).length() < 1e-4, "{at} {n}");
+        assert!(met(Vec3::new(7.0, 3.0, 0.0), Vec3::new(8.6, 2.1, 0.0)).is_none(), "over it");
+        // the roof, met from below
+        let (at, n) = met(Vec3::new(11.0, 4.0, 0.0), Vec3::new(11.0, 5.5, 0.0)).unwrap();
+        assert!((at.y - (5.0 - GRENADE_RADIUS)).abs() < 1e-4 && (n + Vec3::Y).length() < 1e-4, "{at} {n}");
+        // the flat floor under everything, met from above
+        let (at, n) = met(Vec3::new(20.0, 0.5, 0.0), Vec3::new(20.0, -0.5, 0.0)).unwrap();
+        assert!((at.y - GRENADE_RADIUS).abs() < 1e-4 && (n - Vec3::Y).length() < 1e-4, "{at} {n}");
+        // a floor ending just past a wall that stands a little over it (mp1's parapet's foot): a step under the wall and
+        // through the floor past its plane is left before the wall, not on it
+        let corner: Vec<_> = [quad(Vec3::new(0.0, 0.0, -2.0), Vec3::X * 2.01, across), quad(Vec3::new(2.0, 0.002, -2.0), up, across)].concat();
+        let b = world::Arena::flat(-10.0).with_piece(&corner, Mat4::IDENTITY).0;
+        let (at, n) = through(&b, Vec3::new(1.9005, 0.1, 0.0), Vec3::new(2.1, -0.0995, 0.0), GRENADE_RADIUS).unwrap();
+        assert!(at.x < 2.0 - 0.05 && (n - Vec3::Y).length() < 1e-4, "{at} {n}");
+    }
+
+    /// #917: a wall's turn takes the speed into it out and `rebound` of it back out, along the ground; a face's the
+    /// floor's rule along its normal.
+    #[test]
+    fn a_face_turns_a_grenade_as_the_walls_and_the_floor_do() {
+        let mut v = Vec3::new(4.0, -2.0, 3.0);
+        off_wall(&mut v, -Vec2::X, 0.5);
+        assert!((v - Vec3::new(-2.0, -2.0, 3.0)).length() < 1e-5, "{v}");
+        off_wall(&mut v, -Vec2::X, 0.5);
+        assert!((v - Vec3::new(-2.0, -2.0, 3.0)).length() < 1e-5, "leaving it: {v}");
+        let mut g = Grenade::placed(0, 1.0, 0.0);
+        (g.velocity, g.spin) = (Vec3::new(3.0, -10.0, 1.0), Vec3::ONE);
+        off_face(&mut g, Vec3::Y);
+        assert!((g.velocity - Vec3::new(0.9, 3.5, 0.3)).length() < 1e-5, "{}", g.velocity);
+        assert!((g.spin - Vec3::splat(GROUND_FRICTION)).length() < 1e-5);
+    }
 
     /// #240: a throw's trail seed is its own: the same throw gets the same one every run, and two
     /// let go in one step from another place, with another speed, of another type or by another side
