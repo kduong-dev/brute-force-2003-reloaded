@@ -70,8 +70,7 @@ const CHARACTER_SHARE: f32 = 0.12;
 const PLATE: f32 = 0.8;
 /// The plain dark grey of the ribs and of the cockpit's dash (`Finish::Dark`; linear). The design's.
 const DARK: LinearRgba = LinearRgba::rgb(0.035, 0.04, 0.045);
-/// The plain yellow of the edges of the stairs and the steps, their rails, the door frames and the gun racks' bars
-/// (`Finish::Hazard`; linear). The design's.
+/// The plain yellow of the edges of the stairs and the steps, their rails and the door frames (`Finish::Hazard`; linear). The design's.
 const HAZARD: LinearRgba = LinearRgba::rgb(0.5, 0.33, 0.03);
 /// The windscreen's middle plate: a pale blue glass seen through from both sides (linear, its opacity last).
 /// The design's.

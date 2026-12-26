@@ -8,7 +8,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Added
 
-- A Confed troop ship with furnished rooms you can walk through. For now only a test setting (`BF_TROOP_SHIP`) puts it on a map.
+- The Atlas, a Confed troop ship with furnished rooms you can walk through: a cockpit, a crew room, a gunner's room and an engine room, with consoles and panels on their walls. For now only a test setting (`BF_TROOP_SHIP`) puts it on a map.
 
 ## [0.2.1] - 2026-12-25
 

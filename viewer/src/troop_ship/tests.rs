@@ -1105,6 +1105,35 @@ fn nobody_hangs_at_the_ledges_corner() {
     }
 }
 
+/// Whoever jumps up onto the ledge under the stairs comes down on it, or in front of it, in a ship whose nose is down as well: its floor
+/// rises before him then, and a body that was in over its edge with its feet just a step under it, at the top of its jump, had it farther
+/// than a step over them a few steps on, and fell to the ground under the ship. Of the searches one of the longest came by there once.
+#[test]
+fn nobody_falls_under_the_ledge() {
+    /// The jumps from there: at a run, in a capture's steps too, and at a dash.
+    const THERE: Jumps = Jumps { apart: 1, flights: &[(RUN, 15.0), (RUN, 30.0), (RUN, 60.0), (DASH, 30.0), (DASH, 60.0)] };
+    for parked in ships() {
+        for degrees in [0.0, 4.0, MOST_LEAN] {
+            let lean = leaning(Vec3::NEG_Z, degrees);
+            let (a, ship) = parked.with(&parked.furniture, lean);
+            // (every 20 cm across the way up there and every 6 along it, where a body has room)
+            let on = |(x, z): (f32, f32)| lean * Vec3::new(x, MAIN_DECK, z);
+            let on = |at: (f32, f32)| on(at).with_y(a.floor_at(on(at).x, on(at).z, on(at).y + STEP_UP, Mover::Player).expect("the gallery").0);
+            let room = |p: Vec3| a.move_body(p.xz(), p.xz(), RADIUS, p.y, p.y + HEIGHT, STEP_UP, None, Mover::Player).distance(p.xz()) < 0.01;
+            let starts = (0..=4).flat_map(|i| (0..=15).map(move |k| (3.1 + 0.2 * i as f32, -4.8 + 0.06 * k as f32))).filter(|at| room(on(*at)));
+            let jumps: Vec<_> = starts.flat_map(|at| THERE.each().filter(|(way, _)| way.y > 1.0).map(move |jump| (at, jump))).collect();
+            let on_it: usize = side_by_side(&jumps, |((x, z), (way, rate))| {
+                let how = || format!("{}, its nose {degrees} degrees down: in a jump of {way:.1} m/s, {rate} steps a second, from ({x:.2}, {z:.2})", parked.name);
+                let stands = lean.inverse() * leap(&a, ship, on((x, z)), (way, rate)).unwrap_or_else(|e| panic!("{}: {e}", how()));
+                assert!(stands.y > if stands.z > -3.4 { OVER_WELL - 0.1 } else { MAIN_DECK - 0.1 }, "{}, it comes down at {stands:.2}", how());
+                (stands.y > OVER_WELL - 0.1) as usize
+            }).into_iter().sum();
+            println!("{}, its nose {degrees} degrees down: {on_it} of {} jumps onto the ledge", parked.name, jumps.len());
+            assert!(on_it > jumps.len() / 10, "{}: only {on_it} jumps get onto the ledge", parked.name);
+        }
+    }
+}
+
 /// Whoever jumps toward the hull at an end of the walkway goes on from there on foot, in a ship that leans as well: the hull is 1.3 m
 /// wider at both ends of the well than over the rest of it, and a body that was pressed into the corner between its wall there and the
 /// one across the floor's end was held by the two, till it jumped again. Of the searches only the long ones come by there.

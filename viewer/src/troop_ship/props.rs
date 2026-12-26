@@ -5,12 +5,16 @@
 //! no level has them all. Between them the rows name four first, the fewest that have every prop: m08_a, m08_b, mp8 and e34. Of
 //! an archetype's two levels of detail a row has the mesh the design shows.
 //!
+//! Nothing that can be picked up in the game stands in it as decoration (the product owner's rule): the design's guns, its ammunition
+//! and a case are left out, and where people see those walls there are pieces of the game's instead that belong on a wall: panels, and
+//! sections of a wall of consoles (`section`), consoles where somebody works and plain cabinets elsewhere.
+//!
 //! The ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
 
 use bevy::math::{Vec2, Vec3};
 
 use super::engine_room;
-use super::rooms::{floor_at, over_jump, upper_ceiling, Room, COCKPIT_DECK, MAIN_DECK, RAILINGS, UPPER_DECK};
+use super::rooms::{floor_at, over_jump, upper_ceiling, Room, Section, BOARD, BULKHEAD, COCKPIT_CONSOLES, COCKPIT_DECK, DOORWAY_CABINETS, GALLERY_CABINET, GUNNER_CABINETS, MAIN_DECK, NOSE, RAILINGS, UPPER_DECK};
 use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
 use crate::ship_rooms::skin::Stretches;
@@ -23,28 +27,17 @@ const fn held(name: &'static str, mesh: u32, archetype: u32, from: &'static [&'s
     Kind { held: true, ..Kind::new(name, mesh, archetype, from) }
 }
 
-/// A gun on a rack.
-const fn gun(mesh: u32, archetype: u32, from: &'static [&'static str]) -> Kind {
-    held("gun", mesh, archetype, from)
-}
-
 // The kinds of prop that stand in the rooms: each one's name in the log, its mesh, the archetype whose collision surface it has,
 // and levels that have both, the one to read them from first (`every_archive_named_has_the_prop` looks in each). The names are the
 // files' (hashes); which props they are is the design's.
 
 /// The lockers in the galleries and the crew room.
 const LOCKERS: Kind = Kind::new("lockers", 0x190A_6926, 0x1367_6F62, &["m08_a", "m08_b", "e34"]);
-/// The crates with ammunition on them, in the galleries and, half as big, beside the gunner's desk.
+/// The crates in the galleries.
 const CRATE: Kind = Kind::new("crate", 0xE58F_83EB, 0x09A6_856D, &["m08_a", "m08_b", "e34"]);
-/// An ammunition box, one on each crate.
-const AMMO_BOX: Kind = Kind::new("ammo box", 0x06E7_2A50, 0xFACD_768A, &["mp8", "e05", "e10"]);
-/// A smaller case beside it on the galleries' crates.
-const AMMO_CASE: Kind = Kind::new("ammo case", 0x0251_4828, 0x0C5B_D1B6, &["mp8", "e16", "e34"]);
-/// The barrels: among the left gallery's stores, and the two the right gallery ends at.
+/// The barrels: the left gallery's one, and the two the right gallery ends at.
 const BARREL: Kind = Kind::new("barrel", 0x0AAE_DFFB, 0x1454_3A3B, &["m08_a", "m08_b", "e16"]);
-/// A case among the left gallery's stores.
-const CASE: Kind = Kind::new("case", 0xE9BD_DF08, 0xE957_126C, &["m08_a", "m08_b", "e01"]);
-/// A fuel can among the right gallery's.
+/// A fuel can in the right gallery.
 const FUEL_CAN: Kind = Kind::new("fuel can", 0xEBD7_6686, 0xE995_BC09, &["m08_a", "mp8", "e16"]);
 /// A gas cylinder beside it.
 const GAS_CYLINDER: Kind = Kind::new("gas cylinder", 0xE319_E181, 0x055C_0D49, &["m08_a", "m08_b", "e16"]);
@@ -62,15 +55,20 @@ const POWER_CELL: Kind = Kind::new("power cell", 0xF45A_2222, 0xE858_9E7E, &["e3
 const MAIN_ENGINE: Kind = held("main engine", 0x1ADF_D40A, 0x0D72_374D, &["m08_a", "m08_b", "m01_a"]);
 /// The ribbed ducts through it into its mounts.
 const DUCT: Kind = held("duct", 0xE82F_1EE1, 0xE057_F6B1, &["e34", "m09_b", "m09_c"]);
-/// The panel on each side of the opening to the balcony, on that side: the wall panel with its lid off, a red screen in it. (Held: a
-/// wall that kept people off one that stands would go down to the lower deck, `fence`, and there is the way to the stairs under it.)
-const OPEN_PANEL: Kind = held("open panel", 0x094C_8421, 0x0DC7_5EE5, &["m08_b"]);
 /// The panel on each side of the wall with the door.
 const WALL_PANEL: Kind = Kind::new("wall panel", 0x1823_A46E, 0x0C31_8D44, &["m08_a"]);
+/// The same on a wall that something stands in front of: over the left gallery's crate, and in the crew room beside its consoles.
+const PANEL_OVER: Kind = Kind { held: true, ..WALL_PANEL };
+/// The same with its lid off, a red screen in it, over the right gallery's crate.
+const OPEN_PANEL: Kind = held("open panel", 0x094C_8421, 0x0DC7_5EE5, &["m08_b"]);
+/// A wall of consoles, 4.7 m long, of which only sections stand here (`section`). In its middle are two consoles side by side, each a desk
+/// with its keys under a wide lit screen that lies back in a recess, and at each end is a cabinet: flat, a lit strip, a grating and a drum
+/// over each other. Slats go up over all of it.
+const CONSOLE_WALL: Kind = Kind::new("console wall", 0x0D34_E840, 0x13D1_8D32, &["m08_a", "m08_b", "e16", "e23"]);
 /// The railings round the stairs' opening. Their archetype, h_faaeaabd, has no collision surface: what holds people there is a wall
 /// of the rooms' (`Rooms::stairs`).
 const RAILING: Kind = Kind { archetype: None, ..Kind::new("railing", 0xE4F3_B596, 0, &["m08_a", "m08_b", "e16"]) };
-/// The consoles of the cockpit and the crew room.
+/// The consoles of the cockpit and the crew room, and the gunner's beside his desk.
 const CONSOLE: Kind = Kind::new("console", 0xEE8B_B0BB, 0xE044_CD5B, &["m08_b"]);
 /// The crew room's map table.
 const TABLE: Kind = Kind::new("table", 0x1985_7058, 0xE436_8BD6, &["m08_b", "e10"]);
@@ -78,17 +76,35 @@ const TABLE: Kind = Kind::new("table", 0x1985_7058, 0xE436_8BD6, &["m08_b", "e10
 const BUNKS: Kind = Kind::new("bunks", 0x165A_3A7F, 0xF9A8_0070, &["m08_a", "e34"]);
 /// The lamps' fixtures.
 const LAMP: Kind = Kind::new("lamp", 0x15CA_3504, 0xF601_00B4, &["mp8", "e05"]);
-/// The guns on a gallery's front rack, from its nose end to its tail end.
-const FRONT_RACK: [Kind; 5] = [
-    gun(0xE4E1_7885, 0x1507_1C7E, &["m08_a", "m08_b", "e34"]), gun(0xE239_8762, 0xF6F5_7453, &["m08_a", "m08_b", "e16"]),
-    gun(0xECB9_F08A, 0xED07_5125, &["m08_a", "m08_b", "e16"]), gun(0xEA37_248C, 0x0D68_849C, &["m08_a", "m08_b", "e05"]),
-    gun(0x0F64_01E4, 0x1BE3_72D2, &["m08_a", "m08_b", "mp8"]),
-];
-/// The guns on the rack behind it, the same way (its last one is of the front rack's kinds).
-const BACK_RACK: [Kind; 5] = [
-    gun(0x1AE6_F075, 0xEA4F_72A1, &["m08_b", "e34", "e05"]), gun(0xE525_74ED, 0xEB9C_563A, &["m08_a", "m08_b", "e16"]),
-    gun(0xE5A4_D3C9, 0xE85E_5A79, &["m08_a", "m08_b", "mp8"]), gun(0xE67A_4D72, 0x1016_78EC, &["m08_b", "mp8", "e34"]), FRONT_RACK[1],
-];
+
+/// How far (m) from the console wall's middle its desks end, and its cabinets, in its own frame.
+const DESKS_END: f32 = 1.18;
+/// See `DESKS_END`.
+const CABINETS_END: f32 = 2.35;
+/// How high (m) the top of both is over its foot, and that of the slats as far as they are upright.
+const CABINET: f32 = 2.01;
+/// See `CABINET`.
+const WITH_SLATS: f32 = 2.75;
+/// How far (m) its desks stand out in front of its wall in the game, and the middle of all that a desk has, recess and all, lies behind that.
+const DESK_OUT: (f32, f32) = (0.3, 0.1);
+
+/// The console wall from `left` to `right` of its middle and as `high` as that over its foot, as far as it lies between two depths. In its
+/// own frame its foot is at y 0.34, the desks' front at z 4.16, the wall's at 4.46 and the back of the recesses at 4.96; the box is a
+/// centimetre larger.
+const fn section((left, right): (f32, f32), high: f32, (front, back): (f32, f32)) -> Kind {
+    Kind { part: Some((Vec3::new(left - 0.01, 0.33, front - 0.01), Vec3::new(right + 0.01, 0.35 + high, back + 0.01))), ..CONSOLE_WALL }
+}
+
+/// Its consoles from `left` to `right`: one of the two, or both.
+const fn consoles(left: f32, right: f32) -> Kind {
+    section((left, right), CABINET, (4.16, 4.96))
+}
+
+/// Its cabinet at the end on the side `s`, so `high`: only what is in line with its wall, or the side of the desk beside it would come with
+/// it. It is flat, and nobody has to be kept off it.
+fn cabinet(s: f32, high: f32) -> Kind {
+    Kind { held: true, ..section(if s > 0.0 { (DESKS_END, CABINETS_END) } else { (-CABINETS_END, -DESKS_END) }, high, (4.46, 4.46)) }
+}
 
 /// The material of the desk's and the consoles' screens (texture h_fb196ca1, a map in lines): one of the game's that
 /// scroll and shine by themselves (`level_scene::LIQUID_LAYERS`). The crew room's table has it too: the design's.
@@ -114,13 +130,36 @@ fn fence(skin: &Stretches, room: Room, at: Vec2) -> (f32, f32) {
 /// Where the crew room's table stands (x, z).
 const TABLE_AT: Vec2 = Vec2::new(-1.0, 4.1);
 
+/// How far (m) a flat piece is in front of the board it is on.
+const HAIR: f32 = 0.004;
+
 /// The rows of `props` as they are written down.
 struct Rows(Vec<Prop<Room>>);
 
 impl Rows {
     /// Adds one, standing.
-    fn put(&mut self, kind: Kind, room: Room, (x, y, z): (f32, f32, f32), turn: f32, scale: f32) {
-        self.0.push(Prop { kind, at: Vec3::new(x, y, z), turn, roll: 0.0, scale: Vec3::splat(scale), room });
+    fn put(&mut self, kind: Kind, room: Room, at: (f32, f32, f32), turn: f32, scale: f32) {
+        self.sized(kind, room, at, turn, Vec3::splat(scale));
+    }
+
+    /// The same with a size along each of its own axes.
+    fn sized(&mut self, kind: Kind, room: Room, (x, y, z): (f32, f32, f32), turn: f32, scale: Vec3) {
+        self.0.push(Prop { kind, at: Vec3::new(x, y, z), turn, roll: 0.0, scale, room });
+    }
+
+    /// Adds a section of the console wall (`wide` in the game, m) to the wall on the side `s` of a room, in the place that is made for it
+    /// there and as long and as high as that; its depth is such that its desks stand out as far as they are to.
+    fn along(&mut self, kind: Kind, room: Room, s: f32, at: &Section, (wide, high): (f32, f32)) {
+        let deep = if at.desk > 0.0 { at.desk / DESK_OUT.0 } else { 1.0 };
+        let (x, y) = (at.front + if at.desk > 0.0 { DESK_OUT.1 * deep } else { -HAIR }, at.foot + if kind.held { at.high / 2.0 } else { 0.0 });
+        self.sized(kind, room, (s * x, y, (at.z.0 + at.z.1) / 2.0), 90.0 * s, Vec3::new((at.z.1 - at.z.0) / wide, at.high / high, deep));
+    }
+
+    /// Adds a cabinet on the side `s` against a wall across the ship at `z` that faces `way` (1 to the tail, -1 to the nose), on the board
+    /// that is mounted there for it.
+    fn against(&mut self, room: Room, s: f32, ((from, to), high): ((f32, f32), f32), (z, way): (f32, f32), foot: f32) {
+        let size = Vec3::new((to - from) / (CABINETS_END - DESKS_END), high / CABINET, 1.0);
+        self.sized(cabinet(s, CABINET), room, (s * (from + to) / 2.0, foot + high / 2.0, z + way * (BOARD + HAIR)), if way > 0.0 { 180.0 } else { 0.0 }, size);
     }
 }
 
@@ -128,25 +167,21 @@ impl Rows {
 pub fn props() -> Vec<Prop<Room>> {
     let mut r = Rows(vec![]);
     let (deck, up) = (MAIN_DECK, UPPER_DECK);
-    // the galleries: lockers, crates with ammunition, two gun racks a side, stores before the well
+    // the galleries: lockers with a cabinet of the console wall between them, a crate with a panel on the wall over it, stores before the well
     for s in [-1.0, 1.0] {
         for z in [-12.55, -11.35, -8.6] {
             r.put(LOCKERS, Room::Main, (s * 3.95, deck, z), 0.0, 1.0);
         }
+        r.along(cabinet(s, WITH_SLATS), Room::Main, s, &GALLERY_CABINET, (CABINETS_END - DESKS_END, WITH_SLATS));
         r.put(CRATE, Room::Main, (s * 3.75, deck, -6.35), 0.0, 0.95);
-        r.put(AMMO_BOX, Room::Main, (s * 3.75, deck + 1.42, -6.5), 80.0, 1.0);
-        r.put(AMMO_CASE, Room::Main, (s * 3.75, deck + 1.42, -6.05), 95.0, 1.0);
-        for (rack, middle) in [(FRONT_RACK, -10.0), (BACK_RACK, -7.5)] {
-            for (k, kind) in rack.into_iter().enumerate() {
-                r.0.push(Prop { kind, at: Vec3::new(s * 4.32, deck + 0.98, middle + (k as f32 - 2.0) * 0.26), turn: 0.0, roll: -90.0, scale: Vec3::ONE, room: Room::Main });
-            }
-        }
+        r.put(if s < 0.0 { PANEL_OVER } else { OPEN_PANEL }, Room::Main, (s * 4.84, deck + 1.95, -6.35), -90.0 * s, 1.0);
         r.put(if s < 0.0 { BARREL } else { FUEL_CAN }, Room::Main, (s * 4.1, deck, -4.9), 90.0, 1.0);
-        r.put(if s < 0.0 { CASE } else { GAS_CYLINDER }, Room::Main, (s * 4.2, deck, -5.3), 0.0, 1.0);
     }
+    r.put(GAS_CYLINDER, Room::Main, (4.2, deck, -5.3), 0.0, 1.0);
     r.put(BARREL, Room::Main, (2.35, deck, -4.3), 0.0, 1.0);
     r.put(BARREL, Room::Main, (2.35, deck, -3.75), 50.0, 1.0);
-    // the gunner's room: two seats a side, the gunner's, the long desk across the nose, ammunition
+    // the gunner's room: two seats a side, the gunner's, the long desk across the nose with a console on each side of him, and behind it two
+    // cabinets against the wall
     for z in [-14.95, -16.15] {
         r.put(CHAIR, Room::Main, (-3.27, deck, z), 0.0, 1.0);
         r.put(CHAIR, Room::Main, (3.27, deck, z), 180.0, 1.0);
@@ -154,8 +189,8 @@ pub fn props() -> Vec<Prop<Room>> {
     r.put(CHAIR, Room::Main, (0.0, deck, -17.4), 90.0, 1.0);
     r.put(DESK, Room::Main, (0.0, deck, -18.62), 90.0, 1.0);
     for s in [-1.0, 1.0] {
-        r.put(CRATE, Room::Main, (s * 2.2, deck, -17.75), 0.0, 0.5);
-        r.put(AMMO_BOX, Room::Main, (s * 2.2, deck + 0.75, -17.75), 70.0 * s, 1.0);
+        r.put(CONSOLE, Room::Main, (s * 2.45, deck, -17.8), 90.0 - 75.0 * s, 0.8);
+        r.against(Room::Main, s, GUNNER_CABINETS, (NOSE, 1.0), deck);
     }
     // the wall with the door: a panel each side of it
     r.put(WALL_PANEL, Room::Main, (1.36, deck + 1.2, 2.98), 0.0, 0.8);
@@ -177,10 +212,19 @@ pub fn props() -> Vec<Prop<Room>> {
         r.put(DUCT, Room::Main, (0.0, bed + y, 12.6), 0.0, 1.0);
         r.0.last_mut().expect("the duct just put").scale = Vec3::new(1.1, 0.55, 0.55);
     }
+    // along its side walls a console under the balcony and a cabinet behind the rib, and on the balcony a console on each side of the opening,
+    // let into the wall (held: a wall that kept people off one that stands would go down to the lower deck, `fence`, and there is the way
+    // to the stairs under it; at the side walls they are held as it is)
+    let (from, to) = engine_room::BALCONY_CONSOLES;
+    let deep = engine_room::BALCONY_DESK.0 / DESK_OUT.0;
     for s in [-1.0, 1.0] {
-        r.put(OPEN_PANEL, Room::Main, (s * 2.75, up + 1.6, engine_room::FRONT + 0.28), 0.0, 0.8);
+        let console = Kind { held: true, ..if s > 0.0 { consoles(0.0, DESKS_END) } else { consoles(-DESKS_END, 0.0) } };
+        r.along(console, Room::Main, s, &engine_room::SIDE_CONSOLE, (DESKS_END, CABINET));
+        r.along(cabinet(s, CABINET), Room::Main, s, &engine_room::SIDE_CABINET, (CABINETS_END - DESKS_END, CABINET));
+        r.sized(console, Room::Main, (s * (from + to) / 2.0, up + CABINET / 2.0, engine_room::WALL - DESK_OUT.1 * deep), 180.0, Vec3::new((to - from) / DESKS_END, 1.0, deep));
     }
-    // the cockpit: the pilot's seat and two rows of two behind it, five consoles under the windscreen
+    // the cockpit: the pilot's seat and two rows of two behind it, five consoles under the windscreen, two more along each side, and a
+    // cabinet on each side of the doorway behind them
     let front = COCKPIT_DECK;
     r.put(CHAIR, Room::Upper, (0.0, front, -10.7), 90.0, 1.0);
     for (s, z) in [(-1.4, -9.15), (1.4, -9.15), (-1.4, -7.9), (1.4, -7.9)] {
@@ -189,8 +233,14 @@ pub fn props() -> Vec<Prop<Room>> {
     for x in [-1.18, -0.59, 0.0, 0.59, 1.18] {
         r.put(CONSOLE, Room::Upper, (x, front + 0.02, -11.72), 90.0 - 6.0 * x, 0.62);
     }
-    // the crew room: bunks to port, one in its higher front part, stations to starboard, the map table, lockers beside the opening to the
-    // balcony, the railings round the stairs' opening
+    for s in [-1.0, 1.0] {
+        r.along(consoles(-DESKS_END, DESKS_END), Room::Upper, s, &COCKPIT_CONSOLES, (2.0 * DESKS_END, CABINET));
+        r.against(Room::Upper, s, DOORWAY_CABINETS, (BULKHEAD, -1.0), front);
+    }
+    // the crew room: bunks to port, one in its higher front part, on the right of the doorway a cabinet, stations to starboard with a panel on
+    // the wall behind them, the map table, lockers beside the opening to the balcony, the railings round the stairs' opening
+    r.against(Room::Upper, 1.0, DOORWAY_CABINETS, (BULKHEAD, 1.0), front);
+    r.put(PANEL_OVER, Room::Upper, (2.95, up + 1.6, engine_room::FRONT - 0.04), 180.0, 0.8);
     r.put(BUNKS, Room::Upper, (-2.12, front, -5.2), 180.0, 0.93);
     r.put(BUNKS, Room::Upper, (-2.12, up, 0.6), 180.0, 0.93);
     for z in [3.3, 4.5, 5.7] {
