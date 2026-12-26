@@ -36,7 +36,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - With your gun out of ammo beside something you can pick up or use, the "switch to" hint no longer draws over that prompt: only the prompt shows, as in the original, and the hint comes back once you walk away. The hint also moves down under a tutorial message instead of drawing over it, and it now stands under a skill's name, where before the name stood under the hint.
 - A grenade thrown hard or steeply no longer goes through a thin wall, a ledge or a roof and drops out of the level, or through a wall you're standing against: on mp1, one thrown down beside the first start point fell into the chasm.
 - How far past a ledge a character stays up now goes by its size, as in the original. Before, it was the same for everyone: now Hawk and Flint step off a little sooner and Brutus a little later, for you and the bots.
-- A match's time limit no longer comes late when frames are slow: the match clock follows the real clock, so a 10 minute match lasts 10 minutes. A pause that stops the match still doesn't count.
+- A match's time limit no longer comes late when frames are slow: the match clock follows the real clock, so a 10 minute match lasts 10 minutes. If the game freezes, at most 5 seconds of the freeze count. A pause that stops the match still doesn't count.
 
 #### Bots and arenas
 

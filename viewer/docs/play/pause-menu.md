@@ -71,7 +71,7 @@ the right stick do nothing (Left and Right were AIMING's alone); the left stick 
   deathmatch's banners and intermissions, and stands while the LOADING cover is up (`play_match.rs`
   `clock_step`), as since #800: the game's time limits are the wall clock's (KeTickCount: FUN_00088250
   for squad deathmatch, 0x89403 for deathmatch). Since #929 it counts the real clock (`Time<Real>`),
-  a long frame whole, where the world's clock takes at most 0.25 s of one ([../menu.md](../menu.md),
+  a long frame whole (a freeze 5 s at most), where the world's clock takes at most 0.25 s of one ([../menu.md](../menu.md),
   "A long frame"). In a capture it stands with the world (`frame_dt`),
   so captures repeat. The log says `match: the clock stops at <s> s: <menu>` (`the pause menu`, `the
   item list`, `the Squad Command menu`) and `match: the clock goes on at <s> s: <menu> closed`; a match
