@@ -73,9 +73,10 @@
 //! (`Graph::made`). Where the rules above look for the nearest point in a straight line, which on
 //! such a map can be on the floor over a character or behind a wall, a made graph has it by the
 //! ground under the place: a character's own point (`OwnPoint::update`), the point near a place
-//! (`Graph::nearest_valid_where`, `visible_near_where`) and the straight way at a route's ends
-//! (`Graph::plan`); and its search looks at less of it (`search_to`'s h doubled). No graph of the
-//! game's levels is one, and theirs go as before.
+//! (`Graph::nearest_valid_where`, `visible_near_where`), the straight way at a route's ends
+//! (`Graph::plan`) and the way on past a point (`Graph::way_open`, for the walk's corridor); and its
+//! search looks at less of it (`search_to`'s h doubled). No graph of the game's levels is one, and
+//! theirs go as before.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -790,11 +791,22 @@ impl Graph {
         made.point_at(feet).filter(ok).or_else(|| made.points_round(feet, reach).into_iter().map(|p| p.0).find(ok))
     }
 
-    /// Whether a character at `at` (its hips) can walk straight to the place `to` (hips too, or a world
-    /// point's), as far as the graph knows: on a made map by its ground (#720, `Made::line`: the steps
-    /// a floor goes on over from one to the other); on any other yes, as the game takes it.
+    /// Whether a character at `at` (its hips) can walk straight to the place `to` (hips too), as far as the
+    /// graph knows: on a made map by its ground (#720, `Made::line`: the steps a floor goes on over from
+    /// one to the other); on any other yes, as the game takes it.
     fn straight(&self, at: Vec3, to: Vec3) -> bool {
         self.made.as_ref().is_none_or(|m| m.line(at - Vec3::Y * HIPS, to - Vec3::Y * HIPS))
+    }
+
+    /// Whether the way from a character at `me` (its hips) on to the entry `to` is open on a made map: by its
+    /// ground (`straight`), what the plan and the walk ask there (#720, Reloaded's own) before they leave a point
+    /// out or turn for the next one, in place of the game's corridor (FUN_000410a0, FUN_00026a50): rays 0.8 m
+    /// either side of the way. The levels' points were placed with that much room; a made map's links have the
+    /// body's own 0.4 m, so along a wall or on a trail 2 to 3 m wide nearly every point held its walker till within
+    /// 0.6 m of it, at a dash that turns in 2.5 m (Shrike Landing: 51 to 73 holds a squad member on 1.1 km, 14 to 22 s
+    /// of them, where sdm_e34 had 10 on 0.5 km, 2 to 3 s). None on any other map: the corridor says.
+    pub fn way_open(&self, me: Vec3, to: &Entry) -> Option<bool> {
+        self.made.is_some().then(|| self.straight(me, to.point.map_or(to.at, |p| self.nodes[p as usize].at + Vec3::Y * HIPS)))
     }
 
     /// FUN_00023460 `(route)`: a route's length (m), the 3D distances between each entry and the
@@ -1033,7 +1045,8 @@ impl Graph {
     ///     point's height, to the second is clear: it goes straight to the second; since #858's
     ///     review not when that line passes over a teleporter pad's plate (`crosses_plate`,
     ///     Reloaded's own: the game's AI never walks an arena), which would warp it off the route,
-    ///     unless the route takes that pad next.
+    ///     unless the route takes that pad next. On a made map (#720) its ground says whether that way is
+    ///     open, not the corridor (`way_open`).
     pub fn plan(&self, at: Vec3, own: Option<u32>, to: Dest, within: Option<f32>, clear: Clear) -> Result<(Route, Found), NoRoute> {
         let goal = match to {
             Dest::Point(p) => Some(p),
@@ -1063,7 +1076,8 @@ impl Graph {
         let mut dropped = None;
         if entries.len() >= 2 && entries[0].point.is_none_or(|p| !special(self.nodes[p as usize].kind)) {
             let from = Vec3::new(at.x, entries[0].at.y, at.z);
-            if !corridor_blocked(from, entries[1].at, CORRIDOR, clear) && !self.crosses_plate(from, entries[1].at, next_two(&entries, 1)) {
+            let open = self.way_open(at, &entries[1]).unwrap_or_else(|| !corridor_blocked(from, entries[1].at, CORRIDOR, clear));
+            if open && !self.crosses_plate(from, entries[1].at, next_two(&entries, 1)) {
                 dropped = entries[0].point;
                 entries.remove(0);
             }
@@ -2491,7 +2505,10 @@ impl Walker {
     ///     the corridor from the character to the next point (`corner_blocked`) blocked: this is
     ///     the corner point, on toward it (the next step closes to 0.6 m); never at a pad's entry
     ///     reached by its warp; since #858's review the line to the next point over a pad's plate
-    ///     (`Graph::crosses_plate`, Reloaded's own) holds it too;
+    ///     (`Graph::crosses_plate`, Reloaded's own) holds it too; on a made map (#720) its ground says
+    ///     whether the way to the next entry is open, not the corridor (`Graph::way_open`), and once it is
+    ///     from where the character has come to, the point is reached: at a run, which turns in 2 m, one that had
+    ///     to close to 0.6 m missed it as often as not and ran a circle for it, off the trail's edge at worst;
     ///  5. the point is reached (its kind's handler: the caller's, but for a patrol chain's last
     ///     patrol point, FUN_00026940's end: `ChainEnd`, the walk's index back to 0);
     ///  6. the next entry: with one, the target it; at a plain point (kind 0) without `NO_SKIP`
@@ -2499,7 +2516,8 @@ impl Walker {
     ///     point's height) to the one after clear (`corridor_blocked`): that one is taken at once,
     ///     the skipped point kept (+0x24) and this step's target left the skipped one's; a pad's
     ///     entry (#858) is never skipped, the warp being the way to the one after, nor (#858's
-    ///     review) is a point when the line to the one after passes over a pad's plate;
+    ///     review) is a point when the line to the one after passes over a pad's plate; on a made map
+    ///     its ground says whether that line is open, as in 4;
     ///  7. past the end: the last point's `DESTINATION` cleared, reset, over.
     pub fn step(&mut self, graph: &mut Graph, me: Vec3, last: Vec3, prism: bool, radius: f32, now: f32, clear: Clear) -> Step {
         let mut out = Step { radius, ..Default::default() };
@@ -2520,7 +2538,9 @@ impl Walker {
         out.target = target;
         let mut r = radius;
         if let Some(p) = e.point {
-            if Some(p) == self.corner {
+            // (#720: on a made map the corner holds it only till the ground goes on straight to the next entry from where it is)
+            let on = || self.entries.get(i + 1).and_then(|n| graph.way_open(me, n)).unwrap_or(false);
+            if Some(p) == self.corner && !on() {
                 r = r.min(CORNER_RADIUS);
             }
             let own = graph.nodes[p as usize].radius;
@@ -2559,7 +2579,9 @@ impl Walker {
             let at = e.point.map(|p| graph.nodes[p as usize].at);
             // (#858's review: the line on over a pad's plate holds it to the point too)
             let over = at.zip(next).is_some_and(|(p, n)| graph.crosses_plate(Vec3::new(me.x, p.y, me.z), n, next_two(&self.entries, i + 1)));
-            if over || corner_blocked(me, at, next, clear) {
+            // (#720: on a made map by its ground, on to a place that isn't a point too)
+            let shut = self.entries.get(i + 1).and_then(|n| graph.way_open(me, n)).map_or_else(|| corner_blocked(me, at, next, clear), |open| !open);
+            if over || shut {
                 self.corner = e.point;
                 out.corner = e.point;
                 out.walking = true;
@@ -2594,7 +2616,8 @@ impl Walker {
                 let height = e.point.map_or(me.y, |p| graph.nodes[p as usize].at.y);
                 let (from, to) = (Vec3::new(me.x, height, me.z), graph.nodes[a as usize].at);
                 // (#858's review: never over a pad's plate)
-                if !corridor_blocked(from, to, CORRIDOR, clear) && !graph.crosses_plate(from, to, next_two(&self.entries, i + 1)) {
+                let open = graph.way_open(me, &self.entries[i + 1]).unwrap_or_else(|| !corridor_blocked(from, to, CORRIDOR, clear));
+                if open && !graph.crosses_plate(from, to, next_two(&self.entries, i + 1)) {
                     self.index += 1;
                     self.best = f32::MAX;
                     self.skipped = Some(c);
@@ -3770,17 +3793,68 @@ mod tests {
         g
     }
 
-    /// The map editor's ground, flat, from -16 to 16 m along x and z, with a pillar 0.4 m thick at (2, 0.9): in
-    /// the middle of a block's south side, off the block's point.
-    fn by_a_pillar() -> crate::arena::Arena {
+    /// The map editor's ground, flat, from -16 to 16 m along x and z, with `boxes` 3 m high on it, each from its
+    /// least corner (x, z) to its greatest.
+    fn flat_with(boxes: &[(Vec2, Vec2)]) -> crate::arena::Arena {
         let grid = crate::arena::GroundGrid { origin: Vec2::splat(-16.0), spacing: 1.0, cells: 32 };
-        let c = [Vec2::new(1.8, 0.7), Vec2::new(2.2, 0.7), Vec2::new(2.2, 1.1), Vec2::new(1.8, 1.1)];
-        let sides: Vec<([Vec3; 3], u8)> = (0..4).flat_map(|k| {
-            let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
-            let (a, b) = (c[k], c[(k + 1) % 4]);
-            [([at(a, 0.0), at(b, 3.0), at(b, 0.0)], 0), ([at(a, 0.0), at(a, 3.0), at(b, 3.0)], 0)]
+        let sides: Vec<([Vec3; 3], u8)> = boxes.iter().flat_map(|&(lo, hi)| {
+            let c = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)];
+            (0..4).flat_map(move |k| {
+                let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+                let (a, b) = (c[k], c[(k + 1) % 4]);
+                [([at(a, 0.0), at(b, 3.0), at(b, 0.0)], 0), ([at(a, 0.0), at(a, 3.0), at(b, 3.0)], 0)]
+            })
         }).collect();
         crate::arena::Arena::ending_at_ground(grid, &vec![0.0; grid.side().pow(2)], 0.0).with_piece(&sides, bevy::math::Mat4::IDENTITY).0
+    }
+
+    /// Flat ground with a pillar 0.4 m thick at (2, 0.9): in the middle of a block's south side, off the block's
+    /// point.
+    fn by_a_pillar() -> crate::arena::Arena {
+        flat_with(&[(Vec2::new(1.8, 0.7), Vec2::new(2.2, 1.1))])
+    }
+
+    /// The walk's way on past a point on a made map (#720, `way_open`): along an alley with pillars on both sides, 1.5 m
+    /// between them, nothing holds it at a point, where the game's corridor, 0.8 m either side, holds it again and
+    /// again; at the alley's end, where the way turns off round the wall, the corner holds it till the next point is
+    /// straight ahead.
+    #[test]
+    fn on_a_made_map_the_way_on_is_the_ground_s() {
+        let v = Vec2::new;
+        let pillars = (0..14).flat_map(|k| [0.75, -1.25].map(|z| v(-13.3 + 2.0 * k as f32, z))).filter(|p| p.y > 0.0 || p.x < 5.0).map(|p| (p, p + 0.5));
+        let a = flat_with(&pillars.chain([(v(-14.0, 1.25), v(14.0, 1.5)), (v(-14.0, -1.5), v(5.2, -1.25))]).collect::<Vec<_>>());
+        let ray = |p: Vec3, q: Vec3, most: f32| p.distance(q) <= most && a.ray(p, (q - p).normalize(), p.distance(q)).is_none();
+        let mut g = made_graph(&a, Vec3::new(-12.0, 0.0, 0.0));
+        let made = g.made.clone();
+        let ground = made.clone().unwrap();
+        let (from, to) = (ground.point_at(Vec3::new(-12.0, 0.0, 0.0)).unwrap(), ground.point_at(Vec3::new(6.0, 0.0, -8.0)).unwrap());
+        let start = g.nodes[from as usize].at.with_y(HIPS);
+        let (route, _) = g.plan(start, Some(from), Dest::Point(to), None, &ray).unwrap();
+        // (0.4 m a step straight at the walk's target: the points it was held at, and each place it left a point from with the
+        // next one's)
+        let mut walk = |by_the_ground: bool| {
+            g.made = made.clone().filter(|_| by_the_ground);
+            let mut w = Walker::start(&mut g, &route, false, None);
+            let (mut held, mut left, mut me, mut last) = (HashSet::new(), vec![], start, start);
+            for _ in 0..200 {
+                let s = w.step(&mut g, me, last, false, ARRIVE, 0.0, &ray);
+                held.extend(s.corner.map(|p| (p, g.nodes[p as usize].at.xz().round().as_ivec2())));
+                if !w.walking() {
+                    return (held, left);
+                }
+                if let (Some(_), Some(on)) = (s.reached, w.current()) {
+                    left.push((me, g.nodes[on as usize].at));
+                }
+                last = me;
+                me += (s.target.with_y(HIPS) - me).clamp_length_max(0.4);
+            }
+            panic!("never there: at {me}");
+        };
+        let (held, left) = walk(true);
+        assert!(held.len() == 1 && held.iter().all(|h| h.1.x > 4 && h.1.y == 0), "held at the alley's end alone: {held:?}");
+        assert!(left.len() > 2 && left.iter().all(|&(me, on)| ground.line(me - Vec3::Y * HIPS, on)), "straight on from each: {left:?}");
+        let (held, _) = walk(false);
+        assert!(held.len() >= 4, "the game's corridor holds it at {held:?}");
     }
 
     /// The own point on a made map (#720) is the one of the floor under the feet, wherever the character stands, one it
