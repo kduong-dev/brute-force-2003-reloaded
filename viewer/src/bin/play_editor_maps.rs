@@ -2364,7 +2364,7 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
     let now = super::editor_freeze::hooks_clock(&input.player);
     making.selection.loading(remakes.iter().map(|r| r.id), now);
     // (with one of Reloaded's own models among them, the characters and the objects after it: #1022)
-    making.asks.remake.extend(making.models.hold(remakes, now));
+    making.asks.remake.extend(making.models.hold(remakes));
     if !p.file.level_objects.is_empty() {
         making.edits.ask(p.file.level_objects.clone());
         p.edits = true;

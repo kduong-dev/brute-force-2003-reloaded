@@ -50,12 +50,18 @@ A map file names a model in words, in a source of its own:
 * **A program without the model** says so and goes on: an entry of a source or a name it hasn't got is
   skipped with a problem on the console and in the status bar, and kept, so saving the map writes it back as
   it was. 0.2.1 and older don't know the kind: "placed thing 1: a thing of a kind this demo doesn't know
-  ("model") (skipped)", the rest of the map loads, and their save keeps the entry too.
+  ("model") (skipped)", the rest of the map loads, and their save keeps the entry too. But without the ship
+  the characters saved on it come down to the ground under it, and that's where such a save has them (in
+  0.2.1 four guards on the pad and the walkway were saved 134 and 80 m lower; crates, a hummer, turrets, a
+  gun and medkits kept their places). A map with people on the ship is better not saved in an older version.
 * **What stands on it** is made after it. A character or an object comes down on the floor under its place
   as it's made, and a model comes in once the scenery list has been read, some seconds into a load: made
-  first, a guard saved on the ship's deck would stand on the ground under the ship. So with a model in the
-  file, the characters and the objects wait till it's in (`OwnModels::hold`, `release`; 30 s at most, then
-  they're made without it).
+  first, a guard saved on the ship's deck would stand on the ground under the ship, and the next save would
+  have him there. So of a file with a model in it the model is asked for first, before the rest of the
+  scenery (a large map's takes minutes), and the characters and the objects wait till it's in
+  (`OwnModels::hold`, `release`). They wait as long as it takes: if it never came they'd be left out with
+  it, said to be so when the load gives up (play_editor_maps.rs `LOAD_WAIT`, 60 s), and kept in the map as
+  the file has them.
 * **Past the edge and over holes.** A made map ends at its ground's edge (#674) and what goes over it falls
   out of the map. The ship is longer than most grounds, so its decks reach past the edge, and what stands on
   them, or on any piece of scenery put there, now has a floor: it doesn't die or get brought back
@@ -193,9 +199,9 @@ repository.)
 * **Unit tests**: the files and what's in them, the names, the three files' sizes, both levels made ready,
   the rooms, the colours, the pictures' smaller levels (own_models.rs); the solids, their cells, the same
   answers as from each on its own, moved and stood still again, the troop ship through the bay
-  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches
-  (play_placed_models.rs); a map file's entry, and one of a name or a source this build hasn't
-  (play_editor_maps.rs); a deck past the edge (play_editor_edge.rs).
+  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches, what of a
+  map file waits for the ship (play_placed_models.rs); a map file's entry, and one of a name or a source
+  this build hasn't (play_editor_maps.rs); a deck past the edge (play_editor_edge.rs).
 * **Walked**, on the flat test map with the ship at (0, -1.05, -170), yaw 0: Brutus, the squad's largest,
   Hawk, its smallest, and Tex, from the bay's walkway, once round it and out on both jetties, down the
   corridor, through the hall and up the stair's 144 steps to the deck, 62 legs, none stuck and none fallen:
@@ -209,14 +215,15 @@ repository.)
 * **On it**: shots spark and leave holes, a grenade rolls, goes off and leaves its mark, a turret on the pad
   fires, and its wreck stays there. Guards, crates, a hummer, medkits, turrets and guns saved on the pad,
   the deck and the walkway are where they were when the map is loaded again, in edit mode and in play,
-  whether the file has the ship first or last.
+  whether the file has the ship first or last; so are four guards and two crates of a large map whose file
+  has the ship last, after 1,239 pieces of scenery and 48 lights (the ship goes in first).
 * **Over the void**, on a map 1,024 m a side with holes: F5 on the deck puts the squad round the leader
   there; off its side one falls, dies and comes back on the ground.
 * **The tools**: listed first with its picture, the see-through copy, placed, moved, turned, copied, pasted,
   undone, redone, deleted and brought back, lit indoor, put on the ground, looked at, dragged from there
   across, up, and down into the ground with Alt, saved, loaded.
 * **0.2.1's program** on a map with the ship: no crash, the entry skipped, said, and written back by its
-  save.
+  save (with the four guards that stood on the ship on the ground: "On a map").
 * **Lit and in fog**: on sdm_e34 the rooms take the level's indoor light and the deck its sun; on the test
   map the rooms are dark till a light is put in them; the map's fog takes the ship as it does the rocks
   beside it.
