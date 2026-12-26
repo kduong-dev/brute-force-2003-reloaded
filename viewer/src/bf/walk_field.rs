@@ -958,7 +958,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
         }
     }
     let lost: Vec<u32> = (0..pieces as u32).filter(|&p| reached[p as usize] && !kept[p as usize]).collect();
-    report.cut_off = (lost.len(), lost.iter().map(|&p| area(p)).sum());
+    report.cut_off = (lost.len(), lost.iter().fold(0.0, |sum, &p| sum + area(p)));
     // (in the order of their blocks, a block's pieces before its border's points)
     let mut order: Vec<u32> = (0..stands.len() as u32).filter(|&k| kept[k as usize]).collect();
     let block = |k: u32| {

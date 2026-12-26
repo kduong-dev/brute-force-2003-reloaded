@@ -8051,7 +8051,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // on the ground, followed along the way they came in steps of at most GROUND_STEP, so
             // where they leave it doesn't hang on the frame rate (`ground_walk`)
             // (not one the AI steers: it keeps to the frame's own test, as before #264; a deathmatch bot's feet may have
-            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`, where the stop hasn't slid it)
+            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`, where the stop hasn't slid it; on a
+            // made map they come down along it too, #720, `bot_down`)
+            if bot && a.is_flat() {
+                walked = bot_down(&a, u, walked);
+            }
             let feet = if air { if u.face.is_some() { face_walk(&a, u, feet) } else { feet } }
                 else if steered { walked } else { ground_walk(&a, u, feet) };
             // the floor under the feet; else one under the body's middle part (a rim it's half
@@ -8622,6 +8626,23 @@ fn bot_climb(a: &world::Arena, u: &Player, feet: f32) -> f32 {
         }
     }
     feet
+}
+
+/// The feet of whoever the AI steers on a made map brought down along its move this frame (from `prev_xz` to where it is),
+/// where the frame's own test finds the floor at its end more than a step under them, a fall (#720, Reloaded's own): the
+/// move followed in steps of at most GROUND_STEP, as `ground_walk` follows the player's, each step's floor (`bot_ground`)
+/// within a step under the one before. Past a real ledge there's none, and it falls as before. A dash covers 0.57 m in a frame of
+/// 15 a second, and a ramp of 45 degrees goes down as far: more than a step, so the followers flew 2 to 3 m down the
+/// steep ramps of Deep Relay and Blackout, where at 60 a second they run down them. The levels keep the frame's test.
+fn bot_down(a: &world::Arena, u: &Player, feet: f32) -> f32 {
+    let (from, to, who) = (u.prev_xz, u.position.xz(), world::Mover::of(u.controlled));
+    let length = from.distance(to);
+    let floor = |p: Vec2, feet: f32| bot_ground(a, p.x, p.y, feet, who).map(|f| f.0).filter(|f| feet - f <= STEP_UP);
+    if !(GROUND_STEP..1.0).contains(&length) || floor(to, feet).is_some() {
+        return feet;
+    }
+    let steps = (length / GROUND_STEP).ceil() as usize;
+    (1..=steps).try_fold(feet, |feet, k| floor(from.lerp(to, k as f32 / steps as f32), feet)).unwrap_or(feet)
 }
 
 /// A deathmatch bot's feet lifted onto the ground where its move ends (#915, Reloaded's own; `feet` as `bot_climb` left
