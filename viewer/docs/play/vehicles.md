@@ -4163,7 +4163,7 @@ called from:
 * play.rs `step_player`: a seated body turns its own yaw and aims its upper body (`upper_aim` on while it aims), the cab's passenger
   leans (`lean_step`; `lean_pose` after the aim's bones); the aim's target comes round at `AIM_TURN_RATE` (`ease_aim`, let go with the
   aim, `aim_off`), the bed's hips turn (`turn_hips`) within the seat's limits (`aim_limits`), and the trigger waits while the upper
-  body is still turning (`turning`); the aim's rays pass the hummer it rides (`ride_past`, `ray_hit_past`); a shot whose line meets the
+  body is still turning (`turning`); the aim's rays pass the hummer it rides (`ride_past`, `crosshair_ray`); a shot whose line meets the
   hummer or someone aboard is held as it leaves (`holds_shot`), and one let go passes the hummer (`past`: an instant shot's ray, and a
   bolt's sweeps through `Shot::past_ride`).
 * play.rs `read_input`: the gunner's controls (`read`) while its seat holds the rest (play_script.rs `blocks_input`); `scope_levels`: no
@@ -4822,7 +4822,11 @@ doesn't lift a landed chopper off. The HUD's bottom row says the buttons: "[X] t
   ride ended there by a hand-over, a turret's take-over or the pilot's death) it comes down on its own at the descent's speed and lands.
 * **Its body** meets the world as eleven spheres fitted to the model (`SPHERES`: the nose, the canopy, the gun pods, the hull, the
   turbine pods, the boom and the fin, each one's bottom 0.4 m or more over the feet): pushed out of what it flies into, it slides along
-  it; a frame's move is cut into steps of 0.5 m (`MAX_STEP`) so it doesn't pass through a thin wall. Its collision, model and scenery
+  it; a frame's move is cut into steps of 0.5 m (`MAX_STEP`) so it doesn't pass through a thin wall. **Its turn too (#700)**, where the
+  frame is so long that a sphere's middle would go further than its radius, the tail's first (10.7 m from the craft's middle): the turn
+  is then made before the move, where it stands, in parts that take the tail 0.5 m at most (`turn_parts`). A full turn needs that from
+  about 30 frames a second down at the top speed and under 15 at a hover; a flight that touches nothing comes out the same with the
+  parts and without. Before, the tail swung through a thin wall on a slow frame and was held on its far side. Its collision, model and scenery
   record go where it is (`Arena::movable`, play_moving.rs `move_placed`, as the driven hummer's, #553 and #555), so characters meet it,
   shots hit it and its break happens where it is.
 * **The map's edge**: it isn't let past where the ground under it ends (`edge_held`): the move is kept along x or z alone where that
@@ -5111,6 +5115,19 @@ gave the same lines as before it.
   destroyed there, the pilot set down at its side at [-18.78, 18.75, -68.13] (`exit_wrecked`), 115 of 115 health and no "tex takes"
   line, the fireball and the pieces behind him (frames 256 to 328). Before the body-rest landing the same descent hung 0.5 to 1 m over
   the hump from 10.5 s on, A refused.
+* **The tail at a wall on slow frames** (#700; before: `ed225390`'s build). sdm_e10 with one invisible wall along x -14.4, z -65 to
+  -24, 12 to 32 m high in the world, 10 m east of `fv_chopper_2` (a map file, `--test BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2
+  BF_CAPTURE_FPS=4 BF_TEST_PILOT="2.5,1,0,0;3.3,0,0,1;7.25,0,0,0;9.5,0,1,0;13,0,0,0"`, 70 frames): it lifts off and turns right until its
+  tail comes to the wall. Before, the tail's middle went through it at 7.5 s (1.13 m past its near face, 1.67 m at the most) and the craft
+  hung there by it for the rest of the run, the stick forward or not; now it stops 0.64 m short of the face, the craft pushed 1.3 m off,
+  and flies away (x -41 at 11.25 s, from -25.8). So too with the turn let go at 7.5 s, with a climb after it, and turned on and back
+  (`2.5,1,0,0;3.3,0,0,1;9.5,0,0,-1;14.5,0,-1,0;16.5,0,1,0`: 1.07 m past, now 0.64 short). At 15 frames a second that last one (285
+  frames) has the same 270 flight lines as before, its tail 0.57 m short.
+  * Without a wall (`BF_TEST_GOTO=-18,-36,-18,-36`, `python tools/capture_diff.py frames` before and after): 0 differ of 90 climbing and
+    turning at full stick in the open at 15 frames a second (`2.5,1,0,0;7,0,1,0;9,0,1,1;12,0,1,-1;15,0,0,1`), of 90 straight into the rocks
+    (`2.5,1,0,0;3.6,0,1,0`) and of 54 round among them with full turns at 60 frames a second
+    (`2.5,1,0,0;3.6,0,1,0;6,0,1,1;9,0,1,-1;11.5,0,0,1;13.5,-1,-1,0;16,0,1,0`). At 15 that last one has the same frames until it turns
+    against a rock (8.2 s, its tail going 1 m a frame) and goes another way from there: the parts at work.
 * **No regression** against main 71cead7, #807 merged in (`bf_play_71cead7.exe`, `python tools/capture_diff.py frames`; after the final
   round's merge): the hummer drive below, 0 of 90 differ, and the parked chopper shot to pieces, 0 of 120 differ, their lines the same but
   the scenery's (and a wreck's build time, 3 to 5 ms). Against main 79a7b5b, #800 merged in (`bf_play_79a7b5b.exe`; final round): the same

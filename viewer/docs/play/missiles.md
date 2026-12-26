@@ -298,7 +298,9 @@ open air, a side view, cover) came after its spec and are compared under **Verif
 * **The blast** (FUN_0022bfc0, dealt once by FUN_00224770) goes off at the missile's centre:
   the bullet's radius (0.1 m) off the surface it struck, along its normal. Its own roll,
   0.05-0.25 s later (at random), to every living body it reaches with nothing of the world
-  between the blast (0.25 m off the surface) and the body's middle; a character behind cover
+  between the blast (0.25 m off the surface) and the body's middle (play.rs `shot_ray`; an
+  invisible blocker there shelters nobody, a level's or the map editor's, as in the game, whose
+  line meets the objects' bodies and the bones alone: FUN_002249d0, #700); a character behind cover
   isn't gathered at all (FUN_00224a90), so it takes nothing and isn't pushed (take22). With
   Damage h_011cb154 false (the Therm Sweeper's) that's half the roll at any distance
   (FUN_0022c4d0), x 0.7 on the shooter's side (the shooter too), x the damage-type factor. So a

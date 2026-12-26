@@ -22,7 +22,7 @@
     there: shots, grenade blasts and other objects' damage areas, by the type's factors (the
     rack's Type 10 blast sets off barrels and crates within its 8 m; a barrel's Type 3 cloud
     sets off nothing). The flat floor has no collision, so its model's box stands in for it:
-    `ray_hit` stops at the box (shots end on it and set it off, the crosshair meets it);
+    the world's rays stop at the box (play.rs `ray_world`: shots end on it and set it off, the crosshair meets it);
     characters walk through it, and through what it leaves behind (the rack's stand).
   * **turrets** (#538): the group "turrets", four entries, one for each turret type the levels define
     (the demo's labels: the types' own names aren't recovered): "Human turret (e05)" (h_13e090b2, 50 hp),

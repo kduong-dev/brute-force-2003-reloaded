@@ -105,7 +105,7 @@
 
 use super::*;
 use super::turrets::{TurretQuery, TurretTarget, Turrets};
-use bf_viewer::bf::character::ReticuleOptions;
+use bf_viewer::bf::character::{ReticuleOptions, YELLOW_CONTACTS};
 use bf_viewer::bf::hash::h;
 
 /// The crosshair's alpha: 229 / 255, FUN_000c6280's 0.9 (0xc6290) x 255 (0x3a50e8), truncated
@@ -180,9 +180,7 @@ const CAPSULE_TOP: f32 = 0.4;
 const CAPSULE_BELOW: f32 = 0.5;
 /// 0x121d00: the capsule's radius, as a share of the head-to-root length (0x3a51e4, 0x121e91).
 const CAPSULE_THICK: f32 = 0.15;
-/// The radar-contacts that turn the crosshair yellow (0xc59da, 0xc59df): RCONTACT_OBJECTIVE
-/// and RCONTACT_OBJECTIVE_SECONDARY (0x3beaac).
-const YELLOW_CONTACTS: [u8; 2] = [2, 4];
+
 /// FUN_000bf6d0: a character less visible than this (its combat target's slot 0, the skill's
 /// +0xe4: `skills::visibility`) isn't a candidate, for the selection nor the lock under the
 /// centre (FUN_000bf550 asks it too): 0.1 at 0x3a4ff0. A stealthed Hawk drops under it 0.9 s
@@ -473,10 +471,11 @@ fn sees_through(see_through: bool, distance: f32) -> bool {
 
 /// FUN_000becf0 from FUN_000bf7a0: whether the ray from the camera through `point`
 /// (SIGHT_RANGE m) meets `target`'s body before anything else, or meets nothing. The world or
-/// another body first hides it; a blocker, which the ray's filter leaves out, doesn't (`shot_ray`).
+/// another body first hides it; a blocker doesn't, save the one round an object the crosshair can
+/// turn yellow over (`crosshair_ray`).
 fn in_sight(from: Vec3, point: Vec3, target: Who, squad: &Squad) -> bool {
     let dir = (point - from).normalize_or_zero();
-    let wall = shot_ray(from, dir, SIGHT_RANGE, &[]);
+    let wall = crosshair_ray(from, dir, SIGHT_RANGE, &[]);
     let body = squad.0.iter().filter(|u| !u.dead).filter_map(|u| ray_body(from, dir, u, SIGHT_RANGE).map(|t| (t, u.who())))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match (body, wall) {
@@ -530,7 +529,7 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> O
     // turrets the editor placed there, which its arena holds by object: #538)
     let world = match world::arena().filter(|a| !a.is_flat()) {
         Some(a) => a.ray_object_past(from, dir, range, own).map(|(t, o)| (t, Under::Object(o))),
-        None => shot_ray(from, dir, range, own).map(|t| (t, Under::Object(placed_object(from, dir, range, t, own)))),
+        None => crosshair_ray(from, dir, range, own).map(|t| (t, Under::Object(placed_object(from, dir, range, t, own)))),
     };
     let body = squad.0.iter().enumerate().filter(|(_, u)| !u.dead && !super::vehicle_riders::aboard(u))
         .filter_map(|(i, u)| ray_body(from, dir, u, range).map(|t| (t, Under::Body(i))))
@@ -542,9 +541,9 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> O
 }
 
 /// The turret the editor placed on the flat floor (#538) that the flat floor's ray, which met the
-/// world `t` m along (`shot_ray`), met at that point, if it did: its object number (`Turret::object`).
+/// world `t` m along (`crosshair_ray`), met at that point, if it did: its object number (`Turret::object`).
 /// The flat floor's arena holds a placed turret's collision by object (`Arena::place_turret`), as a
-/// level's arena holds its objects', and `shot_ray` stops at it as at the ground, a pillar or a
+/// level's arena holds its objects', and `crosshair_ray` stops at it as at the ground, a pillar or a
 /// box; `range` is the ray's length and `own` the objects the ray leaves out (`under_ray`).
 fn placed_object(from: Vec3, dir: Vec3, range: f32, t: f32, own: &[u32]) -> Option<usize> {
     let arena = world::arena().filter(|a| a.is_flat() && a.has_objects())?;

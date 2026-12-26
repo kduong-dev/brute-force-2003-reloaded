@@ -143,6 +143,10 @@ struct Tri {
     /// it's met only when the query asks for it (`Mover::Ai`). sdm_e13's band round its lava
     /// shore is one: it held the player at the shore
     hinter: bool,
+    /// the blocker round an object the crosshair can turn yellow over (`Placement::can_turn_yellow`,
+    /// #700), as e34's missile racks are: to the crosshair's ray, which passes every other blocker,
+    /// it is the object (`ray_object`)
+    coloured: bool,
     /// the physics body it stands for (`Arena::ray_shot`): one per terrain block, per placed
     /// object, per blocker, per broken object's remains and per piece the test tools put down.
     /// A single-hit query meets a body once, at its nearest face; the multi-hit ray meets each
@@ -1325,10 +1329,12 @@ impl Arena {
             }
             let piece = by_name.get(owner).map(|&b| (b, false));
             let object = object_of.get(owner).copied().filter(|_| *owner != 0);
+            let coloured = object.is_some_and(|o| level.objects[o as usize].can_turn_yellow(&level.radar_triggers));
             for t in &mut a.tris[first..] {
                 t.piece = piece;
                 t.object = object;
                 t.blocker = true;
+                t.coloured = coloured;
                 t.hinter = *kind == HINTER_PID;
             }
             a.new_body(first);
@@ -1438,7 +1444,7 @@ impl Arena {
         let n = if front.y < 0.0 { -front } else { front };
         let i = self.tris.len() as u32;
         self.tris.push(Tri { v, n, front, two_sided: false, duplicate: false, inner: false, floor_back: false, terrain, material, door, liquid: None, piece: None,
-                             object: None, blocker: false, hinter: false, body: self.bodies, volume: false });
+                             object: None, blocker: false, hinter: false, coloured: false, body: self.bodies, volume: false });
         let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         for x in c0.0..=c1.0 {
@@ -1947,7 +1953,7 @@ impl Arena {
     /// not terrain, out of the index, of chunk body `body`.
     fn blank(at: Vec3, body: u32) -> Tri {
         Tri { v: [at; 3], n: Vec3::Y, front: Vec3::Y, two_sided: false, duplicate: false, inner: false, floor_back: false, terrain: false,
-              material: GROUND_MATERIAL, door: None, liquid: None, piece: None, object: None, blocker: false, hinter: false, body, volume: true }
+              material: GROUND_MATERIAL, door: None, liquid: None, piece: None, object: None, blocker: false, hinter: false, coloured: false, body, volume: true }
     }
 
     /// A face of the volume ground (#714) as the arena keeps it: terrain of the editor's ground's
@@ -1963,7 +1969,7 @@ impl Arena {
         let front = n.normalize();
         let n = if front.y < 0.0 { -front } else { front };
         Some(Tri { v, n, front, two_sided: false, duplicate: false, inner: false, floor_back: false, terrain: true, material: GROUND_MATERIAL, door: None,
-                   liquid: None, piece: None, object: None, blocker: false, hinter: false, body, volume: true })
+                   liquid: None, piece: None, object: None, blocker: false, hinter: false, coloured: false, body, volume: true })
     }
 
     /// The volume ground's chunk `key` with `faces` in place of the faces it had (#714, `Slots`): its
@@ -2417,6 +2423,7 @@ impl Arena {
     fn mark_objects(&mut self) {
         self.has_objects = self.tris.iter().any(|t| t.object.is_some());
     }
+
 
     fn near(&self, x: f32, z: f32) -> &[u32] {
         self.cells.get(&cell(x, z)).map_or(&[], |v| v.as_slice())
@@ -3486,7 +3493,8 @@ impl Arena {
     /// shot, a missile or a decal meets leaves the blockers out (`ray_normal`, `ray_material`,
     /// `ray_breakable`, `ray_shot`: `Body`, #298), and so does an AI's sight line (#244: its
     /// filter's mask 0x158 skips PID kinds 3, 4, 6 and 8: `ray_shot` through play_roller.rs's
-    /// `clear`) and the crosshair's ray (`ray_object`, bf_play's play.rs `shot_ray`, #700).
+    /// `clear`) and the crosshair's ray, but for the ones round the objects it can turn yellow over
+    /// (`ray_object`, #700).
     pub fn ray(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         self.ray_tri(origin, dir, max).map(|(t, _)| t)
     }
@@ -3574,7 +3582,7 @@ impl Arena {
     /// crosshair's centre ray is on past the hummer the player rides (#630, play_reticle.rs `under_ray`: the view hangs outside
     /// the hull, which on foot has no counterpart, the body being no placed object). With no object it is `ray_object`.
     pub fn ray_object_past(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<(f32, Option<usize>)> {
-        self.ray_tri_where(origin, dir, max, |t| !t.blocker && !t.object.is_some_and(|o| objects.contains(&o)))
+        self.ray_tri_where(origin, dir, max, |t| (!t.blocker || t.coloured) && !t.object.is_some_and(|o| objects.contains(&o)))
             .map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
 
@@ -3656,7 +3664,11 @@ impl Arena {
     /// part of (its number, `Tri::object`: an index in `Level::objects`, or past them the map
     /// editor's), if it's part of one: what the crosshair's centre ray is on (play_reticle.rs). The
     /// blockers are left out, as FUN_000becf0's filter has them (its kind mask 0xfffffff8, a weapon's:
-    /// `ray_shot`), so what stands behind an invisible wall (#700) is under the crosshair.
+    /// `ray_shot`), so what stands behind an invisible wall (#700) or a bridge's unseen side is under
+    /// the crosshair; but the one round an object the crosshair can turn yellow over counts as the
+    /// object (`Tri::coloured`). **That is Reloaded's own choice:** the game's ray leaves it out too,
+    /// and then the crosshair goes blue on the drawn missiles of e34's racks where their solid mesh
+    /// has gaps (viewer/docs/maps/blockers-and-hinters.md).
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
         self.ray_object_past(origin, dir, max, &[])
     }

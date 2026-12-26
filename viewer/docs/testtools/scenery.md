@@ -45,7 +45,7 @@
   * The flat floor has no arena: the first piece with collision put on it gives it one
     (`Arena::flat`) of its ground, a plane at the floor's height under every point (terrain,
     material 0). Its pillars
-    and the boxes of the breakables the object menu put down stay its own (`ray_hit`,
+    and the boxes of the breakables the object menu put down stay its own (`ray_world`,
     `hit_normal`, `pillars` keep them on that arena). Before a piece is placed nothing changes;
     after, the floor's code paths are the arena's, which on flat ground give the same (the NPC
     run below: the same combat log, the same frames). What does change: the follow camera stays

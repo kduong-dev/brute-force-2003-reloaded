@@ -68,7 +68,9 @@ up (take01, take08); the item box's widget takes the same share (0xabdb5: `play_
   `Level::radar_triggers`, for the radar's #160 too). On e34 that's the five missile racks and
   three h_e8589e7e devices at 4 and the device h_00bc61ab at 2, exactly as the game had them
   live; no squad deathmatch map has any. The centre ray tells which placed object it met from
-  the arena (`Arena::ray_object`, which passes the invisible blockers as the game's filter does, #700:
+  the arena (`Arena::ray_object`, which passes the invisible blockers as the game's filter does, the map
+  editor's walls too, #700; but the one round an object it can turn yellow over, a missile rack's, counts
+  as the object, which is Reloaded's own choice, as the game's ray passes that one as well:
   [blockers-and-hinters.md](../maps/blockers-and-hinters.md); aboard a hummer, with its view the picture, `Arena::ray_object_past` leaves the ridden hummer's objects out: [vehicles.md](vehicles.md) "The Move To ray aboard", #630).
 * **The guns aim at the lock** (#124): with a lock the reticle gives the controlled character its
   point (0xc5b90 -> FUN_0011e9d0, char+0x804): the centre ray's point when it meets the locked
@@ -113,7 +115,8 @@ change (`=2`: every frame), with each hostile's aim point on the HUD, the box it
 against and why it isn't locked, and the camera; `BF_TEST_SWEEP=<deg>|<from>,<to>,<deg/s>[;...]`
 turns the camera (degrees, + to the left; with `BF_TEST_GOTO` from its start-to-goal heading);
 `BF_TEST_RADAR=<object>,<value>[;...]` sets a level object's radar-contact by its name as the map
-starts (sdm_e34's rack: `h_128f3de2,4`). On the test map `BF_TEST_NPC` takes `neutral` or a team
+starts (sdm_e34's rack: `h_128f3de2,4`; its blocker doesn't count as the object then, as the level has
+no contact for it: `Placement::can_turn_yellow`). On the test map `BF_TEST_NPC` takes `neutral` or a team
 number, `BF_TEST_NPC_TEAM=<s>,<n>,<team>` sets one and `BF_TEST_NPC_RADAR=<s>,<n>,<value>` gives an
 NPC a radar-contact ([testtools.md](../testtools/test-hooks.md)).
 

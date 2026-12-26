@@ -703,6 +703,10 @@ pub const CT_NONE: i64 = 0;
 /// or a 4 (0xc59d7, play_reticle.rs); the radar reads it too (#160).
 pub const H_RADAR_CONTACT: u32 = 0x1905_F381;
 
+/// The radar-contacts that turn the crosshair yellow (0xc59da, 0xc59df): RCONTACT_OBJECTIVE
+/// and RCONTACT_OBJECTIVE_SECONDARY (0x3beaac).
+pub const YELLOW_CONTACTS: [u8; 2] = [2, 4];
+
 /// game-options `<reticule>` (common/game-options-en.xmb; line 125 of the decoded
 /// decompiled/xml/common/game-options-en.xml; its attribute handler
 /// 0x19d7d0 fills the settings the app's vtable +0x48 returns): the crosshair's lock rules

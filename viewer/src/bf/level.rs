@@ -54,7 +54,7 @@ use std::collections::{HashMap, HashSet};
 use bevy::math::{Mat4, Vec3};
 
 use super::bxml::Element;
-use super::character::{Game, Geoset, H_PHYSICS_NAME, H_RADAR_CONTACT, LT_DIRECTIONAL, LT_POINT, LT_SPOT};
+use super::character::{Game, Geoset, H_PHYSICS_NAME, H_RADAR_CONTACT, LT_DIRECTIONAL, LT_POINT, LT_SPOT, YELLOW_CONTACTS};
 use super::hash::h;
 use super::triggers;
 use super::weapon;
@@ -128,6 +128,17 @@ pub struct Placement {
     /// effects and one type 1 are in no list (all but two on holders that never go: 0 or 40 hp,
     /// no debris list). Empty for the other tags
     pub static_effects: Vec<u32>,
+}
+
+impl Placement {
+    /// Whether the crosshair can ever turn yellow over the object: a YELLOW_CONTACTS is its radar-contact as
+    /// the level starts, or one of the level's radar-triggers, `triggers`, has it to give (whether that one is
+    /// enabled yet or not). The invisible blocker round such an object counts as the object to the crosshair's
+    /// ray (`Arena::new`, #700): 36 of the 54 levels' 2573 objects with a blocker, the missile racks among them.
+    pub fn can_turn_yellow(&self, triggers: &[RadarTrigger]) -> bool {
+        let gives = |t: &RadarTrigger| YELLOW_CONTACTS.contains(&t.contact) && t.objects.contains(&self.name);
+        YELLOW_CONTACTS.contains(&self.radar_contact) || self.name != 0 && triggers.iter().any(gives)
+    }
 }
 
 /// A level camera-object (`<camera-object name h_1435f288 h_19bc8fdf h_125978e4><transform>`,
@@ -1429,6 +1440,19 @@ mod tests {
     /// matter to the slots).
     fn light(name: u32, specular: bool) -> LevelLight {
         LevelLight { kind: 0, name, color: [1.0; 3], dir: Vec3::NEG_Y, strength: 1.0, indoor: false, outdoor: true, specular }
+    }
+
+    /// #700: what the crosshair can turn yellow over: an object with a radar-contact 2 or 4 of its own, or one a
+    /// radar-trigger names with one of the two (e34's racks start at 0 and a trigger gives them their 4); not one
+    /// given another contact, one no trigger names, or one without a name.
+    #[test]
+    fn what_a_radar_trigger_can_make_yellow() {
+        let object = |name: u32, radar_contact: u8| Placement { tag: h("game-object"), name, kind: 0, archetype: None, transform: Mat4::IDENTITY, radar_contact,
+            light_usage: 0, oriented: true, radius: -1.0, placed: false, alignment: -1, static_effects: vec![] };
+        let trigger = |contact: u8, objects: &[u32]| RadarTrigger { name: 9, enabled: false, contact, time: 0.0, cue: false, on: vec![], objects: objects.to_vec() };
+        let triggers = [trigger(4, &[1, 0]), trigger(3, &[2]), trigger(0, &[3]), trigger(2, &[3])];
+        assert_eq!([1, 2, 3, 4, 0].map(|n| object(n, 0).can_turn_yellow(&triggers)), [true, false, true, false, false]);
+        assert_eq!([0, 1, 2, 3, 4, 7].map(|c| object(4, c).can_turn_yellow(&triggers)), [false, false, true, false, true, false]);
     }
 
     /// FUN_000dcc10's slots (`pair_slots_of`), the lights in the order it meets them: a key light

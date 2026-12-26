@@ -75,8 +75,9 @@ const BIG_STEP: f32 = 5.0;
 /// map needs, and a size at which the arena's faces (8 a wall) and the edit view's panels are still few
 /// beside a level's.
 pub(super) const MAX_WALLS: usize = 1024;
-/// How far over its least or most (m) a length read from a file may be: the file has the ends of a wall's
-/// line to the millimetre (`Wall::ends`), so a wall of 50 m at an angle can read as 50.001.
+/// How far (m) a length read from a file may be from the one it was made with, over the least or the most
+/// (`from_json`) or off a step (`stepped`): the file has the ends of a wall's line to the millimetre
+/// (`Wall::ends`), so a wall of 50 m at an angle can read as 50.001.
 const ROUNDING: f32 = 0.002;
 /// How far apart (m) `floor_under` looks for a floor along a wall's foot, and into how many parts it cuts
 /// the foot at most. Reloaded's own: under half the width of any platform's plank walk.
@@ -137,12 +138,11 @@ impl Resize {
 }
 
 /// `v` taken `by` m up or down onto a whole number of STEPs: a length between two (a wall's from a map
-/// file) goes to the next one that way.
+/// file) goes to the next one that way. One within ROUNDING of a step is on it, as a file's rounding leaves
+/// it: a 4 m wall read back as 4.0008 m long goes to 3.5 at one press, not to 4 at the first.
 fn stepped(v: f32, by: f32) -> f32 {
-    /// How near a step (in steps) a value is on it: the rounding of a tenth.
-    const NEAR: f32 = 1e-3;
-    let to = (v + by) / STEP;
-    STEP * if by > 0.0 { (to + NEAR).floor() } else { (to - NEAR).ceil() }
+    let (to, near) = ((v + by) / STEP, ROUNDING / STEP);
+    STEP * if by > 0.0 { (to + near).floor() } else { (to - near).ceil() }
 }
 
 /// Metres to the centimetre, with no zeros after: "4", "8.5", "12.37".
@@ -435,8 +435,8 @@ pub fn plugin(app: &mut App) {
 /// one's size and under a new number from `Placements::reserve`) and the selection's and a map file's
 /// (`Asks::remake`, each under its own); BF_EDITOR_WALL's size first. Each is its root with its panel, its
 /// collision in the arena, all of a frame's put in at once (`Arena::place_walls` copies the arena once), and
-/// its listing. Past MAX_WALLS, or with no number left, one isn't made, saying so: on the status bar, or to
-/// the map file's load (`Asks::unmade`), which keeps it in the file.
+/// its listing. Past MAX_WALLS, or with no number left, one isn't made, saying so: on the status bar, or, an
+/// asked one, on the console and to the map file's load (`Asks::unmade`), which keeps it in the file.
 #[allow(clippy::too_many_arguments)]
 fn make(mut commands: Commands, mut tool: ResMut<WallTool>, script: Res<Script>, mut asks: ResMut<Asks>, mut placements: ResMut<Placements>,
         mut status: ResMut<UsePanel>, tools: Res<Tools>, player: Res<Player>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
@@ -468,7 +468,11 @@ fn make(mut commands: Commands, mut tool: ResMut<WallTool>, script: Res<Script>,
                 left -= 1;
                 made.push((number, wall, at, yaw, air, id.is_none()));
             }
-            (Err(why), Some(id)) => asks.unmade.push((id, why)),
+            // (said on the console too, as of a light: an undo's or a redo's would go without a word)
+            (Err(why), Some(id)) => {
+                println!("walls: wall {id} not made: {why}");
+                asks.unmade.push((id, why));
+            }
             (Err(why), None) => {
                 println!("walls: {why}");
                 status.message = Some((why, MESSAGE_TIME));
@@ -641,6 +645,19 @@ mod tests {
             assert!(alike(read, (w, at, yaw)), "{n}: {read:?} of {w:?} at {at} turned {yaw}");
             assert_eq!(to_json(9, &read.0, read.1, read.2, air, sunk), first, "{n}");
         }
+        // (one a whole number of steps long is still on its step, though it reads a hair off it: a press takes it
+        // to the next, either way)
+        let mut off = 0;
+        for n in 0..4000 {
+            let w = wall(1.5 + STEP * (n % 97) as f32);
+            let reach = [40.0, 400.0, 4000.0][n % 3];
+            let read = from_json(&to_json(1, &w, Vec3::new(random(-reach, reach), 0.0, random(-reach, reach)), random(-3.2, 3.2), false, 0.0)).unwrap().0;
+            off += usize::from((read.length - w.length).abs() > 5e-4);
+            for by in [STEP, -STEP] {
+                assert_eq!(read.resized(Resize::Length(by)).length, w.length + by, "{n}: read as {}", read.length);
+            }
+        }
+        assert!(off > 500, "{off}");
         // (the longest at an angle, whose ends round apart, is still one)
         for k in 0..360 {
             let w = Wall { length: 50.0, height: 20.0 };

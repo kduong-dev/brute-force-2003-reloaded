@@ -118,7 +118,13 @@ once):
   at the feet: from the `los` itself the chest is right under the eyes and hid the legs (Hawk's collar and Tex's vest filled the
   lower half of the picture).
 * **Kept off a wall**: a ray from the root's column at the eyes' height to them, held `EYE_CLEARANCE` 0.25 m short of what it
-  meets (`off_wall`; the pre-#126 scope eye's guard, `git show e25467f^:viewer/src/bin/play.rs`, `camera_pose`). **The column
+  meets (`off_wall`; the pre-#126 scope eye's guard, `git show e25467f^:viewer/src/bin/play.rs`, `camera_pose`). The ray is a
+  shot's (play.rs `shot_ray`, #700): it passes the invisible blockers, a level's and the map editor's walls, which have no face to
+  look through. A rope rail, whose only collision is its blocker, is passed as well, so the eyes go over it where the body is held:
+  four maps have them (83 placed on m01_a, 78 on m01_b, 59 on m05_b, 55 on m05_y; everything else with a blocker round it has
+  collision of its own too), and at one on m01_a
+  (`BF_TEST_GOTO=80.3,-29.0,80.3,-40.0,96 BF_FIRST_PERSON=1`) the eyes come 0.85 m further than before #700 (z -33.87 for -33.02).
+  **The column
   is one outside the walls**: the camera's eyes are placed again on the root where the collision has left it (`begin`, after
   the step), and the step's own (`raise`, which the arms are posed for) test from where the root was left the frame before
   (`Player::prev_xz`). The step moves the root before the collision pushes it out of what it moved into, and a ray from inside
@@ -454,7 +460,8 @@ degrees down, -1.4 to -1.48 rad, the torso never, behind the arms and the gun, a
 * **The movement is the body's own**: no procedural bob. The eyes are smoothed and the arms hang from the shoulders as the clips
   move them, so the gun moves with the stride while the camera is steady.
 * **A wall**: the arms and the gun are drawn back along the camera's forward ray (`WALL_MARGIN` 0.06 m, `RETRACT_MAX` 0.34 m,
-  eased over `RETRACT_TIME`) by what the room the ray leaves (`WALL_LOOK`) lacks of the muzzle's reach ahead of the eyes.
+  eased over `RETRACT_TIME`) by what the room the ray leaves (`WALL_LOOK`) lacks of the muzzle's reach ahead of the eyes. An
+  invisible blocker takes no room: the ray is a shot's here too (`shot_ray`, #700), so the gun isn't drawn back from nothing.
 * The stowed guns (on the back or the hips) are drawn where the body carries them, as in the third person.
 
 **Why the whole body, and why the arms are moved.** From the head nothing of the third person's arms is in view: in the ready pose

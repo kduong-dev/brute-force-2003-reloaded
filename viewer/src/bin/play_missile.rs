@@ -1021,7 +1021,7 @@ fn launch_missiles(mut commands: Commands, mut player: ResMut<Player>, mut squad
         // (an inference: the character under the crosshair; a squadmate in front of a hostile
         // hides it, as it would the crosshair's)
         let (from, ray) = l.look;
-        let wall = shot_ray(from, ray, 150.0, &[]).unwrap_or(150.0);
+        let wall = crosshair_ray(from, ray, 150.0, &[]).unwrap_or(150.0);
         let target = units.iter().filter(|u| !u.dead && u.who() != owner)
             .filter_map(|u| ray_body(from, ray, u, wall).map(|t| (t, u.who(), u.team))).min_by(|a, b| a.0.total_cmp(&b.0))
             .filter(|x| !damage::same_side(x.2, team)).map(|x| x.1);

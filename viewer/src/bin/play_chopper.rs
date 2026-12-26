@@ -226,8 +226,8 @@ const TOPS_REACH: f32 = 30.0;
 /// 190 by 180 m round the pads, and a radius would leave its 141 to 154 wherever it ends under them. The type is placed on e06, m01 and
 /// m05 too, which have no chopper.
 const LEFT_OUT: [u32; 1] = [0xF742_4E69];
-/// The longest move (m) of a step of its flight: **invented**, a frame's move cut into steps of this so its body doesn't pass through
-/// a thin wall (its spheres' radii are 0.8 m and more).
+/// The longest move (m) of a step of its flight, and of a part of its turn (`turn_parts`): **invented**, a frame's move cut into steps
+/// of this so its body doesn't pass through a thin wall (its spheres' radii are 0.8 m and more).
 const MAX_STEP: f32 = 0.5;
 /// How far over a foot (m) the floor under it is looked for: **invented**, a foot pushed into the ground still finds it.
 const FOOT_REACH: f32 = 1.0;
@@ -862,19 +862,21 @@ impl Flight {
 
     /// The step's move by `dt` (s) on the arena `a`, its velocity cut into moves of `MAX_STEP` at most: each held to the map's ground
     /// (`edge_held`), then its body pushed out of the faces it meets (`push_out`, sliding along them) and its gear held up by the floors
-    /// under its feet (`gear_lift`).
-    fn travel(&mut self, a: &world::Arena, dt: f32) -> Touch {
+    /// under its feet (`gear_lift`). It moves turned as the step leaves it; from the rotation it had before the step, `from`, it is first
+    /// turned where it stands, in parts, if the turn would swing its tail through a wall (`turn_parts`).
+    fn travel(&mut self, a: &world::Arena, from: Quat, dt: f32) -> Touch {
         let own = [self.object()];
-        let rot = self.rotation();
+        let turned = self.rotation();
         let end = self.origin + self.velocity * dt;
         let reach = Vec3::splat(reach());
         let faces: Vec<(world::Face, Vec3, Vec3)> = a.faces_near_except(self.origin.min(end) - reach, self.origin.max(end) + reach, world::Body::Player, &own)
             .into_iter().map(|f| (f, f.v[0].min(f.v[1]).min(f.v[2]), f.v[0].max(f.v[1]).max(f.v[2]))).collect();
         let steps = ((self.velocity.length() * dt) / MAX_STEP).ceil().max(1.0);
-        let h = dt / steps;
+        let parts = turn_parts(from, turned, self.velocity.length() * dt / steps);
         let mut touch = Touch::default();
         let floored = |p: Vec3| a.floor_below_except(p.x, p.z, p.y + FOOT_REACH, world::Body::Player, &own).is_some();
-        for _ in 0..steps as usize {
+        for k in 0..parts + steps as usize {
+            let (rot, h) = if k < parts { (from.slerp(turned, (k + 1) as f32 / parts as f32), 0.0) } else { (turned, dt / steps) };
             let before = self.origin;
             self.origin += self.velocity * h;
             touch.edge |= edge_held(before, &mut self.origin, &mut self.velocity, floored);
@@ -941,6 +943,19 @@ fn stalled(stall: Option<(Vec3, f32)>, origin: Vec3, held: bool, dt: f32) -> Opt
 /// its gear 21 m over the floor).
 fn idle(c: Option<Controls>) -> bool {
     c.is_none_or(|c| c.climb <= 0.0 && c.forward == 0.0 && c.turn == 0.0)
+}
+
+/// In how many parts a chopper's turn from `from` to `to` is made before its move, whose first step is `step` m (`Flight::travel`). None,
+/// the turn made with that step, while no sphere of its body goes further than its radius in the two: a face holds a sphere until its
+/// centre is past it (`push_out`). Else as many as leave none a longer way than `MAX_STEP`. The tail, 10.7 m from the middle, needs them in
+/// a full turn (`TURN_RATE`) from about 30 frames a second down at the top speed, and under 15 at a hover: at the 4 of #700's test it had
+/// swung through a wall 0.2 m thick, which then held it on the far side.
+fn turn_parts(from: Quat, to: Quat, step: f32) -> usize {
+    let swing = |c: Vec3| (to * c).distance(from * c);
+    if SPHERES.iter().all(|&(c, r)| swing(c) + step < r) {
+        return 0;
+    }
+    (SPHERES.iter().map(|&(c, _)| swing(c)).fold(0.0, f32::max) / MAX_STEP).ceil() as usize
 }
 
 /// How far from a chopper's origin (m) its body's spheres reach at most: what the faces round it are gathered within.
@@ -1172,6 +1187,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
         }
         // the step: steered, moved, and set down where its gear touches the ground
         let g = f.ground(&arena, tops);
+        let from = f.rotation();
         f.steer(c, &g, dt);
         // (at its ceiling, `lid`: said once until it is under it again)
         let capped = f.origin.y >= g.lid;
@@ -1191,7 +1207,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
                 println!("t {now:.2}: {name}, at y {:.2}, reaches its ceiling, y {:.2} ({why}): it climbs no higher", f.origin.y, g.lid);
             }
         }
-        let touch = f.travel(&arena, dt);
+        let touch = f.travel(&arena, from, dt);
         if touch.edge && !f.edged {
             f.edged = true;
             if log {
@@ -1722,6 +1738,44 @@ mod tests {
         assert_eq!(o, Vec3::new(5.0, 30.0, 5.0));
         let (mut o, mut v) = (Vec3::new(13.0, 30.0, 0.0), Vec3::new(3.0, 0.0, 0.0));
         assert!(!edge_held(Vec3::new(12.0, 30.0, 0.0), &mut o, &mut v, ground), "already off the map: free to come back");
+    }
+
+    /// #700: a turn beside an invisible wall, 0.2 m thick with faces that look out only, keeps the tail on its own side of it however long
+    /// the frames, the craft pushed off by as much as the tail would be past it (at 4 frames a second the tail swings 2.9 m a step). Met by
+    /// nothing, a turn made in parts moves the craft as one made at once, to the bit; short frames' turns, and a hover's at 15 frames a
+    /// second, have no parts.
+    #[test]
+    fn a_turn_keeps_the_tail_on_its_side_of_a_wall() {
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let wall = Mat4::from_scale_rotation_translation(world::wall_size(60.0, 20.0), Quat::from_rotation_y(quarter), Vec3::new(7.0, 20.0, 0.0));
+        let (a, _) = world::Arena::flat(0.0).with_walls(&[wall]);
+        let (tail, r) = SPHERES[10];
+        for fps in [4.0, 10.0, 15.0, 30.0, 60.0] {
+            let mut f = aloft_flight();
+            while f.yaw < quarter {
+                let from = f.rotation();
+                f.steer(Some(Controls { climb: 0.0, forward: 0.0, turn: -1.0 }), &open(), 1.0 / fps);
+                f.travel(&a, from, 1.0 / fps);
+                let x = (f.origin + f.rotation() * tail).x;
+                assert!(x < 6.9 - r + 0.01, "{fps} frames a second, turned {:.0} degrees: the tail at x {x:.2}, the wall's face at 6.9", f.yaw.to_degrees());
+            }
+            assert!(f.origin.x < -3.5 && f.origin.x > -5.5, "{fps} frames a second: pushed off to x {:.2}", f.origin.x);
+        }
+        let (dt, open_air) = (1.0 / 15.0, world::Arena::flat(0.0));
+        let (mut cut, mut whole, mut parts) = (aloft_flight(), aloft_flight(), 0);
+        for k in 0..90 {
+            let c = Some(Controls { climb: 0.1, forward: 1.0, turn: if k < 45 { 1.0 } else { -1.0 } });
+            let from = cut.rotation();
+            cut.steer(c, &open(), dt);
+            whole.steer(c, &open(), dt);
+            parts += turn_parts(from, cut.rotation(), MAX_STEP);
+            cut.travel(&open_air, from, dt);
+            whole.travel(&open_air, whole.rotation(), dt);
+            assert_eq!((cut.origin, cut.velocity, cut.rotation()), (whole.origin, whole.velocity, whole.rotation()));
+        }
+        assert!(parts > 60, "{parts}");
+        let turn = |fps: f32, step: f32| turn_parts(Quat::IDENTITY, Quat::from_rotation_y(TURN_RATE / fps), step);
+        assert_eq!([turn(60.0, MAX_STEP), turn(15.0, 0.0), turn(15.0, MAX_STEP), turn(4.0, 0.0)], [0, 0, 2, 6]);
     }
 
     /// The pilots' record: a chopper's pilot is spared its break while he flies it, another's isn't, and none once he is out.

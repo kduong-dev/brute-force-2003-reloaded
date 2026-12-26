@@ -2518,6 +2518,8 @@ levels' own out-of-bounds walls are ([maps/blockers-and-hinters.md](maps/blocker
 * **Its size**: 1 to 50 m long and 1 to 20 m high, 0.2 m thick, all of them. The panel's Length and Height
   buttons, `-` and `=` (length) and `,` and `.` (height) change it by 0.5 m, with Shift by 5 m; Shift + the
   wheel is the length too. The next wall has the last one's size; the first of a session is 4 m long, 5 m high.
+  A press takes a size between two half metres to the next one that way. A map file's ends are to the millimetre,
+  so a wall of 4 m can come back 1.4 mm longer or shorter: within 2 mm of a half metre it is on it (`stepped`).
 * **Its look**: in edit mode a see-through violet panel with its edges drawn. Play (F5) draws nothing, in a map
   opened by the front end's LOAD LEVEL or TEST LEVEL too: those open in edit mode, where the walls are seen.
 * **Editing one** (the selection, V): moved, turned, copied, pasted, deleted and undone as any placed piece. The
@@ -2534,7 +2536,8 @@ levels' own out-of-bounds walls are ([maps/blockers-and-hinters.md](maps/blocker
   * Its foot is level. On a slope it stands at the height of the floor under its middle, so one end is in the
     ground and the other over it: Page Down with Alt held sets it deeper until nobody fits under it.
 * **How many**: 1,024 a map (`MAX_WALLS`), counted apart from the 4,096 placed things. Past that the tool, a paste
-  and a duplicate say so and make none, and a map file's further ones are skipped and kept.
+  and a duplicate say so and make none, and a map file's further ones are skipped and kept. An undo or a redo
+  that would bring one back past that prints "walls: wall <id> not made: ..." on the console, as a light's does.
 
 **What it holds, and what goes through.** Checked in the game's code (the rows of
 [code-map/hud.md](code-map/hud.md) and [code-map/damage-and-combat.md](code-map/damage-and-combat.md)) and in the runs under "Verified":
@@ -2555,7 +2558,8 @@ levels' own out-of-bounds walls are ([maps/blockers-and-hinters.md](maps/blocker
   that. The levels' are 2 to 52 m tall, most of them 5 to 10.
 * **A hummer** that drives into one at speed is damaged as by any wall (57 of its 100 hit points at 14.5 m/s:
   [play/vehicles.md](play/vehicles.md), `crash`). Its driver can't see why, so keep walls off open drives.
-* **A chopper** is held as it flies into one and slides along it; higher than the wall's top it flies over. So
+* **A chopper** is held as it flies into one and slides along it, by its tail too as it turns beside one, however slow
+  the frames ([play/vehicles.md](play/vehicles.md), "Vehicles 10"); higher than the wall's top it flies over. So
   walls round a landing place don't stop a craft that rises straight up, or comes down inside them. They do
   stop one that crosses their line lower than their top, or whose body doesn't fit between them (it reaches
   8.6 m ahead of its middle, 11.3 m behind and 6 m to each side). Keep such walls as low as the walkers allow
@@ -6179,5 +6183,21 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     play_editor_maps.rs `the_walls_round_trip`, `walls_are_numbered_checked_and_kept`; play_editor_select.rs
     `a_walls_buttons_are_its_sizes`, `a_wall_is_a_piece`. `cargo test --locked --lib --bin bf_play`: 321 passed,
     2 ignored and 1,945 passed, 4 ignored; `cargo build --bins --locked`: no errors or warnings.
+  * **The second round** ("before" is the first round's build):
+    * the crosshair: the blocker round an object it can turn yellow over, a missile rack's, counts as the object again, as in
+      main's; the others are still passed (the sweeps and the shots across a bridge's in
+      [maps/blockers-and-hinters.md](maps/blockers-and-hinters.md));
+    * the chopper's tail on slow frames ([play/vehicles.md](play/vehicles.md), "The tail at a wall on slow frames");
+    * a size step after a load (`--edit`, a flat map with one wall, `BF_EDITOR_EDIT="1.0,select,placed:1"
+      BF_TEST_KEYS="2.0,minus;3.0,minus"`): a wall whose ends in the file are 4.0008 m apart goes to 3.5 and 3 m, before to
+      4 and 3.5; one 3.9992 m apart, with `equal`, to 4.5 and 5 m, before to 4 and 4.5;
+    * an undo at the cap (1,024 walls, `BF_EDITOR_EDIT="1.5,select,placed:1;1.8,delete;6.0,undo" BF_TEST_PLAY=2.5
+      BF_TEST_PLACE="3.5,invisible wall,0,30,0" BF_TEST_EDIT=4.5`): "walls: wall 1 not made: Can't make an invisible wall:
+      the map has 1024, the most it takes", before nothing;
+    * the six pairs under "Nothing else changed" again: 0 frames differ from main's;
+    * tests: src/arena/walls.rs `the_crosshair_passes_a_blocker_unless_it_colours_what_is_in_it`, src/bf/level.rs
+      `what_a_radar_trigger_can_make_yellow`, play_chopper.rs `a_turn_keeps_the_tail_on_its_side_of_a_wall`, and the
+      ends' round trip pressed a step either way (4,000 walls). 323 passed, 2 ignored and 1,946 passed, 4 ignored; no
+      errors or warnings.
   * **Not tried**: a mouse and a keyboard by hand (the hooks press the same keys and buttons); bots in a match; the
     troop ship, the dropship and the other craft.

@@ -63,17 +63,15 @@
       longer takes the shots meant for it, its collision does), the decals' surfaces and the
       blasts' ground. What a character's body meets stays as it was (`Body::Character`): its sweep
       (`Mover`), the floors it stands on, the spawns' places, the AI's ledge probe; so do the test
-      tools' and the editor's spots, which put down characters and objects alike. **The crosshair's
-      ray and a blast's line to a body pass them too (#700, for the map editor's invisible walls and
-      the levels' own blockers alike):** the crosshair's and the lock's (FUN_000becf0) goes with the
-      weapons' kind mask, 0xfffffff8, and a blast's line (FUN_00224a90, FUN_000df7a0) is cast at the
-      bodies the blast's ball overlaps and nothing else, which the pair table lets be no blocker. So
-      bf_play's play.rs `shot_ray` and `Arena::ray_object` leave them out: the crosshair's colour and
-      lock, the point a gun is aimed at, a missile's lock and search, the first-person view's hold back
-      from a wall. Until then they stopped at a blocker, and an enemy behind an out-of-bounds wall was
-      shot at but not under the crosshair. `Arena::ray` still meets them: for the AI's ledge probe and
-      feelers, a character's way, and the use checks (in the game those pass, FUN_000bf2f0 by
-      FUN_00023940's mask 0x58; Reloaded's are still to follow). **The AI's sight
+      tools' and the editor's spots, which put down characters and objects alike. **A blast's line to a
+      body passes them too (#700, the map editor's invisible walls and the levels' own blockers alike):**
+      its filter (FUN_002249d0, which FUN_00224a90 makes it with) keeps the PID kinds 0 and 1, the
+      objects' bodies and the bones, and no other (the kind mask 0xfffffffc). So it is bf_play's play.rs
+      `shot_ray`, as the first-person view's hold back from a wall is (where a rail has nothing but its
+      blocker, that lets the eye over it: [first-person.md](../play/first-person.md)). `Arena::ray` still
+      meets them: for the AI's ledge probe and feelers, a character's way, and the use checks (in the game
+      those pass, FUN_000bf2f0 by FUN_00023940's mask 0x58; Reloaded's are still to follow). **The
+      crosshair, the aim and the lock** pass some of them, below. **The AI's sight
       ray doesn't meet them either (#244, #340):** its filter, the standard line-of-sight one (FUN_00057730's mask
       0x58 with FUN_0004cfd0's 0x150: PID kinds 3, 4, 6 and 8 left out), skips the blockers, the
       hinters and the fly-blockers, so the demo casts it with `Arena::ray_shot` (the Roller's
@@ -95,3 +93,58 @@
         starts over a blocker's floor (the floor under each is the same for a character and a
         thing), so where the levels lay them is unchanged. sdm_e34's squad run
         (`BF_TEST_GOTO=6,60,6,90`, 120 frames): the same frames as before, pixel for pixel.
+    * **The crosshair passes the blockers too, as the game's does, but not the one round an object it can
+      turn yellow over (#700).** The crosshair's colour, the lock, the point a gun is aimed at and the
+      target a missile is let go at go by `Arena::ray_object` (play.rs `crosshair_ray`). It passes the map
+      editor's invisible walls, the 184 hinters and all but 36 of the 2768 blockers. Of those 195 name no
+      owner; the others name one (`object-instance`), a placed object with a mesh, and 36 of these 2573 can
+      be yellow at some time (`Placement::can_turn_yellow`): their radar-contact is 2 or 4, or a
+      radar-trigger of the level makes it so. They are the missile racks of e34 (5), e16 (5) and e23 (6),
+      type h_fbdcd828; six h_f8beb7cb on e16 and e23, six h_ed4aec3c on m14_c, and eight more on e05, e13,
+      e16, m01_a and m09_b. Their blocker is the object to the crosshair (`Tri::coloured`, `Arena::new`), as
+      every blocker was before.
+      * **Before #700 it stopped at all of them, thin air mostly.** An enemy behind one wasn't under the
+        crosshair, and as the gun is aimed at what the crosshair is on, the shots went for a point on the
+        blocker: with that only a few metres ahead they passed him. Many reach well over their object: for
+        275 rope rails on m01_a, m01_b, m05_b and m05_y (h_0f758609, h_0834c24b) it is all the collision
+        they have, 4.8 m high where the rope hangs a metre up; the bridges there (h_069dc84a) are 1.7 m high
+        with their rails and their blocker 5 m, and 287 objects of the 54 levels have it more than a metre
+        over their own collision.
+      * On m01_a, an enemy on the bridge 18.5 m off, beyond a rope and the bridge's blocker: `--test
+        BF_MAP=m01_a BF_TEST_GOTO=80,-31,79.8,-31.0455,96 BF_CAMERA_PITCH=-0.235
+        BF_TEST_NPC="0.5,brutus,enemy,dummy,64,-34,97" BF_TEST_NPC_HP=1.0,1,999 BF_TEST_INSTANT_KILL=0
+        BF_TEST_FIRE=hip BF_RETICLE_LOG=2 BF_COMBAT_LOG=1 BF_NO_SQUAD=1 BF_SCRIPT=off`, 105 frames. In main's
+        build the crosshair stays blue on him ("hidden") and no shot hits; now it is red, locks, and 24 hit.
+        That the original's reaches him too is by its filter; no take has an enemy beyond a rope.
+      * **That the 36 count as their object is Reloaded's own choice, and not the game's way.** The game's
+        ray passes those too: its kind mask (FUN_000becf0) is the weapons', 0xfffffff8, and the
+        original's takes at e34's missile rack h_00815cce show it. #141's take06: in all its 272 reads with
+        the crosshair yellow the ray's point is on the top of the rack's plate (y 29.191), 0.26 to 1.27 m
+        behind the near side of the rack's blocker, which it crossed at y 29.24 to 29.43 (the blocker stands
+        from 28.99 to 33.35). #85's take08 (Tex at (-34.32, 18.72), 4 m from the rack, the crosshair's centre
+        between its post and the nose of its lower missile, on the grass behind them): blue, where Reloaded
+        is yellow with the blocker counted (heading 243 of `BF_RETICLE_LOG=2`) and blue without; the rack
+        does colour it in that session (take07, 1 m from it, on its frame: yellow).
+      * **Why it is kept:** taken the game's way, Reloaded's crosshair goes blue on some of the drawn
+        missiles, where the ray finds a gap in the rack's collision, and no take has the crosshair on a
+        rack's missiles to say whether the original's does. Round e34's rack h_128f3de2 (a full turn from
+        (-68.7, 53), 2 degrees a frame) it was yellow on 6 headings the game's way; with the blocker counted
+        it is on 31, as before #700, on missiles, frame and the air between them.
+      * **What would settle it:** the original on e34 with the crosshair on that rack's missiles from
+        (-68.7, 53), looking along -z (the rack is 6 m ahead) and swept slowly over them, with take06's
+        live reads (the tint and the ray's point). Blue in the gaps: Reloaded should go the game's way
+        there too, with no `Tri::coloured`. Yellow all along: the game takes the rack for more than the
+        collision Reloaded reads.
+      * Checked: a full turn from a standing spot (`--test BF_MAP=e34 BF_TEST_GOTO=-68.7,53,-68.7,53,31
+        BF_TEST_SWEEP=0.5,12.5,30 BF_RETICLE_LOG=2 BF_NO_SQUAD=1 BF_TEST_NO_HOSTILES=1 BF_SCRIPT=off`, 190
+        frames) in main's build, with every blocker passed (#700's first round) and in this one: yellow on 31,
+        6 and 31 of 181 headings; from (-35.2, 46.5), at rack h_e4e5c96d, on 40, 14 and 40; the tint the same
+        as main's on every heading of both. From (-31.9, 28), at h_00815cce, on 11, 11 and 24: there the camera
+        is inside the blocker of a structure 22 m wide, open between its posts (h_0f2e0644), and on 13 headings
+        main's crosshair stopped at that one, 0.2 to 0.9 m off, blue, with the rack 8 to 9 m ahead under it. On
+        sdm_e13's shore (104, -91) main's stopped at the hinters' band round it on 180 headings (at 0, 5 m
+        ahead, where the crosshair is now on the ground 81 m off), and on e05 (30, -58.9, height 55) at a
+        barrier 28 to 46 m off on 10, where nothing is under it now, and at an object's (h_eb5e8c70) on 26; the
+        tint the same on all.
+        `cargo test --lib`: `the_crosshair_passes_a_blocker_unless_it_colours_what_is_in_it` (arena/walls.rs)
+        and `what_a_radar_trigger_can_make_yellow` (bf/level.rs).

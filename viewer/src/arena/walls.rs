@@ -147,6 +147,46 @@ mod tests {
         }
     }
 
+    /// #700: the crosshair's ray (`ray_object`) passes the blockers, as a shot's does: one of these walls, a
+    /// level's of no object, a hinter's band, the one round an object it never colours, a bridge's say. The one
+    /// round an object it can turn yellow over (`Tri::coloured`) is the object to it, where the object's own
+    /// collision has a gap too, as e34's missile rack has; a shot's ray passes that one as well. The object left
+    /// out (`ray_object_past`), its blocker is too. A wall that has been moved is still passed.
+    #[test]
+    fn the_crosshair_passes_a_blocker_unless_it_colours_what_is_in_it() {
+        let placed = |at: Vec3, size: Vec3| Mat4::from_scale_rotation_translation(size, Quat::IDENTITY, at);
+        let mut a = with(&[wall(Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0), 0.0, 5.0)]);
+        for (z, hinter, object) in [(-2.0, false, None), (-3.0, true, None), (-4.0, false, Some(11))] {
+            let (at, first) = (placed(Vec3::new(1.0, 0.0, z), Vec3::new(9.0, 5.0, 0.2)), a.tris.len());
+            for t in sides() {
+                a.add(t.map(|v| at.transform_point3(v)), false, None, 0);
+            }
+            for t in &mut a.tris[first..] {
+                (t.blocker, t.hinter, t.object) = (true, hinter, object);
+            }
+            a.new_body(first);
+        }
+        // (object 9: two posts a metre either side of the ray, a blocker from z -7 to -9 round them; object 10 behind)
+        let post = |x: f32| sides().map(|t| (t.map(|v| v + Vec3::X * x), 0));
+        let posts: Vec<([Vec3; 3], u8)> = [post(-1.0), post(1.0)].concat();
+        let round: Vec<([Vec3; 3], u8)> = sides().map(|t| (t.map(|v| v * Vec3::new(4.0, 1.0, 2.0)), 0)).to_vec();
+        let at = placed(Vec3::new(1.0, 0.0, -8.0), Vec3::new(1.0, 3.0, 1.0));
+        let mut a = a.with_turret(&posts, &[], at, 9, 0).with_blocker(&round, at, 9, 0)
+            .with_turret(&post(0.0), &[], placed(Vec3::new(1.0, 0.0, -14.0), Vec3::new(1.0, 3.0, 1.0)), 10, 1);
+        let on = |a: &Arena, x: f32, past: &[u32]| a.ray_object_past(Vec3::new(x, 1.0, 3.0), Vec3::NEG_Z, 30.0, past).map(|(t, o)| ((t * 100.0).round() / 100.0, o));
+        let shot = |a: &Arena, x: f32| a.ray_shot(Vec3::new(x, 1.0, 3.0), Vec3::NEG_Z, 30.0, None).map(|h| ((h.t * 100.0).round() / 100.0, h.breakable));
+        assert_eq!([on(&a, 1.0, &[]), on(&a, 2.0, &[]), on(&a, 4.0, &[])], [Some((16.5, Some(10))), Some((10.5, Some(9))), None]);
+        for t in a.tris.iter_mut().filter(|t| t.blocker && t.object == Some(9)) {
+            t.coloured = true;
+        }
+        assert_eq!([on(&a, 1.0, &[]), on(&a, 2.0, &[]), on(&a, 4.0, &[])], [Some((10.0, Some(9))), Some((10.0, Some(9))), None]);
+        assert_eq!(on(&a, 1.0, &[9]), Some((16.5, Some(10))));
+        assert_eq!([shot(&a, 1.0), shot(&a, 2.0), shot(&a, 4.0)], [Some((16.5, Some(1))), Some((10.5, Some(0))), None]);
+        assert_eq!(a.movable(0, wall(Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0), 0.0, 5.0)), Ok(()));
+        assert!(a.move_object(0, wall(Vec2::new(-5.0, -10.5), Vec2::new(5.0, -10.5), 0.0, 5.0)));
+        assert_eq!([on(&a, 4.0, &[]), on(&a, 1.0, &[9])], [None, Some((16.5, Some(10)))]);
+    }
+
     /// #700: walls that share an end point leave no way through at their corner, whatever the angle
     /// between them (every 10 degrees from 20 to 340) and wherever a body comes from: the smallest
     /// body the characters have (0.25 m here, under any of theirs) run at the corner from all round the
