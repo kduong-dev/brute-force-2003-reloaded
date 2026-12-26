@@ -1266,8 +1266,11 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
             println!("t {:.2}: route test: {line} ({at})", p.sim_time);
         }
         if let Some(c) = step.corner.filter(|_| !taken.held()) {
-            // (once a corner: what its two rays meet, FUN_00026a50's)
-            if held != Some(c) {
+            // (once a corner: what its two rays meet, FUN_00026a50's; a made map's walk asks its ground instead, #720)
+            if held != Some(c) && g.made.is_some() {
+                println!("t {:.2}: route test: corner at {}: the ground doesn't go on straight to the next point, held to {} m till it does ({at})",
+                         p.sim_time, label(g, Some(c)), nav::CORNER_RADIUS);
+            } else if held != Some(c) {
                 let what = |a: Vec3, b: Vec3| arena.as_deref().and_then(|w| w.ray_kind(a, (b - a).normalize_or_zero(), a.distance(b)))
                     .map_or("clear".to_string(), |(d, k)| format!("{k:?} at {d:.2} m"));
                 let (a, b) = (Vec3::new(me.x, g.nodes[c as usize].at.y + 0.08, me.z), next.unwrap_or(me) + Vec3::Y * 0.08);

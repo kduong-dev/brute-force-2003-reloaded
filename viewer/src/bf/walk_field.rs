@@ -716,6 +716,12 @@ impl Made {
         out
     }
 
+    /// Whether there is a floor under the place `at`, no more than UNDER and OVER down: whatever a ray met there stands on
+    /// ground the field takes for free, a vehicle left out of it, say, where a wall, a rock or a bank has none under it.
+    pub fn free(&self, at: Vec3) -> bool {
+        self.field.under(at - Vec3::Y * OVER).is_some()
+    }
+
     /// Whether the straight way between two places can be walked on the field, each the feet of one who
     /// stands there; false where either is off it.
     pub fn line(&self, from: Vec3, to: Vec3) -> bool {

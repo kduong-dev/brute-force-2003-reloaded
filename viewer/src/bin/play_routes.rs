@@ -306,6 +306,9 @@ pub struct Router {
     /// `keep_point` each frame before the brains think, for the route code their goals call while the brain is out of the
     /// Player (play_brain.rs `think` takes it out for its update)
     pub bot: bool,
+    /// the ground its graph was made from on a made map (#720), None on any other: kept by `keep_point` too, for the
+    /// feelers (play_avoid.rs `meets`), which know of no graph
+    pub made: Option<std::sync::Arc<bf_viewer::bf::walk_field::Made>>,
 }
 
 /// A deathmatch bot's hold (`Router::holds`, #869, #933): the spot (m, across) where it began, how long the bot has gone
@@ -339,7 +342,7 @@ impl Default for Router {
     fn default() -> Self {
         Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
                  cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, holds: [None; 2],
-                 ashore: false, no_way: None, off_level: 0.0, replan: false, bot: false }
+                 ashore: false, no_way: None, off_level: 0.0, replan: false, bot: false, made: None }
     }
 }
 
@@ -547,6 +550,46 @@ fn corner_pace(r: &mut Router, me: Vec3, moving: Option<Vec2>, cur: Vec3, next: 
     true
 }
 
+/// The least turn (its cosine, 30 degrees) `walk_turn` looks at: a smaller one takes a dash 0.3 m off its line.
+/// Reloaded's own.
+const TURN_LEAST: f32 = 0.866;
+/// How far (m, across) off its ground a place of the turn may be (`walk_turn`): the body that touches a wall there slides
+/// along it. A column of the ground's (0.5 m). Reloaded's own.
+const TURN_OFF: f32 = 0.5;
+
+/// A turn on a made map wider than the ground there, taken at a walk (#720, Reloaded's own). The AI's move turns at most 200
+/// degrees a second (FUN_00019af0), so at a dash it comes round in a circle of 2.5 m and goes on that far beside the line
+/// it turned for. The levels' points and corridors were placed for it, and their buildings are prisms, in which the
+/// AI runs at most and closes to 1 m of each point (FUN_0004cb60, brain+0x3c4 bit 10); a made map has neither. There a follower
+/// that turned for a doorway 2 m short of the point before it came out beside it and ran on along the wall (Temple Bay's D,
+/// 15 m and 4 s), and one that turned back for a point inside its circle ran round it, off the trail (Shrike Landing, 5.5 m
+/// down a bank).
+///
+/// So the turn from `m`'s heading to the entry it walks to is gone through ahead at its speed (play_avoid.rs
+/// `turn_ahead`), and where it leaves the map's ground (TURN_OFF), or the way straight on from its end does
+/// (`Graph::way_open`), or it doesn't end, the pace level drops to a walk for as long as the turn takes, as the game's own
+/// rule has a sharp corner taken by the walks that ask it (FUN_000587d0, `corner_pace`; the follow's doesn't). Only where the
+/// entry can be walked to straight from here, so that the turn alone is in the way.
+pub(super) fn walk_turn(m: &mut Player, g: &Graph) {
+    let (Some(made), Some(w)) = (g.made.as_ref(), m.router.walker.as_ref()) else { return };
+    let Some(to) = usize::try_from(w.index).ok().and_then(|i| w.entries.get(i)).copied() else { return };
+    let (me, speed) = (m.position, m.last_velocity.xz().length());
+    let Some(heading) = avoid::moving(m).filter(|_| m.router.cap > 2 && speed > 0.0) else { return };
+    let target = to.point.map_or(to.at, |p| g.nodes[p as usize].at);
+    let Some(way) = (target - me).xz().try_normalize().filter(|way| heading.dot(*way) < TURN_LEAST) else { return };
+    let ground = |at: Vec3| made.points_round(at, TURN_OFF).first().map(|p| p.1);
+    let open = |feet: Vec3| g.way_open(feet - Vec3::Y * GROUND, &to) == Some(true);
+    if !open(me + Vec3::Y * GROUND) || avoid::turn_ahead(m, target, speed, ground).is_some_and(open) {
+        return;
+    }
+    let turn = heading.angle_to(way).abs();
+    m.router.set_pace(2, turn / avoid::MOVE_TURN_MAX);
+    if log_level() > 0 {
+        println!("t {:.2}: {}: its turn of {:.0} degrees to {} at {speed:.1} m/s is wider than the ground: walks it (#720) (at ({:.1}, {:.1}))", m.sim_time, unit_name(m),
+                 turn.to_degrees(), if to.point.is_some() { label(g, to.point) } else { "its place".into() }, me.x, me.z);
+    }
+}
+
 /// BF_ROUTE_LOG's level (2: the own points' changes too), read once.
 pub(super) fn log_level() -> u8 {
     static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
@@ -599,6 +642,7 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     // route then planned again from it (#720: never on a made map, whose upkeep has the point of the floor it stands on,
     // up to 3 m higher or lower on a slope)
     u.router.bot = u.brain.as_ref().is_some_and(|b| b.is_bot()) || g.made.is_some();
+    u.router.made = g.made.clone();
     if bot(u) && !jumping && g.made.is_none() {
         if let Some((was, p)) = relevel(u, g, dt) {
             // (only a route under way: its destination outlives one that has ended, `Router::dest`)
@@ -854,7 +898,8 @@ pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
 /// A route walk's step for `m` (FUN_00026d80 at `radius`, `last_radius` for the route's last
 /// entry: the follow's walk to a cover point passes 1.0 and 0.1, FUN_00022790; at most 1 m in a
 /// prism), a deathmatch bot's with the tests of the way on after it (#915, #920, `bot_step`), logged;
-/// its position kept for the next step's pass test.
+/// its position kept for the next step's pass test; on a made map a turn its pace can't make there walked (#720,
+/// `walk_turn`).
 pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32) -> Step {
     let me = m.position;
     let last = m.router.last.replace(me).unwrap_or(me);
@@ -906,6 +951,7 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
         m.router.walker = None;
     }
     door_step(m, g, &s, &ray);
+    walk_turn(m, g);
     s
 }
 

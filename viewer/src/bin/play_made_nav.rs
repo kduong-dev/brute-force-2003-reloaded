@@ -216,7 +216,7 @@ fn tiles_of(a: &world::Arena, seeds: &[Vec3]) -> Vec<(i32, i32)> {
 /// The walk graph of the map whose collision is `a`, without the objects `vehicles`, for whoever is at
 /// `seeds` (`walk_field::make`): its points named by their blocks' places (`nav::made_point`), linked both
 /// ways, with the field they came from.
-fn graph_of(a: &world::Arena, vehicles: &[u32], seeds: &[Vec3]) -> (Graph, Report) {
+pub(super) fn graph_of(a: &world::Arena, vehicles: &[u32], seeds: &[Vec3]) -> (Graph, Report) {
     let ground = Ground {
         faces: &|lo, hi| a.faces_near_except(lo, hi, world::Body::Character, vehicles),
         floor: &walked_on,
@@ -453,5 +453,48 @@ mod tests {
         let read = places(r#"{"home": [{"side": "red", "at": [0, 1, 0]}], "capture": [{"name": "mast", "at": [7, 8, 9]}]}"#);
         assert_eq!(read, Ok(vec![("base red".to_string(), Vec3::Y), ("mast".to_string(), Vec3::new(7.0, 8.0, 9.0))]));
         assert!(places("{").is_err());
+    }
+
+    /// A turn its pace can't make is walked (#720, play_routes.rs `walk_turn`): one that dashes along a wall and turns 59 degrees
+    /// for a place through a doorway 1.6 m wide, 1.2 m before it, whose dash would take it past; not where the doorway is
+    /// 6 m wide, nor on open ground, nor at a walk already.
+    #[test]
+    fn a_turn_wider_than_the_ground_is_walked() {
+        use bf_viewer::bf::nav::{Entry, Route, Walker};
+        let door = |half: f32| [(-16.0, -half - 0.15), (half + 0.15, 16.0)].iter().flat_map(|&(a, b)| wall(Vec2::new(a, -2.0), Vec2::new(b, -2.0))).collect::<Vec<_>>();
+        let level = |walls: &[([Vec3; 3], u8)], speed: f32, level: i32| {
+            let a = map(|_, _| 0.0).with_piece(walls, Mat4::IDENTITY).0;
+            let (from, to) = (Vec3::new(-1.2, 0.0, 0.0), Vec3::new(1.2, 0.0, -4.0));
+            let (mut g, _) = graph_of(&a, &[], &[from, to]);
+            let route = Route { entries: vec![Entry { at: to - Vec3::Y * GROUND, point: None }], ..Default::default() };
+            let mut m = Player::new(2);
+            (m.position, m.last_velocity) = (from - Vec3::Y * GROUND, Vec3::X * speed);
+            m.router.walker = Some(Walker::start(&mut g, &route, false, None));
+            (m.router.cap, m.router.avoid.moved_was, m.router.avoid.dir_was) = (level, Vec2::X, Vec2::X);
+            routes::walk_turn(&mut m, &g);
+            m.router.cap
+        };
+        assert_eq!(level(&door(0.8), 8.5, 4), 2, "past the doorway at a dash");
+        assert_eq!(level(&door(3.0), 8.5, 4), 4, "through a wide one");
+        assert_eq!(level(&[], 8.5, 4), 4, "on open ground");
+        assert_eq!(level(&door(0.8), 1.9, 2), 2, "at a walk");
+    }
+
+    /// What the feelers meet on a made map (#720, play_avoid.rs `meets`): a wall and a vehicle and a ramp, at whose foot the ray
+    /// comes in under the slope. With the way open over the ground the wall, which has none under it, isn't met; the
+    /// vehicle, which the graph leaves out, is. A ramp's face is ground there, and an object on a level.
+    #[test]
+    fn the_feelers_leave_the_walls_to_the_route() {
+        use avoid::Met;
+        let ramp = [([Vec3::new(-4.0, 0.0, 8.0), Vec3::new(4.0, 4.0, 12.0), Vec3::new(4.0, 0.0, 8.0)], 0), ([Vec3::new(-4.0, 0.0, 8.0), Vec3::new(-4.0, 4.0, 12.0), Vec3::new(4.0, 4.0, 12.0)], 0)];
+        let (a, _) = map(|_, _| 0.0).with_piece(&wall(Vec2::new(-4.0, -4.0), Vec2::new(4.0, -4.0)), Mat4::IDENTITY);
+        let (a, vehicle) = a.with_piece(&wall(Vec2::new(4.0, -4.0), Vec2::new(4.0, 4.0)), Mat4::IDENTITY);
+        let (a, _) = a.with_piece(&ramp.map(|(v, m): ([Vec3; 3], u8)| (v.map(|p| p * Vec3::new(1.0, 0.7, 1.0)), m)), Mat4::IDENTITY);
+        let (g, _) = graph_of(&a, &[vehicle], &[Vec3::ZERO]);
+        let meets = |a: &world::Arena, made: bool, d: Vec3| avoid::meets(a, g.made.as_deref().filter(|_| made), Vec3::Y * 0.8, d, 20.0).map(|h| h.met);
+        assert_eq!([Vec3::NEG_Z, Vec3::X].map(|d| meets(&a, true, d)), [None, Some(Met::Object)]);
+        assert_eq!([Vec3::NEG_Z, Vec3::X].map(|d| meets(&a, false, d)), [Some(Met::Object); 2]);
+        assert_eq!([true, false].map(|made| meets(&a, made, Vec3::Z)), [None, Some(Met::Terrain)]);
+        assert_eq!(meets(&a.as_level(), false, Vec3::Z), Some(Met::Object));
     }
 }

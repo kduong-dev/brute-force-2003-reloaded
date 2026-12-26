@@ -10,7 +10,9 @@
 //!     it along the wall to the roomier side, held to the side its target lies on. A hit at a dash
 //!     drops the pace to a run instead, or first takes the follow's speed boost off. They meet the
 //!     terrain where it's too steep to walk, the placed objects, the blockers and the hinters,
-//!     never a character: what keeps the game's members a metre off e13's hinter bands.
+//!     never a character: what keeps the game's members a metre off e13's hinter bands. On a map
+//!     made with the map editor (#720, `meets`) a piece that can be walked on is ground, and what
+//!     the way there was already found past isn't met.
 //!  2. **The push** (the sensor's +0x3c, 0x521c0, `push`): away from every character within 1.5 m
 //!     ahead of it (or 0.5 m anywhere), by 1 over the distance.
 //!  3. **The side-step** (the sensor's +0x4c, 0x52750, `side_step`): a step across, away from the
@@ -126,7 +128,7 @@ const STEP_AHEAD: f32 = 0.1;
 const SELF_RADIUS: f32 = 0.5;
 /// FUN_00019af0, the move's turn (`move_turn`): at most this fast (rad/s, 0x405f66f3: 200 degrees
 /// a second) the move turns toward the steering direction...
-const MOVE_TURN_MAX: f32 = 3.490_658_5;
+pub const MOVE_TURN_MAX: f32 = 3.490_658_5;
 /// ...its rate eased toward the one wanted, (k x the last + the wanted) / (k + 1) a game frame, k
 /// this at a run or a dash (0x3a5008)...
 const MOVE_TURN_EASE_RUN: f32 = 2.0;
@@ -365,6 +367,34 @@ fn turned(r: &mut Avoid, heading: Vec2, dir: Vec2, size: f32, dt: f32) -> Vec2 {
     r.turn_rate = rate;
     let turned = heading.x.atan2(heading.y) + rate * dt;
     Vec2::new(turned.sin(), turned.cos())
+}
+
+/// How near (its cosine, 5 degrees) the move is to the way to its target when a turn gone through ahead is over
+/// (`turn_ahead`). Reloaded's own.
+const TURNED: f32 = 0.996_194_7;
+/// The longest turn gone through ahead (s, `turn_ahead`): right round takes 0.9 s at MOVE_TURN_MAX and the ease a tenth
+/// more; one still turning then runs round its target. Reloaded's own.
+const TURN_LONGEST: f32 = 1.2;
+
+/// The turn of `m`'s move toward `target` gone through ahead at `speed` m/s (#720, Reloaded's own: play_routes.rs
+/// `walk_turn`), a game frame at a time as `move_turn` makes it, from its heading and its turn rate now: the ground where it
+/// comes to head for the target. `ground` is the ground at a place near the height given, its feet's; None where that has
+/// none for one of the turn's places, or when it hasn't come round after TURN_LONGEST, the target inside its circle.
+pub fn turn_ahead(m: &Player, target: Vec3, speed: f32, ground: impl Fn(Vec3) -> Option<Vec3>) -> Option<Vec3> {
+    let mut r = m.router.avoid.clone();
+    let (mut way, mut at) = (heading(m), m.position + Vec3::Y * GROUND);
+    let mut floor = at;
+    for _ in 0..(TURN_LONGEST / GAME_FRAME) as usize {
+        let to = (target - at).xz().normalize_or_zero();
+        if way.dot(to) >= TURNED {
+            return Some(floor);
+        }
+        way = turned(&mut r, way, to, 1.0, GAME_FRAME);
+        at += Vec3::new(way.x, 0.0, way.y) * speed * GAME_FRAME;
+        floor = ground(at)?;
+        at.y = floor.y;
+    }
+    None
 }
 
 /// FUN_00019ed0's turn of `m`'s view (`View::yaw`, the frame R = char+0x5bc its motion is picked in:
@@ -720,7 +750,7 @@ pub fn forced_blocked(a: &world::Arena, position: Vec3, heading: Vec2, length: f
     let origin = position - Vec3::Y * FEELER_DROP - h * FEELER_BACK;
     FEELERS.iter().any(|&(_, yaw)| {
         let d = Quat::from_rotation_y(yaw.to_radians()) * h;
-        a.ray_kind_normal(origin, d, length).is_some_and(|(_, k, n)| !(met(k) == Met::Terrain && n.y > WALKABLE))
+        a.ray_kind_normal(origin, d, length).is_some_and(|(_, k, n)| !(met(a, k, n) == Met::Terrain && n.y > WALKABLE))
     })
 }
 
@@ -874,13 +904,28 @@ fn going(m: &Player) -> Option<Vec2> {
     (v.length_squared() >= PROBE_STILL).then(|| v.normalize())
 }
 
-/// A body met, as the hit record's kind (`Met`).
-fn met(k: world::BodyKind) -> Met {
+/// A body met, its face's normal `n`, as the hit record's kind (`Met`). On a made map (`Arena::is_flat`; #720, Reloaded's
+/// own) a placed piece's face that is walkable (WALKABLE) is ground too: its ramps, stairs and floors are pieces as its
+/// crates are, and the game's rule, which takes any object for a block, turned a runner aside at a ramp's foot as at a wall.
+fn met(a: &world::Arena, k: world::BodyKind, n: Vec3) -> Met {
     match k {
         world::BodyKind::Terrain => Met::Terrain,
+        world::BodyKind::Object(_) if a.is_flat() && n.y > WALKABLE => Met::Terrain,
         world::BodyKind::Blocker(_) | world::BodyKind::Hinter(_) => Met::Blocker,
         world::BodyKind::Object(_) | world::BodyKind::Other => Met::Object,
     }
+}
+
+/// What a feeler from `o` along `d` (unit) meets within `len` m in the arena. With `made`, the ground of a made map over
+/// which the character's way to its target goes straight on (#720, Reloaded's own), what the ground already shows isn't met:
+/// the walls, the rocks and the banks, which have no floor under them (`Made::free`). The way was found past them with a
+/// body's room, and on a trail 2 to 3 m wide the rays beside the heading met the bank all along it: each hit turns the walker
+/// square to its way, on Shrike Landing over the trail's other edge and 5 to 7 m down. What the ground takes for free
+/// they still meet: a vehicle, which no route knows of. The levels' points stand far apart and their lines past walls
+/// were tested by nobody; there the feelers meet all they do in the game.
+pub(super) fn meets(a: &world::Arena, made: Option<&bf_viewer::bf::walk_field::Made>, o: Vec3, d: Vec3, len: f32) -> Option<Hit> {
+    let (at, k, n) = a.ray_kind_normal(o, d, len)?;
+    made.is_none_or(|made| made.free(o + d * at)).then(|| Hit { at, met: met(a, k, n), up: n.y })
 }
 
 /// BF_AVOID_LOG's level, read once.
@@ -968,7 +1013,9 @@ fn feelers(m: &mut Player, heading: Vec2, target: Vec3) -> Option<Vec2> {
     let a = &*arena;
     let origin = m.position - Vec3::Y * FEELER_DROP - Vec3::new(heading.x, 0.0, heading.y) * FEELER_BACK;
     let up = rise(a, m.position, m.position.y + GROUND, going(m));
-    let cast = |o: Vec3, d: Vec3, len: f32| a.ray_kind_normal(o, d, len).map(|(t, k, n)| Hit { at: t, met: met(k), up: n.y });
+    // (#720: on a made map, with the way to the target open straight over its ground)
+    let made = m.router.made.clone().filter(|made| made.line(m.position + Vec3::Y * GROUND, target));
+    let cast = |o: Vec3, d: Vec3, len: f32| meets(a, made.as_deref(), o, d, len);
     let factor = m.router.avoid.factor;
     let felt = feel(level, factor, routes::in_prism(), origin, heading, up, target, cast);
     if let Some((to, time)) = felt.pace {
