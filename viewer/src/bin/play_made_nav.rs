@@ -13,8 +13,8 @@
 //!    ground, the placed pieces, shut doors, blockers; not the hummers, which drive off
 //!    (`vehicle_objects`). Floors up to 45 degrees (`walked_on`); not into a liquid that burns nor along its
 //!    shore (SHORE), nor into one deeper than DEEP (`keep_out`).
-//!  - **From where** (`seeds`): every character in the world, and the pickups, turrets and vehicles
-//!    placed on the map: the ground joined to them gets points.
+//!  - **From where** (`seeds`): every character in the world, and the pickups, turrets, breakables and
+//!    vehicles placed on the map: the ground joined to them gets points.
 //!
 //! What walks the graph is play_routes.rs, with the tests of the ground a deathmatch bot's walk takes
 //! (`routes::bot`), as the points of a made map no more see a hole or a liquid than an arena's do.

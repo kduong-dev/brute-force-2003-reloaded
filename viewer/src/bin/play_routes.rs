@@ -1290,8 +1290,8 @@ fn plan_route(m: &mut Player, g: &mut Graph, to: Dest, why: &str, within: Option
 /// The goals plan again as they walk, the follow's chase once a second while its leader runs on, and a route starts at the
 /// own point, that of the ground the walker is on, which it has mostly just passed. The plan drops it where the way on from
 /// there is clear (FUN_00041320). On a made map's narrow ground a follower that had come a little wide off a corner had no
-/// such way and turned right round for the point again, and at a hairpin of a trail it never got away from it (Shrike Landing:
-/// 7 s, and 45 m behind). The walk that ran was on its way already; one that is held is not (`plan_route`). A route that
+/// such way and turned right round for the point again, and at a hairpin of a trail it hardly got away from it (Shrike Landing:
+/// 7 s at a walk, from 16 m behind to 58). The walk that ran was on its way already; one that is held is not (`plan_route`). A route that
 /// comes to that point later has another way round first: the walker has left its ground.
 fn go_on(m: &Player, route: &mut Route) -> bool {
     let to = m.router.walker.as_ref().and_then(Walker::current);

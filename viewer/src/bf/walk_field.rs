@@ -271,9 +271,10 @@ fn shut_by(v: &[Vec3; 3], floors: &[f32], first: &[u32], shut: &mut [bool]) {
 
 /// A tile looked through (`scan`): how many floors each of its columns has, and their heights, column by
 /// column (rows of x along z), each column's from the lowest up; and by floor how far to keep off it: 0 for
-/// one to stand on, else one more than the rings of columns round it that go with it (`dry`).
+/// one to stand on, else one more than the rings of columns round it that go with it (`dry`). (A map file's pieces
+/// may lie 10 km up or down, and a column's floors are 2 m apart: some ten thousand of them at most.)
 struct Scanned {
-    count: Vec<u8>,
+    count: Vec<u16>,
     y: Vec<f32>,
     off: Vec<u8>,
 }
@@ -524,8 +525,8 @@ impl Field {
     }
 
     /// The floors within `reach` m (across) of the place `at` whose height is from `down` under it to `up`
-    /// over it, the nearest first, each with its distance across (from `at` itself to its column's
-    /// middle).
+    /// over it, the nearest across first and of one column's the highest (the one `at` is on, not the next one
+    /// down), each with its distance across (from `at` itself to its column's middle).
     fn round(&self, at: Vec3, reach: f32, down: f32, up: f32) -> Vec<(f32, u32)> {
         let grid = |v: f32| (v / CELL).floor() as i32;
         let mut out = vec![];
@@ -537,7 +538,8 @@ impl Field {
                 }
             }
         }
-        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let col = |f: u32| self.col[f as usize];
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(col(a.1).cmp(&col(b.1))).then(b.1.cmp(&a.1)));
         out
     }
 
@@ -1190,6 +1192,26 @@ pub(super) mod tests {
         assert_eq!(floors(1.9), [1.9]);
         assert_eq!(floors(2.5), [0.0, 2.5]);
         assert_eq!(floors(0.05), [0.05]);
+    }
+
+    /// A tower of 300 plates, 2.5 m apart: each of a column's floors is kept, more of them than a byte counts, and the one
+    /// someone stands on is told from the next one down: the points go where the seed is, and one just off the plates' edge
+    /// has its own plate's first.
+    #[test]
+    fn a_tower_keeps_every_floor() {
+        let at = |x: f32, k: usize, z: f32| Vec3::new(x, 2.5 * k as f32, z);
+        let a = hanging(&[(0..300).flat_map(|k| plate(at(-2.0, k, -2.0), at(2.0, k, 2.0))).collect()]);
+        let m = make_of(&a, &[at(0.0, 299, 0.0)]);
+        // (and the 4 columns of the ground far off)
+        assert_eq!((m.report.floors, m.made.field.floors((0, 0)).count()), (300 * 64 + 4, 300));
+        for k in 0..300 {
+            assert_eq!(m.made.field.under(at(0.3, k, 0.3)).map(|f| m.made.field.place(f)), Some(at(0.25, k, 0.25)));
+        }
+        let top = at(0.0, 299, 0.0).y;
+        assert!(!m.points.is_empty() && m.points.iter().all(|p| p.at.y == top), "points on the seed's plate alone");
+        let m = make_of(&a, &[at(0.0, 298, 0.0), at(0.0, 299, 0.0)]);
+        let round = m.made.points_round(at(2.2, 299, 0.3), 1.5);
+        assert!(round[0].1.y == top && round.iter().any(|r| r.1.y < top), "{round:?}");
     }
 
     /// Roofs and mountain tops no seed is joined to get no points, however large; with a seed on one it does.
