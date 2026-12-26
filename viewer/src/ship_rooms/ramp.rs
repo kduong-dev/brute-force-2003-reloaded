@@ -23,7 +23,7 @@ use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
 
 use super::body::{HEAD_ROOM, HEIGHT, RADIUS, STEP_UP};
-use super::clip::{within, Half};
+use super::clip::{fan, within, Half};
 use super::walls::OVERHANG;
 use super::HOLLOW_METAL;
 
@@ -34,7 +34,8 @@ const GIVE: f32 = 0.1;
 /// the AI turns in a curve, by 200 degrees a second at most (viewer/docs/nav/steering.md), and may cut one. Reloaded's own.
 const ROOM: f32 = 0.5;
 /// How long (m) the way is on which those who come up a ramp are led in (`lead_in`): from its very edge they go aside by 0.6 m on it.
-/// The ramp is higher than a step where it begins, so whoever gets on it at its foot from the side meets nothing. Reloaded's own.
+/// On level ground the ramp is higher than a step where that begins: whoever walks onto its foot from the side does so in front of it.
+/// Where the ground is higher than under the ship's feet he can come against its outer end. Reloaded's own.
 const LEAD: f32 = 1.0;
 
 /// The box round `points`, by its least and its greatest corner; None without any.
@@ -57,28 +58,32 @@ fn low_part(solid: &[([Vec3; 3], u8)], ground: f32, low: f32) -> Option<(Vec3, V
 pub fn sides(solid: &[([Vec3; 3], u8)], ground: f32) -> Vec<([Vec3; 3], u8)> {
     let foot = ground - STEP_UP;
     low_part(solid, ground, -STEP_UP).into_iter().flat_map(|(lo, hi)| [lo.x + OVERHANG, hi.x - OVERHANG].map(|x| [(foot, lo.z), (foot, hi.z), (hi.y, hi.z), (lo.y, lo.z)].map(|(y, z)| Vec3::new(x, y, z))))
-        .flat_map(both_ways).collect()
+        .flat_map(|wall| both_ways(&wall)).collect()
 }
 
 /// The walls, for people alone, that lead those who come up a ramp in through the opening over it, with their world material. The
 /// ramp's collision is `solid`, the ground `ground` high, and the hull's underside ends beside the opening on a line between the
 /// two places `edge`, the one toward the nose first (on the right side; the left one is its mirror image): all in the ship's frame.
 /// They stand upright, met from both sides: from a body's radius outside the ramp in to that line, LEAD long, up to where a head on
-/// the ramp comes near the underside, and on along the line. They begin over the heads of those on the ground, and hold nobody there.
+/// the ramp comes near the underside, and on along the line to its end. They begin HEAD_ROOM over the head of one who stands on the
+/// ground, and along the line higher and higher, up to its end: over the ramp, and so out of the space under it, where people walk
+/// and jump. Their outer part hangs over the ground beside the ramp. Whoever jumps close to the ramp there is pushed aside by it, by
+/// his radius at the most, and where the ground is more than HEAD_ROOM higher than `ground` it holds whoever walks there.
 pub fn lead_in(solid: &[([Vec3; 3], u8)], ground: f32, edge: [Vec3; 2]) -> Vec<([Vec3; 3], u8)> {
     let [nose, tail] = edge;
     let near = nose.y.min(tail.y) - HEAD_ROOM - HEIGHT;
-    let foot = ground + HEIGHT + HEAD_ROOM;
+    let low = |p: Vec3| p.with_y(ground + HEIGHT + HEAD_ROOM);
     low_part(solid, ground, near - ground).into_iter().flat_map(|(lo, hi)| {
         let inner = nose.lerp(tail, (lo.z - nose.z) / (tail.z - nose.z));
         let outer = Vec3::new(hi.x.max(-lo.x) + RADIUS, inner.y, lo.z - LEAD);
-        [(outer, inner), (inner, tail)].into_iter().flat_map(move |(a, b)| [1.0, -1.0].map(|side| [a.with_y(foot), b.with_y(foot), b, a].map(|p| p.with_x(side * p.x))))
-    }).flat_map(both_ways).collect()
+        let walls = [vec![low(outer), low(inner), inner, outer], vec![low(inner), tail, inner]];
+        walls.into_iter().flat_map(|wall| [1.0, -1.0].map(|side| wall.iter().map(|p| p.with_x(side * p.x)).collect::<Vec<_>>()))
+    }).flat_map(|wall| both_ways(&wall)).collect()
 }
 
-/// A flat wall of four corners that is met from both sides, with its world material.
-fn both_ways([a, b, c, d]: [Vec3; 4]) -> [([Vec3; 3], u8); 4] {
-    [[a, b, c], [a, c, d], [a, c, b], [a, d, c]].map(|t| (t, HOLLOW_METAL))
+/// A flat wall that is met from both sides: its corners, in order round it, made into triangles with their world material.
+fn both_ways(wall: &[Vec3]) -> Vec<([Vec3; 3], u8)> {
+    fan(wall).chain(fan(wall).map(|[a, b, c]| [a, c, b])).map(|t| (t, HOLLOW_METAL)).collect()
 }
 
 /// A ramp let down from under a ship toward its nose, as the AI has to know it.
@@ -146,8 +151,9 @@ impl Ramp {
         if near == to.xz() { goal } else { self.ship.transform_point(near.extend(self.ground).xzy()) }
     }
 
-    /// Whether what a feeler met at `at` (in the world) is the ramp: within a hand's breadth of the box round it. Nothing else of
-    /// the ship is there that low.
+    /// Whether what a feeler met at `at` (in the world) is the ramp: within a hand's breadth of the box round it. The walls over it
+    /// (`lead_in`) are in that box too, but for their outer ends. That does no harm: the way round the ramp (`way`) leads round them
+    /// as well.
     pub fn holds(&self, at: Vec3) -> bool {
         let at = self.ship.compute_affine().inverse().transform_point3(at);
         at.cmpge(self.whole.0 - GIVE).all() && at.cmple(self.whole.1 + GIVE).all()

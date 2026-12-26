@@ -108,7 +108,8 @@ fn made_up() -> Parked {
     let surface = [&skin, &screen, &stern, &boom, &walls, &door].map(|t| twinned(t)).concat();
     [belly, stern, boom].into_iter().for_each(|piece| skin.extend(piece));
     let geosets = [geoset(TRIM_MATERIAL, &skin), geoset(PAINT, &screen), geoset(WALL_MATERIAL, &walls), geoset(DOOR_PICTURE, &door)];
-    let ramp = plate(&[Vec3::new(-1.5, GROUND, -12.9), Vec3::new(1.5, GROUND, -12.9), Vec3::new(1.5, 2.45, -4.76), Vec3::new(-1.5, 2.45, -4.76)], Vec3::Y);
+    // (as wide as the game's: wider than the opening it goes up through)
+    let ramp = plate(&[Vec3::new(-1.85, GROUND, -12.9), Vec3::new(1.85, GROUND, -12.9), Vec3::new(1.85, 2.45, -4.76), Vec3::new(-1.85, 2.45, -4.76)], Vec3::Y);
     Parked { name: "made up", ship: Ship::build(&geosets, &surface).expect("a hull with a door"), ramp: twinned(&ramp), furniture: Furniture::default() }
 }
 
@@ -134,6 +135,16 @@ impl Parked {
         let at = Mat4::from_quat(lean);
         let (a, object) = Arena::flat(GROUND).with_piece(&[&self.ship.solid[..], &self.ramp, &furniture.solid].concat(), at);
         (a.with_blocker(&[&self.ship.blocker[..], &ramp_walls(&self.ramp), &furniture.blocker].concat(), at, object, None), object)
+    }
+
+    /// The ship without its furniture and with its ramp as `ramp`, on ground that leans as it does (`lean`), as a slope has it lean,
+    /// and is `ground` high in its frame.
+    fn on(&self, ground: f32, ramp: &[([Vec3; 3], u8)], lean: Quat) -> (Arena, u32) {
+        let at = Mat4::from_quat(lean);
+        let field = plate(&[(-60.0, -60.0), (-60.0, 60.0), (60.0, 60.0), (60.0, -60.0)].map(|(x, z)| Vec3::new(x, ground, z)), Vec3::Y);
+        let (a, _) = Arena::flat(-30.0).with_piece(&field.into_iter().map(|t| (t, 0)).collect::<Vec<_>>(), at);
+        let (a, object) = a.with_piece(&[&self.ship.solid[..], ramp].concat(), at);
+        (a.with_blocker(&[&self.ship.blocker[..], &ramp_walls(ramp)].concat(), at, object, None), object)
     }
 }
 
@@ -526,41 +537,88 @@ fn the_underside_ends_where_the_ramp_leads_in() {
 
 /// Whoever walks up the ramp gets aboard wherever across it he starts, straight on or pressed to a side, though the ramp is wider than
 /// the opening it goes up through: he is led in between the edges of the hull's underside before his head is that high
-/// (`ship_rooms::ramp::lead_in`). So he is wherever the ground has the ramp turned: from the game's own 16 degrees to the most, 29.
+/// (`ship_rooms::ramp::lead_in`). So he is wherever the ground has the ramp turned, from the game's own 16 degrees to the most, 29, and
+/// on a slope: the ship leans with that and he doesn't, which takes his head up to 0.2 m farther to a side of it.
 #[test]
 fn the_ramp_takes_everybody_aboard() {
+    let slopes = [2.0, 4.0, MOST_LEAN].into_iter().flat_map(|degrees| [Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X].map(|down| leaning(down, degrees)));
+    // (every 10 cm across the ramp on level ground, every 30 on a slope)
+    let grounds: Vec<(Quat, usize)> = std::iter::once((Quat::IDENTITY, 1)).chain(slopes.map(|lean| (lean, 3))).collect();
+    let cases: Vec<(Quat, usize, f32)> = grounds.into_iter().flat_map(|(lean, apart)| [-0.11, -0.05, 0.0, 0.05, 0.11].map(|more| (lean, apart, more))).collect();
     for parked in ships() {
         let name = parked.name;
         let (lo, hi) = parked.ramp.iter().flat_map(|(t, _)| *t).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
         let hinge = Vec3::new(0.0, hi.y, hi.z);
-        let mut ways = 0;
-        for more in [-0.11, -0.05, 0.0, 0.05, 0.11] {
+        let ways = side_by_side(&cases, |(lean, apart, more)| {
             let turn = |p: Vec3| hinge + Quat::from_rotation_x(more) * (p - hinge);
             let ramp: Vec<([Vec3; 3], u8)> = parked.ramp.iter().map(|&(t, m)| (t.map(turn), m)).collect();
             let foot = turn(Vec3::new(0.0, lo.y, lo.z));
-            let ground = foot.y + 0.02;
-            let (a, object) = Arena::flat(ground).with_piece(&[&parked.ship.solid[..], &ramp].concat(), Mat4::IDENTITY);
-            let a = a.with_blocker(&[&parked.ship.blocker[..], &ramp_walls(&ramp)].concat(), Mat4::IDENTITY, object, None);
-            for (x, aside) in (-18..=18).flat_map(|k| [-1.0, -0.4, 0.0, 0.4, 1.0].map(|aside| (k as f32 * 0.1, aside))) {
+            let (ground, slope) = (foot.y + 0.02, (hinge.y - foot.y) / (hinge.z - foot.z));
+            let a = parked.on(ground, &ramp, lean).0;
+            let mut ways = 0;
+            for (x, aside) in (-18..=18).step_by(apart).flat_map(|k| [-1.0, -0.4, 0.0, 0.4, 1.0].map(|aside| (k as f32 * 0.1, aside))) {
+                let how = || format!("{name}, leaning {:.0} degrees: up the ramp ({more:+.2}) at {x:.1}, {aside:+.1} aside", lean.angle_between(Quat::IDENTITY).to_degrees());
                 let mut at = Vec3::new(x, ground, foot.z - 1.0);
                 let mut strides = 0;
                 while at.z < -3.5 {
-                    // (he goes straight on until he is on the ramp, and pushes to that side from there)
-                    let aside = if at.z > foot.z + 0.3 { aside } else { 0.0 };
-                    at = stride(&a, at, at.xz() + Vec2::new(aside, 1.0), HEIGHT).unwrap_or_else(|e| panic!("{name}: up the ramp ({more:+.2}) at {x:.1}, {aside:+.1} aside: {e}"));
+                    // (he goes straight on until he is on the ramp, as that lies, and pushes to that side from there)
+                    let way = Vec3::new(if at.z > foot.z + 0.3 { aside } else { 0.0 }, if at.z > foot.z { slope } else { 0.0 }, 1.0);
+                    let next = stride(&a, lean * at, (lean * (at + way)).xz(), HEIGHT).unwrap_or_else(|e| panic!("{}: {e}", how()));
+                    at = lean.inverse() * next;
                     strides += 1;
-                    assert!(strides < 600, "{name}: up the ramp ({more:+.2}) at {x:.1}, {aside:+.1} aside, he gets no farther than {at:.2}");
-                    if at.y < ground + 0.01 && at.z > foot.z + 1.5 {
-                        // (on the ground beside it: he started there, or went off its side before he is led in)
-                        assert!(aside != 0.0 || x.abs() > hi.x - 0.02, "{name}: up the ramp ({more:+.2}) at {x:.1}, straight on, he comes off it at {at:.2}");
+                    assert!(strides < 600, "{}, he gets no farther than {at:.2}", how());
+                    if at.y < ground + 0.01 && at.z > foot.z + 0.5 {
+                        // (on the ground beside it: he started at its very edge, or pushed to that side before he is led in. There he
+                        // may be held by the wall under its edge and the outer end of those that lead in)
+                        assert!(aside != 0.0 || x.abs() > hi.x - 0.02, "{}, he comes off it at {at:.2}", how());
                         break;
                     }
                 }
                 ways += (at.z >= -3.5) as usize;
             }
-        }
-        println!("{name}: {ways} ways up the ramp");
-        assert!(ways > 500, "{name}: {ways}");
+            ways
+        });
+        let (level, sloping) = (ways[..5].iter().sum::<usize>(), ways[5..].iter().sum::<usize>());
+        println!("{name}: {level} ways up the ramp on level ground, {sloping} on a slope");
+        assert!(level > 500 && sloping > 2000, "{name}: {level}, {sloping}");
+    }
+}
+
+/// Under the hull behind the ramp nobody is pushed or held: whoever walks across there goes straight on, and whoever jumps on the
+/// spot comes down where he stood. The walls over the ramp that lead people up it (`ship_rooms::ramp::lead_in`) don't reach under it.
+/// So it is on level ground, where that is higher than under the ship's feet, and on a slope.
+#[test]
+fn nobody_is_pushed_under_the_hull_behind_the_ramp() {
+    let leans = std::iter::once(Quat::IDENTITY).chain([Vec3::NEG_Z, Vec3::Z, Vec3::NEG_X, Vec3::X].map(|down| leaning(down, MOST_LEAN)));
+    let cases: Vec<(Quat, f32)> = leans.flat_map(|lean| [0.0, 0.15, 0.3].map(|up| (lean, up))).collect();
+    for parked in ships() {
+        let name = parked.name;
+        let jumps: usize = side_by_side(&cases, |(lean, up)| {
+            let (a, ship) = parked.on(GROUND + up, &parked.ramp, lean);
+            // (as far as 0.55 m beside the ramp's edge; on a slope under it alone, as the head of one beside it goes up past its edge
+            // there, near the wall over it, which pushes him by 8 cm at the most)
+            let wide = if lean == Quat::IDENTITY { 12 } else { 8 };
+            let mut jumps = 0;
+            // (from where the ramp, 0.42 m higher every metre, is over his head, leaning too, to its hinge)
+            for z in (0..9).map(|k| -7.4 + up / 0.42 + 0.3 * k as f32).filter(|z| *z < -4.8) {
+                let there = |x: f32| lean * Vec3::new(x, GROUND + up, z);
+                let how = |x: f32| format!("{name}, leaning {:.0} degrees, the ground {up} m higher, at ({x:.2}, {z:.2})", lean.angle_between(Quat::IDENTITY).to_degrees());
+                let mut at = there(-3.2);
+                while (lean.inverse() * at).x < 3.1 {
+                    let was = lean.inverse() * at;
+                    at = stride(&a, at, there(3.2).xz(), HEIGHT).unwrap_or_else(|e| panic!("{}: {e}", how(was.x)));
+                    let is = lean.inverse() * at;
+                    assert!((is.z - z).abs() < 0.01 && is.x > was.x + 0.5 * STRIDE, "{}: he gets no farther across than {is:.2}", how(was.x));
+                }
+                for (x, rate) in (-wide..=wide).flat_map(|i| [15.0, 60.0].map(|rate| (0.2 * i as f32, rate))) {
+                    let down = leap(&a, ship, there(x), (Vec2::ZERO, rate)).unwrap_or_else(|e| panic!("{}: {e}", how(x)));
+                    assert!(down.distance(there(x)) < 0.01, "{}: a jump on the spot, {rate} steps a second, takes him to {:.2}", how(x), lean.inverse() * down);
+                    jumps += 1;
+                }
+            }
+            jumps
+        }).into_iter().sum();
+        println!("{name}: {jumps} jumps under the hull behind the ramp");
     }
 }
 

@@ -184,11 +184,14 @@ level's objects:
     the underside of a floor at the middle of a body: where it is 0.5 to 0.95 m over the ground, whoever came from the side walked in
     and stood with the ramp through his middle. One of the squad who crouched there was thrown out under the hull, 2.7 m in a fifth of a
     second;
-  * over the ramp, beside its way in (`ramp::lead_in`), from over the heads of those on the ground up to the hull. The ramp is 3.7 m
+  * over the ramp, beside its way in (`ramp::lead_in`), from 2 m over the ground up to the hull. The ramp is 3.7 m
     wide, and the opening it goes up through 3.3 m where a head on it gets as high as the hull's underside (z -9.7, 2.32 m up). Whoever
     came up more than 1.2 m beside the middle stood still there: a step up that would raise his head into a face over him isn't made
     (`Arena::clear`), and a face that lies flat is nothing to slide along. From z -11.1 to -10.1 the walls lead him in to the opening's
-    edge, and on along that into the hold.
+    edge, and on along that into the hold. Along the edge they begin higher and higher, up to the hull at the ramp's hinge (z -4.9), and
+    so stay over the ramp: nobody who walks or jumps under the hull behind it meets them. Beside the ramp's low part somebody can:
+    the outer ends hang over the ground there, 0.4 m beside the ramp. Whoever jumps within 0.75 m of its edge at z -11.5 to -10.5 is
+    pushed aside, by up to 0.4 m, and where the ground is more than 0.1 m higher than under the ship's feet they stop whoever walks there.
 
   The stairs' rails and the balcony's railing hold people too, a metre high as they are drawn (`Walls::railing`): a jump takes one
   over them. Off the stairs' open side he comes down in the back room, and over the balcony's railing in the engine room, between the
@@ -431,7 +434,15 @@ the walkway's ends and the tall console's turn to the room. What those two touch
   * Whoever comes at the ramp from the side, every 10 cm along it, gets on it (22 ways), is held beside it (54) or walks under it (18),
     and never stands in it. Nor does one who comes down over its edge and turns back, however soon.
   * Whoever walks up the ramp gets aboard: from every 10 cm across it, straight on or pressed to a side, with the ramp let down by 16 to
-    29 degrees, 773 ways (`the_ramp_takes_everybody_aboard`). Without the walls that lead him in he stood still half way up.
+    29 degrees, 763 ways, and on a slope, the ship leaning with it by 2, 4 and 6 degrees with its nose, its tail, its left or its right
+    side down, from every 30 cm, 3,198 ways (`the_ramp_takes_everybody_aboard`). Without the walls that lead him in he stood still half
+    way up. Whoever pushes on to a side can go off the ramp's foot before they begin, onto the ground beside it. On a slope of 4 degrees
+    or more with that side down, the ramp's side and the walls' outer end can hold him there, as long as he pushes that way.
+  * Under the hull behind the ramp nobody is pushed or held (`nobody_is_pushed_under_the_hull_behind_the_ramp`): 4,464 jumps on the spot
+    come down where they began, and whoever walks across there goes straight on, on level ground, where that is 0.15 and 0.3 m higher
+    than under the ship's feet, and on a slope of 6 degrees. The walls over the ramp used to begin 2 m over the ground all along: a jump
+    there was pushed aside by up to 0.45 m, and on higher ground they held who walked there. Beside the ramp's edge, not under it, a jump
+    is still pushed on a slope of 6 degrees, by 8 cm at the most: his head goes up past the edge there.
   * The AI's way round the ramp leads from 68 places round it to 7 others on the ground, and to within 2 m of a leader at 66 places
     over the ramp and on it: 4,964 ways, all gone. Straight on he is held at z -7.87.
   * The lowest places over whoever walks there: 2.78 m in the crew room and on the balcony (z -3.9, over the higher deck beside its
@@ -466,6 +477,17 @@ the walkway's ends and the tall console's turn to the room. What those two touch
   of its floor hides the middle of him.
 * **The walk on real maps**, each 60 of 60, by Tex: sdm_e40 `-8,148,180` (42.8 s), sdm_m03 `188,12,180` (42.5) and sdm_e10
   `76,92,225` (42.8), and with the ship leaning 5.8 degrees on sdm_e40 `185,165,180` (43.1).
+* **Under the hull on uneven ground**, with the squad (sdm_e40 `190,165,180` and `185,165,180`, where the ship leans 2.6 and 5.8 degrees;
+  `BF_TEST_FULL_SQUAD=1 BF_HELD_LOG=1 BF_GAIT_LOG=1`): Tex jumps on the spot behind the ramp, at (1.27, -6.38), rises 0.62 m, up to the
+  ramp, and comes down 4 cm from there, 1 cm a frame at the most. With the build before this one, whose walls over the ramp began 2 m
+  over the ground all along, he was thrown 16 cm aside in one frame. From there he goes round to the front of the ship and back, and up
+  the ramp 1.6 m beside its middle: the walls lead him in, and he is aboard. The other three have a run of their own at each berth. Tex
+  stands 45 m in front of the ship, and every 3 s they are set down on the ground left of the ramp, before it or behind it
+  (`BF_TEST_WARP=<s>,<who>,<x>,<z>,,<height>`: without the height they land on the ship's roof). They make for the map's nearest world
+  point, 80 m off past the ship's right side: 60 of 60 are past the ship in 0.9 to 2.3 s, 52 of them across behind the ramp, and none is
+  held. With Tex near the ship they stay where they are set down, and of themselves they don't follow him to these berths, which lie too
+  far from the map's routes. The ground under the hull is up to 0.33 m lower there than the ship's feet, so what higher ground does is
+  checked by the unit tests alone.
 * **First person** (`BF_FIRST_PERSON=1`, the same walk, by six of them): no wall between the head and the camera in any of 3,974
   frames. The least there was over the eyes: Tex 0.25 m, Flint 0.25, Brutus 0.21, Hawk 0.33, Shadoon 0.12, the Seer Priest 0.10.
   (Shadoon takes a wider bend to the stairs' foot, `1.2,7.7;2.65,7.5`: in first person he turns too slowly for the hook's narrow one
@@ -532,7 +554,7 @@ the walkway's ends and the tall console's turn to the room. What those two touch
 * **Times.** Parking the furnished ship takes 0.37 s, once, as the map starts (the middle one of eight runs on the flat floor, 0.35
   to 0.40; the first rooms' ship 0.20 beside them). Its own archive is read in 60 to 80 ms of that, its props' four beside it without
   a wait. It is 31,279 triangles (hull 3,826, ramp 116, hold 66, lining 62, rooms 5,084, glass 5, furniture 22,120), its collision
-  17,536 and 4,888 for people alone. Frame times (sdm_e40, `BF_START=6 BF_TROOP_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  17,536 and 4,884 for people alone. Frame times (sdm_e40, `BF_START=6 BF_TROOP_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of 22 s, twice each and in turn with the first rooms' build): 3.9 to 5.4 ms
   without the ship, 3.7 to 5.3 with it in front of him, 3.8 to 5.1 in the crew room, the left gallery, the back room, the engine room
   and on the balcony, 3.8 to 5.6 in the first rooms. Another program ran beside some of them, and two runs of the same differ by as
