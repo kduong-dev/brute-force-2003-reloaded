@@ -20,6 +20,9 @@
 //!     the demo has none to give it (`obstacles`).
 //!  4. **The plain direction** (the sensor's +0x24, 0x519f0, `plain`): to the target.
 //!
+//! On a map made with the map editor (#720) neither the feelers nor the push steer anyone off its
+//! ground (`keeps_ground`).
+//!
 //! The direction goes to the move (FUN_0004d970, play_routes.rs `pace`, which the feelers' drops
 //! hold) and the AI update's steering FUN_00019ed0, which turns the character's view toward it at
 //! 200 degrees a second (`view_turn`) and whose FUN_00019af0 turns the move toward it at most 200
@@ -817,6 +820,24 @@ pub fn push(me: Vec3, heading: Vec2, others: &[Vec3]) -> Option<Vec2> {
     any.then_some(dir)
 }
 
+/// How far (m) a made map's ground must go on along a steer (`keeps_ground`): what a dash covers in the tenth of a second
+/// or two the feelers or a push hold it. Reloaded's own.
+const STEER_ROOM: f32 = 1.0;
+
+/// Whether `m` may be steered along `dir` by the feelers or a push (#720, Reloaded's own): on a made map only where its
+/// ground goes on that way. Neither knows of the ground, and on the levels they needn't: their points stand clear of the
+/// edges. A made map's routes go along them. Of two that ran side by side along a cliff's top the push sent one over it,
+/// and one a step down a bank was turned away from the bank by the feelers, down all of it (Long Array, 3 to 5 m, four
+/// times in two walks; Temple Bay, off a shore into deep water). From off the ground only a steer back onto it is taken;
+/// without one the way is straight at the target, which is on it.
+pub(super) fn keeps_ground(m: &Player, dir: Vec2) -> bool {
+    let Some(made) = &m.router.made else { return true };
+    let feet = m.position + Vec3::Y * GROUND;
+    // (the ground there looked for from half a metre over the feet: on a slope up)
+    let to = feet + (dir.normalize_or_zero() * STEER_ROOM).extend(0.5).xzy();
+    if made.point_at(feet).is_some() { made.line(feet, to) } else { made.point_at(to).is_some() }
+}
+
 /// An obstacle for the side-step (stage 3): its centre and radius (the sensor's +0x20, 0x52c90: by
 /// its type kind, 2 OT_STATIC_GEOMETRY, 0x1a OT_PLATFORM and 0x1f OT_WORLDBUTTON its body's bounding
 /// sphere through FUN_00236670), and whether it's from the first of the two world lists
@@ -916,13 +937,20 @@ fn met(a: &world::Arena, k: world::BodyKind, n: Vec3) -> Met {
     }
 }
 
-/// What a feeler from `o` along `d` (unit) meets within `len` m in the arena. With `made`, the ground of a made map over
-/// which the character's way to its target goes straight on (#720, Reloaded's own), what the ground already shows isn't met:
-/// the walls, the rocks and the banks, which have no floor under them (`Made::free`). The way was found past them with a
-/// body's room, and on a trail 2 to 3 m wide the rays beside the heading met the bank all along it: each hit turns the walker
-/// square to its way, on Shrike Landing over the trail's other edge and 5 to 7 m down. What the ground takes for free
-/// they still meet: a vehicle, which no route knows of. The levels' points stand far apart and their lines past walls
-/// were tested by nobody; there the feelers meet all they do in the game.
+/// The ground of a made map that `m`'s feelers go by on its way to `target` (#720, Reloaded's own: `meets`): where that
+/// way goes straight on over it, and where `m` stands off it, against a wall or on a bank it slipped down. None where a
+/// wall or a drop is in the way, and on every other map.
+pub(super) fn ground_shown(m: &Player, target: Vec3) -> Option<std::sync::Arc<bf_viewer::bf::walk_field::Made>> {
+    let feet = m.position + Vec3::Y * GROUND;
+    m.router.made.clone().filter(|made| made.point_at(feet).is_none() || made.line(feet, target))
+}
+
+/// What a feeler from `o` along `d` (unit) meets within `len` m in the arena. With `made`, a made map's ground
+/// (`ground_shown`), what the ground already shows isn't met: the walls, the rocks and the banks, which have no floor under
+/// them (`Made::free`). The way was found past them with a body's room, and on a trail 2 to 3 m wide the rays beside the
+/// heading met the bank all along it: each hit turns the walker square to its way, on Shrike Landing over the trail's other
+/// edge and 5 to 7 m down. What the ground takes for free they still meet: a vehicle, which no route knows of. The levels'
+/// points stand far apart and their lines past walls were tested by nobody; there the feelers meet all they do in the game.
 pub(super) fn meets(a: &world::Arena, made: Option<&bf_viewer::bf::walk_field::Made>, o: Vec3, d: Vec3, len: f32) -> Option<Hit> {
     let (at, k, n) = a.ray_kind_normal(o, d, len)?;
     made.is_none_or(|made| made.free(o + d * at)).then(|| Hit { at, met: met(a, k, n), up: n.y })
@@ -984,11 +1012,11 @@ fn steer_with(m: &mut Player, target: Vec3, skip_feelers: bool) -> (Vec2, Stage)
     }
     let heading = heading(m);
     if !skip_feelers {
-        if let Some(dir) = feelers(m, heading, target) {
+        if let Some(dir) = feelers(m, heading, target).filter(|dir| keeps_ground(m, *dir)) {
             return (dir, Stage::Feelers);
         }
     }
-    if let Some(dir) = push(m.position, heading, &m.router.avoid.near) {
+    if let Some(dir) = push(m.position, heading, &m.router.avoid.near).filter(|dir| keeps_ground(m, *dir)) {
         if log_on() {
             let from: Vec<String> = m.router.avoid.near.iter().map(|o| format!("({:.1}, {:.1}) {:.2} m", o.x, o.z, o.xz().distance(m.position.xz()))).collect();
             println!("t {:.2}: {}: pushed off the characters near it ({}): steers ({:.2}, {:.2})", m.sim_time, unit_name(m), from.join(", "), dir.x, dir.y);
@@ -1013,8 +1041,7 @@ fn feelers(m: &mut Player, heading: Vec2, target: Vec3) -> Option<Vec2> {
     let a = &*arena;
     let origin = m.position - Vec3::Y * FEELER_DROP - Vec3::new(heading.x, 0.0, heading.y) * FEELER_BACK;
     let up = rise(a, m.position, m.position.y + GROUND, going(m));
-    // (#720: on a made map, with the way to the target open straight over its ground)
-    let made = m.router.made.clone().filter(|made| made.line(m.position + Vec3::Y * GROUND, target));
+    let made = ground_shown(m, target);
     let cast = |o: Vec3, d: Vec3, len: f32| meets(a, made.as_deref(), o, d, len);
     let factor = m.router.avoid.factor;
     let felt = feel(level, factor, routes::in_prism(), origin, heading, up, target, cast);

@@ -497,4 +497,28 @@ mod tests {
         assert_eq!([true, false].map(|made| meets(&a, made, Vec3::Z)), [None, Some(Met::Terrain)]);
         assert_eq!(meets(&a.as_level(), false, Vec3::Z), Some(Met::Object));
     }
+
+    /// The steering keeps to a made map's ground (#720, play_avoid.rs `keeps_ground`, `ground_shown`): from the top of a bank
+    /// of 63 degrees no steer over its edge is taken, one along it or up the slope of 40 degrees behind it is; from a step down
+    /// the bank only the one back up. There the feelers go by the ground, as where the way is open over it, and not across
+    /// the bank. On a level they steer as they like.
+    #[test]
+    fn the_steering_keeps_to_the_ground() {
+        let a = map(|x, _| if x > 4.0 { -2.0 * (x - 4.0).min(4.0) } else { (-x).clamp(0.0, 8.0) * 0.84 });
+        let (g, _) = graph_of(&a, &[], &[Vec3::new(2.0, 0.0, 0.0)]);
+        let at = |made: bool, x: f32, y: f32| {
+            let mut m = Player::new(2);
+            m.router.made = g.made.clone().filter(|_| made);
+            m.position = Vec3::new(x, y, 0.0) - Vec3::Y * GROUND;
+            m
+        };
+        let taken = |m: Player| [Vec2::X, Vec2::Y, Vec2::NEG_X].map(|d| avoid::keeps_ground(&m, d * 0.7));
+        assert_eq!(taken(at(true, 3.2, 0.0)), [false, true, true], "at the edge");
+        assert_eq!(taken(at(true, -3.0, 2.5)), [true; 3], "on the slope");
+        assert_eq!(taken(at(true, 4.4, -0.8)), [false, false, true], "a step down the bank");
+        assert_eq!(taken(at(false, 3.2, 0.0)), [true; 3], "on a level");
+        let shown = |m: Player, x: f32, y: f32| avoid::ground_shown(&m, Vec3::new(x, y, 0.0)).is_some();
+        assert!(shown(at(true, 3.2, 0.0), -2.0, 1.7) && shown(at(true, 4.4, -0.8), -2.0, 1.7));
+        assert!(!shown(at(true, 3.2, 0.0), 10.0, -8.0) && !shown(at(false, 3.2, 0.0), -2.0, 1.7));
+    }
 }
