@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Added
 
 - The first-person view (P) works in vehicles: you see from the hummer's seats and from the chopper's cockpit, and can look round from there.
+- Flying the chopper has a HUD of its own: speed, height and heading round the craft, or on the cockpit's glass with the horizon in the first-person view.
 
 ### Changed
 

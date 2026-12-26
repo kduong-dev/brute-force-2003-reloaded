@@ -142,7 +142,7 @@ pub(super) const VB_LT: i64 = 7;
 pub(super) const BOOM: Boom = Boom { distance: 24.0, pitch: -0.2, headroom: 7.0 };
 
 /// The top speed forward (m/s): **invented**, e16's chopper's on path4 (722 m in 25.16 s, 28.7 m/s); its path6 (19 m/s) is a cruise.
-const TOP_SPEED: f32 = 29.0;
+pub(super) const TOP_SPEED: f32 = 29.0;
 /// The top speed backward (m/s): **invented**.
 const BACK_SPEED: f32 = 10.0;
 /// How fast it gathers speed across the ground (m/s^2): **invented**, the top speed in 4.1 s.
@@ -726,6 +726,8 @@ struct Flight {
     spool: f32,
     /// what the pilot pushed in the last step (None: nobody at its controls)
     pushed: Option<Controls>,
+    /// how high its lowest foot is over the ground under it (m: `Ground::gear`), for its pilot's HUD (#1036)
+    height: f32,
     /// its collision made movable (at its first lift-off), or refused (it isn't flown)
     movable: bool,
     refused: bool,
@@ -748,7 +750,7 @@ impl Flight {
     /// A flight of chopper `v` from where it is now (`Vehicle::place`), on its gear.
     fn new(v: Vehicle, gear: Gear) -> Flight {
         let mut f = Flight { vehicle: v, gear, phase: Phase::Landed, origin: Vec3::ZERO, yaw: 0.0, tilt: Quat::IDENTITY, velocity: Vec3::ZERO, yaw_rate: 0.0,
-                             accel: Vec3::ZERO, spool: 0.0, pushed: None, movable: false, refused: false, written: None, over: false, steep: false,
+                             accel: Vec3::ZERO, spool: 0.0, pushed: None, height: 0.0, movable: false, refused: false, written: None, over: false, steep: false,
                              capped: false, edged: false, stall: None, engine: None, beacons: vec![] };
         f.take_up(f.vehicle.place());
         f
@@ -1030,7 +1032,29 @@ pub(super) struct Fleet {
     tops: Option<Tops>,
 }
 
+/// What a chopper's instruments read (`Fleet::reading`): its speed across the ground (m/s), how high its lowest foot is over the ground under it (m; None
+/// over none), and whether it is keeping itself where it is: in the air with nothing pushed that would move it, so stopping, or stopped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Reading {
+    pub speed: f32,
+    pub height: Option<f32>,
+    pub hovers: bool,
+}
+
 impl Fleet {
+    /// What the instruments of the chopper that is level object `object` read, for its pilot's HUD (#1036, play_flight_hud.rs). None if nobody has flown
+    /// it (`fly` makes its flight in its pilot's first frame).
+    pub(super) fn reading(&self, object: u32) -> Option<Reading> {
+        let f = self.flights.iter().find(|f| f.object() == object)?;
+        let let_go = f.pushed.is_some_and(|c| c.climb == 0.0 && c.forward == 0.0);
+        Some(Reading { speed: f.across(), height: f.height.is_finite().then_some(f.height.max(0.0)), hovers: f.phase == Phase::Flying && let_go })
+    }
+
+    /// Whether the map has a chopper: the tops of its scenery have been measured, at its start (`measure`) or for the first flight.
+    pub(super) fn on_map(&self) -> bool {
+        self.tops.is_some()
+    }
+
     /// The tops of the map's scenery measured (`Tops::of`) if they haven't been on this map (at the map's start, `measure`, on a map
     /// with a chopper; else at the first flight). BF_VEHICLE_LOG says how they came out.
     fn measure(&mut self, level: Option<&Level>, game: &Game, now: f32) {
@@ -1199,6 +1223,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
             }
         }
         let g = f.ground(&arena, tops);
+        f.height = g.gear;
         let down = c.is_none_or(|c| c.climb <= 0.0);
         // (its body held up from under it, by ground no steeper than it lands on: a hump under its hull that its feet don't reach, or two
         // banks it is wedged between, their pushes summed: `Touch::held_up`)
@@ -1212,6 +1237,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
                 Some(s) => {
                     f.origin = s.origin;
                     f.tilt = s.tilt;
+                    f.height = 0.0;
                     landed = Some(Down::Gear(s));
                 }
                 // (set down where it rests, as it is: **Reloaded's own**, so a pilot over a hump isn't held in the air with the get-out refused)

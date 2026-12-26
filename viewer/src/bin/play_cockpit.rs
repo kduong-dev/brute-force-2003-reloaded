@@ -96,6 +96,15 @@ impl Cockpits {
     }
 }
 
+/// The bars of the canopy's frames, of all a cockpit's parts take up (`spaces`): each one's middle, its axes, the last of them along it, and half
+/// its size along each. The light of the pilot's HUD ends at them (play_flight_hud.rs `front_pane`).
+pub(super) fn bars(spaces: &[(Fitting, Space)]) -> impl Iterator<Item = (Vec3, [Vec3; 3], Vec3)> + '_ {
+    spaces.iter().filter_map(|part| match *part {
+        (Fitting::Frames, Space::Block { middle, axes, half }) => Some((middle, axes, half)),
+        _ => None,
+    })
+}
+
 /// The triangles of hull geoset `g` that `keep` passes, as a mesh drawn from outside, or with `inside` from within; None with none.
 fn mesh_of(g: &Geoset, keep: impl Fn(&[Vec3; 3]) -> bool, inside: bool) -> Option<Mesh> {
     let mut s = Shapes::default();

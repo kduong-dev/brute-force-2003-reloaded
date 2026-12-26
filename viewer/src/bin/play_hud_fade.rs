@@ -27,6 +27,9 @@
 //! gone by frame 1803 for a death at 1700. The nodes are marked `hud::DeathFade`, and `apply` multiplies
 //! the level, on the demo's blend (`HudFade::drawn_death`), into theirs.
 //!
+//! **A pilot's HUD** (#1036, play_flight_hud.rs, **Reloaded's own**: the game has no vehicle's) stands where those two panels do and is a third use of it:
+//! as it fades in they fade out (`HudFade::aside`), and in the cockpit the radar's panel does too. They are back at once when it goes.
+//!
 //! The mission title card (play_title.rs) is a widget FUN_000bb170 doesn't give the alpha
 //! ([hud+0x135c], the credits' parent), so it isn't touched: it is not a `HudRoot`.
 //!
@@ -102,16 +105,21 @@ pub(crate) struct HudFade {
     /// 1 while the controlled character lives, down `DEATH_FADE_RATE` a second from its death's frame
     /// to 0, and 1 again at once when it is alive (a hand-over, a respawn)
     pub death: f32,
+    /// how far a pilot's HUD has put those two panels aside, and how far the radar's (0: not at all, 1: they
+    /// are gone; play_flight_hud.rs, #1036)
+    pub aside: (f32, f32),
     /// every node of those two panels (the `hud::DeathFade` nodes and what hangs from them), collected
-    /// only while the level is under 1 (empty otherwise)
+    /// only while the level is under 1 or they are put aside (empty otherwise)
     panels: HashSet<Entity>,
+    /// the same of the radar's panel (`hud::RadarPanel`), only while it is put aside
+    radar: HashSet<Entity>,
     /// the alpha and the death level last logged (BF_HUD_FADE_LOG)
     logged: (f32, f32),
 }
 
 impl Default for HudFade {
     fn default() -> Self {
-        Self { alpha: 1.0, nodes: HashSet::new(), death: 1.0, panels: HashSet::new(), logged: (1.0, 1.0) }
+        Self { alpha: 1.0, nodes: HashSet::new(), death: 1.0, aside: (0.0, 0.0), panels: HashSet::new(), radar: HashSet::new(), logged: (1.0, 1.0) }
     }
 }
 
@@ -126,6 +134,11 @@ impl HudFade {
     /// `BLEND_POWER`, as `drawn` does the letterbox's alpha.
     pub fn drawn_death(&self) -> f32 {
         drawn_level(self.death)
+    }
+
+    /// The multiplier of what is put aside by `aside` (0 to 1), on the same blend.
+    fn drawn_aside(aside: f32) -> f32 {
+        drawn_level((1.0 - aside).clamp(0.0, 1.0))
     }
 }
 
@@ -178,7 +191,7 @@ pub fn plugin(app: &mut App) {
 #[allow(clippy::too_many_arguments)]
 fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscenes>, mode: Option<Res<State<super::editor::EditorMode>>>,
            mut fade: ResMut<HudFade>, roots: Query<Entity, With<hud::HudRoot>>, marked: Query<Entity, With<hud::DeathFade>>,
-           children: Query<&Children>) {
+           radar: Query<Entity, With<hud::RadarPanel>>, children: Query<&Children>) {
     // (in the map editor's edit mode the bars aren't drawn and the HUD is the editor's)
     let editing = mode.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit);
     // the death's fade, stepped here (once a frame, after the frame's deaths and hand-overs): the
@@ -187,7 +200,7 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
     if fade.death != level {
         fade.death = level;
     }
-    if level >= 1.0 {
+    if level >= 1.0 && fade.aside.0 <= 0.0 {
         if !fade.panels.is_empty() {
             fade.panels.clear();
         }
@@ -198,6 +211,17 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
             panels.extend(children.iter_descendants(node));
         }
         fade.panels = panels;
+    }
+    // (the radar's panel, while a pilot's HUD has it aside: #1036)
+    if fade.aside.1 > 0.0 {
+        let mut nodes = HashSet::new();
+        for node in &radar {
+            nodes.insert(node);
+            nodes.extend(children.iter_descendants(node));
+        }
+        fade.radar = nodes;
+    } else if !fade.radar.is_empty() {
+        fade.radar.clear();
     }
     let alpha = if editing { 1.0 } else { alpha_for(cutscenes.bars()) };
     if fade.alpha != alpha {
@@ -229,19 +253,23 @@ fn collect(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscene
 
 /// The render world's half (ExtractSchedule): the extracted quads and glyph runs of the HUD's
 /// nodes take the alpha, and those of the two panels the death's level too, as FUN_000bb170's
-/// multiply gives each draw of a widget (the letterbox's alpha and its own level, one on the other).
+/// multiply gives each draw of a widget (the letterbox's alpha and its own level, one on the other);
+/// and what a pilot's HUD has put aside goes by as much (`HudFade::aside`, #1036).
 fn apply(fade: Extract<Res<HudFade>>, mut extracted: ResMut<ExtractedUiNodes>) {
-    if fade.nodes.is_empty() && fade.panels.is_empty() {
+    if fade.nodes.is_empty() && fade.panels.is_empty() && fade.radar.is_empty() {
         return;
     }
-    let (k, dead) = (fade.drawn(), fade.drawn_death());
+    let (k, panels, radar) = (fade.drawn(), fade.drawn_death() * HudFade::drawn_aside(fade.aside.0), HudFade::drawn_aside(fade.aside.1));
     for node in &mut extracted.uinodes {
         let id = node.main_entity.id();
         if fade.nodes.contains(&id) {
             node.color.alpha *= k;
         }
         if fade.panels.contains(&id) {
-            node.color.alpha *= dead;
+            node.color.alpha *= panels;
+        }
+        if fade.radar.contains(&id) {
+            node.color.alpha *= radar;
         }
     }
 }
@@ -297,5 +325,7 @@ mod tests {
         assert_eq!(f.drawn(), 0.0);
         f.alpha = 0.5;
         assert!((f.drawn() - 0.5_f32.powf(BLEND_POWER)).abs() < 1e-6);
+        // (and what a pilot's HUD puts aside, whole until it is up and gone once it is)
+        assert_eq!([0.0, 1.0].map(HudFade::drawn_aside), [1.0, 0.0]);
     }
 }

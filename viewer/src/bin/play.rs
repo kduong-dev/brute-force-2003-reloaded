@@ -1915,6 +1915,9 @@ fn main() {
         .add_plugins(driving::plugin)
         .add_plugins(vehicle_camera::plugin)
         .add_plugins(vehicle_hud::plugin)
+        // (the pilot's HUD, #1036: in the ride's schedule too, after the ride's own)
+        .add_plugins(hud_shapes::plugin)
+        .add_plugins(flight_hud::plugin)
         // (the hummer's sound: in the ride's schedule too, after the view)
         .add_plugins(vehicle_sound::plugin)
         // (the hummer's horn, #645: in the ride's schedule too, after the view)
@@ -2367,6 +2370,10 @@ mod vehicle_camera;
 mod vehicle_eyes;
 #[path = "play_vehicle_hud.rs"]
 mod vehicle_hud;
+#[path = "play_flight_hud.rs"]
+mod flight_hud;
+#[path = "play_hud_shapes.rs"]
+mod hud_shapes;
 #[path = "play_vehicle_sound.rs"]
 mod vehicle_sound;
 #[path = "play_vehicle_horn.rs"]

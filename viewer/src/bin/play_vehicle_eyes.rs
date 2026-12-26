@@ -273,6 +273,11 @@ impl Eyes {
         (place.transform_point3(at), base * Quat::from_euler(EulerRot::YXZ, self.look.x, self.look.y, 0.0))
     }
 
+    /// Whether the frame's picture is from these eyes (the pilot's HUD has one for them, #1036: play_flight_hud.rs).
+    pub(super) fn seeing(&self) -> bool {
+        self.last.is_some()
+    }
+
     /// The view for the frame the ride of `v` is left in, if it was the picture last frame: from where the eyes were in the vehicle, which has
     /// moved on since, its turn kept. (A camera left where it was would be in the back of the seat for that frame, at any speed.)
     pub(super) fn leave(&mut self, v: &Vehicle) -> Option<Vec3> {
