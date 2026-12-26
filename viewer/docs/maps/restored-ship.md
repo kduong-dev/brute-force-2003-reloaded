@@ -202,9 +202,9 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
   * A body walks the whole way in and back. Wherever else it can get to on foot (a search, 593 to 596 places, made three times) and
     with running jumps (595), it stands in no solid, leaves by nothing but the ramp, no window among it, and can go back. The same in a ship
     that leans 6 degrees with its nose, its tail, its left or its right side down (475 to 609 places).
-  * The same with jumps from every place, as fast as anybody runs and slower, and leaning by 2, 4 and 6 degrees: @@LONG@@. It uses all
-    processors for some minutes, so it is made by hand (`cargo test --lib -- --ignored --nocapture restored_ship`), when the rooms or the
-    way a body moves have changed.
+  * The same with jumps from every place, as fast as anybody runs and slower: 600 places on level ground, 475 to 611 in each of twelve
+    ships that lean by 2, 4 and 6 degrees to four sides, none wrong. It uses all processors for some minutes, so it is made by hand
+    (`cargo test --lib -- --ignored --nocapture restored_ship`), when the rooms or the way a body moves have changed.
   * Whoever runs along the cabin beside the rails gets past their corners from where he stands behind or before them, level and leaning by
     2, 4 and 6 degrees to eight sides: 400 runs.
   * Whoever walks up the ramp gets aboard, and down it again: from every 20 cm across it, straight on or pressed to a side, level and
@@ -251,10 +251,13 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
   beside a troop ship on the same berth ("Its light"); on sdm_m03, which is lighter, the two are alike as well.
 * **Without the hook nothing changes.** Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
-  sdm_e40 (160): @@SAME@@. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
-* **Times.** Parking the furnished ship takes @@PARK@@, once, as the map starts. It is 11,425 triangles (hull 3,010, rooms and ramp 1,330,
-  glass 8, furniture 7,077), its collision 9,080 and 1,284 for people alone. Frame times (sdm_e40, `BF_START=6
-  BF_RESTORED_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false BF_FRAME_TIME_LOG=1`, no capture, the middle frame of 20 s): @@TIMES@@
+  sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
+* **Times.** Parking the furnished ship takes 0.2 to 0.4 s (the troop ship 0.6 to 0.9 s), about a second the first time its files are
+  read, once, as the map starts. It is 11,414 triangles (hull 3,010, rooms and ramp 1,318, glass 8, furniture 7,078), its collision 9,056
+  and 1,284 for people alone. Frame times (sdm_e40, `BF_START=6 BF_RESTORED_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s), in ms: 6.7 and 6.8 with the ship before him, 6.2 and 6.9 with a
+  troop ship there, 6.2 and 6.6 with neither; 7.2 and 7.4 in the cabin, 6.0 and 6.9 in the hold, 6.8 in the troop ship's crew room.
+  Other programs ran on the machine meanwhile, so half a millisecond says nothing; the runs that they slowed much more were left out.
 
 ### Not done
 
