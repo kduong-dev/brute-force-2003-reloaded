@@ -203,7 +203,9 @@ theirs (those of 0.2.2's maps): 424 of 539 on Blackout to 1,447 of 1,461 on Cano
   to the first by 3 points, to the second by 16, round by the ramp, and guarded there. On the building's floor, under its
   roof, it goes too.
 * **The time**: F5 waits for the graph's making (the times above). A file's load doesn't: its first graph is made on a thread
-  of its own once the last piece is in.
+  of its own once the last piece is in. By the clock, with other work on the PC, Shrike Landing's last piece was in 28.6 and
+  28.8 s after the program's start in the build without this, 22.0 and 25.9 s in the one with it, and the graph 0.9 and 1.1 s
+  after that.
 * **The game's own levels** are as they were: the build without this and the one with it, the same run of 40 to 60 s on each.
   sdm_e34 with the squad led over it, sent by Move To and an enemy after it, the tutorial, mp1 and mp4 with seven bots, e34,
   e13 and the bare test floor: none of 490 pictures differs, and the state and the logs of the routes, the steering and the
