@@ -1544,7 +1544,10 @@ pub fn walk_held(m: &mut Player, g: Option<&Graph>, dt: f32) -> bool {
     let ashore = std::mem::take(&mut m.router.ashore) && m.router.cap >= 2;
     m.router.no_way = m.router.no_way.filter(|(spot, _)| spot.distance(at) <= NO_WAY_ROOM);
     let going = ashore || m.last_velocity.xz().length() >= HELD_SPEED;
-    if dt <= 0.0 || !going || !m.router.walking() || m.action.airborne() || m.slide_active || !own_move(m) {
+    // (#720: one of the squad stood at a shore, which only a made map holds one at for long, has no move asked: its follow and
+    // its Move To stand there, play.rs `squad_ai`, play_orders.rs, where a bot's goals go on asking)
+    let own = own_move(m) || (ashore && g.is_some_and(|g| g.made.is_some()) && !enemies::reaction_playing(m));
+    if dt <= 0.0 || !going || !m.router.walking() || m.action.airborne() || m.slide_active || !own {
         return false;
     }
     m.router.holds = Hold::count(m.router.holds, now, at, dt);
@@ -2067,7 +2070,8 @@ mod tests {
     }
 
     /// Stood short of a liquid that burns (`shore`) a bot is held with its legs still, and put on as one at a wall is (#933);
-    /// not in a detour's stand (its pace level 1), and not standing with no shore before it.
+    /// not in a detour's stand (its pace level 1), and not standing with no shore before it. One of the squad on a made map
+    /// (#720), whose follow asks no move of it there, as well; not on a level's graph.
     #[test]
     fn a_bot_held_at_a_burning_shore_is_put_on() {
         let mut g = line();
@@ -2083,6 +2087,16 @@ mod tests {
         assert!((k as f32 * FRAME - HELD_OUT).abs() < 2.0 * FRAME, "after {k} frames");
         assert_eq!(shore(true, 1), None, "in a detour's stand");
         assert_eq!(shore(false, NO_CAP), None, "standing");
+        for made in [false, true] {
+            let mut m = on_the_line(&mut g);
+            let nothing = bf_viewer::bf::walk_field::Ground { faces: &|_, _| vec![], floor: &|_| true, keep_out: &|_| None, walks: &|_, _| Ok(()) };
+            g.made = made.then(|| std::sync::Arc::new(bf_viewer::bf::walk_field::make(&nothing, &[], &[]).made));
+            let put = (1..=60).any(|_| {
+                (m.router.ashore, m.router.asked) = (true, 1);
+                pressed(&mut m, &g, (12.0, 0.0), 0.0)
+            });
+            assert_eq!(put, made, "a follower's stand there, on a made map's graph {made}");
+        }
     }
 
     /// What `walk_held` doesn't count (#869, #933): a move that isn't the bot's own (`own_move`: a push's, a knock-back's),

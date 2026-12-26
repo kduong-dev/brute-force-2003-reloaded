@@ -8,8 +8,8 @@
 //!  - **The scan** (`scan`): the ground in columns CELL m on a side, every floor of a column kept (a
 //!    bridge and the way under it, each floor of a building), where a body can stand on it: nothing in
 //!    its way from a step over its feet to its head, within its radius all round (the walls the
-//!    movement meets, `Arena::move_body`), and no liquid to keep out of. A tile of columns at a time,
-//!    each on a thread of its own.
+//!    movement meets, `Arena::move_body`), and no liquid to keep out of, nor the shore of one to keep a way
+//!    off (`dry`). A tile of columns at a time, each on a thread of its own.
 //!  - **The joins** (`Field::step`): neighbouring columns' floors no more than a step apart are one
 //!    ground.
 //!  - **The pieces** (`cut_up`): in each block of 4 m the floors that are joined within the block make a
@@ -114,8 +114,9 @@ pub struct Ground<'a> {
     /// whether a character walks on the face (it faces up, isn't too steep, takes no one down it)
     pub floor: &'a (dyn Fn(&Face) -> bool + Sync),
     /// whether a character standing with its feet there is somewhere to keep out of (a deep or a
-    /// deadly liquid)
-    pub keep_out: &'a (dyn Fn(Vec3) -> bool + Sync),
+    /// deadly liquid), and how far (m) from it to keep on the ground that goes on from there (0: up to its
+    /// edge)
+    pub keep_out: &'a (dyn Fn(Vec3) -> Option<f32> + Sync),
     /// whether a body gets from one place to another, each on its floor, in a straight line, or why not
     pub walks: &'a (dyn Fn(Vec3, Vec3) -> Result<(), String> + Sync),
 }
@@ -269,10 +270,12 @@ fn shut_by(v: &[Vec3; 3], floors: &[f32], first: &[u32], shut: &mut [bool]) {
 }
 
 /// A tile looked through (`scan`): how many floors each of its columns has, and their heights, column by
-/// column (rows of x along z), each column's from the lowest up.
+/// column (rows of x along z), each column's from the lowest up; and by floor how far to keep off it: 0 for
+/// one to stand on, else one more than the rings of columns round it that go with it (`dry`).
 struct Scanned {
     count: Vec<u8>,
     y: Vec<f32>,
+    off: Vec<u8>,
 }
 
 /// The floors a body can stand on in the tile (`tx`, `tz`), at each column's middle:
@@ -282,7 +285,7 @@ struct Scanned {
 ///    floor within a step of it (JOIN): the crack's own bottom is what a character stands on there;
 ///  - no wall (what isn't a floor to the movement: steeper than 65 degrees, or facing down) within the
 ///    body's radius between a step over it and its head (`shut_by`);
-///  - it's nowhere to keep out of (`Ground::keep_out`).
+///  - it's nowhere to keep out of (`Ground::keep_out`); one to keep a way off is told by its rings, for `dry`.
 fn scan(g: &Ground, (tx, tz): (i32, i32)) -> Scanned {
     let corner = Vec3::new(tx as f32 * TILE_SIDE, 0.0, tz as f32 * TILE_SIDE);
     let faces = (g.faces)(corner - Vec3::new(BODY, FAR, BODY), corner + Vec3::new(TILE_SIDE + BODY, FAR, TILE_SIDE + BODY));
@@ -329,14 +332,21 @@ fn scan(g: &Ground, (tx, tz): (i32, i32)) -> Scanned {
             shut_by(v, &floors, &first, &mut shut);
         }
     }
-    let mut out = Scanned { count: vec![0; COLS], y: vec![] };
+    let mut out = Scanned { count: vec![0; COLS], y: vec![], off: vec![] };
     for c in 0..COLS {
         let (x, z) = (corner.x + middle(c as i32 % TILE), corner.z + middle(c as i32 / TILE));
         for k in first[c] as usize..first[c + 1] as usize {
-            if !shut[k] && !(g.keep_out)(Vec3::new(x, floors[k], z)) {
-                out.count[c] += 1;
-                out.y.push(floors[k]);
+            if shut[k] {
+                continue;
             }
+            let off = match (g.keep_out)(Vec3::new(x, floors[k], z)).map(|far| (far / CELL).ceil() as u8) {
+                None => 0,
+                Some(0) => continue,
+                Some(rings) => rings + 1,
+            };
+            out.count[c] += 1;
+            out.y.push(floors[k]);
+            out.off.push(off);
         }
     }
     out
@@ -383,6 +393,41 @@ impl Field {
         }
         start.push(y.len() as u32);
         Field { lo, size, tiles, at, start, y, col }
+    }
+
+    /// The field without the floors to keep off (`off`, by floor: 0 for one to stand on, else one more than the rings
+    /// of columns round it that go with it, `Scanned::off`) and those joined to one within its rings: the shore of a
+    /// liquid that burns, which whoever runs a little wide of its way would be in.
+    fn dry(self, mut off: Vec<u8>) -> Field {
+        const ROUND: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
+        let mut ring: Vec<u32> = (0..off.len() as u32).filter(|&f| off[f as usize] > 0).collect();
+        if ring.is_empty() {
+            return self;
+        }
+        while !ring.is_empty() {
+            let mut next = vec![];
+            for f in ring {
+                let left = off[f as usize] - 1;
+                for d in ROUND {
+                    let to = if d.0 == 0 || d.1 == 0 { self.step(f, d) } else { self.step_across(f, d) };
+                    if let Some(g) = to.filter(|&g| off[g as usize] < left) {
+                        off[g as usize] = left;
+                        next.push(g);
+                    }
+                }
+            }
+            ring = next;
+        }
+        let (mut start, mut y, mut col) = (Vec::with_capacity(self.start.len()), vec![], vec![]);
+        for c in 0..self.start.len() - 1 {
+            start.push(y.len() as u32);
+            for f in (self.start[c]..self.start[c + 1]).filter(|&f| off[f as usize] == 0) {
+                y.push(self.y[f as usize]);
+                col.push(c as u32);
+            }
+        }
+        start.push(y.len() as u32);
+        Field { start, y, col, ..self }
     }
 
     /// How many floors it has.
@@ -696,7 +741,9 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
         report.times.push((what, clock.elapsed().as_secs_f32()));
         clock = Instant::now();
     };
-    let field = Field::of(tiles.to_vec(), each(tiles.len(), |t| scan(g, tiles[t])));
+    let mut scanned = each(tiles.len(), |t| scan(g, tiles[t]));
+    let off = scanned.iter_mut().flat_map(|s| std::mem::take(&mut s.off)).collect();
+    let field = Field::of(tiles.to_vec(), scanned).dry(off);
     report.floors = field.len();
     lap(&mut report, "scan");
 
@@ -980,10 +1027,15 @@ pub(super) mod tests {
     /// The graph of `a` for one at each of the `seeds`: floors up to 45 degrees, nothing to keep out of, and an
     /// exact test that refuses nothing.
     pub(crate) fn make_of(a: &Arena, seeds: &[Vec3]) -> Making {
+        make_dry(a, seeds, &|_| None)
+    }
+
+    /// The same with somewhere to keep out of (`Ground::keep_out`).
+    fn make_dry(a: &Arena, seeds: &[Vec3], keep_out: &(dyn Fn(Vec3) -> Option<f32> + Sync)) -> Making {
         let g = Ground {
             faces: &|lo, hi| a.faces_near_except(lo, hi, Body::Character, &[]),
             floor: &|f| f.n.y >= std::f32::consts::FRAC_1_SQRT_2,
-            keep_out: &|_| false,
+            keep_out,
             walks: &|_, _| Ok(()),
         };
         make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), seeds)
@@ -1061,6 +1113,33 @@ pub(super) mod tests {
         }
     }
 
+    /// Ground to keep out of: with nothing to keep off it, the floor goes on up to its edge; with a metre, two columns
+    /// round it have none either, over the block's and the tile's edges too, but a floor that isn't joined to it has, a
+    /// plate over it and the ground past a step of 1 m.
+    #[test]
+    fn a_shore_is_kept_off() {
+        // (a pool from -6 to 6 along x and -2 to 2 along z, the ground a metre higher from x 6 on)
+        let pool = |p: Vec3| p.y < 0.5 && p.x.abs() < 6.0 && p.z.abs() < 2.0;
+        let a = ground(|x, _| if x > 6.0 { 1.0 } else { 0.0 }).with_piece(&plate(Vec3::new(-4.0, 3.0, -4.0), Vec3::new(4.0, 3.0, 4.0)), Mat4::IDENTITY).0;
+        let floors = |far: f32| {
+            let m = make_dry(&a, &[Vec3::new(-10.0, 0.0, 0.0), Vec3::new(0.0, 3.0, 0.0)], &|p| pool(p).then_some(far));
+            // (whether there's ground at the place, and a point for whoever stands there)
+            move |x: f32, y: f32, z: f32| {
+                let at = Vec3::new(x, y, z);
+                let floor = m.made.field.under(at);
+                assert_eq!(floor.is_some(), m.made.point_at(at).is_some(), "{at}");
+                floor.is_some()
+            }
+        };
+        let to = floors(0.0);
+        assert!(!to(0.25, 0.0, 1.75) && to(0.25, 0.0, 2.25) && !to(-5.75, 0.0, 0.25) && to(-6.25, 0.0, 0.25), "up to its edge");
+        let off = floors(1.0);
+        assert!(!off(0.25, 0.0, 2.25) && !off(0.25, 0.0, 2.75) && off(0.25, 0.0, 3.25), "a metre off it");
+        assert!(!off(-6.75, 0.0, 0.25) && off(-7.25, 0.0, 0.25) && !off(-6.75, 0.0, 2.75) && off(-7.25, 0.0, 3.25), "round its corner too");
+        assert!(off(0.25, 3.0, 0.25), "the plate over it");
+        assert!(off(7.25, 1.0, 0.25), "past the step");
+    }
+
     /// Two floors one over the other are two grounds: each place has its own floor's point, whichever is nearer,
     /// and they are linked by the ramp alone. Under the ramp's low end no one stands.
     #[test]
@@ -1134,7 +1213,7 @@ pub(super) mod tests {
             let g = Ground {
                 faces: &|lo, hi| a.faces_near_except(lo, hi, Body::Character, &[]),
                 floor: &|f| f.n.y >= std::f32::consts::FRAC_1_SQRT_2,
-                keep_out: &|_| false,
+                keep_out: &|_| None,
                 walks: &move |p, q| if refuse && (on_plank(p) || on_plank(q)) { Err("too narrow".into()) } else { Ok(()) },
             };
             make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), &[Vec3::new(-6.0, 0.0, 0.0)])

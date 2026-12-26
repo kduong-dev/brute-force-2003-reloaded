@@ -11,8 +11,8 @@
 //!    the flat test floor with nothing on it.
 //!  - **From what** (`graph_of`): the collision a character meets (`Arena::faces_near_except`): the
 //!    ground, the placed pieces, shut doors, blockers; not the hummers, which drive off
-//!    (`vehicle_objects`). Floors up to 45 degrees (`walked_on`); not into a liquid that burns or one deeper
-//!    than DEEP (`keep_out`).
+//!    (`vehicle_objects`). Floors up to 45 degrees (`walked_on`); not into a liquid that burns nor along its
+//!    shore (SHORE), nor into one deeper than DEEP (`keep_out`).
 //!  - **From where** (`seeds`): every character in the world, and the pickups, turrets and vehicles
 //!    placed on the map: the ground joined to them gets points.
 //!
@@ -50,6 +50,11 @@ const WALKED: f32 = std::f32::consts::FRAC_1_SQRT_2;
 const DEEP: f32 = 1.0;
 /// How far under its feet (m) a character's parts reach into a liquid (play_liquids.rs PART_REACH).
 const REACH: f32 = 0.15;
+/// How far (m) a route keeps from a liquid that burns, along the ground that goes on from it. The levels' own world
+/// points keep as far: of the 591 on 14 levels with such ground within 4 m, 1 in 100 is nearer than this to it, and of
+/// the 1,036 links that come within 3 m of it 4 in 100. Nearer, one that ran a little wide of a corner stood at a
+/// lava pool's edge until its leader came back, the lava right before it on its way (play_liquids.rs `burning_ahead`).
+const SHORE: f32 = 1.0;
 /// The most tiles of ground looked through (32 m squares: 4 km^2), the nearest a seed first: the largest
 /// ground CREATE LEVEL makes is 1,024 of them. A bound on the time a piece lost far away can cost.
 /// Reloaded's own.
@@ -174,12 +179,15 @@ fn walked_on(f: &world::Face) -> bool {
     f.n.y >= WALKED && !f.blocker && !(f.slides && super::nav::slides_down(f.n))
 }
 
-/// Whether a character with its feet at `feet` is where no route goes: in a liquid that burns it
-/// (play_liquids.rs `burns_at`, at the feet and as far under them as its parts reach), or in one deeper
-/// than DEEP.
-fn keep_out(a: &world::Arena, feet: Vec3) -> bool {
+/// Whether a character with its feet at `feet` is where no route goes, and how far (m) from there none goes
+/// either: in a liquid that burns it (play_liquids.rs `burns_at`, at the feet and as far under them as its
+/// parts reach), SHORE; in one deeper than DEEP, up to its edge.
+fn keep_out(a: &world::Arena, feet: Vec3) -> Option<f32> {
     let deep = |p: Vec3| a.liquid_inside(p).is_some_and(|(_, surface, _)| surface - feet.y > DEEP);
-    liquids::burns_at(a, feet) || liquids::burns_at(a, feet - Vec3::Y * REACH) || deep(feet + Vec3::Y * DEEP * 0.5)
+    if liquids::burns_at(a, feet) || liquids::burns_at(a, feet - Vec3::Y * REACH) {
+        return Some(SHORE);
+    }
+    deep(feet + Vec3::Y * DEEP * 0.5).then_some(0.0)
 }
 
 /// The tiles of ground to look through: those with collision over them; on the flat floor, whose ground goes
