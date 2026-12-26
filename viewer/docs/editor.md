@@ -110,8 +110,8 @@ What the session is, whichever opened it:
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
 | P O N T Y U L [ V B I | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play), lights (#189: edit mode's only, I is the objectives screen's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
-| with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Alt held with Page Down, Shift + the wheel or a Shift-drag: a placed piece or object goes on down under the ground (#769, "Under the ground" below); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below); C: a door open or shut (#1001, "A door's open and shut" below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
-| with the scenery menu open | C: the door about to go in stands open or shut (#1001); the menu's `Door (C)` button does the same ([testtools/scenery.md](testtools/scenery.md)) |
+| with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Alt held with Page Down, Shift + the wheel or a Shift-drag: a placed piece or object goes on down under the ground (#769, "Under the ground" below); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below); C: how a door opens, the next way (#1001, #725), Shift+C: which half of it ("Doors that work" below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
+| with the scenery menu open | C: how the door about to go in opens, the next way (#1001, #725), Shift+C: which half of it; the menu's `Door` and `Leaf` buttons do the same ([testtools/scenery.md](testtools/scenery.md), "Doors that work" below) |
 | with the light tool open | a click in the world: a light placed, the tool's height over where the pointer meets the ground; the wheel over the world: the next light's range, Shift + the wheel: its height; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("Lights", below) |
 | with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below), and with an effect picked it switches the effects between Once and Stays (#691, "Effects that stay", below); either way it leaves the NPC alone |
@@ -1018,14 +1018,15 @@ editor, so the keys, the look and the steps are the demo's.
   turned how and how high ("9.00, -1.05, 20.00  0 deg  on the ground", "1.50 m up"; a level object's height
   is its foot's over the floor under it); and the snap and the undo's depth ("grid 0.5 m  angle 15 deg   undo
   63 / redo 0"), or why it can't move; an NPC's first line also names the gun in its hand ("NPC 1 (Shrike
-  Soldier), MK-ASLT", #629). Fifteen buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
+  Soldier), MK-ASLT", #629). Sixteen buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
   and +15 (the angle snap's step when it's on), To the ground, Look at it, Grid and Angle, each in turn
   through `GRIDS` (off, 0.25, 0.5, 1, 2, 4 m) and `ANGLES` (off, 5, 15, 45, 90 degrees), "Give a
   weapon..." (below; always there, so the list under the buttons keeps one size, and it says so when what's
-  selected is no NPC) and `Light (M)` (#705, "Its light" below: `Light: indoor (M)`, lit, while what's
-  selected is switched; the name line adds ", indoor light") and `Door (C)` (#1001, "A door's open and shut"
-  below: `Door: shut (C)`, or `Door: open (C)`, lit, while what's selected is a placed door; the name line adds
-  ", open"). The screen keeps a
+  selected is no NPC), `Light (M)` (#705, "Its light" below: `Light: indoor (M)`, lit, while what's
+  selected is switched; the name line adds ", indoor light"), `Door (C)` (#1001, #725, "Doors that work" below:
+  `Door: shut (C)`, or `Door: auto (C)`, lit, while what's selected is a placed door or its switch; the name line
+  adds ", automatic") and `Leaf (Shift+C)` (#725: `Leaf: both (Shift+C)`, or `Leaf: left (Shift+C)`, lit, for a
+  door that has halves). The screen keeps a
   row's click and a button's press for the selection until it takes them, after `Update`
   (`ToolLists::drop_untaken`, `panel_ops`): it drops every other tool's untaken requests at the end of its
   frame, and the first round's last build dropped the selection's too, so its buttons and rows did nothing
@@ -1181,13 +1182,15 @@ editor, so the keys, the look and the steps are the demo's.
   given is. A level's own object isn't switched ("it's lit as its level lights it (a copy of it can be
   switched)"), nor an NPC, a light or an effect ("has no light of its own to switch"). The light goes with
   the thing: a copy, a paste and an undone deletion keep it, and the map file saves it.
-* **A door's open and shut** (#1001; which pieces are doors, and their open pose: [testtools/scenery.md](testtools/scenery.md)):
-  C, the `Door (C)` button or `BF_EDITOR_EDIT=<s>,door[,<open|shut>]` opens or shuts the selected placed door or
-  gate ("e16 h_0792d16a now open (undo 1 / redo 0)"; "... stands open already"): its leaves move to the end of
-  the clip that opens them, its collision with them, under an arena number of its own again (the old one is taken
-  out). A step of the history, kept in its listing: a copy, a paste and an undone deletion hold the pose, and the
-  map file saves it (`pose`). A level's own door isn't opened or shut ("... is the level's own: place a door from
-  the scenery list to stand it open or shut"): the level's triggers work it. Anything else can't stand open.
+* **How a door opens** (#1001, #725; which pieces are doors, and their open pose: [testtools/scenery.md](testtools/scenery.md)):
+  C, the `Door (C)` button or `BF_EDITOR_EDIT=<s>,door[,<shut|open|auto|green|red>]` takes the selected placed door
+  or gate to the next of its five settings, or the one named ("e16 h_0792d16a stays open (undo 1 / redo 0)"; "...
+  stays open already"): what each does in play, its switches and its halves are "Doors that work" below. Set to
+  stay open, its leaves move to the end of the clip that opens them, its collision with them, under an arena number
+  of its own again (the old one is taken out). A step of the history, kept in its listing: a copy, a paste and an
+  undone deletion hold it, and the map file saves it (`pose`, `opens`). A level's own door isn't set ("... is the
+  level's own: place a door from the scenery list to set how it opens"): the level's triggers work it. Anything
+  else can't open ("... can't open").
   A placed door or gate (`Piece::is_door`) stands its **lift** over the floor it's put on, as it does over its
   level's ([testtools/scenery.md](testtools/scenery.md), "Its height"): its origin that far up (under the
   floor for a gate its level sinks), the see-through copy showing it there. Its lowest point, where its ground
@@ -1199,7 +1202,8 @@ editor, so the keys, the look and the steps are the demo's.
   its lowest point its origin as before; delete it and place it again to stand it as in its level.
 * **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
   A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate), a gun given to an
-  NPC (#629), a piece's light switched (#705), a door opened or shut (#1001) and an NPC taken
+  NPC (#629), a piece's light switched (#705), how a door opens (#1001, #725), a door's switch moved or
+  deleted (#725) and an NPC taken
   off by the NPC tool's Delete or `BF_TEST_NPC_REMOVE`. A placed thing deleted is made again by its tool from
   its listing under the number it had, so the steps before and after still find it. It's made anew, as its
   tool's click makes one: an NPC deleted dead comes back alive, a breakable deleted damaged comes back whole
@@ -1361,6 +1365,95 @@ editor, so the keys, the look and the steps are the demo's.
   `OnEnter(Playing)`, and bevy's order of both schedules moved (the meshes' draw order, `vis`, differed from
   main's in a fight with the editor off: [testtools/captures.md](testtools/captures.md)); now every other
   schedule runs main's order to the system.
+
+## Doors that work (#725)
+
+A door or gate put down with the scenery tool opens and shuts in play, as its level's own does
+(`src/bin/play_placed_doors.rs`, its switches `src/bin/play_door_switches.rs`, what is read of its clips
+`src/door_rig.rs`). It's the first part of #725: every type whose clip opens it works, the 14 of
+[testtools/scenery.md](testtools/scenery.md) ("Doors and gates"). A level's own doors are untouched.
+
+* **How it opens** is a setting of the placed door, the product owner's five. C, the `Door` button or
+  `BF_EDITOR_EDIT=<s>,door[,<word>]` goes through them on the selected door, and with the scenery menu open on the
+  next one to put down:
+
+  | Button | Word | In play |
+  |---|---|---|
+  | `Door: shut` | `shut` | stays shut (a new door's) |
+  | `Door: open` | `open` | stays open (#1001) |
+  | `Door: auto` | `auto` | opens when anyone walks up, and shuts behind the last one |
+  | `Door: green` | `green` | opens with its green switch, for anyone, and shuts after 10 s |
+  | `Door: red` | `red` | opens with its red switch, for Hawk alone, and shuts after 30 s |
+
+* **One half alone.** A door whose leaves stand in two halves can open one of them, the other staying shut
+  and blocking: Shift+C, the `Leaf` button or `BF_EDITOR_EDIT=<s>,leaf[,<both|left|right>]`, "left" and
+  "right" as seen from the door's front, looking through it. It goes with every setting but `shut`. The big gate
+  h_0792d16a, the side door h_09f42ad8, the iris h_e509629f, the craft gate h_f8f66fa8, the hut h_0d8aa8f7 and
+  the dome h_0942805a have halves (`DoorRig::halves`). The doors whose two leaves part up and down (h_e7fb17bb,
+  h_e445003a) and the one-leaf gates have none, nor has the shutter h_01ea42aa, whose eight slats all go up.
+* **What a door does in play.** Each leaf moves along its level's clip by one clock, at the clip's pace: 1.21 s
+  for the doors, 4.96 for the big, the small and the craft gate, 3.97 for the palisade and the Shrike gate, 3.79
+  for the shutter, 3.29 for the iris, 1.47 for the hatch and the ramp, 0.8 for the hut, 6.17 for the dome. It lets
+  through past 0.6 of the clip, a level's door's rule. Once it's fully open its leaves block where they stand, so
+  the dropship's ramp is walked on. Characters, shots and hummers go through an open one and stop at a shut one.
+* **Automatic**: the doorway has a plate, as the levels' doors have their `<plate-detector-trigger>`s
+  (`DoorRig::plate`): the doorway's width and height with 0.5 m round it, 4 m before and behind it for a door that
+  opens in 2 s or less and 6 m for a slower one (most of the levels' are 4.0 to 5 m, sdm_e34's largest 6.2, and 5.6
+  to 6.1 at the shutter and the irises). Any living character on it for 0.1 s opens the door, the player, a squad
+  mate, a bot or an NPC, and so does the hummer the player drives; it shuts once they have all been off it for
+  0.2 s. A hummer standing there with nobody at the wheel doesn't open it.
+* **It never shuts on anyone.** A door doesn't start to shut while a character or a hummer stands where its leaves
+  shut, and one on its way opens again for whoever steps in it before it blocks. A door with somebody in its
+  doorway as play starts starts open.
+* **Its switches.** A door set to green or red gets two by itself, one before it and one behind it, as the levels'
+  big gates have one on each side (Reloaded's own rule for the rest: a door that shuts by itself couldn't be opened
+  from its other side with one). Each is a thing of its own in the selection, in the list under its door ("green
+  switch of 1 (front)"):
+  * it's **moved and turned** as anything is, and goes along when its door is moved, turned, copied, pasted,
+    duplicated or brought back by an undo: where it hangs is kept in its door's listing, in the door's own frame;
+  * it's **deleted** by itself, and the door then has the other one alone. Deleting the last one sets the door to
+    stay shut. Undo brings it back, the door's setting with it;
+  * it isn't copied by itself ("copy its door (placed 1): the copy has its own"). A door set to open another way
+    keeps where its switches were for when it's green or red again, and green and red have the same two places.
+* **Where a switch hangs** if nobody moved it (`DoorRig::switch`, play_door_switches.rs `beside`): where the levels
+  have theirs, on the big gate's jambs (sdm_e34, e34, e16), beside the small gate (e01) and on the wall beside the
+  door h_e7fb17bb (m08_b); on the other types' frames, or on the wall beside them, at places of Reloaded's own. On a
+  wall it's the wall's face that counts, looked for up to 1.2 m further out than the door and 0.5 m further in. The
+  Shrike gate's frame leans, and its levels stand it anywhere from 0.29 m out of the ground to 1.6 m in it, so its
+  face is looked for in the same way. A made map may have no wall there, or another one in between, so it takes the
+  first of these that can be reached from the doorway:
+  1. on the door's frame, for a type that has it there; else on the wall beside the doorway, on the right or the
+     left of it, at its own distance, 0.6 or 1.2 m further along;
+  2. on the wall at the right or the left of the way, 1.5, 2.5 or 4 m before the door, turned as that wall is and
+     over the floor in the middle of the way (a passage's or a tunnel's side);
+  3. over the edge of a wall beside the doorway;
+  4. in the air there: the panel has no post.
+
+  Its height counts from the door's floor (`lift`), or, for a door of a map file from before #1001, which has none, from
+  the floor found under its doorway. It's worked out again when the door moves, when something is placed and, while
+  editing, by turns. `BF_DOOR_LOG=1` says which it was ("put up on the wall beside it, at [..] facing 90 deg").
+* **The green switch** is the levels' wall panel (world-button-object h_ee4c83c9): "Hold [X] to activate panel.", held
+  0.5 s. **The red one** is m08_b's special-use panel (h_effacfe2, reticule action 6, action 1): Hawk's System Bypass.
+  Hawk reads "Hold [X] to bypass  (Moderate).", another character "Hold [X] to order Hawk to bypass (Moderate)." and she
+  goes and does it; it takes her 5 s. Without a Hawk in the squad its ring is red and nobody can use it. Its cover opens
+  as she works and shuts with the door, and it shows its green light while the door is open or moving (the model has a
+  clip for that, which no level plays: Reloaded's own use of it). A switch can't be used while its door is open or
+  moving.
+* **The times**, `OPEN_FOR`: 10 s for the green one and 30 s for the red, from when the door is fully open. Reloaded's
+  own: the levels' gates opened by a panel stay open.
+* **Its sounds** are the levels' for that type (`NOISES`), heard from the doorway. A type whose level never shuts it
+  plays its opening sound again as it shuts; the craft gate and the dome have none.
+* **While editing** every door that works stands shut and still, whatever goes on in the world. The see-through copy
+  is shut too.
+* **The squad, NPCs and bots.** Mates, NPCs and bots open automatic doors by walking up. Nobody but the player, and Hawk
+  on an order, uses a switch. A deathmatch bot whose way leads through a shut door runs at it for 2 s, counts as stuck,
+  and picks another way, which may be the same one again: its way-points don't know a placed door. A made map has no
+  match yet ("No match's rules", above), so today that is seen with the hooks alone ("Verified", below).
+* **Between players over the network**: there is no network play yet (#612). A placed door is part of the one game that
+  runs it, and #612 has to carry its state.
+* **The map file** keeps the settings on the door's `scenery` entry ("The file", below).
+* **Not here**: gates with no clip that sink, one switch for several doors, a door worked by any trigger (#524 to #527),
+  the blade doors (#999). Bullet marks on a leaf stay in the air as it opens, as they do on a level's own door.
 
 ## The ground (#194)
 
@@ -3118,13 +3211,14 @@ A placed thing is one of:
 | `kind` | Members |
 |---|---|
 | `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
-| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's), `lift` (#1001: how far, m, a door's or gate's `at`, its origin, stands over the floor it was put on, under 0 for a sunk one; written only where it isn't 0, so a map of no doors and one from before it are as before, and its doors stay where they were; past 10000 or not a number is a problem, the entry skipped and kept. A build from before passes it over: it puts the piece at `at`, where it stood, and its save has no `lift`), `pose` (#1001: `open` for a door or a gate standing open; `shut` or no member: shut, as every file before #1001 has it, so a map of shut doors is written as before; another word is a problem, the entry skipped and kept. On a piece that can't stand open `open` is kept as read and written back, with no effect. 0.2.1 passes the member over: its list has no sliding doors, whose entries it keeps, it shows the other doors shut, and saving the map with it shuts its doors) |
+| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's), `lift` (#1001: how far, m, a door's or gate's `at`, its origin, stands over the floor it was put on, under 0 for a sunk one; written only where it isn't 0, so a map of no doors and one from before it are as before, and its doors stay where they were; past 10000 or not a number is a problem, the entry skipped and kept. A build from before passes it over: it puts the piece at `at`, where it stood, and its save has no `lift`), `pose` (#1001: `open` for a door or a gate standing open; `shut` or no member: shut, as every file before #1001 has it, so a map of shut doors is written as before; another word is a problem, the entry skipped and kept. On a piece that can't stand open `open` is kept as read and written back, with no effect. 0.2.1 passes the member over: its list has no sliding doors, whose entries it keeps, it shows the other doors shut, and saving the map with it shuts its doors). A door that works has, before `lift` (#725, "Doors that work" above): `opens` (`automatic` or `manual`; none: it stays shut or, with `pose`, open; with it `pose` isn't read), with `manual` its `switch` (`green`, or none; or `red`, Hawk's) and, for a switch that was moved or deleted, `switch_front` and `switch_back` (the one before the door and the one behind it: `[x, height, z, turn]` in the door's own frame, m and rad, its height over the door's floor, or `"none"`; no member: beside the door, where the game finds a place for it), and `leaf` (`left` or `right`: the half that opens alone, with `pose` too; none or `both`: all of it). Another word or a number that isn't one is a problem, the entry skipped and kept. A build from before passes these over: the door stays shut there, and its save drops them |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
 ...; #189's `lights` the first) is a new member at the top that an older demo leaves alone and writes back after
 its own ("Kept", above): `lights` came in at version 1, and so did #699's `fog`, #704's `lighting`, #705's
-`light`, `shade` and `indoor`, #769's `sunk` and #1001's `pose` and `lift`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+`light`, `shade` and `indoor`, #769's `sunk`, #1001's `pose` and `lift` and #725's `opens`, `switch`, `switch_front`,
+`switch_back` and `leaf`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
 team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
 written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
 
@@ -3157,7 +3251,7 @@ map began.
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
-| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]` (under 0: a placed piece or object set that far into the ground, #769; anything else to the ground), `nudge,<left\|right\|away\|back\|up\|down>[,fast][,alt]` (`alt`: with Alt held, a placed piece or object taken on down under the ground, #769), `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) `weapons[,off]` (its gun list opens, or closes) and `light[,<level\|indoor\|outdoor>]` (the selected piece's or object's light switched to the one named, or the next, as M does; a step of the history, #705: "Indoor light and the shade" above) and `door[,<open\|shut>]` (the selected placed door opened or shut, or the other of the two, as C does; a step of the history, #1001: "A door's open and shut" above) |
+| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `switch:<n>[:back]` (placed door n's switch, the one before it or the one behind it, #725), `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]` (under 0: a placed piece or object set that far into the ground, #769; anything else to the ground), `nudge,<left\|right\|away\|back\|up\|down>[,fast][,alt]` (`alt`: with Alt held, a placed piece or object taken on down under the ground, #769), `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) `weapons[,off]` (its gun list opens, or closes) and `light[,<level\|indoor\|outdoor>]` (the selected piece's or object's light switched to the one named, or the next, as M does; a step of the history, #705: "Indoor light and the shade" above), `door[,<shut\|open\|auto\|green\|red>]` (how the selected placed door opens, or the next way, as C does; a step of the history, #1001, #725: "Doors that work" above) and `leaf[,<both\|left\|right>]` (which half of it opens, or the next, as Shift+C does; #725) |
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down; `alt`: Alt held all along (#769: taken down, a placed piece or object goes under the ground, "Under the ground" above). With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_WHEEL=<s>,<notches>[;...]` | the wheel over the world turned that many notches (up for more than 0), as the selection reads it (#769): with the selection open on a thing, a turn a notch, or with Shift held (`BF_TEST_KEYS=<s>,shift` at the same time) a step up or down, and with Alt held too (`<s>,alt`) a placed piece or object taken on down under the ground. Only the selection reads it (the camera's speed and the other tools' wheels don't); with nothing selected, or the selection shut, a line says it's ignored |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set\|cut\|fill\|carve\|rock>` (`cut` and `fill`: #692, "Cut and Fill" above; `stroke` and `hold` cut or fill with them; `carve` and `rock`: #714's Carve and Fill rock, "Caves: the volume ground" above; `stroke` and `hold` take them along the heights' top there, or at the pointer, which meets the rock), `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), the rock's (#714) `carve,<x>,<y>,<z>,<radius m>,<strength m/s>[,<secs>]` (Carve picked at that radius and strength, the radius held to 0.5-12 m, the rock's cap, and the strength to the buttons' range, and held at that point in the world for `secs` s, 1 by default) and `carve,<x0>,<y0>,<z0>,<x1>,<y1>,<z1>,<radius m>,<strength m/s>[,<secs>]` (taken along that line over `secs` s), `rock,...` the same for Fill rock (the falloff stays the tool's: `falloff` before it), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it), `erase` (Erase picked) and `shade` (Shade picked, #705: "Indoor light and the shade" above; `stroke` and `hold` shade then); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
@@ -6039,3 +6133,59 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     release.md's "How it was checked".
   * Not compared: the drags (`BF_EDITOR_DRAG`) on their own, which start from the same pick (`sel.hover`);
     a mirrored mesh against bevy's, as there is none (above).
+* **Doors that work** (#725, "Doors that work" above; 2026-12-26; this branch's debug exe against its starting point's,
+  9c315a99, built the same way; `BF_MUTE=1 BF_BACKGROUND=1 BF_DOOR_LOG=1`, `BF_MAPS_DIR` a scratch folder). Each door
+  is the one thing in a map file (`BF_TEST_MAP_FILE`) on the bare flat floor, as high over it as its level has it,
+  at (0, 0) and facing +z, unless it says otherwise:
+  * **The levels' own doors, and everything else, as before**: sdm_e34 through its door h_06537687
+    (`BF_TEST_GOTO=-45.94,13.78,-56.38,8.02,30`), e01's panel and the gate it opens
+    (`BF_TEST_GOTO=96.06,9.22,96.06,9.22,36.5 BF_TEST_USE=3.0,0.6`), m08_b's red panel as Hawk (`BF_CHARACTER=2
+    BF_TEST_GOTO=61.46,14.87,61.46,14.87,24`, the same use), through m09_c's iris
+    (`BF_TEST_GOTO=2,-271.6,24,-271.6,8`), 30 s of a bot match on mp8 (`BF_DEATHMATCH=1 BF_MATCH=2,-,7
+    BF_BOTS_START=1`), the flat test map and the editor on sdm_e34, 1,280 frames; and the first 60 frames of fourteen
+    more levels, which have every one of the 14 types between them (sdm_e01, sdm_e10, m01_a, m03_b, e10, m05_d, m05_y,
+    e16, e23, m07_c, m08_a, m09_b, m14_b, m14_d; `BF_NO_FADE=1`): not one frame differs between the two builds, nor a
+    line of their logs. `BF_SCHEDULE_DUMP=1`: the 781 systems there were are in the same order, and
+    `PlacedDoorUpdate`'s 8 are new.
+  * **Against a level's own door**: an automatic h_e7fb17bb put in the very place of sdm_e34's h_03639b03, and Tex run
+    through both: each starts to open at 4.73 s and is open at 5.93; the level's starts to shut at 6.13, ours at
+    6.20.
+  * **All 14 types, automatic and shut** (`BF_TEST_GOTO=0,10,0,-9 BF_TEST_GO_AT=3`, at the way's own place for the
+    ones it isn't at 0): each automatic one opens before Tex, he runs through, and it shuts behind him (the hut and the
+    ramp, which his run ends in, once `BF_TEST_WARP` has taken him away); each shut one stops him, but the dropship's
+    ramp, which hangs 2.45 m up and is walked under.
+  * **The green switch** on the big gate (`BF_TEST_USE=3,0.8`): used at 3.60 s, lets through at 6.53, open at 8.53,
+    starts to shut at 18.60, shut at 23.53. **The red one** on the door h_e7fb17bb, used by Hawk: she sets to work at
+    3.47 s and the cover opens, used at 10.33, open at 11.53, starts to shut at 41.53, shut at 42.73. Tex with the
+    squad (`BF_TEST_FULL_SQUAD=1`) orders her at 4.33 s, she walks up, and it opens at 12.73; Tex alone can't use it.
+    Then the two switches of every type, green by Tex and red by Hawk, each in a run of its own: all 56 opened their
+    door, and the Shrike gate's at each of the four heights its levels have.
+  * **Nobody is shut in** (`BF_TEST_WARP`): with Brutus put in the green door's doorway at 7 s and taken out at 20, it
+    starts to shut at 20.20; put there at 15.05 as it shuts, it opens again at 15.13. A hummer left standing under the
+    big gate keeps it open till it drives on, 7 s past its time.
+  * **Shots and hummers**: Tex fires at Brutus behind an automatic door while a friend steps on its plate at 4 s and
+    off it at 7 (`BF_SHOT_LOG=1`): the seven bolts he fires while it lets through, from 4.93 to 7.73 s, go through it,
+    one of them into Brutus; the ones before and after stop at the door. A hummer drives through the automatic big and
+    small gates and is stopped by a shut one.
+  * **One half alone**, on the six types that have halves: the way is free on the side of the half that opens, and the
+    other half stops him.
+  * **Editing**: the settings and the leaf by the keys (`BF_TEST_KEYS`: C, Shift+C, Ctrl+Z, Ctrl+Y), by the panel's two
+    buttons (`BF_EDITOR_OPTION=<s>,14` and `15`) and by `BF_EDITOR_EDIT`, on a selected door and on the scenery
+    menu's next one; a switch and a door moved, turned, nudged, copied, pasted, duplicated and deleted, each undone
+    and redone, with the switches where they should be after each step; a door moved in edit mode opens at its new
+    place in play and leaves nothing at its old one (`BF_TEST_PLAY`, `BF_TEST_EDIT`). A map with five such doors saved,
+    loaded and saved again holds the same. The build before it loads that map, all its doors shut, and leaves the new
+    members out if it saves it.
+  * **Where the switches hang**: each type's two looked at on the bare floor, and 150 on five large made maps (not in
+    the repository), in tunnels, passages and rooms and on open ground.
+  * **Bots**: 80 s of that match on mp8 with a door of ours 1.3 m before each of four of its own. With manual doors left
+    shut, 13 times a bot counts as stuck for 2 s, three of them more than once in a row, and the longest one stays by
+    a door is 22 s; with automatic doors, two times, neither at one of ours; with none, never.
+  * Tests: play_placed_doors.rs (`an_automatic_door_opens_and_shuts_behind_the_last_one`,
+    `a_switch_keeps_it_open_for_its_time`, `nobody_is_shut_in`, `its_leaves_block_where_a_level_s_do`,
+    `it_stands_with_the_clock` ...), play_door_switches.rs (`it_hangs_on_the_wall`, `it_hangs_on_a_leaning_frame`,
+    `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs (`a_placed_door_opens_and_shuts`), play_editor_maps.rs
+    (`a_working_door_round_trips`, `a_working_door_is_read_as_written`) and, on the levels' data,
+    `bf::pieces::door_tests`. `cargo test --lib`: 329 passed, 2 ignored; `cargo test --bins`: 1,955 passed, 4 ignored;
+    `cargo build --bins`: no warnings.
+  * Not checked: the sounds by ear, and a gamepad in use; both are the same code as a level's panel.

@@ -15,7 +15,9 @@
     level files: 23,670 game-objects, 19,765 of them offered here (3,823 break, 5 are
     h_00629a1b), of 680 types; 2 (mp3) to 82 (m03_b) types a level, 2,447 entries counted level by
     level.
-  * **Doors and gates** (#1001). A door's piece stands still like any scenery, shut or open. No
+  * **Doors and gates** (#1001). A door's piece stands still like any scenery, shut or open, or works:
+    it opens for whoever walks up or with a switch beside it, and shuts again (#725,
+    [editor.md](../editor.md), "Doors that work"). No
     attribute flags a door, so `bf/pieces.rs` reads it from what the parts do: a type that isn't
     used (a reticule action, h_e92285dc, of 0: of these only the special-use panel h_effacfe2 has
     another), an archetype with a part on a sliding joint (h_fd8f670c), or on a transform joint or
@@ -44,12 +46,22 @@
       which close tunnel mouths. The metal wall panels h_1f45a80b and h_f8803ac5 look like gates and
       aren't listed there: the levels line them up as fences. For a still one the menu offers no Door
       button, and C says it can't stand open.
-    * C (in edit mode: in play C is the dodge) or the `Door (C)` button sets whether the next one
-      goes in open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
-      see-through copy shows which. It stays set while other pieces are picked, but only a piece that
-      can stand open goes in open and is saved so. One already placed is opened and shut with the
-      selection ([editor.md](../editor.md), "A door's open and shut"), and a map file saves it
-      (`pose`).
+    * C (in edit mode: in play C is the dodge) or the `Door (C)` button sets how the next one opens
+      (#1001, #725): it goes through `Door: shut`, `open`, `auto`, `green` and `red`, shut unless asked
+      (Reloaded's own choice: the levels' doors start shut). Shift+C, or the `Leaf (Shift+C)` button
+      beside it for a door that has halves, sets which half opens: `both`, `left` or `right`. The
+      see-through copy shows an open one open, the rest shut, and the menu's line says what's set ("the door
+      opens when someone walks up"). It stays set while other pieces are picked, but a piece takes
+      only what it can do and is saved so (`DoorSet::fit`). One already placed is set with the
+      selection ([editor.md](../editor.md), "How a door opens"), and a map file saves it (`pose`,
+      `opens`, `switch`, `leaf`).
+    * **What works one** (#725, `src/door_rig.rs`, `Piece::rig`, read with the scan as the archives a
+      piece is built from come without their clips): each leaf, a part on the root that a clip moves,
+      with its motion, its clip's length and the box round its collision; the way through, along the axis
+      the leaves are thin on, or the other where the frame stands across that one (the Shrike gate's leaf is a
+      plug 11.8 m long); which half each leaf is of; and the doorway, what somebody may not stand in
+      as it shuts. Its collision goes into the arena in three parts under one object number
+      (`Arena::place_door`): the frame, the leaves shut and the leaves open, the last two behind a flag each.
     * **Its height** (`Piece::lift`). A door's origin often isn't on its floor: the iris and the
       blade doors have it 4.2 m over theirs, the shutter 4 m, the wooden door 2.4 m, the craft gate
       1.91 m, the small gate 1 to 1.3 m, and the levels sink gates into their ground (the palisade by
@@ -130,6 +142,10 @@
       raised, copied, pasted, duplicated, opened, undone, redone, sunk and dropped, it keeps its lift,
       and the map saved, loaded and saved again is the same byte for byte. A map 0.2.1 saved loads and
       saves byte for byte the same, and 0.2.1 opens a new map with the doors where they are.
+    * Verified (the doors that work, #725): [editor.md](../editor.md), "Verified". Tests here for the
+      rigs (`bf::pieces::door_tests`): every type that opens has one, its clips take the lengths the levels'
+      have, its leaves end where `Piece::open` has them, which types have halves, which way each is gone through,
+      its plate against the levels', and its switches' places outside its doorway.
   * The list: the doors and gates first (above), then the levels in the level menu's order (the squad deathmatch maps, the deathmatch
     arenas, the missions' zones), each its pieces, the largest first: its type's name (the data
     names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its

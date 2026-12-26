@@ -1927,6 +1927,8 @@ fn main() {
         // (the hummers the map editor puts down, #662: a schedule of its own just before the ride's, so the others' schedules and systems
         // keep their order; last)
         .add_plugins(placed_vehicles::plugin)
+        // (the doors the map editor places that work, #725: a schedule of their own after the vehicles')
+        .add_plugins(placed_doors::plugin)
         // (the player's stats, #214: its resource alone; its counts are made in the existing systems)
         .add_plugins(stats::plugin)
         // (squad deathmatch's rounds and banners, #800: a schedule of its own after `Update`, where the match's clock and score
@@ -2376,6 +2378,10 @@ mod vehicle_boarding;
 mod vehicle_damage;
 #[path = "play_placed_vehicles.rs"]
 mod placed_vehicles;
+#[path = "play_placed_doors.rs"]
+mod placed_doors;
+#[path = "play_door_switches.rs"]
+mod door_switches;
 #[path = "play_stats.rs"]
 mod stats;
 #[path = "play_chopper.rs"]

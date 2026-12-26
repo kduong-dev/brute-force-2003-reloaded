@@ -2450,6 +2450,13 @@ impl Arena {
         self.has_objects
     }
 
+    /// How many placed objects the arena has numbered: the level's, and one more with each thing put
+    /// down on it (`place` and the like), so it tells whether anything has been since (#725: where a
+    /// door's switch looks for its wall again).
+    pub fn objects(&self) -> u32 {
+        self.next_object
+    }
+
     /// Finds out whether any triangle belongs to a placed object (`Tri::object`) and keeps it for
     /// `has_objects`: once, as `new` ends. (`with_turret` sets it as it adds a turret's.)
     fn mark_objects(&mut self) {
@@ -3597,6 +3604,13 @@ impl Arena {
     /// turret's own, so its use check passes both.
     pub fn ray_past_objects(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<f32> {
         self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
+    }
+
+    /// How far along the ray the nearest face one can see is: `ray_past_objects` with the level's
+    /// blockers and hinters, which are invisible walls, left out too. What a switch the map editor hangs
+    /// beside a door looks for its wall with (#725, bf_play's play_door_switches.rs).
+    pub fn ray_wall(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<f32> {
+        self.ray_tri_where(origin, dir, max, |t| !t.blocker && !t.hinter && !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
     }
 
     /// `ray_object` with the triangles of the placed objects `objects` (`Tri::object`) left out, as `ray_past_objects`: what the

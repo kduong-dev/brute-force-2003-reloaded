@@ -136,11 +136,19 @@
 //!    sets it. A step (`Step::Light`), kept in its listing (`Thing`'s `light`: a copy, an undone deletion
 //!    and the map file keep it). Not a level's own object (its light is its level's: a copy of it can
 //!    be switched), an NPC, a light or an effect, which have none.
-//!  - **A door's open and shut** (#1001): a placed door or gate (bf/pieces.rs `Piece::open`) stands
-//!    shut or open; the panel's "Door" button or `testscenery::DOOR_KEY` (C) changes it,
-//!    BF_EDITOR_EDIT's `door` sets it. A step (`Step::Door`), kept in its listing (`Thing::Scenery`'s
-//!    `open`: a copy, an undone deletion and the map file keep it), which the scenery tool draws and
-//!    collides it by. Not a level's own door (the door machinery's) or anything else.
+//!  - **How a door opens** (#1001, #725): a placed door or gate (bf/pieces.rs `Piece::open`) stays shut,
+//!    stays open, opens for whoever walks up, or opens with its green or its red switch
+//!    (play_placed_doors.rs `Opens`): the panel's "Door" button or `testscenery::DOOR_KEY` (C) goes to the
+//!    next of the five, BF_EDITOR_EDIT's `door` sets one. The "Leaf" button, or C with Shift, has one half of
+//!    its leaves open alone, for a door that has halves. Each a step (`Step::Door`), kept in its listing
+//!    (`Thing::Scenery`'s `door`: a copy, an undone deletion and the map file keep it), which the scenery
+//!    tool makes it by. Not a level's own door (the door machinery's) or anything else.
+//!  - **A door's switches** (#725, play_door_switches.rs) are things of their own here (`Key::Switch`): picked,
+//!    moved, turned and deleted as a placed thing is, each on the list under its door. Where one hangs is
+//!    its door's listing's, in the door's own frame, so it goes with the door however that is moved,
+//!    turned, copied, deleted or brought back, and a step of a switch's is its door's settings before and
+//!    after (`Step::Door`). It keeps its height over the ground moved across, as a light does. It isn't
+//!    copied (a copy of its door has its own), and a door whose last switch is deleted stays shut.
 //!  - **What can't be edited yet** (`Things::locked`): a level object that has broken; it's selected
 //!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
 //!    one) but not moved. A placed light (#189, play_editor_lights.rs) is picked by its bulb and edited
@@ -152,15 +160,18 @@
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
-//! `select,<placed:n|npc:n|level:i|h_name|name|pointer|none>`, `move,<dx>,<dz>[,<dy>]`,
+//! `select,<placed:n|switch:n[:back]|npc:n|level:i|h_name|name|pointer|none>` (`switch`: placed door `n`'s, the
+//! one before it or the one behind it, #725), `move,<dx>,<dz>[,<dy>]`,
 //! `moveto,<x>,<z>[,<height above the ground>]` (under 0 a placed piece or object is set that far into the
 //! ground, #769; the rest go to 0), `nudge,<left|right|away|back|up|down>[,fast][,alt]` (`alt`: Alt
 //! held, under the ground, #769), `drop`,
 //! `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]`, `duplicate`,
 //! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`,
 //! `weapon,<weapon|own>` (the selected NPC given that gun, a label or hash as BF_TEST_WEAPON names one,
-//! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes) and
-//! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one).
+//! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes),
+//! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one),
+//! `door[,<shut|open|auto|green|red>]` (#725: how the selected door opens, or the next way) and
+//! `leaf[,<both|left|right>]` (the half of it that does, or the next).
 //! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]]: the left button pressed at (x0, y0)
 //! (0..1 across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5
 //! by default, eased) and let go, Shift held if `shift`, Alt held all along if `alt` (#769).
@@ -178,12 +189,15 @@ use bevy::render::primitives::Aabb;
 use bf_viewer::bf::character::H_LIQUID_OBJECT;
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::turret::{HUMAN_TURRET_STAND, H_TURRET_OBJECT};
+use bf_viewer::door_rig::Side;
 use bf_viewer::level_scene::{LevelObject, Placed};
 
 use super::*;
+use super::door_switches::{setting_of, side_word, DoorSwitch};
 use super::editor::{EditorMode, InArena, Now, PlacedId, Placement, Placements, Thing};
 use super::editor_indoor::LightUse;
 use super::editor_screen::{ListRow, ToolButton, ToolLists};
+use super::placed_doors::{read_half, DoorSet, Opens, SwitchAt};
 use super::placed_turrets::StandUnder;
 use super::testscenery::DOOR_KEY;
 use super::vehicles::HUMMER;
@@ -266,11 +280,23 @@ const STAND_SLACK: f32 = 0.01;
 const BROKEN: &str = "it broke (it stays where it broke)";
 
 /// A thing the selection can hold: one the tools placed, by its number in `Placements` (an NPC
-/// too), or a level's own object, by its place in `Level::objects` (`LevelObject`).
+/// too), a level's own object, by its place in `Level::objects` (`LevelObject`), or a switch of a door
+/// the tools placed (#725, play_door_switches.rs), by its door's number and whether it's the one behind it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Key {
     Placed(u32),
     Level(u32),
+    Switch { door: u32, back: bool },
+}
+
+impl Key {
+    /// The placed door a switch is of (#725); else itself.
+    fn door(self) -> Key {
+        match self {
+            Key::Switch { door, .. } => Key::Placed(door),
+            key => key,
+        }
+    }
 }
 
 /// A placed thing for its tool to make (`Asks`): an undo of its deletion or a redo of its placing,
@@ -412,7 +438,7 @@ fn depth_under(ground: f32, base: f32) -> f32 {
 /// door's origin stands that far over its floor, and under it for a gate sunk into the ground), as
 /// far up as it's set into the ground (#769, `Placement::sunk`: where it would stand on it).
 fn listed_base(p: &Placement) -> f32 {
-    p.at.y + p.sunk - p.thing.lift()
+    p.at.y - p.stands()
 }
 
 /// The least a placed object's or piece's origin goes over the ground (m, `Things::rest`), its pose
@@ -424,7 +450,8 @@ fn listed_rest(p: &Placement, y: f32) -> f32 {
 /// What a move up or down keeps a thing to (`edit`'s steps, `dragged`, `drag_lie`): its origin's least
 /// height over the ground (`Things::rest`; None, a level object's: no stop), whether it goes under the
 /// ground with Alt (`Things::sinks`, #769) and how far it's set into it now (`Things::sunk`), and whether
-/// it can hang in the air (a placed thing; a level object keeps its height over the floor).
+/// it can hang in the air (a placed thing or a door's switch; a level object keeps its height over the
+/// floor).
 #[derive(Clone, Copy, Debug)]
 struct UpDown {
     rest: Option<f32>,
@@ -477,15 +504,19 @@ enum Step {
     Ground(super::editor_ground::Change),
     /// a placed piece's light switched (#705): the light it had and the one it was given
     Light { key: Key, from: LightUse, to: LightUse },
-    /// a placed door opened or shut (#1001): whether it was open and is now
-    Door { key: Key, from: bool, to: bool },
+    /// how a placed door opens (#1001, #725), or, `key` a switch's, where the switch hangs: the door's
+    /// settings as they were and as they are now
+    Door { key: Key, from: DoorSet, to: DoorSet },
 }
 
 impl Step {
     /// The step in words, for the messages: a turn (turned where it stood), a move, a placing, a
-    /// deletion, a weapon, the ground's (#194), a light's (#705), a door's (#1001).
+    /// deletion, a weapon, the ground's (#194), a light's (#705), a door's (#1001), a switch's deletion or
+    /// move (#725).
     fn word(&self) -> &'static str {
         match self {
+            Step::Door { key: Key::Switch { back, .. }, to, .. } if to.switches[*back as usize] == SwitchAt::Off => "deletion",
+            Step::Door { key: Key::Switch { .. }, .. } => "move",
             Step::Pose { from, to, .. } if from.0.translation.distance(to.0.translation) < 1e-4 && from.0.rotation.angle_between(to.0.rotation) > 1e-4 => "turn",
             Step::Pose { .. } => "move",
             Step::Add { .. } => "placing",
@@ -607,8 +638,8 @@ enum Class {
     /// goes up a step as a placed thing on the ground does
     Light,
     /// what has its collision in the arena (a level object; a placed piece of scenery, turret, stand or
-    /// hummer): it keeps its height over the floor under it, which is never its own (its faces are left
-    /// out, a turret's stand's with them: `Arena::floor_below_except`, `Things::own`)
+    /// hummer; a door's switch, #725): it keeps its height over the floor under it, which is never its own
+    /// (its faces are left out, a turret's stand's with them: `Arena::floor_below_except`, `Things::own`)
     Solid,
 }
 
@@ -724,10 +755,11 @@ struct Press {
 /// (`Things::over`, `Things::rest`), and how far it was set into the ground (`Things::sunk`, #769), when
 /// it started; the point grabbed (on the plane it's dragged across), up and down (`vertical`) or
 /// across; where it is now, and whether Alt took it there (`deep`, #769: read each frame, so a drag let
-/// go of Alt is back at the stop).
+/// go of Alt is back at the stop); and the settings of the door a switch is of (#725) as it started.
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     key: Key,
+    door: Option<DoorSet>,
     from: Transform,
     air: bool,
     base: f32,
@@ -743,7 +775,12 @@ struct Drag {
 impl Drag {
     /// What its move up and down keeps to (`UpDown`), as it was when it started.
     fn up_down(&self, things: &Things) -> UpDown {
-        UpDown { rest: self.rest, sinks: things.sinks(self.key), sunk: self.sunk, placed: matches!(self.key, Key::Placed(_)) }
+        UpDown { rest: self.rest, sinks: things.sinks(self.key), sunk: self.sunk, placed: !matches!(self.key, Key::Level(_)) }
+    }
+
+    /// The step it makes let go where it is now, lying so (`moved_step`).
+    fn step(&self, things: &Things, lie: Lie) -> Step {
+        moved_step(things, self.key, self.door, (self.from, Lie { air: self.air, sunk: self.sunk }), (self.now, lie))
     }
 }
 
@@ -817,9 +854,10 @@ pub(super) struct Selection {
     /// NPCs the NPC tool took off since are steps
     known: Vec<Placement>,
     /// the panel's rows' things, in the rows' order, and what they were made from (made again when
-    /// that changes): the placed things still on the map, alive or dead, and the level objects shown
+    /// that changes): the placed things still on the map, alive or dead, the level objects shown and the
+    /// doors' switches with their doors' settings (#725)
     rows: Vec<Key>,
-    rows_of: (Vec<(u32, Now)>, Vec<u32>),
+    rows_of: (Vec<(u32, Now)>, Vec<u32>, Vec<(Key, Opens)>),
     /// the numbers of the things a map file asked the tools for as it loaded (#188): not steps when
     /// they come (`Selection::loading`)
     quiet: HashSet<u32>,
@@ -832,7 +870,8 @@ pub(super) struct Selection {
 /// level's console's or panel's, #624, moved with their object), what follows a level object it moves
 /// (`follow::Follow`, #624: its triggers, lamps and effects), the turrets (a level's is alive no more
 /// while it's deleted); what measures a thing's drawn box (`Things::bounds`: its outline, a level
-/// object's foot); a placed thing's collision in the arena (`InArena`, #622); the map's name (a level's
+/// object's foot); a placed thing's collision in the arena (`InArena`, #622); the placed doors' switches
+/// and the scenery tool's list, which says what can open (#725); the map's name (a level's
 /// static scenery is copied as its piece of the scenery tool's); the guns the weapon option gives
 /// (#629, play_gun_choice.rs); and the map editor's ground (#194: its undo and redo are steps here).
 #[derive(SystemParam)]
@@ -854,6 +893,8 @@ struct Things<'w, 's> {
     globals: Query<'w, 's, &'static GlobalTransform>,
     stands: Query<'w, 's, (Entity, &'static StandUnder)>,
     in_arena: Query<'w, 's, &'static InArena>,
+    switches: Query<'w, 's, (Entity, &'static DoorSwitch)>,
+    pieces: Res<'w, super::testscenery::Lists>,
     current: Option<Res<'w, CurrentMap>>,
     guns: ResMut<'w, super::gun_choice::Guns>,
     follow: follow::Follow<'w>,
@@ -866,8 +907,12 @@ struct Things<'w, 's> {
 struct Picking<'w, 's> {
     rays: ray::MeshRays<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
-    marks: Query<'w, 's, (Option<&'static PlacedId>, Option<&'static LevelObject>, Option<&'static StandUnder>)>,
+    marks: Marks<'w, 's>,
 }
+
+/// What a root in the world says it is (`key_of`): a placed thing, a level's object, a stand under a placed
+/// turret, or a switch of a placed door.
+type Marks<'w, 's> = Query<'w, 's, (Option<&'static PlacedId>, Option<&'static LevelObject>, Option<&'static StandUnder>, Option<&'static DoorSwitch>)>;
 
 /// The input the selection reads.
 #[derive(SystemParam)]
@@ -1134,8 +1179,11 @@ enum Op {
     Guns(bool),
     /// the selected piece's light (#705): that one, or the next (`LightUse::next`)
     Light(Option<LightUse>),
-    /// the selected door (#1001) open (true) or shut (false), or the other of the two
-    Door(Option<bool>),
+    /// how the selected door opens (#1001, #725), or the selected switch's: that way, or the next
+    /// (`Opens::next`)
+    Door(Option<Opens>),
+    /// the half of its leaves that opens (#725; None: both), or the next (`DoorSet::next_half`)
+    Leaf(Option<Option<Side>>),
 }
 
 /// The gun `Op::Weapon` gives: the type's own, a weapon by its key (a row of the gun list), or by a name
@@ -1154,6 +1202,7 @@ impl Op {
     fn read(word: &str, args: &[String]) -> Vec<Op> {
         let num = |i: usize| args.get(i).and_then(|x| x.trim().parse::<f32>().ok());
         let count = || args.first().and_then(|x| x.trim().parse::<usize>().ok()).unwrap_or(1);
+        let first = args.first().map(|a| a.trim().to_ascii_lowercase()).filter(|a| !a.is_empty());
         // (`off` is 0, a number its value, anything else the next)
         let snap = |i: usize| args.get(i).map(|x| match x.trim().to_ascii_lowercase().as_str() {
             "off" => Some(0.0),
@@ -1166,7 +1215,11 @@ impl Op {
                 Some(a) => {
                     let (what, n) = a.split_once(':').unwrap_or(("", a));
                     let hex = n.strip_prefix("h_").and_then(|x| u32::from_str_radix(x, 16).ok());
+                    // (a door's switch: "5", or "5:back" for the one behind it)
+                    let (door, side) = n.split_once(':').unwrap_or((n, side_word(false)));
                     match (what, n.parse::<u32>().ok(), hex) {
+                        ("switch", _, _) => door.parse::<u32>().ok().zip([false, true].into_iter().find(|&b| side_word(b) == side))
+                            .map(|(door, back)| Op::Select(Some(Key::Switch { door, back }))).into_iter().collect(),
                         ("placed", Some(n), _) => vec![Op::Select(Some(Key::Placed(n)))],
                         ("level", Some(n), _) => vec![Op::Select(Some(Key::Level(n)))],
                         ("npc", Some(n), _) => vec![Op::SelectNpc(n)],
@@ -1211,36 +1264,34 @@ impl Op {
                 None => vec![Op::Light(None)],
                 Some(a) => LightUse::of_word(a).map(|l| Op::Light(Some(l))).into_iter().collect(),
             },
-            "door" => match args.first().map(|a| a.trim().to_ascii_lowercase()).as_deref() {
-                None | Some("") => vec![Op::Door(None)],
-                Some("open") => vec![Op::Door(Some(true))],
-                Some("shut" | "closed") => vec![Op::Door(Some(false))],
-                _ => vec![],
-            },
+            "door" => first.map_or_else(|| vec![Op::Door(None)], |w| Opens::read(&w).map(|o| Op::Door(Some(o))).into_iter().collect()),
+            "leaf" => first.map_or_else(|| vec![Op::Leaf(None)], |w| read_half(&w).map(|h| Op::Leaf(Some(h))).into_iter().collect()),
             _ => vec![],
         };
         if ops.is_empty() {
             println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look, weapon, weapons, \
-                      light, door)");
+                      light, door, leaf)");
         }
         ops
     }
 }
 
 /// The thing a root in the world is, for the selection: a placed thing's root (`PlacedId`), a stand
-/// under a placed turret (#614: its turret's), or a level object's root (`LevelObject`).
-fn key_of(e: Entity, marks: &Query<(Option<&PlacedId>, Option<&LevelObject>, Option<&StandUnder>)>) -> Option<Key> {
+/// under a placed turret (#614: its turret's), a level object's root (`LevelObject`) or a placed door's
+/// switch (#725, `DoorSwitch`).
+fn key_of(e: Entity, marks: &Marks) -> Option<Key> {
     match marks.get(e).ok()? {
-        (Some(id), _, _) => Some(Key::Placed(id.0)),
-        (None, _, Some(under)) => marks.get(under.0).ok().and_then(|m| m.0).map(|id| Key::Placed(id.0)),
-        (None, Some(l), None) => Some(Key::Level(l.0)),
+        (Some(id), ..) => Some(Key::Placed(id.0)),
+        (None, _, Some(under), _) => marks.get(under.0).ok().and_then(|m| m.0).map(|id| Key::Placed(id.0)),
+        (None, Some(l), None, _) => Some(Key::Level(l.0)),
+        (None, None, None, Some(s)) => Some(Key::Switch { door: s.door, back: s.back }),
         _ => None,
     }
 }
 
 /// The selectable thing a drawn mesh belongs to: the first root up its parents that is one
 /// (`key_of`), within a dozen steps.
-fn owner(mut e: Entity, parents: &Query<&ChildOf>, marks: &Query<(Option<&PlacedId>, Option<&LevelObject>, Option<&StandUnder>)>) -> Option<Key> {
+fn owner(mut e: Entity, parents: &Query<&ChildOf>, marks: &Marks) -> Option<Key> {
     for _ in 0..12 {
         if let Some(k) = key_of(e, marks) {
             return Some(k);
@@ -1294,6 +1345,7 @@ impl Things<'_, '_> {
         match key {
             Key::Placed(id) => self.listing(id).filter(|p| !matches!(p.thing, Thing::Npc { .. })).and_then(|p| p.entity),
             Key::Level(i) => self.level(i).map(|l| l.0),
+            Key::Switch { door, back } => self.switches.iter().find(|(_, s)| (s.door, s.back) == (door, back)).map(|(e, _)| e),
         }
     }
 
@@ -1305,6 +1357,7 @@ impl Things<'_, '_> {
         let object = match key {
             Key::Level(i) => Some(i),
             Key::Placed(_) => self.root(key).and_then(|e| self.in_arena.get(e).ok()).map(|c| c.object),
+            Key::Switch { .. } => None,
         };
         object.and_then(|o| self.usables.as_ref()?.vehicles().find(|v| v.object as u32 == o).map(|v| (v.hull.hi - v.hull.lo).xz().max_element()))
             .unwrap_or(0.0)
@@ -1338,23 +1391,43 @@ impl Things<'_, '_> {
         }
     }
 
-    /// Whether placed door `key` stands open (#1001): Some for a piece of scenery that can stand open
-    /// (`Lists::opens`), None for anything else (a level's own door is the door machinery's).
-    fn door_of(&self, key: Key, pieces: &super::testscenery::Lists) -> Option<bool> {
-        let Key::Placed(id) = key else { return None };
+    /// How placed door `key` opens (#1001, #725), or the door that `key` is a switch of: Some for a piece of
+    /// scenery that can open (`Lists::door`), None for anything else (a level's own door is the door
+    /// machinery's).
+    fn door_of(&self, key: Key) -> Option<DoorSet> {
+        let Key::Placed(id) = key.door() else { return None };
         match self.listing(id).map(|p| &p.thing) {
-            Some(Thing::Scenery { zone, kind, open, .. }) if pieces.opens(zone, *kind) => Some(*open),
+            Some(Thing::Scenery { zone, kind, door, .. }) if self.pieces.door(zone, *kind).is_some() => Some(*door),
             _ => None,
         }
     }
 
-    /// Placed door `key` opened or shut (#1001): its listing's, which play_testscenery.rs draws and
-    /// collides it by from the next frame. Why not, if it's gone.
-    fn set_door(&mut self, key: Key, to: bool) -> Result<(), String> {
-        match key {
-            Key::Placed(id) if self.placements.set_open(id, to) => Ok(()),
+    /// Whether the leaves of placed door `key` (or of the door it's a switch of) stand in two halves (#725,
+    /// `DoorRig::halves`): one of them can open alone.
+    fn halves(&self, key: Key) -> bool {
+        let Key::Placed(id) = key.door() else { return false };
+        match self.listing(id).map(|p| &p.thing) {
+            Some(Thing::Scenery { zone, kind, .. }) => self.pieces.door(zone, *kind).and_then(|p| p.rig.as_ref()).is_some_and(|r| r.halves()),
+            _ => false,
+        }
+    }
+
+    /// Placed door `key` (or the door it's a switch of) set to open as `to` says (#1001, #725): its listing's,
+    /// which play_testscenery.rs makes it by from the next frame, and play_door_switches.rs its switches. Why
+    /// not, if it's gone.
+    fn set_door(&mut self, key: Key, to: DoorSet) -> Result<(), String> {
+        match key.door() {
+            Key::Placed(id) if self.placements.set_door(id, to) => Ok(()),
             _ => Err("it's gone".into()),
         }
+    }
+
+    /// Whether placed door `id` has a switch before it and one behind it (#725): one that opens with a switch,
+    /// but for those that were deleted. By its listing, as play_door_switches.rs `hang` puts them up: one just
+    /// brought back is there a frame later.
+    fn has_switches(&self, id: u32) -> [bool; 2] {
+        let set = self.door_of(Key::Placed(id)).filter(|s| s.how.manual());
+        [0, 1].map(|k| set.is_some_and(|s| s.switches[k] != SwitchAt::Off))
     }
 
     /// The gun placed thing `key` was given (#629): Some(Some(key)) a gun of a `Game::weapons` key,
@@ -1402,9 +1475,10 @@ impl Things<'_, '_> {
     }
 
     /// Whether it's on the map to be edited: a placed thing still here (an NPC alive or dead), a level
-    /// object shown.
+    /// object shown, a switch its door has (`has_switches`).
     fn here(&self, key: Key) -> bool {
         match key {
+            Key::Switch { door, back } => self.here(Key::Placed(door)) && self.has_switches(door)[back as usize],
             Key::Placed(id) => self.listing(id).is_some_and(|p| p.now != Now::Gone)
                 && (self.npc(id).is_some() || self.root(key).is_some_and(|e| self.transforms.contains(e))),
             Key::Level(i) => self.level(i).is_some_and(|l| l.2),
@@ -1424,12 +1498,12 @@ impl Things<'_, '_> {
     }
 
     /// How it keeps to the ground (`Class`): a level's pickup or gun loose, its other objects solid;
-    /// a placed thing by what it is (`class_of`).
+    /// a placed thing by what it is (`class_of`); a door's switch solid.
     fn class(&self, key: Key) -> Class {
         let loose = |tag: u32| tag == h("inventory-object") || tag == h("weapon-object");
         match key {
             Key::Level(i) if self.level(i).is_some_and(|l| loose(l.1.tag)) => Class::Loose,
-            Key::Level(_) => Class::Solid,
+            Key::Level(_) | Key::Switch { .. } => Class::Solid,
             Key::Placed(id) => self.listing(id).map_or(Class::Solid, |p| class_of(&p.thing)),
         }
     }
@@ -1463,8 +1537,12 @@ impl Things<'_, '_> {
     /// `ground_of` for its class, its own faces left out (`own`: a level object's, a turret's with its
     /// stand's; a placed piece's, turret's and stand's by the arena's numbers, `InArena`, #622, #623);
     /// the terrain for a placed thing that is solid with no collision in the arena (a piece with none).
+    /// A door's switch's is where whoever uses it stands, before its panel (#725, `door_switches::STANDS`):
+    /// under the panel itself may be the foot of the gate's post it hangs on, 0.36 m over the ground.
     fn ground_by(&self, key: Key, reach: f32, x: f32, z: f32, base: f32) -> f32 {
         let own = self.own(key);
+        let out = self.pose(key).filter(|_| matches!(key, Key::Switch { .. })).map_or(Vec3::ZERO, |p| p.rotation * Vec3::Z * super::door_switches::STANDS);
+        let (x, z) = (x + out.x, z + out.z);
         match (self.class(key), key) {
             (Class::Solid, Key::Placed(_)) if own.is_empty() => terrain_y(x, z),
             (class, _) => ground_of(class, reach, &own, x, z, base),
@@ -1473,11 +1551,12 @@ impl Things<'_, '_> {
 
     /// The objects whose faces are its own, which `ground_of` leaves out: a level object's number, a
     /// turret's with its stand's (`level_stand`); a placed thing's arena numbers (`InArena` on its root
-    /// and its stands': a piece's, #622; a turret's and its stand's, #623); none for the rest.
+    /// and its stands': a piece's, #622; a turret's and its stand's, #623; a door's switch's, #725); none
+    /// for the rest.
     fn own(&self, key: Key) -> Vec<u32> {
         match key {
             Key::Level(i) => std::iter::once(i).chain(self.level_stand(i)).collect(),
-            Key::Placed(_) => self.root(key).map_or(vec![], |e| {
+            Key::Placed(_) | Key::Switch { .. } => self.root(key).map_or(vec![], |e| {
                 std::iter::once(e).chain(self.stands_of(e)).filter_map(|r| self.in_arena.get(r).ok()).map(|c| c.object).collect()
             }),
         }
@@ -1545,7 +1624,8 @@ impl Things<'_, '_> {
     /// lift over its lowest point (`listed_rest`: a door's, #1001, under 0 for one sunk into the
     /// ground), which Alt takes it past, under the ground
     /// (#769: `sinks`); 0 for an NPC (its feet), a loose object (it's seated on the ground as it's put
-    /// down, `PutDown`) and a light (its middle is its lowest point); none for a level object, which
+    /// down, `PutDown`), a light (its middle is its lowest point) and a door's switch (its origin is at the
+    /// foot of its wall, #725); none for a level object, which
     /// goes into the floor if it's moved down so (End stands it on the floor again: `Op::Drop`).
     fn rest(&self, key: Key, pose: &Transform) -> Option<f32> {
         match (self.class(key), key) {
@@ -1563,7 +1643,7 @@ impl Things<'_, '_> {
     fn sinks(&self, key: Key) -> bool {
         match key {
             Key::Placed(id) => self.listing(id).is_some_and(|p| sinks(&p.thing)),
-            Key::Level(_) => false,
+            Key::Level(_) | Key::Switch { .. } => false,
         }
     }
 
@@ -1579,7 +1659,7 @@ impl Things<'_, '_> {
     /// What a move up or down keeps it to at `pose` (`UpDown`): its stop, whether it sinks and how far
     /// it's set into the ground (#769).
     fn up_down(&self, key: Key, pose: &Transform) -> UpDown {
-        UpDown { rest: self.rest(key, pose), sinks: self.sinks(key), sunk: self.sunk(key), placed: matches!(key, Key::Placed(_)) }
+        UpDown { rest: self.rest(key, pose), sinks: self.sinks(key), sunk: self.sunk(key), placed: !matches!(key, Key::Level(_)) }
     }
 
     /// The bounds of its drawn meshes (their `Aabb`s) in its root's frame, as last drawn, a turret's
@@ -1619,7 +1699,7 @@ impl Things<'_, '_> {
 
     /// Whether it hangs in the air: a placed breakable, piece or turret as its listing has it. A loose
     /// object put in the air falls (it's never in the air for the edits), an NPC stands, and a level
-    /// object keeps its height over the floor under it.
+    /// object and a door's switch keep their height over the floor under them.
     fn in_air(&self, key: Key) -> bool {
         match (self.class(key), key) {
             (Class::Hung | Class::Solid | Class::Light, Key::Placed(id)) => self.listing(id).is_some_and(|p| p.air),
@@ -1628,12 +1708,12 @@ impl Things<'_, '_> {
     }
 
     /// The way it's turned (rad, about the vertical): a placed thing's listing's (an NPC's yaw), a
-    /// level object's root's.
+    /// level object's or a switch's root's.
     fn yaw(&self, key: Key, pose: &Transform) -> f32 {
         match key {
             Key::Placed(id) if self.npc(id).is_some() => yaw_of(pose),
             Key::Placed(id) => self.listing(id).map_or(yaw_of(pose), |p| p.yaw),
-            Key::Level(_) => yaw_of(pose),
+            Key::Level(_) | Key::Switch { .. } => yaw_of(pose),
         }
     }
 
@@ -1649,6 +1729,7 @@ impl Things<'_, '_> {
                 Some(p) if p.now == Now::Gone || !self.here(key) => Some("it's gone".into()),
                 Some(_) => None,
             },
+            Key::Switch { .. } => (!self.here(key)).then(|| "it's gone".into()),
             Key::Level(i) => {
                 if self.level(i).is_none() {
                     return Some("it's gone".into());
@@ -1721,13 +1802,25 @@ impl Things<'_, '_> {
     /// object put down there (`PutDown`: it lies there, or falls) and Home's shelf told, a placed
     /// breakable's, turret's or stand's record (and a breakable's box) moved (`Scenery::moved`), and its
     /// listing (`Placements::moved`) moved and turned as much as it was, with how far it's under the
-    /// ground if it sinks (#769: `Things::sinks`; an NPC's: where it stands).
+    /// ground if it sinks (#769: `Things::sinks`; an NPC's: where it stands). A door's switch (#725) is put
+    /// there by its door's listing, a drag's frames too (`setting_of`), and its root, which play_door_switches.rs
+    /// `hang` takes the collision and the use point after.
     fn put(&mut self, key: Key, was: Transform, to: Transform, lie: Lie, live: bool) -> Result<(), String> {
         if let Some(why) = self.locked(key) {
             return Err(why);
         }
         let (loose, air) = (self.class(key) == Class::Loose, lie.air);
         let id = match key {
+            Key::Switch { door, back } => {
+                let (Some(at), Some(p)) = (self.pose(Key::Placed(door)), self.listing(door)) else { return Err("its door is gone".into()) };
+                let (Some(mut set), stands) = (p.thing.door(), p.stands()) else { return Err("its door is gone".into()) };
+                set.switches[back as usize] = setting_of(&at, stands, &to);
+                self.placements.set_door(door, set);
+                if let Some(mut t) = self.root(key).and_then(|e| self.transforms.get_mut(e).ok()) {
+                    (t.translation, t.rotation) = (to.translation, to.rotation);
+                }
+                return Ok(());
+            }
             Key::Level(i) => {
                 self.move_level(i, to, !live)?;
                 if let (false, true, Some(e)) = (live, loose, self.root(key)) {
@@ -1823,7 +1916,8 @@ impl Things<'_, '_> {
     /// skipping a hidden one, and its pickup spot follows it down there, out of every reach), a turret
     /// alive no more while it's away (`turret_away`). Its listing (a placed thing's, `record`), where
     /// it was, and whether a level turret's stand went with it shown (`Step::Remove::stand`: what
-    /// `restore` shows again).
+    /// `restore` shows again). A door goes with its switches, whose place its listing has (#725); one of
+    /// those alone is its door's setting (`edit`).
     fn delete(&mut self, key: Key) -> Result<(Option<Placement>, Transform, bool), String> {
         if let Some(why) = self.locked(key) {
             return Err(why);
@@ -1843,6 +1937,7 @@ impl Things<'_, '_> {
                 self.edits.deleted.insert(i);
                 return Ok((None, pose, stand));
             }
+            Key::Switch { .. } => return Err("it goes with its door".into()),
             Key::Placed(id) => id,
         };
         let record = self.record(key).ok_or("it's gone")?;
@@ -1923,6 +2018,7 @@ impl Things<'_, '_> {
     fn copy_of(&self, key: Key, catalogue: &Catalogue, game: &Game, pieces: &super::testscenery::Lists) -> Result<(Clip, Vec3), String> {
         let pose = self.pose(key).ok_or("it's gone")?;
         match key {
+            Key::Switch { door, .. } => Err(format!("copy its door (placed {door}): the copy has its own")),
             Key::Placed(_) => {
                 let r = self.record(key).filter(|_| self.here(key)).ok_or("it's gone")?;
                 let low = r.at - Vec3::Y * r.thing.lift();
@@ -1964,7 +2060,7 @@ impl Things<'_, '_> {
                     // shut; its lowest point its type's lift under its origin, #1001, once the list is in)
                     Some(archetype) => {
                         let lift = pieces.lift(&zone, p.kind);
-                        let thing = Thing::Scenery { zone, kind: p.kind, archetype, light, open: false, lift };
+                        let thing = Thing::Scenery { zone, kind: p.kind, archetype, light, door: DoorSet::default(), lift };
                         let low = t - Vec3::Y * thing.lift();
                         Ok((Clip { thing, yaw: yaw_of(&pose), air: false, height: 0.0 }, low))
                     }
@@ -2010,7 +2106,8 @@ fn level_category(game: &Game, p: &Placed) -> &'static str {
 
 /// A thing's name for the panel, the messages and the logs: a placed object's label, a piece's level
 /// and type, an NPC's number and type, a light's colour and range (#189); a level object's type in
-/// words (`level_label`), its number and its name.
+/// words (`level_label`), its number and its name; a switch's colour, its door's number and which of the
+/// two it is (#725).
 fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> String {
     match key {
         Key::Placed(id) => match things.listing(id).map(|p| &p.thing) {
@@ -2024,6 +2121,10 @@ fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> Str
             Some((_, p, _)) => format!("{} (level object {i}, h_{:08x})", level_label(game, catalogue, &p), p.name),
             None => format!("level object {i}"),
         },
+        Key::Switch { door, back } => {
+            let how = things.door_of(key).filter(|s| s.how.manual()).map_or(String::new(), |s| format!("{} ", s.how.word()));
+            format!("{how}switch of {door} ({})", side_word(back))
+        }
     }
 }
 
@@ -2268,7 +2369,7 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 /// The keys' edits (none while the editor's screen's search box types: it holds them back then):
 /// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (with the ground tool's open too: its
 /// steps are this history's, #194) and Ctrl+V; with it open, Ctrl+C,
-/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F, M (#705), C (#1001, a door's) and the wheel over the world (the screen
+/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F, M (#705), C (#1001, a door's; with Shift its leaf's, #725) and the wheel over the world (the screen
 /// takes it over a panel; BF_EDITOR_WHEEL's notches, `hook_wheel`, with it); none of those with the gun
 /// list open (`gun_list`, #629: the list's keys are the browser's, and Enter there is
 /// `gun_choice::choose`'s). Alt held with a move down (Page Down, Shift and the wheel) takes a placed
@@ -2308,7 +2409,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool, 
     add(KeyCode::KeyG, if shift { Op::Snap(None, Some(None)) } else { Op::Snap(Some(None), None) });
     add(KeyCode::KeyF, Op::Look);
     add(LIGHT_KEY, Op::Light(None));
-    add(DOOR_KEY, Op::Door(None));
+    add(DOOR_KEY, if shift { Op::Leaf(None) } else { Op::Door(None) });
     let wheel = input.scroll.delta.y + hook_wheel;
     if wheel != 0.0 && sel.picked.is_some() && sel.drag.is_none() {
         sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false, alt) } else { Op::TurnStep(wheel.signum()) });
@@ -2347,6 +2448,15 @@ fn tools_steps(sel: &mut Selection, things: &Things, player: &Player, log: bool)
     }
 }
 
+/// The step of a thing taken from one place to another, lying so at each (`Lie`): its pose's, but a door's
+/// switch's (#725) is its door's settings, which say where it hangs, `was` before the move.
+fn moved_step(things: &Things, key: Key, was: Option<DoorSet>, from: (Transform, Lie), to: (Transform, Lie)) -> Step {
+    match (key, was, things.door_of(key)) {
+        (Key::Switch { .. }, Some(from), Some(to)) => Step::Door { key, from, to },
+        _ => Step::Pose { key, from, to },
+    }
+}
+
 /// The selection let go: nothing selected or pressed; a drag under way ends where it is (as a
 /// release does, in the air or not and under the ground or not as `drag_lie` has it).
 fn let_go(sel: &mut Selection, things: &mut Things) {
@@ -2356,7 +2466,7 @@ fn let_go(sel: &mut Selection, things: &mut Things) {
         }
         let lie = drag_lie(&d, things);
         if things.put(d.key, d.from, d.now, lie, false).is_ok() && d.now != d.from {
-            sel.history.push(Step::Pose { key: d.key, from: (d.from, Lie { air: d.air, sunk: d.sunk }), to: (d.now, lie) });
+            sel.history.push(d.step(things, lie));
         }
     }
     sel.picked = None;
@@ -2367,7 +2477,7 @@ fn let_go(sel: &mut Selection, things: &mut Things) {
 /// The edit of option button `b` (`buttons`' order).
 fn button_op(b: usize) -> Option<Op> {
     [Op::Undo(1), Op::Redo(1), Op::Copy, Op::Paste(None), Op::Duplicate, Op::Delete, Op::TurnStep(-1.0), Op::TurnStep(1.0), Op::Drop, Op::Look,
-     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true), Op::Light(None), Op::Door(None)].get(b).cloned()
+     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true), Op::Light(None), Op::Door(None), Op::Leaf(None)].get(b).cloned()
 }
 
 /// The option buttons (play_editor_screen.rs `ToolButton`), each naming its key: undo and redo (lit
@@ -2375,8 +2485,9 @@ fn button_op(b: usize) -> Option<Op> {
 /// a step either way, onto the ground, look at it, the grid and the angle (lit while on), the gun
 /// list of an NPC selected (#629: its button is always there, so the list below it stays the same size),
 /// the selected piece's light (#705: `light`, None with no piece selected; lit while it's indoor or
-/// outdoor) and a door's open or shut (#1001: `door`, None with none selected, lit while open).
-fn buttons(sel: &Selection, light: Option<LightUse>, door: Option<bool>) -> Vec<ToolButton> {
+/// outdoor), how a door opens (#1001, #725: `door`, None with none selected, lit unless it stays shut) and
+/// which half of its leaves does (`leaf`, None for one without halves, lit for one half alone).
+fn buttons(sel: &Selection, light: Option<LightUse>, door: Option<DoorSet>, leaf: Option<DoorSet>) -> Vec<ToolButton> {
     let b = |text: String, on: bool| ToolButton { text, on };
     let step = sel.snap.turn().to_degrees();
     let grid = if sel.snap.grid > 0 { format!("Grid: {} m (G)", sel.snap.grid()) } else { "Grid: off (G)".into() };
@@ -2388,7 +2499,7 @@ fn buttons(sel: &Selection, light: Option<LightUse>, door: Option<bool>) -> Vec<
          b("To the ground (End)".into(), false), b("Look at it (F)".into(), false),
          b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0), b("Give a weapon...".into(), false),
          b(light.map_or_else(|| "Light (M)".to_string(), |l| format!("Light: {} (M)", l.word())), light.is_some_and(|l| l != LightUse::Level)),
-         super::testscenery::door_button(door)]
+         super::testscenery::door_button(door), super::testscenery::leaf_button(leaf)]
 }
 
 /// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
@@ -2527,6 +2638,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
     let up_down = things.up_down(k, &from);
     let (sinks, sunk, placed) = (up_down.sinks, up_down.sunk, up_down.placed);
     let lie = Lie { air, sunk };
+    let door = things.door_of(k);
     // where a move by `by` puts it: across, on the grid, at its height over the ground if it isn't in
     // the air or is a light (an NPC always on the floor), so one set into the ground as deep into it
     // where it goes (#769); up or down, on the grid too and not under its least height over the ground
@@ -2571,7 +2683,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
         }
         match things.put(k, from, to.0, to.1, false) {
             Ok(()) => {
-                sel.history.push(Step::Pose { key: k, from: (from, lie), to });
+                sel.history.push(moved_step(things, k, door, (from, lie), to));
                 let p = to.0.translation;
                 let yaw = degrees(things.yaw(k, &to.0));
                 cx.say(format!("{what} {name}: {:.2}, {:.2}, {:.2} turned {yaw:.0} deg{} ({})", p.x, p.y, p.z, to.1.words(), sel.history.depth()));
@@ -2657,6 +2769,25 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 Err(why) => cx.say(why),
             }
         }
+        // a door's switch (#725): its door's setting, a step as that is. A door that opened with it alone
+        // stays shut from here on
+        Op::Delete if matches!(k, Key::Switch { .. }) => {
+            let (Key::Switch { back, .. }, Some(was)) = (k, door) else { return };
+            let mut to = was;
+            to.switches[back as usize] = SwitchAt::Off;
+            let last = to.switches == [SwitchAt::Off; 2];
+            if last {
+                to.how = Opens::Shut;
+            }
+            match things.set_door(k, to) {
+                Ok(()) => {
+                    sel.history.push(Step::Door { key: k, from: was, to });
+                    sel.picked = None;
+                    cx.say(format!("Deleted {name}{} (Ctrl+Z brings it back; {})", if last { ": its door stays shut now" } else { "" }, sel.history.depth()));
+                }
+                Err(why) => cx.say(format!("Can't delete {name}: {why}")),
+            }
+        }
         Op::Delete => match things.delete(k) {
             Ok((record, pose, stand)) => {
                 sel.history.push(Step::Remove { key: k, record, pose, stand });
@@ -2724,24 +2855,36 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 Err(why) => cx.say(format!("Can't switch {name}'s light: {why}")),
             }
         }
-        // a door opened or shut (#1001): a step, as its light is
-        Op::Door(want) => {
-            let was = match (k, things.door_of(k, cx.pieces)) {
-                (Key::Placed(_), Some(o)) => o,
-                (Key::Level(_), _) => return cx.say(format!("{name} is the level's own: place a door from the scenery list to stand it open or shut")),
-                _ => return cx.say(format!("{name} can't stand open")),
+        // how a door opens (#1001, #725), a switch's its door's: a step, as its light is
+        Op::Door(_) | Op::Leaf(_) => {
+            let name = name_of(k.door(), things, cx.game, cx.catalogue);
+            let was = match (k, door) {
+                (Key::Level(_), _) => return cx.say(format!("{name} is the level's own: place a door from the scenery list to set how it opens")),
+                (_, Some(d)) => d,
+                _ => return cx.say(format!("{name} can't open")),
             };
-            let to = want.unwrap_or(!was);
-            let word = if to { "open" } else { "shut" };
+            let (to, says) = match op {
+                Op::Door(want) => {
+                    let to = was.opened(want.unwrap_or_else(|| was.how.next()));
+                    (to, to.how.says())
+                }
+                _ if !things.halves(k) => return cx.say(format!("{name} has no halves to open one of")),
+                Op::Leaf(Some(half)) => (DoorSet { half, ..was }, DoorSet { half, ..was }.half_says()),
+                _ => (was.next_half(), was.next_half().half_says()),
+            };
             if to == was {
-                return cx.say(format!("{name} stands {word} already"));
+                return cx.say(format!("{name} {says} already"));
             }
             match things.set_door(k, to) {
                 Ok(()) => {
-                    sel.history.push(Step::Door { key: k, from: was, to });
-                    cx.say(format!("{name} now {word} ({})", sel.history.depth()));
+                    sel.history.push(Step::Door { key: k.door(), from: was, to });
+                    // (the switch selected went with the setting: its door)
+                    if !things.here(k) {
+                        sel.picked = Some(k.door());
+                    }
+                    cx.say(format!("{name} {says} ({})", sel.history.depth()));
                 }
-                Err(why) => cx.say(format!("Can't switch {name}: {why}")),
+                Err(why) => cx.say(format!("Can't set {name}: {why}")),
             }
         }
         _ => {}
@@ -2871,7 +3014,8 @@ fn start_drag(sel: &mut Selection, things: &mut Things, p: Press, cx: &mut Cx) {
         things.commands.entity(e).insert(super::pickups::Held);
     }
     let (air, base, over, rest) = (things.in_air(p.key), things.base(p.key, &from), things.over(p.key, &from), things.rest(p.key, &from));
-    sel.drag = Some(Drag { key: p.key, from, air, base, over, rest, sunk: things.sunk(p.key), grab, vertical: p.shift, now: from, deep: false });
+    let door = things.door_of(p.key);
+    sel.drag = Some(Drag { key: p.key, door, from, air, base, over, rest, sunk: things.sunk(p.key), grab, vertical: p.shift, now: from, deep: false });
     if cx.log {
         println!("t {:.2}: selection: drag of {:?} from {t:.2}{}", cx.player.sim_time, p.key, if p.shift { " (up and down)" } else { "" });
     }
@@ -2933,7 +3077,7 @@ fn end_drag(sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
     let name = name_of(d.key, things, cx.game, cx.catalogue);
     match things.put(d.key, d.from, d.now, lie, false) {
         Ok(()) if d.now != d.from => {
-            sel.history.push(Step::Pose { key: d.key, from: (d.from, Lie { air: d.air, sunk: d.sunk }), to: (d.now, lie) });
+            sel.history.push(d.step(things, lie));
             cx.say(format!("Moved {name}: {:.2}, {:.2}, {:.2}{} ({})", p.x, p.y, p.z, lie.words(), sel.history.depth()));
         }
         Ok(()) => {}
@@ -3050,23 +3194,30 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
     }
     let tool = seam.of(Panel::Select);
     tool.own_keys = true;
+    // (the doors' switches, each under its door, #725)
+    let switches: Vec<(Key, Opens)> = placed.iter().filter_map(|&(id, _)| things.door_of(Key::Placed(id)).map(|s| (id, s.how)))
+        .flat_map(|(door, how)| [false, true].into_iter().zip(things.has_switches(door)).filter(|s| s.1).map(move |(back, _)| (Key::Switch { door, back }, how)))
+        .collect();
     let rows = |sel: &mut Selection| {
         let mut level: Vec<(&'static str, u32, Placed)> = shown.iter().map(|(i, p)| (level_category(game, p), *i, *p)).collect();
         level.sort_by_key(|x| (x.0, x.1));
-        sel.rows = placed.iter().map(|&(id, _)| Key::Placed(id)).chain(level.iter().map(|x| Key::Level(x.1))).collect();
-        placed.iter().map(|&(id, now)| {
+        let of = |id: u32| switches.iter().map(|s| s.0).filter(move |k| k.door() == Key::Placed(id));
+        sel.rows = placed.iter().flat_map(|&(id, _)| std::iter::once(Key::Placed(id)).chain(of(id))).chain(level.iter().map(|x| Key::Level(x.1))).collect();
+        placed.iter().flat_map(|&(id, now)| {
             let thing = things.listing(id).map(|p| p.thing.clone());
-            ListRow { label: format!("{id}: {}", name_of(Key::Placed(id), things, game, catalogue)), category: "placed".into(),
-                      detail: if now == Now::Dead { "dead".into() } else { String::new() },
-                      keys: thing.as_ref().map_or(String::new(), super::editor::describe),
-                      thumb: thing.as_ref().map_or_else(Default::default, |t| placed_thumb(t, catalogue, pieces)) }
+            let own = ListRow { label: format!("{id}: {}", name_of(Key::Placed(id), things, game, catalogue)), category: "placed".into(),
+                                detail: if now == Now::Dead { "dead".into() } else { String::new() },
+                                keys: thing.as_ref().map_or(String::new(), super::editor::describe),
+                                thumb: thing.as_ref().map_or_else(Default::default, |t| placed_thumb(t, catalogue, pieces)) };
+            std::iter::once(own).chain(of(id).map(|k| ListRow { label: name_of(k, things, game, catalogue), category: "placed".into(), detail: String::new(),
+                                                                keys: format!("door {id} panel button"), thumb: default() })).collect::<Vec<ListRow>>()
         }).chain(level.iter().map(|(cat, i, p)| ListRow { label: level_label(game, catalogue, p), category: cat.to_string(), detail: format!("#{i}"),
                                                           keys: format!("level:{i} h_{:08x} h_{:08x}", p.name, p.kind),
                                                           thumb: level_thumb(p, catalogue) }))
             .collect::<Vec<ListRow>>()
     };
     // (the rows made again in place, the search and scroll kept, when what's on the map changes)
-    let of = (placed.clone(), shown.iter().map(|(i, _)| *i).collect::<Vec<u32>>());
+    let of = (placed.clone(), shown.iter().map(|(i, _)| *i).collect::<Vec<u32>>(), switches.clone());
     if sel.rows_of != of {
         sel.rows_of = of;
         let made = rows(sel);
@@ -3097,18 +3248,20 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
                 }
                 // (one set into the ground under 0, "-0.40 m up": #769)
                 _ if things.in_air(k) || things.sunk(k) > 0.0 => format!("{:.2} m up", things.over(k, &pose) - things.rest(k, &pose).unwrap_or(0.0)),
+                // (a door's switch, whose origin is at the foot of its wall, #725)
+                Key::Switch { .. } if things.over(k, &pose).abs() > ON_GROUND => format!("{:.2} m up", things.over(k, &pose)),
                 _ => "on the ground".into(),
             };
             let place = format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", t.x, t.y, t.z, degrees(things.yaw(k, &pose)));
             let last = things.locked(k).map_or_else(|| edits(&sel.snap, &sel.history), |why| format!("can't move: {why}"));
-            // (an NPC's name line says the gun it holds, #629; a piece's that it stands open, #1001, and its
-            // light where it isn't its level's, #705)
+            // (an NPC's name line says the gun it holds, #629; a door's how it opens, #1001, #725, and a
+            // piece's its light where it isn't its level's, #705)
             let name = match things.held_gun(k) {
                 Some(g) => format!("{}, {g}", name_of(k, things, game, catalogue)),
                 None => {
                     let mut name = name_of(k, things, game, catalogue);
-                    if things.door_of(k, pieces) == Some(true) {
-                        name += ", open";
+                    if let Some(door) = things.door_of(k).filter(|_| k == k.door()) {
+                        name += &door.words();
                     }
                     if let Some(l) = things.light_of(k).filter(|&l| l != LightUse::Level) {
                         name += &format!(", {} light", l.word());
@@ -3121,8 +3274,9 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
         None => [NOTHING[0].to_string(), NOTHING[1].to_string(), edits(&sel.snap, &sel.history)],
     };
     let light = sel.picked.and_then(|k| things.light_of(k));
-    let door = sel.picked.and_then(|k| things.door_of(k, pieces));
-    tool.show(buttons(sel, light, door), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
+    let door = sel.picked.and_then(|k| things.door_of(k));
+    let leaf = door.filter(|_| sel.picked.is_some_and(|k| things.halves(k)));
+    tool.show(buttons(sel, light, door, leaf), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
 }
 
 /// The panel's notes with nothing selected, its first two lines (the third is `edits`): each fits
@@ -3219,6 +3373,11 @@ mod tests {
         assert_eq!(Op::read("select", &args(&["placed:3"])), vec![Op::Select(Some(Key::Placed(3)))]);
         assert_eq!(Op::read("select", &args(&["level:12"])), vec![Op::Select(Some(Key::Level(12)))]);
         assert_eq!(Op::read("select", &args(&["npc:2"])), vec![Op::SelectNpc(2)]);
+        // (#725: a door's switches)
+        for (word, back) in [("switch:4", false), ("switch:4:front", false), ("Switch:4:back", true)] {
+            assert_eq!(Op::read("select", &args(&[word])), vec![Op::Select(Some(Key::Switch { door: 4, back }))]);
+        }
+        assert!(Op::read("select", &args(&["switch:4:side"])).is_empty() && Op::read("select", &args(&["switch"])) == [Op::SelectName(h("switch"))]);
         assert_eq!(Op::read("select", &args(&["h_0000002a"])), vec![Op::SelectName(42)]);
         assert_eq!(Op::read("select", &args(&["fv_hummer_0"])), vec![Op::SelectName(h("fv_hummer_0"))]);
         assert_eq!(Op::read("select", &args(&[])), vec![Op::SelectPointer]);
@@ -3277,7 +3436,7 @@ mod tests {
         let listed = |lift: f32, y: f32, sunk: f32| {
             let mut p = Placements::default();
             p.sink_next(1, sunk);
-            let thing = Thing::Scenery { zone: "m09_b".into(), kind: 0xE509_629F, archetype: 1, light: LightUse::Level, open: false, lift: Some(lift) };
+            let thing = Thing::Scenery { zone: "m09_b".into(), kind: 0xE509_629F, archetype: 1, light: LightUse::Level, door: default(), lift: Some(lift) };
             p.add_as(1, thing, Vec3::new(0.0, y, 0.0), 0.0, false, None);
             p.get(1).expect("listed").clone()
         };
@@ -3313,6 +3472,13 @@ mod tests {
         assert_eq!(Step::Add { key: Key::Level(3), record: None }.word(), "placing");
         assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a, stand: false }.word(), "deletion");
         assert_eq!(Step::Weapon { key: Key::Placed(3), from: None, to: Some(7) }.word(), "weapon");
+        // (#725: a door's setting, and its switch moved, and deleted; a switch's step is the door's settings)
+        let (was, back) = (DoorSet::default().opened(Opens::Green), Key::Switch { door: 3, back: true });
+        let hung = |at: SwitchAt| DoorSet { switches: [SwitchAt::Beside, at], ..was };
+        assert_eq!(Step::Door { key: back.door(), from: DoorSet::default(), to: was }.word(), "door");
+        assert_eq!(Step::Door { key: back, from: was, to: hung(SwitchAt::At { at: Vec3::X, yaw: 0.0 }) }.word(), "move");
+        assert_eq!(Step::Door { key: back, from: was, to: hung(SwitchAt::Off) }.word(), "deletion");
+        assert_eq!((back.door(), Key::Level(3).door()), (Key::Placed(3), Key::Level(3)));
     }
 
     /// The grid rounds to its step (off leaves it as it is); a pose's yaw is its turn about the
@@ -3396,7 +3562,7 @@ mod tests {
         assert_eq!((depth_under(ground, ground - 0.001), depth_under(ground, ground + 1.0)), (0.0, 0.0));
         assert!((depth_under(ground, ground - 0.01) - 0.01).abs() < 1e-5);
         // (a copy keeps the depth its height gives, but one in the air)
-        let rock = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level, open: false, lift: Some(0.0) };
+        let rock = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level, door: default(), lift: Some(0.0) };
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         assert!(sinks(&rock) && !sinks(&npc));
         // (nor a hummer, the review's: its drive's wheel rays would start inside the floor)
@@ -3410,7 +3576,7 @@ mod tests {
     #[test]
     fn each_tool_takes_its_own_asks() {
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
-        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Indoor, open: true, lift: Some(0.0) };
+        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Indoor, door: DoorSet::default().opened(Opens::Open), lift: Some(0.0) };
         let mut asks = Asks::default();
         assert!(asks.empty());
         for (id, thing) in [(1, npc), (2, piece)] {
@@ -3425,8 +3591,8 @@ mod tests {
     /// The buttons and their edits line up, one each.
     #[test]
     fn every_button_has_its_edit() {
-        let b = buttons(&Selection::default(), None, None);
-        assert_eq!(b.len(), 15);
+        let b = buttons(&Selection::default(), None, None, None);
+        assert_eq!(b.len(), 16);
         for (k, button) in b.iter().enumerate() {
             assert!(button_op(k).is_some(), "{}", button.text);
         }
@@ -3437,20 +3603,30 @@ mod tests {
         // (#705: the light's, lit while a piece's isn't its level's)
         assert_eq!(button_op(13), Some(Op::Light(None)));
         assert_eq!((b[13].text.as_str(), b[13].on), ("Light (M)", false));
-        let lit = buttons(&Selection::default(), Some(LightUse::Indoor), None);
+        let lit = buttons(&Selection::default(), Some(LightUse::Indoor), None, None);
         assert_eq!((lit[13].text.as_str(), lit[13].on), ("Light: indoor (M)", true));
-        assert!(!buttons(&Selection::default(), Some(LightUse::Level), None)[13].on);
-        // (#1001: a door's, lit while it stands open)
-        assert_eq!(button_op(14), Some(Op::Door(None)));
-        assert_eq!((b[14].text.as_str(), b[14].on), ("Door (C)", false));
-        let shut = buttons(&Selection::default(), None, Some(false));
-        assert_eq!((shut[14].text.as_str(), shut[14].on), ("Door: shut (C)", false));
-        let open = buttons(&Selection::default(), None, Some(true));
-        assert_eq!((open[14].text.as_str(), open[14].on), ("Door: open (C)", true));
-        assert_eq!(Op::read("door", &[]), [Op::Door(None)]);
-        assert_eq!(Op::read("door", &["Open".to_string()]), [Op::Door(Some(true))]);
-        assert_eq!(Op::read("door", &["shut".to_string()]), [Op::Door(Some(false))]);
-        assert!(Op::read("door", &["ajar".to_string()]).is_empty());
+        assert!(!buttons(&Selection::default(), Some(LightUse::Level), None, None)[13].on);
+        // (#1001, #725: a door's, lit unless it stays shut, and its leaf's, lit for one half alone)
+        assert_eq!((button_op(14), button_op(15)), (Some(Op::Door(None)), Some(Op::Leaf(None))));
+        assert_eq!((b[14].text.as_str(), b[14].on, b[15].text.as_str(), b[15].on), ("Door (C)", false, "Leaf (Shift+C)", false));
+        let mut door = DoorSet::default();
+        for (word, on) in [("shut", false), ("open", true), ("auto", true), ("green", true), ("red", true)] {
+            let b = buttons(&Selection::default(), None, Some(door), None);
+            assert_eq!((b[14].text.clone(), b[14].on), (format!("Door: {word} (C)"), on));
+            door = door.opened(door.how.next());
+        }
+        for (word, on) in [("both", false), ("left", true), ("right", true)] {
+            let b = buttons(&Selection::default(), None, Some(door), Some(door));
+            assert_eq!((b[15].text.clone(), b[15].on), (format!("Leaf: {word} (Shift+C)"), on));
+            door = door.next_half();
+        }
+        assert_eq!((Op::read("door", &[]), Op::read("leaf", &[])), (vec![Op::Door(None)], vec![Op::Leaf(None)]));
+        assert_eq!(Op::read("door", &["Open".to_string()]), [Op::Door(Some(Opens::Open))]);
+        assert_eq!(Op::read("door", &["shut".to_string()]), [Op::Door(Some(Opens::Shut))]);
+        assert_eq!(Op::read("door", &["automatic".to_string()]), [Op::Door(Some(Opens::Automatic))]);
+        assert_eq!((Op::read("leaf", &["Left".to_string()]), Op::read("leaf", &["both".to_string()])),
+                   (vec![Op::Leaf(Some(Some(Side::Left)))], vec![Op::Leaf(Some(None))]));
+        assert!(Op::read("door", &["ajar".to_string()]).is_empty() && Op::read("leaf", &["middle".to_string()]).is_empty());
         assert_eq!(Op::read("light", &[]), [Op::Light(None)]);
         assert_eq!(Op::read("light", &["Outdoor".to_string()]), [Op::Light(Some(LightUse::Outdoor))]);
         assert!(Op::read("light", &["sideways".to_string()]).is_empty());

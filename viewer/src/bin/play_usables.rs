@@ -84,6 +84,10 @@
 //!    what else is in reach), with a clear line from the door's point (`Vehicle::sees`), and not with no ground at either door or round
 //!    it to come out on (`Vehicle::exit_anywhere`). The completed hold doesn't send an
 //!    event: it asks play_vehicles.rs for the ride (`Usables::take_rides`), and the usable goes with a hummer that is destroyed or gone.
+//!  - **The switches of a door the map editor placed** (#725, play_door_switches.rs) are a level's own
+//!    two panels: the green one a wall panel (`panel`: its prompt, its 0.5 s hold, one use), the red one
+//!    m08_b's special use for Hawk. They're out of the candidates while their door is open or on its way
+//!    (`Usables::offer`), and usable again once it has shut, where a level's panel is used up.
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
 //!    a console is, with their own prompt and ring colour by who can do the action (FUN_000aa600's
@@ -106,17 +110,17 @@ use super::*;
 use super::grenade::{Grenade, GrenadeKits};
 use super::weapon_pickups::{HEIGHT, HOLD, KEEP, REACH};
 use bevy::input::keyboard::KeyboardInput;
-use bf_viewer::bf::level::{Button, Level};
+use bf_viewer::bf::level::{Button, Level, SpecialAction};
 use bf_viewer::bf::weapon::WeaponModel;
 
 /// The button hardpoint, h_10f81d34 (FUN_0015a480's: the ring's point and the point whose way
 /// the aim must follow; FUN_0015a580's second): on the wall panels' archetype h_ee4c83c9 (the
 /// green glow quad) and every console's.
-const BUTTON: u32 = 0x10F8_1D34;
+pub(super) const BUTTON: u32 = 0x10F8_1D34;
 /// The use hardpoint, h_ee389721 (FUN_0015a500's: the point the reach and the line of sight are
 /// measured to; FUN_0015a580's first): the panels' 0.55 m in front of the button, e34's console's
 /// 0.53 m.
-const USE_POINT: u32 = 0xEE38_9721;
+pub(super) const USE_POINT: u32 = 0xEE38_9721;
 /// How far in front of the aim the way to a use target's button lies: the dot of the aim's
 /// heading with it at least this (FUN_000bf2f0: 0.5 for every target but a pickup).
 const FRONT: f32 = 0.5;
@@ -353,6 +357,19 @@ impl Usable {
         Usable { label: super::chopper::LABEL.to_string(), craft: vehicles::Craft::Chopper, ..Usable::of_vehicle(v) }
     }
 
+    /// The usable of a switch beside a door the map editor placed (#725, play_door_switches.rs), which goes by
+    /// `name` and is called `label` in its prompt, its button and its use point where the switch hangs: as a
+    /// level makes them of its own (`Usable::new`), a wall panel (`special` None: held PANEL_HOLD, its
+    /// USE_OBJECT the door's to take) or a special use's object (m08_b's red panel: its special action,
+    /// held HOLD).
+    pub(super) fn of_switch(name: u32, label: &str, special: Option<&SpecialAction>, button: Vec3, reach: Vec3) -> Usable {
+        let object = special.map(|s| special_use::Object::new(name, s, reach, Some(reach), button, label));
+        Usable { name, panel: special.is_none(), label: label.to_string(), signal: bf_viewer::bf::triggers::sig::USE_OBJECT, data: -1, button, reach,
+                 facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), home: [button, reach],
+                 action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens: vec![], used: false,
+                 hold: if special.is_some() { HOLD } else { PANEL_HOLD }, special: object, turret: None, vehicle: None, craft: default() }
+    }
+
     /// Whether it's offered at all: its reticule-action is 1, or 6 with a special use's fields (#145),
     /// and a panel not used and not already opening what it opens (the demo's rule for the panels);
     /// a placed turret's (#538) while the turret is neither dead nor gone, as a console goes dead
@@ -435,7 +452,7 @@ impl Usables {
     /// or a hummer is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
     pub(super) fn add(&mut self, x: Usable) {
         if self.log {
-            let what = if x.vehicle.is_some() { "a placed hummer" } else { "a placed turret" };
+            let what = if x.vehicle.is_some() { "a placed hummer" } else if x.turret.is_some() { "a placed turret" } else { "a placed door's switch" };
             println!("usable h_{:08x} ({:?}): {what}, use point at {:.1}", x.name, x.label, x.reach);
         }
         self.list.push(x);
@@ -448,6 +465,36 @@ impl Usables {
     pub(super) fn remove_vehicle(&mut self, object: usize) {
         let had = self.list.len();
         self.list.retain(|u| u.vehicle.as_ref().is_none_or(|v| v.object != object));
+        if self.list.len() < had {
+            self.target = None;
+            self.held = 0.0;
+        }
+    }
+
+    /// The switch `x` of a door the map editor placed (`Usable::of_switch`, #725) joins the list, or takes the
+    /// place of the one that goes by its name: where it hangs has changed (the editor moved it or its door).
+    pub(super) fn set_switch(&mut self, x: Usable) {
+        match self.list.iter_mut().find(|u| u.name == x.name) {
+            Some(u) => *u = Usable { action: u.action, used: u.used, ..x },
+            None => self.add(x),
+        }
+    }
+
+    /// Whether the switch `name` of a placed door (#725) can be used: its door is shut and still. Its
+    /// reticule-action goes to 0 while it can't, as a level's property trigger puts out a console, and back
+    /// with it, the panel usable again.
+    pub(super) fn offer(&mut self, name: u32, on: bool) {
+        for u in self.list.iter_mut().filter(|u| u.name == name && (u.action != 0) != on) {
+            u.action = if !on { 0 } else if u.special.is_some() { RACT_SPECIAL_USE } else { 1 };
+            u.used = false;
+        }
+    }
+
+    /// The switch `name` of a placed door (#725) taken off the list: its door isn't opened by it any more, or
+    /// is gone. The tracker's target and hold start afresh, as with a turret's (`remove_turret`).
+    pub(super) fn remove_switch(&mut self, name: u32) {
+        let had = self.list.len();
+        self.list.retain(|u| u.name != name);
         if self.list.len() < had {
             self.target = None;
             self.held = 0.0;
@@ -494,6 +541,12 @@ impl Usables {
     /// choppers (#562, `choppers`): what reads this is the hummers' own (their damage, wreck and liquids, the editor's selection, the log).
     pub(super) fn vehicles(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
         self.list.iter().filter(|u| u.craft == vehicles::Craft::Hummer).filter_map(|u| u.vehicle.as_ref())
+    }
+
+    /// The map's vehicles of every craft: its hummers (`vehicles`) and its choppers (#562). What stands in a placed
+    /// door's way, or drives up to it (#725, play_placed_doors.rs).
+    pub(super) fn crafts(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
+        self.list.iter().filter_map(|u| u.vehicle.as_ref())
     }
 
     /// The hummer placed under `name` (#554).

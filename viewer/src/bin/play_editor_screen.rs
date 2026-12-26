@@ -332,9 +332,9 @@ const NOTE_LINES: usize = 3;
 const BUTTONS_A_ROW: usize = 2;
 const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
-/// The most option buttons a tool has (the selection's fifteen: its twelve, #187, the gun list's
-/// "Give a weapon...", #629, the piece's light, #705, and a door's open or shut, #1001).
-const MAX_BUTTONS: usize = 15;
+/// The most option buttons a tool has (the selection's sixteen: its twelve, #187, the gun list's
+/// "Give a weapon...", #629, the piece's light, #705, how a door opens, #1001, and which half of it, #725).
+const MAX_BUTTONS: usize = 16;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).
@@ -2628,6 +2628,8 @@ mod tests {
         assert_eq!(button_cells(&[false, true, false]), (vec![(0, 0, 1), (1, 0, 2), (2, 0, 1)], 3));
         assert_eq!(button_cells(&[]), (vec![], 0));
         assert!(wide("Its tracks (Shift+Enter)") && !wide("2 Flint") && !wide("Next (Right)"));
+        // (#725: a door's two, at their longest, side by side)
+        assert!(!wide("Door: green (C)") && !wide("Leaf: right (Shift+C)"));
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[true, false, false]);
         let b = l.browser.expect("a tool's browser");
         assert!((b.buttons[0].width() - (b.body.width() - 2.0 * PAD)).abs() < 1e-3, "a whole row");

@@ -75,6 +75,7 @@
 
 use super::*;
 use super::editor_indoor::LightUse;
+use super::placed_doors::DoorSet;
 use super::testmap::TestMap;
 use super::testtools::{aim_word, crosshair, ground_point, FreeCam, Hook, Panel, Script, Tools};
 
@@ -286,11 +287,12 @@ pub(super) enum Thing {
     Object { label: String, kind: super::testtools::Kind, team: Option<u8>, light: LightUse },
     /// a level's static scenery (play_testscenery.rs): the level it's listed under, its object
     /// type, the archetype it's built from, its light (#705) and, for a door or a gate (#1001,
-    /// `Piece::open`), whether it stands open and its lift (`Piece::lift`: how far its origin, its
-    /// listing's place, stands over its lowest point; 0 for one placed before it had one, and for
-    /// every other piece). `lift` is None only for a copy of a level's piece made before the scenery
-    /// list was in, whose place is its lowest point till the tool makes it and takes its type's
-    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, open: bool, lift: Option<f32> },
+    /// `Piece::open`), how it opens (#725, play_placed_doors.rs; a door that stays shut's for every
+    /// other piece) and its lift (`Piece::lift`: how far its origin, its listing's place, stands over
+    /// its lowest point; 0 for one placed before it had one, and for every other piece). `lift` is None
+    /// only for a copy of a level's piece made before the scenery list was in, whose place is its
+    /// lowest point till the tool makes it and takes its type's
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse, door: DoorSet, lift: Option<f32> },
     /// an NPC (play_testtools.rs): its number (`Npc::id`), character type, team and behaviour
     /// (fight, else a dummy; `frozen`: a dummy with its brain off; `follow`: it follows the
     /// controlled character, #364), the level placement it was spawned from (its weapons and
@@ -309,6 +311,15 @@ impl Thing {
         match self {
             Thing::Scenery { lift, .. } => lift.unwrap_or(0.0),
             _ => 0.0,
+        }
+    }
+
+    /// How it opens (#725): a piece of scenery's setting (one that isn't a door stays shut); None for
+    /// everything else.
+    pub(super) fn door(&self) -> Option<DoorSet> {
+        match self {
+            Thing::Scenery { door, .. } => Some(*door),
+            _ => None,
         }
     }
 
@@ -351,6 +362,15 @@ pub(super) struct Placement {
     pub(super) entity: Option<Entity>,
     pub(super) now: Now,
     seen: bool,
+}
+
+impl Placement {
+    /// How far (m) its place, its root's origin, is over the floor it stands on: a door's lift (#1001,
+    /// `Thing::lift`), less how far it's set into the ground (#769, `sunk`). What a door that works is
+    /// measured from, and its switches hang by (#725).
+    pub(super) fn stands(&self) -> f32 {
+        self.thing.lift() - self.sunk
+    }
 }
 
 /// The highest number a placed thing (its listing's, `Placement::id`) and an NPC (its NPC number,
@@ -506,12 +526,13 @@ impl Placements {
         }
     }
 
-    /// A placed door or gate opened or shut (#1001, the selection's): its listing keeps it, and the
-    /// scenery tool draws and collides it so from the next frame. Whether it's a piece of scenery.
-    pub(super) fn set_open(&mut self, id: u32, to: bool) -> bool {
+    /// How a placed door or gate opens set (#1001, #725, the selection's): its listing keeps it, the
+    /// scenery tool makes it so from the next frame and its switches follow (play_door_switches.rs).
+    /// Whether it's a piece of scenery.
+    pub(super) fn set_door(&mut self, id: u32, to: DoorSet) -> bool {
         match self.list.iter_mut().find(|p| p.id == id).map(|p| &mut p.thing) {
-            Some(Thing::Scenery { open, .. }) => {
-                *open = to;
+            Some(Thing::Scenery { door, .. }) => {
+                *door = to;
                 true
             }
             _ => false,
@@ -566,10 +587,10 @@ pub(super) fn describe(thing: &Thing) -> String {
     match thing {
         Thing::Object { label, kind, team, light } => format!("object {label} ({kind:?}{}{})", team.map_or(String::new(), |t| format!(", team {t}")),
                                                              light_words(*light)),
-        Thing::Scenery { zone, kind, archetype, light, open, .. } => {
+        Thing::Scenery { zone, kind, archetype, light, door, .. } => {
             let lift = thing.lift();
             let lifted = if lift != 0.0 { format!(", lift {lift:.2}") } else { String::new() };
-            format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{}{}{lifted})", light_words(*light), if *open { ", open" } else { "" })
+            format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{}{}{lifted})", light_words(*light), door.words())
         }
         Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };
@@ -1215,7 +1236,7 @@ pub(super) fn placed_of(scenery: u32, objects: u32, npcs: u32, lights: u32) -> P
             p.add_as(id, thing(k), Vec3::ZERO, 0.0, false, None);
         }
     };
-    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, open: false, lift: Some(0.0) });
+    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, door: DoorSet::default(), lift: Some(0.0) });
     add(objects, &|_| Thing::Object { label: "Supply crate".into(), kind: super::testtools::Kind::Breakable(0x09a6_856d), team: None, light: LightUse::Level });
     add(npcs, &|k| Thing::Npc { id: k + 1, kind: 3, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None });
     add(lights, &|_| Thing::Light(lamp));
@@ -1291,7 +1312,7 @@ mod tests {
     /// before; a move sets it, and takes it off.
     #[test]
     fn a_remake_keeps_its_depth_in_the_ground() {
-        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, open: false, lift: Some(0.0) };
+        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level, door: DoorSet::default(), lift: Some(0.0) };
         let mut p = Placements::default();
         p.sink_next(3, 0.4);
         p.add_as(3, rock(), Vec3::new(1.0, -0.4, 2.0), 0.0, false, None);

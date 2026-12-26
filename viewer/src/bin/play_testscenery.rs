@@ -14,12 +14,16 @@
 //!    ring at its foot, and it's put where it hangs (scenery never moves).
 //!  - A piece's origin goes where it's put, as its level places it: a building's floor on the
 //!    ground (what its level sinks into its terrain goes under the floor).
-//!  - Doors and gates (#1001) stand still, shut or open: shut as their level places them, open at the
-//!    end of the clip that opens them (bf/pieces.rs `Piece::open`), drawn and collided so. In edit
-//!    mode `DOOR_KEY` (or the screen's button) sets the copy's, and the selection has its own
-//!    (play_editor_select.rs) for one already placed; a new one is shut until asked otherwise
-//!    (Reloaded's own choice: the game's doors and gates start shut); only a piece that can stand open
-//!    goes in open (`new_pending`). The editor's browser lists them together, first, under
+//!  - Doors and gates (#1001) stay shut or stay open: shut as their level places them, open at the
+//!    end of the clip that opens them (bf/pieces.rs `Piece::open`), drawn and collided so. Or they work
+//!    (#725, play_placed_doors.rs): they open when someone walks up, or with a switch beside them, by
+//!    both halves of their leaves or by one alone (`DoorSet`). In edit mode `DOOR_KEY` (or the screen's
+//!    button) sets the copy's, with Shift (or the next button) its half, and the selection has its own
+//!    (play_editor_select.rs) for one already placed; a new one stays shut until asked otherwise
+//!    (Reloaded's own choice: the game's doors and gates start shut); only a piece that can open goes in
+//!    so (`new_pending`). The tool makes a piece for its listing's setting and makes it anew as that
+//!    changes (`DoorSet::shape`): its leaves where they stand, its collision, and for one that works
+//!    what moves it (`PlacedDoor`). The editor's browser lists them together, first, under
 //!    `DOORS_CATEGORY` instead of their levels' categories, but for three things with a door, and with
 //!    the doors and hatches that only stand one way (bf/pieces.rs `Piece::is_door`); each row there
 //!    names its level.
@@ -52,9 +56,11 @@ use std::time::Instant;
 
 use super::*;
 use super::testtools::{crosshair, spot_at, Hook, Panel, Script, Spot, Tools};
+use bf_viewer::arena::{DoorTris, PartTris};
 use bf_viewer::bf::pieces::Piece;
 use bf_viewer::level_scene::{indoor_lit, indoor_material, Lamps, LevelMaterial, ObjectPart};
 use super::editor_indoor::LightUse;
+use super::placed_doors::{half_word, DoorSet, PlacedDoor, Shape};
 
 /// How many pieces built but not placed are kept (their meshes, materials and collision), the
 /// least recently picked dropped first: what browsing holds beyond the one archive (the demo's).
@@ -62,12 +68,14 @@ const KEEP_UNPLACED: usize = 6;
 /// The hooks' placements at x, z look for the floor under this height above the controlled
 /// character (m): the object menu's 50 (play_testtools.rs `object_tool`).
 const FLOOR_FROM: f32 = 50.0;
-/// The key that opens or shuts the door being put down (#1001), and the selected one's
-/// (play_editor_select.rs): C, free in edit mode (in play it's the dodge, so the menu reads it in edit
-/// mode only). Reloaded's own.
+/// The key that sets how the door being put down opens (#1001, #725: the next of `Opens::ALL`), and the
+/// selected one's (play_editor_select.rs): C, free in edit mode (in play it's the dodge, so the menu
+/// reads it in edit mode only). With Shift, which half of its leaves opens (`DoorSet::next_half`).
+/// Reloaded's own.
 pub(super) const DOOR_KEY: KeyCode = KeyCode::KeyC;
-/// The door's button's place among the menu's buttons, after `copy_buttons`' four.
+/// The door's button's place among the menu's buttons, after `copy_buttons`' four, and the leaf's after it.
 const DOOR_BUTTON: usize = 4;
+const LEAF_BUTTON: usize = 5;
 /// The category of the editor's browser that the doors and gates are listed under, in place of their
 /// levels' (#1001, the product owner's request): the pieces `Piece::is_door` takes. The browser puts
 /// it first (play_editor_screen.rs `categories`). Reloaded's own.
@@ -108,10 +116,11 @@ impl Lists {
         find_piece(self, &format!("{zone}:h_{kind:08x}")).is_some()
     }
 
-    /// Whether level `zone`'s piece of type (or archetype) `kind` is a door that can stand open
-    /// (#1001, `Piece::open`): false before the list is in.
-    pub(super) fn opens(&self, zone: &str, kind: u32) -> bool {
-        find_piece(self, &format!("{zone}:h_{kind:08x}")).is_some_and(|i| source(self, i).1.open.is_some())
+    /// Level `zone`'s piece of type (or archetype) `kind`, if it's a door that can open (#1001,
+    /// `Piece::open`): what the selection sets and hangs its switches by (#725). None before the list is
+    /// in.
+    pub(super) fn door(&self, zone: &str, kind: u32) -> Option<&Piece> {
+        find_piece(self, &format!("{zone}:h_{kind:08x}")).map(|i| source(self, i).1).filter(|p| p.open.is_some())
     }
 
     /// The lift of level `zone`'s piece of type (or archetype) `kind` (#1001, `Piece::lift`, 0 for a
@@ -121,12 +130,19 @@ impl Lists {
     }
 }
 
-/// The door's button (#1001), the menu's copy's and the selection's, naming `DOOR_KEY`: `open`
-/// Some(true) lit, "Door: open", Some(false) "Door: shut"; None for what can't stand open (plain
-/// "Door", in the selection's panel, whose buttons stay put).
-pub(super) fn door_button(open: Option<bool>) -> super::editor_screen::ToolButton {
-    let text = open.map_or_else(|| "Door (C)".to_string(), |o| format!("Door: {} (C)", if o { "open" } else { "shut" }));
-    super::editor_screen::ToolButton { text, on: open == Some(true) }
+/// The door's button (#1001, #725), the menu's copy's and the selection's, naming `DOOR_KEY` and how the
+/// door opens ("Door: auto (C)"), lit for one that doesn't stay shut; None for what isn't a door that
+/// opens (plain "Door", in the selection's panel, whose buttons stay put).
+pub(super) fn door_button(door: Option<DoorSet>) -> super::editor_screen::ToolButton {
+    let text = door.map_or_else(|| "Door (C)".to_string(), |d| format!("Door: {} (C)", d.how.word()));
+    super::editor_screen::ToolButton { text, on: door.is_some_and(|d| d.shows()) }
+}
+
+/// The leaf's button beside it (#725): which half of the door's leaves opens, lit for one alone; None for a
+/// door that has no halves, and for everything else.
+pub(super) fn leaf_button(door: Option<DoorSet>) -> super::editor_screen::ToolButton {
+    let text = door.map_or_else(|| "Leaf (Shift+C)".to_string(), |d| format!("Leaf: {} (Shift+C)", half_word(d.half)));
+    super::editor_screen::ToolButton { text, on: door.is_some_and(|d| d.half.is_some()) }
 }
 
 /// An archive read on a thread to build pieces from: a Game holding its data, how many bytes of
@@ -143,31 +159,84 @@ struct Held {
 }
 
 /// A piece built: its menu entry, its drawn parts, its collision triangles (its own frame, with
-/// their materials), a door's parts and collision standing open (#1001), how many are placed and
-/// when it was last wanted (`Menu::clock`).
+/// their materials), a door's collision part by part (#725: what it stands open and works by; none for
+/// every other piece) with what it has been made into so far, by its shape, how many are placed and when
+/// it was last wanted (`Menu::clock`).
 struct Built {
     entry: usize,
     parts: Vec<ObjectPart>,
     collision: Arc<Vec<([Vec3; 3], u8)>>,
-    open: Option<Open>,
+    door: Vec<PartTris>,
+    solids: Vec<(Shape, Solid)>,
     placed: u32,
     used: u64,
 }
 
-/// A door's piece standing open (#1001, `Piece::open`): where each of its drawn parts is then
-/// (`Built::parts`' order) and its collision, moved with them (`arena::posed_physics_tris`).
-struct Open {
-    places: Vec<Transform>,
-    collision: Arc<Vec<([Vec3; 3], u8)>>,
+/// A piece's collision as it goes into the arena: a still one's triangles (`Arena::place`) or a working
+/// door's (`Arena::place_door`).
+#[derive(Clone)]
+enum Solid {
+    Still(Arc<Vec<([Vec3; 3], u8)>>),
+    Works(Arc<DoorTris>),
+}
+
+impl Solid {
+    /// How many triangles it has (a working door's leaves counted once).
+    fn count(&self) -> usize {
+        match self {
+            Solid::Still(t) => t.len(),
+            Solid::Works(t) => t.count(),
+        }
+    }
+
+    /// Put into the map's arena at `place`: the arena, its object number there, and a working door's two
+    /// flags. None for a piece without collision, which leaves the arena as it is.
+    fn place(&self, place: Mat4) -> Option<(Arc<world::Arena>, u32, Option<[usize; 2]>)> {
+        match self {
+            Solid::Still(t) if t.is_empty() => None,
+            Solid::Still(t) => {
+                let (a, object) = world::Arena::place(t, place, GROUND);
+                Some((a, object, None))
+            }
+            Solid::Works(t) => {
+                let (a, object, flags) = world::Arena::place_door(t, place, GROUND);
+                Some((a, object, Some(flags)))
+            }
+        }
+    }
+}
+
+/// Where the leaves of `piece` that stand open for `shape` are (#1001, `Piece::open`; by one half alone
+/// #725, `DoorRig::open`): none for a door that's shut, or works, which starts shut.
+fn pose_of(piece: &Piece, shape: Shape) -> Vec<(u32, Transform)> {
+    match (shape, &piece.rig) {
+        (Shape::Open(Some(half)), Some(rig)) => rig.open(Some(half)),
+        (Shape::Open(_), _) => piece.open.as_ref().map(|p| p.to_vec()).unwrap_or_default(),
+        _ => vec![],
+    }
 }
 
 impl Built {
-    /// Its parts and collision, standing open if `open` and it can.
-    fn posed(&self, open: bool) -> (Vec<ObjectPart>, Arc<Vec<([Vec3; 3], u8)>>) {
-        match self.open.as_ref().filter(|_| open) {
-            Some(o) => (self.parts.iter().zip(&o.places).map(|(p, &at)| ObjectPart { at, ..p.clone() }).collect(), o.collision.clone()),
-            None => (self.parts.clone(), self.collision.clone()),
+    /// Its parts as `shape` has them, `piece` being its own.
+    fn posed(&self, piece: &Piece, shape: Shape) -> Vec<ObjectPart> {
+        let pose = pose_of(piece, shape);
+        self.parts.iter().map(|p| ObjectPart { at: pose.iter().find(|x| x.0 == p.name).map_or(p.at, |x| x.1), ..p.clone() }).collect()
+    }
+
+    /// Its collision as `shape` has it, kept for the next one placed so.
+    fn solid(&mut self, piece: &Piece, shape: Shape) -> Solid {
+        if shape == Shape::Shut {
+            return Solid::Still(self.collision.clone());
         }
+        if let Some((_, s)) = self.solids.iter().find(|s| s.0 == shape) {
+            return s.clone();
+        }
+        let solid = match (shape, &piece.rig) {
+            (Shape::Works(half), Some(rig)) => Solid::Works(Arc::new(DoorTris::of(&self.door, &rig.open(half)))),
+            _ => Solid::Still(Arc::new(bf_viewer::arena::stood(&self.door, &pose_of(piece, shape)))),
+        };
+        self.solids.push((shape, solid.clone()));
+        solid
     }
 }
 
@@ -186,27 +255,27 @@ enum Where {
 /// A placement waiting for its piece to be built: the entry, where, its turn (rad), the number the map
 /// editor's selection gave it (#187: one it makes again keeps its own, a paste takes the one it
 /// reserved; None: the next), its light (#705, play_editor_indoor.rs: what it was made with, as
-/// its level for a new one) and whether its listing has it standing open (#1001).
+/// its level for a new one) and how its listing has it open (#1001, #725).
 struct Pending {
     entry: usize,
     at: Where,
     yaw: f32,
     id: Option<u32>,
     light: LightUse,
-    open: bool,
+    door: DoorSet,
 }
 
 /// A new piece's placement from the menu (a click, Enter or a hook): entry `entry` at `at`, turned
-/// `yaw`, under the next number and lit as its level lights it. The menu's `open` (#1001) stays set
-/// while other pieces are picked, so a piece takes it only if it can stand open: a wall put down
-/// after an open gate is listed, and saved, shut.
-fn new_pending(lists: &Lists, entry: usize, at: Where, yaw: f32, open: bool) -> Pending {
-    Pending { entry, at, yaw, id: None, light: LightUse::Level, open: open && source(lists, entry).1.open.is_some() }
+/// `yaw`, under the next number and lit as its level lights it. The menu's `door` (#1001) stays set
+/// while other pieces are picked, so a piece takes of it only what it can do (`DoorSet::fit`): a wall
+/// put down after an open gate is listed, and saved, shut.
+fn new_pending(lists: &Lists, entry: usize, at: Where, yaw: f32, door: DoorSet) -> Pending {
+    Pending { entry, at, yaw, id: None, light: LightUse::Level, door: door.fit(source(lists, entry).1) }
 }
 
-/// The menu on this map (`start_map` makes it anew): the entry picked, its turn and whether a door
-/// put down stands open (#1001, `DOOR_KEY`), the see-through copy (its entity, entry and whether it
-/// is drawn open), the hooks waiting for the list, the selection's pieces to make waiting for it
+/// The menu on this map (`start_map` makes it anew): the entry picked, its turn and how a door
+/// put down opens (#1001, #725, `DOOR_KEY`), the see-through copy (its entity, entry and the shape it
+/// is drawn in), the hooks waiting for the list, the selection's pieces to make waiting for it
 /// (#187), the placements waiting for their piece, the archive loading and the one held, the archives
 /// that couldn't be loaded (not asked for again on this map: #185's review), the pieces built, the
 /// map's lamps (a level's lights, or the flat test map's floor lights and indoor light, #705:
@@ -217,8 +286,8 @@ fn new_pending(lists: &Lists, entry: usize, at: Where, yaw: f32, open: bool) -> 
 struct Menu {
     pick: usize,
     yaw: f32,
-    open: bool,
-    ghost: Option<(Entity, usize, bool)>,
+    door: DoorSet,
+    ghost: Option<(Entity, usize, Shape)>,
     want_pick: Option<(String, f32)>,
     want_place: Vec<(Option<String>, Option<(Vec2, f32, f32)>)>,
     remakes: Vec<super::editor_select::Remake>,
@@ -237,14 +306,14 @@ struct Menu {
 #[derive(Resource, Default)]
 pub(super) struct SceneryText(pub(super) String);
 
-/// A piece of scenery put down: the level it's from, its type, its listing's `open` as it was last
-/// followed (#1001: drawn and collided open if so and it can stand open), its menu entry and its
-/// drawn parts (in `Built::parts`' order), which a door's pose moves.
+/// A piece of scenery put down: the level it's from, its type, the shape it's drawn and collided in
+/// (#1001, #725: its listing's as it was last followed), its menu entry and its drawn parts (in
+/// `Built::parts`' order), which a door's pose moves.
 #[derive(Component)]
 pub(super) struct PlacedScenery {
     pub(super) zone: String,
     pub(super) kind: u32,
-    open: bool,
+    shape: Shape,
     entry: usize,
     parts: Vec<Entity>,
 }
@@ -466,24 +535,33 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     }
     let n = lists.entries.len();
     // the editor's screen's requests: a row is the pick, a button turns or moves the copy, or (the
-    // door's, #1001) opens or shuts it, as `DOOR_KEY` does in edit mode
+    // door's, #1001, and its leaf's, #725) sets how it opens, as `DOOR_KEY` does in edit mode
     let (want, press) = seam.of(Panel::Scenery).take();
     if let Some(i) = want.map(|a| a.row()).filter(|&i| i < n) {
         menu.pick = i;
     }
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    let mut door = tools.edit && tools.panel == Panel::Scenery && !ctrl && keys.just_pressed(DOOR_KEY);
+    let key = tools.edit && tools.panel == Panel::Scenery && !ctrl && keys.just_pressed(DOOR_KEY);
+    let with_shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let (mut door, mut leaf) = (key && !with_shift, key && with_shift);
     match press {
         Some(DOOR_BUTTON) => door = true,
+        Some(LEAF_BUTTON) => leaf = true,
         Some(k) => super::testtools::copy_button(k, &mut menu.yaw, &mut tools.air),
         None => {}
     }
-    if door && n > 0 {
-        let message = if source(&lists, menu.pick).1.open.is_some() {
-            menu.open = !menu.open;
-            format!("The door goes in {}", if menu.open { "open" } else { "shut" })
+    if (door || leaf) && n > 0 {
+        let piece = source(&lists, menu.pick).1;
+        let message = if piece.open.is_none() {
+            "That piece can't open".into()
+        } else if door {
+            menu.door = menu.door.opened(menu.door.how.next());
+            format!("The door {}", menu.door.how.says())
+        } else if piece.rig.as_ref().is_some_and(|r| r.halves()) {
+            menu.door = menu.door.next_half();
+            format!("The door {}", menu.door.half_says())
         } else {
-            "That piece can't stand open".into()
+            "That door has no halves".into()
         };
         status.message = Some((message, super::testtools::MESSAGE_TIME));
     }
@@ -513,19 +591,19 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 None => continue,
             };
             match (at, spot) {
-                (Some((xz, yaw, up)), _) => menu.pending.push(new_pending(&lists, entry, Where::At(xz, up), yaw, menu.open)),
+                (Some((xz, yaw, up)), _) => menu.pending.push(new_pending(&lists, entry, Where::At(xz, up), yaw, menu.door)),
                 (None, Some(s)) => {
                     if p.is_some() {
                         menu.pick = entry;
                     }
-                    menu.pending.push(new_pending(&lists, entry, Where::Spot(s), menu.yaw, menu.open));
+                    menu.pending.push(new_pending(&lists, entry, Where::Spot(s), menu.yaw, menu.door));
                 }
                 (None, None) => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
         // (the selection's: each piece by its level and type, put where its listing has it)
         for r in std::mem::take(&mut menu.remakes) {
-            let super::editor::Thing::Scenery { zone, kind, light, open, lift, .. } = &r.thing else { continue };
+            let super::editor::Thing::Scenery { zone, kind, light, door, lift, .. } = &r.thing else { continue };
             // (one given up on is told back, `Asks::unmade`: a map file's load counts it done, #188's
             // review)
             let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
@@ -553,7 +631,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             let low = origin - Vec3::Y * lift;
             let below = Vec3::new(low.x, floor_y(low.x, low.z, low.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), low.z);
             let spot = if r.air && low.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: low, below } } else { Spot::Ground(low) };
-            menu.pending.push(Pending { entry, at: Where::Listed { spot, origin, lift }, yaw: r.yaw, id: Some(r.id), light: *light, open: *open });
+            menu.pending.push(Pending { entry, at: Where::Listed { spot, origin, lift }, yaw: r.yaw, id: Some(r.id), light: *light, door: *door });
         }
     }
     // the open menu's keys
@@ -581,7 +659,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         if keys.just_pressed(KeyCode::Enter) || tools.click {
             match spot {
-                Some(s) => menu.pending.push(new_pending(&lists, menu.pick, Where::Spot(s), menu.yaw, menu.open)),
+                Some(s) => menu.pending.push(new_pending(&lists, menu.pick, Where::Spot(s), menu.yaw, menu.door)),
                 None => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
@@ -637,11 +715,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             let parts = bf_viewer::level_scene::object_parts(&mut held.game, piece.archetype, &mut assets.meshes, &mut assets.materials,
                                                              &mut assets.images, &lamps, &mut held.cache);
             let collision: Vec<([Vec3; 3], u8)> = bf_viewer::arena::physics_tris(&held.game, piece.archetype).into_iter().map(|(t, _, m)| (t, m)).collect();
-            // (a door's, standing open, #1001: its parts and their surfaces moved as its level's clip leaves them)
-            let open = piece.open.as_ref().map(|pose| Open {
-                places: parts.iter().map(|p| pose.iter().find(|x| x.0 == p.name).map_or(p.at, |x| x.1)).collect(),
-                collision: Arc::new(bf_viewer::arena::posed_physics_tris(&held.game, piece.archetype, pose).into_iter().map(|(t, _, m)| (t, m)).collect()),
-            });
+            // (a door's part by part, #1001, #725: what it stands open by and works by, `Built::solid`)
+            let door = if piece.open.is_some() { bf_viewer::arena::part_tris(&held.game, piece.archetype) } else { vec![] };
             if log {
                 let image_mb = assets.images.iter().map(|(_, i)| i.data.as_ref().map_or(0, |d| d.len())).sum::<usize>() as f32 / 1048576.0;
                 let mb = super::testworld::process_mb().map_or(String::new(), |(ws, _)| format!("; process {ws:.0} MB"));
@@ -654,7 +729,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             if parts.is_empty() {
                 println!("test tools: {archive} h_{:08x} has nothing to draw", piece.archetype);
             }
-            menu.built.push(Built { entry: e, parts, collision: Arc::new(collision), open, placed: 0, used: menu.clock });
+            menu.built.push(Built { entry: e, parts, collision: Arc::new(collision), door, solids: vec![], placed: 0, used: menu.clock });
             break;
         }
         if menu.loading.is_none() {
@@ -720,7 +795,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         };
         let place = Transform::from_translation(origin).with_rotation(Quat::from_rotation_y(p.yaw));
         let root = commands.spawn((place, Visibility::default(), Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
-        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light, open: p.open,
+        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light, door: p.door,
                                                     lift: Some(lift) };
         placements.add_as(id, thing, origin, p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
@@ -728,23 +803,25 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         // (as its level lights it, #705: each part by the pair its level's light-usage for the type picks, `indoor_lit`; the
         // selection's Indoor and Outdoor are play_editor_indoor.rs `relight`'s)
         let cache = &mut menu.indoor;
-        // (a door stands open as its listing says, #1001, if it can)
-        let open = p.open && built.open.is_some();
-        let (parts, collision) = built.posed(open);
+        // (a door as its listing says, #1001, #725, if it can)
+        let shape = p.door.shape(piece);
+        let (parts, collision) = (built.posed(piece, shape), built.solid(piece, shape));
         let drawn = bf_viewer::level_scene::spawn_object_parts(&mut commands, &parts, root, |part| {
             if indoor_lit(piece.light_usage, part.indoor) { indoor_material(&mut assets.materials, cache, &part.material) } else { part.material.clone() }
         });
-        commands.entity(root).insert(PlacedScenery { zone: zone.clone(), kind: piece.kind, open: p.open, entry: p.entry, parts: drawn });
         // its collision into the map's (a piece with none leaves the arena as it is), under an object
         // number of its own that the map editor's selection moves and deletes it by (#622, `InArena`)
         let t = Instant::now();
-        let arena = if collision.is_empty() {
-            world::arena()
-        } else {
-            let (a, object) = world::Arena::place(&collision, place.compute_matrix(), GROUND);
+        let put = collision.place(place.compute_matrix());
+        let arena = put.as_ref().map(|p| p.0.clone()).or_else(world::arena);
+        if let Some((_, object, flags)) = put {
             commands.entity(root).insert(super::editor::InArena { object, rest: place.compute_matrix() });
-            Some(a)
-        };
+            // (one that works: what moves it, #725)
+            if let Some(door) = working(id, piece, shape, &drawn, &parts, flags) {
+                commands.entity(root).insert(door);
+            }
+        }
+        commands.entity(root).insert(PlacedScenery { zone: zone.clone(), kind: piece.kind, shape, entry: p.entry, parts: drawn });
         let arena_ms = t.elapsed().as_secs_f32() * 1000.0;
         built.placed += 1;
         built.used = menu.clock;
@@ -763,53 +840,53 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 how += &format!(", its origin {lift:.2} m over its floor");
             }
             println!("t {:.2}: placed scenery {zone} h_{:08x} (arch h_{:08x}, {:.1} m) at {:.2} {how} turned {:.0} deg{}: {} collision triangles; arena {} triangles (made in {arena_ms:.0} ms); {} placed on this map",
-                     player.sim_time, piece.kind, piece.archetype, piece.size, origin, p.yaw.to_degrees(), if open { ", open" } else { "" }, collision.len(),
+                     player.sim_time, piece.kind, piece.archetype, piece.size, origin, p.yaw.to_degrees(), p.door.words(), collision.count(),
                      arena.map_or(0, |a| a.stats().0), menu.placed);
         }
     }
-    // the placed doors the selection has opened or shut (#1001, or its undo or redo): their listing's
-    // word, their parts moved and their collision made anew
+    // the placed doors the selection has set (#1001, #725, or its undo or redo): their listing's word,
+    // their parts moved, their collision made anew and what moves one that works put on or taken off
     for p in &placements.list {
-        let (Some(root), &super::editor::Thing::Scenery { open, .. }) = (p.entity, &p.thing) else { continue };
+        let (Some(root), super::editor::Thing::Scenery { door, .. }) = (p.entity, &p.thing) else { continue };
         let Ok((mut piece, at, collision)) = placed.get_mut(root) else { continue };
+        let own = source(&lists, piece.entry).1;
         // (nothing to follow: said before the lookups, as this runs every frame)
-        if piece.open == open {
+        let shape = door.shape(own);
+        if piece.shape == shape {
             continue;
         }
-        let Some(b) = menu.built.iter().find(|b| b.entry == piece.entry) else { continue };
-        piece.open = open;
-        // (one that can't stand open stays as it is, whatever its listing says: a map file's `pose`)
-        if b.open.is_none() {
-            continue;
-        }
-        let (parts, tris) = b.posed(open);
+        let Some(b) = menu.built.iter_mut().find(|b| b.entry == piece.entry) else { continue };
+        piece.shape = shape;
+        let (parts, solid) = (b.posed(own, shape), b.solid(own, shape));
         for (&e, part) in piece.parts.iter().zip(&parts) {
             commands.entity(e).try_insert(part.at);
         }
         // (the arena holds a piece's collision under a number of its own: the old one out, the new one
         // in; a piece with none leaves the arena as it is)
-        if !tris.is_empty() {
-            if let Some((c, a)) = collision.zip(world::arena()) {
-                a.take_out(c.object);
-            }
-            let (_, object) = world::Arena::place(&tris, at.compute_matrix(), GROUND);
+        if let Some((c, a)) = collision.zip(world::arena()) {
+            a.take_out(c.object);
+        }
+        commands.entity(root).remove::<PlacedDoor>();
+        if let Some((_, object, flags)) = solid.place(at.compute_matrix()) {
             commands.entity(root).insert(super::editor::InArena { object, rest: at.compute_matrix() });
+            if let Some(works) = working(p.id, own, shape, &piece.parts, &parts, flags) {
+                commands.entity(root).insert(works);
+            }
         }
         if log {
-            println!("t {:.2}: scenery {} h_{:08x} now {}: {} collision triangles", player.sim_time, piece.zone, piece.kind,
-                     if open { "open" } else { "shut" }, tris.len());
+            println!("t {:.2}: scenery {} h_{:08x} now {shape:?}: {} collision triangles", player.sim_time, piece.zone, piece.kind, solid.count());
         }
     }
     // the see-through copy: the picked piece, once built, at the crosshair, a door open or shut as it
     // will go in
-    let want = (open && n > 0).then(|| menu.built.iter().find(|b| b.entry == menu.pick)).flatten().map(|b| (b.entry, menu.open && b.open.is_some()));
+    let want = (open && n > 0).then(|| menu.built.iter().find(|b| b.entry == menu.pick)).flatten().map(|b| (b.entry, menu.door.shape(source(&lists, b.entry).1)));
     if menu.ghost.map(|g| (g.1, g.2)) != want {
         if let Some((e, ..)) = menu.ghost.take() {
             commands.entity(e).despawn();
         }
         if let Some((i, shown)) = want {
             let root = commands.spawn((Transform::default(), Visibility::Hidden, SceneryGhost, Name::new("scenery ghost"))).id();
-            let (parts, _) = menu.built.iter().find(|b| b.entry == i).expect("built").posed(shown);
+            let parts = menu.built.iter().find(|b| b.entry == i).expect("built").posed(source(&lists, i).1, shown);
             let mut copies: HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>> = HashMap::new();
             let materials = &mut assets.materials;
             let copy = |p: &ObjectPart| copies.entry(p.material.id()).or_insert_with(|| see_through(materials, &p.material)).clone();
@@ -866,12 +943,25 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             format!("a click: placed {:.1} m along {at}, where it hangs", tools.air)
         };
         let mut buttons = super::testtools::copy_buttons();
-        // (a door's open or shut is offered only for a pick that can stand open, #1001)
-        if n > 0 && source(&lists, menu.pick).1.open.is_some() {
-            buttons.push(door_button(Some(menu.open)));
+        // (how a door opens is offered only for a pick that can stand open, #1001, and its leaf only for one
+        // that has halves, #725)
+        let pick = (n > 0).then(|| source(&lists, menu.pick).1).filter(|p| p.open.is_some());
+        if let Some(piece) = pick {
+            buttons.push(door_button(Some(menu.door)));
+            if piece.rig.as_ref().is_some_and(|r| r.halves()) {
+                buttons.push(leaf_button(Some(menu.door)));
+            }
         }
         tool.show(buttons, format!("{first}\n{second}"));
     }
+}
+
+/// What moves a door of `piece` just put into the arena as `shape` (#725, `PlacedDoor`): its listing's
+/// number, its drawn parts (`drawn`, each `parts`' in order) and its flags there. None for one that
+/// doesn't work.
+fn working(id: u32, piece: &Piece, shape: Shape, drawn: &[Entity], parts: &[ObjectPart], flags: Option<[usize; 2]>) -> Option<PlacedDoor> {
+    let Shape::Works(half) = shape else { return None };
+    PlacedDoor::new(id, piece, half, drawn.iter().copied().zip(parts.iter().map(|p| p.name)), flags?)
 }
 
 /// The menu's text (see `SceneryText`): a window of the list round the pick, by level, and what's
@@ -915,8 +1005,9 @@ fn panel_text<'a>(lists: &Lists, menu: &Menu, tools: &Tools, placed: impl Iterat
         s += &format!("building ({archive})...\n");
     }
     // (set in edit mode: `DOOR_KEY`)
-    if menu.open && piece.open.is_some() {
-        s += "the door goes in open\n";
+    let door = menu.door.fit(piece);
+    if door.how != super::placed_doors::Opens::Shut {
+        s += &format!("the door {}\n", door.how.says());
     }
     // what's placed on this map, by piece
     let mut counts: Vec<(&str, u32, usize)> = vec![];
@@ -966,17 +1057,18 @@ mod door_category_tests {
                    ("h_0baf091a".into(), "e16  Devil's Highway".into(), "16 m".into(), "h_0baf091a x2".to_string()));
     }
 
-    /// #1001's review: the menu's open stays set for later picks, so a piece takes it only if it can
-    /// stand open: a gate put down open and then a wall make a map file with one `pose`.
+    /// #1001's review: the menu's setting stays set for later picks, so a piece takes it only if it can
+    /// open: a gate put down open and then a wall make a map file with one `pose`.
     #[test]
     fn only_a_piece_that_opens_goes_in_open() {
         use super::super::editor_maps::{FilePlacement, FileThing, MapFile};
+        use super::super::placed_doors::Opens;
         let level = LevelPieces { zone: "e16".into(), title: "Devil's Highway".into(), pieces: vec![piece(0x0792_D16A, true), piece(0x0BAF_091A, false)] };
         let lists = Lists { levels: vec![level], entries: vec![(0, 0), (0, 1)], ..default() };
         let placed: Vec<FilePlacement> = [0, 1].map(|entry| {
-            let p = new_pending(&lists, entry, Where::At(Vec2::ZERO, 0.0), 0.0, true);
+            let p = new_pending(&lists, entry, Where::At(Vec2::ZERO, 0.0), 0.0, DoorSet::default().opened(Opens::Open));
             let piece = source(&lists, p.entry).1;
-            let thing = FileThing::Scenery { zone: "e16".into(), kind: piece.kind, archetype: piece.archetype, light: p.light, open: p.open, lift: 0.0 };
+            let thing = FileThing::Scenery { zone: "e16".into(), kind: piece.kind, archetype: piece.archetype, light: p.light, door: p.door, lift: 0.0 };
             FilePlacement { id: entry as u32 + 1, thing, at: Vec3::ZERO, yaw: p.yaw, air: false, sunk: 0.0 }
         }).into();
         let text = MapFile { level: "flat".into(), placed, ..default() }.to_json();
