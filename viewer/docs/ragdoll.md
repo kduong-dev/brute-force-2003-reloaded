@@ -176,6 +176,15 @@ squad.md's death paragraph and skills.md's Vengar charge point here.
   surface starts 3 cm under the floor). Friction 4 and restitution 0.04 everywhere. Bodies of
   one ragdoll don't meet each other, nor the living, the loose objects or the dropped guns (spec
   S2.5); the balls meet nothing, shots included.
+* **A placed door's leaves** (#725, Reloaded's own): a door the map editor put down shuts through a
+  body that lies in its doorway, and the body doesn't meet the leaves that came on round it
+  (`Ragdoll::through`, play_placed_doors.rs `lie_through`) till it's out of them or the door opens. Met
+  by it, the faces on either side of a leaf each push out the parts in front of them: of the 14 types'
+  doors, ten threw a body 0.24 to 1.0 m up before this, its fastest part at 4 to 48 m/s, and some went
+  on for as long as they were watched. One that lies against leaves that go (on the dropship's ramp as
+  it lifts) is woken and falls. **The levels' own doors still throw a body**, as #725 left them as they
+  were: sdm_e34's h_06537687, shutting on somebody killed in it, holds the body 0.8 m over the floor, its
+  fastest part at up to 58 m/s.
 * **Blockers and hinters** (#298, `arena::Body`): a corpse's ragdoll is a
   thing's body, which `faces_near` and the floor under it (`floor_below`) take without the
   level's blockers and hinters, so it falls and rolls through them. (Until #471 a knocked-down

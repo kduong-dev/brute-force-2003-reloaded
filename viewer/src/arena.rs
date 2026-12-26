@@ -522,8 +522,10 @@ pub const FLAT_BODY: u32 = u32::MAX;
 /// wheels (`Arena::faces_near_except`, #555): its corners, the way it faces (its front by its
 /// winding, unit) and whether it's met from either side (a drawn triangle of a level without
 /// collision data, `Tri::two_sided`); whether it's one of the level's blockers (`Tri::blocker`: the
-/// wheels of bf_play's play_driving.rs roll on what a shot meets, not on a blocker's top) and its
-/// world-material id (`Tri::material`'s low bits, MATERIAL_ID; 0 for the flat floor's ground).
+/// wheels of bf_play's play_driving.rs roll on what a shot meets, not on a blocker's top), its
+/// world-material id (`Tri::material`'s low bits, MATERIAL_ID; 0 for the flat floor's ground), and
+/// the door whose leaf it is, by its number for `Arena::set_door_open` (`Tri::door`): a body a placed
+/// door has shut on lies through that door's (#725, play_ragdoll.rs `Ragdoll::through`).
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
     pub v: [Vec3; 3],
@@ -531,6 +533,7 @@ pub struct Face {
     pub two_sided: bool,
     pub blocker: bool,
     pub material: u8,
+    pub door: Option<u32>,
 }
 
 /// Who a character's sweep moves (`Arena::move_body`, `Arena::clear`, #292): FUN_0012cd10 builds
@@ -2444,7 +2447,7 @@ impl Arena {
     }
 
     /// This arena with a placed door's collision added (`place_door`) under the next object number.
-    fn with_door(mut self, tris: &DoorTris, at: Mat4) -> (Arena, u32, [usize; 2]) {
+    pub fn with_door(mut self, tris: &DoorTris, at: Mat4) -> (Arena, u32, [usize; 2]) {
         let object = self.next_object;
         self.next_object += 1;
         let flags = [self.doors.len(), self.doors.len() + 1];
@@ -3973,7 +3976,7 @@ impl Arena {
         let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
         if let Some(g) = self.plane().filter(|&g| lo.y <= g) {
-            out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false, blocker: false, material: 0 }));
+            out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false, blocker: false, material: 0, door: None }));
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
@@ -3985,7 +3988,7 @@ impl Arena {
             if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
                 return;
             }
-            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided, blocker: t.blocker, material: t.material & MATERIAL_ID });
+            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided, blocker: t.blocker, material: t.material & MATERIAL_ID, door: t.door });
         };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
@@ -5224,14 +5227,26 @@ mod tests {
         assert_eq!((object, a.next_object, flags, a.doors.len()), (40, 41, [1, 2], 3));
         let through = |a: &Arena, z: f32| go(a, Vec2::new(-5.0, z), Vec2::new(5.0, z)).x > 4.9;
         let shot = |a: &Arena, z: f32| a.ray_shot(Vec3::new(-5.0, 1.0, z), Vec3::X, 10.0, None).is_none();
+        // (what a thing goes through on its way across the leaf: `ray_normal`, which #917 asks for a grenade's step)
+        let step = |a: &Arena, z: f32| a.ray_normal(Vec3::new(-0.9, 1.0, z), Vec3::X, 1.7).map(|(t, n)| ((t * 1e3).round() / 1e3, n));
+        let met = Some((0.8, Vec3::NEG_X));
+        assert_eq!((step(&a, 0.1), step(&a, 8.0)), (met, None));
         assert!(!through(&a, 0.1) && !shot(&a, 0.1) && !through(&a, 3.5) && through(&a, 8.0) && shot(&a, 8.0));
+        // (the faces a body meets say whose leaf they are, and the frame's none's)
+        let doors = |z: f32| {
+            let near = a.faces_near(Vec3::new(-0.6, 0.5, z), Vec3::new(0.6, 1.5, z + 0.2), Body::Thing);
+            (!near.is_empty(), near.iter().filter_map(|f| f.door).collect::<HashSet<u32>>())
+        };
+        assert_eq!((doors(0.1), doors(3.5)), ((true, HashSet::from([flags[0] as u32])), (true, HashSet::new())));
         // (a level door's flag is another's)
         a.set_door_open(0, true);
         assert!(!through(&a, 0.1));
         a.set_door_open(flags[0], true);
         assert!(through(&a, 0.1) && shot(&a, 0.1) && !through(&a, 3.5) && through(&a, 8.0));
+        assert_eq!((step(&a, 0.1), step(&a, 8.0)), (None, None));
         a.set_door_open(flags[1], false);
         assert!(!through(&a, 8.0) && !shot(&a, 8.0) && through(&a, 0.1));
+        assert_eq!((step(&a, 0.1), step(&a, 8.0)), (None, met));
         // (moved 20 m along z, open; then shut there)
         assert_eq!(a.movable(object, Mat4::IDENTITY), Ok(()));
         assert!(a.move_object(object, Mat4::from_translation(Vec3::new(0.0, 0.0, 20.0))));

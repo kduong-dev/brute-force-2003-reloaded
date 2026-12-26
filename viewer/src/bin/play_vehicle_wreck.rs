@@ -419,6 +419,20 @@ pub(super) struct Wrecks {
     rolled: usize,
 }
 
+impl Wrecks {
+    /// The arena's numbers of the wrecks that lie on the map (`Hummer::swapped`), each at rest where its hummer's body came to: no wall for a
+    /// placed door's switch to hang on (#725, play_door_switches.rs `hang`), as the hummers aren't.
+    pub(super) fn objects(&self) -> impl Iterator<Item = u32> + '_ {
+        self.hummers.iter().flatten().filter_map(|h| h.swapped?.0)
+    }
+
+    /// A point of each hummer's wreck at rest (world): where its fire starts, in its cab or on its upper side (`fire_place`). What a placed
+    /// ramp with a wreck on it finds there (#725, play_placed_doors.rs).
+    pub(super) fn places(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.hummers.iter().flatten().filter_map(|h| Some(h.swapped?.1))
+    }
+}
+
 /// Marks a wreck's drawn root (the one that stands where a hummer's level object was), so a test or a later ticket can find
 /// the wreck. Nothing reads it yet.
 #[derive(Component, Clone, Copy, Debug)]

@@ -708,6 +708,15 @@ pub(super) fn ragdoll(u: &Player) -> Option<&ragdoll::Ragdoll> {
     u.thrown_out.as_ref().and_then(|t| t.ragdoll.as_ref())
 }
 
+/// The same ragdoll while `u` lies limp by it, alive (`lying`), to change: a placed door that shuts on it (#725,
+/// play_placed_doors.rs `lie_through`).
+pub(super) fn limp(u: &mut Player) -> Option<&mut ragdoll::Ragdoll> {
+    if !lying(u) {
+        return None;
+    }
+    u.thrown_out.as_mut().and_then(|t| t.ragdoll.as_mut())
+}
+
 /// Bone `i`'s frame in the world as drawn while `u` lies limp (`lying`): its ragdoll's. What a blade's sweep, a blast and a liquid meet
 /// of it (play_damage.rs `bone_frame`: its hit parts), as the crosshair's head reads its head (`ragdoll`). None for anyone else.
 pub(super) fn lying_bone(u: &Player, i: usize) -> Option<Mat4> {

@@ -190,10 +190,13 @@ impl DoorRig {
     /// (OVER_FLAT).
     pub fn ways(&self, half: Option<Side>, lift: f32) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
         let flat = self.flat;
-        self.working(half).filter(|l| l.solid()).map(move |l| match l.shut {
-            (lo, hi) if flat => (Vec3::new(lo.x, lo.y.min(-lift), lo.z), hi + Vec3::Y * OVER_FLAT),
-            way => way,
-        })
+        self.shut_leaves(half).map(move |(lo, hi)| if flat { (Vec3::new(lo.x, lo.y.min(-lift), lo.z), hi + Vec3::Y * OVER_FLAT) } else { (lo, hi) })
+    }
+
+    /// The box round the collision of each of the leaves that work, in the door's own frame, with the door
+    /// shut: what a body one shuts on is in (play_placed_doors.rs `lie_through`).
+    pub fn shut_leaves(&self, half: Option<Side>) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
+        self.working(half).filter(|l| l.solid()).map(|l| l.shut)
     }
 
     /// The doorway of the leaves that work, in the door's own frame: the box round what they close

@@ -30,6 +30,13 @@
 //! (`DoorRig::ways`), and one on its way opens again for them as long as its leaves don't block yet, so the collision
 //! never comes back round a body. One whose doorway holds somebody as play starts starts open.
 //!
+//! **The dead don't hold it**: it shuts through a body that lies in its doorway, which then lies in the leaves, met by
+//! none of them, until something throws it out of them or the door opens (`lie_through`, play_ragdoll.rs `Ragdoll::through`).
+//! Nor does a hummer's wreck hold it once it has come to rest, which is the map's by then and doesn't move, or a chopper that
+//! has burst, whose pieces fly off and leave nothing solid (`Vehicle::blocks`). **On the dropship's ramp**, which goes from
+//! under what lies on it, a body and a loose gun or pickup fall as it lifts (`lie_through`, `let_fall`), and a hummer's wreck
+//! keeps it down (`About::wrecks`), as nothing would make it fall.
+//!
 //! **Who opens an automatic door**: every living character, a bot or a squad member as the player (as the levels' plates take
 //! "characters"), and the vehicle the player drives, by its hull; its driver's and riders' bodies, which are parked
 //! beside it, don't. A vehicle nobody drives opens nothing, but no door shuts on it.
@@ -80,9 +87,10 @@ const OPEN_SHARE: f32 = 0.6;
 type Noise = (u32, f32, f32);
 /// The sounds a placed door makes as it starts to open and as it starts to shut, by its archetype: what the levels'
 /// sound-triggers play as an anim-trigger plays that door's clip forward (ANIM_START) and back (ANIM_BACK_START), with the
-/// trigger's own distances; the doors' from sdm_e34 and e10, the big gate's from sdm_e34, the small one's from e01, the
-/// iris' from m09_c, the Shrike gate's from m09_b, the shutter's from sdm_e10, the palisade gate's from m05_d and the ramp's
-/// from e10. **Reloaded's own**: the opening sound again for a gate the levels never shut (the big and small
+/// trigger's own distances; the doors' from sdm_e34 and sdm_e10, the big gate's from sdm_e34, the small one's from e01, the
+/// iris' from m09_c, the Shrike gate's from m09_b, the shutter's from sdm_e10, the ramp's from e10 and the palisade gate's from
+/// m05_d, whose trigger has none of its own (-1): the sound's in m05_d's library (its `falloff` and h_fd40e332).
+/// **Reloaded's own**: the opening sound again for a gate the levels never shut (the big and small
 /// gates, the Shrike gate, the palisade); the doors' closing sound for the ramp; the hatch's and the
 /// hut's, which m01_a and m05_y play for the whole level to hear, heard from the door, by the distances most of the others
 /// have. The craft's gate h_f8f66fa8 and the dome h_0942805a have none in the levels, and none here.
@@ -330,6 +338,18 @@ impl Works {
         self.t > OPEN_SHARE * duration
     }
 
+    /// What of the door blocks: its shut leaves, and its open ones where they stand open (its flags', `PlacedDoor::flags`).
+    fn blocks(&self, duration: f32) -> [bool; 2] {
+        [!self.lets_through(duration), self.solid]
+    }
+
+    /// Whether the next step, of `dt` s, can bring the open leaves to block: they don't yet, and the door can be fully open by its end.
+    /// So `on_leaves` has to be known for it. A door that has only just started to shut is one: opened again in that step, it's fully
+    /// open at once.
+    fn may_block(&self, dt: f32, duration: f32) -> bool {
+        !self.solid && self.t + dt >= duration
+    }
+
     /// The door's next `dt` s, opened as `how` says, seeing `sees`: Some(true) as it starts to open, Some(false) as it starts to shut
     /// (see the module's notes).
     fn step(&mut self, how: Opens, sees: Sees, dt: f32, duration: f32) -> Option<bool> {
@@ -437,11 +457,25 @@ fn ready(mut commands: Commands, doors: Query<(), With<PlacedDoor>>, books: Quer
     }
 }
 
+/// How near a leaf (m, round the box of its collision) a body that rests against it lies: a contact's gap and a little more
+/// (play_ragdoll.rs CONTACT_MARGIN).
+const RESTS: f32 = 0.1;
+
+/// Whether `u` is somebody the doors look out for: on foot, and alive or dead only since this frame. Its body falls in the next
+/// (play.rs `update_player` builds its ragdoll), and until then leaves that came on round it would throw it about, as only a
+/// ragdoll can lie through them (`lie_through`).
+fn stands(u: &Player) -> bool {
+    let falls_next = u.dead && u.ragdoll.is_none() && !u.vaporised && !u.last_world.is_empty() && !u.absent;
+    (triggers::in_the_world(u) || falls_next) && !vehicle_riders::aboard(u)
+}
+
 /// Who and what is about in a frame, for the doors: the characters on foot, and the vehicles' hulls (their corners in the world),
 /// each with whether the player drives it.
 struct About {
     bodies: Vec<Actor>,
     hulls: Vec<([Vec3; 8], bool)>,
+    /// a point of each hummer's wreck that has come to rest (`Wrecks::places`)
+    wrecks: Vec<Vec3>,
 }
 
 impl About {
@@ -457,6 +491,12 @@ impl About {
     }
 }
 
+/// Whether the world's point `p` is in the box `b` of the frame `at`, or within `near` m of it along its axes.
+fn in_box(at: &Mat4, b: (Vec3, Vec3), p: Vec3, near: f32) -> bool {
+    let p = at.inverse().transform_point3(p);
+    p.cmpge(b.0 - near).all() && p.cmple(b.1 + near).all()
+}
+
 /// Which side of a box's middle corner `i` is on along the axis of bit `bit`: -1 or 1.
 fn sign(i: usize, bit: usize) -> f32 {
     if i & bit == 0 { -1.0 } else { 1.0 }
@@ -465,9 +505,10 @@ fn sign(i: usize, bit: usize) -> f32 {
 /// Each placed door that works, each frame (see the module's notes): what it sees, its clock, its leaves where that puts
 /// them, what of it blocks, and its sounds. At rest in edit mode.
 #[allow(clippy::too_many_arguments)]
-fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player>, squad: Res<Squad>, game: Res<GameData>, placements: Res<Placements>,
-        control: Res<VehicleControl>, usables: Option<Res<Usables>>, cutscenes: Res<script::Cutscenes>,
-        mut doors: Query<(&mut PlacedDoor, &Transform)>, mut parts: Query<&mut Transform, Without<PlacedDoor>>) {
+fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, placements: Res<Placements>,
+        control: Res<VehicleControl>, usables: Option<Res<Usables>>, wrecks: Query<&vehicle_wreck::Wrecks>, cutscenes: Res<script::Cutscenes>,
+        mut doors: Query<(&mut PlacedDoor, &Transform)>, mut parts: Query<&mut Transform, (Without<PlacedDoor>, Without<pickups::Body>)>,
+        mut loose: Query<(&mut pickups::Body, &Transform), Without<PlacedDoor>>) {
     if doors.is_empty() {
         return;
     }
@@ -477,12 +518,12 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
     let arena = world::arena();
     let ride = control.riding().or(control.piloted()).map(|v| v.name);
     let about = About {
-        bodies: std::iter::once(&*player).chain(squad.0.iter()).filter(|u| triggers::in_the_world(u) && !vehicle_riders::aboard(u))
-            .map(|u| triggers::actor(u, false, &game.0)).collect(),
-        hulls: usables.iter().flat_map(|u| u.crafts()).map(|v| {
+        bodies: std::iter::once(&*player).chain(squad.0.iter()).filter(|u| stands(u)).map(|u| triggers::actor(u, false, &game.0)).collect(),
+        hulls: usables.iter().flat_map(|u| u.crafts()).filter(|v| v.blocks()).map(|v| {
             let place = v.place();
             (v.hull.corners().map(|c| place.transform_point3(c)), ride == Some(v.name))
         }).collect(),
+        wrecks: wrecks.iter().flat_map(|w| w.places()).collect(),
     };
     // (where the sounds are heard from: play.rs `play_sounds`')
     let ears = cutscenes.camera_at().or_else(turret_control::listener).or_else(vehicles::listener)
@@ -500,13 +541,14 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
         let mut in_way = false;
         if playing && how.works() {
             let at = place.compute_matrix();
-            in_way = door.rig.ways(door.half, stands).any(|b| about.any_in(&at, b, false));
+            in_way = door.rig.ways(door.half, stands)
+                .any(|b| about.any_in(&at, b, false) || door.rig.flat && about.wrecks.iter().any(|&w| in_box(&at, b, w, 0.0)));
             if !door.on && in_way {
                 door.works = Works::open(duration);
             }
             let near = how == Opens::Automatic && about.any_in(&at, door.rig.plate(stands), true);
-            // (asked only as it's about to matter: whether the open leaves can start to block)
-            let on_leaves = door.works.opening && !door.works.solid && door.works.t + dt >= duration
+            // (asked only as it's about to matter)
+            let on_leaves = door.works.may_block(dt, duration)
                 && door.rig.open_leaves(door.half).any(|(leaf, b)| about.any_in(&(at * leaf.compute_matrix()), b, false));
             turned = door.works.step(how, Sees { near, in_way, on_leaves, used }, dt, duration);
             door.on = true;
@@ -524,6 +566,11 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
         if let Some(a) = &arena {
             a.set_door_open(door.flags[0], works.lets_through(duration));
             a.set_door_open(door.flags[1], !works.solid);
+        }
+        let (blocked, blocks) = (was.blocks(duration), works.blocks(duration));
+        lie_through(door, &place.compute_matrix(), blocked, blocks, &mut player, &mut squad, log);
+        if blocked[0] && !blocks[0] || blocked[1] && !blocks[1] {
+            let_fall(door, &place.compute_matrix(), blocked, blocks, &mut loose, now, log);
         }
         if let Some(opens) = turned {
             let (lo, hi) = door.rig.doorway(door.half, stands);
@@ -560,6 +607,60 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
             }
             if works.t != was.t && works.t == 0.0 {
                 says("is shut");
+            }
+        }
+    }
+}
+
+/// The bodies round door `door`, which stands at `at`, as its shut leaves and its open ones blocked before this frame's step (`was`)
+/// and do now (`blocks`): one that leaves come on round lies through them from then on (`Ragdoll::through`), till it's out of them or they
+/// don't block any more, and one that lies against leaves that go is awake, to fall if they held it. By the box round each leaf's
+/// collision, as the living are looked for (`About::any_in`). A rider thrown out of a hummer who lies limp is a body too
+/// (`vehicle_seated::limp`).
+fn lie_through(door: &PlacedDoor, at: &Mat4, was: [bool; 2], blocks: [bool; 2], player: &mut Player, squad: &mut Squad, log: bool) {
+    let now = player.sim_time;
+    for u in std::iter::once(player).chain(squad.0.iter_mut()) {
+        let Some(body) = (if u.dead { u.ragdoll.as_mut() } else { vehicle_seated::limp(u) }) else { continue };
+        for (k, flag) in door.flags.into_iter().enumerate() {
+            let lay = body.lies_through(flag);
+            let (goes, asked) = (was[k] && !blocks[k], blocks[k] && (!was[k] || lay));
+            // (nothing about it changes, as in all but a few frames)
+            if !goes && !asked {
+                continue;
+            }
+            let near = Vec3::splat(if goes { RESTS } else { 0.0 });
+            let met = match k {
+                0 => door.rig.shut_leaves(door.half).any(|(lo, hi)| body.is_in(at, (lo - near, hi + near))),
+                _ => door.rig.open_leaves(door.half).any(|(leaf, (lo, hi))| body.is_in(&(*at * leaf.compute_matrix()), (lo - near, hi + near))),
+            };
+            let lies = asked && met;
+            if goes && met {
+                body.wake();
+            }
+            if lies != lay {
+                body.set_through(flag, lies);
+            }
+            if log && (lies != lay || goes && met) {
+                println!("t {now:.2}: placed door {} h_{:08x} {} the body at {:.2}", door.id, door.arch,
+                         if lies { "has shut on" } else if goes { "lets go of" } else { "is clear of" }, body.root());
+            }
+        }
+    }
+}
+
+/// The loose things (a gun, a pickup) that lie at rest on leaves of door `door`, at `at`, that go this frame (`was` and `blocks` as
+/// `lie_through`'s): they fall, as nothing holds them any more: at rest they'd stay in the air (play_pickups.rs `Body`).
+fn let_fall(door: &PlacedDoor, at: &Mat4, was: [bool; 2], blocks: [bool; 2], loose: &mut Query<(&mut pickups::Body, &Transform), Without<PlacedDoor>>, now: f32,
+            log: bool) {
+    for (mut body, tr) in loose {
+        let Some(base) = body.resting_base(tr) else { continue };
+        let on = tr.translation.with_y(base);
+        let lies = was[0] && !blocks[0] && door.rig.shut_leaves(door.half).any(|b| in_box(at, b, on, RESTS))
+            || was[1] && !blocks[1] && door.rig.open_leaves(door.half).any(|(leaf, b)| in_box(&(*at * leaf.compute_matrix()), b, on, RESTS));
+        if lies {
+            body.let_fall();
+            if log {
+                println!("t {now:.2}: placed door {} h_{:08x} lets go of what lies at {on:.2}", door.id, door.arch);
             }
         }
     }
@@ -692,6 +793,56 @@ mod tests {
         // (somebody who leans on them then changes nothing)
         w.step(Opens::Green, Sees { on_leaves: true, ..default() }, DT, GATE);
         assert!(w.solid);
+    }
+
+    /// The dead hold a door only for the frame they die in, before their body falls (`stands`); a body taken out of the world and a
+    /// character that was never drawn don't.
+    #[test]
+    fn the_dead_hold_it_only_till_they_fall() {
+        let mut u = Player::new(0);
+        assert!(stands(&u));
+        u.dead = true;
+        assert!(!stands(&u));
+        u.last_world = vec![Mat4::IDENTITY];
+        assert!(stands(&u));
+        u.vaporised = true;
+        assert!(!stands(&u));
+    }
+
+    /// A point is in a box by the box's own frame, turned and moved as it is, and near it by its axes.
+    #[test]
+    fn a_point_is_in_a_turned_box() {
+        let at = Mat4::from_rotation_translation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), Vec3::new(10.0, 1.0, 0.0));
+        // (its long side, along its x, lies along the world's -z)
+        let b = (Vec3::new(0.0, 0.0, -0.5), Vec3::new(4.0, 1.0, 0.5));
+        assert!(in_box(&at, b, Vec3::new(10.0, 1.5, -3.5), 0.0));
+        assert!(!in_box(&at, b, Vec3::new(10.0, 1.5, 3.5), 0.0) && !in_box(&at, b, Vec3::new(13.5, 1.5, 0.0), 0.0));
+        let above = Vec3::new(10.0, 2.05, -3.5);
+        assert!(!in_box(&at, b, above, 0.0) && in_box(&at, b, above, RESTS));
+    }
+
+    /// The open leaves never start to block with somebody in them, who is looked for only as a step may bring that (`may_block`): not
+    /// either when a door that has only just started to shut is opened again, by somebody who steps in its way or uses its switch.
+    #[test]
+    fn its_open_leaves_ask_before_they_block() {
+        for sees in [Sees { in_way: true, ..default() }, Sees { used: true, ..default() }] {
+            let mut w = Works { t: GATE, opening: true, solid: true, free: 10.0, ..default() };
+            // (somebody stands where the leaves are from now on, and is seen there only when it's asked)
+            let step = |w: &mut Works, sees: Sees| {
+                let on_leaves = w.may_block(DT, GATE);
+                w.step(Opens::Green, Sees { on_leaves, ..sees }, DT, GATE)
+            };
+            assert_eq!(step(&mut w, Sees::default()), Some(false));
+            assert!(!w.solid && w.t < GATE);
+            assert_eq!(step(&mut w, sees), Some(true));
+            for _ in 0..150 {
+                assert!(w.t == GATE && w.opening && !w.solid, "{w:?}");
+                step(&mut w, Sees { in_way: true, ..default() });
+            }
+        }
+        // (and it isn't looked for all the time)
+        assert!([0.0, 0.5 * GATE].iter().all(|&t| !Works { t, opening: true, ..default() }.may_block(DT, GATE)));
+        assert!(!Works { t: GATE, opening: true, solid: true, ..default() }.may_block(DT, GATE));
     }
 
     /// A door opened by its switch stays open 10 s (green) or 30 s (red) once it's fully open, then shuts.

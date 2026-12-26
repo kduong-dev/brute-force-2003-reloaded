@@ -62,7 +62,8 @@ const BYPASS: SpecialAction = SpecialAction { action: super::special_use::SA_SYS
 /// BEFORE_USE_OBJECT, and the clip that swaps its two lights, which nothing in the game plays.
 const COVER: u32 = 0x0386_C5A7;
 const LIGHTS: u32 = 0x1C06_9130;
-/// The cover's sound in m08_b (its sound-trigger on the cover's clip), and how far (m) it's heard in full and from where it isn't.
+/// The cover's sound in m08_b (sound-trigger h_e6b4c9fa on the cover's clip), and how far (m) it's heard in full and from where it isn't:
+/// the sound's own in m08_b's library (its `falloff` and h_fd40e332), as the trigger's are -1. (e13's trigger of it has 7 and 15.)
 pub(super) const COVER_SOUND: u32 = 0xF19D_E433;
 const COVER_HEARD: (f32, f32) = (5.0, 15.0);
 /// The panel's middle across it and over its origin (m): its mesh is 0.46 m to the left of it and 0.73 to the right, 1.13 to
@@ -258,7 +259,7 @@ fn doorstep(arena: &world::Arena, door: &Transform, stands: f32, rig: &DoorRig, 
 /// panel's middle has over the door's floor.
 struct Way<'a> {
     arena: &'a world::Arena,
-    /// the objects that are no wall to it: the doors that work, their switches and the vehicles
+    /// the objects that are no wall to it: the doors that work, their switches, the vehicles and their wrecks
     past: &'a [u32],
     /// the doorway's middle, the way out of it on that side and what is on the right there (`door_rig::right_of`)
     middle: Vec3,
@@ -429,8 +430,9 @@ pub(super) fn uses(mut events: ResMut<triggers::TriggerEvents>, mut switches: Qu
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn hang(mut commands: Commands, mut books: Query<&mut Book>, doors: Query<(&PlacedDoor, &Transform, Option<&InArena>), Without<DoorSwitch>>,
                    mut switches: Query<(Entity, &mut DoorSwitch, &mut Transform, Option<&InArena>)>, placements: Res<Placements>,
-                   usables: Option<ResMut<Usables>>, game: Res<GameData>, map: Res<MapLevel>, level_lamps: Option<Res<LevelLamps>>,
-                   mut indoor: ResMut<super::editor_indoor::Indoor>, mode: Res<State<EditorMode>>, mut assets: PanelAssets, mut status: ResMut<UsePanel>) {
+                   usables: Option<ResMut<Usables>>, wrecks: Query<&super::vehicle_wreck::Wrecks>, game: Res<GameData>, map: Res<MapLevel>,
+                   level_lamps: Option<Res<LevelLamps>>, mut indoor: ResMut<super::editor_indoor::Indoor>, mode: Res<State<EditorMode>>, mut assets: PanelAssets,
+                   mut status: ResMut<UsePanel>) {
     if doors.is_empty() && switches.is_empty() {
         return;
     }
@@ -446,9 +448,10 @@ pub(super) fn hang(mut commands: Commands, mut books: Query<&mut Book>, doors: Q
         Hung { door, place, stands: listed.map_or(0.0, |p| p.stands()), object: object.map(|a| a.object), red: set.is_some_and(|s| s.how == Opens::Red),
                switches: [0, 1].map(|k| set.map(|s| s.switches[k]).filter(|&s| s != SwitchAt::Off)) }
     }).collect();
-    // (the wall isn't one of the doors' own switches, their doors or a vehicle)
+    // (the wall isn't one of the doors' own switches, their doors, a vehicle or a hummer's wreck, which is an object of its own; a chopper
+    // that bursts leaves nothing solid)
     let past: Vec<u32> = switches.iter().filter_map(|s| s.3.map(|a| a.object)).chain(hung.iter().filter_map(|h| h.object))
-        .chain(usables.crafts().map(|v| v.object as u32)).collect();
+        .chain(usables.crafts().map(|v| v.object as u32)).chain(wrecks.iter().flat_map(|w| w.objects())).collect();
     let mut have = std::collections::HashSet::new();
     for (k, (e, mut s, mut at, own)) in switches.iter_mut().enumerate() {
         let wanted = hung.iter().find(|h| h.door.id == s.door && h.red == s.red).and_then(|h| Some((h, h.switches[s.back as usize]?)));

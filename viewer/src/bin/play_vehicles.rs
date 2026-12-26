@@ -527,6 +527,15 @@ impl Vehicle {
             && world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| !a.is_dead(b) && !a.is_broken(b) && !a.is_gone(b)))
     }
 
+    /// Whether its own collision is in the world, at `place`: not a hummer's any more once its wreck lies there in its stead, which is an
+    /// object of its own (play_vehicle_wreck.rs `wreck`; until then the wreck slides on with the hummer's), nor that of a chopper that
+    /// broke, or of one taken out of the world. What a placed door finds in its way (#725, play_placed_doors.rs).
+    pub(super) fn blocks(&self) -> bool {
+        world::arena().is_some_and(|a| a.breakable(self.object).is_none_or(|b| {
+            !a.is_broken(b) && (a.moving_place(self.object as u32).is_some() || !(a.is_dead(b) || a.is_gone(b)))
+        }))
+    }
+
     /// Whether it is under the world's floor (play_driving.rs `OUT_OF_WORLD`, the game's -500 m): driven off the level, or moved
     /// there by a hook (#555). It is driven no more there, and a ride in it ends as for one taken out of the world (`gone`).
     fn fallen(&self) -> bool {

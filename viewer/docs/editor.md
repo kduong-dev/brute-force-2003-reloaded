@@ -1405,6 +1405,11 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
 * **It never shuts on anyone.** A door doesn't start to shut while a character or a hummer stands where its leaves
   shut, and one on its way opens again for whoever steps in it before it blocks. A door with somebody in its
   doorway as play starts starts open.
+* **It does shut on the dead**, and on a hummer's wreck once it has come to rest, which is the map's by then and
+  stays as it lies (`Vehicle::blocks`; a chopper leaves nothing solid). A body lies on in the leaves without meeting
+  them ([ragdoll.md](ragdoll.md), "A placed door's leaves"), till something throws it out of them or the door opens. A
+  gun or a pickup in the doorway stays where it is, and can be taken. On the **dropship's ramp**, which goes from
+  under what lies on it, a body and a loose gun or pickup fall as it lifts, and a wreck there keeps it down.
 * **Its switches.** A door set to green or red gets two by itself, one before it and one behind it, as the levels'
   big gates have one on each side (Reloaded's own rule for the rest: a door that shuts by itself couldn't be opened
   from its other side with one). Each is a thing of its own in the selection, in the list under its door ("green
@@ -1453,7 +1458,9 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
   runs it, and #612 has to carry its state.
 * **The map file** keeps the settings on the door's `scenery` entry ("The file", below).
 * **Not here**: gates with no clip that sink, one switch for several doors, a door worked by any trigger (#524 to #527),
-  the blade doors (#999). Bullet marks on a leaf stay in the air as it opens, as they do on a level's own door.
+  the blade doors (#999). Bullet marks on a leaf stay in the air as it opens, as they do on a level's own door. A
+  thrown grenade can go through a shut leaf, as through any thin wall: that is #917's (the ray along its step,
+  `Arena::ray_normal`, meets a placed door's leaves where they block and nowhere else, `a_placed_door_opens_and_shuts`).
 
 ## The ground (#194)
 
@@ -6163,6 +6170,25 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * **Nobody is shut in** (`BF_TEST_WARP`): with Brutus put in the green door's doorway at 7 s and taken out at 20, it
     starts to shut at 20.20; put there at 15.05 as it shuts, it opens again at 15.13. A hummer left standing under the
     big gate keeps it open till it drives on, 7 s past its time.
+  * **On the dropship's ramp**: with Tex standing where it comes down (`BF_TEST_GOTO=0,22,0,12.3 BF_TEST_GO_AT=2`) it
+    comes down round him, he isn't moved, and it doesn't block till he has left its place. A green one, its 10 s up at
+    15.47 s, stays down with him on it and then under it, and starts to lift at 26.20, 0.2 s after he's taken away.
+  * **The dead** (`BF_TEST_HURT`, `BF_RAGDOLL_LOG=1`): Brutus put in the open doorway of each type's automatic door
+    and killed there, which shuts on him: he lies where he fell, no more than 1 cm up from there, and goes to sleep;
+    only on the dome's sill does he go on twitching, about 1 cm, as he does there with the dome standing open. Before
+    `Ragdoll::through`, ten of the 14 threw him about ([ragdoll.md](ragdoll.md)). The same with him half in the leaf
+    (eight types) and where a leaf comes to stand open (the side door, the hut and the ramp). On the lowered ramp he and
+    what he dropped fall to the ground as it lifts.
+  * **Wrecks**: a hummer that stands in the big gate's way as play starts keeps it open; blown up at 4 s
+    (`BF_TEST_VEHICLE_DAMAGE=4,1000,10,vehicle:0`), its wreck comes to rest at 5.33, the gate starts to shut at 5.33 and
+    is shut round it at 10.27, and the wreck doesn't move. One blown up under the lowered ramp keeps it down. A gate round
+    sdm_e10's `fv_chopper_2` stays open till that has burst (`BF_TEST_EFFECT` with a hummer's blast, h_e0cb343b, four
+    times), then shuts. Where a wreck comes to lie before the wall a switch hangs on, the switch stays where it was.
+  * **A gun and a medkit in the doorway**, put there by the map file: the door shuts on them, and the medkit is taken
+    and the gun's swap offered there afterwards. Under the ramp the medkit is taken after it has come down and lifted.
+  * **Out of a made map with a door of it standing open**, into sdm_e34 and through its own h_06537687
+    (`BF_TEST_LEVEL=4.0,sdm_e34`): nothing of the map stays (`BF_TOOLS_LOG=1`: "0 of its own"), and from there on every
+    frame and Tex's way are those of the same run with that door a plain open piece.
   * **Shots and hummers**: Tex fires at Brutus behind an automatic door while a friend steps on its plate at 4 s and
     off it at 7 (`BF_SHOT_LOG=1`): the seven bolts he fires while it lets through, from 4.93 to 7.73 s, go through it,
     one of them into Brutus; the ones before and after stop at the door. A hummer drives through the automatic big and
@@ -6171,7 +6197,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     other half stops him.
   * **Editing**: the settings and the leaf by the keys (`BF_TEST_KEYS`: C, Shift+C, Ctrl+Z, Ctrl+Y), by the panel's two
     buttons (`BF_EDITOR_OPTION=<s>,14` and `15`) and by `BF_EDITOR_EDIT`, on a selected door and on the scenery
-    menu's next one; a switch and a door moved, turned, nudged, copied, pasted, duplicated and deleted, each undone
+    menu's next one, whose own two buttons take a click too (`BF_EDITOR_CLICK=<s>,85,653` and `234,653`) and which
+    goes in as they say; a switch and a door moved, turned, nudged, copied, pasted, duplicated and deleted, each undone
     and redone, with the switches where they should be after each step; a door moved in edit mode opens at its new
     place in play and leaves nothing at its old one (`BF_TEST_PLAY`, `BF_TEST_EDIT`). A map with five such doors saved,
     loaded and saved again holds the same. The build before it loads that map, all its doors shut, and leaves the new
@@ -6188,10 +6215,12 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     doors are put in in one frame of 0.9 to 1.2 s, in the build before it as well, and 30 green ones with their 60
     switches in one of 1.1 to 1.3 s.
   * Tests: play_placed_doors.rs (`an_automatic_door_opens_and_shuts_behind_the_last_one`,
-    `a_switch_keeps_it_open_for_its_time`, `nobody_is_shut_in`, `its_leaves_block_where_a_level_s_do`,
-    `it_stands_with_the_clock` ...), play_door_switches.rs (`it_hangs_on_the_wall`, `it_hangs_on_a_leaning_frame`,
-    `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs (`a_placed_door_opens_and_shuts`,
-    `several_pieces_at_once_are_each_a_piece`), play_editor_maps.rs (`a_working_door_round_trips`,
-    `a_working_door_is_read_as_written`) and, on the levels' data, `bf::pieces::door_tests`. `cargo test --lib`: 330
-    passed, 2 ignored; `cargo test --bins`: 1,955 passed, 4 ignored; `cargo build --bins`: no warnings.
+    `a_switch_keeps_it_open_for_its_time`, `nobody_is_shut_in`, `its_open_leaves_ask_before_they_block`,
+    `the_dead_hold_it_only_till_they_fall`, `its_leaves_block_where_a_level_s_do`, `it_stands_with_the_clock` ...),
+    play_ragdoll.rs (`a_leaf_that_shuts_on_a_body_leaves_it_be`), play_door_switches.rs (`it_hangs_on_the_wall`,
+    `it_hangs_on_a_leaning_frame`, `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs
+    (`a_placed_door_opens_and_shuts`, `several_pieces_at_once_are_each_a_piece`), play_editor_maps.rs
+    (`a_working_door_round_trips`, `a_working_door_is_read_as_written`) and, on the levels' data,
+    `bf::pieces::door_tests`. `cargo test --lib`: 330 passed, 2 ignored; `cargo test --bins`: 1,959 passed, 4 ignored;
+    `cargo build --bins`: no warnings.
   * Not checked: the sounds by ear, and a gamepad in use; both are the same code as a level's panel.

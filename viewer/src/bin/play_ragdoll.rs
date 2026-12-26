@@ -45,7 +45,8 @@
 //!    Bodies of one ragdoll don't meet each other, nor the living's capsules (spec S2.5). Every
 //!    15-19 steps Ipion's movement check (FUN_002bb980, FUN_002be350) finds each body moving,
 //!    calm or still by how far it went since its references, and freezes the ragdoll once all
-//!    are still (`movement_check`, `CHECK_EVERY`).
+//!    are still (`movement_check`, `CHECK_EVERY`). The leaves of a placed door that shut on it
+//!    don't hold it (`Ragdoll::through`, #725, Reloaded's own).
 //!  - **Pushes**: the world's queue of shoves for a ragdoll (FUN_000e00b0 `request`, which merges
 //!    what is asked, walked a game frame at a time by FUN_000d9a20, `Ragdoll::walk`, each applied
 //!    by FUN_00127c60, `Ragdoll::shove`): the CBT_DEAD handler's two requests for a death by a
@@ -76,7 +77,7 @@
 //! joints.
 
 use super::*;
-use bf_viewer::arena::Face;
+use bf_viewer::arena::{convex_meet, Face};
 
 /// The physics step (s): Ipion's delta_PSI_time, 1/66 s (0x3c783e10 at env+0xb4, set by its
 /// environment constructor FUN_002b4780; no game code writes it). The world steps Ipion to the
@@ -532,6 +533,12 @@ pub struct Ragdoll {
     countdown: u32,
     /// frozen: not simulated until something pushes it (`movement_check`)
     asleep: bool,
+    /// the doors whose leaves it lies through (`Face::door`): a door the map editor placed doesn't stay
+    /// open for the dead, and one that shuts on a body isn't met by any of it till it's out of the leaf
+    /// (#725, play_placed_doors.rs `lie_through`). The leaf's faces came on round it at once: those on
+    /// either side pushed out the parts of it in front of them, and a body lying across the doorway
+    /// leapt 0.7 m and thrashed at 15 to 21 m/s.
+    through: Vec<usize>,
     /// seconds since it started
     pub age: f32,
     /// the world's updates (FUN_000d9a20, `GAME_FRAME` long) walked since it was built, and the
@@ -714,7 +721,7 @@ impl Ragdoll {
         let root_frame0 = bodies[0].frame();
         let mut r = Ragdoll { bodies, joints, body_of, parent, local, frame, root_frame0, posed: vec![Mat4::IDENTITY; n], owed: 0.0, floor,
                               body: bf_viewer::arena::Body::Thing, contacts: vec![], clock: 0.0, countdown: CHECK_EVERY, asleep: false,
-                              age: 0.0, updates: 0, frame_clock: 0.0, names: model.bones[..n].to_vec() };
+                              through: vec![], age: 0.0, updates: 0, frame_clock: 0.0, names: model.bones[..n].to_vec() };
         r.pose();
         if std::env::var("BF_RAGDOLL_LOG").is_ok() {
             r.log_build(start);
@@ -827,6 +834,32 @@ impl Ragdoll {
     /// the hinters, an AI's is).
     pub fn set_body(&mut self, body: world::Body) {
         self.body = body;
+    }
+
+    /// Whether any of it is in the box `b` of the frame `at` (world), by its hit parts' corners: a
+    /// placed door's leaf (#725, play_placed_doors.rs `lie_through`).
+    pub fn is_in(&self, at: &Mat4, b: (Vec3, Vec3)) -> bool {
+        let corners: [Vec3; 8] = std::array::from_fn(|i| {
+            let side = |bit: usize, k: usize| if i & bit == 0 { b.0[k] } else { b.1[k] };
+            at.transform_point3(Vec3::new(side(1, 0), side(2, 1), side(4, 2)))
+        });
+        self.bodies.iter().any(|b| {
+            let hull: Vec<Vec3> = b.points.iter().map(|&(p, _)| b.at(p)).collect();
+            convex_meet(&hull, &corners)
+        })
+    }
+
+    /// Whether it lies through the leaves of door `door` (its number for `Arena::set_door_open`).
+    pub fn lies_through(&self, door: usize) -> bool {
+        self.through.contains(&door)
+    }
+
+    /// Door `door`'s leaves hold it no more (`through`), or hold it again.
+    pub fn set_through(&mut self, door: usize, through: bool) {
+        self.through.retain(|&d| d != door);
+        if through {
+            self.through.push(door);
+        }
     }
 
     /// The root core's velocity (char+0x500's body: the node's ball, the first part of the first
@@ -960,10 +993,11 @@ impl Ragdoll {
         }).min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
-    /// Simulated again (a push): as Ipion revives a frozen unit (FUN_002bb1e0: every core moving)
-    /// and as a push does to a core (FUN_002b3c60 -> FUN_002bb180), the movement check's
-    /// references are timed from now (their places kept).
-    fn wake(&mut self) {
+    /// Simulated again (a push, or a placed door's leaf it lay against that goes: #725): as Ipion
+    /// revives a frozen unit (FUN_002bb1e0: every core moving) and as a push does to a core
+    /// (FUN_002b3c60 -> FUN_002bb180), the movement check's references are timed from now (their
+    /// places kept).
+    pub fn wake(&mut self) {
         self.asleep = false;
         let now = self.clock;
         for b in self.bodies.iter_mut() {
@@ -973,10 +1007,15 @@ impl Ragdoll {
         }
     }
 
-    /// One 66 Hz step (an Ipion PSI): the contacts for it, the substeps, the damping and the
-    /// rest test.
+    /// One 66 Hz step (an Ipion PSI) in the current map's world (`psi_in`).
     fn psi(&mut self) {
-        self.find_contacts();
+        self.psi_in(world::arena().as_deref());
+    }
+
+    /// One 66 Hz step in `arena` (None: no collision but the flat fallback floor): the contacts for it,
+    /// the substeps, the damping and the rest test.
+    fn psi_in(&mut self, arena: Option<&world::Arena>) {
+        self.find_contacts(arena);
         let h = STEP / SUBSTEPS as f32;
         for _ in 0..SUBSTEPS {
             for b in self.bodies.iter_mut() {
@@ -1163,24 +1202,27 @@ impl Ragdoll {
 
     /// This step's contacts: each body's points against the level's faces round it that its
     /// kind of body meets (`Arena::faces_near`: a corpse's leaves the blockers and hinters out,
-    /// #298), that the body is in front of, over which the point is and near or under (up to two
-    /// faces a point, the nearest); where the level has no collision, the flat fallback floor.
-    fn find_contacts(&mut self) {
+    /// #298; and those of a door it lies through, `through`), that the body is in front of, over
+    /// which the point is and near or under (up to two faces a point, the nearest); where the level
+    /// has no collision, the flat fallback floor.
+    fn find_contacts(&mut self, arena: Option<&world::Arena>) {
         self.contacts.clear();
-        let arena = world::arena();
         let reach = |b: &Body| CONTACT_MARGIN + (b.v.length() + b.w.length() * b.reach) * STEP;
         // every body's box, and the faces round them all, once
         let boxes: Vec<(Vec3, Vec3)> = self.bodies.iter().map(|b| {
             let e = Vec3::splat(b.reach + reach(b));
             (b.x - e, b.x + e)
         }).collect();
-        let faces: Vec<Face> = match arena.as_deref() {
+        let mut faces: Vec<Face> = match arena {
             Some(a) => {
                 let (lo, hi) = boxes.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), b| (l.min(b.0), h.max(b.1)));
                 a.faces_near(lo, hi, self.body)
             }
             None => vec![],
         };
+        if !self.through.is_empty() {
+            faces.retain(|f| f.door.is_none_or(|d| !self.lies_through(d as usize)));
+        }
         for (bi, b) in self.bodies.iter().enumerate() {
             let (lo, hi) = boxes[bi];
             let near: Vec<(Face, Vec3)> = faces.iter().filter(|f| {
@@ -1673,7 +1715,7 @@ mod tests {
     fn test_ragdoll(bodies: Vec<Body>, joints: Vec<Joint>) -> Ragdoll {
         let mut r = Ragdoll { bodies, joints, body_of: vec![], parent: vec![], local: vec![], frame: Mat4::IDENTITY, root_frame0: Mat4::IDENTITY,
                               posed: vec![], owed: 0.0, floor: 0.0, body: bf_viewer::arena::Body::Thing, contacts: vec![], clock: 0.0,
-                              countdown: CHECK_EVERY, asleep: false,
+                              countdown: CHECK_EVERY, asleep: false, through: vec![],
                               age: 0.0, updates: 0, frame_clock: 0.0, names: vec![] };
         fresh(&mut r);
         r
@@ -1736,6 +1778,52 @@ mod tests {
             assert!((b.x.y - 0.05).abs() < 0.005 && b.x.x.abs() < 0.45, "{:?}", b.x);
         }
         assert!(r.asleep);
+    }
+
+    /// A placed door's leaf, 0.26 m thick, that shuts on two joined bars lying across its doorway (#725):
+    /// each bar has an end in it. Held by it they are thrown about, and lying through it (`set_through`)
+    /// they stay where they lay and go to sleep. Let go of again (`set_through` off: it's out of the leaf),
+    /// one pushed at the leaf is stopped by it.
+    #[test]
+    fn a_leaf_that_shuts_on_a_body_leaves_it_be() {
+        // (the leaf: x -0.13 to 0.13, 4 m wide and 3 high)
+        let leaf = (Vec3::new(-0.13, 0.0, -2.0), Vec3::new(0.13, 3.0, 2.0));
+        let c = |i: usize| Vec3::new(if i & 1 == 0 { leaf.0.x } else { leaf.1.x }, if i & 2 == 0 { leaf.0.y } else { leaf.1.y }, if i & 4 == 0 { leaf.0.z } else { leaf.1.z });
+        let shut = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]].iter()
+            .flat_map(|q| [([c(q[0]), c(q[1]), c(q[2])], 0u8), ([c(q[0]), c(q[2]), c(q[3])], 0)]).collect();
+        let (arena, _, flags) = world::Arena::flat(0.0).with_door(&bf_viewer::arena::DoorTris { shut, ..default() }, Mat4::IDENTITY);
+        let lying = || test_ragdoll(vec![bar(Vec3::new(-0.25, 0.05, 0.0), LIMB_MASS), bar(Vec3::new(0.15, 0.05, 0.0), LIMB_MASS)], vec![bar_joint(0, 1, [(-1.0, 1.0); 3])]);
+        // the most either bar moves in 2 s
+        let moved = |r: &mut Ragdoll| {
+            let from: Vec<Vec3> = r.bodies.iter().map(|b| b.x).collect();
+            (0..132).map(|_| {
+                r.psi_in(Some(&arena));
+                r.bodies.iter().zip(&from).map(|(b, f)| b.x.distance(*f)).fold(0.0, f32::max)
+            }).fold(0.0, f32::max)
+        };
+        // (open: they lie still; shut round them and holding them: they don't)
+        arena.set_door_open(flags[0], true);
+        let mut r = lying();
+        assert!(moved(&mut r) < 0.005 && r.asleep);
+        arena.set_door_open(flags[0], false);
+        let mut r = lying();
+        assert!(moved(&mut r) > 0.1);
+        let mut r = lying();
+        assert!(r.is_in(&Mat4::IDENTITY, leaf) && !r.is_in(&Mat4::from_translation(Vec3::Z * 2.5), leaf));
+        r.set_through(flags[0], true);
+        assert!(r.lies_through(flags[0]) && !r.lies_through(flags[1]));
+        assert!(moved(&mut r) < 0.005 && r.asleep, "{:?}", r.bodies[0].x);
+        r.set_through(flags[0], false);
+        assert!(!r.lies_through(flags[0]));
+        // (out of the leaf, and flung at it)
+        let mut flung = bar(Vec3::new(-0.6, 1.0, 0.0), LIMB_MASS);
+        flung.v = Vec3::new(5.0, 0.0, 0.0);
+        let mut r = test_ragdoll(vec![flung], vec![]);
+        assert!(!r.is_in(&Mat4::IDENTITY, leaf));
+        for _ in 0..132 {
+            r.psi_in(Some(&arena));
+            assert!(r.bodies[0].x.x < -0.1, "{:?}", r.bodies[0].x);
+        }
     }
 
     /// A body sliding on the floor stops within a few centimetres (friction 4: 39 m/s^2).
