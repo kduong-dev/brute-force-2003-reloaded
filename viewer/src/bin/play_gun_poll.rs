@@ -249,6 +249,7 @@ fn refused(m: &Player, mode: i64) -> Option<&'static str> {
 /// One AI frame of the poll for `m` (FUN_0001a910; see the module notes), after its sense step: `sight` the frame's sight list,
 /// `reserve` the squad's ammo.
 pub fn frame(m: &mut Player, sight: &[Seen], game: &Game, reserve: &ammo::Reserve, dt: f32) {
+    let _part = frame_parts::Part::Goals.time();
     if !polls(m, game) || !m.command.guns.due(dt) {
         return;
     }

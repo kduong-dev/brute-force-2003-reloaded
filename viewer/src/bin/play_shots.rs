@@ -622,6 +622,7 @@ fn shot_fx(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut
            ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut models: ResMut<ShellModels>, globals: Query<&GlobalTransform>,
            mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
            mut bindposes: ResMut<Assets<bevy::render::mesh::skinning::SkinnedMeshInverseBindposes>>) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(mut ale) = ale else { return };
     for (k, p) in std::iter::once(&mut *player).chain(squad.0.iter_mut()).enumerate() {
         // each hand's gun: the one in hand, and the second hand's (Tex's berserk)
@@ -822,6 +823,7 @@ const LIGHT_SEED: u32 = 0x4C16_4855;
 
 /// Casings fall, bounce off the floor losing most of their speed, and go after their life.
 fn move_shells(mut commands: Commands, time: Res<Time>, mut shells: Query<(Entity, &mut Shell, &mut Transform)>) {
+    let _part = frame_parts::Part::Effects.time();
     let dt = frame_dt(&time);
     for (e, mut s, mut tr) in &mut shells {
         s.life -= dt;

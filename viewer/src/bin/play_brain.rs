@@ -1686,6 +1686,7 @@ fn shot_blocked_for(m: &Player, who: Who, sight: &[Seen]) -> bool {
 /// goal that takes over when that record pops in the same step never fires down a blocked line.
 pub fn fire_gate(m: &mut Player, seen: Option<(usize, f32)>, target: Option<Vec3>, toward: Option<Vec3>, sight: &[Seen],
                  raise: bool) -> (Option<Vec3>, Option<Vec3>) {
+    let _part = frame_parts::Part::Goals.time();
     let (Some((i, _)), Some(at)) = (seen, target) else { return (target, toward) };
     if m.sensor.line_clear(sight[i].who) {
         return (target, toward);
@@ -1719,6 +1720,7 @@ pub fn knows_enemy(u: &Player) -> bool {
 /// tutorial's marines: a squad type, h_e78efbb2) is told as the four are; its command mode takes it
 /// (play_orders.rs `update`) beside its level brain.
 pub fn tell_targets(player: &mut Player, squad: &mut [Player]) {
+    let _part = frame_parts::Part::Senses.time();
     let targets: Vec<Who> = squad.iter().filter(|u| !u.dead && !u.absent && !u.held && u.script_walk.is_empty()).filter_map(target).collect();
     for who in targets {
         let u = if player.who() == who { Some(&mut *player) } else { squad.iter_mut().find(|u| u.who() == who) };
@@ -1760,6 +1762,7 @@ const SHOOTER_SEEN: f32 = 0.1;
 /// and the muzzle corridor to each one when it changes, at `now` (the log's clock, the
 /// controlled character's).
 pub fn glance(m: &mut Player, me: usize, sight: &[Seen], dt: f32, now: f32) -> (Option<(usize, f32)>, Option<Vec3>) {
+    let _part = frame_parts::Part::Senses.time();
     let log = std::env::var("BF_SIGHT_LOG").is_ok();
     let team = m.team;
     // (#389, #434) a test map NPC set to fight stands in for a brain: its alert state (FUN_00047730) and its contacts'
@@ -1834,6 +1837,7 @@ const BROADCAST_LOOK: f32 = 1.0;
 /// isn't told (a player sees for it). The pursuit itself is #26's. BF_SIGHT_LOG logs each one, at
 /// `now`.
 pub fn broadcast(player: &mut Player, squad: &mut [Player], held: &[(usize, Option<Who>)], sight: &[Seen], dt: f32, now: f32) {
+    let _part = frame_parts::Part::Senses.time();
     let mut posts = vec![];
     for &(k, target) in held {
         let u = if k == 0 { &mut *player } else { &mut squad[k - 1] };
@@ -2246,6 +2250,7 @@ pub fn accuracy_of(u: &Player, game: &Game, n: i64) -> f32 {
 /// list being in the sight list's order) as soon as it is made (`cover::retarget`), so the brains that sense after
 /// it in the frame's loop read it in their threat scores, as the game's brains read brain+0xa0 as it stands.
 pub fn sense(m: &mut Player, me: usize, sight: &[Seen], profiles: &mut [cover::Profile], game: &Game, pairs: &pair_table::PairTable, dt: f32) -> Option<(usize, f32)> {
+    let _part = frame_parts::Part::Senses.time();
     let mut b = m.brain.take()?;
     // (#620) a new frame for GOAL_IDLE_VARY: whether its update ran in the last one tells whether its start is due
     // (play_idle_vary.rs `next_frame`)
@@ -2652,6 +2657,7 @@ fn script_step(m: &mut Player, b: &mut Brain, mut graph: Option<&mut bf_viewer::
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
              patrols: &[PatrolPoint], game: &Game, n: i64, graph: Option<&mut bf_viewer::bf::nav::Graph>, everyone: &[follow::Lead],
              profiles: &[cover::Profile], kits: &[grenade::GrenadeKit]) {
+    let _part = frame_parts::Part::Goals.time();
     let Some(mut b) = m.brain.take() else { return };
     let log = log_on();
     let accuracy = accuracy_at(b.accuracy, n, b.follows);

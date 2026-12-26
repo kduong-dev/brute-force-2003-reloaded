@@ -364,6 +364,7 @@ impl PairTable {
     /// all while no bot plays and the table is empty (every map but a deathmatch of bots). `now` is the log's
     /// clock (the player's).
     pub fn run(&mut self, units: &[&Player], sight: &[Seen], dt: f32, now: f32) {
+        let _part = frame_parts::Part::PairTable.time();
         if self.objects.is_empty() && !units.iter().any(|u| in_world(u) && is_bot(u)) {
             return;
         }
@@ -430,7 +431,25 @@ impl PairTable {
     /// The pair's ray bit and `me`'s own muzzle bit toward `other` (FUN_000572a0's out[0] and out[1]), the
     /// muzzle bit None while no test has set it (0), and both 0 with no entry.
     pub(super) fn bits(&self, me: Who, other: Who) -> (bool, Option<Muzzle>) {
+        if crowd::indexed() {
+            return self.bits_by_id(me, other);
+        }
         self.entries.iter().find(|e| e.has(me) && e.has(other) && me != other).map_or((false, None), |e| e.bits_of(me))
+    }
+
+    /// `bits` with the entry found by its two ids, which the entries are sorted by, in place of the search from the
+    /// first: a test crowd's option (#897, play_crowd.rs `index`), the same answer sooner in a table of thousands.
+    fn bits_by_id(&self, me: Who, other: Who) -> (bool, Option<Muzzle>) {
+        let id = |who: Who| self.objects.iter().find(|o| o.who == who).map(|o| o.id);
+        let (Some(a), Some(b)) = (id(me), id(other)) else { return (false, None) };
+        let key = (a.min(b), a.max(b));
+        self.entries.binary_search_by_key(&key, |e| (e.a.id, e.b.id)).map_or((false, None), |i| self.entries[i].bits_of(me))
+    }
+
+    /// How many pairs are in the table, and how many tests its passes have made (since BF_PAIR_LOG's last size
+    /// line, with it set): for BF_FRAME_PARTS' log (#897).
+    pub(super) fn size(&self) -> (usize, u32) {
+        (self.entries.len(), self.counted.0)
     }
 
     /// The table's world brought up to the frame's characters `facts` (FUN_00057140 and FUN_00056fe0), before
@@ -487,7 +506,7 @@ impl PairTable {
     /// the cursor, an index, isn't moved). Its time.
     fn insert(&mut self, new: Object, other: Object, first: f32) -> f32 {
         self.inserts += 1;
-        let due = first + shots::random(&mut self.seed) * self.inserts as f32 * STAGGER;
+        let due = first + shots::random(&mut self.seed) * crowd::stagger(self.inserts, crowd::EIGHT_PAIRS) as f32 * STAGGER;
         let (a, b) = if new.id < other.id { (new, other) } else { (other, new) };
         let at = self.entries.partition_point(|e| (e.a.id, e.b.id) < (a.id, b.id));
         self.entries.insert(at, Entry { a, b, ray: false, ab: None, ba: None, due });
@@ -509,10 +528,13 @@ impl PairTable {
             self.cursor = 0;
         }
         let start = self.cursor;
+        // (a test crowd's table, past the eight players' the five are for, has more, and its stagger counts no further
+        // than theirs: #897, play_crowd.rs `pair_cap`, `stagger`)
+        let most = crowd::pair_cap(PER_PASS, n);
         let (mut tested, mut soonest, mut cursor) = (vec![], 0usize, start);
         for k in (start..n).chain(0..start) {
             self.entries[k].due -= dt;
-            if tested.len() >= PER_PASS {
+            if tested.len() >= most {
                 continue;
             }
             let t = self.entries[k].due;
@@ -523,7 +545,7 @@ impl PairTable {
                 continue;
             }
             let i = interval(&self.entries[k]);
-            let due = i.0 + shots::random(&mut self.seed) * (tested.len() + 1) as f32 * STAGGER;
+            let due = i.0 + shots::random(&mut self.seed) * crowd::stagger(tested.len() as u32 + 1, PER_PASS) as f32 * STAGGER;
             self.entries[k].due = due;
             let what = test(&mut self.entries[k]);
             tested.push(Tested { at: k, soonest: false, interval: i, due, what });
@@ -829,6 +851,27 @@ mod tests {
         t.sync(&all);
         assert_eq!(t.entries.iter().map(|e| (e.a.id, e.b.id)).collect::<Vec<_>>(), vec![(1, 3), (1, 4), (3, 4)], "the respawn is object 4");
         assert_eq!(t.bits(all[0].who, all[1].who), (false, None), "its new pairs untested");
+    }
+
+    /// A test crowd's look-up by the ids (`bits_by_id`, #897) answers as `bits`' walk does for every two characters:
+    /// tested and not, one dead and out of the table, one back in it as a new object, a character and itself.
+    #[test]
+    fn a_pair_looked_up_by_its_ids_is_the_walks() {
+        let mut t = PairTable::default();
+        let mut all: Vec<Facts> = (1..=6).map(|n| facts(n, true)).collect();
+        for (k, alive) in [(1, true), (1, false), (1, true), (3, false)] {
+            all[k].alive = alive;
+            t.sync(&all);
+        }
+        for (k, e) in t.entries.iter_mut().enumerate() {
+            (e.ray, e.ab, e.ba) = (k % 2 == 0, Some(brain::Muzzle::stub(k % 3 == 0)), (k % 4 != 0).then(|| brain::Muzzle::stub(false)));
+        }
+        assert_eq!(t.entries.len(), 10, "five alive");
+        for a in &all {
+            for b in &all {
+                assert_eq!(t.bits_by_id(a.who, b.who), t.bits(a.who, b.who), "{:?} to {:?}", a.who, b.who);
+            }
+        }
     }
 
     /// A respawned bot is blind until its pairs are tested: in a table where something comes due on nearly every pass (a

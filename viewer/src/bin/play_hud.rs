@@ -1037,6 +1037,7 @@ fn hud_step(time: &Time) -> f32 {
 fn update_tabs(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut tabs: ResMut<Tabs>, mut game: ResMut<GameData>,
                mut images: ResMut<Assets<Image>>, mut cache: ResMut<HudImages>,
                mut nodes: Query<(&CommandTab, &mut Visibility, &mut Node, &mut ImageNode)>) {
+    let _part = frame_parts::Part::Hud.time();
     let dt = hud_step(&time);
     let log = std::env::var("BF_ORDER_LOG").is_ok();
     for c in 0..tabs.0.len() {
@@ -1095,6 +1096,7 @@ fn update_tabs(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut tabs
 /// the portrait's colour, the channel's frame and the fill's whiteness (the rows of #354's
 /// watch logs, which read the same three fields).
 fn update_flashes(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut flashes: ResMut<Flashes>) {
+    let _part = frame_parts::Part::Hud.time();
     let dt = hud_step(&time);
     let log = std::env::var("BF_FLASH_LOG").is_ok();
     for (c, flash) in flashes.0.iter_mut().enumerate() {
@@ -1926,6 +1928,7 @@ fn update_hud_widgets(
     reticle: Res<super::reticle::Reticle>,
     (blink, gen): (Res<AmmoBlink>, Res<HudGen>),
 ) {
+    let _part = frame_parts::Part::Hud.time();
     let Some(l) = player.loaded.as_ref() else { return };
     let list = player.hud_list > 0.0;
     // the gun in hand's row, then (in Tex's berserk) the second hand's: both in a hand, both
@@ -2194,6 +2197,7 @@ const FEED_PALE: Color = Color::srgb(0xC0 as f32 / 255.0, 0xD7 as f32 / 255.0, 1
 /// `PickupFeed::tick`). FUN_000ad790's text: "%dx %s" from a count of 2, the item's name alone for
 /// 0x40d734 below it, "%s %s" with "(full)" in FUN_000b8820's red for a total of 0 (#17).
 fn update_feed(feed: Res<super::pickups::PickupFeed>, game: Res<GameData>, mut texts: Query<(&FeedText, &mut Visibility, &mut RecordText)>) {
+    let _part = frame_parts::Part::Hud.time();
     let full_word = game.0.strings.get(&S_FULL).cloned().unwrap_or("(full)".into());
     for (slot, mut vis, mut t) in &mut texts {
         let line = feed.0.iter().find(|l| l.slot == slot.0);
@@ -2224,6 +2228,7 @@ fn update_feed(feed: Res<super::pickups::PickupFeed>, game: Res<GameData>, mut t
 /// line's alpha 255 x min(1, 2 x time left) (its update 0xb33b0: full, then out over the last
 /// 0.5 s; take15's message fades from 7.9 to 8.3 s video).
 fn update_message(use_panel: Res<super::UsePanel>, mut line: Query<(&mut Visibility, &mut RecordText), With<MessageLine>>) {
+    let _part = frame_parts::Part::Hud.time();
     for (mut vis, mut t) in &mut line {
         let want = if use_panel.message.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != want {
@@ -2262,6 +2267,7 @@ fn update_squad_hud(
     (menu, mut panel): (Res<super::squad_menu::SquadMenu>, Query<&mut Node, (With<RadarPanel>, Without<SquadPart>)>),
     mut clock: Local<AppClock>,
 ) {
+    let _part = frame_parts::Part::Hud.time();
     let dt = frame_dt(&time);
     // the chevrons' lighting runs on the app's clock (below), which stands while the game is paused
     // under a menu that stops the HUD too (the objectives menu, a panel, the pause menu: #40's
@@ -2641,7 +2647,8 @@ fn radar_knowledge(marks: &mut RadarMarks, player: &Player, squad: &Squad, dt: f
     for t in marks.viewer_known.values_mut() {
         *t += dt;
     }
-    if !player.dead && !player.absent {
+    // (a test crowd's watcher sees the radar of the bot he is with: #897, play_crowd.rs `watches`)
+    if !player.dead && (!player.absent || crowd::watches(player)) {
         for (i, _) in player.sensor.scan(player, 0, &sight) {
             marks.viewer_known.insert(sight[i].who, 0.0);
         }
@@ -2700,6 +2707,7 @@ pub(super) fn radar_point(rel: Vec3, fwd: Vec3, scale: f32) -> Vec2 {
 #[allow(clippy::too_many_arguments)]
 fn update_radar_marks(time: Res<Time>, contacts: Res<super::triggers::radar::RadarContacts>, player: Res<Player>, squad: Res<Squad>,
                       game: Res<GameData>, mut marks: ResMut<RadarMarks>, mut images: ResMut<Assets<Image>>) {
+    let _part = frame_parts::Part::Hud.time();
     if marks.image == Handle::default() {
         return;
     }

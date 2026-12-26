@@ -1913,6 +1913,7 @@ pub fn guard_failed(m: &mut Player) {
 /// fires, at a turret either (#364's rule: the turret pass still makes the contact and posts the event, nothing
 /// answers it, and a goal it ran as a fighter ends).
 pub fn npc_fight(m: &mut Player, game: &Game, everyone: &[follow::Lead], g: Option<&mut Graph>, can_fire: bool, dt: f32) -> NpcMove {
+    let _part = frame_parts::Part::Goals.time();
     let mut g = g;
     // (ATTACK_VARY's timers as a brain's AI update runs them, every frame whatever the goal: the DODGE
     // cooldown and FUN_000126f0's pause tick, play_vary.rs)

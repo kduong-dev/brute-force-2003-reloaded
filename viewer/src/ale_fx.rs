@@ -1071,6 +1071,7 @@ pub const NO_EFFECT_LIGHTS: &str = "BF_NO_EFFECT_LIGHTS";
 fn effect_lights(mut commands: Commands, lamps: Res<EffectLamps>, effects: Query<(), With<AleEffect>>,
                  mut lights: Query<(Entity, &EffectLight, &mut PointLight, &mut Transform)>, mut off: Local<Option<bool>>,
                  mut made: Local<HashSet<Entity>>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     if *off.get_or_insert_with(|| std::env::var(NO_EFFECT_LIGHTS).is_ok()) {
         return;
     }
@@ -1160,6 +1161,7 @@ pub struct FollowCamera(pub f32);
 /// `OffscreenView`: the editor's thumbnails, #521), its transform as this frame's Update left it.
 fn follow_camera(camera: Query<&Transform, (With<Camera3d>, Without<ChildOf>, Without<FollowCamera>, Without<crate::scene::OffscreenView>)>,
                  mut effects: Query<(&FollowCamera, &mut Transform, &mut GlobalTransform)>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     let Some(eye) = camera.iter().next() else { return };
     for (follow, mut at, mut global) in &mut effects {
         at.translation = eye.translation + eye.forward() * follow.0;
@@ -1197,6 +1199,7 @@ pub struct TakenAway;
 /// effect makes no more particles this frame.
 fn take_away(mut commands: Commands, taken: Query<Entity, With<TakenAway>>, particles: Query<(Entity, &AleParticle)>,
              strips: Query<(Entity, &BeamStrip)>, children: Query<&Children>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     if taken.is_empty() {
         return;
     }
@@ -1225,6 +1228,7 @@ fn take_away(mut commands: Commands, taken: Query<Entity, With<TakenAway>>, part
 
 /// Starts the effects whose wait (`StartAfter`) is over.
 fn start_late(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, mut late: Query<(Entity, &mut StartAfter, &mut AleEffect)>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     let dt = clock(&time, fixed);
     for (e, mut wait, mut fx) in &mut late {
         wait.0 -= dt;
@@ -1954,6 +1958,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
         mut effects: Query<(Entity, &mut AleEffect, &mut GlobalTransform, &Transform, Option<&ChildOf>)>,
         parents: Query<(Ref<GlobalTransform>, &Transform, Has<ChildOf>), Without<AleEffect>>,
         camera: Query<&GlobalTransform, (With<Camera3d>, Without<AleEffect>, Without<crate::scene::OffscreenView>)>, alive: Query<&AleParticle>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     let Some(assets) = assets else { return };
     let dt = clock(&time, fixed);
     let eye = camera.iter().next().map(|c| c.translation());
@@ -2302,6 +2307,7 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
            owners: Query<&GlobalTransform, (With<AleEffect>, Without<AleParticle>)>,
            mut lamps: ResMut<EffectLamps>,
            mut particles: Query<(Entity, &mut AleParticle, &mut Transform, Option<&mut MeshMaterial3d<StandardMaterial>>, Option<&mut Mesh3d>)>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     let dt = clock(&time, fixed);
     let view = camera.iter().next().map(|c| c.compute_transform()).unwrap_or_default();
     let (view_turn, eye) = (view.rotation, view.translation);
@@ -2487,6 +2493,7 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
 /// set once the transforms have propagated (and before visibility is worked out), since a
 /// motion-blurred quad's sheared frame (MOTION_BLUR) is no Transform's.
 fn place_quads(mut quads: Query<(&AleParticle, &mut GlobalTransform), With<Mesh3d>>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     for (p, mut g) in &mut quads {
         *g = GlobalTransform::from(p.pose);
     }
@@ -2498,6 +2505,7 @@ fn place_quads(mut quads: Query<(&AleParticle, &mut GlobalTransform), With<Mesh3
 fn beams(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, mut meshes: ResMut<Assets<Mesh>>,
          camera: Query<&GlobalTransform, (With<Camera3d>, Without<crate::scene::OffscreenView>)>, particles: Query<(&AleParticle, &Transform)>,
          effects: Query<(), With<AleEffect>>, mut strips: Query<(Entity, &mut BeamStrip, &mut MeshMaterial3d<StandardMaterial>)>) {
+    let _part = crate::frame_parts::Part::Effects.time();
     let dt = clock(&time, fixed);
     let eye = camera.iter().next().map(|c| c.translation()).unwrap_or_default();
     let mut points: HashMap<(Entity, usize), Vec<(u64, Vec3, f32, f32)>> = HashMap::new();

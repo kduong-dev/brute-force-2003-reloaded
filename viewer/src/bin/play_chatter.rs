@@ -673,6 +673,7 @@ pub fn plugin(app: &mut App) {
 fn update(mut commands: Commands, time: Res<Time>, mut chatter: ResMut<Chatter>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
           game: Res<GameData>, reserve: Res<ammo::Reserve>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
           voices: Query<(Entity, &ChatterVoice)>, mut speaks: Local<Option<Vec<TestSpeak>>>, settings: Res<Settings>) {
+    let _part = frame_parts::Part::Sounds.time();
     let dt = frame_dt(&time);
     chatter.clock += dt;
     let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()));

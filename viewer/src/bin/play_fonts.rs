@@ -257,6 +257,7 @@ pub fn plugin(app: &mut App) {
 /// (see RecordText).
 fn draw(mut commands: Commands, images: Res<FontImages>, mut texts: Query<(Entity, &mut RecordText, Option<&Children>)>,
         mut glyphs: Query<(&Glyph, &mut ImageNode)>) {
+    let _part = frame_parts::Part::Hud.time();
     for (e, mut t, children) in &mut texts {
         // (a number the placing code computed that isn't finite is 0 and logged once, #349)
         let what = |t: &RecordText, field: &str| format!("record text {:?}'s {field}", t.text);

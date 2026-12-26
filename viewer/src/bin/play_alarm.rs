@@ -658,6 +658,7 @@ pub fn died(u: &mut Player, killer: Who) {
 /// world's list, does). A friend with no brain gets nothing. Logged with who was reached and who wasn't, and why;
 /// `graph` names the points. Run once a frame at the end of play.rs `update_player`, after every brain has stepped.
 pub fn deliver(squad: &mut [Player], graph: Option<&Graph>) {
+    let _part = frame_parts::Part::Senses.time();
     let mut posts: Vec<Post> = vec![];
     for u in squad.iter_mut() {
         posts.append(&mut u.goals.alarm.out);

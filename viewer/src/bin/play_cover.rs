@@ -1528,6 +1528,7 @@ struct Gun {
 /// start; each brain's target is then brought up to its pick by its sense step in the brains' loop
 /// (`retarget`, #868), the rest kept.
 pub fn profiles(player: &Player, squad: &[Player], game: &Game, n: i64, sight: &[Seen]) -> Vec<Profile> {
+    let _part = frame_parts::Part::Goals.time();
     std::iter::once(player).chain(squad.iter()).zip(sight).map(|(u, s)| {
         let gun = u.loaded.as_ref().and_then(|l| l.weapons.get(u.weapon)).map(|w| {
             let d = &w.def;

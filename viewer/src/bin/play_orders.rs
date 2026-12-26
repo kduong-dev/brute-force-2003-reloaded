@@ -234,6 +234,7 @@ pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<V
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
              toward: Option<Vec3>, game: &Game, graph: Option<&mut bf_viewer::bf::nav::Graph>) {
+    let _part = frame_parts::Part::Goals.time();
     let mut graph = graph;
     if special_use::think(m, dt, graph.as_deref_mut()) {
         return;
@@ -665,6 +666,7 @@ pub fn order(u: &mut Player, mode: Mode, point: Option<Vec3>, now: f32) -> bool 
 /// member's own running grant starts again at its shot (`Command::fired`). After the frame's
 /// steps (play.rs `update_player`); the events are taken in the next `update`.
 pub fn mate_firing(player: &mut Player, squad: &mut [Player], game: &Game) {
+    let _part = frame_parts::Part::Goals.time();
     let mut firers = vec![];
     for (k, u) in std::iter::once(&mut *player).chain(squad.iter_mut()).enumerate() {
         if u.shots_fired == u.command.rounds {

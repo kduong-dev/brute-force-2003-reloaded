@@ -1100,9 +1100,9 @@ impl MatchStart {
 }
 
 /// The map's start points (`Arena::starts`) and their names (`Arena::start_names`); none without
-/// an arena.
+/// an arena. A test crowd's in place of them (#897, play_crowd.rs `points`).
 fn map_points() -> (Vec<(Vec3, f32)>, Vec<u32>) {
-    world::arena().map_or_else(|| (vec![], vec![]), |a| (a.starts.clone(), a.start_names.clone()))
+    crowd::points().unwrap_or_else(|| world::arena().map_or_else(|| (vec![], vec![]), |a| (a.starts.clone(), a.start_names.clone())))
 }
 
 /// Starts the match's squads (`begin_play`, once `spawn_enemy` and `spawn` have put them in

@@ -320,6 +320,7 @@ pub fn blast(thrower: &mut Player, squad: &mut [Player], at: Vec3, radius: f32, 
 /// the frame's end), or from the point it was posted with (`Noise::at`: a hummer's engine, `engine`). Run once a
 /// frame at the end of play.rs `update_player`, after `alarm::deliver`.
 pub fn deliver(player: &mut Player, squad: &mut [Player]) {
+    let _part = frame_parts::Part::Senses.time();
     let mut noises = std::mem::take(&mut player.goals.hearing.out);
     for u in squad.iter_mut() {
         noises.append(&mut u.goals.hearing.out);

@@ -60,4 +60,5 @@ reloaded squads: Terrorist Cell, Kingman Posse, Mutant Horde (#365 and #394), V-
 * [Level switch; what's not done; the clicks (#191)](level-switch.md)
 * [Captures, and checking that a run repeats (#240)](captures.md)
 * [Test hooks](test-hooks.md)
+* [The speed test: how many characters a frame holds (#897)](speed-test.md)
 * [Verified](verified.md)

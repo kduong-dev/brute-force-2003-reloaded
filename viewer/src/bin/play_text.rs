@@ -96,6 +96,7 @@ impl GameFont {
 
 pub(crate) fn draw(mut commands: Commands, font: Option<Res<GameFont>>, windows: Query<&Window, With<PrimaryWindow>>,
         mut texts: Query<(Entity, &mut GameText, &mut Node)>) {
+    let _part = frame_parts::Part::Hud.time();
     let (Some(font), Ok(win)) = (font, windows.single()) else { return };
     // the HUD screen is 4:3 at the window's height
     let unit = win.height() / 480.0;

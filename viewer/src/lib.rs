@@ -16,6 +16,8 @@ pub mod glare;
 pub mod arena;
 pub mod ale_fx;
 pub mod digest;
+// Where a frame's time goes, by part (#897): the stopwatches of BF_FRAME_PARTS's log.
+pub mod frame_parts;
 // The game's icon picture as pixels and .ico files (#849): build.rs and the runtime icon.
 pub mod icon_art;
 pub mod json;

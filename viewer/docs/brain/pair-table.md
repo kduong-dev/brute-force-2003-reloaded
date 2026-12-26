@@ -68,6 +68,10 @@ would put them on the table too).
   whether a respawn keeps its name, and so its place. The order decides which of the due entries a pass tests
   first when more than 5 are due (the cursor's walk), each tested entry's place n in its pass and so its stagger
   (rand x n x 0.0867 s), and which entry the soonest-entry rule takes on a tie.
+* **A test crowd's table** (`BF_TEST_CROWD`, #897, up to 256 bots: [testtools/speed-test.md](../testtools/speed-test.md)) has
+  thousands of pairs, which the five tests a pass don't get round: there, and nowhere else, a pass tests five for each 28 pairs
+  (eight players' share) and the stagger counts no further than eight players' tests and inserts do (play_crowd.rs `pair_cap`,
+  `stagger`). A real match past eight players (#896) needs a rule of its own here.
 * **The player is a calm brain, Reloaded's own.** It counts as a brain that is never alerted and has no target
   (its sensor is cleared every frame), so the player's pairs run at 1.5 s while the bot is calm, 0.0833 s while
   the bot's target is the player and 0.5333 s otherwise, and its ray bit is what a bot reads of it. The game's

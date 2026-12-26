@@ -399,6 +399,7 @@ fn inputs(player: &Player, squad: &Squad, game: &Game) -> Inputs {
 
 /// Redraws the squad circles' and the viewer's layers when their inputs changed.
 fn update(player: Res<Player>, squad: Res<Squad>, game: Res<GameData>, layers: Option<ResMut<RadarLayers>>, mut images: ResMut<Assets<Image>>) {
+    let _part = frame_parts::Part::Hud.time();
     let Some(mut layers) = layers else { return };
     let now = inputs(&player, &squad, &game.0);
     // (a non-finite or negative radius or a non-finite wedge would make the layers' texels NaN:

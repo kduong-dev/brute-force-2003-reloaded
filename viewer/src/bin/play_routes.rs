@@ -575,6 +575,7 @@ pub(super) fn ray(a: Vec3, b: Vec3, max: f32) -> bool {
 /// game's transform position), while it's alive and in the world. BF_ROUTE_LOG=2 logs a change,
 /// and says so when the new point carries h_09aeb0fa (`Router::own_hides`, #850's review).
 pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
+    let _part = frame_parts::Part::Routes.time();
     if u.dead || u.absent {
         return;
     }
@@ -727,6 +728,7 @@ pub struct Mate {
 /// (a walk or a stand: the level follows the move asked both ways since #344, `pace_ramp`); the
 /// controlled one while it walks or stands (its brain idles: the demo's guess).
 pub fn mates(player: &Player, squad: &[Player]) -> Vec<Mate> {
+    let _part = frame_parts::Part::Routes.time();
     let prism = in_prism();
     std::iter::once(player).chain(squad.iter()).filter(|u| !u.dead && !u.absent).map(|u| {
         let slow = if u.controlled { u.move_input.length() < 0.1 || u.walk } else { u.router.cap < 3 };
@@ -738,6 +740,7 @@ pub fn mates(player: &Player, squad: &[Player]) -> Vec<Mate> {
 /// `m`, not itself: the push's look through the world's character lists (play_avoid.rs `push`,
 /// the sensor's 0x521c0, which takes them within 1.5 m across; this keeps those within 2 m).
 pub fn near(m: &Player, mates: &[Mate]) -> Vec<Vec3> {
+    let _part = frame_parts::Part::Routes.time();
     let me = m.who();
     mates.iter().filter(|x| x.who != me && x.at.xz().distance_squared(m.position.xz()) < NEAR * NEAR).map(|x| x.at).collect()
 }
@@ -804,6 +807,7 @@ fn hard_turn(m: &mut Player, dt: f32) {
 /// handling (`stuck`, FUN_000426b0). `mates`: this frame's friends (`mates`). The pace ramp before
 /// them is `pace_ramp`.
 pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
+    let _part = frame_parts::Part::Routes.time();
     let r = &mut m.router;
     if std::mem::take(&mut r.stale) {
         r.drop_route(g);
@@ -1125,6 +1129,7 @@ fn door_step(m: &mut Player, g: &Graph, s: &Step, clear: nav::Clear) {
 /// its third argument 1, as the follow's and MOVE_OUT's starts pass it), logged with `why`; the
 /// route it had reset, its corner point kept (brain+0x9dc). The route found, or why none.
 pub(super) fn plan(m: &mut Player, g: &mut Graph, to: Dest, why: &str) -> Result<(), NoRoute> {
+    let _part = frame_parts::Part::Routes.time();
     plan_within(m, g, to, why, None).map(|_| ())
 }
 

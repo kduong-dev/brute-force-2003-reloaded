@@ -505,6 +505,7 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
              (mut chance, mut holes, mut mines, mut objects, mut sweeps): (ResMut<GameRandom>, ResMut<super::fx::HoleRequests>,
                                                                            ResMut<super::sentry::MineTargets>, ResMut<super::scenery::ObjectHits>, ResMut<Sweeps>),
              difficulty: Res<Difficulty>, test: Option<Res<super::testmap::TestMap>>, camera: Query<&GlobalTransform, With<MainCamera>>) {
+    let _part = frame_parts::Part::Shots.time();
     sweeps.0.clear();
     let dt = frame_dt(&time);
     let log = std::env::var("BF_SHOT_LOG").is_ok();
@@ -735,6 +736,7 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
 fn launch_bolts(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut game: ResMut<GameData>,
                 mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut images: ResMut<Assets<Image>>,
                 mut materials: ResMut<Assets<StandardMaterial>>, mut chance: ResMut<GameRandom>, mut state: ResMut<BoltState>) {
+    let _part = frame_parts::Part::Shots.time();
     let log = std::env::var("BF_SHOT_LOG").is_ok();
     let now = player.sim_time;
     for (k, u) in std::iter::once(&mut *player).chain(squad.0.iter_mut()).enumerate() {

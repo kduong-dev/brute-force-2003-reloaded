@@ -73,6 +73,9 @@ use bf_viewer::bf::personality;
 use bf_viewer::bf::weapon::{self, Hardpoint, WeaponDef, WeaponModel};
 use bf_viewer::scene::{spawn_model, spawn_static, ModelAssets};
 use bf_viewer::bf::level::Level;
+// (#897: `let _part = frame_parts::Part::X.time();` at the top of a system or in a stretch of one times it for
+// BF_FRAME_PARTS' log, play_frame_parts.rs; without the hook it does nothing)
+use bf_viewer::frame_parts;
 use settings::Settings;
 
 /// The squad's four by squad slot (`Player::character`): the names their motion sets, their
@@ -1104,7 +1107,9 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // (a deathmatch on an arena played by match rules, #852: its characters are slots, the player
     // on its join page team's side and each bot one character on its slot's start point, the team
     // table alone saying who fights whom: play_bots.rs `slot_bots`, `start_slots`)
-    let slots = deathmatch && testworld::arena(&game, &map) && (rules.bots > 0 || rules.color.is_some());
+    // (#897: or BF_TEST_CROWD's fight, on any level, past the eight slots: play_crowd.rs)
+    let test_crowd = crowd::asked();
+    let slots = test_crowd.is_some_and(|c| c.fights()) || (deathmatch && testworld::arena(&game, &map) && (rules.bots > 0 || rules.color.is_some()));
     // (the bot squads anywhere else: play_bots.rs; only a multiplayer map's match has them, and
     // only while it plays are the squad and their teams hostile: play_damage.rs `bots_hostile`)
     let bot_squads = if multiplayer && !slots { rules.bots } else { 0 };
@@ -1121,7 +1126,10 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     // `draw_seed`; none where the game's START check would refuse the match: everyone on one team,
     // FUN_000f23a0)
     let color = rules.color.unwrap_or(0);
-    let mut bots = if slots && rules.bots > 0 {
+    let mut bots = if let Some(c) = &test_crowd {
+        crowd::prepare(level.as_ref());
+        c.bots(&game)
+    } else if slots && rules.bots > 0 {
         let (seed, seeded) = play_bots::draw_seed();
         println!("bots: the draw's seed {seed} ({})", seeded.describe(seed));
         play_bots::slot_bots(&game, &rules, &own_keys(&rules), seed)
@@ -1220,6 +1228,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         play_bots::start_match(&mut player, &mut squad, side.as_deref(), added)
     };
     commands.insert_resource(start);
+    // (#897: a crowd's player watches it from out of the world, play_crowd.rs)
+    player.absent |= test_crowd.is_some();
     // the test map starts with the player's character alone, or the squad its hooks ask for
     // (#302, play_testsquad.rs); any other map with its own squad
     if test_map {
@@ -1724,8 +1734,9 @@ fn main() {
         }
         // (a test session plays a deathmatch arena alone, as its level switch does: by the
         // game's level list, play_testworld.rs `arena`)
+        // (#897: BF_TEST_CROWD's crowd has no squad beside it)
         let deathmatch = std::env::var("BF_NO_SQUAD").is_ok() || std::env::var("BF_DEATHMATCH").is_ok()
-            || (test_map && testworld::arena(&game, &map));
+            || (test_map && testworld::arena(&game, &map)) || crowd::asked().is_some();
         loaded = Some(LoadedMap { game, level, deathmatch, map: map.clone(), test: test_map });
     }
     let mut app = App::new();
@@ -1949,6 +1960,8 @@ fn main() {
         // (the world's pair table for the deathmatch bots' sight, #928: its resource alone, no system; its pass runs in
         // `update_player`, before the brains)
         .add_plugins(pair_table::plugin)
+        // (BF_TEST_CROWD's crowd, #897: its system with the hook alone)
+        .add_plugins(crowd::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1965,6 +1978,8 @@ fn main() {
         .add_systems(PostUpdate, bf_viewer::level_scene::follow_sky.before(bevy::transform::TransformSystem::TransformPropagate));
     // (one thread for every schedule, and the app's clock the capture's: after every plugin has added its own)
     determinism::finish(&mut app);
+    // (#897: BF_FRAME_PARTS' log round the schedules, play_frame_parts.rs; nothing without the hook)
+    frame_parts_log::install(&mut app);
     app.run();
 }
 
@@ -1972,6 +1987,10 @@ fn main() {
 pub(crate) mod match_rules;
 #[path = "play_slots.rs"]
 mod slots;
+#[path = "play_crowd.rs"]
+mod crowd;
+#[path = "play_frame_parts.rs"]
+mod frame_parts_log;
 #[path = "play_pair_table.rs"]
 mod pair_table;
 #[path = "play_kill_message.rs"]
@@ -5182,6 +5201,7 @@ struct Seen {
 /// to meet (the hull is the seat's). So is each rider in its own seat (#561,
 /// play_vehicle_riders.rs). The rays to the seats pass the hummer (play_brain.rs `world_clear`).
 fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
+    let _part = frame_parts::Part::Senses.time();
     units.map(|u| {
         let seat = vehicle_ai::seat_of(u);
         Seen {
@@ -6299,6 +6319,7 @@ fn spawn_player(
         if p.stand_in || p.loaded.as_ref().is_some_and(|l| l.index == p.character && l.kind == p.kind) {
             continue;
         }
+        let _part = frame_parts::Part::NewBodies.time();
         if let Some(old) = p.loaded.take() {
             commands.entity(old.root).despawn();
         }
@@ -7271,6 +7292,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
                  turret_list: Res<turret_contacts::TurretList>) {
+    let _part = frame_parts::Part::Update.time();
     let dt = frame_dt(&time);
     // (#388) BF_TEST_ALARM's calls for help, posted before the characters step (play_alarm.rs)
     alarm::test_hook(&player, &mut squad.0);
@@ -7674,6 +7696,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // as its target gets EVT_SQUAD_IMA_TARGET (its EVT_ENEMY_SEEN case, play_brain.rs)
     orders::mate_firing(&mut player, &mut squad.0, &game.0);
     brain::tell_targets(&mut player, &mut squad.0);
+    let part = frame_parts::Part::Shots.time();
     // friendly fire: the player's shots this frame stop at the first teammate in their way
     let (shooter, team) = (player.who(), player.team);
     // (made by the player's slot: the controlled character's, not the map editor's stand-in's; #214)
@@ -7863,6 +7886,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         }
     }
+    drop(part);
+    let part = frame_parts::Part::Ragdolls.time();
     // bodies: the dead fall limp (the game's ragdoll, play_ragdoll.rs). Nothing living does: the game
     // never knocks one of the squad down (#471, play_squad_hit.rs)
     // (the latest of the squad's clocks, for the edge's log: a dead one's own stops at its death, the controlled
@@ -7939,10 +7964,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // (a rider in a hummer's seat, #561, is left out of the bodies that meet, stand on a floor and are placed here: its seat holds it,
     // play_vehicle_riders.rs `seat`, the controlled character too after a hand-over to a rider; and so is one lying limp, thrown out of
-    // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`)
-    let player_first = !player.dead && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player);
+    // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`; and a test crowd's watcher, who goes where a bot is, #897:
+    // play_crowd.rs `watches`)
+    drop(part);
+    let part = frame_parts::Part::Movement.time();
+    let player_first = !player.dead && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player) && !crowd::watches(&player);
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
-        .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u)).collect();
+        .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u) && !crowd::watches(u)).collect();
     collide(&mut units, player_first);
     // on the map: stand on the floor under the feet (terrain, or an object's floor within a
     // step; the game's collision surfaces, floors up to 65 degrees), fall off ledges, slide down
@@ -8189,6 +8217,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             tr.translation = u.position + Vec3::Y * (u.height + u.lift_now);
         }
     }
+    drop(part);
     // (#388) the calls the brains posted this frame, taken to the friends within their radius (play_alarm.rs `deliver`):
     // inside this system, not a system of its own after it, so the schedule keeps the order it had without the module
     alarm::deliver(&mut squad.0, nav.graph.as_ref());
@@ -8258,6 +8287,7 @@ fn body_name(a: &world::Arena, body: u32) -> String {
 fn spawn_splashes(mut commands: Commands, mut game: ResMut<GameData>, ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>,
                   mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<StandardMaterial>>,
                   mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(mut ale) = ale else { return };
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         for (at, effect, sp) in u.splashes.drain(..) {
@@ -9149,6 +9179,7 @@ fn toggle_weapon(p: &mut Player) -> bool {
 /// body (`faces::step`), written to its joints. Its face controller ticks in it: the game ticks each
 /// living character's controller once an update (FUN_0011caa0 at 0x11dc87).
 fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::GrenadeKit], dt: f32, transforms: &mut Query<&mut Transform>) {
+    let _part = frame_parts::Part::Animation.time();
     p.sim_time += dt;
     // (the character update counts the cautious-idle timer down after the AI update, for every character: #620, #932,
     // play_idle_pick.rs)
@@ -10466,6 +10497,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // burst's spread (play_shots.rs); the second hand's gun's from its own muzzle to the same
     // point (take04: both guns' shots meet at the one crosshair) ----
     if !p.fire_state.pellets.is_empty() {
+        let _part = frame_parts::Part::Shots.time();
         let mounts = [l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|m| (p.weapon, w, m))),
                       p.second.and_then(|s| l.weapons.get(s.weapon).and_then(|w| w.second_hand.map(|m| (s.weapon, w, m))))];
         for (side, mount) in mounts.into_iter().enumerate() {
@@ -10681,6 +10713,7 @@ const KIND_RAY: u8 = 7;
 fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
                mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, cutscenes: Res<script::Cutscenes>, settings: Res<Settings>,
                mut voices: ResMut<weapon_voice::WeaponVoices>) {
+    let _part = frame_parts::Part::Sounds.time();
     // squad members' sounds join the player's, quieter with distance (none from one not in the
     // world yet, play_script.rs: its queue is dropped; the player's own queue carries the world's
     // sounds to the listener too, so an absent leader's stays, its body making none: no step)
@@ -10755,10 +10788,13 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
             queue.push((s.id, volume, 2f32.powf(s.pitch), slot));
         }
     }
-    if std::env::var("BF_MUTE").is_ok() {
+    // (muted, no voice is made; with the frame's parts timed, #897, each is, unheard, so that what it costs is in the times)
+    let muted = std::env::var("BF_MUTE").is_ok();
+    if muted && !frame_parts::on() {
         return;
     }
     for (id, volume, speed, slot) in queue {
+        let volume = if muted { 0.0 } else { volume };
         let handle = cache.0.entry(id).or_insert_with(|| {
             game.0.sounds.wav(id).map(|w| sources.add(AudioSource { bytes: Arc::from(w.into_boxed_slice()) }))
         });
@@ -10953,6 +10989,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                  mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>, mut vis: Query<&mut Visibility>,
                  mut view: ResMut<first_person::FirstPerson>, cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>,
                  editor: Res<editor::Editor>) {
+    let _part = frame_parts::Part::Cameras.time();
     let dt = frame_dt(&time);
     // the scope: none in Tex's berserk either, from the accepted press to the second gun's
     // stowing (his toggle only refuses a press made scoped, 0x13d490): the demo's choice until a
@@ -11104,6 +11141,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
 
 fn update_hud(player: Res<Player>, game: Res<GameData>, mut hud: Query<(&mut Text, &mut Node, &mut TextLayout), With<Hud>>, test: Option<Res<testmap::TestMap>>,
               off: Res<hud::HudOff>) {
+    let _part = frame_parts::Part::Hud.time();
     let Ok((mut text, mut node, mut layout)) = hud.single_mut() else { return };
     // the "H: help" hint, bottom centre between the radar and the item box; the panel, top left
     // under the health bars, clear of the radar, the item box and the tools' panel (right)
@@ -11189,6 +11227,7 @@ fn update_weapons(
     globals: Query<&GlobalTransform>,
     guns: Option<Res<weapon_pickups::Guns>>,
 ) {
+    let _part = frame_parts::Part::Guns.time();
     let dt = frame_dt(&time);
     let mission = guns.as_ref().is_none_or(|g| g.mission);
     for p in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
@@ -11684,6 +11723,7 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
                mut shots: Query<(Entity, &mut Projectile, &mut Transform)>, mut expiring: Query<(Entity, &mut AleExpire)>,
                mut holes: ResMut<fx::HoleRequests>, mut player: ResMut<Player>, camera: Query<&GlobalTransform, With<MainCamera>>,
                mut chance: ResMut<GameRandom>) {
+    let _part = frame_parts::Part::Effects.time();
     let dt = frame_dt(&time);
     for (e, mut x) in &mut expiring {
         x.0 -= dt;
@@ -11889,6 +11929,7 @@ fn world_hit(commands: &mut Commands, game: &mut Game, ale: &mut bf_viewer::ale_
 fn move_tracers(mut commands: Commands, time: Res<Time>, fx: Res<Fx>,
                 mut tracers: Query<(Entity, &mut Tracer, &mut Transform), Without<Impact>>,
                 mut impacts: Query<(Entity, &mut Impact, &mut Transform), Without<Tracer>>) {
+    let _part = frame_parts::Part::Effects.time();
     let dt = frame_dt(&time);
     for (e, mut t, mut tr) in &mut tracers {
         // first frame: just the segment leaving the muzzle

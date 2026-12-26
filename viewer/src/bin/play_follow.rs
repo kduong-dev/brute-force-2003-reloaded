@@ -286,6 +286,7 @@ pub struct Mate {
 /// controlled one and the AI squad and its followers (the marines, and the test map's NPCs set
 /// to follow `leader`, the controlled one: `npc_follows`), alive and in the world.
 pub fn mates(player: &Player, squad: &[Player]) -> Vec<Mate> {
+    let _part = frame_parts::Part::Goals.time();
     std::iter::once(player).chain(squad.iter())
         .filter(|u| !u.dead && !u.absent && (u.in_squad() || follower(u) || npc_follows(u, player))).map(|u| Mate {
         who: u.who(),

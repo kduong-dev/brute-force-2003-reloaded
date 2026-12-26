@@ -757,6 +757,7 @@ fn ale_runs(duration: f32) -> f32 {
 fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<EffectSpawns>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                  mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
                  mut player: ResMut<Player>, mut loose: ResMut<super::pickups::Blasts>) {
+    let _part = frame_parts::Part::Effects.time();
     let dt = frame_dt(&time);
     let p = &mut *player;
     work.sounds.retain_mut(|(left, id, at, _, placed)| {
@@ -937,6 +938,7 @@ fn body_name(kind: u32) -> String {
 fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                       mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
                       player: Res<Player>, squad: Res<Squad>, carried: Query<(Entity, &BodyEffect)>, mut status: ResMut<UsePanel>) {
+    let _part = frame_parts::Part::Effects.time();
     for r in distinct(std::mem::take(&mut requests.0)) {
         let Some(u) = std::iter::once(&*player).chain(squad.0.iter()).find(|u| u.who() == r.who) else {
             println!("effect h_{:08x}: no such character to carry it", r.kind);
@@ -1014,6 +1016,7 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
 /// object, dead or alive (when a dead one's object goes isn't traced here).
 fn follow_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>,
                  mut effects: Query<(Entity, &BodyEffect, &mut Transform, &mut GlobalTransform)>) {
+    let _part = frame_parts::Part::Effects.time();
     for (e, b, mut at, mut global) in &mut effects {
         match std::iter::once(&*player).chain(squad.0.iter()).find(|u| u.who() == b.who).filter(|u| !u.dead) {
             Some(u) => {

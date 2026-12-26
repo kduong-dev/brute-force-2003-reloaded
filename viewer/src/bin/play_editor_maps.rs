@@ -1489,6 +1489,12 @@ impl MapFiles {
         self.pending.as_ref().filter(|p| p.on.is_none()).map(|p| &p.file)
     }
 
+    /// Whether a map file is still on its way onto the map, or waits for its map: a test crowd stands on it once it's
+    /// there (#897, play_crowd.rs `stand`).
+    pub(super) fn loading(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// The question a save waiting for an answer asks (`Replace::question`), if one is: the level menu
     /// shows it, and its two buttons answer it (play_testworld.rs).
     pub(super) fn asking(&self) -> Option<String> {

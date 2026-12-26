@@ -774,6 +774,7 @@ pub fn plugin(app: &mut App) {
 /// behind (a game object of its own that stays) are left as they are.
 fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(Entity, &LaidOn, &Transform)>, scenery: Res<super::scenery::Scenery>,
               objects: Query<&Transform, Without<Decal>>) {
+    let _part = frame_parts::Part::Effects.time();
     if laid.is_empty() {
         return;
     }
@@ -826,6 +827,7 @@ fn tie_decals(mut commands: Commands, mut state: ResMut<FxState>, laid: Query<(E
 /// puts it: the hole, laid where the shot met that collision, goes with the model.
 fn untie_decals(mut commands: Commands, mut state: ResMut<FxState>, mut decals: Query<(Entity, &mut OnObject, &mut Transform), With<Decal>>,
                 objects: Query<(&Visibility, &Transform), Without<Decal>>) {
+    let _part = frame_parts::Part::Effects.time();
     for (e, mut on, mut tr) in &mut decals {
         let Some(now) = objects.get(on.0).ok().filter(|(v, _)| **v != Visibility::Hidden).map(|(_, t)| *t) else {
             goes_with_object(&mut commands, &mut state, e);
@@ -867,6 +869,7 @@ const GAME_PASS_DECALS: [u32; 1] = [0xFB24_BCB7];
 fn requested_decals(mut commands: Commands, mut game: ResMut<GameData>, fx: Option<ResMut<FxAssets>>, mut state: ResMut<FxState>,
                     mut requests: ResMut<DecalRequests>, mut images: ResMut<Assets<Image>>,
                     mut materials: ResMut<Assets<StandardMaterial>>) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(mut fx) = fx else { return };
     for (name, at, scale) in std::mem::take(&mut requests.0) {
         let Some(def) = game.0.decals.get(&name).cloned() else { continue };
@@ -908,6 +911,7 @@ fn requested_decals(mut commands: Commands, mut game: ResMut<GameData>, fx: Opti
 fn requested_holes(mut commands: Commands, mut game: ResMut<GameData>, fx: Option<ResMut<FxAssets>>, mut state: ResMut<FxState>,
                    mut requests: ResMut<HoleRequests>, mut images: ResMut<Assets<Image>>,
                    mut materials: ResMut<Assets<StandardMaterial>>) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(mut fx) = fx else { return };
     for (name, at, normal, struck, then) in std::mem::take(&mut requests.0) {
         let Some(def) = game.0.decals.get(&name).cloned() else { continue };
@@ -1259,6 +1263,7 @@ fn spawn_fx(
     mut images: ResMut<Assets<Image>>,
     ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>,
 ) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(fx) = fx else { return };
     let dt = frame_dt(&time);
     // the flesh hit effects played from the data, once the characters are done with (effect
@@ -1401,6 +1406,7 @@ fn spawn_fx(
 /// Emitters make particles over their time.
 fn emit(mut commands: Commands, time: Res<Time>, fx: Option<Res<FxAssets>>, mut state: ResMut<FxState>,
         mut emitters: Query<(Entity, &mut Emitter)>) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(fx) = fx else { return };
     let dt = frame_dt(&time);
     for (e, mut em) in &mut emitters {
@@ -1462,6 +1468,7 @@ fn animate_fx(
     mut decals: Query<(Entity, &mut Decal, &Transform), Without<Particle>>,
     mut lights: Query<(Entity, &mut GlowLight, &mut PointLight)>,
 ) {
+    let _part = frame_parts::Part::Effects.time();
     let Some(fx) = fx else { return };
     let dt = frame_dt(&time);
     let view = camera.single().ok();

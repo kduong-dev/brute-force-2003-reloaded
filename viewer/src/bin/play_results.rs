@@ -224,6 +224,11 @@ pub(super) fn hit(by: Who) {
     }
 }
 
+/// Every bot's count so far together, rounds fired and hits: for BF_FRAME_PARTS' log (#897).
+pub(super) fn totals() -> (i64, i64) {
+    SHOTS.lock().unwrap_or_else(|p| p.into_inner()).iter().fold((0, 0), |t, s| (t.0 + s.1 as i64, t.1 + s.2 as i64))
+}
+
 /// `who`'s count so far, rounds fired and hits.
 fn shots(who: Who) -> (i32, i32) {
     SHOTS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|s| s.0 == who).map_or((0, 0), |s| (s.1, s.2))

@@ -673,6 +673,7 @@ fn select(player: &Player, squad: &Squad, turrets: &[TurretTarget], view: &View,
 pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<GameData>, map: Res<MapLevel>,
                   camera: Query<(&Transform, &Projection), With<MainCamera>>, mut reticle: ResMut<Reticle>, marker: Res<targeting::Marker>,
                   menu: Res<super::squad_menu::SquadMenu>, turrets: Res<Turrets>, turret_list: TurretQuery, ride: Res<super::vehicles::VehicleControl>) {
+    let _part = frame_parts::Part::Hud.time();
     // the alpha (FUN_000c6280): 0.9 through the skill's +0xfc, here the share it leaves of the
     // marker's last fill (Flint's targeting: 1 - the fill), times FUN_000c17c0's share under the
     // Squad Command menu (gone as it fades in, none while the Move To cursor is up: #319), raised
