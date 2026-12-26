@@ -10,7 +10,8 @@
 //!    (and how deep a piece or an object is set into the ground, `sunk`: #769, play_editor_select.rs);
 //!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team; an object's or
 //!    piece's light, `"light": "indoor"` or `"outdoor"`, left out for "as its level", #705,
-//!    play_editor_indoor.rs); the lights
+//!    play_editor_indoor.rs; a ship with rooms, #1016, by its source and its name in words, `"kind": "model"`:
+//!    play_placed_ships.rs); the lights
 //!    (#189, play_editor_lights.rs: a section of their own, `lights`, each light's number, colour,
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint, its shade
@@ -111,6 +112,7 @@ use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_select::{Asks, LevelEdit, LevelEdits, Remake, Selection};
 use super::gun_choice::{gun_usable, Guns, Holder};
 use super::settings::Env;
+use super::ship_kit::{Model, SOURCE};
 use super::testtools::{object_label, Catalogue, FreeCam, Hook, Kind, Panel, Script, Session, Tools, MESSAGE_TIME};
 
 /// What a map file's `format` member says: the demo's.
@@ -276,6 +278,9 @@ pub(super) enum FileThing {
     Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
     Npc { number: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, gun: Option<u32> },
     Light(Lamp),
+    /// a ship with rooms (#1016), an object to the tools: written as a kind of its own, `model`, by its name. A version before it
+    /// passes the entry over, saying so, and keeps it (`Kept`)
+    Ship(Model),
 }
 
 /// The object tool's kinds that are placed (play_testtools.rs `Kind`), as the file names them: an
@@ -326,7 +331,7 @@ impl ObjectKind {
 
     /// An object tool's kind as the file has it: its kind and key (a grenade's: its type's name,
     /// `GrenadeKit::def`; an effect's: its type's hash, an ALE effect's its name's: #691, a placed
-    /// effect is one that stays), None for a grenade not in `kits`.
+    /// effect is one that stays), None for a grenade not in `kits` and for a ship (`FileThing::Ship`).
     fn of(kind: Kind, kits: Option<&super::grenade::GrenadeKits>) -> Option<(ObjectKind, u32)> {
         Some(match kind {
             Kind::Pickup(k) => (ObjectKind::Pickup, k),
@@ -339,6 +344,7 @@ impl ObjectKind {
             Kind::Body(k) | Kind::Effect(k) => (ObjectKind::Effect, k),
             Kind::Ale(k) => (ObjectKind::AleEffect, k),
             Kind::Vehicle(k) => (ObjectKind::Vehicle, k),
+            Kind::Ship(_) => return None,
         })
     }
 
@@ -975,6 +981,11 @@ fn placement_json(p: &FilePlacement) -> Value {
             m.push(("intensity", Value::f32(l.intensity)));
             m.push(("range", Value::f32(l.range)));
         }
+        FileThing::Ship(model) => {
+            m.push(("kind", Value::text("model")));
+            m.push(("source", Value::text(SOURCE)));
+            m.push(("name", Value::text(model.word())));
+        }
     }
     m.push(("at", vec3(p.at)));
     m.push(("yaw", Value::f32(p.yaw)));
@@ -1048,6 +1059,13 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
             placement: maybe_hash(v, "placement")?,
             gun: maybe_hash(v, "gun")?,
         },
+        "model" => {
+            let (source, name) = (text_at(v, "source")?, text_at(v, "name")?);
+            if !source.eq_ignore_ascii_case(SOURCE) {
+                return Err(format!("a model of a source this version doesn't know (\"{source}\")"));
+            }
+            FileThing::Ship(Model::of_word(&name).ok_or_else(|| format!("a model this version doesn't have (\"{source}:{name}\")"))?)
+        }
         other => return Err(format!("a thing of a kind this demo doesn't know (\"{other}\")")),
     };
     // (read in the order they were before #769, so an entry wrong in two says the same of it)
@@ -1968,6 +1986,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
     let mut placed = vec![];
     for p in &making.placements.list {
         let thing = match &p.thing {
+            Thing::Object { kind: Kind::Ship(model), .. } => FileThing::Ship(*model),
             Thing::Object { label, kind, team, light } => match ObjectKind::of(*kind, kits) {
                 Some((what, key)) => FileThing::Object { what, key, team: *team, label: label.trim().to_string(), light: *light },
                 // (a grenade whose type the map's grenade list hasn't: every other kind has its word, an
@@ -2321,6 +2340,8 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
             }
             // (made by the light tool: play_editor_lights.rs, #189)
             FileThing::Light(l) => Ok((Thing::Light(*l), format!("light {}", l.words()), None)),
+            // (made by play_placed_ships.rs, #1016, which has what is in and by a ship wait for it)
+            FileThing::Ship(model) => Ok((super::placed_ships::listed(*model), model.name().to_string(), None)),
         };
         match made {
             Ok((thing, what, piece)) => {
@@ -3067,6 +3088,44 @@ mod tests {
         let (map, problems) = MapFile::from_json(&file(&[thing(MAX_ID)], &[light(MAX_ID, "[1, 1, 1]")])).expect("read");
         assert_eq!(problems, [format!("light {MAX_ID}: its number is used twice, and no other is left (skipped)")]);
         assert_eq!((ids(&map), kept_ids(&map)), (vec![(MAX_ID, false)], vec![MAX_ID]));
+    }
+
+    /// #1016: a ship with rooms is written by its source and its name in words, no type with it, and read back the same, whatever its name's case is.
+    /// The version stays 1: one before it passes the entry over and keeps it (`unknown_kinds_are_reported_and_skipped`).
+    #[test]
+    fn a_ship_round_trips_by_its_name() {
+        let placed = |id, model| FilePlacement { id, thing: FileThing::Ship(model), at: Vec3::new(1.0 / 3.0, -1.05, -200.0), yaw: 0.6, air: false, sunk: 0.0 };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![placed(1, Model::Atlas), placed(2, Model::Phoenix), placed(3, Model::Phoenix)], ..default() };
+        let text = map.to_json();
+        for (part, times) in [("\"kind\": \"model\"", 3), ("\"source\": \"reloaded\"", 3), ("\"name\": \"atlas\"", 1), ("\"name\": \"phoenix\"", 2), ("h_", 0)] {
+            assert_eq!(text.matches(part).count(), times, "{part} in {text}");
+        }
+        for text in [&text, &text.replace("\"phoenix\"", "\"Phoenix\"").replace("\"reloaded\"", "\"Reloaded\"")] {
+            let (back, problems) = MapFile::from_json(text).expect("read back");
+            assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(back, map);
+        }
+        assert_eq!((ObjectKind::of(Kind::Ship(Model::Atlas), None), VERSION), (None, 1));
+    }
+
+    /// A model that this version doesn't have (a later one's), and one of a source it doesn't know, are skipped, said by their names, and kept as they
+    /// were; so is one without a name.
+    #[test]
+    fn a_ship_it_hasnt_is_reported_and_kept() {
+        let text = r#"{ "format": "bf_play map", "level": "flat", "placed": [
+            { "id": 1, "kind": "model", "source": "elsewhere", "name": "atlas", "at": [0, 0, 0] },
+            { "id": 2, "kind": "model", "source": "reloaded", "name": "space_whale", "at": [0, 0, 0], "yaw": 1 },
+            { "id": 3, "kind": "model", "source": "reloaded", "at": [0, 0, 0] },
+            { "id": 4, "kind": "model", "source": "reloaded", "name": "atlas", "at": [1, 2, 3] } ] }"#;
+        let (map, problems) = MapFile::from_json(text).expect("read");
+        assert_eq!(map.placed.iter().map(|p| (p.id, p.thing.clone())).collect::<Vec<_>>(), [(4, FileThing::Ship(Model::Atlas))]);
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        for (said, what) in problems.iter().zip(["a source this version doesn't know (\"elsewhere\")", "doesn't have (\"reloaded:space_whale\")", "name"]) {
+            assert!(said.contains(what), "{said}");
+        }
+        let again = map.to_json();
+        assert!(again.contains("space_whale") && again.contains("elsewhere"), "{again}");
+        assert_eq!((map.kept.placed.len(), MapFile::from_json(&again).expect("read").0.kept.placed), (3, map.kept.placed));
     }
 
     /// A name is kept without control characters, MAX_NAME characters at most (#188's review: one with

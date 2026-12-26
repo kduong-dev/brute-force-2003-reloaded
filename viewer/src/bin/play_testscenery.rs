@@ -142,7 +142,7 @@ struct Pending {
 /// (#705: a part its level lights by its indoor pair, `level_scene::indoor_material`), a clock for the
 /// pieces' use, and how many pieces have been placed (the log's).
 #[derive(Resource, Default)]
-struct Menu {
+pub(super) struct Menu {
     pick: usize,
     yaw: f32,
     ghost: Option<(Entity, usize)>,
@@ -158,6 +158,14 @@ struct Menu {
     indoor: HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>>,
     clock: u64,
     placed: u32,
+}
+
+impl Menu {
+    /// Whether the piece asked for under number `id` (an undo's, a map file's) is still to be made: a ship that may stand on it waits for it
+    /// (#1016, play_placed_ships.rs).
+    pub(super) fn owes(&self, id: u32) -> bool {
+        self.remakes.iter().any(|r| r.id == id) || self.pending.iter().any(|p| p.id == Some(id))
+    }
 }
 
 /// The menu's text, shown by play_testtools.rs's panel.

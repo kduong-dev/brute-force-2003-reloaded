@@ -47,6 +47,7 @@ use bf_viewer::level_scene::{self, Lamps, LevelMaterial};
 use bf_viewer::scene::{self, ModelAssets};
 
 use super::{frame, Makers, Mat, Thumb};
+use crate::ship_kit::{self, Light};
 
 // ---------------------------------------------------------------------------------------------
 // What a worker's stores hold, and how it's handed over
@@ -257,6 +258,29 @@ pub(super) fn bake_model(req: ModelRequest) -> Result<(Baked, Remap), String> {
     })
 }
 
+/// Builds a ship with rooms (#1016) as a map's is built (play_ship_kit.rs), from the archives in the data folder: what is seen of it from
+/// outside, its ramp let down to level ground. Some tenths of a second, most of it reading.
+pub(super) fn bake_ship(model: ship_kit::Model, base: Game) -> Result<(Baked, Remap), String> {
+    guarded(|| {
+        let began = Instant::now();
+        let built = model.build(base, &crate::data_dir())?;
+        let down = built.body.stand(Vec3::ZERO, 0.0, |_| Some(0.0)).down;
+        let hull = built.parts.into_iter().filter(|p| matches!(p.look.light, Light::Map { .. })).map(|p| (p.mesh, p.look, Transform::IDENTITY));
+        let ramp = built.ramp.into_iter().zip(built.body.ramp.drawn(down)).map(|(look, (mesh, at))| (mesh, look, at));
+        let (mut stores, mut points, mut pieces, mut used) = (Stores::default(), vec![], vec![], HashSet::new());
+        for (mesh, mut look, at) in hull.chain(ramp) {
+            if let Some(VertexAttributeValues::Float32x3(v)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
+                points.extend(v.iter().map(|q| at.transform_point(Vec3::from(*q))));
+            }
+            used.extend(ship_kit::pictures(&mut look.base).map(|h| h.id()));
+            pieces.push(Piece { mesh, material: Which::Plain(stores.materials.add(look.base).id()), at });
+        }
+        let images = built.images.into_iter().filter(|(id, _)| used.contains(id)).collect();
+        let ship = Shipment { images, plain: stores.take_materials(), level: vec![], pieces };
+        Ok((finish(ship, points, began), Remap::default()))
+    })
+}
+
 /// A shipment with its model's frame (`frame`: none to compute for a model without points).
 fn finish(shipment: Shipment, points: Vec<Vec3>, began: Instant) -> Baked {
     let (view, near) = if points.is_empty() { (Transform::IDENTITY, 0.1) } else { frame(&points) };
@@ -422,10 +446,20 @@ impl Workers {
     /// no thread to build on the result is an error, which gives the job the missing icon (a job
     /// waiting for a result that never comes would keep its slot for good).
     pub(super) fn build_model(&self, ticket: u64, req: ModelRequest) {
+        self.build(ticket, move || bake_model(req));
+    }
+
+    /// `build_model` of a ship with rooms (`bake_ship`, #1016).
+    pub(super) fn build_ship(&self, ticket: u64, model: ship_kit::Model, base: Game) {
+        self.build(ticket, move || bake_ship(model, base));
+    }
+
+    /// `build_model` by what builds it.
+    fn build(&self, ticket: u64, bake: impl FnOnce() -> Result<(Baked, Remap), String> + Send + 'static) {
         let tx = self.tx.clone();
         let answer = self.tx.clone();
         let sent = self.pool.run(move || {
-            let _ = tx.send(Done::Built { ticket, held: None, result: bake_model(req) });
+            let _ = tx.send(Done::Built { ticket, held: None, result: bake() });
         });
         if !sent {
             let _ = answer.send(Done::Built { ticket, held: None, result: Err("no thread to build it on".to_string()) });

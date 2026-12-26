@@ -18,6 +18,9 @@ use crate::ship_rooms::HOLLOW_METAL;
 /// The most it is turned down (rad, 33 degrees), however low the ground lies: from level ground's 27 so much that its foot follows the
 /// ground another 0.65 m down. Reloaded's own.
 pub const MOST: f32 = 0.58;
+/// The least at which people get up it (rad, 24 degrees): where the ground at its foot is 0.25 m higher than under the ship's feet. From 0.3
+/// on, the belly behind the opening is in the way of a head on it (`super::tests`).
+pub const LEAST: f32 = 0.424;
 /// How long it is (m): the design's, whose foot is 6.6 m behind its hinge.
 const LONG: f32 = 7.44;
 /// Where its lower half begins (m along it).

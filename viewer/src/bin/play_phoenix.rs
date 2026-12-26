@@ -1,19 +1,18 @@
-//! The Phoenix (#982, its first part), parked on a map's ground by the test hook `BF_PHOENIX`: what the library builds from the
-//! player's own files (`bf_viewer::phoenix`: the wreck of e40 and e06 made whole, its rooms, its ramp, its furniture, the
-//! collision) made ready for play_ships.rs, which lights and draws it, makes it solid and answers what the game asks about it. Without
-//! the hook nothing here is added to the game: no system, no resource, and every map is as it was, the wrecks of e40 and e06 among
-//! them. The ship doesn't fly, its legs and its ramp don't move, nobody sits in its seats or fires its guns, and the AI knows no
-//! way through it (the parts of #982 that come later).
+//! The Phoenix (#982, its first part): what the library builds from the player's own files (`bf_viewer::phoenix`: the wreck of e40 and
+//! e06 made whole, its rooms, its ramp, its furniture, the collision) made ready for a map (play_ship_kit.rs); play_ships.rs stands it
+//! there, lights it and answers what the game asks about it. The map editor places it (#1016, play_placed_ships.rs), and the test hook
+//! `BF_PHOENIX` parks one. Where neither does, every map is as it was, the wrecks of e40 and e06 among them. The ship doesn't fly, its legs
+//! and its ramp don't move, nobody sits in its seats or fires its guns, and the AI knows no way through it (the parts of #982 that come
+//! later).
 //! viewer/docs/maps/phoenix.md has the whole of it.
 //!
-//!  - **Where it stands** (`park`): over the hook's place, on its legs, leaning with the ground under them, its ramp let down to the
-//!    ground (`ship_rooms::stand`, `ship_rooms::ramp::turn`).
+//!  - **How it stands**: on its legs, leaning with the ground under them, its ramp let down to the ground
+//!    (`ship_rooms::stand`, `ship_rooms::ramp::turn`).
 //!  - **How it is drawn**: its hull and its ramp by the map's own lights, the hull from both sides, as the wreck is open where it broke; its
 //!    rooms by the ship's lamps alone, all of them together, as they are open to each other. Walls, trim and floors have pictures of
 //!    the troop ship's hull, from the player's files.
-//!
-//! Test hooks: `BF_PHOENIX=<x>,<z>[,<yaw>]` parks it (`Phoenix`); `BF_TEST_SHIP_WALK` walks the player through it (play_ships.rs).
 
+use std::path::Path;
 use std::time::Instant;
 
 use bf_viewer::phoenix::hull::GROUND as SOLE;
@@ -21,11 +20,11 @@ use bf_viewer::phoenix::props::{furnish, lamps, props};
 use bf_viewer::phoenix::rooms::{Finish, Room};
 use bf_viewer::phoenix::{ramp, Ship, TROOP_SHIP, WRECK};
 use bf_viewer::ship_rooms::furniture::{kinds, Stock};
-use bf_viewer::ship_rooms::ramp::turn;
-use bf_viewer::ship_rooms::stand;
+use bf_viewer::ship_rooms::ramp::Ramp;
 use bf_viewer::troop_ship::{TRIM_MATERIAL, WALL_MATERIAL};
 
-use super::ships::{count, faces, ground, mesh, park_as, Berth, Indoor, Looks, Parking, Picture, Ready, Shade, Yard, DARK, HAZARD};
+use super::ship_kit::{corners, count, faces, mesh, Body, Built, Gangway, Looks, Model, Part, Picture, DARK, HAZARD};
+use super::ships::{Indoor, Shade};
 use super::*;
 
 /// The rooms' light besides their lamps: with the lamps' strengths (`phoenix::props::lamps`) and the brightness of the walls', the
@@ -53,23 +52,12 @@ const RED: LinearRgba = LinearRgba::rgb(0.5, 0.03, 0.02);
 const SHADE: Shade = Shade { glow: 0.16, taken: 0.75 };
 /// The windows: a dark blue glass seen through from both sides (linear, its opacity last). The design's.
 const GLASS: LinearRgba = LinearRgba::new(0.06, 0.16, 0.26, 0.3);
-/// Its name in the log.
-const NAME: &str = "Phoenix";
-
-/// BF_PHOENIX=<x>,<z>[,<yaw>]: the Phoenix parked on the map's ground with the middle of its front hull's rear end, over the
+/// BF_PHOENIX=<x>,<z>[,<yaw>]: a Phoenix parked on the map's ground with the middle of its front hull's rear end, over the
 /// ramp's foot, at (x, z), turned `yaw` degrees counterclockwise seen from above; at 0, or without one, its nose points toward -z and its
 /// ramp goes down toward +z. It is 35 m long, from its guns 13 m in front of that place to its engines 22 m behind it, 26 m across and 9.5 m
 /// high, and stands on a nose leg 10 m in front of the place and two skids 6 to 7 m either side of its middle, 7 to 14 m behind: the
 /// hook's user picks a place where that is level and empty.
-#[derive(Resource, Clone, Copy, Debug)]
-struct Phoenix(Berth);
-
-/// Parks the ship as a map starts, with its hook; whether that is set. (After the troop ship, where both are parked.)
-pub(super) fn plugin(app: &mut App) -> bool {
-    let Some(berth) = Berth::from_env("BF_PHOENIX") else { return false };
-    app.insert_resource(Phoenix(berth)).add_systems(OnEnter(AppState::Playing), park.after(setup).after(troop_ship::park).in_set(Parking));
-    true
-}
+pub(super) const HOOK: &str = "BF_PHOENIX";
 
 /// What a finish of the rooms' and the ramp's is drawn with.
 fn picture(finish: Finish) -> Picture {
@@ -84,55 +72,81 @@ fn picture(finish: Finish) -> Picture {
     }
 }
 
-/// Parks the ship as the map starts, once the map is up (`setup`): reads it and its furniture from the player's files,
-/// stands it on the ground and puts it on the map (`Yard::place`).
-fn park(mut yard: Yard, berth: Res<Phoenix>) {
-    park_as(NAME, None);
-    let (began, berth) = (Instant::now(), berth.0);
-    let stock = Stock::read(&yard.game.0.scenery_base(), &data_dir(), kinds(&props()), &[WRECK, TROOP_SHIP]);
+/// The ramp: Reloaded's own, which hangs on its struts.
+struct RampHalves {
+    /// the box round the rooms (`ship_kit::corners`)
+    rooms: [Vec3; 2],
+}
+
+impl RampHalves {
+    /// What is drawn of it, by what it is drawn with: the same finishes however far it is down.
+    fn faces(down: f32) -> std::collections::BTreeMap<((Room, Finish), bool), Vec<[bf_viewer::ship_rooms::clip::Vertex; 3]>> {
+        faces(&ramp::faces(down).faces)
+    }
+}
+
+impl Gangway for RampHalves {
+    fn turns(&self) -> (f32, f32) {
+        (ramp::LEAST, ramp::MOST)
+    }
+
+    fn foot(&self, down: f32) -> Vec3 {
+        ramp::foot(down)
+    }
+
+    fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)> {
+        RampHalves::faces(down).values().map(|tris| (mesh(tris), Transform::IDENTITY)).collect()
+    }
+
+    fn solid(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
+        ramp::solid(down)
+    }
+
+    fn walls(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
+        ramp::walls(down)
+    }
+
+    fn way_round(&self, down: f32, ship: Transform) -> Option<Ramp> {
+        ramp::way_round(down, ship, self.rooms.into_iter())
+    }
+}
+
+/// The ship built from the player's files in `dir` (`Model::build`).
+pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
+    let (began, name) = (Instant::now(), Model::Phoenix.name());
+    let stock = Stock::read(&base, dir, kinds(&props()), &[WRECK, TROOP_SHIP]);
     let read_ms = began.elapsed().as_secs_f32() * 1000.0;
-    let ship = match Ship::read(&stock.props) {
-        Ok(ship) => ship,
-        Err(e) => return eprintln!("{NAME}: not parked: {e}"),
-    };
-    for (name, why) in stock.missing() {
-        eprintln!("{NAME}: goes without its {name}: {why}");
-    }
-    let (lamps, furniture) = (lamps(), furnish(&stock, &ship));
-    println!("{NAME}: {} of {} props put down; read {}", furniture.count, props().len(), stock.props.summary());
-    let at = stand(berth.at, berth.yaw, &ship.feet, SOLE, ground);
-    let down = turn(|turn| at.transform_point(ramp::foot(turn)), |p| ground(p.xz()), ramp::MOST);
-    // what is drawn: the outside, the rooms with the ramp's own faces, the glass, the furniture
-    let lights = yard.lights(&[Room::Inside], &lamps, INDOOR, &at);
-    let inside = lights.1.values().map(|l| l.lamps.clone()).collect();
-    let (materials, ours) = (stock.props.materials, [&ship.faces[..], &ramp::faces(down).faces].concat());
-    let (mut looks, meshes) = (Looks::new(materials, &mut yard.materials, &mut yard.images, lights), &mut yard.meshes);
-    let mut parts = looks.sheets(meshes, &ship.hull, None, Transform::IDENTITY, |look| (look.cull_mode, look.double_sided) = (None, true));
-    let (outside, rooms) = (parts.len(), faces(&ours));
-    let mut lifted: Vec<_> = parts.iter().map(|p| p.material.clone()).collect();
+    let ship = Ship::read(&stock.props)?;
+    let mut said: Vec<String> = stock.missing().map(|(what, why)| format!("{name}: goes without its {what}: {why}")).collect();
+    let furniture = furnish(&stock, &ship);
+    said.push(format!("{name}: {} of {} props put down; read {}", furniture.count, props().len(), stock.props.summary()));
+    // what is drawn: the outside, the rooms, the ramp, the glass, the furniture
+    let mut looks = Looks::new(stock.props.materials, &[Room::Inside]);
+    looks.sheets(&ship.hull, None, |look| (look.cull_mode, look.double_sided) = (None, true));
+    let (outside, rooms, ramp) = (looks.parts.len(), faces(&ship.faces), RampHalves::faces(ramp::MOST));
+    let inside = |room: Room| Some(room).filter(|r| *r == Room::Inside);
     for (&((room, finish), both), tris) in &rooms {
-        let look = looks.finish(picture(finish), Some(room).filter(|r| *r == Room::Inside), both);
-        parts.push(looks.part(meshes, mesh(tris), look, Transform::IDENTITY, 0));
-        lifted.extend(parts.last().filter(|_| room == Room::Outside).map(|p| p.material.clone()));
+        let look = looks.finish(picture(finish), inside(room), both);
+        looks.parts.push(Part { mesh: mesh(tris), look });
     }
-    parts.push(looks.glass(meshes, &ship.glass, GLASS));
-    let rooms_too = parts.len();
-    let (more, screens) = looks.furniture(meshes, &mut yard.liquids, &furniture);
-    parts.extend(more);
-    // what it stops, and what the AI has to know of it
-    let ramp_solid = ramp::solid(down);
-    let solid = [&ship.solid[..], &ramp_solid, &furniture.solid].concat();
-    let blocker = [&ship.blocker[..], &ramp::walls(down), &furniture.blocker].concat();
-    let way_round = ramp::way_round(down, at, ship.faces.iter().flat_map(|f| &f.points).copied());
-    let all = parts.len() + screens.len();
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
-                                   lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
+    for &((room, finish), both) in ramp.keys() {
+        let look = looks.finish(picture(finish), inside(room), both);
+        looks.ramp.push(look);
+    }
+    looks.glass(&ship.glass, GLASS);
+    let rooms_too = looks.parts.len();
+    looks.furniture(&furniture);
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
-    println!("{NAME}: {all} parts ({outside} the hull, {} the furniture), triangles: hull {}, rooms and ramp {}, glass {}, furniture {of_furniture}; collision {} ({} the \
-              furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
-             all - rooms_too, count(&ship.hull), rooms.values().map(Vec::len).sum::<usize>(), ship.glass.len(), solid.len(), furniture.solid.len(), blocker.len(),
-             furniture.blocker.len(), arena.stats().0, began.elapsed().as_secs_f32() * 1000.0);
-    yard.go_aboard(NAME, at, &arena);
+    let more = looks.parts.len() + looks.screens.len() - rooms_too;
+    let (hull, glass, triangles) = (count(&ship.hull), ship.glass.len(), |of: &std::collections::BTreeMap<_, Vec<_>>| of.values().map(Vec::len).sum::<usize>());
+    let body = Body {
+        ramp: Box::new(RampHalves { rooms: corners(&ship.faces) }), solid: [ship.solid, furniture.solid].concat(), blocker: [ship.blocker, furniture.blocker].concat(),
+        feet: ship.feet, sole: SOLE, lamps: looks.lamps(&lamps()), rooms: 1, indoor: INDOOR, shade: Some(SHADE),
+    };
+    said.push(format!("{name}: {} parts ({outside} the hull, {} the ramp, {more} the furniture), triangles: hull {hull}, rooms {}, ramp {}, glass {glass}, furniture \
+                       {of_furniture}; collision {} and {} for people alone, without the ramp's; read in {read_ms:.0} ms, all built in {:.0} ms",
+                      rooms_too + ramp.len() + more, ramp.len(), triangles(&rooms), triangles(&ramp), body.solid.len(), body.blocker.len(), began.elapsed().as_secs_f32() * 1000.0));
+    Ok(looks.built(body, said))
 }
 
 #[cfg(test)]

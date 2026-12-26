@@ -566,6 +566,9 @@ fn corner(n: u32) -> Vec3 {
 enum Class {
     /// an NPC: stood on the floor under where it's put (a character's floor)
     Npc,
+    /// a ship with rooms (#1016, play_placed_ships.rs): stood on the ground under its middle as an NPC is, never in the air nor set into
+    /// it. It leans on its legs from there, and its ramp is let down (play_ships.rs `settle`)
+    Ship,
     /// a loose object (a pickup, a gun, a grenade; the level's too): lies on the floor under it, or
     /// falls from where it's put in the air
     Loose,
@@ -590,11 +593,12 @@ enum Class {
 }
 
 /// How placed thing `thing` keeps to the ground (`Class`): an NPC; a pickup, a gun or a grenade
-/// loose; a breakable or an effect that stays (#691) hung; a light (#189) a light; a piece of
+/// loose; a breakable or an effect that stays (#691) hung; a light (#189) a light; a ship (#1016) a ship; a piece of
 /// scenery, a turret, a stand or a hummer (#662) solid. A copy's too (Ctrl+D seats one so).
 fn class_of(thing: &Thing) -> Class {
     match thing {
         Thing::Npc { .. } => Class::Npc,
+        Thing::Object { kind: Kind::Ship(_), .. } => Class::Ship,
         Thing::Object { kind: Kind::Pickup(_) | Kind::Weapon(_) | Kind::Grenade(_), .. } => Class::Loose,
         Thing::Object { kind: Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_), .. } => Class::Hung,
         Thing::Light(_) => Class::Light,
@@ -830,6 +834,7 @@ struct Things<'w, 's> {
     boxes: Query<'w, 's, (&'static GlobalTransform, &'static Aabb)>,
     globals: Query<'w, 's, &'static GlobalTransform>,
     stands: Query<'w, 's, (Entity, &'static StandUnder)>,
+    ships: Query<'w, 's, &'static super::ships::Ship>,
     in_arena: Query<'w, 's, &'static InArena>,
     current: Option<Res<'w, CurrentMap>>,
     guns: ResMut<'w, super::gun_choice::Guns>,
@@ -1268,9 +1273,13 @@ impl Things<'_, '_> {
 
     /// How much further than DUPLICATE_OFFSET the duplicate of `key` goes (m): a hummer's (#662, a level's or a placed one) longest
     /// side seen from above, its collision's box (`Vehicle::hull`: 5.85 m on the real one), so the copy is clear of it whichever way
-    /// it's turned (a metre away the two collisions were one inside the other, and the one driven climbed onto the other). Nothing
+    /// it's turned (a metre away the two collisions were one inside the other, and the one driven climbed onto the other). A ship's
+    /// length for a ship (#1016). Nothing
     /// for anything else, as before. **The demo's own** (the game has no editor).
     fn clearance(&self, key: Key) -> f32 {
+        if let Some(ship) = self.ship(key) {
+            return ship.long();
+        }
         let object = match key {
             Key::Level(i) => Some(i),
             Key::Placed(_) => self.root(key).and_then(|e| self.in_arena.get(e).ok()).map(|c| c.object),
@@ -1285,13 +1294,25 @@ impl Things<'_, '_> {
         self.squad.0.iter().position(|m| m.npc.is_some_and(|x| x.id == *n))
     }
 
+    /// The ship that `key` is (#1016), if it is one.
+    fn ship(&self, key: Key) -> Option<super::ship_kit::Model> {
+        let Key::Placed(id) = key else { return None };
+        self.listing(id).and_then(|p| super::placed_ships::ship_of(&p.thing))
+    }
+
+    /// What is wrong with the ground that ship `key` stands on (`ships::Stand::faults`), if anything is.
+    fn fault(&self, key: Key) -> Option<String> {
+        self.ship(key).and_then(|_| self.root(key)).and_then(|e| self.ships.get(e).ok()).and_then(|s| s.fault.clone())
+    }
+
     /// The light of placed thing `key` (#705, play_editor_indoor.rs `LightUse`): a piece of scenery's or
-    /// an object's but an effect's (which has no model of its own to light); None for the rest and for
+    /// an object's but an effect's (which has no model of its own to light) and a ship's (#1016: its rooms have
+    /// their own); None for the rest and for
     /// a level's own object.
     fn light_of(&self, key: Key) -> Option<LightUse> {
         let Key::Placed(id) = key else { return None };
         match self.listing(id).map(|p| &p.thing) {
-            Some(Thing::Object { kind, .. }) if kind.is_effect() => None,
+            Some(Thing::Object { kind, .. }) if kind.is_effect() || kind.ship().is_some() => None,
             Some(t) => t.light(),
             None => None,
         }
@@ -1735,7 +1756,7 @@ impl Things<'_, '_> {
                     }
                 }
             }
-            Class::Npc | Class::Light => {}
+            Class::Npc | Class::Light | Class::Ship => {}
         }
         if let Some(p) = self.listing(id) {
             let (at, yaw) = (p.at + to.translation - was.translation, wrap_angle(p.yaw + yaw_of(&to) - yaw_of(&was)));
@@ -1756,7 +1777,7 @@ impl Things<'_, '_> {
         match self.class(key) {
             Class::Npc => (p.at, p.yaw, p.air) = (t, yaw_of(&pose), false),
             Class::Loose => (p.at, p.air) = (Vec3::new(t.x, self.ground(key, t.x, t.z, t.y), t.z), false),
-            Class::Hung | Class::Solid | Class::Light => {}
+            Class::Hung | Class::Solid | Class::Light | Class::Ship => {}
         }
         Some(p)
     }
@@ -2458,7 +2479,8 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
     let air = things.in_air(k);
     let (base, over, rest) = (things.base(k, &from), things.over(k, &from), things.rest(k, &from));
     let t = from.translation;
-    let npc = things.class(k) == Class::Npc;
+    // (a ship keeps to the ground as an NPC does, #1016)
+    let npc = matches!(things.class(k), Class::Npc | Class::Ship);
     let light = things.class(k) == Class::Light;
     // (#769: whether it goes under the ground with Alt, and how far it's set into it now)
     let up_down = things.up_down(k, &from);
@@ -2815,7 +2837,7 @@ fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
 fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, deep: bool, things: &Things) -> Transform {
     let mut to = d.from;
     let t = d.from.translation;
-    let npc = things.class(d.key) == Class::Npc;
+    let npc = matches!(things.class(d.key), Class::Npc | Class::Ship);
     let light = things.class(d.key) == Class::Light;
     if d.vertical {
         let normal = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
@@ -3014,7 +3036,9 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
                 _ => "on the ground".into(),
             };
             let place = format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", t.x, t.y, t.z, degrees(things.yaw(k, &pose)));
-            let last = things.locked(k).map_or_else(|| edits(&sel.snap, &sel.history), |why| format!("can't move: {why}"));
+            // (what is wrong with a ship's ground stays there while it's selected, #1016)
+            let fault = || things.fault(k).unwrap_or_else(|| edits(&sel.snap, &sel.history));
+            let last = things.locked(k).map_or_else(fault, |why| format!("can't move: {why}"));
             // (an NPC's name line says the gun it holds, #629; a piece's its light where it isn't its level's, #705)
             let name = match (things.held_gun(k), things.light_of(k)) {
                 (Some(g), _) => format!("{}, {g}", name_of(k, things, game, catalogue)),
@@ -3055,7 +3079,7 @@ mod tests {
         assert!(slack > 0.0 && slack < ON_GROUND);
         assert_eq!((reach(Class::Light, true, false), reach(Class::Light, true, true)), (0.0, 0.0));
         assert_eq!((reach(Class::Light, false, false), reach(Class::Light, false, true)), (slack, STEP_UP));
-        for class in [Class::Npc, Class::Loose, Class::Hung, Class::Solid] {
+        for class in [Class::Npc, Class::Ship, Class::Loose, Class::Hung, Class::Solid] {
             for air in [false, true] {
                 assert_eq!((reach(class, air, false), reach(class, air, true)), (STEP_UP, STEP_UP), "{class:?}");
                 assert_eq!((raised(class, air, 2.0, 0.5), raised(class, air, 2.0, -0.5), raised(class, air, 2.0, 0.0)), ((air, 2.5), (air, 1.5), (air, 2.0)),
@@ -3274,6 +3298,9 @@ mod tests {
         // (nor a hummer, the review's: its drive's wheel rays would start inside the floor)
         let hummer = Thing::Object { label: "Hummer".into(), kind: Kind::Vehicle(HUMMER), team: None, light: LightUse::Level };
         assert!(!sinks(&hummer) && class_of(&hummer) == Class::Solid);
+        // (nor a ship, #1016: it stands on its legs, on the ground as an NPC is)
+        let ship = super::super::placed_ships::listed(super::super::ship_kit::Model::Atlas);
+        assert!(!sinks(&ship) && class_of(&ship) == Class::Ship);
         let clip = |air: bool, height: f32| Clip { thing: rock.clone(), yaw: 0.0, air, height };
         assert_eq!((clip(false, -0.4).sunk(), clip(false, 0.0).sunk(), clip(true, 2.0).sunk()), (0.4, 0.0, 0.0));
     }

@@ -4194,6 +4194,9 @@ fn leaf_parts(m: &WeaponModel, moving: &HashMap<u32, crate::level_scene::Animate
     m.on_root().into_iter().zip(&m.parts).map(|(on_root, p)| on_root && (p.slide_axis.is_some() || moving.contains_key(&p.name))).collect()
 }
 
+/// The collision of a thing that is put in anew where it comes to rest: the map editor's ships (#1016).
+mod anew;
+
 #[cfg(test)]
 mod tests {
     use super::*;

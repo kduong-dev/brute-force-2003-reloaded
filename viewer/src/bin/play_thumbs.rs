@@ -280,6 +280,11 @@ impl Thumb {
     fn rendered(&self) -> bool {
         matches!(self, Thumb::Scenery { .. } | Thumb::Object { .. } | Thumb::Character(_))
     }
+
+    /// The ship with rooms that it's of (#1016), if it is of one.
+    fn ship(&self) -> Option<super::ship_kit::Model> {
+        if let Thumb::Object { key, .. } = self { super::ship_kit::Model::of_key(*key) } else { None }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -382,6 +387,8 @@ enum Plan {
     Model(build::ModelRequest),
     /// a piece of the held archive, by its archetype
     Piece(u32),
+    /// a ship with rooms (#1016), from the archives that a worker reads through this
+    Ship(super::ship_kit::Model, Game),
 }
 
 /// Every icon's texels (RGBA) at both sizes, by the icon and whether it's the small one (`draw_icons`).
@@ -1300,12 +1307,13 @@ fn start(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, k: usize, t
     t.prep_estimate = (t.prep_estimate * 0.9).max(prep_ms / 1000.0);
     let held = match &plan {
         Plan::Piece(_) => t.held.as_ref().map(|h| h.id),
-        Plan::Model(_) => None,
+        Plan::Model(_) | Plan::Ship(..) => None,
     };
     let job = Building { slot: k, thumb, began, prep_ms, held };
     if det {
         let built = match plan {
             Plan::Model(req) => build::bake_model(req),
+            Plan::Ship(model, base) => build::bake_ship(model, base),
             Plan::Piece(archetype) => match t.held.as_mut().map(|h| &mut h.baker) {
                 Some(Baker::Here(baker)) => baker.bake(archetype, &lamps).map(|b| (b, build::Remap::default())),
                 _ => Err("its archive isn't built on this thread".to_string()),
@@ -1318,6 +1326,7 @@ fn start(t: &mut Thumbs, commands: &mut Commands, make: &mut Makers, k: usize, t
     let ticket = t.ticket;
     match plan {
         Plan::Model(req) => t.workers.get_or_insert_with(build::Workers::new).build_model(ticket, req),
+        Plan::Ship(model, base) => t.workers.get_or_insert_with(build::Workers::new).build_ship(ticket, model, base),
         Plan::Piece(archetype) => {
             let sent = match t.held.as_ref().map(|h| &h.baker) {
                 Some(Baker::Thread(tx)) => tx.send(build::PieceRequest { ticket, archetype, lamps }).is_ok(),
@@ -1469,8 +1478,11 @@ enum Mat {
 /// (the archive's thread has the lamps); an object from the object tool's list, its geosets copied; a
 /// character standing (`standing`: its pose is the main thread's, as it takes the app's game), its
 /// geosets and its gun's moved. An object's or a character's materials come with it as a `Game` of its
-/// own (`Game::material_subset`).
+/// own (`Game::material_subset`). A ship with rooms (#1016) is built whole from its archives, as the map's is.
 fn prepare(thumb: &Thumb, make: &mut Makers, held: Option<&Held>) -> Result<Plan, String> {
+    if let Some(ship) = thumb.ship() {
+        return Ok(Plan::Ship(ship, make.game.0.scenery_base()));
+    }
     match thumb {
         Thumb::Scenery { archive, archetype } => {
             held.filter(|h| h.name == *archive).ok_or_else(|| format!("{archive} isn't held"))?;
@@ -1593,12 +1605,13 @@ fn fnv(bytes: &[u8]) -> u32 {
 /// A picture's file in the disk cache (None: no cache), by the data's file and the piece: a scenery
 /// piece by its archive and archetype, an object by its group and key, a character type by the archive
 /// that defines it (`squad` for a squad member's name with no type) and its key; the key in 8 hex
-/// digits (`scenery/sdm_e40/0513f18c.png`).
+/// digits (`scenery/sdm_e40/0513f18c.png`). A ship with rooms (#1016), whose design isn't the data's, has that's number in its
+/// folder's name (`ship_kit::DESIGN`), so a later version's of it gets a new picture.
 fn disk_file(t: &Thumbs, game: &Game, thumb: &Thumb) -> Option<PathBuf> {
     let dir = t.disk.clone().flatten()?;
     let (kind, folder, key) = match thumb {
         Thumb::Scenery { archive, archetype } => ("scenery", slug(archive), *archetype),
-        Thumb::Object { group, key } => ("objects", slug(group), *key),
+        Thumb::Object { group, key } => ("objects", thumb.ship().map_or_else(|| slug(group), |_| format!("ships-{}", super::ship_kit::DESIGN)), *key),
         Thumb::Character(k) => ("characters", game.character_type(*k).map_or("squad".to_string(), |c| slug(&c.archive)), *k),
         Thumb::None | Thumb::Icon(_) | Thumb::Made { .. } => return None,
     };

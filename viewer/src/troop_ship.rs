@@ -66,8 +66,9 @@ pub const GROUND: f32 = -0.9;
 /// How far over the lowest corner of the hull's collision (m) a corner still belongs to what the ship stands on
 /// (`feet`): its landing pads' undersides and its nose wheels', which are 4 cm apart.
 const FOOT: f32 = 0.1;
-/// The most the ramp is turned down (rad, 29 degrees), however low the ground lies. Reloaded's own.
-const RAMP_MOST: f32 = 0.5;
+/// The least the ramp is turned down (rad) for people to get up it, as far as it is checked (`tests`): 16 degrees, where the game's own clip
+/// stops (`ramp_turn`). And the most, 29 degrees, however low the ground lies. Reloaded's own.
+pub const RAMP_TURNS: (f32, f32) = (0.279, 0.5);
 /// Where the hull's underside ends beside the opening that the ramp goes up through, on the right side: toward the nose and toward the
 /// tail. On the left side it is the same, mirrored. Two corners of the hull's collision surface, and the straight edge between them of
 /// one long flat face: toward the nose the opening is narrower than the hold, whose walls are 1.78 m from the middle all along.
@@ -349,7 +350,7 @@ pub fn ramp_walls(ramp: &[([Vec3; 3], u8)]) -> Vec<([Vec3; 3], u8)> {
 /// degrees, viewer/docs/maps/doors-and-gates.md), where the foot hangs 0.4 to 1 m over the ground under the
 /// levels' ships: nobody could walk up it. On level ground this comes to 0.39 (22 degrees).
 pub fn ramp_turn(foot: impl Fn(f32) -> Vec3, ground: impl Fn(Vec3) -> f32) -> f32 {
-    turn(foot, ground, RAMP_MOST)
+    turn(foot, ground, RAMP_TURNS.1)
 }
 
 /// The way through the open door, out of the end wall's picture.

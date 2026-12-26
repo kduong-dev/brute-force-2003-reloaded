@@ -485,6 +485,9 @@ pub(super) enum Kind {
     /// places, made one by play_placed_vehicles.rs (`LateVehicle`) and drawn as a level draws its own;
     /// put in the air, it falls
     Vehicle(u32),
+    /// a ship with rooms (#1016, the Atlas and the Phoenix): play_placed_ships.rs makes it (`Orders`), on its legs on
+    /// the ground
+    Ship(super::ship_kit::Model),
 }
 
 impl Kind {
@@ -499,6 +502,11 @@ impl Kind {
     /// `place`'s.
     pub(super) fn is_effect(self) -> bool {
         matches!(self, Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_))
+    }
+
+    /// The ship it is, if it is one (#1016).
+    pub(super) fn ship(self) -> Option<super::ship_kit::Model> {
+        if let Kind::Ship(model) = self { Some(model) } else { None }
     }
 }
 
@@ -2568,6 +2576,10 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
             None => println!("test tools: no {label} (h_{kind:08x}) in the loaded data"),
         }
     }
+    // the ships with rooms (#1016): made of other levels' archives, which are read when one is picked or placed, and
+    // drawn at the pointer by play_placed_ships.rs, so there's no model here
+    out.extend(super::ship_kit::Model::ALL.map(|m| Entry { label: m.title().into(), group: VEHICLES_GROUP, kind: Kind::Ship(m), lift: 0.0,
+                                                           rest: Quat::IDENTITY, model: WeaponModel { parts: vec![], hardpoints: Default::default() } }));
     // (two of a name - the placed and the carried Medkit, two Bio Ammo - by their hash too)
     let labels: Vec<String> = out.iter().map(|e| e.label.clone()).collect();
     for e in out.iter_mut() {
@@ -2680,9 +2692,9 @@ impl Spot {
 /// and with Stays each hangs where it's put (#691); a turret hangs too (#538: a level's
 /// turret is fixed where it was placed, one hangs from a doorway's head on m14_a), and so does its stand (#614).
 /// A hummer drops (#662, the PO's choice: it falls to the ground under play_driving.rs's car physics, as a
-/// driven one does off a ledge).
+/// driven one does off a ledge). A ship (#1016) is never in the air.
 fn drops(k: Kind) -> bool {
-    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_))
+    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_) | Kind::Ship(_))
 }
 
 /// Where the crosshair puts an object. Following the character: on the ground under it. In the
@@ -2773,14 +2785,14 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
             return;
         }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it, or with Stays
-        // play_editor_effects.rs, #691)
-        Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) => {}
+        // play_editor_effects.rs, #691; nor is a ship: play_placed_ships.rs makes it, #1016)
+        Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Ship(_) => {}
     }
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
 }
 
-/// An object entry's key: its type's, weapon's, effect's, ALE effect's, turret's or vehicle's hash, or a
-/// grenade's place in `GrenadeKits`.
+/// An object entry's key: its type's, weapon's, effect's, ALE effect's, turret's or vehicle's hash, a ship's name's
+/// (`Model::key`), or a grenade's place in `GrenadeKits`.
 fn kind_key(k: Kind) -> u32 {
     match k {
         Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Effect(k) | Kind::Turret(k)
@@ -2788,6 +2800,7 @@ fn kind_key(k: Kind) -> u32 {
         // (the pair's key is its base's, which no other entry of the turrets group has)
         Kind::OnStand(_) => STAND.1,
         Kind::Grenade(k) => k as u32,
+        Kind::Ship(m) => m.key(),
     }
 }
 
@@ -2817,7 +2830,8 @@ pub(super) fn copy_button(press: usize, yaw: &mut f32, air: &mut f32) {
 /// In edit mode its list, pick and the copy's options are the editor's screen's too
 /// (play_editor_screen.rs `ToolLists`): a row clicked there is the pick, whose copy follows the
 /// pointer, and a click in the world places it. An effect put with Stays (#691, `Tools::effect_stays`)
-/// is asked of play_editor_effects.rs (`Requests`), which makes it, and the selection's asks for one too.
+/// is asked of play_editor_effects.rs (`Requests`), which makes it, and the selection's asks for one too; a ship
+/// (#1016) and its copy of play_placed_ships.rs (`Orders`), and the selection's asks for one.
 #[allow(clippy::too_many_arguments)]
 fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, mut game: ResMut<GameData>,
@@ -2825,13 +2839,14 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<Ghost>>, Gizmos),
                mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
                mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks, mut stays): (ResMut<super::editor::Placements>,
+               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks, mut stays, mut ships): (ResMut<super::editor::Placements>,
                                                                                                     ResMut<super::testpickups::Shelf>,
                                                                                                     ResMut<super::effects::BodyRequests>,
                                                                                                     ResMut<super::effects::EffectSpawns>,
                                                                                                     ResMut<super::editor_screen::ToolLists>,
                                                                                                     ResMut<super::editor_select::Asks>,
-                                                                                                    ResMut<super::editor_effects::Requests>)) {
+                                                                                                    ResMut<super::editor_effects::Requests>,
+                                                                                                    ResMut<super::placed_ships::Orders>)) {
     if list.0.is_empty() {
         let Some(kits) = kits else { return };
         list.0 = catalogue(&game.0, &kits);
@@ -2866,8 +2881,8 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     let mut relit: Vec<(u32, super::editor_indoor::LightUse)> = vec![];
     // the selection's asks (#187, play_editor_select.rs): objects to make again (an undo, a redo) or
     // anew (a paste), each the entry of its kind put as it was listed (a staying effect's are
-    // play_editor_effects.rs's, #691)
-    for r in asks.take(|t| matches!(t, super::editor::Thing::Object { kind, .. } if !kind.is_effect())) {
+    // play_editor_effects.rs's, #691, a ship's play_placed_ships.rs's, #1016)
+    for r in asks.take(|t| matches!(t, super::editor::Thing::Object { kind, .. } if !kind.is_effect() && kind.ship().is_none())) {
         let super::editor::Thing::Object { kind, team, label, light } = &r.thing else { continue };
         match list.0.iter().position(|e| e.kind == *kind) {
             Some(i) => {
@@ -2948,7 +2963,10 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
     tools.j_pick = open && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret() || e.kind.is_effect());
     let (origin, dir) = crosshair(&player, &tools);
-    let spot = spot_at(origin, dir, tools.freecam.is_some(), tools.air);
+    // (a ship goes on the ground that the pointer is at, in the free camera too: it never hangs, and it's seen whole from
+    // farther off than a thing's few metres along the ray)
+    let ship = list.0.get(tools.object).and_then(|e| e.kind.ship());
+    let spot = if ship.is_some() { ground_point(origin, dir).map(Spot::Ground) } else { spot_at(origin, dir, tools.freecam.is_some(), tools.air) };
     if click && n > 0 {
         // (an effect for a body goes on the controlled character wherever the crosshair is, Once; with
         // Stays it's placed where it's put, #691)
@@ -2964,6 +2982,12 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // play_editor_effects.rs this frame (an effect for a body too: at the spot, not on the character)
         if kind.is_effect() && tools.effect_stays {
             stays.0.push(super::editor_effects::Request { label: list.0[i].label.clone(), kind, spot: at, yaw });
+            continue;
+        }
+        // a ship (#1016): play_placed_ships.rs puts it there, on the ground, this frame if it's been made ready
+        if let Kind::Ship(model) = kind {
+            let (Spot::Ground(at) | Spot::Air { below: at, .. }) = at;
+            ships.place.push(super::placed_ships::Order { model, at, yaw, id });
             continue;
         }
         // an effect for a body: on the controlled character (play_effects.rs says what it did: on, or
@@ -3013,7 +3037,9 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             println!("t {:.2}: placed {} ({:?}) at {:.2} {how} turned {:.0} deg{on}", player.sim_time, list.0[i].label, list.0[i].kind, at.at(), yaw.to_degrees());
         }
     }
-    // the see-through copy: the picked entry, at the crosshair
+    // the see-through copy: the picked entry, at the crosshair (a ship's is play_placed_ships.rs's, #1016: this one has no
+    // parts)
+    ships.pick = ship.filter(|_| open).map(|m| (m, spot.map(Spot::at), tools.yaw));
     let want = (open && n > 0).then_some(tools.object);
     if tools.ghost.map(|g| g.1) != want {
         if let Some((e, _)) = tools.ghost.take() {
@@ -3058,9 +3084,10 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     if tools.edit && open && n > 0 {
         let tool = seam.of(Panel::Objects);
         // (a pickup with no name is labelled by its hash after a space: `catalogue`)
-        // (an effect type with damage areas has its first area's time as its detail, #691)
+        // (an effect type with damage areas has its first area's time as its detail, #691; a ship its length, #1016)
         let detail = |k: Kind| match k {
             Kind::Effect(t) => game.0.effect_type_defs.get(&t).map(damage_detail).unwrap_or_default(),
+            Kind::Ship(m) => format!("{:.0} m", m.long()),
             _ => String::new(),
         };
         tool.rows_of("objects", n, || list.0.iter().map(|e| super::editor_screen::ListRow {
@@ -3075,6 +3102,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             Kind::Body(_) => "a click: on the controlled character, again off".to_string(),
             Kind::Ale(_) => format!("a click: played once at {at}"),
             Kind::Effect(_) => format!("a click: started once at {at}"),
+            Kind::Ship(_) => format!("a click: stood on the ground at {at}"),
             k if tools.freecam.is_some() => format!("a click: placed {:.1} m along {at} ({})", tools.air, if drops(k) { "drops" } else { "hangs" }),
             _ => format!("a click: placed on the ground at {at}"),
         };
@@ -3086,6 +3114,9 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         } else if list.0[tools.object].kind.is_effect() {
             buttons.push(stays_button(tools.effect_stays));
             team = format!("\n{}", stays_note(tools.effect_stays));
+        } else if ship.is_some() && !ships.note.is_empty() {
+            // (what is wrong with the ground there, #1016)
+            team = format!("\n{}", ships.note);
         }
         // (#614: the pair is the demo's own pairing, said on the first line: the note keeps three lines)
         let note = if matches!(list.0[tools.object].kind, Kind::OnStand(_)) { " - the demo's own pairing" } else { "" };
