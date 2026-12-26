@@ -18,6 +18,11 @@
 //! **One half alone** (`DoorSet::half`): a door whose leaves stand in two halves (`DoorRig::halves`) can open one of
 //! them, the other staying shut and blocking. It holds for a door that stays open too.
 //!
+//! **Open once** (`DoorSet::stays_open`, the product owner's): one that works can stay open once it has started to open, in each of the
+//! three ways: it opens all the way, whoever leaves it, and neither its switch's time nor an empty plate shuts it. Its switches
+//! are left as they are while any door is open, and can't be used. It stands shut again in edit mode, on a map
+//! made anew (a restart) and in a squad deathmatch's next round (`round_reset`).
+//!
 //! **What moves** (`PlacedDoor`, on the door's root while it works; the scenery tool puts it there and takes it off as the
 //! listing changes, `DoorSet::shape`): each leaf along its clip by one clock (`Works`), at the clip's own pace, which the
 //! levels' anim-triggers play it at but for a few (todo/door-survey). The leaves stop blocking past OPEN_SHARE of
@@ -221,6 +226,9 @@ pub(super) struct DoorSet {
     /// its switches: the one before the door and the one behind it. A door opened with a switch puts both down by itself (the
     /// levels' gates have one on each side, and it shuts by itself); each can be moved, or deleted
     pub(super) switches: [SwitchAt; 2],
+    /// whether one that works stays open once it has opened, instead of shutting by itself. It says nothing of a door that only
+    /// stands shut or open, and is kept through those ways (`once`)
+    pub(super) stays_open: bool,
 }
 
 /// What the scenery tool makes of a door for its settings (`DoorSet::shape`): the leaves' places and the kind of collision. It
@@ -255,16 +263,42 @@ impl DoorSet {
         DoorSet { how, switches: if how.manual() && none { default() } else { self.switches }, ..self }
     }
 
-    /// These settings for a new door of `piece` (or any piece): the way of opening and the half it can't have left out
-    /// (`shape`).
+    /// These settings for a new door of `piece` (or any piece): the way of opening, the half and the staying open it can't have left
+    /// out (`shape`).
     pub(super) fn fit(self, piece: &Piece) -> DoorSet {
         let how = if self.shape(piece) == Shape::Shut { Opens::Shut } else { self.how };
-        DoorSet { how, half: self.half.filter(|_| piece.rig.as_ref().is_some_and(|r| r.halves())), switches: default() }
+        DoorSet { how, half: self.half.filter(|_| piece.rig.as_ref().is_some_and(|r| r.halves())), switches: default(),
+                  stays_open: self.stays_open && piece.rig.is_some() }
     }
 
     /// Whether its button is lit: it doesn't stay shut.
     pub(super) fn shows(&self) -> bool {
         self.how != Opens::Shut
+    }
+
+    /// Whether it stays open once it has opened (true) or shuts again (`stays_open`); None for a door that doesn't work, which
+    /// has nothing to shut again from.
+    pub(super) fn once(&self) -> Option<bool> {
+        self.how.works().then_some(self.stays_open)
+    }
+
+    /// What the status bar says of how it opens: "The door ...".
+    pub(super) fn says(&self) -> String {
+        format!("{}{}", self.how.says(), if self.once() == Some(true) { " and stays open" } else { "" })
+    }
+
+    /// These settings with it staying open once it has opened, or not, for the button and `Alt` with `DOOR_KEY` (None: the other
+    /// way); or why that says nothing of this door, for the status bar (which has room for some 75 characters): "The door ...".
+    pub(super) fn set_once(self, to: Option<bool>) -> Result<DoorSet, String> {
+        match self.once() {
+            Some(now) => Ok(DoorSet { stays_open: to.unwrap_or(!now), ..self }),
+            None => Err(format!("{}: set how it opens first (C)", self.how.says())),
+        }
+    }
+
+    /// What the status bar says of that: "The door ...".
+    pub(super) fn once_says(&self) -> &'static str {
+        if self.stays_open { "stays open once it has opened" } else { "shuts again by itself" }
     }
 
     /// What the status bar says of its halves: "The door ...".
@@ -295,7 +329,8 @@ impl DoorSet {
             Opens::Green => ", green switch",
             Opens::Red => ", red switch",
         };
-        format!("{how}{}", if self.half.is_some() { format!(", {} half", half_word(self.half)) } else { String::new() })
+        let once = if self.once() == Some(true) { ", stays open" } else { "" };
+        format!("{how}{once}{}", if self.half.is_some() { format!(", {} half", half_word(self.half)) } else { String::new() })
     }
 }
 
@@ -363,14 +398,16 @@ impl Works {
         !self.solid && self.t + dt >= duration
     }
 
-    /// The door's next `dt` s, opened as `how` says, seeing `sees`: Some(true) as it starts to open, Some(false) as it starts to shut
+    /// The door's next `dt` s, opened as `set` says, seeing `sees`: Some(true) as it starts to open, Some(false) as it starts to shut
     /// (see the module's notes).
-    fn step(&mut self, how: Opens, sees: Sees, dt: f32, duration: f32) -> Option<bool> {
+    fn step(&mut self, set: &DoorSet, sees: Sees, dt: f32, duration: f32) -> Option<bool> {
         let was = self.opening;
         self.near = sees.near.then(|| self.near.map_or(0.0, |t| t + dt));
         self.away = if sees.near { 0.0 } else { self.away + dt };
         self.free = if sees.in_way { 0.0 } else { self.free + dt };
-        match how.stays() {
+        match set.how.stays() {
+            // (one that stays open: nothing shuts it from here on)
+            _ if set.stays_open && self.opening => {}
             None if self.near.is_some_and(|t| t >= ENTER_TIME) => self.opening = true,
             None if self.away >= EXIT_TIME => self.opening = false,
             None => {}
@@ -405,7 +442,7 @@ pub(super) struct PlacedDoor {
     leaves: Vec<(Entity, usize)>,
     flags: [usize; 2],
     works: Works,
-    /// whether it worked last frame: in play, not in edit mode
+    /// whether it worked last frame: in play, not in edit mode, nor, for one that stays open, before a new round (`round_reset`)
     on: bool,
     /// its switch was used this frame (play_door_switches.rs `uses`)
     pub(super) used: bool,
@@ -437,6 +474,17 @@ pub fn plugin(app: &mut App) {
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(VehicleUpdate, PlacedDoorUpdate);
     app.add_systems(PlacedDoorUpdate, (ready, door_switches::uses, work, door_switches::hang, door_switches::show, sounds).chain()
         .run_if(in_state(AppState::Playing)));
+}
+
+/// The placed doors that stay open at a squad deathmatch's next round (play_match.rs `restart_world`): each starts it as it does when play
+/// starts (`work`), shut, without a sound, but for one with somebody in its doorway. **Reloaded's own** (the product owner's), as nobody
+/// could shut it any more. The ones that shut again stay as the round left them, as the level's own doors do in the game.
+pub(super) fn round_reset(world: &mut World) {
+    let Some(placements) = world.get_resource::<Placements>() else { return };
+    let once: HashSet<u32> = placements.list.iter().filter(|p| p.thing.door().is_some_and(|d| d.once() == Some(true))).map(|p| p.id).collect();
+    for mut door in world.query::<&mut PlacedDoor>().iter_mut(world) {
+        door.on &= !once.contains(&door.id);
+    }
 }
 
 /// The map's book of the doors that work: the sounds asked of other levels' libraries (`sounds`) and the switches' models
@@ -544,7 +592,8 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
     for (mut door, place) in &mut doors {
         let door = &mut *door;
         let listed = placements.get(door.id);
-        let how = listed.and_then(|p| p.thing.door()).map_or(Opens::Shut, |s| s.how);
+        let set = listed.and_then(|p| p.thing.door()).unwrap_or_default();
+        let how = set.how;
         let stands = listed.map_or(0.0, |p| p.stands());
         let duration = door.rig.duration(door.half);
         let was = door.works;
@@ -554,14 +603,14 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
         if playing && how.works() {
             let at = place.compute_matrix();
             in_way = door.rig.ways(door.half, stands).any(|b| about.any_in(&at, b, false) || door.rig.flat && about.wreck_in(&at, b));
-            if !door.on && in_way {
-                door.works = Works::open(duration);
+            if !door.on {
+                door.works = if in_way { Works::open(duration) } else { Works::default() };
             }
             let near = how == Opens::Automatic && about.any_in(&at, door.rig.plate(stands), true);
             // (asked only as it's about to matter)
             let on_leaves = door.works.may_block(dt, duration)
                 && door.rig.open_leaves(door.half).any(|(leaf, b)| about.any_in(&(at * leaf.compute_matrix()), b, false));
-            turned = door.works.step(how, Sees { near, in_way, on_leaves, used }, dt, duration);
+            turned = door.works.step(&set, Sees { near, in_way, on_leaves, used }, dt, duration);
             door.on = true;
         } else {
             (door.works, door.on) = (Works::default(), false);
@@ -744,11 +793,21 @@ mod tests {
     const DOOR: f32 = 1.208;
     const GATE: f32 = 4.958;
 
+    /// A door that opens as `how` says, and shuts again.
+    fn set(how: Opens) -> DoorSet {
+        DoorSet { how, ..default() }
+    }
+
     /// Runs `w` for `secs` with `sees` and gives back when (s from now) it first started to open or shut and which.
     fn run(w: &mut Works, how: Opens, sees: Sees, secs: f32, duration: f32) -> Option<(f32, bool)> {
+        run_set(w, &set(how), sees, secs, duration)
+    }
+
+    /// `run`, of a door set as `set` says.
+    fn run_set(w: &mut Works, set: &DoorSet, sees: Sees, secs: f32, duration: f32) -> Option<(f32, bool)> {
         let mut first = None;
         for i in 0..(secs / DT).round() as usize {
-            if let Some(opens) = w.step(how, sees, DT, duration) {
+            if let Some(opens) = w.step(set, sees, DT, duration) {
                 first.get_or_insert((i as f32 * DT, opens));
             }
         }
@@ -785,11 +844,11 @@ mod tests {
     #[test]
     fn its_leaves_block_where_a_level_s_do() {
         let mut w = Works::default();
-        w.step(Opens::Green, Sees { used: true, ..default() }, DT, GATE);
+        w.step(&set(Opens::Green), Sees { used: true, ..default() }, DT, GATE);
         let mut through = None;
         while w.t < GATE {
             assert!(!w.solid);
-            w.step(Opens::Green, Sees::default(), DT, GATE);
+            w.step(&set(Opens::Green), Sees::default(), DT, GATE);
             if w.lets_through(GATE) {
                 through.get_or_insert(w.t);
             }
@@ -799,10 +858,10 @@ mod tests {
         let mut w = Works { t: GATE - 0.01, opening: true, left: 10.0, ..default() };
         run(&mut w, Opens::Green, Sees { on_leaves: true, ..default() }, 1.0, GATE);
         assert!(!w.solid && w.t == GATE);
-        w.step(Opens::Green, Sees::default(), DT, GATE);
+        w.step(&set(Opens::Green), Sees::default(), DT, GATE);
         assert!(w.solid);
         // (somebody who leans on them then changes nothing)
-        w.step(Opens::Green, Sees { on_leaves: true, ..default() }, DT, GATE);
+        w.step(&set(Opens::Green), Sees { on_leaves: true, ..default() }, DT, GATE);
         assert!(w.solid);
     }
 
@@ -860,7 +919,7 @@ mod tests {
             // (somebody stands where the leaves are from now on, and is seen there only when it's asked)
             let step = |w: &mut Works, sees: Sees| {
                 let on_leaves = w.may_block(DT, GATE);
-                w.step(Opens::Green, Sees { on_leaves, ..sees }, DT, GATE)
+                w.step(&set(Opens::Green), Sees { on_leaves, ..sees }, DT, GATE)
             };
             assert_eq!(step(&mut w, Sees::default()), Some(false));
             assert!(!w.solid && w.t < GATE);
@@ -881,11 +940,41 @@ mod tests {
         for (how, stays) in [(Opens::Green, 10.0), (Opens::Red, 30.0)] {
             let mut w = Works::default();
             assert_eq!(run(&mut w, how, Sees { near: true, ..default() }, 5.0, GATE), None, "a plate opens it");
-            assert_eq!(w.step(how, Sees { used: true, ..default() }, DT, GATE), Some(true));
+            assert_eq!(w.step(&set(how), Sees { used: true, ..default() }, DT, GATE), Some(true));
             let (at, opens) = run(&mut w, how, Sees::default(), 60.0, GATE).unwrap();
             assert!(!opens && (at - GATE - stays).abs() < 0.2, "{how:?}: {at}");
             assert_eq!((w.t, w.opening), (0.0, false));
         }
+    }
+
+    /// One set to stay open opens all the way, though whoever set it off has gone at once, and starts nothing more from then on: neither
+    /// with nobody there for an hour, nor as somebody comes by, stands in it or its switch is used. The same door without it shuts.
+    #[test]
+    fn one_that_stays_open_never_shuts() {
+        for how in [Opens::Automatic, Opens::Green, Opens::Red] {
+            for (stays_open, shuts) in [(true, false), (false, true)] {
+                let (set, mut w) = (DoorSet { stays_open, ..set(how) }, Works::default());
+                assert_eq!(run_set(&mut w, &set, Sees::default(), 60.0, GATE), None, "{how:?}: it waits shut");
+                // (three frames on its plate, and its switch used in the last)
+                let sets_off = |used: bool| Sees { near: true, used, ..default() };
+                w.step(&set, sets_off(false), DT, GATE);
+                w.step(&set, sets_off(false), DT, GATE);
+                w.step(&set, sets_off(how.manual()), DT, GATE);
+                assert!(w.opening, "{how:?}");
+                let first = run_set(&mut w, &set, Sees::default(), 3600.0, GATE);
+                assert_eq!(first.map(|f| f.1), shuts.then_some(false), "{how:?}");
+                assert_eq!((w.t, w.solid), if stays_open { (GATE, true) } else { (0.0, false) }, "{how:?}");
+                if stays_open {
+                    for sees in [Sees { near: true, ..default() }, Sees { in_way: true, on_leaves: true, ..default() }, Sees { used: true, ..default() }] {
+                        assert_eq!((run_set(&mut w, &set, sees, 5.0, GATE), run_set(&mut w, &set, Sees::default(), 60.0, GATE)), (None, None), "{how:?}");
+                    }
+                }
+            }
+        }
+        // (a door that starts open round somebody, as play starts, stays so too)
+        let mut w = Works::open(DOOR);
+        assert_eq!(run_set(&mut w, &DoorSet { stays_open: true, ..set(Opens::Automatic) }, Sees::default(), 60.0, DOOR), None);
+        assert_eq!((w.t, w.opening), (DOOR, true));
     }
 
     /// No door shuts on someone in it: one whose time is up waits, one on its way opens again while it lets through, and the way
@@ -898,7 +987,7 @@ mod tests {
         let (at, opens) = run(&mut w, Opens::Green, Sees::default(), 1.0, GATE).unwrap();
         assert!(!opens && at < 0.3, "{at}");
         assert!(w.lets_through(GATE));
-        assert_eq!(w.step(Opens::Green, there, DT, GATE), Some(true));
+        assert_eq!(w.step(&set(Opens::Green), there, DT, GATE), Some(true));
         for how in [Opens::Automatic, Opens::Green, Opens::Red] {
             // (however they come and go: every seventh frame, and four in a row)
             for pattern in [7, 4] {
@@ -906,13 +995,13 @@ mod tests {
                 for i in 0..2000 {
                     let in_way = if pattern == 7 { i % 7 == 0 } else { i / 4 % 3 == 0 };
                     let through = w.lets_through(DOOR);
-                    w.step(how, Sees { in_way, ..default() }, DT, DOOR);
+                    w.step(&set(how), Sees { in_way, ..default() }, DT, DOOR);
                     assert!(!(through && in_way) || w.lets_through(DOOR), "{how:?}: blocked with someone in it at frame {i}: {w:?}");
                 }
             }
         }
         let mut w = Works { t: 0.5 * GATE, ..default() };
-        assert_eq!(w.step(Opens::Green, there, DT, GATE), None);
+        assert_eq!(w.step(&set(Opens::Green), there, DT, GATE), None);
         assert!(!w.opening);
     }
 
@@ -920,7 +1009,7 @@ mod tests {
     #[test]
     fn it_stands_with_the_clock() {
         let mut w = Works { t: 2.0, opening: true, left: 10.0, ..default() };
-        w.step(Opens::Green, Sees::default(), 0.0, GATE);
+        w.step(&set(Opens::Green), Sees::default(), 0.0, GATE);
         assert_eq!((w.t, w.left), (2.0, 10.0));
     }
 
@@ -941,6 +1030,51 @@ mod tests {
         assert_eq!(read_half("middle"), None);
         assert_eq!(DoorSet::default().words(), "");
         assert_eq!(DoorSet { how: Opens::Red, half: Some(Side::Left), ..default() }.words(), ", red switch, left half");
+    }
+
+    /// Staying open once it has opened is set, and said, of a door that works alone: turned over or set to what is asked. One that only
+    /// stands shut or open says why it can't be, and keeps what was set for when it works again, as it goes through the ways.
+    #[test]
+    fn staying_open_is_for_a_door_that_works() {
+        let mut door = DoorSet { half: Some(Side::Right), ..set(Opens::Green) };
+        assert_eq!((door.once(), door.once_says(), door.says().as_str()), (Some(false), "shuts again by itself", "opens with its green switch"));
+        door = door.set_once(None).unwrap();
+        assert_eq!((door.once(), door.once_says(), door.says().as_str()),
+                   (Some(true), "stays open once it has opened", "opens with its green switch and stays open"));
+        assert_eq!(door.words(), ", green switch, stays open, right half");
+        assert_eq!((door.set_once(Some(true)), door.set_once(None).map(|d| d.stays_open)), (Ok(door), Ok(false)));
+        for (says, words) in [("opens with its red switch (Hawk) and stays open", ", red switch, stays open, right half"), ("stays shut", ""),
+                              ("stays open", ", open, right half"), ("opens when someone walks up and stays open", ", automatic, stays open, right half")] {
+            door = door.opened(door.how.next());
+            assert_eq!((door.says().as_str(), door.words().as_str(), door.stays_open), (says, words, true));
+            assert_eq!(door.once().is_some(), door.how.works());
+            if !door.how.works() {
+                for to in [None, Some(true), Some(false)] {
+                    assert!(door.set_once(to).is_err_and(|why| why.starts_with(says) && why.contains("first")));
+                }
+            }
+        }
+    }
+
+    /// A new round puts back the doors set to stay open, for `work` to start them shut, and leaves the others as they are.
+    #[test]
+    fn a_new_round_shuts_the_ones_that_stay_open() {
+        let mut world = World::new();
+        round_reset(&mut world);
+        let mut placements = Placements::default();
+        let rig = Arc::new(DoorRig { leaves: vec![], front: Vec3::Z, right: Vec3::X, flat: false });
+        let doors = [(Opens::Automatic, true), (Opens::Red, true), (Opens::Automatic, false), (Opens::Green, false)];
+        for (id, (how, stays_open)) in (1..).zip(doors) {
+            let thing = super::super::editor::Thing::Scenery { zone: "e16".into(), kind: 1, archetype: 1, light: default(), door: DoorSet { stays_open, ..set(how) },
+                                                               lift: None };
+            placements.add_as(id, thing, Vec3::ZERO, 0.0, false, None);
+            world.spawn(PlacedDoor { id, rig: rig.clone(), arch: 1, half: None, leaves: vec![], flags: [0, 0], works: Works::open(DOOR), on: true, used: false });
+        }
+        world.insert_resource(placements);
+        round_reset(&mut world);
+        let mut on: Vec<(u32, bool)> = world.query::<&PlacedDoor>().iter(&world).map(|d| (d.id, d.on)).collect();
+        on.sort();
+        assert_eq!(on, [(1, false), (2, false), (3, true), (4, true)]);
     }
 
     /// A door given a switch after both were deleted gets both back; one moved stays where it is, whatever the door goes through.

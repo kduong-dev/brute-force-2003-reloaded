@@ -14,7 +14,8 @@
 //!  - **Its lights**: the model has a red and a green one, and a clip, LIGHTS, that swaps them, which no level plays.
 //!    Here the green one shows while the door is open or on its way. Reloaded's own.
 //!  - **While its door is open or on its way a switch can't be used** (`Usables::offer`), and once it has shut both can be
-//!    again. The cover shuts with the door, or as soon as Hawk leaves off.
+//!    again. The cover shuts with the door, or as soon as Hawk leaves off. A door set to stay open (`DoorSet::stays_open`)
+//!    leaves both so from its first use on: no prompt, the green light, and the red one's cover open.
 //!
 //! **Where it hangs** (`SwitchAt`): beside the door, at the place its archetype has (`DoorRig::switch`: the levels' own where they
 //! have one there, else on the door's frame), and, for a door whose frame is too narrow for one, on the face of the wall

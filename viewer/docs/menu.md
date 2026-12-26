@@ -773,7 +773,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       FUN_00089f40: in Reloaded the effects' areas with no holder, the gas clouds, the Energy and
       Sonic grenades' bolts and rings, the bodies' effects). **The map is left as it was** (the
       product owner's decision, as the game does): the pickups keep their timers, what broke stays
-      broken, gates and panels stay as they are. The match clock runs on.
+      broken, gates and panels stay as they are. The match clock runs on. (Of the doors the map editor
+      puts down, one set to stay open once it has opened starts the round shut again, as nobody could
+      shut it: Reloaded's own, [editor.md](editor.md) "Doors that work", #725.)
     * **The hummer** (sdm_e10, sdm_m03; Reloaded's own, the product owner's call: the game's is
       a breakable object that isn't driven): at each new round it goes back to where it was placed,
       repaired. The ride ends with nobody put out; a wreck is taken away with its collision and its

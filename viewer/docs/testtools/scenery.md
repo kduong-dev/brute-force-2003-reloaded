@@ -16,7 +16,7 @@
     h_00629a1b), of 680 types; 2 (mp3) to 82 (m03_b) types a level, 2,447 entries counted level by
     level.
   * **Doors and gates** (#1001). A door's piece stands still like any scenery, shut or open, or works:
-    it opens for whoever walks up or with a switch beside it, and shuts again (#725,
+    it opens for whoever walks up or with a switch beside it, and shuts again or stays open (#725,
     [editor.md](../editor.md), "Doors that work"). No
     attribute flags a door, so `bf/pieces.rs` reads it from what the parts do: a type that isn't
     used (a reticule action, h_e92285dc, of 0: of these only the special-use panel h_effacfe2 has
@@ -49,12 +49,13 @@
     * C (in edit mode: in play C is the dodge) or the `Door (C)` button sets how the next one opens
       (#1001, #725): it goes through `Door: shut`, `open`, `auto`, `green` and `red`, shut unless asked
       (Reloaded's own choice: the levels' doors start shut). Shift+C, or the `Leaf (Shift+C)` button
-      beside it for a door that has halves, sets which half opens: `both`, `left` or `right`. The
+      beside it for a door that has halves, sets which half opens: `both`, `left` or `right`. Alt+C, or the
+      button after those, sets whether one that opens in play `Shuts again` or `Stays open` once it has. The
       see-through copy shows an open one open, the rest shut, and the menu's line says what's set ("the door
       opens when someone walks up"). It stays set while other pieces are picked, but a piece takes
       only what it can do and is saved so (`DoorSet::fit`). One already placed is set with the
       selection ([editor.md](../editor.md), "How a door opens"), and a map file saves it (`pose`,
-      `opens`, `switch`, `leaf`).
+      `opens`, `switch`, `leaf`, `stays_open`).
     * **What works one** (#725, `src/door_rig.rs`, `Piece::rig`, read with the scan as the archives a
       piece is built from come without their clips): each leaf, a part on the root that a clip moves,
       with its motion, its clip's length and the box round its collision; the way through, along the axis

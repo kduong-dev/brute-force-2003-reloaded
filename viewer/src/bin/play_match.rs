@@ -651,10 +651,11 @@ fn take_body(u: &mut Player, commands: &mut Commands) {
 /// FUN_00089f40: play_grenade.rs's, play_missile.rs's, play_energy.rs's and play_sonic.rs's waiting
 /// damage, play_gas.rs's clouds, play_effects.rs's damage areas held by no staying effect), with
 /// the effects riding the characters; then Reloaded's drivable hummers put back
-/// (play_round_hummers.rs, the product owner's rule). The rest stays as the round left it: pickups
-/// and their timers, breakables, doors, gates, panels, triggers, decals, placed effects. A command,
-/// so it runs once the frame's systems are done and the old bodies have gone. A line in the log
-/// says what the sweep took.
+/// (play_round_hummers.rs, the product owner's rule) and the map editor's doors that stay open once
+/// they have opened shut again (play_placed_doors.rs, the product owner's too). The rest stays as the
+/// round left it: pickups and their timers, breakables, doors, gates, panels, triggers, decals, placed
+/// effects. A command, so it runs once the frame's systems are done and the old bodies have gone. A
+/// line in the log says what the sweep took.
 fn restart_world(world: &mut World) {
     let grenades = grenade::round_sweep(world);
     let mines = sentry::round_sweep(world);
@@ -668,6 +669,7 @@ fn restart_world(world: &mut World) {
     println!("match: the sweep: {grenades} grenades, {mines} mines, {missiles} missiles, {bolts} bolts, {guns} lying guns, {clouds} gas clouds, \
               {energy} Energy bolts, {rings} Sonic rings and hits, {areas} damage areas, {riding} body effects");
     round_hummers::reset(world);
+    placed_doors::round_reset(world);
 }
 
 /// The menus a banner closes as it opens (0x88899, the menu manager's +0x1c): the pause menu (with

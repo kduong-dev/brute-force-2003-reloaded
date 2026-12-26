@@ -140,7 +140,8 @@
 //!    stays open, opens for whoever walks up, or opens with its green or its red switch
 //!    (play_placed_doors.rs `Opens`): the panel's "Door" button or `testscenery::DOOR_KEY` (C) goes to the
 //!    next of the five, BF_EDITOR_EDIT's `door` sets one. The "Leaf" button, or C with Shift, has one half of
-//!    its leaves open alone, for a door that has halves. Each a step (`Step::Door`), kept in its listing
+//!    its leaves open alone, for a door that has halves. The button after it ("Shuts again" or "Stays open"), or
+//!    C with Alt, has one that opens in play stay open once it has. Each a step (`Step::Door`), kept in its listing
 //!    (`Thing::Scenery`'s `door`: a copy, an undone deletion and the map file keep it), which the scenery
 //!    tool makes it by. Not a level's own door (the door machinery's) or anything else.
 //!  - **A door's switches** (#725, play_door_switches.rs) are things of their own here (`Key::Switch`): picked,
@@ -170,8 +171,9 @@
 //! `weapon,<weapon|own>` (the selected NPC given that gun, a label or hash as BF_TEST_WEAPON names one,
 //! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes),
 //! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one),
-//! `door[,<shut|open|auto|green|red>]` (#725: how the selected door opens, or the next way) and
-//! `leaf[,<both|left|right>]` (the half of it that does, or the next).
+//! `door[,<shut|open|auto|green|red>]` (#725: how the selected door opens, or the next way),
+//! `leaf[,<both|left|right>]` (the half of it that does, or the next) and `stays[,<on|off>]` (whether it stays
+//! open once it has opened, or the other way).
 //! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]]: the left button pressed at (x0, y0)
 //! (0..1 across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5
 //! by default, eased) and let go, Shift held if `shift`, Alt held all along if `alt` (#769).
@@ -1184,6 +1186,8 @@ enum Op {
     Door(Option<Opens>),
     /// the half of its leaves that opens (#725; None: both), or the next (`DoorSet::next_half`)
     Leaf(Option<Option<Side>>),
+    /// whether it stays open once it has opened (#725), or the other way (`DoorSet::set_once`)
+    Stays(Option<bool>),
 }
 
 /// The gun `Op::Weapon` gives: the type's own, a weapon by its key (a row of the gun list), or by a name
@@ -1266,11 +1270,17 @@ impl Op {
             },
             "door" => first.map_or_else(|| vec![Op::Door(None)], |w| Opens::read(&w).map(|o| Op::Door(Some(o))).into_iter().collect()),
             "leaf" => first.map_or_else(|| vec![Op::Leaf(None)], |w| read_half(&w).map(|h| Op::Leaf(Some(h))).into_iter().collect()),
+            "stays" => match first.as_deref() {
+                None => vec![Op::Stays(None)],
+                Some("on") => vec![Op::Stays(Some(true))],
+                Some("off") => vec![Op::Stays(Some(false))],
+                _ => vec![],
+            },
             _ => vec![],
         };
         if ops.is_empty() {
             println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look, weapon, weapons, \
-                      light, door, leaf)");
+                      light, door, leaf, stays)");
         }
         ops
     }
@@ -2369,7 +2379,8 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 /// The keys' edits (none while the editor's screen's search box types: it holds them back then):
 /// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (with the ground tool's open too: its
 /// steps are this history's, #194) and Ctrl+V; with it open, Ctrl+C,
-/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F, M (#705), C (#1001, a door's; with Shift its leaf's, #725) and the wheel over the world (the screen
+/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F, M (#705), C (#1001, a door's; with Shift its
+/// leaf's and with Alt whether it stays open, #725) and the wheel over the world (the screen
 /// takes it over a panel; BF_EDITOR_WHEEL's notches, `hook_wheel`, with it); none of those with the gun
 /// list open (`gun_list`, #629: the list's keys are the browser's, and Enter there is
 /// `gun_choice::choose`'s). Alt held with a move down (Page Down, Shift and the wheel) takes a placed
@@ -2409,7 +2420,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool, 
     add(KeyCode::KeyG, if shift { Op::Snap(None, Some(None)) } else { Op::Snap(Some(None), None) });
     add(KeyCode::KeyF, Op::Look);
     add(LIGHT_KEY, Op::Light(None));
-    add(DOOR_KEY, if shift { Op::Leaf(None) } else { Op::Door(None) });
+    add(DOOR_KEY, if alt { Op::Stays(None) } else if shift { Op::Leaf(None) } else { Op::Door(None) });
     let wheel = input.scroll.delta.y + hook_wheel;
     if wheel != 0.0 && sel.picked.is_some() && sel.drag.is_none() {
         sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false, alt) } else { Op::TurnStep(wheel.signum()) });
@@ -2477,7 +2488,7 @@ fn let_go(sel: &mut Selection, things: &mut Things) {
 /// The edit of option button `b` (`buttons`' order).
 fn button_op(b: usize) -> Option<Op> {
     [Op::Undo(1), Op::Redo(1), Op::Copy, Op::Paste(None), Op::Duplicate, Op::Delete, Op::TurnStep(-1.0), Op::TurnStep(1.0), Op::Drop, Op::Look,
-     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true), Op::Light(None), Op::Door(None), Op::Leaf(None)].get(b).cloned()
+     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true), Op::Light(None), Op::Door(None), Op::Leaf(None), Op::Stays(None)].get(b).cloned()
 }
 
 /// The option buttons (play_editor_screen.rs `ToolButton`), each naming its key: undo and redo (lit
@@ -2485,8 +2496,9 @@ fn button_op(b: usize) -> Option<Op> {
 /// a step either way, onto the ground, look at it, the grid and the angle (lit while on), the gun
 /// list of an NPC selected (#629: its button is always there, so the list below it stays the same size),
 /// the selected piece's light (#705: `light`, None with no piece selected; lit while it's indoor or
-/// outdoor), how a door opens (#1001, #725: `door`, None with none selected, lit unless it stays shut) and
-/// which half of its leaves does (`leaf`, None for one without halves, lit for one half alone).
+/// outdoor), how a door opens (#1001, #725: `door`, None with none selected, lit unless it stays shut),
+/// which half of its leaves does (`leaf`, None for one without halves, lit for one half alone) and whether it
+/// stays open once it has opened (`door` too, lit if it does).
 fn buttons(sel: &Selection, light: Option<LightUse>, door: Option<DoorSet>, leaf: Option<DoorSet>) -> Vec<ToolButton> {
     let b = |text: String, on: bool| ToolButton { text, on };
     let step = sel.snap.turn().to_degrees();
@@ -2499,7 +2511,7 @@ fn buttons(sel: &Selection, light: Option<LightUse>, door: Option<DoorSet>, leaf
          b("To the ground (End)".into(), false), b("Look at it (F)".into(), false),
          b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0), b("Give a weapon...".into(), false),
          b(light.map_or_else(|| "Light (M)".to_string(), |l| format!("Light: {} (M)", l.word())), light.is_some_and(|l| l != LightUse::Level)),
-         super::testscenery::door_button(door), super::testscenery::leaf_button(leaf)]
+         super::testscenery::door_button(door), super::testscenery::leaf_button(leaf), super::testscenery::stays_button(door)]
 }
 
 /// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
@@ -2856,7 +2868,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             }
         }
         // how a door opens (#1001, #725), a switch's its door's: a step, as its light is
-        Op::Door(_) | Op::Leaf(_) => {
+        Op::Door(_) | Op::Leaf(_) | Op::Stays(_) => {
             let name = name_of(k.door(), things, cx.game, cx.catalogue);
             let was = match (k, door) {
                 (Key::Level(_), _) => return cx.say(format!("{name} is the level's own: place a door from the scenery list to set how it opens")),
@@ -2866,11 +2878,15 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             let (to, says) = match op {
                 Op::Door(want) => {
                     let to = was.opened(want.unwrap_or_else(|| was.how.next()));
-                    (to, to.how.says())
+                    (to, to.says())
                 }
+                Op::Stays(want) => match was.set_once(want) {
+                    Ok(to) => (to, to.once_says().into()),
+                    Err(why) => return cx.say(format!("{name} {why}")),
+                },
                 _ if !things.halves(k) => return cx.say(format!("{name} has no halves to open one of")),
-                Op::Leaf(Some(half)) => (DoorSet { half, ..was }, DoorSet { half, ..was }.half_says()),
-                _ => (was.next_half(), was.next_half().half_says()),
+                Op::Leaf(Some(half)) => (DoorSet { half, ..was }, DoorSet { half, ..was }.half_says().into()),
+                _ => (was.next_half(), was.next_half().half_says().into()),
             };
             if to == was {
                 return cx.say(format!("{name} {says} already"));
@@ -3592,7 +3608,7 @@ mod tests {
     #[test]
     fn every_button_has_its_edit() {
         let b = buttons(&Selection::default(), None, None, None);
-        assert_eq!(b.len(), 16);
+        assert_eq!(b.len(), 17);
         for (k, button) in b.iter().enumerate() {
             assert!(button_op(k).is_some(), "{}", button.text);
         }
@@ -3620,6 +3636,16 @@ mod tests {
             assert_eq!((b[15].text.clone(), b[15].on), (format!("Leaf: {word} (Shift+C)"), on));
             door = door.next_half();
         }
+        // (#725: whether it shuts again, plain for a door that only stands shut or open)
+        assert_eq!(button_op(16), Some(Op::Stays(None)));
+        for how in Opens::ALL {
+            for stays_open in [false, true] {
+                let b = &buttons(&Selection::default(), None, Some(DoorSet { how, stays_open, ..default() }), None)[16];
+                let says = if !how.works() { "Once open (Alt+C)" } else if stays_open { "Stays open (Alt+C)" } else { "Shuts again (Alt+C)" };
+                assert_eq!((b.text.as_str(), b.on), (says, how.works() && stays_open), "{how:?}");
+            }
+        }
+        assert_eq!((b[16].text.as_str(), b[16].on), ("Once open (Alt+C)", false));
         assert_eq!((Op::read("door", &[]), Op::read("leaf", &[])), (vec![Op::Door(None)], vec![Op::Leaf(None)]));
         assert_eq!(Op::read("door", &["Open".to_string()]), [Op::Door(Some(Opens::Open))]);
         assert_eq!(Op::read("door", &["shut".to_string()]), [Op::Door(Some(Opens::Shut))]);
@@ -3627,6 +3653,9 @@ mod tests {
         assert_eq!((Op::read("leaf", &["Left".to_string()]), Op::read("leaf", &["both".to_string()])),
                    (vec![Op::Leaf(Some(Some(Side::Left)))], vec![Op::Leaf(Some(None))]));
         assert!(Op::read("door", &["ajar".to_string()]).is_empty() && Op::read("leaf", &["middle".to_string()]).is_empty());
+        assert_eq!([Op::read("stays", &[]), Op::read("stays", &["On".to_string()]), Op::read("stays", &["off".to_string()])],
+                   [None, Some(true), Some(false)].map(|to| vec![Op::Stays(to)]));
+        assert!(Op::read("stays", &["open".to_string()]).is_empty());
         assert_eq!(Op::read("light", &[]), [Op::Light(None)]);
         assert_eq!(Op::read("light", &["Outdoor".to_string()]), [Op::Light(Some(LightUse::Outdoor))]);
         assert!(Op::read("light", &["sideways".to_string()]).is_empty());

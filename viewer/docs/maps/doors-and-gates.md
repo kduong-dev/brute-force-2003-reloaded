@@ -80,7 +80,8 @@
       them (`STILL_DOORS`). Each goes in at the height it has over the floor in its level
       (`Piece::lift`, measured from the level's collision).
     * **The ones that work** (#725, [editor.md](../editor.md), "Doors that work"): a placed door can
-      also open when somebody walks up, or with a switch beside it, and shuts by itself. It isn't a door
+      also open when somebody walks up, or with a switch beside it, and shuts by itself, or stays open if
+      it's set to. It isn't a door
       of the level's: no trigger plays it, and `spawn_level`'s doors and their checks above know nothing of it. It
       follows the same rules by its own clock (play_placed_doors.rs `Works`): its leaves move along the same
       clips (`door_rig.rs` `RigLeaf`, the level doors' `LeafMotion`), it lets through past 0.6 of the

@@ -276,9 +276,10 @@ pub(super) struct FilePlacement {
 /// it passes the member over (one whose list has no sliding doors can't place those, `Kept`).
 /// One that works (#725, play_placed_doors.rs `DoorSet`) has `"opens"` instead: `"automatic"`, or
 /// `"manual"` with its switch's colour, `"switch": "green"` or `"red"`, and, only where one has been
-/// moved or deleted, `"switch_front"` and `"switch_back"` (`door_json`); and a door that opens by one
-/// half has `"leaf": "left"` or `"right"`. A file from before #725 has none of them and reads as it did;
-/// a build from before it passes them over, and the door stays shut there.
+/// moved or deleted, `"switch_front"` and `"switch_back"` (`door_json`); a door that opens by one
+/// half has `"leaf": "left"` or `"right"`; and one that stays open once it has opened `"stays_open": true`. A
+/// file from before #725 has none of them and reads as it did; a build from before it passes them over, and
+/// the door stays shut there. (One from before `stays_open` alone passes that over, and the door shuts again.)
 /// A door's or gate's origin stands over its floor (`Piece::lift`, `"lift"`, m), and its `at` is its
 /// origin as every piece's is: written only when it isn't 0, so a file from before #1001 and one of
 /// no door read as they did, and a build that passes it over still puts it at `at`, where it stood.
@@ -1047,9 +1048,10 @@ const SWITCH_KEYS: [&str; 2] = ["switch_front", "switch_back"];
 
 /// How a door opens (#1001, #725: `DoorSet`) as the file writes it (see `FileThing`): nothing for one
 /// that stays shut, `"pose": "open"` for one that stays open, `"opens"` and its switch for one that works,
-/// and its half, if it opens by one alone. A switch has a member only where it isn't beside the
-/// door: `[x, y, z, yaw]` where the selection put it, in the door's own frame (m, its height over the
-/// door's floor, and rad), or `"none"` if it was deleted.
+/// its half, if it opens by one alone, and `"stays_open": true`, if it's set to stay open once it has
+/// opened. A switch has a member only where it isn't beside the door: `[x, y, z, yaw]` where the selection
+/// put it, in the door's own frame (m, its height over the door's floor, and rad), or `"none"` if it was
+/// deleted.
 fn door_json(m: &mut Vec<(&str, Value)>, door: &DoorSet) {
     match door.how {
         Opens::Shut => {}
@@ -1069,6 +1071,9 @@ fn door_json(m: &mut Vec<(&str, Value)>, door: &DoorSet) {
     }
     if door.half.is_some() {
         m.push(("leaf", Value::text(half_word(door.half))));
+    }
+    if door.stays_open {
+        m.push(("stays_open", Value::Bool(true)));
     }
 }
 
@@ -1118,7 +1123,7 @@ fn door_at(v: &Value) -> Result<DoorSet, String> {
             },
         };
     }
-    Ok(DoorSet { how, half, switches })
+    Ok(DoorSet { how, half, switches, stays_open: flag_at(v, "stays_open", false)? })
 }
 
 /// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
@@ -2808,22 +2813,27 @@ mod tests {
     }
 
     /// #725: how a door works is written and read back the same, to the bit: opening for whoever walks up, by its green
-    /// or red switch, one half alone, a switch moved or deleted; each door only the members it needs, and `pose` only
-    /// one that stays open. The version stays 1: an older build passes the members over and leaves the door shut.
+    /// or red switch, one half alone, a switch moved or deleted, staying open once it has opened; each door only the
+    /// members it needs, and `pose` only one that stands open. The version stays 1: an older build passes the members over
+    /// and leaves the door shut.
     #[test]
     fn a_working_door_round_trips() {
         let door = |id, door| FilePlacement { id, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0x0792_d16a, archetype: 0x0792_d16a,
                                                                              light: LightUse::Level, door, lift: -0.26 },
                                               at: Vec3::new(1.0, -1.31, 2.0), yaw: 0.5, air: false, sunk: 0.0 };
         let moved = SwitchAt::At { at: Vec3::new(-6.47, 0.1, 1.0 / 3.0), yaw: -1.5708 };
-        let set = |how, half, switches| DoorSet { how, half, switches };
+        let set = |how, half, switches| DoorSet { how, half, switches, stays_open: false };
         let beside = [SwitchAt::Beside; 2];
-        let placed = [set(Opens::Automatic, None, beside), set(Opens::Automatic, Some(Side::Left), beside), set(Opens::Green, None, beside),
-                      set(Opens::Red, Some(Side::Right), [moved, SwitchAt::Off]), set(Opens::Open, Some(Side::Left), beside), set(Opens::Shut, None, beside)];
+        let once = |set: DoorSet| DoorSet { stays_open: true, ..set };
+        let placed = [set(Opens::Automatic, None, beside), once(set(Opens::Automatic, Some(Side::Left), beside)), set(Opens::Green, None, beside),
+                      once(set(Opens::Red, Some(Side::Right), [moved, SwitchAt::Off])), set(Opens::Open, Some(Side::Left), beside),
+                      // (kept on a door that only stands shut, for when it works again)
+                      once(set(Opens::Shut, None, beside)), set(Opens::Shut, None, beside)];
         let map = MapFile { version: VERSION, level: "flat".into(), placed: (1..).zip(placed).map(|(id, d)| door(id, d)).collect(), ..default() };
         let text = map.to_json();
         let count = |key: &str| text.matches(&format!("\"{key}\"")).count();
         assert_eq!((count("opens"), count("switch"), count("leaf"), count("pose"), count("switch_front"), count("switch_back")), (4, 2, 3, 1, 1, 1), "{text}");
+        assert_eq!((count("stays_open"), text.matches(r#""stays_open": true"#).count()), (3, 3), "{text}");
         assert!(text.contains(r#""opens": "automatic""#) && text.contains(r#""opens": "manual""#) && text.contains(r#""switch_back": "none""#), "{text}");
         let (back, problems) = MapFile::from_json(&text).expect("read back");
         assert!(problems.is_empty(), "{problems:?}");
@@ -2847,14 +2857,19 @@ mod tests {
                               // (an automatic door has no switch to hang)
                               (r#""opens": "automatic", "switch_front": "here""#, set(Opens::Automatic, None)),
                               (r#""opens": "manual", "switch_front": "None", "switch_back": [2, 0, -1, 3.14]"#,
-                               DoorSet { how: Opens::Green, half: None, switches: [SwitchAt::Off, SwitchAt::At { at: Vec3::new(2.0, 0.0, -1.0), yaw: 3.14 }] })] {
+                               DoorSet { switches: [SwitchAt::Off, SwitchAt::At { at: Vec3::new(2.0, 0.0, -1.0), yaw: 3.14 }], ..set(Opens::Green, None) }),
+                              (r#""opens": "automatic", "stays_open": true"#, DoorSet { stays_open: true, ..set(Opens::Automatic, None) }),
+                              (r#""opens": "manual", "switch": "red", "leaf": "left", "stays_open": true"#,
+                               DoorSet { stays_open: true, ..set(Opens::Red, Some(Side::Left)) }),
+                              (r#""opens": "automatic", "stays_open": false"#, set(Opens::Automatic, None))] {
             let (m, problems) = read(extra);
             assert!(problems.is_empty(), "{extra}: {problems:?}");
             assert!(matches!(m.placed[0].thing, FileThing::Scenery { door, .. } if door == want), "{extra}: {:?}", m.placed);
         }
         for (bad, says) in [(r#""opens": "sometimes""#, "opens"), (r#""opens": true"#, "opens"), (r#""opens": "manual", "switch": "blue""#, "switch"),
                             (r#""opens": "automatic", "leaf": "middle""#, "leaf"), (r#""opens": "manual", "switch_front": [1, 2, 3]"#, "switch_front"),
-                            (r#""opens": "manual", "switch_back": [1, 2, 20000, 0]"#, "switch_back"), (r#""opens": "manual", "switch_back": "gone""#, "switch_back")] {
+                            (r#""opens": "manual", "switch_back": [1, 2, 20000, 0]"#, "switch_back"), (r#""opens": "manual", "switch_back": "gone""#, "switch_back"),
+                            (r#""opens": "automatic", "stays_open": "yes""#, "stays_open"), (r#""opens": "automatic", "stays_open": 1"#, "stays_open")] {
             let (m, problems) = read(bad);
             assert!(m.placed.is_empty() && problems.len() == 1 && problems[0].contains(says), "{bad}: {problems:?}");
             assert_eq!(m.kept.placed.len(), 1);

@@ -17,8 +17,9 @@
 //!  - Doors and gates (#1001) stay shut or stay open: shut as their level places them, open at the
 //!    end of the clip that opens them (bf/pieces.rs `Piece::open`), drawn and collided so. Or they work
 //!    (#725, play_placed_doors.rs): they open when someone walks up, or with a switch beside them, by
-//!    both halves of their leaves or by one alone (`DoorSet`). In edit mode `DOOR_KEY` (or the screen's
-//!    button) sets the copy's, with Shift (or the next button) its half, and the selection has its own
+//!    both halves of their leaves or by one alone, and shut again or stay open (`DoorSet`). In edit mode
+//!    `DOOR_KEY` (or the screen's button) sets the copy's, with Shift (or the next button) its half, with Alt
+//!    (or the last button) whether it stays open, and the selection has its own
 //!    (play_editor_select.rs) for one already placed; a new one stays shut until asked otherwise
 //!    (Reloaded's own choice: the game's doors and gates start shut); only a piece that can open goes in
 //!    so (`new_pending`). The tool makes a piece for its listing's setting and makes it anew as that
@@ -72,12 +73,70 @@ const KEEP_UNPLACED: usize = 6;
 const FLOOR_FROM: f32 = 50.0;
 /// The key that sets how the door being put down opens (#1001, #725: the next of `Opens::ALL`), and the
 /// selected one's (play_editor_select.rs): C, free in edit mode (in play it's the dodge, so the menu
-/// reads it in edit mode only). With Shift, which half of its leaves opens (`DoorSet::next_half`).
-/// Reloaded's own.
+/// reads it in edit mode only). With Shift, which half of its leaves opens (`DoorSet::next_half`); with Alt,
+/// whether it stays open once it has opened (`DoorSet::set_once`). Reloaded's own.
 pub(super) const DOOR_KEY: KeyCode = KeyCode::KeyC;
-/// The door's button's place among the menu's buttons, after `copy_buttons`' four, and the leaf's after it.
-const DOOR_BUTTON: usize = 4;
-const LEAF_BUTTON: usize = 5;
+
+/// One of the settings of the door about to go in (`Menu::door`), which `DOOR_KEY` and the menu's buttons after
+/// `copy_buttons`' step on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DoorSetting {
+    /// how it opens (#1001, #725)
+    How,
+    /// which half of its leaves does (#725)
+    Half,
+    /// whether it stays open once it has opened (#725)
+    Stays,
+}
+
+impl DoorSetting {
+    /// The ones `piece` has, in their buttons' order: none for one that can't stand open (#1001), and the half only for
+    /// a door that has halves.
+    fn of(piece: &Piece) -> Vec<DoorSetting> {
+        let halves = piece.rig.as_ref().is_some_and(|r| r.halves());
+        match piece.open {
+            None => vec![],
+            Some(_) if halves => vec![DoorSetting::How, DoorSetting::Half, DoorSetting::Stays],
+            Some(_) => vec![DoorSetting::How, DoorSetting::Stays],
+        }
+    }
+
+    /// Its button on the menu, for a door set as `door` says.
+    fn button(self, door: DoorSet) -> super::editor_screen::ToolButton {
+        match self {
+            DoorSetting::How => door_button(Some(door)),
+            DoorSetting::Half => leaf_button(Some(door)),
+            DoorSetting::Stays => stays_button(Some(door)),
+        }
+    }
+
+    /// Steps it on in the menu's `door`, about to go in as `piece`: what the status bar says of that.
+    fn step(self, door: &mut DoorSet, piece: &Piece) -> String {
+        if piece.open.is_none() {
+            return "That piece can't open".into();
+        }
+        let says = match self {
+            DoorSetting::How => {
+                *door = door.opened(door.how.next());
+                door.says()
+            }
+            DoorSetting::Half if !DoorSetting::of(piece).contains(&self) => return "That door has no halves".into(),
+            DoorSetting::Half => {
+                *door = door.next_half();
+                door.half_says().into()
+            }
+            DoorSetting::Stays => match door.set_once(None) {
+                Ok(to) => {
+                    *door = to;
+                    to.once_says().into()
+                }
+                Err(why) => why,
+            },
+        };
+        format!("The door {says}")
+    }
+}
+
 /// The category of the editor's browser that the doors and gates are listed under, in place of their
 /// levels' (#1001, the product owner's request): the pieces `Piece::is_door` takes. The browser puts
 /// it first (play_editor_screen.rs `categories`). Reloaded's own.
@@ -145,6 +204,14 @@ pub(super) fn door_button(door: Option<DoorSet>) -> super::editor_screen::ToolBu
 pub(super) fn leaf_button(door: Option<DoorSet>) -> super::editor_screen::ToolButton {
     let text = door.map_or_else(|| "Leaf (Shift+C)".to_string(), |d| format!("Leaf: {} (Shift+C)", half_word(d.half)));
     super::editor_screen::ToolButton { text, on: door.is_some_and(|d| d.half.is_some()) }
+}
+
+/// The button after those (#725): whether a door that opens in play shuts again, or stays open once it has, lit
+/// if it does; plain for one that only stands shut or open (`DoorSet::once`), and for everything else.
+pub(super) fn stays_button(door: Option<DoorSet>) -> super::editor_screen::ToolButton {
+    let once = door.and_then(|d| d.once());
+    let word = once.map_or("Once open", |stays| if stays { "Stays open" } else { "Shuts again" });
+    super::editor_screen::ToolButton { text: format!("{word} (Alt+C)"), on: once == Some(true) }
 }
 
 /// An archive read on a thread to build pieces from: a Game holding its data, how many bytes of
@@ -543,35 +610,31 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         lists.scan = Some(Mutex::new(rx));
     }
     let n = lists.entries.len();
-    // the editor's screen's requests: a row is the pick, a button turns or moves the copy, or (the
-    // door's, #1001, and its leaf's, #725) sets how it opens, as `DOOR_KEY` does in edit mode
+    // the editor's screen's requests: a row is the pick, a button turns or moves the copy, or (a
+    // door's, #1001, #725) sets how it opens, as `DOOR_KEY` does in edit mode
     let (want, press) = seam.of(Panel::Scenery).take();
     if let Some(i) = want.map(|a| a.row()).filter(|&i| i < n) {
         menu.pick = i;
     }
-    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    let key = tools.edit && tools.panel == Panel::Scenery && !ctrl && keys.just_pressed(DOOR_KEY);
-    let with_shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let (mut door, mut leaf) = (key && !with_shift, key && with_shift);
-    match press {
-        Some(DOOR_BUTTON) => door = true,
-        Some(LEAF_BUTTON) => leaf = true,
-        Some(k) => super::testtools::copy_button(k, &mut menu.yaw, &mut tools.air),
-        None => {}
-    }
-    if (door || leaf) && n > 0 {
-        let piece = source(&lists, menu.pick).1;
-        let message = if piece.open.is_none() {
-            "That piece can't open".into()
-        } else if door {
-            menu.door = menu.door.opened(menu.door.how.next());
-            format!("The door {}", menu.door.how.says())
-        } else if piece.rig.as_ref().is_some_and(|r| r.halves()) {
-            menu.door = menu.door.next_half();
-            format!("The door {}", menu.door.half_says())
+    let held = |either: [KeyCode; 2]| keys.any_pressed(either);
+    let key = tools.edit && tools.panel == Panel::Scenery && !held([KeyCode::ControlLeft, KeyCode::ControlRight]) && keys.just_pressed(DOOR_KEY);
+    let mut setting = key.then(|| {
+        if held([KeyCode::AltLeft, KeyCode::AltRight]) {
+            DoorSetting::Stays
+        } else if held([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+            DoorSetting::Half
         } else {
-            "That door has no halves".into()
-        };
+            DoorSetting::How
+        }
+    });
+    let copy = super::testtools::copy_buttons().len();
+    match press {
+        Some(k) if k < copy => super::testtools::copy_button(k, &mut menu.yaw, &mut tools.air),
+        Some(k) if n > 0 => setting = DoorSetting::of(source(&lists, menu.pick).1).get(k - copy).copied(),
+        _ => {}
+    }
+    if let Some(setting) = setting.filter(|_| n > 0) {
+        let message = setting.step(&mut menu.door, source(&lists, menu.pick).1);
         status.message = Some((message, super::testtools::MESSAGE_TIME));
     }
     let (origin, dir) = crosshair(&player, &tools);
@@ -958,14 +1021,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             format!("a click: placed {:.1} m along {at}, where it hangs", tools.air)
         };
         let mut buttons = super::testtools::copy_buttons();
-        // (how a door opens is offered only for a pick that can stand open, #1001, and its leaf only for one
-        // that has halves, #725)
-        let pick = (n > 0).then(|| source(&lists, menu.pick).1).filter(|p| p.open.is_some());
-        if let Some(piece) = pick {
-            buttons.push(door_button(Some(menu.door)));
-            if piece.rig.as_ref().is_some_and(|r| r.halves()) {
-                buttons.push(leaf_button(Some(menu.door)));
-            }
+        if n > 0 {
+            buttons.extend(DoorSetting::of(source(&lists, menu.pick).1).into_iter().map(|s| s.button(menu.door)));
         }
         tool.show(buttons, format!("{first}\n{second}"));
     }
@@ -1043,7 +1100,7 @@ fn panel_text<'a>(lists: &Lists, menu: &Menu, tools: &Tools, placed: impl Iterat
     // (set in edit mode: `DOOR_KEY`)
     let door = menu.door.fit(piece);
     if door.how != super::placed_doors::Opens::Shut {
-        s += &format!("the door {}\n", door.how.says());
+        s += &format!("the door {}\n", door.says());
     }
     // what's placed on this map, by piece
     let mut counts: Vec<(&str, u32, usize)> = vec![];
@@ -1109,5 +1166,41 @@ mod door_category_tests {
         }).into();
         let text = MapFile { level: "flat".into(), placed, ..default() }.to_json();
         assert_eq!((text.matches("\"pose\"").count(), text.matches("\"h_0baf091a\"").count() > 0), (1, true), "{text}");
+    }
+
+    /// #725: the menu's buttons are the settings the pick has, in order: three for a door with halves, two for one without, none for
+    /// a wall. Each steps its own setting on, which stays set for the next pick; the rest say why they can't, and change
+    /// nothing. A piece takes of them only what it can do.
+    #[test]
+    fn a_door_s_buttons_step_its_settings() {
+        use super::super::placed_doors::Opens;
+        use bf_viewer::door_rig::{DoorRig, RigLeaf, Side};
+        use bf_viewer::level_scene::LeafMotion;
+        let leaf = |with| RigLeaf { name: 1, closed: Transform::IDENTITY, motion: LeafMotion::Slide { axis: Vec3::X, travel: 1.0, curve: vec![], interval: 0.0 },
+                                    clip: 1, duration: 1.0, shut: (Vec3::ZERO, Vec3::ONE), own: (Vec3::ZERO, Vec3::ONE), with };
+        let door = |with: [[bool; 2]; 2]| {
+            let rig = DoorRig { leaves: with.map(leaf).into(), front: Vec3::Z, right: Vec3::X, flat: false };
+            Piece { rig: Some(Arc::new(rig)), ..piece(1, true) }
+        };
+        let (gate, whole, wall) = (door([[true, false], [false, true]]), door([[true; 2]; 2]), piece(2, false));
+        let buttons = |p: &Piece, set: DoorSet| DoorSetting::of(p).into_iter().map(|s| s.button(set).text).collect::<Vec<_>>();
+        let mut set = DoorSet::default();
+        assert_eq!(buttons(&gate, set), ["Door: shut (C)", "Leaf: both (Shift+C)", "Once open (Alt+C)"]);
+        assert_eq!(DoorSetting::Stays.step(&mut set, &gate), "The door stays shut: set how it opens first (C)");
+        assert_eq!(set, DoorSet::default());
+        for want in ["The door stays open", "The door opens when someone walks up"] {
+            assert_eq!(DoorSetting::How.step(&mut set, &gate), want);
+        }
+        assert_eq!(DoorSetting::Half.step(&mut set, &gate), "The door opens only its left half");
+        assert_eq!(DoorSetting::Stays.step(&mut set, &whole), "The door stays open once it has opened");
+        assert_eq!(set, DoorSet { how: Opens::Automatic, half: Some(Side::Left), stays_open: true, ..default() });
+        assert_eq!((buttons(&whole, set), buttons(&wall, set)), (vec!["Door: auto (C)".into(), "Stays open (Alt+C)".into()], vec![]));
+        assert_eq!(DoorSetting::Half.step(&mut set, &whole), "That door has no halves");
+        for setting in [DoorSetting::How, DoorSetting::Half, DoorSetting::Stays] {
+            assert_eq!(setting.step(&mut set, &wall), "That piece can't open");
+        }
+        assert_eq!((set.fit(&gate), set.fit(&whole), set.fit(&wall)), (set, DoorSet { half: None, ..set }, DoorSet::default()));
+        assert_eq!(DoorSetting::Stays.step(&mut set, &gate), "The door shuts again by itself");
+        assert!(!set.stays_open);
     }
 }
