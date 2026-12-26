@@ -1241,6 +1241,23 @@ pub(super) struct Session {
     pub end: Option<End>,
 }
 
+impl Session {
+    /// Whether whoever is on foot since the last frame is the body that was aboard: it got out, was thrown out of its seat (the ride has no end
+    /// yet as that frame starts: `End::Body` comes in the course of it), or the vehicle broke up or went from round it. Not one made afresh in
+    /// its place in the squad while the ride ran on, as at a squad deathmatch's new round on a map with choppers and no hummer
+    /// (play_round_hummers.rs `reset`). What play_first_person.rs `step_out` asks (#1002).
+    pub fn same_body(&self) -> bool {
+        self.end != Some(End::Body)
+    }
+
+    /// A ride of `vehicle` that has just begun, for the unit tests: nobody's body, view or HUD in it yet.
+    #[cfg(test)]
+    pub(super) fn of(vehicle: Vehicle, craft: Craft, driver: Who) -> Session {
+        Session { carried: vehicle.rest, vehicle, craft, body: None, driver, parked: Vec3::ZERO, beside: Vec3::ZERO, turn: 0.0, chase: default(),
+                  hud: default(), since: 0.0, ending: false, to_body: false, end: None }
+    }
+}
+
 /// The player's ride (`Session`): None while the player is on foot; and the hooks' state.
 #[derive(Resource, Default)]
 pub(super) struct VehicleControl {

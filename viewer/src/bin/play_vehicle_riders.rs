@@ -715,6 +715,17 @@ fn root_at(m: &Player, root: Mat4, transforms: &mut Query<&mut Transform>) {
     }
 }
 
+/// For the unit tests: `f` with `who` riding in `seat`, no other test's riders in the list meanwhile (it is the process's, and they run side
+/// by side).
+#[cfg(test)]
+pub(super) fn with_rider(who: Who, seat: Seat, f: impl FnOnce()) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    set_riders(vec![(who, seat)]);
+    f();
+    set_riders(vec![]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,14 +735,15 @@ mod tests {
     #[test]
     fn a_rider_is_aboard_but_not_the_driver() {
         let (driver, rider, other) = (Player::new(13), Player::new(14), Player::new(15));
-        set_riders(vec![(rider.who(), Seat::Front)]);
-        assert!(rides(&rider) && aboard(&rider));
-        assert!(!rides(&other) && !aboard(&other));
-        assert!(!rides(&driver));
-        if let Ok(mut r) = RIDERS.lock() {
-            r.retain(|&(w, _)| w != rider.who());
-        }
-        assert!(!rides(&rider) && !aboard(&rider));
+        with_rider(rider.who(), Seat::Front, || {
+            assert!(rides(&rider) && aboard(&rider));
+            assert!(!rides(&other) && !aboard(&other));
+            assert!(!rides(&driver));
+            if let Ok(mut r) = RIDERS.lock() {
+                r.retain(|&(w, _)| w != rider.who());
+            }
+            assert!(!rides(&rider) && !aboard(&rider));
+        });
     }
 
     /// What takes up the ground for a body getting out (`takes_up`, `others`, `taken`, #561's review): the living where they stand, the

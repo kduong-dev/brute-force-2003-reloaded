@@ -458,7 +458,8 @@ pub struct FirstPerson {
     /// this frame the eyes are those of a body in a vehicle's seat (`begin_seat`, #1002): where they are in the world and the vehicle's
     /// heading, as the follow camera found them
     seat: Option<(Vec3, f32)>,
-    /// whose eyes those were as of the last frame aboard, and which way they looked (yaw and pitch, radians): what `step_out` goes on from
+    /// whose eyes those were as of the last frame aboard, and which way they looked (yaw and pitch, radians): what `step_out` goes on from in
+    /// the first frame on foot, and lets go of in any case
     sat: Option<(Who, Vec2)>,
     /// the view was turned off and the camera hasn't yet come out of the body (BODY_OUT)
     leaving: bool,
@@ -630,12 +631,15 @@ impl FirstPerson {
         Some(camera::Eye { at: eye + camera::aim_turn(p) * self.out })
     }
 
-    /// The first frame on foot again of a character that was seen from its eyes in a vehicle's seat (#1002): it looks on the way it looked from
-    /// there, with its body turned there, at rest. The exit itself (play_vehicles.rs `Exit`) faces the body out and looks back at the vehicle,
-    /// which is for the follow camera's picture: from the eyes that was the hull close up, with the gun swinging past for three frames as the
-    /// body came round to it. Nothing for one that isn't seen from its eyes on foot (`suspended`: it is dead, or was thrown out).
-    pub(super) fn step_out(&mut self, p: &mut Player, blocked: bool) {
-        let Some((_, look)) = self.sat.take().filter(|s| s.0 == p.who() && self.on && suspended(p, blocked).is_none()) else { return };
+    /// The first frame on foot again of a character that was seen from its eyes in the seat of `ride`'s vehicle (#1002): it looks on the way it
+    /// looked from there, with its body turned there, at rest. The exit itself (play_vehicles.rs `Exit`) faces the body out and looks back at
+    /// the vehicle, which is for the follow camera's picture: from the eyes that was the hull close up, with the gun swinging past for three
+    /// frames as the body came round to it. Nothing for one that isn't seen from its eyes on foot (`suspended`: it is dead), nor for a new body
+    /// in its place, which faces as its start point has it: that one's ride went with the old map or round (None), or has ended because the
+    /// body is another (`Session::same_body`).
+    pub(super) fn step_out(&mut self, p: &mut Player, ride: Option<&vehicles::Session>, blocked: bool) {
+        let look = self.sat.take().filter(|s| s.0 == p.who() && ride.is_some_and(vehicles::Session::same_body));
+        let Some((_, look)) = look.filter(|_| self.on && suspended(p, blocked).is_none()) else { return };
         (p.cam_yaw, p.cam_pitch) = (look.x, look.y);
         if let Some(yaw) = p.loaded.as_ref().map(|l| eye_heading(p, l, turn_yaw(p))) {
             p.yaw = yaw;
@@ -3399,6 +3403,67 @@ mod tests {
         let (j, w) = headless::heaviest([(5, 0.1), (4, 0.2), (3, 0.3), (2, 0.15), (1, 0.25)].into_iter());
         assert_eq!(j, [3, 1, 4, 2]);
         assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+    }
+
+    /// A body of no model and no guns, facing `yaw`: all that the view from a seat asks of one (`a_look_from_a_seat_stays_with_its_body`).
+    fn standing(character: usize, yaw: f32) -> Player {
+        let model = Character { bones: vec![], parent: vec![], bind_rows: vec![], bind_pos: vec![], parent_point: vec![], child_point: vec![],
+                                inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
+                                hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
+        let seated = vehicle_seated::Body::new(&model, &Game::empty(default()), None, None, None, None);
+        let body = Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![],
+                            arm_aim: None, mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: default(),
+                            foot_rest: [0.0; 2], foot_range: default(), footstep_type: 0, jump_sound: 0, ready_pc: (0.0, 0.0), ready_npc: (0.0, 0.0),
+                            weapons: vec![], switch_clips: [None, None], reload_clips: [None, None], use_clips: [None, None], face_clips: [None, None],
+                            throw_clips: [None, None], place_clips: [None, None], alert_clips: [None, None], throw_hand: None, skill_clips: default(),
+                            pose_clips: [None, None], eat_clips: [None, None, None], special_clips: default(), blade_clips: default(), motions: default(), seated };
+        Player { loaded: Some(body), yaw, cam_yaw: yaw, ..Player::new(character) }
+    }
+
+    /// Out of a vehicle's seat a body looks on the way it looked from there, once (#1002, `begin_seat`, `step_out`): got out, in a wreck, or
+    /// thrown out of an overturned hummer, whose ride has no end yet in that frame. No other body does, but faces as it was put down: a new
+    /// one of the same character's, whose ride is gone, with the map or with squad deathmatch's round, or ends because the body is another
+    /// (the round on a map with choppers and no hummer), or a mate; nor one in the third person. Uses character numbers (24, 25) no other
+    /// test does, as the riders are the process's.
+    #[test]
+    fn a_look_from_a_seat_stays_with_its_body() {
+        use vehicles::{Craft, End, Hull, Session, Vehicle};
+        const HEADING: f32 = 0.5;
+        const START: f32 = 2.0;
+        let hull = Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) };
+        let hummer = Vehicle { name: 0, object: u32::MAX as usize, rest: Mat4::from_rotation_translation(Quat::from_rotation_y(HEADING), Vec3::new(20.0, 16.9, -23.0)),
+                               hull, drawn: hull, door_z: -0.42, rig: None, wreck: None };
+        // (one frame looking ahead from the front passenger's seat, one after half a second of the stick to the right; and in the next `who` is
+        // on foot, at a start point, the ride as it is by then, `ride`: which way that one looks and faces)
+        let on_foot = |on: bool, who: usize, ride: Option<Option<End>>| {
+            let mut fp = FirstPerson::from_world(&mut World::new());
+            fp.on = on;
+            let (mut p, mut s) = (standing(24, 0.0), Session::of(hummer.clone(), Craft::Hummer, Who::Squad(25)));
+            vehicle_riders::with_rider(p.who(), vehicle_riders::Seat::Front, || {
+                assert_eq!(fp.begin_seat(&mut p, Some(&s), false).is_some(), on);
+                s.chase.eyes.swing(vehicle_riders::Seat::Front, Vec2::X, Vec2::ZERO, true, 0.5, 0.0, 1.0);
+                assert_eq!(fp.begin_seat(&mut p, Some(&s), false).is_some(), on);
+            });
+            assert_eq!(fp.in_seat().map(|(_, heading)| heading), on.then_some(HEADING));
+            let mut next = standing(who, START);
+            s.end = ride.flatten();
+            fp.step_out(&mut next, ride.map(|_| &s), false);
+            let looks = (next.cam_yaw, next.yaw);
+            // (and no longer in the frame after that)
+            let mut later = standing(24, START);
+            fp.step_out(&mut later, Some(&s), false);
+            assert_eq!((later.cam_yaw, later.yaw), (START, START));
+            looks
+        };
+        for end in [Some(End::Button), Some(End::Wrecked), Some(End::Gone), None] {
+            let (view, body) = on_foot(true, 24, Some(end));
+            let seen = HEADING - vehicle_camera::STICK_TURN * 0.5;
+            assert!((view - seen).abs() < 1e-5 && (body - seen).abs() < 1e-5, "{end:?}: looks {view} and faces {body}, not {seen}");
+        }
+        for (why, on, who, ride) in [("the ride is gone", true, 24, None), ("the body is another", true, 24, Some(Some(End::Body))),
+                                     ("a mate", true, 25, Some(Some(End::Button))), ("the third person", false, 24, Some(Some(End::Button)))] {
+            assert_eq!(on_foot(on, who, ride), (START, START), "{why}");
+        }
     }
 
     /// The hooks' times: `<s>,<s>...` read in order, what isn't a number left out.

@@ -662,7 +662,9 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     let now = player.sim_time;
     // (nor while the player aims and fires from a passenger's seat, #679: its own follow camera is the picture, play.rs `follow_camera`,
     // and it hears from its body; the chase is kept going under it for a hand-back to the wheel: play_vehicle_gunners.rs `gunner`)
-    let gunner = super::vehicle_gunners::gunner(&player);
+    // (nor in the frame it is put out of a seat it was seen from, thrown out of an overturned hummer: that is seen from there still, #1002)
+    let put_out = view.in_seat().is_some() && !super::vehicle_riders::aboard(&player);
+    let gunner = super::vehicle_gunners::gunner(&player) || put_out;
     let other = cutscenes.camera_shown(now) || tools.freecam.is_some() || editor.flying();
     let shown = !(other || gunner);
     let log = std::env::var("BF_CAMERA_LOG").is_ok();
@@ -857,8 +859,8 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         return;
     }
     let Ok((mut tr, mut projection)) = cam.single_mut() else { return };
-    *tr = Transform::from_translation(at + turn * view.out()).with_rotation(turn);
-    let near = if seat.is_some() { first_person::NEAR } else { VIEW_NEAR };
+    let (near, out) = if seat.is_some() { (first_person::NEAR, view.out()) } else { (VIEW_NEAR, Vec3::ZERO) };
+    *tr = Transform::from_translation(at + turn * out).with_rotation(turn);
     if let Projection::Perspective(pp) = projection.as_mut() {
         if (pp.fov - FOV_Y).abs() > 1e-4 {
             pp.fov = FOV_Y;
