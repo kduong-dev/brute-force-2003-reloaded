@@ -6222,14 +6222,23 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     frame with its 30 doors green as with them shut, 7 to 8 ms while editing and 4 to 5 in play. A map file's doors want
     their switches together, so they go into the arena together (`Arena::place_all`): on 347,000 triangles 30 shut
     doors are put in in one frame of 0.9 to 1.2 s, in the build before it as well, and 30 green ones with their 60
-    switches in one of 1.1 to 1.3 s.
+    switches in one of 1.1 to 1.3 s. That was each door copying the whole arena for itself. The ones that work and are
+    ready in a frame go in together now (`Arena::place_doors`). On a made map of 3,000 pieces and 433,000 triangles,
+    loaded as a player loads it (`BF_TEST_MAP_FILE` and no capture), the frame 30 of them go in in, green or automatic,
+    took 0.80 to 1.06 s before and takes less than 0.08 now, and that of 36 took 0.77 to 1.10 s and takes 0.07 to 0.08.
+    The 72 switches of 36 have a frame of their own of 0.08 to 0.09 s, before and now. One copy, with the doors added to
+    it, is 25 to 55 ms of the doors' frame (`BF_TOOLS_LOG=1`). A capture run reads the doors' sounds and the switches'
+    models on the main thread and puts the switches in in that same frame (`determinism::on`), so there it takes 0.1 to
+    0.2 s longer than both together.
   * Tests: play_placed_doors.rs (`an_automatic_door_opens_and_shuts_behind_the_last_one`,
     `a_switch_keeps_it_open_for_its_time`, `nobody_is_shut_in`, `its_open_leaves_ask_before_they_block`,
-    `the_dead_hold_it_only_till_they_fall`, `its_leaves_block_where_a_level_s_do`, `it_stands_with_the_clock` ...),
+    `the_dead_hold_it_only_till_they_fall`, `a_wreck_is_found_by_its_box`, `its_leaves_block_where_a_level_s_do`,
+    `it_stands_with_the_clock` ...),
     play_ragdoll.rs (`a_leaf_that_shuts_on_a_body_leaves_it_be`), play_door_switches.rs (`it_hangs_on_the_wall`,
     `it_hangs_on_a_leaning_frame`, `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs
-    (`a_placed_door_opens_and_shuts`, `several_pieces_at_once_are_each_a_piece`), play_editor_maps.rs
+    (`a_placed_door_opens_and_shuts`, `doors_put_in_together_are_as_one_at_a_time`,
+    `several_pieces_at_once_are_each_a_piece`), play_editor_maps.rs
     (`a_working_door_round_trips`, `a_working_door_is_read_as_written`) and, on the levels' data,
-    `bf::pieces::door_tests`. `cargo test --lib`: 330 passed, 2 ignored; `cargo test --bins`: 1,959 passed, 4 ignored;
+    `bf::pieces::door_tests`. `cargo test --lib`: 331 passed, 2 ignored; `cargo test --bins`: 1,960 passed, 4 ignored;
     `cargo build --bins`: no warnings.
   * Not checked: the sounds by ear, and a gamepad in use; both are the same code as a level's panel.

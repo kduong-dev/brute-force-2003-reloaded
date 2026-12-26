@@ -2431,7 +2431,7 @@ impl Arena {
 
     /// Puts the doors the map editor placed that work (#725) into the current map's arena, as `place` puts
     /// a piece that stands still, but any number of them at once: the arena is copied once for the lot. A
-    /// copy takes 30 to 50 ms on a made map of 350,000 to 440,000 triangles, and such a map has dozens of
+    /// copy takes 25 to 55 ms on a made map of 420,000 to 450,000 triangles, and such a map has dozens of
     /// doors that are ready in the same frame. Each is its triangles (`DoorTris`, corners in its own
     /// frame, and their material) and where it stands, added as `with_door` adds one, in the order given.
     /// Gives back each one's object number and its leaves' two flags, in that order too. With no door
