@@ -84,6 +84,27 @@ const REST_SPEED: f32 = 0.4;
 /// How far (m) a grenade's middle may be under the terrain at its place and still count as over it
 /// (`into_terrain`): a grenade at rest is put its radius over the ground, to rounding. The demo's.
 const SIDE_SLACK: f32 = 0.01;
+/// How far (m) under the top of a thrower's body (BODY_HEIGHT) the ray of `release_point` starts: high, so a low wall the
+/// hand goes over isn't met, and inside the body, so under a low roof it doesn't start in the roof. Reloaded's own.
+const RELEASE_UNDER_HEAD: f32 = 0.05;
+/// A contact this near (m) where the step began has the ball against the face already, so the grenade goes along it
+/// (`meet_faces`): Reloaded's own.
+const TOUCH: f32 = 1e-3;
+/// A grenade that stays within `HELD_RADIUS` (m) of one place for `HELD_TIME` (s) while faster than `HELD_SPEED` (m/s)
+/// is caught where it is (`caught`): Reloaded's own. Free flight can't stay so, as turning round takes it under that
+/// speed; only one shut in does.
+const HELD_RADIUS: f32 = 0.1;
+/// See `HELD_RADIUS`.
+const HELD_TIME: f32 = 0.25;
+/// See `HELD_RADIUS`: below it a grenade is resting or at the top of its arc.
+const HELD_SPEED: f32 = 1.0;
+/// How far past a step's end, in the ball's radii, `through`'s ray looks, so that a wall or a roof the ball's side reaches
+/// in the step counts before its middle gets to it: far enough for one met at a slant of 1 in 10 or more. Reloaded's own.
+const FACE_REACH: f32 = 10.0;
+/// How far into a wall or a roof, in the ball's radii, a step takes the ball before it counts (`through`): more than the
+/// 6 mm the walls' push, which moves it level, leaves it in a wall leaning 25 degrees, so a grenade it holds off a wall
+/// isn't met again; and well short of where its middle would get to the face. Reloaded's own.
+const FACE_SLACK: f32 = 0.2;
 /// h_1ee2f4ed: IOU_PLACE_ON_GROUND (Roller, Sentry, Thermo; the XBE's IOU_ enum)
 const USE_PLACE: i64 = 2;
 /// A level's item spawn element (h_1d1d4f05: the inventory-objects it puts down, the arena's
@@ -319,6 +340,9 @@ pub(super) struct Grenade {
     /// the side of the AI thrower's brain that threw it (`Thrown::team`, #386): only characters hostile to it
     /// dive from it; None for the player's and the level's
     team: Option<u8>,
+    /// the place it has stayed near, and for how long (s), while fast (`caught`, #917)
+    anchor: Vec3,
+    held: f32,
 }
 
 impl Grenade {
@@ -328,7 +352,7 @@ impl Grenade {
     /// fuse the type's (the Sentry's 9999 s: what sets it off is its check; the Thermo's 15 s),
     /// thrown by no one (OTHER: no squad member's own, so no thrower's share of its blast).
     pub(super) fn placed(kind: usize, fuse: f32, now: f32) -> Grenade {
-        Grenade { kind, velocity: Vec3::ZERO, fuse, landed: true, set_off: false, spin: Vec3::ZERO, thrower: OTHER, roll_sound: 0.0, launched: now, from: Vec3::ZERO, wet: false, team: None }
+        Grenade { kind, velocity: Vec3::ZERO, fuse, landed: true, set_off: false, spin: Vec3::ZERO, thrower: OTHER, roll_sound: 0.0, launched: now, from: Vec3::ZERO, wet: false, team: None, anchor: Vec3::ZERO, held: 0.0 }
     }
 }
 
@@ -636,7 +660,7 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
         // (an AI thrower's is thrown by "no one", OTHER: no squad member's own, so no thrower's share of its blast)
         commands.entity(e).insert(Grenade { kind: t.kind, velocity: t.velocity, fuse, landed: t.landed, set_off: false, spin,
                                             thrower: if t.team.is_some() { OTHER } else { player.character },
-                                            roll_sound: 0.0, launched: player.sim_time, from: t.pos, wet: false, team: t.team });
+                                            roll_sound: 0.0, launched: player.sim_time, from: t.pos, wet: false, team: t.team, anchor: t.pos, held: 0.0 });
     }
 }
 
@@ -881,18 +905,23 @@ fn fly_grenades(
         let mut pos = tr.translation + g.velocity * dt;
         let floor = floor_y(pos.x, pos.z, tr.translation.y, world::Body::Thing) + radius;
         let mut hit = false;
+        // (where a floor or a side stopped it this step: its first contact there counts only if the step went through no
+        // face on the way, `through`, below)
+        let mut met = None;
         // (a step into the terrain's side, which the floor under its height doesn't find: #194's
         // sculpted ground, `into_terrain`; a cave's wall or ceiling, #714's volume ground, `into_rock`)
         let side = into_terrain(tr.translation, pos, radius).or_else(|| into_rock(tr.translation, pos, radius));
         if let Some((at, _)) = side {
             pos = at;
         }
-        if side.is_some() || pos.y < floor {
+        // (#917) a floor found there can be an underside seen from below (`underside`): not met
+        let under = side.is_none() && pos.y < floor && world::arena().is_some_and(|a| underside(&a, tr.translation, pos, floor, radius));
+        if side.is_some() || (pos.y < floor && !under) {
             if side.is_none() {
                 pos.y = floor;
             }
             hit = true;
-            first_contact(&mut g, pos, kit, p, &mut squad);
+            met = Some(pos);
             if let Some(r) = roller {
                 // a Roller hops off again, its way along the ground taken toward its drive
                 // (play_roller.rs `hop`: the takes' ball flies straight between ground contacts)
@@ -918,7 +947,7 @@ fn fly_grenades(
             // its rolling sound, again and again once it's down, fading with distance; and its
             // turn as it rolls, with its drive (the game's ball spins with its push)
             g.spin = super::roller::spin(r);
-            if g.landed {
+            if g.landed || met.is_some() {
                 g.roll_sound -= dt;
                 if g.roll_sound <= 0.0 && kit.def.object_sound != 0 {
                     g.roll_sound = ROLL_SOUND_EVERY;
@@ -982,22 +1011,22 @@ fn fly_grenades(
             }
         }
         // (#917) the rules above look at where the step ends, so a fast grenade can have gone through a wall, a ledge or a
-        // roof to a place past it: it's met where it went through, turned from the velocity the step began with (`through`)
-        if let Some((at, n)) = world::arena().and_then(|a| through(&a, tr.translation, pos, radius)) {
-            (g.velocity, g.spin) = (v0, spin0);
+        // roof to a place past it: it's met where it went through (`meet_faces`); what stopped it above is past what it
+        // went through, so no contact was made with it
+        if let Some((at, contact)) = world::arena().and_then(|a| meet_faces(&a, &mut g, tr.translation, pos, radius, rebound, roller.map(|r| r.drive), (v0, spin0), dt)) {
             pos = at;
             hit = true;
-            if n.y.abs() < world::FLOOR_NORMAL {
-                off_wall(&mut g.velocity, Vec2::new(n.x, n.z).normalize_or_zero(), rebound);
-            } else {
-                // a floor or a roof: armed by it as by a floor, and off it along its normal
-                first_contact(&mut g, pos, kit, p, &mut squad);
-                if let Some(r) = roller {
-                    super::roller::hop(&mut g.velocity, r.drive, n);
-                } else {
-                    off_face(&mut g, n);
-                }
-            }
+            met = contact;
+        }
+        // (#917) one that goes nowhere at speed is caught there: at rest, armed (`caught`)
+        if caught(&mut g, pos, dt) {
+            (g.velocity, g.spin) = (Vec3::ZERO, Vec3::ZERO);
+            hit = true;
+            met = Some(pos);
+        }
+        // the first contact, where it ended: it arms the fuse and the squad dives from it
+        if let Some(at) = met {
+            first_contact(&mut g, at, kit, p, &mut squad);
         }
         // timer 0: off at the first contact, where it is (no bounce)
         if hit && kit.on_contact() {
@@ -1077,17 +1106,105 @@ fn off_wall(velocity: &mut Vec3, n: Vec2, rebound: f32) {
     }
 }
 
+/// (#917) Off a face too steep to stand on that a grenade's step went through (`through`), `n` its normal toward the side it
+/// came from: off a wall (`off_wall`), then what is still into the face taken out along its whole normal, so it slides down.
+/// A wall's turn alone keeps the fall speed, which goes into a leaning face (65 to 90 degrees): every step went into it
+/// again, was put back where it began, and the grenade hung beside the face, unarmed, its fall speed growing (1018 of 10656
+/// throws from round m09_a's start hung over a second, 379 of them never armed). Reloaded's own, as `through`.
+fn off_steep(velocity: &mut Vec3, n: Vec3, rebound: f32) {
+    off_wall(velocity, Vec2::new(n.x, n.z).normalize_or_zero(), rebound);
+    let into = velocity.dot(n);
+    if into < 0.0 {
+        *velocity -= n * into;
+    }
+}
+
+/// (#917) Whether the floor under a step's `end`, at height `floor`, is an underside seen from below: the way from `from` to
+/// that height goes through a face where the flight's own, to `end`, goes through none. A slanted roof is such: under the
+/// new place it's lower than the grenade was, so the floor rule put the step's end over it, and the grenade hung under it,
+/// its speed growing, on a climbing throw's way up under an overhang (the one that hung longest on mp2 hung 3.9 s).
+fn underside(a: &world::Arena, from: Vec3, end: Vec3, floor: f32, radius: f32) -> bool {
+    through(a, from, Vec3::new(end.x, floor, end.z), radius).is_some() && through(a, from, end, radius).is_none()
+}
+
+/// (#917) The faces a grenade's step from `from` to `end` (where the flight's rules left it) meets (`through`): None where
+/// it meets none, else where it is now and where it was met by a floor, a roof or two faces at once (armed by it as by a
+/// floor), from the velocity and the spin the step began with (`began`), a step of `dt` s. It's put at the face and turned
+/// off it: a steep face (a wall by the 65-degree rule) as a wall turns it, then slid down (`off_steep`), anything else by
+/// the floor's rule along the normal (a Roller, `drive` its drive, hops). With the ball against the face where the step
+/// began (`TOUCH`) there is no putting it back along the step, so it goes along the face instead, by the flight's own step
+/// (the walls' push is no motion: taken along a face it lifted a grenade metres up a crack); with a second face in that way
+/// too (a crack, a corner), along the line they meet in, or nowhere. Without this, a grenade within its radius of a face it
+/// was going into was put back where it began step after step, and hung there, its speed growing: 6 of 267 random throws on
+/// five maps froze in mid-air, one never going off. Reloaded's own, as `through`.
+#[allow(clippy::too_many_arguments)]
+fn meet_faces(a: &world::Arena, g: &mut Grenade, from: Vec3, end: Vec3, radius: f32, rebound: f32, drive: Option<Vec2>, began: (Vec3, Vec3), dt: f32) -> Option<(Vec3, Option<Vec3>)> {
+    let (at, n) = through(a, from, end, radius)?;
+    (g.velocity, g.spin) = began;
+    let mut contact = None;
+    if n.y.abs() < world::FLOOR_NORMAL {
+        off_steep(&mut g.velocity, n, rebound);
+    } else {
+        contact = Some(at);
+        match drive {
+            Some(drive) => {
+                super::roller::hop(&mut g.velocity, drive, n);
+            }
+            None => off_face(g, n),
+        }
+    }
+    let mut pos = at;
+    if at.distance(from) < TOUCH {
+        let step = began.0 * dt;
+        let slid = from + step - n * step.dot(n).min(0.0);
+        match through(a, from, slid, radius) {
+            None => pos = slid,
+            Some((_, m)) => {
+                // (between two faces: along where they meet, or stopped between them; armed by it, as the game's grenade
+                // by any contact)
+                let crease = n.cross(m).normalize_or_zero();
+                let along = from + crease * step.dot(crease);
+                if through(a, from, along, radius).is_none() {
+                    pos = along;
+                    g.velocity = crease * g.velocity.dot(crease);
+                } else {
+                    (g.velocity, g.spin) = (Vec3::ZERO, Vec3::ZERO);
+                }
+                contact = Some(pos);
+            }
+        }
+    }
+    Some((pos, contact))
+}
+
+/// (#917) The last resort against a grenade that goes nowhere: whether, at `pos` after a step of `dt` s, it has stayed
+/// within `HELD_RADIUS` of one place for `HELD_TIME` while faster than `HELD_SPEED`. Faces that meet (a crevice, a roof
+/// over a floor) or the walls' pushes can hold it between them, turning its speed to and fro without letting it move;
+/// its speed then only grows. It rests where it is (the caller stops it and arms it), rather than hang there.
+/// Reloaded's own.
+fn caught(g: &mut Grenade, pos: Vec3, dt: f32) -> bool {
+    if pos.distance(g.anchor) > HELD_RADIUS || g.velocity.length() < HELD_SPEED {
+        (g.anchor, g.held) = (pos, 0.0);
+        return false;
+    }
+    g.held += dt;
+    g.held >= HELD_TIME
+}
+
 /// (#917) Where a grenade's step from `from` to `to` (its middle, `radius` its ball's), `to` where the flight's rules
-/// left it, went through a face of the world: the first face the step crosses (`Arena::ray_normal`, the shots' ray: the
-/// terrain, the objects and the flat floor, neither the blockers nor the liquids, `Body::Thing`'s), the grenade put where
-/// its ball meets it, its middle `radius` off the face back along the step (so one that went through a floor at a wall's
-/// foot isn't left on the wall's plane and let through it, as one grazing throw in 2088 at 60 fps was), with the face's
-/// normal, facing back along the step. None where the step crosses nothing: a floor the rules put it on is under `to`,
-/// and a wall they pushed it off is short of the way. Without this the floor's
+/// left it, met a face of the world: the first face the step's ray meets (`Arena::ray_normal`, the shots' ray: the
+/// terrain, the objects and the flat floor, neither the blockers nor the liquids, `Body::Thing`'s), a floor if the middle
+/// gets to it by `to`, a wall or a roof if the ball goes `FACE_SLACK` into it; the grenade put where its ball meets it, its middle `radius` off
+/// the face back along the step (so one that went through a floor at a wall's foot isn't left on the wall's plane and let
+/// through it, as one grazing throw in 2088 at 60 fps was), with the face's normal, facing back along the step. None where
+/// it meets nothing: a floor the rules put it on is under `to`, and a wall they pushed it off is short of the way. A wall
+/// counts when the ball gets there (`FACE_REACH`): counting only those the middle crossed, a grenade wedged in a narrow
+/// place crept in a millimetre at a time until a step began within the ray's own millimetre of a face and went through it.
+/// A floor is left to the floor's rule, which keeps the ball on it. Without this the floor's
 /// check looked under `to`'s own place alone and the walls' push met a wall within the ball's radius of `to`, so a
 /// grenade at 25 m/s (0.4 m a step at 60 fps, 1.7 m at a capture's 15) went through a thin wall, a ledge or a roof and
 /// flew on where nothing was: on mp1 a Frag thrown steeply down beside start_point1 passed the parapet at z 21.2 and fell
-/// 18 m into the chasm. The demo's own, as `into_terrain`: the game's grenade is an Ipion body (FUN_0016a250's world),
+/// 18 m into the chasm. Reloaded's own, as `into_terrain`: the game's grenade is an Ipion body (FUN_0016a250's world),
 /// which meets every face.
 fn through(a: &world::Arena, from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
     let step = to - from;
@@ -1096,15 +1213,20 @@ fn through(a: &world::Arena, from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3,
         return None;
     }
     let dir = step / len;
-    let (t, n) = a.ray_normal(from, dir, len)?;
-    Some((from + dir * (t - radius / dir.dot(n).abs().max(1e-3)).max(0.0), n))
+    let (t, n) = a.ray_normal(from, dir, len + radius * FACE_REACH)?;
+    let back = t - radius / dir.dot(n).abs().max(1e-3);
+    let reached = if n.y >= world::FLOOR_NORMAL { t < len } else { back < len - radius * FACE_SLACK };
+    reached.then(|| (from + dir * back.max(0.0), n))
 }
 
-/// Where a grenade let go at `pos` by a character whose middle is at `body` starts: on his side of any face between his
-/// axis at the hand's height and the hand (the hand through a wall he's up against, or the throw's move along the world's
-/// axes, `throw_nudge`, taking it over one), where without it the flight began past the wall (#917).
-pub fn release_point(body: Vec3, pos: Vec3) -> Vec3 {
-    world::arena().and_then(|a| through(&a, Vec3::new(body.x, pos.y, body.z), pos, GRENADE_RADIUS)).map_or(pos, |(at, _)| at)
+/// Where a grenade let go at `pos` by a character whose feet are at `feet` starts: on his side of any face between his axis
+/// and the hand (the hand through a wall he's up against, or the throw's move along the world's axes, `throw_nudge`, taking
+/// it over one), where without it the flight began past the wall (#917). The ray starts inside his body's cylinder,
+/// `RELEASE_UNDER_HEAD` under its top: the hand is about 2 m up, over it, and a ray from the hand's height started in a low
+/// roof and met none.
+pub fn release_point(feet: Vec3, pos: Vec3) -> Vec3 {
+    let from = feet + Vec3::Y * (super::BODY_HEIGHT - RELEASE_UNDER_HEAD);
+    world::arena().and_then(|a| through(&a, from, pos, GRENADE_RADIUS)).map_or(pos, |(at, _)| at)
 }
 
 /// Whether a grenade's canister stays where it lies after it goes off, until its effects have
@@ -1351,9 +1473,10 @@ mod tests {
         [([a, a + u, a + u + v], 0), ([a, a + u + v, a + v], 0)]
     }
 
-    /// #917: a step that goes through a face ends at it, `radius` off it: a capture's 1.7 m step through a thin wall,
-    /// through a ledge it passes the edge of on the way down (where the floor's check, under the end's own place, finds
-    /// only the floor far below), and up through a roof; a step short of a face, or one that only nears it, is left alone.
+    /// #917: a step that meets a face ends at it, `radius` off it: a capture's 1.7 m step through a thin wall, through a
+    /// ledge it passes the edge of on the way down (where the floor's check, under the end's own place, finds only the floor
+    /// far below), and up through a roof, and one whose ball gets there though its middle doesn't; a step short of a face is
+    /// left alone.
     #[test]
     fn a_step_through_a_face_is_met_there() {
         let (up, across) = (Vec3::Y * 3.0, Vec3::Z * 4.0);
@@ -1369,6 +1492,9 @@ mod tests {
         let (at, n) = met(Vec3::new(1.0, 1.0, 0.0), Vec3::new(2.7, 1.0, 0.0)).unwrap();
         assert!((at.x - (2.0 - GRENADE_RADIUS)).abs() < 1e-4 && (n + Vec3::X).length() < 1e-4, "{at} {n}");
         assert!(met(Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.9, 1.0, 0.0)).is_none(), "short of it");
+        // its side gets there with its middle 3 cm short: met all the same
+        let (at, _) = met(Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.97, 1.0, 0.0)).unwrap();
+        assert!((at.x - (2.0 - GRENADE_RADIUS)).abs() < 1e-4, "{at}");
         // the ledge: down past its edge at x = 8 to below it, the end over the floor far down
         let (at, n) = met(Vec3::new(7.0, 3.0, 0.0), Vec3::new(8.4, 1.2, 0.0)).unwrap();
         assert!((at.y - (2.0 + GRENADE_RADIUS)).abs() < 1e-4 && (n - Vec3::Y).length() < 1e-4, "{at} {n}");
@@ -1388,7 +1514,7 @@ mod tests {
     }
 
     /// #917: a wall's turn takes the speed into it out and `rebound` of it back out, along the ground; a face's the
-    /// floor's rule along its normal.
+    /// floor's rule along its normal; a steep face's leaves only the speed along it.
     #[test]
     fn a_face_turns_a_grenade_as_the_walls_and_the_floor_do() {
         let mut v = Vec3::new(4.0, -2.0, 3.0);
@@ -1400,7 +1526,121 @@ mod tests {
         (g.velocity, g.spin) = (Vec3::new(3.0, -10.0, 1.0), Vec3::ONE);
         off_face(&mut g, Vec3::Y);
         assert!((g.velocity - Vec3::new(0.9, 3.5, 0.3)).length() < 1e-5, "{}", g.velocity);
+        // beside a face leaning 70 degrees, a fall keeps only its speed along the face (`off_steep`, #917)
+        let n = Vec3::new(70f32.to_radians().sin(), 70f32.to_radians().cos(), 0.0);
+        let mut v = Vec3::new(0.0, -10.0, 0.0);
+        off_steep(&mut v, n, 0.5);
+        assert!(v.dot(n).abs() < 1e-4 && v.y < -8.0, "{v}");
         assert!((g.spin - Vec3::splat(GROUND_FRICTION)).length() < 1e-5);
+    }
+
+    /// A grenade flown on `a` from `from` at `velocity` as `fly_grenades` flies one near a wall or a face: gravity, the floor's
+    /// rule (`underside` and `off_face`, its bounce), the walls' push, `meet_faces` and `caught`, at steps of `dt` for 8 s;
+    /// where it ended, its speed there, whether it met a floor (or was caught) and whether it was caught.
+    fn flown(a: &world::Arena, from: Vec3, velocity: Vec3, dt: f32) -> (Vec3, f32, bool, bool) {
+        let mut g = Grenade::placed(0, 1.0, 0.0);
+        (g.velocity, g.spin, g.anchor) = (velocity, Vec3::ZERO, from);
+        let (mut pos, mut met, mut held) = (from, false, false);
+        for _ in 0..(8.0 / dt) as u32 {
+            g.velocity.y -= GRENADE_GRAVITY * dt;
+            let began = (g.velocity, g.spin);
+            let mut to = pos + g.velocity * dt;
+            let floor = a.floor_below(to.x, to.z, pos.y, world::Body::Thing).map_or(f32::MIN, |f| f.0) + GRENADE_RADIUS;
+            if to.y < floor && !underside(a, pos, to, floor, GRENADE_RADIUS) {
+                to.y = floor;
+                met = true;
+                off_face(&mut g, Vec3::Y);
+            }
+            let q = a.push_out(Vec2::new(to.x, to.z), GRENADE_RADIUS, to.y - GRENADE_RADIUS, to.y + GRENADE_RADIUS, 0.0, world::Body::Thing);
+            if q != Vec2::new(to.x, to.z) {
+                off_wall(&mut g.velocity, (q - Vec2::new(to.x, to.z)).normalize_or_zero(), 0.5);
+                (to.x, to.z) = (q.x, q.y);
+            }
+            if let Some((at, contact)) = meet_faces(a, &mut g, pos, to, GRENADE_RADIUS, 0.5, None, began, dt) {
+                to = at;
+                met |= contact.is_some();
+            }
+            if caught(&mut g, to, dt) {
+                (g.velocity, g.spin) = (Vec3::ZERO, Vec3::ZERO);
+                (met, held) = (true, true);
+            }
+            pos = to;
+        }
+        (pos, g.velocity.length(), met, held)
+    }
+
+    /// #917: beside a face leaning 70 degrees (a wall by the 65-degree rule) a grenade thrown into it slides down to the
+    /// floor, without being caught on the way. With a wall's turn alone its fall speed stayed in, each step put it back
+    /// where it began, and it hung there; at 15, 60 and 240 fps.
+    #[test]
+    fn a_grenade_slides_down_a_steep_face() {
+        // from the floor at y -40 up to 0, the top leaning back from the side it faces (+x)
+        let out = 40.0 / 70f32.to_radians().tan();
+        let face = quad(Vec3::new(out, -40.0, -2.0), Vec3::new(-out, 40.0, 0.0), Vec3::Z * 4.0);
+        let a = world::Arena::flat(-40.0).with_piece(&face, Mat4::IDENTITY).0;
+        for dt in [1.0f32 / 15.0, 1.0 / 60.0, 1.0 / 240.0] {
+            let (pos, speed, met, held) = flown(&a, Vec3::new(8.0, -10.0, 0.0), Vec3::new(-10.0, 0.0, 0.0), dt);
+            assert!(pos.y < -39.9 && speed < 1.0 && met && !held, "{pos} {speed} caught {held} (dt {dt})");
+        }
+    }
+
+    /// #917: one dropped between two steep faces that meet (a V, open above) comes to rest at their foot and is armed,
+    /// where with each face's turn alone it hung, its speed growing (the catch may end its jitter between them).
+    #[test]
+    fn a_grenade_wedged_between_two_faces_rests_armed() {
+        // two faces 15 degrees from upright, meeting at y -10 over a floor far below
+        let (up, along) = (10.5, 10.5 * 15f32.to_radians().tan());
+        let faces = [quad(Vec3::new(-0.01, -10.5, -2.0), Vec3::new(along, up, 0.0), Vec3::Z * 4.0),
+                     quad(Vec3::new(0.01, -10.5, -2.0), Vec3::new(-along, up, 0.0), Vec3::Z * 4.0)].concat();
+        let a = world::Arena::flat(-40.0).with_piece(&faces, Mat4::IDENTITY).0;
+        for dt in [1.0f32 / 15.0, 1.0 / 60.0, 1.0 / 240.0] {
+            let (pos, speed, met, held) = flown(&a, Vec3::new(0.3, -2.0, 0.0), Vec3::ZERO, dt);
+            assert!(pos.y > -10.5 && pos.y < -10.0 && speed < 4.0 && met, "{pos} {speed} caught {held} (dt {dt})");
+        }
+    }
+
+    /// #917: one thrown up into a crack that narrows upward (a roof to it, two faces steep enough to be walls) comes back
+    /// down to the floor, where with each face's turn alone it hung there, going up (the catch may end a jitter in the
+    /// slot too narrow for it).
+    #[test]
+    fn a_grenade_thrown_into_a_narrowing_crack_comes_down() {
+        // two faces leaning 76 degrees, their tops meeting at y 0, their feet 5 m apart at y -10, the floor at y -20
+        let faces = [quad(Vec3::new(-2.5, -10.0, -2.0), Vec3::new(2.5, 10.0, 0.0), Vec3::Z * 4.0),
+                     quad(Vec3::new(2.5, -10.0, -2.0), Vec3::new(-2.5, 10.0, 0.0), Vec3::Z * 4.0)].concat();
+        let a = world::Arena::flat(-20.0).with_piece(&faces, Mat4::IDENTITY).0;
+        for dt in [1.0f32 / 15.0, 1.0 / 60.0, 1.0 / 240.0] {
+            let (pos, speed, met, held) = flown(&a, Vec3::new(0.1, -8.0, 0.0), Vec3::new(0.0, 15.0, 0.0), dt);
+            assert!(pos.y < -19.5 && speed < 1.0 && met, "{pos} {speed} caught {held} (dt {dt})");
+        }
+    }
+
+    /// #917: the floor rule's way up to a slanted roof seen from below goes through it, where the flight doesn't: not a
+    /// floor. A fall onto a floor and a rest on one are floors.
+    #[test]
+    fn an_underside_is_no_floor() {
+        // a roof rising with x, 4 m high at x 0 and 4.5 at x 1, over a floor at 0
+        let roof = quad(Vec3::new(-4.0, 2.0, -2.0), Vec3::new(8.0, 4.0, 0.0), Vec3::Z * 4.0);
+        let a = world::Arena::flat(0.0).with_piece(&roof, Mat4::IDENTITY).0;
+        let r = GRENADE_RADIUS;
+        // under the roof at x 1, falling toward -x: at the end's place (x 0) the roof is below the height it fell from
+        assert!(underside(&a, Vec3::new(1.0, 4.2, 0.0), Vec3::new(0.0, 3.9, 0.0), 4.0 + r, r));
+        // onto the floor from above, and resting on it
+        assert!(!underside(&a, Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.0, -0.5, 0.0), r, r));
+        assert!(!underside(&a, Vec3::new(0.0, r, 0.0), Vec3::new(0.0, r - 0.04, 0.0), r, r));
+    }
+
+    /// #917: a grenade that goes nowhere at speed is caught after `HELD_TIME`; one that moves on, or is slow, is not.
+    #[test]
+    fn a_grenade_that_goes_nowhere_is_caught() {
+        let mut g = Grenade::placed(0, 1.0, 0.0);
+        g.velocity = Vec3::Y * -5.0;
+        g.anchor = Vec3::ZERO;
+        let dt = 0.1;
+        assert!(!caught(&mut g, Vec3::X * 0.01, dt) && !caught(&mut g, Vec3::ZERO, dt), "held 0.2 s");
+        assert!(caught(&mut g, Vec3::X * 0.01, dt), "held 0.3 s");
+        assert!(!caught(&mut g, Vec3::X, dt), "moved on");
+        g.velocity = Vec3::Y * -0.5;
+        assert!((0..10).all(|_| !caught(&mut g, Vec3::X, dt)), "slow");
     }
 
     /// #240: a throw's trail seed is its own: the same throw gets the same one every run, and two

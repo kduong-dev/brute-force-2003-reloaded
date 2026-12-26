@@ -10476,7 +10476,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             };
             // (#917) a hand through a wall the thrower is up against, or moved over one by the world-axis nudge, lets it
             // go on his side of the wall; one still in the wall his start point put him in (#919) lets it go as it is
-            let pos = if p.start_wall { pos } else { grenade::release_point(p.position, pos) };
+            let feet = p.position + Vec3::Y * (GROUND + p.height.max(0.0));
+            let pos = if p.start_wall { pos } else { grenade::release_point(feet, pos) };
             p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team), by });
         }
     }
