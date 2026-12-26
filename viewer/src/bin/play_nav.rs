@@ -266,7 +266,8 @@ const GRID_MOST: usize = 4096;
 /// Hawk's 0.3, mp_flint's and mp_hawk's among them; the others' 0.35 to 0.5).
 const NARROWEST_RADIUS: f32 = 0.3;
 /// The ledge grace (m) the arenas' graph is patched and its grid made with (#870): the narrowest any character has
-/// (`ledge_grace_of` NARROWEST_RADIUS, 0.24 m), so a link the tests pass is one every bot's own grace takes it along. At
+/// (`ledge_grace_of` NARROWEST_RADIUS, 0.24 m), so the tests don't pass a link on a grace only the wider characters have (a
+/// wider one looks at other points round the body, so this is no proof that every bot's takes every link). At
 /// the 0.32 m it was, the patch made mp2's link h_016fc5d2 -> h_fc0af493, on which a Hawk of 0.24 m is held
 /// (viewer/docs/nav/ledge-stop.md). A bot's own tests of its way (`ground_way`, `body_way`, `body_on`, `body_link`) take
 /// its own, `Player::ledge_grace`. Reloaded's own: the game's AI never walks an arena.
