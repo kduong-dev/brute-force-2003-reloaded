@@ -327,8 +327,10 @@ impl Rooms {
     fn fittings(&mut self) {
         /// The panel between them: half its width, its front and its rear end (z), and its height over the floor (m).
         const PANEL: (f32, f32, f32, f32) = (0.32, -9.4, -8.3, 0.5);
-        /// The one over their heads, on the ceiling: half its width, its front and its rear end (z), and how far it comes down (m).
-        const OVERHEAD: (f32, f32, f32, f32) = (0.45, -8.4, -8.06, 0.22);
+        /// The one over their heads, on the ceiling: half its width, its front and its rear end (z), and how far it comes down (m). So flat that
+        /// whoever stands behind the seats looks out under it: with its switches (2 cm more) it is out of Tex's level view in first person,
+        /// whose eyes are 0.30 m under the ceiling there and take in 27 degrees upward. At 0.22 it covered the top third of that.
+        const OVERHEAD: (f32, f32, f32, f32) = (0.45, -8.4, -8.06, 0.05);
         let [trim, dark, hazard, red] = [Finish::Trim, Finish::Dark, Finish::Hazard, Finish::Red].map(look);
         let (x, at) = (PILOTS.0, |x: f32, y: f32, z: f32| Vec3::new(x, COCKPIT_DECK + y, z));
         self.bars(at(x, 0.0, -9.32), at(x, 0.5, -9.12), (0.05, 0.05), dark.hollow());

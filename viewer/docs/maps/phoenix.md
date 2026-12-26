@@ -88,7 +88,9 @@ What stands in them:
 
 * **The cabin**: three seats a side, one behind the other, facing the nose; behind them lockers and a crate on each side, and a fuel
   can. A railing round three sides of the ramp's opening: one comes up it facing the nose.
-* **The cockpit**: the pilots' two seats, six consoles in front of them, switches overhead, a lever and pedals each.
+* **The cockpit**: the pilots' two seats, six consoles in front of them, a lever and pedals each, and a panel of switches on the ceiling
+  over them. It is flat, 5 cm deep and its switches 2 more: at 22 it covered the top third of the view in first person of whoever stood
+  behind the seats.
 * **The way into the hold**: bunks along the left wall and a fuel can behind them; on the right a gas cylinder, two barrels with a
   switch panel over them, lockers, a generator. 1.0 m is free in the middle.
 * **The hold**: in its rear wall a shut door in its frame, with a lamp over it and a painted stripe before it, as if the engine room lay
