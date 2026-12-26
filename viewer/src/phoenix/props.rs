@@ -17,7 +17,7 @@ use bevy::math::{Vec2, Vec3};
 use super::rooms::{floor_at, Room, COCKPIT_DECK, DECK, DOOR, HOLD, PILOTS, REAR_BAY, SHELF, SIDE_BAYS, WAY_IN};
 use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
-use crate::ship_rooms::kinds::{BARREL, BUNKS, CHAIR, CONSOLE, CRATE, FUEL_CAN, GAS_CYLINDER, LAMP, LOCKERS, OPEN_PANEL, WALL_PANEL};
+use crate::ship_rooms::kinds::{consoles, BARREL, BUNKS, CHAIR, CONSOLE, CRATE, DESKS_END, FUEL_CAN, GAS_CYLINDER, LAMP, LOCKERS, OPEN_PANEL, WALL_PANEL};
 use crate::ship_rooms::walls::OVER_A_JUMP;
 use crate::ship_rooms::Lamp;
 
@@ -36,20 +36,10 @@ pub const LEAVES: [(Kind, Vec3); 2] = [
 ];
 /// The lamp over the door.
 const WALL_LAMP: Kind = Kind::new("wall lamp", 0x1F6E_C4C0, 0xE40F_6198, &["m08_a", "e05", "mp8"]).held();
-/// A wall with two consoles let into it side by side, each a desk with its keys under a wide lit screen (`bay`).
-const CONSOLE_WALL: Kind = Kind::new("console wall", 0x0D34_E840, 0x13D1_8D32, &["m08_a", "m08_b", "e16", "e23"]);
-
-/// The game's console wall (CONSOLE_WALL) from `left` to `right` of its middle, a bay's width (m) each: its desks and what is let into it
-/// over them, without the cabinets beside those and the slats above, which are as high as its levels' rooms. In its own frame its foot is at
-/// y 0.34, the desks' front at z 4.16, the wall's at 4.46 and the back of the recess at 4.96; the box is a centimetre larger.
-const fn bay(left: f32, right: f32) -> Kind {
-    CONSOLE_WALL.part(Vec3::new(left - 0.01, 0.33, 4.15), Vec3::new(right + 0.01, 2.36, 4.97))
-}
-/// How wide a bay of it is (m).
-const BAY: f32 = 1.18;
-/// How deep the bays are put down against the game's: their desks 18 cm in front of our wall, their recess 30 cm behind it.
+/// How deep the consoles of the game's console wall are put down against the game's: their desks 18 cm in front of our wall, their recess
+/// 30 cm behind it.
 const SHALLOW: f32 = 0.6;
-/// How far (m) the middle of a bay's depth is behind the front of the wall then.
+/// How far (m) the middle of their depth is behind the front of the wall then.
 const BEHIND: f32 = (4.56 - 4.46) * SHALLOW;
 
 /// The rows of `props` as they are written down.
@@ -118,8 +108,8 @@ pub fn props() -> Vec<Prop<Room>> {
     }
     r.put(WALL_LAMP, ((DOOR.0 + DOOR.1) / 2.0, -0.55, back - 0.12), 180.0, 0.6);
     let ((left, right), (near, face)) = (REAR_BAY, SIDE_BAYS);
-    r.sized(bay(0.0, BAY), ((left + right) / 2.0, DECK, back + BEHIND), 0.0, Vec3::new((right - left) / BAY, 1.0, SHALLOW));
-    r.sized(bay(-BAY, BAY), (face + BEHIND, DECK, (near + back) / 2.0), 90.0, Vec3::new((back - near) / (2.0 * BAY), 1.0, SHALLOW));
+    r.sized(consoles(0.0, DESKS_END), ((left + right) / 2.0, DECK, back + BEHIND), 0.0, Vec3::new((right - left) / DESKS_END, 1.0, SHALLOW));
+    r.sized(consoles(-DESKS_END, DESKS_END), (face + BEHIND, DECK, (near + back) / 2.0), 90.0, Vec3::new((back - near) / (2.0 * DESKS_END), 1.0, SHALLOW));
     for (x, y, z, turn, scale) in fixtures() {
         r.0.push(Prop { kind: LAMP, at: Vec3::new(x, y, z), turn, roll: 180.0, scale: Vec3::splat(scale), room: Room::Inside });
     }

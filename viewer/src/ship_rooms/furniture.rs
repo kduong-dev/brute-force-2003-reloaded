@@ -30,7 +30,7 @@ pub struct Kind {
     pub archetype: Option<u32>,
     /// the levels' archives that have both, the first choice first
     pub from: &'static [&'static str],
-    /// placed by the middle of its height, not by its foot: a gun on a rack
+    /// placed by the middle of its height, not by its foot: a panel on a wall
     pub held: bool,
     /// the only part of it that is put down, a box of the mesh's own frame from corner to corner: the mesh's triangles that lie in it,
     /// and what is in it of the surface; None for all of it
