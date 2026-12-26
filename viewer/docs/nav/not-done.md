@@ -107,3 +107,4 @@
   ends on it and is warped to h_fdd63814, and a route to the plateau goes by h_fdd63814's pad
   instead ([graph.md](graph.md), "Not done").
   bf_level's `BF_ROUTE` reads the graph unpatched.
+* The made maps' walk graphs (#720): the open ends are on their page ([made-maps.md](made-maps.md#not-done)).

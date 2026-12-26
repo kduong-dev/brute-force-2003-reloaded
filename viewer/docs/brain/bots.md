@@ -286,8 +286,9 @@ until it was killed at 114.47 s. #928's pair table cut the swaps, but a bot that
 still has bursts of them, so the third stuck comes late: a staged Shadoon's attack goal started 8 times
 in the 3.4 s from 105.87 s, and the third stuck put it on only at 111.33 s, after 2 s without one.
 
-**The rule** (play_routes.rs `walk_held`, Reloaded's own, bots only; the campaign's characters are as
-before): a bot that walks a route for 2.5 s without getting half a metre from one spot is put at its
+**The rule** (play_routes.rs `walk_held`, Reloaded's own, bots only, and since #720 everyone the AI steers on a map
+made with the map editor, [nav/made-maps.md](../nav/made-maps.md), where its route is planned again from its own point half a
+second into the hold first; the campaign's characters are as before): a bot that walks a route for 2.5 s without getting half a metre from one spot is put at its
 route's current point, as the stuck rule's third stuck puts it (FUN_000425b0). #869 counted only the
 frames the drop stop held, within 1 m of where they began; since #933 the rule asks where the body is,
 not what holds it ([below](#held-at-a-wall-a-truss-or-a-shore-933)). The 2.5 s is the frames the bot goes

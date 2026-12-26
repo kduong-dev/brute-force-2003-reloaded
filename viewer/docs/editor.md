@@ -755,6 +755,9 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   grenades (play_grenade.rs `stock_inventory`) and the reserve stocked again (play_ammo.rs
   `stock`); a weapon taken from the rack stays in its slot (it's the session's data). The mouse is
   captured, the menus close.
+* **The AI's routes** (#720, [nav/made-maps.md](nav/made-maps.md)): on a map made here, one with no level under it, F5
+  makes the walk graph anew from the map as it stands, before play's first frame: whatever was moved, carved or poured in
+  edit mode is in the routes. A file's first graph is made as it loads. While playing it stays as it was made.
 * **The transition**: the camera flies from the edit camera to the follow camera behind the
   leader in FLIGHT_TIME (0.75 s, eased in and out; the demo's choice), following it as it moves;
   the HUD shows once it's there.
@@ -1206,7 +1209,8 @@ editor, so the keys, the look and the steps are the demo's.
   by its slopes; the pit's bed is the level's and stays, empty. The AI's routes keep out of lava by the level's
   graph ([nav/lava.md](nav/lava.md)), which doesn't move: they may lead into a moved pool, where the liquid
   guard (play_liquids.rs `burning_ahead`, which reads the queries above) holds a member at its edge (from the
-  code; not tried).
+  code; not tried). A map with no level under it is another matter: its routes are made from its liquids where they are at
+  F5 ([nav/made-maps.md](nav/made-maps.md), #720).
 * **What goes with a level object** (#624, `src/bin/play_editor_follow.rs`, `Follow`): what the level keeps for
   it away from its model and collision is put where the move takes it, from where the level puts it (the move
   `by` is the object's placement now times the inverse of its placement in the level, its scale left out: a
@@ -1802,8 +1806,9 @@ edge or over a hole, `Arena::has_void` a map with either.
   (play_orders.rs `body_at`): one dead in the fall here has its height in its place already, and on a level
   a dead one's height stays as it died, so its place is where main measured it. A switch to the next member
   after a fall here, or during one, is the near case's: the followers follow the one taken.
-* **The AI** doesn't walk off: past the edge there's no floor under its move and its drop probe meets
-  nothing, so the demo's stand-ins for its routes hold it at the edge as at any drop
+* **The AI** doesn't walk off: no route goes past the edge ([nav/made-maps.md](nav/made-maps.md), #720), and for one that runs
+  straight at something or is pushed there's no floor under its move and its drop probe meets
+  nothing, so the stop at drops holds it at the edge as at any other
   ([nav/ledge-stop.md](nav/ledge-stop.md): no floor under it, `ledge_ahead`, #539's slide along it). A
   follower whose leader went over stands at the edge running in place; an enemy chasing stops there.
 * **Brought onto the ground** (`onto_ground`: the nearest point `INSET` inside the edge, 1 m, the demo's;
@@ -2051,8 +2056,7 @@ choices below.
 * **Not done** (#653's other parts): its paint (part 3: a taken cell shows the checker, the paint's layers aren't
   drawn on it, and nor is #705's Shade, a layer of the paint: the rock's faces and the cells it took round a
   mouth aren't darkened by it; play_editor_paint.rs `paint_of`, `Shape::shown`), its light and shadows inside
-  (part 4: lit as the ground outside, dark in a hill's shadow), the AI's routes through it (part 5: the squad
-  follows and the AI walks in by the stand-ins for its routes, which know nothing of caves), and the map file
+  (part 4: lit as the ground outside, dark in a hill's shadow), and the map file
   (part 6: #188's file has the heights, the paint and the holes; a saved map loses its rock, a loaded one has
   none). A save of a ground with rock says so on the status bar, "Saved map "cave test" (its caves aren't saved
   yet)", and in the log, "map file: "cave test" saved without its caves: the file has no rock yet (#653's part
@@ -5525,7 +5529,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * **A fight in the far corner** (Tex at (470, 470) with the squad, `BF_TEST_NPC="1.0,ugly mutant@e23,enemy,fight,
     470,420" BF_COMBAT_LOG=1`, 360 frames, every 3rd): its red blip on the radar, Flint shoots it from 51 m at
     1.53 s, Brutus at 2.27 s, dead at 3.20 s at (470, 434). The flat test map has no world points, so the squad's
-    follow and an enemy's fight walk straight ([nav/squad-on-routes.md](nav/squad-on-routes.md)): nothing
+    follow and an enemy's fight walk straight ([nav/squad-on-routes.md](nav/squad-on-routes.md); a made map has points since #720): nothing
     route-shaped is there to check past these. The radar is drawn round the controlled character (60 m, 120 m
     at most: [play/radar.md](play/radar.md)), nothing of the map's size in it; the demo has no map screen.
   * **TEST LEVEL with a 1024 m ground** (`--edit BF_MAP=flat BF_EDITOR_GROUND="0.5,new,1024,4;0.6,radius,24;

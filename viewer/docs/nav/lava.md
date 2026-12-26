@@ -11,3 +11,9 @@ links of 3.6-9 m. The walkway's points from h_19d4b7b6 round to h_fe0e9b66 all h
 are lined with hinters (blockers only the AI meets), which the corridor rays meet when a
 character stands off the line of the walk. So a route there goes point by point along the
 walkway; the straight line between its ends crosses a pit.
+
+**A made map's liquids** (#720, Reloaded's own, [made-maps.md](made-maps.md)). There the graph is made from the
+ground, so it has to see them: no point or link lies in a liquid that burns, nor within 1 m of one along the ground
+that goes on from it, nor in one deeper than 1 m; shallow water is walked through. The metre is the levels' own
+points' (591 of them on 14 levels have ground in a burning liquid within 4 m: 1 in 100 is nearer). The guard that
+holds a character at a shore (play_liquids.rs `burning_ahead`) stays behind it, for one pushed or run wide.

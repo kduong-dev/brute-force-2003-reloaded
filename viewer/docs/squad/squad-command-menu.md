@@ -177,7 +177,8 @@
   flint / hawk / tex or 0-3) holds its d-pad direction `<hold>` s (0.1, a tap, by default; 0.4
   selects); `stand` / `fire` / `cover` / `move` / `medkit` / `toggle` (or `y` / `b` / `a` / `x` /
   `black` / `white`) presses that order's button; `back`; `accept` / `cancel` the cursor's A and
-  B. `BF_TEST_CURSOR_AT=<x>,<z>` takes the floor there as the cursor's ray point (aiming at it);
+  B. `BF_TEST_CURSOR_AT=<x>,<z>[,<height>]` takes the floor there as the cursor's ray point (aiming at it; the first
+  floor under the height, where one is given: #720, a made map's floors one over another);
   `BF_TEST_SWEEP` (play.md) turns the view under the cursor instead. `BF_SQUAD_MENU_LOG=1` logs
   the selection (the takes' `sel` digits: game slots 0-4, Tex 1, Flint 2, Brutus 3, Hawk 4), the
   menu's opening and closing, each order, the cursor's point (its index, name, type and flags)

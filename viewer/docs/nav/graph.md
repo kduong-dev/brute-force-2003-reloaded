@@ -949,6 +949,7 @@ point with the points it links to, and each refusal):
   (-2.6, 13.0) who walks east, on main and since; the walks off the start point pass it
   ([maps/rocks-and-boulders.md](../maps/rocks-and-boulders.md) "Out of the wall it starts in").
 * **Another map's ground.** The grid is made for mp4, the one arena of the game's whose data has no
-  walk graph, and was tried there alone. `walk_grid` takes its landing and its test as arguments,
-  but nothing was tried on another map: whether the editor's maps (#720) can use it (their ground,
-  their seeds, the time it takes on a bigger map, `GRID_MOST`) is open.
+  walk graph, and was tried there alone. The editor's maps don't use it: their graph is made another
+  way (#720, [made-maps.md](made-maps.md)). A place every 4 m misses doorways and bridges, and its
+  bounds are the ground's, where Heartwood's floors are placed pieces over ground 20 m wide. What
+  they share is the links' test (`walkable` with the body's walk).

@@ -83,6 +83,7 @@ pace level, turned at 200 degrees a second. An enemy type moves by its type's sp
   can't be routed refuses its goal, as the game's starts do, and a stuck walk is the stuck
   handling's.
 
-The test map has no world points: an NPC set to fight there (`BF_TEST_NPC=...,fight`) walks
+The test map's bare floor has no points (a made map has its own since #720, [made-maps.md](made-maps.md), and an NPC
+there walks routes): an NPC set to fight there (`BF_TEST_NPC=...,fight`) walks
 straight at its target as the approach would, its budget always met, with no pursuit and no
 leash ([testtools.md](../testtools/npcs.md)).

@@ -45,3 +45,9 @@ component, which has no route on), and the route it walks, if any, is planned ag
 can't walk to is picked again too (`unreachable_own`), at a plan that can't go straight on past it
 either and at a stuck short of it: the nearest in sight can be up on a walkway the bot stands beside
 ([brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
+
+**On a made map** (#720, Reloaded's own: `OwnPoint::on_made`, [made-maps.md](made-maps.md)) the own point is
+the point of the floor under the feet, each frame, not the nearest in 3D: its points stand every 4 m, so the
+nearest is as often behind a wall or on the floor above. Off that ground (against a wall, on a crate) it is the point
+of the nearest floor within 1.5 m that the character's ray reaches, looked for every 0.25 s; with none, or in a
+jump, it keeps the one it has until that is over 20 m off.

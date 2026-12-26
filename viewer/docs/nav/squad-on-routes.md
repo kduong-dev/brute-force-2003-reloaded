@@ -48,8 +48,8 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   The stuck handling runs on these routes as on any (below): a route it ends, the chase holds at
   with the leader within d4 or plans again, as the game's; a bare position (the one-entry route to
   a leader sharing the member's own point), which FUN_000425b0 can't put it at, the demo ends.
-  Without a level's points (the test map's floor) the chase walks straight at the leader with the
-  same tests. Gone with #331: the demo's formation place and its points (the leader's flood
+  Without any points (the test map's bare floor; a made map has its own since #720,
+  [made-maps.md](made-maps.md)) the chase walks straight at the leader with the same tests. Gone with #331: the demo's formation place and its points (the leader's flood
   sorted by the place, the four tried for a clear corridor, the leader's point for a place no one
   could stand on), the 3 m hold, the pace by the way left, the holds when the stuck handling acted
   within d0 (`Router::gave_up`, `stuck_fired`) and the planned-from position: the follow routes to
@@ -71,7 +71,7 @@ function is in [code-map.md](../code-map/ai.md), "AI".
   s, after which the ramp climbs a notch a second), steered through the avoidance (#344,
   FUN_000255d0 as MOVE_OUT calls it at 0x45cb6), to its end, then GUARD and e635ecc6. No route: it
   stands in MOVE_OUT (the update's empty route asks FUN_0004d970 for mode 1). `pass_round` and
-  the 0.1 m / 1 s stall guess are gone; the test map's floor keeps a straight walk with that stall
+  the 0.1 m / 1 s stall guess are gone; the test map's bare floor keeps a straight walk with that stall
   rule (no points to route over).
 * **The AI update's route steps** (FUN_0001afe0, 0x1b17f-0x1b18b, for a character with an own
   point, before the goal machine), `ai_update`:

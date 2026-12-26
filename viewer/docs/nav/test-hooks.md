@@ -40,9 +40,21 @@
   (#337: "route (a 105's points)", the points reached, the stuck handling), with
   `BF_SCRIPT_LOG=1`'s "walk is done" line
   ([script-walks.md](script-walks.md)).
-* `BF_TEST_ROUTE=<x>,<z>[,<s>]` or `<h_xxxxxxxx>[,<s>]` (bf_play): the controlled character
+  On a made map (#720, [made-maps.md](made-maps.md)) `made graph (<when>)`: each making of its graph, as its last
+  piece is in and as play starts: the points, the links, the pieces of the graph; the ground looked through
+  (tiles, floors, pieces), the seeds and how many of them stand on it, the area; the straight ways tried, how many the
+  exact test was asked of and refused, what was joined over a border's point, what was cut off; the time of
+  each step. `=2` also each link the exact test refused and why.
+* `BF_ROUTE_SURVEY=<file.json>` (bf_play, a made map; #720): at each making of the graph the places the file lists
+  are looked up on it, and for every two of them the way each way round is logged: its length, its points and how
+  many the search looked at, or "no way"; then "`<n>` of `<m>` pairs of places linked both ways". The file has `bases`
+  (`side`, `at`: [x, y, z]) and `points` (`point`, `stand` or `centre`), or a `home` (`side`, `at`) and a `capture`
+  (`name`, `at`); a place's floor is looked for from 1 m over it.
+* `BF_TEST_ROUTE=<x>,<z>[,<s>[,<height>]]` or `<h_xxxxxxxx>[,<s>]` (bf_play): the controlled character
   walks a route at 2 m to the valid point nearest (x, the floor there, z), or to the named point,
-  from time s (BF_TEST_GO_AT's, 1 s by default). Use it with a `BF_TEST_GOTO` that stands still
+  from time s (BF_TEST_GO_AT's, 1 s by default). The floor is the first under the height, where one is given (#720: a
+  made map's floors one over another), else the first under 50 m over the character. More such places may
+  follow, each after a `;`: it walks on to the next one s seconds after it got to the one before (0 by default). Use it with a `BF_TEST_GOTO` that stands still
   (its goal its start). Its own point is kept every frame; it runs straight at each steering
   target (`BF_TEST_WALK` / `BF_TEST_SPRINT` as for `BF_TEST_GOTO`) and walks while the corner rule
   holds it: the controlled character's run turns in a circle of some 0.7 m and would go round a
@@ -54,8 +66,8 @@
   `bot_step`: #915's of the ground, #920's of the body; before, a route it failed on an arena wasn't
   always one a bot would fail, as mp3's 21), logged as theirs are: "doesn't skip ...",
   "held at the corner ... isn't walkable", "goes on to ... itself: the way on from here to ... isn't
-  clear for its body: ...". On the campaign's and the squad deathmatch's maps it walks by the game's
-  step alone, as their AI does.
+  clear for its body: ...". So it does on a made map (#720). On the campaign's and the squad deathmatch's maps it
+  walks by the game's step alone, as their AI does.
 * `BF_ROUTE_LOG=1` also logs the AI squad's routes (#335): each plan and why (the follow's chase
   to its leader's point, its leader over d3 from the route's end, the walk to a cover point, Move
   To, the detour, the re-route), from where, the own point, the destination (a point, or a

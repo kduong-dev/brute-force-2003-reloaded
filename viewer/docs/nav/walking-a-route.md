@@ -60,5 +60,14 @@ character over a pad's plate (`Graph::crosses_plate`), but for the plate of a pa
 next: the corner rule holds the character to 0.6 m of the point, the skip isn't taken
 ([graph.md](graph.md#the-teleporter-pads-858-reloadeds-own)).
 
+**On a made map** (#720, Reloaded's own, [made-maps.md](made-maps.md)) everyone the AI steers walks by the rules
+above that say "a deathmatch bot" (`routes::bot`): its points were placed by nobody who kept them clear of a drop or a
+liquid. Its points don't carry bit 4, so the look-ahead skip may pass one, asked of the ground and of the body as a
+bot's is. And steps 3 and 5, as the plan's first drop ([route.md](route.md)), ask the map's own ground whether the way on
+is open (`Graph::way_open`: the floor goes on straight to the next point), not the corridor: its links have the body's
+0.4 m of room, not the corridor's 0.8. A corner holds the character till that way is open from where it has come to, not
+to 0.6 m of the point. And a turn wider than the ground there is walked (play_routes.rs `walk_turn`), as is the turn back
+of one that has come off that ground.
+
 The steering is the caller's: in the game the AI steers for the target through its avoidance
 (FUN_000255d0) and its move (FUN_0004d970); the squad's since #344 ("The steering" below).

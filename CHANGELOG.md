@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- On maps made in the map editor, your squad and the NPCs now find their own way: round hills, holes, buildings and pools of lava, over bridges, through open doorways and tunnels, and up and down the floors of a building. Before, they walked straight at where they were going and stopped at the first wall. They wade through shallow water and go round deep water. Squad Command's Move To works there too. Whatever you change on the map counts from the next time you press F5.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and

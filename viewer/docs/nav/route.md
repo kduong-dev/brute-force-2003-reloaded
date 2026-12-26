@@ -18,6 +18,13 @@
    own point either, the route is planned from the nearest point it can walk to (`plan_afoot`;
    [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).
 
+On a made map (#720, Reloaded's own, [made-maps.md](made-maps.md)) everyone's drop is tested so, by the body's own sweep
+too (`body_on`), and step 1's straight
+way to a bare position, as the way from the last point to one, is taken only where the floor goes on over it
+(`Graph::straight`); else the route goes by the own point first. A new route that goes by the point its walker is walking to
+already, within its first three, is taken up at that point (`go_on`): the goals plan again as they walk, and none turns back
+for a point it has passed. One that is held or stuck there plans from its own point.
+
 The corridor (FUN_000410a0) is two rays offset 0.8 m either side across (x, z), each the straight
 length + 0.1 at most; blocked when either meets something. Its ray (FUN_0004ce30) meets the
 terrain, the placed objects' collision and the blockers and hinters, never characters, items or

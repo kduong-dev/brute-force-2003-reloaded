@@ -31,8 +31,8 @@
     is struck out and its DEBUG1 runs ATTACK_VARY, #384), and for an approaching goal
     (GOAL_ATTACK, ATTACK_VARY, DEBUG1) a dash
     without firing while the target is beyond its stand-off (its type's h_150b4e02, at most its
-    gun's reach), straight across the test map's floor (no world points there; by routes on a
-    map that has them, each kept from frame to frame since #854 but a squad type's, which no drive
+    gun's reach), straight across the test map's bare floor (no points there; by routes on a
+    map that has them, a made map with them since #720, each kept from frame to frame since #854 but a squad type's, which no drive
     walks: [brain/bots.md](../brain/bots.md)), until (the near bound + 3 x the stand-off) / 4 from it: 26.25 m for most
     types. There, or for a goal that stands (the guards'), it stays put (but dives from a grenade
     landing near, as the squad does) and aims and fires at the nearest hostile in sight, and the

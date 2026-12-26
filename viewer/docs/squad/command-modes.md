@@ -95,8 +95,9 @@
     character in one): in open ground the members pass each other by the game's avoidance
     (take08's Hawk ran past Tex 1.5 m off without a pause; FUN_000255d0's push, #344, and the
     bodies' collision). Before #335 the walk was straight, bent round the controlled character
-    (`pass_round`) and given up when it stalled (0.1 m in 1 s); the test map's floor, with no
-    points to route over, keeps that straight walk and stall rule. A member with no point routes
+    (`pass_round`) and given up when it stalled (0.1 m in 1 s); the test map's bare floor, with no
+    points to route over, keeps that straight walk and stall rule (a made map has points since #720,
+    [nav/made-maps.md](../nav/made-maps.md)). A member with no point routes
     to its own point (FUN_00058b60): it walks there, to within 2 m, then it's GUARD.
   * **The hand-over** (FUN_0005cc20, FUN_000c8e80, FUN_00018230): handing control from a
     character more than 50 m from the one taken sets it to GUARD, and each other AI member in

@@ -221,6 +221,18 @@ chasing, 25). One standing where a hole is cut, with no floor under where it sto
 ledge's grace, isn't held: it falls through (play_editor_edge.rs `falls_through`, the ground loop's
 `through`), as the ticket has the NPCs fall through a hole.
 
+**A crack in a made map's floor (#720).** The pieces of a made map lie edge to edge, and the slabs of some
+don't quite meet: Long Array's corridors are 0.1 to 0.15 m apart over nothing, a floor in Heartwood's building
+0.2 to 0.3 m over a 7 m drop. The drop probe is three thin rays, and one that went down such a crack stopped the
+walker there for good, though the ledge grace carries its body over. On a made map (`Arena::is_flat`) a probe that
+finds a drop is asked again along the way (play.rs `goes_on`): the floor followed every 0.1 m as far as the probe looks,
+each within a step of the one before, goes on over up to 0.55 m without any (CRACK: what the grace holds a body
+over, twice 0.32 m, less what its eight points round the middle miss). A real edge has no floor again within that
+width, so the stop is where it was. On the game's levels nothing asks it. The floor under the step is the ledge
+grace's there too, before a fall (`held_up`), as a deathmatch bot has it. And the feet come down a steep ramp along the
+frame's move, 0.12 m at a time (play.rs `bot_down`): a dash covers 0.57 m in a frame of 15 a second, which down 45
+degrees is over a step, a fall to the frame's own test.
+
 ## The AI sweep's e05_A0 stall (#563): the same ramp, #539's cause, now fixed
 
 #563 was split from #454 (2026-12-08) for the AI sweep's e05_A0 case, a Filthy Mutant at about

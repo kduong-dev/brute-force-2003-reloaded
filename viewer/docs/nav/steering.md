@@ -29,7 +29,9 @@ overwriting, the same in effect).
    added before it's normalised). They meet the terrain, the placed objects, the blockers, the
    hinters and the fly-blockers, never a character, an item or a liquid (the corridor ray's
    filter; `Arena::ray_kind_normal`); a terrain hit whose normal's y is over 0.7 is walkable ground,
-   not a block; an object's or a blocker's always is. The response:
+   not a block; an object's or a blocker's always is (on a made map a placed piece's face that is as level is
+   ground too, and the walls, rocks and banks aren't met while the way to the target is open over the ground or the
+   character stands off it: #720, Reloaded's own, [made-maps.md](made-maps.md)). The response:
    * at a dash (or a run inside a prism) the first block only drops the pace: the level a notch
      down with its timer at 1.5 s, or, with the speed factor over 1, the speed record's timer
      (brain+0x8a4) at 1.5 s, which takes the follow's boost off (FUN_00048270); nothing steers
@@ -48,7 +50,9 @@ overwriting, the same in effect).
    feelers'), or within 0.5 m anywhere, pushes the direction away from it by 1 over the distance;
    the sum (not normalised there: FUN_0004d970 does it). The stage has no memory: what keeps a push
    of a frame or two from showing is the move's turn after it (below), which starts from the last
-   command and turns at most 200 degrees a second.
+   command and turns at most 200 degrees a second. On a made map neither a push nor a feeler's steer
+   is taken where the ground doesn't go on that way (#720, Reloaded's own: `keeps_ground`,
+   [made-maps.md](made-maps.md)).
 3. **The side-step** (the sensor's +0x4c, 0x52750, `side_step`): the nearest obstacle disc in the
    path (its offset across the heading under the two radii, the walker's 0.5 m and its own), within
    its radius + 2 m and in front: a step across, away from it. Its discs come from two world lists,

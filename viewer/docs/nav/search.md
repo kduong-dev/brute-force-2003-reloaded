@@ -16,7 +16,10 @@ A* from the start forward along each point's own links, to the goal:
 * a point already open or closed is taken again only for a strictly lower g; a closed one is
   opened again; an open one whose f falls isn't moved in the heap (no sift for it);
 * no node or time cap; a radius round the start can limit it (DAT_004021a8, -1 in the binary:
-  off; GOAL_ATTACK's approach sets it for one search, #336: `Graph::search`'s `within`).
+  off; GOAL_ATTACK's approach sets it for one search, #336: `Graph::search`'s `within`);
+* on a made map's graph only (#720, Reloaded's own: MADE_WAY, [made-maps.md](made-maps.md)) h is twice the
+  straight distance, as g is twice the length: with a point every 4 m the game's rule looks at nearly the
+  whole graph. The ways between the large maps' bases are as long, for 1.5 to 5 times fewer points looked at.
 
 Its cost in the demo (`BF_ROUTE_COST`, opt-level 2): on e34, the biggest graph (1286 points),
 6561 searches between every 16th point and every 16th average 56 us, at most 1108 points off the
