@@ -1646,7 +1646,12 @@ pub(super) fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[See
 /// the placed objects' collision (`roller::clear`: the sight ray's world part, the blockers and
 /// hinters left out, as the flags have it) nor a third character, any body in `sight` but the
 /// shooter and the target (the mask has the character bit clear, unlike the head-to-head ray's
-/// 0x415a1018): each the cylinder the demo's shots hit (`ray_cylinder`). Projectiles aren't
+/// 0x415a1018), whoever controls it: its hit parts as they are posed (`Seen::parts`, the
+/// character's own ray test 0x1148f0, #923), and the cylinder Reloaded's shots hit
+/// (`ray_cylinder`), which would stop a round on its way past the parts. The game's rounds strike
+/// the parts themselves, so it needs no cylinder. The cylinder alone let lines pass over it that
+/// go through a head: it ends 1.9 m over the feet, and Tex's head reaches 2.23, so a member
+/// behind him with a target up a slope shot him in the neck (#923). Projectiles aren't
 /// met either (kind 0x40 is in the flags), as the demo has no solid ones. A corridor to the
 /// driver of the player's hummer passes the hummer, as the sight ray does (`world_clear`, #558).
 /// The hummer's cab passenger asks it from where its gun would be once leant out of its window
@@ -1661,7 +1666,7 @@ pub(super) fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sigh
         return false;
     }
     let dir = line / len;
-    !sight.iter().enumerate().any(|(k, s)| k != shooter && k != target && s.solid && ray_cylinder(from, dir, s.feet, len).is_some())
+    !sight.iter().enumerate().any(|(k, s)| k != shooter && k != target && s.solid && (ray_cylinder(from, dir, s.feet, len).is_some() || s.parts.met(from, dir, len)))
 }
 
 /// Whether the squad's AI or a test map NPC `m` (`glance`) passes contact `who` over for its blocked
@@ -1684,6 +1689,7 @@ fn shot_blocked_for(m: &Player, who: Who, sight: &[Seen]) -> bool {
 /// up for the blocked line; false while a scripted goal whose update runs no attack check is on top
 /// (play_ai_triggers.rs `Stack::checks_no_attack`, #655), which still has the target filtered, so a
 /// goal that takes over when that record pops in the same step never fires down a blocked line.
+/// Where the refused gun points meanwhile: `gun_stays`.
 pub fn fire_gate(m: &mut Player, seen: Option<(usize, f32)>, target: Option<Vec3>, toward: Option<Vec3>, sight: &[Seen],
                  raise: bool) -> (Option<Vec3>, Option<Vec3>) {
     let (Some((i, _)), Some(at)) = (seen, target) else { return (target, toward) };
@@ -1694,6 +1700,22 @@ pub fn fire_gate(m: &mut Player, seen: Option<(usize, f32)>, target: Option<Vec3
         super::hold_up(m);
     }
     (None, Some(at))
+}
+
+/// Where the gun of the AI `m` stays after its goal's step (`Player::ai_held`, #923), `refused` being the target a blocked muzzle line
+/// took from a gun that was on one the frame before (`fire_gate`): on that target, while the goal keeps the gun up, fires at nothing
+/// else and looks within the attack check's angle of it. The refusal gives the character no new aim point (FUN_00024f80 at
+/// 0x250a1-0x250c2), so the game's gun stays on the last one for 0.2 s (char+0x594, FUN_0011afa0 at 0x11b0ff) and then sinks to the
+/// way the character looks, 8.6 degrees down for an AI that moves (-0.15 rad, 0x1b43f); ATTACK_COVER's update puts it back on the target
+/// before each check (0x30210). It never rises, so a line that somebody's shoulders block stays blocked until one of them moves.
+/// **Reloaded's own** is keeping it on the target past the 0.2 s outside a cover goal too: the spine here takes an aim in one frame,
+/// where the game's arm turns 0.31 of what is left in each (FUN_00266bf0), so a gun that sank would be back up in the frame it fires,
+/// its line tested from one place and its round gone from another. That was the fault until #923: a refused gun went to the ray
+/// through a camera's crosshair, 5 degrees over the target, read a clear line from up there the next frame, and fired from the aimed
+/// pose into whoever stood there, each time it was ready.
+pub fn gun_stays(m: &Player, refused: Option<Vec3>) -> Option<Vec3> {
+    let look = Vec3::new(-m.cam_yaw.sin(), 0.0, -m.cam_yaw.cos());
+    refused.filter(|&at| m.aim && m.ai_target.is_none() && vary::within(look, m.position, at, vary::FIRE_ANGLE))
 }
 
 /// Whether `u`'s brain knows an enemy (brain+0x3c4 bit 7 clear; false without a brain):
@@ -3711,8 +3733,8 @@ mod tests {
     /// GROUND: hips 1 m up, head node 1.9 m, an enemy of the squad, a solid body.
     fn body(i: usize, x: f32, z: f32) -> Seen {
         let feet = Vec3::new(x, GROUND, z);
-        Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, solid: true, quick: false, raising: false, target: true, alive: true,
-               visibility: 1.0, stealth: 2.6 }
+        Seen { who: Who::Squad(i), team: 1, hips: feet + Vec3::Y, head: feet + Vec3::Y * 1.9, feet, parts: default(), solid: true, quick: false, raising: false, target: true,
+               alive: true, visibility: 1.0, stealth: 2.6 }
     }
 
     /// `default`'s priorities of the two events the scripted-exit tests need (personality.xml: EVT_BASE 3 at 1, EVT_ENEMY_SEEN 4 at 18).
@@ -4194,6 +4216,33 @@ mod tests {
         assert!(line_of_sight(from, sight[1].head));
     }
 
+    /// #923: a third character's hit parts bar the corridor where they stand out of the cylinder, as the game's ray tests them (0x1148f0): a
+    /// head 1.9 to 2.2 m over the feet, over the cylinder's 1.9 m, a hand out to the side of it. A line past them is clear, and so is one
+    /// through the parts of a body that isn't in the world (not `solid`), or of the target or the shooter itself.
+    #[test]
+    fn the_muzzle_corridor_meets_a_head_over_the_cylinder() {
+        // (a square across the line, `half` m each way round (x, y) over the feet of the body at (4.5, -10))
+        let square = |x: f32, y: f32, half: f32| {
+            let at = |i: f32, j: f32| Vec3::new(4.5 + x + i * half, GROUND + y + j * half, -10.0);
+            damage::HeldParts::stub(vec![[at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0)], [at(-1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]])
+        };
+        let mut sight = vec![body(0, 4.5, 0.0), body(1, 4.5, -20.0), body(2, 4.5, -10.0)];
+        let level = |x: f32, y: f32| [0.0, -20.0].map(|z| Vec3::new(4.5 + x, GROUND + y, z));
+        let clear = |sight: &[Seen], x: f32, y: f32| corridor(level(x, y)[0], level(x, y)[1], 0, 1, sight);
+        assert!(clear(&sight, 0.0, 2.05), "over the cylinder, with no parts held");
+        sight[2].parts = square(0.0, 2.05, 0.15);
+        assert!(!clear(&sight, 0.0, 2.05), "through the head");
+        assert!(clear(&sight, 0.0, 2.25) && clear(&sight, 0.2, 2.05), "over it and beside it");
+        assert!(!clear(&sight, 0.0, 1.0), "the cylinder still, where the shots meet it");
+        sight[2].parts = square(0.6, 1.2, 0.1);
+        assert!(!clear(&sight, 0.6, 1.2) && clear(&sight, 0.75, 1.2), "a hand out to the side, and past it");
+        sight[2].solid = false;
+        assert!(clear(&sight, 0.6, 1.2), "a body that is no bar");
+        sight[2].solid = true;
+        sight[1].parts = std::mem::take(&mut sight[2].parts);
+        assert!(clear(&sight, 0.6, 1.2), "the target's own");
+    }
+
     /// #244, FUN_00057360's order, on the test floor (a pillar 0.6 m across at (9, 9), from the floor
     /// to 3 m up): the gun still rising is clear without a test, no gun in hand is blocked, a gun
     /// with no pose yet is taken as clear (the demo's), else the head's corridor, and the hips' when
@@ -4220,7 +4269,7 @@ mod tests {
         let m = muzzle_line(&Gun { muzzle: None, ..low }, 0, 1, &sight, false);
         assert_eq!((m.clear, m.why), (true, Why::NoPose));
         // (a target with no head node ends at its hips alone: one corridor)
-        let hipped = [sight[0], Seen { head: sight[1].hips, ..sight[1] }];
+        let hipped = [sight[0].clone(), Seen { head: sight[1].hips, ..sight[1].clone() }];
         let m = muzzle_line(&low, 0, 1, &hipped, false);
         assert_eq!((m.clear, m.why), (false, Why::Corridors { head: false, hips: Some(false) }));
     }
@@ -4286,7 +4335,7 @@ mod tests {
         assert!(!shot_blocked_for(&m, who, &sight), "ATTACK_COVER isn't a goal FUN_0002e330 runs in");
         m.goals.attack = Some(goals::GOAL_ATTACK_VARY);
         assert!(shot_blocked_for(&m, who, &sight), "2.0 s over a target in cover (T 1.5 s)");
-        let cool = [Seen { quick: false, ..sight[0] }, sight[1]];
+        let cool = [Seen { quick: false, ..sight[0].clone() }, sight[1].clone()];
         assert!(!shot_blocked_for(&m, who, &cool), "2.0 s under T for a target in the open (3.75 s)");
     }
 
@@ -4333,10 +4382,10 @@ mod tests {
         assert_eq!(lost_event(true, &c(3.8, 9.0), &open), Some(goals::EVT_TGT_LOST_SIGHT), "the ray first");
         assert_eq!(lost_event(true, &c(3.75, 0.0), &open), None, "T itself");
         assert_eq!(lost_event(true, &c(0.0, 3.8), &open), Some(goals::EVT_SHOT_BLOCKAGE));
-        assert_eq!(lost_event(true, &c(0.0, 3.8), &Seen { raising: true, ..open }), None, "its gun being raised holds it back");
+        assert_eq!(lost_event(true, &c(0.0, 3.8), &Seen { raising: true, ..open.clone() }), None, "its gun being raised holds it back");
         assert_eq!(lost_event(true, &c(0.0, 2.0), &open), None, "2 s in the open");
-        assert_eq!(lost_event(true, &c(0.0, 2.0), &Seen { quick: true, ..open }), Some(goals::EVT_SHOT_BLOCKAGE), "in cover: T 1.5 s");
-        assert_eq!(lost_event(true, &c(1.6, 0.0), &Seen { quick: true, ..open }), Some(goals::EVT_TGT_LOST_SIGHT));
+        assert_eq!(lost_event(true, &c(0.0, 2.0), &Seen { quick: true, ..open.clone() }), Some(goals::EVT_SHOT_BLOCKAGE), "in cover: T 1.5 s");
+        assert_eq!(lost_event(true, &c(1.6, 0.0), &Seen { quick: true, ..open.clone() }), Some(goals::EVT_TGT_LOST_SIGHT));
     }
 
     /// #547, a non-squad brain's target pick (`pick`: FUN_0004a780, FUN_0004ab70's scorer 0x49af0, FUN_0004a860): the nearest
@@ -4410,6 +4459,27 @@ mod tests {
         assert_eq!(fire_gate(&mut m, seen, hips, None, &sight, true), (None, hips), "a blocked line turns to it");
         assert_eq!(fire_gate(&mut m, None, None, None, &sight, true), (None, None), "no target, no change");
         assert_eq!(fire_gate(&mut m, seen, None, hips, &sight, true), (None, hips), "a target the skill's hold took away stays so");
+    }
+
+    /// #923: the gun of an AI whose target the blocked muzzle line refuses stays on that target (`gun_stays`), while its goal keeps the gun up and looks
+    /// its way, and only while it fires at nothing: a goal that walks off with it, lowers it or fires at something else lets it go.
+    #[test]
+    fn a_refused_gun_stays_on_its_target() {
+        let at = Vec3::new(0.0, 3.0, -10.0);
+        let mut m = Player::new(0);
+        (m.aim, m.cam_yaw) = (true, 0.0);
+        assert_eq!(gun_stays(&m, Some(at)), Some(at), "refused, its goal turned to it");
+        assert_eq!(gun_stays(&m, None), None, "nothing refused");
+        m.ai_held = Some(at);
+        assert_eq!(aim_point(&m), at, "the gun is turned onto it");
+        m.cam_yaw = 24f32.to_radians();
+        assert_eq!(gun_stays(&m, Some(at)), Some(at), "within the check's 25 degrees");
+        m.cam_yaw = 26f32.to_radians();
+        assert_eq!(gun_stays(&m, Some(at)), None, "its goal looks another way");
+        (m.aim, m.cam_yaw) = (false, 0.0);
+        assert_eq!(gun_stays(&m, Some(at)), None, "its gun down");
+        (m.aim, m.ai_target) = (true, Some(Vec3::ZERO));
+        assert_eq!(gun_stays(&m, Some(at)), None, "it fires at something else, a turret say");
     }
 
     /// FUN_00054f90 (#389): under 15 m apart (3D, strictly) at once; beyond, once the stealth less half the seconds

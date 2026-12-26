@@ -412,7 +412,7 @@ mod tests {
             bones: (0..n as u32).collect(), parent: vec![None, Some(0), Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)],
             bind_rows: vec![Mat3::IDENTITY; n], bind_pos: vec![Vec3::ZERO; n], parent_point: vec![Vec3::ZERO; n],
             child_point: vec![Vec3::ZERO; n], inverse_bind: vec![Mat4::IDENTITY; n], geosets: vec![], anims: vec![], face_anims: vec![],
-            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n], part_mass_centre: vec![None; n],
+            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n].into(), part_mass_centre: vec![None; n],
             part_spheres: vec![None; n], bounds: None,
         };
         let k = reflection(Vec3::X);

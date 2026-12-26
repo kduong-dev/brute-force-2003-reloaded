@@ -2651,7 +2651,7 @@ fn radar_knows(marks: &RadarMarks, squad: &Squad, who: Who) -> bool {
 /// sightings from the controlled character (none while it's dead) renewed, the rest a frame
 /// older, the ones unseen brain::FORGET s or gone from the world dropped.
 fn radar_knowledge(marks: &mut RadarMarks, player: &Player, squad: &Squad, dt: f32) {
-    let sight = super::sight_list(std::iter::once(player).chain(squad.0.iter()));
+    let sight = super::sight_list(std::iter::once(player).chain(squad.0.iter()), None);
     for t in marks.viewer_known.values_mut() {
         *t += dt;
     }
