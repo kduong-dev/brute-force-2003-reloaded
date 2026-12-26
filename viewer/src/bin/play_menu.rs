@@ -1991,7 +1991,12 @@ fn boot_thread(load: bool) -> Booting {
         let blocks = std::fs::read(&xbe).ok().and_then(|file| boot_screen::pictures(&file, boot_screen::ENGLISH))
             .map(|pictures| (0..boot_screen::FRAMES).map(|frame| boot_screen::block(&pictures, frame)).collect());
         let present = found.is_ok().then(|| data.parent().map_or_else(|| data.clone(), Path::to_path_buf));
-        if tx.send(BootSays::Looked(Looked { present, xbe, blocks })).is_err() || !load {
+        if tx.send(BootSays::Looked(Looked { present, xbe, blocks })).is_err() {
+            // (Look again given up before the folder answered: play_setup.rs `abandon_look`, #873)
+            println!("menu: the look for the game's files answered after it was given up: not used");
+            return;
+        }
+        if !load {
             return;
         }
         // (a player's run, whose check `main` left to this look: play_game_files.rs `check`)
@@ -2052,7 +2057,12 @@ fn finish_boot(world: &mut World) {
     }
     use super::game_files::Screen as Files;
     match super::game_files::wait(world) {
-        Files::Up => return,
+        // (up, and no boot asked for: a Look again given up for Next or a drop, its thread's answer not waited
+        // for, so that it can't undo what was chosen since, #873)
+        Files::Up => {
+            world.remove_resource::<Booting>();
+            return;
+        }
         // (`Start`: the image named first didn't import and the files are there, the screen gone)
         Files::Boot | Files::Start => {
             world.insert_resource(boot_thread(true));
@@ -2090,6 +2100,8 @@ fn heard_look(world: &mut World, looked: Looked) {
             words.despawn();
         }
     }
+    // (Look again's look: the setup's page goes on to "Starting the game..." when it found the files, #873)
+    super::setup::looked(world, looked.present.is_some());
     if let Some(boot) = world.get_resource::<BootScreen>().map(|b| b.0) {
         world.resource_scope(|world, mut images: Mut<Assets<Image>>| boot_pictures(&mut world.commands(), &mut images, boot, &looked));
         world.flush();

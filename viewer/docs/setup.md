@@ -49,7 +49,8 @@ window's: the window comes up at once; after a second without an answer the boot
 the game's files..." with the folder under it (play_setup_look.rs `waiting_words`), and the setup's page
 (or the title) follows when the answer comes. A folder on a disk answers in milliseconds, and the boot
 screen is as before (`start_boot` waits up to 250 ms for the look, so its pictures are in the first frame).
-The window's icon (play_icon.rs) is looked for on a thread too.
+The window's icon (play_icon.rs) is looked for on a thread too. Look again works the same way, and lets the
+player give the folder up after a second ("The pages", Welcome, #873).
 
 ## The pages
 
@@ -86,12 +87,21 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      reads it, and one that doesn't read gives "The game's files need copying again". While Look again's
      boot runs (#825), the page says "Looking for the game's files...", Look again says "Looking...", and
      none of its buttons can be pressed, as the last page's Play while its boot runs (`Again::Looking`): a
-     second press can't start a second boot, nor Next a page the first boot's answer would undo. When the
-     files are back, the title comes in; when they still aren't there, the page comes back saying
-     "Reloaded looked again: they still aren't there." under what is wrong (`Again::Missed`), as soon as
-     the boot returns, even while the folder look is pending (#830). (The buttons
-     were off during a boot before #825 too, under "Starting the game...", `Setup::content`; #825 gave Look
-     again its own words, and the line after.)
+     second press can't start a second boot. The look is on the boot's thread (#872), so the window goes on
+     drawing and taking input while it lasts (#873: before, the boot read the DNA unlocks on the window's
+     thread first, which held it until the folder answered). After a second without an answer
+     (`LOOK_GRACE`: a network folder that can't be reached answers after some 21 s) the page says "Still
+     looking: that folder hasn't answered yet. Next sets them up again without waiting.", and Next and Quit
+     are on, no button in focus, so that a second Enter or A does nothing; START presses Next. Next, or a
+     disc dropped on the window (not taken before then), gives the look up (`abandon_look`): play_menu.rs
+     `finish_boot` drops the thread's channel while the setup is up, so the late answer changes nothing.
+     A look that finds the files after that goes on to "Starting the game..." (`Again::Found`), with nothing
+     to press; a quick one (a folder on a disk) reads on under "Looking...", as before. When the files are
+     back, the title comes in; when they still aren't there, the page comes back saying "Reloaded looked
+     again: they still aren't there." under what is wrong (`Again::Missed`), as soon as the boot returns,
+     even while the folder look is pending (#830). (The buttons were off during a boot before #825 too,
+     under "Starting the game...", `Setup::content`; #825 gave Look again its own words, and the line
+     after.)
 2. **Your Brute Force disc** (`disc_page`): the chosen disc in a box ("No disc chosen yet"), **Browse for
    an image...** and **Browse for a folder...** (Windows' own dialogs: Windows has no dialog that picks a
    file or a folder, so two buttons), and the check's answer, made on a thread with #763's checks
@@ -472,8 +482,8 @@ already (an image named first: the game starts with them, #763's review).
   `folder`, `ffmpeg`, `copy`, `done`) or an event: `checked` (the disc's check answered), `surveyed` (the
   folder's), `found` and `no-ffmpeg`, `copy-25`, `copy-50`, `copy-75`, `movies`, `movies-50`, `demos`,
   `demos-50`, `refused`, `stopped`, `failed`, `booting` (a boot started: Play or Look again; it may come
-  again once that boot has come back to the setup), `missed` (Look again's boot came back without the
-  files, #825). A step without `@` waits for the copy to end on
+  again once that boot has come back to the setup), `still-looking` (Look again's folder hasn't answered
+  for a second, #873), `missed` (Look again's boot came back without the files, #825). A step without `@` waits for the copy to end on
   the copy page; one with a moment fires while it copies (`click:cancel@copy-50;click:stop@copy`). A
   script that doesn't end in `quit` leaves the run on its last page: give it a bound (`timeout`,
   `BF_MENU_SHOT`, `BF_MENU_FRAMES`). With `BF_MENU_PRESS` driving the menu to OPTIONS' Game Folder, it and
