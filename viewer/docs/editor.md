@@ -1458,9 +1458,10 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
   runs it, and #612 has to carry its state.
 * **The map file** keeps the settings on the door's `scenery` entry ("The file", below).
 * **Not here**: gates with no clip that sink, one switch for several doors, a door worked by any trigger (#524 to #527),
-  the blade doors (#999). Bullet marks on a leaf stay in the air as it opens, as they do on a level's own door. A
-  thrown grenade can go through a shut leaf, as through any thin wall: that is #917's (the ray along its step,
-  `Arena::ray_normal`, meets a placed door's leaves where they block and nowhere else, `a_placed_door_opens_and_shuts`).
+  the blade doors (#999). Bullet marks and blood on a leaf stay in the air as it opens, as they do on a level's own
+  door; on the dropship's ramp, as it lifts, they show. A thrown grenade can go through a shut leaf, as through any thin
+  wall: that is #917's (the ray along its step, `Arena::ray_normal`, meets a placed door's leaves where they block and
+  nowhere else, `a_placed_door_opens_and_shuts`).
 
 ## The ground (#194)
 
