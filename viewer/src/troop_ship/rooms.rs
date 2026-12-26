@@ -52,8 +52,10 @@ pub(super) const DOOR: (f32, f32, f32) = (0.77, 3.85, 7.81);
 
 /// The stations along the ship (z) where the outline of the galleries beside the hold is taken from the hull (`Loft::main`).
 const GALLERY: [f32; 17] = [-14.2, -13.5, -12.0, -10.5, -9.0, -7.5, -6.0, -5.2, -4.2, -3.45, -3.35, -2.4, -1.4, 0.0, 1.3, 2.6, 2.8];
-/// The same for the gunner's room in the nose.
-const GUNNER: [f32; 5] = [-14.2, -15.5, -17.0, -18.5, -19.8];
+/// The same for the gunner's room in the nose, up to its end wall.
+const GUNNER: [f32; 5] = [-14.2, -15.5, -17.0, -18.5, NOSE];
+/// Where that wall is (z).
+pub(super) const NOSE: f32 = -19.8;
 /// The same for the back room, up to where the hull narrows (`engine_room::FRONT`).
 const BACK: [f32; 7] = [2.8, 3.4, 3.5, 4.2, 5.5, 6.4, engine_room::FRONT];
 /// The same for the upper deck (`Loft::upper`).
@@ -115,8 +117,12 @@ const LEDGE_END: f32 = -0.4;
 /// which led whoever was pressed into it in a jump off the ledge's edge: he stepped up on that and was led off again, for good. Now he
 /// comes to rest 0.3 m behind it. The way up onto the ledge is between this and the barrels (`super::props`).
 const LEDGE_SIDE: f32 = 4.2;
+/// How far over that ledge's floor (m) what stops people under its front edge reaches. Whoever is in over an edge with his feet just a
+/// step under the floor, at the top of his jump, has it farther than that over them a few frames later where the ship's nose is down and the
+/// floor rises before him: he fell through it, to the ground under the ship. A dash up 6 degrees loses 9 cm that way at the most.
+const LEDGE_SILL: f32 = 0.15;
 /// Where the wall between the crew room and the cockpit is (z).
-const BULKHEAD: f32 = -7.0;
+pub(super) const BULKHEAD: f32 = -7.0;
 /// Its doorway (m): half its width, and its height, with its frame up to the ceiling.
 const DOORWAY: (f32, f32) = (0.65, 2.65);
 /// The opening in the crew room's rear wall, to the balcony (m): the same.
@@ -131,6 +137,35 @@ const HOLD_BEAM: (f32, f32) = (0.24, 0.2);
 /// Where it ends (z), and the step in the ceiling is: in every ceiling of the main deck, 5 cm in front of the edge the deck over it
 /// steps down at.
 pub(super) const HOLD_STEP: f32 = DECK_STEP - 0.05;
+
+/// A section of the game's console wall that stands along both side walls of a room (`super::props` puts the pieces there), and what
+/// closes it off to the hull's wall behind it, which leans or bulges (`Rooms::closed_off`). Where they stand is Reloaded's own.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Section {
+    /// from where to where it reaches along the ship (z)
+    pub z: (f32, f32),
+    /// how far from the middle (x) the front of its wall is
+    pub front: f32,
+    /// how far (m) its desks stand out in front of that; 0 for a cabinet, which is flat
+    pub desk: f32,
+    /// the deck it stands on (y), and how high it is (m)
+    pub foot: f32,
+    pub high: f32,
+}
+
+/// The galleries' cabinet, between the lockers behind the front rib: against the hull's wall, which is upright there up to 2.7 m over the
+/// deck, as high as the cabinet is.
+pub(super) const GALLERY_CABINET: Section = Section { z: (-10.34, -9.17), front: 4.82, desk: 0.0, foot: MAIN_DECK, high: 2.75 };
+/// The cockpit's consoles beside the passengers' seats, three quarters as big as in the game: higher ones would have to stand nearer the
+/// seats, as the hull leans in over them. Nobody gets between them and the seats, nor did he before they stood there (`super::props`).
+pub(super) const COCKPIT_CONSOLES: Section = Section { z: (-9.42, -7.72), front: 2.6, desk: 0.13, foot: COCKPIT_DECK, high: 1.45 };
+/// The cabinets beside the doorway between the cockpit and the crew room, and those behind the gunner's desk: from where to where they reach
+/// on each side of the middle (x), and how high they are (m).
+pub(super) const DOORWAY_CABINETS: ((f32, f32), f32) = ((0.85, 2.02), 2.01);
+/// See `DOORWAY_CABINETS`.
+pub(super) const GUNNER_CABINETS: ((f32, f32), f32) = ((1.03, 1.97), 1.61);
+/// How thick (m) the boards are that such a cabinet is mounted on, and those that close a section off.
+pub(super) const BOARD: f32 = 0.05;
 
 /// Which of the ship's lamps light a face (`super::props::lamps`). A lamp casts no shadow (none does in
 /// the game), so each space has its own, or they would shine through the decks.
@@ -273,7 +308,7 @@ impl Rooms {
     }
 
     /// The galleries along both sides of the hold: walls, floors, ceilings (open over the stairs), ribs and
-    /// the bars the guns' racks stand on.
+    /// what their cabinets stand in.
     fn galleries(&mut self, loft: &Loft) {
         let (room, wall, plate) = (Room::Main, look(Finish::Wall, Room::Main).large(), look(Finish::Plate, Room::Main));
         self.walls(loft, walls_of(room, 3));
@@ -302,17 +337,50 @@ impl Rooms {
             self.hold_along(loft, side, (GALLERY[0], -STEPS_TOP), &GALLERY_RIBS, (RIB.0, RIB.1));
             self.hold_within(loft, side, (-STEPS_TOP, end), &GALLERY_RIBS, (RIB.0, RIB.1), (out, f32::MAX));
         }
-        // two bars to a rack, two racks a side; people are kept off the guns, which reach in to 4.25, or one could come down
-        // behind the bars in a jump
-        for side in [1.0, -1.0] {
-            for z in [-10.0, -7.5] {
-                for y in [0.65, 1.25] {
-                    self.slab(Vec3::new(side * 4.38, MAIN_DECK + y, z - 0.62), Vec3::new(side * 4.45, MAIN_DECK + y + 0.07, z + 0.62), look(Finish::Hazard, room));
-                }
-                let round = [(4.5, -0.64), (4.22, -0.64), (4.22, 0.64), (4.5, 0.64)].map(|(x, dz)| Vec3::new(side * x, MAIN_DECK, z + dz));
-                round.windows(2).for_each(|w| self.hold(w[0], w[1], over_jump(z)));
+        self.closed_off(loft, &GALLERY_CABINET, room);
+    }
+
+    /// Adds what closes a section of the console wall off to the walls behind it, on both sides of a room: a board at each of its ends,
+    /// its front edge along the desk and the keys on it, one over it, and behind a cabinet one that it is mounted on.
+    pub(super) fn closed_off(&mut self, loft: &Loft, s: &Section, room: Room) {
+        /// How high a desk of it is and where its keys end, as shares of its height: 0.81 and 1.08 of 2.01 m.
+        const DESK: (f32, f32) = (0.403, 0.537);
+        /// How far (m) the one over it goes on into the wall, which isn't straight between the two ends.
+        const INTO: f32 = 0.03;
+        let (look, top) = (look(Finish::Trim, room), s.foot + s.high);
+        let [desk, keys] = [DESK.0, DESK.1].map(|share| s.foot + s.high * share);
+        let front = |y: f32| s.front - s.desk * ((keys - y) / (keys - desk)).clamp(0.0, 1.0);
+        let ends = (s.z.0 - BOARD, s.z.1 + BOARD);
+        for (from, to) in [(ends.0, s.z.0), (s.z.1, ends.1)] {
+            for (z, toward) in [(from, Vec3::NEG_Z), (to, Vec3::Z)] {
+                let wall = loft.at(z);
+                self.across(z, (s.foot, top), wall.wall.iter().map(|p| p.y).chain([desk, keys]), (front, |y| wall.half(y).max(front(y))), toward, look);
             }
         }
+        // (their front edges, and the whole front of a cabinet)
+        let fronts = if s.desk > 0.0 { vec![(ends.0, s.z.0), (s.z.1, ends.1)] } else { vec![ends] };
+        for ((from, to), (low, high)) in fronts.into_iter().flat_map(|along| [(s.foot, desk), (desk, keys), (keys, top)].map(|y| (along, y))) {
+            for side in [1.0, -1.0] {
+                let at = |y: f32, z: f32| Vec3::new(side * front(y), y, z);
+                self.face(&[at(low, from), at(low, to), at(high, to), at(high, from)], Vec3::X * -side, look);
+            }
+        }
+        let back = |z: f32| loft.at(z).half(top).max(s.front) + INTO;
+        for side in [1.0, -1.0] {
+            let at = |x: f32, z: f32| Vec3::new(side * x, top, z);
+            // (its underside too: over a desk there is a recess, and without the game's piece all of it is open)
+            for toward in [Vec3::Y, Vec3::NEG_Y] {
+                self.face(&[at(s.front, ends.0), at(s.front, ends.1), at(back(ends.1), ends.1), at(back(ends.0), ends.0)], toward, look);
+            }
+        }
+    }
+
+    /// Adds the board that a cabinet is mounted on, on a wall across the ship at `z` that faces `way` (1 to the tail, -1 to the nose), on
+    /// `side` of the middle.
+    fn board(&mut self, ((from, to), high): ((f32, f32), f32), (z, way): (f32, f32), side: f32, foot: f32, room: Room) {
+        // (a hair off the wall, which can be seen from behind)
+        let at = |x: f32, y: f32, out: f32| Vec3::new(side * x, foot + y, z + way * out);
+        self.slab(at(from, 0.0, PAINT), at(to, high, BOARD), look(Finish::Trim, room));
     }
 
     /// Adds the strip of a deck's ceiling (`up`) or floor on `side` between two stations, from `from` m from the middle to the wall,
@@ -382,7 +450,11 @@ impl Rooms {
         for side in [1.0, -1.0] {
             self.hold_along(loft, side, (GUNNER[GUNNER.len() - 1], GUNNER[0]), &[GUNNER_RIB], (RIB.0, RIB.1));
         }
-        self.end(&loft.0[loft.0.len() - 1], Vec3::Z, wall);
+        let last = &loft.0[loft.0.len() - 1];
+        self.end(last, Vec3::Z, wall);
+        for side in [1.0, -1.0] {
+            self.board(GUNNER_CABINETS, (last.z, 1.0), side, MAIN_DECK, room);
+        }
     }
 
     /// The back room behind the door: the raised floors' ends on both sides of the door, the landing in front of it with its steps
@@ -487,6 +559,8 @@ impl Rooms {
         // (its front edge at the hull is closed off, past where people get on it, as beside the walkway's steps on the left)
         let front = -STEPS_TOP;
         self.hold(at(LEDGE_SIDE - OVERHANG, MAIN_DECK, front), at(gallery.at(front).upright().0, MAIN_DECK, front), over_jump(front));
+        // (over the upright wall under the edge, `Walls::floor`)
+        self.hold(at(HOLD_WALL, OVER_WELL - LEDGE_SILL, front + OVERHANG), at(LEDGE_SIDE, OVER_WELL - LEDGE_SILL, front + OVERHANG), OVER_WELL + LEDGE_SILL);
         // the slope: half a tread up at the foot, level with the deck half a tread before the head; as wide as the
         // opening, so nothing falls past the rails beside it
         let (near, far, back) = OPENING;
@@ -578,6 +652,17 @@ impl Rooms {
         let (cockpit, rear) = (&loft.at(BULKHEAD), &loft.0[loft.0.len() - 1]);
         self.with_a_doorway(cockpit, BULKHEAD, COCKPIT_DECK, DOORWAY, Vec3::Z, wall.sheet());
         self.frame(BULKHEAD, COCKPIT_DECK, DOORWAY, 0.12, hazard);
+        // (a cabinet on each side of it in the cockpit, and in the crew room on the right, as the bunks are on the left)
+        for (way, side) in [(-1.0, 1.0), (-1.0, -1.0), (1.0, 1.0)] {
+            self.board(DOORWAY_CABINETS, (BULKHEAD, way), side, COCKPIT_DECK, room);
+        }
+        self.closed_off(loft, &COCKPIT_CONSOLES, room);
+        // (between those and that wall it is 0.7 m wide, too narrow for a body, and a jump pressed one in: people are kept out)
+        let Section { z: (_, end), front, desk, .. } = COCKPIT_CONSOLES;
+        for side in [1.0, -1.0] {
+            let at = |z: f32| Vec3::new(side * (front - desk), COCKPIT_DECK, z);
+            self.hold(at(end), at(BULKHEAD), upper_ceiling(BULKHEAD) - OUT_OF_REACH);
+        }
         // (the rear wall's other side is the engine room's)
         self.with_a_doorway(rear, rear.z, UPPER_DECK, REAR_OPENING, Vec3::NEG_Z, wall);
         self.frame(rear.z + REAR_WALL / 2.0, UPPER_DECK, REAR_OPENING, REAR_WALL / 2.0 + 0.05, hazard);
@@ -587,7 +672,7 @@ impl Rooms {
 
     /// Adds the wall across a room at `z`, as wide as its outline `s` there and from the deck at `floor` (y) to its ceiling, with a
     /// doorway in its middle: `half` wide each side and `high`.
-    pub(super) fn with_a_doorway(&mut self, s: &Station, z: f32, floor: f32, (half, high): (f32, f32), toward: Vec3, look: Look<Paint>) {
+    fn with_a_doorway(&mut self, s: &Station, z: f32, floor: f32, (half, high): (f32, f32), toward: Vec3, look: Look<Paint>) {
         let (lintel, corners) = (floor + high, || s.wall.iter().map(|p| p.y));
         self.across(z, (floor, lintel), corners(), (|_| half, |y| s.half(y)), toward, look);
         self.across(z, (lintel, s.ceiling().y), corners(), (|_| 0.0, |y| s.half(y)), toward, look);

@@ -10,7 +10,7 @@
 
 use bevy::math::{Vec2, Vec3};
 
-use super::rooms::{look, over_jump, walls_of, Finish, Room, Rooms, BETWEEN, LOWER_DECK, REAR_OPENING, REAR_WALL, RIB, UPPER_DECK};
+use super::rooms::{look, over_jump, walls_of, Finish, Paint, Room, Rooms, Section, BETWEEN, LOWER_DECK, REAR_OPENING, REAR_WALL, RIB, UPPER_DECK};
 use crate::ship_rooms::clip::Cell;
 use crate::ship_rooms::skin::{Skin, Stretches};
 use crate::ship_rooms::walls::{Loft, Look, Station, CELL_SLACK};
@@ -32,7 +32,7 @@ const LANE: (f32, f32) = (2.0, 9.45);
 const UNDER: f32 = 0.05;
 /// Where the wall between the crew room and the balcony ends (z), and the balcony begins: behind the biggest piece's roof, which is too
 /// narrow for this room right at its end.
-const WALL: f32 = FRONT + REAR_WALL;
+pub(super) const WALL: f32 = FRONT + REAR_WALL;
 /// The balcony's edge (z): two people pass each other between its wall and its railing.
 pub(super) const EDGE: f32 = 8.8;
 /// The beam under that edge (m): how wide it is along the ship and how far it comes down under the balcony's underside.
@@ -65,6 +65,22 @@ const BED_CLEAR: f32 = 0.12;
 const RIBS: [f32; 2] = [8.1, 9.9];
 /// How wide the painted edges of its floors are (m).
 const PAINT: f32 = 0.08;
+/// The console along each of its side walls, under the balcony in front of the rib there, and the cabinet behind that. The hull bulges over
+/// the floor, by 1.5 m at the height of a chest, and nobody gets out there (`hold_in`): they stand in that space, the desk's front where
+/// people are held and the cabinet's in line with the rib's foot, so that the way past them is as wide as without them. (`super::props` has
+/// the pieces.)
+pub(super) const SIDE_CONSOLE: Section = Section { z: (6.98, 7.93), front: 3.28, desk: 0.18, foot: DECK, high: 1.91 };
+/// See `SIDE_CONSOLE`.
+pub(super) const SIDE_CABINET: Section = Section { z: (8.28, 9.33), front: 2.93, desk: 0.0, foot: DECK, high: 1.91 };
+/// The consoles on the balcony, one on each side of the opening from the crew room: from where to where (x) each reaches. They are let into
+/// the wall there.
+pub(super) const BALCONY_CONSOLES: (f32, f32) = (2.11, 3.29);
+/// What is open in that wall for the screen of one: between which heights over the deck, and how deep (m), a centimetre more than the
+/// game's piece goes back there. The wall is 0.2 m thick.
+const SCREENS: (f32, f32, f32) = (1.08, 2.01, 0.19);
+/// How far (m) the desks under those stand out in front of the wall, no farther than the panels did that hung there before; and how high they
+/// are over the deck.
+pub(super) const BALCONY_DESK: (f32, f32) = (0.108, 0.81);
 
 /// The floor's height at `at` (x, z) in it, on the lower deck.
 pub(super) fn floor_at(at: Vec2) -> f32 {
@@ -113,11 +129,13 @@ impl Rooms {
         for z in RIBS {
             self.rib(&loft, z, RIB, look(Finish::Dark, room), &[(1.0, 0.0), (-1.0, 0.0)]);
         }
+        self.closed_off(&loft, &SIDE_CONSOLE, room);
+        self.closed_off(&loft, &SIDE_CABINET, room);
         // the step in from the back room's outline under the balcony, and the rear side of the crew room's wall over it
         let ahead = &back.0[back.0.len() - 1];
         self.across(FRONT, (DECK, UPPER_DECK - BETWEEN.0), corners(front).chain(corners(ahead)), (|y| front.half(y), |y| ahead.half(y)), Vec3::NEG_Z, wall);
-        self.with_a_doorway(&upper.0[0], WALL, UPPER_DECK, REAR_OPENING, Vec3::Z, wall);
         let (half, high) = REAR_OPENING;
+        self.balcony_wall(&upper.0[0], wall);
         self.cells.push(Cell::of_box(Vec3::new(-half, UPPER_DECK - CELL_SLACK, FRONT - CELL_SLACK), Vec3::new(half, UPPER_DECK + high, WALL + CELL_SLACK)));
         // the rear wall, open over the bed of the main engine
         self.across(REAR, (DECK, BED.0), corners(last), (|_| 0.0, |y| last.half(y)), Vec3::NEG_Z, wall);
@@ -132,6 +150,37 @@ impl Rooms {
         self.floors(&loft, ahead);
         self.balcony(&loft);
         self.hold_in(&loft, &upper, back);
+    }
+
+    /// The balcony's side of the wall to the crew room, as wide as the room is there (`s`), with the opening in its middle and, on each side
+    /// of that, a niche for the screen of the console let into it: the game's piece lines all of it but the outer side.
+    fn balcony_wall(&mut self, s: &Station, wall: Look<Paint>) {
+        /// How far (m) the niche is off the piece where that lines it, so that the two never lie in one plane.
+        const OFF: f32 = 0.005;
+        let ((half, high), (from, to), (low, top, deep)) = (REAR_OPENING, BALCONY_CONSOLES, SCREENS);
+        let ([low, top, lintel], out) = ([low, top, high].map(|y| UPPER_DECK + y), |y: f32| s.half(y));
+        for (heights, inner, outer) in [((UPPER_DECK, low), half, None), ((low, top), half, Some(from)), ((low, top), to, None), ((top, lintel), half, None), ((lintel, CEILING), 0.0, None)] {
+            self.across(WALL, heights, corners(s), (|_| inner, |y| outer.unwrap_or(out(y))), Vec3::Z, wall);
+        }
+        let ((desk, edge), trim) = (BALCONY_DESK, look(Finish::Trim, Room::Main));
+        let (from, low, top) = (from - OFF, low - OFF, top + OFF);
+        for side in [1.0, -1.0] {
+            let at = |x: f32, y: f32, z: f32| Vec3::new(side * x, y, WALL + z);
+            for (x, toward) in [(from, side), (to, -side)] {
+                self.face(&[at(x, low, 0.0), at(x, low, -deep), at(x, top, -deep), at(x, top, 0.0)], Vec3::X * toward, trim);
+            }
+            for (y, toward) in [(low, Vec3::Y), (top, Vec3::NEG_Y)] {
+                self.face(&[at(from, y, 0.0), at(to, y, 0.0), at(to, y, -deep), at(from, y, -deep)], toward, trim);
+            }
+            self.face(&[at(from, low, -deep), at(to, low, -deep), at(to, top, -deep), at(from, top, -deep)], Vec3::Z, trim);
+            // (the desk's outer side, which the piece hasn't got either: it is half of a pair)
+            for toward in [side, -side] {
+                self.face(&[at(to, UPPER_DECK, 0.0), at(to, UPPER_DECK, desk), at(to, UPPER_DECK + edge, desk), at(to, low + OFF, 0.0)], Vec3::X * toward, trim);
+            }
+            // (the hull's own end is in this wall, and would stop a shot in front of the screen)
+            let (a, b) = (at(from, low, -deep), at(to, top, CELL_SLACK));
+            self.cells.push(Cell::of_box(a.min(b), a.max(b)));
+        }
     }
 
     /// The floor: the lane up to the machines, level with the back room's, and the higher one on both sides of it and under
