@@ -897,8 +897,8 @@ types the levels define, each with the model's thumbnail in the list and the gri
 ## Vehicles (#662)
 
 The object tool's group "vehicles", the list's last (after the ALE effects, so every entry before it keeps its place;
-`src/bin/play_testtools.rs` `VEHICLES`, `src/bin/play_placed_vehicles.rs`): one row, "Hummer" (`fv_hummer`,
-h_f624d98a), with the model's thumbnail in the list and the grid ("4 of 273 rows match" `hummer`: the three
+`src/bin/play_testtools.rs` `VEHICLES`, `src/bin/play_placed_vehicles.rs`): one row for what is driven, "Hummer" (`fv_hummer`,
+h_f624d98a; the group's other two are ships, below), with the model's thumbnail in the list and the grid ("4 of 273 rows match" `hummer`: the three
 `exp-hummer-*` ALE effects and this one). One put down is the drivable hummer a level places. The game's side of
 the hummer is [play/vehicles.md](play/vehicles.md) ("A hummer the map editor puts down" has the rest); here is what
 the editor does. Demo tooling: the game's hummers are all a level's placements, and the game has no editor.
@@ -941,6 +941,53 @@ the editor does. Demo tooling: the game's hummers are all a level's placements, 
   the scenery tool already), bots driving it (#558), the mounted gun (#560), doors that open for it (#634), the light
   of a moved or driven hummer (#633), the editor's things in its bed as cargo, what play did to it saved with the map,
   blockers for the object tool's other placed objects.
+
+## Ships (#1016)
+
+The group "vehicles" has two rows after the hummer: "Atlas troop ship", 54 m long, and "Phoenix", 35 m, each with its picture in the
+list and the grid. They are ships with rooms that people walk through, parked with their legs and their ramp down.
+[maps/troop-ship.md](maps/troop-ship.md) and [maps/phoenix.md](maps/phoenix.md) have what they are: how they are built from the
+player's own files, lit, and met by people, shots and cameras. Here is what the editor does with one (`src/bin/play_placed_ships.rs`;
+`play_ship_kit.rs` makes a kind ready, `play_ships.rs` stands each on the map). The game has nothing like it, so all of this is
+Reloaded's own. The game's own parked troop ship and the wreck that the Phoenix is made from stay in the scenery list (P), h_1e50b5e0
+under sdm_e10 and e10 and h_09515506 under e40 and e06.
+
+* **Placing one**: the click (Enter, `BF_TEST_PLACE=<s>,phoenix,<x>,<z>[,<yaw>[,<height>]]`, or `atlas`) stands it with its middle on the
+  ground the pointer is at, turned as the wheel or the Turn buttons have set it (at 0 its nose points to -z). So it is in the free camera
+  too, where other things go a few metres along the ray: a ship never hangs in the air, and it's seen whole from farther off. It leans with
+  the ground under its legs, and its ramp is let down to the ground. There can be several on a map, of both kinds.
+* **The first of a kind on a map is built** once the tool's pick is on it, or it's asked for: read from other levels' archives and put
+  together on a thread of its own, a fifth of a second to a second, while the editor goes on. The panel and the status bar say so ("The
+  Phoenix is being made ready"), and one clicked meanwhile stands there as soon as it is. All others of its kind on the map have the same
+  meshes and pictures and stand in the click's frame. Where an archive of the player's is missing, a prop goes without what only that one
+  has, as the log says, and a ship whose hull it had isn't placed: "it can't be made: can't read sdm_e10.tgz" on the panel, "Can't place the
+  Atlas: ..." on the status bar. A map file keeps it all the same. A run that has to repeat itself, a capture, waits for the thread.
+* **The see-through copy** is the ship from outside as it would stand there, leaning with the ground, its ramp down.
+* **Ground that doesn't suit it** is said in words: before the click on the panel's last line, after it on the status bar for 6 s
+  (`FAULT_TIME`), and in the selection's notes for as long as it's selected. What there is to say (`Body::stand`): "too steep: it leans 21
+  degrees, 6 at most"; "there is no ground under one of its legs"; "one of its legs hangs 0.8 m over the ground" or "is 0.8 m in the ground",
+  from half a metre on; "the ground at its ramp is too high to get up it"; "there is no ground at its ramp's foot"; "its ramp ends 1.6 m
+  over the ground", from 0.3 m on. It's put there all the same. Its rooms are checked for a lean of up to 6 degrees and no more. Only where
+  none of its legs has ground under it a click puts none there ("Can't place the Phoenix there: no ground under it").
+* **What it stands on** is what it was put on: the terrain, whatever else lies there, so that a crate under the ship doesn't lift it; or a
+  landing pad, a roof or a deck where the pointer met that, and past its edge the terrain again. Water and lava count for nothing: over a
+  pool it stands on the ground beneath, and nothing says so.
+* **The selection** moves, turns, copies, pastes, duplicates and deletes it, its placing one of the undo steps ("The selection", "Ships").
+* **When the ground under it changes** (the ground tool's brushes, an undo of theirs, a made map's own ground that comes in after it), it
+  stands anew on it, by itself, once that has been still for 20 frames; what lies in it isn't moved along.
+* **Its light** goes by the map lighting page's: the outside by the map's, the rooms by their own lamps whatever the page says. A change made
+  while it stands there is taken up in the same frame.
+* **Saving and loading**: an entry of `placed` with `"kind": "model"`, its source and its name in words ("The file", below), where it was
+  put and how it's turned. A version before this one passes the entry over, saying so, and keeps it in the file. As a map is loaded, the
+  people and the things that were saved within a ship's length of one wait until it stands (`Dock`): each is put on the floor under its place as it's made,
+  and before the ship is there that is the ground under it. A ship that stood on a piece of scenery waits for that first.
+* **In play** it's what its page says of a parked ship. Nothing of it moves with it: it doesn't fly yet, its ramp and its doors don't
+  move, and the AI knows no way through it.
+* **On a map without one** nothing of this runs but a look, each frame of an edit or test session, whether one was asked for, and no file
+  is read for it.
+* `BF_TOOLS_LOG` prints each one made ("t 0.50: placed Phoenix as 1 at [0.00, -1.05, -30.00] turned 0 deg"), and each time one is stood
+  the log has "Phoenix: parked at [0.00, 5.54, -30.00], turned 0 deg, leaning 0.0 deg; its feet -0.04 to 0.05 m over the ground, its ramp
+  down 26.9 deg; the arena's 10408 triangles".
 
 ## The selection (#187)
 
@@ -1315,6 +1362,12 @@ editor, so the keys, the look and the steps are the demo's.
   copy sat in the original and the driven one climbed onto it). A paste at a place (`BF_EDITOR_EDIT`'s `paste,<x>,<z>`)
   finds its floor as any paste does, from 50 m over the controlled character down, so on sdm_e10 (57.6, -31.5) it's
   the garage's roof (27.7 m), where it can be driven off.
+* **Ships** (#1016, "Ships" above): one moves by a drag, the keys and the turns over the ground as an NPC does (`Class::Ship`): it isn't
+  lifted, hung or sunk, and it has no light switch, as its rooms have their own lamps. What is seen of it goes along as it stood; its lean, its
+  ramp, its collision and its lamps follow once it has been let go of and has lain still for 20 frames (play_ships.rs `settle`: that takes some
+  hundredths of a second, too long for every frame of a drag). What stands in it or on it isn't its cargo and stays where it is. A
+  duplicate goes its own length further. A deletion takes everything of it along, its collision, its lamps, its rooms' light (`cast_off`), and the undo
+  stands it there again under its number.
 * **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
   says why, and an edit does nothing but say so. An object that broke isn't moved (it stays where it broke;
   a liquid is since #625, above). A hummer (#554) is moved, turned and deleted, its prompt with it (its reach
@@ -2897,7 +2950,7 @@ folder.
 * **What a map file holds**: the map as made, not as played:
   - its level;
   - each placed thing (`Placements`): an object by its kind and type (a grenade by its type's name; a turret's
-    team; an effect that stays by its effect type or ALE effect, #691), a scenery piece by its level, type and archetype, an NPC by its number, type, team, fight or dummy,
+    team; an effect that stays by its effect type or ALE effect, #691), a scenery piece by its level, type and archetype, a ship by its name (#1016), an NPC by its number, type, team, fight or dummy,
     follow, frozen, the level placement it came from and the gun given to it (#629); where it was put, its turn
     and whether it was put in the air. What play did to it (taken, broken, killed) isn't the map's: each is
     saved where it was put;
@@ -2940,7 +2993,8 @@ folder.
      can't be is one of the load's problems, not a hook's line; the slots' guns given;
   2. the frame after, the ground in the arena, the placed things made by their own tools as the selection's
      undo makes them again (`Asks::remake`): each under its own number (an NPC under its NPC number too; the
-     next new one's number comes after the highest), none of it a step of the history; the level's objects
+     next new one's number comes after the highest), none of it a step of the history; people and things in a ship or by
+     one after that ship (#1016, "Ships" above); the level's objects
      moved and deleted (`load_edits`; with `BF_TOOLS_LOG`, "map file: level object 261 (h_09a6856d) moved to
      [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted");
   3. once they're made (or their tool gave up on them: a scenery piece whose archive couldn't be loaded,
@@ -3098,6 +3152,7 @@ A placed thing is one of:
 |---|---|
 | `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
 | `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's) |
+| `model` | (#1016) one of Reloaded's own ships, in words: `source` (`"reloaded"`) and `name` (`"atlas"` or `"phoenix"`, in any case), `at` the ground under its middle: "Ships" above. No other member: how it leans and how far its ramp comes down is the ground's doing where it's loaded. A source or a name this version doesn't have is a problem, the entry skipped and kept ("placed thing 2: a model this version doesn't have ("reloaded:space_whale") (skipped)"). A version before it doesn't know the kind ("placed thing 1: a thing of a kind this demo doesn't know ("model") (skipped)") and keeps the entry too; but people and things saved in the ship come down to the ground under it there, and a save from there has them there |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
@@ -5330,6 +5385,56 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `a_hummer_gone_over_the_edge_takes_its_riders_down`, arena.rs `a_placed_vehicle_has_its_blocker`). `cargo build --bins`:
     no errors or warnings.
 
+* **Ships** (#1016, "Ships" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`, `BF_MAPS_DIR` and `BF_SAVES_DIR` scratch
+  folders, the slot-3 build, frames looked at; `--edit BF_MAP=flat BF_EDITOR_FOG=0.1,off` where nothing else is said). What the ships
+  themselves were checked with is on their pages; here is the editor's side.
+  * **Move, turn, copy, paste, duplicate, delete, undo, redo** (`BF_TEST_PLACE="0.5,phoenix,0,-30,0;0.5,atlas,60,-30,180"
+    BF_EDITOR_EDIT="1.5,select,placed:1;1.7,move,-20,10;2.7,turn,90;3.7,copy;3.9,paste,-60,-40;4.9,duplicate;5.9,delete;6.7,undo;7.5,select,placed:2;7.7,delete;8.5,undo;9.3,undo;10.0,redo;10.8,undo,20;11.8,redo,20"`,
+    198 frames, seen from above): each ship is drawn where its line of the log has it. The arena's count of triangles goes up by a
+    ship's own with each one that comes (10,408 a Phoenix, 23,156 an Atlas) and down by as many with each that goes, stays as it is through
+    a move and a turn, and ends at the 31,224 of the three Phoenixes that are left after the last redo. By the mouse (`BF_EDITOR_DRAG`) the
+    ship goes with the pointer and stands anew once it is let go of.
+  * **Nothing is left of one** (`BF_MAP=sdm_e40 BF_START=6 --edit`: a Phoenix put by the start and deleted, an Atlas on the same spot and
+    deleted, then `BF_TEST_PLAY=6.0,start` with shots and a jump there): from the play's first frame on (88 of them) no picture differs from
+    those of a run in which no ship was put there.
+  * **Saved and loaded**: a map file with a Phoenix, an Atlas, three people and two things in their rooms and one far off, loaded in edit
+    mode and in play and saved again: all eight to a centimetre where they were. The same on a made map whose ground is a plateau 6 m high
+    there. With four ships in the file, two of each, then sdm_e34 and the file again in the same run (`BF_TEST_LEVEL=3.0,sdm_e34
+    BF_TEST_ON_MAP=2 BF_EDITOR_LOAD=3.0,four`): the same places and the same counts (67,128 triangles in the arena, 422 meshes, 322 level
+    materials), and between the maps no level material left.
+  * **The ground**: 8 m raised under a Phoenix and more beside it, it leans 25 degrees; an Atlas moved to the hill's foot and beside it
+    stands level; both undone. On ground too steep for them the panel says so before the click, the status bar after it and the
+    selection's notes as long as one is selected ("too steep: it leans 24 degrees, 6 at most"). On mp6's landing pad (h_0a1bba03) a Phoenix
+    stands on the deck, one leg 0.6 m over the ground beside it, which is said; with the pad deleted it stays in the air, as other placed
+    things do. The hooks' ships, which stand before a made map's own ground is there, stand on that 20 frames later (6 m higher on the
+    plateau).
+  * **What is in a ship that is moved** stays where it is, and the undo brings the ship back round it.
+  * **The light**: with Night on the lighting page (`BF_EDITOR_LIGHTING="3.0,night;5.0,own"`) the hulls go dark in the same frame as the
+    ground, and are as bright as before again in the frame the ground is.
+  * **Without some archives** (a data folder without e06, e40, e10 and sdm_e10): "Can't place the Phoenix: can't read e06.tgz", "Can't place
+    the Atlas: can't read sdm_e10.tgz"; a map file with both is loaded without them, says so, and has them again when it is saved. Without
+    e34 alone the Phoenix goes without its generator.
+  * **In version 0.2.1** the same file is loaded without the ships ("a thing of a kind this demo doesn't know ("model") (skipped)") and saved
+    with their entries word for word. The people who were in them are on the ground there, and in that save.
+  * **A placed ship beside the hook's** (`--test`, a map file with two of each kind, `BF_TEST_SHIP_WALK` in the first): the Phoenix's 22
+    places (15.73 s, and in first person) and the Atlas's 60 (42.80 s) are reached at the same times and places as in the hook's ship that
+    stands alone, with as many frames with a wall before the camera; 144 shots in the one and 120 in the other hit within 6 cm of where they
+    do there, and 32 Frags go off at the same places. The second of each kind, turned by 115 degrees, is walked through in the same time.
+  * **On made maps** (copies of the product owner's, `BF_TEST_MAP_FILE=<the copy> BF_TEST_PLACE=5.0,atlas,-25,200,0;5.6,phoenix,-46,149,20`;
+    pictures in `todo/1016-placed-ships/`): on Long Array the Atlas stands level on the landing pad of a base, its feet within 0.1 m of
+    it, and a Phoenix on the ground in front, its feet within 0.2 m; on Temple Bay a Phoenix on a hill, on Shrike Landing both in a
+    valley, leaning 1 degree. On the temple in the middle of Temple Bay, which is too small for them, they lean 37 and 30 degrees, and that
+    is said.
+  * **Without a ship**: sdm_e40 and the flat floor, and e06, e40, sdm_e10 and e10 by the game's own wreck and troop ship, 90 frames each,
+    against the build before it: no picture differs, and in the state logs nothing but the entities' numbers, which are others in two runs
+    of one build too. The schedules (`BF_SCHEDULE_DUMP=1`; the flat floor, the editor on it and sdm_e40) have one more, `ShipsUpdate`, with
+    this ticket's systems, 792 in 38 for 781 in 37; the others are in the order they were in.
+  * **Times** (no capture, `BF_FRAME_TIME_LOG=1 BF_TEST_SETTINGS=vsync=false`, other builds and games running beside it): the main thread's middle
+    frame is 4.8 ms. The frame in which a first Phoenix comes to stand takes 9.7 ms, 0.14 s after it was asked for; the second one's 12.7. A
+    first Atlas's takes 16.7 ms, 0.40 s after; the second one's 31.7. A deletion takes 12.6 ms, its undo 26.1, and a turned Phoenix 29.2 as
+    it stands anew. Longer frames came in that run too with nothing going on, and in one without a ship. With twelve ships on the map, six
+    of each kind, the middle frame is as long as with none (7.0 and 7.9 ms with the drawing, what else ran on the PC being the difference).
+  * `cargo test`: 382 library tests (6 more ignored) and 1,946 of bf_play's (4 more ignored) pass. `cargo build --bins`: no errors or warnings.
 * **Map lighting** (#704, "Map lighting" above), captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the
   maps folder a scratch one, the slot-5 build), frames looked at. No footage: the game has no editor, so the
   checks are the levels' own lighting and m14_a's tunnel.

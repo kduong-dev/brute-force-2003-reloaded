@@ -43,7 +43,7 @@ use bf_viewer::ship_rooms::{bounced, ceiling, over_a_floor, short_of, stand, Lam
 
 use super::editor::InArena;
 use super::editor_lighting::LightingUpdate;
-use super::ship_kit::{Body, Built, Dress, Kit, Model, Stage, Stock, Stores};
+use super::ship_kit::{in_short, Body, Built, Dress, Kit, Model, Stage, Stock, Stores};
 use super::*;
 
 /// The way toward the weak light of a ship's rooms (`Indoor::key`), in the ship's frame: from the left over the nose. Reloaded's own.
@@ -562,7 +562,7 @@ impl Yard<'_, '_> {
             Ok(built) => built,
             Err(why) => {
                 eprintln!("{}: can't be built: {why}", kit.model.name());
-                return kit.stage = Stage::Lost(why);
+                return kit.stage = Stage::Lost(in_short(&why));
             }
         };
         built.said.iter().for_each(|line| println!("{line}"));
@@ -672,8 +672,9 @@ impl Yard<'_, '_> {
             // (the outdoor pair's lamps light them, `level_scene::lamp_light_at`; the scenery's own buffer is made already)
             level.lamps.extend(body.lamps.iter().map(|l| LevelLamp { outdoor: true, parent: object, ..level_lamp(l, &at, body.indoor.characters, ship_lamp()) }));
         }
+        // (+ 0.0: not "-0" for a ship that isn't turned)
         println!("{}: parked at {:.2}, turned {:.0} deg, leaning {:.1} deg; its feet {:.2} to {:.2} m over the ground, its ramp down {:.1} deg; the arena's {} triangles",
-                 model.name(), at.translation, turned(&at).to_degrees(), lean(&at), stand.gaps.0, stand.gaps.1, down.to_degrees(), arena.stats().0);
+                 model.name(), at.translation, turned(&at).to_degrees() + 0.0, lean(&at), stand.gaps.0, stand.gaps.1, down.to_degrees(), arena.stats().0);
         if let Some(faults) = stand.said() {
             eprintln!("{}: {faults}: a more level place would do better", model.name());
         }

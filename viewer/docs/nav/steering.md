@@ -57,8 +57,9 @@ overwriting, the same in effect).
    character, the walker's own disc); the demo has none to give it (`obstacles`).
 4. **The plain direction** (the sensor's +0x24, 0x519f0, `plain`): to the target, flat.
 
-**A ramp let down to the ground** (#983; Reloaded's own, nothing of the game's): where `BF_TROOP_SHIP` parks the troop ship with rooms, or
-`BF_PHOENIX` the Phoenix (#982), `steer_with` first asks for the way round its ramp (play_ships.rs `round_the_ramp`). The stages then get the next place on that
+**A ramp let down to the ground** (#983; Reloaded's own, nothing of the game's): where the Atlas, the troop ship with rooms, or the Phoenix
+(#982) stands on the map, put there by the map editor, a map file (#1016) or a hook (`BF_TROOP_SHIP`, `BF_PHOENIX`), `steer_with` first asks
+for the way round its ramp (play_ships.rs `round_the_ramp`; with several, the ramp nearest to him). The stages then get the next place on that
 way for their target, and the feelers leave out what they meet of the ramp ([troop-ship.md](../maps/troop-ship.md), "The squad beside
 it"). Without such a ship the target is the target.
 

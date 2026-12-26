@@ -407,8 +407,17 @@ pub(super) enum Stage {
     /// being built on a thread
     Building(Mutex<Receiver<Result<Built, String>>>),
     Ready(Stock),
-    /// it can't be built, and why
+    /// it can't be built, and why, as short as the editor says it (`in_short`)
     Lost(String),
+}
+
+/// Why a ship can't be built (`why`) in as few words as a line of the editor has room for: where that is about a file, only which one, without
+/// the folders it isn't in. The log has the whole of it.
+pub(super) fn in_short(why: &str) -> String {
+    match why.rsplit_once(['/', '\\']) {
+        Some((_, file)) => format!("can't read {}", file.split(": ").next().unwrap_or(file)),
+        None => why.into(),
+    }
 }
 
 /// A kind of ship on this map: on an entity of its own, which goes with the map as every other does (play.rs `end_play`).
@@ -465,6 +474,15 @@ mod tests {
         }
         assert_eq!(["", "atlas troop ship", "capital_ship"].map(Model::of_word), [None; 3]);
         assert_ne!(Model::Atlas.key(), Model::Phoenix.key());
+    }
+
+    /// An archive that isn't there is named without its folders, and what is about no file is said as it is.
+    #[test]
+    fn a_lost_ship_is_explained_in_short() {
+        let gone = "The system cannot find the file specified. (os error 2)";
+        assert_eq!(in_short(&format!("no wreck: C:/Games/Brute Force/data\\e06.tgz: {gone}")), "can't read e06.tgz");
+        assert_eq!(in_short(&format!("/home/me/data/sdm_e10.tgz: {gone}")), "can't read sdm_e10.tgz");
+        assert_eq!(in_short("its builder stopped"), "its builder stopped");
     }
 
     /// Out of a kit's own stores into the game's: every picture is one of the game's then, each made once however many parts have it;

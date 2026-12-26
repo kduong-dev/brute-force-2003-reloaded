@@ -129,7 +129,7 @@
     `BF_TEST_PLACE=<s>,tornado,<x>,<z>` plays it there, and `BF_TEST_EFFECT=<s>,tornado,<x>,<z>`
     plays it without the menu.
   * **vehicles** (#662): the group "vehicles", after the ALE effects (the list's last, so every entry
-    before it keeps its place), one entry, "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), with the model's
+    before it keeps its place), its first entry "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), with the model's
     thumbnail. One put down is the drivable hummer a level places (`play_placed_vehicles.rs`): drawn as a
     level draws its hummer, its hit points, its collision and its blocker in the arena, the use prompt
     "Hold [X] to drive the hummer.", the ride, the sounds, the damage cues, the death and the wreck; its
@@ -137,6 +137,13 @@
     put; put in the air it falls (the product owner's choice). The editor's selection moves, turns, copies,
     duplicates and deletes it, and a map file saves it (`"object": "vehicle"`): [../editor.md](../editor.md),
     "Vehicles", and [../play/vehicles.md](../play/vehicles.md), "A hummer the map editor puts down".
+  * **ships** (#1016): the same group's other two entries, "Atlas troop ship" and "Phoenix" (54 and 35 m long), Reloaded's own ships with
+    rooms that people walk through, parked ([../maps/troop-ship.md](../maps/troop-ship.md), [../maps/phoenix.md](../maps/phoenix.md)). One
+    goes on the ground at the crosshair or the pointer, in the free camera too, turned as the wheel has turned its copy, and leans on its
+    legs there. The first of its kind on a map is built first, on a thread, a fifth of a second to a second. What about the ground doesn't
+    suit it is said in words, on the panel before the click and on the status line after it. The editor's selection moves, turns, copies,
+    duplicates and deletes it, and a map file saves it (`"kind": "model"`): [../editor.md](../editor.md), "Ships". `BF_TEST_PLACER=<s>,phoenix`
+    picks one and `BF_TEST_PLACE=<s>,phoenix,<x>,<z>[,<yaw>]` puts one down (or `atlas`).
 * **In the air** (the free camera): a pickup gets play_pickups.rs's `DropIn` (it falls from
   where it's put, turned as the copy showed, and tumbles to rest as the grid's do), a weapon or
   a grenade `Thrown` from rest (the loose-body physics a dead character's gun uses; it settles
@@ -145,4 +152,4 @@
   hangs; its debris falls from there. An effect put with Stays hangs there too (#691), its areas
   measured from there. A hummer (#662) falls: its car is made at once (play_driving.rs
   `Driving::drop_in`) and the drive's physics takes it down to the ground and lets it come to rest
-  there. The follow camera keeps the ground placement.
+  there. A ship (#1016) is never put in the air. The follow camera keeps the ground placement.

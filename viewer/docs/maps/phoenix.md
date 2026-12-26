@@ -9,16 +9,17 @@ been looked for. The design is our own too, made from the wreck and accepted by 
 cockpit he chose for it (`todo/982-restored-ship/`, from before the ship had its name; the drafts of that cockpit are in
 `square-cockpit/` there, the measures of the final one, A5, in its `A5-notes.md`, pictures of the ship in the game in `in-game/`).
 
-This is the ticket's first part: the ship stands parked, its legs and its ramp down, and people walk through it. It is there only
-where the test hook `BF_PHOENIX` puts it. The wrecks stay as the game has them, and without the hook nothing of this is added to
-the game (no system, no resource, no file read). It doesn't fly, its legs and its ramp don't move, nobody sits in its seats or fires its
-guns, and the AI knows no way through it: "Not done", below.
+This is the ticket's first part: the ship stands parked, its legs and its ramp down, and people walk through it. The map editor places it,
+as many as a map wants, and the map files keep it (#1016: [editor.md](../editor.md), "Ships"); the test hook `BF_PHOENIX` parks one on any
+map. The wrecks stay as the game has them, and a map without the ship is as it was: no file is read for it, and nothing of it is drawn, lit
+or solid. It doesn't fly, its legs and its ramp don't move, nobody sits in its seats or fires its guns, and the AI knows no way through
+it: "Not done", below.
 
 It is built with what was made for the troop ship's rooms (#983, [troop-ship.md](troop-ship.md)), so it can't be released before that.
 What is the same for both is told there: the light, what stops what, the cameras, the way the AI goes round a ramp.
 
-To look at it by hand, on the flat test floor or on a real map; from the start one walks straight on under its tail to its ramp, whose foot is
-29 and 28 m away:
+To look at it by hand, in the map editor (`-- --edit`, O, the group "vehicles") or with the hook, on the flat test floor or on a real map;
+from the start one walks straight on under its tail to its ramp, whose foot is 29 and 28 m away:
 
 ```sh
 BF_MAP=flat BF_PHOENIX=0,-30 cargo run --bin bf_play
@@ -30,14 +31,16 @@ The code:
 * `viewer/src/phoenix.rs` with `hull`, `front` and `cockpit` (the outside), `rooms`, `ramp`, `props` and `tests`: this ship.
 * `viewer/src/ship_rooms.rs` and its modules: what it has in common with the troop ship, `kinds` (props of both) and `checks` (what
   both are tested with) among it.
-* `viewer/src/bin/play_phoenix.rs`: its hook, its light and its colours; `viewer/src/bin/play_ships.rs`: parking, drawing, lighting
-  and what the game asks about a ship, for both.
+* `viewer/src/bin/play_phoenix.rs`: its hook's name, its light and its colours. For both ships: `viewer/src/bin/play_ship_kit.rs`, what all
+  ships of a kind on a map share, made ready once on a thread; `viewer/src/bin/play_ships.rs`, standing, drawing and lighting each, and what
+  the game asks about a ship; `viewer/src/bin/play_placed_ships.rs`, the map editor's and the map files' side; and
+  `viewer/src/arena/anew.rs`, a ship's collision put into the arena and taken out again.
 
 ### What comes from the player's files
 
 No mesh, picture or list of the game's points is in the repo. What is in the code are numbers of the design's: how the wreck is turned,
-where it is cut, what is mirrored, where a piece goes, and between which places our own plates are. When a map starts with the hook,
-these are read, whatever level is played:
+where it is cut, what is mirrored, where a piece goes, and between which places our own plates are. For the first one on a map these are
+read, whatever level is played:
 
 * **The wreck** (mesh h_f95b42fb, from e40, else e06). It is one mesh of 25 welded pieces that the file doesn't name; they are told
   apart by where they are (`Hull::of`). It is set level by the sides and roofs of its two engine pods. The tail with those two is whole
@@ -49,7 +52,7 @@ these are read, whatever level is played:
   (h_f2f22203, h_ff111bc0, h_fec29f28).
 * **The furniture** is 50 props of 18 kinds (`props::props`), read from e34, m08_a, m08_b and mp8, each with other levels to
   read it from where there are any. One that none of them gives is said in the log and the ship goes without it. A ship without its
-  wreck or the troop ship isn't parked, and that is said too.
+  wreck or the troop ship isn't there, and that is said too.
 
 Ours are the front hull, the cockpit, the ramp, the plates that close the wreck where it is open, and the rooms.
 
@@ -104,7 +107,7 @@ medical kit aren't there.
 
 ### Its light
 
-As the troop ship's ([troop-ship.md](troop-ship.md), "Its light"), with one buffer for the whole inside, as it is one space: 11 lamps
+As the troop ship's ([troop-ship.md](troop-ship.md), "Its light"), with one buffer for the whole inside of each, as it is one space: 11 lamps
 where the design has them and one more at the consoles, and a weak light from all round. How strong they are and how bright the
 walls' pictures are drawn is a fit to the design's own pictures: the same patches of seven views measured in both. The walls come out
 about a fourth brighter and the ceilings a fourth darker than there; rails, seats and floors about the same. It is darker than the
@@ -137,8 +140,8 @@ cameras meet it as they meet a level's objects, and the troop ship's answers for
 ### How it stands
 
 As the troop ship ([troop-ship.md](troop-ship.md), "How it stands"): on the ground under its feet, leaning with it, and right for a lean of
-up to 6 degrees; the log says so where it is more. The ramp is let down until its foot meets the ground, 27 degrees on level ground and 33
-at most, which is 0.65 m lower.
+up to 6 degrees; the log and the map editor say so where it is more. The ramp is let down until its foot meets the ground, 27 degrees on
+level ground and 33 at most, which is 0.65 m lower.
 
 * **Higher ground at the ramp's foot**: up to 0.25 m higher than under its legs is fine. From 0.3 m on the ramp lies so flat that the belly
   behind the opening is in the way of a head on it, and nobody gets up.
@@ -191,13 +194,16 @@ model has them. Its steps are the two above, not the design's three.
 * `BF_PHOENIX=<x>,<z>[,<yaw>]`: parks the ship on the map's ground with its (0, 0) at (x, z), turned `yaw` degrees
   counterclockwise seen from above. At 0 its nose points toward -z and its ramp comes down toward +z, the foot 0.6 m behind that
   place. Prints where it stands, how it leans, its props, its triangles and how long it took. Any map; it goes with the map. With
-  `BF_TROOP_SHIP` both ships stand there.
-* `BF_TEST_SHIP_WALK` ([troop-ship.md](troop-ship.md), "Test hooks") walks through this ship when it is parked, in its own frame.
+  `BF_TROOP_SHIP` both ships stand there. More of them, on any map as well: `BF_TEST_PLACE=<s>,phoenix,<x>,<z>[,<yaw>]`, with `-- --edit` or
+  `-- --test` ([testtools/test-hooks.md](../testtools/test-hooks.md)).
+* `BF_TEST_SHIP_WALK` ([troop-ship.md](troop-ship.md), "Test hooks") walks through this ship when it is there, in its own frame.
 
 ### Verified
 
 `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures. The ship stands on the flat test floor (`BF_MAP=flat
-BF_PHOENIX=60,0`) where no other place is given.
+BF_PHOENIX=60,0`) where no other place is given. The panel of switches over the pilots was made flatter last of all: the unit tests and the
+six walks below are of the ship with it, and so are Tex's walk in first person and the shots and Frags from six and four places that a placed
+ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
 
 * **Unit tests** (`cargo test --lib -- phoenix`, `viewer/src/phoenix/tests.rs` with `viewer/src/ship_rooms/checks.rs`), on a ship
   made up of a few boxes, which needs no game data, and on the game's own, furnished, where the data is there. What is asked of the
@@ -238,11 +244,11 @@ BF_PHOENIX=60,0`) where no other place is given.
 
   | | Time (s) | Frames with a wall between him and the camera, and how far behind it at most |
   |---|---|---|
-  | Tex | 15.7 | 14 of 221, 1.84 m |
+  | Tex | 15.7 | 14 of 221, 2.01 m |
   | Brutus | 15.3 | 10 of 214, 1.67 m |
   | Hawk | 15.3 | 9 of 214, 1.36 m |
-  | Shadoon (h_e904cfa4) | 18.8 | 6 of 245, 1.38 m |
-  | Seer Priest (h_119e707c) | 19.5 | 11 of 255, 1.72 m |
+  | Shadoon (h_e904cfa4) | 18.8 | 5 of 245, 1.38 m |
+  | Seer Priest (h_119e707c) | 19.5 | 10 of 255, 1.72 m |
   | Hunter Lord (h_fece10f9, at a walk, 1.4 m/s) | 47.4 | 10 of 674, 2.18 m |
 
   Those are single frames at quick turns, as in the troop ship. On real maps, 22 of 22 too: Tex on sdm_e40 `-8,148,180`, Brutus on sdm_m03
@@ -267,7 +273,8 @@ BF_PHOENIX=60,0`) where no other place is given.
   are, dot for dot, those of a run in which it never changed.
 * **Without the hook nothing changes.** Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
-  sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
+  sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`). Since the map
+  editor places ships there is one schedule more, `ShipsUpdate`: [editor.md](../editor.md), "Verified", "Ships".
 * **Times.** Parking the furnished ship takes 0.2 to 0.6 s (the troop ship 0.5 to 0.9 s), about a second the first time its files are
   read, once, as the map starts. It is 11,470 triangles (hull 3,026, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 9,168
   and 1,244 for people alone. Frame times (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
@@ -278,7 +285,7 @@ BF_PHOENIX=60,0`) where no other place is given.
 ### Not done
 
 * The rest of #982: flight and landing, legs and ramp that move, sitting in the seats, the guns, damage and the crash, engine effects
-  and lights outside, the map editor.
+  and lights outside.
 * **Seats**: placed for people who sit: their feet reach the floor and there are 0.9 m from a seat's front to the back of the next. No
   seated pose has been tried.
 * **The door, the consoles, the panels, the bunks** are scenery: no prompt, nothing opens.

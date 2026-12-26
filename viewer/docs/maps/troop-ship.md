@@ -15,30 +15,35 @@ from the door are what they asked for once they had walked through the first one
 racks of guns and ammunition ("Against the design").
 
 This is the ticket's first part: the ship stands parked, its legs and its ramp down and its door open,
-and people walk through it. It is there only where the test hook `BF_TROOP_SHIP` puts it. The levels' own
-four ships stay as the game has them, and without the hook nothing of this is added to the game (no
-system, no resource, no file read). It doesn't fly, its door and ramp don't move, nobody sits in its
+and people walk through it. The map editor places it, as many as a map wants, and the map files keep it
+(#1016: [editor.md](../editor.md), "Ships"); the test hook `BF_TROOP_SHIP` parks one on any map. The levels' own
+four ships stay as the game has them, and a map without the Atlas is as it was: no file is read for it, and
+nothing of it is drawn, lit or solid. It doesn't fly, its door and ramp don't move, nobody sits in its
 seats and the AI knows no way through it: "Not done", below.
 
-To look at it by hand, on the flat test floor or on a real map, its ramp 17 and 14 m in front of the start:
+To look at it by hand, in the map editor (`-- --edit`, O, the group "vehicles") or with the hook, on the flat test
+floor or on a real map, its ramp 17 and 14 m in front of the start:
 
 ```sh
 BF_MAP=flat BF_TROOP_SHIP=0,-30,180 cargo run --bin bf_play
 BF_MAP=sdm_e40 BF_START=6 BF_TROOP_SHIP=-8,148,180 cargo run --bin bf_play
 ```
 
-The code is in three places:
+The code is in four places:
 
 * `viewer/src/troop_ship.rs` with `rooms`, `engine_room`, `props` and `tests`: this ship, its measures, its furniture's list, its
   lamps.
 * `viewer/src/ship_rooms.rs` with `skin`, `walls`, `clip`, `furniture`, `body` and `ramp`: what any ship of the game's can be
   given rooms with ("For another ship", below).
-* `viewer/src/bin/play_troop_ship.rs`: its hook, its light and its colours, and `viewer/src/bin/play_ships.rs`: parking, drawing,
-  lighting and what the game asks about a ship, for this one and the Phoenix ([phoenix.md](phoenix.md), #982).
+* `viewer/src/bin/`: `play_troop_ship.rs`, its hook's name, its light and its colours; and for this one and the Phoenix
+  ([phoenix.md](phoenix.md), #982) `play_ship_kit.rs`, what all ships of a kind on a map share (meshes, pictures, furniture, collision),
+  made ready once on a thread; `play_ships.rs`, standing, drawing and lighting each, and what the game asks about a ship; and
+  `play_placed_ships.rs`, the map editor's and the map files' side.
+* `viewer/src/arena/anew.rs`: a ship's collision put into the arena, and taken out of it again when it goes or stands anew.
 
 ### What comes from the player's files
 
-No mesh, picture or list of the game's points is in the repo. When a map starts with the hook, the ship
+No mesh, picture or list of the game's points is in the repo. For the first one on a map the ship
 is read from sdm_e10's archive (the smaller of the two levels that have it) and built (`Files`,
 `Ship::build`):
 
@@ -132,6 +137,8 @@ swap that lights a level's indoor scenery (lamps.wgsl `indoor_swap`). A prop is 
 stands in. The engine room and its balcony are one space with the back room, so they are in the main deck's buffer.
 The outside has the map's own lights, as a level's placed ship.
 
+Each ship on a map has buffers of its own, as its lamps are where it stands.
+
 The swap knows the map's suns by the way toward each and its colour, which are written in the rooms' buffers as the ship is parked. The
 map editor's lighting page and a map file's own lighting set others later: then they are written again (`Sunlit`, `follow_the_suns` in
 `play_ships.rs`), or the map's sun would shine into the rooms.
@@ -151,9 +158,9 @@ by its own lights alone.
 
 ### What it stops
 
-The whole ship is one placed object in the arena (`Arena::place_with_blocker`, the machinery of the map
-editor's scenery), so characters, shots, grenades, corpses, decals and the follow camera meet it as they meet a
-level's objects:
+The whole ship is one placed object in the arena (`Arena::stand`, the machinery of the map editor's scenery but
+for a thing that is put in more than once), so characters, shots, grenades, corpses, decals and the follow camera
+meet it as they meet a level's objects:
 
 * **The hull and the ramp**: the game's own collision surfaces, cut away where they pass through a room.
   They are coarser than the drawn hull and stand as much as half a metre inside it, so round the windscreen,
@@ -267,9 +274,12 @@ everywhere; whether his picture fits is another matter ("Who fits").
 The ground under its feet (the lowest corners of the hull's collision: the landing pads and the nose wheels)
 decides how it stands: the plane nearest to the ground's heights there, so it leans with a slope as the levels'
 ships do (`ship_rooms::stand`). Its rooms are made for a lean of 6 degrees at most, and checked for as much (`MOST_LEAN`): where
-the ground gives it more, the log says so. The ramp is turned down until its foot meets the ground (`ramp_turn`), 22
+the ground gives it more, the log and the map editor say so. The ramp is turned down until its foot meets the ground (`ramp_turn`), 22
 degrees on level ground and 29 at most. The game's own clip stops at 16 ([doors-and-gates.md](doors-and-gates.md)),
 where the foot hangs 0.4 to 1 m over the ground under the levels' ships.
+
+A hook's ship stands on the terrain, else on the highest floor there; one of the editor's on what it was put on. Both stand anew when the
+ground under them changes, as a made map's own ground does after the start (`settle`, [editor.md](../editor.md), "Ships").
 
 It wants 54 x 37 m of open ground, level, dry and empty between its feet: nothing of the map's is cleared away, and
 a tree on the spot grows through its rooms (sdm_e10 at 85,85 has one). Places on the deathmatch maps where nothing of the map's
@@ -385,7 +395,7 @@ rooms are, what its hull's materials are called, its props' rows, its lamps. It 
    every corner of what stands from which height to which one goes there. A way people are to go needs 0.95 m, and where they can jump
    down from above, 0.8 has to be left between that edge and what stands below: nobody is to come down on a thing.
 5. **On the map**: `stand` puts it on its feet, however much the ground makes it lean: play_ships.rs warns past
-   MOST_LEAN, and nothing holds it to that. `Arena::place_with_blocker(solid, blocker, matrix, ..)`
+   MOST_LEAN, and nothing holds it to that. `Arena::stand(solid, blocker, matrix, ..)`
    makes it solid and gives its number, by which `ceiling`, `bounced` and `short_of` hold a jump, a grenade and a muzzle in it.
 6. **Its ramp**, if it has one that comes down to the ground toward the nose. (For one toward the tail, as the Phoenix's is, all of
    this is asked in a frame turned half round, `ramp::half_round`.) `ramp::turn` lets it down to the ground. `ramp::sides(solid, ground)`
@@ -404,9 +414,11 @@ What to know before:
 * A body is 1.9 m high to the arena whether it stands or crouches (play.rs BODY_HEIGHT), so nobody gets into a crouch way lower
   than that (the dropship's and Ship X's are to be 1.6 m, #988, #989) until a crouching one is lower.
 
-In bf_play, play_ships.rs draws, lights and furnishes a ship (`Looks`, `Yard::lights`), puts it on the map (`Yard::place`) and answers
-what the game asks about all that are parked. The ship's own module (play_phoenix.rs is the shorter one to go by) has its hook,
-what its finishes are drawn with and how light it is inside besides its lamps (`Indoor`); it builds the ship and hands it over (`Ready`).
+In bf_play a ship is a `Model` (play_ship_kit.rs), which has its names, its length and what builds it: the ship's own module
+(play_phoenix.rs is the shorter one to go by), with its hook's name, what its finishes are drawn with (`Looks`), how light it is inside
+besides its lamps (`Indoor`) and how its ramp turns (`Gangway`). What that makes (`Built`) is made ready once a map (`Kit`), and
+play_ships.rs stands each ship from it (`Yard::launch`) and answers what the game asks about all that are parked. A new `Model` is in the
+map editor's list, its pictures and the map files by that alone.
 
 What a ship is checked with is `ship_rooms/checks.rs`, for its own tests to call: a body sent everywhere on foot and by jumps
 (`searched`), grenades (`grenades_stay_in`), a walk along a way (`walk`), looks and rays. Those tests tell it what is inside, how one
@@ -417,12 +429,14 @@ gets out by the ramp and where one may step down farther (`Site`), and give it t
 * `BF_TROOP_SHIP=<x>,<z>[,<yaw>]`: parks the ship on the map's ground with its middle, between its legs, at (x, z),
   turned `yaw` degrees counterclockwise seen from above. At 0 its nose and ramp point toward -z, the ramp's
   foot 13 m in front of its middle. Prints where it stands, how it leans, its props, its triangles and how long it took. Any
-  map; it goes with the map.
+  map; it goes with the map. More of them, on any map as well: `BF_TEST_PLACE=<s>,atlas,<x>,<z>[,<yaw>]`, with `-- --edit` or
+  `-- --test` ([testtools/test-hooks.md](../testtools/test-hooks.md)).
 * `BF_TEST_SHIP_WALK=<x>,<z>,<y>[;<x>,<z>[,<s>]...]`, in the ship's own frame: the controlled character starts on the floor
   under (x, y, z) in the ship and from 1 s on (`BF_TEST_GO_AT`) runs to each place after it in turn, the camera behind him,
   standing there `s` seconds before he goes on. Prints each arrival, "stuck" when he comes no nearer for 1.5 s, each frame with
   a wall between him and the camera, and their count at the end. With no places he stands. Nothing lets him out of a wall or a
-  thing he starts in. With `BF_TEST_GOTO` its other hooks work too (`BF_TEST_FIRE`, `BF_TEST_JUMP`, `BF_CAMERA_PITCH`).
+  thing he starts in. With `BF_TEST_GOTO` its other hooks work too (`BF_TEST_FIRE`, `BF_TEST_JUMP`, `BF_CAMERA_PITCH`). The ship is the one
+  a hook parked, with both hooks the Phoenix; without them the first that the editor or a map file puts on the map, once it stands.
 
 ### Verified
 
@@ -593,7 +607,8 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
   times with this build and five with the baseline, all ten were the same. With the last build five of the ten were made against the
   baseline once more (the walks up to both levels' ships, inside e10's hold, the three bots, m03_a), and none of their 1,100 frames
   differed. The schedules hold the same 781 systems in the same order (`BF_SCHEDULE_DUMP=1`); with the ship one more, `park`
-  (OnEnter(Playing)), and with the walk its reset (OnEnter(Playing)) and `walk` (Update).
+  (OnEnter(Playing)), and with the walk its reset (OnEnter(Playing)) and `walk` (Update). Since the map editor places ships there is one
+  schedule more, `ShipsUpdate`: [editor.md](../editor.md), "Verified", "Ships".
 * **Times**, of the ship with the racks. Parking it takes 0.37 s, once, as the map starts (the middle one of eight runs on the flat floor,
   0.35 to 0.40; the first rooms' ship 0.20 beside them). Its own archive is read in 60 to 80 ms of that, its props' four beside it without
   a wait. It was 31,279 triangles then and is 24,603 now (hull 3,826, ramp 116, hold 66, lining 62, rooms 5,628, glass 5, furniture 14,900),
@@ -622,14 +637,13 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
 * **A crack in the game's own hull**, 1 to 2 cm wide, where the biggest piece's roof ends at its rear corners (x 3.0 to 3.6 on both
   sides, y 11.9 to 12.2, z 7.0 to 7.3): of half a million looks at the stern from close by one met the ceiling of the rooms through
   it. The levels' ships have it too, with nothing behind.
-* **One troop ship at a time**, and one Phoenix (#982): play_ships.rs knows a parked ship by its name. It is taken back when the next
-  map is built, not when one ends; nothing asks for it between the two today.
 * **The AI knows no way through it**: the ship isn't in the map's navigation graph. A squad left to follow waits beneath the hull, as
   near to him as it gets; one who comes to the ramp from in front goes up it after him, at times only after some seconds on the spot, as
   his feelers aren't told of the ramp then. A route over the map's points can lead through
   one of the ship's legs, which costs a mate two seconds, till the routes' stuck rule finds him another.
-* **The way round the ramp takes level, open ground for granted.** It is the shorter one whatever stands there: with a rock or a drop at
-  that corner he isn't sent the other way. A point that lies under the ramp becomes the nearest place beside it, up to 2.1 m off, which
+* **The way round the ramp takes level, open ground for granted.** It is the shorter one whatever stands there: with a rock, a drop or
+  another ship at that corner he isn't sent the other way. A point that lies under the ramp becomes the nearest place beside it, up to 2.1 m off, which
   one who must come closer than that never reaches. One on a mound half a metre high under the hull counts as aboard and isn't led.
-* The hand-placed ship isn't in the map editor, and the editor's changes to a map's lighting don't reach the rooms'
-  own lights.
+* **A ship that a hook parks can't be selected in the map editor**, only one that was placed there, or came with a map file.
+* **The rooms' lamps can't be changed or switched off** in the editor. Its changes to a map's lighting light the outside; the rooms stay as
+  they are.
