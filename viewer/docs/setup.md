@@ -89,7 +89,22 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    file or a folder, so two buttons), and the check's answer, made on a thread with #763's checks
    (`import::open`, `check`) as soon as a disc is chosen:
    * the PAL disc: "Brute Force, version 7, Europe (PAL): the disc Reloaded is made with." in green, and
-     what will be copied (173 files, 1.17 GB, then the movies and the launcher to convert);
+     what will be copied (173 files, 1.17 GB, then the movies and the launcher to convert). A region-free
+     copy says "A region-free copy of it." before the count;
+   * **a copy Reloaded made** of the disc's files, chosen as the disc (the game's files folder, its root or
+     its `data` folder), says "A copy Reloaded made of it." and is the disc its `import.toml` records:
+     `import::check` takes the record only when both its SHA-1s, of `default.xbe` and `common.tgz`, match
+     the folder's, and takes the region from it where the copy's own files can't say (import.md "The disc:
+     its region and version"). Such a copy has neither the disc's movies nor its Game Demos launcher
+     (`Report::movies` is 0, `launcher` false), so the page says "It has none of the disc's movies or its
+     Game Demos launcher to convert: for them, choose your disc or its image." (also of a copy of someone's
+     own that lacks them; one that lacks only one says which). Before #840 the PAL copy checked as "the US
+     (NTSC-U)" in green, and the next pages said the movies and the launcher were all in the folder already
+     (a plan with nothing to make);
+   * a Browse whose window met an error Reloaded didn't expect (its thread panicked, `pick_failed`):
+     "The window to choose it in didn't work", then the error and "Try Browse again, or drop the image on
+     this window." (on the folder page, "Try Browse again."), until the next Browse, choice or page. Before
+     #840 it was taken as a cancelled pick, without a word;
    * another Brute Force disc (the Japan/Asia one, a US one): its title, version and region, the import's
      warning in amber, and the way on is **Use it anyway**: the product owner's decision 4 of 2026-12-13
      on #767 (and #765), "warn and continue". #801's text lists "a non-PAL disc" among the refusals; the
@@ -115,7 +130,10 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    * "Space needed: about 3.40 GB (the game's files 1.17 GB, the movies 1.60 GB, the Game Demos launcher
      0.64 GB). Free on the drive: 101.20 GB." (`space_lines`: the import's plan there, with what an
      earlier copy left counted out, and the movies' and launcher's plans), then "Reloaded can write here,
-     and the drive has the room." in green;
+     and the drive has the room." in green; with a disc that has neither movies nor launcher (a copy
+     Reloaded made), "Space needed: about 1.17 GB (the game's files: what you chose has no movies or
+     launcher to convert).", or "The game's files are all in this folder already: nothing to copy." (#840:
+     both said the movies and launcher were there);
    * warnings: room for the game's files but not for the movies and demos ("... (about 1.97 GB more):
      free some room, or choose another drive."), and a folder in OneDrive (under `%OneDrive%`,
      `%OneDriveConsumer%` or `%OneDriveCommercial%`: "which would upload the gigabytes, and fetch those it
@@ -164,7 +182,9 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      Gyan.FFmpeg --exact --source winget`; the setup installs nothing by itself), **Look again**, the
      command, and
      ffmpeg.org's way (its `ffmpeg.exe` beside Reloaded, the exe's folder named); the way on is
-     **Continue without**. While the page waits it looks again every 3 s (`RECHECK`), so an ffmpeg
+     **Continue without**. With a disc that has neither movies nor launcher (above), the page says "What
+     you chose has none of them, so there's nothing to convert. For them, go back and choose your disc or
+     its image." and no more: no ffmpeg line, no winget (#840). While the page waits it looks again every 3 s (`RECHECK`), so an ffmpeg
      installed meanwhile, by the button or by hand, is found without starting Reloaded again; when winget
      ends without one, the page says so ("winget ended without installing it (exit code 1): its window
      says why, until a key is pressed there."), and when winget isn't there (cmd.exe's exit code 9009,
@@ -484,10 +504,11 @@ already (an image named first: the game starts with them, #763's review).
   anyway).
 * `BF_SAVES_DIR=<folder>` (saves.md): where a test's setup notes its folder, and where its next run reads
   it. Without it a test run notes nothing.
-* `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`, #833, #829): a panic on purpose, as a bug would
-  make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
+* `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`, #833, #829, #840): a panic on purpose, as a bug
+  would make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
   `survey` the folder's, `copy` the import before it copies, `convert` the import once the files are in,
-  before the movies and the launcher. Every time, or with `:<times>` its first that many times only
+  before the movies and the launcher, `browse` a Browse's (a test run opens no dialog, so with this a
+  `BF_TEST_PICK` pick goes through a thread as the dialog's does, and panics on it). Every time, or with `:<times>` its first that many times only
   (`survey:1`: the page after a refusal, the folder chosen again, #833's review). So a test sees the words
   the pages have for an error Reloaded didn't expect (above), in a debug build and in a release build,
   which names its log. Another part, or a `<times>` that isn't a whole number, ends the run with 1 as the

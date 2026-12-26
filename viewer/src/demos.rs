@@ -72,8 +72,9 @@ pub const AMBIENT: &str = "ambient.wav";
 /// `XPR_TEXTURES`; play_demos.rs reads them by these names).
 pub const XPR_TEXTURES: [&str; 8] = ["background", "xbox_logo", "arrow_up", "arrow_down", "select_bar", "bar", "loading_0", "loading_1"];
 /// The disc's config, the launcher's other files' list (the PAL disc's names here and below; the disc
-/// is looked in in any case, import.rs `Disc::file`).
-const DISC_INX: &str = "cdxmedia/cdx.inx";
+/// is looked in in any case, import.rs `Disc::file`). A disc with it has the launcher (`plan`;
+/// `import::check` asks too, #840).
+pub(crate) const DISC_INX: &str = "cdxmedia/cdx.inx";
 /// The disc's pictures (`XPR_TEXTURES`).
 const DISC_XPR: &str = "cdxmedia/cdx.xpr";
 /// The disc's sounds (`ui\sound_<n>.wav`).

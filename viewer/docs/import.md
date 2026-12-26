@@ -113,9 +113,15 @@ The image is opened read-only, and only read.
 1. the certificate allows **one** region (1 the US, 2 Japan/Asia, 4 the rest of the world): that one;
 2. it allows more (a region-free copy: the PAL image's `default.xbe` was patched to 7) and the disc keeps
    its own executable beside it as `default.xbe_orig` with one: that one (the PAL image's: 4, PAL);
-3. neither: the disc's languages. `data\movies-pal\` (the 25 fps movies the game plays on a PAL console,
+3. neither: the disc's known `common.tgz` (the table below), else the region the folder's own
+   `import.toml` records when it is a copy Reloaded made (both of the record's SHA-1s must be the folder's:
+   #840, a copy's root or `data` folder chosen as the disc checked as the US), else
+4. the disc's languages. `data\movies-pal\` (the 25 fps movies the game plays on a PAL console,
    FUN_001e8160) is Europe, `data\ml-sounds\jp\` or `ko\` Japan/Asia, and anything else the US, **a
    guess**: there is no US disc here to check.
+
+A copy Reloaded made has no `default.xbe_orig`, no `data\movies\` and no launcher, so the setup and the
+console say so ("The folder: a copy Reloaded made of the disc's files.") and offer no conversion (setup.md).
 
 Reloaded knows two discs by their `data\common.tgz`'s SHA-1 (`import::KNOWN`, leads.md §1.1):
 
