@@ -104,11 +104,11 @@ walls' pictures are drawn is a fit to the design's own pictures: the same patche
 about a fourth brighter and the ceilings a fourth darker than there; rails, seats and floors about the same. It is darker than the
 troop ship, as in the design.
 
-The outside has the map's lights, and a little light of its own as if from the ground and the sky round it: 0.15 of its picture, for which it
-takes a quarter less of the map's (`SHADE` in `play_restored_ship.rs`, which has the figures). The game's lamps throw nothing back, and
-the wreck's plates are dark and flat, so that without it most of the hull was black on a dark map, where a troop ship on the same spot,
-which is round, isn't. With it the ship is no brighter than that one from the sides, from the front and from behind, and about as bright
-from above. From below it is brighter: its plates are to be seen there.
+The outside has the map's lights, and a little light of its own as if from the ground and the sky round it: 0.16 of its picture in the light
+of the map's suns, for which it takes a quarter less of the map's (`SHADE` in `play_restored_ship.rs`, which has the figures). The game's
+lamps throw nothing back, and the wreck's plates are dark and flat, so that without it most of the hull was black on a dark map, where a
+troop ship on the same spot, which is round, isn't. With it the ship is about as bright as that one from all sides and from above, by day
+(sdm_e40, sdm_m03) and by night (sdm_e01). From below it is brighter: its plates are to be seen there.
 
 The hull is drawn from both sides, as the wreck is one sheet thick and open where it broke. The windows are see-through from both.
 
@@ -248,7 +248,8 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
   wait at the ramp's foot, and nobody runs on the spot.
 * **What is seen** beside the design's pictures from the same places, and what Tex, Brutus and the Hunter Lord see on their way, in first
   person and with the follow camera: `todo/982-restored-ship/in-game/`, all of it on sdm_e40. There, too, how bright the outside is
-  beside a troop ship on the same berth ("Its light"); on sdm_m03, which is lighter, the two are alike as well.
+  beside a troop ship on the same berth ("Its light"); on sdm_m03, which is lighter, and on sdm_e01, where it is night, the two are alike as
+  well.
 * **Without the hook nothing changes.** Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).

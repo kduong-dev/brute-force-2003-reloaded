@@ -438,6 +438,12 @@ impl Yard<'_, '_> {
         (outside, rooms)
     }
 
+    /// The light that the map's suns together throw on what faces them (linear: 1 shows a picture as bright as it is). Theirs is their colour at
+    /// an illuminance of PI (`level_scene::spawn_lighting`).
+    pub(super) fn daylight(&self) -> Vec3 {
+        self.suns.iter().map(|(sun, _)| sun.color.to_linear().to_vec3() * (sun.illuminance / std::f32::consts::PI)).sum()
+    }
+
     /// Puts a ship on the map: spawns what is drawn of it, puts its collision in the arena and its lamps with the level's
     /// for the characters. It goes with the map (`end_play`: its entities aren't in the map's first snapshot, the arena is
     /// the map's). The arena with the ship in it.
