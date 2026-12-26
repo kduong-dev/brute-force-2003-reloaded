@@ -997,6 +997,32 @@ mod tests {
         assert!(a.in_rock(mid), "filled");
     }
 
+    /// #720: a made map's walk graph (play_made_nav.rs), made of the arena's faces, the rock's with them, goes through a
+    /// tunnel: a ridge from one side of the ground to the other, too steep for a route (63 degrees), has no way over it, and one
+    /// through it once a tunnel of 3 m is carved.
+    #[test]
+    fn a_route_goes_through_a_tunnel() {
+        let mut s = Shape::flat(16.0, 0.5);
+        let side = s.grid.side();
+        for k in 0..side * side {
+            let x = s.grid.point(k % side, k / side, 0.0).x;
+            s.heights[k] = GROUND + 4.0 * ((4.0 - x.abs()) / 2.0).clamp(0.0, 1.0);
+        }
+        let way = |s: &Shape| {
+            let (_, a) = faces_and_arena(s);
+            let feet = [Vec3::new(-6.0, GROUND, 0.0), Vec3::new(6.0, GROUND, 0.0)];
+            let (g, _) = super::super::made_nav::graph_of(&a, &[], &feet);
+            let [from, to] = feet.map(|f| g.made.as_ref().unwrap().point_at(f).expect("a point under it"));
+            let found = g.search(bf_viewer::bf::nav::Start::Point(from), to, None)?;
+            Some(found.path.iter().map(|&p| g.nodes[p as usize].at).collect::<Vec<_>>())
+        };
+        assert_eq!(way(&s), None, "over the ridge");
+        let y = GROUND + 1.6;
+        carve(&mut s, Vec3::new(-8.0, y, 0.0), Vec3::new(8.0, y, 0.0), 1.5, 40);
+        let through = way(&s).expect("a way through it");
+        assert!(through.iter().all(|p| p.y < GROUND + 1.0 && (p.x.abs() > 4.0 || p.z.abs() < 1.5)), "{through:?}");
+    }
+
     /// A face whose cube has no sample a brush changed is the heights' own top, laid on as theirs is
     /// (`RockFace::heights`, `uv`): the hill's top over a tunnel is, the tunnel's walls aren't.
     #[test]
