@@ -6204,7 +6204,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       ([maps/blockers-and-hinters.md](maps/blockers-and-hinters.md), "The other eight");
     * a chopper's turn is made in parts from a little higher frame rates ([play/vehicles.md](play/vehicles.md), "The tail at a wall
       on slow frames");
-    * two of the six pairs again (the runner held on sdm_e34, the squad at sdm_e13's shore): 0 of 100 frames differ from main's;
+    * the six pairs under "Nothing else changed" again: 0 frames differ from main's;
     * tests: src/arena/walls.rs `a_blocker_counts_as_its_object_close_round_it_alone`; play_chopper.rs
       `a_turn_keeps_the_tail_on_its_side_of_a_wall` turns with the tail 5 cm into a wall's face as well (it fails without the 0.1 m).
       324 passed, 2 ignored and 1,946 passed, 4 ignored; no errors or warnings.
