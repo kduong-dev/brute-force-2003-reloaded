@@ -1,0 +1,942 @@
+//! A walk graph made from a map's own collision (#720, Reloaded's own;
+//! viewer/docs/nav/made-maps.md). The game's AI walks the world points its levels' data place by
+//! hand (bf/nav.rs), and nothing in the game makes points; a map made with the map editor has none,
+//! so whoever the AI moves there walked straight at where they were going and stood at the first
+//! wall. Here the map's finished collision is looked through once and gives the points and their
+//! links, which the same search and the same walk then use.
+//!
+//!  - **The scan** (`scan`): the ground in columns CELL m on a side, every floor of a column kept (a
+//!    bridge and the way under it, each floor of a building), where a body can stand on it: nothing in
+//!    its way from a step over its feet to its head, within its radius all round (the walls the
+//!    movement meets, `Arena::move_body`), and no liquid to keep out of. A tile of columns at a time,
+//!    each on a thread of its own.
+//!  - **The joins** (`Field::step`): neighbouring columns' floors no more than a step apart are one
+//!    ground.
+//!  - **The pieces** (`cut_up`): in each block of 4 m the floors that are joined within the block make a
+//!    piece, cut up further until every place of a piece has a straight way to the piece's point, its
+//!    floor nearest the middle with room round it. One point a piece.
+//!  - **The flood**: the pieces joined to one a seed stands on (a character, a pickup, where play
+//!    starts); the rest, roofs, the tops of rocks and the ground inside them, get no points.
+//!  - **The links**: pieces that touch, and pieces at two blocks' common corner, where the straight way
+//!    from point to point can be walked; two that touch and are still more than HOPS links apart are
+//!    joined over a point on their border. A link that passes near a wall, an edge or a step is asked
+//!    of the caller's exact test (`Ground::walks`, the movement itself), and one it refuses is left out.
+//!  - **What is kept** (`Made`): the field and the point of each of its floors, so a character's own
+//!    point is the one of the floor under its feet and not the nearest through a wall.
+//!
+//! The threads (`nav::each`) take the work in any order and give it back in one, so a map gives the
+//! same graph every time (#240). Doors as they stand when it is made; the liquids, the drawn world's
+//! faces and the collision are the arena's (`Arena::faces_near_except`).
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::ops::Range;
+use std::time::Instant;
+
+use bevy::math::{Vec2, Vec3};
+
+use super::nav::each;
+use crate::arena::{Face, FLOOR_NORMAL};
+
+/// A column's side (m): a little over the body's radius (0.4 m, bf_play's play.rs BODY_RADIUS), so of
+/// two neighbouring columns with a wall between them, however thin, one's middle is too near it to
+/// stand on, and no way leads through a wall. Reloaded's own (#720's leads).
+pub const CELL: f32 = 0.5;
+/// A tile's side in columns: what one thread looks through at a time. Reloaded's own.
+const TILE: i32 = 64;
+/// A tile's side (m).
+pub const TILE_SIDE: f32 = TILE as f32 * CELL;
+/// The columns of a tile.
+const COLS: usize = (TILE * TILE) as usize;
+/// A block's side in columns: 4 m, the spacing of mp4's walk grid (bf_play's play_nav.rs
+/// GRID_SPACING, #851): the levels' own links are 3.5-7.3 m long at the median, and a character keeps
+/// its own point while within 5 m of it. A whole number of them make a tile. Reloaded's own.
+const BLOCK: i32 = 8;
+/// The most two joined floors of neighbouring columns differ in height (m): the movement's step up
+/// (play.rs STEP_UP, 0.5 m), which is also what a slope of 45 degrees rises over a column, with 5 cm to
+/// spare for the rounding of a slope's heights. Reloaded's own.
+const JOIN: f32 = 0.55;
+/// Two faces over a column's middle this close in height (m) are one floor, the upper the one stood
+/// on: a plate or a mat lying on a floor, a floor's own underside. Reloaded's own.
+const SAME: f32 = 0.2;
+/// The height (m) over its feet a body needs free: play.rs BODY_HEIGHT (1.9 m) and 10 cm to spare for
+/// a floor that rises between two columns. Reloaded's own.
+const HEAD: f32 = 2.0;
+/// The height (m) over its feet a body meets walls from: under it is what the movement steps onto
+/// (play.rs STEP_UP, 0.5 m, `Arena::move_body`'s step), with 5 cm to spare (arena.rs CLIMB_SLACK).
+const STEP: f32 = 0.55;
+/// The body's radius (m, play.rs BODY_RADIUS): a wall nearer a column's middle leaves no room there.
+const BODY: f32 = 0.4;
+/// A floor's edge may miss a column's middle by this much (m) and the column still have the floor: two
+/// placed pieces laid edge to edge leave a gap of a few centimetres, which the movement's ledge grace
+/// (play.rs LEDGE_GRACE: the floors within 0.32 m of a character's middle) carries it over. Reloaded's
+/// own.
+const SEAM: f32 = 0.1;
+/// A floor whose edge only comes near a column's middle (SEAM) counts where nothing met there lies
+/// within this height of it (m): beside a floor of its own it's that floor's edge. Reloaded's own.
+const SEAM_NEAR: f32 = 0.3;
+/// Farther up and down than any map goes (m): the box a tile's faces are asked for.
+const FAR: f32 = 1e6;
+/// No floor, piece or point.
+const NONE: u32 = u32::MAX;
+/// The most rings of columns round a floor looked at for its room (`rooms`). Reloaded's own.
+const ROOM_MOST: u8 = 3;
+/// What a ring of room is worth (m^2) against the distance to a piece's middle (squared) in the pick of
+/// its point (`cut_up`): a point goes up to a metre off the middle to stand a column further from a
+/// wall or an edge. Reloaded's own.
+const ROOM_WORTH: f32 = 1.0;
+/// A floor is easy going where all eight columns round it are floors too, each no more than this much
+/// (m) higher or lower a column across (31 degrees): a link over easy floors alone passes no wall, edge
+/// or step the exact test could refuse, and isn't asked of it. Reloaded's own (viewer/docs/nav/made-maps.md
+/// "The exact test" has the check over every link of the large maps).
+const EASY: f32 = 0.3;
+/// Two pieces that touch and have no straight way from point to point are joined over a point on their
+/// border when they are more than this many links apart: a route goes round by a neighbour else.
+/// Reloaded's own (#720's leads).
+const HOPS: usize = 3;
+/// The places of a border tried for such a point, the ones with the most room first. Reloaded's own.
+const TRIES: usize = 8;
+/// How far across, up and down (m) from a seed its floor is looked for: a pickup may lie against a
+/// wall, and a vehicle's place is its middle. Reloaded's own.
+const SEED_REACH: f32 = 3.0;
+const SEED_UP: f32 = 1.0;
+const SEED_DOWN: f32 = 3.0;
+/// How far (m) under a character's feet its floor may be (a jump, a fall, a drop it has just run off:
+/// the most the AI's drop probe walks off, play.rs LEDGE_PROBE_DROP) and over them (a step).
+const UNDER: f32 = 2.75;
+const OVER: f32 = 0.6;
+
+/// What the generator asks of a map (bf_play's play_made_nav.rs answers from its arena); all of it
+/// from any thread.
+pub struct Ground<'a> {
+    /// the solid faces whose box meets the box between the two corners (`Arena::faces_near_except`)
+    pub faces: &'a (dyn Fn(Vec3, Vec3) -> Vec<Face> + Sync),
+    /// whether a character walks on the face (it faces up, isn't too steep, takes no one down it)
+    pub floor: &'a (dyn Fn(&Face) -> bool + Sync),
+    /// whether a character standing with its feet there is somewhere to keep out of (a deep or a
+    /// deadly liquid)
+    pub keep_out: &'a (dyn Fn(Vec3) -> bool + Sync),
+    /// whether a body gets from one place to another, each on its floor, in a straight line, or why not
+    pub walks: &'a (dyn Fn(Vec3, Vec3) -> Result<(), String> + Sync),
+}
+
+/// What the vertical line through a column's middle meets (`scan`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Met {
+    /// a face no one walks on: steep, facing down, a blocker's
+    Other,
+    /// a floor whose edge comes within SEAM of the middle
+    Seam,
+    /// a floor
+    Floor,
+}
+
+/// A convex polygon of a face cut to the space round a column (`Poly::cut`): a triangle has 3
+/// corners, and each of the eight sides of the space cut to adds one at most.
+#[derive(Clone, Copy)]
+struct Poly {
+    v: [Vec3; 12],
+    n: usize,
+}
+
+impl Poly {
+    /// A face's triangle.
+    fn of(v: &[Vec3; 3]) -> Poly {
+        let mut p = Poly { v: [Vec3::ZERO; 12], n: 3 };
+        p.v[..3].copy_from_slice(v);
+        p
+    }
+
+    /// The part of it on the side of the upright plane `n` . (x, z) + `d` = 0 that `n` points to.
+    fn cut(&self, n: Vec2, d: f32) -> Poly {
+        let mut out = Poly { v: [Vec3::ZERO; 12], n: 0 };
+        let side = |p: Vec3| n.x * p.x + n.y * p.z + d;
+        for i in 0..self.n {
+            let (p, q) = (self.v[i], self.v[(i + 1) % self.n]);
+            let (sp, sq) = (side(p), side(q));
+            if sp >= 0.0 {
+                out.push(p);
+            }
+            if (sp < 0.0 && sq > 0.0) || (sp > 0.0 && sq < 0.0) {
+                out.push(p + (q - p) * (sp / (sp - sq)));
+            }
+        }
+        out
+    }
+
+    /// One corner more.
+    fn push(&mut self, p: Vec3) {
+        if self.n < self.v.len() {
+            self.v[self.n] = p;
+            self.n += 1;
+        }
+    }
+
+    /// Its least and greatest height.
+    fn heights(&self) -> (f32, f32) {
+        self.v[..self.n].iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)))
+    }
+}
+
+/// The columns of a tile whose middle lies between `lo` and `hi` (m from the tile's edge), if any.
+fn middles(lo: f32, hi: f32) -> Range<i32> {
+    let i0 = (lo / CELL - 0.5).ceil().max(0.0) as i32;
+    let i1 = (hi / CELL - 0.5).floor().min((TILE - 1) as f32) as i32;
+    i0..(i1 + 1).max(i0)
+}
+
+/// The middle of a tile's column or row `i` (m from the tile's edge).
+fn middle(i: i32) -> f32 {
+    (i as f32 + 0.5) * CELL
+}
+
+/// Gives `each` the columns of a tile whose middle the face `v` (its corners from the tile's) is over,
+/// seen from above, with the face's height there; with a `slack` those too whose middle its edge
+/// misses by no more than that (m; the height is the face's plane's, kept within the face's own), told
+/// apart by the last argument. An upright face is over none.
+fn over_middles(v: &[Vec3; 3], slack: f32, mut each: impl FnMut(usize, f32, bool)) {
+    // (`Arena::floor_at`'s own slack, a triangle's edge holds a foot on it)
+    const ON: f32 = 1e-4;
+    let c = v.map(|p| Vec2::new(p.x, p.z));
+    let d = (c[1] - c[0]).perp_dot(c[2] - c[0]);
+    if d.abs() < 1e-8 {
+        return;
+    }
+    let (lo, hi) = (c[0].min(c[1]).min(c[2]) - Vec2::splat(slack), c[0].max(c[1]).max(c[2]) + Vec2::splat(slack));
+    let (ylo, yhi) = Poly::of(v).heights();
+    // (each edge's unit normal into the face, and its place along it)
+    let edges = [0, 1, 2].map(|i| {
+        let (a, b) = (c[i], c[(i + 1) % 3]);
+        let e = (b - a).normalize_or_zero() * d.signum();
+        let n = Vec2::new(-e.y, e.x);
+        (n, n.dot(a))
+    });
+    for j in middles(lo.y, hi.y) {
+        for i in middles(lo.x, hi.x) {
+            let p = Vec2::new(middle(i), middle(j));
+            let inside = edges.iter().map(|(n, at)| n.dot(p) - at).fold(f32::MAX, f32::min);
+            if inside < -slack.max(ON) {
+                continue;
+            }
+            let u = (p - c[0]).perp_dot(c[2] - c[0]) / d;
+            let w = (c[1] - c[0]).perp_dot(p - c[0]) / d;
+            let y = v[0].y + (v[1].y - v[0].y) * u + (v[2].y - v[0].y) * w;
+            each((j * TILE + i) as usize, y.clamp(ylo, yhi), inside >= -ON);
+        }
+    }
+}
+
+/// Marks in `shut` the floors of `floors` (each its height; column `c`'s are `first[c]..first[c + 1]`)
+/// on whose column's middle a body can't stand for the wall `v` (its corners from the tile's): some of
+/// it within the body's radius of the middle (an octagon round it, 3 cm over at its corners), at a
+/// height between a step over the floor and the head (STEP, HEAD).
+fn shut_by(v: &[Vec3; 3], floors: &[f32], first: &[u32], shut: &mut [bool]) {
+    let whole = Poly::of(v);
+    let (ylo, yhi) = whole.heights();
+    let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
+    let meets = |f: f32, lo: f32, hi: f32| f + STEP < hi && f + HEAD > lo;
+    let slant = BODY * std::f32::consts::SQRT_2;
+    for j in middles(lo.z - BODY, hi.z + BODY) {
+        let z = middle(j);
+        let mut strip: Option<Poly> = None;
+        for i in middles(lo.x - BODY, hi.x + BODY) {
+            let c = (j * TILE + i) as usize;
+            let here = first[c] as usize..first[c + 1] as usize;
+            if !here.clone().any(|k| !shut[k] && meets(floors[k], ylo, yhi)) {
+                continue;
+            }
+            let strip = strip.get_or_insert_with(|| whole.cut(Vec2::Y, BODY - z).cut(Vec2::NEG_Y, BODY + z));
+            if strip.n == 0 {
+                break;
+            }
+            let x = middle(i);
+            let mut p = strip.cut(Vec2::X, BODY - x).cut(Vec2::NEG_X, BODY + x);
+            for n in [Vec2::ONE, Vec2::NEG_ONE, Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0)] {
+                if p.n == 0 {
+                    break;
+                }
+                p = p.cut(n, slant - n.dot(Vec2::new(x, z)));
+            }
+            if p.n == 0 {
+                continue;
+            }
+            let (plo, phi) = p.heights();
+            for k in here {
+                shut[k] |= meets(floors[k], plo, phi);
+            }
+        }
+    }
+}
+
+/// A tile looked through (`scan`): how many floors each of its columns has, and their heights, column by
+/// column (rows of x along z), each column's from the lowest up.
+struct Scanned {
+    count: Vec<u8>,
+    y: Vec<f32>,
+}
+
+/// The floors a body can stand on in the tile (`tx`, `tz`), at each column's middle:
+///  - the vertical line through it meets a floor (`Ground::floor`) and then nothing from SAME to HEAD over
+///    it (a crate's top over the floor under the crate, the underside of a stair, a rock's flank); of
+///    two within SAME the upper;
+///  - no wall (what isn't a floor to the movement: steeper than 65 degrees, or facing down) within the
+///    body's radius between a step over it and its head (`shut_by`);
+///  - it's nowhere to keep out of (`Ground::keep_out`).
+fn scan(g: &Ground, (tx, tz): (i32, i32)) -> Scanned {
+    let corner = Vec3::new(tx as f32 * TILE_SIDE, 0.0, tz as f32 * TILE_SIDE);
+    let faces = (g.faces)(corner - Vec3::new(BODY, FAR, BODY), corner + Vec3::new(TILE_SIDE + BODY, FAR, TILE_SIDE + BODY));
+    let local: Vec<[Vec3; 3]> = faces.iter().map(|f| f.v.map(|p| p - corner)).collect();
+    let mut hits: Vec<(u16, f32, Met)> = vec![];
+    for (f, v) in faces.iter().zip(&local) {
+        let floor = (g.floor)(f);
+        over_middles(v, if floor { SEAM } else { 0.0 }, |c, y, on| {
+            hits.push((c as u16, y, if !floor { Met::Other } else if on { Met::Floor } else { Met::Seam }));
+        });
+    }
+    hits.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut first = Vec::with_capacity(COLS + 1);
+    let mut floors: Vec<f32> = vec![];
+    let mut k = 0;
+    for c in 0..COLS {
+        first.push(floors.len() as u32);
+        let end = k + hits[k..].iter().take_while(|h| h.0 as usize == c).count();
+        let column = &hits[k..end];
+        k = end;
+        for (i, &(_, y, met)) in column.iter().enumerate() {
+            if met == Met::Other || (met == Met::Seam && column.iter().any(|h| h.2 != Met::Seam && (h.1 - y).abs() <= SEAM_NEAR)) {
+                continue;
+            }
+            let over = |h: &(u16, f32, Met)| {
+                let up = h.1 - y;
+                if up <= SAME { h.2 == met || h.2 == Met::Floor } else { up < HEAD && h.2 != Met::Seam }
+            };
+            if !column[i + 1..].iter().any(over) {
+                floors.push(y);
+            }
+        }
+    }
+    first.push(floors.len() as u32);
+    let mut shut = vec![false; floors.len()];
+    for (f, v) in faces.iter().zip(&local) {
+        if f.n.y < FLOOR_NORMAL {
+            shut_by(v, &floors, &first, &mut shut);
+        }
+    }
+    let mut out = Scanned { count: vec![0; COLS], y: vec![] };
+    for c in 0..COLS {
+        let (x, z) = (corner.x + middle(c as i32 % TILE), corner.z + middle(c as i32 / TILE));
+        for k in first[c] as usize..first[c + 1] as usize {
+            if !shut[k] && !(g.keep_out)(Vec3::new(x, floors[k], z)) {
+                out.count[c] += 1;
+                out.y.push(floors[k]);
+            }
+        }
+    }
+    out
+}
+
+/// A map's ground as a body stands on it (`scan`): the floors of the tiles looked through, numbered tile
+/// by tile, column by column, from the lowest up. A column is told by its place on the world's grid
+/// (column (0, 0) from the world's origin to CELL along x and z).
+pub struct Field {
+    /// the least tile, and how many tiles the rectangle round them all is along x and z
+    lo: (i32, i32),
+    size: (i32, i32),
+    /// the rectangle's tiles: each one's number among those looked through, or NONE
+    tiles: Vec<u32>,
+    /// the tiles looked through
+    at: Vec<(i32, i32)>,
+    /// each column's first floor (tile by tile), and one past the last's
+    start: Vec<u32>,
+    /// each floor's height and its column (its place in `start`)
+    y: Vec<f32>,
+    col: Vec<u32>,
+}
+
+impl Field {
+    /// The scanned tiles put together.
+    fn of(at: Vec<(i32, i32)>, scanned: Vec<Scanned>) -> Field {
+        let lo = at.iter().fold((i32::MAX, i32::MAX), |l, t| (l.0.min(t.0), l.1.min(t.1)));
+        let hi = at.iter().fold((i32::MIN, i32::MIN), |h, t| (h.0.max(t.0), h.1.max(t.1)));
+        let size = if at.is_empty() { (0, 0) } else { (hi.0 - lo.0 + 1, hi.1 - lo.1 + 1) };
+        let mut tiles = vec![NONE; (size.0 * size.1) as usize];
+        for (k, t) in at.iter().enumerate() {
+            tiles[((t.1 - lo.1) * size.0 + t.0 - lo.0) as usize] = k as u32;
+        }
+        let n = scanned.iter().map(|s| s.y.len()).sum();
+        let (mut start, mut y, mut col) = (Vec::with_capacity(at.len() * COLS + 1), Vec::with_capacity(n), Vec::with_capacity(n));
+        for s in scanned {
+            let mut next = y.len() as u32;
+            for count in s.count {
+                col.extend((0..count).map(|_| start.len() as u32));
+                start.push(next);
+                next += count as u32;
+            }
+            y.extend(s.y);
+        }
+        start.push(y.len() as u32);
+        Field { lo, size, tiles, at, start, y, col }
+    }
+
+    /// How many floors it has.
+    pub fn len(&self) -> usize {
+        self.y.len()
+    }
+
+    /// Whether it has no floor at all.
+    pub fn is_empty(&self) -> bool {
+        self.y.is_empty()
+    }
+
+    /// The place in `start` of the column at (`x`, `z`) on the grid, if its tile was looked through.
+    fn column(&self, (x, z): (i32, i32)) -> Option<usize> {
+        let (i, j) = (x.div_euclid(TILE) - self.lo.0, z.div_euclid(TILE) - self.lo.1);
+        if i < 0 || j < 0 || i >= self.size.0 || j >= self.size.1 {
+            return None;
+        }
+        let t = self.tiles[(j * self.size.0 + i) as usize];
+        (t != NONE).then(|| t as usize * COLS + (z.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize)
+    }
+
+    /// The floors of the column at (`x`, `z`) on the grid, from the lowest up.
+    fn floors(&self, at: (i32, i32)) -> Range<u32> {
+        self.column(at).map_or(0..0, |c| self.start[c]..self.start[c + 1])
+    }
+
+    /// Where on the grid floor `f`'s column is.
+    fn cell(&self, f: u32) -> (i32, i32) {
+        let c = self.col[f as usize] as usize;
+        let (t, c) = (self.at[c / COLS], (c % COLS) as i32);
+        (t.0 * TILE + c % TILE, t.1 * TILE + c / TILE)
+    }
+
+    /// The place of floor `f`: its column's middle, at its height.
+    pub fn place(&self, f: u32) -> Vec3 {
+        let (x, z) = self.cell(f);
+        Vec3::new(middle(x), self.y[f as usize], middle(z))
+    }
+
+    /// The floor of the column a step (`dx`, `dz`) along x or z from floor `f`'s that `f` is joined to:
+    /// no more than JOIN higher or lower. A column's floors have a body's height between them, so
+    /// there's one at most.
+    fn step(&self, f: u32, (dx, dz): (i32, i32)) -> Option<u32> {
+        let (x, z) = self.cell(f);
+        let y = self.y[f as usize];
+        self.floors((x + dx, z + dz)).find(|&g| (self.y[g as usize] - y).abs() <= JOIN)
+    }
+
+    /// The floor of the column a step along x and one along z from floor `f`'s, joined to `f` through
+    /// either of the two columns between them.
+    fn step_across(&self, f: u32, (dx, dz): (i32, i32)) -> Option<u32> {
+        self.step(f, (dx, 0)).and_then(|g| self.step(g, (0, dz))).or_else(|| self.step(f, (0, dz)).and_then(|g| self.step(g, (dx, 0))))
+    }
+
+    /// Walks the straight way from floor `a`'s middle to floor `b`'s, each column it passes a step from the
+    /// last (a corner it passes exactly, over either side), giving `each` the floors on the way, both ends
+    /// among them; false where a step is missing, where `each` says no, or where it ends on another
+    /// floor of `b`'s column. The same columns either way round, whole numbers alone.
+    fn along(&self, a: u32, b: u32, mut each: impl FnMut(u32) -> bool) -> bool {
+        let (from, to) = (self.cell(a), self.cell(b));
+        let (dx, dz) = (to.0 - from.0, to.1 - from.1);
+        let (sx, sz) = (dx.signum(), dz.signum());
+        let (nx, nz) = (dx.abs() as i64, dz.abs() as i64);
+        let (mut i, mut j, mut f) = (0i64, 0i64, a);
+        if !each(f) {
+            return false;
+        }
+        while i < nx || j < nz {
+            // (which of the next column's near edge along x and along z the way comes to first)
+            let next = match ((1 + 2 * i) * nz).cmp(&((1 + 2 * j) * nx)) {
+                std::cmp::Ordering::Equal => {
+                    (i, j) = (i + 1, j + 1);
+                    self.step_across(f, (sx, sz))
+                }
+                std::cmp::Ordering::Less => {
+                    i += 1;
+                    self.step(f, (sx, 0))
+                }
+                std::cmp::Ordering::Greater => {
+                    j += 1;
+                    self.step(f, (0, sz))
+                }
+            };
+            let Some(g) = next.filter(|&g| each(g)) else { return false };
+            f = g;
+        }
+        f == b
+    }
+
+    /// Whether the straight way from floor `a` to floor `b` can be walked on the field (`along`).
+    pub fn line(&self, a: u32, b: u32) -> bool {
+        self.along(a, b, |_| true)
+    }
+
+    /// The floors within `reach` m (across) of the place `at` whose height is from `down` under it to `up`
+    /// over it, the nearest first, each with its distance across (from `at` itself to its column's
+    /// middle).
+    fn round(&self, at: Vec3, reach: f32, down: f32, up: f32) -> Vec<(f32, u32)> {
+        let grid = |v: f32| (v / CELL).floor() as i32;
+        let mut out = vec![];
+        for z in grid(at.z - reach)..=grid(at.z + reach) {
+            for x in grid(at.x - reach)..=grid(at.x + reach) {
+                let d = Vec2::new(middle(x) - at.x, middle(z) - at.z).length();
+                if d <= reach {
+                    out.extend(self.floors((x, z)).filter(|&f| (at.y - down..=at.y + up).contains(&self.y[f as usize])).map(|f| (d, f)));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        out
+    }
+
+    /// The floor a character with its feet at `feet` is over: its column's highest from UNDER under the
+    /// feet to OVER over them.
+    pub fn under(&self, feet: Vec3) -> Option<u32> {
+        let grid = |v: f32| (v / CELL).floor() as i32;
+        self.floors((grid(feet.x), grid(feet.z))).rev().find(|&f| (feet.y - UNDER..=feet.y + OVER).contains(&self.y[f as usize]))
+    }
+}
+
+/// The room round each floor of `field`: how many rings of columns round it are all floors joined to the
+/// ring within (ROOM_MOST at most), and whether it's easy going (EASY); by floor.
+fn rooms(field: &Field) -> (Vec<u8>, Vec<bool>) {
+    const ROUND: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    const CORNERS: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+    let tiles = field.at.len();
+    let of = |t: usize| field.start[t * COLS]..field.start[(t + 1) * COLS];
+    let first: Vec<Vec<(u8, bool)>> = each(tiles, |t| of(t).map(|f| {
+        let y = field.y[f as usize];
+        let mut easy = true;
+        let whole = ROUND.iter().map(|&d| (field.step(f, d), 1.0)).chain(CORNERS.iter().map(|&d| (field.step_across(f, d), std::f32::consts::SQRT_2))).all(|(g, far)| {
+            easy &= g.is_some_and(|g| (field.y[g as usize] - y).abs() <= EASY * far);
+            g.is_some()
+        });
+        (whole as u8, whole && easy)
+    }).collect());
+    let easy = first.iter().flatten().map(|f| f.1).collect();
+    let mut room: Vec<u8> = first.iter().flatten().map(|f| f.0).collect();
+    for ring in 1..ROOM_MOST {
+        let was = &room;
+        let next: Vec<Vec<u8>> = each(tiles, |t| of(t).map(|f| {
+            let on = was[f as usize] == ring && ROUND.iter().map(|&d| field.step(f, d)).chain(CORNERS.iter().map(|&d| field.step_across(f, d)))
+                .all(|g| g.is_some_and(|g| was[g as usize] >= ring));
+            was[f as usize] + on as u8
+        }).collect());
+        room = next.concat();
+    }
+    (room, easy)
+}
+
+/// The parts of `floors` (of one block, in the field's order) that are joined within them, each in that
+/// order, the one with the first floor first.
+fn parts(field: &Field, floors: &[u32]) -> Vec<Vec<u32>> {
+    let mut part = vec![usize::MAX; floors.len()];
+    let mut out: Vec<Vec<u32>> = vec![];
+    for i in 0..floors.len() {
+        if part[i] != usize::MAX {
+            continue;
+        }
+        let p = out.len();
+        part[i] = p;
+        let mut open = vec![i];
+        while let Some(k) = open.pop() {
+            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                if let Some(n) = field.step(floors[k], d).and_then(|g| floors.binary_search(&g).ok()).filter(|&n| part[n] == usize::MAX) {
+                    part[n] = p;
+                    open.push(n);
+                }
+            }
+        }
+        out.push(floors.iter().zip(&part).filter(|(_, &q)| q == p).map(|(&f, _)| f).collect());
+    }
+    out
+}
+
+/// The pieces of tile `t`'s blocks, each its floors with its point first: a block's floors joined within
+/// it are a piece, its point the floor nearest their middle, room counting (ROOM_WORTH); the floors
+/// with no straight way to the point (`Field::line`: round a corner, or on the stair beside it) are taken
+/// out and make pieces of their own the same way. So whoever stands on a piece can walk straight to
+/// its point.
+fn cut_up(field: &Field, room: &[u8], t: usize) -> Vec<Vec<u32>> {
+    let mut out = vec![];
+    for block in 0..(TILE / BLOCK) * (TILE / BLOCK) {
+        let (bx, bz) = (block % (TILE / BLOCK), block / (TILE / BLOCK));
+        let floors: Vec<u32> = (0..BLOCK * BLOCK).flat_map(|k| {
+            let c = t * COLS + ((bz * BLOCK + k / BLOCK) * TILE + bx * BLOCK + k % BLOCK) as usize;
+            field.start[c]..field.start[c + 1]
+        }).collect();
+        let mut left = parts(field, &floors);
+        left.reverse();
+        while let Some(part) = left.pop() {
+            let mean = part.iter().map(|&f| field.place(f)).sum::<Vec3>() / part.len() as f32;
+            let cost = |f: u32| field.place(f).distance_squared(mean) + ROOM_WORTH * (ROOM_MOST - room[f as usize]) as f32;
+            let Some(point) = part.iter().copied().min_by(|&a, &b| cost(a).total_cmp(&cost(b))) else { continue };
+            let (mut piece, mut rest) = (vec![point], vec![]);
+            for f in part.into_iter().filter(|&f| f != point) {
+                if field.line(point, f) { piece.push(f) } else { rest.push(f) }
+            }
+            left.extend(parts(field, &rest).into_iter().rev());
+            out.push(piece);
+        }
+    }
+    out
+}
+
+/// A point the generator made: where it stands (on its floor), the block it's in (4 m squares of the
+/// world's grid) and its number among the block's, for a name that stays the same while the ground there
+/// does, whatever changes elsewhere; and the room round it (m): how far every way the floor goes on, 0.5
+/// m a ring, 1.5 at most.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MadePoint {
+    pub at: Vec3,
+    pub block: (i32, i32),
+    pub number: u32,
+    pub room: f32,
+}
+
+/// What making a graph did and how long it took, for the log (BF_ROUTE_LOG).
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    /// tiles looked through, floors found, pieces of them
+    pub tiles: usize,
+    pub floors: usize,
+    pub pieces: usize,
+    /// the seeds that stand on a floor, of how many, and the pieces and the ground (m^2) joined to them
+    pub seeds: (usize, usize),
+    pub reached: usize,
+    pub area: f32,
+    /// straight ways between points looked at and found
+    pub ways: (usize, usize),
+    /// links asked of the exact test (each both ways) and refused, with where and why
+    pub tested: usize,
+    pub refused: Vec<(Vec3, Vec3, String)>,
+    /// pairs of pieces that touch and were more than HOPS links apart, those joined over a border point,
+    /// and the points added for them
+    pub apart: usize,
+    pub joined: usize,
+    pub corners: usize,
+    /// pieces joined to a seed's on the field that no link leads to, and their ground (m^2)
+    pub cut_off: (usize, f32),
+    /// each step's name and how long it took (s), in order
+    pub times: Vec<(&'static str, f32)>,
+}
+
+/// The field a made graph came from and what it says of a place, kept with the graph (`nav::Graph::made`).
+pub struct Made {
+    pub field: Field,
+    /// each floor's point (its place among the graph's), NONE where it has none
+    point: Vec<u32>,
+    /// the graph's strong components (`Graph::strong`'s), worked out once: its links never change
+    pub strong: (Vec<u32>, Vec<usize>),
+    /// the room round each point (m, `MadePoint::room`)
+    pub room: Vec<f32>,
+}
+
+impl std::fmt::Debug for Made {
+    /// Its size alone: a large map's has over a million floors.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Made {{ {} floors, {} points }}", self.field.len(), self.room.len())
+    }
+}
+
+impl Made {
+    /// The point of the floor a character with its feet at `feet` stands on (`Field::under`): one it has a
+    /// straight way to. None off the field: against a wall, on a crate, in the air over a drop.
+    pub fn point_at(&self, feet: Vec3) -> Option<u32> {
+        self.field.under(feet).map(|f| self.point[f as usize]).filter(|&p| p != NONE)
+    }
+
+    /// Floor `f`'s point, if it has one.
+    pub fn point_of(&self, f: u32) -> Option<u32> {
+        self.point.get(f as usize).copied().filter(|&p| p != NONE)
+    }
+
+    /// The points of the floors within `reach` m (across) of `feet`, the nearest floor first, each once
+    /// with that floor's place: where one off the field looks for its point.
+    pub fn points_round(&self, feet: Vec3, reach: f32) -> Vec<(u32, Vec3)> {
+        let mut out: Vec<(u32, Vec3)> = vec![];
+        for (_, f) in self.field.round(feet, reach, UNDER, OVER) {
+            let p = self.point[f as usize];
+            if p != NONE && !out.iter().any(|o| o.0 == p) {
+                out.push((p, self.field.place(f)));
+            }
+        }
+        out
+    }
+
+    /// Whether the straight way between two places can be walked on the field, each the feet of one who
+    /// stands there; false where either is off it.
+    pub fn line(&self, from: Vec3, to: Vec3) -> bool {
+        self.field.under(from).zip(self.field.under(to)).is_some_and(|(a, b)| self.field.line(a, b))
+    }
+}
+
+/// A graph as the generator gives it: its points and its links (each both ways, by the points' places in
+/// `points`, in order), the field to keep and the report.
+pub struct Making {
+    pub points: Vec<MadePoint>,
+    pub links: Vec<Vec<u32>>,
+    pub made: Made,
+    pub report: Report,
+}
+
+/// A walk graph made from the ground `g` of the tiles `tiles` (squares of TILE_SIDE m, `Arena::squares`'
+/// numbering; each once), for whoever is at the `seeds` (see the module's notes).
+pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
+    let mut report = Report { tiles: tiles.len(), ..Default::default() };
+    let mut clock = Instant::now();
+    let mut lap = |report: &mut Report, what: &'static str| {
+        report.times.push((what, clock.elapsed().as_secs_f32()));
+        clock = Instant::now();
+    };
+    let field = Field::of(tiles.to_vec(), each(tiles.len(), |t| scan(g, tiles[t])));
+    report.floors = field.len();
+    lap(&mut report, "scan");
+
+    let (room, easy) = rooms(&field);
+    // (each piece's floors one after another, its point first)
+    let (mut floors, mut start, mut of) = (Vec::with_capacity(field.len()), vec![0u32], vec![NONE; field.len()]);
+    for piece in each(tiles.len(), |t| cut_up(&field, &room, t)).into_iter().flatten() {
+        for &f in &piece {
+            of[f as usize] = start.len() as u32 - 1;
+        }
+        floors.extend(piece);
+        start.push(floors.len() as u32);
+    }
+    let pieces = start.len() - 1;
+    let point = |p: u32| floors[start[p as usize] as usize];
+    let floors_of = |p: u32| &floors[start[p as usize] as usize..start[p as usize + 1] as usize];
+    report.pieces = pieces;
+    lap(&mut report, "pieces");
+
+    // (the pieces that touch: two joined floors, each of its own)
+    let mut touching: Vec<(u32, u32)> = each(tiles.len(), |t| {
+        let mut out: Vec<(u32, u32)> = (field.start[t * COLS]..field.start[(t + 1) * COLS]).flat_map(|f| {
+            [(1, 0), (0, 1)].into_iter().map(move |d| (f, d))
+        }).filter_map(|(f, d)| {
+            let (a, b) = (of[f as usize], of[field.step(f, d)? as usize]);
+            (a != b).then_some((a.min(b), a.max(b)))
+        }).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }).concat();
+    touching.sort_unstable();
+    touching.dedup();
+    let beside = neighbours(pieces, &touching);
+    // (the flood from the seeds)
+    let mut reached = vec![false; pieces];
+    let mut open: VecDeque<u32> = VecDeque::new();
+    report.seeds.1 = seeds.len();
+    for &s in seeds {
+        if let Some(&(_, f)) = field.round(s, SEED_REACH, SEED_DOWN, SEED_UP).first() {
+            report.seeds.0 += 1;
+            let p = of[f as usize];
+            if !std::mem::replace(&mut reached[p as usize], true) {
+                open.push_back(p);
+            }
+        }
+    }
+    let seeded: Vec<u32> = open.iter().copied().collect();
+    while let Some(p) = open.pop_front() {
+        for &q in &beside[p as usize] {
+            if !std::mem::replace(&mut reached[q as usize], true) {
+                open.push_back(q);
+            }
+        }
+    }
+    let area = |p: u32| (start[p as usize + 1] - start[p as usize]) as f32 * CELL * CELL;
+    report.reached = reached.iter().filter(|&&r| r).count();
+    report.area = (0..pieces as u32).filter(|&p| reached[p as usize]).map(area).sum();
+    lap(&mut report, "flood");
+
+    // (the straight ways between the points of pieces that touch, and of those at a common corner of two
+    // blocks with a piece between them that touches both)
+    let block = |p: u32| {
+        let (x, z) = field.cell(point(p));
+        (x.div_euclid(BLOCK), z.div_euclid(BLOCK))
+    };
+    touching.retain(|&(a, _)| reached[a as usize]);
+    let touches: HashSet<(u32, u32)> = touching.iter().copied().collect();
+    let mut pairs = touching.clone();
+    pairs.extend(each(pieces, |a| {
+        let a = a as u32;
+        let mut out = vec![];
+        if reached[a as usize] {
+            let at = block(a);
+            for &b in &beside[a as usize] {
+                for &c in beside[b as usize].iter().filter(|&&c| c > a && !touches.contains(&(a, c))) {
+                    let to = block(c);
+                    if (to.0 - at.0).abs() == 1 && (to.1 - at.1).abs() == 1 {
+                        out.push((a, c));
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }).concat());
+    // (whether the exact test has a link to look at, and what it says: both ways or none)
+    let goes = |a: u32, b: u32| -> Option<Result<bool, String>> {
+        let mut plain = true;
+        if !field.along(a, b, |f| {
+            plain &= easy[f as usize];
+            true
+        }) {
+            return None;
+        }
+        if plain {
+            return Some(Ok(false));
+        }
+        let (p, q) = (field.place(a), field.place(b));
+        Some((g.walks)(p, q).and_then(|()| (g.walks)(q, p)).map(|()| true))
+    };
+    let ways = each(pairs.len(), |k| goes(point(pairs[k].0), point(pairs[k].1)));
+    let mut links: Vec<(u32, u32)> = vec![];
+    report.ways.0 = pairs.len();
+    for (&(a, b), way) in pairs.iter().zip(ways) {
+        let Some(way) = way else { continue };
+        report.ways.1 += 1;
+        match way {
+            Ok(tested) => {
+                report.tested += tested as usize;
+                links.push((a, b));
+            }
+            Err(why) => {
+                report.tested += 1;
+                report.refused.push((field.place(point(a)), field.place(point(b)), why));
+            }
+        }
+    }
+    lap(&mut report, "links");
+
+    // (two that touch and are still more than HOPS links apart: over a point on their border)
+    let linked = neighbours(pieces, &links);
+    let near = |a: u32, b: u32| {
+        let (mut seen, mut ring) = (vec![a], vec![a]);
+        for _ in 0..HOPS {
+            let mut next = vec![];
+            for &p in &ring {
+                for &q in &linked[p as usize] {
+                    if q == b {
+                        return true;
+                    }
+                    if !seen.contains(&q) {
+                        seen.push(q);
+                        next.push(q);
+                    }
+                }
+            }
+            ring = next;
+        }
+        false
+    };
+    let over = each(touching.len(), |k| {
+        let (a, b) = touching[k];
+        (!near(a, b)).then(|| {
+            let mut border: Vec<(u32, u32)> = floors_of(a).iter().flat_map(|&f| {
+                [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().map(move |d| (f, d))
+            }).filter_map(|(f, d)| Some((f, field.step(f, d).filter(|&n| of[n as usize] == b)?))).collect();
+            let (pa, pb) = (point(a), point(b));
+            let long = |&(x, y): &(u32, u32)| field.place(pa).distance(field.place(x)) + field.place(y).distance(field.place(pb));
+            border.sort_by(|x, y| {
+                let space = |v: &(u32, u32)| room[v.0 as usize] + room[v.1 as usize];
+                space(y).cmp(&space(x)).then(long(x).total_cmp(&long(y))).then(x.cmp(y))
+            });
+            let ok = |x: u32, y: u32| x == y || matches!(goes(x, y), Some(Ok(_)));
+            border.into_iter().take(TRIES).find_map(|(x, y)| {
+                if ok(pa, x) && ok(x, pb) {
+                    Some(vec![x])
+                } else if ok(pa, y) && ok(y, pb) {
+                    Some(vec![y])
+                } else if ok(pa, x) && ok(x, y) && ok(y, pb) {
+                    Some(vec![x, y])
+                } else {
+                    None
+                }
+            })
+        })
+    });
+    // (the nodes: the pieces, then the border's points, each floor's once)
+    let mut stands: Vec<u32> = (0..pieces as u32).map(point).collect();
+    let mut on: HashMap<u32, u32> = stands.iter().enumerate().map(|(p, &f)| (f, p as u32)).collect();
+    for (&(a, b), way) in touching.iter().zip(over) {
+        let Some(way) = way else { continue };
+        report.apart += 1;
+        let Some(way) = way else { continue };
+        report.joined += 1;
+        let mut last = a;
+        for f in way {
+            let k = *on.entry(f).or_insert_with(|| {
+                stands.push(f);
+                stands.len() as u32 - 1
+            });
+            if k != last {
+                links.push((last.min(k), last.max(k)));
+            }
+            last = k;
+        }
+        if last != b {
+            links.push((last.min(b), last.max(b)));
+        }
+    }
+    links.sort_unstable();
+    links.dedup();
+    lap(&mut report, "borders");
+
+    // (what a route from a seed can use)
+    let linked = neighbours(stands.len(), &links);
+    let mut kept = vec![false; stands.len()];
+    let mut open = seeded;
+    open.iter().for_each(|&p| kept[p as usize] = true);
+    while let Some(p) = open.pop() {
+        for &q in &linked[p as usize] {
+            if !std::mem::replace(&mut kept[q as usize], true) {
+                open.push(q);
+            }
+        }
+    }
+    let lost: Vec<u32> = (0..pieces as u32).filter(|&p| reached[p as usize] && !kept[p as usize]).collect();
+    report.cut_off = (lost.len(), lost.iter().map(|&p| area(p)).sum());
+    // (in the order of their blocks, a block's pieces before its border's points)
+    let mut order: Vec<u32> = (0..stands.len() as u32).filter(|&k| kept[k as usize]).collect();
+    let block = |k: u32| {
+        let (x, z) = field.cell(stands[k as usize]);
+        (x.div_euclid(BLOCK), z.div_euclid(BLOCK))
+    };
+    order.sort_by_key(|&k| {
+        let (x, z) = block(k);
+        (z, x, k)
+    });
+    let mut index = vec![NONE; stands.len()];
+    let mut numbers: BTreeMap<(i32, i32), u32> = BTreeMap::new();
+    let mut points = Vec::with_capacity(order.len());
+    for (n, &k) in order.iter().enumerate() {
+        index[k as usize] = n as u32;
+        let f = stands[k as usize];
+        let number = numbers.entry(block(k)).or_default();
+        *number += 1;
+        points.push(MadePoint { at: field.place(f), block: block(k), number: *number, room: (0.5 + room[f as usize] as f32) * CELL });
+    }
+    report.corners = order.iter().filter(|&&k| k as usize >= pieces).count();
+    let links: Vec<Vec<u32>> = order.iter().map(|&k| {
+        let mut to: Vec<u32> = linked[k as usize].iter().map(|&q| index[q as usize]).filter(|&q| q != NONE).collect();
+        to.sort_unstable();
+        to
+    }).collect();
+    let point: Vec<u32> = of.iter().map(|&p| index[p as usize]).collect();
+    let strong = super::nav::strong_of(points.len(), |v| &links[v]);
+    lap(&mut report, "graph");
+    let made = Made { point, strong, room: points.iter().map(|p| p.room).collect(), field };
+    Making { points, links, made, report }
+}
+
+/// Each of `n` things' neighbours by `pairs`, both ways, in the pairs' order.
+fn neighbours(n: usize, pairs: &[(u32, u32)]) -> Vec<Vec<u32>> {
+    let mut out = vec![vec![]; n];
+    for &(a, b) in pairs {
+        out[a as usize].push(b);
+        out[b as usize].push(a);
+    }
+    out
+}

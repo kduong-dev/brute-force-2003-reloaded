@@ -27,6 +27,7 @@ pub mod texture;
 pub mod triggers;
 pub mod turret;
 pub mod type_assets;
+pub mod walk_field;
 pub mod weapon;
 pub mod xbe;
 pub mod xdvdfs;

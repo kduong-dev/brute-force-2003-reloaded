@@ -60,7 +60,7 @@
 //! moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
 //! static triangle a query tests (`solid`) and one for its moving pass (`movers`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
@@ -83,7 +83,7 @@ use crate::level_scene::{visible, CUTOUT_TYPES};
 const CELL: f32 = 2.0;
 /// Surfaces at least this level (normal y) are floors; steeper ones are walls. The game counts
 /// a contact as ground within 65 degrees of up (cos 65, set up at 0x30c440 in default.xbe).
-const FLOOR_NORMAL: f32 = 0.422_618_26;
+pub const FLOOR_NORMAL: f32 = 0.422_618_26;
 /// A terrain triangle whose normal's y is under this is taken as upright (a wall face, not
 /// ground to fall down: `slope_below`): about 87 degrees. The demo's.
 const SLOPE_UPRIGHT: f32 = 0.05;
@@ -522,7 +522,9 @@ pub const FLAT_BODY: u32 = u32::MAX;
 /// winding, unit) and whether it's met from either side (a drawn triangle of a level without
 /// collision data, `Tri::two_sided`); whether it's one of the level's blockers (`Tri::blocker`: the
 /// wheels of bf_play's play_driving.rs roll on what a shot meets, not on a blocker's top) and its
-/// world-material id (`Tri::material`'s low bits, MATERIAL_ID; 0 for the flat floor's ground).
+/// world-material id (`Tri::material`'s low bits, MATERIAL_ID; 0 for the flat floor's ground); and
+/// whether characters slide down it when it's steep enough (`Arena::slides`: what a made map's walk
+/// graph keeps off, #720).
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
     pub v: [Vec3; 3],
@@ -530,6 +532,7 @@ pub struct Face {
     pub two_sided: bool,
     pub blocker: bool,
     pub material: u8,
+    pub slides: bool,
 }
 
 /// Who a character's sweep moves (`Arena::move_body`, `Arena::clear`, #292): FUN_0012cd10 builds
@@ -3899,7 +3902,7 @@ impl Arena {
         let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
         if let Some(g) = self.plane().filter(|&g| lo.y <= g) {
-            out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false, blocker: false, material: 0 }));
+            out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false, blocker: false, material: 0, slides: false }));
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         let mut seen = HashSet::new();
@@ -3911,7 +3914,8 @@ impl Arena {
             if tlo.cmpgt(hi).any() || thi.cmplt(lo).any() {
                 return;
             }
-            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided, blocker: t.blocker, material: t.material & MATERIAL_ID });
+            out.push(Face { v: t.v, n: if t.two_sided { t.n } else { t.front }, two_sided: t.two_sided, blocker: t.blocker, material: t.material & MATERIAL_ID,
+                            slides: Self::slides(t.material) });
         };
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {
@@ -3933,6 +3937,32 @@ impl Arena {
                     face(t);
                 }
             }
+        }
+        out
+    }
+
+    /// The squares of `side` m (square (i, j) from (i, j) x `side` to the next, x and z) that have any
+    /// collision over them, in order: what's in the cells' index, and the moving objects where they
+    /// are now (their boxes, #553). Not the flat floor's plane, which goes on without end. The tiles a
+    /// made map's walk graph looks through (#720, bf/walk_field.rs).
+    pub fn squares(&self, side: f32) -> BTreeSet<(i32, i32)> {
+        let square = |v: f32| (v / side).floor() as i32;
+        let mut out = BTreeSet::new();
+        let mut add = |lo: Vec2, hi: Vec2| {
+            for i in square(lo.x)..=square(hi.x) {
+                out.extend((square(lo.y)..=square(hi.y)).map(|j| (i, j)));
+            }
+        };
+        // (a cell's far edge is the next one's)
+        let inner = Vec2::splat(CELL * 0.999);
+        for (&(x, z), tris) in &self.cells {
+            if !tris.is_empty() {
+                let lo = Vec2::new(x as f32, z as f32) * CELL;
+                add(lo, lo + inner);
+            }
+        }
+        for o in self.movers().iter().flat_map(|m| m.iter()).filter(|o| !o.tris.is_empty()) {
+            add(Vec2::new(o.lo.x, o.lo.z), Vec2::new(o.hi.x, o.hi.z));
         }
         out
     }
@@ -3959,7 +3989,7 @@ impl Arena {
         let moving = self.movers();
         let detached = |t: &Tri| self.moves.load(Ordering::Relaxed) && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed));
         // (each object with a triangle inside: the static index's where its own isn't moving, a moving one's copies)
-        let mut found = std::collections::BTreeSet::new();
+        let mut found = BTreeSet::new();
         let (c0, c1) = (cell(wlo.x, wlo.z), cell(whi.x, whi.z));
         for x in c0.0..=c1.0 {
             for z in c0.1..=c1.1 {

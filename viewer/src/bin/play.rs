@@ -2256,6 +2256,8 @@ mod squad_menu;
 mod pause_menu;
 #[path = "play_nav.rs"]
 mod nav;
+#[path = "play_made_nav.rs"]
+mod made_nav;
 #[path = "play_routes.rs"]
 mod routes;
 #[path = "play_speed.rs"]

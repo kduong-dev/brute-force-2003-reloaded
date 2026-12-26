@@ -319,6 +319,23 @@ fn push_grid(g: &mut Graph, map: &str, grid: &nav::WalkGrid) -> Vec<(u32, String
     names
 }
 
+/// A made map's point as a graph takes it (#720, play_made_nav.rs `graph_of`): a plain world point
+/// (h_f95afb93) PATCH_OWN_OVER over its floor, named `reloaded_made_<x>_<z>_<n>` by its block's place
+/// (4 m squares) and its number in it, so a point keeps its name while the ground in its block stays
+/// as it is; valid with the no-skip bit (`GRID_STATE`), with no radius of its own and the arenas' flags
+/// (`OWN_FLAGS`), as the walk grid's points (`push_grid`). Reloaded's own.
+pub fn made_point(p: &bf_viewer::bf::walk_field::MadePoint) -> WorldPoint {
+    let name = h(&format!("reloaded_made_{}_{}_{}", p.block.0, p.block.1, p.number));
+    WorldPoint { name, kind: WORLD_POINT, at: p.at + Vec3::Y * PATCH_OWN_OVER, flags: OWN_FLAGS, radius: -1.0, links: vec![], state: GRID_STATE, cover: None }
+}
+
+/// Whether a made map's link from the floor at `from` to the one at `to` can be walked, or why not (#720,
+/// play_made_nav.rs `graph_of`): the arenas' patch's test of its own links (`walkable`, with the
+/// body's walk).
+pub fn made_link(a: &world::Arena, from: Vec3, to: Vec3) -> Result<(), String> {
+    walkable(a, &[], &grid_node(from.xz(), from.y), &grid_node(to.xz(), to.y), true)
+}
+
 /// The floor under a point (#850, the patch's test, `walkable`; #851's grid seeds, `ground_grid`):
 /// `Arena::floor_at` for the AI from STEP_UP over the point, or where it finds none the lowest of the
 /// ledge grace's ring round it (`grace`); for a cover point with neither, the same from COVER_UNDER
@@ -650,7 +667,7 @@ fn grace(a: &world::Arena, at: Vec2, feet: f32, top: f32) -> Option<(f32, Vec3, 
 /// flagged ground under some 22 degrees stops the slide as it starts, and steeper flagged ground
 /// takes the character down it, its own move replaced. (The same frame's ease toward a second push,
 /// SLIDE_EASE x dt, is left out: at 15 frames a second it brings the limit to 20 degrees.)
-fn slides_down(n: Vec3) -> bool {
+pub(super) fn slides_down(n: Vec3) -> bool {
     let (c, s) = (n.y.clamp(-1.0, 1.0), (1.0 - n.y * n.y).max(0.0).sqrt());
     let push = (1.0 - c) * SLIDE_PUSH;
     let (across, down) = (push * c, push * s - SLIDE_DOWN);
@@ -1080,6 +1097,14 @@ pub struct RouteTest {
     over: bool,
     /// the map is a deathmatch arena, where the walk is a bot's (#920, play_routes.rs `bot_step`)
     arena: bool,
+}
+
+impl RouteTest {
+    /// The map's graph is another now (#720: a made map's, made again): the walk starts over on it, by the
+    /// bots' rules, as everyone walks a made graph.
+    pub fn new_graph(&mut self) {
+        *self = RouteTest { arena: true, ..RouteTest::default() };
+    }
 }
 
 /// BF_TEST_ROUTE's destination: a position (the nearest valid point to it, found once the graph

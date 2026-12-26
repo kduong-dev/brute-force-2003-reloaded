@@ -232,6 +232,8 @@ pub fn plugin(app: &mut App) {
     super::editor_ground::plugin(app);
     // (its schedule goes after the ground's)
     super::editor_maps::plugin(app);
+    // (#720: its schedule goes after the map files')
+    super::made_nav::plugin(app);
     // (its schedule goes after the map files')
     super::editor_lights::plugin(app);
     // (#691: its schedule goes after the lights')

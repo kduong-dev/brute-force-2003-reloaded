@@ -913,7 +913,7 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
 /// the squad's reserve is stocked again (play_ammo.rs `stock`), the mouse is captured, and the
 /// camera flies down to the follow camera.
 #[allow(clippy::too_many_arguments)]
-fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
+pub(super) fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
            mut hits: ResMut<AiHits>, mut status: ResMut<UsePanel>, mode: Res<Mode>, placements: Res<Placements>,
            cam: Query<&Transform, With<MainCamera>>, mut windows: Query<&mut Window, With<PrimaryWindow>>,
            (spawns, roster, guns): (Option<Res<super::triggers::SquadSpawns>>, Option<Res<super::testsquad::Roster>>, Res<super::gun_choice::Guns>)) {

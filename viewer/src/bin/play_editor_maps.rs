@@ -1413,8 +1413,9 @@ pub(super) fn list(dir: Option<&Path>) -> Vec<Saved> {
 /// asking, `target`; None: neither) and what its file had that wasn't loaded (`Kept`, written back by a
 /// save), the map count the listing was made on, a map file being loaded, the level menu's asks (a saved
 /// map to load, a save), a save waiting for the player's answer and the answer given this frame
-/// (`Replace`: yes replaces, no saves nothing), and a message for when the first map is up
-/// (BF_TEST_MAP_FILE's problem, `start_file`).
+/// (`Replace`: yes replaces, no saves nothing), a message for when the first map is up
+/// (BF_TEST_MAP_FILE's problem, `start_file`), and how many map files have been loaded to the end
+/// (`loads`).
 #[derive(Resource)]
 pub(super) struct MapFiles {
     dir: Option<PathBuf>,
@@ -1430,12 +1431,13 @@ pub(super) struct MapFiles {
     asking: Option<Replace>,
     answer: Option<bool>,
     notice: Option<String>,
+    loads: usize,
 }
 
 impl Default for MapFiles {
     fn default() -> Self {
         MapFiles { dir: folder(), saved: vec![], stamp: 0, name: None, own: None, kept: Kept::default(), seen: 0, pending: None, want_load: None,
-                   want_save: false, asking: None, answer: None, notice: None }
+                   want_save: false, asking: None, answer: None, notice: None, loads: 0 }
     }
 }
 
@@ -1454,6 +1456,12 @@ impl MapFiles {
     /// gave it (#690).
     pub(super) fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    /// How many map files this run has loaded to the end, their last thing in (`load_done`): one more, and
+    /// the map's collision is all there (play_made_nav.rs, #720).
+    pub(super) fn loads(&self) -> usize {
+        self.loads
     }
 
     /// The level menu's Load on saved map `k` (play_testworld.rs): loaded in this frame's `maps`.
@@ -1931,6 +1939,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
                 // (what it didn't load stays with the map, for a save to write back)
                 files.kept = std::mem::take(&mut p.file.kept);
                 files.pending = None;
+                files.loads += 1;
             }
         }
     }
@@ -3303,7 +3312,7 @@ mod tests {
     /// The maps' state with no folder, no maps and nothing asked: what a test starts from.
     fn bare() -> MapFiles {
         MapFiles { dir: None, saved: vec![], stamp: 0, name: None, own: None, kept: Kept::default(), seen: 0, pending: None, want_load: None,
-                   want_save: false, asking: None, answer: None, notice: None }
+                   want_save: false, asking: None, answer: None, notice: None, loads: 0 }
     }
 
     /// While a save asks, a plain Y answers yes and N no, each taken off the input (the tools never see

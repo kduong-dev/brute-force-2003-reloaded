@@ -69,10 +69,12 @@
 //! graph's layout keeps the routes off it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use bevy::math::{Mat4, Vec2, Vec3, Vec3Swizzles};
 
 use super::hash::h;
+use super::walk_field::Made;
 use super::level::{CoverPoint, WorldPoint};
 use super::triggers::{act, sig, Trigger};
 
@@ -331,6 +333,10 @@ pub struct Graph {
     /// the teleporter pads a deathmatch arena's graph walks through (#858, `Graph::add_pads`);
     /// none on any other map
     pub pads: Vec<Pad>,
+    /// what a graph made from a map's collision keeps of it (#720, bf/walk_field.rs `Made`): the ground
+    /// under every place and its point. None on every map of the game's, whose searches, picks and
+    /// walks are the game's
+    pub made: Option<Arc<Made>>,
 }
 
 /// A teleporter pad in the graph (#858, Reloaded's own: the game's AI never walks an arena): a
@@ -538,7 +544,7 @@ impl Graph {
                 dodged: false,
             }
         }).collect();
-        Graph { nodes, by_name, pads: vec![] }
+        Graph { nodes, by_name, pads: vec![], made: None }
     }
 
     /// A point added to the graph after the level's (#850: Reloaded's own walk points on a
@@ -1324,8 +1330,12 @@ impl Graph {
     /// comes first), and the sizes in that order. Two points are in one when a route goes from each
     /// to the other; mp2's data has 19 points (the ground round start_point6) that its eleven one-way
     /// links leave off the largest: 18 with routes out and none in, one the other way round.
+    /// A made graph's (#720) were worked out as it was made.
     pub fn strong(&self) -> (Vec<u32>, Vec<usize>) {
-        strong_of(self.nodes.len(), |v| &self.nodes[v].links)
+        match &self.made {
+            Some(m) => m.strong.clone(),
+            None => strong_of(self.nodes.len(), |v| &self.nodes[v].links),
+        }
     }
 
     /// Whether the graph has a walk graph for the arenas' patch to work on (#850): its big component,
@@ -1512,7 +1522,7 @@ impl Graph {
 /// The strong components of `n` nodes whose links (one way, by node) `links` gives (`Graph::strong`'s,
 /// and since #851 a walk grid's, `walk_grid`): each node's component, numbered by size (0 the
 /// largest; of two as large, the one whose lowest node comes first), and the sizes in that order.
-fn strong_of<'a>(n: usize, links: impl Fn(usize) -> &'a [u32]) -> (Vec<u32>, Vec<usize>) {
+pub(super) fn strong_of<'a>(n: usize, links: impl Fn(usize) -> &'a [u32]) -> (Vec<u32>, Vec<usize>) {
     // (Kosaraju's: the order each node is finished in along the links, then the components
     // along the links reversed, latest finished first)
     let mut order = Vec::with_capacity(n);
@@ -1752,7 +1762,7 @@ pub fn walk_grid(spacing: f32, (lo, hi): (Vec2, Vec2), seeds: &[(Vec2, f32)], sa
 /// `work` done for each of 0..n, its results in that order (#851, `walk_grid`'s waves): on up to
 /// GRID_THREADS threads, each taking the next, when there are GRID_ALONE or more, else here; the same
 /// either way, as `work` reads only what it's given (play_editor_volume.rs `each` does its chunks so).
-fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(super) fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, GRID_THREADS);
     if n < GRID_ALONE || threads == 1 {

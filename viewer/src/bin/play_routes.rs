@@ -361,6 +361,15 @@ impl Router {
     }
 }
 
+/// `u` given another graph than the one it walked, `old` (#720: a made map's graph made again): what it
+/// kept of it, whose points are numbers in that one, given up (its cover point and its route,
+/// `follow::taken_off`; its own point), so its follow and its goals start again on the new one.
+pub fn new_graph(u: &mut Player, old: Option<&mut Graph>) {
+    super::follow::taken_off(u, old);
+    u.follow.restart();
+    u.router = Router { avoid: std::mem::take(&mut u.router.avoid), bot: u.router.bot, ..Router::default() };
+}
+
 /// FUN_0004d970's move for a route walker that asks for `asked` (2 walk, 3 run, 4 dash): the mode
 /// asked goes to the pace record's +4, which the level climbs toward (`ai_update`), and it moves
 /// at the lower of the two (the fourth argument set, as every route walker's is): `m.walk` at 2,
@@ -533,7 +542,7 @@ fn corner_pace(r: &mut Router, me: Vec3, moving: Option<Vec2>, cur: Vec3, next: 
 }
 
 /// BF_ROUTE_LOG's level (2: the own points' changes too), read once.
-fn log_level() -> u8 {
+pub(super) fn log_level() -> u8 {
     static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *LEVEL.get_or_init(|| std::env::var("BF_ROUTE_LOG").ok().map_or(0, |v| v.trim().parse().unwrap_or(1)))
 }
