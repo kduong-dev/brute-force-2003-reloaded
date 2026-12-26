@@ -1,4 +1,4 @@
-//! Checks of the restored ship (#982), each on two of them: one built from a made-up wreck and a made-up troop ship of a few boxes, which
+//! Checks of the Phoenix (#982), each on two of them: one built from a made-up wreck and a made-up troop ship of a few boxes, which
 //! needs none of the game's files and has no furniture, and the one from the player's files with its props in it, where the game's data
 //! is there (BF_DATA_DIR, else ../Brute Force/data). What they share with the troop ship's is `crate::ship_rooms::checks`.
 
@@ -104,7 +104,7 @@ enum Seen {
 }
 
 impl Parked {
-    /// The ship as bf_play's play_restored_ship.rs puts it on the map: its collision, its ramp's turned `down` and its furniture's, and its
+    /// The ship as bf_play's play_phoenix.rs puts it on the map: its collision, its ramp's turned `down` and its furniture's, and its
     /// blocker with theirs; leaning so, its frame turned about its origin. On level ground (None), or on ground that leans as it does
     /// and is so high in its frame.
     fn on(&self, ground: Option<f32>, down: f32, lean: Quat) -> (Arena, u32) {
@@ -648,7 +648,7 @@ fn a_body_is_right_on_a_slope() {
 }
 
 /// And at less, with a run's jumps from every place, and on level ground with every jump (EVERY). By hand, when the rooms or the way a body
-/// moves have changed (viewer/docs/maps/restored-ship.md, "Verified", has the command).
+/// moves have changed (viewer/docs/maps/phoenix.md, "Verified", has the command).
 #[test]
 #[ignore = "takes some minutes"]
 fn a_body_is_right_after_every_jump() {

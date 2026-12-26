@@ -1,15 +1,16 @@
 *Part of [maps/](README.md).*
 
-## The restored ship (#982, its first part)
+## The Phoenix (#982, its first part)
 
 On e40 (twice) and e06 lies the wreck of a small Confed ship (type h_09515506): the right half of it, without a nose, on its side
-and half in the ground. No level has a whole one. Reloaded can park one that is made whole again, with a cabin, a cockpit and a
-hold to walk through. It is a design of Reloaded's own, made from the wreck and accepted by the product owner: version 11 of the
-model, which is version 9 with the cockpit he chose for it (`todo/982-restored-ship/`; the drafts of that cockpit are in
+and half in the ground. No level has a whole one. The Phoenix is that ship restored, with a cabin, a cockpit and a hold to walk through,
+and Reloaded can park it on a map. The name is Reloaded's own, given by the product owner; whether the game had one for the ship hasn't
+been looked for. The design is our own too, made from the wreck and accepted by him: version 11 of the model, which is version 9 with the
+cockpit he chose for it (`todo/982-restored-ship/`, from before the ship had its name; the drafts of that cockpit are in
 `square-cockpit/` there, the measures of the final one, A5, in its `A5-notes.md`, pictures of the ship in the game in `in-game/`).
 
 This is the ticket's first part: the ship stands parked, its legs and its ramp down, and people walk through it. It is there only
-where the test hook `BF_RESTORED_SHIP` puts it. The wrecks stay as the game has them, and without the hook nothing of this is added to
+where the test hook `BF_PHOENIX` puts it. The wrecks stay as the game has them, and without the hook nothing of this is added to
 the game (no system, no resource, no file read). It doesn't fly, its legs and its ramp don't move, nobody sits in its seats or fires its
 guns, and the AI knows no way through it: "Not done", below.
 
@@ -20,16 +21,16 @@ To look at it by hand, on the flat test floor or on a real map; from the start o
 29 and 28 m away:
 
 ```sh
-BF_MAP=flat BF_RESTORED_SHIP=0,-30 cargo run --bin bf_play
-BF_MAP=sdm_e40 BF_START=6 BF_RESTORED_SHIP=-8,148,180 cargo run --bin bf_play
+BF_MAP=flat BF_PHOENIX=0,-30 cargo run --bin bf_play
+BF_MAP=sdm_e40 BF_START=6 BF_PHOENIX=-8,148,180 cargo run --bin bf_play
 ```
 
 The code:
 
-* `viewer/src/restored_ship.rs` with `hull`, `front` and `cockpit` (the outside), `rooms`, `ramp`, `props` and `tests`: this ship.
+* `viewer/src/phoenix.rs` with `hull`, `front` and `cockpit` (the outside), `rooms`, `ramp`, `props` and `tests`: this ship.
 * `viewer/src/ship_rooms.rs` and its modules: what it has in common with the troop ship, `kinds` (props of both) and `checks` (what
   both are tested with) among it.
-* `viewer/src/bin/play_restored_ship.rs`: its hook, its light and its colours; `viewer/src/bin/play_ships.rs`: parking, drawing, lighting
+* `viewer/src/bin/play_phoenix.rs`: its hook, its light and its colours; `viewer/src/bin/play_ships.rs`: parking, drawing, lighting
   and what the game asks about a ship, for both.
 
 ### What comes from the player's files
@@ -108,7 +109,7 @@ about a fourth brighter and the ceilings a fourth darker than there; rails, seat
 troop ship, as in the design.
 
 The outside has the map's lights, and a little light of its own as if from the ground and the sky round it: 0.16 of its picture in the light
-of the map's suns, for which it takes a quarter less of the map's (`SHADE` in `play_restored_ship.rs`, which has the figures). The game's
+of the map's suns, for which it takes a quarter less of the map's (`SHADE` in `play_phoenix.rs`, which has the figures). The game's
 lamps throw nothing back, and the wreck's plates are dark and flat, so that without it most of the hull was black on a dark map, where a
 troop ship on the same spot, which is round, isn't. With it the ship is about as bright as that one from all sides and from above, by day
 (sdm_e40, sdm_m03) and by night (sdm_e01). From below it is brighter: its plates are to be seen there.
@@ -182,7 +183,7 @@ model has them. Its steps are the two above, not the design's three.
 
 ### Test hooks
 
-* `BF_RESTORED_SHIP=<x>,<z>[,<yaw>]`: parks the ship on the map's ground with its (0, 0) at (x, z), turned `yaw` degrees
+* `BF_PHOENIX=<x>,<z>[,<yaw>]`: parks the ship on the map's ground with its (0, 0) at (x, z), turned `yaw` degrees
   counterclockwise seen from above. At 0 its nose points toward -z and its ramp comes down toward +z, the foot 0.6 m behind that
   place. Prints where it stands, how it leans, its props, its triangles and how long it took. Any map; it goes with the map. With
   `BF_TROOP_SHIP` both ships stand there.
@@ -191,9 +192,9 @@ model has them. Its steps are the two above, not the design's three.
 ### Verified
 
 `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures. The ship stands on the flat test floor (`BF_MAP=flat
-BF_RESTORED_SHIP=60,0`) where no other place is given.
+BF_PHOENIX=60,0`) where no other place is given.
 
-* **Unit tests** (`cargo test --lib -- restored_ship`, `viewer/src/restored_ship/tests.rs` with `viewer/src/ship_rooms/checks.rs`), each on a
+* **Unit tests** (`cargo test --lib -- phoenix`, `viewer/src/phoenix/tests.rs` with `viewer/src/ship_rooms/checks.rs`), each on a
   ship made up of a few boxes, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the
   game's ship's:
   * From 19 places in the rooms, two of them at the windows, 900 looks from each, nothing is seen through a gap or from behind. From 60
@@ -208,7 +209,7 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
     ship that leans 6 degrees with its nose, its tail, its left or its right side down (about 470 to 600 places).
   * The same with jumps from every place, as fast as anybody runs and slower: 586 places on level ground, 467 to 596 in each of twelve
     ships that lean by 2, 4 and 6 degrees to four sides, none wrong. It uses all processors for some minutes, so it is made by hand
-    (`cargo test --lib -- --ignored --nocapture restored_ship`), when the rooms or the way a body moves have changed.
+    (`cargo test --lib -- --ignored --nocapture phoenix`), when the rooms or the way a body moves have changed.
   * Whoever runs along the cabin beside the rails gets past their corners from where he stands behind or before them, level and leaning by
     2, 4 and 6 degrees to eight sides: 400 runs.
   * Whoever walks up the ramp gets aboard, and down it again: from every 20 cm across it, straight on or pressed to a side, level and
@@ -258,7 +259,7 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
 * **Times.** Parking the furnished ship takes 0.2 to 0.4 s (the troop ship 0.6 to 0.9 s), about a second the first time its files are
   read, once, as the map starts. It is 11,470 triangles (hull 3,026, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 9,168
-  and 1,244 for people alone. Frame times (sdm_e40, `BF_START=6 BF_RESTORED_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  and 1,244 for people alone. Frame times (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s), in ms: 6.7 and 6.8 with the ship before him, 6.2 and 6.9 with a
   troop ship there, 6.2 and 6.6 with neither; 7.2 and 7.4 in the cabin, 6.0 and 6.9 in the hold, 6.8 in the troop ship's crew room.
   Other programs ran on the machine meanwhile, so half a millisecond says nothing; the runs that they slowed much more were left out.

@@ -1949,7 +1949,7 @@ fn main() {
         // (the world's pair table for the deathmatch bots' sight, #928: its resource alone, no system; its pass runs in
         // `update_player`, before the brains)
         .add_plugins(pair_table::plugin)
-        // (the ships with rooms, #983 and #982: nothing without their hooks, BF_TROOP_SHIP and BF_RESTORED_SHIP; last, so the
+        // (the ships with rooms, #983 and #982: nothing without their hooks, BF_TROOP_SHIP and BF_PHOENIX; last, so the
         // others' systems are added as they were)
         .add_plugins(ships::plugin)
         .init_resource::<UsePanel>()
@@ -1981,8 +1981,8 @@ mod pair_table;
 mod ships;
 #[path = "play_troop_ship.rs"]
 mod troop_ship;
-#[path = "play_restored_ship.rs"]
-mod restored_ship;
+#[path = "play_phoenix.rs"]
+mod phoenix;
 #[path = "play_kill_message.rs"]
 mod kill_message;
 #[path = "play_round_banner.rs"]

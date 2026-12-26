@@ -1,4 +1,4 @@
-//! The restored ship's ramp (#982, `super`): two halves on a hinge at the front of the opening in the cabin's floor, let down toward the
+//! The Phoenix's ramp (#982, `super`): two halves on a hinge at the front of the opening in the cabin's floor, let down toward the
 //! tail until its foot is on the ground (`ship_rooms::ramp::turn`). Reloaded's own, to the design's measures: the wreck has none. It
 //! doesn't move: the ship is parked with it down.
 //!

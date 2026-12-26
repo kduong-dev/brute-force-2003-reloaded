@@ -1,4 +1,4 @@
-//! The outside of the restored ship's cockpit (#982, `super`), which the wreck lacks: a square head on the front hull (`super::front`), whose
+//! The outside of the Phoenix's cockpit (#982, `super`), which the wreck lacks: a square head on the front hull (`super::front`), whose
 //! roof, sides and belly go straight on in it. Its front corners are cut off at 45 degrees and its underside rises to the nose. It is made
 //! like the boxes of the wreck's engines: a thick dark rim round one band of windows, across the front, over the cut corners and back
 //! along both sides; behind its lip a bright reveal goes in to the glass, with a post on each corner of that; the wall under the windows

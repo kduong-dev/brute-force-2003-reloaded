@@ -1,4 +1,4 @@
-//! The outside of the restored ship (#982, `super`): the wreck of e40 and e06 set level and made whole again, with the front hull and the
+//! The outside of the Phoenix (#982, `super`): the wreck of e40 and e06 set level and made whole again, with the front hull and the
 //! cockpit it lacks (`super::front`, `super::cockpit`) and the troop ship's landing legs, nose guns and row of ports on it. Every shape of
 //! the game's is taken from the player's own files when the ship is built; what is here is what is done with it, to the design's numbers
 //! (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is mirrored, where a piece goes, and

@@ -1,4 +1,4 @@
-//! The restored ship's front hull (#982, `super`): the outside of the cabin, which the wreck lacks. It is Reloaded's own, a box with its
+//! The Phoenix's front hull (#982, `super`): the outside of the cabin, which the wreck lacks. It is Reloaded's own, a box with its
 //! edges cut off that hangs under the wreck's neck: where its corners are, and the opening in its belly that the ramp lies in. Its edges run
 //! out to square ones toward its front end, where it goes on in the cockpit (`super::cockpit`), as wide and as high. The measures are the
 //! design's (#982's model, accepted by the product owner).

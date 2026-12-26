@@ -1,4 +1,4 @@
-//! The restored ship's rooms (#982, `super`): the cabin over the ramp, inside the front hull (`super::front`), the cockpit before that
+//! The Phoenix's rooms (#982, `super`): the cabin over the ramp, inside the front hull (`super::front`), the cockpit before that
 //! (`super::cockpit`), and behind them the hold, in the belly between the wreck's keels and, over that, in the wreck's own body. Flat
 //! faces of Reloaded's own, as the troop ship's rooms are (`crate::troop_ship::rooms`): the wreck has nothing inside.
 //!
@@ -79,7 +79,7 @@ pub enum Room {
     Outside,
 }
 
-/// What a face of ours is drawn with (bf_play's play_restored_ship.rs has the materials): the pictures of the troop ship's hull that the
+/// What a face of ours is drawn with (bf_play's play_phoenix.rs has the materials): the pictures of the troop ship's hull that the
 /// design has for the walls, the trim and the floors, or a plain colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Finish {

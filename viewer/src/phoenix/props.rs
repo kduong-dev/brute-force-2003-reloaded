@@ -1,4 +1,4 @@
-//! What stands in the restored ship's rooms (#982, `super`): the game's own props, and the ship's lamps. Where each stands, its turn
+//! What stands in the Phoenix's rooms (#982, `super`): the game's own props, and the ship's lamps. Where each stands, its turn
 //! and its size are the design's (#982's model), but for what people need to get past it (`props`); Reloaded's own. The meshes,
 //! pictures and collision surfaces are the game's, read from the player's files when the ship is parked
 //! (`crate::ship_rooms::furniture`), from other levels' archives than the one played.
@@ -156,7 +156,7 @@ const WARM: [f32; 3] = [1.0, 0.9, 0.75];
 const COOL: [f32; 3] = [0.7, 0.85, 1.0];
 
 /// The ship's lamps: where the design has them, as far under the ceilings, and one more by the consoles at the back of the hold, whose light
-/// it is. Their strengths against each other are the design's; altogether they are a fit to its pictures (bf_play's play_restored_ship.rs
+/// it is. Their strengths against each other are the design's; altogether they are a fit to its pictures (bf_play's play_phoenix.rs
 /// `INDOOR`).
 pub fn lamps() -> Vec<Lamp<Room>> {
     let mut out = vec![];

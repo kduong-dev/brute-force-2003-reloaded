@@ -32,7 +32,7 @@ The code is in three places:
 * `viewer/src/ship_rooms.rs` with `skin`, `walls`, `clip`, `furniture`, `body` and `ramp`: what any ship of the game's can be
   given rooms with ("For another ship", below).
 * `viewer/src/bin/play_troop_ship.rs`: its hook, its light and its colours, and `viewer/src/bin/play_ships.rs`: parking, drawing,
-  lighting and what the game asks about a ship, for this one and the restored ship ([restored-ship.md](restored-ship.md), #982).
+  lighting and what the game asks about a ship, for this one and the Phoenix ([phoenix.md](phoenix.md), #982).
 
 ### What comes from the player's files
 
@@ -337,7 +337,7 @@ As in the design, a few props reach into the walls that slant over them, the loc
 ### For another ship
 
 `viewer/src/ship_rooms.rs` holds what any ship of the game's can be given rooms with. A ship's own module (as
-`troop_ship.rs` is, and `restored_ship.rs`, the second one, #982, [restored-ship.md](restored-ship.md)) has its numbers: where its
+`troop_ship.rs` is, and `phoenix.rs`, the second one, #982, [phoenix.md](phoenix.md)) has its numbers: where its
 rooms are, what its hull's materials are called, its props' rows, its lamps. It goes through these steps:
 
 1. **The hull**: `triangles` and `pieces` tell its drawn triangles apart by the welded piece they belong to;
@@ -361,7 +361,7 @@ rooms are, what its hull's materials are called, its props' rows, its lamps. It 
 5. **On the map**: `stand` puts it on its feet, however much the ground makes it lean: play_ships.rs warns past
    MOST_LEAN, and nothing holds it to that. `Arena::place_with_blocker(solid, blocker, matrix, ..)`
    makes it solid and gives its number, by which `ceiling`, `bounced` and `short_of` hold a jump, a grenade and a muzzle in it.
-6. **Its ramp**, if it has one that comes down to the ground toward the nose. (For one toward the tail, as the restored ship's is, all of
+6. **Its ramp**, if it has one that comes down to the ground toward the nose. (For one toward the tail, as the Phoenix's is, all of
    this is asked in a frame turned half round, `ramp::half_round`.) `ramp::turn` lets it down to the ground. `ramp::sides(solid, ground)`
    are the walls that keep people out of its sides, for the blocker of step 5, and `ramp::lead_in(solid, ground, edge)` those that lead
    whoever comes up it in between the edges of the opening over it, where that is narrower than the ramp (`edge` is the line on which the
@@ -379,7 +379,7 @@ What to know before:
   than that (the dropship's and Ship X's are to be 1.6 m, #988, #989) until a crouching one is lower.
 
 In bf_play, play_ships.rs draws, lights and furnishes a ship (`Looks`, `Yard::lights`), puts it on the map (`Yard::place`) and answers
-what the game asks about all that are parked. The ship's own module (play_restored_ship.rs is the shorter one to go by) has its hook,
+what the game asks about all that are parked. The ship's own module (play_phoenix.rs is the shorter one to go by) has its hook,
 what its finishes are drawn with and how light it is inside besides its lamps (`Indoor`); it builds the ship and hands it over (`Ready`).
 
 What a ship is checked with is `ship_rooms/checks.rs`, for its own tests to call: a body sent everywhere on foot and by jumps
@@ -585,7 +585,7 @@ the walkway's ends and the tall console's turn to the room. What those two touch
 * **A crack in the game's own hull**, 1 to 2 cm wide, where the biggest piece's roof ends at its rear corners (x 3.0 to 3.6 on both
   sides, y 11.9 to 12.2, z 7.0 to 7.3): of half a million looks at the stern from close by one met the ceiling of the rooms through
   it. The levels' ships have it too, with nothing behind.
-* **One troop ship at a time**, and one restored ship (#982): play_ships.rs knows a parked ship by its name. It is taken back when the next
+* **One troop ship at a time**, and one Phoenix (#982): play_ships.rs knows a parked ship by its name. It is taken back when the next
   map is built, not when one ends; nothing asks for it between the two today.
 * **The AI knows no way through it**: the ship isn't in the map's navigation graph. A squad left to follow waits beneath the hull, as
   near to him as it gets; one who comes to the ramp from in front goes up it after him, at times only after some seconds on the spot, as

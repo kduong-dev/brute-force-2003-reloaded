@@ -1,6 +1,6 @@
-//! The restored ship (#982, its first part: the ship parked, its rooms walked through): the crashed ship that lies about on e40 and e06,
-//! made whole again. Reloaded builds it from the player's own files where `BF_RESTORED_SHIP` parks one (bf_play's
-//! play_restored_ship.rs). viewer/docs/maps/restored-ship.md has the whole of it. What it is built with is `crate::ship_rooms`, made for the
+//! The Phoenix (#982, its first part: the ship parked, its rooms walked through): the crashed ship that lies about on e40 and e06,
+//! made whole again. The name is Reloaded's own. Reloaded builds it from the player's own files where `BF_PHOENIX` parks it (bf_play's
+//! play_phoenix.rs). viewer/docs/maps/phoenix.md has the whole of it. What it is built with is `crate::ship_rooms`, made for the
 //! troop ship (#983, `crate::troop_ship`).
 //!
 //!  - **The wreck** is one mesh (`WRECK`): the right half of a ship without a nose, on its side, its left half torn. The wrecks of

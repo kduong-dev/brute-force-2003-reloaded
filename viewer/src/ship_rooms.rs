@@ -1,5 +1,5 @@
 //! What a ship of the game's with rooms of Reloaded's own inside is built with (#983): everything of the troop ship's
-//! (`crate::troop_ship`, the first of them; the second is #982's, `crate::restored_ship`) that another one can use as it is. No shape and
+//! (`crate::troop_ship`, the first of them; the second is #982's, `crate::phoenix`) that another one can use as it is. No shape and
 //! no picture of the game's is in the code: a ship is put together from the player's own files when it goes on a map.
 //!
 //! A ship's own module has its numbers: where its rooms are, what its hull's materials are called, the rows of its props and its

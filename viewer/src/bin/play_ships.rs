@@ -1,9 +1,9 @@
 //! Ships with rooms inside, parked on a map's ground by the test hooks `BF_TROOP_SHIP` (#983, play_troop_ship.rs) and
-//! `BF_RESTORED_SHIP` (#982, play_restored_ship.rs): what is alike for both. Each ship's own module has its hook, reads and builds it
-//! from the player's own files (the library's `bf_viewer::troop_ship`, `bf_viewer::restored_ship`), and hands over what is drawn of
+//! `BF_PHOENIX` (#982, play_phoenix.rs): what is alike for both. Each ship's own module has its hook, reads and builds it
+//! from the player's own files (the library's `bf_viewer::troop_ship`, `bf_viewer::phoenix`), and hands over what is drawn of
 //! it and what it stops; here it is lit, drawn, furnished and made solid, and what the game asks about the ships is answered. Without the
 //! hooks nothing here is added to the game: no system, no resource, and every map is as it was.
-//! viewer/docs/maps/troop-ship.md and restored-ship.md have the whole of them.
+//! viewer/docs/maps/troop-ship.md and phoenix.md have the whole of them.
 //!
 //!  - **How they are drawn** (`Looks`, `Yard::lights`): outside by the map's own lights, as a level draws a placed object (LU_GEOSET,
 //!    the light-usage of the levels' own troop ships). Inside, by the ship's lamps alone: each space that is lit by itself has a light
@@ -148,7 +148,7 @@ struct Stop {
 }
 
 /// BF_TEST_SHIP_WALK=<x>,<z>,<y>[;<x>,<z>[,<s>]...], in the ship's own frame (x to its right, z to its tail, y
-/// up): the player starts on the floor under (x, y, z) in the parked ship (with both parked, in the restored one) and, from
+/// up): the player starts on the floor under (x, y, z) in the parked ship (with both parked, in the Phoenix) and, from
 /// 1 s on (BF_TEST_GO_AT), runs straight to each place after it in turn, the camera behind him, standing there `s` seconds
 /// before he goes on; at the last he stands. Prints each arrival, "stuck" where he comes no nearer for STUCK s, and at the
 /// last stop in how many frames a wall stood between him and the camera. The stick and the camera's heading are the hook's all
@@ -222,7 +222,7 @@ pub(super) struct Parking;
 /// The ships whose hooks are set and, with its hook, the walk through one. Without a ship nothing is added, so a run without the hooks has
 /// the schedules it had.
 pub fn plugin(app: &mut App) {
-    let parked = [troop_ship::plugin(app), restored_ship::plugin(app)];
+    let parked = [troop_ship::plugin(app), phoenix::plugin(app)];
     if !parked.contains(&true) {
         return;
     }
