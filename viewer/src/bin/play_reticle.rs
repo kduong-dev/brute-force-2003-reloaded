@@ -100,8 +100,9 @@
 //!  - BF_TEST_SWEEP=<deg>|<from>,<to>,<deg/s>[;...] turns the camera, to sweep the crosshair
 //!    across a target (`sweep`).
 //!  - BF_TEST_RADAR=<object>,<value>[;...] sets a level object's radar-contact by its name
-//!    (h_xxxxxxxx) as the map starts (`test_radar`). Test map NPCs: play_testtools.rs's
-//!    BF_TEST_NPC_RADAR.
+//!    (h_xxxxxxxx) as the map starts (`test_radar`). The crosshair still passes the invisible
+//!    blocker round an object that has its contact from here alone (#700), so it turns yellow on
+//!    the object's own collision. Test map NPCs: play_testtools.rs's BF_TEST_NPC_RADAR.
 
 use super::*;
 use super::turrets::{TurretQuery, TurretTarget, Turrets};
@@ -471,8 +472,8 @@ fn sees_through(see_through: bool, distance: f32) -> bool {
 
 /// FUN_000becf0 from FUN_000bf7a0: whether the ray from the camera through `point`
 /// (SIGHT_RANGE m) meets `target`'s body before anything else, or meets nothing. The world or
-/// another body first hides it; a blocker doesn't, save the one round an object the crosshair can
-/// turn yellow over (`crosshair_ray`).
+/// another body first hides it; a blocker doesn't, save the one close round an object the crosshair
+/// can turn yellow over (`crosshair_ray`).
 fn in_sight(from: Vec3, point: Vec3, target: Who, squad: &Squad) -> bool {
     let dir = (point - from).normalize_or_zero();
     let wall = crosshair_ray(from, dir, SIGHT_RANGE, &[]);
@@ -860,8 +861,11 @@ fn sweep(mut player: ResMut<Player>, mut applied: Local<f32>) {
 
 /// BF_TEST_RADAR=<object>,<value>[;...]: as the map starts, the level's objects of that name
 /// (h_xxxxxxxx) take that radar-contact (to see the yellow on a map whose level gives none, e.g.
-/// sdm_e34's missile rack h_128f3de2). With BF_RETICLE_LOG, the map's objects that turn the
-/// crosshair yellow are listed.
+/// sdm_e34's missile rack h_128f3de2). A contact from here leaves the object's blocker passed: which
+/// blockers count as their object to the crosshair is set as the map loads, from the level's own
+/// contacts and radar-triggers (`Arena::colour_blockers`, #700), so an object the level never colours
+/// is yellow on its own collision only. With BF_RETICLE_LOG, the map's objects that turn the crosshair
+/// yellow are listed.
 fn test_radar(mut map: ResMut<MapLevel>) {
     let Some(level) = map.0.as_mut() else { return };
     if let Ok(v) = std::env::var("BF_TEST_RADAR") {

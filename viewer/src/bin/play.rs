@@ -5480,7 +5480,7 @@ fn shot_ray(origin: Vec3, dir: Vec3, max: f32, own: &[u32]) -> Option<f32> {
 }
 
 /// `shot_ray` for the crosshair, the point a gun is aimed at and the lock: it passes the invisible blockers too, but
-/// for the one round an object the crosshair can turn yellow over, a missile rack's, which it takes for the object
+/// for the one close round an object the crosshair can turn yellow over, a missile rack's, which it takes for the object
 /// (`Arena::ray_object_past`, which has whose choice that is: #700). So the crosshair's colour, the lock and the aim
 /// take the same thing for what is under the centre.
 fn crosshair_ray(origin: Vec3, dir: Vec3, max: f32, own: &[u32]) -> Option<f32> {

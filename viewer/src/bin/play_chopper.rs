@@ -229,6 +229,9 @@ const LEFT_OUT: [u32; 1] = [0xF742_4E69];
 /// The longest move (m) of a step of its flight, and of a part of its turn (`turn_parts`): **invented**, a frame's move cut into steps
 /// of this so its body doesn't pass through a thin wall (its spheres' radii are 0.8 m and more).
 const MAX_STEP: f32 = 0.5;
+/// How much of a sphere's radius (m) a turn and the move with it must leave for the two to be made at once (`turn_parts`), so that a
+/// sphere the push has left a little way into a face (`PUSH_PASSES`) isn't carried through it: **invented**.
+const TURN_SPARE: f32 = 0.1;
 /// How far over a foot (m) the floor under it is looked for: **invented**, a foot pushed into the ground still finds it.
 const FOOT_REACH: f32 = 1.0;
 /// The passes of the push out of what its body meets in a step: **invented**.
@@ -946,13 +949,13 @@ fn idle(c: Option<Controls>) -> bool {
 }
 
 /// In how many parts a chopper's turn from `from` to `to` is made before its move, whose first step is `step` m (`Flight::travel`). None,
-/// the turn made with that step, while no sphere of its body goes further than its radius in the two: a face holds a sphere until its
-/// centre is past it (`push_out`). Else as many as leave none a longer way than `MAX_STEP`. The tail, 10.7 m from the middle, needs them in
-/// a full turn (`TURN_RATE`) from about 30 frames a second down at the top speed, and under 15 at a hover: at the 4 of #700's test it had
-/// swung through a wall 0.2 m thick, which then held it on the far side.
+/// the turn made with that step, while no sphere of its body goes further than its radius, less `TURN_SPARE`, in the two: a face holds a
+/// sphere until its centre is past it (`push_out`). Else as many as leave none a longer way than `MAX_STEP`. The tail, 10.7 m from the
+/// middle, needs them in a full turn (`TURN_RATE`) from 37 frames a second down at the top speed, and from 16 down at a hover: at the 4 of
+/// #700's test it had swung through a wall 0.2 m thick, which then held it on the far side.
 fn turn_parts(from: Quat, to: Quat, step: f32) -> usize {
     let swing = |c: Vec3| (to * c).distance(from * c);
-    if SPHERES.iter().all(|&(c, r)| swing(c) + step < r) {
+    if SPHERES.iter().all(|&(c, r)| swing(c) + step < r - TURN_SPARE) {
         return 0;
     }
     (SPHERES.iter().map(|&(c, _)| swing(c)).fold(0.0, f32::max) / MAX_STEP).ceil() as usize
@@ -1741,9 +1744,10 @@ mod tests {
     }
 
     /// #700: a turn beside an invisible wall, 0.2 m thick with faces that look out only, keeps the tail on its own side of it however long
-    /// the frames, the craft pushed off by as much as the tail would be past it (at 4 frames a second the tail swings 2.9 m a step). Met by
-    /// nothing, a turn made in parts moves the craft as one made at once, to the bit; short frames' turns, and a hover's at 15 frames a
-    /// second, have no parts.
+    /// the frames, the craft pushed off by as much as the tail would be past it (at 4 frames a second the tail swings 2.9 m a step), and with
+    /// the tail 5 cm into its face as the turn begins (`TURN_SPARE`: at 15 frames a second a full turn's step from there is 0.77 m, 2 cm past
+    /// it). Met by nothing, a turn made in parts moves the craft as one made at once, to the bit; short frames' turns, and a hover's at 17
+    /// frames a second, have no parts.
     #[test]
     fn a_turn_keeps_the_tail_on_its_side_of_a_wall() {
         let quarter = std::f32::consts::FRAC_PI_2;
@@ -1761,6 +1765,16 @@ mod tests {
             }
             assert!(f.origin.x < -3.5 && f.origin.x > -5.5, "{fps} frames a second: pushed off to x {:.2}", f.origin.x);
         }
+        // (3 m of wall across the tail's way alone, its near face 5 cm into the tail)
+        let face = r - 0.05;
+        let beside = Mat4::from_scale_rotation_translation(world::wall_size(3.0, 20.0), Quat::from_rotation_y(quarter), Vec3::new(face + world::WALL_THICKNESS * 0.5, 20.0, tail.z));
+        let (b, _) = world::Arena::flat(0.0).with_walls(&[beside]);
+        let mut f = aloft_flight();
+        let from = f.rotation();
+        f.yaw += TURN_RATE / 15.0;
+        f.travel(&b, from, 1.0 / 15.0);
+        let x = (f.origin + f.rotation() * tail).x;
+        assert!(x < face - r + 0.01, "from 5 cm into the face: the tail at x {x:.2}, the wall's face at {face:.2}");
         let (dt, open_air) = (1.0 / 15.0, world::Arena::flat(0.0));
         let (mut cut, mut whole, mut parts) = (aloft_flight(), aloft_flight(), 0);
         for k in 0..90 {
@@ -1775,7 +1789,7 @@ mod tests {
         }
         assert!(parts > 60, "{parts}");
         let turn = |fps: f32, step: f32| turn_parts(Quat::IDENTITY, Quat::from_rotation_y(TURN_RATE / fps), step);
-        assert_eq!([turn(60.0, MAX_STEP), turn(15.0, 0.0), turn(15.0, MAX_STEP), turn(4.0, 0.0)], [0, 0, 2, 6]);
+        assert_eq!([turn(60.0, MAX_STEP), turn(17.0, 0.0), turn(15.0, 0.0), turn(15.0, MAX_STEP), turn(4.0, 0.0)], [0, 0, 2, 2, 6]);
     }
 
     /// The pilots' record: a chopper's pilot is spared its break while he flies it, another's isn't, and none once he is out.

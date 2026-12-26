@@ -93,16 +93,25 @@
         starts over a blocker's floor (the floor under each is the same for a character and a
         thing), so where the levels lay them is unchanged. sdm_e34's squad run
         (`BF_TEST_GOTO=6,60,6,90`, 120 frames): the same frames as before, pixel for pixel.
-    * **The crosshair passes the blockers too, as the game's does, but not the one round an object it can
-      turn yellow over (#700).** The crosshair's colour, the lock, the point a gun is aimed at and the
+    * **The crosshair passes the blockers too, as the game's does, but not the one close round an object it
+      can turn yellow over (#700).** The crosshair's colour, the lock, the point a gun is aimed at and the
       target a missile is let go at go by `Arena::ray_object` (play.rs `crosshair_ray`). It passes the map
-      editor's invisible walls, the 184 hinters and all but 36 of the 2768 blockers. Of those 195 name no
-      owner; the others name one (`object-instance`), a placed object with a mesh, and 36 of these 2573 can
-      be yellow at some time (`Placement::can_turn_yellow`): their radar-contact is 2 or 4, or a
-      radar-trigger of the level makes it so. They are the missile racks of e34 (5), e16 (5) and e23 (6),
-      type h_fbdcd828; six h_f8beb7cb on e16 and e23, six h_ed4aec3c on m14_c, and eight more on e05, e13,
-      e16, m01_a and m09_b. Their blocker is the object to the crosshair (`Tri::coloured`, `Arena::new`), as
-      every blocker was before.
+      editor's invisible walls, the 184 hinters and all but 28 of the 2768 blockers. Of those 195 name no
+      owner; the others name one (`object-instance`), a placed object with a mesh. 36 of these 2573 objects
+      can be yellow at some time (`Placement::can_turn_yellow`): their radar-contact is 2 or 4, or a
+      radar-trigger of the level makes it so. The blockers of 28 of the 36 are the object to the crosshair
+      (`Tri::coloured`), as every blocker was before: the ones close round collision of the object's own, at
+      most 1 m out past its box on any side (`Arena::colour_blockers`, `COLOURED_REACH`).
+      * **The 28**: the missile racks of e34 (5), e16 (5) and e23 (6), type h_fbdcd828, whose blockers stand
+        0.77 m over them and 0.45 m to a side at most; six h_f8beb7cb on e16 (4) and e23 (2); two objects each
+        on e05 (its chopper h_041cf6ff and h_0a86839d) and m09_b (h_0246c6d4, h_0ffaf965), and one each on e13
+        (h_14908485) and e16 (h_fa549a62). None of these twelve stands further out than a rack's.
+      * **The other eight are thin air for the most part, and are passed:**
+        * m01_a's rope rail h_1af757d4, which the radar-trigger h_edab652a gives a 2: the blocker is all the
+          collision it has, 4.8 m high round a rope that hangs a metre up.
+        * m14_c's six emitters (h_ed4aec3c): the blocker is 8.5 m high, the model and its collision 3.3 m.
+        * e05's dish h_e677aa7b: the blocker stands 3.9 m high along its three legs, 1.14 m out past the post
+          and the dish that are its collision.
       * **Before #700 it stopped at all of them, thin air mostly.** An enemy behind one wasn't under the
         crosshair, and as the gun is aimed at what the crosshair is on, the shots went for a point on the
         blocker: with that only a few metres ahead they passed him. Many reach well over their object: for
@@ -116,7 +125,7 @@
         BF_TEST_FIRE=hip BF_RETICLE_LOG=2 BF_COMBAT_LOG=1 BF_NO_SQUAD=1 BF_SCRIPT=off`, 105 frames. In main's
         build the crosshair stays blue on him ("hidden") and no shot hits; now it is red, locks, and 24 hit.
         That the original's reaches him too is by its filter; no take has an enemy beyond a rope.
-      * **That the 36 count as their object is Reloaded's own choice, and not the game's way.** The game's
+      * **That the 28 count as their object is Reloaded's own choice, and not the game's way.** The game's
         ray passes those too: its kind mask (FUN_000becf0) is the weapons', 0xfffffff8, and the
         original's takes at e34's missile rack h_00815cce show it. #141's take06: in all its 272 reads with
         the crosshair yellow the ray's point is on the top of the rack's plate (y 29.191), 0.26 to 1.27 m
@@ -146,5 +155,18 @@
         ahead, where the crosshair is now on the ground 81 m off), and on e05 (30, -58.9, height 55) at a
         barrier 28 to 46 m off on 10, where nothing is under it now, and at an object's (h_eb5e8c70) on 26; the
         tint the same on all.
-        `cargo test --lib`: `the_crosshair_passes_a_blocker_unless_it_colours_what_is_in_it` (arena/walls.rs)
-        and `what_a_radar_trigger_can_make_yellow` (bf/level.rs).
+        `cargo test --lib`: `the_crosshair_passes_a_blocker_unless_it_colours_what_is_in_it`,
+        `a_blocker_counts_as_its_object_close_round_it_alone` (arena/walls.rs) and
+        `what_a_radar_trigger_can_make_yellow` (bf/level.rs).
+      * Checked that the eight are passed, against a build where the blockers of all 36 counted (commit
+        8d539a7c's rule). m01_a, Tex with his back to the rail, so that the camera hangs outside it, and an
+        enemy 4.8 m ahead on the walkway (`--test BF_MAP=m01_a BF_TEST_GOTO=107.6,-49.6,107.4,-49.8,116
+        BF_CAMERA_PITCH=-0.3 BF_TEST_NPC="0.5,brutus,enemy,dummy,104.2,-53.0,116" BF_TEST_NPC_HP=1.0,1,999
+        BF_TEST_INSTANT_KILL=0 BF_TEST_FIRE=hip BF_RETICLE_LOG=2 BF_NO_SQUAD=1 BF_SCRIPT=off`, 90 frames): the
+        crosshair was on the rail's blocker, 1.2 m from the camera, and never red; now it is on him, red on 103
+        of 181 lines, and locks. A turn beside m14_c's emitter h_018369b8 (`BF_MAP=m14_c
+        BF_TEST_GOTO=-77,-3,-77,-3,51 BF_TEST_RADAR=h_018369b8,2` with the sweep above): 32 degrees up
+        (`BF_CAMERA_PITCH=0.45`), over it, yellow on 12 headings, now on none; 18 degrees down (`-0.42`), at it,
+        on 12, now on the 5 where it is drawn under the crosshair. e05's dish h_e677aa7b from (68, -56.5, height
+        50), its 2 from the hook too: on 24, now on the 7 on its own collision. The racks' three turns above, the
+        shore's and e05's again: the same tint, lock and distance on every line.

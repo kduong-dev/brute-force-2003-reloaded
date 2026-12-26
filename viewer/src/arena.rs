@@ -94,6 +94,13 @@ const SLOPE_UPRIGHT: f32 = 0.05;
 /// Pickup element: weapon and inventory objects, and the level's item spawns (h_1d1d4f05).
 const PICKUP_ITEM: u32 = 0x1D1D_4F05;
 
+/// How far (m) the blocker round an object may stand out past the object's own collision (its box past
+/// that one's, up or to any side) and still count as the object to the crosshair (`colour_blockers`,
+/// #700). **Reloaded's own.** The missile racks, which the rule is there for, need 0.77 m up and 0.45 m
+/// to a side. The first ones past it are a ring 1.14 m out from the post of e05's dish h_e677aa7b, and
+/// 5.15 m of air over m14_c's six h_ed4aec3c (their blocker is 8.5 m high, their model 3.3 m).
+const COLOURED_REACH: f32 = 1.0;
+
 #[derive(Clone, Copy)]
 struct Tri {
     v: [Vec3; 3],
@@ -143,9 +150,9 @@ struct Tri {
     /// it's met only when the query asks for it (`Mover::Ai`). sdm_e13's band round its lava
     /// shore is one: it held the player at the shore
     hinter: bool,
-    /// the blocker round an object the crosshair can turn yellow over (`Placement::can_turn_yellow`,
-    /// #700), as e34's missile racks are: to the crosshair's ray, which passes every other blocker,
-    /// it is the object (`ray_object`)
+    /// the blocker close round an object the crosshair can turn yellow over
+    /// (`Placement::can_turn_yellow`, #700), as e34's missile racks are: to the crosshair's ray, which
+    /// passes every other blocker, it is the object (`ray_object`). `colour_blockers` marks them
     coloured: bool,
     /// the physics body it stands for (`Arena::ray_shot`): one per terrain block, per placed
     /// object, per blocker, per broken object's remains and per piece the test tools put down.
@@ -1329,12 +1336,10 @@ impl Arena {
             }
             let piece = by_name.get(owner).map(|&b| (b, false));
             let object = object_of.get(owner).copied().filter(|_| *owner != 0);
-            let coloured = object.is_some_and(|o| level.objects[o as usize].can_turn_yellow(&level.radar_triggers));
             for t in &mut a.tris[first..] {
                 t.piece = piece;
                 t.object = object;
                 t.blocker = true;
-                t.coloured = coloured;
                 t.hinter = *kind == HINTER_PID;
             }
             a.new_body(first);
@@ -1428,6 +1433,8 @@ impl Arena {
                           a.tris.len() - first, if physics { "physics mesh" } else { "model" });
             }
         }
+        let yellow = level.objects.iter().enumerate().filter(|(_, o)| o.can_turn_yellow(&level.radar_triggers)).map(|(i, _)| i as u32).collect();
+        a.colour_blockers(&yellow);
         a.mark_objects();
         a.next_object = level.objects.len() as u32;
         a
@@ -2424,6 +2431,29 @@ impl Arena {
         self.has_objects = self.tris.iter().any(|t| t.object.is_some());
     }
 
+    /// Marks the blockers that count as the object they stand round to the crosshair's ray
+    /// (`Tri::coloured`, #700), as `new` ends: those of the objects `yellow` (by their numbers, the ones
+    /// the crosshair can turn yellow over) that have collision of their own, with the blocker close round
+    /// it (COLOURED_REACH). A blocker that is all the collision its object has is thin air: m01_a's rope
+    /// rail h_1af757d4, which a radar-trigger names, has one 4.8 m high round a rope that hangs a metre
+    /// up. The crosshair passes that one too, so an enemy across the rope can be aimed at.
+    fn colour_blockers(&mut self, yellow: &HashSet<u32>) {
+        // (the box of each one's own collision, and of its blocker)
+        let mut boxes: HashMap<(u32, bool), (Vec3, Vec3)> = HashMap::new();
+        for t in &self.tris {
+            let Some(o) = t.object.filter(|o| yellow.contains(o)) else { continue };
+            let (lo, hi) = boxes.entry((o, t.blocker)).or_insert((Vec3::MAX, Vec3::MIN));
+            for v in t.v {
+                (*lo, *hi) = (lo.min(v), hi.max(v));
+            }
+        }
+        let close = |o: u32| {
+            boxes.get(&(o, false)).zip(boxes.get(&(o, true))).is_some_and(|(own, round)| (own.0 - round.0).max(round.1 - own.1).max_element() <= COLOURED_REACH)
+        };
+        for t in self.tris.iter_mut().filter(|t| t.blocker) {
+            t.coloured = t.object.is_some_and(close);
+        }
+    }
 
     fn near(&self, x: f32, z: f32) -> &[u32] {
         self.cells.get(&cell(x, z)).map_or(&[], |v| v.as_slice())
@@ -3493,8 +3523,8 @@ impl Arena {
     /// shot, a missile or a decal meets leaves the blockers out (`ray_normal`, `ray_material`,
     /// `ray_breakable`, `ray_shot`: `Body`, #298), and so does an AI's sight line (#244: its
     /// filter's mask 0x158 skips PID kinds 3, 4, 6 and 8: `ray_shot` through play_roller.rs's
-    /// `clear`) and the crosshair's ray, but for the ones round the objects it can turn yellow over
-    /// (`ray_object`, #700).
+    /// `clear`) and the crosshair's ray, but for the ones close round the objects it can turn yellow
+    /// over (`ray_object`, #700).
     pub fn ray(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         self.ray_tri(origin, dir, max).map(|(t, _)| t)
     }
@@ -3665,8 +3695,8 @@ impl Arena {
     /// editor's), if it's part of one: what the crosshair's centre ray is on (play_reticle.rs). The
     /// blockers are left out, as FUN_000becf0's filter has them (its kind mask 0xfffffff8, a weapon's:
     /// `ray_shot`), so what stands behind an invisible wall (#700) or a bridge's unseen side is under
-    /// the crosshair; but the one round an object the crosshair can turn yellow over counts as the
-    /// object (`Tri::coloured`). **That is Reloaded's own choice:** the game's ray leaves it out too,
+    /// the crosshair; but the one close round an object the crosshair can turn yellow over counts as the
+    /// object (`colour_blockers`). **That is Reloaded's own choice:** the game's ray leaves it out too,
     /// and then the crosshair goes blue on the drawn missiles of e34's racks where their solid mesh
     /// has gaps (viewer/docs/maps/blockers-and-hinters.md).
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {

@@ -6199,5 +6199,14 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       `what_a_radar_trigger_can_make_yellow`, play_chopper.rs `a_turn_keeps_the_tail_on_its_side_of_a_wall`, and the
       ends' round trip pressed a step either way (4,000 walls). 323 passed, 2 ignored and 1,946 passed, 4 ignored; no
       errors or warnings.
+  * **The third round** (the second one's review):
+    * the crosshair passes the blockers of eight more objects, which are air for the most part, a rope rail's among them
+      ([maps/blockers-and-hinters.md](maps/blockers-and-hinters.md), "The other eight");
+    * a chopper's turn is made in parts from a little higher frame rates ([play/vehicles.md](play/vehicles.md), "The tail at a wall
+      on slow frames");
+    * two of the six pairs again (the runner held on sdm_e34, the squad at sdm_e13's shore): 0 of 100 frames differ from main's;
+    * tests: src/arena/walls.rs `a_blocker_counts_as_its_object_close_round_it_alone`; play_chopper.rs
+      `a_turn_keeps_the_tail_on_its_side_of_a_wall` turns with the tail 5 cm into a wall's face as well (it fails without the 0.1 m).
+      324 passed, 2 ignored and 1,946 passed, 4 ignored; no errors or warnings.
   * **Not tried**: a mouse and a keyboard by hand (the hooks press the same keys and buttons); bots in a match; the
     troop ship, the dropship and the other craft.

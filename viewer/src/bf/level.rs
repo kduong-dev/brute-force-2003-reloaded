@@ -133,8 +133,9 @@ pub struct Placement {
 impl Placement {
     /// Whether the crosshair can ever turn yellow over the object: a YELLOW_CONTACTS is its radar-contact as
     /// the level starts, or one of the level's radar-triggers, `triggers`, has it to give (whether that one is
-    /// enabled yet or not). The invisible blocker round such an object counts as the object to the crosshair's
-    /// ray (`Arena::new`, #700): 36 of the 54 levels' 2573 objects with a blocker, the missile racks among them.
+    /// enabled yet or not). The invisible blocker close round such an object counts as the object to the
+    /// crosshair's ray (`Arena::colour_blockers`, #700). 36 of the 54 levels' 2573 objects with a blocker can turn
+    /// it yellow, and the blockers of 28 of them count, the missile racks' among these.
     pub fn can_turn_yellow(&self, triggers: &[RadarTrigger]) -> bool {
         let gives = |t: &RadarTrigger| YELLOW_CONTACTS.contains(&t.contact) && t.objects.contains(&self.name);
         YELLOW_CONTACTS.contains(&self.radar_contact) || self.name != 0 && triggers.iter().any(gives)

@@ -13,7 +13,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Fixed
 
 - The crosshair and its lock no longer stop at the arenas' invisible outer walls: an enemy behind one turns the crosshair red, as your shots already reached him.
-- Aiming at an enemy across a rope railing or on a rope bridge, as on the walkways of Rescue Brutus, turns the crosshair red and hits him. The shots went past him before, as you were aiming at the unseen barrier over the rope.
+- The crosshair no longer turns yellow over the empty air round a few mission objects, such as a satellite dish, but only on the object.
+- Aiming at an enemy across a rope railing or on a rope bridge, as on the walkways of Rescue Brutus, turns the crosshair red and hits him. The shots could go past him before, as you were aiming at the unseen barrier over the rope.
 - A chopper's tail no longer swings through a wall and gets caught behind it when the game runs slowly.
 
 ## [0.2.1] - 2026-12-25

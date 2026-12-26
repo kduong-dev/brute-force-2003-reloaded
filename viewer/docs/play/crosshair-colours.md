@@ -69,8 +69,8 @@ up (take01, take08); the item box's widget takes the same share (0xabdb5: `play_
   three h_e8589e7e devices at 4 and the device h_00bc61ab at 2, exactly as the game had them
   live; no squad deathmatch map has any. The centre ray tells which placed object it met from
   the arena (`Arena::ray_object`, which passes the invisible blockers as the game's filter does, the map
-  editor's walls too, #700; but the one round an object it can turn yellow over, a missile rack's, counts
-  as the object, which is Reloaded's own choice, as the game's ray passes that one as well:
+  editor's walls too, #700; but the one close round an object it can turn yellow over, a missile rack's,
+  counts as the object, which is Reloaded's own choice, as the game's ray passes that one as well:
   [blockers-and-hinters.md](../maps/blockers-and-hinters.md); aboard a hummer, with its view the picture, `Arena::ray_object_past` leaves the ridden hummer's objects out: [vehicles.md](vehicles.md) "The Move To ray aboard", #630).
 * **The guns aim at the lock** (#124): with a lock the reticle gives the controlled character its
   point (0xc5b90 -> FUN_0011e9d0, char+0x804): the centre ray's point when it meets the locked

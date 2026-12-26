@@ -4823,12 +4823,12 @@ doesn't lift a landed chopper off. The HUD's bottom row says the buttons: "[X] t
 * **Its body** meets the world as eleven spheres fitted to the model (`SPHERES`: the nose, the canopy, the gun pods, the hull, the
   turbine pods, the boom and the fin, each one's bottom 0.4 m or more over the feet): pushed out of what it flies into, it slides along
   it; a frame's move is cut into steps of 0.5 m (`MAX_STEP`) so it doesn't pass through a thin wall. **Its turn too (#700)**, where the
-  frame is so long that a sphere's middle would go further than its radius, the tail's first (10.7 m from the craft's middle): the turn
-  is then made before the move, where it stands, in parts that take the tail 0.5 m at most (`turn_parts`). A full turn needs that from
-  about 30 frames a second down at the top speed and under 15 at a hover; a flight that touches nothing comes out the same with the
-  parts and without. Before, the tail swung through a thin wall on a slow frame and was held on its far side. Its collision, model and scenery
-  record go where it is (`Arena::movable`, play_moving.rs `move_placed`, as the driven hummer's, #553 and #555), so characters meet it,
-  shots hit it and its break happens where it is.
+  frame is so long that a sphere's middle would go further than its radius less 0.1 m (`TURN_SPARE`), the tail's first (10.7 m from the
+  craft's middle): the turn is then made before the move, where it stands, in parts that take the tail 0.5 m at most (`turn_parts`). A
+  full turn needs that from 37 frames a second down at the top speed and from 16 down at a hover; a flight that touches nothing comes out
+  the same with the parts and without. Before, the tail swung through a thin wall on a slow frame and was held on its far side. Its
+  collision, model and scenery record go where it is (`Arena::movable`, play_moving.rs `move_placed`, as the driven hummer's, #553 and
+  #555), so characters meet it, shots hit it and its break happens where it is.
 * **The map's edge**: it isn't let past where the ground under it ends (`edge_held`): the move is kept along x or z alone where that
   keeps a floor under it, else undone. sdm_e10's floor ends about 100 m south-east of `fv_chopper_2`'s pad and 172 m north of it, at z
   128; past it is fog over nothing.
@@ -5128,6 +5128,10 @@ gave the same lines as before it.
     (`2.5,1,0,0;3.6,0,1,0`) and of 54 round among them with full turns at 60 frames a second
     (`2.5,1,0,0;3.6,0,1,0;6,0,1,1;9,0,1,-1;11.5,0,0,1;13.5,-1,-1,0;16,0,1,0`). At 15 that last one has the same frames until it turns
     against a rock (8.2 s, its tail going 1 m a frame) and goes another way from there: the parts at work.
+  * With the 0.1 m to spare (`TURN_SPARE`, added after that; before: `8d539a7c`'s flight): the flights at the wall keep the tail 0.64 m short
+    of it at 4 frames a second and 0.57 m at 15, as before, and stay within 1 cm of their old way across the ground. At 4 the lift-off's
+    first step comes out 0.37 m higher, the gear lifted out of the pad before the climb; at 15 it is the same. Without a wall, against main's
+    build at 15: 0 of 90 frames differ in the open and into the rocks.
 * **No regression** against main 71cead7, #807 merged in (`bf_play_71cead7.exe`, `python tools/capture_diff.py frames`; after the final
   round's merge): the hummer drive below, 0 of 90 differ, and the parked chopper shot to pieces, 0 of 120 differ, their lines the same but
   the scenery's (and a wreck's build time, 3 to 5 ms). Against main 79a7b5b, #800 merged in (`bf_play_79a7b5b.exe`; final round): the same

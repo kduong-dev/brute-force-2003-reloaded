@@ -149,7 +149,7 @@ mod tests {
 
     /// #700: the crosshair's ray (`ray_object`) passes the blockers, as a shot's does: one of these walls, a
     /// level's of no object, a hinter's band, the one round an object it never colours, a bridge's say. The one
-    /// round an object it can turn yellow over (`Tri::coloured`) is the object to it, where the object's own
+    /// round an object it can turn yellow over (`colour_blockers`) is the object to it, where the object's own
     /// collision has a gap too, as e34's missile rack has; a shot's ray passes that one as well. The object left
     /// out (`ray_object_past`), its blocker is too. A wall that has been moved is still passed.
     #[test]
@@ -176,15 +176,46 @@ mod tests {
         let on = |a: &Arena, x: f32, past: &[u32]| a.ray_object_past(Vec3::new(x, 1.0, 3.0), Vec3::NEG_Z, 30.0, past).map(|(t, o)| ((t * 100.0).round() / 100.0, o));
         let shot = |a: &Arena, x: f32| a.ray_shot(Vec3::new(x, 1.0, 3.0), Vec3::NEG_Z, 30.0, None).map(|h| ((h.t * 100.0).round() / 100.0, h.breakable));
         assert_eq!([on(&a, 1.0, &[]), on(&a, 2.0, &[]), on(&a, 4.0, &[])], [Some((16.5, Some(10))), Some((10.5, Some(9))), None]);
-        for t in a.tris.iter_mut().filter(|t| t.blocker && t.object == Some(9)) {
-            t.coloured = true;
-        }
+        a.colour_blockers(&HashSet::from([9]));
         assert_eq!([on(&a, 1.0, &[]), on(&a, 2.0, &[]), on(&a, 4.0, &[])], [Some((10.0, Some(9))), Some((10.0, Some(9))), None]);
         assert_eq!(on(&a, 1.0, &[9]), Some((16.5, Some(10))));
         assert_eq!([shot(&a, 1.0), shot(&a, 2.0), shot(&a, 4.0)], [Some((16.5, Some(1))), Some((10.5, Some(0))), None]);
         assert_eq!(a.movable(0, wall(Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0), 0.0, 5.0)), Ok(()));
         assert!(a.move_object(0, wall(Vec2::new(-5.0, -10.5), Vec2::new(5.0, -10.5), 0.0, 5.0)));
         assert_eq!([on(&a, 4.0, &[]), on(&a, 1.0, &[9])], [None, Some((16.5, Some(10)))]);
+    }
+
+    /// #700: which blockers count as the object they stand round (`colour_blockers`), of the objects the
+    /// crosshair can turn yellow over: one close round the object's own collision, as a missile rack's is
+    /// (0.77 m over it, 0.45 m to a side); not one that is all the collision its object has (m01_a's rope
+    /// rail), nor one that stands well over it (m14_c's devices) or well to a side of it (e05's dish), where
+    /// the crosshair is on the object's own collision. One round an object it never colours doesn't either.
+    #[test]
+    fn a_blocker_counts_as_its_object_close_round_it_alone() {
+        let mut a = Arena::flat(0.0);
+        // (object k, 10 m further along x than the last: a box 2 m wide and deep and 3 m high, and its blocker
+        // `up` higher and `out` further to each side)
+        let mut put = |object: u32, size: Vec3, blocker: bool| {
+            let first = a.tris.len();
+            for t in sides() {
+                a.add(t.map(|v| Vec3::X * (10 * object) as f32 + v * size), false, None, 0);
+            }
+            for t in &mut a.tris[first..] {
+                (t.object, t.blocker) = (Some(object), blocker);
+            }
+            a.new_body(first);
+        };
+        let own = Vec3::new(2.0, 3.0, 2.0);
+        for (object, up, out) in [(1, 0.77, 0.45), (2, 0.77, 0.45), (3, 5.15, 0.06), (4, 0.0, 1.14), (5, 0.24, 0.43), (6, 0.95, 0.95)] {
+            put(object, own + Vec3::new(2.0 * out, up, 2.0 * out), true);
+            if object != 2 {
+                put(object, own, false);
+            }
+        }
+        a.colour_blockers(&HashSet::from([1, 2, 3, 4, 6]));
+        // (looked at from 20 m off in the middle of its front, 1.5 m up: how far off it is, or nothing there)
+        let seen = |object: u32| a.ray_object(Vec3::new((10 * object) as f32 + 0.1, 1.5, 20.0), Vec3::NEG_Z, 40.0).map(|(t, o)| ((t * 100.0).round() / 100.0, o));
+        assert_eq!([1, 2, 3, 4, 5, 6].map(seen), [Some((18.55, Some(1))), None, Some((19.0, Some(3))), Some((19.0, Some(4))), Some((19.0, Some(5))), Some((18.05, Some(6)))]);
     }
 
     /// #700: walls that share an end point leave no way through at their corner, whatever the angle
