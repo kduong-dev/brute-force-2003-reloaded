@@ -23,7 +23,9 @@
 //!    (Reloaded's own choice: the game's doors and gates start shut); only a piece that can open goes in
 //!    so (`new_pending`). The tool makes a piece for its listing's setting and makes it anew as that
 //!    changes (`DoorSet::shape`): its leaves where they stand, its collision, and for one that works
-//!    what moves it (`PlacedDoor`). The editor's browser lists them together, first, under
+//!    what moves it (`PlacedDoor`). The ones that work go into the map's collision together, all that are
+//!    ready in a frame (`add_doors`): each time something is added the whole of it is copied, and a map
+//!    file can have dozens of them. The editor's browser lists them together, first, under
 //!    `DOORS_CATEGORY` instead of their levels' categories, but for three things with a door, and with
 //!    the doors and hatches that only stand one way (bf/pieces.rs `Piece::is_door`); each row there
 //!    names its level.
@@ -173,7 +175,7 @@ struct Built {
 }
 
 /// A piece's collision as it goes into the arena: a still one's triangles (`Arena::place`) or a working
-/// door's (`Arena::place_door`).
+/// door's (`Arena::place_doors`).
 #[derive(Clone)]
 enum Solid {
     Still(Arc<Vec<([Vec3; 3], u8)>>),
@@ -189,21 +191,28 @@ impl Solid {
         }
     }
 
-    /// Put into the map's arena at `place`: the arena, its object number there, and a working door's two
-    /// flags. None for a piece without collision, which leaves the arena as it is.
-    fn place(&self, place: Mat4) -> Option<(Arc<world::Arena>, u32, Option<[usize; 2]>)> {
+    /// A still piece's put into the map's arena at `place`: the arena and its object number there. None for
+    /// one without collision, which leaves the arena as it is, and for a door's that works, which waits for
+    /// the frame's others (`WaitingDoor`).
+    fn place(&self, place: Mat4) -> Option<(Arc<world::Arena>, u32)> {
         match self {
-            Solid::Still(t) if t.is_empty() => None,
-            Solid::Still(t) => {
-                let (a, object) = world::Arena::place(t, place, GROUND);
-                Some((a, object, None))
-            }
-            Solid::Works(t) => {
-                let (a, object, flags) = world::Arena::place_door(t, place, GROUND);
-                Some((a, object, Some(flags)))
-            }
+            Solid::Still(t) if !t.is_empty() => Some(world::Arena::place(t, place, GROUND)),
+            _ => None,
         }
     }
+}
+
+/// A door that works (#725), just put down or just set to, whose collision waits to go into the map's with
+/// those of the frame's others (`add_doors`): its listing's number, its piece, the half that works, the root it
+/// hangs under and where that stands, its collision (its own frame) and its drawn parts by name.
+struct WaitingDoor<'a> {
+    id: u32,
+    piece: &'a Piece,
+    half: Option<bf_viewer::door_rig::Side>,
+    root: Entity,
+    at: Mat4,
+    collision: Arc<DoorTris>,
+    parts: Vec<(Entity, u32)>,
 }
 
 /// Where the leaves of `piece` that stand open for `shape` are (#1001, `Piece::open`; by one half alone
@@ -768,6 +777,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     }
     // the placements whose piece is built
     let mut k = 0;
+    // (the doors that work, whose collision goes in together: `add_doors`)
+    let mut doors: Vec<WaitingDoor> = vec![];
     while k < menu.pending.len() {
         let Some(b) = menu.built.iter().position(|b| b.entry == menu.pending[k].entry) else {
             k += 1;
@@ -781,6 +792,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             Where::Listed { spot, origin, lift } => (spot, origin, lift),
             Where::Spot(s) => lifted(s),
             Where::At(xz, up) => {
+                // (the floor there, with the doors put down before it: theirs go in first)
+                add_doors(&mut commands, &mut doors, log, player.sim_time);
                 let below = Vec3::new(xz.x, floor_y(xz.x, xz.y, player.position.y + GROUND + FLOOR_FROM, world::Body::Character), xz.y);
                 lifted(if up > super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: below + Vec3::Y * up, below } } else { Spot::Ground(below) })
             }
@@ -804,25 +817,26 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         // selection's Indoor and Outdoor are play_editor_indoor.rs `relight`'s)
         let cache = &mut menu.indoor;
         // (a door as its listing says, #1001, #725, if it can)
-        let shape = p.door.shape(piece);
-        let (parts, collision) = (built.posed(piece, shape), built.solid(piece, shape));
+        let (shape, stands) = (p.door.shape(piece), place.compute_matrix());
+        let (parts, solid) = (built.posed(piece, shape), built.solid(piece, shape));
+        let triangles = solid.count();
         let drawn = bf_viewer::level_scene::spawn_object_parts(&mut commands, &parts, root, |part| {
             if indoor_lit(piece.light_usage, part.indoor) { indoor_material(&mut assets.materials, cache, &part.material) } else { part.material.clone() }
         });
         // its collision into the map's (a piece with none leaves the arena as it is), under an object
-        // number of its own that the map editor's selection moves and deletes it by (#622, `InArena`)
+        // number of its own that the map editor's selection moves and deletes it by (#622, `InArena`); a
+        // door's that works with the frame's others, once they are all put down (`add_doors`)
         let t = Instant::now();
-        let put = collision.place(place.compute_matrix());
-        let arena = put.as_ref().map(|p| p.0.clone()).or_else(world::arena);
-        if let Some((_, object, flags)) = put {
-            commands.entity(root).insert(super::editor::InArena { object, rest: place.compute_matrix() });
-            // (one that works: what moves it, #725)
-            if let Some(door) = working(id, piece, shape, &drawn, &parts, flags) {
-                commands.entity(root).insert(door);
+        if let (Shape::Works(half), Solid::Works(collision)) = (shape, &solid) {
+            doors.push(WaitingDoor { id, piece, half, root, at: stands, collision: collision.clone(), parts: named(&drawn, &parts) });
+        } else if let Some((arena, object)) = solid.place(stands) {
+            commands.entity(root).insert(super::editor::InArena { object, rest: stands });
+            if log {
+                println!("t {:.2}: scenery: the collision of 1 piece added in {:.0} ms; arena {} triangles", player.sim_time,
+                         t.elapsed().as_secs_f32() * 1000.0, arena.stats().0);
             }
         }
         commands.entity(root).insert(PlacedScenery { zone: zone.clone(), kind: piece.kind, shape, entry: p.entry, parts: drawn });
-        let arena_ms = t.elapsed().as_secs_f32() * 1000.0;
         built.placed += 1;
         built.used = menu.clock;
         menu.placed += 1;
@@ -839,9 +853,9 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             if lift != 0.0 {
                 how += &format!(", its origin {lift:.2} m over its floor");
             }
-            println!("t {:.2}: placed scenery {zone} h_{:08x} (arch h_{:08x}, {:.1} m) at {:.2} {how} turned {:.0} deg{}: {} collision triangles; arena {} triangles (made in {arena_ms:.0} ms); {} placed on this map",
-                     player.sim_time, piece.kind, piece.archetype, piece.size, origin, p.yaw.to_degrees(), p.door.words(), collision.count(),
-                     arena.map_or(0, |a| a.stats().0), menu.placed);
+            println!("t {:.2}: placed scenery {zone} h_{:08x} (arch h_{:08x}, {:.1} m) at {:.2} {how} turned {:.0} deg{}: {} collision triangles; {} placed on this map",
+                     player.sim_time, piece.kind, piece.archetype, piece.size, origin, p.yaw.to_degrees(), p.door.words(), triangles,
+                     menu.placed);
         }
     }
     // the placed doors the selection has set (#1001, #725, or its undo or redo): their listing's word,
@@ -867,16 +881,17 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             a.take_out(c.object);
         }
         commands.entity(root).remove::<PlacedDoor>();
-        if let Some((_, object, flags)) = solid.place(at.compute_matrix()) {
-            commands.entity(root).insert(super::editor::InArena { object, rest: at.compute_matrix() });
-            if let Some(works) = working(p.id, own, shape, &piece.parts, &parts, flags) {
-                commands.entity(root).insert(works);
-            }
+        let at = at.compute_matrix();
+        if let (Shape::Works(half), Solid::Works(collision)) = (shape, &solid) {
+            doors.push(WaitingDoor { id: p.id, piece: own, half, root, at, collision: collision.clone(), parts: named(&piece.parts, &parts) });
+        } else if let Some((_, object)) = solid.place(at) {
+            commands.entity(root).insert(super::editor::InArena { object, rest: at });
         }
         if log {
             println!("t {:.2}: scenery {} h_{:08x} now {shape:?}: {} collision triangles", player.sim_time, piece.zone, piece.kind, solid.count());
         }
     }
+    add_doors(&mut commands, &mut doors, log, player.sim_time);
     // the see-through copy: the picked piece, once built, at the crosshair, a door open or shut as it
     // will go in
     let want = (open && n > 0).then(|| menu.built.iter().find(|b| b.entry == menu.pick)).flatten().map(|b| (b.entry, menu.door.shape(source(&lists, b.entry).1)));
@@ -956,12 +971,33 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     }
 }
 
-/// What moves a door of `piece` just put into the arena as `shape` (#725, `PlacedDoor`): its listing's
-/// number, its drawn parts (`drawn`, each `parts`' in order) and its flags there. None for one that
-/// doesn't work.
-fn working(id: u32, piece: &Piece, shape: Shape, drawn: &[Entity], parts: &[ObjectPart], flags: Option<[usize; 2]>) -> Option<PlacedDoor> {
-    let Shape::Works(half) = shape else { return None };
-    PlacedDoor::new(id, piece, half, drawn.iter().copied().zip(parts.iter().map(|p| p.name)), flags?)
+/// The waiting doors' collision into the map's (`Arena::place_doors`: the shared arena copied once for them
+/// all), and on each one's root the object number it's under and where it stands (`editor::InArena`), and what
+/// moves it (`PlacedDoor`), with its leaves' flags there. With BF_TOOLS_LOG (`log`), how long it took, at the
+/// player's time `now`.
+fn add_doors(commands: &mut Commands, doors: &mut Vec<WaitingDoor>, log: bool, now: f32) {
+    if doors.is_empty() {
+        return;
+    }
+    let t = Instant::now();
+    let put = world::Arena::place_doors(doors.iter().map(|d| (&*d.collision, d.at)), GROUND);
+    if log {
+        let ms = t.elapsed().as_secs_f32() * 1000.0;
+        println!("t {now:.2}: scenery: the collision of {} working door(s) added in {ms:.0} ms; arena {} triangles", doors.len(),
+                 world::arena().map_or(0, |a| a.stats().0));
+    }
+    for (d, (object, flags)) in doors.drain(..).zip(put) {
+        let mut root = commands.entity(d.root);
+        root.insert(super::editor::InArena { object, rest: d.at });
+        if let Some(works) = PlacedDoor::new(d.id, d.piece, d.half, d.parts.into_iter(), flags) {
+            root.insert(works);
+        }
+    }
+}
+
+/// Drawn parts by name, as a door is moved by them (`PlacedDoor::new`): `drawn`, each `parts`' in order.
+fn named(drawn: &[Entity], parts: &[ObjectPart]) -> Vec<(Entity, u32)> {
+    drawn.iter().copied().zip(parts.iter().map(|p| p.name)).collect()
 }
 
 /// The menu's text (see `SceneryText`): a window of the list round the pick, by level, and what's

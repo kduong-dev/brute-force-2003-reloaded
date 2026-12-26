@@ -2429,24 +2429,43 @@ impl Arena {
         self
     }
 
-    /// Puts a door the map editor placed that works (#725) into the current map's arena, as `place` puts
-    /// a piece that stands still: its triangles (corners in its own frame, `DoorTris`, and their
-    /// material) placed by `at`, under one object number, given back with the arena. `tris`' three parts
-    /// are a body each: what of it stays put (its frame, and a leaf that doesn't work), its working
-    /// leaves shut, and the same leaves standing open. The last two are a door's leaves (`Tri::door`)
-    /// with a flag each of their own, past the level's doors' and those placed before: given back too, in
-    /// that order, for `set_door_open` to take the leaves out where they aren't. The door starts shut. A
-    /// level's door blocks nowhere once open; here its open leaves can block too (the dropship's ramp is
-    /// walked on, the hut's doors stand out from it), as in a placed one that stays open (#1001).
-    pub fn place_door(tris: &DoorTris, at: Mat4, ground: f32) -> (Arc<Arena>, u32, [usize; 2]) {
-        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
-        let (a, object, flags) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_door(tris, at);
-        let a = Arc::new(a);
-        *slot = Some(a.clone());
-        (a, object, flags)
+    /// Puts the doors the map editor placed that work (#725) into the current map's arena, as `place` puts
+    /// a piece that stands still, but any number of them at once: the arena is copied once for the lot. A
+    /// copy takes 30 to 50 ms on a made map of 350,000 to 440,000 triangles, and such a map has dozens of
+    /// doors that are ready in the same frame. Each is its triangles (`DoorTris`, corners in its own
+    /// frame, and their material) and where it stands, added as `with_door` adds one, in the order given.
+    /// Gives back each one's object number and its leaves' two flags, in that order too. With no door
+    /// nothing is copied and no arena is made. The arena is locked while `doors` is read, so it mustn't
+    /// ask for the shared arena itself.
+    pub fn place_doors<'a>(doors: impl IntoIterator<Item = (&'a DoorTris, Mat4)>, ground: f32) -> Vec<(u32, [usize; 2])> {
+        Arena::put_doors(&mut ARENA.write().unwrap_or_else(|e| e.into_inner()), doors, ground)
     }
 
-    /// This arena with a placed door's collision added (`place_door`) under the next object number.
+    /// `place_doors` into `slot`, the shared arena's place (`ARENA`'s; the tests' own).
+    fn put_doors<'a>(slot: &mut Option<Arc<Arena>>, doors: impl IntoIterator<Item = (&'a DoorTris, Mat4)>, ground: f32) -> Vec<(u32, [usize; 2])> {
+        let mut doors = doors.into_iter().peekable();
+        if doors.peek().is_none() {
+            return vec![];
+        }
+        let mut a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
+        let mut put = vec![];
+        for (tris, at) in doors {
+            let (object, flags);
+            (a, object, flags) = a.with_door(tris, at);
+            put.push((object, flags));
+        }
+        *slot = Some(Arc::new(a));
+        put
+    }
+
+    /// This arena with a placed door's collision added (`place_doors`), its triangles placed by `at`, all of
+    /// the next object number (`next_object`), which is given back. `tris`' three parts are a body each: what
+    /// of it stays put (its frame, and a leaf that doesn't work), its working leaves shut, and the same leaves
+    /// standing open. The last two are a door's leaves (`Tri::door`) with a flag each of their own, past the
+    /// level's doors' and those placed before: given back too, in that order, for `set_door_open` to take the
+    /// leaves out where they aren't. The door starts shut. A level's door blocks nowhere once open; here its
+    /// open leaves can block too (the dropship's ramp is walked on, the hut's doors stand out from it), as in
+    /// a placed one that stays open (#1001).
     pub fn with_door(mut self, tris: &DoorTris, at: Mat4) -> (Arena, u32, [usize; 2]) {
         let object = self.next_object;
         self.next_object += 1;
@@ -4253,7 +4272,7 @@ pub fn stood(parts: &[PartTris], pose: &[(u32, Transform)]) -> Vec<([Vec3; 3], u
 }
 
 /// A placed door's collision in its own frame, by what becomes of it as the door works (#725,
-/// `Arena::place_door`), each triangle with its material.
+/// `Arena::with_door`), each triangle with its material.
 #[derive(Clone, Debug, Default)]
 pub struct DoorTris {
     /// what stays put: its frame, and the leaves that don't work
@@ -5259,6 +5278,61 @@ mod tests {
         assert!(!through(&b, 20.1) && through(&b, 28.0));
         assert!(b.take_out(object));
         assert!([3.5, 8.0, 20.1, 23.5].iter().all(|&z| through(&b, z) && shot(&b, z)));
+    }
+
+    /// #725: doors that work put into the shared arena together (`place_doors`, on a slot of the test's own)
+    /// leave it as one at a time does: every triangle, cell and body, the object numbers and the flags, on
+    /// the flat floor with no arena yet and on one that has a wall and a door of a level's. One without
+    /// collision takes a number and two flags like the rest. Each keeps its own leaves: one that opens lets
+    /// through and blocks where its leaves stand open, and the others stay shut. With no door nothing is
+    /// made, and the arena the slot had stays as it was for whoever holds it.
+    #[test]
+    fn doors_put_in_together_are_as_one_at_a_time() {
+        let boxed = |lo: [f32; 3], hi: [f32; 3]| -> Vec<([Vec3; 3], u8)> { box_tris(lo.into(), hi.into()).into_iter().map(|t| (t, 3)).collect() };
+        // (a post, a leaf that shuts the 4 m beside it and stands 5 m further along when open; and one with leaves alone)
+        let gate = DoorTris { still: boxed([-0.5, 0.0, 2.0], [0.5, 3.0, 3.0]), shut: boxed([-0.1, 0.0, -2.0], [0.1, 3.0, 2.0]),
+                              open: boxed([-0.1, 0.0, 3.0], [0.1, 3.0, 7.0]) };
+        let bare = DoorTris { still: vec![], ..gate.clone() };
+        let at = |z: f32| Mat4::from_translation(Vec3::new(0.0, 0.0, z));
+        let doors = [(&gate, at(0.0)), (&bare, at(20.0)), (&DoorTris::default(), at(30.0)), (&gate, at(40.0) * Mat4::from_rotation_y(std::f32::consts::PI))];
+        let level = || {
+            let mut a = arena_with(&box_tris(Vec3::new(-0.5, 0.0, -30.0), Vec3::new(0.5, 3.0, -20.0)), false);
+            (a.next_object, a.doors) = (40, vec![AtomicBool::new(true)]);
+            a
+        };
+        // (what an arena holds, in words: a triangle has no equality of its own)
+        let held = |a: &Arena| {
+            let mut cells: Vec<_> = a.cells.iter().map(|(k, v)| (format!("{k:?}"), v.clone())).collect();
+            cells.sort();
+            let flags: Vec<bool> = a.doors.iter().map(|d| d.load(Ordering::Relaxed)).collect();
+            (a.tris.iter().map(|t| format!("{:?} {:?} {:?} {} {}", t.v, t.object, t.door, t.body, t.material)).collect::<Vec<_>>(), cells, flags,
+             (a.bodies, a.spans.clone(), a.solid_shell.clone(), a.next_object, a.has_objects))
+        };
+        for start in [None, Some(Arc::new(level()))] {
+            let (mut one, mut all) = (start.clone(), start.clone());
+            let each: Vec<_> = doors.iter().map(|&d| Arena::put_doors(&mut one, [d], 0.0)[0]).collect();
+            assert_eq!(Arena::put_doors(&mut all, doors, 0.0), each);
+            let (one, all) = (one.expect("made"), all.expect("made"));
+            assert_eq!(held(&one), held(&all));
+            let (first, flag) = if start.is_some() { (40, 1) } else { (0, 0) };
+            assert_eq!(each, (0..4).map(|i| (first + i as u32, [flag + 2 * i, flag + 2 * i + 1])).collect::<Vec<_>>());
+            // (the second alone opens; then its open leaf blocks too)
+            let through = |z: f32| go(&all, Vec2::new(-5.0, z), Vec2::new(5.0, z)).x > 4.9;
+            let ways = || [0.1, 20.1, 40.1].map(through);
+            assert_eq!((ways(), through(25.0)), ([false; 3], true));
+            all.set_door_open(each[1].1[0], true);
+            assert_eq!((ways(), through(25.0)), ([false, true, false], true));
+            all.set_door_open(each[1].1[1], false);
+            assert_eq!((ways(), through(25.0), through(5.0)), ([false, true, false], false, true));
+            if let Some(start) = &start {
+                assert_eq!(held(start), held(&level()));
+            }
+            // (none more: the very same arena stays in its place)
+            let mut same = Some(all.clone());
+            assert!(Arena::put_doors(&mut same, [], 0.0).is_empty() && Arc::ptr_eq(&same.unwrap(), &all));
+        }
+        let mut none = None;
+        assert!(Arena::put_doors(&mut none, [], 0.0).is_empty() && none.is_none());
     }
 
     /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a

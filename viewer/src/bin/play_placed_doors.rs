@@ -24,7 +24,7 @@
 //! the clip, a level's door's rule (play.rs `DoorState::open`), and block again there as they come back; and unlike a
 //! level's, a placed door's leaves block where they stand open too, once it's fully open and nobody stands in them, so
 //! the dropship's ramp is walked on and the hut's doors stand in the way, as in a door that stays open (#1001;
-//! `Arena::place_door` has a flag for each).
+//! `Arena::with_door` has a flag for each).
 //!
 //! **Nobody is caught in it**: a door doesn't start to shut while someone, or a vehicle, stands where its leaves shut
 //! (`DoorRig::ways`), and one on its way opens again for them as long as its leaves don't block yet, so the collision
@@ -382,7 +382,7 @@ impl Works {
 
 /// A placed door that works, on its root (the scenery tool makes it, play_testscenery.rs): its listing's number, its rig
 /// and archetype, the half that works, its drawn parts that move, each with its leaf's place in the rig, and its two
-/// flags in the arena (`Arena::place_door`).
+/// flags in the arena (`Arena::with_door`).
 #[derive(Component)]
 pub(super) struct PlacedDoor {
     pub(super) id: u32,

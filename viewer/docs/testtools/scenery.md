@@ -61,7 +61,9 @@
       the leaves are thin on, or the other where the frame stands across that one (the Shrike gate's leaf is a
       plug 11.8 m long); which half each leaf is of; and the doorway, what somebody may not stand in
       as it shuts. Its collision goes into the arena in three parts under one object number
-      (`Arena::place_door`): the frame, the leaves shut and the leaves open, the last two behind a flag each.
+      (`Arena::with_door`): the frame, the leaves shut and the leaves open, the last two behind a flag each.
+      All the doors that are ready in a frame go in together (`Arena::place_doors`): each time something is
+      added the whole of the map's collision is copied.
     * **Its height** (`Piece::lift`). A door's origin often isn't on its floor: the iris and the
       blade doors have it 4.2 m over theirs, the shutter 4 m, the wooden door 2.4 m, the craft gate
       1.91 m, the small gate 1 to 1.3 m, and the levels sink gates into their ground (the palisade by

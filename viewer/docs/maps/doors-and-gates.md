@@ -85,7 +85,7 @@
       follows the same rules by its own clock (play_placed_doors.rs `Works`): its leaves move along the same
       clips (`door_rig.rs` `RigLeaf`, the level doors' `LeafMotion`), it lets through past 0.6 of the
       clip, its plate opens it after 0.1 s and lets it shut 0.2 s after the last one has left, and the arena has
-      a flag for its leaves (`Arena::place_door`), and one more for them standing open. Measured beside
+      a flag for its leaves (`Arena::with_door`), and one more for them standing open. Measured beside
       sdm_e34's door h_03639b03, one of ours put on it: both start to open at 4.73 s and are open at 5.93, the
       level's starts to shut at 6.13 and ours at 6.20, a frame later. The levels' switches it has are the wall
       panel h_ee4c83c9 ([gates-wall-panels-and-consoles.md](gates-wall-panels-and-consoles.md)) and m08_b's
