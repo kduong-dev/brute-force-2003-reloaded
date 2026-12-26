@@ -176,9 +176,10 @@ const PIECES: usize = 5;
 /// The pilot's HUD as it is up (none without a ride at a chopper's sticks).
 #[derive(Resource, Default)]
 struct PilotHud {
-    /// the ride's HUD's root its nodes hang under, and the nodes with their materials
+    /// the ride's HUD's root its nodes hang under, and the nodes with their materials and what each has on it: its shapes, their plane, how strong
+    /// it is (None before its first picture)
     root: Option<Entity>,
-    nodes: Vec<(Entity, Handle<Piece>)>,
+    nodes: Vec<(Entity, Handle<Piece>, Option<(Drawing, Plane, f32)>)>,
     /// the letters, made once and kept, and those being made
     letters: Option<Letters>,
     making: Option<Making>,
@@ -599,7 +600,7 @@ fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player
         let new: Vec<_> = (0..PIECES).map(|_| {
             let piece = pieces.add(Piece::new(letters));
             let node = commands.spawn((FlightPiece, MaterialNode(piece.clone()), Visibility::Hidden, Node { position_type: PositionType::Absolute, ..default() }, ChildOf(root))).id();
-            (node, piece)
+            (node, piece, None)
         }).collect();
         *own = PilotHud { root: Some(root), nodes: new, letters: own.letters.take(), ..default() };
         // (the nodes are there from the next frame on, the ride's HUD's first with any strength)
@@ -632,7 +633,7 @@ fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player
     let half = Vec2::new(240.0 * window.width() / window.height().max(1.0), 240.0);
     let level = s.hud.level();
     let strength = hud_fade::drawn_level(level) * hud_fade::drawn_level(hud_fade::alpha_for(cutscenes.bars()));
-    for ((node, piece), laid) in own.nodes.iter().zip(laid) {
+    for ((node, piece, has), laid) in own.nodes.iter_mut().zip(laid) {
         let Ok((mut node, mut visible)) = nodes.get_mut(*node) else { continue };
         let there = laid.filter(|_| strength > 0.0).and_then(|(drawing, plane, on)| Some((drawing, plane, seen(on, plane.from_picture, half)?)));
         let want = if there.is_some() { Visibility::Inherited } else { Visibility::Hidden };
@@ -645,8 +646,13 @@ fn update(mut commands: Commands, mut own: ResMut<PilotHud>, (ctl, fleet, player
         if [node.left, node.top, node.width, node.height] != place {
             [node.left, node.top, node.width, node.height] = place;
         }
-        if let Some(piece) = pieces.get_mut(piece) {
-            piece.draw(&drawing, &plane, strength);
+        // (written, and so sent to the renderer, only where it isn't as it was: nothing of it moves in a paused game)
+        let drawn = (drawing, plane, strength);
+        if has.as_ref() != Some(&drawn) {
+            if let Some(piece) = pieces.get_mut(&*piece) {
+                piece.draw(&drawn.0, &drawn.1, drawn.2);
+            }
+            *has = Some(drawn);
         }
     }
     // (the Squad Command menu hides the ride's HUD and wants the body's own)
@@ -772,6 +778,21 @@ mod tests {
                 let (_, round) = sides(turn);
                 assert!(there.iter().all(|s| round.iter().any(|r| r.xy().dot(s.xy()) > 0.9)), "{turn}: {round:?}, not {ahead:?}");
             }
+        }
+    }
+
+    /// The same flight seen the same way is the same picture, in both views, which is what a paused game's pieces are left alone by (`update`); another speed is
+    /// another picture of the speed's piece, the first, and of no other.
+    #[test]
+    fn the_same_flight_is_the_same_picture() {
+        let l = Letters::blank();
+        let craft = turned(40.0, -8.0, 6.0);
+        let plane = Plane { from_picture: on_glass(craft * turned(5.0, 5.0, 0.0), craft, FOV_Y), ..default() };
+        let both = |speed: f32| [on_the_glass(&l, &shown(speed, 19.0, craft), plane), round_the_craft(&l, &shown(speed, 19.0, craft))];
+        for ((one, same), faster) in both(43.6).iter().zip(&both(43.6)).zip(&both(61.2)) {
+            assert_eq!(one, same);
+            let others: Vec<usize> = (0..PIECES).filter(|&i| one[i] != faster[i]).collect();
+            assert_eq!(others, [0]);
         }
     }
 

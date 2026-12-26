@@ -258,7 +258,7 @@ const ROLL_SHARE: f32 = 0.35;
 const GLOWS: f32 = 12.0;
 
 /// A piece's shapes as they are put down, the later over the earlier, in units of the 480-line screen on the piece's plane, x to the right and y down.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, PartialEq)]
 pub(super) struct Drawing {
     shapes: Vec<Shape>,
     /// how far toward white `Tint::Flash` and the health bar's fill are (0 to 1)

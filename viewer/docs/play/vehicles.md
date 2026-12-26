@@ -5992,6 +5992,7 @@ owner's choice of two drafts (2026-12-26: 1A for the cockpit, 2A for the third p
   `PostUpdate`, where one system more moves others that have nothing to do with it (play_hud_shapes.rs `plugin`).
 * `play_chopper.rs` `Fleet::reading`: what the instruments read, straight from the flight. `play_vehicle_hud.rs`: the hull's rules
   (`RideHud::hull`), the bottom row in the cockpit (`step_row`). `play_hud_fade.rs` `HudFade::aside`: what gives way. `play_cockpit.rs` `bars`: the canopy's.
+* A piece is written, and so sent to the renderer, only in a frame it changes in: not in a paused game, nor for a craft at rest.
 * The letters take 60 to 220 ms to make, on a thread of their own begun with a map that has a chopper (`Letters::begin`).
 
 #### Test hooks
@@ -6023,7 +6024,8 @@ banked at speed.
   2 s; from a quarter on it is red for a second and not for the next. The same in both.
 * **It goes** in the frame the ride ends in, shot down in the air or killed at the sticks, and the body's bars, its weapon panel and the radar are whole in that
   frame. Under the Squad Command menu and in the map editor it is gone and they are there; it stays under the pause menu's list, as the ride's HUD does,
-  and is hidden under its OPTIONS. With the HUD off there is nothing of it. A cutscene in flight (`BF_MAP=e10 BF_SCRIPT=e10_start_short,8`): no HUD at all from the first
+  and is hidden under its OPTIONS (while the game stands no piece is written more than twice, and the 170 pictures are those of a build that writes
+  them all in every frame). With the HUD off there is nothing of it. A cutscene in flight (`BF_MAP=e10 BF_SCRIPT=e10_start_short,8`): no HUD at all from the first
   frame with its bars on (121), and as they go it fades back with the rest of the HUD (209 to 212), in both, in the frames the ride's HUD did before.
 * **Nothing else moves.** The twelve scenes of [the seats' check](#vehicles-the-view-from-the-seats-1002) against the build before both tickets (d2d70b54), 1,712
   pictures: 0 differ in ten. The flight's differ from the frame he gets in to the one he gets out in, and only where the HUD's pieces are or were; the
@@ -6040,8 +6042,8 @@ banked at speed.
   point is nowhere near (`Shape::round`).
 * **Unit tests**: the horizon's line on the world's horizon however the craft is turned and wherever he looks; every piece inside the front pane from every
   body's eyes (with the player's files); no two pieces over each other nor over the radar, the bottom row or the hull's bar, at 4:3, 16:9, 16:10 and
-  21:9; the figures' roll and their stops; the letters' distances against a slow, exact count; the shader's room the same as the code's; the pieces' own
-  schedule.
+  21:9; the figures' roll and their stops; the same flight the same picture; the letters' distances against a slow, exact count; the shader's room the
+  same as the code's; the pieces' own schedule.
 
 #### Guessed, not done, found
 
