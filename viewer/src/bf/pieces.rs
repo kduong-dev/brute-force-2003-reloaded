@@ -32,6 +32,10 @@
 //! placements, is measured with the scan (`door_lifts`) from the level's own collision, and the
 //! map editor puts a new one that high over the floor it's placed on.
 //!
+//! The editor's browser lists the scenery by the groups of our table (#1024, bf/groups.rs), each piece
+//! once. The pieces `is_door` takes are in its first group, "Doors and gates", but for the craft gate
+//! h_f8f66fa8, a thing of the ships'; `is_door` is what says which pieces are measured a lift.
+//!
 //! Every other model a level places has an element of its own (characters, pickups, weapons,
 //! liquids h_04366a6a, world buttons h_16f22d4b, platforms, turrets), and its other
 //! game-objects are OT_BODY (object-type 0, loose bodies: 77 in all). Counted in the 53 level
@@ -99,21 +103,25 @@ const FLOOR_DEPTH: f32 = 12.0;
 /// The joints a door's parts move on (weapon.rs): a sliding leaf, a transform joint or a hinge.
 const DOOR_JOINTS: [u32; 3] = [SLIDING_JOINT, TRANSFORM_JOINT, HINGE_JOINT];
 
-/// The door and gate pieces with no open pose, which stand one way only, that the map editor's
-/// browser lists with the doors (#1001, the product owner's request). The data flags no type as a
-/// door and names none, so these are a listed set: m09's blade doors (h_1a4f0280, h_084163ac,
-/// h_13483216: viewer/docs/maps/doors-and-gates.md; a level loops their axes) and, picked by eye
-/// from the pieces' pictures and where the levels put them (Reloaded's own choice), m01's and
-/// m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d, which close
-/// tunnel mouths. Not the metal wall panels h_1f45a80b and h_f8803ac5, which look like gates: the
-/// levels line them up as fences.
-pub const STILL_DOORS: [u32; 6] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087_8CAA, 0x16C3_F73B, 0xF25A_D02D];
+/// The door and gate pieces with no open pose, which stand one way only, that are measured a lift as
+/// the doors are and that the editor's "Doors and gates" lists (#1001, the product owner's request).
+/// The data flags no type as a door and names none, so these are a listed set: m09's blade doors
+/// (h_1a4f0280, h_084163ac, h_13483216: viewer/docs/maps/doors-and-gates.md; a level loops their axes)
+/// and, picked by eye from the pieces' pictures and where the levels put them (Reloaded's own choice),
+/// m01's and m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d, which
+/// close tunnel mouths. Not the metal wall panels h_1f45a80b and h_f8803ac5, which look like gates: the
+/// levels line them up as fences. #1024 adds the frames those doors stand in, without which they'd go in
+/// sunk: the wooden h_13097dbf and h_f95eb6e5 (a wooden door's height over the floor) and the Shrike
+/// round h_e53d6ce1 (a hatch's); and two that break, so no list here has them (#724's would): the painted
+/// double door h_e7ac4f96 and the breakable Shrike iris h_fe003325.
+pub const STILL_DOORS: [u32; 11] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087_8CAA, 0x16C3_F73B, 0xF25A_D02D,
+                                    0x1309_7DBF, 0xF95E_B6E5, 0xE53D_6CE1, 0xE7AC_4F96, 0xFE00_3325];
 
-/// The pieces with an open pose that the browser doesn't list with the doors (#1001's review, the
-/// product owner's decision: Reloaded's own choice): things with a door rather than doors, e10's
-/// 55 m dropship h_1e50b5e0, whose ramp is its door, m07_c's 55 m dome h_0942805a and the wooden hut
-/// h_0d8aa8f7 (m01_a's, sdm_e10's and m05_y's). They stand open like any door (`Piece::open`) and
-/// stay in their levels' categories.
+/// The pieces with an open pose that aren't doors (#1001's review, the product owner's decision:
+/// Reloaded's own choice): things with a door rather than doors, e10's 55 m dropship h_1e50b5e0,
+/// whose ramp is its door, m07_c's 55 m dome h_0942805a and the wooden hut h_0d8aa8f7 (m01_a's,
+/// sdm_e10's and m05_y's). They stand open like any door (`Piece::open`), have no lift and are listed
+/// with the ships and buildings (#1024), not with the doors.
 pub const NOT_DOORS: [u32; 3] = [0x1E50_B5E0, 0x0942_805A, 0x0D8A_A8F7];
 
 /// A static scenery type one level places (see the module's rule).
@@ -155,8 +163,9 @@ pub struct Piece {
 }
 
 impl Piece {
-    /// Whether the editor's browser lists the piece with the doors and gates (#1001): one that can
-    /// stand open (`open`), but for `NOT_DOORS`, or one of `STILL_DOORS`, which can't.
+    /// Whether the piece is a door or gate, which is measured a lift (#1001): one that can stand open
+    /// (`open`), but for `NOT_DOORS`, or one of `STILL_DOORS`, which can't. The browser's groups are our
+    /// table's (#1024, bf/groups.rs).
     pub fn is_door(&self) -> bool {
         self.open.is_some() && !NOT_DOORS.contains(&self.kind) || STILL_DOORS.contains(&self.kind)
     }
@@ -804,9 +813,9 @@ mod door_tests {
         assert_eq!((doors, their), (71, 205));
     }
 
-    /// The browser's doors and gates (#1001): 86 entries, the 71 that stand open but for the 7 of the
-    /// three things with a door (`NOT_DOORS`, each of which still stands open), and the 22 of
-    /// `STILL_DOORS`.
+    /// The doors and gates (#1001): 98 entries, the 71 that stand open but for the 7 of the three things
+    /// with a door (`NOT_DOORS`, each of which still stands open), and the 34 of `STILL_DOORS` (22 before
+    /// #1024's frames, which have 12).
     #[test]
     fn the_browser_s_doors_leave_out_the_things_with_a_door() {
         let Some(levels) = levels() else { return };
@@ -817,14 +826,15 @@ mod door_tests {
             assert!(of.iter().all(|p| p.open.is_some() && !p.is_door()), "h_{kind:08x}");
         }
         let count = |f: &dyn Fn(&Piece) -> bool| all().filter(|p| f(p)).count();
-        assert_eq!((count(&|p| NOT_DOORS.contains(&p.kind)), count(&|p| STILL_DOORS.contains(&p.kind)), count(&|p| p.is_door())), (7, 22, 86));
+        assert_eq!((count(&|p| NOT_DOORS.contains(&p.kind)), count(&|p| STILL_DOORS.contains(&p.kind)), count(&|p| p.is_door())), (7, 34, 98));
     }
 
     /// The still doors (#1001) are pieces the levels' lists offer, none with an open pose.
     #[test]
     fn the_still_doors_are_listed_and_stand_one_way() {
         let Some(levels) = levels() else { return };
-        for kind in STILL_DOORS {
+        // (but for the two that break, which no list takes: #1024's painted double door and breakable iris)
+        for kind in STILL_DOORS.into_iter().filter(|k| ![0xE7AC_4F96, 0xFE00_3325].contains(k)) {
             let of: Vec<&Piece> = levels.iter().flat_map(|l| &l.1).filter(|p| p.kind == kind).collect();
             assert!(!of.is_empty(), "h_{kind:08x} is in no level's list");
             assert!(of.iter().all(|p| p.open.is_none() && p.is_door()), "h_{kind:08x}");
@@ -844,7 +854,9 @@ mod door_tests {
                                    ("m14_c", 0xE509_629F, 4.26), ("e16", 0xF3E9_087E, 1.02), ("e23", 0xF3E9_087E, 1.33),
                                    ("m01_a", 0xF8F6_6FA8, 1.91), ("m05_a", 0xF3E9_57E1, -0.89), ("m09_c", 0x0FB9_CDEC, -1.6),
                                    ("e16", 0x0792_D16A, -0.26), ("m01_a", 0xF087_8CAA, 2.38), ("m09_b", 0x1A4F_0280, 4.2),
-                                   ("m09_a", 0xF25A_D02D, 4.18), ("m01_a", 0xFDA9_208E, 0.01)] {
+                                   ("m09_a", 0xF25A_D02D, 4.18), ("m01_a", 0xFDA9_208E, 0.01),
+                                   // (#1024's frames stand as their levels' doors do: a wooden door's, a hatch's)
+                                   ("m05_y", 0x1309_7DBF, 2.4), ("m01_a", 0xF95E_B6E5, 2.38), ("m14_b", 0xE53D_6CE1, 4.2)] {
             let lift = piece(levels, zone, kind).lift.unwrap_or_else(|| panic!("{zone}'s h_{kind:08x} has no lift"));
             assert!((lift - want).abs() < 0.015, "{zone}'s h_{kind:08x}: {lift}");
         }

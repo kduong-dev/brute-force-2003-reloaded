@@ -167,12 +167,13 @@ tools' panels at the right are as before: the screen is edit mode's.
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
-  categories' headings (scenery by level, but for its doors and gates, which stand first in a category
-  of their own, "Doors and gates" (#1001: [testtools/scenery.md](testtools/scenery.md)); objects by group, the NPC tool's predefined squads under
+  categories' headings (scenery by kind and then by level: our 14 groups first, "Doors and gates" the
+  first of them, each different piece once under its name, then every level's pieces under their names
+  (#1001, #1024: [testtools/scenery.md](testtools/scenery.md)); objects by group, the NPC tool's predefined squads under
   "squads" before its types, NPC and squad types by where the type is defined, levels, skies and
   music banks by the level list's group, the gallery's pages by group), each heading with its
   count; a click on one folds or opens it. A list of more than 300
-  rows (the scenery's 2,447) starts folded but for the pick's category. Each list keeps its own
+  rows (the scenery's 3,068) starts folded but for the pick's category. Each list keeps its own
   search, folds and scroll (`Views`, by the tool and the list: the music menu's banks and a bank's
   tracks are two, so `e13` typed over the banks doesn't empty sdm_e13's tracks). The count line
   says "1 row", "54 rows", "1 of 54 rows matches", "19 of 149 rows match". With no tool open it
@@ -204,7 +205,9 @@ tools' panels at the right are as before: the screen is edit mode's.
   the sky shown, the music played; the sky tool's fog view's, #699, the fog set); the level's row is
   picked and its button loads it. With those four open a click in the world does nothing.
 * **The search** (`/` or a click on the box): the rows every typed word is in stay, by name,
-  hash, category or detail (`e34`, `h_0baf`, `shrike 50 hp`), every category they're in open.
+  hash, category or detail (`e34`, `h_0baf`, `shrike 50 hp`; a scenery group's row also by the levels
+  that have its piece and their titles, its planet, "opens" and "no collision"), every category they're
+  in open.
   Backspace takes a character off, and every change to the text puts the list back at its top.
   Enter picks the first match (with nothing typed it only leaves the box), Esc leaves the box (the
   text stays; its x clears it), and so does a click anywhere else. While the box has the keyboard no

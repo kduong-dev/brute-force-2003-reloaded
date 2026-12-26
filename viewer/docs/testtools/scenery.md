@@ -31,18 +31,21 @@
       key, as the level's anim-trigger leaves it (FUN_00204bb0, FUN_00234f90). Shut is as placed,
       the joint's rest. The collision is the parts' surfaces where they're drawn
       (`arena::posed_physics_tris`).
-    * The editor's browser lists the doors and gates together, first, in a category of their own,
-      "Doors and gates" (the product owner's request), in place of their levels': each row names its
-      level. Every piece with an open pose says "opens", in the browser's row and the menu's line, so
-      the search finds those that open ("door" finds the category's rows, by its name). Three things
-      with a door aren't listed there (`NOT_DOORS`, Reloaded's own choice): e10's 55 m dropship
-      h_1e50b5e0, whose ramp is its door, m07's 55 m dome h_0942805a and the wooden hut h_0d8aa8f7.
-      They stay in their levels' categories and open as any door does. With the doors stand six types
-      that only stand one way (`Piece::is_door`, `STILL_DOORS`): the data names no types, so m09's
+    * The editor's browser lists the doors and gates together, first, under "Doors and gates" (the
+      product owner's request, #1001), the first of its groups since #1024, where each different one
+      stands once under its name; each level's list has them too ("The browser's groups" below). Every
+      piece with an open pose says "opens" in the menu's line and is searched by it in the browser. Three
+      things with a door aren't doors (`NOT_DOORS`, Reloaded's own choice): e10's 55 m dropship
+      h_1e50b5e0, whose ramp is its door, m07's 55 m dome h_0942805a and the wooden hut h_0d8aa8f7. They
+      are listed with the ships and the buildings and open as any door does. With the doors stand eleven
+      types that only stand one way (`Piece::is_door`, `STILL_DOORS`): the data names no types, so m09's
       blade doors h_1a4f0280, h_084163ac and h_13483216 (maps/doors-and-gates.md) and, picked by eye,
       m01's and m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d,
-      which close tunnel mouths. The metal wall panels h_1f45a80b and h_f8803ac5 look like gates and
-      aren't listed there: the levels line them up as fences. For a still one the menu offers no Door
+      which close tunnel mouths; then (#1024, whose groups list them with the doors) the door frames
+      h_13097dbf and h_f95eb6e5 (m01's and m05's wooden ones) and h_e53d6ce1 (the Shrike's round one),
+      which have no leaf, and two doors that break (h_e7ac4f96, h_fe003325), which the list leaves out
+      as it does all that break (#724). The metal wall panels h_1f45a80b and h_f8803ac5 look like gates
+      and aren't listed there: the levels line them up as fences. For a still one the menu offers no Door
       button, and C says it can't stand open.
     * C (in edit mode: in play C is the dodge) or the `Door (C)` button sets whether the next one
       goes in open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
@@ -87,6 +90,10 @@
       | h_1a4f0280, h_084163ac, h_13483216 | blade doors (still) | 4.13 to 4.2 |
       | h_f0878caa | wooden door (still) | 2.38 to 2.4 |
       | h_16c3f73b, h_f25ad02d | round hatches (still) | 4.1 to 4.22 |
+      | h_13097dbf, h_f95eb6e5 | wooden door frames (still, #1024) | m01_a, m01_b 2.38 to 2.4, m05_b, m05_y 2.4 |
+      | h_e53d6ce1 | Shrike round door frame (still, #1024) | m09_c, m09_x, m14_b, m14_c 4.2 |
+
+      (A frame in a map saved before #1024 has no `lift`, so it stays where it was.)
 
       The palisade's and the Shrike gate's placements differ by metres, as their levels sink them to
       fit the ground; a level's own middle is taken. The three things with a door (`NOT_DOORS`) have no
@@ -131,15 +138,55 @@
       and the map saved, loaded and saved again is the same byte for byte. A map 0.2.1 saved loads and
       saves byte for byte the same, and 0.2.1 opens a new map with the doors where they are.
   * The list: the doors and gates first (above), then the levels in the level menu's order (the squad deathmatch maps, the deathmatch
-    arenas, the missions' zones), each its pieces, the largest first: its type's name (the data
-    names none, so the hash), its size across (twice its bounding radius, `h_1ab09530`, about its
-    origin), its parts, "no collision" for the few without a collision surface (grass, cables,
-    backdrops), and how many its level places ("x11 in its level"). Read when the menu first
-    opens, once a session: each level archive up to its objecttypes (its level file, objects and
-    objecttypes; not its models, textures or sounds), on 8 threads, with common's types and
-    archetypes first as the game looks them up (FUN_00160da0, the level file's libraries
+    arenas, the missions' zones), each its pieces, the largest first. That is the editor's browser's order,
+    which has its other groups after the doors and gates ("The browser's groups" below); the play menu
+    (`\`) goes by level only, and shows each piece by its type's hash (the data names no types), its size
+    across (twice its bounding radius, `h_1ab09530`, about its origin), its parts, "opens", "no collision"
+    for the few without a collision surface (grass, cables, backdrops), and how many its level places
+    ("x11 in its level"). Under its level in the browser a piece is shown by its name (the hash for one
+    without) with its size (the drawn model's longest side, from the groups' table; else as the menu's),
+    the largest first by it, and searched by its type and archetype, "x11", "no collision" and "opens".
+    Read when the menu first opens, once a session: each level archive up to its objecttypes (its level
+    file, objects and objecttypes; not its models, textures or sounds), on 8 threads, with common's types
+    and archetypes first as the game looks them up (FUN_00160da0, the level file's libraries
     "common <level>"). `BF_TOOLS_LOG=1` prints every entry ("sdm_e34:0 h_0baf091a 58 m, 19 parts
-    (x1 in its level) arch h_0baf091a").
+    (x1 in its level) arch h_0baf091a"), then each group's row and what it puts down ("  Buildings: Large
+    hall, can be entered = m08_a:h_0baf091a (47 listed)").
+  * **The browser's groups** (#1024). The data names no types and marks no kinds (all of these are
+    object-type 2), so the names and the 14 groups are ours, the product owner's approved table of the
+    pieces: `src/bf/scenery_groups.tsv` (hashes, our words and figures), read by `src/bf/groups.rs`. It
+    has 785 lines, one for each type but the one without a name, in the order the list shows them: the
+    group, the name, `same_as`, `row_level`, the drawn model's longest side, its planet, and how sure the
+    name is and why.
+    * The groups, in order: "Doors and gates" (`DOORS_CATEGORY`), Buildings, Walls and fences, "Crates,
+      barrels and cover", "Bridges, ramps and platforms", Rooms and tunnels, "Towers, pipes and
+      machines", "Temples, statues and carvings", "Furniture, lamps and consoles", "Ships, vehicles and
+      wrecks", "Rocks, ice and lava", Trees and logs, Plants and grass, Bodies and bones.
+    * A row is a different piece: a type whose line has a `same_as` (58: the same model and collision
+      under another hash, or one stored a little apart; 17 of them alike only as Reloaded draws them
+      today, without the game's collision-type, draw distance and grass tint) stands in that type's row.
+    * The table has 727 rows and 621 show: the scan leaves out the 103 that break (#724) and the 3 flows of
+      lava it doesn't take yet, whose rows come by themselves once it does.
+    * A row puts down its `row_level`'s piece, the level chosen for its light and, for a door, its height,
+      else the first level's that has it; a map file holds that level and type, as for any piece, and loads
+      as before. A group's row is searched by its name, its group, each level that has it (its zone and
+      title), its planet, its types' and archetypes' hashes, "opens" and "no collision".
+    * The one type without a name, h_e53f7cb9 (m04_a, m07_a and m07_c: its material is in no archive, so
+      nothing is drawn), is under its levels by its hash. A level can list two types under one name (a
+      double and its own), so the note under the list gives the pick's hash and level.
+    * `Table::rows` takes what's there by hash, so the Objects tab can be grouped the same way (#1025).
+    * Verified (#1024): tests that every row puts down its line's type in its line's level and that a map
+      file naming them makes that piece again, that each listed type has one row but h_e53f7cb9's hash,
+      that the names differ, that the search finds every piece by its name, group, level and hash, and
+      what the made-up lists' rows say (`browser_tests`, `bf::groups`). In
+      the game (`--edit` on the flat map, `BF_CAPTURE`): the browser reads "3068 rows", the 14 groups folded
+      with their counts (19 doors and gates); "Doors and gates" and "Buildings" opened list names and sizes;
+      "wooden door frame" matches 10 rows (both frames in their group and under m01's and m05's levels), a
+      hash the group's row and its levels'; Down steps through the rows and a click on a level's row keeps
+      the highlight there. A frame and the small gate picked from their group rows go in 2.4 and 1.02 m over
+      the floor and are saved as m05_y's and e16's. A map the build before saved (a hall, an open gate, a
+      tree, a frame, a blade door and the unnamed piece) loads with the same placements, its pictures as
+      that build's but for what differs between two loads of that build.
   * Building a piece: from its own archive, the only data it needs (all 53 checked: its objects,
     materials, textures and collision surfaces; two of common's types placed in five missions
     are built from common.tgz, and 16 texture references in m01_a, m05_a and m05_b are common's).

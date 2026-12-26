@@ -343,7 +343,7 @@ const THUMB_MIN: f32 = 12.0;
 /// `wheel_lines`). The demo's, for lists of thousands.
 const WHEEL_ROWS: usize = 3;
 /// A list of at most this many rows starts with every category open; a longer one (the scenery's
-/// 2,447) with only the pick's (the demo's).
+/// thousands of rows) with only the pick's (the demo's).
 const OPEN_UP_TO: usize = 300;
 /// How fast the search box's caret blinks (s on, s off; the demo's).
 const CARET_BLINK: f32 = 0.5;
@@ -786,8 +786,8 @@ enum Line {
 }
 
 /// A list's categories: their names ("" first if there is one, then the scenery's doors and gates,
-/// #1001, then the others in the order their first rows come) and each row's category (an index into
-/// them).
+/// #1001, then the others in the order their first rows come: the scenery's other groups, #1024, then
+/// its levels) and each row's category (an index into them).
 fn categories(rows: &[ListRow]) -> (Vec<String>, Vec<usize>) {
     let mut names: Vec<String> = vec![];
     // (by the rows' own names, so `names` can grow meanwhile)
@@ -815,17 +815,17 @@ fn categories(rows: &[ListRow]) -> (Vec<String>, Vec<usize>) {
 }
 
 /// What the search finds a row by, in lower case: its name, its category, its detail and its keys.
-fn haystack(r: &ListRow) -> String {
+pub(super) fn haystack(r: &ListRow) -> String {
     format!("{} {} {} {}", r.label, r.category, r.detail, r.keys).to_lowercase()
 }
 
 /// The search's words, in lower case (none: everything matches).
-fn words(search: &str) -> Vec<String> {
+pub(super) fn words(search: &str) -> Vec<String> {
     search.split_whitespace().map(str::to_lowercase).collect()
 }
 
 /// Whether a row (its `haystack`) has every word.
-fn matches(hay: &str, words: &[String]) -> bool {
+pub(super) fn matches(hay: &str, words: &[String]) -> bool {
     words.iter().all(|w| hay.contains(w.as_str()))
 }
 

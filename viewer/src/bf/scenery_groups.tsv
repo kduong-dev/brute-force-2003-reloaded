@@ -1,0 +1,805 @@
+# The map editor's scenery grouped by kind (#1024): each type a level places as static scenery, its group and
+# our name for it. The game's data names almost none, so the names and the groups are ours, made by looking at
+# the pieces' pictures (the analyst's table, todo/1024-scenery-groups/names.csv, 2026-12-26, approved by the
+# product owner): type hashes and our words only. The rows come in this file's order. Read by bf/groups.rs.
+#
+#   type       the object type
+#   group      the browser's category ("Doors and gates" first, see play_testscenery.rs DOORS_CATEGORY)
+#   name       our name, different for every type that has a row of its own
+#   same_as    empty: a row of its own. Else the type whose row stands for this one, being the same piece in
+#              Reloaded under a second hash (see `why`)
+#   row_level  the level a row writes in a map file: one that lights the piece by its own parts, and for a
+#              door the one whose height over the floor fits best (leads.md 3); empty for a double
+#   size       the longest side of the model that is drawn (m), from its vertices
+#   planet     the planets of the levels that place it (a search finds a piece by them)
+#   sure       `sure`, or `likely` where the shape is plain but its use is a guess
+#   why        for a double, why it is the same piece. The ones that differ only in what Reloaded does not draw
+#              or read yet (a body, a draw distance, a grass tint) become rows again when `same_as` is emptied
+#
+# Columns are separated by tabs.
+type	group	name	same_as	row_level	size	planet	sure	why
+h_0792d16a	Doors and gates	Base gate, two passages		sdm_e34	16	Caspian Estuary	sure	
+h_f3e9087e	Doors and gates	Base gate, small		e16	10	Caspian	sure	
+h_01ea42aa	Doors and gates	Shutter door		m08_a	8.8	Caspian Ferix	sure	
+h_e7fb17bb	Doors and gates	Slide door, up-down, outer		m03_c	4.8	Caspian Estuary	sure	
+h_e445003a	Doors and gates	Slide door, up-down, inner		m08_a	4.8	Caspian	sure	
+h_09f42ad8	Doors and gates	Slide door, sideways, outer		m03_b	4.4	Caspian Ferix Estuary	sure	
+h_ff1e51d2	Doors and gates	Jammed slide door, outer		m08_b	4.8	Caspian	sure	
+h_0348598a	Doors and gates	Jammed slide door, inner		e34	4.8	Caspian	sure	
+h_f5d6ea1a	Doors and gates	Jammed slide door, sideways		e34	4.4	Caspian	sure	
+h_f3e957e1	Doors and gates	Palisade gate		e06	14	Ferix	sure	
+h_f0878caa	Doors and gates	Carved wooden door, shut		m05_y	4.4	Ferix	sure	
+h_e7ac4f96	Doors and gates	Painted double door		m01_a	4	Ferix	sure	
+h_fda9208e	Doors and gates	Hatch in a tree trunk		m05_y	4.4	Ferix	sure	
+h_13097dbf	Doors and gates	Wooden door frame, 5 m		m05_y	5	Ferix	sure	
+h_f95eb6e5	Doors and gates	Wooden door frame, 9.8 m		m05_y	9.8	Ferix	sure	
+h_0fb9cdec	Doors and gates	Shrike gate, large		m14_b	44	Shrike	sure	
+h_e509629f	Doors and gates	Shrike iris door		m14_b	12	Shrike	sure	
+h_fe003325	Doors and gates	Shrike iris door, breakable		m09_a	12	Shrike	sure	
+h_1a4f0280	Doors and gates	Shrike blade door, copper veins		m09_x	12	Shrike	sure	
+h_084163ac	Doors and gates	Shrike blade door, plain		m09_c	12	Shrike	sure	
+h_13483216	Doors and gates	Shrike blade door, blue plates		m09_c	12	Shrike	sure	
+h_f25ad02d	Doors and gates	Shrike round hatch, framed		m14_b	12	Shrike	sure	
+h_16c3f73b	Doors and gates	Shrike round hatch, no frame		m14_b	11	Shrike	sure	
+h_e53d6ce1	Doors and gates	Shrike round door frame		m14_b	12	Shrike	sure	
+h_f7d433c1	Buildings	Control tower, landing pad		m08_b	114	Caspian	sure	
+h_0baf091a	Buildings	Large hall, can be entered		m08_a	47	Caspian	sure	
+h_fb02c895	Buildings	Hangar, arched roof, 42 m		m08_a	42	Caspian	sure	
+h_1061325d	Buildings	Hangar, open sides, 33 m		m08_a	33	Ferix Caspian	sure	
+h_e3f2ad48	Buildings	Low building, porch left		e16	32	Caspian Ferix Estuary	sure	
+h_feab7b9a	Buildings	Low building, porch right		m03_c	32	Caspian	sure	
+h_1d290a50	Buildings	Garage, arched roof		m03_b	14	Caspian Estuary	sure	
+h_021fb292	Buildings	Relay dome with antennas		m08_a	14	Caspian	likely	
+h_f2cab93d	Buildings	Ruined concrete block		m03_b	9.3	Caspian	sure	
+h_1e732615	Buildings	Scrap hut, round, tin roof		m03_b	8.1	Caspian Ferix mp	sure	
+h_057a77af	Buildings	Scrap lean-to		m03_b	8.9	Caspian Ferix	sure	
+h_0eb6af63	Buildings	Stilt hut, long ramp		m05_a	29	Ferix	sure	
+h_0aa81625	Buildings	Stilt hut, short ramp		m05_a	13	Ferix	sure	
+h_027ee277	Buildings	Thatched hut		m05_x	6.6	Ferix	sure	
+h_0d8aa8f7	Buildings	Wooden cell with a door		sdm_e10	5.2	Ferix	sure	
+h_1ad58dd7	Buildings	Seer hut on root legs		m04_c	18	Osiris	sure	
+h_e34ebb37	Buildings	Seer dome with gateway		m07_b	85	Osiris	sure	
+h_0942805a	Buildings	Seer temple dome		m07_c	54	Osiris	sure	
+h_f041e0eb	Buildings	Seer spire		m07_a	38	Osiris	sure	
+h_fa56da94	Buildings	Seer horn tower		m04_c	21	Osiris	likely	
+h_0019ca59	Buildings	Shrike wall building, large		m14_b	73	Shrike	sure	
+h_e47d5ffa	Buildings	Shrike wall building, small		m14_b	73	Shrike	sure	
+h_0b6a4834	Buildings	Shrike hall, ribbed, in rock		m14_b	108	Shrike	sure	
+h_1346e1d6	Buildings	Shrike dome in rock		m09_b	84	Shrike	sure	
+h_ed7d8ab4	Buildings	Shrike dome with claws		m14_b	69	Shrike	sure	
+h_05aeffe6	Buildings	Shrike round hall, open roof		m09_c	63	Shrike	sure	
+h_19fd93cf	Buildings	Shrike arena hall with ladder		m09_b	61	Shrike	sure	
+h_eefb6577	Buildings	Shrike arena hall		m14_b	61	Shrike	sure	
+h_1313f4f0	Buildings	Shrike shaft house in rock		m14_b	47	Shrike	sure	
+h_e6b23144	Buildings	Shrike hive, three tubes		m14_b	34	Shrike	likely	
+h_ed595d8c	Buildings	Shrike platform house		m14_d	31	Shrike	sure	
+h_e5cab563	Buildings	Shrike dome in rock, breakable		m09_b	31	Shrike	sure	
+h_0cfc38e4	Buildings	Shrike nest dome		m14_b	8	Shrike	likely	
+h_0d9063a2	Buildings	Arena base, several floors		mp3	122	mp	sure	
+h_e4c13302	Walls and fences	Base wall, 14 m wide		m03_b	14	Caspian	sure	
+h_e9538964	Walls and fences	Base wall, 14 m, buttress		e23	14	Caspian	sure	
+h_1981a6f8	Walls and fences	Base wall, 7 m wide		m03_b	14	Caspian	sure	
+h_1caceed3	Walls and fences	Base wall corner		m03_b	14	Caspian	sure	
+h_fac0c211	Walls and fences	Base wall end tower		m03_b	14	Caspian Estuary	sure	
+h_f7a61837	Walls and fences	Base wall pillar		m03_b	14	Caspian	sure	
+h_e2fe0952	Walls and fences	Base wall, 22 m, ramps behind		e23	22	Caspian	sure	
+h_188d7b3a	Walls and fences	Concrete wall 10 m, whole		m03_b	10	Caspian Ferix	sure	
+h_06c1eac4	Walls and fences	Concrete wall 10 m, chip low		m03_b	10	Caspian	sure	
+h_f9ac2edd	Walls and fences	Concrete wall 10 m, chip high		m03_b	10	Caspian	sure	
+h_0fc6da52	Walls and fences	Concrete wall 10 m, no corner		m03_c	10	Caspian	sure	
+h_e2a57f67	Walls and fences	Concrete wall 10 m, no foot		m03_b	10	Caspian	sure	
+h_eba24ff1	Walls and fences	Concrete wall 10 m, worn end		m03_b	10	Caspian	sure	
+h_1dc8bb7e	Walls and fences	Concrete wall 10 m, jagged end		sdm_e10	10	Caspian Ferix	sure	
+h_e67ec942	Walls and fences	Concrete wall 5 m, ends gone		m03_b	5.3	Caspian	sure	
+h_fd7798f8	Walls and fences	Concrete wall 5 m, jagged end		m03_b	4.9	Caspian Ferix	sure	
+h_f470a86e	Walls and fences	Concrete wall 5 m, no foot		m03_b	4.9	Caspian Ferix	sure	
+h_e0390fb4	Walls and fences	Concrete wall 4.6 m, whole		e01	4.6	Caspian	sure	
+h_0d5aaa81	Walls and fences	Concrete wall 4.6 m, worn end		m03_b	4.6	Caspian	sure	
+h_1f54cbad	Walls and fences	Concrete wall 4.6 m, chip high		m03_b	4.6	Caspian Ferix	sure	
+h_045d9a17	Walls and fences	Concrete wall 4.6 m, chip low		m03_b	4.6	Caspian	sure	
+h_e93e3f22	Walls and fences	Concrete wall 4.6 m, no corner		m03_b	4.6	Caspian Ferix	sure	
+h_e89cca6b	Walls and fences	Concrete wall 4.6 m, no foot		m03_b	4.6	Caspian	sure	
+h_fb01225b	Walls and fences	Concrete wall post		m03_b	3.8	Caspian Ferix	sure	
+h_1f45a80b	Walls and fences	Metal fence		m03_b	8.1	Caspian Ferix Estuary	sure	
+h_f8803ac5	Walls and fences	Metal fence with windows		m08_a	8.1	Caspian	sure	
+h_175ecb4e	Walls and fences	Metal fence, wrecked		m03_b	8.1	Caspian	sure	
+h_f2de264e	Walls and fences	Metal fence, breakable		m03_b	8.1	Caspian Estuary	sure	
+h_1fddc056	Walls and fences	Metal fence post, thick		m03_b	3.6	Caspian Ferix Estuary	sure	
+h_1fe3567a	Walls and fences	Metal fence post, thin		m03_b	3.4	Caspian Estuary	sure	
+h_ede0062c	Walls and fences	Palisade wall		m05_a	7.3	Ferix	sure	
+h_0e5870ca	Walls and fences	Log post, pointed, 9.9 m		m05_a	9.9	Ferix	sure	
+h_1038b50f	Walls and fences	Log post, 12 m		m05_x	12	Ferix	sure	
+h_013c6b5f	Walls and fences	Log post, 4.3 m		m05_x	4.3	Ferix	sure	
+h_1eef3a57	Walls and fences	Log post with cross-beams		m05_a	9.9	Ferix	sure	
+h_01d30f43	Walls and fences	Log, pointed both ends, 3.9 m		m05_a	3.9	Ferix	sure	
+h_0552e21b	Walls and fences	Log, pointed both ends, 2.9 m		m05_y	2.9	Ferix	sure	
+h_0ef365fb	Walls and fences	Two log posts, 6.5 m apart		m05_y	6.5	Ferix	sure	
+h_00f754b9	Walls and fences	Rope and log rail		m05_y	7	Ferix	sure	
+h_f4826516	Walls and fences	Beam rail with a spike		m05_a	5	Ferix	sure	
+h_1a753411	Walls and fences	Log rail		m05_c	4.6	Ferix	sure	
+h_0834c24b	Walls and fences	Rope, curved, 31 m		m05_y	31	Ferix	sure	
+h_0f758609	Walls and fences	Rope, 6.8 m		m05_y	6.8	Ferix	sure	
+h_e1939322	Walls and fences	Burnt stakes		m05_c	9.4	Ferix	sure	
+h_f29724a8	Walls and fences	Bark patch, 5.4 m		m05_y	5.4	Ferix	sure	
+h_ff297df3	Walls and fences	Bark patch, 4.8 m		m05_y	4.8	Ferix	sure	
+h_0409d752	Walls and fences	Steel X-brackets, a pair		mp6	9.5	Caspian mp	sure	
+h_10b91700	Walls and fences	Shrike beam, curved		m14_b	15	Shrike	sure	
+h_0bb046ba	Walls and fences	Shrike kerb, curved		m14_b	11	Shrike	sure	
+h_f0e538d8	Walls and fences	Shrike wall scrap with lights		m14_b	6.8	Shrike	sure	
+h_e2eb59f4	Walls and fences	Shrike wall scrap, hooked		m14_b	5.2	Shrike	sure	
+h_1c2b907c	Walls and fences	Shrike shell plates, torn		m14_c	17	Shrike	sure	
+h_f9e2084e	Walls and fences	Shrike claw		m14_b	12	Shrike	sure	
+h_1481ad7b	Walls and fences	Shrike claws, a set of three		m14_b	21	Shrike	sure	
+h_ecc45604	Crates, barrels and cover	Sandbags, low, 6.5 m		e16	6.5	Caspian Estuary	sure	
+h_f7cd07be	Crates, barrels and cover	Sandbags, high end, 6.1 m		e16	6.1	Caspian Estuary	sure	
+h_02593cc7	Crates, barrels and cover	Sandbags, curved, 5.2 m		m03_c	5.2	Caspian Estuary	sure	
+h_008ff213	Crates, barrels and cover	Concrete block		m03_b	1.5	Caspian	sure	
+h_0da33011	Crates, barrels and cover	Tyre barricade		m03_b	3.8	Caspian	sure	
+h_014b0f7d	Crates, barrels and cover	Tyre heap		m03_b	3.1	Caspian	sure	
+h_1afddd8e	Crates, barrels and cover	Metal container, dented		m03_c	4.6	Caspian Estuary mp	sure	
+h_f9d2a0fc	Crates, barrels and cover	Metal crate		m03_c	2.9	Ferix Caspian Estuary mp	sure	
+h_e4368bd6	Crates, barrels and cover	Metal case, low		tutorial	3	Ferix Estuary Caspian	sure	
+h_fa4dff79	Crates, barrels and cover	Ammo crate, long		m08_b	3.2	Caspian mp Estuary Ferix	sure	
+h_09a6856d	Crates, barrels and cover	Ammo crate		m08_b	1.7	Caspian mp Estuary	sure	
+h_f37ad916	Crates, barrels and cover	Yellow lockers, four		m01_a	4.5	Caspian Ferix	sure	
+h_13676f62	Crates, barrels and cover	Yellow locker		m03_c	2.7	Caspian	sure	
+h_f02c006a	Crates, barrels and cover	Brown barrel		m03_b	0.9	Caspian Estuary	sure	
+h_e534cba3	Crates, barrels and cover	Brown barrel, open		m03_b	0.9	Caspian	sure	
+h_1f507b40	Crates, barrels and cover	Burnt barrel		m03_b	0.9	Caspian Estuary Ferix	sure	
+h_14543a3b	Crates, barrels and cover	Grey barrel, yellow stripes		m03_c	0.9	Caspian Ferix Estuary	sure	
+h_e04e5a0e	Crates, barrels and cover	Yellow radioactive barrel		m03_b	0.9	Caspian mp	sure	
+h_055c0d49	Crates, barrels and cover	Gas cylinder, white		m03_b	1.5	Caspian Ferix	sure	
+h_f9b72445	Crates, barrels and cover	Gas cylinder, black		e16	1.5	Caspian Ferix	sure	
+h_e995bc09	Crates, barrels and cover	Red fuel can		e16	0.6	Caspian	sure	
+h_fbdcd828	Crates, barrels and cover	Rocket rack		e16	5.5	Caspian Ferix	sure	
+h_e784a23e	Crates, barrels and cover	Bottles and cans		tutorial	1	Estuary Caspian	sure	
+h_e8589e7e	Crates, barrels and cover	Shrike canister		m14_b	1	Shrike Caspian	sure	
+h_1fbb0a1c	Bridges, ramps and platforms	Road bridge, middle		e01	20	Caspian mp	sure	
+h_199955d2	Bridges, ramps and platforms	Road bridge, end		m03_b	27	Caspian	sure	
+h_ed297520	Bridges, ramps and platforms	Road bridge, end, girders		mp6	27	mp	sure	
+h_10f00aea	Bridges, ramps and platforms	Temple bridge		mp1	34	Estuary	sure	
+h_0bbf83af	Bridges, ramps and platforms	Fallen steel deck		m03_b	30	Caspian Ferix	sure	
+h_e538bbb1	Bridges, ramps and platforms	Fallen crane boom		m03_b	32	Caspian	likely	
+h_04e79fb8	Bridges, ramps and platforms	Raised platform with ramp		e16	17	Caspian Ferix Estuary	sure	
+h_eefbd67f	Bridges, ramps and platforms	Metal ramp, steep		sdm_e34	5.1	Caspian	sure	
+h_ed26c49b	Bridges, ramps and platforms	Metal step		sdm_e10	2.3	Caspian Ferix Estuary	sure	
+h_e0989dc0	Bridges, ramps and platforms	Grate step, light		m03_c	1.4	Caspian Ferix Estuary	sure	
+h_1b6158eb	Bridges, ramps and platforms	Grate step, dark		m03_b	1.4	Caspian Ferix	sure	
+h_0a1bba03	Bridges, ramps and platforms	Landing pad, round		mp6	56	mp	sure	
+h_eda4804f	Bridges, ramps and platforms	Landing pad, wall door		m01_a	49	Ferix	sure	
+h_e3da5ce1	Bridges, ramps and platforms	Seer landing pad on root legs		mp7	50	Osiris	sure	
+h_f124de57	Bridges, ramps and platforms	Rope bridge, level, posts		m05_y	6.5	Ferix	sure	
+h_fe484e40	Bridges, ramps and platforms	Rope bridge, 5 deg, posts		m05_y	6.5	Ferix	sure	
+h_ebec316e	Bridges, ramps and platforms	Rope bridge, 9 deg, no posts		m05_y	6.7	Ferix	sure	
+h_fe227219	Bridges, ramps and platforms	Rope bridge, 11 deg, posts		m05_y	6.5	Ferix	sure	
+h_069dc84a	Bridges, ramps and platforms	Rope bridge, 14 deg, no posts		m05_y	6.7	Ferix	sure	
+h_0104662e	Bridges, ramps and platforms	Rope bridge, 17 deg, posts		m05_y	6.5	Ferix	sure	
+h_1c27e8a7	Bridges, ramps and platforms	Rope bridge, broken, hanging		m01_a	14	Ferix	sure	
+h_fd3a04ab	Bridges, ramps and platforms	Plank ramp, 10 m		m05_a	10	Ferix	sure	
+h_f635c165	Bridges, ramps and platforms	Plank ramp with rails, 5.3 m		m05_a	5.3	Ferix	sure	
+h_ef212168	Bridges, ramps and platforms	Plank floor, 5 m		m05_a	5	Ferix	sure	
+h_e2ac7308	Bridges, ramps and platforms	Plank, 6.2 m		m05_x	6.2	Ferix	sure	
+h_ef689020	Bridges, ramps and platforms	Tree platform with railing		m05_y	12	Ferix	sure	
+h_f7f0765f	Bridges, ramps and platforms	Tree walkway, curved, level		m05_y	31	Ferix	sure	
+h_e18d7f9b	Bridges, ramps and platforms	Tree ramp, curved, left		m05_y	31	Ferix	sure	
+h_f640b0f4	Bridges, ramps and platforms	Tree ramp, curved, right		m05_y	31	Ferix	sure	
+h_e6f98b8c	Bridges, ramps and platforms	Painted round floor		m05_b	7.3	Ferix	sure	
+h_f518568c	Bridges, ramps and platforms	Shrike drums, four linked		m14_c	28	Shrike	sure	
+h_0372a203	Bridges, ramps and platforms	Shrike drums, two linked, low		m14_b	18	Shrike	sure	
+h_e71637a0	Bridges, ramps and platforms	Shrike drums, two linked, high		m14_b	18	Shrike	sure	
+h_ee110736	Bridges, ramps and platforms	Shrike drum		m14_c	7.6	Shrike	sure	
+h_fb2647b2	Bridges, ramps and platforms	Shrike round floor, green		m14_b	12	Shrike	sure	
+h_18bc4c62	Bridges, ramps and platforms	Shrike floor strip, green		m05_c	39	Ferix	sure	
+h_03b51dd8	Bridges, ramps and platforms	Shrike floor fork, green		m05_c	39	Ferix	sure	
+h_01bba188	Rooms and tunnels	Tree hall with gallery		m05_y	30	Ferix	sure	
+h_1084cca3	Rooms and tunnels	Tree hall with spiral ramps		m05_y	30	Ferix	sure	
+h_e63081c1	Rooms and tunnels	Tree hall with fire pit		m05_y	29	Ferix	sure	
+h_f791011b	Rooms and tunnels	Tree hall with command deck		m01_a	29	Ferix	likely	
+h_fd4dc3e1	Rooms and tunnels	Tree floor with inner rooms		m05_b	29	Ferix	sure	
+h_03f0b2be	Rooms and tunnels	Tree passage, sloping		m01_a	29	Ferix	sure	
+h_f9b28b54	Rooms and tunnels	Tree room, small		m05_y	12	Ferix	sure	
+h_f7011165	Rooms and tunnels	Wooden shaft, outside		m05_a	10	Ferix	sure	
+h_071eb282	Rooms and tunnels	Wooden shaft, lining		m05_a	10	Ferix	sure	
+h_fc78d8dd	Rooms and tunnels	Lift shaft frame		m05_y	9.7	Ferix	sure	
+h_e50b387a	Rooms and tunnels	Lift head frame, logs		m05_a	12	Ferix	likely	
+h_073016ee	Rooms and tunnels	Shaft ring trim		m05_b	7.4	Ferix	sure	
+h_1789ee54	Rooms and tunnels	Shaft lamps, half ring		m05_a	7.4	Ferix	sure	
+h_1e2e58c6	Rooms and tunnels	Seer pod shrine, log frame		m01_a	9.2	Ferix	likely	
+h_093199f8	Rooms and tunnels	Seer lava cavern		m07_c	319	Osiris	sure	
+h_fbf91c4b	Rooms and tunnels	Shrike tunnel, sharp bend		m14_b	55	Shrike	sure	
+h_00ea321f	Rooms and tunnels	Shrike tunnel, gentle bend		m09_b	55	Shrike	sure	
+h_f75ed52c	Rooms and tunnels	Shrike tunnel, sharp bend, torn		m09_c	31	Shrike	sure	
+h_f3ed46da	Rooms and tunnels	Shrike tunnel, gentle bend, torn		m09_x	31	Shrike	sure	
+h_13e5383c	Rooms and tunnels	Shrike tunnel, blue		m14_c	40	Shrike	sure	
+h_1d2dd42d	Rooms and tunnels	Shrike tunnel, long, rock fall		m14_b	114	Shrike	sure	
+h_ebf73711	Rooms and tunnels	Shrike tunnel, long, pipes		m09_a	79	Shrike	sure	
+h_f6702b47	Rooms and tunnels	Shrike tunnel fork		m09_c	49	Shrike	sure	
+h_e715f11e	Rooms and tunnels	Shrike tunnel fork, rock fall		m09_b	30	Shrike	sure	
+h_1a12975c	Rooms and tunnels	Shrike tunnel hall		m14_b	45	Shrike	sure	
+h_f6733ed6	Rooms and tunnels	Shrike tunnel mouth, lit ring		m14_b	23	Shrike	sure	
+h_ed7a6f6c	Rooms and tunnels	Shrike tunnel mouth in rock		m09_c	51	Shrike	sure	
+h_f00739f2	Rooms and tunnels	Shrike cave mouths in rock		m09_b	59	Shrike	sure	
+h_f0c1a80c	Rooms and tunnels	Shrike arena cavern		m09_b	162	Shrike	sure	
+h_05383b15	Rooms and tunnels	Shrike hull shell, large		m14_b	32	Shrike	sure	
+h_1e316aaf	Rooms and tunnels	Shrike hull shell, medium		m14_b	22	Shrike	sure	
+h_0c3f0b83	Rooms and tunnels	Shrike hull shell, small		m14_c	16	Shrike	sure	
+h_13289211	Towers, pipes and machines	Refinery tower		sdm_e01	85	Caspian	sure	
+h_e3c3f27e	Towers, pipes and machines	Refinery tower	h_13289211		85	Caspian	sure	the same in Reloaded; in the game this type has no body (collision-type 0)
+h_f7ec638c	Towers, pipes and machines	Loading tower with conveyor		e23	51	Caspian	likely	
+h_0cef2167	Towers, pipes and machines	Radio tower		m03_c	49	Caspian mp	sure	
+h_1ee1404b	Towers, pipes and machines	Chimney stack with antennas		m03_b	43	Caspian mp	sure	
+h_05e811f1	Towers, pipes and machines	Chimney stack, thin		m03_b	38	Caspian mp	sure	
+h_f280b5d4	Towers, pipes and machines	Chimney stack, fallen		m03_b	37	Caspian Ferix	sure	
+h_166c721a	Towers, pipes and machines	Drill tower		e16	31	Caspian	sure	
+h_f19a2526	Towers, pipes and machines	Guard tower, two decks		m03_b	24	Caspian	sure	
+h_ead1c899	Towers, pipes and machines	Wind turbine		m03_a	25	Estuary Caspian	sure	
+h_0f478d1c	Towers, pipes and machines	Satellite dish		m08_b	57	Caspian	sure	
+h_f4bdb205	Towers, pipes and machines	Pole		e16	17	Caspian	sure	
+h_1b908804	Towers, pipes and machines	Antenna		e16	16	Caspian	sure	
+h_fbd23e28	Towers, pipes and machines	Antenna with solar panels		tutorial	9.8	Estuary	sure	
+h_f906a8a6	Towers, pipes and machines	Two small dishes on a cable		e05	10	Estuary	sure	
+h_ebace085	Towers, pipes and machines	White storage tank		m03_c	15	Caspian	sure	
+h_f8beb7cb	Towers, pipes and machines	White gas tank		m03_c	15	Caspian	sure	
+h_1811aebe	Towers, pipes and machines	Coolant tower		m03_b	12	Caspian Ferix Estuary	likely	
+h_1b0b40ec	Towers, pipes and machines	Vent tower		m03_b	3.4	Caspian Estuary	sure	
+h_1644f656	Towers, pipes and machines	Power plant, green		m08_a	5.6	Caspian	sure	
+h_0d72374d	Towers, pipes and machines	Generator, green, 4.3 m		m08_a	4.3	Caspian Ferix	sure	
+h_1bfaaf0d	Towers, pipes and machines	Generator, green, 1.7 m		e34	1.7	Caspian	sure	
+h_1f2a533c	Towers, pipes and machines	Twin fans on a base		m03_b	7.3	Caspian	sure	
+h_edab60c4	Towers, pipes and machines	Oil pump		m03_c	7	Caspian Estuary	sure	
+h_f0020aef	Towers, pipes and machines	Oil pump, burnt, arm gone		m03_a	6	Caspian	sure	
+h_eabdde9b	Towers, pipes and machines	Oil pump arm, broken off		m03_b	5.9	Caspian	sure	
+h_0ea32f91	Towers, pipes and machines	Bent girder, rusty		m03_b	10	Caspian	sure	
+h_1bc1c402	Towers, pipes and machines	Broken girder		m03_b	6.3	Caspian Ferix	sure	
+h_13e4be8f	Towers, pipes and machines	Bent steel bars		m03_a	5.7	Caspian	sure	
+h_f02d15ca	Towers, pipes and machines	Pipe valve		e16	4	Caspian Estuary	sure	
+h_0888fce7	Towers, pipes and machines	White pipe arch, double		m03_b	57	Caspian	sure	
+h_0536a5bc	Towers, pipes and machines	Rusty pipe arch, double		m03_b	23	Caspian	sure	
+h_f23600cb	Towers, pipes and machines	Pipe junction, upright		m03_b	26	Caspian	sure	
+h_ea447a81	Towers, pipes and machines	Rusty pipe bend, upright		m03_c	17	Caspian	sure	
+h_e989e46e	Towers, pipes and machines	Broken pipe joint		m03_b	16	Caspian	sure	
+h_e7974959	Towers, pipes and machines	Thin pipe		m03_b	9.3	Caspian	sure	
+h_0ded71cd	Towers, pipes and machines	Rusty pipe piece		m03_b	5.2	Caspian	sure	
+h_1fe310e1	Towers, pipes and machines	Grey pipe piece		m03_a	4.9	Caspian	sure	
+h_e08ed4f8	Towers, pipes and machines	Upright pipe		m03_b	6.1	Caspian	sure	
+h_16e42077	Towers, pipes and machines	Concrete pipe, side holes, 11 m		m03_b	11	Caspian	sure	
+h_0c5b3de6	Towers, pipes and machines	Concrete pipe, holed, 9.2 m		m03_b	9.2	Caspian	sure	
+h_055c0d70	Towers, pipes and machines	Concrete pipe, holed, 6 m		m03_b	6	Caspian	sure	
+h_04ea415b	Towers, pipes and machines	Concrete pipe, flange, 5.2 m		m03_a	5.2	Caspian	sure	
+h_0154a592	Towers, pipes and machines	Seer generator		m04_c	8.3	Osiris	likely	
+h_e4fb6abc	Towers, pipes and machines	Seer twin pipes, straight		m07_a	19	Osiris	sure	
+h_1736691d	Towers, pipes and machines	Seer twin pipes, cracked below		m04_c	19	Osiris	sure	
+h_eb2321ef	Towers, pipes and machines	Seer twin pipes, S-shaped		m04_c	19	Osiris	sure	
+h_e1948eab	Towers, pipes and machines	Seer twin pipes, bend		m04_c	14	Osiris	sure	
+h_fd325352	Towers, pipes and machines	Seer twin pipes, elbow		m04_c	8	Osiris	sure	
+h_11cad06c	Towers, pipes and machines	Seer pipe, broken in two		m04_c	19	Osiris	sure	
+h_f46aca2c	Towers, pipes and machines	Seer pipe stand, two eyes		m04_c	5.1	Osiris	sure	
+h_139daa1d	Towers, pipes and machines	Seer pipe end, two eyes		m04_c	3.7	Osiris	sure	
+h_f61bd20b	Towers, pipes and machines	Seer pipe end, one eye, 3.7 m		m04_c	3.7	Osiris	sure	
+h_fc573af9	Towers, pipes and machines	Seer pipe end, one eye, 2.9 m		m04_c	2.9	Osiris	sure	
+h_1f25e26a	Towers, pipes and machines	Shrike tower, 93 m		m09_b	93	Shrike	sure	
+h_102213bb	Towers, pipes and machines	Shrike tower, thin, 67 m		m14_d	67	Shrike	sure	
+h_f2a8caa8	Towers, pipes and machines	Shrike tower, horn top, 58 m		m14_b	58	Shrike	sure	
+h_f5c8edb1	Towers, pipes and machines	Shrike spire		m14_b	33	Shrike	sure	
+h_15f06ec1	Towers, pipes and machines	Shrike spires, a group		m14_b	34	Shrike	sure	
+h_eec1bc0b	Towers, pipes and machines	Shrike spire, broken		m14_b	21	Shrike	sure	
+h_f304b6cc	Towers, pipes and machines	Shrike reactor		m14_c	23	Shrike	likely	
+h_0849d1d8	Towers, pipes and machines	Shrike cannon		m09_b	103	Shrike	sure	
+h_f0e2be7a	Towers, pipes and machines	Shrike cable pod		m09_c	37	Shrike	likely	
+h_ecc9ddef	Towers, pipes and machines	Shrike pod, green		m09_b	12	Shrike	likely	
+h_10edda52	Towers, pipes and machines	Shrike hood with lights		m14_b	9.1	Shrike	likely	
+h_ec3fbb93	Towers, pipes and machines	Shrike twin tank		e40	1.8	Estuary	likely	
+h_e057f6b1	Towers, pipes and machines	Shrike ribbed pipe		m14_b	5.8	Shrike Caspian	sure	
+h_f155bf8d	Towers, pipes and machines	Shrike vent, bronze		m14_b	3.8	Shrike	sure	
+h_ea5cee37	Towers, pipes and machines	Shrike vent, black		m14_c	3.8	Shrike	sure	
+h_ed4aec3c	Towers, pipes and machines	Shrike machine, orange eye		m14_c	3.5	Shrike	likely	
+h_fb054087	Towers, pipes and machines	Shrike machine, blue eye		m14_b	2	Estuary Shrike	likely	
+h_e82c9d42	Towers, pipes and machines	Blue energy bell		m14_c	24	Shrike	sure	
+h_fe3dec33	Towers, pipes and machines	Blue energy orb		m02_a	8.5	Osiris Shrike	sure	
+h_06c9271c	Towers, pipes and machines	Blue energy shell		m04_c	5.2	Osiris	sure	
+h_17d39b10	Temples, statues and carvings	Temple, wide stepped base		e05	80	Estuary	sure	
+h_0513f18c	Temples, statues and carvings	Temple pyramid		e40	49	Estuary	sure	
+h_f11e9be6	Temples, statues and carvings	Temple court, sunken		e05	63	Estuary	sure	
+h_ff1da593	Temples, statues and carvings	Temple court, four lawns		e40	33	Estuary	sure	
+h_f852fac3	Temples, statues and carvings	Temple platform, round		mp1	32	Estuary	sure	
+h_1e159795	Temples, statues and carvings	Ruined temple wall		tutorial	13	Estuary	sure	
+h_eea940bb	Temples, statues and carvings	Ruined temple wall end		e40	6.1	Estuary	sure	
+h_feba212b	Temples, statues and carvings	Ruined block wall, peaked		tutorial	2.9	Estuary	sure	
+h_e5b37091	Temples, statues and carvings	Ruined block wall, dipped		tutorial	2.4	Estuary	sure	
+h_f66f2ad6	Temples, statues and carvings	Broken pillar		tutorial	3.7	Estuary	sure	
+h_1d638891	Temples, statues and carvings	Pillar stump		tutorial	2.5	Estuary	sure	
+h_e94313a3	Temples, statues and carvings	Stone head, round		tutorial	7.5	Estuary	sure	
+h_e5bb8953	Temples, statues and carvings	Stone head, square		tutorial	7.3	Estuary	sure	
+h_ecbfdfa7	Temples, statues and carvings	Beast head, rolled snout		tutorial	2.6	Estuary	sure	
+h_08db4a04	Temples, statues and carvings	Beast head, blunt snout		tutorial	2.5	Estuary	sure	
+h_0f18f5e6	Temples, statues and carvings	Stone rubble, 2.5 m		tutorial	2.5	Estuary	sure	
+h_142e34fd	Temples, statues and carvings	Stone rubble, 2.3 m		tutorial	2.3	Estuary	sure	
+h_02a6acbd	Temples, statues and carvings	Stone rubble, 1.6 m		tutorial	1.6	Estuary	sure	
+h_14630d1a	Temples, statues and carvings	Stone block		tutorial	1.4	Estuary	sure	
+h_0fc030ba	Temples, statues and carvings	Stone tablet, blue glyphs		e40	1.3	Estuary	sure	
+h_e31b55c8	Temples, statues and carvings	Stone tusk, tall, leans left		tutorial	2.6	Estuary	sure	
+h_f8120472	Temples, statues and carvings	Stone tusk, tall, leans right		tutorial	2.6	Estuary	sure	
+h_12daa0dd	Temples, statues and carvings	Stone tusk, hooked left		tutorial	2.1	Estuary	sure	
+h_09d3f167	Temples, statues and carvings	Stone tusk, hooked right		tutorial	2.1	Estuary	sure	
+h_f6cd6317	Temples, statues and carvings	Carved post, crested beast head		m05_y	2	Ferix	sure	
+h_114b4ff2	Temples, statues and carvings	Carved post, wolf head		m05_y	2	Ferix	sure	
+h_f0aac4e8	Temples, statues and carvings	Carved post, eagle head		m05_y	2	Ferix	sure	
+h_078f5d61	Temples, statues and carvings	Carved idol, bare belly		m05_y	1	Ferix	sure	
+h_15813c4d	Temples, statues and carvings	Carved idol, belt and apron		m05_y	1	Ferix	sure	
+h_1c860cdb	Temples, statues and carvings	Carved idol, long coat		m05_y	1	Ferix	sure	
+h_fe7a93db	Temples, statues and carvings	Tribal statue with an axe		m01_a	3.2	Ferix	sure	
+h_1dd35cd6	Temples, statues and carvings	Carved bird		m05_b	1	Ferix	sure	
+h_e1455889	Temples, statues and carvings	Spider carving		m05_y	4.9	Ferix	sure	
+h_1e289c90	Temples, statues and carvings	Sun carving		m05_y	4.9	Ferix	sure	
+h_0521cd2a	Temples, statues and carvings	Horned mask		m05_y	4.4	Ferix	sure	
+h_0aaf5f62	Temples, statues and carvings	Small mask		m05_b	1.4	Ferix	sure	
+h_e8625e6d	Temples, statues and carvings	Seer statue, large, upright		m04_c	15	Osiris	sure	
+h_fa2d6eca	Temples, statues and carvings	Seer statue, large, bowed		m04_c	15	Osiris	sure	
+h_e5dc0736	Temples, statues and carvings	Seer statue with orb, upright		m04_c	6.1	Osiris	sure	
+h_f7933791	Temples, statues and carvings	Seer statue with orb, bowed		m04_c	6.1	Osiris	sure	
+h_ee4fd171	Temples, statues and carvings	Seer teleport pad		m04_c	12	Osiris	likely	
+h_1d295eb4	Temples, statues and carvings	Seer altar terrace		m07_c	41	Osiris	sure	
+h_0318d510	Temples, statues and carvings	Seer ring altar		mp7	5.2	Osiris	likely	
+h_fdecbd5f	Temples, statues and carvings	Seer claw ring		m04_c	12	Osiris	sure	
+h_1389c830	Temples, statues and carvings	Seer root arch, ring on top		m02_c	8.1	Osiris	sure	
+h_192f4fe9	Temples, statues and carvings	Seer egg beacon		m07_a	7.5	Osiris	likely	
+h_f2e85c8d	Temples, statues and carvings	Seer hoop		m02_c	6.6	Osiris	sure	
+h_1863bc06	Temples, statues and carvings	Seer twin-horn shrine		m04_c	20	Osiris	likely	
+h_ffd6fc60	Temples, statues and carvings	Seer pylon		m04_c	5.5	Osiris	sure	
+h_0f3dd584	Temples, statues and carvings	Seer pylon, pays nothing		sdm_m07	5.5	Osiris	sure	
+h_f729de93	Temples, statues and carvings	Stone arm with an orb, 5.1 m		m04_c	5.1	Osiris	sure	
+h_0150ea87	Temples, statues and carvings	Stone arm with an orb, coarse		m04_c	5.1	Osiris	sure	
+h_ef4757b6	Temples, statues and carvings	Yellow web disc		m07_a	3.5	Osiris	likely	
+h_18a414f1	Temples, statues and carvings	Seer egg pod		m04_c	2.8	Osiris	sure	
+h_1f9311cd	Temples, statues and carvings	Seer root mound with a spout		m04_c	4.4	Osiris	likely	
+h_fc257fca	Temples, statues and carvings	Seer oval ring		m02_a	1.2	Osiris	sure	
+h_fbde48df	Temples, statues and carvings	Light beam		m04_c	61	Osiris	sure	
+h_003a427e	Temples, statues and carvings	Blue marker with ring		m04_c	2.3	Osiris Ferix	sure	
+h_18709e83	Temples, statues and carvings	Blue marker		m04_c	2	Osiris Ferix	sure	
+h_10528bf3	Furniture, lamps and consoles	Console bank, large		e16	7.6	Caspian	sure	
+h_13d18d32	Furniture, lamps and consoles	Console bank, hooded		m08_a	4.7	Caspian	sure	
+h_070486ec	Furniture, lamps and consoles	Desk console		e23	3.2	Caspian Estuary	sure	
+h_08e82f12	Furniture, lamps and consoles	Tall console on four legs		e16	2.8	Caspian	sure	
+h_e044cd5b	Furniture, lamps and consoles	Console on a post		m08_b	1.7	Caspian	sure	
+h_1fbc3761	Furniture, lamps and consoles	Corner console room		e05	9.1	Estuary	sure	
+h_036f525a	Furniture, lamps and consoles	Red wall button		e16	1	Caspian	sure	
+h_0c318d44	Furniture, lamps and consoles	Wall panel, red screen		m08_a	1.2	Caspian	sure	
+h_effacfe2	Furniture, lamps and consoles	Wall panel, lid over a keyboard		m08_b	1.2	Caspian	sure	
+h_16144d5d	Furniture, lamps and consoles	Wall screen		m01_a	5.6	Ferix	sure	
+h_0247aefb	Furniture, lamps and consoles	Window pane		m03_c	4.2	Caspian Estuary Ferix	sure	
+h_fe54f6f5	Furniture, lamps and consoles	Meteor control console, wide		m14_d	3.1	Shrike	sure	
+h_037805f5	Furniture, lamps and consoles	Meteor control console, round		m14_c	1.9	Shrike	sure	
+h_f485486d	Furniture, lamps and consoles	Seer control pod		m04_c	1.4	Osiris	sure	
+h_efa01b1a	Furniture, lamps and consoles	Shrike console		m14_b	11	Shrike	sure	
+h_08df8057	Furniture, lamps and consoles	Metal table		m03_c	4.1	Caspian	sure	
+h_1bb9c054	Furniture, lamps and consoles	Mattress		m03_b	2.6	Caspian Estuary	sure	
+h_02d0ff25	Furniture, lamps and consoles	Magazine		e01	1.2	Caspian Singe	sure	
+h_18593cfb	Furniture, lamps and consoles	Seer table, round		m02_c	1.6	Osiris	sure	
+h_eda2fafa	Furniture, lamps and consoles	Seer table, long		m02_c	1.4	Osiris	sure	
+h_0c7d1c05	Furniture, lamps and consoles	Seer oval wall picture		m02_c	1.2	Osiris	likely	
+h_0491035d	Furniture, lamps and consoles	Long carved table		m01_a	5.9	Ferix	sure	
+h_1fbb81b8	Furniture, lamps and consoles	Long table with fur		m01_a	5.6	Ferix	sure	
+h_1fa57b39	Furniture, lamps and consoles	Painted table		m01_b	1.7	Ferix	sure	
+h_e8a49c76	Furniture, lamps and consoles	Wooden table		m01_a	1.6	Ferix	sure	
+h_e4efa437	Furniture, lamps and consoles	Log stool		m01_a	1	Ferix	sure	
+h_1a91b75c	Furniture, lamps and consoles	Wooden bench		m01_a	2.4	Ferix	sure	
+h_01bb35b9	Furniture, lamps and consoles	Carved bench, painted back		m01_a	2.7	Ferix	sure	
+h_0d032932	Furniture, lamps and consoles	Carved bed		m01_a	2.9	Ferix	sure	
+h_ecc96e55	Furniture, lamps and consoles	Hide chair		m01_a	2.3	Ferix	sure	
+h_f7e3ecb0	Furniture, lamps and consoles	Carved throne		m01_a	2.2	Ferix	sure	
+h_fbd4a212	Furniture, lamps and consoles	Painted coffin		m01_b	2.1	Ferix	sure	
+h_00e3ea69	Furniture, lamps and consoles	Clay vase		m05_y	1	Ferix	sure	
+h_1149a76f	Furniture, lamps and consoles	Log fire		m01_a	3.4	Ferix	sure	
+h_e678e935	Furniture, lamps and consoles	Firewood stack		m01_a	2.3	Ferix	sure	
+h_0085a062	Furniture, lamps and consoles	Fire cauldron		m01_a	2.3	Ferix	sure	
+h_0d880c39	Furniture, lamps and consoles	Fire bowl on a tripod		m01_a	1.2	Ferix	sure	
+h_ff23484f	Furniture, lamps and consoles	Stone wall bowl		m01_a	2	Ferix	sure	
+h_fc32ea81	Furniture, lamps and consoles	Candle stand, three arms		m05_y	1.3	Ferix	sure	
+h_1c3e18e1	Furniture, lamps and consoles	Wall torch		m05_y	1.1	Ferix	sure	
+h_ec8911d3	Furniture, lamps and consoles	Stone torch vase		m05_b	0.9	Ferix	sure	
+h_1830d61d	Furniture, lamps and consoles	Lamp pole on a tripod, tall		e05	2.3	Estuary Caspian Ferix	sure	
+h_158e8f46	Furniture, lamps and consoles	Lamp pole on a tripod, short		e05	0.9	Caspian Estuary	sure	
+h_f60100b4	Furniture, lamps and consoles	Floor lamp		e05	0.8	Caspian Estuary	sure	
+h_e40f6198	Furniture, lamps and consoles	Wall lamp		e05	0.9	Caspian Estuary	likely	
+h_00892371	Furniture, lamps and consoles	Red horn speakers, four ways		e16	1.5	Caspian	likely	
+h_e93a515a	Furniture, lamps and consoles	Seer lamp, urn		m04_c	1.1	Osiris	sure	
+h_e93f49a4	Furniture, lamps and consoles	Seer lamp, round		m04_c	1.1	Osiris	sure	
+h_fdc73242	Furniture, lamps and consoles	Shrike hanging lamp		m14_b	4.9	Shrike	sure	
+h_0aa2e3ad	Furniture, lamps and consoles	Shrike hanging light bowl		m14_b	23	Shrike	sure	
+h_1e50b5e0	Ships, vehicles and wrecks	Dropship		sdm_e10	54	Ferix	sure	
+h_f8f66fa8	Ships, vehicles and wrecks	Transport ship		m01_a	20	Ferix	sure	
+h_e821391b	Ships, vehicles and wrecks	Chopper, unbreakable		e16	20	Caspian	sure	
+h_f96a4b05	Ships, vehicles and wrecks	Chopper, breakable		sdm_e10	20	Ferix mp Estuary	sure	
+h_f624d98a	Ships, vehicles and wrecks	Hummer		m03_c	5.9	Caspian Ferix	sure	
+h_fc0ef12e	Ships, vehicles and wrecks	Hummer, burnt out		m03_b	5.9	Caspian Ferix mp	sure	
+h_09515506	Ships, vehicles and wrecks	Wrecked ship in pieces		e40	26	Ferix Estuary	sure	
+h_e9f071d8	Ships, vehicles and wrecks	Crashed engine with a panel		e13	11	Singe	likely	
+h_1a4445cd	Ships, vehicles and wrecks	Engine blade, split end		e13	7.1	Singe	likely	
+h_1343755b	Ships, vehicles and wrecks	Engine blade, curved		e13	7	Singe	likely	
+h_084a24e1	Ships, vehicles and wrecks	Engine blade, bent		e13	6.8	Singe	likely	
+h_ec740384	Ships, vehicles and wrecks	Shrike capital ship		m14_c	196	Shrike	sure	
+h_f7998f6b	Ships, vehicles and wrecks	Shrike capital ship, rear half		m14_c	95	Shrike	sure	
+h_ec9a4bfa	Ships, vehicles and wrecks	Shrike dropship, unbreakable		e34	53	Caspian	sure	
+h_efed0932	Ships, vehicles and wrecks	Shrike dropship, breakable		m14_b	53	Shrike Estuary	sure	
+h_ef4eaa60	Ships, vehicles and wrecks	Shrike dropship, torn open		m09_a	44	Shrike	sure	
+h_18b8817e	Ships, vehicles and wrecks	Shrike wreck		m14_b	33	Caspian Shrike	sure	
+h_e3530d55	Ships, vehicles and wrecks	Shrike ship wreck, green glow		m05_c	153	Ferix	sure	
+h_e5684b16	Ships, vehicles and wrecks	Shrike horseshoe ship		m14_c	34	Shrike	sure	
+h_e8db0f1b	Ships, vehicles and wrecks	Shrike grav rider		m09_b	6.4	Shrike	sure	
+h_105ddde2	Ships, vehicles and wrecks	Shrike outrider		m14_d	2.3	Shrike	sure	
+h_f00ed1af	Ships, vehicles and wrecks	Shrike scout cage		m09_x	4.8	Shrike	likely	
+h_f0dbc0b6	Rocks, ice and lava	Brown rock plateau, 128 m		sdm_m07	128	Osiris	sure	
+h_e7143ffa	Rocks, ice and lava	Brown rock arch, 90 m		m02_c	90	Osiris	sure	
+h_f21e94bd	Rocks, ice and lava	Brown rock arch, 90 m	h_e7143ffa		90	Osiris	sure	the same piece under another type
+h_e2553fae	Rocks, ice and lava	Brown rock bridge, thin, 56 m		m07_a	56	Osiris	sure	
+h_012509b5	Rocks, ice and lava	Brown rock bridge, thick, 55 m		m02_c	55	Osiris	sure	
+h_fc655f65	Rocks, ice and lava	Brown flat rock, 48 m		m02_c	48	Osiris	sure	
+h_06d86ec7	Rocks, ice and lava	Brown flat rock, 48 m	h_fc655f65		48	Osiris	sure	the same piece under another type
+h_11672fd5	Rocks, ice and lava	Brown table rock, 46 m		m02_b	46	Osiris	sure	
+h_f553cae0	Rocks, ice and lava	Brown rock arch, 45 m		mp7	45	Singe Osiris	sure	
+h_0158d5c2	Rocks, ice and lava	Brown rock arch, 45 m	h_f553cae0		45	Osiris	sure	the same piece under another type
+h_0d6db413	Rocks, ice and lava	Brown boulder, 43 m		m02_c	43	Osiris	sure	
+h_046a8485	Rocks, ice and lava	Brown leaning rock, 38 m		mp7	38	Osiris	sure	
+h_119c774f	Rocks, ice and lava	Brown rock hill, 36 m		m02_c	36	Osiris	sure	
+h_fb07409c	Rocks, ice and lava	Brown rock hill, 36 m	h_119c774f		36	Singe Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_091bfc20	Rocks, ice and lava	Brown boulder, notched, 33 m		m02_c	33	Osiris	sure	
+h_f200700a	Rocks, ice and lava	Brown boulder, notched, 33 m	h_091bfc20		33	Singe	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_05e366d0	Rocks, ice and lava	Brown low rock, 32 m		m02_c	32	Osiris	sure	
+h_e90921b0	Rocks, ice and lava	Brown low rock, 32 m	h_05e366d0		32	Osiris Singe	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_e490ca76	Rocks, ice and lava	Brown rock bridge, 30 m		m07_b	30	Osiris	sure	
+h_f093361b	Rocks, ice and lava	Brown rock bridge, wide, 30 m		m07_b	30	Osiris	sure	
+h_e0ec6187	Rocks, ice and lava	Brown pointed rock, 29 m		mp7	29	Osiris	sure	
+h_f6ae9e5f	Rocks, ice and lava	Brown pointed rock, 29 m	h_e0ec6187		29	Osiris	sure	the same piece under another type
+h_ee700b51	Rocks, ice and lava	Brown rock ridge, 28 m		m02_c	28	Osiris	sure	
+h_e8bf6d9b	Rocks, ice and lava	Brown rock ridge, 28 m	h_ee700b51		28	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_11eac93f	Rocks, ice and lava	Brown boulder, 23 m		m02_c	23	Osiris	sure	
+h_1f63d53f	Rocks, ice and lava	Brown boulder, 23 m	h_11eac93f		23	Singe	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_1dd13f7d	Rocks, ice and lava	Brown rock mound, 21 m		mp7	21	Singe Osiris	sure	
+h_f09dc595	Rocks, ice and lava	Brown rock mound, 21 m	h_1dd13f7d		21	Osiris	sure	the same piece under another type
+h_f38f569d	Rocks, ice and lava	Brown rock column, 14 m		m02_c	14	Osiris	sure	
+h_057b3ec1	Rocks, ice and lava	Brown rock column, 14 m	h_f38f569d		14	Osiris	sure	the same piece under another type
+h_efb53efd	Rocks, ice and lava	Brown rock stump, 14 m		e13	14	Singe Osiris	sure	
+h_e239dc7c	Rocks, ice and lava	Brown rock crag, 13 m		e13	13	Singe Osiris	sure	
+h_ee127c1e	Rocks, ice and lava	Brown rock crag, 13 m	h_e239dc7c		13	Osiris	sure	the same piece under another type
+h_e00e1126	Rocks, ice and lava	Brown flat rock, 12 m		e13	12	Osiris Singe	sure	
+h_1d64edbf	Rocks, ice and lava	Brown flat rock, 12 m	h_e00e1126		12	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_f695f771	Rocks, ice and lava	Brown rock overhang, 11 m		m02_c	11	Osiris	sure	
+h_eb3eecea	Rocks, ice and lava	Brown rock overhang, 11 m	h_f695f771		11	Singe	sure	the same piece under another type
+h_f9308dc6	Rocks, ice and lava	Brown rock crag, upright, 11 m		e13	11	Singe Osiris	sure	
+h_e2eae6ee	Rocks, ice and lava	Brown rock crag, upright, 11 m	h_f9308dc6		11	Osiris	sure	the same piece under another type
+h_e20b67a6	Rocks, ice and lava	Brown rock stump, thin, 11 m		e13	11	Osiris Singe	sure	
+h_f0acf0e5	Rocks, ice and lava	Brown leaning rock, 10 m		mp7	10	Singe Osiris	sure	
+h_10c4eacd	Rocks, ice and lava	Brown leaning rock, 10 m	h_f0acf0e5		10	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_1176fd74	Rocks, ice and lava	Brown rock spike, flat, 10 m		e13	10	Osiris Singe	sure	
+h_0f12eaba	Rocks, ice and lava	Brown rock spike, flat, 10 m	h_1176fd74		10	Osiris	sure	the same piece under another type
+h_f483ffe6	Rocks, ice and lava	Brown rock stump, 7.8 m		e13	7.8	Osiris Singe	sure	
+h_14c86546	Rocks, ice and lava	Brown boulder, 6.2 m		m02_a	6.2	Osiris Singe	sure	
+h_10b254bd	Rocks, ice and lava	Brown boulder, 6.2 m	h_14c86546		6.2	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_03ea704a	Rocks, ice and lava	Brown rock spike, broad, 6 m		m02_c	6	Osiris	sure	
+h_0a7facce	Rocks, ice and lava	Brown rock spike, broad, 6 m	h_03ea704a		6	Singe Osiris	sure	the same piece under another type
+h_f9abc073	Rocks, ice and lava	Brown boulder, 5.4 m		e13	5.4	Singe Osiris	sure	
+h_084361a2	Rocks, ice and lava	Brown boulder, 5.4 m	h_f9abc073		5.4	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_1dcf55d0	Rocks, ice and lava	Brown boulder, peaked, 5.3 m		e13	5.3	Singe Osiris	sure	
+h_0835dfd2	Rocks, ice and lava	Brown boulder, peaked, 5.3 m	h_1dcf55d0		5.3	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_ec696ed5	Rocks, ice and lava	Brown rock stump, 5.1 m		m04_c	5.1	Osiris	sure	
+h_160f5b9b	Rocks, ice and lava	Brown boulder, 5 m		e13	5	Singe Osiris	sure	
+h_0a18c7d0	Rocks, ice and lava	Brown boulder, 5 m	h_160f5b9b		5	Osiris	sure	the same piece under another type
+h_0f5a7949	Rocks, ice and lava	Brown split rock, 5 m		e13	5	Singe Osiris	sure	
+h_f6e34901	Rocks, ice and lava	Brown split rock, 5 m	h_0f5a7949		5	Osiris	sure	the same piece under another type
+h_fc155841	Rocks, ice and lava	Brown rock spike, 4.4 m		e13	4.4	Singe Osiris	sure	
+h_17e3dfa5	Rocks, ice and lava	Brown rock spike, 4.4 m	h_fc155841		4.4	Osiris	sure	the same piece under another type
+h_191efb9a	Rocks, ice and lava	Brown low rock, 4.3 m		e13	4.3	Singe	sure	
+h_0fc134fc	Rocks, ice and lava	Brown leaning rock, 3.6 m		e13	3.6	Singe Osiris	sure	
+h_1c4ace4d	Rocks, ice and lava	Brown leaning rock, 3.6 m	h_0fc134fc		3.6	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_eba5a15f	Rocks, ice and lava	Brown standing rock, 3.4 m		e13	3.4	Singe Osiris	sure	
+h_1c3c703d	Rocks, ice and lava	Brown standing rock, 3.4 m	h_eba5a15f		3.4	Osiris	sure	the same piece, its collision stored again (0 to 12 cm apart)
+h_1871cde2	Rocks, ice and lava	Brown rock peak, 3.3 m		e13	3.3	Singe Osiris	sure	
+h_179561d5	Rocks, ice and lava	Brown rock peak, 3.3 m	h_1871cde2		3.3	Osiris	sure	the same piece under another type
+h_06c6046a	Rocks, ice and lava	Brown leaning rock, 3.3 m		e13	3.3	Singe	sure	
+h_f47d5eaf	Rocks, ice and lava	Brown low rock, 3.1 m		e13	3.1	Singe	sure	
+h_f29bd235	Rocks, ice and lava	Brown low rock, 3.1 m	h_f47d5eaf		3.1	Osiris	sure	the same piece under another type
+h_1019cb0c	Rocks, ice and lava	Brown small rock, 2.7 m		e13	2.7	Singe Osiris	sure	
+h_f2ed6c45	Rocks, ice and lava	Brown small rock, 2.7 m	h_1019cb0c		2.7	Osiris	sure	the same piece under another type
+h_f75fafce	Rocks, ice and lava	Brown rock stump, thin, 2.7 m		m04_c	2.7	Osiris	sure	
+h_ec2ffcfd	Rocks, ice and lava	Brown flat stone, 2.5 m		e13	2.5	Singe	sure	
+h_084b695e	Rocks, ice and lava	Brown stone, 1.9 m		e13	1.9	Singe Osiris	sure	
+h_e1d7378e	Rocks, ice and lava	Brown rock stump, 1.4 m		m04_c	1.4	Osiris	sure	
+h_014c59c8	Rocks, ice and lava	Brown flat stone, 1.3 m		e13	1.3	Singe Osiris	sure	
+h_e2a291c9	Rocks, ice and lava	Brown stone chip, 1.2 m		e13	1.2	Singe	sure	
+h_1a450872	Rocks, ice and lava	Brown stone chip, 1.1 m		e13	1.1	Singe Osiris	sure	
+h_e1b85d0d	Rocks, ice and lava	Brown pebble, 0.9 m		e13	0.9	Singe	sure	
+h_e810cebe	Rocks, ice and lava	Sandy boulder, 43 m		m03_b	43	Caspian	sure	
+h_e117fe28	Rocks, ice and lava	Sandy leaning rock, 38 m		m03_b	38	Caspian Estuary	sure	
+h_1e7a3a31	Rocks, ice and lava	Sandy rock hill, 36 m		m03_b	36	Caspian	sure	
+h_177d0aa7	Rocks, ice and lava	Sandy boulder, notched, 33 m		m03_b	33	Caspian	sure	
+h_0c745b1d	Rocks, ice and lava	Sandy low rock, 32 m		m03_b	32	Caspian Estuary	sure	
+h_0dc21736	Rocks, ice and lava	Sandy rock ridge, 28 m		m03_b	28	Caspian Estuary	sure	
+h_fa1eaf92	Rocks, ice and lava	Sandy boulder, 23 m		m03_a	23	Caspian	sure	
+h_05736b8b	Rocks, ice and lava	Sandy flat rock, 12 m		m03_b	12	Caspian Estuary	sure	
+h_ee2e52ca	Rocks, ice and lava	Sandy leaning rock, 10 m		m03_b	10	Caspian Estuary	sure	
+h_0a4ac769	Rocks, ice and lava	Sandy boulder, 6.2 m		m03_b	6.2	Caspian Estuary	sure	
+h_e729625c	Rocks, ice and lava	Sandy boulder, 5.4 m		m03_b	5.4	Caspian Estuary	sure	
+h_034df7ff	Rocks, ice and lava	Sandy boulder, peaked, 5.3 m		m03_b	5.3	Caspian Estuary	sure	
+h_114396d3	Rocks, ice and lava	Sandy leaning rock, 3.6 m		e16	3.6	Caspian Estuary	sure	
+h_f5270370	Rocks, ice and lava	Sandy standing rock, 3.4 m		m03_b	3.4	Caspian Estuary	sure	
+h_1844a645	Rocks, ice and lava	Sandy leaning rock, 3.3 m		m03_b	3.3	Caspian	sure	
+h_117ecb75	Rocks, ice and lava	Golden rock arch, 90 m		m07_a	90	Osiris	sure	
+h_f8587fe3	Rocks, ice and lava	Golden rock arch, 64 m		m07_a	64	Osiris	sure	
+h_0a0fabea	Rocks, ice and lava	Golden flat rock, 48 m		m07_c	48	Osiris	sure	
+h_e70ddb5a	Rocks, ice and lava	Golden table rock, 46 m		m07_a	46	Osiris	sure	
+h_f732214d	Rocks, ice and lava	Golden rock arch, 45 m		m07_a	45	Osiris	sure	
+h_f3ff2c2f	Rocks, ice and lava	Golden boulder, 43 m		m07_a	43	Osiris	sure	
+h_eb78a740	Rocks, ice and lava	Golden leaning rock, 38 m		m07_a	38	Osiris	sure	
+h_e7f683c0	Rocks, ice and lava	Golden rock hill, 36 m		m07_b	36	Osiris	sure	
+h_ff7108af	Rocks, ice and lava	Golden boulder, notched, 33 m		m07_a	33	Osiris	sure	
+h_f389925f	Rocks, ice and lava	Golden low rock, 32 m		m07_a	32	Osiris	sure	
+h_00c46ad0	Rocks, ice and lava	Golden pointed rock, 29 m		m07_b	29	Osiris	sure	
+h_181affde	Rocks, ice and lava	Golden rock ridge, 28 m		m07_a	28	Osiris	sure	
+h_e7803db0	Rocks, ice and lava	Golden boulder, 23 m		m07_a	23	Osiris	sure	
+h_06f7311a	Rocks, ice and lava	Golden rock mound, 21 m		m07_a	21	Osiris	sure	
+h_05e5a212	Rocks, ice and lava	Golden rock column, 14 m		m07_a	14	Osiris	sure	
+h_18788891	Rocks, ice and lava	Golden rock crag, 13 m		m07_b	13	Osiris	sure	
+h_eb0e1930	Rocks, ice and lava	Golden flat rock, 12 m		m07_a	12	Osiris	sure	
+h_00ff03fe	Rocks, ice and lava	Golden rock overhang, 11 m		m07_a	11	Osiris	sure	
+h_14801261	Rocks, ice and lava	Golden rock crag, upright, 11 m		m07_a	11	Osiris	sure	
+h_e6ae1e42	Rocks, ice and lava	Golden leaning rock, 10 m		m07_a	10	Osiris	sure	
+h_f9781e35	Rocks, ice and lava	Golden rock spike, flat, 10 m		m07_a	10	Osiris	sure	
+h_e6d8a032	Rocks, ice and lava	Golden boulder, 6.2 m		m07_a	6.2	Osiris	sure	
+h_f58084c5	Rocks, ice and lava	Golden rock spike, broad, 6 m		m07_a	6	Osiris	sure	
+h_fe29952d	Rocks, ice and lava	Golden boulder, 5.4 m		m07_a	5.4	Osiris	sure	
+h_fe5f2b5d	Rocks, ice and lava	Golden boulder, peaked, 5.3 m		m07_a	5.3	Osiris	sure	
+h_fc72335f	Rocks, ice and lava	Golden boulder, round, 5 m		m07_a	5	Osiris	sure	
+h_0089bd8e	Rocks, ice and lava	Golden split rock, 5 m		m07_a	5	Osiris	sure	
+h_e1892b2a	Rocks, ice and lava	Golden rock spike, 4.4 m		m07_a	4.4	Osiris	sure	
+h_ea203ac2	Rocks, ice and lava	Golden leaning rock, 3.6 m		m07_a	3.6	Osiris	sure	
+h_ea5684b2	Rocks, ice and lava	Golden standing rock, 3.4 m		m07_a	3.4	Osiris	sure	
+h_e1ff955a	Rocks, ice and lava	Golden rock peak, 3.3 m		m07_a	3.3	Osiris	sure	
+h_f2a7b1ad	Rocks, ice and lava	Golden leaning rock, 3.3 m		m07_b	3.3	Osiris	sure	
+h_009d74b1	Rocks, ice and lava	Golden pebble, 0.9 m		m07_b	0.9	Osiris	sure	
+h_f267f83c	Rocks, ice and lava	Mossy leaning rock, 8.2 m		m05_a	8.2	Ferix	sure	
+h_0ebf7128	Rocks, ice and lava	Mossy boulder, 6.8 m		m05_a	6.8	Ferix	sure	
+h_1968f25f	Rocks, ice and lava	Mossy standing stone, 6.5 m		m05_a	6.5	Estuary Ferix	sure	
+h_040d0cb3	Rocks, ice and lava	Mossy boulder, notched, 6.1 m		m05_a	6.1	Ferix	sure	
+h_e0699910	Rocks, ice and lava	Mossy low rock, 6 m		m05_a	6	Ferix	sure	
+h_e96ea986	Rocks, ice and lava	Mossy boulder, 5.8 m		m05_a	5.8	Ferix	sure	
+h_03de4e03	Rocks, ice and lava	Mossy leaning stone, 5.2 m		tutorial	5.2	Estuary Ferix	sure	
+h_1556d643	Rocks, ice and lava	Mossy standing stone, 4.2 m		m05_a	4.2	Estuary Ferix	sure	
+h_0a779acf	Rocks, ice and lava	Black rock arch, 90 m		m04_c	90	Osiris	sure	
+h_e3512e59	Rocks, ice and lava	Black rock arch, 64 m		m04_c	64	Osiris	sure	
+h_fc048ae0	Rocks, ice and lava	Black table rock, 46 m		m04_a	46	Osiris	sure	
+h_ec3b70f7	Rocks, ice and lava	Black rock arch, 45 m		m04_c	45	Osiris	sure	
+h_e8f67d95	Rocks, ice and lava	Black boulder, 43 m		m04_c	43	Osiris	sure	
+h_f071f6fa	Rocks, ice and lava	Black leaning rock, 38 m		m04_c	38	Osiris	sure	
+h_fcffd27a	Rocks, ice and lava	Black rock hill, 36 m		m04_c	36	Osiris	sure	
+h_e4785915	Rocks, ice and lava	Black boulder, notched, 33 m		m04_c	33	Osiris	sure	
+h_e880c3e5	Rocks, ice and lava	Black low rock, 32 m		m04_c	32	Osiris	sure	
+h_0313ae64	Rocks, ice and lava	Black rock ridge, 28 m		m04_c	28	Osiris	sure	
+h_fc896c0a	Rocks, ice and lava	Black boulder, 23 m		m04_a	23	Osiris	sure	
+h_1dfe60a0	Rocks, ice and lava	Black rock mound, 21 m		m04_c	21	Osiris	sure	
+h_1eecf3a8	Rocks, ice and lava	Black rock column, 14 m		m04_c	14	Osiris	sure	
+h_0371d92b	Rocks, ice and lava	Black rock crag, 13 m		m04_c	13	Osiris	sure	
+h_f007488a	Rocks, ice and lava	Black flat rock, 12 m		m04_c	12	Osiris	sure	
+h_1bf65244	Rocks, ice and lava	Black rock overhang, 11 m		m04_c	11	Osiris	sure	
+h_0f8943db	Rocks, ice and lava	Black rock crag, upright, 11 m		m04_c	11	Osiris	sure	
+h_fda74ff8	Rocks, ice and lava	Black leaning rock, 10 m		m04_c	10	Osiris	sure	
+h_e2714f8f	Rocks, ice and lava	Black rock spike, flat, 10 m		m04_c	10	Osiris	sure	
+h_fdd1f188	Rocks, ice and lava	Black boulder, 6.2 m		m04_c	6.2	Osiris	sure	
+h_ee89d57f	Rocks, ice and lava	Black rock spike, broad, 6 m		m04_c	6	Osiris	sure	
+h_e520c497	Rocks, ice and lava	Black boulder, 5.4 m		m04_c	5.4	Osiris	sure	
+h_e5567ae7	Rocks, ice and lava	Black boulder, peaked, 5.3 m		m04_c	5.3	Osiris	sure	
+h_e77b62e5	Rocks, ice and lava	Black boulder, round, 5 m		m04_c	5	Osiris	sure	
+h_1b80ec34	Rocks, ice and lava	Black split rock, 5 m		m04_c	5	Osiris	sure	
+h_fa807a90	Rocks, ice and lava	Black rock spike, 4.4 m		m04_c	4.4	Osiris	sure	
+h_0709421f	Rocks, ice and lava	Black low rock, 4.3 m		m04_c	4.3	Osiris	sure	
+h_f15fd508	Rocks, ice and lava	Black standing rock, 3.4 m		m04_c	3.4	Osiris	sure	
+h_faf6c4e0	Rocks, ice and lava	Black rock peak, 3.3 m		m04_c	3.3	Osiris	sure	
+h_1ff87700	Rocks, ice and lava	Black low rock, 3.1 m		m04_a	3.1	Osiris	sure	
+h_1f8ec970	Rocks, ice and lava	Black small rock, 2.7 m		m04_a	2.7	Osiris	sure	
+h_1961323b	Rocks, ice and lava	Black flat stone, 2.5 m		m04_a	2.5	Osiris	sure	
+h_19178c4b	Rocks, ice and lava	Black stone, 1.9 m		m04_c	1.9	Osiris	sure	
+h_1b94250b	Rocks, ice and lava	Black pebble, 0.9 m		m04_a	0.9	Osiris	sure	
+h_eaf79031	Rocks, ice and lava	Blue boulder, 43 m		m14_c	43	Shrike	sure	
+h_e3f0a0a7	Rocks, ice and lava	Blue leaning rock, 38 m		m14_b	38	Shrike	sure	
+h_1c9d64be	Rocks, ice and lava	Blue rock hill, 36 m		m14_b	36	Shrike	sure	
+h_159a5428	Rocks, ice and lava	Blue boulder, notched, 33 m		m09_b	33	Shrike	sure	
+h_0e930592	Rocks, ice and lava	Blue low rock, 32 m		m14_b	32	Shrike	sure	
+h_1777a466	Rocks, ice and lava	Blue boulder, split, 29 m		m14_b	29	Shrike	sure	
+h_0f2549b9	Rocks, ice and lava	Blue rock ridge, 28 m		m09_b	28	Shrike	sure	
+h_f8f9f11d	Rocks, ice and lava	Blue boulder, 23 m		m14_b	23	Shrike	sure	
+h_07943504	Rocks, ice and lava	Blue flat rock, 12 m		m14_b	12	Shrike	sure	
+h_192b2b25	Rocks, ice and lava	Blue leaning rock, 10 m		m14_b	10	Shrike	sure	
+h_fd4fbe86	Rocks, ice and lava	Blue boulder, 6.2 m		m14_b	6.2	Shrike	sure	
+h_102c1bb3	Rocks, ice and lava	Blue boulder, 5.4 m		m14_b	5.4	Shrike	sure	
+h_f4488e10	Rocks, ice and lava	Blue boulder, peaked, 5.3 m		m14_b	5.3	Shrike	sure	
+h_e646ef3c	Rocks, ice and lava	Blue leaning rock, 3.6 m		m14_c	3.6	Shrike	sure	
+h_02227a9f	Rocks, ice and lava	Blue standing rock, 3.4 m		m14_b	3.4	Shrike	sure	
+h_ef41dfaa	Rocks, ice and lava	Blue leaning rock, 3.3 m		m09_a	3.3	Shrike	sure	
+h_0b254a09	Rocks, ice and lava	Blue stone chip, 1.2 m		mp2	1.2	Shrike	sure	
+h_0622792f	Rocks, ice and lava	Blue pebble, 0.9 m		mp2	0.9	Shrike	sure	
+h_0f1805dc	Rocks, ice and lava	Silver boulder, 47 m		m14_b	47	Shrike	sure	
+h_061f354a	Rocks, ice and lava	Silver leaning rock, 38 m		m14_b	38	Shrike	sure	
+h_f075c1c5	Rocks, ice and lava	Silver rock hill, low, 35 m		m14_b	35	Shrike	sure	
+h_eb7c907f	Rocks, ice and lava	Silver low rock, 33 m		m14_b	33	Shrike	sure	
+h_f972f153	Rocks, ice and lava	Silver rock hill, 32 m		m14_b	32	Shrike	sure	
+h_010ba3b1	Rocks, ice and lava	Silver boulder, notched, 30 m		m14_b	30	Shrike	sure	
+h_1da0b36b	Rocks, ice and lava	Silver standing rock, 29 m		m14_b	29	Shrike	sure	
+h_eacadc54	Rocks, ice and lava	Silver rock ridge, 29 m		m14_c	29	Shrike	sure	
+h_1d1664f0	Rocks, ice and lava	Silver boulder, 21 m		m14_b	21	Shrike	sure	
+h_e27ba0e9	Rocks, ice and lava	Silver flat rock, 11 m		m14_b	11	Shrike	sure	
+h_f1755a75	Rocks, ice and lava	Silver leaning rock, 9.7 m		m14_c	9.7	Shrike	sure	
+h_1511cfd6	Rocks, ice and lava	Silver boulder, 6.5 m		m14_b	6.5	Shrike	sure	
+h_f8726ae3	Rocks, ice and lava	Silver boulder, 5.6 m		m14_b	5.6	Shrike	sure	
+h_1c16ff40	Rocks, ice and lava	Silver boulder, peaked, 4.5 m		m14_b	4.5	Shrike	sure	
+h_0e189e6c	Rocks, ice and lava	Silver leaning rock, 3.5 m		m14_b	3.5	Shrike	sure	
+h_071faefa	Rocks, ice and lava	Silver boulder, notched, 3.4 m		m14_b	3.4	Shrike	sure	
+h_ea7c0bcf	Rocks, ice and lava	Silver standing rock, 3.2 m		m14_b	3.2	Shrike	sure	
+h_e37b3b59	Rocks, ice and lava	Silver stone chip, 1 m		m14_b	1	Shrike	sure	
+h_f98dd9d5	Rocks, ice and lava	Glowing rock		m09_b	5.4	Shrike	sure	
+h_ebef857b	Rocks, ice and lava	Ice spikes, a row, 104 m		m14_b	104	Shrike	sure	
+h_10a8e512	Rocks, ice and lava	Ice spikes, a tall group, 76 m		m09_a	76	Shrike	sure	
+h_f04ceabd	Rocks, ice and lava	Ice spikes, a group, solid		m14_c	50	Shrike	sure	
+h_e651dc20	Rocks, ice and lava	Ice spikes, a group, no collision		m14_b	50	Shrike	sure	
+h_e3c89c93	Rocks, ice and lava	Ice spikes, a ring		m14_b	8.1	Shrike	sure	
+h_ee76c5c8	Rocks, ice and lava	Ice spikes, three small		m14_b	2.9	Shrike	sure	
+h_170b68ba	Rocks, ice and lava	Ice spike, 4.9 m		m14_b	4.9	Shrike	sure	
+h_f36ffd19	Rocks, ice and lava	Ice spike, 4.8 m		m14_c	4.8	Shrike	sure	
+h_e1619c35	Rocks, ice and lava	Ice spike, 4.2 m		m14_b	4.2	Shrike	sure	
+h_06436033	Rocks, ice and lava	Ice spike, 3.5 m		m14_b	3.5	Shrike	sure	
+h_fa68cd8f	Rocks, ice and lava	Ice spike, 3 m		m14_c	3	Shrike	sure	
+h_0db4752b	Rocks, ice and lava	Ice spike, 2.9 m		m14_b	2.9	Shrike	sure	
+h_05050996	Rocks, ice and lava	Ice spike, 2.8 m		m14_c	2.8	Shrike	sure	
+h_16bd2491	Rocks, ice and lava	Ice spike, leaning, 2.8 m		m14_b	2.8	Shrike	sure	
+h_1e0c582c	Rocks, ice and lava	Ice spike, leaning, 2.5 m		m14_b	2.5	Shrike	sure	
+h_04b345bd	Rocks, ice and lava	Ice spike, 2.5 m		m14_b	2.5	Shrike	sure	
+h_0c023900	Rocks, ice and lava	Ice spike, 2.2 m		m14_b	2.2	Shrike	sure	
+h_0f7cf6b4	Rocks, ice and lava	Blue crystal, 6.4 m		m04_c	6.4	Osiris	sure	
+h_eb186317	Rocks, ice and lava	Blue crystal, 4.8 m		m04_c	4.8	Osiris	sure	
+h_1d729798	Rocks, ice and lava	Blue crystal, 4.4 m		m04_c	4.4	Osiris	sure	
+h_067bc622	Rocks, ice and lava	Blue crystal, 3.2 m		m04_c	3.2	Osiris	sure	
+h_f3c6a1bd	Rocks, ice and lava	Blue crystal, 2.8 m		m04_c	2.8	Osiris	sure	
+h_e8cff007	Rocks, ice and lava	Blue crystal, 1.9 m		m04_c	1.9	Osiris	sure	
+h_110dd626	Rocks, ice and lava	Lavafall and stream		e40	141	Estuary	sure	
+h_0124f0dc	Rocks, ice and lava	Lava streams		m02_c	564	Osiris	sure	
+h_1a2da166	Rocks, ice and lava	Lava flow		m04_a	195	Osiris	sure	
+h_195d585c	Rocks, ice and lava	Lava pool, golden rim		m07_a	20	Osiris	sure	
+h_025409e6	Rocks, ice and lava	Lava pool, black rim		m04_c	20	Osiris	sure	
+h_ef37acd3	Rocks, ice and lava	Lava pool, brown rim		m02_a	20	Osiris	sure	
+h_f19c2c86	Rocks, ice and lava	Lava pool, brown rim	h_ef37acd3		20	Osiris	sure	the same piece under another type
+h_f0b7dbe7	Rocks, ice and lava	Lava vent		e13	6.6	Singe	sure	
+h_01f3177e	Trees and logs	Giant white tree, closed trunk		m05_a	221	Ferix	sure	
+h_eddffb79	Trees and logs	Giant white tree, open trunk		m05_y	221	Ferix	sure	
+h_f7424e69	Trees and logs	Giant white tree, no collision		m05_a	221	Ferix	sure	
+h_fccc1fb0	Trees and logs	White tree, hollow lower trunk		m05_a	148	Ferix	sure	
+h_07af9e6d	Trees and logs	Tree canopy, 490 m		m01_a	490	Ferix	sure	
+h_f8c25a74	Trees and logs	Tree canopy, 402 m		m05_y	402	Ferix	sure	
+h_f21a0d69	Trees and logs	Tree canopy, 287 m		m05_d	287	Ferix	sure	
+h_ea84a9e9	Trees and logs	Tree canopy, 269 m		m05_a	269	Ferix	sure	
+h_0d10af06	Trees and logs	Leaf roof, 64 m		m05_c	64	Ferix	sure	
+h_16266e1d	Trees and logs	Leaf roof, 51 m		m05_c	51	Ferix	sure	
+h_e73de3a2	Trees and logs	Drooping jungle tree, 197 m		m05_y	197	Ferix	sure	
+h_f7e1998b	Trees and logs	Drooping jungle tree, 110 m		m05_x	110	Ferix	sure	
+h_e9363827	Trees and logs	Drooping jungle tree, 110 m	h_f7e1998b		110	Ferix	sure	the same in Reloaded; in the game this type has no body (collision-type 0)
+h_eb513ccc	Trees and logs	Drooping jungle tree, 52 m		mp4	52	Ferix	sure	
+h_042a07ab	Trees and logs	Drooping jungle tree, 52 m	h_eb513ccc		52	Ferix	sure	the same in Reloaded; in the game this type has no body (collision-type 0)
+h_07f26357	Trees and logs	Drooping jungle tree, 52 m	h_eb513ccc		52	Estuary	sure	the same piece under another type (one unread material flag differs)
+h_0ee57563	Trees and logs	Jungle tree, burnt, bent		m05_c	106	Ferix	sure	
+h_ea997d34	Trees and logs	Burnt trunk		m05_c	63	Ferix	sure	
+h_fd27df63	Trees and logs	Umbrella tree, 85 m		m05_x	85	Ferix	sure	
+h_11ec2da5	Trees and logs	Umbrella tree, 56 m		m05_a	56	Ferix	sure	
+h_e4ddc436	Trees and logs	Umbrella tree, 56 m, slippery		tutorial	56	Estuary	sure	
+h_15fffc06	Trees and logs	Broad-leaved tree, yellow		m05_a	67	Ferix	sure	
+h_e1b5341a	Trees and logs	Dark leaning tree, walkable		m05_a	43	Ferix	likely	
+h_0d166b81	Trees and logs	Dark leaning tree, slippery		tutorial	43	Estuary	sure	
+h_1734bd03	Trees and logs	Giant orange palm plant		m05_a	21	Ferix	sure	
+h_e8765f00	Trees and logs	Flat-topped tree, one trunk		tutorial	7.9	Caspian Estuary	sure	
+h_e5c8065b	Trees and logs	Flat-topped tree, two trunks		m08_a	12	Caspian Estuary	sure	
+h_eeced749	Trees and logs	Bare tree		m03_b	8.9	Caspian Estuary	sure	
+h_ef789b62	Trees and logs	Joshua tree		m03_b	4.5	Caspian	sure	
+h_0f1d5c34	Trees and logs	Palm, 7 m, curved		tutorial	7.1	Estuary	sure	
+h_182d08ed	Trees and logs	Palm, 7 m, straight		tutorial	7.1	Estuary	sure	
+h_f5cc610e	Trees and logs	Thin palm, 7 m		tutorial	7.1	Estuary	sure	
+h_e5893e18	Trees and logs	Palm, 5.7 m, curved		tutorial	5.7	Estuary	sure	
+h_ed059c14	Trees and logs	Palm, 5.7 m, straight		tutorial	5.7	Estuary	sure	
+h_1822004c	Trees and logs	Thin palm, 5.7 m, curved		tutorial	5.7	Estuary	sure	
+h_1189e040	Trees and logs	Thin palm, 5.7 m, straight		tutorial	5.7	Estuary	sure	
+h_1f64e492	Trees and logs	Fallen branch, 71 m		e06	71	Ferix	sure	
+h_e82cc097	Trees and logs	Fallen branch, 42 m		m05_a	42	Ferix	sure	
+h_e3642670	Trees and logs	Fallen branch, 36 m		tutorial	36	Estuary	sure	
+h_f1fb1c34	Trees and logs	Fallen branch, 21 m		m05_a	21	Ferix	sure	
+h_fb602b39	Trees and logs	Hollow log		m05_a	25	Ferix	sure	
+h_fd0e6cc7	Trees and logs	Hollow stump		m05_a	4.6	Ferix	sure	
+h_1f1d7616	Trees and logs	Tree stump		m05_a	2	Ferix	sure	
+h_0857724c	Trees and logs	Flat tree card, 92 m		m05_a	92	Ferix	sure	
+h_0db724e4	Trees and logs	Flat tree card, 92 m	h_0857724c		92	Estuary	sure	the same in Reloaded; in the game it is drawn to another distance
+h_1361b357	Trees and logs	Flat tree card, 70 m		m05_a	70	Ferix	sure	
+h_1681e5ff	Trees and logs	Flat tree card, 70 m	h_1361b357		70	Estuary	sure	the same in Reloaded; in the game it is drawn to another distance
+h_136a199e	Trees and logs	Flat tree card, leafy, 55 m		m05_a	55	Ferix	sure	
+h_05e281de	Trees and logs	Flat tree card, leafy, 35 m		m05_a	35	Ferix	sure	
+h_0b4591b6	Trees and logs	Flat tree card, leafy, 35 m	h_05e281de		35	Estuary	sure	the same in Reloaded; in the game it is drawn to another distance
+h_f0d36c1b	Trees and logs	Flat tree card, red, 55 m		m05_a	55	Ferix	sure	
+h_e65bf45b	Trees and logs	Flat tree card, red, 35 m		m05_a	35	Ferix	sure	
+h_f8caabe3	Trees and logs	Flat bush card, 80 m		m05_a	80	Ferix	sure	
+h_e3fc6af8	Trees and logs	Flat bush card, 55 m		m05_a	55	Ferix	sure	
+h_f8744e8f	Trees and logs	Flat bush card, 55 m	h_e3fc6af8		55	Estuary	sure	the same in Reloaded; in the game it is drawn to another distance
+h_f574f2b8	Trees and logs	Flat bush card, 44 m		m05_a	44	Ferix	sure	
+h_eefcd6cf	Trees and logs	Flat bush card, 44 m	h_f574f2b8		44	Estuary	sure	the same in Reloaded; in the game it is drawn to another distance
+h_e636d807	Plants and grass	Green grass, tall		mp1	9	Estuary	sure	
+h_f5a90dbe	Plants and grass	Green grass, tall, tutorial's	h_e636d807		9	Estuary	sure	the same in Reloaded; in the game its grass has another tint
+h_ee7c3cef	Plants and grass	Green grass, medium		e40	9	Estuary	sure	
+h_0e016c69	Plants and grass	Green grass, medium, tutorial's	h_ee7c3cef		9	Estuary	sure	the same in Reloaded; in the game its grass has another tint
+h_12820d64	Plants and grass	Green grass, medium, e05's	h_ee7c3cef		9	Estuary	sure	the same in Reloaded; in the game its grass has another tint
+h_117efc02	Plants and grass	Green grass, low		e40	4	Estuary	sure	
+h_1fa65f02	Plants and grass	Green grass, low, tutorial's	h_117efc02		4	Estuary	sure	the same in Reloaded; in the game its grass has another tint
+h_ed80cd89	Plants and grass	Green grass, low, e05's	h_117efc02		4	Estuary	sure	the same in Reloaded; in the game its grass has another tint
+h_12893e27	Plants and grass	Dry grass, tall		e34	9	Caspian	sure	
+h_0b889ac5	Plants and grass	Dry grass, tall	h_12893e27		9	Caspian	sure	the same piece under another type
+h_0f8d59ff	Plants and grass	Dry grass, tall, m03's	h_12893e27		9	Caspian	sure	the same in Reloaded; in the game its grass has another tint
+h_e34c996b	Plants and grass	Dry grass, tall	h_12893e27		9	Caspian	sure	the same piece under another type
+h_ea5f8077	Plants and grass	Dry grass, tall	h_12893e27		9	Caspian	sure	the same piece under another type (one unread material flag differs)
+h_fa4d3d89	Plants and grass	Dry grass, tall	h_12893e27		9	Caspian	sure	the same piece under another type
+h_ecbc0c23	Plants and grass	Dry grass, medium		e01	9	Caspian	sure	
+h_007dccb7	Plants and grass	Dry grass, medium, m03's	h_ecbc0c23		9	Caspian	sure	the same in Reloaded; in the game its grass has another tint
+h_04780f8d	Plants and grass	Dry grass, medium	h_ecbc0c23		9	Caspian	sure	the same piece under another type (one unread material flag differs)
+h_1d79ab6f	Plants and grass	Dry grass, medium	h_ecbc0c23		9	Caspian	sure	the same piece under another type (one unread material flag differs)
+h_e5af153f	Plants and grass	Dry grass, medium, m08's	h_ecbc0c23		9	Caspian	sure	the same in Reloaded; in the game it is drawn to another distance
+h_f5bda8c1	Plants and grass	Dry grass, medium	h_ecbc0c23		9	Caspian	sure	the same piece under another type (one unread material flag differs)
+h_e5c11a22	Plants and grass	Dry grass, low		e34	4	Caspian	sure	
+h_1404bd6e	Plants and grass	Dry grass, low	h_e5c11a22		4	Caspian	sure	the same piece under another type
+h_1d17a472	Plants and grass	Dry grass, low	h_e5c11a22		4	Caspian	sure	the same piece under another type
+h_f8c57dfa	Plants and grass	Dry grass, low, m03's	h_e5c11a22		4	Caspian	sure	the same in Reloaded; in the game its grass has another tint
+h_fcc0bec0	Plants and grass	Dry grass, low	h_e5c11a22		4	Caspian	sure	the same piece under another type
+h_042292f3	Plants and grass	Olive grass		m05_a	6.8	Ferix	sure	
+h_19aa22eb	Plants and grass	Long grass		m05_a	2.4	Ferix	sure	
+h_14cda3ff	Plants and grass	Grass tuft, 0.7 m		m05_a	0.7	Ferix	sure	
+h_ea314c05	Plants and grass	Grass tuft, 0.5 m		m05_a	0.5	Ferix	sure	
+h_11a31350	Plants and grass	Pale grass tuft		e16	1.1	Caspian	sure	
+h_fc62ae2e	Plants and grass	Dark grass		m14_b	7.5	Shrike Caspian	sure	
+h_ecab4d30	Plants and grass	Dark scrub, 16 m		m09_b	16	Shrike	sure	
+h_f3f423ff	Plants and grass	Dark scrub, 9 m		m14_b	9	Shrike Caspian	sure	
+h_0840fd45	Plants and grass	Thorn bush, 5.7 m		m05_a	5.7	Ferix	sure	
+h_15c2441c	Plants and grass	Thorn bush, 3.9 m		m05_a	3.9	Ferix	sure	
+h_e2fe0224	Plants and grass	Orange bush, 3 m		e16	3	Caspian	sure	
+h_f9c8c33f	Plants and grass	Orange bush, 2.1 m		m08_a	2.1	Caspian	sure	
+h_ecaa2a57	Plants and grass	Lily pads and reeds, 4.7 m		m05_x	4.7	Ferix Estuary	sure	
+h_ef829b85	Plants and grass	Lily pads and reeds, 2.7 m		m05_x	2.7	Ferix	sure	
+h_e1295895	Plants and grass	Reeds, 4.2 m		m05_a	4.2	Ferix	sure	
+h_f013bdc5	Plants and grass	Reeds, 3.1 m		m05_a	3.1	Ferix	sure	
+h_06df69cc	Plants and grass	Hanging vines, corner		m05_d	4.1	Ferix	sure	
+h_efe725c8	Plants and grass	Hanging vines, flat		m05_d	4.1	Ferix	sure	
+h_e2597c93	Plants and grass	Hanging vines, narrow		m05_d	3.2	Ferix	sure	
+h_f0ccb3d7	Plants and grass	Red big-leaved plant		m05_a	2.9	Ferix Estuary	sure	
+h_06b54b59	Plants and grass	Red big-leaved plant, burnt		m05_c	2.9	Ferix	sure	
+h_fcc0b665	Plants and grass	Red flower plant		m03_b	2.4	Caspian	sure	
+h_f454128c	Plants and grass	Yellow-leaved plant		m05_a	2.4	Ferix Estuary	sure	
+h_f9f39026	Plants and grass	Pale star plant		m05_a	2.6	Ferix Estuary	sure	
+h_08248a1d	Plants and grass	Burnt star plant		m05_c	2.2	Ferix	sure	
+h_12cf7a9c	Plants and grass	Purple spiky plant		m05_a	1.9	Ferix Estuary	sure	
+h_f5c786f3	Plants and grass	Dry leafy plant		e16	1.8	Caspian	sure	
+h_e7c9e7df	Plants and grass	Yucca		m03_b	2.1	Caspian	sure	
+h_03ad727c	Plants and grass	Yucca, flowering		e16	1.8	Caspian	sure	
+h_040fc226	Plants and grass	Orange fern		m05_a	2.1	Ferix Estuary	sure	
+h_000460ec	Plants and grass	Burnt fern		m05_c	1.5	Ferix	sure	
+h_ec585e95	Plants and grass	Burnt grass		m05_c	1.4	Ferix	sure	
+h_e2c99fd1	Plants and grass	Burnt stalks		m05_c	2.1	Ferix	sure	
+h_f455bbb6	Plants and grass	Cactus, 10 m		m03_c	10	Caspian	sure	
+h_ef5cea0c	Plants and grass	Cactus, 8.5 m		m03_c	8.5	Caspian	sure	
+h_ea1101ac	Plants and grass	Mushroom, red, flat		m05_c	1	Ferix	sure	
+h_f1185016	Plants and grass	Mushroom, spotted		m05_a	0.5	Ferix	sure	
+h_f81f6080	Plants and grass	Mushroom, purple		m05_a	0.5	Ferix	sure	
+h_f3dd85b5	Bodies and bones	Dead red feral, face down		m01_a	2.7	Ferix	sure	
+h_ee6c8f33	Bodies and bones	Dead red feral, on its side		m01_a	1.9	Ferix	sure	
+h_1fb4725e	Bodies and bones	Dead green feral, on its back		m05_a	2.7	Ferix	sure	
+h_020578d8	Bodies and bones	Dead green feral, face down		m05_a	2.3	Ferix	sure	
+h_1fa0972c	Bodies and bones	Dead white marine, face down		m03_c	2.4	Caspian Osiris	sure	
+h_04a9c696	Bodies and bones	Dead white marine, curled up		m03_a	1.5	Caspian Osiris	sure	
+h_e4aa452f	Bodies and bones	Dead white marine, stretched		m07_c	2.6	Osiris Ferix Shrike Estuary	sure	
+h_ffa31495	Bodies and bones	Dead white marine, on its side		m07_c	2	Osiris Ferix Shrike Estuary	sure	
+h_0bc8f9b8	Bodies and bones	Dead tan soldier, stretched		m08_a	2.6	Caspian	sure	
+h_10c1a802	Bodies and bones	Dead tan soldier, on its side		m08_a	2	Caspian	sure	
+h_0b3ef85d	Bodies and bones	Dead red soldier, face down		e13	2.3	Singe	sure	
+h_f7897b31	Bodies and bones	Dead red soldier, curled up		e13	1.5	Estuary Singe	sure	
+h_0bdf6f62	Bodies and bones	Giant skull		e01	10	Caspian	sure	
+h_f9835019	Bodies and bones	Giant jawbone		sdm_e01	6.9	Caspian	sure	
+h_0ccd97b1	Bodies and bones	Giant rib cage		e01	7.4	Caspian	sure	
+h_eb5bfba9	Bodies and bones	Giant rib cage, neck end		e01	6.8	Caspian	sure	
+h_16692f0d	Bodies and bones	Skull on a stake		m05_a	2.2	Ferix	sure	

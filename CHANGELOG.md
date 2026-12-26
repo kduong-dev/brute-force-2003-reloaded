@@ -9,6 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Added
 
 - The map editor's scenery list now offers the levels' sliding doors and gates, among them the campaign's big gates, and lists the doors and gates together under "Doors and gates". A door or gate stands shut or open all the way: press C or the Door button before you put it down, or on a selected one. It goes in at the same height over the floor as in the level it comes from, so an open one can be walked through and a shut one blocks the way. The other doors the list already had can stand open too, and also go in at their height. Doors already in your saved maps stay where they are. A placed door doesn't move. Version 0.2.1 leaves the sliding doors out of such a map and shows the others shut, and saving the map with it shuts its doors.
+- The map editor's scenery list is grouped by kind: after "Doors and gates" come buildings, walls and fences, rocks, trees and the rest, each piece with a name and each different piece listed once. The levels' own lists are still there below, now with names and with their doors and gates. The search finds a piece by its name, group, level or hash, and a piece without a name keeps its hash. Maps you saved before load as they did.
 
 ## [0.2.1] - 2026-12-25
 
