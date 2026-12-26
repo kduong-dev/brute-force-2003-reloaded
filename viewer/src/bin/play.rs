@@ -1981,6 +1981,8 @@ mod pair_table;
 mod ships;
 #[path = "play_troop_ship.rs"]
 mod troop_ship;
+#[path = "play_restored_ship.rs"]
+mod restored_ship;
 #[path = "play_kill_message.rs"]
 mod kill_message;
 #[path = "play_round_banner.rs"]

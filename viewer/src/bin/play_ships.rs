@@ -222,7 +222,7 @@ pub(super) struct Parking;
 /// The ships whose hooks are set and, with its hook, the walk through one. Without a ship nothing is added, so a run without the hooks has
 /// the schedules it had.
 pub fn plugin(app: &mut App) {
-    let parked = [troop_ship::plugin(app)];
+    let parked = [troop_ship::plugin(app), restored_ship::plugin(app)];
     if !parked.contains(&true) {
         return;
     }
