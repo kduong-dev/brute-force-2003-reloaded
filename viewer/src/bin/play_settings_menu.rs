@@ -762,8 +762,9 @@ pub(super) fn open_profile(clocks: &mut Clocks, now: f32) -> Page {
 }
 
 /// The selection a step up or down a tab's `n` rows, round at the ends (0x100250 through
-/// FUN_000ffca0 / FUN_000ffc40, wrapping: take01 18.4 and 20.4 on OPTIONS, with the move sound).
-fn wrap(row: usize, n: usize, down: bool) -> usize {
+/// FUN_000ffca0 / FUN_000ffc40, wrapping: take01 18.4 and 20.4 on OPTIONS, with the move sound). The front
+/// end's other lists step by it too (play_campaign_menus.rs `step_pick`, #950).
+pub(super) fn wrap(row: usize, n: usize, down: bool) -> usize {
     match n {
         0 => 0,
         _ if down => (row + 1) % n,

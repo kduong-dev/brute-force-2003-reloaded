@@ -4,18 +4,29 @@
 //! `step_timer`). Every page of the game's front end is a menu of one class (vtable 0x39e3d8, built by
 //! FUN_000ff7b0), whose input 0x100510 (its vtable +0x40, called by its update 0x1006f0, +0x3c) runs that
 //! timer and is in no other vtable, so the rules pages' spinners, SELECT MISSION's carousel, the lists and
-//! the join page's quadrants (a menu each, on its own pad: FUN_000efa30) repeat on it.
+//! the join page's quadrants (a menu each, on its own pad: FUN_000efa30) repeat on it. So does the pause menu
+//! over a frozen game, a menu of that class too: `HeldRows` is its timer (#950). The end screen and the match's
+//! results screen have nothing a direction does: the first takes no Up or Down (0x106f04), the second has one
+//! item alone.
 //!
 //! The game's rules, read from its code (no footage shows a held key on these screens):
-//! * what a step does is the screen's own, as for a press (its sound, its wrap);
+//! * what a step does is the screen's own, as for a press (its sound, its wrap): a repeat too goes round at a
+//!   list's ends with the move sound (`step_pick`, #950) and stops at a listbox's in silence (`step_listbox`, #797);
 //! * a menu is built with its timer at zero (FUN_000ff7b0 zeroes +0x84 and +0x88), so another screen, or
 //!   on the join page another page of a device's quadrant, starts it again: a direction held into it steps
-//!   there at once.
+//!   there at once;
+//! * a menu whose input doesn't run keeps its timer as it is (#950): 0x100510 returns before it counts it down
+//!   where another menu has taken the frame's input (the menu system's +0x6c, 0x2e3eb0, a flag that a menu's
+//!   update sets when its input took a press and a menu's opening too, cleared as the next frame's update
+//!   begins) and where the menu isn't active (its +0x28 bit 1: under a box, or a page opened after it). The pause
+//!   menu's stands so under a box (`HeldRows::step`).
 //!
 //! Reloaded's own rules:
-//! * a list stops at its end in silence on a repeat (`Asked::repeat`), where a press there gives the error
-//!   sound, as the ends of its buttons and rows are Reloaded's (a listbox list is silent on a press too, as
-//!   the game's: `step_listbox`, #797);
+//! * a page come back to with B starts its timer again, as any other screen (`Repeats::screen`), where the game's
+//!   was kept open under the later ones and goes on from where its timer stood: a direction held through B
+//!   steps there up to one wait (0.25 s) sooner than in the game;
+//! * the join page's devices each have a timer that runs every frame, where the game's quadrants skip a frame
+//!   that another one's input took;
 //! * a direction counts as held only once the menu has seen it pressed as a direction (`Repeats::arm`), a
 //!   device at a time: a key already down when the menu had no say (the letter that ended a typed name, the
 //!   key that skipped a movie or the credits, one held through a map) doesn't repeat until it is let go and
@@ -34,8 +45,9 @@
 //!
 //! A child of play_menu.rs, whose `input` calls `Repeats::arm` as it reads the devices, `Repeats::screen`
 //! after the mouse, then `Repeats::add_join` on the join page, or `Repeats::add` once the keys the screen
-//! doesn't take are dropped (no system of its own). No test hook of its own: BF_MENU_PRESS holds a direction
-//! (`right@2.0:1.5`), its press seen as a direction in its first frame.
+//! doesn't take are dropped (no system of its own); play_pause_menu.rs keeps a `HeldRows` with its open menu. No
+//! test hook of its own: BF_MENU_PRESS holds a direction (`right@2.0:1.5`), its press seen as a direction in its
+//! first frame, and BF_TEST_PAUSE one on the pause menu (`down@4:1.5`).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -130,6 +142,47 @@ impl Repeats {
         }
         // (a device not in the frame holds nothing, which sets its timer back: `step_timer`)
         self.quadrants = kept;
+    }
+}
+
+/// Up and Down as the pause menu has them in a frame: pressed in it, held down in it, or stepped by the hold
+/// (`HeldRows`).
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub(crate) struct UpDown {
+    pub up: bool,
+    pub down: bool,
+}
+
+/// The pause menu's held Up or Down (#950; play_pause_menu.rs): its menu h_fdcd29b4 is of the front end's class,
+/// so its rows step on the same timer, by the rules above. Kept with the open menu: each opening is a new menu,
+/// its timer at zero.
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct HeldRows {
+    timer: StepTimer,
+    /// the directions that count as held (`arm`)
+    armed: UpDown,
+}
+
+impl HeldRows {
+    /// The directions `held` down kept only where they are armed, as the front end's (`Repeats::arm`; Reloaded's
+    /// own rule): each by its press in a frame the menu is up, under a box or the settings screen too, and for as
+    /// long as it is held. So W or S held from walking as Esc opens the menu doesn't step it until it is let go
+    /// and pressed again; the game's new menu, its timer at zero, would step at once under a stick still held (its
+    /// code; not filmed). Every frame the menu is up.
+    pub(crate) fn arm(&mut self, pressed: UpDown, held: UpDown) {
+        self.armed = UpDown { up: held.up && (self.armed.up || pressed.up), down: held.down && (self.armed.down || pressed.down) };
+    }
+
+    /// The step a direction held makes in this frame, `dt` its time, as `step`: none in the frame of a press of Up or
+    /// Down, which starts the ramp again, nor with both held. Only in a frame the menu itself reads: under a box or
+    /// the settings screen the timer stands, as the game's does while its menu isn't active.
+    pub(crate) fn step(&mut self, pressed: UpDown, dt: f32) -> UpDown {
+        if pressed.up || pressed.down {
+            self.timer = StepTimer::pressed();
+            return UpDown::default();
+        }
+        let dir = step_timer(&mut self.timer, 0, self.armed.down as i32 - self.armed.up as i32, dt);
+        UpDown { up: dir == Some(Dir::Up), down: dir == Some(Dir::Down) }
     }
 }
 

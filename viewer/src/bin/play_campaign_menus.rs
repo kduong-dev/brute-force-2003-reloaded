@@ -2000,21 +2000,21 @@ pub fn for_shot(name: &str, strings: &HashMap<u32, String>, cm: Option<&Campaign
     (Screen::Campaign(step), path)
 }
 
-/// Step a selection by one up or down within `n`, the error sound at the ends (as the main
-/// menu's; a held direction's repeat stops there in silence, #882: `Asked::repeat`): whether it moved.
-/// For the menus' buttons and rows; a listbox's rows step by `step_listbox`, silent at the ends.
+/// Step a selection by one up or down within `n`, round at the ends, with the move sound, on a press and on
+/// a held direction's repeat alike (#950). It is the game's menus' own step: their input 0x100250 takes Up and
+/// Down to the previous and the next selectable item (FUN_000ffc40, FUN_000ffca0), from the last to the first
+/// and from the first to the last, in every menu but the end screen (its +0x64 bit 5, which the constructor
+/// FUN_000ff7b0 sets and only the end screen's opening clears, 0x106f04), and plays `menu_selection_change`
+/// h_e29fd995 when that is another item: with one item alone nothing moves and nothing plays. Whether a step
+/// was asked. For the menus' buttons and rows; a listbox's rows step by `step_listbox`, which stops at its ends.
 pub(super) fn step_pick(commands: &mut Commands, sfx: &Sfx, pick: &mut usize, n: usize, asked: &Asked) -> bool {
     if !(asked.up || asked.down) {
         return false;
     }
-    let to = if asked.up { pick.checked_sub(1) } else { Some(*pick + 1).filter(|&i| i < n) };
-    match to {
-        Some(i) => {
-            *pick = i;
-            play(commands, sfx, SND_MOVE);
-        }
-        None if asked.repeat => {}
-        None => play(commands, sfx, SND_ERROR),
+    let to = options::wrap(*pick, n, !asked.up);
+    if to != *pick {
+        *pick = to;
+        play(commands, sfx, SND_MOVE);
     }
     true
 }
@@ -2579,7 +2579,7 @@ fn select_mission_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked,
     let vengar = is_vengar(&menu.path);
     let rows = mission_rows(cm, flags, vengar);
     if rows.is_empty() {
-        // (a held direction's repeat stays silent, as at a list's end, #882)
+        // (a held direction's repeat stays silent, #882)
         if !asked.repeat {
             play(commands, sfx, SND_ERROR);
         }

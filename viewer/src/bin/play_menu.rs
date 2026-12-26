@@ -1125,9 +1125,10 @@ struct Asked {
     erase: bool,
     done: bool,
     typed: String,
-    /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a list stops at
-    /// its end without the error sound a press there gives (`step_pick`; a listbox list is silent either way,
-    /// `step_listbox`)
+    /// the directions are a held key's repeats, not a press (#882, play_menu_repeat.rs): a repeat that has
+    /// nothing to do is silent where a press gives the error sound (SELECT MISSION with no maps, CREATE LEVEL's
+    /// Name row, the DEMOS launcher's list's ends), and one that changes nothing leaves the screen as it is
+    /// (`input`)
     repeat: bool,
 }
 
@@ -1538,9 +1539,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     }
     // (the screen takes the frame. A press is taken on the menu itself, each screen marking it changed as it
     // writes, which lays the screen out again (`build`); a held direction's repeat is written past the change
-    // detection, the menu marked only if the repeat changed it: one that changes nothing, at a list's end or
-    // in a direction the screen doesn't take, would else lay the screen out again at every step and start
-    // its echo over, #882)
+    // detection, the menu marked only if the repeat changed it: one that changes nothing, at a listbox's or a
+    // limit's end or in a direction the screen doesn't take, would else lay the screen out again at every step
+    // and start its echo over, #882)
     let mut take = |mut menu: &mut dyn std::ops::DerefMut<Target = Menu>| match menu.screen {
         Screen::Title => {
             // (DEMOS only with the launcher there: `title_items`)
@@ -1548,16 +1549,11 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             if menu.title >= items {
                 menu.title = items - 1;
             }
-            if asked.up || asked.down {
-                let to = if asked.up { menu.title.checked_sub(1) } else { Some(menu.title + 1).filter(|&i| i < items) };
-                match to {
-                    Some(i) => {
-                        menu.title = i;
-                        play(&mut commands, &sfx, SND_MOVE);
-                    }
-                    // (a held direction stops there in silence, #882)
-                    None if asked.repeat => {}
-                    None => play(&mut commands, &sfx, SND_ERROR),
+            let mut pick = menu.title;
+            if campaign::step_pick(&mut commands, &sfx, &mut pick, items, &asked) {
+                // (with START alone there nothing moves, and the title isn't laid out again)
+                if pick != menu.title {
+                    menu.title = pick;
                 }
             } else if asked.select && menu.title == 1 {
                 demos::open(&mut menu);
@@ -1571,16 +1567,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             }
         }
         Screen::Main => {
-            if asked.up || asked.down {
-                let to = if asked.up { menu.main.checked_sub(1) } else { Some(menu.main + 1).filter(|&i| i < MAIN.len()) };
-                match to {
-                    Some(i) => {
-                        menu.main = i;
-                        play(&mut commands, &sfx, SND_MOVE);
-                    }
-                    None if asked.repeat => {}
-                    None => play(&mut commands, &sfx, SND_ERROR),
-                }
+            let mut pick = menu.main;
+            if campaign::step_pick(&mut commands, &sfx, &mut pick, MAIN.len(), &asked) {
+                menu.main = pick;
             } else if asked.select && MAIN[menu.main].0 == Say::Game(S_CREDITS) {
                 play(&mut commands, &sfx, SND_SELECT);
                 start_credits(&mut commands);
@@ -3575,9 +3564,11 @@ mod text_entry;
 mod devices;
 use devices::Device;
 
-/// The held directions' repeat on every screen but OPTIONS' own (#882).
+/// The held directions' repeat on every screen but OPTIONS' own (#882), and on the pause menu's rows (#950:
+/// `HeldRows`).
 #[path = "play_menu_repeat.rs"]
 mod repeat;
+pub(crate) use repeat::{HeldRows, UpDown};
 
 #[cfg(test)]
 mod tests {
@@ -3853,29 +3844,37 @@ mod tests {
         assert_eq!(frames[4], (vec![], true));
     }
 
-    /// A list's end (the menus' `campaign::step_pick`) gives the error sound on a press and none on a
-    /// held direction's repeat (#882), which moves nothing either; inside the list a repeat moves with the
-    /// move sound as a press does. The sounds are those asked of `play` (`asked_sounds`), so the test says
-    /// the same under BF_MUTE, which spawns none.
+    /// The menus' lists (`campaign::step_pick`) go round at their ends, as the game's menus do (0x100250 through
+    /// FUN_000ffca0 and FUN_000ffc40; #950), with the move sound, on a press and on a held direction's repeat
+    /// alike; a list of one, or of none, moves and sounds nothing. A press of neither isn't the list's. The
+    /// sounds are those asked of `play` (`asked_sounds`), so the test says the same under BF_MUTE, which spawns
+    /// none.
     #[test]
-    fn a_held_direction_stops_at_an_end_in_silence() {
+    fn a_list_goes_round_at_its_ends() {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
         world.insert_resource(Sfx([SND_ERROR, SND_MOVE].map(|s| (s, (Handle::default(), 1.0))).into_iter().collect()));
         asked_sounds();
-        // (each step's pick and the sounds it asked for)
-        let mut step = |from: usize, repeat: bool| -> (usize, Vec<u32>) {
-            let pick = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
+        // (whether a step was taken from `from` in a list of `n`, the pick after it and the sounds it asked for)
+        let mut step = |from: usize, n: usize, asked: Asked| -> (bool, usize, Vec<u32>) {
+            let (taken, pick) = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
                 let mut pick = from;
-                assert!(campaign::step_pick(&mut commands, &sfx, &mut pick, 3, &Asked { down: true, repeat, ..default() }));
-                pick
+                (campaign::step_pick(&mut commands, &sfx, &mut pick, n, &asked), pick)
             }).expect("step_pick");
-            (pick, asked_sounds())
+            (taken, pick, asked_sounds())
         };
-        assert_eq!(step(0, true), (1, vec![SND_MOVE]), "a repeat moves, with its sound");
-        assert_eq!(step(0, false), (1, vec![SND_MOVE]), "as a press does");
-        assert_eq!(step(2, false), (2, vec![SND_ERROR]), "the error sound at the end on a press");
-        assert_eq!(step(2, true), (2, vec![]), "none on a repeat");
+        for repeat in [false, true] {
+            let (up, down) = (Asked { up: true, repeat, ..default() }, Asked { down: true, repeat, ..default() });
+            assert_eq!(step(0, 3, down.clone()), (true, 1, vec![SND_MOVE]), "down the list");
+            assert_eq!(step(2, 3, up.clone()), (true, 1, vec![SND_MOVE]), "up the list");
+            assert_eq!(step(2, 3, down.clone()), (true, 0, vec![SND_MOVE]), "from the last to the first");
+            assert_eq!(step(0, 3, up.clone()), (true, 2, vec![SND_MOVE]), "from the first to the last");
+            for n in [0, 1] {
+                assert_eq!(step(0, n, down.clone()), (true, 0, vec![]), "no other item among {n}");
+                assert_eq!(step(0, n, up.clone()), (true, 0, vec![]), "no other item among {n}");
+            }
+        }
+        assert_eq!(step(1, 3, Asked { select: true, ..default() }), (false, 1, vec![]));
     }
 
     /// A listbox (SELECT PROFILE's, SELECT CAMPAIGN's and the editor's lists: `campaign::step_listbox`)

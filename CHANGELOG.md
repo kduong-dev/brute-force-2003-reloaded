@@ -14,6 +14,8 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Changed
 
 - Profiles and campaigns now share one set of names, as in the original: a new campaign can't take a profile's name, or a new profile a campaign's. The names Reloaded suggests (PLAYER001, CAMP001, QUICK001) skip one that is taken, so they are never refused.
+- The menus' lists go round, as in the original: Down on the last line takes you to the first, and Up on the first to the last. Before, they stopped there with the error sound. The lists of profiles, campaigns, sessions and saved maps still stop at their ends.
+- Holding Up or Down in the pause menu keeps stepping, faster the longer you hold, as in the other menus.
 
 ### Fixed
 
