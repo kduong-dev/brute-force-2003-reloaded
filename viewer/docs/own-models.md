@@ -90,29 +90,46 @@ delete, undo, the light switch. What's different is for its size:
   800 m the far one could still be told from it: it leaves out the lit windows and the smallest blocks. Both
   have all their textures' smaller levels.
 * **The colours are lifted.** The files' hull is nearly black (`capital_ship.py` COL: 0.04 to 0.06 of the
-  light given back), painted by the movies' frames, which are lit for it. Under a map's sun and ambient
-  light it was black against the sky battle's, its plates and seams not to be seen. Two things are done as
-  the files are read, the files themselves left alone:
+  light given back), painted by the movies' frames, which are lit for it. Under the sky battle map's sun and
+  ambient light it was all black, its plates and seams not to be seen. Two things are done as the files are
+  read, the files themselves left alone:
   * `File::texture`: the script divides a part's colours by its picture's mean brightness, so that the
     picture adds its seams and no more, but takes the mean of the picture's own numbers, where light is
     worked out in linear ones. Everything with a picture came out at about two thirds of its colour (in
     Blender as well); the material makes up for it. **If the script is put right, this has to go.**
-  * `lifted` (`OwnModel::lift`, 6 for the ship): a nearly black colour gives back up to six times as much
+  * `lifted` (`OwnModel::lift`, 2 for the ship): a nearly black colour gives back up to twice as much
     light, a brighter one less, one as bright as the pale panels (LIFT_TOP, 0.6) no more than it did. The
     hues, the colours' order and most of what tells one dark plate from the next stay (a power curve, tried
     first, made them alike). It gives off no light: in the dark it's as dark as before.
 
-  Six was chosen by eye beside the movies' frames, on the sky battle map (its sun, its ambient 0.42), four
-  views. The hull's brightness on the screen, of 255 (each view's 25th, 50th and 90th percentile):
+  Two was chosen by eye beside the movies' frames, on the sky battle map (Cold Drift, its fourth draft), in
+  four views: from the stern, the bow, the south-east and an asteroid. The hull is to read as black or a very
+  dark blue-grey, its seams just visible where the sun falls, the pale panels, lamps and lit windows standing
+  out. The dark hull's pixels on the screen, of 255 (each view's 25th, 50th and 75th percentile), and how
+  many times as bright the middling pale one is:
 
-  | | 25th | 50th | 90th |
-  |---|---|---|---|
-  | as the files have it | 14 to 27 | 28 to 38 | 54 to 93 |
-  | with both | 30 to 44 | 46 to 71 | 82 to 118 |
-  | the ship in three frames of the movies | 17 to 27 | 34 to 58 | 86 to 139 |
+  | lift | 25th | 50th | 75th | pale to dark |
+  |---|---|---|---|---|
+  | 1, the script's colours | 15 to 19 | 23 to 29 | 31 to 46 | 2.0 to 2.8 |
+  | 2, the ship's | 20 to 24 | 27 to 32 | 38 to 54 | 1.7 to 2.4 |
+  | 3 | 22 to 27 | 30 to 34 | 42 to 59 | 1.6 to 2.2 |
+  | 6, tried first | 28 to 32 | 36 to 38 | 50 to 70 | 1.3 to 1.9 |
 
-  A flank turned away from the sun gets the map's ambient light alone; it went from (14, 13, 22) to (27, 28,
-  43). A brighter ambient light in the map shows more of it.
+  Plate by plate, with 6 and with 2: two that face the sun, (92, 95, 122) and (74, 74, 95), (77, 81, 106) and
+  (58, 61, 79); one of the deck, where the sun is low, (32, 38, 51) and (27, 32, 42); one in the shade, (24,
+  30, 43) and (16, 20, 30). The movies' dark plates are from (20, 18, 25) to (57, 70, 87). Six was picked by
+  the whole ship's brightness against the movies', pale panels and all: the numbers agreed, and the hull was
+  a grey one. So compare plate with plate, and hue as well as brightness.
+* **The map's light makes its look as much as its own colours do.** In that draft's first light the ship was
+  lilac on the sides the sun doesn't reach: 27 to 45 of a hundred of the hull's pixels were purple (green the
+  least of the three). The map's second light did it (`lighting.fill`: as strong as the sun, from below, in
+  (0.897, 0.574, 1.0)). Changed one at a time: without that light 0 or 1 in a hundred were; with a grey ambient
+  light as many as before; without the map's lamps more. Those, 52 of them along the hull, reached 80 m each
+  and lit the whole of it: seen from the asteroid, the dark hull's middling pixel was 99 with them and 70
+  without. So for a dark hull: a weak second light, blue rather than purple (the draft now has 0.25 of (0.55,
+  0.66, 0.85)), and lamps that reach 14 to 28 m, which make pools of light on it. The draft's sun, (0.9, 0.86,
+  1.0), has more red than green and leaves the plates that face it a little mauve; (0.86, 0.9, 1.0), tried,
+  makes them blue-grey as in the movies.
 * **Its rooms are dark.** The bay, its two docks, the corridor, the hall, the lift's shaft and the stair are
   the model's rooms (`OwnModel::rooms`: boxes and a drum in the files' frame). The walls of most are the
   hull's, so each part is split in two as it's read: the triangles that face into a room (`faces_a_room`:
@@ -230,6 +247,17 @@ repository.)
   across, up, and down into the ground with Alt, saved, loaded.
 * **0.2.1's program** on a map with the ship: no crash, the entry skipped, said, and written back by its
   save (with the four guards that stood on the ship on the ground: "On a map").
+* **Its hull's colours**: the sky battle map's fourth draft in four views, with the lift at 6, 3, 2.5, 2, 1.5
+  and 1 beside the movies' frames; the hull's pixels are the ones the lift changes, the ship's those that
+  differ from the map without it:
+  ```sh
+  BF_TEST_MAP_FILE=<Cold Drift>.json BF_TEST_HELP=0.2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=676 BF_CAPTURE_EVERY=15 \
+  BF_TEST_FREECAM="38,-250,30,480,44.62,-8.1;40,-89,3.2,60,69.59,1.88;42,-255,100,-540,160.52,-12.95;44,-215,130,520,22.71,-15.01" \
+  bf_play --edit
+  ```
+  (frames 585, 615, 645 and 675; the map has to be in by 38 s). Then in daylight, on the flat map with
+  sdm_e40's sky. The rooms, whose walls aren't as dark, lose little: the hall's middling pixel is 36 for the
+  44 it was with 6, and 19 for 23 on a map without an indoor light.
 * **Lit and in fog**: on sdm_e34 the rooms take the level's indoor light and the deck its sun; on the test
   map the rooms are dark till a light is put in them; the map's fog takes the ship as it does the rocks
   beside it.

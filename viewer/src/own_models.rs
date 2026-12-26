@@ -122,10 +122,12 @@ pub static MODELS: [OwnModel; 1] = [OwnModel {
     // blocks of 5 m and lit windows, is still some 6 pixels across at 900 m on a screen 1,080 lines high)
     far_from: 900.0,
     material: SOLID_METAL,
-    // (by eye, and by the movies' frames of the ship: on the sky battle map its middling brightness on the
-    // screen, of 255, was 28 to 38 as the files have it, 46 to 71 with this, and is 34 to 58 in the movies;
-    // the plates its sun doesn't reach were 14, black against that sky, and are 28)
-    lift: 6.0,
+    // (by eye beside the movies' frames of the ship, whose hull is black or a very dark blue-grey with its
+    // plates' seams just to be seen where light falls on it: on the sky battle map a dark plate in the shade
+    // comes out at (16, 20, 30) of 255, one facing the sun at (58, 61, 79), and in the movies they're from
+    // (20, 18, 25) to (57, 70, 87). 6, tried first, was picked by the whole ship's middling brightness, which
+    // its pale panels are part of: the hull read as grey, up to (92, 95, 122))
+    lift: 2.0,
     // (the hollows `capital_ship.py` carves out of the hull for what people use, `carve` and "what people
     // use": the bay from the hull's belly to its dome, the two docks a troop ship puts its nose in, the
     // corridor, the hall, the lift's shaft and the stair up through the deck into its deckhouse, each with
@@ -637,10 +639,10 @@ mod tests {
             l[1] / c[1]
         };
         let gains = [dark, hull, panel].map(gain);
-        assert!(gains[0] > gains[1] && gains[1] > 2.5 && gains[2] >= 1.0 && gains[2] < 1.1, "{gains:?}");
+        assert!(gains[0] > gains[1] && gains[1] > 1.5 && gains[2] >= 1.0 && gains[2] < 1.1, "{gains:?}");
         assert!(lifted(dark, ship)[1] < lifted(hull, ship)[1] && lifted(hull, ship)[1] < lifted(panel, ship)[1]);
         let [low, high] = [1.05, 1.35].map(|tint| lifted(over_mean([0.040, 0.049, 0.063], tint), ship)[1]);
-        assert!(high / low > 1.15, "{:.3}", high / low);
+        assert!(high / low > 1.2, "{:.3}", high / low);
         for c in [[1.0; 4], [0.0, 0.0, 0.0, 1.0], [0.6, 0.6, 0.6, 0.3]] {
             assert_eq!(lifted(c, ship), c);
         }
