@@ -50,8 +50,8 @@
 //! flint / hawk / tex or 0-3) holds its d-pad direction for `<hold>` s (0.1 by default, a tap;
 //! 0.4 selects), `stand` / `fire` / `cover` / `move` / `medkit` / `toggle` (or `y` / `b` / `a` /
 //! `x` / `black` / `white`) presses that order's button, `back` BACK, `accept` / `cancel` the
-//! cursor's A and B; `BF_TEST_CURSOR_AT=<x>,<z>` takes the floor there as the cursor's centre ray
-//! point (a stand-in for aiming at it); `BF_SQUAD_MENU_LOG=1` logs the presses, the flags, the
+//! cursor's A and B; `BF_TEST_CURSOR_AT=<x>,<z>[,<height>]` takes the floor there (under the height, when
+//! one is given) as the cursor's centre ray point (a stand-in for aiming at it); `BF_SQUAD_MENU_LOG=1` logs the presses, the flags, the
 //! menu's opening, orders and close, and the cursor's point.
 
 use bevy::ecs::system::SystemParam;
@@ -1041,11 +1041,14 @@ fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Playe
 /// world point nearest the ray's point (FUN_0004d630 over the level's points) that passes the
 /// filter (0xbdef0: +0x24 bit 14 set and bit 15 clear, +0x28 bit 2, its projection inside the 640
 /// x 480); with none, the controlled character's place (and Cover Me for A, +0xcc). Also the
-/// marker's turn. BF_TEST_CURSOR_AT=<x>,<z> takes the floor there as the ray's point. Bit 2 is
+/// marker's turn. BF_TEST_CURSOR_AT=<x>,<z>[,<height>] takes the floor there as the ray's point, the
+/// first under the height when one is given (a made map's floors one over another). Bit 2 is
 /// the route graph's (play_nav.rs `Nav::valid`): every point's from the start (FUN_00059b60;
 /// #33 take08 read 4 on every point the cursor met, 6 once taken), cleared and set by the
 /// waypoint triggers' set-valid (FUN_00202ba0: the tutorial clears it on door points and on the
-/// mine field's world points as it starts).
+/// mine field's world points as it starts). A map made with the map editor has no points of its own:
+/// there they are its walk graph's (#720, play_made_nav.rs), and the nearest is first looked for on the
+/// floor the ray met (`Graph::nearest_valid_where`), not on the one under it.
 fn find_point(time: Res<Time>, mut menu: ResMut<SquadMenu>, player: Res<Player>, reticle: Res<super::reticle::Reticle>, map: Res<MapLevel>,
               nav: Res<super::nav::Nav>) {
     let m = &mut *menu;
@@ -1055,25 +1058,31 @@ fn find_point(time: Res<Time>, mut menu: ResMut<SquadMenu>, player: Res<Player>,
     m.marker_turn = (m.marker_turn + MARKER_TURN * frame_dt(&time)).rem_euclid(std::f32::consts::TAU);
     let forced = std::env::var("BF_TEST_CURSOR_AT").ok().and_then(|v| {
         let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-        (n.len() >= 2).then(|| Vec3::new(n[0], floor_y(n[0], n[1], player.position.y + 50.0, world::Body::Character), n[1]))
+        (n.len() >= 2).then(|| Vec3::new(n[0], floor_y(n[0], n[1], n.get(2).copied().unwrap_or(player.position.y + 50.0), world::Body::Character), n[1]))
     });
     let ray = forced.unwrap_or(reticle.point);
     let points = map.0.as_ref().map_or(&[][..], |l| &l.points[..]);
     let view = reticle.view;
-    let passes = |i: usize, p: &WorldPoint| {
-        p.flags & WorldPoint::BIT_14 != 0 && p.flags & WorldPoint::BIT_15 == 0 && nav.valid(i)
-            && view.and_then(|v| v.project(p.at)).is_some_and(|(s, _)| (0.0..=SCREEN.x).contains(&s.x) && (0.0..=SCREEN.y).contains(&s.y))
+    let passes = |i: usize, flags: u32, at: Vec3| {
+        flags & WorldPoint::BIT_14 != 0 && flags & WorldPoint::BIT_15 == 0 && nav.valid(i)
+            && view.and_then(|v| v.project(at)).is_some_and(|(s, _)| (0.0..=SCREEN.x).contains(&s.x) && (0.0..=SCREEN.y).contains(&s.y))
     };
-    let best = points.iter().enumerate().filter(|(i, p)| passes(*i, p)).min_by(|a, b| a.1.at.distance_squared(ray).total_cmp(&b.1.at.distance_squared(ray)));
+    // (the point's number, name, type, flags and place)
+    let best: Option<(usize, u32, u32, u32, Vec3)> = match nav.graph.as_ref().filter(|g| g.made.is_some()) {
+        Some(g) => g.nearest_valid_where(ray - Vec3::Y * GROUND, |i| passes(i as usize, g.nodes[i as usize].flags, g.nodes[i as usize].at))
+            .map(|i| (i as usize, g.nodes[i as usize].name, WORLD_POINT_TYPE, g.nodes[i as usize].flags, g.nodes[i as usize].at)),
+        None => points.iter().enumerate().filter(|(i, p)| passes(*i, p.flags, p.at))
+            .min_by(|a, b| a.1.at.distance_squared(ray).total_cmp(&b.1.at.distance_squared(ray))).map(|(i, p)| (i, p.name, p.kind, p.flags, p.at)),
+    };
     let was = m.cursor_point;
     match best {
-        Some((i, p)) => (m.cursor_at, m.cursor_point, m.on_player) = (p.at, Some(i), false),
+        Some((i, .., at)) => (m.cursor_at, m.cursor_point, m.on_player) = (at, Some(i), false),
         None => (m.cursor_at, m.cursor_point, m.on_player) = (player.position, None, true),
     }
     if m.log && m.cursor_point != was {
         match best {
-            Some((i, p)) => println!("t={:.2} squad menu: cursor on point {i} h_{:08x} (type h_{:08x}, flags {:08x}) at ({:.1}, {:.1}, {:.1}), {:.1} m from the ray's point ({:.1}, {:.1}, {:.1}){}",
-                                     hook_time(&player, m), p.name, p.kind, p.flags, p.at.x, p.at.y, p.at.z, p.at.distance(ray), ray.x, ray.y, ray.z,
+            Some((i, name, kind, flags, at)) => println!("t={:.2} squad menu: cursor on point {i} h_{name:08x} (type h_{kind:08x}, flags {flags:08x}) at ({:.1}, {:.1}, {:.1}), {:.1} m from the ray's point ({:.1}, {:.1}, {:.1}){}",
+                                     hook_time(&player, m), at.x, at.y, at.z, at.distance(ray), ray.x, ray.y, ray.z,
                                      // (the eye the centre ray runs from, #630; with BF_TEST_CURSOR_AT the point isn't on it)
                                      if forced.is_some() { ", set by BF_TEST_CURSOR_AT".to_string() } else { format!(", the ray from the eye ({:.1}, {:.1}, {:.1})", reticle.eye.x, reticle.eye.y, reticle.eye.z) }),
             None => println!("t={:.2} squad menu: cursor on no point: on the controlled character", hook_time(&player, m)),
