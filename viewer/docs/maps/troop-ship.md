@@ -123,6 +123,10 @@ swap that lights a level's indoor scenery (lamps.wgsl `indoor_swap`). A prop is 
 stands in. The engine room and its balcony are one space with the back room, so they are in the main deck's buffer.
 The outside has the map's own lights, as a level's placed ship.
 
+The swap knows the map's suns by the way toward each and its colour, which are written in the rooms' buffers as the ship is parked. The
+map editor's lighting page and a map file's own lighting set others later: then they are written again (`Sunlit`, `follow_the_suns` in
+`play_ships.rs`), or the map's sun would shine into the rooms.
+
 The lamps stand where the design has them. How strongly each shines is a fit: the design was drawn in
 Blender, whose lamps fall off otherwise, so each lamp was photographed alone in Reloaded from the design's
 twelve camera places and the strengths solved for the least difference from its pictures. With the furniture in,
@@ -145,7 +149,8 @@ level's objects:
 * **The hull and the ramp**: the game's own collision surfaces, cut away where they pass through a room.
   They are coarser than the drawn hull and stand as much as half a metre inside it, so round the windscreen,
   where that would stop a shot in the air over the dash or let it out of the ship, the drawn skin itself is
-  solid (`OUTLOOK`), the glass with it.
+  solid (`OUTLOOK`), the glass with it. The glass is the game's glass (world material 19, `ship_rooms::WINDOW_GLASS`), so a shot at it has
+  glass's sound and effect; it doesn't break.
 * **The rooms**: every drawn face, met from both sides. Stairs and steps are the exception: what holds a body
   there is a slope through the middles of the treads (the treads would lift it 0.25 m at a time), so a shot's
   hole on the stairs hangs up to 13 cm in front of a tread and nothing flies between two treads. The slope of the
@@ -352,8 +357,10 @@ rooms are, what its hull's materials are called, its props' rows, its lamps. It 
    go over. Where one runs at a slant to a floor's open edge it leads people over that: keep them this side of the slant there.
 3. **The cuts**: `clip::less_all` takes that space out of the hull's triangles, drawn and solid.
 4. **The furniture**: rows of `furniture::Prop` (a `Kind` names the mesh, the archetype whose collision it has and the levels to
-   read them from; those that both ships have are in `kinds`; `Kind::part` takes a box out of one, a section of a wall, say). `Stock::read(base, folder, kinds(&props))` reads them; `Stock::furnish(&props, ship, fence)` gives back what is
-   drawn, by room and material, what is solid, and the walls that keep people off. `ship` is the triangles of the ship's own, solid
+   read them from; those that both ships have are in `kinds`; `Kind::part` takes a box out of one, a section of a wall, say).
+   `Stock::read(base, folder, kinds(&props), also)` reads them, and with them what else the ship is made of (`also`, `Want`s: the troop
+   ship and the wreck, for the Phoenix; `&[]` where there is nothing); `Stock::furnish(&props, ship, fence)` gives back what is drawn, by
+   room and material, what is solid, and the walls that keep people off. `ship` is the triangles of the ship's own, solid
    ones and those that hold people: the gap to a wall that a thing's side faces is closed where it is too narrow for a body, but only
    as deep as at the wall's nearest place ("What it stops" says what that leaves open). `fence` is asked at
    every corner of what stands from which height to which one goes there. A way people are to go needs 0.95 m, and where they can jump
@@ -407,9 +414,9 @@ and the level ship's jumps in the back room, the engine room and on the balcony 
 the walkway's ends and the tall console's turn to the room. What those two touch was made again.
 
 * **Unit tests** (`cargo test --lib -- troop_ship ship_rooms`, `viewer/src/troop_ship/tests.rs` with
-  `viewer/src/ship_rooms/checks.rs`), each on a ship made up of flat
-  plates, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the game's
-  ship's:
+  `viewer/src/ship_rooms/checks.rs`), on a ship made up of flat plates, which needs no game data, and on the game's own, furnished,
+  where the data is there; what is asked of the furniture and of the underside's edge, on the game's alone. The numbers are the
+  game's ship's:
   * Every drawn face of the rooms is inside the drawn hull, the nearest 3.0 cm from it, and every corner of a prop, 7.9 cm.
   * From 24 places in the rooms, 700 looks from each, nothing is seen through a gap or from behind, and the
     outside only by the glass and the ramp's mouth. From 40 places on a sphere of 40 m round the ship, 680 looks from

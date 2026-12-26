@@ -25,7 +25,7 @@ use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::props::{Props, Thing, Want};
 use crate::ship_rooms::clip::Vertex;
 use crate::ship_rooms::walls::{Face, Stops};
-use crate::ship_rooms::{Sheet, HOLLOW_METAL};
+use crate::ship_rooms::{Sheet, HOLLOW_METAL, WINDOW_GLASS};
 
 pub mod cockpit;
 pub mod front;
@@ -82,7 +82,9 @@ impl Ship {
     pub fn build(wreck: &[Geoset], troop_ship: &[Geoset]) -> Result<Ship, String> {
         let rooms = Rooms::build();
         let hull = hull::Hull::of(wreck, troop_ship, &rooms.cells)?;
-        let outside = hull.triangles().flat_map(|[a, b, c]| [[a, b, c], [a, c, b]]).map(|t| (t, OUTSIDE));
+        let both_ways = |([a, b, c], material): ([Vec3; 3], u8)| [([a, b, c], material), ([a, c, b], material)];
+        let glass = hull.glass.iter().map(|t| (t.map(|c| c.at), WINDOW_GLASS));
+        let outside = hull.triangles().map(|t| (t, OUTSIDE)).chain(glass).flat_map(both_ways);
         let solid = outside.chain(rooms.solid(Stops::All).map(|t| (t, HOLLOW_METAL))).collect();
         let blocker = rooms.solid(Stops::People).map(|t| (t, HOLLOW_METAL)).collect();
         let feet = hull.feet();

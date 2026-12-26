@@ -223,9 +223,9 @@ impl Hull {
         self.sheets[self.borrowed..].iter().flat_map(|s| s.tris.iter().flatten()).map(|c| c.at).filter(|p| p.y < SOLES + FOOT).collect()
     }
 
-    /// Every triangle of it that stops something: all there is, glass too.
+    /// Every triangle of its sheets, all of which stop something.
     pub fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
-        self.sheets.iter().flat_map(|s| &s.tris).chain(&self.glass).map(|t| t.map(|c| c.at))
+        self.sheets.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at))
     }
 
     /// Adds a flat convex shape of the game's to sheet `sheet`, less what of it lies in `rooms`, and its mirror image where `both`.

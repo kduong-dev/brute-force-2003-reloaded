@@ -25,7 +25,7 @@ use bf_viewer::ship_rooms::ramp::turn;
 use bf_viewer::ship_rooms::stand;
 use bf_viewer::troop_ship::{TRIM_MATERIAL, WALL_MATERIAL};
 
-use super::ships::{count, faces, ground, mesh, park_as, Berth, Indoor, Looks, Parking, Picture, Ready, Yard, DARK, HAZARD};
+use super::ships::{count, faces, ground, mesh, park_as, Berth, Indoor, Looks, Parking, Picture, Ready, Shade, Yard, DARK, HAZARD};
 use super::*;
 
 /// The rooms' light besides their lamps: with the lamps' strengths (`phoenix::props::lamps`) and the brightness of the walls', the
@@ -43,15 +43,14 @@ const PLATE_MATERIAL: u32 = 0x1EB4_77E3;
 const PLATE: LinearRgba = LinearRgba::rgb(0.6, 0.72, 1.2);
 /// The plain red of buttons and levers (linear). The design's.
 const RED: LinearRgba = LinearRgba::rgb(0.5, 0.03, 0.02);
-/// How much light of its own the outside gives off, a share of its picture in the light of the map's suns (`Yard::daylight`), as if the ground
-/// and the sky all round it threw that back; and what it takes of the map's lights for that (a share), so that it is no brighter where the
-/// sun is on it. The game's lamps throw nothing back: what no light falls on has the map's weak ambient alone, on some maps none, and as
+/// How much light of its own the outside gives off, and what it takes of the map's lights for that (`Shade`).
+/// The game's lamps throw nothing back: what no light falls on has the map's weak ambient alone, on some maps none, and as
 /// the wreck's plates are dark and flat most of the ship was black then, where the round hull of a troop ship on the same spot isn't.
 /// Reloaded's own, a fit to that one: by day, on sdm_e40, of 255, the middle grey of what is seen of it from the left and the right is 32 and
 /// 37 (21 and 29 without this; the troop ship's 32 and 42), from before its nose 26 to 28 (8 to 9; 29 to 35), from above 58 (56; 53); by
 /// night, on sdm_e01, from the left 31 (29) and from before its nose 26 (29). From below it is 26 and 16 (4 without; 5): there its plates are
 /// to be seen.
-const SHADE: (f32, f32) = (0.16, 0.75);
+const SHADE: Shade = Shade { glow: 0.16, taken: 0.75 };
 /// The windows: a dark blue glass seen through from both sides (linear, its opacity last). The design's.
 const GLASS: LinearRgba = LinearRgba::new(0.06, 0.16, 0.26, 0.3);
 /// Its name in the log.
@@ -85,14 +84,6 @@ fn picture(finish: Finish) -> Picture {
     }
 }
 
-/// Lifts what is drawn of the outside out of the dark, on a map whose suns throw so much light (`SHADE`).
-fn lift(look: &mut StandardMaterial, daylight: Vec3) {
-    let (colour, (glow, taken)) = (look.base_color.to_linear(), SHADE);
-    look.base_color = (colour * taken).with_alpha(colour.alpha).into();
-    look.emissive = LinearRgba::from_vec3(colour.to_vec3() * daylight * glow);
-    look.emissive_texture = look.base_color_texture.clone();
-}
-
 /// Parks the ship as the map starts, once the map is up (`setup`): reads it and its furniture from the player's files,
 /// stands it on the ground and puts it on the map (`Yard::place`).
 fn park(mut yard: Yard, berth: Res<Phoenix>) {
@@ -112,20 +103,17 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     let at = stand(berth.at, berth.yaw, &ship.feet, SOLE, ground);
     let down = turn(|turn| at.transform_point(ramp::foot(turn)), |p| ground(p.xz()), ramp::MOST);
     // what is drawn: the outside, the rooms with the ramp's own faces, the glass, the furniture
-    let (lights, daylight) = (yard.lights(&[Room::Inside], &lamps, INDOOR, &at), yard.daylight());
+    let lights = yard.lights(&[Room::Inside], &lamps, INDOOR, &at);
+    let inside = lights.1.values().map(|l| l.lamps.clone()).collect();
     let (materials, ours) = (stock.props.materials, [&ship.faces[..], &ramp::faces(down).faces].concat());
     let (mut looks, meshes) = (Looks::new(materials, &mut yard.materials, &mut yard.images, lights), &mut yard.meshes);
-    let mut parts = looks.sheets(meshes, &ship.hull, None, Transform::IDENTITY, |look| {
-        (look.cull_mode, look.double_sided) = (None, true);
-        lift(look, daylight);
-    });
+    let mut parts = looks.sheets(meshes, &ship.hull, None, Transform::IDENTITY, |look| (look.cull_mode, look.double_sided) = (None, true));
     let (outside, rooms) = (parts.len(), faces(&ours));
+    let mut lifted: Vec<_> = parts.iter().map(|p| p.material.clone()).collect();
     for (&((room, finish), both), tris) in &rooms {
-        let mut look = looks.finish(picture(finish), Some(room).filter(|r| *r == Room::Inside), both);
-        if room == Room::Outside {
-            lift(&mut look.base, daylight);
-        }
+        let look = looks.finish(picture(finish), Some(room).filter(|r| *r == Room::Inside), both);
         parts.push(looks.part(meshes, mesh(tris), look, Transform::IDENTITY, 0));
+        lifted.extend(parts.last().filter(|_| room == Room::Outside).map(|p| p.material.clone()));
     }
     parts.push(looks.glass(meshes, &ship.glass, GLASS));
     let rooms_too = parts.len();
@@ -137,7 +125,8 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     let blocker = [&ship.blocker[..], &ramp::walls(down), &furniture.blocker].concat();
     let way_round = ramp::way_round(down, at, ship.faces.iter().flat_map(|f| &f.points).copied());
     let all = parts.len() + screens.len();
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, solid: &solid, blocker: &blocker, ramp: way_round, down, lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
+                                   lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside} the hull, {} the furniture), triangles: hull {}, rooms and ramp {}, glass {}, furniture {of_furniture}; collision {} ({} the \
               furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",
@@ -156,9 +145,9 @@ mod tests {
         let colour = LinearRgba::rgb(0.5, 0.4, 0.3);
         for daylight in [Vec3::ZERO, Vec3::new(0.3, 0.5, 0.7), Vec3::ONE] {
             let mut look = StandardMaterial { base_color: colour.into(), ..default() };
-            lift(&mut look, daylight);
+            SHADE.lift(&mut look, colour, daylight);
             let (lit, own) = (look.base_color.to_linear().to_vec3() * daylight, look.emissive.to_vec3());
-            assert!(own.abs_diff_eq(colour.to_vec3() * daylight * SHADE.0, 1e-5), "in {daylight}: {own}");
+            assert!(own.abs_diff_eq(colour.to_vec3() * daylight * SHADE.glow, 1e-5), "in {daylight}: {own}");
             assert!((lit + own).cmple(colour.to_vec3() * daylight).all(), "in {daylight}: {lit} and {own}");
         }
     }

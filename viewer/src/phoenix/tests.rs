@@ -1,6 +1,7 @@
 //! Checks of the Phoenix (#982), each on two of them: one built from a made-up wreck and a made-up troop ship of a few boxes, which
 //! needs none of the game's files and has no furniture, and the one from the player's files with its props in it, where the game's data
-//! is there (BF_DATA_DIR, else ../Brute Force/data). What they share with the troop ship's is `crate::ship_rooms::checks`.
+//! is there (BF_DATA_DIR, else ../Brute Force/data). Those of the furniture and the grenades' are on that one alone. What they share with
+//! the troop ship's is `crate::ship_rooms::checks`.
 
 use std::path::PathBuf;
 
@@ -14,7 +15,8 @@ use super::*;
 use crate::arena::{Arena, Mover};
 use crate::bf::character::Game;
 use crate::ship_rooms::body::{HEIGHT, RADIUS, STEP_UP};
-use crate::ship_rooms::checks::{by_square, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, Jumps, Search, Site, EVERY, SOME, SOME_ON_A_SLOPE, STRIDE};
+use crate::ship_rooms::checks::{by_square, geoset, grenades_stay_in, leaning, leap, meet, plate, searched, side_by_side, step, stride, walk, ways, windows_are_glass, Jumps, Search, Site, EVERY, SOME,
+                                SOME_ON_A_SLOPE, STRIDE};
 use crate::ship_rooms::clip::{area, fan};
 use crate::ship_rooms::furniture::{kinds, Furniture, Stock};
 use crate::ship_rooms::walls::{Look, Walls, OVERHANG};
@@ -302,6 +304,14 @@ fn a_shot_meets_what_is_seen() {
             (!right).then(|| format!("from {o:.1}: stopped at {:.2}, a wall drawn at {:.2}, the first thing at {:.2}", o + d * hit.min(60.0), o + d * wall.min(60.0), o + d * first.min(60.0)))
         }).into_iter().flatten().collect();
         assert!(wrong.is_empty(), "{name}: {} looks, the first of them:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
+    }
+}
+
+/// A shot at a window sounds like one at glass, from the cockpit and from outside.
+#[test]
+fn the_windows_are_glass() {
+    for parked in ships() {
+        windows_are_glass(parked.name, &parked.arena(), &parked.ship.solid, &parked.ship.glass);
     }
 }
 
@@ -685,7 +695,8 @@ fn the_rooms_are_high_enough() {
 }
 
 /// A grenade thrown in the rooms stays in the ship, but for one that goes out by the ramp's opening (`grenades_stay_in`): from places in every
-/// room, whatever way it is thrown.
+/// room, whatever way it is thrown. In the game's ship alone: in the made-up one, which has no furniture, the console's recess in the hold's
+/// rear wall is a hole.
 #[test]
 fn a_grenade_goes_through_no_wall() {
     for parked in ships().into_iter().filter(|p| p.furniture.count > 0) {

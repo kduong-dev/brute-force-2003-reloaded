@@ -7,10 +7,11 @@ use std::collections::{HashMap, HashSet};
 use bevy::math::{Quat, Vec2, Vec3, Vec3Swizzles};
 
 use super::body::{GRAVITY, HEAD_ROOM, HEIGHT, LEDGE, LEDGE_DROP, RADIUS, STEP_UP, TAKE_OFF};
-use super::clip::{area, fan};
-use super::{bounced, ceiling, over_a_floor, short_of, HOLLOW_METAL};
+use super::clip::{area, fan, Vertex};
+use super::{bounced, ceiling, over_a_floor, short_of, HOLLOW_METAL, WINDOW_GLASS};
 use crate::arena::{Arena, Body, Mover};
 use crate::bf::character::Geoset;
+use crate::bf::collision::MATERIAL_ID;
 
 /// A ship as the checks go through it. Every place is in its own frame.
 pub trait Site: Sync {
@@ -69,6 +70,21 @@ pub fn pipe(section: &[(f32, f32)], z: (f32, f32)) -> Vec<[Vec3; 3]> {
         plate(&[(a, z.0), (a, z.1), (b, z.1), (b, z.0)].map(|((x, y), z)| Vec3::new(x, y, z)), ((Vec2::new(a.0 + b.0, a.1 + b.1) / 2.0) - middle).extend(0.0))
     });
     ends.chain(sides).collect()
+}
+
+/// A shot at one of a ship's windows (`panes`) meets glass, from inside and from outside, and nothing else that stops one in the ship is
+/// glass: `solid` is what does, and `a` the ship with it.
+pub fn windows_are_glass(name: &str, a: &Arena, solid: &[([Vec3; 3], u8)], panes: &[[Vertex; 3]]) {
+    let glass = WINDOW_GLASS & MATERIAL_ID;
+    for pane in panes {
+        let t = pane.map(|c| c.at);
+        let (middle, out) = ((t[0] + t[1] + t[2]) / 3.0, area(&t).normalize());
+        for way in [out, -out] {
+            let met = a.ray_material(middle - way * 0.2, way, 0.4);
+            assert!(met.is_some_and(|(far, material)| (far - 0.2).abs() < 0.01 && material == glass), "{name}: a shot at the window at {middle:.2} along {way:.2} meets {met:?}");
+        }
+    }
+    assert_eq!(solid.iter().filter(|(_, material)| material & MATERIAL_ID == glass).count(), 2 * panes.len(), "{name}: what is glass");
 }
 
 /// How far along the ray from `o` along `d` it meets the triangle (m), and whether from its front.

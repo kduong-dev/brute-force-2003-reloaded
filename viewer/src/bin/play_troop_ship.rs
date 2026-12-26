@@ -83,6 +83,7 @@ pub(super) fn park(mut yard: Yard, berth: Res<TroopShip>) {
     let down = ramp_turn(|turn| at.transform_point(files.ramp_foot(turn)), |p| ground(p.xz()));
     // what is drawn
     let lights = yard.lights(&[Room::Hold, Room::Main, Room::Upper], &lamps, INDOOR, &at);
+    let inside = lights.1.values().map(|l| l.lamps.clone()).collect();
     let (mut looks, meshes) = (Looks::new(game, &mut yard.materials, &mut yard.images, lights), &mut yard.meshes);
     let mut parts = looks.sheets(meshes, &ship.hull, None, Transform::IDENTITY, |_| ());
     parts.extend(looks.sheets(meshes, &files.ramp_sheets(), None, files.ramp_at(down), |_| ()));
@@ -116,7 +117,8 @@ pub(super) fn park(mut yard: Yard, berth: Res<TroopShip>) {
     let solid = [&ship.solid[..], &ramp, &furniture.solid].concat();
     let blocker = [&ship.blocker[..], &ramp_walls(&ramp), &furniture.blocker].concat();
     let all = parts.len() + screens.len();
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, solid: &solid, blocker: &blocker, ramp: ship.ramp(&ramp, at), down, lamps: &lamps, indoor: INDOOR, feet: &feet });
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, rooms: inside, lifted: None, solid: &solid, blocker: &blocker, ramp: ship.ramp(&ramp, at), down,
+                                   lamps: &lamps, indoor: INDOOR, feet: &feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside_and_hold} the hull, the ramp and the hold, {} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}, \
               furniture {of_furniture}; collision {} ({} the furniture's) and {} for people alone ({}), the arena's {}; read in {read_ms:.0} ms, all in {:.0} ms",

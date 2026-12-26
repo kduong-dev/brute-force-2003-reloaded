@@ -42,7 +42,7 @@ use crate::ship_rooms::clip::{area, fan, less, less_all, within, Cell, Half, Ver
 use crate::ship_rooms::ramp::{lead_in, sides, turn, Ramp};
 use crate::ship_rooms::skin::{Places, Skin, Stretches};
 use crate::ship_rooms::walls::{Face, Stops};
-use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL};
+use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL, WINDOW_GLASS};
 
 pub mod engine_room;
 pub mod props;
@@ -217,7 +217,8 @@ impl Ship {
         let drawn = |s: Vec<Sheet>| s.into_iter().filter(|s| !s.tris.is_empty()).collect();
         let blocker = rooms.solid(Stops::People).map(|t| (t, HOLLOW_METAL)).collect();
         let lining: Vec<Sheet> = drawn(lining);
-        let outlook = lining.iter().flat_map(|s| &s.tris).chain(&pane).map(|t| t.map(|c| c.at));
+        let skin_there = lining.iter().flat_map(|s| &s.tris).map(|t| (t, HOLLOW_METAL | MATERIAL_SLIDE));
+        let outlook = skin_there.chain(pane.iter().map(|t| (t, WINDOW_GLASS))).map(|(t, material)| (t.map(|c| c.at), material));
         let solid = solid(surface, &rooms, outlook);
         Ok(Ship { hull: drawn(hull), hold: drawn(hold), lining, pane, solid, blocker, faces: rooms.faces, skin })
     }
@@ -358,17 +359,17 @@ fn door_way() -> Cell {
 }
 
 /// The ship's collision: the hull's own surface cut where it passes through a room (the hold's without its
-/// slide flag, `no_slide`; the hull's outside keeps it: nobody stands on the roof), the skin where the
-/// cockpit looks out as it is drawn (`outlook`, in place of the game's in OUTLOOK), the hold's ceiling at the two heights
+/// slide flag, `no_slide`; the hull's outside keeps it: nobody stands on the roof), the skin and the windscreen where the
+/// cockpit looks out as they are drawn (`outlook`, in place of the game's in OUTLOOK), the hold's ceiling at the two heights
 /// it has here, and the rooms' solid faces.
-fn solid(surface: &[([Vec3; 3], u8)], rooms: &Rooms, outlook: impl Iterator<Item = [Vec3; 3]>) -> Vec<([Vec3; 3], u8)> {
+fn solid(surface: &[([Vec3; 3], u8)], rooms: &Rooms, outlook: impl Iterator<Item = ([Vec3; 3], u8)>) -> Vec<([Vec3; 3], u8)> {
     let (lo, hi) = HOLD;
     // (from the hold's front to the step in its ceiling, and from there to its end)
     let [front, back] = hold_ceilings().map(|y| (lo.with_y(y), hi));
     let ceilings = [(front.0, front.1.with_z(HOLD_STEP)), (back.0.with_z(HOLD_STEP), back.1)];
     let replaced = [ceilings[0], ceilings[1], OUTLOOK].map(|(lo, hi)| Cell::of_box(lo, hi));
     let both_ways = |t: [Vec3; 3]| [t, [t[0], t[2], t[1]]];
-    let mut out: Vec<([Vec3; 3], u8)> = outlook.flat_map(both_ways).map(|t| (t, HOLLOW_METAL | MATERIAL_SLIDE)).collect();
+    let mut out: Vec<([Vec3; 3], u8)> = outlook.flat_map(|(t, material)| both_ways(t).map(|t| (t, material))).collect();
     for (t, material) in surface {
         let held = t.iter().all(|p| p.cmpge(lo).all() && p.cmple(hi).all());
         let material = if held { no_slide(*material) } else { *material };

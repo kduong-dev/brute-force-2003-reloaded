@@ -51,6 +51,10 @@ use clip::Vertex;
 /// The world material of the rooms' faces: HOLLOW_METAL (WMAT_HOLLOW_METAL, 2 in the name table at
 /// 0x4082e4), as the hold's own.
 pub const HOLLOW_METAL: u8 = 2;
+/// The world material of the ships' windows: glass (WMAT_GLASS, 19 in that table), that people slide down as they do the hull round them.
+/// All it changes in Reloaded is what is heard and seen when a shot or a hummer hits a pane: that is all a world material decides here
+/// (`bf::audio::Surface`), and nobody stands on one.
+pub const WINDOW_GLASS: u8 = 19 | MATERIAL_SLIDE;
 
 /// How far a ship may lean with the ground under it (degrees) for its rooms to be right for whoever walks in them. The walls that
 /// keep people off leaning ones and off the furniture have room for that much (`walls`, `furniture`), and the checks of both ships'

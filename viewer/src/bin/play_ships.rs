@@ -9,7 +9,7 @@
 //!    the light-usage of the levels' own troop ships). Inside, by the ship's lamps alone: each space that is lit by itself has a light
 //!    buffer (`level_scene::lamp_buffer`) with its own lamps in it, since a lamp shines through walls (the game's lamps cast no
 //!    shadow), and a weak light of the rooms' own (`Indoor`) in place of the map's sun, by the same swap that lights a level's indoor
-//!    scenery (lamps.wgsl `indoor_swap`).
+//!    scenery (lamps.wgsl `indoor_swap`). When the map's suns change after a ship was parked, its light is done again (`Sunlit`).
 //!  - **The furniture** (`Looks::furniture`) is the game's own props, read from other levels' archives by the loader made for the hummer's
 //!    cab (#984, bf/props.rs), put together into a mesh a room and material, each drawn as the levels draw it (the screens scroll by the
 //!    liquids' clock), and as solid as the game has it. One that can't be read is said in the log and left out.
@@ -35,6 +35,7 @@ use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_asset::RenderAssetUsages;
 use bevy::render::render_resource::Face as Side;
 use bevy::render::storage::ShaderStorageBuffer;
+use bevy::render::view::RenderLayers;
 use bf_viewer::bf::level::{LevelLamp, LU_GEOSET};
 use bf_viewer::level_scene::{indoor_lit, indoor_pair_into, lamp_buffer, lamps_of, liquid_materials, material, outdoor_pair_into, spawn_object_parts, Lamps,
                              LevelLamps, LevelMaterial, LiquidMaterial, ObjectPart};
@@ -44,6 +45,7 @@ use bf_viewer::ship_rooms::ramp::Ramp;
 use bf_viewer::ship_rooms::walls::Face;
 use bf_viewer::ship_rooms::{bounced, ceiling, over_a_floor, short_of, Lamp, Sheet, MOST_LEAN};
 
+use super::editor_lighting::{LightingUpdate, MapLit};
 use super::*;
 
 /// The way toward the weak light of a ship's rooms (`Indoor::key`), in the ship's frame: from the left over the nose. Reloaded's own.
@@ -79,6 +81,99 @@ pub(super) struct Indoor {
     /// to a wall, while a character is lit by all of them at once, the other decks' too, and by the map's sun besides (play.rs
     /// `lamp_characters`): in full the troop ship's would make him 2 to 4 times as bright as he is.
     pub(super) characters: f32,
+}
+
+/// How much light of its own a ship's outside gives off: `glow`, a share of its picture in the light of the map's suns (`daylight`), as if
+/// the ground and the sky all round it threw that back; and what it takes of the map's lights for that, `taken` (a share), so that it is no
+/// brighter where the sun is on it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Shade {
+    pub(super) glow: f32,
+    pub(super) taken: f32,
+}
+
+impl Shade {
+    /// Lifts what is drawn in `colour` out of the dark, on a map whose suns throw so much light.
+    pub(super) fn lift(self, look: &mut StandardMaterial, colour: LinearRgba, daylight: Vec3) {
+        look.base_color = (colour * self.taken).with_alpha(colour.alpha).into();
+        look.emissive = LinearRgba::from_vec3(colour.to_vec3() * daylight * self.glow);
+        look.emissive_texture = look.base_color_texture.clone();
+    }
+}
+
+/// The suns as lamps.wgsl knows them (`outdoor_light`): the way toward each and its colour.
+type SunPair = Vec<(Vec3, [f32; 3])>;
+
+/// Bevy's directional lights: the map's suns (`level_scene::spawn_lighting`, play.rs `test_floor`, the map editor's,
+/// play_editor_lighting.rs) and, while it is on, the Vengar view's pair, which has them out (play_vengar.rs `vision_lights`). `shining` leaves
+/// out those of the editor's pictures (play_thumbs.rs), which light layers of their own.
+type Suns<'w, 's> = Query<'w, 's, (&'static DirectionalLight, &'static Transform, Option<&'static RenderLayers>)>;
+
+/// The lights of `suns` that light the map.
+fn shining<'a>(suns: &'a Suns) -> impl Iterator<Item = (&'a DirectionalLight, &'a Transform)> {
+    suns.iter().filter(|(.., layers)| layers.is_none_or(|l| l.intersects(&RenderLayers::default()))).map(|(light, at, _)| (light, at))
+}
+
+/// The map's suns, for the light buffers of a ship's rooms (`room_lights`).
+fn sun_pair(suns: &Suns) -> SunPair {
+    shining(suns).map(|(light, t)| { let c = light.color.to_srgba(); (t.back().as_vec3(), [c.red, c.green, c.blue]) }).collect()
+}
+
+/// The light that the map's suns together throw on what faces them (linear: 1 shows a picture as bright as it is). Theirs is their colour at
+/// an illuminance of PI (`level_scene::spawn_lighting`).
+fn daylight(suns: &Suns) -> Vec3 {
+    shining(suns).map(|(sun, _)| sun.color.to_linear().to_vec3() * (sun.illuminance / std::f32::consts::PI)).sum()
+}
+
+/// What of a parked ship's light goes by the map's suns, on its root: `follow_the_suns` does it again when they change.
+#[derive(Component)]
+struct Sunlit {
+    /// the light buffers of its rooms, and the suns written in them, which the rooms leave out (`room_lights`)
+    rooms: Vec<Handle<ShaderStorageBuffer>>,
+    suns: SunPair,
+    /// what gives off light of its own, each with its colour in full, and the suns' light that was lifted to (`Shade::lift`)
+    lifted: Vec<(Handle<LevelMaterial>, LinearRgba)>,
+    shade: Shade,
+    daylight: Vec3,
+}
+
+/// Does the light of the parked ships again when the map's suns are no longer those they were lit by: the map editor's lighting page
+/// and a map file's lighting set them after a ship was parked (play_editor_lighting.rs `set_lights`). What their outsides give off goes by
+/// the suns' light, the Vengar view's pair's while that is on. Their rooms leave the suns out by the way toward each and its
+/// colour, so with others in the sky the map's sun shone into them; in the Vengar view the suns are out, and what was
+/// written stays.
+fn follow_the_suns(mut ships: Query<&mut Sunlit>, suns: Suns, view: Option<Res<vengar::VengarView>>, mut materials: ResMut<Assets<LevelMaterial>>,
+                   mut buffers: ResMut<Assets<ShaderStorageBuffer>>) {
+    if ships.is_empty() {
+        return;
+    }
+    let (pair, daylight) = (sun_pair(&suns), daylight(&suns));
+    for mut ship in &mut ships {
+        if !ship.daylight.abs_diff_eq(daylight, 1e-5) {
+            ship.daylight = daylight;
+            for (look, colour) in &ship.lifted {
+                if let Some(look) = materials.get_mut(look) {
+                    ship.shade.lift(&mut look.base, *colour, daylight);
+                }
+            }
+        }
+        // (the same suns in another order are no others)
+        let same = pair.len() == ship.suns.len() && pair.iter().all(|sun| ship.suns.contains(sun));
+        if same || view.as_ref().is_some_and(|v| v.on()) {
+            continue;
+        }
+        ship.suns = pair.clone();
+        for room in &ship.rooms {
+            if let Some(buffer) = buffers.get_mut(room) {
+                outdoor_pair_into(buffer, &pair);
+            }
+        }
+        // (the materials' bind groups hold the buffer as it was: `level_scene::touch_materials`, for these alone)
+        let inside: Vec<_> = materials.iter().filter(|(_, m)| ship.rooms.contains(&m.extension.lamps)).map(|(id, _)| id).collect();
+        for look in inside {
+            materials.get_mut(look);
+        }
+    }
 }
 
 /// The parked ships.
@@ -226,6 +321,8 @@ pub fn plugin(app: &mut App) {
     if !parked.contains(&true) {
         return;
     }
+    // (after the map's lighting has set the suns: out of `Update`, whose order it leaves as it is)
+    app.add_systems(LightingUpdate, follow_the_suns.after(MapLit).run_if(in_state(AppState::Playing)));
     if let Some(route) = Walk::from_env() {
         // (the walk starts again with the map)
         app.insert_resource(route.clone())
@@ -392,7 +489,7 @@ pub(super) struct Yard<'w, 's> {
     pub(super) game: Res<'w, GameData>,
     map: ResMut<'w, MapLevel>,
     level_lamps: Option<Res<'w, LevelLamps>>,
-    suns: Query<'w, 's, (&'static DirectionalLight, &'static Transform)>,
+    suns: Suns<'w, 's>,
     pub(super) meshes: ResMut<'w, Assets<Mesh>>,
     pub(super) materials: ResMut<'w, Assets<LevelMaterial>>,
     pub(super) liquids: ResMut<'w, Assets<LiquidMaterial>>,
@@ -412,6 +509,9 @@ pub(super) struct Ready<'a, R> {
     /// what is drawn of it
     pub(super) parts: Vec<ObjectPart>,
     pub(super) screens: Vec<Screen>,
+    /// the light buffers of its rooms (`Yard::lights`), and those of its materials that give off light of their own
+    pub(super) rooms: Vec<Handle<ShaderStorageBuffer>>,
+    pub(super) lifted: Option<(Shade, Vec<Handle<LevelMaterial>>)>,
     /// what it stops, and what holds people alone, in its own frame, with their world materials
     pub(super) solid: &'a [([Vec3; 3], u8)],
     pub(super) blocker: &'a [([Vec3; 3], u8)],
@@ -428,7 +528,7 @@ impl Yard<'_, '_> {
     /// The lights of a ship that stands at `at`: the map's for what is outside, and for each of `rooms` its own of the ship's `lamps` with the
     /// rest of its light inside.
     pub(super) fn lights<R: Copy + Eq + Hash>(&mut self, rooms: &[R], lamps: &[Lamp<R>], indoor: Indoor, at: &Transform) -> (Lamps, HashMap<R, Lamps>) {
-        let suns: Vec<(Vec3, [f32; 3])> = self.suns.iter().map(|(light, t)| { let c = light.color.to_srgba(); (t.back().as_vec3(), [c.red, c.green, c.blue]) }).collect();
+        let suns = sun_pair(&self.suns);
         let outside = match (self.map.0.as_ref(), &self.level_lamps) {
             (Some(_), Some(l)) => Lamps { lamps: l.0.clone(), ..default() },
             _ => lamps_of(None, &mut self.buffers),
@@ -438,18 +538,21 @@ impl Yard<'_, '_> {
         (outside, rooms)
     }
 
-    /// The light that the map's suns together throw on what faces them (linear: 1 shows a picture as bright as it is). Theirs is their colour at
-    /// an illuminance of PI (`level_scene::spawn_lighting`).
-    pub(super) fn daylight(&self) -> Vec3 {
-        self.suns.iter().map(|(sun, _)| sun.color.to_linear().to_vec3() * (sun.illuminance / std::f32::consts::PI)).sum()
-    }
-
     /// Puts a ship on the map: spawns what is drawn of it, puts its collision in the arena and its lamps with the level's
     /// for the characters. It goes with the map (`end_play`: its entities aren't in the map's first snapshot, the arena is
     /// the map's). The arena with the ship in it.
     pub(super) fn place<R>(&mut self, ship: Ready<R>) -> Arc<world::Arena> {
         let (at, name) = (ship.at, ship.name);
-        let root = self.commands.spawn((at, Visibility::default(), Name::new(name))).id();
+        let (shade, lifted) = ship.lifted.unwrap_or((Shade { glow: 0.0, taken: 1.0 }, vec![]));
+        let daylight = daylight(&self.suns);
+        let lifted = lifted.into_iter().filter_map(|look| {
+            let base = &mut self.materials.get_mut(&look)?.base;
+            let colour = base.base_color.to_linear();
+            shade.lift(base, colour, daylight);
+            Some((look, colour))
+        }).collect();
+        let lit = Sunlit { rooms: ship.rooms, suns: sun_pair(&self.suns), lifted, shade, daylight };
+        let root = self.commands.spawn((at, Visibility::default(), Name::new(name), lit)).id();
         spawn_object_parts(&mut self.commands, &ship.parts, root, |p| p.material.clone());
         for (mesh, pass) in ship.screens.iter().flat_map(|(mesh, passes)| passes.iter().map(move |p| (mesh, p))) {
             self.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(pass.clone()), Transform::IDENTITY, NotShadowCaster, ChildOf(root)));
@@ -686,6 +789,53 @@ mod tests {
         ] {
             assert!((theirs - ours).abs() < 1e-4, "its {what}: {theirs} in the library, {ours} in the game");
         }
+    }
+
+    /// When the map's suns change, a parked ship's outside gives off their light and its rooms leave them out, whatever order they come in;
+    /// what lights the editor's pictures is no sun.
+    #[test]
+    fn a_ships_light_follows_the_suns() {
+        use bevy::ecs::system::RunSystemOnce;
+        let sun = |colour: [f32; 3], from: Vec3| {
+            let [r, g, b] = colour;
+            (DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(r, g, b), ..default() }, Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y))
+        };
+        let (mut materials, mut buffers) = (Assets::<LevelMaterial>::default(), Assets::<ShaderStorageBuffer>::default());
+        let (colour, shade) = (LinearRgba::rgb(0.5, 0.4, 0.3), Shade { glow: 0.2, taken: 0.8 });
+        let room = buffers.add(lamp_buffer(&[]));
+        let base = StandardMaterial { base_color: colour.into(), ..default() };
+        let [hull, _wall] = [Handle::default(), room.clone()].map(|lamps| materials.add(LevelMaterial { base: base.clone(), extension: Lamps { lamps, ..default() } }));
+        let mut world = World::new();
+        world.insert_resource(materials);
+        world.insert_resource(buffers);
+        world.spawn(Sunlit { rooms: vec![room.clone()], suns: vec![], lifted: vec![(hull.clone(), colour)], shade, daylight: Vec3::ZERO });
+        world.spawn((sun([1.0; 3], Vec3::X), RenderLayers::layer(7)));
+        let (day, night) = (sun([0.9, 0.8, 0.7], Vec3::new(1.0, 2.0, 0.5)), sun([0.1, 0.1, 0.2], Vec3::new(-1.0, 1.0, 0.0)));
+        let [first, second] = [&day, &night].map(|s| world.spawn(s.clone()).id());
+        let seen = |world: &mut World, on: &[&(DirectionalLight, Transform)]| {
+            world.run_system_once(follow_the_suns).expect("the system");
+            let light: Vec3 = on.iter().map(|(sun, _)| sun.color.to_linear().to_vec3()).sum();
+            let glow = world.resource::<Assets<LevelMaterial>>().get(&hull).expect("the hull's").base.emissive.to_vec3();
+            assert!(glow.abs_diff_eq(colour.to_vec3() * light * shade.glow, 1e-5), "it gives off {glow}, in {light}");
+            let mut wanted = lamp_buffer(&[]);
+            outdoor_pair_into(&mut wanted, &on.iter().map(|(sun, at)| { let c = sun.color.to_srgba(); (at.back().as_vec3(), [c.red, c.green, c.blue]) }).collect::<Vec<_>>());
+            let written = world.resource::<Assets<ShaderStorageBuffer>>().get(&room).and_then(|b| b.data.clone());
+            (written == wanted.data, world.get_resource_ref::<Assets<LevelMaterial>>().expect("them").last_changed())
+        };
+        let (written, at) = seen(&mut world, &[&day, &night]);
+        assert!(written, "the suns aren't in the rooms' buffer");
+        // (as they were: nothing is touched)
+        assert_eq!(seen(&mut world, &[&day, &night]), (true, at));
+        // (one turned round: as much light on the hull, and the wall's material goes to the GPU with its buffer)
+        let turned = (day.0.clone(), sun([1.0; 3], Vec3::NEG_X).1);
+        *world.entity_mut(first).get_mut::<Transform>().expect("a place") = turned.1;
+        let (written, later) = seen(&mut world, &[&turned, &night]);
+        assert!(written && later != at, "the turned sun isn't in the rooms' buffer, or their material doesn't know");
+        // (at night: the first out, the second another)
+        world.despawn(first);
+        let dark = (sun([0.05, 0.05, 0.1], Vec3::X).0, night.1);
+        *world.entity_mut(second).get_mut::<DirectionalLight>().expect("a light") = dark.0.clone();
+        assert!(seen(&mut world, &[&dark]).0, "the night's sun isn't in the rooms' buffer");
     }
 
     /// The walk's hook puts him on the floor under its first place, and he is no longer one who stands on a map's start point,

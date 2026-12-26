@@ -112,7 +112,9 @@ The outside has the map's lights, and a little light of its own as if from the g
 of the map's suns, for which it takes a quarter less of the map's (`SHADE` in `play_phoenix.rs`, which has the figures). The game's
 lamps throw nothing back, and the wreck's plates are dark and flat, so that without it most of the hull was black on a dark map, where a
 troop ship on the same spot, which is round, isn't. With it the ship is about as bright as that one from all sides and from above, by day
-(sdm_e40, sdm_m03) and by night (sdm_e01). From below it is brighter: its plates are to be seen there.
+(sdm_e40, sdm_m03) and by night (sdm_e01). From below it is brighter: its plates are to be seen there. When the map's suns change after the
+ship was parked, by the map editor's lighting page or a map file's own lighting, this is done again with them (`follow_the_suns` in
+`play_ships.rs`), and so are the rooms' buffers.
 
 The hull is drawn from both sides, as the wreck is one sheet thick and open where it broke. The windows are see-through from both.
 
@@ -121,7 +123,8 @@ The hull is drawn from both sides, as the wreck is one sheet thick and open wher
 The whole ship is one placed object of the arena, as the troop ship is, so characters, shots, grenades, corpses, decals and the
 cameras meet it as they meet a level's objects, and the troop ship's answers for jumps, grenades, muzzles and blasts hold in it too.
 
-* **Outside** what is drawn is solid, with the wreck's own world material (solid metal that people slide down).
+* **Outside** what is drawn is solid, with the wreck's own world material (solid metal that people slide down). The windows' panes are the
+  game's glass (material 19), which decides what a shot at them sounds like and what flies off; they don't break.
 * **The rooms**: every drawn face, met from both sides. On the steps a slope through their middles holds a body.
 * **The furniture**: each prop its own collision surface from the game.
 * **For people alone**: upright walls that nobody jumps over along the cabin's leaning sides, round everything that stands on the floor,
@@ -194,9 +197,12 @@ model has them. Its steps are the two above, not the design's three.
 `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures. The ship stands on the flat test floor (`BF_MAP=flat
 BF_PHOENIX=60,0`) where no other place is given.
 
-* **Unit tests** (`cargo test --lib -- phoenix`, `viewer/src/phoenix/tests.rs` with `viewer/src/ship_rooms/checks.rs`), each on a
-  ship made up of a few boxes, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the
-  game's ship's:
+* **Unit tests** (`cargo test --lib -- phoenix`, `viewer/src/phoenix/tests.rs` with `viewer/src/ship_rooms/checks.rs`), on a ship
+  made up of a few boxes, which needs no game data, and on the game's own, furnished, where the data is there. What is asked of the
+  furniture, its archives and the door is asked of the game's ship alone, and so are the grenades: in the made-up one, which has no
+  furniture, the console's recess in the hold's rear wall is a hole. Without the game's files, as GitHub runs them, the tests of both
+  ships pass too (`BF_DATA_DIR=<an empty folder> cargo test --locked --lib -- phoenix troop_ship ship_rooms`: 57 in 51 s, or in 129 s on
+  a PC that builds beside them; the 4 made by hand left out). The numbers are the game's ship's:
   * From 19 places in the rooms, two of them at the windows, 900 looks from each, nothing is seen through a gap or from behind. From 60
     places on a sphere of 40 m round the ship, 1,134 looks from each, nothing of the rooms is seen but through the windows and the ramp's
     opening.
@@ -254,6 +260,9 @@ BF_PHOENIX=60,0`) where no other place is given.
   person and with the follow camera: `todo/982-restored-ship/in-game/`, all of it on sdm_e40. There, too, how bright the outside is
   beside a troop ship on the same berth ("Its light"); on sdm_m03, which is lighter, and on sdm_e01, where it is night, the two are alike as
   well.
+* **The map's light changed** while the ship stands there (`BF_EDITOR_LIGHTING="1,night;4,own" -- --test`, on the flat floor): at night the
+  hull is as dark as what stands round it, and the rooms are as they are by day, to a level of 255; with the map's own light again six views
+  are, dot for dot, those of a run in which it never changed.
 * **Without the hook nothing changes.** Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
