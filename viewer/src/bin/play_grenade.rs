@@ -856,7 +856,7 @@ fn fly_grenades(
                 // (from where it went off in the void, past the edge of a map that ends at its ground, over a hole
                 // in the editor's ground or deep under that ground, as its blast: `blast`, #674, #692)
                 let past = world::arena().is_some_and(|a| super::editor_edge::in_void(&a, at.x, at.z, at.y + 0.5));
-                let over = super::troop_ship::under_the_deck(at);
+                let over = super::ships::under_the_deck(at);
                 let floor = if past { at.y } else { floor_y(over.x, over.z, over.y + 0.5, world::Body::Thing) };
                 bolts.0.push((g.kind, Vec3::new(over.x, floor, over.z), g.thrower));
                 continue;
@@ -882,10 +882,10 @@ fn fly_grenades(
         let mut hit = false;
         // (a step into the terrain's side, which the floor under its height doesn't find: #194's
         // sculpted ground, `into_terrain`; a cave's wall or ceiling, #714's volume ground, `into_rock`;
-        // the parked troop ship's, #983, `into_ship`: for a Roller only what it rolls on, as it sweeps for its walls
+        // a parked ship's, #983, `into_ship`: for a Roller only what it rolls on, as it sweeps for its walls
         // itself, below)
         let side = into_terrain(tr.translation, pos, radius).or_else(|| into_rock(tr.translation, pos, radius))
-            .or_else(|| super::troop_ship::into_ship(tr.translation, pos, radius).filter(|(_, n)| roller.is_none() || n.y.abs() >= super::roller::WALL_NORMAL));
+            .or_else(|| super::ships::into_ship(tr.translation, pos, radius).filter(|(_, n)| roller.is_none() || n.y.abs() >= super::roller::WALL_NORMAL));
         if let Some((at, _)) = side {
             pos = at;
         }
@@ -1021,8 +1021,8 @@ fn fly_grenades(
                 pos.z = q.y;
             }
         }
-        // (#983: and never through another wall of the parked troop ship by that)
-        pos = super::troop_ship::held_in(tr.translation, pos, radius);
+        // (#983: and never through another wall of a parked ship by that)
+        pos = super::ships::held_in(tr.translation, pos, radius);
         // timer 0: off at the first contact, where it is (no bounce)
         if hit && kit.on_contact() {
             g.landed = true;
@@ -1192,9 +1192,9 @@ fn blast(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::a
     // be a floor found none, and its blast went to the flat floor's height, -1.05 m: a Roller on
     // e34's rock, #79. So too in the void, past the edge of a map that ends at its ground, #674, or over
     // a hole in the editor's ground or deep under that ground, #692: one that rolled off it, or into the
-    // hole, goes off in the air there, not on the void's floor far down. Under a ceiling of the parked troop ship the
+    // hole, goes off in the air there, not on the void's floor far down. Under a ceiling of a parked ship the
     // floor is looked for from under that, and at a leaning wall of its beside that, #983)
-    let over = super::troop_ship::under_the_deck(at);
+    let over = super::ships::under_the_deck(at);
     let floor = match world::arena().filter(|a| !a.is_flat() || super::editor_edge::in_void(a, at.x, at.z, at.y + 0.5)) {
         Some(a) => a.floor_below(over.x, over.z, over.y + 0.5, world::Body::Thing).map_or(at.y, |f| f.0),
         None => floor_y(over.x, over.z, over.y + 0.5, world::Body::Thing),

@@ -154,8 +154,8 @@ it looks along the character's aim from behind a leashed pivot at the head.
   warp frame shows him at the new place; at 14 more the first frame is now the wall test's room
   where the plain cut showed the whole boom for a frame and eased in after; m04_a's campaign warp
   is main's to the frame.
-* **Under the ceilings of the parked troop ship** (#983, [maps/troop-ship.md](maps/troop-ship.md), Reloaded's own): the
-  wanted pivot is held 0.15 m under a face of the ship over the character (play_troop_ship.rs `under_ceiling`), as
+* **Under the ceilings of the parked troop ship** (#983, [maps/troop-ship.md](maps/troop-ship.md), Reloaded's own), and of the
+  restored ship (#982): the wanted pivot is held 0.15 m under a face of the ship over the character (play_ships.rs `under_ceiling`), as
   the caves hold the eye. The pivot hangs at the head's height as he stands, and the Seer Priest's (2.74 m) is over
   the ceiling of the ship's cockpit (2.3 to 2.8 m): the camera hung over the ship's roof. Without that ship it is the pivot
   unchanged.

@@ -962,8 +962,8 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     } else {
         let inner = rig.leash.step(want, dt);
         let y = rig.height.step(inner.y, dt);
-        // (#983) not over a ceiling of the parked troop ship the character stands under with his head in it
-        rig.pivot = troop_ship::under_ceiling(Vec3::new(inner.x, y, inner.z), middle);
+        // (#983) not over a ceiling of a parked ship the character stands under with his head in it
+        rig.pivot = ships::under_ceiling(Vec3::new(inner.x, y, inner.z), middle);
     }
     if dt > 0.0 {
         rig.dir = turn_toward(rig.dir, dir, dt);

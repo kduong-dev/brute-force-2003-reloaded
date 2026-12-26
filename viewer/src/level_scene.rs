@@ -990,8 +990,8 @@ pub fn light_buffer(level: &Level) -> ShaderStorageBuffer {
 }
 
 /// A light buffer of `lamps` alone (`light_buffer`'s layout), its pairs and indoor ambient empty for
-/// `outdoor_pair_into` and `indoor_pair_into` to fill: bf_play's troop ship has one for each of its
-/// spaces (#983, play_troop_ship.rs), so that a lamp lights the space it hangs in and not the next.
+/// `outdoor_pair_into` and `indoor_pair_into` to fill: a ship with rooms has one in bf_play for each of its
+/// spaces (#983, play_ships.rs), so that a lamp lights the space it hangs in and not the next.
 pub fn lamp_buffer(lamps: &[LevelLamp]) -> ShaderStorageBuffer {
     with_lamps(vec![], lamps)
 }

@@ -936,9 +936,9 @@ fn steer_with(m: &mut Player, target: Vec3, skip_feelers: bool) -> (Vec2, Stage)
     if target.length_squared() < NO_TARGET {
         return (Vec2::ZERO, Stage::Plain);
     }
-    // (the ramp of the troop ship that BF_TROOP_SHIP parks, #983: whoever is on the ground is led round it, as the feelers pass
+    // (the ramp of a parked ship, #983: whoever is on the ground is led round it, as the feelers pass
     // under most of it, and they leave out what they meet of it)
-    let (target, ramp) = troop_ship::round_the_ramp(m.position, target);
+    let (target, ramp) = ships::round_the_ramp(m.position, target);
     if off() {
         return (plain(m.position, target), Stage::Plain);
     }
@@ -964,7 +964,7 @@ fn steer_with(m: &mut Player, target: Vec3, skip_feelers: bool) -> (Vec2, Stage)
 /// Stage 1 for `m` (`feel`) with its heading `heading`, from its hips FEELER_DROP lower and
 /// FEELER_BACK back, tilted by the ground ahead (`rise`), against the arena; the pace drops and
 /// the speed record's timer applied. Its steer, if any; BF_AVOID_LOG says what the rays met. A `ramp` it is led round
-/// (`troop_ship::round_the_ramp`) it doesn't feel.
+/// (`ships::round_the_ramp`) it doesn't feel.
 fn feelers(m: &mut Player, heading: Vec2, target: Vec3, ramp: Option<Ramp>) -> Option<Vec2> {
     let level = m.router.cap;
     if level <= 1 || m.router.avoid.feelers_off > 0.0 {

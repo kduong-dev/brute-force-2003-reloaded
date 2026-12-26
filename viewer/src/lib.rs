@@ -15,7 +15,7 @@ pub mod level_scene;
 pub mod shapes;
 pub mod glare;
 pub mod arena;
-// What a ship with rooms of Reloaded's own inside is built with, and the first of them, the troop ship (#983).
+// What a ship with rooms of Reloaded's own inside is built with, and the two there are: the troop ship (#983) and the restored ship (#982).
 pub mod ship_rooms;
 pub mod troop_ship;
 pub mod ale_fx;

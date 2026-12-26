@@ -57,8 +57,8 @@ overwriting, the same in effect).
    character, the walker's own disc); the demo has none to give it (`obstacles`).
 4. **The plain direction** (the sensor's +0x24, 0x519f0, `plain`): to the target, flat.
 
-**A ramp let down to the ground** (#983; Reloaded's own, nothing of the game's): where `BF_TROOP_SHIP` parks the troop ship with rooms,
-`steer_with` first asks it for the way round its ramp (play_troop_ship.rs `round_the_ramp`). The stages then get the next place on that
+**A ramp let down to the ground** (#983; Reloaded's own, nothing of the game's): where `BF_TROOP_SHIP` parks the troop ship with rooms, or
+`BF_RESTORED_SHIP` the restored one (#982), `steer_with` first asks for the way round its ramp (play_ships.rs `round_the_ramp`). The stages then get the next place on that
 way for their target, and the feelers leave out what they meet of the ramp ([troop-ship.md](../maps/troop-ship.md), "The squad beside
 it"). Without such a ship the target is the target.
 

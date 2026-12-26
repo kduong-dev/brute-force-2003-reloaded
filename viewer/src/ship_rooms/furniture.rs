@@ -11,7 +11,7 @@ use std::path::Path;
 use bevy::math::{Mat4, Vec2, Vec3, Vec3Swizzles};
 
 use super::body::{HEIGHT, STEP_UP};
-use super::clip::{area, within, Cell};
+use super::clip::{area, fan, within, Cell};
 use super::HOLLOW_METAL;
 use crate::arena::FLOOR_NORMAL;
 use crate::bf::character::Game;
@@ -20,7 +20,7 @@ use crate::level_scene::visible;
 use crate::shapes::{bounds_of, Paint, Shapes};
 
 /// A prop of the game's: a mesh, and the archetype whose collision surface it has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Kind {
     /// what it is, for the log
     pub name: &'static str,
@@ -32,12 +32,25 @@ pub struct Kind {
     pub from: &'static [&'static str],
     /// placed by the middle of its height, not by its foot: a gun on a rack
     pub held: bool,
+    /// the only part of it that is put down, a box of the mesh's own frame from corner to corner: the mesh's triangles that lie in it,
+    /// and what is in it of the surface; None for all of it
+    pub part: Option<(Vec3, Vec3)>,
 }
 
 impl Kind {
     /// A prop that stands on its foot.
     pub const fn new(name: &'static str, mesh: u32, archetype: u32, from: &'static [&'static str]) -> Kind {
-        Kind { name, mesh, archetype: Some(archetype), from, held: false }
+        Kind { name, mesh, archetype: Some(archetype), from, held: false, part: None }
+    }
+
+    /// Whether a triangle of its mesh is put down (`part`).
+    fn has(&self, t: &[Vec3; 3]) -> bool {
+        self.part.is_none_or(|(lo, hi)| t.iter().all(|p| p.cmpge(lo).all() && p.cmple(hi).all()))
+    }
+
+    /// What is put down of a triangle of its surface, whose own are larger than the mesh's (`part`).
+    fn cut(&self, t: &[Vec3; 3]) -> Vec<[Vec3; 3]> {
+        self.part.map_or_else(|| vec![*t], |(lo, hi)| fan(&within(t, &Cell::of_box(lo, hi).0)).collect())
     }
 
     /// What is read for it: its mesh, and its archetype's surface where it has one.
@@ -50,7 +63,8 @@ impl Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct Prop<R> {
     pub kind: Kind,
-    /// where the middle of its foot goes: of the box round its drawn mesh (its middle for one that is held)
+    /// where the middle of its foot goes: of the box round its drawn mesh, or round the part of that which is put down (its middle for
+    /// one that is held)
     pub at: Vec3,
     /// how far it is turned about the upright (degrees, counterclockwise from above)
     pub turn: f32,
@@ -90,10 +104,10 @@ pub struct Stock {
 }
 
 impl Stock {
-    /// Reads `kinds` from the archives in `dir`, `base` as `Props::read` has it. Blocks as that does, for about half a second the
-    /// first time.
-    pub fn read(base: &Game, dir: &Path, kinds: Vec<Kind>) -> Stock {
-        let wants: Vec<Want> = kinds.iter().flat_map(|k| k.things().map(|thing| Want { thing, from: k.from })).collect();
+    /// Reads `kinds` from the archives in `dir`, `base` as `Props::read` has it, and with them `also`: whatever else the ship is made of
+    /// (it is in `props`; what of it wasn't found is in `props.missing`). Blocks as that does, for about half a second the first time.
+    pub fn read(base: &Game, dir: &Path, kinds: Vec<Kind>, also: &[Want]) -> Stock {
+        let wants: Vec<Want> = kinds.iter().flat_map(|k| k.things().map(|thing| Want { thing, from: k.from })).chain(also.iter().copied()).collect();
         Stock { props: Props::read(base, dir, &wants), kinds }
     }
 
@@ -113,14 +127,14 @@ impl Stock {
             let Some(geosets) = self.props.meshes.get(&p.kind.mesh) else { continue };
             // (one whose surface wasn't found is left out too: people would walk through it)
             let Some(surface) = p.kind.archetype.map_or(Some(&[][..]), |a| self.props.surfaces.get(&a).map(|s| &s[..])) else { continue };
-            let Some(bounds) = bounds_of(geosets, |_, _| true) else { continue };
+            let Some(bounds) = bounds_of(geosets, |_, t| p.kind.has(t)) else { continue };
             let at = p.place(bounds);
             // (a geoset whose material no level has isn't drawn, as on a level)
             for g in geosets.iter().filter(|g| visible(&self.props.materials, g)) {
-                out.shapes.place(Paint::plain((p.room, g.material)), g, |_| true, at, false);
+                out.shapes.place(Paint::plain((p.room, g.material)), g, |t| p.kind.has(t), at, false);
             }
             let first = out.solid.len();
-            out.solid.extend(surface.iter().map(|(t, material)| (t.map(|c| at.transform_point3(c)), *material)));
+            out.solid.extend(surface.iter().flat_map(|(t, material)| p.kind.cut(t).into_iter().map(|t| (t.map(|c| at.transform_point3(c)), *material))));
             // (what hangs or is held stands on no deck)
             let corners = || out.solid[first..].iter().flat_map(|(t, _)| *t).map(|c| c.xz());
             if p.roll == 0.0 && !p.kind.held && out.solid.len() > first {

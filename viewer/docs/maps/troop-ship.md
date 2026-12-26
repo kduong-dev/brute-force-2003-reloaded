@@ -31,7 +31,8 @@ The code is in three places:
   lamps.
 * `viewer/src/ship_rooms.rs` with `skin`, `walls`, `clip`, `furniture`, `body` and `ramp`: what any ship of the game's can be
   given rooms with ("For another ship", below).
-* `viewer/src/bin/play_troop_ship.rs`: parking it, drawing, lighting, the hooks.
+* `viewer/src/bin/play_troop_ship.rs`: its hook, its light and its colours, and `viewer/src/bin/play_ships.rs`: parking, drawing,
+  lighting and what the game asks about a ship, for this one and the restored ship ([restored-ship.md](restored-ship.md), #982).
 
 ### What comes from the player's files
 
@@ -270,7 +271,7 @@ both of that map's lights, whose ambient light is none, and is black.
 ### The squad beside it
 
 The AI knows nothing of the rooms ("Not done"): a squad follows Tex about on the ground under them. What it knows is the way round
-the ramp (`ship_rooms::ramp`, asked for by play_avoid.rs `steer_with` through play_troop_ship.rs `round_the_ramp`,
+the ramp (`ship_rooms::ramp`, asked for by play_avoid.rs `steer_with` through play_ships.rs `round_the_ramp`,
 [steering.md](../nav/steering.md)). The ramp comes down over whoever walks under the hull. At z -7.9 it meets his head, square on,
 so he doesn't slide off it, and the AI's feelers don't see it, as they are rays at the height of the hips and pass under it. The squad
 that had waited below while Tex was aboard ran on the spot there, all three, for as long as he stood in front of the ship. The other
@@ -336,8 +337,8 @@ As in the design, a few props reach into the walls that slant over them, the loc
 ### For another ship
 
 `viewer/src/ship_rooms.rs` holds what any ship of the game's can be given rooms with. A ship's own module (as
-`troop_ship.rs` is) has its numbers: where its rooms are, what its hull's materials are called, its props' rows, its lamps. It
-goes through these steps:
+`troop_ship.rs` is, and `restored_ship.rs`, the second one, #982, [restored-ship.md](restored-ship.md)) has its numbers: where its
+rooms are, what its hull's materials are called, its props' rows, its lamps. It goes through these steps:
 
 1. **The hull**: `triangles` and `pieces` tell its drawn triangles apart by the welded piece they belong to;
    `skin::Skin::of(triangles, heights, lengths)` says how wide it is inside. Where no one piece is the skin from end to end, a map for
@@ -345,41 +346,45 @@ goes through these steps:
 2. **The rooms**: a `walls::Walls<L>`, `L` being whatever the ship tells its rooms and finishes apart by. `Loft` is a room's
    outline along the ship, held inside the skin (`Loft::inside`); `walls`, `floor`, `strip`, `end`, `rib` and `across` (a wall with an
    opening in it, or the step from one outline to the next) build on one, `flight` is a flight of steps and `Flight::slope` what
-   holds a body on it, `face` and `slab` add anything else that is flat, `cell` marks the space a room takes. A `Look` says how a
+   holds a body on it, `face`, `slab` and `bar` add anything else that is flat, `cell` marks the space a room takes. A `Look` says how a
    face is drawn and what it stops. `hold`, `hold_along` and `hold_within` (no farther out than so much, or under a floor half way up a
    room) keep people from somewhere: upright and higher than a jump, or somebody gets behind (above). `railing` is one that a jump does
    go over. Where one runs at a slant to a floor's open edge it leads people over that: keep them this side of the slant there.
 3. **The cuts**: `clip::less_all` takes that space out of the hull's triangles, drawn and solid.
 4. **The furniture**: rows of `furniture::Prop` (a `Kind` names the mesh, the archetype whose collision it has and the levels to
-   read them from). `Stock::read(base, folder, kinds(&props))` reads them; `Stock::furnish(&props, ship, fence)` gives back what is
+   read them from; those that both ships have are in `kinds`; `Kind::part` takes a box out of one, a section of a wall, say). `Stock::read(base, folder, kinds(&props))` reads them; `Stock::furnish(&props, ship, fence)` gives back what is
    drawn, by room and material, what is solid, and the walls that keep people off. `ship` is the triangles of the ship's own, solid
    ones and those that hold people: the gap to a wall that a thing's side faces is closed where it is too narrow for a body, but only
    as deep as at the wall's nearest place ("What it stops" says what that leaves open). `fence` is asked at
    every corner of what stands from which height to which one goes there. A way people are to go needs 0.95 m, and where they can jump
    down from above, 0.8 has to be left between that edge and what stands below: nobody is to come down on a thing.
-5. **On the map**: `stand` puts it on its feet, however much the ground makes it lean: play_troop_ship.rs warns past
+5. **On the map**: `stand` puts it on its feet, however much the ground makes it lean: play_ships.rs warns past
    MOST_LEAN, and nothing holds it to that. `Arena::place_with_blocker(solid, blocker, matrix, ..)`
    makes it solid and gives its number, by which `ceiling`, `bounced` and `short_of` hold a jump, a grenade and a muzzle in it.
-6. **Its ramp**, if it has one that comes down to the ground toward the nose: `ramp::sides(solid, ground)` are the walls that keep people
-   out of its sides, for the blocker of step 5, and `ramp::lead_in(solid, ground, edge)` those that lead whoever comes up it in between
-   the edges of the opening over it, where that is narrower than the ramp (`edge` is the line on which the hull's underside ends beside
-   it). For the AI `ramp::Ramp::of(solid, ground, ship, rooms)` knows it, `way` leads whoever is on the ground round it, `beside` says
-   where on the ground those stand who follow somebody in the rooms over it, and `holds` which of a feeler's hits are the ramp.
+6. **Its ramp**, if it has one that comes down to the ground toward the nose. (For one toward the tail, as the restored ship's is, all of
+   this is asked in a frame turned half round, `ramp::half_round`.) `ramp::turn` lets it down to the ground. `ramp::sides(solid, ground)`
+   are the walls that keep people out of its sides, for the blocker of step 5, and `ramp::lead_in(solid, ground, edge)` those that lead
+   whoever comes up it in between the edges of the opening over it, where that is narrower than the ramp (`edge` is the line on which the
+   hull's underside ends beside it). For the AI `ramp::Ramp::of(solid, ground, ship, rooms)` knows it, `way` leads whoever is on the
+   ground round it, `beside` says where on the ground those stand who follow somebody in the rooms over it, and `holds` which of a
+   feeler's hits are the ramp.
 
 What to know before:
 
 * `Skin` and `Loft` are for a hull that is the same on both sides of its middle: a pod, an arm or a tunnel off to one side needs
   plain faces, or a map of its own.
 * What walks in the rooms is `ship_rooms::body`: how broad and how high a body is, how far it steps and how it jumps. They are
-  play.rs's numbers a second time, as the library can't reach that file; a test in play_troop_ship.rs fails when the two differ.
+  play.rs's numbers a second time, as the library can't reach that file; a test in play_ships.rs fails when the two differ.
 * A body is 1.9 m high to the arena whether it stands or crouches (play.rs BODY_HEIGHT), so nobody gets into a crouch way lower
   than that (the dropship's and Ship X's are to be 1.6 m, #988, #989) until a crouching one is lower.
 
-What draws and lights the ship in bf_play (play_troop_ship.rs `Looks`, `room_lights`, `faces`,
-`park`) is the troop ship's own, and a model to go by. It knows one ship at a time (`SHIP_OBJECT`, `RAMP`), which becomes a list when
-a second can stand on a map. The checks in `troop_ship/tests.rs` (a body sent everywhere on foot and by jumps, grenades, shots, what
-is seen through the ship) are a model to copy, not something another ship can call: this ship's places, its way through the rooms,
-where one may step down farther and how one gets out by the ramp are written into them.
+In bf_play, play_ships.rs draws, lights and furnishes a ship (`Looks`, `Yard::lights`), puts it on the map (`Yard::place`) and answers
+what the game asks about all that are parked. The ship's own module (play_restored_ship.rs is the shorter one to go by) has its hook,
+what its finishes are drawn with and how light it is inside besides its lamps (`Indoor`); it builds the ship and hands it over (`Ready`).
+
+What a ship is checked with is `ship_rooms/checks.rs`, for its own tests to call: a body sent everywhere on foot and by jumps
+(`searched`), grenades (`grenades_stay_in`), a walk along a way (`walk`), looks and rays. Those tests tell it what is inside, how one
+gets out by the ramp and where one may step down farther (`Site`), and give it their own places, ways and rooms.
 
 ### Test hooks
 
@@ -401,7 +406,8 @@ room, the balcony and the lower decks, but for what says otherwise. The grenades
 and the level ship's jumps in the back room, the engine room and on the balcony came before two last changes, the walls for people at
 the walkway's ends and the tall console's turn to the room. What those two touch was made again.
 
-* **Unit tests** (`cargo test --lib -- troop_ship ship_rooms`, `viewer/src/troop_ship/tests.rs`), each on a ship made up of flat
+* **Unit tests** (`cargo test --lib -- troop_ship ship_rooms`, `viewer/src/troop_ship/tests.rs` with
+  `viewer/src/ship_rooms/checks.rs`), each on a ship made up of flat
   plates, which needs no game data, and on the game's own, furnished, where the data is there. The numbers are the game's
   ship's:
   * Every drawn face of the rooms is inside the drawn hull, the nearest 3.0 cm from it, and every corner of a prop, 7.9 cm.
@@ -579,7 +585,7 @@ the walkway's ends and the tall console's turn to the room. What those two touch
 * **A crack in the game's own hull**, 1 to 2 cm wide, where the biggest piece's roof ends at its rear corners (x 3.0 to 3.6 on both
   sides, y 11.9 to 12.2, z 7.0 to 7.3): of half a million looks at the stern from close by one met the ceiling of the rooms through
   it. The levels' ships have it too, with nothing behind.
-* **One ship at a time.** play_troop_ship.rs knows the parked ship by one number (`SHIP_OBJECT`). It is taken back when the next
+* **One troop ship at a time**, and one restored ship (#982): play_ships.rs knows a parked ship by its name. It is taken back when the next
   map is built, not when one ends; nothing asks for it between the two today.
 * **The AI knows no way through it**: the ship isn't in the map's navigation graph. A squad left to follow waits beneath the hull, as
   near to him as it gets; one who comes to the ramp from in front goes up it after him, at times only after some seconds on the spot, as

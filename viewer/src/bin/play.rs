@@ -1949,9 +1949,9 @@ fn main() {
         // (the world's pair table for the deathmatch bots' sight, #928: its resource alone, no system; its pass runs in
         // `update_player`, before the brains)
         .add_plugins(pair_table::plugin)
-        // (the troop ship with rooms, #983: nothing without its hook, BF_TROOP_SHIP; last, so the others' systems are
-        // added as they were)
-        .add_plugins(troop_ship::plugin)
+        // (the ships with rooms, #983 and #982: nothing without their hooks, BF_TROOP_SHIP and BF_RESTORED_SHIP; last, so the
+        // others' systems are added as they were)
+        .add_plugins(ships::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1977,6 +1977,8 @@ pub(crate) mod match_rules;
 mod slots;
 #[path = "play_pair_table.rs"]
 mod pair_table;
+#[path = "play_ships.rs"]
+mod ships;
 #[path = "play_troop_ship.rs"]
 mod troop_ship;
 #[path = "play_kill_message.rs"]
@@ -2971,14 +2973,14 @@ const HEAD_ROOM: f32 = 0.1;
 /// put the body 0.6 m into the rock, the follow camera's pivot with it (the void on screen), and his
 /// head into a test map thing over the hill, which took him out of it 1.1 m to the side
 /// (`out_of_rocks`; #714's test). The heights and the levels have no face this meets (`ceiling_over`
-/// is None with no volume ground): a rise there is as before. The troop ship's ceilings hold a rise in its
-/// rooms the same way, where BF_TROOP_SHIP parks one (#983, play_troop_ship.rs `ceiling_over`).
+/// is None with no volume ground): a rise there is as before. The ceilings of a parked ship hold a
+/// rise in its rooms the same way (#983, play_ships.rs `ceiling_over`).
 fn under_rock(p: &Player, was: f32) -> f32 {
     let Some(a) = world::arena() else { return p.height };
     let (base, top) = (p.position.y + GROUND, p.head_height.max(BODY_HEIGHT) + HEAD_ROOM);
     let mid = base + was.max(0.0) + BODY_HEIGHT * 0.5;
     let (at, reach) = (p.position.xz(), base + p.height + top - mid);
-    match editor_volume::ceiling_over(&a, at, BODY_RADIUS, mid, reach).or_else(|| troop_ship::ceiling_over(&a, p.prev_xz, at, BODY_RADIUS, mid, reach)) {
+    match editor_volume::ceiling_over(&a, at, BODY_RADIUS, mid, reach).or_else(|| ships::ceiling_over(&a, p.prev_xz, at, BODY_RADIUS, mid, reach)) {
         Some(c) => p.height.min(c - top - base).max(0.0),
         None => p.height,
     }
@@ -10465,8 +10467,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 let push = if ai { grenade::ai_throw_velocity(facing, power, mass) } else { grenade::throw_velocity(camera::aim_turn(p), power, mass) };
                 (hand + grenade::throw_nudge(), push + carry)
             };
-            // (#983: nor past a wall of the parked troop ship's that the hand reaches through)
-            let pos = troop_ship::in_reach(p, pos);
+            // (#983: nor past a wall of a parked ship's that the hand reaches through)
+            let pos = ships::in_reach(p, pos);
             p.thrown.push(grenade::Thrown { pos, velocity, kind, landed: false, team: ai.then_some(p.team), by });
         }
     }
@@ -10506,8 +10508,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             } else {
                 first_person::shot_origin(p, hand.transform_point3(r * w.muzzle.point + t), cam, ray, target)
             };
-            // (#983: not past a wall of the parked troop ship's that the gun reaches through)
-            let origin = troop_ship::in_reach(p, origin);
+            // (#983: not past a wall of a parked ship's that the gun reaches through)
+            let origin = ships::in_reach(p, origin);
             // (#679) from a hummer's passenger's seat, a shot whose line meets the hummer or a body in it is held as it leaves, a
             // burst's next round after the aim's own check let the first go (play_vehicle_gunners.rs `holds_shot`)
             if vehicle_gunners::holds_shot(p, origin, target) {

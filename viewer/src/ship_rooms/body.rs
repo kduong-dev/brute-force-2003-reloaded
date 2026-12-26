@@ -1,6 +1,6 @@
 //! A character's body as bf_play moves it, which a ship's rooms are built round and checked with (#983, `super`): the same for
 //! every character whatever his size, standing or crouching. The numbers are those of bf_play's play.rs, which the library can't
-//! reach, so they stand here a second time: a test of play_troop_ship.rs's (`the_rooms_are_built_for_this_body`) fails when the two
+//! reach, so they stand here a second time: a test of play_ships.rs's (`the_rooms_are_built_for_this_body`) fails when the two
 //! are no longer the same.
 
 /// How far it reaches round its middle (m): play.rs BODY_RADIUS.

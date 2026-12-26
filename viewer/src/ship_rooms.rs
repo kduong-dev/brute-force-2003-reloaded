@@ -1,6 +1,6 @@
 //! What a ship of the game's with rooms of Reloaded's own inside is built with (#983): everything of the troop ship's
-//! (`crate::troop_ship`, the first of them) that another one can use as it is. No shape and no picture of the game's is in the
-//! code: a ship is put together from the player's own files when it goes on a map.
+//! (`crate::troop_ship`, the first of them; the second is #982's, `crate::restored_ship`) that another one can use as it is. No shape and
+//! no picture of the game's is in the code: a ship is put together from the player's own files when it goes on a map.
 //!
 //! A ship's own module has its numbers: where its rooms are, what its hull's materials are called, the rows of its props and its
 //! lamps. It puts them together in this order (`crate::troop_ship::Ship::build` does it so):
@@ -21,7 +21,8 @@
 //!
 //! What walks in the rooms is `body`: bf_play moves every character as one of that size.
 //!
-//! bf_play's play_troop_ship.rs does the rest for the troop ship: it draws and lights it, and asks for those four and that way.
+//! bf_play's play_ships.rs does the rest for all of them: it draws and lights them, and asks for those four and that way. What a ship
+//! is checked with, a body sent everywhere, looks, shots and grenades, is `checks`.
 //!
 //! A ship's frame: its mesh's own, x to the right, y up, z to the tail (the nose at -z), in metres.
 
@@ -36,8 +37,11 @@ use crate::bf::character::Geoset;
 use crate::bf::collision::MATERIAL_SLIDE;
 
 pub mod body;
+#[cfg(test)]
+pub mod checks;
 pub mod clip;
 pub mod furniture;
+pub mod kinds;
 pub mod ramp;
 pub mod skin;
 pub mod walls;
@@ -49,8 +53,8 @@ use clip::Vertex;
 pub const HOLLOW_METAL: u8 = 2;
 
 /// How far a ship may lean with the ground under it (degrees) for its rooms to be right for whoever walks in them. The walls that
-/// keep people off leaning ones and off the furniture have room for that much (`walls`, `furniture`), and the checks of the troop
-/// ship's rooms go that far; the steepest place it was walked at leans 5.8. Reloaded's own.
+/// keep people off leaning ones and off the furniture have room for that much (`walls`, `furniture`), and the checks of both ships'
+/// rooms go that far; the steepest place they were walked at leans 5.8. Reloaded's own.
 pub const MOST_LEAN: f32 = 6.0;
 
 /// The triangles one of the game's materials is drawn on, and whether its geoset is flagged for the
@@ -97,8 +101,8 @@ pub fn triangles(geosets: &[Geoset]) -> Vec<Triangle> {
 }
 
 /// Which welded piece of the mesh each triangle belongs to (a number per piece): two triangles are in one
-/// when a chain of shared corners joins them (the same place to the millimetre).
-pub fn pieces(tris: &[Triangle]) -> Vec<usize> {
+/// when a chain of shared corners joins them, the same place to a part of a metre, `parts` of them in one (1000: to the millimetre).
+pub fn pieces(tris: &[Triangle], parts: f32) -> Vec<usize> {
     let mut numbers: HashMap<IVec3, usize> = HashMap::new();
     let mut joined: Vec<usize> = vec![];
     /// The corner a chain of joined ones ends at, the way there made shorter for the next look.
@@ -111,7 +115,7 @@ pub fn pieces(tris: &[Triangle]) -> Vec<usize> {
     }
     let corners: Vec<[usize; 3]> = tris.iter().map(|t| t.corners.map(|c| {
         let next = numbers.len();
-        let n = *numbers.entry((c.at * 1000.0).round().as_ivec3()).or_insert(next);
+        let n = *numbers.entry((c.at * parts).round().as_ivec3()).or_insert(next);
         if n == next {
             joined.push(n);
         }

@@ -1,6 +1,7 @@
-//! A ship's ramp let down to the ground, for whoever walks on the ground there (#983, `super`): what keeps people out of its sides
-//! (`sides`), what leads them up it into the ship (`lead_in`), and the AI's way round it (`Ramp`). Reloaded's own, as a ramp that
-//! comes down to the ground is (`crate::troop_ship::ramp_turn`).
+//! A ship's ramp let down to the ground, for whoever walks on the ground there (#983, `super`): how far it is let down (`turn`),
+//! what keeps people out of its sides (`sides`), what leads them up it into the ship (`lead_in`), and the AI's way round it (`Ramp`).
+//! Reloaded's own, as a ramp that comes down to the ground is (`crate::troop_ship::ramp_turn`). All of it is for a ramp let down toward
+//! the ship's nose; for one that goes down toward the tail the ship's frame is turned half round (`half_round`).
 //!
 //! **Its sides.** The ramp's collision is a sheet, and the arena asks for the underside of a floor at the middle of a body (arena.rs
 //! `WallSection`). Where the ramp is lower than that and higher than a step, 0.5 to 0.95 m over the ground, nothing of it held
@@ -16,7 +17,7 @@
 //! height of the hips, which pass under the ramp there. Beside it they mislead: they meet its low part ahead of one who faces it and
 //! turn him back whenever he turns toward the nose. On a level the routes' stuck rule gets him away from either after some seconds;
 //! on a map without world points nothing did, and the squad ran on the spot under the ramp for as long as its leader stood in front
-//! of the ship. So the AI's steering asks the ship for the way (bf_play's play_troop_ship.rs `round_the_ramp`), and leaves the ramp
+//! of the ship. So the AI's steering asks the ship for the way (bf_play's play_ships.rs `round_the_ramp`), and leaves the ramp
 //! out of what the feelers meet (`Ramp::holds`). It is about the ground outside alone: of the rooms the AI knows no more than before.
 
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
@@ -37,6 +38,18 @@ const ROOM: f32 = 0.5;
 /// On level ground the ramp is higher than a step where that begins: whoever walks onto its foot from the side does so in front of it.
 /// Where the ground is higher than under the ship's feet he can come against its outer end. Reloaded's own.
 const LEAD: f32 = 1.0;
+
+/// How far a ramp is turned down (rad) for its foot to meet the ground: the least turn, up to `most`, that takes `foot` (its foot's
+/// place at a turn) down to the height `ground` has there.
+pub fn turn(foot: impl Fn(f32) -> Vec3, ground: impl Fn(Vec3) -> f32, most: f32) -> f32 {
+    (0..100).map(|k| most * k as f32 / 100.0).find(|&turn| { let p = foot(turn); p.y <= ground(p) }).unwrap_or(most)
+}
+
+/// The place `p` as it is in a ship's frame turned half round, and the other way about. What is here is for a ramp let down toward the
+/// nose; a ship whose ramp goes down toward its tail has it and what it asks for turned by this.
+pub fn half_round(p: Vec3) -> Vec3 {
+    Vec3::new(-p.x, p.y, -p.z)
+}
 
 /// The box round `points`, by its least and its greatest corner; None without any.
 fn boxed(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
@@ -149,6 +162,12 @@ impl Ramp {
         let to = self.ship.compute_affine().inverse().transform_point3(goal);
         let near = self.near(to);
         if near == to.xz() { goal } else { self.ship.transform_point(near.extend(self.ground).xzy()) }
+    }
+
+    /// How far `at` (in the world) is from the box round it (m).
+    pub fn off(&self, at: Vec3) -> f32 {
+        let at = self.ship.compute_affine().inverse().transform_point3(at);
+        at.distance(at.clamp(self.whole.0, self.whole.1))
     }
 
     /// Whether what a feeler met at `at` (in the world) is the ramp: within a hand's breadth of the box round it. The walls over it
@@ -300,6 +319,9 @@ mod tests {
             // (what of it a feeler meets is the ramp; the ground in front of it and a leg beside it aren't)
             let places = [(0.0, 1.0, -11.0), (1.5, 0.9, -11.2), (-1.5, 3.9, -5.2), (0.0, 0.8, -14.0), (2.0, 0.8, -9.0)];
             assert_eq!(places.map(|p| ramp.holds(ship.transform_point(p.into()))), [true, true, true, false, false]);
+            for (p, far) in places.into_iter().zip([0.0, 0.0, 0.0, 1.0, 0.5]) {
+                assert!((ramp.off(ship.transform_point(p.into())) - far).abs() < 1e-3, "{p:?} is {far} m from it");
+            }
         }
     }
 

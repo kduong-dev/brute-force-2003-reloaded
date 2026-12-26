@@ -39,7 +39,7 @@ use crate::bf::character::{Game, Geoset};
 use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::weapon::WeaponModel;
 use crate::ship_rooms::clip::{area, fan, less, less_all, within, Cell, Half, Vertex};
-use crate::ship_rooms::ramp::{lead_in, sides, Ramp};
+use crate::ship_rooms::ramp::{lead_in, sides, turn, Ramp};
 use crate::ship_rooms::skin::{Places, Skin, Stretches};
 use crate::ship_rooms::walls::{Face, Stops};
 use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL};
@@ -188,7 +188,7 @@ impl Ship {
     /// says what the mesh lacks: it isn't the troop ship's.
     pub fn build(geosets: &[Geoset], surface: &[([Vec3; 3], u8)]) -> Result<Ship, String> {
         let tris = triangles(geosets);
-        let piece = pieces(&tris);
+        let piece = pieces(&tris, 1000.0);
         let pieces = Hull::of(&tris, &piece)?;
         let material = |t: &Triangle| geosets[t.geoset].material;
         let hold_piece = tris.iter().zip(&piece).find(|(t, _)| material(t) == DOOR_PICTURE).map(|(_, &p)| p).ok_or("the hull has no door")?;
@@ -348,7 +348,7 @@ pub fn ramp_walls(ramp: &[([Vec3; 3], u8)]) -> Vec<([Vec3; 3], u8)> {
 /// degrees, viewer/docs/maps/doors-and-gates.md), where the foot hangs 0.4 to 1 m over the ground under the
 /// levels' ships: nobody could walk up it. On level ground this comes to 0.39 (22 degrees).
 pub fn ramp_turn(foot: impl Fn(f32) -> Vec3, ground: impl Fn(Vec3) -> f32) -> f32 {
-    (0..100).map(|k| RAMP_MOST * k as f32 / 100.0).find(|&turn| { let p = foot(turn); p.y <= ground(p) }).unwrap_or(RAMP_MOST)
+    turn(foot, ground, RAMP_MOST)
 }
 
 /// The way through the open door, out of the end wall's picture.

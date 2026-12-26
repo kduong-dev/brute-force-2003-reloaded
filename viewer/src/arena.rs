@@ -3664,8 +3664,8 @@ impl Arena {
 
     /// How far along a ray `body` first meets placed object `object` (its number, `Tri::object`; one that doesn't move), if
     /// within `max`, and that face's normal, turned to face back along the ray; the other objects and the terrain are left
-    /// out. What of the troop ship is over a character in its rooms, and what of it a grenade flies into (#983, bf_play's
-    /// play_troop_ship.rs). It is for short looks, as it goes through every cell of the grid under the ray's box: the walk
+    /// out. What of a ship with rooms is over a character in them, and what of it a grenade flies into (#983, bf_play's
+    /// play_ships.rs). It is for short looks, as it goes through every cell of the grid under the ray's box: the walk
     /// of the other rays (`ray_tri_where`) looks at a place each metre and can miss a wall in a cell it cuts the corner of.
     pub fn ray_of(&self, origin: Vec3, dir: Vec3, max: f32, object: u32, body: Body) -> Option<(f32, Vec3)> {
         let end = origin + dir * max;

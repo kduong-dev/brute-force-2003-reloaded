@@ -358,6 +358,23 @@ impl<L: Copy> Walls<L> {
         }
     }
 
+    /// Adds a bar from `a` to `b`, its six faces out: a box along that line, `wide` across it on the level and `deep` the other way. An
+    /// upright one is `wide` across the ship and `deep` along it.
+    pub fn bar(&mut self, a: Vec3, b: Vec3, (wide, deep): (f32, f32), look: Look<L>) {
+        /// A bar steeper than this counts as upright: the sine of how far it leans.
+        const UPRIGHT: f32 = 0.05;
+        let along = (b - a).normalize_or(Vec3::Y);
+        let across = Some(along.cross(Vec3::Y)).filter(|c| c.length() > UPRIGHT).map_or(Vec3::X, Vec3::normalize);
+        let (s, u) = (across * wide / 2.0, across.cross(along).normalize_or(Vec3::Z) * deep / 2.0);
+        let round = [-s - u, s - u, s + u, u - s];
+        for (p, q) in (0..4).map(|k| (round[k], round[(k + 1) % 4])) {
+            self.face(&[a + p, a + q, b + q, b + p], p + q, look);
+        }
+        for (end, out) in [(a, -along), (b, along)] {
+            self.face(&round.map(|p| end + p), out, look);
+        }
+    }
+
     /// Adds a room's two walls, strip `i` of them (counted from the floor) with the look `look` gives it.
     pub fn walls(&mut self, loft: &Loft, look: impl Fn(usize) -> Look<L>) {
         for (a, b) in loft.pairs() {
@@ -506,6 +523,25 @@ impl<L: Copy> Walls<L> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bar is a box round its line however that runs: six faces, all out, as wide and as deep as it is to be.
+    #[test]
+    fn a_bar_is_a_box_round_its_line() {
+        for (a, b) in [((0.0, 1.0, 0.0), (0.0, 3.0, 0.0)), ((0.0, 1.0, 0.0), (0.0, 1.0, 2.0)), ((1.0, 1.0, 0.0), (-1.0, 1.0, 0.0)), ((0.0, 0.0, 0.0), (0.0, -1.2, 1.6)), ((0.0, 0.0, 0.0), (1.2, 0.0, -1.6))] {
+            let (a, b) = (Vec3::from(a), Vec3::from(b));
+            let mut walls: Walls<()> = Walls::default();
+            walls.bar(a, b, (0.3, 0.1), Look::new(()));
+            let middle = (a + b) / 2.0;
+            assert!(walls.faces.len() == 6 && walls.faces.iter().all(|f| f.normal.dot(f.points[0] - middle) > 0.0), "{a} to {b}");
+            // (2 m long: its ends, and two of each of its sides)
+            let mut areas: Vec<f32> = walls.faces.iter().map(|f| area(&f.points).length()).collect();
+            areas.sort_by(f32::total_cmp);
+            assert!(areas.iter().zip([0.03, 0.03, 0.2, 0.2, 0.6, 0.6]).all(|(a, b)| (a - b).abs() < 1e-4), "{a} to {b}: {areas:?}");
+            // (level across, whichever way it runs)
+            let flat = walls.faces.iter().filter(|f| area(&f.points).length() > 0.5).all(|f| (b - a).normalize().y.abs() > 0.99 || f.normal.y.abs() > 0.5);
+            assert!(flat, "{a} to {b} stands on its edge");
+        }
+    }
 
     /// The space a room takes up ends at its wall wherever that bends: it holds the room, and nothing a hand's breadth out of it.
     #[test]

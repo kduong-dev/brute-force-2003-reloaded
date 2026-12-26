@@ -792,9 +792,9 @@ fn chase_straight(m: &mut Player, lead: &Lead, d: &[f32; 5], dist: f32, mode: Mo
         set(m, to, "within d2 of a leader who isn't running", dist);
         return Next::On;
     }
-    // (to one in the rooms of the parked troop ship over its ramp nobody on the ground gets nearer than beside that, #983, and within
+    // (to one in the rooms of a parked ship over its ramp nobody on the ground gets nearer than beside that, #983, and within
     // CHASE_ARRIVE of him three have no room there: the third pressed on between the other two)
-    let across = m.position.xz().distance(lead.at.xz()).min(m.position.xz().distance(troop_ship::beside_the_ramp(lead.at).xz()));
+    let across = m.position.xz().distance(lead.at.xz()).min(m.position.xz().distance(ships::beside_the_ramp(lead.at).xz()));
     if across <= CHASE_ARRIVE {
         if dist < d[4] {
             set(m, State::HoldBegin, "at its leader within d4", dist);

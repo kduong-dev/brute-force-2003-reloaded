@@ -106,8 +106,8 @@ once):
   lintel) is taken at once. A face up to 0.10 m under his eyes' height takes the rise too, such as the top of an eye-high crate beside
   him or just ahead. The looks took 0.02-0.11 ms a frame (median; 0.42 ms at the most, under mp8's grate). His gun comes up through
   the picture there, as it did before the rise. Only a camera with a rise looks for the room: no other character's view casts a ray for it.
-* **Under the ceilings of the parked troop ship** every character's eyes are held, as far under them as that (#983, Reloaded's own:
-  play_troop_ship.rs `eyes_under_ceiling`, the last step of `place_eyes`). The Seer Priest's and Shadoon's stand 2.3 m over the floor,
+* **Under the ceilings of the parked troop ship** and of the restored one (#982) every character's eyes are held, as far under them as
+  that (#983, Reloaded's own: play_ships.rs `eyes_under_ceiling`, the last step of `place_eyes`). The Seer Priest's and Shadoon's stand 2.3 m over the floor,
   and that ship's cockpit is 2.3 to 2.8 m high: they looked out over its ceiling. Where they are held down their own hands and shoulders
   come into the picture, as the body stays as tall as it is. Without the ship, or away from it, the eyes are where they were
   ([maps/troop-ship.md](../maps/troop-ship.md), "Cameras").

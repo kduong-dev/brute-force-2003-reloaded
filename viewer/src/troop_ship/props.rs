@@ -13,43 +13,26 @@ use super::engine_room;
 use super::rooms::{floor_at, over_jump, upper_ceiling, Room, COCKPIT_DECK, MAIN_DECK, RAILINGS, UPPER_DECK};
 use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
+use crate::ship_rooms::kinds::{BARREL, BUNKS, CHAIR, CONSOLE, CRATE, FUEL_CAN, GAS_CYLINDER, LAMP, LOCKERS, OPEN_PANEL, WALL_PANEL};
 use crate::ship_rooms::skin::Stretches;
 use crate::ship_rooms::walls::{CLEAR, OUT_OF_REACH, OVER_A_JUMP};
 use crate::ship_rooms::Lamp;
 use crate::shapes::Paint;
 
-/// A prop that is held by its middle and stands on no deck.
-const fn held(name: &'static str, mesh: u32, archetype: u32, from: &'static [&'static str]) -> Kind {
-    Kind { held: true, ..Kind::new(name, mesh, archetype, from) }
-}
-
 /// A gun on a rack.
 const fn gun(mesh: u32, archetype: u32, from: &'static [&'static str]) -> Kind {
-    held("gun", mesh, archetype, from)
+    Kind::new("gun", mesh, archetype, from).held()
 }
 
-// The kinds of prop that stand in the rooms: each one's name in the log, its mesh, the archetype whose collision surface it has,
-// and levels that have both, the one to read them from first (`every_archive_named_has_the_prop` looks in each). The names are the
-// files' (hashes); which props they are is the design's.
+// The kinds of prop that this ship alone has in its rooms; those that others have too are in `crate::ship_rooms::kinds`, which says
+// what a row has (`every_archive_named_has_the_prop` looks in each of the levels named).
 
-/// The lockers in the galleries and the crew room.
-const LOCKERS: Kind = Kind::new("lockers", 0x190A_6926, 0x1367_6F62, &["m08_a", "m08_b", "e34"]);
-/// The crates with ammunition on them, in the galleries and, half as big, beside the gunner's desk.
-const CRATE: Kind = Kind::new("crate", 0xE58F_83EB, 0x09A6_856D, &["m08_a", "m08_b", "e34"]);
 /// An ammunition box, one on each crate.
 const AMMO_BOX: Kind = Kind::new("ammo box", 0x06E7_2A50, 0xFACD_768A, &["mp8", "e05", "e10"]);
 /// A smaller case beside it on the galleries' crates.
 const AMMO_CASE: Kind = Kind::new("ammo case", 0x0251_4828, 0x0C5B_D1B6, &["mp8", "e16", "e34"]);
-/// The barrels: among the left gallery's stores, and the two the right gallery ends at.
-const BARREL: Kind = Kind::new("barrel", 0x0AAE_DFFB, 0x1454_3A3B, &["m08_a", "m08_b", "e16"]);
 /// A case among the left gallery's stores.
 const CASE: Kind = Kind::new("case", 0xE9BD_DF08, 0xE957_126C, &["m08_a", "m08_b", "e01"]);
-/// A fuel can among the right gallery's.
-const FUEL_CAN: Kind = Kind::new("fuel can", 0xEBD7_6686, 0xE995_BC09, &["m08_a", "mp8", "e16"]);
-/// A gas cylinder beside it.
-const GAS_CYLINDER: Kind = Kind::new("gas cylinder", 0xE319_E181, 0x055C_0D49, &["m08_a", "m08_b", "e16"]);
-/// Every seat of the ship.
-const CHAIR: Kind = Kind::new("chair", 0xEA6B_B2CC, 0xFBAD_6FBA, &["mp8", "e34"]);
 /// The gunner's long desk.
 const DESK: Kind = Kind::new("desk", 0xEEAA_513A, 0x0704_86EC, &["m08_a", "m08_b", "e05"]);
 /// The engine room's console.
@@ -59,25 +42,17 @@ const POWER_PLANT: Kind = Kind::new("power plant", 0xE827_579C, 0x1644_F656, &["
 /// The power cells beside it.
 const POWER_CELL: Kind = Kind::new("power cell", 0xF45A_2222, 0xE858_9E7E, &["e34", "m09_b", "m09_c"]);
 /// The main engine over its bed: an armoured block of machinery. (Held, as nobody gets to it who would have to be kept off.)
-const MAIN_ENGINE: Kind = held("main engine", 0x1ADF_D40A, 0x0D72_374D, &["m08_a", "m08_b", "m01_a"]);
+const MAIN_ENGINE: Kind = Kind::new("main engine", 0x1ADF_D40A, 0x0D72_374D, &["m08_a", "m08_b", "m01_a"]).held();
 /// The ribbed ducts through it into its mounts.
-const DUCT: Kind = held("duct", 0xE82F_1EE1, 0xE057_F6B1, &["e34", "m09_b", "m09_c"]);
+const DUCT: Kind = Kind::new("duct", 0xE82F_1EE1, 0xE057_F6B1, &["e34", "m09_b", "m09_c"]).held();
 /// The panel on each side of the opening to the balcony, on that side: the wall panel with its lid off, a red screen in it. (Held: a
 /// wall that kept people off one that stands would go down to the lower deck, `fence`, and there is the way to the stairs under it.)
-const OPEN_PANEL: Kind = held("open panel", 0x094C_8421, 0x0DC7_5EE5, &["m08_b"]);
-/// The panel on each side of the wall with the door.
-const WALL_PANEL: Kind = Kind::new("wall panel", 0x1823_A46E, 0x0C31_8D44, &["m08_a"]);
+const HELD_PANEL: Kind = OPEN_PANEL.held();
 /// The railings round the stairs' opening. Their archetype, h_faaeaabd, has no collision surface: what holds people there is a wall
 /// of the rooms' (`Rooms::stairs`).
 const RAILING: Kind = Kind { archetype: None, ..Kind::new("railing", 0xE4F3_B596, 0, &["m08_a", "m08_b", "e16"]) };
-/// The consoles of the cockpit and the crew room.
-const CONSOLE: Kind = Kind::new("console", 0xEE8B_B0BB, 0xE044_CD5B, &["m08_b"]);
 /// The crew room's map table.
 const TABLE: Kind = Kind::new("table", 0x1985_7058, 0xE436_8BD6, &["m08_b", "e10"]);
-/// The crew room's bunks.
-const BUNKS: Kind = Kind::new("bunks", 0x165A_3A7F, 0xF9A8_0070, &["m08_a", "e34"]);
-/// The lamps' fixtures.
-const LAMP: Kind = Kind::new("lamp", 0x15CA_3504, 0xF601_00B4, &["mp8", "e05"]);
 /// The guns on a gallery's front rack, from its nose end to its tail end.
 const FRONT_RACK: [Kind; 5] = [
     gun(0xE4E1_7885, 0x1507_1C7E, &["m08_a", "m08_b", "e34"]), gun(0xE239_8762, 0xF6F5_7453, &["m08_a", "m08_b", "e16"]),
@@ -178,7 +153,7 @@ pub fn props() -> Vec<Prop<Room>> {
         r.0.last_mut().expect("the duct just put").scale = Vec3::new(1.1, 0.55, 0.55);
     }
     for s in [-1.0, 1.0] {
-        r.put(OPEN_PANEL, Room::Main, (s * 2.75, up + 1.6, engine_room::FRONT + 0.28), 0.0, 0.8);
+        r.put(HELD_PANEL, Room::Main, (s * 2.75, up + 1.6, engine_room::FRONT + 0.28), 0.0, 0.8);
     }
     // the cockpit: the pilot's seat and two rows of two behind it, five consoles under the windscreen
     let front = COCKPIT_DECK;
@@ -325,7 +300,7 @@ mod tests {
         let base = Game::load(&dir).expect("the game's data").scenery_base();
         for n in 0..3 {
             let named = kinds(&props()).into_iter().map(|k| Kind { from: k.from.get(n..=n).unwrap_or(k.from), ..k }).collect();
-            let stock = Stock::read(&base, &dir, named);
+            let stock = Stock::read(&base, &dir, named, &[]);
             assert_eq!(stock.missing().collect::<Vec<_>>(), [], "the {n}. choices");
             assert!(n > 0 || stock.props.archives.len() == 4, "read from {}", stock.props.summary());
         }
