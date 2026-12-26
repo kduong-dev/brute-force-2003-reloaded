@@ -13193,6 +13193,62 @@ mod tests {
         }
     }
 
+    /// #1010: the Shrike Heavy's arms and gun go up and down with his eyes as he runs and dashes with a cannon (`first_person::runs_with_bar`,
+    /// `run_share`), so with his fist out on the bar his forearm doesn't pass the camera once a stride: the gun keeps its height under the camera,
+    /// `RUN_ARMS_DROP`'s 0.05 m lower than the clips have it on average, and up to `RUN_DOWN_DROP`'s 0.2 lower again looking down. With another
+    /// gun he goes with the clip, and so does anyone else with a cannon; and in a diagonal, on the side steps' clip, so does he with the cannon.
+    /// The cannon changed for a gun without a handle on the run, and back, his arms ease from one's place to the other's.
+    #[test]
+    fn the_shrike_heavys_cannon_stays_with_his_eyes_as_he_runs() {
+        let (heavy, other) = (fx::SHRIKE, fx::FLESH);
+        let body = |flesh: i64, weapon_type: i64| {
+            let (mut l, game) = with_a_cannon(false);
+            l.flesh = flesh;
+            l.weapons[0].def.weapon_type = weapon_type;
+            (l, game)
+        };
+        for fps in [15, 60] {
+            for (from, to, what) in [(3.0, 4.0, "dashing"), (5.0, 7.0, "running with the gun up")] {
+                let height = |flesh: i64, weapon_type: i64, pitch: f32| {
+                    let off = drawn_muzzle(body(flesh, weapon_type), fps, to as usize, |p, t| {
+                        his_round(p, t);
+                        p.cam_pitch = pitch;
+                    });
+                    let own = &off[(from * fps as f32) as usize..];
+                    (muzzle_moves(&off, fps, from, to).1.y, own.iter().map(|o| o.y).sum::<f32>() / own.len() as f32)
+                };
+                for (pitch, lower) in [(0.0, 0.05), (-0.2, 0.05), (-0.4, 0.15), (-0.6, 0.25), (-0.9, 0.25)] {
+                    let ((his, at), (clip, clips_at)) = (height(heavy, 2, pitch), height(other, 2, pitch));
+                    // (with the gun up it is turned about the eyes to the crosshair, and what the clip throws it up with it, so a little of that is left:
+                    // up to 0.007 m of 0.16 level and 0.053 of 0.12 looking 0.9 rad down)
+                    let most = if what == "dashing" { 0.001 } else { clip / 2.0 };
+                    assert!(his < most && clip > 0.08, "{fps} a second, {what}, {pitch} rad: his cannon goes {his} m up and down, another's {clip}");
+                    assert!((clips_at - at - lower).abs() < 0.005, "{fps} a second, {what}, {pitch} rad: his cannon {} m lower, not {lower}", clips_at - at);
+                    assert_eq!(height(heavy, 1, pitch), height(other, 1, pitch), "{fps} a second, {what}, {pitch} rad: a gun without a handle in his hands and in another's");
+                }
+            }
+            // (how far his gun is from another's, up and down, in each step)
+            let apart = |drive: &dyn Fn(&mut Player, f32)| -> Vec<f32> {
+                let [his, others] = [heavy, other].map(|flesh| drawn_muzzle(body(flesh, 2), fps, 9, drive));
+                his.iter().zip(&others).map(|(a, b)| a.y - b.y).collect()
+            };
+            let diagonal = apart(&|p, t| p.move_input = if t < 2.0 { Vec2::ZERO } else { Vec2::ONE });
+            assert!(diagonal.iter().all(|&y| y == 0.0), "{fps} a second: his cannon in a diagonal is another's");
+            let switch = apart(&|p, t| {
+                his_round(p, t);
+                (p.weapon, p.cam_pitch) = (usize::from((5.0..6.0).contains(&t)), -0.9);
+            });
+            for from in [5.0, 6.0] {
+                let s = &switch[(from * fps as f32) as usize - 1..((from + 0.6) * fps as f32) as usize];
+                let (low, high) = s.iter().fold((f32::MAX, f32::MIN), |(a, b), &y| (a.min(y), b.max(y)));
+                let step = s.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+                // (a tenth over what it goes in a step: 0.58 to 0.64 of the way at 15 a second, 0.18 to 0.19 at 60)
+                let most = (high - low) * if fps == 15 { 0.7 } else { 0.21 };
+                assert!(low < -0.25 && high > -0.001 && step < most, "{fps} a second, the gun changed at {from} s: from {low} to {high} m, {step} in a step");
+            }
+        }
+    }
+
     /// #977: the Hunter Lord's cannon changed for another in a diagonal run, his arms held raised, and taken out of his hand and another given
     /// him 0.3 s later, as he swaps it for one on the ground (play_weapon_pickups.rs `release`, `grab`). His arms ease to the new gun's raised
     /// place, never past it, and his off hand goes from the one's bar to the other's, or comes off it and takes hold again, without a jump.
