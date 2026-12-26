@@ -541,6 +541,9 @@ pub(super) fn describe(thing: &Thing) -> String {
     match thing {
         Thing::Object { label, kind, team, light } => format!("object {label} ({kind:?}{}{})", team.map_or(String::new(), |t| format!(", team {t}")),
                                                              light_words(*light)),
+        Thing::Scenery { zone, kind, light, .. } if bf_viewer::own_models::of_piece(zone, *kind).is_some() => {
+            format!("own model {}{}", bf_viewer::own_models::piece_name(zone, *kind), light_words(*light))
+        }
         Thing::Scenery { zone, kind, archetype, light } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{})", light_words(*light)),
         Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };
@@ -881,8 +884,9 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
     let (mut p, mut members) = match spot {
         Some((at, yaw)) => {
             // (#674) a spot past the edge of a map that ends at its ground (the edit camera flown out over the void, which F5
-            // plays from) brought onto the ground inside it, the leader and the formation round it (play_editor_edge.rs)
-            let at = super::editor_edge::onto_ground(at.xz(), world::Body::Player).unwrap_or(at);
+            // plays from) brought onto the ground inside it, the leader and the formation round it (play_editor_edge.rs);
+            // not one over something that stands there, a ship's deck (#1022)
+            let at = super::editor_edge::off_void(at, None, world::Body::Player).unwrap_or(at);
             let mut p = super::player_at(leader, at, yaw);
             if let Some(s) = spawns.of(leader) {
                 s.dress(&mut p);

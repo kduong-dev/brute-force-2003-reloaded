@@ -182,7 +182,7 @@ use super::editor_screen::{ListRow, ToolButton, ToolLists};
 use super::placed_turrets::StandUnder;
 use super::vehicles::HUMMER;
 use super::testtools::{crosshair, ground_point, Catalogue, FreeCam, Hook, Kind, Panel, Script, Tools, AIR_MIN_HEIGHT, HANG_MARK, MARK_RING,
-                       MESSAGE_TIME, PICK_RANGE, TURN_STEP};
+                       MESSAGE_TIME, TURN_STEP};
 
 /// What follows a level object the selection moves, turns or deletes (#624): its triggers, its use
 /// point, its lamps and its effects (`follow::Follow`).
@@ -1219,21 +1219,23 @@ fn owner(mut e: Entity, parents: &Query<&ChildOf>, marks: &Query<(Option<&Placed
     None
 }
 
-/// How far along the pointer's ray (from `origin` along unit `dir`) the terrain is, within
-/// PICK_RANGE: the arena's terrain (`Arena::ray_terrain`; the flat floor's ground is its terrain),
-/// else the flat test floor's plane. Things beyond it aren't picked.
-fn terrain_hit(origin: Vec3, dir: Vec3) -> f32 {
+/// How far along the pointer's ray (from `origin` along unit `dir`) the terrain is, within `reach` (the
+/// pointer's on this map, play_placed_models.rs `pick_reach`): the arena's terrain
+/// (`Arena::ray_terrain`; the flat floor's ground is its terrain), else the flat test floor's plane.
+/// Things beyond it aren't picked.
+fn terrain_hit(origin: Vec3, dir: Vec3, reach: f32) -> f32 {
     match world::arena() {
-        Some(a) => a.ray_terrain(origin, dir, PICK_RANGE),
+        Some(a) => a.ray_terrain(origin, dir, reach),
         None if dir.y < -1e-4 => Some((GROUND - origin.y) / dir.y).filter(|t| *t > 0.0),
         None => None,
     }
-    .unwrap_or(PICK_RANGE)
+    .unwrap_or(reach)
 }
 
 /// The terrain's height at (x, z): the arena's terrain under it (looked for from far above), else
-/// the flat test floor's. A thing's ground where there's no floor a step over its base (`ground_of`).
-fn terrain_y(x: f32, z: f32) -> f32 {
+/// the flat test floor's. A thing's ground where there's no floor a step over its base (`ground_of`), and
+/// where a new one of Reloaded's own models goes (#1022, play_placed_models.rs `spot`).
+pub(super) fn terrain_y(x: f32, z: f32) -> f32 {
     /// From how high (m) the terrain is looked for: above every level's (the demo's).
     const ABOVE: f32 = 2000.0;
     world::arena().and_then(|a| a.ray_terrain(Vec3::new(x, ABOVE, z), Vec3::NEG_Y, ABOVE * 2.0)).map_or(GROUND, |t| ABOVE - t)
@@ -1954,7 +1956,7 @@ fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> Str
     match key {
         Key::Placed(id) => match things.listing(id).map(|p| &p.thing) {
             Some(Thing::Object { label, .. }) => label.clone(),
-            Some(Thing::Scenery { zone, kind, .. }) => format!("{zone} h_{kind:08x}"),
+            Some(Thing::Scenery { zone, kind, .. }) => bf_viewer::own_models::piece_name(zone, *kind),
             Some(Thing::Npc { id: n, kind, .. }) => format!("NPC {n} ({})", game.type_label(*kind)),
             Some(Thing::Light(l)) => super::editor_lights::name(l),
             None => format!("placed {id}"),
@@ -2333,7 +2335,7 @@ fn buttons(sel: &Selection, light: Option<LightUse>) -> Vec<ToolButton> {
 /// placed NPC's body (play.rs `ray_body`: its skinned mesh's bounds are its bind pose's); none past the
 /// terrain (`terrain_hit`). None at all for a `dir` that can't be made unit.
 fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &Picking) -> Option<Key> {
-    let far = terrain_hit(origin, dir) + 0.05;
+    let far = terrain_hit(origin, dir, super::placed_models::pick_reach(&things.placements)) + 0.05;
     let unit = Dir3::new(dir).ok()?;
     let (parents, marks) = (&picking.parents, &picking.marks);
     let mesh = picking.rays.nearest(origin, *unit, far, |e| owner(e, parents, marks).is_some())
@@ -2780,7 +2782,7 @@ fn start_drag(sel: &mut Selection, things: &mut Things, p: Press, cx: &mut Cx) {
     }
     let t = from.translation;
     let normal = if p.shift { Vec3::new(cx.dir.x, 0.0, cx.dir.z).normalize_or(Vec3::Z) } else { Vec3::Y };
-    let Some(grab) = plane_hit(cx.origin, cx.dir, t, normal) else { return };
+    let Some(grab) = plane_hit(cx.origin, cx.dir, t, normal, super::placed_models::pick_reach(&things.placements)) else { return };
     if let Some(e) = things.root(p.key) {
         things.commands.entity(e).insert(super::pickups::Held);
     }
@@ -2792,14 +2794,14 @@ fn start_drag(sel: &mut Selection, things: &mut Things, p: Press, cx: &mut Cx) {
 }
 
 /// Where the ray from `origin` along `dir` meets the plane through `at` facing `normal`, if ahead
-/// and within PICK_RANGE.
-fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
+/// and within `reach` (the pointer's on this map, play_placed_models.rs `pick_reach`).
+fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3, reach: f32) -> Option<Vec3> {
     let d = dir.dot(normal);
     if d.abs() < 1e-5 {
         return None;
     }
     let t = (at - origin).dot(normal) / d;
-    (t > 0.0 && t < PICK_RANGE).then(|| origin + dir * t)
+    (t > 0.0 && t < reach).then(|| origin + dir * t)
 }
 
 /// Where a drag has the thing now: across, by where the pointer's ray meets the level plane through
@@ -2815,17 +2817,18 @@ fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
 fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, deep: bool, things: &Things) -> Transform {
     let mut to = d.from;
     let t = d.from.translation;
+    let reach = super::placed_models::pick_reach(&things.placements);
     let npc = things.class(d.key) == Class::Npc;
     let light = things.class(d.key) == Class::Light;
     if d.vertical {
         let normal = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
-        let Some(p) = plane_hit(origin, dir, d.grab, normal) else { return d.now };
+        let Some(p) = plane_hit(origin, dir, d.grab, normal, reach) else { return d.now };
         let y = on_grid(t.y + p.y - d.grab.y, snap.grid());
         let ground = drag_ground(d, y, deep, things);
         to.translation.y = if npc { ground } else { d.up_down(things).to(y, t.y, ground, deep).0 };
         return to;
     }
-    let Some(p) = plane_hit(origin, dir, d.grab, Vec3::Y) else { return d.now };
+    let Some(p) = plane_hit(origin, dir, d.grab, Vec3::Y, reach) else { return d.now };
     let (x, z) = (on_grid(t.x + p.x - d.grab.x, snap.grid()), on_grid(t.z + p.z - d.grab.z, snap.grid()));
     to.translation = Vec3::new(x, t.y, z);
     if npc || !d.air || light {

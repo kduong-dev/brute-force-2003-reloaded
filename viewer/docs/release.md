@@ -121,6 +121,9 @@ again, and the LTO link).
   ("The tone-mapping tables left out" below), nor bevy_picking's mesh ray cast, whose triangle test is
   Scratchapixel's GPL-3.0 code ("Not covered"). It is the dependency's setting, so every build has it,
   debug ones too.
+* Reloaded's own models are built into the exe (#1022, [own-models.md](own-models.md)), so the zip has no
+  more files than before: 5,277,784 bytes of .glb, which make the zip about 1.7 MB larger (the three files
+  packed by themselves as a zip packs them, 1,730,751 bytes; no package has been made since).
 * No icon (build.rs): the exe's icon is the game's splash_screen picture (play/README.md, "The exe's and
   the window's icon"), and a release carries none of the game's files, so a release build leaves it out
   whether `decompiled/` is there or not: a package made here and one made by CI on a machine without

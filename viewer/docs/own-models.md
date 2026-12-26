@@ -1,0 +1,230 @@
+# Reloaded's own models (#1022)
+
+Things made for Reloaded, not the game's, built into the program and put on a map by the map editor as its
+scenery is. The first is the Confederation's **capital ship**, the squad's ship in the game's movies, 800 m
+long: the game's data has pictures of it and no model. `src/own_models.rs` (the library: what the models
+are, reading their files), `src/arena/solids.rs` (their collision) and in bf_play
+`src/bin/play_placed_models.rs` (one on a map). The game has nothing like this: where nothing else is said,
+what's here and its values are Reloaded's own.
+
+## The files
+
+`viewer/assets/own/`, built into the exe (`include_bytes!`), so the release's zip holds them and a player
+has nothing else to download:
+
+| File | What | Bytes |
+|---|---|---|
+| `capital-ship.glb` | the near model: 40 parts, 40,514 triangles, 10 materials, 4 pictures (JPEG: the hull's plates and a tread plate, each with its bumps) | 3,843,976 |
+| `capital-ship-far.glb` | the far model: 23 parts, 11,196 triangles, no pictures (it wears the near one's materials) | 966,128 |
+| `capital-ship-collision.glb` | the collision: 34,254 triangles in 2,018 closed solids, positions alone | 467,680 |
+| `capital_ship.py` | the Blender script that writes all three: it builds the shapes and paints the pictures by itself, and reads no file | not built in |
+
+**Only things made for Reloaded go in this folder**, nothing of the game's and nothing made from it: the
+repository is public. The product owner approved these four files. own_models.rs's test
+`the_files_hold_only_the_scripts_textures` checks that the near file holds the script's four pictures and no
+other, and that the other two hold none.
+
+The .glb files are read with the `gltf` crate, which Bevy's own loader is built on (it was in the program
+already; `Cargo.toml` names it so that own_models.rs may use it). Bevy's loader itself isn't used: it hands
+a model over some frames later, and a capture has to repeat to the frame; it makes no smaller levels of the
+textures, without which the plates shimmer from a few tens of metres; and it takes a mesh's first vertex
+colours, which the far file has all white (its real ones are the second set).
+
+## On a map
+
+A map file names a model in words, in a source of its own:
+
+```json
+{ "id": 1, "kind": "model", "source": "reloaded", "name": "capital_ship",
+  "at": [-397.67, -76.8, 39.67], "yaw": 1.5707964, "air": true }
+```
+
+* `source` is `reloaded` and `name` the model's (`OwnModel::name`), where a piece of the game's has its
+  level and its type's hash. `light` and `sunk` may follow as on any placed thing ([editor.md](editor.md),
+  "The file"); `air` is true for one that hangs, as a ship does (one on the ground goes up and down with it
+  when the ground is shaped). `at` is the model's place: the middle of the ship's length and breadth as its
+  script has them, at the height of its **lowest point**, so it's set on the ground as a building is. In the
+  .glb files' own frame (x to the bow, y up, z to starboard) that point is 84.8 m under the origin
+  (`OwnModel::keel`): a height of the script's, a deck's or a lift's stop, is 84.8 m more over `at`. At
+  `yaw` 0 the bow points to +x, at a quarter turn (1.5708) to -z.
+* **A program without the model** says so and goes on: an entry of a source or a name it hasn't got is
+  skipped with a problem on the console and in the status bar, and kept, so saving the map writes it back as
+  it was. 0.2.1 and older don't know the kind: "placed thing 1: a thing of a kind this demo doesn't know
+  ("model") (skipped)", the rest of the map loads, and their save keeps the entry too.
+* **What stands on it** is made after it. A character or an object comes down on the floor under its place
+  as it's made, and a model comes in once the scenery list has been read, some seconds into a load: made
+  first, a guard saved on the ship's deck would stand on the ground under the ship. So with a model in the
+  file, the characters and the objects wait till it's in (`OwnModels::hold`, `release`; 30 s at most, then
+  they're made without it).
+* **Past the edge and over holes.** A made map ends at its ground's edge (#674) and what goes over it falls
+  out of the map. The ship is longer than most grounds, so its decks reach past the edge, and what stands on
+  them, or on any piece of scenery put there, now has a floor: it doesn't die or get brought back
+  ([editor.md](editor.md), "The edge of a created map").
+
+## In the editor
+
+The scenery list (P) has a group of its own, **Reloaded**, before the levels'. (It comes with them: the list
+is read the first time it's wanted in a session, 2.4 s on the machine it was measured on. The menu still
+opens on the first piece of a level's, whose see-through copy doesn't fill the view.) A model has a picture,
+a see-through copy at the pointer, and all the tools a piece has: move, turn, lift, sink, copy, paste,
+delete, undo, the light switch. What's different is for its size:
+
+* it goes down 480 m ahead with the tools' distance as it starts (a piece: 4 m), 420 to 1,200 m as the wheel
+  sets it (`ahead`), so that the camera isn't inside it;
+* with one on the map the pointer reaches 2,200 m (`FAR_REACH`; without: 300 m, `PICK_RANGE`), so it can be
+  picked and dragged from where it's seen whole, and from where F puts the camera (1,690 m off its middle);
+* the mark under one in the air is a ring 16 m in radius (`ring`), to be seen from there.
+
+## How it's drawn
+
+* **Two models.** The near one shows up to 900 m off the ship's box (`OwnModel::far_from`), the far one from
+  there on, with 5% of slack so that a camera about there doesn't switch them back and forth (`detail`,
+  `far_wanted`); through a scope the distance counts as shorter by the zoom. So on a made map, 1,024 m a
+  side at most, it's the near one nearly everywhere. A frame costs no more with it ("What it costs"), and at
+  800 m the far one could still be told from it: it leaves out the lit windows and the smallest blocks. Both
+  have all their textures' smaller levels.
+* **The colours are lifted.** The files' hull is nearly black (`capital_ship.py` COL: 0.04 to 0.06 of the
+  light given back), painted by the movies' frames, which are lit for it. Under a map's sun and ambient
+  light it was black against the sky battle's, its plates and seams not to be seen. Two things are done as
+  the files are read, the files themselves left alone:
+  * `File::texture`: the script divides a part's colours by its picture's mean brightness, so that the
+    picture adds its seams and no more, but takes the mean of the picture's own numbers, where light is
+    worked out in linear ones. Everything with a picture came out at about two thirds of its colour (in
+    Blender as well); the material makes up for it. **If the script is put right, this has to go.**
+  * `lifted` (`OwnModel::lift`, 6 for the ship): a nearly black colour gives back up to six times as much
+    light, a brighter one less, one as bright as the pale panels (LIFT_TOP, 0.6) no more than it did. The
+    hues, the colours' order and most of what tells one dark plate from the next stay (a power curve, tried
+    first, made them alike). It gives off no light: in the dark it's as dark as before.
+
+  Six was chosen by eye beside the movies' frames, on the sky battle map (its sun, its ambient 0.42), four
+  views. The hull's brightness on the screen, of 255 (each view's 25th, 50th and 90th percentile):
+
+  | | 25th | 50th | 90th |
+  |---|---|---|---|
+  | as the files have it | 14 to 27 | 28 to 38 | 54 to 93 |
+  | with both | 30 to 44 | 46 to 71 | 82 to 118 |
+  | the ship in three frames of the movies | 17 to 27 | 34 to 58 | 86 to 139 |
+
+  A flank turned away from the sun gets the map's ambient light alone; it went from (14, 13, 22) to (27, 28,
+  43). A brighter ambient light in the map shows more of it.
+* **Its rooms are dark.** The bay, its two docks, the corridor, the hall, the lift's shaft and the stair are
+  the model's rooms (`OwnModel::rooms`: boxes and a drum in the files' frame). The walls of most are the
+  hull's, so each part is split in two as it's read: the triangles that face into a room (`faces_a_room`:
+  the place 5 cm in front of their middle is in one), flagged indoor as a building's inside parts are, and
+  the rest. On a level the rooms take the level's indoor light. The test map lights an indoor surface as an
+  outdoor one until it has an indoor light, which would have the sun shine through the hull: there the rooms
+  have a light buffer of their own (`rooms_light`) that keeps the sun and the fill out. What's left is the
+  map's ambient light, the map's indoor light once it's set, the ship's own lamps (which glow but light
+  nothing) and any light the map's maker puts in. The light switch turns the whole ship, as it does any
+  piece. (A character in a dark room is lit as outside, as in any placed building on a made map: nothing
+  darkens them by the room they're in.)
+* **Shadows and fog** as other placed scenery: it takes the map's fog, and casts no shadow (none does).
+
+## Its collision
+
+The third file is what's walked on, shot and flown into: the ship's shapes without their small detail, 2,018
+closed boxes, wedges and rings that run into each other. All of it is `SOLID_METAL`, by which steps sound,
+and shots spark and leave holes. `src/arena/solids.rs` puts it into the arena, beside what the other pieces
+do, with four differences that its size makes:
+
+* **Each solid is a body of its own**, all under one object number. The arena tells whether a point is in a
+  rock by counting how often a ray crosses one body's faces, which holds for one closed shape: a point in
+  two that overlap would count as outside.
+* **A triangle is listed only in the cells it's over**, not in all those of its box. The arena is a flat
+  grid of 2 m cells: a deck plate 290 m long at an angle is over 300 cells, and its box covers 15,000. The
+  ship makes 0.65 to 0.72 million entries whichever way it's turned; by the boxes it would be 0.9 (square to
+  the axes) to 2.4 million (at 45 degrees), and every shot and step there would look through three times as
+  many triangles.
+* **It stands still again after a move.** What the editor moves is met as a moved object, whose triangles
+  are looked through one by one: right for a hummer's 588, not for 34,254. A third of a second after it's
+  let go of (`settle`, STILL_FRAMES), it's put back into the cells where it is.
+* **A deleted one's triangles are used again** by the next, so placing and undoing for an evening doesn't
+  fill the arena.
+
+What's asked of the arena gives the same answers as with each solid put in as a piece of its own, in all the
+cells of its box (the test `the_ship_is_met_as_its_solids_are`, 2,000 places: floors, rays, insides, pushes,
+steps). The bay lets the game's troop ship through, 53 x 37 m and 19.8 m high, whatever way it's turned,
+with 3.5 m to spare (`a_troop_ship_fits_through_the_bay`: its outline swept from under the keel to 5 m over
+the walkway).
+
+The lift's platform and its rails stand still at the hall's floor: the lift's stops are #1015's.
+
+## What it costs
+
+Measured on the machine this was built on, a debug build beside four other builds and games, so a range:
+
+| | |
+|---|---|
+| In the program | the three .glb files, 5,277,784 bytes; compressed as the zip does it, 1,730,751 (computed, not a zip made) |
+| Made, once a map | 184 to 352 ms: pictures and their smaller levels, meshes, collision (`BF_TOOLS_LOG`: "made in") |
+| Put in the arena | 43 to 71 ms each time one is placed; stood still again after a move, 47 to 60 ms |
+| A frame with the whole ship in view | 3.9 ms without the ship, 3.9 with the near model, 4.2 with the far one (medians, 1280 x 720, no VSync, 447 m off its box); in a second round, with more running beside it, 6.7, 6.6 and 6.8 |
+
+So the ship can't be told from none in the frame's time; what's felt is the quarter of a second as it's
+first made (a loading map's, or the first look at it in the list).
+
+## Adding another
+
+1. Write the three files into `viewer/assets/own/` with whatever makes them (a script beside them, that
+   reads nothing): the near one with its pictures (JPEG or PNG, each side a power of two), the far one whose
+   materials have the near one's names, and the collision, closed solids of positions alone. Metres, x to
+   the front, y up; the nodes may be moved and turned, not mirrored.
+2. Add an `OwnModel` to `MODELS` in own_models.rs: a name (kept for good, as players' maps name it), its
+   title, its length, its keel (the lowest point under the files' origin), the world material a step on it
+   sounds like, its rooms.
+3. The tests of own_models.rs go over every model of the list (the sizes agree, both levels can be drawn).
+   Those of arena/solids.rs are about the ship alone: its solids are closed and are met as they should be.
+   Give a new one the same.
+
+## Test hooks
+
+| Hook | Does |
+|---|---|
+| `BF_OWN_DETAIL=near\|far` | that model of each placed one shows at any distance |
+| `BF_TEST_SCENERY=<s>,reloaded:capital_ship`, `BF_TEST_SCENERY_PLACE=...` | the scenery tool's hooks ([testtools/scenery.md](testtools/scenery.md)) take one by its name |
+| `BF_TEST_GOTO_LEGS=<x>,<z>[;<x>,<z>...]` | [testtools/test-hooks.md](testtools/test-hooks.md): the autopilot goes on from `BF_TEST_GOTO`'s goal in straight legs, for walking the ship's corridors |
+| `BF_TOOLS_LOG=1` | each model made, put in the arena, changed for its far one and stood still again, with how long it took |
+
+## Verified
+
+(#1022's build, on one machine, a debug build; the maps, the pictures and the logs aren't in the
+repository.)
+
+* **Unit tests**: the files and what's in them, the names, the three files' sizes, both levels made ready,
+  the rooms, the colours, the pictures' smaller levels (own_models.rs); the solids, their cells, the same
+  answers as from each on its own, moved and stood still again, the troop ship through the bay
+  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches
+  (play_placed_models.rs); a map file's entry, and one of a name or a source this build hasn't
+  (play_editor_maps.rs); a deck past the edge (play_editor_edge.rs).
+* **Walked**, on the flat test map with the ship at (0, -1.05, -170), yaw 0: Brutus, the squad's largest,
+  Hawk, its smallest, and Tex, from the bay's walkway, once round it and out on both jetties, down the
+  corridor, through the hall and up the stair's 144 steps to the deck, 62 legs, none stuck and none fallen:
+  ```sh
+  BF_TEST_MAP_FILE=<map>.json BF_NO_SQUAD=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1500 BF_CAPTURE_EVERY=60 \
+  BF_TEST_WARP="8,me,-61.79,-170,0,79.75" BF_TEST_GOTO="-61.79,-170,-61.79,-170" BF_TEST_GO_AT=9 \
+  BF_TEST_GOTO_LEGS="-61,-162;-57.8,-154.6;-51.7,-142.4;-39.8,-135.9;-31.2,-132.2;-23.1,-131.3;-23.1,-137;-23.1,-131.3;-15.1,-132.2;-4.2,-137.2;6.4,-143.4;11.5,-154.6;14.7,-162;15.5,-170;9.9,-170;15.5,-170;14.7,-178;10.3,-187.8;3.9,-199;-7.7,-204.6;-23.1,-209.7;-37.3,-205.1;-51.2,-198.1;-54.8,-192.2;-57.8,-185.4;-61,-178;-61.8,-170;-66.5,-169.2;-76.6,-169.2;-76.6,-140.5;-81.6,-140.5;-81.6,-164;-81.6,-178;-76.6,-182;-76.6,-199;-74.7,-201;-74.7,-205;-83.3,-205;-83.3,-209;-74.7,-209;-74.7,-205;-83.3,-205;-83.3,-209;-74.7,-209;-74.7,-205;-83.3,-205;-83.3,-209;-74.7,-209;-74.7,-205;-83.3,-205;-83.3,-209;-74.7,-209;-74.7,-205;-83.3,-205;-83.3,-209;-74.7,-209;-74.7,-205;-83.3,-205;-83.3,-209;-74.7,-209;-74.7,-208.3;-68,-208.2" bf_play --test
+  ```
+  Tex as well: the round pad, both strips to the stern, the middle deck, down into the yard and up again,
+  out to the bow's tip.
+* **On it**: shots spark and leave holes, a grenade rolls, goes off and leaves its mark, a turret on the pad
+  fires, and its wreck stays there. Guards, crates, a hummer, medkits, turrets and guns saved on the pad,
+  the deck and the walkway are where they were when the map is loaded again, in edit mode and in play,
+  whether the file has the ship first or last.
+* **Over the void**, on a map 1,024 m a side with holes: F5 on the deck puts the squad round the leader
+  there; off its side one falls, dies and comes back on the ground.
+* **The tools**: listed first with its picture, the see-through copy, placed, moved, turned, copied, pasted,
+  undone, redone, deleted and brought back, lit indoor, put on the ground, looked at, dragged from there
+  across, up, and down into the ground with Alt, saved, loaded.
+* **0.2.1's program** on a map with the ship: no crash, the entry skipped, said, and written back by its
+  save.
+* **Lit and in fog**: on sdm_e34 the rooms take the level's indoor light and the deck its sun; on the test
+  map the rooms are dark till a light is put in them; the map's fog takes the ship as it does the rocks
+  beside it.
+* **The rest as before**: six levels (sdm_e34, e34, the tutorial, sdm_e10, m09_b, mp1; 50 frames of each)
+  and the test map give the pictures of main's code built with this branch's `Cargo.toml` and `Cargo.lock`,
+  none different (against main's own build a pixel here and there, as with any change to the dependencies:
+  [testtools/captures.md](testtools/captures.md)); a made map without the ship differs from main only where
+  main's two runs do, in the frames it's loading in. Every schedule main has runs its systems in main's
+  order, but for `rooms_light`, added to `LightingUpdate`.
+* **Not tried**: flying through the bay (the chopper is on a branch of its own; the troop ship's shape was
+  swept through it), the lift (#1015), a release's zip on a clean machine.

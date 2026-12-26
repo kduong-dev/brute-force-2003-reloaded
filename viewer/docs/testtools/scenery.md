@@ -23,6 +23,10 @@
     archetypes first as the game looks them up (FUN_00160da0, the level file's libraries
     "common <level>"). `BF_TOOLS_LOG=1` prints every entry ("sdm_e34:0 h_0baf091a 58 m, 19 parts
     (x1 in its level) arch h_0baf091a").
+  * Reloaded's own models (#1022, [own-models.md](../own-models.md)) come first, as a group of their own,
+    `reloaded`, in the list with the rest (the menu still opens on the first piece of a level's). They need no
+    archive, are found by name in the hooks (`reloaded:capital_ship`), and one 800 m long goes down 480 m
+    ahead, not a few metres.
   * Building a piece: from its own archive, the only data it needs (all 53 checked: its objects,
     materials, textures and collision surfaces; two of common's types placed in five missions
     are built from common.tgz, and 16 texture references in m01_a, m05_a and m05_b are common's).

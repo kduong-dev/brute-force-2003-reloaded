@@ -59,6 +59,12 @@
 //!    frame doesn't count as where their fall began), and so do those it lets go of there (`let_go`):
 //!    one that gets out on its feet in the air (a Move To, the driver's body dead first, the ride's end)
 //!    falls from where it got out, as one off a ledge, where the AI's holds kept it standing.
+//!  - **Something hung over the void** (#1022): one of Reloaded's own models is up to 800 m long, more than
+//!    most grounds, so its decks go on past the edge, or over a hole. What stands on one, or on any piece
+//!    of scenery put there, isn't in the void: it has a floor under it (`over_nothing`), so it doesn't
+//!    die for how deep that floor is, the squad and an NPC put on it stay there (`off_void`; a formation
+//!    place off its side is brought back toward its leader on it), what lies on it lies still, and its
+//!    bodies stay. Only what doesn't move counts: the hummer going over the edge holds nobody up.
 //!  - **No systems**: what's here is called from the systems that move each thing, so the schedule is
 //!    the one it was without the module (a system added to `Update` can move unrelated ones: play.rs
 //!    `BARE_FLOOR`, testtools/captures.md).
@@ -224,13 +230,22 @@ pub(super) fn void_under(a: &world::Arena, x: f32, z: f32, top: f32) -> Option<f
 }
 
 /// Whether a point at (x, z) of `a` looking for its floor from `top` (a character's feet: its death,
-/// `fell_to_death`) is in the void: over it (`Arena::over_void`), or on a ground with a hole (#692)
-/// deep under the ground (`deep`: what fell through a hole and drifted under its rim). Over the void
-/// alone on a ground with no hole, as #674 had it. Where a character falling dies (`fell_to_death`,
-/// `settle_body`, `died_falling`), and where a blast and the Energy's bolts go off in the air
-/// (play_grenade.rs `blast`, `fly_grenades`).
+/// `fell_to_death`) is in the void: over it (`Arena::over_void`) with nothing there under it to land on
+/// (`over_nothing`, #1022), or on a ground with a hole (#692) deep under the ground (`deep`: what fell
+/// through a hole and drifted under its rim). Over the void alone on a ground with no hole, as #674 had
+/// it. Where a character falling dies (`fell_to_death`, `settle_body`, `died_falling`), and where a blast
+/// and the Energy's bolts go off in the air (play_grenade.rs `blast`, `fly_grenades`).
 pub(super) fn in_void(a: &world::Arena, x: f32, z: f32, top: f32) -> bool {
-    a.over_void(x, z) || (a.holes() > 0 && deep_at(a, x, z, top).unwrap_or(false))
+    over_nothing(a, Vec3::new(x, top, z)) || (a.holes() > 0 && deep_at(a, x, z, top).unwrap_or(false))
+}
+
+/// Whether a thing at `at` (its feet, or where it lies) is over the void of `a` (`Arena::over_void`: past the
+/// edge of a map that ends at its ground, or over a hole in its ground) with nothing under it there, or a
+/// step up from it, that stands still (`Arena::still_floor_below`): a scenery piece or one of Reloaded's
+/// own models placed there holds it up (#1022). The floor is only looked for over the void, so it costs
+/// nothing anywhere else.
+pub(super) fn over_nothing(a: &world::Arena, at: Vec3) -> bool {
+    a.over_void(at.x, at.z) && a.still_floor_below(at.x, at.z, at.y + STEP_UP, world::Body::Character).is_none()
 }
 
 /// The floor of a character at (x, z) of `a`, a map whose ground has a hole (#692), that found none
@@ -290,6 +305,28 @@ pub(super) fn onto_ground(at: Vec2, body: world::Body) -> Option<Vec3> {
     let what = if a.past_edge(at.x, at.y) { "past the edge" } else { "over a hole" };
     log(None, &format!("({:.2}, {:.2}) is {what}: brought onto the ground at {to:.2}", at.x, at.y));
     Some(to)
+}
+
+/// Where one put down with its feet at `at`, over the void of the current map with nothing under it
+/// (`over_nothing`), goes instead: in the formation of a `leader` who stands on something over the void
+/// himself (#1022: the deck of a ship hung past the edge), toward him till that's under it (`beside`); else
+/// onto the ground (`onto_ground`). None where `at` has something under it, on the ground, and on any other
+/// map: it goes where it was asked to.
+pub(super) fn off_void(at: Vec3, leader: Option<Vec3>, body: world::Body) -> Option<Vec3> {
+    let a = world::arena().filter(|a| over_nothing(a, at))?;
+    leader.and_then(|l| beside(&a, at, l)).or_else(|| onto_ground(at.xz(), body))
+}
+
+/// The first of eight places from `at` to `leader` on `a` that something is under (the last is his own),
+/// standing on it: a formation's place off the side of what its leader stands on over the void
+/// (`off_void`). None for a leader on the ground, or with nothing under him either.
+fn beside(a: &world::Arena, at: Vec3, leader: Vec3) -> Option<Vec3> {
+    if !a.over_void(leader.x, leader.z) || over_nothing(a, leader) {
+        return None;
+    }
+    (1..=8).map(|k| at.lerp(leader, k as f32 / 8.0)).find_map(|p| {
+        a.still_floor_below(p.x, p.z, leader.y + STEP_UP, world::Body::Character).map(|y| Vec3::new(p.x, y, p.z))
+    })
 }
 
 /// The place (x, z) on the ground of `a` that a place at `at` in its void is brought to (`onto_ground`,
@@ -650,10 +687,14 @@ pub(super) fn fallen_out(at: Vec3) -> bool {
 /// is (`Player::vaporised`: no ragdoll, none made again, its model hidden, ragdoll::hide_vaporised; as
 /// the game's FUN_001252b0 takes a body out). Each frame for each dead one with a ragdoll (play.rs
 /// `update_player`); `now` is the latest of the squad's clocks, for the log (a dead one's own stopped
-/// at its death).
+/// at its death). Not one on something that deep, over the void or under the ground (#1022: the deck of
+/// a ship hung low), which lies there as on any floor.
 pub(super) fn take_out_fallen_body(u: &mut Player, now: f32) {
     let Some(at) = u.ragdoll.as_ref().map(|r| r.root()) else { return };
     let Some(a) = world::arena().filter(|a| at.y < GROUND - BODY_DEPTH && a.has_void()) else { return };
+    if a.still_floor_below(at.x, at.z, at.y + STEP_UP, world::Body::Character).is_some() {
+        return;
+    }
     u.ragdoll = None;
     u.vaporised = true;
     // (by where it is now: one that fell through a hole may have drifted under the ground round it)
@@ -683,6 +724,35 @@ mod tests {
     fn edge_map() -> world::Arena {
         let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 1.0, cells: 16 };
         world::Arena::ending_at_ground(grid, &vec![GROUND; grid.side().pow(2)], GROUND)
+    }
+
+    /// #1022: a deck hung past the edge of a map that ends at its ground, 60 m under the floor, from 10 m
+    /// to 30 m out. One on it, or falling over it, isn't in the void, one beside it, under it or past its
+    /// end is; a formation place off its side goes back toward the leader on it, one round a leader on the
+    /// ground doesn't. Moved by the editor (the hummer's way too) it holds nobody.
+    #[test]
+    fn a_deck_past_the_edge_is_no_void() {
+        let c = |k: usize| Vec3::new([10.0, 30.0][k & 1], [-61.0, -60.0][k >> 1 & 1], [-4.0, 4.0][k >> 2 & 1]);
+        let faces = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+        let deck: Vec<([Vec3; 3], u8)> = faces.into_iter().flat_map(|q: [usize; 4]| {
+            [[c(q[0]), c(q[1]), c(q[2])], [c(q[0]), c(q[2]), c(q[3])]].map(|t| (t, 1))
+        }).collect();
+        let (a, object) = edge_map().with_piece(&deck, Mat4::IDENTITY);
+        assert!(a.over_void(20.0, 0.0) && !over_nothing(&a, Vec3::new(20.0, -60.0, 0.0)));
+        assert!(!in_void(&a, 20.0, 0.0, -60.0) && !in_void(&a, 20.0, 0.0, 40.0));
+        assert!(in_void(&a, 20.0, 5.0, -60.0) && in_void(&a, 20.0, 0.0, -62.0) && in_void(&a, 31.0, 0.0, 0.0));
+        assert!(!in_void(&a, 0.0, 0.0, -60.0), "over the ground");
+        // (a mate's place 2 m off the deck's side, round a leader 1 m in from it)
+        let leader = Vec3::new(20.0, -60.0, 3.0);
+        let p = beside(&a, Vec3::new(20.0, -60.0, 6.0), leader).expect("on the deck");
+        assert!(p.y == -60.0 && p.z < 4.0 && p.z >= 3.0, "{p}");
+        assert_eq!(beside(&a, Vec3::new(9.0, GROUND, 0.0), Vec3::new(7.0, GROUND, 0.0)), None);
+        assert_eq!(beside(&a, Vec3::new(40.0, -60.0, 0.0), Vec3::new(35.0, -60.0, 0.0)), None);
+        // (its dead lie where they fell on it, and it's no floor once it moves)
+        assert!(a.still_floor_below(20.0, 0.0, -59.0, world::Body::Character).is_some());
+        assert_eq!(a.movable(object, Mat4::IDENTITY), Ok(()));
+        assert!(a.floor_below(20.0, 0.0, -59.0, world::Body::Character).is_some());
+        assert!(over_nothing(&a, Vec3::new(20.0, -60.0, 0.0)));
     }
 
     /// #662's note on #674: a rider thrown out of a hummer lies limp with its place over its

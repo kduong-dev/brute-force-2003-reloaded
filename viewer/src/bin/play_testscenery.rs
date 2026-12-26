@@ -27,6 +27,11 @@
 //!    with none is walked and shot through, as in its level. Its triangles carry an object number of
 //!    their own (#622), kept on its root with where it was put (`editor::InArena`): the map editor's
 //!    selection (play_editor_select.rs) moves, turns and deletes a piece with its collision by it.
+//!  - Reloaded's own models (#1022, own_models.rs) are listed as the pieces of a level of their own,
+//!    `reloaded`, the first group of the list (the menu opens on the first piece of the game's after it):
+//!    a hook names one `reloaded:<name>`. There's no archive to load for one: play_placed_models.rs makes
+//!    its parts, says where its copy goes (a ship can't go a few metres in front of the camera), and
+//!    puts its collision in.
 //!  - Memory: one archive's data is held at a time (the last one a piece was built from), and
 //!    the pieces built (their meshes, materials and collision): every placed one, and at most
 //!    KEEP_UNPLACED others, the least recently picked dropped first.
@@ -45,7 +50,9 @@ use super::*;
 use super::testtools::{crosshair, spot_at, Hook, Panel, Script, Spot, Tools};
 use bf_viewer::bf::pieces::Piece;
 use bf_viewer::level_scene::{indoor_lit, indoor_material, Lamps, LevelMaterial, ObjectPart};
+use bf_viewer::own_models;
 use super::editor_indoor::LightUse;
+use super::placed_models::OwnModels;
 
 /// How many pieces built but not placed are kept (their meshes, materials and collision), the
 /// least recently picked dropped first: what browsing holds beyond the one archive (the demo's).
@@ -87,6 +94,12 @@ impl Lists {
     /// selection's remakes).
     pub(super) fn has(&self, zone: &str, kind: u32) -> bool {
         find_piece(self, &format!("{zone}:h_{kind:08x}")).is_some()
+    }
+
+    /// The entry the menu opens on: the first of a level's, past Reloaded's own models (#1022), whose
+    /// see-through copy, 800 m long, would else fill the view as the menu first opens.
+    fn first_pick(&self) -> usize {
+        self.entries.iter().position(|&(l, _)| self.levels[l].zone != own_models::SOURCE).unwrap_or(0)
     }
 }
 
@@ -196,9 +209,10 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A map starts: nothing built, held or waiting (what the last map built went with it).
-fn start_map(mut menu: ResMut<Menu>, mut text: ResMut<SceneryText>) {
-    *menu = Menu::default();
+fn start_map(mut menu: ResMut<Menu>, mut text: ResMut<SceneryText>, mut own: ResMut<OwnModels>, lists: Res<Lists>) {
+    *menu = Menu { pick: lists.first_pick(), ..default() };
     text.0.clear();
+    own.start();
 }
 
 /// A thread's result, if it's in: its own, or `stopped` if the thread ended without one (it
@@ -213,25 +227,31 @@ fn poll<T>(rx: &Mutex<Receiver<T>>, stopped: impl FnOnce() -> T) -> Option<T> {
 
 /// An entry by name: `<level>:<piece>`, the piece its type's or its archetype's `h_xxxxxxxx` or
 /// its place in the level's list (0 the largest); without a level, the first level's that has
-/// that type.
+/// that type. One of Reloaded's own models (#1022) goes by its name too, `reloaded:capital_ship`, or
+/// that alone; its place in their list is asked for with `reloaded` only, so a bare number is still a
+/// level's.
 fn find_piece(lists: &Lists, s: &str) -> Option<usize> {
     let (zone, piece) = s.split_once(':').map_or((None, s), |(z, p)| (Some(z.trim()), p.trim()));
     let key = piece.strip_prefix("h_").and_then(|x| u32::from_str_radix(x, 16).ok());
     let nth = piece.parse::<usize>().ok();
+    let own = own_models::by_name(piece).map(|m| m.key());
     lists.entries.iter().position(|&(l, p)| {
         let level = &lists.levels[l];
         zone.is_none_or(|z| level.zone.eq_ignore_ascii_case(z)) && match (key, nth) {
             (Some(k), _) => level.pieces[p].kind == k || level.pieces[p].archetype == k,
-            (None, Some(n)) => p == n,
-            _ => false,
+            (None, Some(n)) => p == n && (zone.is_some() || level.zone != own_models::SOURCE),
+            _ => level.zone == own_models::SOURCE && Some(level.pieces[p].kind) == own,
         }
     })
 }
 
-/// A piece's line in the menu: its type, size, parts, how many its level places, and whether it
-/// has no collision.
-fn label(p: &Piece) -> String {
+/// A piece's line in the menu, one of `zone`'s: its type, size, parts, how many its level places, and
+/// whether it has no collision; one of Reloaded's own (#1022) its title and size.
+fn label(zone: &str, p: &Piece) -> String {
     let size = if p.size < 10.0 { format!("{:.1} m", p.size) } else { format!("{:.0} m", p.size) };
+    if let Some(own) = own_models::of_piece(zone, p.kind) {
+        return format!("{}  {size}", own.title);
+    }
     let parts = if p.parts > 1 { format!(", {} parts", p.parts) } else { String::new() };
     let solid = if p.solid { "" } else { ", no collision" };
     format!("h_{:08x}  {size}{parts}{solid}  (x{} in its level)", p.kind, p.placed)
@@ -243,6 +263,23 @@ fn source(lists: &Lists, entry: usize) -> (&str, &Piece) {
     let (l, p) = lists.entries[entry];
     let piece = &lists.levels[l].pieces[p];
     (if piece.common { "common" } else { lists.levels[l].zone.as_str() }, piece)
+}
+
+/// Where entry `entry` goes if it's one of Reloaded's own models (#1022), which has a place of its own along
+/// the crosshair's ray (`aim`, `crosshair`'s: play_placed_models.rs `spot`); None for a piece of the game's.
+fn own_spot(lists: &Lists, entry: usize, aim: (Vec3, Vec3), tools: &Tools) -> Option<Spot> {
+    let &(l, p) = lists.entries.get(entry)?;
+    let own = own_models::of_piece(&lists.levels[l].zone, lists.levels[l].pieces[p].kind)?;
+    Some(super::placed_models::spot(own.size, aim.0, aim.1, tools.freecam.is_some(), tools.air))
+}
+
+/// The map's lamps (`Menu::lamps`), made the first time: a level's lights, or (#705) on the flat test map
+/// the buffer that keeps its floor lights and indoor light.
+fn map_lamps(lamps: &mut Option<Lamps>, map: &MapLevel, indoor: &mut super::editor_indoor::Indoor, buffers: &mut Assets<bevy::render::storage::ShaderStorageBuffer>) -> Lamps {
+    lamps.get_or_insert_with(|| match map.0.as_ref() {
+        Some(l) => bf_viewer::level_scene::lamps_of(Some(l), buffers),
+        None => indoor.flat_lamps(buffers),
+    }).clone()
 }
 
 /// The picture of a placed piece's row in the map editor's selection (#187, play_editor_select.rs):
@@ -295,8 +332,8 @@ fn size_word(p: &Piece) -> String {
 fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut placements: ResMut<super::editor::Placements>,
                 scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, game: Res<GameData>, map: Res<MapLevel>,
                 script: Res<Script>, mut status: ResMut<UsePanel>,
-                (mut lists, mut menu, mut text, mut seam, mut indoor): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>, ResMut<super::editor_screen::ToolLists>,
-                                                                         ResMut<super::editor_indoor::Indoor>),
+                (mut lists, mut menu, mut text, mut seam, mut indoor, mut own): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>, ResMut<super::editor_screen::ToolLists>,
+                                                                                  ResMut<super::editor_indoor::Indoor>, ResMut<OwnModels>),
                 (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<SceneryGhost>>, Gizmos),
                 placed: Query<&PlacedScenery>, mut assets: SceneAssets, mut asks: ResMut<super::editor_select::Asks>) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
@@ -308,6 +345,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     if let Some(Scan(found, secs)) = got {
         lists.scan = None;
         lists.scanned = true;
+        // (Reloaded's own models first, as a level's: #1022)
+        let own = LevelPieces { zone: own_models::SOURCE.into(), title: own_models::GROUP.into(), pieces: super::placed_models::pieces() };
+        let ours = own.pieces.len();
+        lists.levels.push(own);
         let (mut placements, mut kinds) = (0, HashSet::new());
         for (zone, title, r) in found {
             match r {
@@ -318,7 +359,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                     if log {
                         println!("scenery: {zone}: {} pieces, {} placed in its level", pieces.len(), pieces.iter().map(|p| p.placed).sum::<u32>());
                         for (i, p) in pieces.iter().enumerate() {
-                            println!("  {zone}:{i} {} arch h_{:08x}{}", label(p), p.archetype, if p.common { " (common's)" } else { "" });
+                            println!("  {zone}:{i} {} arch h_{:08x}{}", label(&zone, p), p.archetype, if p.common { " (common's)" } else { "" });
                         }
                     }
                     lists.levels.push(LevelPieces { zone, title, pieces });
@@ -328,9 +369,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             }
         }
         lists.entries = lists.levels.iter().enumerate().flat_map(|(l, v)| (0..v.pieces.len()).map(move |p| (l, p))).collect();
+        menu.pick = lists.first_pick();
         let mb = super::testworld::process_mb().map_or(String::new(), |(ws, _)| format!("; process {ws:.0} MB"));
         println!("test tools: scenery of {} levels, {} pieces ({placements} placements of {} types), listed in {secs:.1} s{mb}",
-                 lists.levels.len(), lists.entries.len(), kinds.len());
+                 lists.levels.len() - 1, lists.entries.len() - ours, kinds.len());
     }
     // the hooks (P is the tool registry's)
     for hook in &script.now {
@@ -394,7 +436,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 None if n > 0 => menu.pick,
                 None => continue,
             };
-            match (at, spot) {
+            match (at, own_spot(&lists, entry, (origin, dir), &tools).or(spot)) {
                 (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None, light: LightUse::Level }),
                 (None, Some(s)) => {
                     if p.is_some() {
@@ -451,7 +493,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             menu.yaw = wrap_angle(menu.yaw + super::testtools::TURN_STEP * scroll.delta.y.signum());
         }
         if keys.just_pressed(KeyCode::Enter) || tools.click {
-            match spot {
+            match own_spot(&lists, menu.pick, (origin, dir), &tools).or(spot) {
                 Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level }),
                 None => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
@@ -497,13 +539,18 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         if menu.failed.contains(archive) {
             continue;
         }
+        // (one of Reloaded's own, #1022: no archive to load, and `dress` puts its collision in)
+        if archive == own_models::SOURCE {
+            let lamps = map_lamps(&mut menu.lamps, &map, &mut indoor, &mut assets.buffers);
+            let stores = super::placed_models::Stores { meshes: &mut assets.meshes, materials: &mut assets.materials, images: &mut assets.images,
+                                                        buffers: &mut assets.buffers };
+            let parts = own.make(piece.kind, map.0.is_none(), &lamps, stores, log);
+            menu.built.push(Built { entry: e, parts, collision: Arc::default(), placed: 0, used: menu.clock });
+            break;
+        }
         if menu.held.as_ref().is_some_and(|h| h.archive == archive) {
             let t = Instant::now();
-            // (#705: on the flat test map, the buffer that keeps its floor lights and indoor light)
-            let lamps = menu.lamps.get_or_insert_with(|| match map.0.as_ref() {
-                Some(l) => bf_viewer::level_scene::lamps_of(Some(l), &mut assets.buffers),
-                None => indoor.flat_lamps(&mut assets.buffers),
-            }).clone();
+            let lamps = map_lamps(&mut menu.lamps, &map, &mut indoor, &mut assets.buffers);
             let held = menu.held.as_mut().expect("held");
             let parts = bf_viewer::level_scene::object_parts(&mut held.game, piece.archetype, &mut assets.meshes, &mut assets.materials,
                                                              &mut assets.images, &lamps, &mut held.cache);
@@ -576,7 +623,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         // (a new one takes the next number, where the selection's and a map file's have theirs; with
         // none left, MAX_ID given, it isn't placed, saying so: #188's review)
         let Some(id) = p.id.or_else(|| placements.reserve()) else {
-            let why = super::editor::no_number("place", &format!("{zone} h_{:08x}", piece.kind));
+            let why = super::editor::no_number("place", &own_models::piece_name(&zone, piece.kind));
             println!("test tools: {why}");
             status.message = Some((why, super::testtools::MESSAGE_TIME));
             continue;
@@ -610,7 +657,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         menu.placed += 1;
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if p.id.is_none() {
-            status.message = Some((format!("Placed {zone} h_{:08x}", piece.kind), super::testtools::MESSAGE_TIME));
+            status.message = Some((format!("Placed {}", own_models::piece_name(&zone, piece.kind)), super::testtools::MESSAGE_TIME));
         }
         if log {
             let how = match at {
@@ -638,7 +685,10 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             menu.ghost = Some((root, i));
         }
     }
-    if let Some((e, _)) = menu.ghost {
+    if let Some((e, entry)) = menu.ghost {
+        let own = own_spot(&lists, entry, (origin, dir), &tools);
+        let ring = own.map_or(super::testtools::MARK_RING, |_| super::placed_models::ring(source(&lists, entry).1.size));
+        let spot = own.or(spot);
         if let Ok((mut t, mut v)) = ghosts.get_mut(e) {
             match spot {
                 Some(s) => {
@@ -651,7 +701,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         // in the air: a ring at its foot, where it will hang
         if let Some(Spot::Air { at, .. }) = spot {
             let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-            gizmos.circle(Isometry3d::new(at, flat), super::testtools::MARK_RING, super::testtools::HANG_MARK);
+            gizmos.circle(Isometry3d::new(at, flat), ring, super::testtools::HANG_MARK);
         }
     }
     // the panel's text
@@ -668,6 +718,9 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             let (l, _) = lists.entries[e];
             let level = &lists.levels[l];
             let (archive, piece) = source(&lists, e);
+            if let Some(own) = own_models::of_piece(&level.zone, piece.kind) {
+                return super::placed_models::row(own);
+            }
             super::editor_screen::ListRow {
                 label: format!("h_{:08x}", piece.kind),
                 category: format!("{}  {}", level.zone, level.title),
@@ -688,6 +741,8 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             format!("loading {a}...")
         } else if n > 0 && !menu.built.iter().any(|b| b.entry == menu.pick) {
             format!("building ({})...", source(&lists, menu.pick).0)
+        } else if source(&lists, menu.pick).0 == own_models::SOURCE {
+            super::placed_models::spot_words(source(&lists, menu.pick).1.size, tools.air, at)
         } else {
             format!("a click: placed {:.1} m along {at}, where it hangs", tools.air)
         };
@@ -719,7 +774,7 @@ fn panel_text(lists: &Lists, menu: &Menu, tools: &Tools, placed: &Query<&PlacedS
             level = l;
             s += &format!("  [{}  {}]\n", lists.levels[l].zone, lists.levels[l].title);
         }
-        s += &format!("{} {}\n", if i == menu.pick { ">" } else { " " }, label(&lists.levels[l].pieces[p]));
+        s += &format!("{} {}\n", if i == menu.pick { ">" } else { " " }, label(&lists.levels[l].zone, &lists.levels[l].pieces[p]));
     }
     s += &format!("  ({} of {n} pieces, level {} of {})\n", menu.pick + 1, lists.entries[menu.pick].0 + 1, lists.levels.len());
     s += &format!("Up / Down pick   Page Up / Down level   wheel turn ({:.0} deg)\n", menu.yaw.to_degrees());
@@ -729,7 +784,10 @@ fn panel_text(lists: &Lists, menu: &Menu, tools: &Tools, placed: &Query<&PlacedS
     } else {
         format!("click / Enter: place on the ground at {at}\n")
     };
-    let (archive, _) = source(lists, menu.pick);
+    let (archive, piece) = source(lists, menu.pick);
+    if archive == own_models::SOURCE {
+        s += &format!("({})\n", super::placed_models::spot_words(piece.size, tools.air, at));
+    }
     if let Some((a, _)) = &menu.loading {
         s += &format!("loading {a}...\n");
     } else if !menu.built.iter().any(|b| b.entry == menu.pick) {
@@ -744,7 +802,7 @@ fn panel_text(lists: &Lists, menu: &Menu, tools: &Tools, placed: &Query<&PlacedS
         }
     }
     if !counts.is_empty() {
-        let list: Vec<String> = counts.iter().take(4).map(|(z, k, c)| format!("{z} h_{k:08x} x{c}")).collect();
+        let list: Vec<String> = counts.iter().take(4).map(|(z, k, c)| format!("{} x{c}", own_models::piece_name(z, *k))).collect();
         s += &format!("placed on this map: {}{}", list.join(", "), if counts.len() > 4 { ", ..." } else { "" });
     }
     s

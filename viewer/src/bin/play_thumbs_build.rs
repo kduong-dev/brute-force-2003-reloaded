@@ -44,6 +44,7 @@ use bevy::render::mesh::VertexAttributeValues;
 
 use bf_viewer::bf::character::{Game, Geoset};
 use bf_viewer::level_scene::{self, Lamps, LevelMaterial};
+use bf_viewer::own_models;
 use bf_viewer::scene::{self, ModelAssets};
 
 use super::{frame, Makers, Mat, Thumb};
@@ -269,18 +270,36 @@ fn finish(shipment: Shipment, points: Vec<Vec3>, began: Instant) -> Baked {
 /// A scenery archive's pieces built from its `Game`, held with its stores and the materials its
 /// pieces share (`cache`, level_scene.rs `object_parts`'s: a material is made once for all of them,
 /// so it's shipped once, `shipped`: those of the pieces built whole, as a piece that fails
-/// part way ships nothing).
+/// part way ships nothing). Or Reloaded's own models (`own`, #1022), which come from the program.
 pub(super) struct SceneryBaker {
     game: Game,
+    own: bool,
     stores: Stores,
     cache: HashMap<u32, Handle<LevelMaterial>>,
     shipped: HashSet<AssetId<LevelMaterial>>,
 }
 
 impl SceneryBaker {
-    /// A baker of `game`'s pieces (`Game::load_scenery`'s).
-    pub(super) fn new(game: Game) -> Self {
-        SceneryBaker { game, stores: Stores::default(), cache: HashMap::new(), shipped: HashSet::new() }
+    /// A baker of archive `archive`'s pieces, `game` holding it (`Game::load_scenery`'s), or of Reloaded's
+    /// own models where it's their source's name.
+    pub(super) fn new(archive: &str, game: Game) -> Self {
+        SceneryBaker { game, own: archive == own_models::SOURCE, stores: Stores::default(), cache: HashMap::new(), shipped: HashSet::new() }
+    }
+
+    /// The parts of piece `archetype`, made in this baker's stores: as its level draws it, or one of
+    /// Reloaded's own (its key), its far model: at a picture's size the near one looks the same, and its
+    /// parts, made beside it, are let go.
+    fn parts(&mut self, archetype: u32, lamps: &Lamps) -> Result<Vec<level_scene::ObjectPart>, String> {
+        let Stores { meshes, level_materials, images, .. } = &mut self.stores;
+        if !self.own {
+            return Ok(level_scene::object_parts(&mut self.game, archetype, meshes, level_materials, images, lamps, &mut self.cache));
+        }
+        let model = own_models::of_piece(own_models::SOURCE, archetype).ok_or("not one of Reloaded's own models")?;
+        let made = model.parts(meshes, level_materials, images, lamps, lamps)?;
+        for p in &made.near {
+            meshes.remove_untracked(&p.mesh);
+        }
+        Ok(made.far)
     }
 
     /// Piece `archetype` as its level draws it (`object_parts`, with `lamps`), shipped: its meshes, the
@@ -291,8 +310,7 @@ impl SceneryBaker {
     pub(super) fn bake(&mut self, archetype: u32, lamps: &Lamps) -> Result<Baked, String> {
         guarded(|| {
             let began = Instant::now();
-            let made = level_scene::object_parts(&mut self.game, archetype, &mut self.stores.meshes, &mut self.stores.level_materials,
-                                                 &mut self.stores.images, lamps, &mut self.cache);
+            let made = self.parts(archetype, lamps)?;
             let mut points: Vec<Vec3> = vec![];
             let mut pieces = vec![];
             // (the materials this piece ships, kept apart from `shipped` till it's built)
@@ -459,7 +477,7 @@ impl Workers {
     pub(super) fn spawn_archive(&self, id: u64, name: String, read: impl FnOnce() -> Result<Game, String> + Send + 'static) -> mpsc::Sender<PieceRequest> {
         let (req_tx, req_rx) = mpsc::channel::<PieceRequest>();
         let done = self.tx.clone();
-        let (failed, failed_name) = (self.tx.clone(), name.clone());
+        let (failed, failed_name, archive) = (self.tx.clone(), name.clone(), name.clone());
         let started = std::thread::Builder::new().name(format!("thumbnail scenery {name}")).spawn(move || {
             let began = Instant::now();
             let loaded = catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|_| Err("its reader stopped".to_string()));
@@ -470,7 +488,7 @@ impl Workers {
                 }
                 Ok(game) => {
                     let _ = done.send(Done::Archive { id, name, result: Ok(()), ms });
-                    let mut baker = SceneryBaker::new(game);
+                    let mut baker = SceneryBaker::new(&archive, game);
                     for req in req_rx {
                         let result = baker.bake(req.archetype, &req.lamps).map(|b| (b, Remap::default()));
                         if done.send(Done::Built { ticket: req.ticket, held: Some(id), result }).is_err() {

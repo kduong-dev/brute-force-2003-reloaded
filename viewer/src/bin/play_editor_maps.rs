@@ -10,7 +10,8 @@
 //!    (and how deep a piece or an object is set into the ground, `sunk`: #769, play_editor_select.rs);
 //!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team; an object's or
 //!    piece's light, `"light": "indoor"` or `"outdoor"`, left out for "as its level", #705,
-//!    play_editor_indoor.rs); the lights
+//!    play_editor_indoor.rs; one of Reloaded's own models, #1022, by its source and its name in words,
+//!    `"kind": "model"`, not by a level and hashes: play_placed_models.rs); the lights
 //!    (#189, play_editor_lights.rs: a section of their own, `lights`, each light's number, colour,
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint, its shade
@@ -99,6 +100,7 @@ use bevy::ecs::system::SystemParam;
 use bf_viewer::arena::GroundGrid;
 use bf_viewer::json::{self, Value};
 use bf_viewer::level_scene::{LevelObject, Placed as LevelPlaced};
+use bf_viewer::own_models;
 
 use super::*;
 use super::editor::{EditorMode, Placements, Thing, MAX_ID};
@@ -934,7 +936,9 @@ fn pool_json(p: &Pool) -> Value {
 /// A placed thing as the file writes it: its number and kind, what it is, then where (and how deep it's
 /// set into the ground, `sunk`, only where it is: #769, so a file of nothing sunk is as before); a light
 /// (#189, in the file's `lights`) its number, colour, intensity and range, then where (no kind: its
-/// section says it).
+/// section says it). One of Reloaded's own models (#1022), a piece of scenery to the tools, is a kind of
+/// its own, `model`: a version before it passes the entry over, saying so, and keeps it (`Kept`), where
+/// a piece of a level it doesn't have would be asked of its scenery list.
 fn placement_json(p: &FilePlacement) -> Value {
     let mut m: Vec<(&str, Value)> = vec![("id", Value::uint(p.id as u64))];
     match &p.thing {
@@ -949,10 +953,19 @@ fn placement_json(p: &FilePlacement) -> Value {
             light_json(&mut m, *light);
         }
         FileThing::Scenery { zone, kind, archetype, light } => {
-            m.push(("kind", Value::text("scenery")));
-            m.push(("level", Value::text(zone.clone())));
-            m.push(("type", hash(*kind)));
-            m.push(("archetype", hash(*archetype)));
+            match own_models::of_piece(zone, *kind) {
+                Some(own) => {
+                    m.push(("kind", Value::text("model")));
+                    m.push(("source", Value::text(own_models::SOURCE)));
+                    m.push(("name", Value::text(own.name)));
+                }
+                None => {
+                    m.push(("kind", Value::text("scenery")));
+                    m.push(("level", Value::text(zone.clone())));
+                    m.push(("type", hash(*kind)));
+                    m.push(("archetype", hash(*archetype)));
+                }
+            }
             light_json(&mut m, *light);
         }
         FileThing::Npc { number, kind, team, fight, follow, frozen, placement, gun } => {
@@ -1038,6 +1051,14 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
             archetype: hash_at(v, "archetype")?,
             light: light_at(v)?,
         },
+        "model" => {
+            let (source, name) = (text_at(v, "source")?, text_at(v, "name")?);
+            if !source.eq_ignore_ascii_case(own_models::SOURCE) {
+                return Err(format!("a model of a source this version doesn't know (\"{source}\")"));
+            }
+            let own = own_models::by_name(&name).ok_or_else(|| format!("a model this version doesn't have (\"{source}:{name}\")"))?;
+            FileThing::Scenery { zone: own_models::SOURCE.into(), kind: own.key(), archetype: own.key(), light: light_at(v)? }
+        }
         "npc" => FileThing::Npc {
             number: id_at(v, "number", "NPC number")?,
             kind: hash_at(v, "type")?,
@@ -1728,6 +1749,8 @@ struct Making<'w> {
     fog: ResMut<'w, super::editor_fog::MapFog>,
     /// the map's lighting (#704): what a save writes, and what a load sets
     lighting: ResMut<'w, super::editor_lighting::MapLight>,
+    /// Reloaded's own models (#1022), which what a file has standing on them waits for
+    models: ResMut<'w, super::placed_models::OwnModels>,
 }
 
 /// What `maps` reads to save a map and check a loaded one: the menus' picks (the sky, the music), the
@@ -2300,7 +2323,8 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
                     Err(format!("no piece {zone}:h_{kind:08x} in the scenery list"))
                 } else {
                     let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light };
-                    Ok((thing, format!("{zone}:h_{kind:08x}"), Some((zone.clone(), *kind))))
+                    let what = own_models::of_piece(zone, *kind).map_or_else(|| format!("{zone}:h_{kind:08x}"), |m| format!("{zone}:{}", m.name));
+                    Ok((thing, what, Some((zone.clone(), *kind))))
                 }
             }
             &FileThing::Npc { number, kind, team, fight, follow, frozen, mut placement, mut gun } => {
@@ -2337,8 +2361,10 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
             }
         }
     }
-    making.selection.loading(remakes.iter().map(|r| r.id), super::editor_freeze::hooks_clock(&input.player));
-    making.asks.remake.extend(remakes);
+    let now = super::editor_freeze::hooks_clock(&input.player);
+    making.selection.loading(remakes.iter().map(|r| r.id), now);
+    // (with one of Reloaded's own models among them, the characters and the objects after it: #1022)
+    making.asks.remake.extend(making.models.hold(remakes, now));
     if !p.file.level_objects.is_empty() {
         making.edits.ask(p.file.level_objects.clone());
         p.edits = true;
@@ -2664,6 +2690,52 @@ mod tests {
             assert_eq!(m.kept.placed.len(), 1);
         }
         assert_eq!(VERSION, 1);
+    }
+
+    /// One of Reloaded's own models (#1022) is written by its source and name, with no hash, and read back
+    /// the piece it was, its light, its height in the air and its depth in the ground with it. The version
+    /// stays 1: one before it passes over the kind and keeps the entry (`unknown_kinds_are_reported_and_skipped`).
+    #[test]
+    fn an_own_model_round_trips_by_name() {
+        let ship = own_models::by_name("capital_ship").expect("the ship");
+        let placed = |id, light, air, sunk: f32| FilePlacement {
+            id, thing: FileThing::Scenery { zone: own_models::SOURCE.into(), kind: ship.key(), archetype: ship.key(), light },
+            at: Vec3::new(1.0 / 3.0, if air { 90.0 } else { -1.05 - sunk }, -200.0), yaw: 0.6, air, sunk };
+        let map = MapFile { version: VERSION, level: "flat".into(),
+                            placed: vec![placed(1, LightUse::Level, true, 0.0), placed(2, LightUse::Indoor, false, 4.5)], ..default() };
+        let text = map.to_json();
+        assert_eq!(text.matches("\"kind\": \"model\"").count(), 2, "{text}");
+        assert_eq!(text.matches("\"source\": \"reloaded\"").count(), 2, "{text}");
+        assert_eq!(text.matches("\"name\": \"capital_ship\"").count(), 2, "{text}");
+        assert!(!text.contains("h_"), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        assert_eq!(VERSION, 1);
+    }
+
+    /// A model of a source this version doesn't know, and one of ours it doesn't have (a later version's),
+    /// are skipped, reported by their names and kept as they were; so is one that names nothing. The names
+    /// are read in any case.
+    #[test]
+    fn a_model_it_hasnt_is_reported_and_kept() {
+        let text = r#"{ "format": "bf_play map", "level": "flat", "placed": [
+            { "id": 1, "kind": "model", "source": "elsewhere", "name": "capital_ship", "at": [0, 0, 0] },
+            { "id": 2, "kind": "model", "source": "reloaded", "name": "space_whale", "at": [0, 0, 0], "yaw": 1 },
+            { "id": 3, "kind": "model", "source": "reloaded", "at": [0, 0, 0] },
+            { "id": 4, "kind": "model", "source": "Reloaded", "name": "Capital_Ship", "at": [1, 2, 3] } ] }"#;
+        let (map, problems) = MapFile::from_json(text).expect("read");
+        assert_eq!(map.placed.iter().map(|p| p.id).collect::<Vec<_>>(), [4]);
+        assert!(matches!(&map.placed[0].thing, FileThing::Scenery { zone, .. } if zone == own_models::SOURCE));
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert!(problems[0].contains("a source this version doesn't know (\"elsewhere\")"), "{problems:?}");
+        assert!(problems[1].contains("doesn't have (\"reloaded:space_whale\")"), "{problems:?}");
+        assert!(problems[2].contains("name"), "{problems:?}");
+        assert_eq!(map.kept.placed.len(), 3);
+        let again = map.to_json();
+        assert!(again.contains("space_whale") && again.contains("elsewhere"), "{again}");
+        assert_eq!(MapFile::from_json(&again).expect("read").0.kept.placed, map.kept.placed);
     }
 
     /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a

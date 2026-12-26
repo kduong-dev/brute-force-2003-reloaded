@@ -60,6 +60,10 @@
 //! moves runs the queries it ran before, but for a relaxed load of the `moves` flag for each
 //! static triangle a query tests (`solid`) and one for its moving pass (`movers`).
 
+/// The collision of a thing made of many closed solids: Reloaded's own models' (#1022).
+mod solids;
+pub use solids::Solids;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
@@ -2890,6 +2894,16 @@ impl Arena {
     /// and the stand it's on, moved as one (#623).
     pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: &[u32]) -> Option<(f32, Vec3)> {
         self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
+    }
+
+    /// The highest floor at (x, z) no higher than `top` for `body` that doesn't move: `floor_below`'s
+    /// without the moving objects' (`Moving`, #553). What says whether someone over the void of the map
+    /// editor's ground (`over_void`) stands on something there (#1022, bf_play's play_editor_edge.rs
+    /// `over_nothing`): the hummer that goes over the edge is no floor to those falling with it.
+    pub fn still_floor_below(&self, x: f32, z: f32, top: f32, body: Body) -> Option<f32> {
+        // (the numbers first: the query below reads the moving objects itself)
+        let moving: Vec<u32> = self.movers().map_or(vec![], |m| m.iter().map(|o| o.object).collect());
+        self.floor_below_except(x, z, top, body, &moving).map(|f| f.0)
     }
 
     /// The breakable object (its index, see `breakable`) whose surface is the floor a thing finds

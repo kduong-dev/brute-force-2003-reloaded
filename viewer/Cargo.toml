@@ -46,6 +46,10 @@ tar = "0.4"
 # version Bevy 0.16.1 builds with (Cargo.lock), and no features of its own (default-features = false),
 # so Bevy's feature set is unchanged.
 wgpu = { version = "24", default-features = false }
+# Reads Reloaded's own models, the .glb files built into the exe (#1022, own_models.rs): the reader Bevy
+# 0.16.1's own .glb loader is made with (Cargo.lock has it through bevy_gltf), with features bevy_gltf turns
+# on as well, so nothing more is built. own_models.rs says why Bevy's loader itself isn't used.
+gltf = { version = "1.4", default-features = false, features = ["names", "utils", "KHR_materials_emissive_strength"] }
 
 # BF_BACKGROUND (play_background.rs) shows its window through user32 and needs the HWND bevy's
 # RawHandleWrapper holds; the same version bevy and winit already use.

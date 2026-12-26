@@ -242,6 +242,8 @@ pub fn plugin(app: &mut App) {
     super::editor_lighting::plugin(app);
     // (#705: in the map lighting's schedule, after it)
     super::editor_indoor::plugin(app);
+    // (#1022: its schedule goes between the staying effects' and the map lighting's)
+    super::placed_models::plugin(app);
     super::gun_choice::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);

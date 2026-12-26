@@ -417,7 +417,8 @@ demo's.
 
 * **What's drawn.** The rows with a model are rendered as their tool spawns them: every scenery
   piece (the 2,412, each from its own level's archive, or common's, as its level draws it:
-  `level_scene::object_parts`), every object (the pickups, weapons, grenades and breakables, from
+  `level_scene::object_parts`), Reloaded's own models (#1022: the far one of each, from the program itself,
+  its cached picture named by a hash of it so that a changed model gets a new one), every object (the pickups, weapons, grenades and breakables, from
   the object tool's model, `testtools::object_model`; a weapon turned side on, as it isn't seen from
   its muzzle) and every character type of the NPC and squad tools (standing as a new NPC stands,
   `npc_ghost::standing`: the idle of its first gun's stance at its start, the gun in its hand, the
@@ -963,6 +964,9 @@ editor, so the keys, the look and the steps are the demo's.
     `Level::objects`, the number the arena gives its collision): breakables, pickups, guns, turrets (a click
     on the stand a level puts under a turret picks the turret, `Things::pair`, #623), liquids and the rest. A spawn template (hidden) and an object that broke (its root gone or hidden) can't be.
 
+  The pointer reaches 300 m (`PICK_RANGE`), and 2,200 m on a map with one of Reloaded's own models on it (#1022,
+  play_placed_models.rs `pick_reach`): a ship 800 m long is picked and dragged from where it's seen whole, and
+  from where F puts the camera, 1,690 m off its middle.
   Without a pointer (the cursor off the window, `BF_BACKGROUND`) nothing is outlined: the hooks select by
   name, number, row or `BF_TEST_POINTER` instead.
 * **The ray** (#839, `src/bin/play_editor_ray.rs`, `MeshRays`): what the pointer's ray meets of what's drawn
@@ -1861,6 +1865,14 @@ edge or over a hole, `Arena::has_void` a map with either.
   down there: the ride went on until the hummer left the world 500 m down (play_driving.rs `OUT_OF_WORLD`, #555,
   `End::Gone`), and they all got out at the edge alive. The empty hummer still falls on to -500 m, where it's driven
   no more. A level's hummers are as they were: no level ends at its ground.
+* **Something hung over the void** (#1022): scenery can stand past the edge or over a hole, and one of
+  Reloaded's own models is longer than most grounds. What stands on it isn't in the void (`over_nothing`: a floor that
+  doesn't move, `Arena::still_floor_below`, under it or a step up from it): a character on such a deck doesn't die for how
+  deep it is, a body or a pickup lying there stays, F5 and an NPC put there keep their place (`off_void`), and
+  a formation's place off the deck's side comes back toward the leader on it (`beside`) and not onto the
+  ground. One that walks off its side falls and dies as past the edge. Before #1022 the squad was put back
+  on the ground from there, and what lay there fell. Only over the void is a floor looked for at all,
+  so nothing changes on a map with none.
 * **Saving and loading**: nothing new in the file: a map's `"bare": true` and its ground make the edge ("The
   file", below), so a reload has the same one.
 * **The schedule**: no systems of its own. The edge's rules are called from the systems that move each thing
@@ -2897,7 +2909,8 @@ folder.
 * **What a map file holds**: the map as made, not as played:
   - its level;
   - each placed thing (`Placements`): an object by its kind and type (a grenade by its type's name; a turret's
-    team; an effect that stays by its effect type or ALE effect, #691), a scenery piece by its level, type and archetype, an NPC by its number, type, team, fight or dummy,
+    team; an effect that stays by its effect type or ALE effect, #691), a scenery piece by its level, type and archetype, one of
+    Reloaded's own models by its name (#1022, [own-models.md](own-models.md)), an NPC by its number, type, team, fight or dummy,
     follow, frozen, the level placement it came from and the gun given to it (#629); where it was put, its turn
     and whether it was put in the air. What play did to it (taken, broken, killed) isn't the map's: each is
     saved where it was put;
@@ -2940,7 +2953,9 @@ folder.
      can't be is one of the load's problems, not a hook's line; the slots' guns given;
   2. the frame after, the ground in the arena, the placed things made by their own tools as the selection's
      undo makes them again (`Asks::remake`): each under its own number (an NPC under its NPC number too; the
-     next new one's number comes after the highest), none of it a step of the history; the level's objects
+     next new one's number comes after the highest), none of it a step of the history; with one of Reloaded's own
+     models among them (#1022) the characters and the objects once it's in, as they may stand on it
+     ([own-models.md](own-models.md), "On a map"); the level's objects
      moved and deleted (`load_edits`; with `BF_TOOLS_LOG`, "map file: level object 261 (h_09a6856d) moved to
      [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted");
   3. once they're made (or their tool gave up on them: a scenery piece whose archive couldn't be loaded,
@@ -3098,6 +3113,7 @@ A placed thing is one of:
 |---|---|
 | `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
 | `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's) |
+| `model` | one of Reloaded's own models (#1022, [own-models.md](own-models.md)): `source` (`reloaded`) and `name` (`capital_ship`), in words, `light` (as an object's). A source or a name this build hasn't is a problem, the entry skipped and kept, as the whole entry is in 0.2.1 and older, which don't know the kind |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`

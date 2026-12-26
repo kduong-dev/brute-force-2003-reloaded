@@ -1405,8 +1405,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
 /// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
 /// terrain or over it, `stand_y`, #194) and out of the walls there; a place past the edge of a map
-/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `onto_ground`: a 16 m
-/// ground's edge is in the formation's back rank); one in the rock of the map editor's volume ground,
+/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `off_void`: a 16 m
+/// ground's edge is in the formation's back rank), or on what the leader stands on there (#1022); one in
+/// the rock of the map editor's volume ground,
 /// or round a leader in a cave in the hill past the rock's cells, brought toward him into his cave
 /// (#714, `into_cave`). `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
 /// play_testsquad.rs).
@@ -1426,7 +1427,8 @@ fn formation_place(origin: Option<(Vec3, f32)>, place: usize) -> Vec3 {
         Some((at, yaw)) => Vec3::new(at.x, 0.0, at.z) + Quat::from_rotation_y(yaw) * Vec3::new(f.x * 0.5, 0.0, f.y * 0.5),
         None => Vec3::new(f.x, 0.0, f.y),
     };
-    if let Some(on) = editor_edge::onto_ground(position.xz(), world::Body::Character) {
+    let feet = Vec3::new(position.x, origin.map_or(GROUND, |(at, _)| at.y), position.z);
+    if let Some(on) = editor_edge::off_void(feet, origin.map(|(at, _)| at), world::Body::Character) {
         position = Vec3::new(on.x, 0.0, on.z);
     }
     // (#714: a place in the rock, or round a leader in a cave in the hill past it, in his cave)
@@ -2376,6 +2378,10 @@ mod vehicle_boarding;
 mod vehicle_damage;
 #[path = "play_placed_vehicles.rs"]
 mod placed_vehicles;
+#[path = "play_placed_models.rs"]
+mod placed_models;
+#[path = "play_legs.rs"]
+mod legs;
 #[path = "play_stats.rs"]
 mod stats;
 #[path = "play_chopper.rs"]
@@ -7003,7 +7009,13 @@ fn autopilot(player: &mut Player) -> bool {
     // test hook: BF_TEST_GOTO=x,z,x2,z2 - start at (x, z) and run toward (x2, z2), the camera
     // behind (also starts there; see main); x2,z2 = x,z stands still; a 5th value is the start
     // height (the floor below it). BF_TEST_FIRE=1 (or 2: the second weapon) fires as well.
-    if let Some(g) = test_goto() {
+    if let Some(mut g) = test_goto() {
+        // (BF_TEST_GO_AT=<s>: set off at that time instead of after 1 s, as #35 take08's dash at
+        // 4.0 s after standing; play_vengar.rs)
+        let go_at = std::env::var("BF_TEST_GO_AT").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        // (BF_TEST_GOTO_LEGS: on from there in straight legs, #1022, play_legs.rs)
+        let feet = player.position + Vec3::Y * GROUND;
+        [g[2], g[3]] = legs::goal(Vec2::new(g[2], g[3]), feet, player.sim_time, go_at).to_array();
         let to = Vec2::new(g[2] - player.position.x, g[3] - player.position.z);
         // (BF_CAMERA_PITCH: another pitch, e.g. to fire down at something; with the turn a scope's
         // re-aim has given the aim, which the mouse would keep: play_camera.rs `Rig::hook_turn`)
@@ -7020,14 +7032,11 @@ fn autopilot(player: &mut Player) -> bool {
         let (down, up) = camera::pitch_limits(player);
         player.cam_pitch = (pitch + turn.y).clamp(down, up);
         player.aim = std::env::var("BF_TEST_AIM").is_ok();
-        // a goal on the start itself: stand there (and look down -z)
-        let stay = g[0] == g[2] && g[1] == g[3];
+        // a goal on the start itself: stand there (and look down -z), unless it's one of several legs
+        let stay = g[0] == g[2] && g[1] == g[3] && std::env::var("BF_TEST_GOTO_LEGS").is_err();
         if stay && looking {
             player.cam_yaw = turn.x;
         }
-        // (BF_TEST_GO_AT=<s>: set off at that time instead of after 1 s, as #35 take08's dash at
-        // 4.0 s after standing; play_vengar.rs)
-        let go_at = std::env::var("BF_TEST_GO_AT").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
         player.move_input = if player.sim_time > go_at && to.length() > 0.8 && !stay { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
         // BF_TEST_STRAFE=<x>[,<y>]: move that way instead (camera-relative: -1,0 left, 1,0
         // right, 1,-1 back right), from 1 s on; the camera keeps facing the goal

@@ -83,6 +83,7 @@ use bevy::render::view::{NoIndirectDrawing, RenderLayers};
 
 use super::*;
 use bf_viewer::level_scene::{Lamps, LevelMaterial};
+use bf_viewer::own_models;
 
 #[path = "play_thumbs_build.rs"]
 mod build;
@@ -1050,7 +1051,8 @@ fn hold_arrived(t: &mut Thumbs, log: bool) {
 
 /// Starts reading scenery archive `archive` (BF_THUMB_FAIL=<archive>[,...]: those archives' reads fail,
 /// to try a piece whose archive can't be read): on a thread that then builds its pieces, or in a
-/// repeating run at once, here (the frame it's in doesn't depend on a thread).
+/// repeating run at once, here (the frame it's in doesn't depend on a thread). Reloaded's own models
+/// (#1022, `own_models::SOURCE`) are in the program: there's no archive to read.
 fn read_archive(t: &mut Thumbs, make: &mut Makers, archive: String, det: bool, log: bool) {
     let base = make.game.0.scenery_base();
     let fails = std::env::var("BF_THUMB_FAIL").unwrap_or_default();
@@ -1060,6 +1062,9 @@ fn read_archive(t: &mut Thumbs, make: &mut Makers, archive: String, det: bool, l
             return Err("BF_THUMB_FAIL names it".to_string());
         }
         let mut g = base;
+        if name == own_models::SOURCE {
+            return Ok(g);
+        }
         g.load_scenery(&data_dir(), &name).map(|_| g)
     };
     if log {
@@ -1068,7 +1073,7 @@ fn read_archive(t: &mut Thumbs, make: &mut Makers, archive: String, det: bool, l
     t.next_held += 1;
     let id = t.next_held;
     if det {
-        let load = read().map(|g| Baker::Here(Box::new(build::SceneryBaker::new(g))));
+        let load = read().map(|g| Baker::Here(Box::new(build::SceneryBaker::new(&archive, g))));
         took_archive(t, archive, id, load, log);
     } else {
         let tx = t.workers.get_or_insert_with(build::Workers::new).spawn_archive(id, archive.clone(), read);
@@ -1593,11 +1598,16 @@ fn fnv(bytes: &[u8]) -> u32 {
 /// A picture's file in the disk cache (None: no cache), by the data's file and the piece: a scenery
 /// piece by its archive and archetype, an object by its group and key, a character type by the archive
 /// that defines it (`squad` for a squad member's name with no type) and its key; the key in 8 hex
-/// digits (`scenery/sdm_e40/0513f18c.png`).
+/// digits (`scenery/sdm_e40/0513f18c.png`). One of Reloaded's own models (#1022), which isn't in the
+/// data's files, has its own stamp in its folder's name (`OwnModel::stamp`), so a later version's of it
+/// gets a new picture.
 fn disk_file(t: &Thumbs, game: &Game, thumb: &Thumb) -> Option<PathBuf> {
     let dir = t.disk.clone().flatten()?;
     let (kind, folder, key) = match thumb {
-        Thumb::Scenery { archive, archetype } => ("scenery", slug(archive), *archetype),
+        Thumb::Scenery { archive, archetype } => match own_models::of_piece(archive, *archetype) {
+            Some(own) => ("scenery", format!("{}-{:08x}", slug(archive), own.stamp()), *archetype),
+            None => ("scenery", slug(archive), *archetype),
+        },
         Thumb::Object { group, key } => ("objects", slug(group), *key),
         Thumb::Character(k) => ("characters", game.character_type(*k).map_or("squad".to_string(), |c| slug(&c.archive)), *k),
         Thumb::None | Thumb::Icon(_) | Thumb::Made { .. } => return None,

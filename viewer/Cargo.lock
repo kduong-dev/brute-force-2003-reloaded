@@ -1293,6 +1293,7 @@ version = "0.2.1"
 dependencies = [
  "bevy",
  "flate2",
+ "gltf",
  "png",
  "raw-window-handle",
  "rfd",

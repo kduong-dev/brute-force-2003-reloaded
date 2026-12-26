@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- The map editor has the Confederation's capital ship from the movies: 800 m long, in a group of its own, "Reloaded", at the top of the scenery list. Walk its hull, its landing pad, the walkway round its great bay, its halls and the stair up to the deck, or put guards and guns on it. Older versions leave the ship out of a map and say so.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and

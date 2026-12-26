@@ -205,12 +205,7 @@ fn flat_lights(mut indoor: ResMut<Indoor>, ml: Res<MapLight>, map: Res<MapLevel>
     let Some(flat) = indoor.flat.clone().filter(|_| map.0.is_none()) else { return };
     let mut wanted = no_lights();
     if let Some((pair, ambient)) = ml.indoor_pair() {
-        let mut outdoor: Vec<(usize, (Vec3, [f32; 3]))> = floor.iter().map(|(k, light, at)| {
-            let c = light.color.to_srgba();
-            (if *k == FloorLight::Key { 0 } else { 1 }, (at.back().as_vec3(), [c.red, c.green, c.blue]))
-        }).collect();
-        outdoor.sort_by_key(|o| o.0);
-        outdoor_pair_into(&mut wanted, &outdoor.into_iter().map(|o| o.1).collect::<Vec<_>>());
+        outdoor_pair_into(&mut wanted, &floor_pair(&floor));
         indoor_pair_into(&mut wanted, &pair, Some(ambient));
     }
     let header = pairs_of(&wanted).map(<[u8]>::to_vec);
@@ -222,6 +217,18 @@ fn flat_lights(mut indoor: ResMut<Indoor>, ml: Res<MapLight>, map: Res<MapLevel>
     }
     indoor.written = header;
     touch_materials(&mut materials);
+}
+
+/// The floor's key and fill as bevy has them, for a light buffer's outdoor pair: the way toward each and its
+/// sRGB colour, the key first. `flat_lights`' and, for the rooms of Reloaded's own models, #1022,
+/// play_placed_models.rs `rooms_light`'s.
+pub(super) fn floor_pair(floor: &Query<(&FloorLight, &DirectionalLight, &Transform)>) -> Vec<(Vec3, [f32; 3])> {
+    let mut pair: Vec<(usize, (Vec3, [f32; 3]))> = floor.iter().map(|(k, light, at)| {
+        let c = light.color.to_srgba();
+        (if *k == FloorLight::Key { 0 } else { 1 }, (at.back().as_vec3(), [c.red, c.green, c.blue]))
+    }).collect();
+    pair.sort_by_key(|o| o.0);
+    pair.into_iter().map(|o| o.1).collect()
 }
 
 /// What `switch_parts` reads of a part: its level material, its standard one, and its own (`OwnLook`).
