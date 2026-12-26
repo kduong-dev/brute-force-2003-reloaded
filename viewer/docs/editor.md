@@ -1503,7 +1503,8 @@ the game's.
     floor's plane is drawn and met only round the ground, "The look" below): black, or with a sky picked the
     sky dome's lower half, one flat colour (sdm_e34's tan; the product owner's #674 choice for the edge).
   * **What falls in** (src/bin/play_editor_edge.rs, the edge's rules, "The edge of a created map" below): a
-    character that walks, runs or is thrown into a hole past the 0.32 m a ledge holds it (the player stands
+    character that walks, runs or is thrown into a hole past its ledge grace, how far a ledge holds it (0.8 x
+    its type's capsule radius, 0.24 to 0.4 m: [nav/ledge-stop.md](nav/ledge-stop.md); the player stands
     at the rim within it), a grenade, a loose pickup, a dropped gun or a body falls through it; a character
     dies 20 m under the floor, or under where its fall began if that was lower (a hole in a pit's floor);
     a body is taken out 100 m down, a grenade, pickup or gun at -500 m. On a ground with a hole, deep under
@@ -1786,7 +1787,7 @@ edge or over a hole, `Arena::has_void` a map with either.
   on, as before #674 (the edge needs a ground). TEST LEVEL with a ground (the plane round it), the plain test
   map (`BF_MAP=flat`) and the levels are as they were.
 * **Characters** (play.rs `update_player`'s ground loop): one that walks, runs or is thrown over the edge
-  falls, after the 0.32 m a ledge gives (`floor_around`): `floor_y` and the ground loop find the void's floor
+  falls, after the ledge grace a ledge gives it (`floor_around`): `floor_y` and the ground loop find the void's floor
   past it (`VOID_FLOOR`, -1000 m, the demo's), so it walks off a ledge (JUMP_FALL) as off any other. It dies
   `DEATH_DEPTH` under the floor's height (20 m, **a guess**: #674's example, about 1.5 s into the fall at
   18 m/s^2; `fell_to_death`): a fall's death (`Cause::fall`, all its hit points and a stamina shield's),
@@ -1816,8 +1817,8 @@ edge or over a hole, `Arena::has_void` a map with either.
   edge (play_testtools.rs: one put down before the ground was made smaller), and one the AI steers found
   standing past the edge with nothing under it (`put_on_ground`: a squad placed before a map file's ground
   came; in edit mode too, where it moves the NPC's body and not its placement, so the file keeps the old
-  place and its load brings it on again). Not one within the 0.32 m a ledge holds a body up (play.rs
-  `LEDGE_GRACE`): the player can stand that far out, and a member control was taken from there is held there
+  place and its load brings it on again). Not one within the ledge grace a ledge holds a body up by (play.rs
+  `ledge_grace_of`: Tex's here is 0.32 m): the player can stand that far out, and a member control was taken from there is held there
   as at any ledge (`--test`, the 16 m squad map, `BF_TEST_GOTO=0,-6,0,-8.25 BF_TEST_SELECT=0,4`: "tex AI stop
   (no floor under it) at (-0.07, -8.12) ... held", then on along the edge after Brutus).
 * **Things**: a thrown grenade falls on past the edge (its fuse counts from its first contact, so one that

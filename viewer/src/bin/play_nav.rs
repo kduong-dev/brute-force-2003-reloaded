@@ -262,6 +262,17 @@ const GRID_SPACING: f32 = 4.0;
 /// Reloaded's own.
 const GRID_MOST: usize = 4096;
 
+/// The narrowest capsule radius (m) a character type of the game has (type+0x1d4, objecttypes-common.xml: Flint's and
+/// Hawk's 0.3, mp_flint's and mp_hawk's among them; the others' 0.35 to 0.5).
+const NARROWEST_RADIUS: f32 = 0.3;
+/// The ledge grace (m) the arenas' graph is patched and its grid made with (#870): the narrowest any character has
+/// (`ledge_grace_of` NARROWEST_RADIUS, 0.24 m), so the tests don't pass a link on a grace only the wider characters have (a
+/// wider one looks at other points round the body, so this is no proof that every bot's takes every link). At
+/// the 0.32 m it was, the patch made mp2's link h_016fc5d2 -> h_fc0af493, on which a Hawk of 0.24 m is held
+/// (viewer/docs/nav/ledge-stop.md). A bot's own tests of its way (`ground_way`, `body_way`, `body_on`, `body_link`) take
+/// its own, `Player::ledge_grace`. Reloaded's own: the game's AI never walks an arena.
+const GRAPH_GRACE: f32 = LEDGE_GRACE * NARROWEST_RADIUS;
+
 /// The walk grid of a deathmatch arena whose data has no walk graph (#851, Reloaded's own: mp4, The
 /// Bush, whose 25 points are start, cover and direction points; the game's AI never walks an arena,
 /// and nothing in the game makes points while a level runs): `nav::walk_grid` over the terrain's
@@ -272,9 +283,10 @@ const GRID_MOST: usize = 4096;
 /// PATCH_OWN_OVER over its floor as Reloaded's own walk points do (`grid_node`). None without terrain.
 fn ground_grid(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], g: &Graph) -> Option<nav::WalkGrid> {
     let bounds = a.terrain_bounds()?;
-    let seeds: Vec<(Vec2, f32)> = g.nodes.iter().filter(|n| n.kind == nav::kind::START).filter_map(|n| Some((n.at.xz(), point_floor(a, n)?))).collect();
+    let grace = GRAPH_GRACE;
+    let seeds: Vec<(Vec2, f32)> = g.nodes.iter().filter(|n| n.kind == nav::kind::START).filter_map(|n| Some((n.at.xz(), point_floor(a, n, grace)?))).collect();
     Some(nav::walk_grid(GRID_SPACING, bounds, &seeds, STEP_UP, GRID_MOST,
-                        |(from, f), to| follow(a, (from, f), to, f).ok().map(|(_, feet)| feet),
+                        |(from, f), to| follow(a, (from, f), to, f, grace).ok().map(|(_, feet)| feet),
                         |(from, fa), (to, fb)| walkable(a, objects, &grid_node(from, fa), &grid_node(to, fb), true)))
 }
 
@@ -321,12 +333,12 @@ fn push_grid(g: &mut Graph, map: &str, grid: &nav::WalkGrid) -> Vec<(u32, String
 
 /// The floor under a point (#850, the patch's test, `walkable`; #851's grid seeds, `ground_grid`):
 /// `Arena::floor_at` for the AI from STEP_UP over the point, or where it finds none the lowest of the
-/// ledge grace's ring round it (`grace`); for a cover point with neither, the same from COVER_UNDER
+/// ledge grace's ring round it (`grace`, `ring` m round); for a cover point with neither, the same from COVER_UNDER
 /// over it (#851), so the ground over one that stands under it is its floor, while one with a floor
 /// under it keeps that floor (one under a deck or a bridge isn't taken at the deck over it: #851's
 /// review).
-fn point_floor(a: &world::Arena, n: &nav::Node) -> Option<f32> {
-    let under = |top: f32| a.floor_at(n.at.x, n.at.z, top, world::Mover::Ai).or_else(|| grace(a, n.at.xz(), f32::MIN, top)).map(|f| f.0);
+fn point_floor(a: &world::Arena, n: &nav::Node, ring: f32) -> Option<f32> {
+    let under = |top: f32| a.floor_at(n.at.x, n.at.z, top, world::Mover::Ai).or_else(|| grace(a, n.at.xz(), f32::MIN, top, ring)).map(|f| f.0);
     under(n.at.y + STEP_UP).or_else(|| if n.kind == nav::kind::COVER { under(n.at.y + COVER_UNDER) } else { None })
 }
 
@@ -386,14 +398,15 @@ const PATCH_END_OVER: f32 = 2.0;
 ///
 /// `objects` (the level's) name what a ray meets, for the log.
 fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from: &nav::Node, to: &nav::Node, body: bool) -> Result<(), String> {
-    let (Some(fa), Some(fb)) = (point_floor(a, from), point_floor(a, to)) else {
+    let grace = GRAPH_GRACE;
+    let (Some(fa), Some(fb)) = (point_floor(a, from, grace), point_floor(a, to, grace)) else {
         return Err("no floor under an end".into());
     };
     let over = |n: &nav::Node, f: f32| n.kind != nav::kind::START && n.kind != nav::kind::COVER && n.at.y - f > PATCH_END_OVER;
     if over(from, fa) || over(to, fb) {
         return Err(format!("an end in the air ({:.1} and {:.1} m over their floors)", from.at.y - fa, to.at.y - fb));
     }
-    let floors = walk(a, (from.at.xz(), fa), (to.at.xz(), fb))?;
+    let floors = walk(a, (from.at.xz(), fa), (to.at.xz(), fb), grace)?;
     let (n, across) = (floors.len() - 1, to.at.xz() - from.at.xz());
     // (the corridor: straight, then floor to floor where that meets anything)
     let side = Vec2::new(across.y, -across.x).normalize_or_zero() * BODY_RADIUS;
@@ -418,7 +431,7 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
                             either side, is blocked)", from.radius));
     }
     if body {
-        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb)).1?;
+        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb), grace).1?;
     }
     Ok(())
 }
@@ -461,9 +474,9 @@ fn probes_quiet(a: &world::Arena, floors: &[(Vec2, f32)], across: Vec2) -> Resul
 /// floor under the point (`point_floor`), the ground walked from the feet to it (`walk`: no step up a
 /// character can't take, no drop past LEDGE_PROBE_DROP, no slide surface that takes it down, the walk
 /// ending on the point's floor) and the drop probe and the liquids along it (`probes_quiet`).
-pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
-    let fb = point_floor(a, to).ok_or_else(|| "no floor under the point".to_string())?;
-    let floors = walk(a, (from, feet), (to.at.xz(), fb))?;
+pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32) -> Result<(), String> {
+    let fb = point_floor(a, to, grace).ok_or_else(|| "no floor under the point".to_string())?;
+    let floors = walk(a, (from, feet), (to.at.xz(), fb), grace)?;
     probes_quiet(a, &floors, to.at.xz() - from)
 }
 
@@ -474,25 +487,25 @@ pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Re
 /// first-entry drop, at every plan, takes `ground_way` alone: on main (546043a4) mp2's Corporal Stout
 /// (`BF_BOTS_SEED=1`) dashed into the steep slivers of a rock's collision at (-43.6, 43.1), its own point h_e0bf4ec7
 /// behind the rock, and the ground under the rock walks.
-pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> Result<(), String> {
-    ground_way(a, from, feet, to)?;
-    body_on(a, from, feet, to).1
+pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32) -> Result<(), String> {
+    ground_way(a, from, feet, to, grace)?;
+    body_on(a, from, feet, to, grace).1
 }
 
 /// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
 /// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk`, the patch's test of
 /// its own links, alone (`body_way`; #920, play_routes.rs `hold_to_link`, asked as the walk turns at a point).
-pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node) -> (f32, Result<(), String>) {
-    match point_floor(a, to) {
-        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb)),
+pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32) -> (f32, Result<(), String>) {
+    match point_floor(a, to, grace) {
+        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), grace),
         None => (0.0, Err("no floor under the point".to_string())),
     }
 }
 
 /// `body_on` from the point `from` itself, the floor under it, to the point `to`: the link between them as the patch tests
 /// its own (#920, play_routes.rs `hold_to_link`): how far the walls held the body short, or None where it doesn't get there.
-pub fn body_link(a: &world::Arena, from: &nav::Node, to: &nav::Node) -> Option<f32> {
-    let (short, there) = body_on(a, from.at.xz(), point_floor(a, from)?, to);
+pub fn body_link(a: &world::Arena, from: &nav::Node, to: &nav::Node, grace: f32) -> Option<f32> {
+    let (short, there) = body_on(a, from.at.xz(), point_floor(a, from, grace)?, to, grace);
     there.is_ok().then_some(short)
 }
 
@@ -535,7 +548,7 @@ const PATCH_STEP: f32 = 0.2;
 /// short ... by body 3 (object 44)", at (-18.9, 14.9) and (-19.5, 12.2)), and slid along them down
 /// the slope to the west, where it stood for good. Reloaded's own: the game sweeps a capsule up the
 /// slope with the move (FUN_0012cd10), and its routes have no such test.
-fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> (f32, Result<(), String>) {
+fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
     let (mut at, mut feet, mut short) = (from, fa, 0.0);
     let steps = 3 * (from.distance(to) / PATCH_STEP).ceil() as usize + 10;
@@ -556,7 +569,7 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
             return (short, Err(format!("the body is held on the way by {by}, at ({:.1}, {:.1})", next.x, next.y)));
         }
         let top = feet + STEP_UP;
-        let Some((g, _, _)) = a.floor_at(next.x, next.y, top, who).or_else(|| grace(a, next, feet, top)) else {
+        let Some((g, _, _)) = a.floor_at(next.x, next.y, top, who).or_else(|| grace(a, next, feet, top, ring)) else {
             return (short, Err(format!("the body walks onto no floor, at ({:.1}, {:.1})", next.x, next.y)));
         };
         if feet - g > LEDGE_PROBE_DROP {
@@ -585,8 +598,8 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
 /// version looked for each floor from over the straight line between the ends' floors: that took a
 /// floor under a walkway the walker would stay on, and refused a slope that bends, whose ground
 /// rose over the line.
-fn walk(a: &world::Arena, (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> Result<Vec<(Vec2, f32)>, String> {
-    let (floors, feet) = follow(a, (from, fa), to, fa.max(fb))?;
+fn walk(a: &world::Arena, (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32) -> Result<Vec<(Vec2, f32)>, String> {
+    let (floors, feet) = follow(a, (from, fa), to, fa.max(fb), ring)?;
     if (feet - fb).abs() > STEP_UP {
         return Err(format!("the walk ends {:.1} m {} the far end's floor", (feet - fb).abs(), if feet < fb { "under" } else { "over" }));
     }
@@ -599,7 +612,7 @@ fn walk(a: &world::Arena, (from, fa): (Vec2, f32), (to, fb): (Vec2, f32)) -> Res
 /// where the feet are at `to`, or why the ground has no way there. `high` is how high a floor met on
 /// the way is looked for to tell a step from a drop, for the why (`walk`: the higher end's floor).
 /// Since #851 the walk grid asks it where a walk from a point lands on the next node (`ground_grid`).
-fn follow(a: &world::Arena, (from, fa): (Vec2, f32), to: Vec2, high: f32) -> Result<(Vec<(Vec2, f32)>, f32), String> {
+fn follow(a: &world::Arena, (from, fa): (Vec2, f32), to: Vec2, high: f32, ring: f32) -> Result<(Vec<(Vec2, f32)>, f32), String> {
     let across = to - from;
     let n = (across.length() / LEDGE_PROBE[0]).ceil().max(1.0) as usize;
     let mut floors: Vec<(Vec2, f32)> = Vec::with_capacity(n + 1);
@@ -607,7 +620,7 @@ fn follow(a: &world::Arena, (from, fa): (Vec2, f32), to: Vec2, high: f32) -> Res
     for k in 0..=2 * n {
         let at = from + across * (k as f32 / (2 * n) as f32);
         let top = feet + STEP_UP;
-        let found = a.floor_at(at.x, at.y, top, world::Mover::Ai).or_else(|| grace(a, at, feet, top));
+        let found = a.floor_at(at.x, at.y, top, world::Mover::Ai).or_else(|| grace(a, at, feet, top, ring));
         let Some((f, normal, material)) = found.filter(|f| feet - f.0 <= LEDGE_PROBE_DROP) else {
             // (why: the ground more than a step up, a drop, or nothing)
             let high = a.floor_at(at.x, at.y, high + STEP_UP, world::Mover::Ai).map(|f| f.0).filter(|&g| g > top);
@@ -630,15 +643,15 @@ fn follow(a: &world::Arena, (from, fa): (Vec2, f32), to: Vec2, high: f32) -> Res
 
 /// The floor that holds a character up at `at` where `Arena::floor_at` finds none under its middle
 /// (#850, the patch's test, `walkable`): the movement's ledge grace (play.rs, FUN_0012b950's capsule
-/// of LEDGE_GRACE x BODY_RADIUS), the lowest floor no higher than `top` at eight points that far round
-/// it, no more than GRACE_DROP under `feet` (f32::MIN at an end, where no walk came from). The arenas'
+/// of LEDGE_GRACE x the type's radius, `ring` m: a bot's own, or the graph's `GRAPH_GRACE`, #870), the
+/// lowest floor no higher than `top` at eight points that far round it, no more than GRACE_DROP under `feet` (f32::MIN at an end, where no walk came from). The arenas'
 /// ground has places `floor_at` finds nothing on, in lines, seams of its collision: on a 0.5 m grid
 /// of mp2's ground, a row of four along z 26.3 at x -17.6 to -16.1 (the ground at 35.0-35.4 m round
 /// it) and a diagonal one from (-34.1, 20.3) to (-31.6, 21.8). The test walks with the grace as
 /// play.rs gives it to every character since #854 (the ground loop's `here` and `floor`), so a
 /// character the AI steers walks a seam the test passes (viewer/docs/nav/ledge-stop.md).
-fn grace(a: &world::Arena, at: Vec2, feet: f32, top: f32) -> Option<(f32, Vec3, u8)> {
-    a.floor_around(at.x, at.y, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, world::Mover::Ai)
+fn grace(a: &world::Arena, at: Vec2, feet: f32, top: f32, ring: f32) -> Option<(f32, Vec3, u8)> {
+    a.floor_around(at.x, at.y, ring, feet - GRACE_DROP, top, world::Mover::Ai)
 }
 
 /// Whether slide-flagged ground of normal `n` takes a character that walks on it down it (#850, the
@@ -1200,7 +1213,7 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     // (its corner point before the step, so the log tells each hold once: the corner rule's, #915's and #920's)
     let held = w.corner;
     let (step, taken) = match arena.as_deref().filter(|_| t.arena) {
-        Some(a) => routes::bot_step(a, w, g, (me, last), false, nav::ARRIVE, p.sim_time, &ray),
+        Some(a) => routes::bot_step(a, w, g, (me, last), p.ledge_grace, false, nav::ARRIVE, p.sim_time, &ray),
         None => (w.step(g, me, last, false, nav::ARRIVE, p.sim_time, &ray), routes::Taken::default()),
     };
     if log {
@@ -1399,14 +1412,14 @@ mod tests {
         let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
         let point = |x: f32, y: f32, z: f32| nav::Node { name: 0, kind: nav::kind::WORLD, at: Vec3::new(x, y, z), flags: 0xffff_4000, radius: -1.0, links: vec![],
                                                        state: nav::VALID, cover: true, cover_point: None, dodged: false };
-        let from = Vec2::new(-4.0, -4.0);
-        assert_eq!(ground_way(&a, from, 3.5, &point(-4.0, 4.0, 4.0)), Ok(()), "along the arm to the bend");
-        assert_eq!(ground_way(&a, Vec2::new(-4.0, 4.0), 3.5, &point(4.0, 4.0, 4.0)), Ok(()), "and from it along the other");
-        let across = ground_way(&a, from, 3.5, &point(4.0, 4.0, 4.0));
+        let (from, grace) = (Vec2::new(-4.0, -4.0), LEDGE_GRACE * BODY_RADIUS);
+        assert_eq!(ground_way(&a, from, 3.5, &point(-4.0, 4.0, 4.0), grace), Ok(()), "along the arm to the bend");
+        assert_eq!(ground_way(&a, Vec2::new(-4.0, 4.0), 3.5, &point(4.0, 4.0, 4.0), grace), Ok(()), "and from it along the other");
+        let across = ground_way(&a, from, 3.5, &point(4.0, 4.0, 4.0), grace);
         assert!(across.is_err(), "straight across the bend: {across:?}");
-        let up = ground_way(&a, Vec2::new(0.0, -4.0), 0.0, &point(-4.0, 4.0, -4.0));
+        let up = ground_way(&a, Vec2::new(0.0, -4.0), 0.0, &point(-4.0, 4.0, -4.0), grace);
         assert!(up.is_err(), "up onto the walkway, its face too steep to stand on: {up:?}");
-        assert_eq!(ground_way(&a, from, 3.5, &point(12.0, 0.5, -4.0)), Err("no floor under the point".to_string()));
+        assert_eq!(ground_way(&a, from, 3.5, &point(12.0, 0.5, -4.0), grace), Err("no floor under the point".to_string()));
     }
 
     /// #915: `on_slide`, where a deathmatch bot's drop probe is left off (play.rs `update_player`): a slide-flagged floor

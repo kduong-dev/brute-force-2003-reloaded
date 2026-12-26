@@ -10,10 +10,15 @@
 //! (BOT SQUADS before #852); in a local deathmatch with bots the BOTS row opens Reloaded's own BOTS
 //! page (#809, #874, play_multiplayer_menu.rs `BotPage`: each bot's character, team and difficulty,
 //! `Bot`). What the match does with them:
-//!  - **The clock** runs on the app's frame time while a multiplayer map plays (`clock_step`), through
+//!  - **The clock** runs on the real clock while a multiplayer map plays (`match_step`), through
 //!    the round banners, and stands while the LOADING cover is up: the squad deathmatch mode's time
 //!    limit is wall-clock time from its first update, intermissions included (FUN_00088250:
-//!    KeTickCount), and the product owner's decision of #800 takes it so for both modes. **With one
+//!    KeTickCount), and the product owner's decision of #800 takes it so for both modes. Every live
+//!    frame counts whole (#929, the product owner's of 2026-12-26: a 10 minute match lasts 10
+//!    minutes), from `Time<Real>`: the world's clock, Bevy's `Time<Virtual>`, counts at most 0.25 s of
+//!    a long frame, which took a 15 s limit to 16.14 s of wall time under load. The world's steps,
+//!    the banners, fades and respawns keep that clock. A single freeze counts 5 s at most
+//!    (`LONGEST_FRAME`, the product owner's of 2026-12-26, Reloaded's own rule). **With one
 //!    human it stands under the match's menus too**, as the world does: the pause menu, the item list
 //!    and squad deathmatch's Squad Command menu (`MATCH_MENUS`). Reloaded's own rule (#881, the product
 //!    owner's of 2026-12-20 and 2026-12-22): the game has no one-player deathmatch (its START refuses a
@@ -22,7 +27,8 @@
 //!    humans those menus leave it running, the game's rule (a pause needs one player: 0x100a90);
 //!    Reloaded has one human until #597 / #867 (`humans`). Nothing is kept from one open to the next, so
 //!    opening a menu over and over adds up to no drift. Not the game's `Player::sim_time`, whose steps
-//!    are capped at 0.1 s where this one counts a long frame whole. Under `BF_CAPTURE` it counts the
+//!    are capped at 0.1 s where this one counts a long frame whole up to its 5 s. `BF_TEST_HITCH` (`Hitch`) stalls
+//!    one frame and logs what each clock made of it. Under `BF_CAPTURE` it counts the
 //!    capture's steps instead (`frame_dt`: a 6 s time limit ends at captured frame 91, and the clock
 //!    stops while any holder has the frame, the cover too), so the frames of a capture are the same from
 //!    run to run (#240). The log has a line as a menu stops it and as it goes on, naming the menu
@@ -439,7 +445,8 @@ enum Phase {
 /// The match in progress on a multiplayer map.
 #[derive(Resource, Default)]
 pub struct Match {
-    /// how long it has run (s, the app's frame time less what a match's menu held: see the module notes)
+    /// how long it has run (s, the real clock's time, a freeze counted up to LONGEST_FRAME, less what a match's menu or the
+    /// LOADING cover held: see the module notes)
     pub clock: f32,
     /// the menu that has the clock stopped (`stopping_menu`), as the last frame left it, so the log says
     /// each stop and go once
@@ -465,6 +472,8 @@ pub struct Match {
     said: String,
     /// its limit was reached: it has ended (the menu is on its way; under a capture, the capture's end)
     pub over: bool,
+    /// BF_TEST_HITCH's state in this match
+    hitch: Hitch,
 }
 
 impl Match {
@@ -746,7 +755,7 @@ fn stopping_menu(menu: Option<&'static str>, humans: usize) -> Option<&'static s
 /// This frame's step of the match's clock (s, see the module notes): under BF_CAPTURE (`capture`,
 /// `frame_dt`) the simulation's own step, which is 0 whatever holds the game's clock, the match's
 /// menus and the LOADING cover among them, so a capture's frames are the same from run to run (#240);
-/// live the app's frame time `wall`, which stands under the LOADING `cover` (#800) and while a menu
+/// live the frame's time on the real clock `wall`, which stands under the LOADING `cover` (#800) and while a menu
 /// has the clock `stopped` (`stopping_menu`), and runs on through everything else, the banners and
 /// intermissions too.
 fn clock_step(capture: Option<f32>, wall: f32, cover: bool, stopped: bool) -> f32 {
@@ -754,6 +763,64 @@ fn clock_step(capture: Option<f32>, wall: f32, cover: bool, stopped: bool) -> f3
         Some(sim) => sim,
         None if cover || stopped => 0.0,
         None => wall,
+    }
+}
+
+/// The most (s) of one frame the match's clock counts live, however long it took: Reloaded's own rule, by the product
+/// owner's decision of 2026-12-26 (#929: a freeze of minutes, a PC woken from sleep say, doesn't end the match at once).
+const LONGEST_FRAME: f32 = 5.0;
+
+/// This frame's step of the match's clock from the app's clocks (`clock_step`): live, the real clock's delta (#929), a
+/// long frame whole up to `LONGEST_FRAME`, not the world's `time` (Bevy's `Time<Virtual>`, at most 0.25 s of a frame);
+/// under BF_CAPTURE the capture's step (`frame_dt`).
+fn match_step(time: &Time, real: &Time<Real>, cover: bool, stopped: bool) -> f32 {
+    let capture = std::env::var("BF_CAPTURE").is_ok().then(|| frame_dt(time));
+    clock_step(capture, real.delta_secs().min(LONGEST_FRAME), cover, stopped)
+}
+
+/// The test hook BF_TEST_HITCH=<at>,<ms> (#929): once the match's clock reaches `at` s, that frame stalls `ms` ms, so a
+/// long frame follows; the log gives the next three frames' `Time<Real>` and `Time<Virtual>` deltas, and as the clock
+/// reaches the time limit, the wall time since the match's first counted frame. Kept in the `Match`, so each match has
+/// its own.
+#[derive(Default)]
+struct Hitch {
+    /// when the match's first counted frame began
+    since: Option<std::time::Instant>,
+    /// the stall made: how many of the frames after it are still to be logged
+    after: Option<u8>,
+    /// the limit's line said
+    limit: bool,
+}
+
+impl Hitch {
+    /// One frame of the match's clock: `step` of it counted, the clock now at `clock`, the real and world deltas.
+    fn frame(&mut self, step: f32, clock: f32, limit: Option<f32>, (real, world): (f32, f32)) {
+        let Some((at, ms)) = std::env::var("BF_TEST_HITCH").ok().and_then(|v| {
+            let (at, ms) = v.split_once(',')?;
+            Some((at.trim().parse::<f32>().ok()?, ms.trim().parse::<u64>().ok()?))
+        }) else {
+            return;
+        };
+        if self.since.is_none() && step > 0.0 {
+            self.since = Some(std::time::Instant::now() - std::time::Duration::from_secs_f32(step));
+        }
+        match self.after {
+            Some(n) if n > 0 => {
+                self.after = Some(n - 1);
+                println!("BF_TEST_HITCH: a frame after the stall: Time<Real> {real:.3} s, Time<Virtual> {world:.3} s, counted {step:.3} s, the match's clock {clock:.2} s");
+            }
+            None if clock >= at => {
+                self.after = Some(3);
+                println!("BF_TEST_HITCH: a {ms} ms stall at {clock:.2} s of the match's clock");
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            }
+            _ => {}
+        }
+        if !self.limit && limit.is_some_and(|t| clock >= t) {
+            self.limit = true;
+            let wall = self.since.map_or(0.0, |s| s.elapsed().as_secs_f32());
+            println!("BF_TEST_HITCH: the time limit at {clock:.2} s of the match's clock, {wall:.2} s of wall time since its first counted frame");
+        }
     }
 }
 
@@ -769,8 +836,9 @@ pub(super) fn squad_rounds(rules: &Rules, mode: Option<&Mode>) -> bool {
 /// play_slots.rs's (#853). With no rules (and no two teams), on a map that isn't a multiplayer one,
 /// or once the match has ended, it does nothing.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>, mode: Option<Res<Mode>>,
-                     player: Option<Res<Player>>, squad: Option<Res<Squad>>, mut state: ResMut<Match>, mut commands: Commands) {
+pub(super) fn update(time: Res<Time>, real: Res<Time<Real>>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>,
+                     mode: Option<Res<Mode>>, player: Option<Res<Player>>, squad: Option<Res<Squad>>, mut state: ResMut<Match>,
+                     mut commands: Commands) {
     let (Some(rules), Some(data), Some(map)) = (rules, data, map) else { return };
     let rounds = squad_rounds(&rules, mode.as_deref());
     if !(rules.any() || rounds) || !damage::multiplayer_map(&data.0, &map.0) {
@@ -786,9 +854,10 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
     }
     let (Some(player), Some(squad)) = (player, squad) else { return };
     // (under a capture the simulation's own steps: the wall clock's count the frames the LOADING cover
-    // and the warm-up take, whose number differs from run to run, #240. Live, the wall clock, through
-    // squad deathmatch's banners too (#800: the game's time limit is the wall clock's, FUN_00088250),
-    // but not while the LOADING cover is up, nor, with one human, under a match's menu, #881)
+    // and the warm-up take, whose number differs from run to run, #240. Live, the wall clock, every
+    // frame whole (#929), through squad deathmatch's banners too (#800: the game's time limit is the
+    // wall clock's, FUN_00088250), but not while the LOADING cover is up, nor, with one human, under a
+    // match's menu, #881)
     let stops = stopping_menu(match_menu_holding(), humans());
     // (a line in the log as a menu stops it and as it lets go, naming the menu)
     match (state.stopped, stops) {
@@ -797,8 +866,10 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
         _ => {}
     }
     state.stopped = stops;
-    let capture = std::env::var("BF_CAPTURE").is_ok().then(|| frame_dt(&time));
-    state.clock += clock_step(capture, time.delta_secs(), loading_cover(), stops.is_some());
+    let step = match_step(&time, &real, loading_cover(), stops.is_some());
+    state.clock += step;
+    let clock = state.clock;
+    state.hitch.frame(step, clock, rules.time_limit, (real.delta_secs(), time.delta_secs()));
     // (a deathmatch of slots, #853: each death credited to its slots, the top score against the limit
     // and the match's end are play_slots.rs's, after the frame's deaths; the clock stays this one)
     if damage::slots() {
@@ -1146,6 +1217,37 @@ mod tests {
             assert_eq!(clock_step(Some(0.0625), 0.25, cover, stopped), 0.0625, "a capture counts its own step");
         }
         assert_eq!(clock_step(Some(0.0), 0.25, false, true), 0.0, "which is 0 under a hold");
+    }
+
+    /// #929: the match's clock takes the real clock's delta, so a long frame counts whole, where Bevy's world clock
+    /// (`Time<Virtual>`, `Time` in `Update`) counts 0.25 s of a 1.5 s frame; under a menu none of it.
+    #[test]
+    fn a_long_frame_counts_whole() {
+        let mut app = App::new();
+        app.add_plugins(bevy::time::TimePlugin)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(1500)));
+        app.update();
+        app.update();
+        let (time, real) = (app.world().resource::<Time>(), app.world().resource::<Time<Real>>());
+        assert_eq!((real.delta_secs(), time.delta_secs()), (1.5, 0.25), "Bevy's cap on the world's clock");
+        assert_eq!(match_step(time, real, false, false), 1.5);
+        assert_eq!(match_step(time, real, false, true), 0.0, "under a menu");
+        assert_eq!(match_step(time, real, true, false), 0.0, "under the LOADING cover");
+    }
+
+    /// #929: a single freeze counts `LONGEST_FRAME` (5 s) at most on the match's clock, a shorter stall whole.
+    #[test]
+    fn a_freeze_counts_five_seconds_at_most() {
+        for (stall, counted) in [(1500, 1.5), (4999, 4.999), (5000, 5.0), (3_600_000, 5.0)] {
+            let mut app = App::new();
+            app.add_plugins(bevy::time::TimePlugin)
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(stall)));
+            app.update();
+            app.update();
+            let (time, real) = (app.world().resource::<Time>(), app.world().resource::<Time<Real>>());
+            assert!((real.delta_secs_f64() - stall as f64 / 1000.0).abs() < 1e-6, "{stall} ms real");
+            assert!((match_step(time, real, false, false) - counted).abs() < 1e-4, "{stall} ms counts {counted} s");
+        }
     }
 
     /// #881: a menu open n seconds puts a time limit's end n seconds back where there is one human (here

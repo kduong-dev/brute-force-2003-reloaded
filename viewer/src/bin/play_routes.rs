@@ -679,7 +679,7 @@ fn walkable_point(a: &world::Arena, m: &Player, g: &Graph, but: &[u32], stays: b
     near.sort_by(|a, b| a.1.total_cmp(&b.1));
     near.into_iter().filter(|&(i, d)| super::nav::clear(Some(a), at, g.nodes[i as usize].at, d + WALK_SLACK)).take(WALK_TRIES)
         .filter(|&(i, _)| !stays || upkeep_stays(m, g, i))
-        .find(|&(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize]).is_ok()).map(|(i, _)| i)
+        .find(|&(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace).is_ok()).map(|(i, _)| i)
 }
 
 /// Whether the own point upkeep (FUN_0014f860, `OwnPoint::update`) given the point `q` keeps a deathmatch bot `m` on its
@@ -865,6 +865,7 @@ pub fn ai_update(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
 pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32) -> Step {
     let me = m.position;
     let last = m.router.last.replace(me).unwrap_or(me);
+    let grace = m.ledge_grace;
     let who = unit_name(m);
     let now = m.sim_time;
     let bot = bot(m);
@@ -874,7 +875,7 @@ pub(super) fn step(m: &mut Player, g: &mut Graph, radius: f32, last_radius: f32)
     let radius = if on_last { last_radius } else { radius };
     // (#915, #920) a deathmatch bot's skip, and its reach, taken back where it can't walk the way on (`bot_step`)
     let (s, taken) = match world::arena().filter(|_| bot) {
-        Some(a) => bot_step(&a, w, g, (me, last), in_prism(), radius, now, &ray),
+        Some(a) => bot_step(&a, w, g, (me, last), grace, in_prism(), radius, now, &ray),
         None => (w.step(g, me, last, in_prism(), radius, now, &ray), Taken::default()),
     };
     // (BF_ROUTE_LOG=2: the walk's state once a second)
@@ -963,13 +964,13 @@ impl Taken {
 /// `a`: the level's arena; `prism`, `radius`, `now` and `clear` as the walker's step takes them. BF_TEST_ROUTE's walk on an
 /// arena too (play_nav.rs `test_route`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn bot_step(a: &world::Arena, w: &mut Walker, g: &mut Graph, (me, last): (Vec3, Vec3), prism: bool, radius: f32, now: f32,
-                       clear: nav::Clear) -> (Step, Taken) {
+pub(super) fn bot_step(a: &world::Arena, w: &mut Walker, g: &mut Graph, (me, last): (Vec3, Vec3), grace: f32, prism: bool, radius: f32,
+                       now: f32, clear: nav::Clear) -> (Step, Taken) {
     let was = (w.best, w.skipped);
     let mut s = w.step(g, me, last, prism, radius, now, clear);
-    let skip = keep_skipped(a, w, g, me, &mut s);
-    let ground = hold_corner(a, w, g, me, was, &mut s);
-    let body = hold_to_link(a, w, g, (me, last), was, &mut s);
+    let skip = keep_skipped(a, w, g, (me, grace), &mut s);
+    let ground = hold_corner(a, w, g, (me, grace), was, &mut s);
+    let body = hold_to_link(a, w, g, (me, last, grace), was, &mut s);
     (s, Taken { skip, ground, body })
 }
 
@@ -982,13 +983,13 @@ pub(super) fn bot_step(a: &world::Arena, w: &mut Walker, g: &mut Graph, (me, las
 /// its skip: the step's target is that point's already (the skip leaves it the skipped one's) and +0x18 is FLT_MAX either
 /// way, as the friend-in-the-way rule steps a route back (`blocker`, FUN_00040f70). The point kept, the one the skip went
 /// on to, and why, for the log; None when the step skipped nothing or the way on is walkable. `a`: the level's arena.
-fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, me: Vec3, s: &mut Step) -> Option<Refused> {
+fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, (me, grace): (Vec3, f32), s: &mut Step) -> Option<Refused> {
     let k = s.skipped?;
     let on = w.current()?;
     let (from, feet, to) = (me.xz(), me.y + GROUND, &g.nodes[on as usize]);
-    let why = match super::nav::ground_way(a, from, feet, to) {
+    let why = match super::nav::ground_way(a, from, feet, to, grace) {
         Err(why) => format!("isn't walkable: {why} (#915)"),
-        Ok(()) => format!("isn't clear for its body: {} (#920)", super::nav::body_on(a, from, feet, to).1.err()?),
+        Ok(()) => format!("isn't clear for its body: {} (#920)", super::nav::body_on(a, from, feet, to, grace).1.err()?),
     };
     w.index -= 1;
     w.skipped = None;
@@ -1016,14 +1017,14 @@ fn keep_skipped(a: &world::Arena, w: &mut Walker, g: &Graph, me: Vec3, s: &mut S
 /// whatever the ground, so none is held at a point it can come to for good. The point held to, the next one, and why,
 /// for the log; None when the step reached nothing, went past the next point (a skip that stands, whose way is
 /// walkable) or can go on. `a`: the level's arena.
-fn hold_corner(a: &world::Arena, w: &mut Walker, g: &Graph, me: Vec3, was: (f32, Option<u32>), s: &mut Step) -> Option<Refused> {
+fn hold_corner(a: &world::Arena, w: &mut Walker, g: &Graph, (me, grace): (Vec3, f32), was: (f32, Option<u32>), s: &mut Step) -> Option<Refused> {
     let (Some(p), kind) = s.reached? else { return None };
     let on = w.current()?;
     let at = g.nodes[p as usize].at;
     if s.skipped.is_some() || nav::special(kind) || g.pad_entry(p).is_some() || me.xz().distance(at.xz()) <= nav::CORNER_RADIUS {
         return None;
     }
-    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[on as usize]).err()?;
+    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[on as usize], grace).err()?;
     take_back(w, p, at, was, s);
     Some((p, on, why))
 }
@@ -1080,7 +1081,7 @@ const LINK_TOUCH: f32 = 0.1;
 ///
 /// The point held to, the next one, and why, for the log, in the step the hold begins; None otherwise. `was` as
 /// `hold_corner` takes it, `a` the level's arena.
-fn hold_to_link(a: &world::Arena, w: &mut Walker, g: &Graph, (me, last): (Vec3, Vec3), was: (f32, Option<u32>), s: &mut Step) -> Option<Refused> {
+fn hold_to_link(a: &world::Arena, w: &mut Walker, g: &Graph, (me, last, grace): (Vec3, Vec3, f32), was: (f32, Option<u32>), s: &mut Step) -> Option<Refused> {
     let (Some(p), kind) = s.reached? else { return None };
     let held = w.close.take().filter(|c| c.0 == p).map(|c| c.1);
     let on = w.current()?;
@@ -1094,8 +1095,8 @@ fn hold_to_link(a: &world::Arena, w: &mut Walker, g: &Graph, (me, last): (Vec3, 
     if held.map_or(d > off(last), |before| d >= before) {
         return None;
     }
-    let (short, there) = super::nav::body_on(a, me.xz(), me.y + GROUND, next);
-    if short <= LINK_TOUCH || !super::nav::body_link(a, point, next).is_some_and(|short| short <= LINK_TOUCH) {
+    let (short, there) = super::nav::body_on(a, me.xz(), me.y + GROUND, next, grace);
+    if short <= LINK_TOUCH || !super::nav::body_link(a, point, next, grace).is_some_and(|short| short <= LINK_TOUCH) {
         return None;
     }
     w.close = Some((p, d));
@@ -1179,14 +1180,14 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
             // (`keep_first`), and the route planned from another where it can't walk to that one either (`plan_afoot`)
             let arena = world::arena().filter(|_| bot(m));
             let a = arena.as_deref();
-            let mut own_first = a.and_then(|a| keep_first(a, g, me, &mut route));
+            let mut own_first = a.and_then(|a| keep_first(a, g, (me, m.ledge_grace), &mut route));
             if let Some((p, r, f)) = a.filter(|_| own_first.is_some()).and_then(|a| plan_afoot(a, m, g, to, within)) {
                 if log {
                     println!("t {:.2}: {}: can't walk to its own point {}, nor straight on past it ({}): {} in its place, which the route is planned from (#915)",
                              m.sim_time, unit_name(m), label(g, own), own_first.unwrap_or_default(), label(g, Some(p)));
                 }
                 (own, route, found) = (Some(p), r, f);
-                own_first = a.and_then(|a| keep_first(a, g, me, &mut route));
+                own_first = a.and_then(|a| keep_first(a, g, (me, m.ledge_grace), &mut route));
             }
             if log {
                 println!("t {:.2}: {}: route ({why}) from ({:.1}, {:.1}, {:.1}), own point {}, to {dest}: {} entries{}; the search popped {} and met {} of {} points in {us:.0} us: {}",
@@ -1238,13 +1239,13 @@ pub(super) fn plan_within(m: &mut Player, g: &mut Graph, to: Dest, why: &str, wi
 /// 2 m a point counts as reached from). Why, for the log; None when nothing was dropped or the way is walkable, or when
 /// the first entry is a teleporter pad's whose plate the bot stands on (#858: it is there, and its wait on the pad,
 /// `nav::PadWait`, goes on with the new route, `Walker::keep_pad`). `a`: the level's arena.
-fn keep_first(a: &world::Arena, g: &Graph, me: Vec3, route: &mut Route) -> Option<String> {
+fn keep_first(a: &world::Arena, g: &Graph, (me, grace): (Vec3, f32), route: &mut Route) -> Option<String> {
     let d = route.dropped?;
     let first = route.entries.first().and_then(|e| e.point)?;
     if g.pad_entry(first).is_some_and(|p| p.plate.holds(me)) {
         return None;
     }
-    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[first as usize]).err()?;
+    let why = super::nav::ground_way(a, me.xz(), me.y + GROUND, &g.nodes[first as usize], grace).err()?;
     route.entries.insert(0, Entry { at: g.nodes[d as usize].at, point: Some(d) });
     route.dropped = None;
     Some(why)
@@ -1803,7 +1804,7 @@ fn stuck(m: &mut Player, g: &mut Graph, dt: f32) {
 /// the third stuck there still puts the bot on (FUN_000425b0). Where the way is walkable, or it finds no other point,
 /// the rule goes on as the game's. The point it had and the one it has now. `a`: the level's arena.
 fn unreachable_own(a: &world::Arena, m: &mut Player, g: &Graph, own: u32) -> Option<(u32, u32)> {
-    super::nav::body_way(a, m.position.xz(), m.position.y + GROUND, &g.nodes[own as usize]).err()?;
+    super::nav::body_way(a, m.position.xz(), m.position.y + GROUND, &g.nodes[own as usize], m.ledge_grace).err()?;
     let p = walkable_point(a, m, g, &[own], false)?;
     m.router.own.point = Some(p);
     m.router.own_at = Some(g.nodes[p as usize].at);
@@ -1975,6 +1976,9 @@ fn warp_hook(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut warps: Lo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ledge grace the walk tests are given here: a character's whose type gives no radius (play.rs `ledge_grace_of`).
+    const GRACE: f32 = LEDGE_GRACE * BODY_RADIUS;
 
     /// A plain world point named `name` at (x, 0, z) linking to `links` (by name), valid.
     fn point(name: u32, x: f32, z: f32, links: &[u32]) -> WorldPoint {
@@ -2828,12 +2832,12 @@ mod tests {
         let along = route_of(&g, &[0, 1, 2], None);
         let mut w = Walker::start(&mut g, &along, false, Some(0));
         let mut s = skipped(&mut w, &g, 1);
-        assert_eq!(keep_skipped(&a, &mut w, &g, me, &mut s), None, "along the arm");
+        assert_eq!(keep_skipped(&a, &mut w, &g, (me, GRACE), &mut s), None, "along the arm");
         assert_eq!((w.index, w.skipped, s.skipped), (2, Some(1), Some(1)));
         let across = route_of(&g, &[0, 2, 3], None);
         let mut w = Walker::start(&mut g, &across, false, Some(0));
         let mut s = skipped(&mut w, &g, 2);
-        let kept = keep_skipped(&a, &mut w, &g, me, &mut s);
+        let kept = keep_skipped(&a, &mut w, &g, (me, GRACE), &mut s);
         assert!(kept.as_ref().is_some_and(|(k, on, why)| (*k, *on) == (2, 3) && why.ends_with("(#915)")), "across the bend, for the ground: {kept:?}");
         assert_eq!((w.index, w.skipped, s.skipped, w.current()), (1, None, None, Some(2)), "back to the bend");
     }
@@ -2846,10 +2850,10 @@ mod tests {
         let (a, g) = walkway(2.0);
         let me = Vec3::new(1.0, 3.5 - GROUND, 0.5);
         let mut on = route_of(&g, &[1, 2, 3], Some(0));
-        assert_eq!(keep_first(&a, &g, me, &mut on), None, "along the arm");
+        assert_eq!(keep_first(&a, &g, (me, GRACE), &mut on), None, "along the arm");
         assert_eq!((on.entries.len(), on.dropped), (3, Some(0)));
         let mut past = route_of(&g, &[3], Some(0));
-        let kept = keep_first(&a, &g, me, &mut past);
+        let kept = keep_first(&a, &g, (me, GRACE), &mut past);
         assert!(kept.is_some(), "past the bend");
         assert_eq!((past.entries.iter().map(|e| e.point).collect::<Vec<_>>(), past.dropped), (vec![Some(0), Some(3)], None), "its own point back first");
         assert_eq!(past.entries[0].at, g.nodes[0].at);
@@ -2863,7 +2867,7 @@ mod tests {
         let mut last = at(places[0]);
         places.iter().map(|&p| {
             let me = at(p);
-            let (s, taken) = bot_step(a, w, g, (me, last), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+            let (s, taken) = bot_step(a, w, g, (me, last), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
             last = me;
             assert!(s.walking && taken.body.is_none());
             (w.index, s.reached.is_some(), taken.ground.map(|(p, on, _)| (p, on)))
@@ -2943,7 +2947,7 @@ mod tests {
             w.best = 4.0;
             let mut last = at(places[0].0, places[0].1);
             places.iter().map(|&(x, z)| {
-                let (s, taken) = bot_step(&a, &mut w, g, (at(x, z), last), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+                let (s, taken) = bot_step(&a, &mut w, g, (at(x, z), last), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
                 last = at(x, z);
                 assert!(s.walking && taken.ground.is_none() && taken.skip.is_none());
                 assert_eq!((w.corner, w.best), if w.index == 0 { (Some(1), 4.0) } else { (None, f32::MAX) }, "held as the corner rule holds it");
@@ -2960,26 +2964,26 @@ mod tests {
         for (from, to, corner) in [(3.3, 3.2, None), (3.0, 2.9, Some(1))] {
             let mut w = Walker::start(&mut g, &round, false, Some(0));
             w.corner = corner;
-            let (s, taken) = bot_step(&a, &mut w, &mut g, (at(to, 0.0), at(from, 0.0)), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+            let (s, taken) = bot_step(&a, &mut w, &mut g, (at(to, 0.0), at(from, 0.0)), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
             assert!(s.reached.is_some() && !taken.held() && w.index == 1, "going from it at {to}: {taken:?}");
         }
-        let short = |x: f32, z: f32| super::super::nav::body_on(&a, Vec2::new(x, z), 0.0, &g.nodes[2]);
+        let short = |x: f32, z: f32| super::super::nav::body_on(&a, Vec2::new(x, z), 0.0, &g.nodes[2], GRACE);
         assert!(short(3.2, 0.0).1.is_err() && short(4.2, 0.0).1.is_ok() && short(4.2, 0.0).0 > LINK_TOUCH, "{:?}, {:?}", short(3.2, 0.0), short(4.2, 0.0));
-        assert!(matches!(short(4.9, 0.4), (s, Ok(())) if s < 0.01) && super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2]).is_some_and(|s| s < 0.01));
+        assert!(matches!(short(4.9, 0.4), (s, Ok(())) if s < 0.01) && super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2], GRACE).is_some_and(|s| s < 0.01));
         assert_eq!(walked(&mut g, &[(4.2, 0.0)]), [begun], "it would touch the boxes");
         assert_eq!(walked(&mut g, &[(4.9, 0.4)]), [(1, None)], "clear of them");
         let behind = route_of(&g, &[1, 3], None);
         for close in [None, Some((1, 2.0))] {
             let mut w = Walker::start(&mut g, &behind, false, Some(0));
             w.close = close;
-            let (_, taken) = bot_step(&a, &mut w, &mut g, (at(3.2, 0.0), at(3.2, 0.0)), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+            let (_, taken) = bot_step(&a, &mut w, &mut g, (at(3.2, 0.0), at(3.2, 0.0)), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
             assert!(!taken.held() && w.index == 1 && w.close.is_none(), "{taken:?}");
         }
         let through = route_of(&g, &[0, 1, 2], None);
         let mut w = Walker::start(&mut g, &through, false, Some(0));
         let mut s = Walker::step(&mut w, &mut g, at(2.5, 0.0), at(2.5, 0.0), false, 3.0, 0.0, &|_, _, _| true);
         assert_eq!((s.skipped, w.index), (Some(1), 2), "the game's skip past 2, from 2.5 m past 1");
-        let kept = keep_skipped(&a, &mut w, &g, at(2.5, 0.0), &mut s);
+        let kept = keep_skipped(&a, &mut w, &g, (at(2.5, 0.0), GRACE), &mut s);
         assert!(kept.as_ref().is_some_and(|(k, on, why)| (*k, *on) == (1, 2) && why.ends_with("(#920)")) && w.index == 1, "back to 2, for the body: {kept:?}");
         for planned in [true, false] {
             let mut m = Player::new(2);
@@ -2995,7 +2999,7 @@ mod tests {
                 let (me, last) = (m.position, m.router.last.unwrap());
                 let w = m.router.walker.as_mut().unwrap();
                 assert_eq!(w.entries.iter().map(|e| e.point).collect::<Vec<_>>(), [Some(1), Some(2)]);
-                let (_, taken) = bot_step(&a, w, &mut g, (me, last), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+                let (_, taken) = bot_step(&a, w, &mut g, (me, last), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
                 (w.index, taken.body.map(|(p, on, _)| (p, on)))
             });
             assert_eq!(steps, [begun, (0, None), (1, None)], "planned {planned}: held on through a new route, and not where it comes no nearer");
@@ -3012,13 +3016,13 @@ mod tests {
         let mut g = Graph::new(&[up(point(1, 3.0, -1.0, &[2]), 0.5), up(point(2, 3.0, 3.9, &[1, 3]), 0.5), up(point(3, 8.0, 0.0, &[2]), 4.5)]);
         let (p, q, z) = (Vec3::new(4.0, 0.0, -4.0), Vec3::new(12.0, 8.0, -4.0), Vec3::Z * 12.0);
         let a = world::Arena::flat(0.0).with_piece(&[([p, q + z, q], 0), ([p, p + z, q + z], 0)], Mat4::IDENTITY).0;
-        let (short, there) = super::super::nav::body_on(&a, Vec2::new(3.0, 1.99), 0.0, &g.nodes[2]);
+        let (short, there) = super::super::nav::body_on(&a, Vec2::new(3.0, 1.99), 0.0, &g.nodes[2], GRACE);
         assert!(short < 0.01 && there.as_ref().is_err_and(|why| why.contains("under the far end's floor")), "{short} {there:?}");
-        assert!(super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2]).is_some_and(|s| s < 0.01));
+        assert!(super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2], GRACE).is_some_and(|s| s < 0.01));
         let route = route_of(&g, &[1, 2], None);
         let mut w = Walker::start(&mut g, &route, false, Some(0));
         let me = Vec3::new(3.0, -GROUND, 1.99);
-        let (s, taken) = bot_step(&a, &mut w, &mut g, (me, me), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+        let (s, taken) = bot_step(&a, &mut w, &mut g, (me, me), GRACE, false, nav::ARRIVE, 0.0, &|_, _, _| true);
         assert!(s.reached == Some((Some(1), nav::kind::WORLD)) && !taken.held() && w.index == 1 && w.close.is_none(), "{taken:?}");
     }
 
@@ -3029,7 +3033,7 @@ mod tests {
     fn a_bot_walks_to_its_own_point_kept_first() {
         let (a, mut g) = walkway(2.0);
         let mut route = route_of(&g, &[3], Some(0));
-        assert!(keep_first(&a, &g, Vec3::new(1.0, 3.5 - GROUND, 0.5), &mut route).is_some());
+        assert!(keep_first(&a, &g, (Vec3::new(1.0, 3.5 - GROUND, 0.5), GRACE), &mut route).is_some());
         let mut w = Walker::start(&mut g, &route, false, Some(0));
         assert_eq!(walked(&a, &mut g, &mut w, &[(1.0, 0.5), (0.8, 0.4), (0.5, 0.3)]), [(0, false, Some((0, 3))), (0, false, None), (1, true, None)]);
     }
@@ -3081,14 +3085,14 @@ mod tests {
         m.router.own.point = Some(0);
         let mut route = g.plan(m.position, Some(0), to, None, &|_, _, _| true).unwrap().0;
         assert_eq!((points(&route), route.dropped), (vec![1, 2], Some(0)), "the game's drop: walls alone");
-        assert!(keep_first(&a, &g, m.position, &mut route).is_some());
+        assert!(keep_first(&a, &g, (m.position, GRACE), &mut route).is_some());
         g.nodes[3].state &= !nav::VALID;
         assert!(plan_afoot(&a, &mut m, &g, to, None).is_none(), "no point it can walk to");
         assert_eq!(m.router.own.point, Some(0));
         g.nodes[3].state |= nav::VALID;
         let (p, mut route, _) = plan_afoot(&a, &mut m, &g, to, None).unwrap();
         assert_eq!((p, m.router.own.point), (3, Some(3)));
-        assert!(keep_first(&a, &g, m.position, &mut route).is_some(), "the walkway's side");
+        assert!(keep_first(&a, &g, (m.position, GRACE), &mut route).is_some(), "the walkway's side");
         assert_eq!(points(&route), [3, 0, 1, 2], "by the ground's point, then up");
         (m.position, m.router.own.point) = (Vec3::new(1.0, 3.5 - GROUND, 0.5), Some(0));
         assert!(plan_afoot(&a, &mut m, &g, to, None).is_none(), "beside its own point");

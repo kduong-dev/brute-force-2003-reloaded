@@ -18,8 +18,9 @@ the move is undone (the whole of it until #539, now only its part over the edge,
 without the stop m09_a's followers walked off the start platform down a 72 degree face into the
 liquid). The stop has two siblings in the same
 place, held whole as before: no floor under the step (since #854 with the ledge grace, as the
-controlled character's: a floor within 0.8 x BODY_RADIUS (0.32 m) of its middle and no more than
-GRACE_DROP (0.1 m, Reloaded's own bound) under its feet holds it, [brain/bots.md](../brain/bots.md)),
+controlled character's: a floor within 0.8 x its type's own capsule radius of its middle (#870: Hawk
+and Flint 0.24 m, Tex 0.32, Brutus 0.4) and no more than GRACE_DROP (0.1 m, Reloaded's own bound)
+under its feet holds it, [brain/bots.md](../brain/bots.md)),
 and a liquid that burns ahead. The game's AI has no such
 refusal: FUN_00115b00's verdict is thrown away by its only caller, the feelers (FUN_00018c40), which
 read the height change only, to tilt their rays; what keeps its characters off a cliff is the
@@ -222,6 +223,18 @@ whose leader ran in, 104 "a drop ahead" stops and 8 "no floor under it" in the c
 chasing, 25). One standing where a hole is cut, with no floor under where it stood nor within the
 ledge's grace, isn't held: it falls through (play_editor_edge.rs `falls_through`, the ground loop's
 `through`), as the ticket has the NPCs fall through a hole.
+
+## The ledge grace by type (#870)
+
+The grace before a fall (FUN_0012b950 with FUN_00153780: a capsule of 0.8 x the type's radius, type+0x1d4) was 0.8 x
+BODY_RADIUS, 0.32 m, for everyone. It is now each character's own (play.rs `ledge_grace_of`, `Player::ledge_grace`,
+from its type's `<h_0f7a74c1 radius>`): 0.24 m for Flint and Hawk (radius 0.3, the narrowest), 0.32 for Tex (0.4) and
+0.4 for Brutus and the many types of radius 0.5; a type without a radius keeps 0.32. GRACE_DROP stays 0.1 m. The
+ground loop (`here`, `floor`, `bot_ground`, `bot_lift`), the editor's `put_on_ground` and `falls_through` and the
+bots' tests of their way take the character's own; the arenas' walk graph takes the narrowest
+([graph.md](graph.md), "The test"). The unit test is play.rs `the_ledge_grace_is_as_wide_as_the_type_s_radius`; the
+checks on sdm_e34's slope, m03_a's end script and in bot matches are in [brain/bots.md](../brain/bots.md) ("The
+ledge grace for a character the AI steers" and "The grace's width goes by type").
 
 ## The AI sweep's e05_A0 stall (#563): the same ramp, #539's cause, now fixed
 
