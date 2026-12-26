@@ -1519,7 +1519,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   and at the top or the bottom, or with a list of one row, the press is taken and nothing moves or
   plays (0x102e60 holds the index, as only the listbox's constructor, 0x102747, writes its wrap byte, so
   it stays 0; the move sound is sent only when the index changed, 0x10296c). Before #797 they played the
-  error sound there, as the buttons and rows of the other screens still do. Checked with `BF_SOUND_LOG` on
+  error sound there, as the buttons and rows of the other screens did until #950. Checked with `BF_SOUND_LOG` on
   a walk past both ends of the lists (the error sound 8 times before, never after; 6 move sounds both
   times) and of the editor's LOAD LEVEL and IMPORT LEVEL (4 before, none after; 6 both times), and by the
   test `a_listbox_is_silent_at_its_ends`. Each screen and what it
@@ -2497,7 +2497,7 @@ BF_MENU_PRESS="a@0.5;a@2.0;a@4.0;y@6.0;up@7.5;up@7.9;up@8.3;a@8.7;right@9.1;righ
 # the panels and the rules pages (#785): DEATHMATCH TYPE's HOST SESSION box (B does nothing, A
 # closes it), JOIN SESSION's, back to the local match, B to the submenu; SQUAD DEATHMATCH TYPE,
 # SELECT MISSION, SQUAD DEATHMATCH RULES: SCORE LIMIT to 15 and held there, TIME LIMIT held at 5:00
-# then 10:00, down past the last row (the error sound); B back through SELECT MISSION, the panel and
+# then 10:00, down past the last row (the error sound; since #950 the first row, with the move sound); B back through SELECT MISSION, the panel and
 # the submenu to the main menu (#785's record: since #788 and #789 HOST SESSION and JOIN SESSION
 # open their pages, so the presses after the panel's land elsewhere)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@9.5;a@10.5;up@11.5;up@12.0;b@13.0;down@14.0;a@15.0;a@16.0;a@17.0;right@18.0;right@18.5;right@19.0;right@19.5;down@20.0;left@20.5;right@21.0;down@21.5;b@22.5;b@23.5;b@24.5;b@25.5" \
@@ -2910,7 +2910,7 @@ the records', set beside CAMPAIGN TYPE's in #28's take01 (8.0 s and 10.0 s), whi
   MISSION (338), the panel with its title whole (353) and the submenu (368) to the main menu on
   MULTIPLAYER (383). Its sound log: the select sound on each A and on the box's open and close,
   the slide and the typing clicks as a screen opens, the move sound on Up / Down, the change sound
-  on each value moved and none at a held end, the error sound past the last row.
+  on each value moved and none at a held end, the error sound past the last row (since #950 it goes round to the first).
 * **The bot match** (the recipe above): `bots: squad 1 of 1: 4 characters on team 3`, the player
   firing at the bot beside him, `match over: 5 kills in 16.7 s (the score limit): back to the
   menu` (four credited, one made), back on mp1's SELECT MISSION; the rules page's frames before
@@ -3613,7 +3613,7 @@ and what was checked is that it works and fits its panel:
 * **The keys** (the BOTS page's recipe above, `BF_SOUND_LOG=1 BF_JOIN_LOG=1`): BOTS 3 to 7; the page
   on BOT 1's character; Right Tex, Left RANDOM, Left the Seer Slave (the wrap); E the team, Right Blue
   (the wrap); E the difficulty, Left STANDARD, Left BRUTAL (the wrap); E back round to the character,
-  Q the difficulty; Down to BOT 2, Right BRUTAL; Up, and Up at the top (the error sound); B to the
+  Q the difficulty; Down to BOT 2, Right BRUTAL; Up, and Up at the top (the error sound; since #950 it goes round to the last row); B to the
   rules page, A back on BOT 1's character with the rows as they were; A to the join page, B (`join: p1
   Asleep`), B back to the page (`join: p1 Leave on quadrant none`), A, and the join page's four A's
   into mp1. The sounds in order: the move sound for each Up / Down and Q / E, the change sound for each
