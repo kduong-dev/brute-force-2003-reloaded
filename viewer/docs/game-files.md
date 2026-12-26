@@ -103,8 +103,13 @@ When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
   (`game_dir::require`): they have no screen of their own. The setup's test hooks (`BF_MISSING_SHOT`,
   `BF_TEST_DROP`, `BF_TEST_SETUP`, `BF_TEST_PICK`) are the exception: they put the setup up in a test run
   of the front end, to drive it (setup.md, "Test hooks").
-* **A player's run** (the front end first, none of those) opens its window as always. Its boot thread
-  (play_menu.rs `start_boot`) finds the same, and `finish_boot` puts **the first-run setup** up in the
+* **A player's run** (the front end first, none of those) opens its window as always: `main` doesn't look
+  for the files for it (`check` returns; #872, a network folder that can't be reached holds a look some 21 s,
+  with no window yet). Its boot's thread (play_menu.rs `boot_thread`) finds the same, reads the boot screen's
+  pictures, and says what it found, then what it read (`BootSays::Looked`, `Read`): `start_boot` waits up to
+  250 ms for the first (`LOOK_WAIT`: a folder on a disk answers in milliseconds, so the pictures are in the
+  first frame), and after a second without it the boot screen says what it waits for ([setup.md](setup.md) "A
+  folder that can't be reached"). `finish_boot` puts **the first-run setup** up in the
   boot screen's place (#801, [setup.md](setup.md)): its pages lead the player from choosing the disc and
   the folder to the copy and the game, in the front end's 640 x 480 scaled to the window, in Windows' own
   fonts (the game's are in `common.tgz`), with Reloaded's version ("v0.1.0 (alpha)") in the bottom-right
@@ -153,7 +158,8 @@ copying again", the folder and the error's words): a copy into that folder is fr
 again (import.md, "The repair").
 
 A copy that has `common.tgz` but lacks another part Reloaded reads starts as before, with a line on the
-console for each part (`game_dir::gaps`, play_game_files.rs `check`): `default.xbe` beside the data
+console for each part (`game_dir::gaps`, play_game_files.rs `say_gaps`: from `check` in a run with no screen
+for a player, from the boot's thread in a player's): `default.xbe` beside the data
 folder (the bump maps' palette and the boot screen), `data\sounds\` (the levels' sounds and music), `data\ml-sounds\en\` (the
 voices and the menu's music), and the levels (no `.tgz` but `common.tgz`):
 `game files: the copy in <folder> has no data\sounds\: Reloaded goes on without the levels' sounds and

@@ -2951,11 +2951,13 @@ folder.
      are taken by their hooks and up (their own messages had come after "Loaded" and replaced it three frames
      on: #188's review), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map "unknown
      things": 11 problems (on the console)` and a console line each (the first 50, then how many more); a
-     release build, which has no console, names its log there instead, `(in logs\latest.log beside
-     bf_play.exe)` (play_editor_maps.rs `loaded_line`, play_release.rs `said_where`: #833's review), cut
-     with "..." where the bar's right part is too narrow for it (`status_room`, `fit`: 499 px at 1280 wide,
-     short of the exe's name, `beside BruteFor...` with the release zip's; whole from about 1600 wide). A
-     load gives up waiting after 60 s of the map's clock and reports what wasn't made.
+     release build, which has no console, names its log there instead, `(see logs\latest.log)`, or `(see
+     latest.log in AppData)` for an exe whose folder can't be written (play_editor_maps.rs
+     `loaded_line`, play_release.rs `said_short`: #833's review, #841). The map's name is cut with "..."
+     where the line won't fit the bar's right part (`status_room`: 499 px at 1280 wide), so what comes
+     after it stays whole. Before #841 the line named "in logs\latest.log beside bf_play.exe", or a
+     %LOCALAPPDATA% log by its whole path, and was cut at its end at 1280 wide, before the exe's name or
+     the log's. A load gives up waiting after 60 s of the map's clock and reports what wasn't made.
 
   The loaded map's name is the level tool's "now:" line's, and Ctrl+S saves it back under it. A capture's
   warm-up holds the map's clock at 0 for its first 69 frames, so a map loaded by `BF_TEST_MAP_FILE` is made

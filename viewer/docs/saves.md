@@ -311,8 +311,9 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 | `CampaignSave` | `Campaign` | `GameFlags`: default-gameflags | `name`, `flags` (its whole tree), `last_character` (`Option<u32>`, `[campaign] last_character`, Reloaded's own) |
 
 * **#739 (the unlocks), done** (`play_unlocks.rs`, [pickups/dna-canisters.md](pickups/dna-canisters.md)):
-  as Reloaded starts (`unlocks::plugin`, right after `saves::plugin`), `SaveDefaults::unlocks(data_dir)`
-  (default-global-gameflags alone, from common.tgz), then `load::<GlobalFlags>(INSTALL, &defaults)` once, or
+  as Reloaded starts (`unlocks::plugin`, right after `saves::plugin`; in the front end once its boot has read
+  common.tgz, the boot's thread reading the defaults and `unlocks::install` the file over them, #872),
+  `SaveDefaults::unlocks(data_dir)` (default-global-gameflags alone, from common.tgz), then `load::<GlobalFlags>(INSTALL, &defaults)` once, or
   `GlobalFlags::new(&defaults)` for none or an error, into the `Unlocks` resource. **After an error (a lock
   past the retries too: `load`, "Reading") the run plays on from the defaults but never saves over the file**:
   each `save` is refused, so that run's unlocks aren't kept and the file's are. A pickup writes its flag in

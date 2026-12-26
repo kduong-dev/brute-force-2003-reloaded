@@ -43,6 +43,15 @@ The next start finds the files in the chosen folder and goes straight to the tit
 on `bf_play.exe` itself opens the setup with that disc chosen; `bf_play.exe --import <image>` still
 imports on the console (import.md, "The console").
 
+**A folder that can't be reached** (#872). A network share whose server is off or gone takes Windows some
+21 s to answer. Reloaded looks for the files on the boot's thread (play_menu.rs `boot_thread`), not on the
+window's: the window comes up at once; after a second without an answer the boot screen says "Looking for
+the game's files..." with the folder under it (play_setup_look.rs `waiting_words`), and the setup's page
+(or the title) follows when the answer comes. A folder on a disk answers in milliseconds, and the boot
+screen is as before (`start_boot` waits up to 250 ms for the look, so its pictures are in the first frame).
+The window's icon (play_icon.rs) is looked for on a thread too. Look again works the same way, and lets the
+player give the folder up after a second ("The pages", Welcome, #873).
+
 ## The pages
 
 The page number and the six squares at the top right are the step (`Page::step`); a page has its words,
@@ -78,18 +87,42 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      reads it, and one that doesn't read gives "The game's files need copying again". While Look again's
      boot runs (#825), the page says "Looking for the game's files...", Look again says "Looking...", and
      none of its buttons can be pressed, as the last page's Play while its boot runs (`Again::Looking`): a
-     second press can't start a second boot, nor Next a page the first boot's answer would undo. When the
-     files are back, the title comes in; when they still aren't there, the page comes back saying
-     "Reloaded looked again: they still aren't there." under what is wrong (`Again::Missed`), as soon as
-     the boot returns, even while the folder look is pending (#830). (The buttons
-     were off during a boot before #825 too, under "Starting the game...", `Setup::content`; #825 gave Look
-     again its own words, and the line after.)
+     second press can't start a second boot. The look is on the boot's thread (#872), so the window goes on
+     drawing and taking input while it lasts (#873: before, the boot read the DNA unlocks on the window's
+     thread first, which held it until the folder answered). After a second without an answer
+     (`LOOK_GRACE`: a network folder that can't be reached answers after some 21 s) the page says "Still
+     looking: that folder hasn't answered yet. Next sets them up again without waiting.", and Next and Quit
+     are on, no button in focus, so that a second Enter or A does nothing; START presses Next. Next, or a
+     disc dropped on the window (not taken before then), gives the look up (`abandon_look`): play_menu.rs
+     `finish_boot` drops the thread's channel while the setup is up, so the late answer changes nothing.
+     A look that finds the files after that goes on to "Starting the game..." (`Again::Found`), with nothing
+     to press; a quick one (a folder on a disk) reads on under "Looking...", as before. When the files are
+     back, the title comes in; when they still aren't there, the page comes back saying "Reloaded looked
+     again: they still aren't there." under what is wrong (`Again::Missed`), as soon as the boot returns,
+     even while the folder look is pending (#830). (The buttons were off during a boot before #825 too,
+     under "Starting the game...", `Setup::content`; #825 gave Look again its own words, and the line
+     after.)
 2. **Your Brute Force disc** (`disc_page`): the chosen disc in a box ("No disc chosen yet"), **Browse for
    an image...** and **Browse for a folder...** (Windows' own dialogs: Windows has no dialog that picks a
    file or a folder, so two buttons), and the check's answer, made on a thread with #763's checks
    (`import::open`, `check`) as soon as a disc is chosen:
    * the PAL disc: "Brute Force, version 7, Europe (PAL): the disc Reloaded is made with." in green, and
-     what will be copied (173 files, 1.17 GB, then the movies and the launcher to convert);
+     what will be copied (173 files, 1.17 GB, then the movies and the launcher to convert). A region-free
+     copy says "A region-free copy of it." before the count;
+   * **a copy Reloaded made** of the disc's files, chosen as the disc (the game's files folder, its root or
+     its `data` folder), says "A copy Reloaded made of it." and is the disc its `import.toml` records:
+     `import::check` takes the record only when both its SHA-1s, of `default.xbe` and `common.tgz`, match
+     the folder's, and takes the region from it where the copy's own files can't say (import.md "The disc:
+     its region and version"). Such a copy has neither the disc's movies nor its Game Demos launcher
+     (`Report::movies` is 0, `launcher` false), so the page says "It has none of the disc's movies or its
+     Game Demos launcher to convert: for them, choose your disc or its image." (also of a copy of someone's
+     own that lacks them; one that lacks only one says which). Before #840 the PAL copy checked as "the US
+     (NTSC-U)" in green, and the next pages said the movies and the launcher were all in the folder already
+     (a plan with nothing to make);
+   * a Browse whose window met an error Reloaded didn't expect (its thread panicked, `pick_failed`):
+     "The window to choose it in didn't work", then the error and "Try Browse again, or drop the image on
+     this window." (on the folder page, "Try Browse again."), until the next Browse, choice or page. Before
+     #840 it was taken as a cancelled pick, without a word;
    * another Brute Force disc (the Japan/Asia one, a US one): its title, version and region, the import's
      warning in amber, and the way on is **Use it anyway**: the product owner's decision 4 of 2026-12-13
      on #767 (and #765), "warn and continue". #801's text lists "a non-PAL disc" among the refusals; the
@@ -115,7 +148,10 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    * "Space needed: about 3.40 GB (the game's files 1.17 GB, the movies 1.60 GB, the Game Demos launcher
      0.64 GB). Free on the drive: 101.20 GB." (`space_lines`: the import's plan there, with what an
      earlier copy left counted out, and the movies' and launcher's plans), then "Reloaded can write here,
-     and the drive has the room." in green;
+     and the drive has the room." in green; with a disc that has neither movies nor launcher (a copy
+     Reloaded made), "Space needed: about 1.17 GB (the game's files: what you chose has no movies or
+     launcher to convert).", or "The game's files are all in this folder already: nothing to copy." (#840:
+     both said the movies and launcher were there);
    * warnings: room for the game's files but not for the movies and demos ("... (about 1.97 GB more):
      free some room, or choose another drive."), and a folder in OneDrive (under `%OneDrive%`,
      `%OneDriveConsumer%` or `%OneDriveCommercial%`: "which would upload the gigabytes, and fetch those it
@@ -170,6 +206,9 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      says why, until a key is pressed there."), and when winget isn't there (cmd.exe's exit code 9009,
      `NOT_FOUND_CODE`), "winget isn't on this PC (Windows 10 and 11 have it with the Microsoft Store's
      App Installer). Download ffmpeg from ffmpeg.org instead."
+   * With a disc that has neither movies nor launcher (above), the page says "What you chose has none of
+     them, so there's nothing to convert. For them, go back and choose your disc or its image." in place
+     of the rest: no ffmpeg line, no winget (#840).
    * **winget's window** (`winget_line`, #801's review): Reloaded runs `cmd.exe /d /v:off /c start
      "Installing ffmpeg for Brute Force Reloaded" /wait cmd.exe /d /v:on /c "winget install ... & set
      "rc=!errorlevel!" & if not "!rc!"=="0" (echo ... & pause) & exit !rc!"` with no window of its own.
@@ -196,7 +235,8 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    (below: what that leaves out, and the tick box) rather than straight into the game (#770's review).
 6. **Ready to play** (`done_page`): "The game's files are in:" and the folder; the copy's summary
    ("Copied 106 files (0.58 GB) in 9.7 s, 59 MB/s; 67 were there already."), the movies' and the
-   launcher's; what is missing and how to add it later ("To add them later, install ffmpeg (...), then
+   launcher's; what is missing and how to add it later (an ffmpeg the conversions ran with counts as
+   there, so it isn't asked for, though the ffmpeg page didn't find one: installed during the copy, #841) ("To add them later, install ffmpeg (...), then
    drop your disc image on bf_play.exe: Reloaded copies nothing it has already, and converts them."), and
    where the folder is noted. **Play**: the boot runs again in the same run (play_menu.rs `finish_boot`,
    as after #763's import), the page saying "Starting the game..." with its buttons off until the boot
@@ -326,7 +366,8 @@ holds above the legends). A on the row (or a click on its value) opens the setup
   copy runs; a cancelled or failed copy leaves the old folder in use.
 * The last page: "The new folder is ready", the folder, the copy's summary, that Reloaded reads the files
   from there from now on and that the old folder is left as it was (named, "delete it when you like, to
-  free its space": safe, as the new folder can't be in it, above), and **Back to OPTIONS** (START too),
+  free its space": safe, as the new folder can't be in it, above), and **Back to OPTIONS** (START, and Esc
+  and B too: #841, they did nothing there),
   back on the GAME FILES tab with the new folder. No tick box (#770): Check for Updates is on that tab.
   The copy page's **Use it without them** (the files in, their conversion cancelled or stopped) leads here
   too, the page then saying what that leaves out as the first-run setup's does (#770's review).
@@ -394,8 +435,9 @@ a sentence beside it doesn't break mid-word. Reloaded's version ("v0.1.0 (alpha)
 
 * **Keyboard:** Tab and Shift+Tab, or the arrows, move the focus (the arrows by rows: the body's buttons,
   then the bottom row); Enter or Space presses the button in focus; Esc or Backspace is Back (Cancel on
-  the copy page, which asks, Keep copying on its question, Quit on the first; nothing on a page with none
-  of those, the last, whose legend leaves them out: play_setup.rs `BACKS`).
+  the copy page, which asks, Keep copying on its question, Quit on the first, Back to OPTIONS on OPTIONS'
+  Game Folder's last page (#841); nothing on a page with none of those, the first run's last, whose legend
+  leaves them out: play_setup.rs `BACKS`, `backs`).
 * **Pad:** the d-pad moves the focus, A presses, B is Back, START is the page's way on (Next, Use it
   anyway, Continue without, Play, Back to OPTIONS, Keep copying on the copy's question), and never Cancel
   or Cancel the copy (`way_on`: during the copy START does nothing; #801's review).
@@ -440,8 +482,8 @@ already (an image named first: the game starts with them, #763's review).
   `folder`, `ffmpeg`, `copy`, `done`) or an event: `checked` (the disc's check answered), `surveyed` (the
   folder's), `found` and `no-ffmpeg`, `copy-25`, `copy-50`, `copy-75`, `movies`, `movies-50`, `demos`,
   `demos-50`, `refused`, `stopped`, `failed`, `booting` (a boot started: Play or Look again; it may come
-  again once that boot has come back to the setup), `missed` (Look again's boot came back without the
-  files, #825). A step without `@` waits for the copy to end on
+  again once that boot has come back to the setup), `still-looking` (Look again's folder hasn't answered
+  for a second, #873), `missed` (Look again's boot came back without the files, #825). A step without `@` waits for the copy to end on
   the copy page; one with a moment fires while it copies (`click:cancel@copy-50;click:stop@copy`). A
   script that doesn't end in `quit` leaves the run on its last page: give it a bound (`timeout`,
   `BF_MENU_SHOT`, `BF_MENU_FRAMES`). With `BF_MENU_PRESS` driving the menu to OPTIONS' Game Folder, it and
@@ -484,10 +526,11 @@ already (an image named first: the game starts with them, #763's review).
   anyway).
 * `BF_SAVES_DIR=<folder>` (saves.md): where a test's setup notes its folder, and where its next run reads
   it. Without it a test run notes nothing.
-* `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`, #833, #829): a panic on purpose, as a bug would
-  make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
+* `BF_TEST_SETUP_FAIL=<part>[:<times>]` (`FAIL_HOOK`, #833, #829, #840): a panic on purpose, as a bug
+  would make, at the start of that part's work on its thread (`fail_if_asked`): `check` the disc's check,
   `survey` the folder's, `copy` the import before it copies, `convert` the import once the files are in,
-  before the movies and the launcher. Every time, or with `:<times>` its first that many times only
+  before the movies and the launcher, `browse` a Browse's (a test run opens no dialog, so with this a
+  `BF_TEST_PICK` pick goes through a thread as the dialog's does, and panics on it). Every time, or with `:<times>` its first that many times only
   (`survey:1`: the page after a refusal, the folder chosen again, #833's review). So a test sees the words
   the pages have for an error Reloaded didn't expect (above), in a debug build and in a release build,
   which names its log. Another part, or a `<times>` that isn't a whole number, ends the run with 1 as the
@@ -498,6 +541,37 @@ screen came out black at its 10th frame now and then, and this setup's "can't re
 its 10th and 14th frames once on a busy machine (drawn at its 16th), so shots and steps wait for the 20th.
 
 ## How it was checked
+
+### #840, #841, #872 and #873 (v0.2.2)
+
+Against the exe of release/v0.2.2 at 8f0551cd (before them), each run with `BF_MUTE=1 BF_BACKGROUND=1
+BF_SETTINGS=none` and scratch `BF_SAVES_DIR`, `BF_MAPS_DIR`, APPDATA and LOCALAPPDATA, by a scratch script
+that runs the exe, takes pictures of its window (PrintWindow), posts key presses to it and sends it an empty
+message every 50 ms (`SendMessageTimeout`), so a held window thread shows as a late answer.
+
+* **#872**, the install file naming `\\192.0.2.1\share\game`: before, no window for 22.5 s; after, the
+  window at 2.1 s, "Looking for the game's files..." with the folder at 3 s and at 18 s, the gone page at
+  22.9 s, no answer later than 0.5 s. With a local game folder, the window and the title at the same times as
+  before (some 1.5 to 2.5 s and 5 to 7 s, both exes, with builds running beside them), and 200 captured frames
+  (`BF_CAPTURE`, `BF_NO_INTRO=1`) identical to the old exe's.
+* **#873**, Look again pressed once Windows had forgotten the share's failure (some 30 s after it), so that
+  it took 21 s again: before, the window didn't answer for 18.7 s; after, no later than 0.47 s: "Looking..."
+  at once, "Still looking: ..." after a second with Next and Quit on, a second Enter did nothing, Right and
+  Enter (Next) went to the disc page, and the answer 19 s after the press was not used ("menu: the look for
+  the game's files answered after it was given up"). With a local folder whose files were gone, then put back
+  (renamed within a scratch folder of hard links): the pages and their words as before, then the title.
+* **#840**, a copy the old exe made of the disc's files (and one the new one made) chosen as the disc:
+  before, "the US (NTSC-U)", "the movies 0.00 GB" and "They are all in this folder already"; after, "Europe
+  (PAL)", "A copy Reloaded made of it.", and no movies or launcher to convert. `BF_TEST_SETUP_FAIL=browse`
+  with `BF_TEST_PICK` showed "The window to choose it in didn't work".
+* **#841**, ffmpeg put in place as the copy began (`BF_FFMPEG` naming a file copied there then) and the
+  conversion cancelled: before, the last page asked to install ffmpeg; after, it doesn't. A saved map with a
+  long name and 3 problems (`BF_TEST_MAP_FILE`, `--edit`): before, the status line was cut at "...the extra
+  turret a..."; after, the name is cut and ": 3 problems (on the console)" is whole. OPTIONS' Game Folder
+  (`BF_MENU_PRESS` as #801's below, `BF_TEST_PICK`): before, Esc on its last page did nothing; after, it goes
+  back to OPTIONS' GAME FILES tab.
+
+`cargo test --locked --lib --bin bf_play`: the library's 316 (2 ignored) and bf_play's 1992 (4 ignored).
 
 ### #830 (the missing folder)
 

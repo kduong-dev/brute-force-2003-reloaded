@@ -17,6 +17,13 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ### Fixed
 
+- Choosing a copy of the game's files that Reloaded made, in the setup, shows its own region and says it has no movies or demos to convert. Before, a European copy was called the US disc, and the next pages said the movies and demos were already there.
+- A Browse window in the setup that fails says so, instead of looking cancelled.
+- The setup's last page no longer asks you to install ffmpeg when you installed it while the files were copying.
+- In the map editor, the line after loading a map with problems now fits the bar, so you can see which log file has them.
+- Esc and B now press Back to OPTIONS on the last page after you change the game folder in Options.
+- With the game folder on a network share that can't be reached, Reloaded's window now opens at once and says it is looking for the files, instead of showing nothing until Windows gives up, some 20 seconds later.
+- Look again, on the setup's missing-files page, no longer stops the window while such a folder answers, and after a second without an answer you can press Next to set the files up again without waiting.
 - A hummer no longer stalls in water that only reaches its wheels: it drives on through water, sludge and toxic waste, slower the deeper it is, and you can get in and out of it there. It stalls for good only once it is completely under, or, in lava, as soon as the lava reaches its wheel hubs.
 - The name fields (Enter Name, and the map editor's Rename and new map name) now refuse a character their font can't draw, with the error sound, instead of showing an empty box for it.
 - Done on a new profile's name now makes a sound when the name is refused, as in the original: the error sound for an empty one.

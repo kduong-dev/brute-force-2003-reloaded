@@ -351,6 +351,10 @@ pub struct Status {
     pub copy_bytes: Option<u64>,
     /// how far the copy is
     pub progress: Option<Progress>,
+    /// an ffmpeg runs for the conversions (movies.rs or demos.rs said they found one): the last page's advice
+    /// then doesn't say to install it, whatever the setup's own look found before the copy (#841: one
+    /// installed during the copy converted the movies, and the page still said to install it)
+    pub ffmpeg: bool,
     /// the files are in: what the copy did (the movies' conversion follows, #764)
     pub copied: Option<Summary>,
     /// what will be converted (bf_viewer::movies `Plan::line`)
@@ -451,7 +455,8 @@ impl Running {
                     said.movie(&step);
                     if let Ok(mut s) = told.lock() {
                         match step {
-                            movies::Step::Found(_) | movies::Step::Ended { .. } => {}
+                            movies::Step::Found(_) => s.ffmpeg = true,
+                            movies::Step::Ended { .. } => {}
                             movies::Step::Planned(p) => {
                                 s.movies = Some(p.line());
                                 s.movie_frames = Some(p.convert.iter().fold(0u64, |sum, m| sum.saturating_add(m.frames)));
@@ -473,7 +478,8 @@ impl Running {
                     said.demo(&step);
                     if let Ok(mut s) = told.lock() {
                         match step {
-                            demos::Step::Found(_) | demos::Step::Ended { .. } => {}
+                            demos::Step::Found(_) => s.ffmpeg = true,
+                            demos::Step::Ended { .. } => {}
                             demos::Step::Planned(p, ffmpeg) => {
                                 s.demos = Some(p.line(ffmpeg));
                                 s.demo_frames = Some(if ffmpeg { p.make.iter().fold(0u64, |sum, part| sum.saturating_add(part.frames())) } else { 0 });
