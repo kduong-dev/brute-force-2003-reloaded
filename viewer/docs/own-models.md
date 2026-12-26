@@ -162,12 +162,18 @@ Measured on the machine this was built on, a debug build beside four other build
 | | |
 |---|---|
 | In the program | the three .glb files, 5,277,784 bytes; compressed as the zip does it, 1,730,751 (computed, not a zip made) |
-| Made, once a map | 184 to 352 ms: pictures and their smaller levels, meshes, collision (`BF_TOOLS_LOG`: "made in") |
-| Put in the arena | 43 to 71 ms each time one is placed; stood still again after a move, 47 to 60 ms |
+| Made, once a map | 0.3 s (58 runs: 0.14 to 1.0 s, the slow ones beside other builds): pictures and their smaller levels, meshes, collision (`BF_TOOLS_LOG`: "made in") |
+| Put in the arena | 60 ms (66 times: 36 to 243 ms), each time one is placed or stands still again after a move |
 | A frame with the whole ship in view | 3.9 ms without the ship, 3.9 with the near model, 4.2 with the far one (medians, 1280 x 720, no VSync, 447 m off its box); in a second round, with more running beside it, 6.7, 6.6 and 6.8 |
 
-So the ship can't be told from none in the frame's time; what's felt is the quarter of a second as it's
+So the ship can't be told from none in the frame's time; what's felt is the third of a second as it's
 first made (a loading map's, or the first look at it in the list).
+
+A large map loads somewhat slower with it: a draft of 1,205 pieces of scenery took 92 and 105 s from the
+program's start without the ship, 109 and 119 s with it (`--edit`, in turn, on the busy machine). That
+isn't the ship itself, which is in after a third of a second, but the arena: it's copied for each piece put
+in, and then holds the ship's triangles too. With #1011, which puts the pieces in together, the same map
+takes 16 to 17 s, with the ship or without (this branch and that one merged for a try).
 
 ## Adding another
 
