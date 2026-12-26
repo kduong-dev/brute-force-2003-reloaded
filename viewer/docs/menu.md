@@ -680,8 +680,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     carries its loadouts too, and a squad deathmatch's next round gives every member its loadout
     again (play_match.rs `next_round`).
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
-    clock runs on the app's frame time while a multiplayer map plays, through squad deathmatch's
-    banners (#800: the game's time limit is the wall clock's, FUN_00088250), but not while the
+    clock runs on the real clock while a multiplayer map plays, every frame counted whole (#929),
+    through squad deathmatch's banners (#800: the game's time limit is the wall clock's,
+    FUN_00088250), but not while the
     LOADING cover is up, **nor, with one human, while the pause menu, the item list or squad
     deathmatch's Squad Command menu is up** (#881, Reloaded's own rule: the game has no one-player
     deathmatch, its START wants two ready players, FUN_000f2c60; with two or more humans, none until
@@ -3063,6 +3064,21 @@ frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes 
     held in all, `TIME IS UP` 26.25 s after the cover (main 18.01);
   * QUIT and RESTART from the pause menu (`BF_TEST_PAUSE="esc@3;row:quit@4;a@5;a@6"`, `row:restart`):
     `... the clock goes on at 3.01 s: the pause menu, the match over` and `..., the match left`.
+* **A long frame** (#929): the clock counts the real clock (`Time<Real>`, `match_step`), every live
+  frame whole. Till #929 it took the world's step, Bevy's `Time<Virtual>`, which counts at most 0.25 s
+  of one frame, so under load a time limit came late by the rest (#881's test: a 15 s limit after
+  16.14 s of wall time). `BF_TEST_HITCH=<at>,<ms>` (play_match.rs `Hitch`) stalls one frame `ms` ms
+  once the clock reaches `at` s and logs the next three frames' two deltas, and at the limit the wall
+  time since the match's first counted frame. Live (no capture, `BF_MAP=mp1 BF_DEATHMATCH=1
+  BF_MATCH=0.25,- BF_TEST_HITCH=5,1500`): the long frame was 1.56 s on the real clock, 0.250 s on the
+  world's; on the old step the limit came after 16.35 s of wall time, now after 15.00 s. A capture
+  counts its own step, so the stall changes nothing there: an mp1 match of 110 frames with a 1.5 s
+  stall gives the pictures of one without it, and of the release build's. What reads the clock: the
+  time limit's checks (deathmatch's, the slots' and squad deathmatch's), `BF_MATCH_ROUND`'s times and
+  the log's lines. Nothing shows it or counts it down (the game's deathmatch countdown commentary,
+  FUN_00089470, has no sounds in any level's files, and Reloaded has none), the results show kills or
+  rounds, not time; respawns (play_slots.rs), the banner's 4 s and the fades count the world's time, as
+  before.
 * **The cutscene bit outside squad deathmatch** (m04_c's `m04_c_shield1down`, its 122 at 4.07 s and its
   123 at 6.00 s; `BF_MAP=m04_c BF_SCRIPT=m04_c_shield1down,4 BF_SHOT_LOG=1 BF_SCRIPT_LOG=1
   BF_CAPTURE_FRAMES=150`):
