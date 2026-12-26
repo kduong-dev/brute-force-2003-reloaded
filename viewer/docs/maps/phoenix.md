@@ -257,12 +257,12 @@ BF_PHOENIX=60,0`) where no other place is given.
 * **Without the hook nothing changes.** Against the build before it (81fd7653, the troop ship's): e10, sdm_e34 with three bots, m03_a, e40
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
-* **Times.** Parking the furnished ship takes 0.2 to 0.4 s (the troop ship 0.6 to 0.9 s), about a second the first time its files are
+* **Times.** Parking the furnished ship takes 0.2 to 0.6 s (the troop ship 0.5 to 0.9 s), about a second the first time its files are
   read, once, as the map starts. It is 11,470 triangles (hull 3,026, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 9,168
   and 1,244 for people alone. Frame times (sdm_e40, `BF_START=6 BF_PHOENIX=-8,148,180 BF_TEST_SETTINGS=vsync=false
-  BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s), in ms: 6.7 and 6.8 with the ship before him, 6.2 and 6.9 with a
-  troop ship there, 6.2 and 6.6 with neither; 7.2 and 7.4 in the cabin, 6.0 and 6.9 in the hold, 6.8 in the troop ship's crew room.
-  Other programs ran on the machine meanwhile, so half a millisecond says nothing; the runs that they slowed much more were left out.
+  BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s, two rounds), in ms: 7.7 and 6.7 with the ship before him, 7.2 and
+  6.1 with a troop ship there, 7.5 and 6.6 with neither; 7.7 and 6.9 in the cabin, 7.8 and 7.9 in the hold, 7.4 and 7.8 in the troop ship's
+  crew room. Other programs ran on the machine meanwhile, so half a millisecond says nothing; a round that they slowed much more was left out.
 
 ### Not done
 
