@@ -2502,6 +2502,26 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
 * **Not done**: the effect's own settings (its user parameter, its time; #691's out of scope); a level's own
   effect objects through IMPORT LEVEL, and triggers (#523).
 
+## Invisible walls (#700)
+
+An upright box nobody sees in play and nobody walks through: a level's blocker (PID_BLOCKER) of the player's
+own, to keep people on a platform or off a map's edge. It can stand at any height, on whatever floor is there,
+the ground or a placed piece.
+
+**A list of walls made by hand or by a script** (the file's `walls`, "The file" below) needs four things of
+each: its two ends (`from`, `to`: x and z), the height of its lower edge (`foot`) and its own height.
+
+* **A corner**: give both walls the same end point. Each reaches 0.1 m past its ends, so nothing is open
+  between them at any angle. Walls may cross or overlap; that does no harm.
+* **A long run**: 50 m at most each, 1 m at least. Split a longer one into walls that share their ends.
+* **The foot**: the floor's height. A walker is stopped by what's between 0.5 m over their feet and their head
+  (arena.rs `STEP_UP`), so a foot a little under the floor or up to 0.5 m over it leaves no way beneath.
+* **The height**: a standing jump lifts the feet 1.22 m (play.rs `JUMP_SPEED`), so a wall under about 1.75 m can
+  be jumped from the floor it stands on, and one next to a crate, a bench or a rail from the top of that. The
+  levels' own free-standing blockers are 2 to 52 m tall, most of them 5 to 10. 5 m is the tool's first height.
+* **An opening** (a bridge's entrance, a ladder) is where no wall is: end one wall at its one side and start the
+  next at its other, 0.1 m further off than the gap that's wanted on each side.
+
 ## The fog (#699)
 
 `src/bin/play_editor_fog.rs`. The fog a map is drawn with, set in the editor and saved with the map. Demo
@@ -3063,6 +3083,10 @@ loaded and saved again is the same file to the byte, but for its name.
     { "id": 4, "colour": [0.847059, 0.427451, 0.176471], "intensity": 1, "range": 15,
       "at": [-44, 31.67, 33], "yaw": 0, "air": true }
   ],
+  "walls": [
+    { "id": 5, "from": [-46, 28], "to": [-40, 28], "foot": 29.2, "height": 5 },
+    { "id": 6, "from": [-40, 28], "to": [-40, 36.5], "foot": 29.2, "height": 5 }
+  ],
   "level_objects": [
     { "index": 261, "type": "h_09a6856d", "name": "h_e45338bd", "at": [-41.3748, 28.92481, 28.894043],
       "rotation": [0, 0.38268346, 0, 0.9238795] },
@@ -3088,6 +3112,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places); `weapons`: a slot's loadout (a list of gun hashes in the inventory's order, null or an empty list for its type's own), only where a slot has one (a predefined squad's of Reloaded's own nine, 2026-12-18 and 2026-12-19; an older build that saves the map drops it, a member of `squad` it doesn't know) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put), and `sunk` (#769, "Under the ground" above: how far, m, a piece or an object is set into the ground; written only where it is, so a map with nothing sunk is written as before. Its `at` is where it is, under the ground already: `sunk` says where its ground is, `at` that much up. None: on the ground, as every file before #769; read as none for one in the air, an NPC, a loose object and a hummer, and a light's entry passes it over unchecked; under 0, past 10000 or not a number is a problem, the entry skipped and kept). An older build of Reloaded passes `sunk` over (a member of an entry it reads isn't kept): it makes the thing where it is, under the ground, but takes it as standing there, and its save has no `sunk` |
 | `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
+| `walls` | the invisible walls (#700, "Invisible walls" above), after `lights` and only where the map has any, so a map without one is written as before: `id` (numbered as the placed things and the lights are: a number is one thing's, one light's or one wall's; a wall with none, or with one another entry has, is numbered after the file's highest), `from` and `to` (x, z: its two ends, 1 to 50 m apart), `foot` (the height of its lower edge, the world's y: always written, since a wall can stand on a platform; a load puts it there and looks for no floor) and `height` (m, 1 to 20), then, only where they're so, `air` (`true`: it hangs over its floor; none: false) and `sunk` (as a placed thing's). Its thickness isn't in the file: each wall is 0.2 m thick, 0.1 m to either side of the line between its ends, and reaches 0.1 m past each end, so walls that share an end leave no gap there at any angle. One the tool couldn't have made is skipped and kept, as are those past the first 1024. An older build keeps the whole section and writes it back |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
 | `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1), then, only with any, `shade` (#705, the Shade brush's: `weights`, rows as the heights', 0 to 1; a paint layer of the level `shade` is refused, the name being the shade's; none, no shade, as every file before #705) and `holes` (#692, the cells the Cut brush took out: runs along x, `[i, j, n]` for n cells from cell (i, j), cell (0, 0) the one at `origin`; `"holes": [[29, 4, 6], [27, 5, 10]]`). None: no holes, as a file from before #692 has it, so a ground with none is written as before and an older file loads unchanged. An older demo passes the member over (a member of an entry it reads isn't kept, as #629's `gun` before it): it loads the ground whole, its holes the ground at the heights they were cut at, and its save has none. A run off the grid, or not three whole numbers, leaves the ground out (kept, "Kept" above) |
 | `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
