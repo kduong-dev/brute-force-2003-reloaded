@@ -2424,22 +2424,28 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     if kept > 0 {
         println!("map file: {kept} of its entries and sections this demo didn't load are kept with the map: a save writes them back");
     }
-    let message = loaded_line(name, p.problems.len(), super::release::said_where());
+    // (1280 wide, the window the editor opens at: the bar's room for the line, #841)
+    let message = loaded_line(name, p.problems.len(), super::release::said_short(), super::editor_screen::status_room(1280.0));
     making.status.message = Some((message, MESSAGE_TIME * 2.0));
     true
 }
 
 /// The status bar's line for a map loaded (`load_done`) with its number of `problems`, and where their lines
-/// are (`said`, play_release.rs `said_where`): "(on the console)" in a debug build, as before; a release
-/// build's log file by its name, "(in logs\latest.log beside bf_play.exe)", as it has no console (#833's
-/// review); nothing more when a release build has no log. Reloaded's own words.
-fn loaded_line(name: &str, problems: usize, said: Option<String>) -> String {
+/// are (`said`, play_release.rs `said_short`): "(on the console)" in a debug build, as before; a release
+/// build's log file by its name, "(see logs\latest.log)" or "(see latest.log in AppData)", as it has no
+/// console (#833's review); nothing more when a release build has no log. A name too long for the bar's `room`
+/// (px, in BODY12) is cut with "..." so the rest stays whole (#841: the whole line was cut at its end, which
+/// is where the log's name is). Reloaded's own words.
+fn loaded_line(name: &str, problems: usize, said: Option<String>, room: f32) -> String {
     let said = said.map_or_else(String::new, |w| format!(" ({w})"));
-    match problems {
-        0 => format!("Loaded map \"{name}\""),
-        1 => format!("Loaded map \"{name}\": 1 problem{said}"),
-        n => format!("Loaded map \"{name}\": {n} problems{said}"),
-    }
+    let rest = match problems {
+        0 => String::new(),
+        1 => format!(": 1 problem{said}"),
+        n => format!(": {n} problems{said}"),
+    };
+    let around = fonts::BODY12.measure(&format!("Loaded map \"\"{rest}"));
+    let name = super::editor_screen::fit(name, &fonts::BODY12, room - around);
+    format!("Loaded map \"{name}\"{rest}")
 }
 
 #[cfg(test)]
@@ -2447,16 +2453,26 @@ mod tests {
     use super::*;
 
     /// The status bar's line for a loaded map: a debug build's as before, a release build's naming its log,
-    /// nothing of where without one, and none at all without a problem (#833's review).
+    /// nothing of where without one, and none at all without a problem (#833's review); a long name cut so the
+    /// line fits the bar at 1280 wide with the log's name whole (#841).
     #[test]
     fn the_loaded_line() {
-        let console = || Some("on the console".to_string());
-        assert_eq!(loaded_line("flat test", 0, console()), "Loaded map \"flat test\"");
-        assert_eq!(loaded_line("renumber", 1, console()), "Loaded map \"renumber\": 1 problem (on the console)");
-        assert_eq!(loaded_line("unknown things", 28, console()), "Loaded map \"unknown things\": 28 problems (on the console)");
-        assert_eq!(loaded_line("unknown things", 28, Some(r"in logs\latest.log beside bf_play.exe".into())),
-                   r#"Loaded map "unknown things": 28 problems (in logs\latest.log beside bf_play.exe)"#);
-        assert_eq!(loaded_line("renumber", 1, None), "Loaded map \"renumber\": 1 problem");
+        let room = super::super::editor_screen::status_room(1280.0);
+        let line = |name: &str, problems: usize, said: Option<&str>| loaded_line(name, problems, said.map(str::to_string), room);
+        let console = Some("on the console");
+        assert_eq!(line("flat test", 0, console), "Loaded map \"flat test\"");
+        assert_eq!(line("renumber", 1, console), "Loaded map \"renumber\": 1 problem (on the console)");
+        assert_eq!(line("unknown things", 28, console), "Loaded map \"unknown things\": 28 problems (on the console)");
+        assert_eq!(line("unknown things", 28, Some(r"see logs\latest.log")), r#"Loaded map "unknown things": 28 problems (see logs\latest.log)"#);
+        assert_eq!(line("renumber", 1, None), "Loaded map \"renumber\": 1 problem");
+        let long = "a very long map name that goes on and on, past what the status bar holds".repeat(2);
+        for said in [r"see logs\latest.log", "see latest.log in AppData", "on the console"] {
+            // (a name of the usual length isn't cut at all)
+            assert_eq!(line("unknown things", 28, Some(said)), format!("Loaded map \"unknown things\": 28 problems ({said})"));
+            let cut = line(&long, 28, Some(said));
+            assert!(fonts::BODY12.measure(&cut) <= room, "{cut}: {} > {room}", fonts::BODY12.measure(&cut));
+            assert!(cut.starts_with("Loaded map \"a very long") && cut.ends_with(&format!("...\": 28 problems ({said})")), "{cut}");
+        }
     }
 
     /// A fresh folder for a test's files under the system's temporary one (the test's tag and the

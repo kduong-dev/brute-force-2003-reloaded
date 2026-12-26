@@ -182,14 +182,15 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      Gyan.FFmpeg --exact --source winget`; the setup installs nothing by itself), **Look again**, the
      command, and
      ffmpeg.org's way (its `ffmpeg.exe` beside Reloaded, the exe's folder named); the way on is
-     **Continue without**. With a disc that has neither movies nor launcher (above), the page says "What
-     you chose has none of them, so there's nothing to convert. For them, go back and choose your disc or
-     its image." and no more: no ffmpeg line, no winget (#840). While the page waits it looks again every 3 s (`RECHECK`), so an ffmpeg
+     **Continue without**. While the page waits it looks again every 3 s (`RECHECK`), so an ffmpeg
      installed meanwhile, by the button or by hand, is found without starting Reloaded again; when winget
      ends without one, the page says so ("winget ended without installing it (exit code 1): its window
      says why, until a key is pressed there."), and when winget isn't there (cmd.exe's exit code 9009,
      `NOT_FOUND_CODE`), "winget isn't on this PC (Windows 10 and 11 have it with the Microsoft Store's
      App Installer). Download ffmpeg from ffmpeg.org instead."
+   * With a disc that has neither movies nor launcher (above), the page says "What you chose has none of
+     them, so there's nothing to convert. For them, go back and choose your disc or its image." in place
+     of the rest: no ffmpeg line, no winget (#840).
    * **winget's window** (`winget_line`, #801's review): Reloaded runs `cmd.exe /d /v:off /c start
      "Installing ffmpeg for Brute Force Reloaded" /wait cmd.exe /d /v:on /c "winget install ... & set
      "rc=!errorlevel!" & if not "!rc!"=="0" (echo ... & pause) & exit !rc!"` with no window of its own.
@@ -216,7 +217,8 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
    (below: what that leaves out, and the tick box) rather than straight into the game (#770's review).
 6. **Ready to play** (`done_page`): "The game's files are in:" and the folder; the copy's summary
    ("Copied 106 files (0.58 GB) in 9.7 s, 59 MB/s; 67 were there already."), the movies' and the
-   launcher's; what is missing and how to add it later ("To add them later, install ffmpeg (...), then
+   launcher's; what is missing and how to add it later (an ffmpeg the conversions ran with counts as
+   there, so it isn't asked for, though the ffmpeg page didn't find one: installed during the copy, #841) ("To add them later, install ffmpeg (...), then
    drop your disc image on bf_play.exe: Reloaded copies nothing it has already, and converts them."), and
    where the folder is noted. **Play**: the boot runs again in the same run (play_menu.rs `finish_boot`,
    as after #763's import), the page saying "Starting the game..." with its buttons off until the boot

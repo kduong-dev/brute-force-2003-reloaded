@@ -300,7 +300,8 @@ To try the workflow without publishing, run **Release** from the Actions tab (**
   logs\latest.log beside bf_play.exe" (the file the run opened, `latest-<pid>.log` included, beside the
   exe by the exe's own name, or its whole path under `%LOCALAPPDATA%`) where a debug build says "on the
   console", and nothing of where when a release run has no log file ([setup.md](setup.md), "An error
-  Reloaded didn't expect").
+  Reloaded didn't expect"). The editor's status line has less room and uses the short form, "see
+  logs\latest.log" or "see latest.log in AppData" (`said_short`, #841, [editor.md](editor.md)).
 
 **`--import` on a command prompt** is the exception (play_import.rs `console`, import.md): its lines are
 for the console it was typed on. Its output and its errors each stay where the parent sends them when

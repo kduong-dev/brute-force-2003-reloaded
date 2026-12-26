@@ -309,7 +309,8 @@ const SHORTCUT: &str = "shortcut";
 const IDS: [&str; 16] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN, UPDATES, SHORTCUT];
 /// The buttons Esc, Backspace and the pad's B press (`Setup::act`), the first of them the page has that is on:
 /// Keep copying on the copy's question, Cancel on the copy (which asks), Back, Quit on the first page. A page
-/// with none of them, on or off, has a legend without those keys (`Setup::content`, look.rs `LEGEND_NO_BACK`):
+/// with none of them, on or off, has a legend without those keys (`Setup::content`, play_setup_look.rs
+/// `LEGEND_NO_BACK`):
 /// the last page, its Play the only way on, and the first with the files there, whose Play now stands where
 /// Quit was (#833's review).
 const BACKS: [&str; 4] = [KEEP, CANCEL, BACK, QUIT];
@@ -2975,8 +2976,10 @@ impl Setup {
         } else if cut_short {
             // (without ffmpeg a drop makes only the launcher's parts that need none, so the line says to install it
             // first, as the one above does: #833's review, where a conversion stopped before its movies' part had
-            // said there was no ffmpeg, a panic's (BF_TEST_SETUP_FAIL=convert) or a cancel's, said the drop alone)
-            let install = if matches!(self.ffmpeg, Some(Ok(_))) { String::new() } else { format!("install ffmpeg (winget {}), then ", WINGET_ARGS.join(" ")) };
+            // said there was no ffmpeg, a panic's (BF_TEST_SETUP_FAIL=convert) or a cancel's, said the drop alone.
+            // One the conversion ran with counts too: installed during the copy, after the setup looked, #841)
+            let found = matches!(self.ffmpeg, Some(Ok(_))) || status.is_some_and(|s| s.ffmpeg);
+            let install = if found { String::new() } else { format!("install ffmpeg (winget {}), then ", WINGET_ARGS.join(" ")) };
             c.lines.push((Look::Text, format!("To convert the rest later, {install}drop your disc image on {}: Reloaded copies nothing it has \
                                                already, and converts what is missing.", game_dir::exe_name())));
         }
@@ -3594,7 +3597,7 @@ mod tests {
     /// The legend names Esc and B where the page has a button they press (`BACKS`), and not where it hasn't:
     /// the last page, OPTIONS' Game Folder's last page, and the first page with the files there, Play now in
     /// Quit's place (#833's review: "Esc or (B): back" on the last page, where they did nothing). The panel
-    /// drawn says it (look.rs `LEGEND_NO_BACK`).
+    /// drawn says it (play_setup_look.rs `LEGEND_NO_BACK`).
     #[test]
     fn the_legend_says_esc_where_it_presses() {
         let mut world = World::new();
@@ -3655,6 +3658,10 @@ mod tests {
         assert!(without.lines.iter().any(|(l, t)| *l == Look::Warn && t.starts_with("The movies weren't converted: there was no ffmpeg")));
         let later = without.lines.iter().find(|(_, t)| t.contains("drop your disc image")).unwrap();
         assert!(later.1.starts_with("To add them later, install ffmpeg") && later.1.ends_with("and converts what is missing."), "{later:?}");
+        // (an ffmpeg installed during the copy, after the setup's look found none, converted the movies: the line
+        // on the rest doesn't say to install one, #841)
+        let late = page(Status { ffmpeg: true, ..stopped(Some(movies::Outcome::Converted(movies::Summary::default()))) }, true, false);
+        assert!(late.lines.iter().any(|(_, t)| t.starts_with("To convert the rest later, drop your disc image")), "{:?}", late.lines);
         let with = page(stopped(None), true, true);
         assert_eq!(drops(&with), 1);
         assert!(with.lines.iter().any(|(_, t)| t.starts_with("To convert the rest later, drop your disc image")), "as before: {:?}", with.lines);
