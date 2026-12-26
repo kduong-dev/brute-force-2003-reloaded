@@ -339,7 +339,7 @@ pub(super) fn out_of_void(feet: Vec3, body: world::Body) -> Option<Vec3> {
 
 /// Puts `u`, one the AI steers with no floor under its move, on the ground inside the edge
 /// (`onto_ground`), standing there, if where it stood is past the edge of `a`, a map that ends at its
-/// ground, by more than a ledge holds a body up (play.rs LEDGE_GRACE x BODY_RADIUS, 0.32 m:
+/// ground, by more than a ledge holds a body up (its ledge grace, `Player::ledge_grace`, #870:
 /// `Arena::floor_around`): a squad put in formation round the floor's middle before a map file's
 /// ground came, which the ground loop's hold (play.rs `update_player`) would keep standing on nothing.
 /// One nearer the edge (control taken from it as it stood at the edge in the grace) is held there,
@@ -347,7 +347,7 @@ pub(super) fn out_of_void(feet: Vec3, body: world::Body) -> Option<Vec3> {
 /// hole is cut falls through it (`falls_through`).
 pub(super) fn put_on_ground(a: &world::Arena, u: &mut Player) -> bool {
     let Some((lo, hi)) = a.edge() else { return false };
-    let grace = Vec2::splat(LEDGE_GRACE * BODY_RADIUS);
+    let grace = Vec2::splat(u.ledge_grace);
     if !(u.prev_xz.cmplt(lo - grace).any() || u.prev_xz.cmpgt(hi + grace).any()) {
         return false;
     }
@@ -365,7 +365,7 @@ pub(super) fn put_on_ground(a: &world::Arena, u: &mut Player) -> bool {
 
 /// Whether `u`, one the AI steers with no floor under its move, stood over a hole in the map editor's
 /// ground (#692, `Arena::over_hole`) with no floor under where it stood, nor within the ledge's grace
-/// (play.rs LEDGE_GRACE x BODY_RADIUS, 0.32 m: `Arena::floor_around`; a floor no higher than a step
+/// (`Player::ledge_grace`, #870: `Arena::floor_around`; a floor no higher than a step
 /// over its feet, as the ground loop looks for one): the ground was cut from under it. It falls
 /// through, as everything does (the ticket: the NPCs fall through a hole), so the ground loop's holds
 /// (play.rs `update_player`: no floor under it, a drop ahead) don't keep it standing on nothing: it
@@ -377,7 +377,7 @@ pub(super) fn falls_through(a: &world::Arena, u: &Player) -> bool {
         return false;
     }
     let (top, who) = (u.position.y + GROUND + u.height.max(0.0) + STEP_UP, world::Mover::of(u.controlled));
-    a.floor_at(x, z, top, who).is_none() && a.floor_around(x, z, LEDGE_GRACE * BODY_RADIUS, f32::MIN, top, who).is_none()
+    a.floor_at(x, z, top, who).is_none() && a.floor_around(x, z, u.ledge_grace, f32::MIN, top, who).is_none()
 }
 
 /// Brings each of the squad, the controlled one among them (`player`, and `squad`'s members), standing

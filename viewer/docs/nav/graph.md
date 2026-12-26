@@ -182,9 +182,12 @@ no patch line on them, and their frames are the same as before (verified.md).
     FUN_0012b740), the way back up being another link, which the test refuses; and the walk ending
     within STEP_UP of the far end's floor, not under a point on a rock or a walkway, nor on a walkway
     over one on the ground. Where `floor_at` finds no floor under the middle, the ledge grace holds
-    the walker up (`grace`: FUN_0012b950's probe, a floor within 0.8 x BODY_RADIUS round the place,
-    no more than GRACE_DROP, 0.1 m, under the feet, as play.rs gives it to every character since
-    #854, the ground loop's `here` and `floor`): the arenas' ground has seams `floor_at` finds
+    the walker up (`grace`: FUN_0012b950's probe, a floor within 0.8 x a character's radius round the
+    place, no more than GRACE_DROP, 0.1 m, under the feet, as play.rs gives it to every character
+    since #854, the ground loop's `here` and `floor`). The patch and the grid take the narrowest
+    radius any type has, Flint's and Hawk's 0.3 m, so 0.24 m (`GRAPH_GRACE`, #870: a link the test
+    passes holds for every bot; till #870 0.8 x BODY_RADIUS, 0.32 m); a bot's own tests of its way
+    take its own type's (`Player::ledge_grace`). The arenas' ground has seams `floor_at` finds
     nothing on (on a 0.5 m grid of mp2's, a row of four along z 26.3 at x -17.6 to -16.1 and a
     diagonal from (-34.1, 20.3) to (-31.6, 21.8)); without the grace the prune refused 43 of mp2's
     data links for want of a floor, with it 5. The first version looked for each floor from over

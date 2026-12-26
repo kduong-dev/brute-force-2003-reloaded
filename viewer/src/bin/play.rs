@@ -4018,6 +4018,9 @@ struct Player {
     /// for a type of its own its display name (`Game::type_label`); "" before it's spawned. Kept here
     /// rather than in `Loaded`, which the update systems take out of the Player while they step it
     name: String,
+    /// the radius (m) of its ledge grace (`ledge_grace_of` its type's capsule radius, #870), set by
+    /// `spawn_unit`
+    ledge_grace: f32,
     loaded: Option<Loaded>,
     position: Vec3,
     /// facing angle about +Y; the model faces -Z at yaw 0
@@ -4683,6 +4686,7 @@ impl Player {
             disarmed: vec![],
             blade: None,
             start_wall: false,
+            ledge_grace: ledge_grace_of(None),
         }
     }
 
@@ -6428,6 +6432,8 @@ fn first_drawn(weapons: &[HeldWeapon]) -> usize {
 fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: &mut ModelAssets) {
     let name = p.data_name();
     let ty = game.character_types.get(&p.kind).cloned();
+    // (its ledge grace by its own type's capsule radius, #870)
+    p.ledge_grace = ledge_grace_of(ty.as_ref().map(|t| t.capsule.radius));
     let label = if p.own_type() { game.type_label(p.kind) } else { name.to_string() };
     // (the squad's by type is its model by name: BF_DUMP_TYPES compares the two)
     let mut model = match ty.as_ref().map_or_else(|| Character::load(game, name, 0), |t| Character::load_type(game, t, 0)) {
@@ -7991,9 +7997,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // of being held with "no floor under it", #854: a bot on a link the route test passed, which walks with the
             // grace, play_nav.rs `grace`. A crack isn't such a place: `floor_at` finds its bottom; for a deathmatch bot it
             // is, #915, `bot_ground`: the grace before the fall)
-            let ground = |feet: f32| if bot { bot_ground(&a, u.position.x, u.position.z, feet, who) } else {
+            let ground = |feet: f32| if bot { bot_ground(&a, u.position.x, u.position.z, feet, u.ledge_grace, who) } else {
                 a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who)
-                    .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who)).flatten())
+                    .or_else(|| steered.then(|| a.floor_around(u.position.x, u.position.z, u.ledge_grace, feet - GRACE_DROP, feet + STEP_UP, who)).flatten())
             };
             // (#915) a deathmatch bot with a floor in its body's lower part where its move ends, over a step and within two
             // over its feet, or with no floor within a step of them even round its middle: lifted onto it (`bot_lift`: mp2's
@@ -8063,9 +8069,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // The grace holds one the AI steers too since #854 (`here` above)
             // (#915: a deathmatch bot's with the grace before a fall too, `bot_ground`)
             let top = feet + STEP_UP;
-            let floor = if bot { bot_ground(&a, u.position.x, u.position.z, feet, who) } else {
+            let floor = if bot { bot_ground(&a, u.position.x, u.position.z, feet, u.ledge_grace, who) } else {
                 a.floor_at(u.position.x, u.position.z, top, who)
-                    .or_else(|| a.floor_around(u.position.x, u.position.z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, top, who))
+                    .or_else(|| a.floor_around(u.position.x, u.position.z, u.ledge_grace, feet - GRACE_DROP, top, who))
             };
             let flank = if steered { None } else {
                 a.flank_below(u.position.x, u.position.z, top, who).filter(|f| floor.is_none_or(|g| f.0 > g.0 + STEP_UP))
@@ -8350,8 +8356,16 @@ fn face_move(m: Vec3, n: Vec3) -> Vec3 {
 /// triangle in it (normal y above cos 65, 0x12ba23) keeps them standing, slide-flagged or not: the
 /// flag (header bit 29, 0x12ba58) only decides whether a slide ends there (one without it ends the
 /// slide of a character whose +0x261 bit 6 is set, FUN_0012bf40). Here: a floor within this share
-/// of BODY_RADIUS round their middle, no more than GRACE_DROP under the feet (`Arena::floor_around`).
+/// of the character's own capsule radius round their middle (`Player::ledge_grace`, #870), no more
+/// than GRACE_DROP under the feet (`Arena::floor_around`).
 const LEDGE_GRACE: f32 = 0.8;
+/// The radius (m) of a character's ledge grace (#870): LEDGE_GRACE of its type's capsule radius
+/// (type+0x1d4, the type's `<h_0f7a74c1 radius ...>` in objecttypes-common.xml: Brutus 0.5 m, Tex
+/// 0.4, Flint and Hawk 0.3), so Hawk's is 0.24 m and Brutus's 0.4; of BODY_RADIUS where its type
+/// gives none. The other tests of a body (walls, step-ups, shots) stay at BODY_RADIUS.
+fn ledge_grace_of(radius: Option<f32>) -> f32 {
+    LEDGE_GRACE * radius.filter(|&r| r > 0.0).unwrap_or(BODY_RADIUS)
+}
 /// How far under the feet (m) a floor round their middle may lie and still hold them in the
 /// ledge grace: Reloaded's own bound, of the same 0.1 m as the game's ground contact, which is an
 /// upper bound, not this one: the contact counts when it lies under feet + 0.1 m (FUN_00153410,
@@ -8531,7 +8545,7 @@ fn ground_walk(a: &world::Arena, u: &mut Player, feet: f32) -> f32 {
         let p = from.lerp(to, k as f32 / steps as f32);
         let who = world::Mover::of(u.controlled);
         let floor = a.floor_at(p.x, p.y, feet + STEP_UP, who)
-            .or_else(|| a.floor_around(p.x, p.y, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who));
+            .or_else(|| a.floor_around(p.x, p.y, u.ledge_grace, feet - GRACE_DROP, feet + STEP_UP, who));
         match floor {
             // (a step up into a wall, under a rock's overhang, isn't taken: they stop before it,
             // #285, `Arena::clear`)
@@ -8613,27 +8627,27 @@ fn bot_lift(a: &world::Arena, u: &Player, feet: f32, stands: bool) -> Option<f32
     let (x, z, who) = (u.position.x, u.position.z, world::Mover::of(u.controlled));
     let (low, top) = (feet + STEP_UP, feet + 2.0 * STEP_UP);
     let g = a.floor_at(x, z, top, who).map(|f| f.0).filter(|&g| g > low)
-        .or_else(|| (!stands).then(|| a.floor_around(x, z, LEDGE_GRACE * BODY_RADIUS, low, top, who).map(|f| f.0)).flatten())?;
+        .or_else(|| (!stands).then(|| a.floor_around(x, z, u.ledge_grace, low, top, who).map(|f| f.0)).flatten())?;
     a.clear(Vec2::new(x, z), BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, who).then_some(g)
 }
 
 /// A deathmatch bot's floor at (x, z) with its feet at `feet` (#915; the ground loop's `here` and floor): the floor
 /// under its middle within a step; where that one is more than a step down, a fall, the ledge grace's floor round its
-/// middle first (`Arena::floor_around`, LEDGE_GRACE and GRACE_DROP), and the one under its middle only without it; with
-/// none under its middle, the grace's. Before a fall starts the game probes round the character's feet (0.8 x its
-/// radius, 1.4 m tall) and any walkable triangle there keeps it standing (FUN_0012b950, the ledge grace), so a crack
-/// narrower than the probe takes no one in; the ground loop takes the grace only where there's no floor under the
-/// middle at all, and a crack's bottom is one. On main (3ee22e17) mp2's Hunter Lord dodged at 132.53 s over a crack
-/// that runs from (-44.4, -4.3) to (-44.3, -8.3), its bottom at 40.6 to 41.0 m in ground at 42.4 to 42.8, and fell 1.6
-/// m into it; from 141 s it ran in place along it, through the stuck rule's detours at 149.00 and 157.73 s, until the
-/// third stuck put it on at 165.20 s (`BF_BOTS_SEED=6`). Everyone else keeps the ground loop's test: the game's rule is
-/// everyone's, and the campaign's characters fall into such cracks as before.
-fn bot_ground(a: &world::Arena, x: f32, z: f32, feet: f32, who: world::Mover) -> Option<(f32, Vec3, u8)> {
+/// middle first (`Arena::floor_around`, `grace` m round it, its ledge grace, and GRACE_DROP), and the one under its
+/// middle only without it; with none under its middle, the grace's. Before a fall starts the game probes round the
+/// character's feet (0.8 x its radius, 1.4 m tall) and any walkable triangle there keeps it standing (FUN_0012b950, the
+/// ledge grace), so a crack narrower than the probe takes no one in; the ground loop takes the grace only where there's
+/// no floor under the middle at all, and a crack's bottom is one. On main (3ee22e17) mp2's Hunter Lord dodged at 132.53
+/// s over a crack that runs from (-44.4, -4.3) to (-44.3, -8.3), its bottom at 40.6 to 41.0 m in ground at 42.4 to
+/// 42.8, and fell 1.6 m into it; from 141 s it ran in place along it, through the stuck rule's detours at 149.00 and
+/// 157.73 s, until the third stuck put it on at 165.20 s (`BF_BOTS_SEED=6`). Everyone else keeps the ground loop's test:
+/// the game's rule is everyone's, and the campaign's characters fall into such cracks as before.
+fn bot_ground(a: &world::Arena, x: f32, z: f32, feet: f32, grace: f32, who: world::Mover) -> Option<(f32, Vec3, u8)> {
     let under = a.floor_at(x, z, feet + STEP_UP, who);
     if under.is_some_and(|f| feet - f.0 <= STEP_UP) {
         return under;
     }
-    a.floor_around(x, z, LEDGE_GRACE * BODY_RADIUS, feet - GRACE_DROP, feet + STEP_UP, who).or(under)
+    a.floor_around(x, z, grace, feet - GRACE_DROP, feet + STEP_UP, who).or(under)
 }
 
 /// A move down a steep face this frame (from `prev_xz` to where it is, its feet coming down
@@ -13452,12 +13466,31 @@ mod tests {
         let ground = |x: f32| if (-0.05..0.15).contains(&x) || (1.0..3.05).contains(&x) { -2.0 } else { 0.0 };
         let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.1 - 3.2)).collect();
         let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
-        let floor = |x: f32| bot_ground(&a, x, 0.0, 0.0, world::Mover::Ai).map(|f| f.0);
+        let floor = |x: f32| bot_ground(&a, x, 0.0, 0.0, LEDGE_GRACE * BODY_RADIUS, world::Mover::Ai).map(|f| f.0);
         let at = |g: Option<f32>, h: f32| g.is_some_and(|g| (g - h).abs() < 1e-3);
         assert!(at(a.floor_at(0.05, 0.0, STEP_UP, world::Mover::Ai).map(|f| f.0), -2.0), "the floor under the middle: the crack's bottom");
         assert!(at(floor(0.05), 0.0), "over the crack, on its rims: {:?}", floor(0.05));
         assert!(at(floor(2.0), -2.0), "over the trench, its bottom: {:?}", floor(2.0));
         assert!(at(floor(-1.0), 0.0), "on the flat");
         assert_eq!(floor(4.0), None, "past the map's end");
+    }
+
+    /// #870: the ledge grace is 0.8 x each type's own capsule radius (type+0x1d4). On a grid of the map editor's ground at
+    /// 0 up to x 0 and 2 m down past it, a character with its middle 0.2 m past the edge stands on the rim whether it's
+    /// Hawk (radius 0.3), Tex (0.4) or Brutus (0.5); 0.35 m past it, only Brutus's grace, 0.4 m, reaches it.
+    #[test]
+    fn the_ledge_grace_is_as_wide_as_the_type_s_radius() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::new(-3.2, -3.2), spacing: 0.1, cells: 64 };
+        let ground = |x: f32| if x > 0.05 { -2.0 } else { 0.0 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.1 - 3.2)).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let stands = |x: f32, radius: f32| bot_ground(&a, x, 0.0, 0.0, ledge_grace_of(Some(radius)), world::Mover::Ai).is_some_and(|f| f.0.abs() < 1e-3);
+        for radius in [0.3, 0.4, 0.5] {
+            assert!(stands(0.2, radius), "0.2 m past the edge, radius {radius}");
+        }
+        assert!(!stands(0.35, 0.3) && !stands(0.35, 0.4) && stands(0.35, 0.5), "0.35 m past it, Brutus alone");
+        assert_eq!(ledge_grace_of(None), LEDGE_GRACE * BODY_RADIUS, "a type without a radius");
+        assert_eq!(ledge_grace_of(Some(0.0)), ledge_grace_of(None));
     }
 }

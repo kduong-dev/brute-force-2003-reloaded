@@ -86,9 +86,10 @@ contact it stood where it started).
 * **The ledge grace for a character the AI steers** (play.rs, the ground loop). The game's fall start
   gives every character its capsule's grace (FUN_0012b950 with FUN_00153780: a capsule of 0.8 x the
   type's radius, type+0x1d4, 1.4 m tall at the feet, any walkable triangle in it holding the character
-  up). Reloaded's is a floor within 0.8 x BODY_RADIUS (0.32 m: Reloaded has one cylinder for everyone)
-  of the character's middle and no more than GRACE_DROP (0.1 m, Reloaded's own lower bound) under its
-  feet (`LEDGE_GRACE`, `GRACE_DROP`, `Arena::floor_around`). Reloaded gave it to the controlled
+  up). Reloaded's is a floor within 0.8 x the character's own type's capsule radius of its middle and no
+  more than GRACE_DROP (0.1 m, Reloaded's own lower bound) under its feet (`LEDGE_GRACE`,
+  `ledge_grace_of`, `GRACE_DROP`, `Arena::floor_around`; till #870 0.8 x BODY_RADIUS, 0.32 m, for
+  everyone). Reloaded gave it to the controlled
   character only, and held one the AI steers wherever `floor_at` found no floor under its middle ("no
   floor under it"): over the arenas' seams on links the walk test passes (#850's `grace`). Now `here`
   and `floor` take the grace for everyone. On mp2 the seven bots were held
@@ -194,7 +195,10 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   the frame's top, Hawk, Brutus and Flint held about 0.45 m further on at the end's ledge (Hawk at z
   145.92 against 146.40); and sdm_e34's test NPCs set to fight (`BF_TEST_NPC` Shrikes) differ from
   7.67 s in 67 of 90 pictures by about 60 px of radar blips, the squad's holds on the slope near (6, -9)
-  down from 372 to 104.
+  down from 372 to 104. **Since #870** (the width by type, Hawk's 0.24 m): her hold on the sdm_e34 slope is the same, 27
+  holds at (11.61, 3.88) from 4.73 to 6.47 s (the hold undoes whole moves, which sets it, not the width), and after it
+  she goes on up to 0.64 m off her old path (Flint up to 0.30 m; `BF_GAIT_LOG=1`); m03_a's end script differs in 16 of
+  100 frames by a few pixels (Hawk held at z 145.92 as before, Flint's and Brutus's ends about 0.1 m apart).
 * **Unit tests**: play_brain.rs `a_missing_personality_falls_back_to_the_types_own_then_default` and
   `a_deathmatch_bots_brain_is_a_squad_types_set_up_in_freewill` (the set-up with no home, its own point
   not taken for one, and `think` drawing the attack goal for a contact), play_bots.rs
@@ -251,8 +255,22 @@ BF_MAP=sdm_e34 BF_MATCH=2,-,2,1,2 BF_BOTS_START=1 BF_ROUTE_LOG=1 BF_GOAL_WATCH=0
   route of 13 entries planned at 29.33 s, then the stuck rule's detours), no walk home. Since #853's
   respawns the match goes another way from the first respawn at 13.9 s and that run no longer meets it;
   #869 reached it again with a warp to the edge.
-* **The grace's width is one for everyone** (a follow-up): 0.8 x BODY_RADIUS, 0.32 m, where the game's
-  is 0.8 x the type's own radius (type+0x1d4; Hawk's would be 0.24 m).
+* **The grace's width goes by type** (#870, the follow-up of this): 0.8 x the character's own type's capsule radius
+  (type+0x1d4, objecttypes-common.xml), so Hawk and Flint 0.24 m, Tex 0.32, Brutus 0.4 (`ledge_grace_of`; 0.8 x
+  BODY_RADIUS, the 0.32 m everyone had, where a type gives none). The arenas' graph is patched and its grid made with
+  the narrowest, 0.24 m (play_nav.rs `GRAPH_GRACE`): at 0.32 m the patch made mp2's link h_016fc5d2 -> h_fc0af493, on
+  which a Hawk is held (`BF_MAP=mp2 BF_DEATHMATCH=1 BF_MATCH=1,-,0 BF_CHARACTER=hawk BF_TEST_GOTO=3.2,60.5,3.2,60.5,48
+  BF_TEST_ROUTE=h_fc0af493 BF_ROUTE_LOG=1`; with 0.24 m the route goes by h_0868f544 and arrives at 2.4 s). The seven
+  arenas' data links are refused as before; the patch's own links change on mp1 (16 added against 18: h_0b584e52, a
+  point with no floor found under it within 0.24 m, is off the big component, which has 236 points of 237) and on mp2
+  (83 against 87), and on no other arena. A bot's own tests of its way (`ground_way`, `body_way`, `body_on`,
+  `body_link`) take its own width. So does the bot's ground (`bot_ground`, `bot_lift`): walking every arena's floors in
+  0.1 m steps finds 6 (mp3) to 55 (mp2) spots an arena where 0.24 m doesn't reach the rim that 0.32 m did, slivers 0.5
+  to 0.64 m across (on mp6 one runs diagonally from (-6.4, 7.1) to (-8.4, 9.6), 0.7 to 1.6 m deep). A Flint or Hawk
+  bot there drops in where there is a floor below (6 to 23 of those spots an arena), as the game's would, or is held
+  ("no floor under it"). 12 matches of seven bots for 60 s (mp1, mp2 and mp6, the default roster and one of Flint,
+  Hawk, Brutus and Tex; `BF_SLIDE_LOG=1`) met none: the bots walked off where those of the build before did, but
+  for one Seer Priest (whose width hasn't changed) at (-33.9, 29.6) on mp2, the match having gone another way.
 * **A bot never heals and picks nothing up** (#864, #865). The AI's medkit heal (play_heal.rs: the poll
   FUN_0001ab90, EVT_HEALTH_LOW's GOAL_HEAL) runs for the squad's brainless members alone, and the
   walk-over pickups take only the squad's (play_pickups.rs, `in_squad`): a bot neither uses a medkit
