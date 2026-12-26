@@ -1450,7 +1450,9 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
 * **The times**, `OPEN_FOR`: 10 s for the green one and 30 s for the red, from when the door is fully open. Reloaded's
   own: the levels' gates opened by a panel stay open.
 * **Its sounds** are the levels' for that type (`NOISES`), heard from the doorway. A type whose level never shuts it
-  plays its opening sound again as it shuts; the craft gate and the dome have none.
+  plays its opening sound again as it shuts; the craft gate and the dome have none. The tree hatch and the hut's door
+  open without one in their levels, and have the palisade gate's here, `wood_door_8`, the one wooden door among the
+  game's sounds: Reloaded's own choice.
 * **While editing** every door that works stands shut and still, whatever goes on in the world. The see-through copy
   is shut too.
 * **The squad, NPCs and bots.** Mates, NPCs and bots open automatic doors by walking up. Nobody but the player, and Hawk
@@ -6198,6 +6200,14 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * **Out of a made map with a door of it standing open**, into sdm_e34 and through its own h_06537687
     (`BF_TEST_LEVEL=4.0,sdm_e34`): nothing of the map stays (`BF_TOOLS_LOG=1`: "0 of its own"), and from there on every
     frame and Tex's way are those of the same run with that door a plain open piece.
+  * **The sounds** (every level's sound library and language bank read, `BF_SOUND_LOG=1`): the nine the doors have and
+    the red switch's are sound effects by the `Type` of their library entries, have no lip-sync, the same bytes in all
+    five languages and a place to be heard from, and their waves are named for what they are: metal_door_1a,
+    metal_gate_05_close, metal_door_5, obj_casp_door, metal_gate_05, metal_gate_01, eb_shrike_gate_03, metal_door_7,
+    wood_door_8 and terminal_08. The tree hatch and the hut's door first had h_1e3f5b34 and h_1c5a37f2, which a router of
+    m01_a and one of m05_y start along with their clips: speech by all four signs, Bratton's dxmi_bratton_m01013 and
+    dxmi_bratton_m05041. No sound effect goes with either clip in any level. The two now play h_fa7f5d3f (wood_door_8) as
+    they start to open and as they start to shut, and nothing else.
   * **Shots and hummers**: Tex fires at Brutus behind an automatic door while a friend steps on its plate at 4 s and
     off it at 7 (`BF_SHOT_LOG=1`): the seven bolts he fires while it lets through, from 4.93 to 7.73 s, go through it,
     one of them into Brutus; the ones before and after stop at the door. A hummer drives through the automatic big and
@@ -6233,12 +6243,12 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * Tests: play_placed_doors.rs (`an_automatic_door_opens_and_shuts_behind_the_last_one`,
     `a_switch_keeps_it_open_for_its_time`, `nobody_is_shut_in`, `its_open_leaves_ask_before_they_block`,
     `the_dead_hold_it_only_till_they_fall`, `a_wreck_is_found_by_its_box`, `its_leaves_block_where_a_level_s_do`,
-    `it_stands_with_the_clock` ...),
+    `it_stands_with_the_clock`, on the levels' data `no_door_speaks` ...),
     play_ragdoll.rs (`a_leaf_that_shuts_on_a_body_leaves_it_be`), play_door_switches.rs (`it_hangs_on_the_wall`,
     `it_hangs_on_a_leaning_frame`, `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs
     (`a_placed_door_opens_and_shuts`, `doors_put_in_together_are_as_one_at_a_time`,
     `several_pieces_at_once_are_each_a_piece`), play_editor_maps.rs
     (`a_working_door_round_trips`, `a_working_door_is_read_as_written`) and, on the levels' data,
-    `bf::pieces::door_tests`. `cargo test --lib`: 331 passed, 2 ignored; `cargo test --bins`: 1,960 passed, 4 ignored;
+    `bf::pieces::door_tests`. `cargo test --lib`: 331 passed, 2 ignored; `cargo test --bins`: 1,961 passed, 4 ignored;
     `cargo build --bins`: no warnings.
   * Not checked: the sounds by ear, and a gamepad in use; both are the same code as a level's panel.

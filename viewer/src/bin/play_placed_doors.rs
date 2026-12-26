@@ -42,8 +42,8 @@
 //! beside it, don't. A vehicle nobody drives opens nothing, but no door shuts on it.
 //!
 //! **Its sounds** (NOISES) are the ones the levels' sound-triggers play with that door type's clips, heard from the doorway by
-//! those triggers' distances. The ones the map's libraries lack are read from another level's (DONORS), on a
-//! thread as a placed hummer's are (play_placed_vehicles.rs).
+//! those triggers' distances, or, for a type no level plays one with, a like door's. The ones the map's libraries lack are
+//! read from another level's (DONORS), on a thread as a placed hummer's are (play_placed_vehicles.rs).
 //!
 //! **In edit mode the doors stand shut and still**, whatever goes on in the world: what is placed, picked and measured against
 //! is a door at rest.
@@ -93,9 +93,12 @@ type Noise = (u32, f32, f32);
 /// iris' from m09_c, the Shrike gate's from m09_b, the shutter's from sdm_e10, the ramp's from e10 and the palisade gate's from
 /// m05_d, whose trigger has none of its own (-1): the sound's in m05_d's library (its `falloff` and h_fd40e332).
 /// **Reloaded's own**: the opening sound again for a gate the levels never shut (the big and small
-/// gates, the Shrike gate, the palisade); the doors' closing sound for the ramp; the hatch's and the
-/// hut's, which m01_a and m05_y play for the whole level to hear, heard from the door, by the distances most of the others
-/// have. The craft's gate h_f8f66fa8 and the dome h_0942805a have none in the levels, and none here.
+/// gates, the Shrike gate, the palisade); the doors' closing sound for the ramp; and the sound of m01's tree hatch h_fda9208e and
+/// of the hut's door h_0d8aa8f7. Those open without one in the levels (m01_a, m01_b, m05_b, m05_y): what goes off with their
+/// clips there is speech, music and howls. They have the palisade gate's, the one wooden door among the game's sounds
+/// ("wood_door_8"), by its own distances: its creak is loud for 1 s and knocks on softly for 2.4 more, and their clips take 1.47
+/// and 0.8 s. The craft's gate h_f8f66fa8 and the dome h_0942805a have none in the levels, and none here.
+/// Each is a sound effect by its `Type` (`no_door_speaks`): what a level starts along with a door's clip isn't always the door's.
 const NOISES: [(u32, Noise, Noise); 12] = [
     (0xE7FB_17BB, (0x1EDC_357E, 7.0, 15.0), (0xF25B_1597, 7.0, 15.0)),
     (0xE445_003A, (0x1EDC_357E, 3.0, 7.0), (0xF25B_1597, 3.0, 7.0)),
@@ -107,14 +110,22 @@ const NOISES: [(u32, Noise, Noise); 12] = [
     (0x01EA_42AA, (0xF3BF_904B, 10.0, 25.0), (0xEDA9_35F7, 10.0, 25.0)),
     (0xF3E9_57E1, (0xFA7F_5D3F, 10.0, 25.0), (0xFA7F_5D3F, 10.0, 25.0)),
     (0x1E50_B5E0, (0x1EDC_357E, 10.0, 35.0), (0xF25B_1597, 7.0, 15.0)),
-    (0xFDA9_208E, (0x1E3F_5B34, 10.0, 25.0), (0x1E3F_5B34, 10.0, 25.0)),
-    (0x0D8A_A8F7, (0x1C5A_37F2, 10.0, 25.0), (0x1C5A_37F2, 10.0, 25.0)),
+    (0xFDA9_208E, (0xFA7F_5D3F, 10.0, 25.0), (0xFA7F_5D3F, 10.0, 25.0)),
+    (0x0D8A_A8F7, (0xFA7F_5D3F, 10.0, 25.0), (0xFA7F_5D3F, 10.0, 25.0)),
 ];
-/// Whose libraries a sound is read from where the map's own lack it: a level that has each.
-const DONORS: [(u32, &str); 12] = [
-    (0x1EDC_357E, "sdm_e34"), (0xF25B_1597, "sdm_e34"), (0xE1B1_F167, "sdm_e34"), (0x1322_85BF, "e16"), (0x12C4_F1EE, "m09_c"),
-    (0xEDA9_35F7, "m09_c"), (0x1206_7378, "m09_c"), (0xF3BF_904B, "sdm_e10"), (0xFA7F_5D3F, "m05_d"), (0x1E3F_5B34, "m01_a"),
-    (0x1C5A_37F2, "m05_y"), (door_switches::COVER_SOUND, "m08_b"),
+/// Whose libraries a sound is read from where the map's own lack it: a level that has each. Beside it the name its wave has in that
+/// level's language bank (`ml-sounds/en/<level>-en.xwb`, by the file record's offset).
+const DONORS: [(u32, &str); 10] = [
+    (0x1EDC_357E, "sdm_e34"), // metal_door_1a
+    (0xF25B_1597, "sdm_e34"), // metal_gate_05_close
+    (0xE1B1_F167, "sdm_e34"), // metal_door_5
+    (0x1322_85BF, "e16"), // obj_casp_door
+    (0x12C4_F1EE, "m09_c"), // metal_gate_05
+    (0xEDA9_35F7, "m09_c"), // metal_gate_01
+    (0x1206_7378, "m09_c"), // eb_shrike_gate_03
+    (0xF3BF_904B, "sdm_e10"), // metal_door_7
+    (0xFA7F_5D3F, "m05_d"), // wood_door_8
+    (door_switches::COVER_SOUND, "m08_b"), // terminal_08
 ];
 
 /// How a placed door or gate opens (#725: the product owner's five settings). In the order `DOOR_KEY` goes through them.
@@ -942,11 +953,41 @@ mod tests {
         assert_eq!((none.opened(Opens::Open).switches, none.opened(Opens::Green).switches), ([SwitchAt::Off; 2], [SwitchAt::Beside; 2]));
     }
 
-    /// Every sound a door makes has a level to read it from.
+    /// Every sound a door or its switch makes has a level to read it from, and no level is named for a sound none makes.
     #[test]
     fn every_sound_has_a_donor() {
-        for id in NOISES.iter().flat_map(|n| [n.1.0, n.2.0]) {
-            assert_eq!(DONORS.iter().filter(|d| d.0 == id).count(), 1, "{id:08x}");
+        let made: HashSet<u32> = NOISES.iter().flat_map(|n| [n.1.0, n.2.0]).chain([door_switches::COVER_SOUND]).collect();
+        for id in &made {
+            assert_eq!(DONORS.iter().filter(|d| d.0 == *id).count(), 1, "{id:08x}");
         }
+        assert_eq!(DONORS.len(), made.len());
+    }
+
+    /// No door or switch speaks: each of their sounds is an effect by its library entry's `Type`, which is how the game tells speech
+    /// (FUN_0017aa00, `voice_class`), without the lip-sync a line of speech has, and heard from a place, as the speech over the radio
+    /// isn't. The check is one of the entries: Bratton's m01013, which the tree hatch once played (what m01_a starts along with that
+    /// hatch's clip), fails it on all three. On the game's data (BF_DATA_DIR, else ../Brute Force/data); passed over without it.
+    #[test]
+    fn no_door_speaks() {
+        use bf_viewer::bf::{archive::Archive, bxml::SchemaSet};
+        use std::path::PathBuf;
+        let dir = std::env::var_os("BF_DATA_DIR").map_or_else(|| PathBuf::from("../Brute Force/data"), PathBuf::from);
+        let Ok(common) = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb")) else { return };
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n).unwrap()).unwrap();
+        }
+        let mut game = Game::empty(schemas);
+        let (line, levels) = ((0x1E3F_5B34, "m01_a"), DONORS.iter().map(|d| d.1).collect::<HashSet<_>>());
+        for level in levels.into_iter().chain([line.1]) {
+            let ids: Vec<u32> = DONORS.iter().chain([&line]).filter(|d| d.1 == level).map(|d| d.0).collect();
+            assert_eq!(game.load_sounds_from(&dir, &[level], vehicle_sound::LANG, &ids).len(), ids.len(), "{level} has them all");
+        }
+        let effect = |id: u32| [sound_classes::voice_class(&game.sounds, id) == sound_classes::SoundClass::Sfx, game.sounds.visemes(id).is_none(),
+                                game.sounds.params(id).is_some_and(|p| p.min_distance > 0.0)];
+        for (id, level) in DONORS {
+            assert_eq!(effect(id), [true; 3], "{id:08x} of {level} is a sound effect, has no lip-sync and is heard from a place");
+        }
+        assert_eq!(effect(line.0), [false; 3]);
     }
 }

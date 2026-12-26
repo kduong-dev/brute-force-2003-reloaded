@@ -196,7 +196,10 @@
     within 7 m), and
     the gate's metal_door_5 (h_e1b1f167, 8.5 s) within its 15 m (7 m full). These waves are streamed (resource-type
     1) from the language wave bank `ml-sounds/en/<level>-en.tgz` at the offsets in the level's
-    sound bank. (Before #223 the demo played the sound-trigger nearest the door itself.)
+    sound bank. (Before #223 the demo played the sound-trigger nearest the door itself.) m01's tree hatches
+    (h_fda9208e) and m05_y's hut door (h_0d8aa8f7) open without a sound of their own: no level has a sound effect start
+    with their clips. The routers that play two of them start a line of Bratton's too (h_1e3f5b34, m01_a;
+    h_1c5a37f2, m05_y), which isn't the door's (#725).
   * The gate's two leaves have a clip each in its set (h_10d3fde3 and h_0a48ec76, 4.96 s, one
     target each); each leaf takes its channel from whichever clip names its part (a transform or
     hinge part: the first whose channel is of its joint's kind).
