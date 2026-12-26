@@ -319,9 +319,10 @@ struct Hummer {
     kicked: bool,
     root: Option<Entity>,
     /// what its wreck left on the map once it was put in (#800: a squad deathmatch's next round takes it away, `round_reset`): the
-    /// wreck's collision's arena object (None without one, or where it kept its own model, `Model::Failed`) and where its fire burns.
-    /// The wreck's drawn root is `root`, there from the swap on (#807: while the wreck is thrown too)
-    swapped: Option<(Option<u32>, Vec3)>,
+    /// wreck's collision's arena object (None without one, or where it kept its own model, `Model::Failed`), where its fire burns and the
+    /// box it lies in, its corners in the world (#725: `fire_place`'s, None without one). The wreck's drawn root is `root`, there from the
+    /// swap on (#807: while the wreck is thrown too)
+    swapped: Option<(Option<u32>, Vec3, Option<[Vec3; 8]>)>,
 }
 
 /// The level's hummers that have hit points (every placement of type `HUMMER` with a breakable number), in its order: their records
@@ -426,10 +427,10 @@ impl Wrecks {
         self.hummers.iter().flatten().filter_map(|h| h.swapped?.0)
     }
 
-    /// A point of each hummer's wreck at rest (world): where its fire starts, in its cab or on its upper side (`fire_place`). What a placed
-    /// ramp with a wreck on it finds there (#725, play_placed_doors.rs).
-    pub(super) fn places(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.hummers.iter().flatten().filter_map(|h| Some(h.swapped?.1))
+    /// The box each hummer's wreck at rest lies in, its corners in the world (`Hummer::swapped`): what a placed ramp finds of a wreck on it
+    /// (#725, play_placed_doors.rs).
+    pub(super) fn boxes(&self) -> impl Iterator<Item = [Vec3; 8]> + '_ {
+        self.hummers.iter().flatten().filter_map(|h| h.swapped?.2)
     }
 }
 
@@ -982,7 +983,7 @@ pub(super) fn round_reset(ecs: &mut World) -> Vec<u32> {
                 roots.push(r);
                 again.push(hum.object);
             }
-            if let Some((number, fire)) = hum.swapped.take() {
+            if let Some((number, fire, _)) = hum.swapped.take() {
                 if let (Some(n), Some(a)) = (number, arena.as_ref()) {
                     a.take_out(n);
                 }
@@ -1157,7 +1158,7 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
                     driving.let_go(hum.object);
                     let shape = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map(|v| v.hull);
                     let (burn_at, rotation, on_top) = fire_place(pose, local_centre, shape);
-                    hum.swapped = Some((None, burn_at));
+                    hum.swapped = Some((None, burn_at, shape.map(|h| h.corners_at(&pose))));
                     spawns.0.push(EffectSpawn { origin: pose.w_axis.truncate(), rotation, ..EffectSpawn::new(burn_type(), burn_at) });
                     if log {
                         println!("t {now:.2}: {name} keeps its own model: no wreck to swap it for; the fire starts at {burn_at:.2}{}",
@@ -1208,7 +1209,7 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
                 .map(|(h, c)| Hull { lo: Vec3::new(h.lo.x, c.lo.y, h.lo.z), hi: Vec3::new(h.hi.x, c.hi.y, h.hi.z) });
             let (burn_at, rotation, on_top) = fire_place(settled, local_centre, shape);
             // (what it leaves on the map, for a squad deathmatch's next round to take away, #800 `round_reset`)
-            hum.swapped = Some((number, burn_at));
+            hum.swapped = Some((number, burn_at, shape.map(|h| h.corners_at(&settled))));
             spawns.0.push(EffectSpawn { origin: settled.w_axis.truncate(), rotation, ..EffectSpawn::new(burn_type(), burn_at) });
             if log {
                 for n in &nearby {

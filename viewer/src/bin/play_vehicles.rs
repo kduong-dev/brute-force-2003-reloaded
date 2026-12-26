@@ -346,6 +346,11 @@ impl Hull {
         std::array::from_fn(|i| Vec3::new(if i & 1 == 0 { self.lo.x } else { self.hi.x }, if i & 2 == 0 { self.lo.y } else { self.hi.y },
                                           if i & 4 == 0 { self.lo.z } else { self.hi.z }))
     }
+
+    /// The box's eight corners in the world, its frame standing at `place`.
+    pub(super) fn corners_at(self, place: &Mat4) -> [Vec3; 8] {
+        self.corners().map(|c| place.transform_point3(c))
+    }
 }
 
 /// One of a vehicle's two sides: where the driver's door is (local -x, the left: **a guess**, left-hand drive;

@@ -56,7 +56,9 @@
 //! **Between players over the network**: there's no network play yet (#612). A placed door is part of the one game that runs it.
 //!
 //! Test hooks: BF_EDITOR_EDIT's `door` and `leaf` (play_editor_select.rs) set a door; BF_DOOR_LOG=1 logs each placed
-//! door as it starts to open or shut (and why), as it lets through or blocks, and as it's fully open or shut.
+//! door as it starts to open or shut (and why), as it lets through or blocks, as it's fully open or shut and as it blocks
+//! with its open leaves; as it shuts on a body, is clear of one it had shut on, and lets go of a body or a loose thing its
+//! leaves held.
 
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -74,7 +76,7 @@ use super::door_switches;
 use super::editor::{EditorMode, Placements};
 use super::triggers::{Actor, ENTER_TIME, EXIT_TIME};
 use super::usables::Usables;
-use super::vehicles::{VehicleControl, VehicleUpdate};
+use super::vehicles::{Hull, VehicleControl, VehicleUpdate};
 use super::*;
 
 /// How long a door opened by its switch stays open once it's fully open (s): by the green one, and by the red one, which
@@ -457,8 +459,8 @@ fn ready(mut commands: Commands, doors: Query<(), With<PlacedDoor>>, books: Quer
     }
 }
 
-/// How near a leaf (m, round the box of its collision) a body that rests against it lies: a contact's gap and a little more
-/// (play_ragdoll.rs CONTACT_MARGIN).
+/// How near a leaf (m, round the box of its collision) a body or a loose thing that rests against it lies. **Reloaded's own**:
+/// twice the margin a ragdoll's contacts have (play_ragdoll.rs CONTACT_MARGIN).
 const RESTS: f32 = 0.1;
 
 /// Whether `u` is somebody the doors look out for: on foot, and alive or dead only since this frame. Its body falls in the next
@@ -474,20 +476,25 @@ fn stands(u: &Player) -> bool {
 struct About {
     bodies: Vec<Actor>,
     hulls: Vec<([Vec3; 8], bool)>,
-    /// a point of each hummer's wreck that has come to rest (`Wrecks::places`)
-    wrecks: Vec<Vec3>,
+    /// the box each hummer's wreck that has come to rest lies in, its corners in the world (`Wrecks::boxes`)
+    wrecks: Vec<[Vec3; 8]>,
 }
 
 impl About {
     /// Whether a character is in the box `b` of the frame `at`, or a vehicle; `driven`: only the one the player drives.
     fn any_in(&self, at: &Mat4, b: (Vec3, Vec3), driven: bool) -> bool {
-        let (half, middle) = ((b.1 - b.0) * 0.5, (b.0 + b.1) * 0.5);
-        let at = *at * Mat4::from_translation(middle);
-        let inv = at.inverse();
-        self.bodies.iter().any(|a| triggers::inside(Volume::Plate(half), &at, &inv, a)) || {
-            let corners: [Vec3; 8] = std::array::from_fn(|i| at.transform_point3(half * Vec3::new(sign(i, 1), sign(i, 2), sign(i, 4))));
+        let middle = *at * Mat4::from_translation((b.0 + b.1) * 0.5);
+        let inv = middle.inverse();
+        self.bodies.iter().any(|a| triggers::inside(Volume::Plate((b.1 - b.0) * 0.5), &middle, &inv, a)) || {
+            let corners = Hull { lo: b.0, hi: b.1 }.corners_at(at);
             self.hulls.iter().any(|(hull, mine)| (*mine || !driven) && convex_meet(hull, &corners))
         }
+    }
+
+    /// Whether a hummer's wreck lies in the box `b` of the frame `at`, all of it or a part.
+    fn wreck_in(&self, at: &Mat4, b: (Vec3, Vec3)) -> bool {
+        let corners = Hull { lo: b.0, hi: b.1 }.corners_at(at);
+        self.wrecks.iter().any(|w| convex_meet(w, &corners))
     }
 }
 
@@ -495,11 +502,6 @@ impl About {
 fn in_box(at: &Mat4, b: (Vec3, Vec3), p: Vec3, near: f32) -> bool {
     let p = at.inverse().transform_point3(p);
     p.cmpge(b.0 - near).all() && p.cmple(b.1 + near).all()
-}
-
-/// Which side of a box's middle corner `i` is on along the axis of bit `bit`: -1 or 1.
-fn sign(i: usize, bit: usize) -> f32 {
-    if i & bit == 0 { -1.0 } else { 1.0 }
 }
 
 /// Each placed door that works, each frame (see the module's notes): what it sees, its clock, its leaves where that puts
@@ -520,10 +522,9 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
     let about = About {
         bodies: std::iter::once(&*player).chain(squad.0.iter()).filter(|u| stands(u)).map(|u| triggers::actor(u, false, &game.0)).collect(),
         hulls: usables.iter().flat_map(|u| u.crafts()).filter(|v| v.blocks()).map(|v| {
-            let place = v.place();
-            (v.hull.corners().map(|c| place.transform_point3(c)), ride == Some(v.name))
+            (v.hull.corners_at(&v.place()), ride == Some(v.name))
         }).collect(),
-        wrecks: wrecks.iter().flat_map(|w| w.places()).collect(),
+        wrecks: wrecks.iter().flat_map(|w| w.boxes()).collect(),
     };
     // (where the sounds are heard from: play.rs `play_sounds`')
     let ears = cutscenes.camera_at().or_else(turret_control::listener).or_else(vehicles::listener)
@@ -541,8 +542,7 @@ fn work(time: Res<Time>, mode: Res<State<EditorMode>>, mut player: ResMut<Player
         let mut in_way = false;
         if playing && how.works() {
             let at = place.compute_matrix();
-            in_way = door.rig.ways(door.half, stands)
-                .any(|b| about.any_in(&at, b, false) || door.rig.flat && about.wrecks.iter().any(|&w| in_box(&at, b, w, 0.0)));
+            in_way = door.rig.ways(door.half, stands).any(|b| about.any_in(&at, b, false) || door.rig.flat && about.wreck_in(&at, b));
             if !door.on && in_way {
                 door.works = Works::open(duration);
             }
@@ -807,6 +807,25 @@ mod tests {
         assert!(stands(&u));
         u.vaporised = true;
         assert!(!stands(&u));
+    }
+
+    /// A hummer's wreck keeps a ramp down by the box it lies in (`Wrecks::boxes`), whole or a part of it, wherever the middle of that
+    /// is: one with its nose alone over the ramp is found, one beside it isn't, both as they lie, turned on their side.
+    #[test]
+    fn a_wreck_is_found_by_its_box() {
+        let at = Mat4::from_rotation_translation(Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(10.0, 1.0, 0.0));
+        // (the ramp's way: under it and over it; and a hummer's box, longest along its z)
+        let way = (Vec3::new(-1.5, -1.0, -13.5), Vec3::new(1.5, 2.0, -4.8));
+        let hummer = Hull { lo: Vec3::new(-1.7, 0.0, -3.0), hi: Vec3::new(1.7, 2.3, 3.0) };
+        let found = |x: f32, z: f32| {
+            let lies = Mat4::from_rotation_translation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), Vec3::new(x, 1.7, z));
+            About { bodies: vec![], hulls: vec![], wrecks: vec![hummer.corners_at(&lies)] }.wreck_in(&at, way)
+        };
+        // (the ramp comes down at z 4.8 to 13.5, x 8.5 to 11.5; the wreck, on its side, reaches 3 m either way along z and from its
+        // origin 2.3 m to -x)
+        assert!(found(10.0, 9.0) && found(10.0, 2.0) && found(10.0, 16.4) && found(13.7, 9.0));
+        assert!(!found(10.0, 1.7) && !found(10.0, 16.6) && !found(13.9, 9.0) && !found(8.4, 9.0));
+        assert!(!About { bodies: vec![], hulls: vec![], wrecks: vec![] }.wreck_in(&at, way));
     }
 
     /// A point is in a box by the box's own frame, turned and moved as it is, and near it by its axes.

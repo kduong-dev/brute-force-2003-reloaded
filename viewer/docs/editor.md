@@ -1040,7 +1040,7 @@ editor, so the keys, the look and the steps are the demo's.
   (`ground_of`; a character's floor for an NPC), or the terrain where there's none so near (a move onto a
   hill): a drag looks from where the thing was the frame before, so it follows a slope or a ramp up and goes
   down off a ledge or a platform, as a character walks. A door's or gate's lowest point is its lift under its
-  origin ("A door's open and shut" below). A level object's lowest point is its drawn box's
+  origin ("How a door opens" below). A level object's lowest point is its drawn box's
   foot (`Things::foot`), and its own faces are never its ground (`Arena::floor_below_except`, #187: looked for
   from a step over its foot, a thin object's own top would hold it up), so End stands a crate on the floor of
   the building it's in, not on the terrain under the floor, and Ctrl+D seats a level object's copy on the floor
@@ -1408,8 +1408,11 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
 * **It does shut on the dead**, and on a hummer's wreck once it has come to rest, which is the map's by then and
   stays as it lies (`Vehicle::blocks`; a chopper leaves nothing solid). A body lies on in the leaves without meeting
   them ([ragdoll.md](ragdoll.md), "A placed door's leaves"), till something throws it out of them or the door opens. A
-  gun or a pickup in the doorway stays where it is, and can be taken. On the **dropship's ramp**, which goes from
-  under what lies on it, a body and a loose gun or pickup fall as it lifts, and a wreck there keeps it down.
+  gun or a pickup in the doorway can still be taken after the door has shut on it. A loose one that lies on leaves, or
+  against them, falls as they go and comes to rest again (`let_fall`): a medkit put in the middle of a doorway settles
+  on the door's sill. On the **dropship's ramp**, which goes from under what lies on it, a body and a loose gun or
+  pickup fall as it lifts, and a wreck of which any part lies on it or under it keeps it down, by the box it lies in
+  (`Wrecks::boxes`).
 * **Its switches.** A door set to green or red gets two by itself, one before it and one behind it, as the levels'
   big gates have one on each side (Reloaded's own rule for the rest: a door that shuts by itself couldn't be opened
   from its other side with one). Each is a thing of its own in the selection, in the list under its door ("green
@@ -1458,10 +1461,12 @@ A door or gate put down with the scenery tool opens and shuts in play, as its le
   runs it, and #612 has to carry its state.
 * **The map file** keeps the settings on the door's `scenery` entry ("The file", below).
 * **Not here**: gates with no clip that sink, one switch for several doors, a door worked by any trigger (#524 to #527),
-  the blade doors (#999). Bullet marks and blood on a leaf stay in the air as it opens, as they do on a level's own
-  door; on the dropship's ramp, as it lifts, they show. A thrown grenade can go through a shut leaf, as through any thin
-  wall: that is #917's (the ray along its step, `Arena::ray_normal`, meets a placed door's leaves where they block and
-  nowhere else, `a_placed_door_opens_and_shuts`).
+  the blade doors (#999). A gun or a grenade that a map file, or the editor, puts on the dropship's ramp stays in the air
+  as the ramp moves from under it: it has no body that could fall till something moves it (play_pickups.rs
+  `put_down`), as a pickup and a dropped gun have. Bullet marks and blood on a leaf stay in the air as it opens, as they
+  do on a level's own door; on the dropship's ramp, as it lifts, they show. A thrown grenade can go through a shut leaf,
+  as through any thin wall: that is #917's (the ray along its step, `Arena::ray_normal`, meets a placed door's leaves
+  where they block and nowhere else, `a_placed_door_opens_and_shuts`).
 
 ## The ground (#194)
 
@@ -6182,11 +6187,14 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     what he dropped fall to the ground as it lifts.
   * **Wrecks**: a hummer that stands in the big gate's way as play starts keeps it open; blown up at 4 s
     (`BF_TEST_VEHICLE_DAMAGE=4,1000,10,vehicle:0`), its wreck comes to rest at 5.33, the gate starts to shut at 5.33 and
-    is shut round it at 10.27, and the wreck doesn't move. One blown up under the lowered ramp keeps it down. A gate round
+    is shut round it at 10.27, and the wreck doesn't move. One blown up under the lowered ramp keeps it down, and so does
+    one that reaches over the ramp with an end or a side alone: of six places round its end, the five where the wreck's box
+    meets what the ramp moves through keep it down, and the one clear of it doesn't. A gate round
     sdm_e10's `fv_chopper_2` stays open till that has burst (`BF_TEST_EFFECT` with a hummer's blast, h_e0cb343b, four
     times), then shuts. Where a wreck comes to lie before the wall a switch hangs on, the switch stays where it was.
   * **A gun and a medkit in the doorway**, put there by the map file: the door shuts on them, and the medkit is taken
-    and the gun's swap offered there afterwards. Under the ramp the medkit is taken after it has come down and lifted.
+    and the gun's swap offered there afterwards. As the door first opens the medkit is let go of and settles 9 cm higher,
+    on the door's sill. Under the ramp the medkit is taken after it has come down and lifted.
   * **Out of a made map with a door of it standing open**, into sdm_e34 and through its own h_06537687
     (`BF_TEST_LEVEL=4.0,sdm_e34`): nothing of the map stays (`BF_TOOLS_LOG=1`: "0 of its own"), and from there on every
     frame and Tex's way are those of the same run with that door a plain open piece.

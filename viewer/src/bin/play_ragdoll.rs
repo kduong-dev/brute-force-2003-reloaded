@@ -535,9 +535,10 @@ pub struct Ragdoll {
     asleep: bool,
     /// the doors whose leaves it lies through (`Face::door`): a door the map editor placed doesn't stay
     /// open for the dead, and one that shuts on a body isn't met by any of it till it's out of the leaf
-    /// (#725, play_placed_doors.rs `lie_through`). The leaf's faces came on round it at once: those on
-    /// either side pushed out the parts of it in front of them, and a body lying across the doorway
-    /// leapt 0.7 m and thrashed at 15 to 21 m/s.
+    /// (#725, play_placed_doors.rs `lie_through`). The leaf's faces came on round it at once, those on
+    /// either side pushing out the parts of it in front of them: ten of the 14 types' doors threw a body
+    /// that lay across the doorway 0.24 to 1.0 m up, its fastest part at 4 to 48 m/s (ragdoll.md, "A
+    /// placed door's leaves").
     through: Vec<usize>,
     /// seconds since it started
     pub age: f32,
