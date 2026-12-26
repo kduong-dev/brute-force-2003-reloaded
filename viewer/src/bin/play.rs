@@ -11106,7 +11106,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     let eye = if vehicle_riders::aboard(&player) {
         view.begin_seat(&mut player, ride.session.as_ref(), blocked)
     } else {
-        view.step_out(&mut player, blocked);
+        view.step_out(&mut player, ride.session.as_ref(), blocked);
         view.begin(&player, &game.0, blocked)
     };
     // (a view the character's death or fall, a cutscene or a flight suspends is cut to the follow camera's place, not

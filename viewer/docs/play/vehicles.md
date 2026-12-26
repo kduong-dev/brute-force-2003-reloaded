@@ -5829,12 +5829,18 @@ Nothing of it: it has no first-person camera ([first-person.md](first-person.md)
     whole world jolts), or a level one (`0,0,0`: the world stands still and the cab tilts round one; up a slope the dashboard comes up over
     the road, which is why it isn't the default).
 * **Getting in and out** are cuts, and so is P in a seat. A camera that went from the eyes on foot to those in the seat would go through the
-  door and the body. The frame the ride ends in is still seen from the seat, moved on with the vehicle. On foot again he looks on the way he
-  looked from the seat, his body facing there with his gun up (play_first_person.rs `step_out`). The third person's exit faces the body out and
-  looks back at the vehicle, to have it in the picture: from the eyes that is the hull close up, and the gun swung past them for three frames.
-* **Suspended**, as on foot, while a cutscene's camera is the view, the test tools' free camera is on, the map editor is open, or he is dead: a
-  death in the seat goes to the follow camera on the body, as in the third person. The view is there again after them. A wreck, and a chopper
-  shot down in the air, put him out on foot, and the view with him.
+  door and the body. The frame the ride ends in is still seen from the seat, moved on with the vehicle; so is the one an overturned hummer throws
+  him out in. On foot again he looks on the way he looked from the seat, his body facing there with his gun up (play_first_person.rs
+  `step_out`). The third person's exit faces the body out and looks back at the vehicle, to have it in the picture: from the eyes that is the
+  hull close up, and the gun swung past them for three frames.
+* **The look stays with the body that had it** (play_vehicles.rs `Session::same_body`): one that got out, was thrown out, or lost the vehicle
+  from round it. A new body in its place faces as its start point has it: in squad deathmatch's next round, after a restarted mission, on
+  another map. The ride is gone by then, or, in a new round on a map with choppers and no hummer, ends in the round's first frame because the
+  body is another.
+* **Suspended**, as on foot, while a cutscene's camera is the view, the test tools' free camera is on, or he is dead: a death in the seat goes to
+  the follow camera on the body, as in the third person. The view is there again after them. A wreck, and a chopper shot down in the air, put
+  him out on foot, and the view with him. The map editor's edit mode ends the ride, as it takes the squad out of the world: the vehicle has its
+  own windows again two frames later.
 * **The HUD** in the hummer is as it was. The driver and the pilot have no crosshair, as in the third person; the riders who shoot have theirs. The
   pilot has a HUD on the canopy's glass ([below](#vehicles-the-pilots-hud-1036)).
 * **The third person's view is unchanged**, in a vehicle and on foot.
@@ -5852,9 +5858,9 @@ Nothing of it: it has no first-person camera ([first-person.md](first-person.md)
 
 * `BF_SEAT_HORIZON=<slope>,<lean>,<s>`: how much of the vehicle's slope and of its lean the view takes (0 to 1), and how long it takes to follow a
   change of them, in both craft.
-* `BF_FIRST_PERSON=1`, `BF_TEST_FIRST_PERSON=<s>[,<s>...]` (P) and `BF_FIRST_PERSON_OUT` ([first-person.md](first-person.md)) work in a seat.
-  `BF_TEST_RSTICK` and `BF_TEST_MOUSE` look round; `BF_TEST_SWEEP` turns a gunner's aim, and `BF_TEST_AIM=1` holds its gun up, which has the front
-  passenger lean out.
+* `BF_FIRST_PERSON=1`, `BF_TEST_FIRST_PERSON=<s>[,<s>...]` (P) and `BF_FIRST_PERSON_OUT` ([first-person.md](first-person.md)) work in a seat;
+  the last moves nothing in the third person. `BF_TEST_RSTICK` and `BF_TEST_MOUSE` look round; `BF_TEST_SWEEP` turns a gunner's aim, and
+  `BF_TEST_AIM=1` holds its gun up, which has the front passenger lean out.
 * `BF_CAMERA_LOG=1`: twenty times a second, `t=4.000 vehicle camera: fv_hummer_0 at [...], the eyes at [-0.471, 2.040, -0.580] in the vehicle, look
   +0.0 +0.0, the vehicle's slope and lean +3.10 -1.02, the view's +2.71 -0.44` (degrees, nose up and left side down); for a gunner how far
   round it aims and how far it is out of its window.
@@ -5882,7 +5888,18 @@ At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another m
   degrees), and no part of the body or of its pack before the eyes.
 * **Out again** (`BF_TEST_VEHICLE_LEAVE`): from the wheel, the sticks and the bed, and out of a wreck (`BF_TEST_VEHICLE_DAMAGE=3.0,500,10`): on foot in the
   next frame, looking the same way to the hundredth of a degree, the gun in its place from the first frame the body is drawn in. Shot down in
-  the air: falling, on foot, in the next frame. Dead in the seat or of the fall: the follow camera on the body.
+  the air: falling, on foot, in the next frame. Dead in the seat or of the fall: the follow camera on the body. Thrown out of the front
+  passenger's seat of an overturned hummer (`BF_TEST_COMMAND=2.0:brutus:0.1 BF_TEST_VEHICLE_ROLL=3.0,90`): on foot in the next frame, no picture
+  from outside between.
+* **A ride dropped under him** while he looks to the side (`BF_TEST_RSTICK=3.2,1,0,0.8`), against the same begun on foot. The new body's view, in
+  degrees, is the start point's own in each: +16.00 in squad deathmatch's next round (`BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=4`) from the hummer and
+  from the chopper, and -88.00 on mp6, which has choppers and no hummer; +37.21 after RESTART MISSION
+  (`"BF_TEST_PAUSE=esc@3.6;row:restart@4.2;a@4.6;a@5.2"`), -88.00 on mp6, and -11.80 from the campaign's e10, which starts again in e06; -42.99 on
+  sdm_e34, gone to with `--test BF_TEST_LEVEL=4.2,sdm_e34`. Before the fix it was the seat's look, up to 137 degrees off. On sdm_e10 the pictures
+  are the same to the pixel from the round's second frame on. On mp6 the first one, all but black under the fade (1.4 of 255 on average), is
+  still the seat's, since the ride outlives the cut by a frame there (play_round_hummers.rs `reset` has no hummer to put back).
+* **The map editor** opened from the wheel and from the front seat (`--test BF_TEST_EDIT=4.0,21.2,19.0,-17.1,9.6,-5`): from the frame its camera is in
+  place the hummer and its windows are the same to the pixel as after a ride in the third person.
 * **Other cameras**: m08_b's boss scene (`BF_SCRIPT=m08_b_boss_cam,2.5`) has its own camera from its first frame to its last, and the seat's
   view is back in the next; so with the test tools' free camera over a flight.
 * **The windows** on sdm_e10, mp6, mp8 and m08_b.
@@ -5891,14 +5908,15 @@ At 15 frames a second in captures (`BF_CAPTURE`), on sdm_e10 but where another m
   with the HUD and one without; a pilot shot down, who dies of it; a wreck; on foot with a fight, in the first person and in the third; a turret
   taken, in both. 0 differ but in the wreck's scene, where one pixel in each of up to three frames is up to 7 levels of 255 off. Those are the
   scene's own: two runs of the build before differ in the same ones, as they do in the hummer's death scene
-  ([captures.md](../testtools/captures.md), "What still differs").
+  ([captures.md](../testtools/captures.md), "What still differs"). The fix for a ride dropped under him, against the build before it: 1,110
+  pictures of eight scenes (the hummer driven, Hawk in the bed, a flight, the pilot's death, a fight on foot, and the three ways out), 0 differ.
 * **`BF_SCHEDULE_DUMP`**, sorted (sdm_e34): all there is more is `CockpitUpdate`'s `look_out` and a sync point before it.
 * **Loading and the frame time** (`BF_FRAME_TIME_LOG=1`, the two builds in turn, six runs each, while others built on the machine, so only what is
   far out would show): mp8 from the program's start to its first frame 6.4 s in the middle against 6.2. A frame, without VSync, the medians of
   frames 601 to 2,000: hovering in sdm_e10's chopper 6.5 ms in the third person against 7.3, and 6.9 from the pilot's seat; at the wheel on mp8
   7.7 against 7.4, and 7.7 from the driver's seat; single runs were between 4.2 and 15 ms.
 * **Unit tests**: the eyes' place in their seat's room, the look's limits and its way back, the horizon's share of a slope and a lean, a bump felt
-  and a turn followed at once, a gunner's aim going round with the vehicle.
+  and a turn followed at once, a gunner's aim going round with the vehicle, a look that goes on with the body that had it and no other's.
 
 #### Guessed, not done, found
 
