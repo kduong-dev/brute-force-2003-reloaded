@@ -241,8 +241,8 @@ fn log_report(g: &Graph, r: &Report, when: &str) {
     let (_, sizes) = g.strong();
     println!("made graph ({when}): {} points, {links} links, {} pieces of them{}", g.nodes.len(), sizes.len(),
              if sizes.is_empty() { String::new() } else { format!(" ({} points the largest)", sizes[0]) });
-    println!("  the ground: {} tiles, {} floors, {} pieces; {} of {} seeds on it, joined to {} pieces ({:.2} ha)", r.tiles, r.floors, r.pieces, r.seeds.0, r.seeds.1,
-             r.reached, r.area / 1e4);
+    println!("  the ground: {} tiles, {} floors, {} pieces; {} of {} seeds on it ({} on a top of their own: beside it), joined to {} pieces ({:.2} ha)", r.tiles, r.floors,
+             r.pieces, r.seeds.0, r.seeds.1, r.tops, r.reached, r.area / 1e4);
     println!("  the links: {} straight ways of {}; {} asked of the exact test, {} refused; {} pairs apart, {} joined over {} points at their borders; {} pieces ({:.0} m2) cut off",
              r.ways.1, r.ways.0, r.tested, r.refused.len(), r.apart, r.joined, r.corners, r.cut_off.0, r.cut_off.1);
     let total: f32 = r.times.iter().map(|t| t.1).sum();

@@ -16,7 +16,8 @@
 //!    piece, cut up further until every place of a piece has a straight way to the piece's point, its
 //!    floor nearest the middle with room round it. One point a piece.
 //!  - **The flood**: the pieces joined to one a seed stands on (a character, a pickup, where play
-//!    starts); the rest, roofs, the tops of rocks and the ground inside them, get no points.
+//!    starts), or beside when it's on a top of its own (TOP); the rest, roofs, the tops of rocks and the ground
+//!    inside them, get no points.
 //!  - **The links**: pieces that touch, and pieces at two blocks' common corner, where the straight way
 //!    from point to point can be walked; two that touch and are still more than HOPS links apart are
 //!    joined over a point on their border. A link that passes near a wall, an edge or a step is asked
@@ -101,6 +102,12 @@ const TRIES: usize = 8;
 const SEED_REACH: f32 = 3.0;
 const SEED_UP: f32 = 1.0;
 const SEED_DOWN: f32 = 3.0;
+/// A seed's floor joined to less ground than this (m^2) is a top of its own, a turret's, a crate's or that of the crate a pickup
+/// lies on: the seed counts for the nearest floor joined to more, where it has one in reach (`make`), and the top gets no
+/// point, which no way would lead to. Who gets up there has the point of the ground beside it, and so has a route to them.
+/// 2 m a side, whose middle one beside it reaches. Reloaded's own (Cold Drift: five asteroids with a turret on each had a
+/// point on the turret and none on the ground).
+const TOP: f32 = 4.0;
 /// How far (m) under a character's feet its floor may be (a jump, a fall, a drop it has just run off:
 /// the most the AI's drop probe walks off, play.rs LEDGE_PROBE_DROP) and over them (a step).
 const UNDER: f32 = 2.75;
@@ -655,8 +662,10 @@ pub struct Report {
     pub tiles: usize,
     pub floors: usize,
     pub pieces: usize,
-    /// the seeds that stand on a floor, of how many, and the pieces and the ground (m^2) joined to them
+    /// the seeds that stand on a floor, of how many; those on a top of their own (TOP), which count for the ground beside it;
+    /// and the pieces and the ground (m^2) joined to them all
     pub seeds: (usize, usize),
+    pub tops: usize,
     pub reached: usize,
     pub area: f32,
     /// straight ways between points looked at and found
@@ -786,17 +795,33 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
     touching.sort_unstable();
     touching.dedup();
     let beside = neighbours(pieces, &touching);
+    let area = |p: u32| (start[p as usize + 1] - start[p as usize]) as f32 * CELL * CELL;
+    // (whether the ground joined to a piece is more than a top of its own, TOP)
+    let wide = |p: u32| {
+        let (mut seen, mut next, mut ground) = (vec![p], 0, area(p));
+        while ground < TOP && next < seen.len() {
+            for &q in &beside[seen[next] as usize] {
+                if !seen.contains(&q) {
+                    seen.push(q);
+                    ground += area(q);
+                }
+            }
+            next += 1;
+        }
+        ground >= TOP
+    };
     // (the flood from the seeds)
     let mut reached = vec![false; pieces];
     let mut open: VecDeque<u32> = VecDeque::new();
     report.seeds.1 = seeds.len();
     for &s in seeds {
-        if let Some(&(_, f)) = field.round(s, SEED_REACH, SEED_DOWN, SEED_UP).first() {
-            report.seeds.0 += 1;
-            let p = of[f as usize];
-            if !std::mem::replace(&mut reached[p as usize], true) {
-                open.push_back(p);
-            }
+        let round: Vec<u32> = field.round(s, SEED_REACH, SEED_DOWN, SEED_UP).iter().map(|&(_, f)| of[f as usize]).collect();
+        let Some(&nearest) = round.first() else { continue };
+        let p = round.iter().copied().find(|&p| wide(p)).unwrap_or(nearest);
+        report.seeds.0 += 1;
+        report.tops += (p != nearest) as usize;
+        if !std::mem::replace(&mut reached[p as usize], true) {
+            open.push_back(p);
         }
     }
     let seeded: Vec<u32> = open.iter().copied().collect();
@@ -807,7 +832,6 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
             }
         }
     }
-    let area = |p: u32| (start[p as usize + 1] - start[p as usize]) as f32 * CELL * CELL;
     report.reached = reached.iter().filter(|&&r| r).count();
     report.area = (0..pieces as u32).filter(|&p| reached[p as usize]).map(area).sum();
     lap(&mut report, "flood");
@@ -1227,6 +1251,28 @@ pub(super) mod tests {
         assert!(m.made.point_at(high).is_some() && m.made.point_at(low).is_some());
         let m = make_of(&a, &[Vec3::new(30.0, 0.0, 0.0)]);
         assert!(m.points.is_empty() && m.report.seeds == (0, 1), "no one on it at all");
+    }
+
+    /// A seed on a top of its own, a crate's 1.2 m a side and 0.9 m high, someone standing on it or its own lowest point on the ground
+    /// under it: the ground beside it has the points and the top none (TOP). Over nothing, with no other ground, the top keeps its
+    /// point, and one 4 m a side is a ground of its own.
+    #[test]
+    fn a_seed_on_a_crate_counts_for_the_ground_beside_it() {
+        // (the crate in the middle of a block, from 0 to 4 m)
+        let top = |half: f32| plate(Vec3::new(2.0 - half, 0.9, 2.0 - half), Vec3::new(2.0 + half, 0.9, 2.0 + half));
+        let floor = plate(Vec3::new(-8.0, 0.0, -8.0), Vec3::new(8.0, 0.0, 8.0));
+        let on = Vec3::new(2.0, 0.9, 2.0);
+        let a = hanging(&[floor.clone(), top(0.6)]);
+        for seed in [on, on.with_y(0.0)] {
+            let m = make_of(&a, &[seed]);
+            assert!(!m.points.is_empty() && m.points.iter().all(|p| p.at.y == 0.0), "{seed}: {:?}", m.points);
+            assert_eq!((m.report.seeds, m.report.tops, m.made.strong.1.len(), m.made.point_at(on)), ((1, 1), 1, 1, None));
+            assert!(m.made.points_round(on, 1.5).first().is_some_and(|p| p.1.y == 0.0), "who gets up there has the ground's");
+        }
+        let alone = make_of(&hanging(&[top(0.6)]), &[on]);
+        assert!(alone.points.len() == 1 && alone.report.tops == 0);
+        let wide = make_of(&hanging(&[floor, top(2.0)]), &[on]);
+        assert!(!wide.points.is_empty() && wide.points.iter().all(|p| p.at.y == 0.9) && wide.report.tops == 0);
     }
 
     /// A link the exact test refuses is left out, and the report says where and why: a plank 1 m wide from one

@@ -21,7 +21,9 @@ Nothing is kept on disk.
 
 **From where** (`seeds`): every character in the world, and the pickups, turrets, breakables and vehicles on the
 map. The ground joined to one of them gets points; a roof, a mountain top or the ground inside a rock that nobody
-can walk to gets none.
+can walk to gets none. One on a top of its own, joined to less than 4 m2 (TOP: a turret's, a crate's, the crate's a pickup lies
+on), counts for the ground beside it, and the top gets no point: nothing would lead to it, and whoever gets up there is found by
+the ground beside it.
 
 ### The scan and the joins
 
@@ -162,13 +164,14 @@ BF_TEST_MAP_FILE=<map.json> BF_TEST_PLAY=20 BF_TEST_FULL_SQUAD=1 BF_TEST_HEALTH=
 ### Verified
 
 The large maps are the product owner's drafts (#900), which aren't in the repository. This branch can't make every piece of
-theirs (those of 0.2.2's maps): 424 of 539 on Blackout to 1,447 of 1,461 on Canopy.
+theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Blackout, 1,447 of 1,461 on Canopy.
 
 * **Linked** (`BF_ROUTE_SURVEY`, at F5): both bases and the five points, all 21 pairs both ways, on Temple Bay, Broken Spire,
   Long Array, Deep Relay, Shrike Landing, Blackout and Ember Isles, in 0.24 to 0.87 s. On Canopy 15 of 21 (base 2 behind a
   gate that is shut here), on Hollow Vein 3 and Heartwood none (their floors are among the missing pieces); with every piece,
-  offline, those three are linked too (the table above). Cold Drift's asteroids get a graph each, none joined to another, and
-  no error.
+  offline, those three are linked too (the table above). On Cold Drift, whose asteroids no way joins, each of the five that
+  has anything on it got a graph of its own, 3,913 points in all, with no error; its Confed side stands on a ship this branch
+  can't load (#1022).
 * **Walked** (`BF_TEST_ROUTE` from base 1 by A to E to base 2, 4 s at each, the squad following, 15 frames a second): the
   character got to every place on six maps, to A to E on Canopy and to A and B on Shrike Landing (the rest of it he walked
   alone, 1.5 km), with no fall, no burn and no stop but the staged ones. The squad kept to its feet and out of the lava, and
@@ -188,7 +191,8 @@ theirs (those of 0.2.2's maps): 424 of 539 on Blackout to 1,447 of 1,461 on Cano
   The farthest each was behind, and the longest it was over 20 m behind. The leader runs at 7.8 m/s from place to place, the
   followers dash at 6.3 to 6.9 till their boost is on. On sdm_e34, by the level's own points, they fall 44, 80 and 29 m
   behind the same leader (22 s, 28 s); with a leader who stops 3 s every 60 m, more like a player, 40, 35 and 30 m on Temple
-  Bay (once each, for 6 to 7 s, at the same broken wall one climbs over) against 44, 24 and 25 m (11, 7 and 5 s) on sdm_e34.
+  Bay (for over 5 s once each, 6 to 7 s, at the same broken wall one climbs over) against 44, 24 and 25 m (11, 7 and 5 s) on
+  sdm_e34.
 * **An enemy** (a Shrike Soldier with 99,999 health, set to fight, put down beside base 2 with the player there) came after
   the player as he ran by E, D, C, B and A to base 1 on Temple Bay, 1.3 km, and by E and A on Shrike Landing, 530 m, and
   stood 25 m and 12 m from him there. It never got stuck.
@@ -203,19 +207,20 @@ theirs (those of 0.2.2's maps): 424 of 539 on Blackout to 1,447 of 1,461 on Cano
   to the first by 3 points, to the second by 16, round by the ramp, and guarded there. On the building's floor, under its
   roof, it goes too.
 * **The time**: F5 waits for the graph's making (the times above). A file's load doesn't: its first graph is made on a thread
-  of its own once the last piece is in. By the clock, with other work on the PC, Shrike Landing's last piece was in 28.6 and
-  28.8 s after the program's start in the build without this, 22.0 and 25.9 s in the one with it, and the graph 0.9 and 1.1 s
-  after that.
+  of its own once the last piece is in. Temple Bay loaded by the build without this and the one with it at the same moment,
+  side by side: the last piece was in 105.7 and 104.6 s after the start, the second time 145.1 s in both, for the same time
+  of the CPU's (131 s, 155 s), and the graph 1.1 and 2.1 s later. How long a load takes goes by what else the PC does: one
+  after the other they took 74 and 85 s.
 * **The game's own levels** are as they were: the build without this and the one with it, the same run of 40 to 60 s on each.
   sdm_e34 with the squad led over it, sent by Move To and an enemy after it, the tutorial, mp1 and mp4 with seven bots, e34,
   e13 and the bare test floor: none of 490 pictures differs, and the state and the logs of the routes, the steering and the
   brains are the same. On sdm_e34 with two bot squads one of 90 does (a body beside the camera as the round ends), as between
   two runs of the build without this; the state and the logs are the same.
 * Unit tests, on small maps built in the test: `bf::walk_field::tests` (the scan: a ridge, a hole, a shore, two floors one
-  over the other, a tower of 300, a crack and a gap, a body's height, the seeds, a link refused, the same graph every time),
-  `made_nav::tests` (the ridge, the hole, a building by its doorway, lava and deep water walked; steep floors, blockers and
-  slides left out; a tight turn, the feelers, the steering, a ramp at a dash; the survey's file), `routes::tests`
-  (`a_new_route_goes_on_where_the_walk_goes`, `one_held_on_a_made_map_sets_off_again_by_its_own_point`),
+  over the other, a tower of 300, a crack and a gap, a body's height, the seeds, one on a crate, a link refused, the same
+  graph every time), `made_nav::tests` (the ridge, the hole, a building by its doorway, lava and deep water walked; steep
+  floors, blockers and slides left out; a tight turn, the feelers, the steering, a ramp at a dash; the survey's file),
+  `routes::tests` (`a_new_route_goes_on_where_the_walk_goes`, `one_held_on_a_made_map_sets_off_again_by_its_own_point`),
   `editor_volume::tests::a_route_goes_through_a_tunnel` (the ground brush),
   `nav::tests::a_made_map_s_slabs_hold_a_walk_over_the_crack_between_them`, `tests::a_bot_stands_over_a_crack_on_its_rims`
   and `tests::a_crack_in_a_made_map_s_floor_is_no_drop`.
