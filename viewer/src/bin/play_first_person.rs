@@ -12,8 +12,8 @@
 //! overlays and the aim and before the joints are written): one move of both shoulders, so the hands keep their
 //! pose on the gun and the clips' motion reads as it is: ahead short of the shoulders showing, carried turned forward
 //! about the shoulders, and up, sized in the clips playing (`Shift`, `offset_of`), carried and ready blended by the lift.
-//! The off hand is put on a heavy gun's side handle where the clip has it near there (`off_hand_attach`, `on_handle`), the deathmatch
-//! Hunter Lord's by a hold of his own, last of all (`handle_hold`, #977).
+//! The off hand is put on a heavy gun's side handle, last of all, where the clips have it near there (`off_hand_attach`, `handle_hold`,
+//! #977, #1010).
 //! (#468's hand-placed holds and the arms' reach to them are gone, #482; #268's gun alone in front of the camera, #465.)
 //!
 //! **The eyes** (`FirstPerson::begin`): the head's `los` hardpoint as the character's step posed it, its
@@ -278,7 +278,7 @@ const KEEP_LAG: f32 = 0.15;
 /// at least linearly over this, so the bob of a crouch walk straight after it doesn't keep them. A guess, fitted by eye
 /// (the demo's choice).
 const KEEP_OUT: f32 = 0.5;
-/// The off hand is put on a heavy gun's side handle (`on_handle`) while its support point is within OFF_NEAR of the
+/// The off hand is put on a heavy gun's side handle (`on_bar`) while its support point is within OFF_NEAR of the
 /// handle's grip in the clips' pose (m), and not at all from OFF_FAR: the stances' clips leave Tex's support hand
 /// 0.15-0.18 m short of the Minigun's handle and Brutus's on it, a reload's hand at the magazine, a throw's and a
 /// hand swinging free far from it (BF_FIRST_PERSON_LOG's `handle`, the four characters on the test map). The demo's
@@ -936,11 +936,11 @@ fn dash_share(layers: &[Layer], run: Option<(usize, f32)>) -> f32 {
     run.map_or(0.0, |(clip, _)| layers.iter().filter(|x| x.clip == clip).map(|x| x.weight).sum::<f32>().min(1.0))
 }
 
-/// Whether `l` is the deathmatch Hunter Lord, for the view's rules that are his alone (#977): his run's heading coming in by the
-/// poses' share (`posed_share`), his arms and gun up and down with the eyes as he runs and dashes (`dash_share`) and held as he moves
-/// with the gun up (`gun_up_moves`), and his own hold on a heavy gun's handle (`handle_hold`). Told by `Clips::dash_run`, a flag of how he
-/// moves and not his name: only his motion set has that run (ms_dm_hunter_lord, both his characters'; play_speed.rs `dash_run`), and the
-/// first three rules answer to that set's clips. A type given the run later would take them all: look at it in the view first.
+/// Whether `l` is the deathmatch Hunter Lord, for the view's rules that are his alone (#977): his arms and gun up and down with the eyes as he
+/// runs and dashes (`dash_share`) and held as he moves with the gun up (`gun_up_moves`), and his run's heading coming in by the poses' share
+/// with any gun, where anyone else's does with a cannon only (`heading_eased`). Told by `Clips::dash_run`, a flag of how he moves and not his
+/// name: only his motion set has that run (ms_dm_hunter_lord, both his characters'; play_speed.rs `dash_run`), and the rules answer to that
+/// set's clips. A type given the run later would take them all: look at it in the view first.
 fn hunter_lord(l: &Loaded) -> bool {
     l.clips.dash_run.is_some()
 }
@@ -962,8 +962,18 @@ fn look_down(p: &Player) -> f32 {
     smooth((-p.cam_pitch - DASH_DOWN[0]) / (DASH_DOWN[1] - DASH_DOWN[0]))
 }
 
-/// The stance's poses' share (0-1, `is_pose`) of the clips playing: the deathmatch Hunter Lord's heading comes in by it
-/// (`raise`'s `lag`, #977).
+/// Whether the run's heading comes in by the stance's poses' share of the clips playing (`posed_share`, `raise`'s `lag`) and not whole at its
+/// first step: for the deathmatch Hunter Lord (#977), and for anyone with a heavy gun's handle in hand (#1010). The ferals, the shamans and the
+/// Shrike Heavy stand on a general idle too, none of the stance's poses (play_idle_pick.rs), and a run begun at a slant or back took the
+/// ferals' and the shamans' gun hand 72 to 86 cm in one step of 60 a second, the off hand on the bar with it; now it goes 18 to 29. The
+/// Heavy's goes 31 to 43 either way: his gun comes up in that same step, in 0.01 s (`ready_times`). Tex's and Brutus's idles are the
+/// stance's, so nothing changes as they start. With their other guns the others' heading still comes in whole.
+fn heading_eased(l: &Loaded, gun: Option<&HeldWeapon>) -> bool {
+    hunter_lord(l) || gun.is_some_and(holds_handle)
+}
+
+/// The stance's poses' share (0-1, `is_pose`) of the clips playing: the deathmatch Hunter Lord's heading comes in by it, and anyone's with a
+/// cannon (`heading_eased`; `raise`'s `lag`, #977, #1010).
 fn posed_share(p: &Player, l: &Loaded, set: &SlotClips) -> f32 {
     let total: f32 = p.layers.iter().map(|x| x.weight).sum();
     let posed: f32 = p.layers.iter().filter(|x| is_pose(set, l.clips.special.as_ref(), x.clip)).map(|x| x.weight).sum();
@@ -1076,17 +1086,6 @@ fn holds_handle(w: &HeldWeapon) -> bool {
     w.def.weapon_type == HANDLE_CLASS && w.foregrip.is_some()
 }
 
-/// How far the off hand is slid inward along a heavy gun's side handle from its FOREGRIP (m), toward the barrel's line.
-/// The FOREGRIP is the handle's outer end, 0.42-0.43 m left of the barrel (the bar runs from the gun's body to it), so the
-/// hand on it put the left fist and forearm well out to the side of the picture (the product owner's report, #468). The hand
-/// grips the bar this far in instead, its turn the handle's, so the fist is nearer the middle and the gun's axis (#468's held
-/// gun also moved in less for it). **The demo's choice, not in the game's data** (the game's `off_hand_attach` is the FOREGRIP
-/// itself). The bar isn't as long as the FOREGRIP's offset: the Minigun's is free from 0.07 to 0.28 m in and then comes the gun's body, and
-/// a hand's palm is 0.1 to 0.2 m further in than its support point, so the hands of the bigger characters who carry a cannon are against
-/// the gun's side, off the bar (#977's survey; the deathmatch Hunter Lord has a hold of his own instead, `handle_hold`).
-/// BF_FIRST_PERSON_HANDLE=<m> sets it for all, him too (0 puts the hand on the FOREGRIP as the game's holder does; `Raise::handle`).
-const HANDLE_INWARD: f32 = 0.2;
-
 /// The point where the off hand holds the heavy gun `w`'s handle, in the gun's frame, and the handle's frame there: the
 /// gun's FOREGRIP slid `inward` m along the bar toward the barrel's line (from its trigger grip to its muzzle), the
 /// bar's direction being the FOREGRIP's offset from that line square to the barrel. A FOREGRIP on the line (no bar) stays.
@@ -1102,7 +1101,7 @@ fn handle_grip(w: &HeldWeapon, f: Hardpoint, inward: f32) -> Hardpoint {
 /// `gun` (the gun's frame in the model's space): its support point (`support`, its SUPPORT_HAND hardpoint in its frame;
 /// the wrist without one) on the gun's FOREGRIP, the game's `off_hand_attach`, where the item-in-hand holder (0x13da00)
 /// puts the support hand and Tex's carry clips have it (2.7 cm off on average, weapon.rs), slid `inward` m along the bar
-/// toward the barrel (`handle_grip`; `HANDLE_INWARD`, the demo's choice for #468), the hand's frame the handle's with a
+/// toward the barrel (`handle_grip`; `HandleHold::inward`), the hand's frame the handle's with a
 /// support point and its turn kept without one. The stances' clips leave it 0.18 m short of the Minigun's handle, Tex's
 /// fist in the air beside the gun, which read as one-handed (#465); a rifle's and a pistol's hold (`holds_handle` false) are
 /// the clips' as they are.
@@ -1117,52 +1116,98 @@ fn on_handle(w: &HeldWeapon, gun: &Mat4, hand: Mat4, support: Option<Hardpoint>,
     }
 }
 
-/// How a character's off hand holds a heavy gun's side handle in the view, its own values (`handle_hold`, #977): one place on the gun, with the
-/// gun up and down, put there last of all, on the gun as everything else has left it (`raise`), so hand and gun move as one.
+/// How a character's off hand holds a heavy gun's side handle in the view (`handle_hold`; #977, #1010): one place on the gun, with the gun up and
+/// down, put there last of all, on the gun as everything else has left it (`raise`), so hand and gun move as one. Reloaded's own, as the view is.
+///
+/// The FOREGRIP is the bar's outer end, 0.42-0.43 m left of the barrel's line, and the bar is free from 0.05 to 0.10 m in from it (the end of
+/// its mesh) to 0.25 to 0.35, where the gun's body begins (the nine cannons' meshes, cut across the bar: the Minigun and the Therm Sweeper
+/// 0.07-0.28, the Sweeper V 0.07-0.25, the Saryl-99 0.10-0.31, the Confed LZR-50 0.08-0.26, the A50 Bioreactive 0.06-0.30, the Jax-iC
+/// 0.07-0.33, the PU Cutter 0.06-0.35, the Rail CLVR 0.05-0.27). #468 had everyone's hand 0.2 m in, to bring the fist nearer the picture's
+/// middle; but a hand is up to 0.26 m further in than its support point, so most of theirs were against the gun's side, past the bar, and the
+/// arm, drawn from its own shoulder, was up to 0.29 m too short to get there (#977's survey). The holds below are where the characters' own
+/// clips have the hand (#1010), 0.1 to 0.2 m further out to the left, as the product owner accepted.
 #[derive(Clone, Copy, Debug)]
 struct HandleHold {
-    /// how far in along the bar from the FOREGRIP its support point is (m): 0 is the FOREGRIP itself, the game's `off_hand_attach`
+    /// how far in along the bar from the FOREGRIP its support point is (m): 0 is the FOREGRIP itself, the game's `off_hand_attach`.
+    /// BF_FIRST_PERSON_HANDLE=<m> sets it for everyone (`Raise::handle`)
     inward: f32,
+    /// how far the hand is moved from there toward the bar, before the roll (m: ahead along the barrel, and up; `on_bar`)
+    toward: Vec2,
     /// how far it is rolled back round the bar from the handle's frame (rad; `on_bar`): its wrist, over the bar in the clips, back and down
     roll: f32,
     /// the most of its length the arm is stretched to (0-1): the shoulder comes straight toward the hand by what it lacks at that (`take_hold`)
     stretch: f32,
-    /// the way the elbow bends, in parts out to the off hand's side and down
-    elbow: Vec2,
+    /// the way the elbow bends, in parts out to the off hand's side and down; None for the way it is bent already, as the clips, the move and
+    /// the holds before this one have the arm
+    elbow: Option<Vec2>,
 }
 
-/// The deathmatch Hunter Lord's hold (#977: the product owner saw his hand hovering by the handle). `HANDLE_INWARD` put his palm, 0.12 to
-/// 0.24 m further in than its support point, against the gun's side, past the free part of the bar, and his arm (0.71 m) was 0.19 to 0.27 m
-/// too short for it, so the hand hung short of the bar, before it and under it. So it is on the FOREGRIP, which his clips have it 0.5 to 6 cm
-/// from, and the shoulder comes ahead by what the arm lacks at nine tenths of its length (0.8 to 0.96 in his clips): 0.13 to 0.23 m as he
-/// fires, up to 0.28 looking up (0.36 with the gun down), none as he stands with the gun down and looks level. The roll and the elbow are for the picture: with his
-/// wrist over the bar, as in his clips, the forearm came down on it from the eyes' height, across the view (his arm and the Minigun over 34%
-/// of it as he fires; 28% so, and 25% with the hand off the bar), and the wrist was bent 35 to 60 degrees off his clips' (11 to 16 so). The
-/// palm and the fingers are on the bar at any roll up to 60 degrees. Reloaded's own, by eye on the Minigun and the PU Cutter.
-const HUNTER_LORD_HOLD: HandleHold = HandleHold { inward: 0.0, roll: 0.785, stretch: 0.9, elbow: Vec2::ONE };
+/// Everyone's hold but the Shrikes' and Tex's (#1010): Brutus, the ferals and the shamans. Their clips have the hand's support point on the
+/// FOREGRIP and its frame the FOREGRIP's, standing and firing (0.5 to 1.8 cm in along the bar, 1 to 10 degrees off; measured on all nine
+/// cannons), so it is 1 cm in, unrolled, and the elbow bent as it is. At the FOREGRIP itself Brutus's palm would be 3.5 cm off the Saryl-99's
+/// bar, which begins the furthest in; 1 cm in it is 2.5. The wrist is 2 to 10 degrees off their clips' as they fire, and rolled as
+/// the Shrikes' it would be 50 to 54, for 1 to 5 points less of the picture. The shoulder comes ahead by what the arm lacks at nine tenths of
+/// its length, as theirs.
+const CANNON_HOLD: HandleHold = HandleHold { inward: 0.01, toward: Vec2::ZERO, roll: 0.0, stretch: 0.9, elbow: None };
+
+/// Tex's hold (#1010). His clips have the bar in his palm 0.10 to 0.19 m in from the FOREGRIP, the hand rolled 20 to 32 degrees back round it.
+/// His hand is 1 to 12 cm further in than its support point, where the others' are 8 to 26, so 0.1 m in puts his fist on the same part of the bar.
+/// The roll is the Shrikes': his forearm comes up to the gun from lower than in his clips, and so rolled the wrist is 43 degrees off theirs
+/// as he fires (86 unrolled), the picture no fuller. His clips also have the point 1 to 8 cm behind the FOREGRIP and 5 to 13 under it, the palm
+/// on the bar; on the FOREGRIP's line the palm was 2 cm off it, and standing with the PU Cutter his fingers went less than half way round. 2 cm
+/// back and 1.5 down, the palm is within 0.4 cm of all nine bars and the fingers right round them.
+const TEX_HOLD: HandleHold = HandleHold { inward: 0.1, toward: Vec2::new(-0.02, -0.015), roll: 0.785, ..CANNON_HOLD };
+
+/// The Shrikes' hold: the Hunter Lord's (#977: the product owner saw his hand hovering by the handle) and the Shrike Heavy's (#1010). 0.2 m in
+/// along the bar, as #468 had it, the Hunter Lord's palm, 0.12 to 0.24 m further in than its support point, was against the gun's side, past the
+/// free part of the bar, and his arm (0.71 m) was 0.19 to 0.27 m too short for it, so the hand hung short of the bar, before it and under it.
+/// So it is on the FOREGRIP, which his clips have it 0.5 to 6 cm from, and the shoulder comes ahead by what the arm lacks at nine tenths of its
+/// length (0.8 to 0.96 in his clips): 0.13 to 0.23 m as he fires, up to 0.28 looking up (0.36 with the gun down), none as he stands with the gun
+/// down and looks level. The roll and the elbow are for the picture: with his wrist over the bar, as in his clips, the forearm came down on it
+/// from the eyes' height, across the view (his arm and the Minigun over 34% of it as he fires; 28% so, and 25% with the hand off the bar), and
+/// the wrist was bent 35 to 60 degrees off his clips' (11 to 16 so). The palm and the fingers are on the bar at any roll up to 60 degrees. By
+/// eye on the Minigun and the PU Cutter. The Heavy's clips have the hand on the FOREGRIP too (within 2 cm and 1 degree), and his forearm
+/// crossed the view the same way: his arm and the Minigun cover 27% of the picture as he fires (60% as #468 had it, 42% unrolled) and 14%
+/// knelt (24% unrolled).
+const SHRIKE_HOLD: HandleHold = HandleHold { inward: 0.0, roll: 0.785, elbow: Some(Vec2::ONE), ..CANNON_HOLD };
 
 /// The middle of a heavy gun's bar from the line through its FOREGRIP square to the barrel (m: ahead along the barrel, and up), which the hand
 /// is rolled about (`on_bar`): 0.026 to 0.033 ahead and 0.016 to 0.047 under it in the meshes of five of them (the Minigun, the Saryl-99, the
 /// Confed LZR-50, the Therm Sweeper and the PU Cutter), measured 0.17 m in from the FOREGRIP.
 const BAR_MIDDLE: Vec2 = Vec2::new(0.03, -0.035);
 
-/// `l`'s own hold on a heavy gun's handle: the deathmatch Hunter Lord's. None for every other character, whose hand goes on it as #468 has it
-/// (`HANDLE_INWARD`, its arm from its own shoulder); one is given a hold of its own by its values here.
-fn handle_hold(l: &Loaded) -> Option<HandleHold> {
-    hunter_lord(l).then_some(HUNTER_LORD_HOLD)
+/// How `l` holds a heavy gun's handle: the Shrikes told by their flesh (`fx::SHRIKE`: of the nine who carry a cannon the Hunter Lord's two
+/// characters' and the Shrike Heavy's; the others' is human), Tex by his model's SECOND_HAND, which no other has (`Loaded::mirror_arm`), and
+/// everyone else. Given a cannon by a test hook, anyone holds it so.
+fn handle_hold(l: &Loaded) -> HandleHold {
+    if l.flesh == fx::SHRIKE {
+        SHRIKE_HOLD
+    } else if l.model.hardpoints.contains_key(&weapon::SECOND_HAND) {
+        TEX_HOLD
+    } else {
+        CANNON_HOLD
+    }
 }
 
-/// The off hand `hand` on the bar of the heavy gun `w` by its character's own `hold` (`handle_hold`): where `on_handle` puts it, `inward` in from
-/// the FOREGRIP, then rolled back about the bar's middle (`BAR_MIDDLE`). The other arguments are `on_handle`'s, and any other gun's hand is left
-/// where it is, as there.
+/// The off hand `hand` on the bar of the heavy gun `w` by its character's `hold` (`handle_hold`): where `on_handle` puts it, `inward` in from
+/// the FOREGRIP, moved `toward` the bar and then rolled back about the bar's middle (`BAR_MIDDLE`). The other arguments are `on_handle`'s, and
+/// any other gun's hand is left where it is, as there.
 fn on_bar(w: &HeldWeapon, gun: &Mat4, hand: Mat4, support: Option<Hardpoint>, hold: &HandleHold) -> Mat4 {
     let at = on_handle(w, gun, hand, support, hold.inward);
     let Some(f) = w.foregrip.filter(|_| holds_handle(w)) else { return at };
     let barrel = (w.muzzle.point - w.grip).normalize_or(Vec3::NEG_Z);
     let side = (f.point - w.grip).reject_from_normalized(barrel).normalize_or_zero();
-    let middle = gun.transform_point3(f.point + barrel * BAR_MIDDLE.x + barrel.cross(side) * BAR_MIDDLE.y);
+    let up = barrel.cross(side);
+    let middle = gun.transform_point3(f.point + barrel * BAR_MIDDLE.x + up * BAR_MIDDLE.y);
+    let toward = gun.transform_vector3(barrel * hold.toward.x + up * hold.toward.y);
     let round = Quat::from_scaled_axis(gun.transform_vector3(-side) * hold.roll);
-    Mat4::from_translation(middle) * Mat4::from_quat(round) * Mat4::from_translation(-middle) * at
+    Mat4::from_translation(middle) * Mat4::from_quat(round) * Mat4::from_translation(toward - middle) * at
+}
+
+/// The way the elbow of `arm` is bent in `world` (the bones in the model's space): off the line from its shoulder to its wrist, square to it.
+fn elbow_bend(world: &[Mat4], arm: reach::Bones) -> Vec3 {
+    let [s, e, w] = [arm.upper, arm.fore, arm.hand].map(|b| place_of(&world[b]));
+    (e - s).reject_from_normalized((w - s).normalize_or(Vec3::NEG_Y))
 }
 
 /// Puts the hand of `arm` where `to` has it, in the model's space, turned so: its shoulder brought straight toward it by what the arm lacks at
@@ -1177,6 +1222,18 @@ fn take_hold(model: &Character, pose: &mut [(Quat, Vec3)], arm: reach::Bones, to
     reach::two_bone(model, pose, arm, place_of(to), hang);
     reach::set_world_rot(model, pose, arm.hand, turn_of(to));
 }
+
+/// The off arm on a bar `was` (`Raise::gripped`) moved the share `t` of the way to `now`: its clavicle in the view and each joint under it.
+fn gripped_toward(was: &Gripped, now: &Gripped, t: f32) -> Gripped {
+    let mix = |a: (Quat, Vec3), b: (Quat, Vec3)| (a.0.slerp(b.0, t).normalize(), a.1.lerp(b.1, t));
+    let place = |m: &Mat4| (turn_of(m), place_of(m));
+    let (turn, at) = mix(place(&was.0), place(&now.0));
+    (Mat4::from_rotation_translation(turn, at), [0, 1, 2].map(|i| mix(was.1[i], now.1[i])))
+}
+
+/// The off arm as its hold has it on a heavy gun's bar (`Raise::gripped`): its clavicle from the eyes in the view's frame, as `Kept` has them,
+/// and the upper arm's, the forearm's and the hand's local turn and place.
+type Gripped = (Mat4, [(Quat, Vec3); 3]);
 
 /// The bones the body view poses, found by the Biped's names: the `los` point (its bone and the point in that bone's
 /// frame; the head bone's origin for a head without the hardpoint) and the arms, if the model has them.
@@ -1273,18 +1330,18 @@ pub struct Raise {
     /// each arm's guard (right, left; 0-1, eased by `IK_TIME`; `raise`, #484): how much it is drawn from its own shoulder,
     /// its hand put where the move puts it, for a shoulder past the eyes' plane or an elbow up in the picture
     ik: [f32; 2],
-    /// the off hand's hold on a heavy gun's handle (right, left; 0-1, eased by `IK_TIME`: `OffGrip::on_it`, as the clips have the hand, and in a
-    /// hold of the character's own, `handle_hold`, as the arms' hold has it, `Raise::keep`)
+    /// the off hand's hold on a heavy gun's handle (right, left; 0-1, eased by `IK_TIME`: `OffGrip::on_it`, as the clips have the hand, or as the
+    /// arms' hold keeps it, `Raise::keep`)
     follow: [f32; 2],
-    /// the off arm as its character's own hold last had it on a bar (`handle_hold`, `take_hold`): its clavicle from the eyes in the view's frame,
-    /// as `Kept` has them, and the upper arm's, the forearm's and the hand's local turn and place. The hand comes off the bar from there when a
-    /// pickup lets the gun out of the other in one step (play_weapon_pickups.rs `release`, #977). None with the hand off it
-    gripped: Option<(Mat4, [(Quat, Vec3); 3])>,
+    /// the off arm as its hold last had it on a bar (`handle_hold`, `take_hold`). The hand comes off the bar from there when a
+    /// pickup lets the gun out of the other in one step (play_weapon_pickups.rs `release`, #977) and when the clips take it off (#1010). None
+    /// with the hand off it
+    gripped: Option<Gripped>,
     /// the arms' draw back from a wall (m, `WALL_MARGIN`)
     retract: f32,
     /// the move's sizes (`SHIFT`, or BF_FIRST_PERSON_SHIFT's, read as it is made, as the settings below); None: no move
     shift: Option<Shift>,
-    /// BF_FIRST_PERSON_HANDLE's value; None without it: `HANDLE_INWARD`, or the character's own (`HandleHold::inward`)
+    /// BF_FIRST_PERSON_HANDLE's value; None without it: the character's own (`HandleHold::inward`)
     handle: Option<f32>,
     /// the eyes' time constant (s): `BODY_EYE_TIME`, or BF_FIRST_PERSON_EYE_TIME's value
     eye_time: f32,
@@ -1794,12 +1851,12 @@ pub fn drawn_world(p: &Player) -> &[Mat4] {
 ///  - The arms' joints as the step posed them, before the view moved them, are kept (`Raise::restore`) for
 ///    `headless::apply` to put back on a frame the body is seen from outside; play.rs keeps the game's pose as the
 ///    character's last (`Player::last_world`) and the drawn one apart (`keep_drawn`, `drawn_world`).
-///  - **The off hand on a heavy gun's side handle** (`on_handle`, its grip `HANDLE_INWARD` in from the FOREGRIP) while the
-///    clips have its support point near the FOREGRIP (`OFF_NEAR`, `OFF_FAR`), by two-bone IK (play_reach.rs `two_bone`)
-///    from its shoulder with the elbow bent the clip's way, eased (`IK_TIME`): the stances' clips leave Tex's fist 0.15-0.18 m
-///    short of the Minigun's handle, in the air beside the gun (#465). A reload's hand at the magazine, a throw's, a hand
-///    swinging free are the clips'. A rifle's and a pistol's off hand are the clips' as they are. The deathmatch Hunter Lord's is put on
-///    it by a hold of his own, after everything else (`handle_hold`, `on_bar`, `take_hold`, #977).
+///  - **The off hand on a heavy gun's side handle** (`handle_hold`, `on_bar`), after everything else (#977, #1010), while the
+///    clips have its support point near the FOREGRIP (`OFF_NEAR`, `OFF_FAR`), by two-bone IK (play_reach.rs `two_bone`), its
+///    shoulder brought toward the bar by what the arm lacks (`take_hold`), eased (`IK_TIME`): the stances' clips leave Tex's fist
+///    0.15-0.18 m short of the Minigun's handle, in the air beside the gun (#465). A reload's hand at the magazine, a throw's, a hand
+///    swinging free are the clips', and it comes off from where it last was on the bar (`Raise::gripped`). A rifle's and a pistol's
+///    off hand are the clips' as they are.
 pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)], base: &[(Quat, Vec3)], dt: f32) {
     let Some(mut r) = p.fp_body.take() else { return };
     let fresh = r.root != Some(l.root);
@@ -1954,8 +2011,8 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
                 let to = wrap_angle(turned - heading).clamp(-LAG_MAX, LAG_MAX);
                 // (the deathmatch Hunter Lord stands on his general idle, none of the stance's poses (play_idle_pick.rs),
                 // so his run's heading came in whole at its first step and turned his arms 32 degrees in it: for him it
-                // comes in by the poses' share of the blend, #977)
-                lag = if hunter_lord(l) { lag + wrap_angle(to - lag) * posed_share(p, l, set) } else { to };
+                // comes in by the poses' share of the blend, #977, and for anyone with a cannon, #1010)
+                lag = if heading_eased(l, held.map(|(w, _)| w)) { lag + wrap_angle(to - lag) * posed_share(p, l, set) } else { to };
             }
         }
         let total: f32 = p.layers.iter().map(|x| x.weight).sum();
@@ -2140,47 +2197,14 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         reach::two_bone(&l.model, pose, arm, place_of(&hand_at), (e - s) - line * (e - s).dot(line));
         reach::set_world_rot(&l.model, pose, arm.hand, turn_of(&hand_at));
     }
-    // ---- the off hand on a heavy gun's side handle, where the clips have it near its FOREGRIP ----
-    // (a character with a hold of its own, `handle_hold`, has its hand put there last of all instead, below)
-    let own_hold = handle_hold(l).map(|hold| HandleHold { inward: r.handle.unwrap_or(hold.inward), ..hold });
-    let drawn = l.model.world(pose);
-    let mut follow = [0.0f32; 2];
-    // (the off hand and its distances from holding the gun, for a hold of the character's own and the log: with such a hold as the clips and
-    // the arms' move have the two, and not as the guard has drawn them: an arm too short for the gun falls short of it from its own shoulder,
-    // the further the higher the view looks, and his hand was up to 10 cm from the FOREGRIP in the picture so, where on the bar it is 3.5, #977.
-    // Anyone else's are the guard's, #1010)
-    let mut grip_seen: Option<(usize, OffGrip)> = None;
-    if let (Some((w, (bone, mr, mt))), Some(gh)) = (held.filter(|(w, _)| holds_handle(w)), main) {
+    // ---- how near the off hand is to a heavy gun's side handle, for its hold on it, last of all below, and the log: as the clips and the arms'
+    // move have the two, and not as the guard has drawn them: an arm too short for the gun falls short of it from its own shoulder, the further
+    // the higher the view looks, and the Hunter Lord's hand was up to 10 cm from the FOREGRIP in the picture so, where on the bar it is 3.5, #977
+    let grip_seen: Option<(usize, OffGrip)> = held.filter(|(w, _)| holds_handle(w)).zip(main).and_then(|((w, (bone, mr, mt)), gh)| {
         let o = 1 - gh;
-        if p.second.is_none() && !busy(o) {
-            let near = if own_hold.is_some() {
-                off_grip(&(moved[gh] * gun(&world, bone, mr, mt)), w, &(moved[o] * world[limbs.arms[o].hand]), support(o))
-            } else {
-                off_grip(&gun(&drawn, bone, mr, mt), w, &drawn[limbs.arms[o].hand], support(o))
-            };
-            grip_seen = Some((o, near));
-            follow[o] = near.on_it(0.0);
-        }
-    }
-    for h in (0..2).filter(|_| own_hold.is_none()) {
-        r.follow[h] += (follow[h] - r.follow[h]) * k(IK_TIME);
-        if follow[h] == 0.0 && r.follow[h] < 0.01 {
-            r.follow[h] = 0.0;
-        }
-        let Some((w, (bone, mr, mt))) = held.filter(|_| r.follow[h] > 0.0 && main == Some(1 - h)) else { continue };
-        let arm = limbs.arms[h];
-        let g = on_handle(w, &gun(&drawn, bone, mr, mt), drawn[arm.hand], support_at(h), r.handle.unwrap_or(HANDLE_INWARD));
-        // (the elbow bent the clip's way: its bend square to the line from the shoulder to the wrist)
-        let (s, e, wr) = (place_of(&drawn[arm.upper]), place_of(&drawn[arm.fore]), place_of(&drawn[arm.hand]));
-        let line = (wr - s).normalize_or(Vec3::NEG_Y);
-        let mut ik = pose.to_vec();
-        reach::two_bone(&l.model, &mut ik, arm, place_of(&g), (e - s) - line * (e - s).dot(line));
-        reach::set_world_rot(&l.model, &mut ik, arm.hand, turn_of(&g));
-        let e = smooth(r.follow[h]);
-        for b in [arm.upper, arm.fore, arm.hand] {
-            pose[b].0 = pose[b].0.slerp(ik[b].0, e).normalize();
-        }
-    }
+        let near = || off_grip(&(moved[gh] * gun(&world, bone, mr, mt)), w, &(moved[o] * world[limbs.arms[o].hand]), support(o));
+        (p.second.is_none() && !busy(o)).then(|| (o, near()))
+    });
     // ---- the deathmatch Hunter Lord's arms and gun up and down with the eyes as he runs and dashes (#977): his dash's
     // clip throws his head up and down by 0.29 m in every step, which the eyes smooth out and his arms, posed by it, kept,
     // so his Minigun went up and down through the bottom of the picture (#935 put the camera 0.12 m higher instead). By
@@ -2284,37 +2308,47 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     if r.keep <= 0.0 && way_share <= 0.0 {
         r.kept = Some(Kept { clavicles: [0, 1].map(|h| view.inverse() * done[limbs.arms[h].clavicle]), joints: arm_joints(&l.model, &limbs, pose), gun: None });
     }
-    // ---- the off hand on a heavy gun's handle by the character's own hold (`handle_hold`: the deathmatch Hunter Lord's alone, #977), last of
-    // all, as the holds above put the arms' joints back without it: on the gun where they, the move with the eyes and the sway leave it. It is on
-    // while the clips have the hand near the FOREGRIP (`grip_seen`, `OffGrip::on_it`), or the hold keeps the arms from going where they have
-    // it: a side step's clip swings it 0.3 m off the gun. A jump's has it up to 0.65 m off, and it goes with that. An upper-body clip has it as
-    // far as it has the arms (`overlaid`): a reload takes it off the bar and brings it back, and as it fades out over a side step the hold keeps
-    // the hand there. With no bar to hold it comes off from where it last was on one (`Raise::gripped`) ----
-    if let Some(hold) = own_hold {
-        let (o, now) = (1 - hand, l.model.world(pose));
-        let bar = held.filter(|(w, _)| holds_handle(w) && main.is_some()).map(|(w, (bone, mr, mt))| (w, gun(&now, bone, mr, mt)));
-        let there = grip_seen.map_or(0.0, |(_, clips)| clips.on_it(r.keep * (1.0 - overlaid(p, l))));
-        r.follow[o] += (there - r.follow[o]) * ks;
-        if there == 0.0 && r.follow[o] < 0.01 {
-            r.follow[o] = 0.0;
-        }
-        let (arm, e) = (limbs.arms[o], smooth(r.follow[o]));
-        let joints = [arm.upper, arm.fore, arm.hand];
-        if let Some((w, g)) = bar {
-            let to = on_bar(w, &g, now[arm.hand], support_at(o), &hold);
-            let hang = if o == 1 { -across } else { across } * hold.elbow.x + Vec3::NEG_Y * hold.elbow.y;
-            let mut on = pose.to_vec();
-            take_hold(&l.model, &mut on, arm, &to, hold.stretch, hang);
-            r.gripped = Some((view.inverse() * l.model.world(&on)[arm.clavicle], joints.map(|b| on[b])));
-        }
-        r.gripped = r.gripped.filter(|_| e > 0.0);
-        if let (Some((clavicle, on)), Some(above)) = (r.gripped, l.model.parent[arm.clavicle]) {
-            let mix = |a: (Quat, Vec3), b: (Quat, Vec3)| (a.0.slerp(b.0, e).normalize(), a.1.lerp(b.1, e));
-            let (_, q, at) = (done[above].inverse() * view * clavicle).to_scale_rotation_translation();
-            pose[arm.clavicle] = mix(pose[arm.clavicle], (q, at));
-            for (b, to) in joints.into_iter().zip(on) {
-                pose[b] = mix(pose[b], to);
-            }
+    // ---- the off hand on a heavy gun's handle by its character's hold (`handle_hold`; the deathmatch Hunter Lord's alone in #977, everyone's
+    // since #1010), last of all, as the holds above put the arms' joints back without it: on the gun where they, the move with the eyes and the
+    // sway leave it. It is on while the clips have the hand near the FOREGRIP (`grip_seen`, `OffGrip::on_it`), or the arms' hold keeps them from
+    // going where they have it: a side step's clip swings the Hunter Lord's 0.3 m off the gun. A jump's has it up to 0.65 m off, and it goes with
+    // that. An upper-body clip has it as far as it has the arms (`overlaid`): a reload takes it off the bar and brings it back, and as it fades
+    // out over a side step the hold keeps the hand there. With no bar to hold it comes off from where it last was on one (`Raise::gripped`), and
+    // so it does from a bar the clips take it off (`along`): the hold goes with the bar as far as they have the hand on it. As a run to the left
+    // began, the cannon swung ahead and out to the right with the hold still going after it, and the shoulder, brought up to half a metre
+    // toward it, came past the eyes and covered a quarter of the picture for a tenth of a second (the Colonist, Brutus and Tex, #1010). The
+    // deathmatch Hunter Lord's goes with the bar all the way, as #977 left him ----
+    let o = 1 - hand;
+    let there = grip_seen.map_or(0.0, |(_, clips)| clips.on_it(r.keep * (1.0 - overlaid(p, l))));
+    r.follow[hand] = 0.0;
+    r.follow[o] += (there - r.follow[o]) * ks;
+    if there == 0.0 && r.follow[o] < 0.01 {
+        r.follow[o] = 0.0;
+    }
+    let (arm, e) = (limbs.arms[o], smooth(r.follow[o]));
+    let joints = [arm.upper, arm.fore, arm.hand];
+    if let Some((w, (bone, mr, mt))) = held.filter(|(w, _)| holds_handle(w) && main.is_some()) {
+        let own = handle_hold(l);
+        let hold = HandleHold { inward: r.handle.unwrap_or(own.inward), ..own };
+        let now = l.model.world(pose);
+        let to = on_bar(w, &gun(&now, bone, mr, mt), now[arm.hand], support_at(o), &hold);
+        let hang = hold.elbow.map_or_else(|| elbow_bend(&now, arm), |way| if o == 1 { -across } else { across } * way.x + Vec3::NEG_Y * way.y);
+        let mut on = pose.to_vec();
+        take_hold(&l.model, &mut on, arm, &to, hold.stretch, hang);
+        let on_it = (view.inverse() * l.model.world(&on)[arm.clavicle], joints.map(|b| on[b]));
+        let along = if hunter_lord(l) { 1.0 } else { there / there.max(r.follow[o]).max(1e-6) };
+        r.gripped = Some(match r.gripped {
+            Some(was) if along < 1.0 => gripped_toward(&was, &on_it, along),
+            _ => on_it,
+        });
+    }
+    r.gripped = r.gripped.filter(|_| e > 0.0);
+    if let (Some((clavicle, on)), Some(above)) = (r.gripped, l.model.parent[arm.clavicle]) {
+        let mix = |a: (Quat, Vec3), b: (Quat, Vec3)| (a.0.slerp(b.0, e).normalize(), a.1.lerp(b.1, e));
+        let (_, q, at) = (done[above].inverse() * view * clavicle).to_scale_rotation_translation();
+        pose[arm.clavicle] = mix(pose[arm.clavicle], (q, at));
+        for (b, to) in joints.into_iter().zip(on) {
+            pose[b] = mix(pose[b], to);
         }
     }
     // test hook: BF_FIRST_PERSON_LOG=1 - twice a second (and on the first step) the eyes, how much of the head's bob they
@@ -2327,7 +2361,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     // are held there (`Raise::raised`), the wall's draw back and each arm's guard (right, left), the muzzle's place in the
     // picture and how far its barrel is off the crosshair's ray and off the line to where it is aimed, each arm's wrist and
     // shoulder in the camera's space (right, up, ahead as -z), and the off hand's distances from holding a heavy gun's
-    // handle, in the clips' pose (as the hold takes it, `grip_seen`) and as drawn
+    // handle, in the clips' pose (`grip_seen`) and as drawn
     if log {
         r.log_at = p.sim_time + log_every();
         let done = l.model.world(pose);
@@ -2891,7 +2925,8 @@ mod tests {
     }
 
     /// #977: an arm takes hold where it is put (`take_hold`), its hand there and turned so: one that reaches with its shoulder where it was, one
-    /// too short for it at the stretch it is let with its shoulder straight nearer by what it lacks, and no more; its elbow bent the way told.
+    /// too short for it at the stretch it is let with its shoulder straight nearer by what it lacks, and no more; its elbow bent the way told, the
+    /// way it was bent already among them (`elbow_bend`, #1010).
     #[test]
     fn an_arm_takes_hold_with_its_shoulder_brought_to_it() {
         let (model, arm) = one_arm();
@@ -2899,8 +2934,11 @@ mod tests {
         let was = model.bind_local();
         let place = |pose: &[(Quat, Vec3)], b: usize| place_of(&model.world(pose)[b]);
         let (shoulder, turned) = (place(&was, arm.upper), Quat::from_rotation_z(0.4));
+        // (its elbow under the shoulder and behind the hand: down and back off the line between the two)
+        let own = elbow_bend(&model.world(&was), arm);
+        assert!(own.distance(Vec3::new(0.0, -0.15, 0.15)) < 1e-5, "bent {own}");
         for (way, lacks) in [(Vec3::new(0.1, -0.2, -0.35), 0.0), (Vec3::new(-0.2, 0.1, -0.8), 0.8307 - 0.54)] {
-            for hang in [Vec3::X, Vec3::NEG_X + Vec3::NEG_Y] {
+            for hang in [Vec3::X, Vec3::NEG_X + Vec3::NEG_Y, own] {
                 let mut pose = was.clone();
                 take_hold(&model, &mut pose, arm, &Mat4::from_rotation_translation(turned, shoulder + way), 0.9, hang);
                 let [s, e, w] = [arm.upper, arm.fore, arm.hand].map(|b| place(&pose, b));
@@ -2916,7 +2954,7 @@ mod tests {
     }
 
     /// A heavy gun's off hand is on its handle (`on_handle`): with the hand's SUPPORT_HAND, its support point lands on the
-    /// gun's FOREGRIP slid `HANDLE_INWARD` along the bar toward the barrel (`handle_grip`) and its frame is the FOREGRIP's
+    /// gun's FOREGRIP slid so far in along the bar toward the barrel (`handle_grip`) and its frame is the FOREGRIP's
     /// (the hand's turn from them, not from the clip); without one, its wrist is moved there with its turn kept; and a
     /// rifle's (weapon-type 1) or a gun with no FOREGRIP keeps the clip's.
     #[test]
@@ -2933,34 +2971,40 @@ mod tests {
         let clip = Mat4::from_rotation_translation(Quat::from_rotation_x(0.5), Vec3::new(-0.3, 1.0, -0.6));
         let heavy = gun_with(HANDLE_CLASS, Some(fore));
         assert!(holds_handle(&heavy));
-        // (the grip is `HANDLE_INWARD` in from the FOREGRIP, square to the barrel, toward its line: +x for this gun)
-        let grip = handle_grip(&heavy, fore, HANDLE_INWARD);
+        // (the grip is 0.2 m in from the FOREGRIP, square to the barrel, toward its line: +x for this gun)
+        let inward = 0.2;
+        let grip = handle_grip(&heavy, fore, inward);
         let (barrel, slid) = ((heavy.muzzle.point - heavy.grip).normalize(), grip.point - fore.point);
-        assert!((slid.length() - HANDLE_INWARD).abs() < 1e-5 && slid.dot(barrel).abs() < 1e-5, "slid HANDLE_INWARD square to the barrel");
+        assert!((slid.length() - inward).abs() < 1e-5 && slid.dot(barrel).abs() < 1e-5, "slid so far square to the barrel");
         let line = |p: Vec3| reach::distance_to_segment(p, heavy.grip, heavy.muzzle.point + barrel * 5.0);
-        assert!((line(fore.point) - line(grip.point) - HANDLE_INWARD).abs() < 1e-3, "toward the barrel's line");
+        assert!((line(fore.point) - line(grip.point) - inward).abs() < 1e-3, "toward the barrel's line");
         assert_eq!(grip.rot, fore.rot, "its frame the handle's");
         assert_eq!(handle_grip(&heavy, fore, 0.0).point, fore.point, "none without the offset");
         assert!(line(handle_grip(&heavy, fore, 9.0).point) < 1e-3, "never past the barrel's line");
-        let held = on_handle(&heavy, &gun, clip, Some(support), HANDLE_INWARD);
+        let held = on_handle(&heavy, &gun, clip, Some(support), inward);
         assert!(held.transform_point3(support.point).distance(gun.transform_point3(grip.point)) < 1e-5, "the support point on the handle");
         let (_, hand_turn, _) = held.to_scale_rotation_translation();
         let (_, gun_turn, _) = gun.to_scale_rotation_translation();
         assert!((hand_turn * support.rot).angle_between(gun_turn * grip.rot) < 1e-4, "the hand's frame the handle's");
-        let bare = on_handle(&heavy, &gun, clip, None, HANDLE_INWARD);
+        let bare = on_handle(&heavy, &gun, clip, None, inward);
         assert!(place_of(&bare).distance(gun.transform_point3(grip.point)) < 1e-5, "the wrist on the handle");
         assert!(turn_of(&bare).angle_between(turn_of(&clip)) < 1e-5, "its turn kept");
         for other in [gun_with(1, Some(fore)), gun_with(HANDLE_CLASS, None)] {
             assert!(!holds_handle(&other));
-            assert_eq!(on_handle(&other, &gun, clip, Some(support), HANDLE_INWARD), clip, "the clip's hold");
-            assert_eq!(on_bar(&other, &gun, clip, Some(support), &HUNTER_LORD_HOLD), clip, "in the Hunter Lord's hold too");
+            assert_eq!(on_handle(&other, &gun, clip, Some(support), inward), clip, "the clip's hold");
+            assert_eq!(on_bar(&other, &gun, clip, Some(support), &TEX_HOLD), clip, "in a hold rolled round the bar too");
         }
-        // (the Hunter Lord's hold, `on_bar`, #977: unrolled the support point is on the FOREGRIP itself; rolled, the hand has gone about the bar's
+        // (a hold, `on_bar`, #977: unrolled the support point is on the FOREGRIP itself; rolled, the hand has gone about the bar's
         // middle, its place along the bar and off that middle kept, and its wrist, over the bar, back toward the eyes and down)
-        let held = |roll: f32| gun.inverse() * on_bar(&heavy, &gun, clip, Some(support), &HandleHold { inward: 0.0, roll, ..HUNTER_LORD_HOLD });
+        let hold = |hold: HandleHold| gun.inverse() * on_bar(&heavy, &gun, clip, Some(support), &hold);
+        let held = |roll: f32| hold(HandleHold { roll, ..SHRIKE_HOLD });
         let (was, now) = (held(0.0), held(0.6));
         assert!(was.transform_point3(support.point).distance(fore.point) < 1e-5, "the support point on the FOREGRIP");
         let side = (fore.point - heavy.grip).reject_from_normalized(barrel).normalize();
+        // (moved toward the bar, #1010: back and down in the gun's frame, its turn kept)
+        let closer = hold(HandleHold { toward: Vec2::new(-0.02, -0.015), roll: 0.0, ..SHRIKE_HOLD });
+        let by = closer.transform_point3(support.point) - fore.point;
+        assert!(by.distance(barrel * -0.02 + barrel.cross(side) * -0.015) < 1e-5 && turn_of(&closer).angle_between(turn_of(&was)) < 1e-3, "moved by {by}");
         let middle = fore.point + barrel * BAR_MIDDLE.x + barrel.cross(side) * BAR_MIDDLE.y;
         let round = now * was.inverse();
         assert!(round.transform_point3(middle).distance(middle) < 1e-5 && round.transform_vector3(side).distance(side) < 1e-5, "about the bar's middle");
