@@ -14,7 +14,7 @@
 
 use bevy::math::{Vec2, Vec3};
 
-use super::rooms::{floor_at, Room, COCKPIT_DECK, DECK, DOOR, HOLD, PILOTS, PIT, REAR_BAY, SHELF, SIDE_BAYS, WAY_IN};
+use super::rooms::{floor_at, Room, COCKPIT_DECK, DECK, DOOR, HOLD, PILOTS, REAR_BAY, SHELF, SIDE_BAYS, WAY_IN};
 use super::Ship;
 use crate::ship_rooms::furniture::{Furniture, Kind, Prop, Stock};
 use crate::ship_rooms::kinds::{BARREL, BUNKS, CHAIR, CONSOLE, CRATE, FUEL_CAN, GAS_CYLINDER, LAMP, LOCKERS, OPEN_PANEL, WALL_PANEL};
@@ -127,12 +127,12 @@ pub fn props() -> Vec<Prop<Room>> {
 }
 
 /// Where the lamps hang: the top of each (x, y, z), its turn and its size. The cabin's come down to 2.75 m over the floor, over the head of
-/// the tallest (2.74 m), as does the pair in the cockpit over the first step; those of the way into the hold to 2.05, out over what stands
-/// and hangs at its sides.
+/// the tallest (2.74 m); the design has the foremost pair 0.45 m farther to the nose, over the steps, where the Hunter Lord's head would be
+/// in them. Those of the way into the hold come down to 2.05, out over what stands and hangs at its sides.
 fn fixtures() -> Vec<(f32, f32, f32, f32, f32)> {
     let mut out = vec![];
     for s in [1.0, -1.0] {
-        out.extend([(-0.2, -2.5), (-0.2, -4.9), (PIT.2, -7.05)].map(|(y, z)| (s * 1.6, y, z, 0.0, 0.6)));
+        out.extend([-2.5, -4.9, -6.6].map(|z| (s * 1.6, -0.2, z, 0.0, 0.6)));
         out.extend([0.9, 2.4].map(|z| (s * 1.3, -0.92, z, 90.0, 0.5)));
     }
     out.extend([4.4, 5.9].map(|z| (0.0, 0.15, z, 0.0, 0.8)));

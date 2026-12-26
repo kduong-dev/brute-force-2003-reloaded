@@ -77,6 +77,7 @@ fn picture(finish: Finish) -> Picture {
     match finish {
         Finish::Wall => Picture::Game(WALL_MATERIAL, Some(WALL)),
         Finish::Trim => Picture::Game(TRIM_MATERIAL, Some(TRIM)),
+        Finish::Post => Picture::Game(TRIM_MATERIAL, None),
         Finish::Plate => Picture::Game(PLATE_MATERIAL, Some(PLATE)),
         Finish::Dark => Picture::Plain(DARK),
         Finish::Hazard => Picture::Plain(HAZARD),

@@ -1,67 +1,74 @@
-//! The outside of the restored ship's cockpit (#982, `super`), which the wreck lacks: a square box before the front hull (`super::front`),
-//! as wide as that, made like the boxes of the wreck's engines. A thick dark rim flares out round one band of windows, across the front
-//! and back along both sides; behind its lip a bright reveal goes in to the glass; the wall under the windows is set back, with the guns on
-//! it, and two low ridges lie on the roof. It is Reloaded's own, to the design that the product owner chose for it (#982's square cockpit,
-//! "A2"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is inside is `super::rooms`.
+//! The outside of the restored ship's cockpit (#982, `super`), which the wreck lacks: a square head on the front hull (`super::front`), whose
+//! roof, sides and belly go straight on in it. Its front corners are cut off at 45 degrees and its underside rises to the nose. It is made
+//! like the boxes of the wreck's engines: a thick dark rim round one band of windows, across the front, over the cut corners and back
+//! along both sides; behind its lip a bright reveal goes in to the glass, with a post on each corner of that; the wall under the windows
+//! is set back at the front, with the guns on it. It is Reloaded's own, to the design that the product owner chose for it (#982's square
+//! cockpit, "A5"); its pictures are the wreck's, laid on as the wreck's own engine boxes have them. What is inside is `super::rooms`.
 //!
 //! All of it is on the right side of the ship; the left side is its mirror image (`super::hull`). The ship's frame: x to the right, y up, z
 //! to the tail (the nose at -z), in metres.
 
+use std::f32::consts::SQRT_2;
+
 use bevy::math::{Vec2, Vec3};
 
-use super::front::{BELLY, JOINT, OUTLINE};
+use super::front::{BELLY, HALF, JOINT, ROOF};
 use crate::ship_rooms::clip::{area, Vertex};
 
-/// Half the box's width: the front hull's, whose sides and belly go on in the box's.
-const HALF: f32 = OUTLINE[1].x;
-/// The roof's height (y): 0.3 m over the front hull's.
-pub const ROOF: f32 = 0.2;
-/// Where the box's front edge is (z).
-const FRONT: f32 = -10.6;
-/// Where the wall under the windows is (z).
-const CHIN: f32 = -10.3;
+/// Where the rim's front edge is (z).
+const FRONT: f32 = -10.8;
+/// How much is cut off the front corners there, along the front as along the side (m).
+const CUT: f32 = 1.0;
 
-/// A line round the windows: across the front and back along both sides, over the glass and under it, and down behind it at the sides'
-/// rear ends. The rim lies between the first of LINES and the second, its lip, and the reveal between that and the third, where the
-/// glass is.
-struct Line {
-    /// how far outside the box it is (m), to the side and to the front
-    out: f32,
-    /// its height over the glass (y)
-    top: f32,
-    /// its height under it (y)
-    foot: f32,
-    /// where it goes down at the sides (z)
-    rear: f32,
+/// A line round the cockpit as one sees it from above: across the front, over the cut corner and back along the side.
+#[derive(Clone, Copy, Debug)]
+pub struct Line {
+    /// how far outside the rim's outer edge it is (m): at the front and on the cut, and at the side
+    pub out: (f32, f32),
+    /// the two heights it is at (y): under the windows and over them, or a wall's foot and its top
+    pub high: (f32, f32),
+    /// where it ends at the side (z)
+    pub rear: f32,
 }
 
-/// See `Line`. The design's.
-const LINES: [Line; 3] = [
-    Line { out: 0.0, top: ROOF, foot: -1.86, rear: JOINT },
-    Line { out: 0.15, top: -0.3, foot: -1.36, rear: -6.9 },
-    Line { out: -0.3, top: -0.46, foot: -1.22, rear: -7.05 },
-];
+/// The rim's outer edge: the hull's own sides and roof. The design's, as all the lines are.
+const EDGE: Line = Line { out: (0.0, 0.0), high: (-1.64, ROOF), rear: JOINT };
+/// The rim's lip, which stands out before it at the front and on the cut, and is flush with the hull at the side.
+const LIP: Line = Line { out: (0.1, 0.0), high: (-1.26, -0.39), rear: -6.92 };
+/// The windows' glass, behind the lip.
+pub const GLASS: Line = Line { out: (-0.45, -0.45), high: (-1.17, -0.6), rear: -7.12 };
+/// The wall under the windows: set back at the front and on the cut, and behind that the hull's own side; from the nose's underside up to the
+/// rim.
+const CHIN: Line = Line { out: (-0.4, 0.0), high: (-2.5, EDGE.high.0), rear: JOINT };
 
 impl Line {
-    /// Its corner at the box's front, at height `y`.
-    fn corner(&self, y: f32) -> Vec3 {
-        Vec3::new(HALF + self.out, y, FRONT - self.out)
-    }
-
-    /// Its place in the middle of the front, at height `y`.
-    fn middle(&self, y: f32) -> Vec3 {
-        self.corner(y).with_x(0.0)
-    }
-
-    /// Its rear end at the side, at height `y`.
-    fn end(&self, y: f32) -> Vec3 {
-        self.corner(y).with_z(self.rear)
+    /// Its corners on the right side at height `y`: the middle of the front, the cut's two ends, and its rear end.
+    pub fn corners(&self, y: f32) -> [Vec3; 4] {
+        // (all along the cut x - z is the same)
+        let ((ahead, aside), cut) = (self.out, HALF - FRONT - CUT + self.out.0 * SQRT_2);
+        let (front, side) = (FRONT - ahead, HALF + aside);
+        [(0.0, front), (cut + front, front), (side, side - cut), (side, self.rear)].map(|(x, z)| Vec3::new(x, y, z))
     }
 }
 
-/// The band of windows: how far from the middle the side ones are (x), where the front one is (z) and the side ones end (z), and between
-/// which heights they are (y).
-pub const BAND: (f32, f32, f32, (f32, f32)) = (HALF + LINES[2].out, FRONT - LINES[2].out, LINES[2].rear, (LINES[2].foot, LINES[2].top));
+/// The ways the three stretches of a line look to outside: the front, the cut, the side.
+pub const OUTWARD: [Vec3; 3] = [Vec3::NEG_Z, Vec3::new(1.0, 0.0, -1.0), Vec3::X];
+
+/// The flat pieces between two lines' corners (`Line::corners`), one a stretch: each by its corners, two on `a` and two on `b`.
+pub fn strips(a: [Vec3; 4], b: [Vec3; 4]) -> [[Vec3; 4]; 3] {
+    std::array::from_fn(|k| [a[k], a[k + 1], b[k + 1], b[k]])
+}
+
+/// The posts on the two corners of the glass: half the width of one, along both sides of its corner (m), and from where to where it goes in (as
+/// `Line::out`): from behind the lip to the glass on the outside, and on from there in the room nearly to the walls.
+pub const POST: (f32, [f32; 3]) = (0.13, [-0.12, GLASS.out.0, -0.49]);
+
+/// What the post on corner `k` of a line (`Line::corners`: 1 or 2) has at height `y`, `out` from the rim's edge: its end on the one side of the
+/// corner, the corner, and its end on the other.
+pub fn post(k: usize, out: f32, y: f32) -> [Vec3; 3] {
+    let c = Line { out: (out, out), ..GLASS }.corners(y);
+    [c[k] + (c[k - 1] - c[k]).normalize() * POST.0, c[k], c[k] + (c[k + 1] - c[k]).normalize() * POST.0]
+}
 
 /// Which of the wreck's pictures a piece of the shell has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +101,9 @@ pub fn plated(at: Vec3, n: Vec3) -> Vertex {
     /// What faces up or down more than this (the sine of how far) counts as flat: the edges cut off the front hull, at 45 degrees, don't.
     const FLAT: f32 = 0.8;
     let (upright, flat) = PLATE_SCALE;
-    let along = if n.x.abs() >= n.z.abs() { at.z } else { at.x };
+    // (level along the plate, toward the tail, or across the ship to the right)
+    let level = Vec3::new(-n.z, 0.0, n.x).normalize_or_zero();
+    let along = at.dot(level) * if level.z < -0.01 || level.z < 0.01 && level.x < 0.0 { -1.0 } else { 1.0 };
     Vertex { at, normal: n, uv: if n.y.abs() > FLAT { Vec2::new(at.x, -at.z) * flat } else { Vec2::new(at.y, -along) * upright } }
 }
 
@@ -112,86 +121,112 @@ pub fn wound<T>(mut corners: Vec<T>, at: impl Fn(&T) -> Vec3, toward: Vec3) -> (
 /// A flat piece of the shell.
 pub type Piece = (Dress, Vec<Vertex>);
 
-/// The rim (LINES 0 to 1) or the reveal (1 to 2), between line `k` and the next: the pieces over and under the windows, at the front and at the
-/// side, and the one behind the side window.
-fn frame(k: usize, dress: Dress) -> Vec<Piece> {
-    /// Where across its picture (u) the rim has its outer edge and its lip, and how many times a metre the picture is on it along it. On
-    /// the wreck's rims, 0.72 m wide, 0.45 of the picture is across them.
-    const RIM: (f32, f32, f32) = (0.7, 1.08, 0.6);
-    /// Where the lip is in the reveal's picture (v), how much of that goes by in a metre behind it, and about how long (m) a piece of the
-    /// reveal is: each has the middle of the picture, up to 0.35 either side of it, as its sides are drawn round.
-    const REVEAL: (f32, f32, f32, f32) = (0.99, 0.67, 2.0, 0.35);
-    let (a, b) = (&LINES[k], &LINES[k + 1]);
-    let mut strips = vec![];
-    for (over, from, to) in [(1.0, a.top, b.top), (-1.0, a.foot, b.foot)] {
-        // (each with the way it faces: outward, the rim away from the windows and the reveal toward their middle; and the axis it lies along)
-        let away = if dress == Dress::Rim { over } else { -over };
-        strips.push(([a.middle(from), a.corner(from), b.corner(to), b.middle(to)], Vec3::new(0.0, away, -0.3), Vec3::X));
-        strips.push(([a.corner(from), a.end(from), b.end(to), b.corner(to)], Vec3::new(0.3, away, 0.0), Vec3::Z));
-    }
-    strips.push(([a.end(a.top), a.end(a.foot), b.end(b.foot), b.end(b.top)], if dress == Dress::Rim { Vec3::new(1.0, 0.0, 1.0) } else { Vec3::NEG_Z }, Vec3::Y));
-    let mut out = vec![];
-    for (strip, toward, along) in strips {
-        let mut add = |corners: [(Vec3, Vec2); 4]| {
-            let (corners, n) = wound(corners.to_vec(), |c| c.0, toward);
-            out.push((dress, corners.into_iter().map(|(at, uv)| Vertex { at, normal: n, uv }).collect()));
-        };
-        if dress == Dress::Rim {
-            let (edge, lip, scale) = RIM;
-            let uv = [edge, edge, lip, lip];
-            add(std::array::from_fn(|i| (strip[i], Vec2::new(uv[i], -strip[i].dot(along) * scale))));
-            continue;
-        }
-        let ((lip, scale, piece, wide), long) = (REVEAL, strip[0].distance(strip[1]));
-        let count = (long / piece).round().max(1.0);
-        let (u, v) = (wide * (long / count / piece).min(1.0), lip - scale * strip[1].distance(strip[2]).min(strip[0].distance(strip[3])));
-        for i in 0..count as usize {
-            let [from, to] = [i, i + 1].map(|i| i as f32 / count);
-            let at = |k: usize, l: usize, t: f32| strip[k].lerp(strip[l], t);
-            add([(at(0, 1, from), Vec2::new(0.5 - u, lip)), (at(0, 1, to), Vec2::new(0.5 + u, lip)), (at(3, 2, to), Vec2::new(0.5 + u, v)), (at(3, 2, from), Vec2::new(0.5 - u, v))]);
-        }
-    }
-    out
+/// A piece in one of the pictures of the rim and what is in it: its corners with their places on that, and a direction it leans to.
+fn piece(dress: Dress, corners: [(Vec3, Vec2); 4], toward: Vec3) -> Piece {
+    let (corners, n) = wound(corners.to_vec(), |c| c.0, toward);
+    (dress, corners.into_iter().map(|(at, uv)| Vertex { at, normal: n, uv }).collect())
 }
 
-/// Its plates: the roof, the wall under the windows with the rim's underside before it, the sides under the rim, the belly, what is left at
-/// the joint between its square outline and the front hull's, the ridges on the roof, and a block behind each pair of guns, which are open
-/// behind.
+/// How many times a metre the rim's picture is on it along it, and on a post up it.
+pub const RIM_SCALE: f32 = 0.6;
+
+/// The rim (from EDGE to LIP) or the reveal (from LIP to GLASS), from the line `a` to the line `b`: the pieces over and under the windows, at
+/// the front, on the cut and at the side, and the one behind the side window.
+fn frame(a: &Line, b: &Line, dress: Dress) -> Vec<Piece> {
+    /// Where across its picture (u) the rim's outer edge is, and how much of the picture lies across a metre of it. On the wreck's rims, 0.72 m
+    /// wide, 0.45 of the picture is across them; these are narrower.
+    const RIM: (f32, f32) = (0.7, 0.75);
+    /// Where the lip and the glass are in the reveal's picture (v), about how long (m) a piece of the reveal is, and how far to both sides of the
+    /// picture's middle one of that length goes: each has the middle of it, as the picture's sides are drawn round.
+    const REVEAL: ((f32, f32), f32, f32) = ((0.99, 0.62), 2.0, 0.35);
+    // (each with the way it faces: the rim to outside, the reveal toward the middle of the windows)
+    let mut all = vec![];
+    for (over, from, to) in [(1.0, a.high.1, b.high.1), (-1.0, a.high.0, b.high.0)] {
+        let round = strips(a.corners(from), b.corners(to)).into_iter().zip(OUTWARD);
+        all.extend(round.map(|(strip, out)| (strip, if dress == Dress::Rim { out } else { Vec3::NEG_Y * over })));
+    }
+    let end = |line: &Line, y: f32| line.corners(y)[3];
+    all.push(([end(a, a.high.1), end(a, a.high.0), end(b, b.high.0), end(b, b.high.1)], if dress == Dress::Rim { Vec3::X } else { Vec3::NEG_Z }));
+    all.into_iter().flat_map(|(strip, toward)| {
+        let [from, to, ..] = strip;
+        if dress == Dress::Rim {
+            let way = (to - from).normalize();
+            let wide = (strip[3] - from).reject_from_normalized(way).length();
+            let u = [RIM.0, RIM.0, RIM.0 + RIM.1 * wide, RIM.0 + RIM.1 * wide];
+            return vec![piece(dress, std::array::from_fn(|i| (strip[i], Vec2::new(u[i], -(strip[i] - from).dot(way) * RIM_SCALE))), toward)];
+        }
+        let ((lip, glass), long, wide) = REVEAL;
+        let count = (from.distance(to) / long).round().max(1.0);
+        let u = wide * (from.distance(to) / count / long).min(1.0);
+        (0..count as usize).map(|i| {
+            let [t0, t1] = [i, i + 1].map(|i| i as f32 / count);
+            let (outer, inner) = (|t: f32| from.lerp(to, t), |t: f32| strip[3].lerp(strip[2], t));
+            piece(dress, [(outer(t0), Vec2::new(0.5 - u, lip)), (outer(t1), Vec2::new(0.5 + u, lip)), (inner(t1), Vec2::new(0.5 + u, glass)), (inner(t0), Vec2::new(0.5 - u, glass))], toward)
+        }).collect()
+    }).collect()
+}
+
+/// The posts' outer parts, in the rim's picture: from behind the lip to the glass, their ends 3 cm into the reveal over and under them.
+fn posts() -> Vec<Piece> {
+    /// Where the two sides of a face of theirs are across the picture (u).
+    const ACROSS: [f32; 2] = [0.8, 1.1];
+    let [outer, glass, _] = POST.1;
+    // (how high the reveal is there: it slopes from the lip to the glass)
+    let high = |out: f32| { let t = out / GLASS.out.1; let at = |lip: f32, glass: f32| lip + (glass - lip) * t; [at(LIP.high.0, GLASS.high.0) - 0.03, at(LIP.high.1, GLASS.high.1) + 0.03] };
+    let mut all = vec![];
+    for k in [1, 2] {
+        let [[low, top], [low_in, top_in]] = [outer, glass].map(|out| high(out).map(|y| post(k, out, y)));
+        let mut face = |foot: [Vec3; 2], top: [Vec3; 2], toward: Vec3| {
+            let at = |p: Vec3, u: f32| (p, Vec2::new(u, -p.y * RIM_SCALE));
+            all.push(piece(Dress::Rim, [at(foot[0], ACROSS[0]), at(foot[1], ACROSS[1]), at(top[1], ACROSS[1]), at(top[0], ACROSS[0])], toward));
+        };
+        for i in 0..2 {
+            face([low[i], low[i + 1]], [top[i], top[i + 1]], OUTWARD[k - 1 + i]);
+        }
+        for i in [0, 2] {
+            face([low[i], low_in[i]], [top[i], top_in[i]], low[i] - low[1]);
+        }
+    }
+    all
+}
+
+/// Its plates: the roof, the wall under the windows with the rim's underside before it, the belly and the slope from that up to the nose, a block
+/// behind each pair of guns, and one over the nose leg, which stands under the slope.
 fn plates() -> Vec<(Vec<Vec3>, Vec3)> {
-    /// A ridge: how far from the middle (x), from where to where (z) it goes, half its width at both ends, and its crest: how far in from both
-    /// ends, and how high over the roof (m).
-    const RIDGE: (f32, [f32; 2], [f32; 2], [(f32, f32); 2]) = (1.25, [-10.15, -7.15], [0.46, 0.25], [(0.4, 0.33), (0.28, 0.18)]);
-    /// The block behind the guns: from corner to corner.
-    const BLOCK: (Vec3, Vec3) = (Vec3::new(1.98, -2.98, CHIN - 0.32), Vec3::new(2.86, -2.02, CHIN));
+    /// Where the underside begins to rise (z).
+    const RISE: f32 = -7.3;
+    /// The block behind the guns: between which places across (x), its front (z), and between which heights (y) it is. It goes 3 cm into the wall.
+    const MOUNT: ((f32, f32), f32, (f32, f32)) = ((1.98, 2.86), -10.62, (-2.98, -2.02));
+    /// The one over the nose leg: half its width, its front and its rear (z), and between which heights (y) it is.
+    const HOUSING: (f32, (f32, f32), (f32, f32)) = (0.38, (-9.75, -8.88), (-3.22, -2.52));
     let at = Vec3::new;
-    let foot = LINES[0].foot;
-    let [roof, top, bottom, belly] = OUTLINE;
+    let ((nose, foot), front) = (CHIN.high, CHIN.corners(0.0)[0].z);
+    let slope = |p: Vec3| p.with_y(BELLY + (nose - BELLY) * (RISE - p.z) / (RISE - front));
+    let (roof, edge, wall, [middle, corner, side, _]) = (EDGE.corners(ROOF), EDGE.corners(foot), CHIN.corners(foot), CHIN.corners(0.0).map(slope));
+    let [rise, rear] = [RISE, JOINT].map(|z| at(HALF, BELLY, z));
     let mut out = vec![
-        (vec![at(0.0, ROOF, FRONT), at(HALF, ROOF, FRONT), at(HALF, ROOF, JOINT), at(0.0, ROOF, JOINT)], Vec3::Y),
-        (vec![at(0.0, foot, FRONT), at(HALF, foot, FRONT), at(HALF, foot, CHIN), at(0.0, foot, CHIN)], Vec3::NEG_Y),
-        (vec![at(0.0, BELLY, CHIN), at(HALF, BELLY, CHIN), at(HALF, foot, CHIN), at(0.0, foot, CHIN)], Vec3::NEG_Z),
-        (vec![at(HALF, BELLY, CHIN), at(HALF, BELLY, JOINT), at(HALF, foot, JOINT), at(HALF, foot, CHIN)], Vec3::X),
-        (vec![at(0.0, BELLY, CHIN), at(HALF, BELLY, CHIN), at(HALF, BELLY, JOINT), at(0.0, BELLY, JOINT)], Vec3::NEG_Y),
-        (vec![at(0.0, roof.y, JOINT), roof.extend(JOINT), at(roof.x, ROOF, JOINT), at(0.0, ROOF, JOINT)], Vec3::Z),
-        (vec![roof.extend(JOINT), top.extend(JOINT), at(HALF, ROOF, JOINT), at(roof.x, ROOF, JOINT)], Vec3::Z),
-        (vec![bottom.extend(JOINT), at(HALF, BELLY, JOINT), belly.extend(JOINT)], Vec3::Z),
+        ([&roof[..], &[roof[3].with_x(0.0)]].concat(), Vec3::Y),
+        (vec![middle, corner, wall[1], wall[0]], OUTWARD[0]),
+        (vec![corner, side, wall[2], wall[1]], OUTWARD[1]),
+        (vec![side, rise, rear, wall[3], wall[2]], OUTWARD[2]),
+        (vec![rise.with_x(0.0), rise, rear, rear.with_x(0.0)], Vec3::NEG_Y),
+        (vec![middle, corner, side, rise, rise.with_x(0.0)], Vec3::NEG_Y),
     ];
-    let (x, ends, half, crest) = RIDGE;
-    let side = |k: usize, s: f32| at(x + s * half[k], ROOF - 0.01, ends[k]);
-    let top = [at(x, ROOF + crest[0].1, ends[0] + crest[0].0), at(x, ROOF + crest[1].1, ends[1] - crest[1].0)];
-    for s in [1.0, -1.0] {
-        out.push((vec![side(0, s), top[0], top[1], side(1, s)], at(s, 1.0, 0.0)));
-    }
-    out.push((vec![side(0, -1.0), side(0, 1.0), top[0]], at(0.0, 1.0, -1.0)));
-    out.push((vec![side(1, -1.0), side(1, 1.0), top[1]], at(0.0, 1.0, 1.0)));
-    let (lo, hi) = BLOCK;
-    for (x, toward) in [(lo.x, Vec3::NEG_X), (hi.x, Vec3::X)] {
-        out.push((vec![at(x, lo.y, lo.z), at(x, hi.y, lo.z), at(x, hi.y, hi.z), at(x, lo.y, hi.z)], toward));
-    }
-    for (y, toward) in [(lo.y, Vec3::NEG_Y), (hi.y, Vec3::Y)] {
-        out.push((vec![at(lo.x, y, lo.z), at(hi.x, y, lo.z), at(hi.x, y, hi.z), at(lo.x, y, hi.z)], toward));
-    }
-    out.push((vec![at(lo.x, lo.y, lo.z), at(hi.x, lo.y, lo.z), at(hi.x, hi.y, lo.z), at(lo.x, hi.y, lo.z)], Vec3::NEG_Z));
+    out.extend(strips(edge, wall).into_iter().take(2).map(|s| (s.to_vec(), Vec3::NEG_Y)));
+    // (the blocks, by their corners seen from above; a side in the ship's middle is none)
+    let mut block = |plan: [(f32, f32); 4], (low, high): (f32, f32)| {
+        let [foot, top] = [low, high].map(|y| plan.map(|(x, z)| at(x, y, z)));
+        let middle = foot.iter().sum::<Vec3>() / 4.0;
+        for (i, j) in (0..4).map(|i| (i, (i + 1) % 4)).filter(|&(i, j)| foot[i].x + foot[j].x > 0.0) {
+            out.push((vec![foot[i], foot[j], top[j], top[i]], (foot[i] + foot[j]) / 2.0 - middle));
+        }
+        out.extend([(foot.to_vec(), Vec3::NEG_Y), (top.to_vec(), Vec3::Y)]);
+    };
+    let ((x0, x1), z, high) = MOUNT;
+    let into = |x: f32| x - (corner.x - corner.z) + 0.03;
+    block([(x0, z), (x1, z), (x1, into(x1)), (x0, into(x0))], high);
+    let (half, (z0, z1), high) = HOUSING;
+    block([(0.0, z0), (half, z0), (half, z1), (0.0, z1)], high);
     out
 }
 
@@ -201,11 +236,11 @@ pub fn shell() -> Vec<Piece> {
         let (corners, n) = wound(corners, |c| *c, toward);
         (Dress::Plates, corners.into_iter().map(|at| plated(at, n)).collect())
     };
-    plates().into_iter().map(plate).chain(frame(0, Dress::Rim)).chain(frame(1, Dress::Reveal)).collect()
+    plates().into_iter().map(plate).chain(frame(&EDGE, &LIP, Dress::Rim)).chain(frame(&LIP, &GLASS, Dress::Reveal)).chain(posts()).collect()
 }
 
-/// The panes on the right side: half of the front window, and the side one, which meet at the corner.
-pub fn panes() -> [[Vec3; 4]; 2] {
-    let ((x, front, rear, (low, high)), at) = (BAND, Vec3::new);
-    [[at(0.0, low, front), at(x, low, front), at(x, high, front), at(0.0, high, front)], [at(x, low, front), at(x, low, rear), at(x, high, rear), at(x, high, front)]]
+/// The panes on the right side: half of the front window, the one on the cut and the side one, which meet at the posts.
+pub fn panes() -> [[Vec3; 4]; 3] {
+    let (low, high) = GLASS.high;
+    strips(GLASS.corners(low), GLASS.corners(high))
 }

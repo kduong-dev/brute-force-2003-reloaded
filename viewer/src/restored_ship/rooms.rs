@@ -1,5 +1,5 @@
-//! The restored ship's rooms (#982, `super`): the cabin over the ramp, inside the front hull (`super::front`), the cockpit in the box before
-//! that (`super::cockpit`), and behind them the hold, in the belly between the wreck's keels and, over that, in the wreck's own body. Flat
+//! The restored ship's rooms (#982, `super`): the cabin over the ramp, inside the front hull (`super::front`), the cockpit before that
+//! (`super::cockpit`), and behind them the hold, in the belly between the wreck's keels and, over that, in the wreck's own body. Flat
 //! faces of Reloaded's own, as the troop ship's rooms are (`crate::troop_ship::rooms`): the wreck has nothing inside.
 //!
 //! The measures are the design's (#982's model, accepted by the product owner) but where whoever walks through needs a little more,
@@ -17,8 +17,8 @@
 
 use bevy::math::{Vec2, Vec3};
 
-use super::cockpit::{BAND, ROOF};
-use super::front::{self, BELLY, JOINT, OPENING, OUTLINE};
+use super::cockpit::{post, strips, Line, GLASS, OUTWARD, POST, RIM_SCALE};
+use super::front::{self, BELLY, HALF, JOINT, OPENING, OUTLINE, ROOF};
 use crate::ship_rooms::clip::{less_all, Cell};
 use crate::ship_rooms::walls::{Flight, Loft, Look, Station, Walls, CELL_SLACK, OVER_A_JUMP};
 
@@ -29,18 +29,16 @@ pub const DECK: f32 = BELLY + LINING.0;
 /// The two steps up from the cabin (`Flight`): where the upper floor ends (z), how many they are and how deep (m): so deep that whoever runs
 /// at them in a capture's steps, half a metre each, isn't more than a step under them after the first.
 const STEPS: (f32, usize, f32) = (-7.7, 2, 0.35);
-/// How high (y) they take one: behind the pilots' seats, 2.7 m under the cockpit's ceiling.
+/// How high (y) they take one: behind the pilots' seats, 2.4 m under the ceiling.
 pub const STANDING: f32 = -2.6;
 /// The cockpit's floor (y), another step up, which the seats and the consoles stand on. Nobody gets onto it.
 pub const COCKPIT_DECK: f32 = -2.3;
 /// Where that begins (z): at the backs of the seats.
 pub const COCKPIT: f32 = -8.25;
-/// The cockpit's walls inside: how far from the middle the side ones are (x), where the front one is (z), both 5 cm inside of the windows'
-/// glass, and its ceiling (y), a hand's breadth under the roof. The design's.
-pub const PIT: (f32, f32, f32) = (BAND.0 - 0.05, BAND.1 + 0.05, ROOF - 0.1);
-/// Where the cabin's lining ends and the cockpit's walls begin (z): 5 cm before the wall at the joint outside, so that neither is in the
-/// other's plane.
-pub const PIT_BACK: f32 = JOINT - 0.05;
+/// The cockpit's walls inside, 5 cm inside of the windows' glass, from its floor to its ceiling, which is the cabin's. The design's.
+pub const PIT: Line = Line { out: (GLASS.out.0 - 0.05, GLASS.out.1 - 0.05), high: (COCKPIT_DECK, ROOF - LINING.0), rear: JOINT };
+/// How far from the middle its side walls are (x): the cabin is wider over its floor.
+pub const PIT_SIDE: f32 = HALF + PIT.out.1;
 /// The cabin's rear wall (z).
 pub const REAR: f32 = -0.2;
 /// The way through that into the hold: half its width (m), and where the hold opens to the sides (z).
@@ -87,6 +85,8 @@ pub enum Room {
 pub enum Finish {
     Wall,
     Trim,
+    /// the trim's picture as dark as the game has it: the posts between the windows, which have it outside too
+    Post,
     Plate,
     Dark,
     Hazard,
@@ -118,9 +118,11 @@ pub(super) fn lining(z: f32) -> Station {
     Station { z, wall: vec![belly + Vec2::new(-half, d), foot + Vec2::new(-d, half), top - Vec2::new(d, half), roof - Vec2::new(half, d)] }
 }
 
-/// The cockpit's outline at `z`, from the cabin's floor on: its own is higher (`floor_at`).
-fn pit(z: f32) -> Station {
-    Station { z, wall: vec![Vec2::new(PIT.0, DECK), Vec2::new(PIT.0, PIT.2)] }
+/// The cockpit's outlines, from the joint on: at the two ends of its side and at the front, all from the cabin's floor on (its own is higher,
+/// `floor_at`).
+fn pit() -> Loft {
+    let [_, front, side, rear] = PIT.corners(DECK);
+    Loft([rear, side, front].map(|p| Station { z: p.z, wall: vec![p.truncate(), Vec2::new(p.x, PIT.high.1)] }).to_vec())
 }
 
 /// The way in's outline at `z`.
@@ -138,8 +140,7 @@ impl Rooms {
     /// The rooms: their faces, what holds people in them, and the space they take up of the wreck.
     pub fn build() -> Rooms {
         let mut r = Rooms::default();
-        let (cabin, way) = (Loft([REAR, PIT_BACK].map(lining).to_vec()), Loft([REAR, WAY_IN.1].map(way_in).to_vec()));
-        let cockpit = Loft([PIT_BACK, PIT.1].map(pit).to_vec());
+        let (cabin, way, cockpit) = (Loft([REAR, JOINT].map(lining).to_vec()), Loft([REAR, WAY_IN.1].map(way_in).to_vec()), pit());
         r.cabin(&cabin, &way);
         r.ramps_opening();
         r.walls_of_the_cockpit(&cockpit);
@@ -191,50 +192,64 @@ impl Rooms {
         }
         let (door, heights) = (&way.0[0], rear.wall.iter().chain(&way.0[0].wall).map(|p| p.y));
         self.across(REAR, (DECK, rear.ceiling().y), heights, (|y| over_the_way(door, y), |y| rear.half(y)), Vec3::NEG_Z, wall);
-        // (the lining leans out from its foot: people are held upright over that, and in the cockpit, which is a little wider, 5 cm before its
-        // walls; between the two the way widens beside the first seats)
-        let (narrow, wide, from, to) = (rear.floor().x, PIT.0 - 0.05, PIT_BACK - 0.05, PIT_BACK - 0.35);
+        // (the lining leans out from its foot: people are held upright over that, and in the cockpit 5 cm before its walls; between the two the
+        // way narrows beside the first seats)
+        let (wide, narrow, bend) = (rear.floor().x, PIT_SIDE - 0.05, JOINT + 0.3);
         for side in [1.0, -1.0] {
-            self.hold_along(loft, side, (from, REAR), &[], (0.0, 0.0));
-            for ((x0, z0), (x1, z1)) in [((narrow, from), (wide, to)), ((wide, to), (wide, COCKPIT))] {
+            self.hold_along(loft, side, (bend, REAR), &[], (0.0, 0.0));
+            for ((x0, z0), (x1, z1)) in [((wide, bend), (narrow, JOINT)), ((narrow, JOINT), (narrow, COCKPIT))] {
                 self.hold(Vec3::new(side * x0, DECK, z0), Vec3::new(side * x1, DECK, z1), STANDING + OVER_A_JUMP);
             }
         }
     }
 
-    /// The cockpit's walls and ceiling round its band of windows, with the frame of that and the posts at its corners, and what is left at the
-    /// joint between its outline and the cabin's.
+    /// The cockpit's walls and ceiling round its band of windows, with the frame of that and the inner parts of its posts, and what is left at
+    /// the joint between its outline and the cabin's.
     fn walls_of_the_cockpit(&mut self, loft: &Loft) {
-        /// How thick a post is (m): from the glass on in, 4 cm past the walls.
-        const POST: f32 = 0.09;
-        let ((half, front, ceiling), (glass, ahead, rear, (low, high))) = (PIT, BAND);
-        let (wall, dark, at) = (look(Finish::Wall).large(), look(Finish::Dark), Vec3::new);
-        self.cell(&loft.0[0], &loft.0[1], 1.0, 0.0);
-        self.cell(&loft.0[0], &loft.0[1], -1.0, 0.0);
-        for (y0, y1, end) in [(DECK, low, front), (high, ceiling, front), (low, high, rear)] {
-            self.pair(&[at(half, y0, PIT_BACK), at(half, y0, end), at(half, y1, end), at(half, y1, PIT_BACK)], Vec3::NEG_X, wall);
+        let (wall, dark) = (look(Finish::Wall).large(), look(Finish::Dark));
+        let ((low, high), ceiling, steps) = (GLASS.high, PIT.high.1, flight());
+        let [middle, front, side, rear] = PIT.corners(0.0);
+        // its sides and its cut corners, under the windows and over them: from place to place along it (z), with the lowest floor there. The walls
+        // go no farther down than that, as the hull's underside rises from under the steps on
+        for (from, to, floor) in [(rear.z, steps.foot(), DECK), (steps.foot(), COCKPIT, DECK + steps.rise()), (COCKPIT, side.z, COCKPIT_DECK), (side.z, front.z, COCKPIT_DECK)] {
+            let [a, b] = [from, to].map(|z| { let half = loft.at(z).half(ceiling); Station { z, wall: vec![Vec2::new(half, floor), Vec2::new(half, ceiling)] } });
+            for side in [1.0, -1.0] {
+                self.cell(&a, &b, side, 0.0);
+            }
+            let [a, b] = [a, b].map(|s| s.corner(1.0, 0));
+            for (y0, y1) in [(floor, low), (high, ceiling)] {
+                self.pair(&[a.with_y(y0), b.with_y(y0), b.with_y(y1), a.with_y(y1)], Vec3::NEG_X, wall);
+            }
         }
-        for (y0, y1) in [(DECK, low), (high, ceiling)] {
-            self.pair(&[at(0.0, y0, front), at(half, y0, front), at(half, y1, front), at(0.0, y1, front)], Vec3::Z, wall);
+        for (y0, y1) in [(COCKPIT_DECK, low), (high, ceiling)] {
+            self.pair(&[middle.with_y(y0), front.with_y(y0), front.with_y(y1), middle.with_y(y1)], Vec3::Z, wall);
         }
-        self.pair(&[at(0.0, ceiling, PIT_BACK), at(half, ceiling, PIT_BACK), at(half, ceiling, front), at(0.0, ceiling, front)], Vec3::NEG_Y, wall);
-        // the frame, from the walls out to the glass
+        self.pair(&[&PIT.corners(ceiling)[..], &[Vec3::new(0.0, ceiling, rear.z)]].concat(), Vec3::NEG_Y, wall);
+        // the frame, from the walls out to the glass, and the wall behind it
+        let hole = Line { rear: GLASS.rear, ..PIT };
         for (y, toward) in [(low, Vec3::Y), (high, Vec3::NEG_Y)] {
-            self.pair(&[at(half, y, front), at(half, y, rear), at(glass, y, rear), at(glass, y, ahead)], toward, dark);
-            self.pair(&[at(0.0, y, front), at(half, y, front), at(glass, y, ahead), at(0.0, y, ahead)], toward, dark);
+            for piece in strips(hole.corners(y), GLASS.corners(y)) {
+                self.pair(&piece, toward, dark);
+            }
         }
-        self.pair(&[at(half, low, rear), at(glass, low, rear), at(glass, high, rear), at(half, high, rear)], Vec3::NEG_Z, dark);
-        // (a post ends a centimetre before the glass, which is seen before it from outside)
-        let (outer, inner) = (at(glass - 0.01, high, ahead + 0.01), at(glass - POST, low, ahead + POST));
-        self.slab(outer, inner, dark);
-        self.slab(mirrored(outer), mirrored(inner), dark);
-        // the joint: the cabin is wider at its sides than the cockpit, and lower
-        let [belly, foot, top, roof] = [0, 1, 2, 3].map(|i| lining(PIT_BACK).corner(1.0, i));
-        let [under, over] = [(belly, foot), (roof, top)].map(|(a, b)| a.lerp(b, (half - a.x) / (b.x - a.x)));
-        self.pair(&[under, foot, top, over], Vec3::Z, wall);
-        self.pair(&[belly, under.with_y(DECK), under], Vec3::NEG_Z, wall);
-        self.pair(&[over, over.with_y(ceiling), roof.with_y(ceiling), roof], Vec3::NEG_Z, wall);
-        self.pair(&[roof, roof.with_y(ceiling), at(0.0, ceiling, PIT_BACK), roof.with_x(0.0)], Vec3::NEG_Z, wall);
+        let [inner, outer] = [hole, GLASS].map(|l| l.corners(0.0)[3]);
+        self.pair(&[inner.with_y(low), outer.with_y(low), outer.with_y(high), inner.with_y(high)], Vec3::NEG_Z, dark);
+        self.pair(&[inner.with_y(low), rear.with_y(low), rear.with_y(high), inner.with_y(high)], Vec3::NEG_X, wall);
+        // (the posts from the glass on in; what of them is before it is outside, `super::cockpit::shell`)
+        let panel = Look { scale: RIM_SCALE, ..look(Finish::Post) };
+        for k in [1, 2] {
+            let [out, end] = [POST.1[1], POST.1[2]].map(|out| post(k, out, 0.0));
+            let mut face = |a: Vec3, b: Vec3, toward: Vec3| self.pair(&[a.with_y(low), b.with_y(low), b.with_y(high), a.with_y(high)], toward, panel);
+            face(end[0], end[1], -OUTWARD[k - 1]);
+            face(end[1], end[2], -OUTWARD[k]);
+            face(out[0], end[0], out[0] - out[1]);
+            face(out[2], end[2], out[2] - out[1]);
+        }
+        // the joint: the cabin is wider than the cockpit but for its floor's edge and its corners under the ceiling
+        let [belly, foot, top, roof] = [0, 1, 2, 3].map(|i| lining(JOINT).corner(1.0, i));
+        let over = roof.lerp(top, (PIT_SIDE - roof.x) / (top.x - roof.x));
+        self.pair(&[belly, foot, top, over], Vec3::Z, wall);
+        self.pair(&[over, over.with_y(ceiling), roof], Vec3::NEG_Z, wall);
     }
 
     /// The opening in the cabin's floor that the ramp goes up through: its sides through the floor, a painted edge, and rails on both
@@ -274,7 +289,7 @@ impl Rooms {
     /// steps' middles (`Flight::slope`).
     fn steps(&mut self, loft: &Loft) {
         let (plate, hazard, steps) = (look(Finish::Plate), look(Finish::Hazard).hollow(), flight());
-        self.floor_between(loft, DECK, (steps.foot(), PIT_BACK), plate);
+        self.floor_between(loft, DECK, (steps.foot(), JOINT), plate);
         for k in 0..steps.count {
             let (low, high) = (steps.low + steps.rise() * k as f32, steps.low + steps.rise() * (k + 1) as f32);
             let front = steps.foot() - steps.run * k as f32;
@@ -303,17 +318,16 @@ impl Rooms {
     /// The cockpit's floor and the step up to it, where people are held behind the seats.
     fn cockpit(&mut self, loft: &Loft) {
         self.riser(loft, COCKPIT, (STANDING, COCKPIT_DECK), look(Finish::Hazard));
-        self.floor_between(loft, COCKPIT_DECK, (PIT.1, COCKPIT), look(Finish::Plate));
-        let side = PIT.0;
-        self.hold(Vec3::new(-side, STANDING, COCKPIT), Vec3::new(side, STANDING, COCKPIT), STANDING + OVER_A_JUMP);
+        let [middle, front, side, _] = PIT.corners(COCKPIT_DECK);
+        self.pair(&[middle, front, side, side.with_z(COCKPIT), middle.with_z(COCKPIT)], Vec3::Y, look(Finish::Plate));
+        self.hold(Vec3::new(-PIT_SIDE, STANDING, COCKPIT), Vec3::new(PIT_SIDE, STANDING, COCKPIT), STANDING + OVER_A_JUMP);
     }
 
     /// What the pilots fly it by: a stick and two pedals each, the switches between them and over their heads.
     fn fittings(&mut self) {
         /// The panel between them: half its width, its front and its rear end (z), and its height over the floor (m).
         const PANEL: (f32, f32, f32, f32) = (0.32, -9.4, -8.3, 0.5);
-        /// The one over their heads, on the ceiling: half its width, its front and its rear end (z), and how far it comes down (m). In the
-        /// design it hangs 0.3 m lower, where the ceiling was before the square box: whoever stands behind the pilots had it in his eyes.
+        /// The one over their heads, on the ceiling: half its width, its front and its rear end (z), and how far it comes down (m).
         const OVERHEAD: (f32, f32, f32, f32) = (0.45, -8.4, -8.06, 0.22);
         let [trim, dark, hazard, red] = [Finish::Trim, Finish::Dark, Finish::Hazard, Finish::Red].map(look);
         let (x, at) = (PILOTS.0, |x: f32, y: f32, z: f32| Vec3::new(x, COCKPIT_DECK + y, z));
@@ -330,7 +344,7 @@ impl Rooms {
         }
         self.bars(at(0.1, high, -8.45), at(0.1, high + 0.22, -8.5), (0.03, 0.03), dark.hollow());
         self.bars(at(0.1, high + 0.2, -8.5), at(0.1, high + 0.27, -8.5), (0.07, 0.08), red.hollow());
-        let ((half, front, back, high), ceiling) = (OVERHEAD, PIT.2);
+        let ((half, front, back, high), ceiling) = (OVERHEAD, PIT.high.1);
         let low = ceiling - high;
         self.slab(Vec3::new(-half, low, front), Vec3::new(half, ceiling, back), dark);
         for (row, k) in (0..2).flat_map(|row| (0..6).map(move |k| (row, k))) {
@@ -410,6 +424,6 @@ fn over_the_way(s: &Station, y: f32) -> f32 {
 
 /// The two steps up from the cabin, from side to side of the cockpit: people are held inside of that.
 fn flight() -> Flight {
-    let ((top, count, run), side) = (STEPS, PIT.0);
+    let ((top, count, run), side) = (STEPS, PIT_SIDE);
     Flight { x: (-side, side), top, way: 1.0, low: DECK, high: STANDING, count, run }
 }

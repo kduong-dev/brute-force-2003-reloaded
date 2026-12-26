@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use bevy::math::{Mat4, Quat, Vec2, Vec3Swizzles};
 
-use super::front::{BELLY, OPENING};
+use super::front::{BELLY, JOINT, OPENING};
 use super::hull::{GROUND, SOLES};
 use super::props::{furnish, props};
-use super::rooms::{COCKPIT, DECK, HOLD, PIT_BACK, REAR, REAR_BAY, SCREENS, SHELF, STANDING, WAY_IN};
+use super::rooms::{COCKPIT, DECK, HOLD, REAR, REAR_BAY, SCREENS, SHELF, STANDING, WAY_IN};
 use super::*;
 use crate::arena::{Arena, Mover};
 use crate::bf::character::Game;
@@ -146,8 +146,9 @@ impl Parked {
 /// How wide (half) the ship is inside at `z`, for one at height `y`, and up to what height: the cockpit as far as its windows' glass, the
 /// cabin, the way into the hold, or the hold, over its shelves or between the walls under them.
 fn room_at(y: f32, z: f32) -> (f32, f32) {
-    if z < PIT_BACK {
-        (cockpit::BAND.0, rooms::PIT.2)
+    if z < JOINT {
+        let [_, front, side, _] = cockpit::GLASS.corners(y);
+        (front.lerp(side, ((z - front.z) / (side.z - front.z)).min(1.0)).x, rooms::PIT.high.1)
     } else if z < WAY_IN.1 {
         let s = if z < REAR { rooms::lining(z) } else { rooms::way_in(z) };
         (s.half(y), s.ceiling().y)
@@ -172,7 +173,7 @@ impl Site for Parked {
     /// (Inside the rooms, as far as the recesses of the consoles go.)
     fn inside(&self, p: Vec3) -> f32 {
         let (half, high) = room_at(p.y, p.z);
-        [half - p.x.abs(), p.y - BELLY, high - p.y, p.z - cockpit::BAND.1, HOLD.0 + SCREENS.2 - p.z].into_iter().fold(f32::MAX, f32::min)
+        [half - p.x.abs(), p.y - BELLY, high - p.y, p.z - cockpit::GLASS.corners(p.y)[0].z, HOLD.0 + SCREENS.2 - p.z].into_iter().fold(f32::MAX, f32::min)
     }
 
     fn aboard(&self, p: Vec3) -> bool {
@@ -202,7 +203,7 @@ impl Site for Parked {
 
 /// Places in every room (x, y, z), at the height of people's eyes and of the camera behind them: in the cabin on both sides of the ramp and at
 /// both its ends, over the steps, behind the pilots, over their seats and at the windows, in the way into the hold, and in the hold.
-const PLACES: [(f32, f32, f32); 19] = [(2.4, -0.8, -9.9), (-2.4, -0.2, -7.5), (0.0, -1.5, -6.5), (1.35, -1.5, -5.0), (-1.35, -1.2, -3.0), (0.0, -0.8, -3.5), (1.6, -1.4, -2.0), (-1.2, -1.6, -0.6), (0.0, -1.4, -7.4), (0.0, -0.8, -8.0), (-1.4, -0.9, -8.0),
+const PLACES: [(f32, f32, f32); 19] = [(2.0, -0.8, -9.9), (-2.4, -0.7, -7.5), (0.0, -1.5, -6.5), (1.35, -1.5, -5.0), (-1.35, -1.2, -3.0), (0.0, -0.8, -3.5), (1.6, -1.4, -2.0), (-1.2, -1.6, -0.6), (0.0, -1.4, -7.4), (0.0, -0.8, -8.0), (-1.4, -0.9, -8.0),
     (0.95, -1.1, -8.7), (0.0, -1.1, -9.3), (0.0, -1.5, 0.6), (-0.1, -1.6, 2.9), (0.0, -1.3, 4.4), (-0.8, -1.4, 5.9), (0.5, -1.7, 5.8), (1.9, -0.4, 5.2)];
 
 /// The ship is put together out of what it is made for: the made-up one stands on three legs, as the game's does, all the corners it stands

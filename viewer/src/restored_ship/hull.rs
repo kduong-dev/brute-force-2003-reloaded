@@ -70,13 +70,13 @@ const LEGS: [Part; 3] = [
     Part { boxes: &[(Vec3::new(-0.6, -1.0, -17.8), Vec3::new(0.0, 0.3, -16.5))], from: Vec3::new(0.19, -0.98, -17.0), to: Vec3::new(0.0, SOLES, -9.6), scale: Vec3::new(-1.0, 1.0, 1.0), both: false },
     Part { boxes: &[(Vec3::new(3.1, -1.0, -1.6), Vec3::new(7.6, 5.05, 1.2)), (Vec3::new(5.9, -1.0, -4.7), Vec3::new(7.6, 0.0, 3.8))], from: Vec3::new(4.0, -0.94, -0.4), to: Vec3::new(4.15, SOLES, 10.2), scale: Vec3::splat(0.82), both: true },
 ];
-/// Its twin guns, one mount on each side of the wall under the cockpit's windows.
+/// Its twin guns, one mount on each side under the cockpit's windows, at the blocks there (`cockpit::shell`).
 const GUNS: Part = Part { boxes: &[(Vec3::new(1.2, 2.4, -24.8), Vec3::new(2.7, 4.1, -21.4))], from: Vec3::new(1.27, 2.49, -21.5), to: Vec3::new(1.93, -3.06, -10.15), scale: Vec3::new(0.72, 0.72, 0.8), both: true };
 /// The troop ship's material with the picture of two round ports on it (texture h_0340918c).
 pub(super) const PORTS: u32 = 0xE8AF_0E7A;
-/// Where a row of those is on the front hull and the cockpit: how far out (x), its lower and its upper edge (y), from where to where (z),
+/// Where a row of those is on the cockpit's side, under the rim: how far out (x), its lower and its upper edge (y), from where to where (z),
 /// and how many times the picture is on it.
-const PORTS_AT: (f32, (f32, f32), (f32, f32), f32) = (2.985, (-2.75, -2.2), (-9.8, -6.1), 3.0);
+const PORTS_AT: (f32, (f32, f32), (f32, f32), f32) = (front::HALF + 0.01, (-2.75, -2.2), (-9.14, -6.673), 2.0);
 
 /// The outside as it is put together: what is drawn, by the game's material, and the windows' glass. All of it is one sheet thick and
 /// is to be drawn from both sides: the wreck is open where it broke, and our plates are seen from wherever they are.
@@ -281,8 +281,8 @@ impl Hull {
         }
     }
 
-    /// The troop ship's landing legs, its guns and its row of ports, out of its hull's mesh. (The guns' rear ends reach into the cockpit's
-    /// box: what of them would be in `rooms` is cut away.)
+    /// The troop ship's landing legs, its guns and its row of ports, out of its hull's mesh. (The guns' rear ends come within a few centimetres
+    /// of the cockpit: what of them would be in `rooms` is cut away.)
     fn borrow(&mut self, geosets: &[Geoset], rooms: &[Cell]) -> Result<(), String> {
         let found = apart(geosets);
         for (what, part) in LEGS.iter().map(|p| ("legs", p)).chain([("guns", &GUNS)]) {
@@ -301,7 +301,8 @@ impl Hull {
         let ports = geosets.iter().position(|g| g.material == PORTS).ok_or("the troop ship has no ports")?;
         let (x, (low, high), (front, back), times) = PORTS_AT;
         let corner = |y: f32, z: f32, u: f32, v: f32| Vertex { at: Vec3::new(x, y, z), normal: Vec3::X, uv: Vec2::new(u, v) };
-        let shape = [corner(high, back, 0.0, 0.0), corner(low, back, 0.0, 1.0), corner(low, front, times, 1.0), corner(high, front, times, 0.0)];
+        // (the arches of the ports are upside down in the picture)
+        let shape = [corner(high, back, 0.0, 1.0), corner(low, back, 0.0, 0.0), corner(low, front, times, 0.0), corner(high, front, times, 1.0)];
         self.put(self.borrowed + ports, &shape, &[], true);
         Ok(())
     }

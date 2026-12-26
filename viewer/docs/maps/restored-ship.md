@@ -4,9 +4,9 @@
 
 On e40 (twice) and e06 lies the wreck of a small Confed ship (type h_09515506): the right half of it, without a nose, on its side
 and half in the ground. No level has a whole one. Reloaded can park one that is made whole again, with a cabin, a cockpit and a
-hold to walk through. It is a design of Reloaded's own, made from the wreck and accepted by the product owner: version 10 of the
-model, which is version 9 with the square cockpit he chose for it (`todo/982-restored-ship/`; the drafts of that cockpit are in
-`square-cockpit/` there, pictures of the ship in the game in `in-game/`).
+hold to walk through. It is a design of Reloaded's own, made from the wreck and accepted by the product owner: version 11 of the
+model, which is version 9 with the cockpit he chose for it (`todo/982-restored-ship/`; the drafts of that cockpit are in
+`square-cockpit/` there, the measures of the final one, A5, in its `A5-notes.md`, pictures of the ship in the game in `in-game/`).
 
 This is the ticket's first part: the ship stands parked, its legs and its ramp down, and people walk through it. It is there only
 where the test hook `BF_RESTORED_SHIP` puts it. The wrecks stay as the game has them, and without the hook nothing of this is added to
@@ -52,11 +52,14 @@ these are read, whatever level is played:
 
 Ours are the front hull, the cockpit, the ramp, the plates that close the wreck where it is open, and the rooms.
 
-* **The front hull** (`front`): a box with its edges cut off, 5.9 m wide and 6.4 long, under the wreck's neck.
-* **The cockpit** (`cockpit`): a square box before that, as wide and 4.1 m long, made like the boxes of the wreck's engines. A dark rim 0.5 m
-  wide flares out round one band of windows, 0.76 m high, across the front and 3.25 m back along each side. From its lip a bright
-  reveal goes 0.45 m in to the glass. The wall under the windows is set back 0.3 m, with the guns on it, and two low ridges lie on
-  the roof.
+* **The front hull** (`front`): a box with its edges cut off, 5.9 m wide and 6.4 long, under the wreck's neck. Over its last 1.6 m the
+  edges run out to square ones.
+* **The cockpit** (`cockpit`): a square head, 4.3 m long, that the hull's roof, sides and belly go straight on in: nothing of it stands out
+  over them. Its front corners are cut off by a metre at 45 degrees, and its underside rises by 0.8 m to the nose. It is made like the
+  boxes of the wreck's engines: a dark rim, 0.29 m wide over the windows and 0.38 under them, runs round one band of five windows, 0.57 m
+  high, across the front, over the cut corners and 2.5 m back along each side. From its lip a bright reveal goes in to the glass, 0.55 m
+  at the front and 0.45 at the sides, and a post 0.26 m wide stands on each of the glass's four corners. The wall under the windows is
+  set back 0.4 m at the front, with a block for each pair of guns on it, and another block holds the nose leg under the slope.
 * **Their pictures** are the wreck's: its hull's plates (h_f2f22203), its engine boxes' rims (h_ff111bc0) and the recess behind those
   (h_0b80260e). On the front hull and the cockpit they are laid on as the wreck has them on its engine boxes, measured there: the plates 0.83
   times a metre up what stands upright and 0.53 along it, a quarter turned, and 0.2 on what lies flat. The plates that close the
@@ -71,10 +74,10 @@ its legs; its belly is 3.3 m over the ground.
 | Room | Along z (m) | Floor and ceiling (y) | Width, height |
 |---|---|---|---|
 | The ramp (27 degrees on level ground) | -6.0 to 0.6 | from the ground to the cabin's floor | 1.54 m wide, its lower half 1.36; its opening 1.64 wide and 4.9 long |
-| The cabin | -6.55 to -0.2 | -3.2; -0.2 | 4.9 wide at the floor, 5.7 at the seats; 3.0 high |
-| Two steps up, 0.3 high and 0.35 deep each | -7.0 to -7.7 | -3.2 to -2.6; 0.1 | 5.2 wide |
-| Behind the pilots | -7.7 to -8.25 | -2.6; 0.1 | 5.2 wide, 2.7 high |
-| The cockpit's front, which nobody gets into | -8.25 to -10.25 | -2.3; 0.1 | 5.2 wide, 2.4 high; its windows from y -1.22 to -0.46 |
+| The cabin | -6.5 to -0.2 | -3.2; -0.2 | 4.9 wide at the floor, 5.7 at the seats; 3.0 high |
+| Two steps up, 0.3 high and 0.35 deep each | -7.0 to -7.7 | -3.2 to -2.6; -0.2 | 4.9 wide |
+| Behind the pilots | -7.7 to -8.25 | -2.6; -0.2 | 4.9 wide, 2.4 high |
+| The cockpit's front, which nobody gets into | -8.25 to -10.3 | -2.3; -0.2 | 4.9 wide, 3.5 at its front wall, 2.1 high; its windows from y -1.17 to -0.6 |
 | The way into the hold | -0.2 to 3.55 | -3.2; -0.96 at its sides, -0.79 in the middle | 3.0 wide, 2.24 to 2.41 high |
 | The hold | 3.55 to 6.7 | -3.2; 0.15 | 3.0 wide, 5.8 over the shelves; 3.35 high |
 
@@ -144,18 +147,18 @@ It wants 35 x 26 m of open, level, dry and empty ground. The troop ship's places
 Every character has the same body in the collision (0.4 m radius, 1.9 m high), so everybody walks everywhere. Whether his picture fits, by
 the drawn model's height standing and running (the lowest place over whoever walks there, measured with the props in):
 
-| | Height (m) | Ramp (2.36) | Cabin (2.75) | Behind the pilots (2.70) | Way into the hold (2.29 at its sides) | Hold (3.02) |
+| | Height (m) | Ramp (2.36) | Cabin (2.75) | Behind the pilots (2.40) | Way into the hold (2.29 at its sides) | Hold (3.02) |
 |---|---|---|---|---|---|---|
 | Hawk, Brutus, Flint | 1.70, 1.88, 1.90 | fit | fit | fit | fit | fit |
 | Marines, Militia, Shrikes | 2.04 to 2.10 | fit | fit | fit | fit | fit |
 | Tex | 2.23, 2.14 | fits | fits | fits | fits | fits |
-| Hunter Lord | 2.28, 2.36 | fits | fits | fits | fits in the middle; at its sides up to 8 cm into the ceiling at a run | fits |
-| Shadoon | 2.62, 2.72 | head in the opening's rear edge | fits | fits; 2 cm into the ceiling at a run | head in the ceiling | fits |
-| Seer Priest | 2.74, 2.64 | head in the opening's rear edge | fits | 4 cm into the ceiling | head in the ceiling | fits |
+| Hunter Lord | 2.28, 2.36 | fits | fits | fits, with 4 cm to spare | fits in the middle; at its sides up to 8 cm into the ceiling at a run | fits |
+| Shadoon | 2.62, 2.72 | head in the opening's rear edge | fits | head in the ceiling | head in the ceiling | fits |
+| Seer Priest | 2.74, 2.64 | head in the opening's rear edge | fits | head in the ceiling | head in the ceiling | fits |
 
 ### Against the design
 
-What differs from version 10 of the model, and why:
+What differs from version 11 of the model, and why:
 
 * **By the product owner's wish** after seeing the first pictures: the six seats face the nose, one behind the other against the
   walls, 1.45 m from back to back (in the design they face each other across the cabin); and the door and the consoles at the hold's
@@ -167,14 +170,15 @@ What differs from version 10 of the model, and why:
   ceiling that rises to its middle; the third step up to the pilots is at the seats' backs, where nobody stands on it, and the two in
   front of it are 0.35 m deep.
 * **For the way through**: the seats, the crates and the lockers stand up to 0.15 m farther out than in the design and the crates are a
-  little smaller, so that there is a metre between them and the rail for a body. The lamps of the way in hang farther out.
+  little smaller, so that there is a metre between them and the rail for a body. The lamps of the way in hang farther out, and the foremost
+  pair of the cabin's 0.45 m farther back, as they were over the steps, in the Hunter Lord's way.
 * **What was open is closed**: frames round the way in, the rails joined at their corners, levers and pedals that reach what they stand
   on. The hold's outside under the body is 4 cm wider and goes up to the deck, as its corners came out and one could look in there from
   below.
-* **The posts** at the corners of the cockpit's windows stand a centimetre behind the glass, not in it. **The switches** over the pilots' heads
-  are on the ceiling, which the square cockpit has 0.3 m higher; in the design they hang under it where it was before, and whoever
-  stands behind the seats had them in his eyes.
 * The ramp's two halves don't overlap. They aren't meant to fold yet.
+
+The cockpit's shell and its windows are the model's to the millimetre, their pictures laid on as there, and its walls inside stand where the
+model has them. Its steps are the two above, not the design's three.
 
 ### Test hooks
 
@@ -199,10 +203,10 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
     coarser than its picture).
   * Every prop rests on what holds it, to 3 cm, and none is in a wall by more than 0.2 m. The door's leaves are where the game's own door
     has them with its joints at rest, to 2 mm, and every level a prop's row names has it.
-  * A body walks the whole way in and back. Wherever else it can get to on foot (a search, 593 to 596 places, made three times) and
-    with running jumps (595), it stands in no solid, leaves by nothing but the ramp, no window among it, and can go back. The same in a ship
-    that leans 6 degrees with its nose, its tail, its left or its right side down (475 to 609 places).
-  * The same with jumps from every place, as fast as anybody runs and slower: 600 places on level ground, 475 to 611 in each of twelve
+  * A body walks the whole way in and back. Wherever else it can get to on foot (a search, about 580 places, made three times) and
+    with running jumps (as many), it stands in no solid, leaves by nothing but the ramp, no window among it, and can go back. The same in a
+    ship that leans 6 degrees with its nose, its tail, its left or its right side down (about 470 to 600 places).
+  * The same with jumps from every place, as fast as anybody runs and slower: 586 places on level ground, 467 to 596 in each of twelve
     ships that lean by 2, 4 and 6 degrees to four sides, none wrong. It uses all processors for some minutes, so it is made by hand
     (`cargo test --lib -- --ignored --nocapture restored_ship`), when the rooms or the way a body moves have changed.
   * Whoever runs along the cabin beside the rails gets past their corners from where he stands behind or before them, level and leaning by
@@ -212,7 +216,7 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
     at it from the side gets on it (16 ways), is held beside it (44) or walks under it (38), and never stands in it.
   * Under the hull in front of the ramp 4,374 jumps on the spot come down where they began, and whoever walks across there goes
     straight on. The AI's way round the ramp leads wherever it is to: 2,254 ways, all gone.
-  * 2,280 Frags thrown from the 19 places as hard as can be go through no wall and no window (244 fly out over the ramp).
+  * 2,280 Frags thrown from the 19 places as hard as can be go through no wall and no window (241 fly out over the ramp).
 * **The walk**: up the ramp, along the seats on the right, into the hold to the door and the consoles, back along the seats on the left,
   up the steps, from side to side behind the pilots, and out (`BF_NO_SQUAD=1 BF_HELD_LOG=1 BF_SLIDE_LOG=1`; the others than the squad's
   four with `BF_TEST_SQUAD_SLOT=0.3,me,<type> BF_TEST_GO_AT=2.5 -- --test`):
@@ -225,20 +229,19 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
 
   | | Time (s) | Frames with a wall between him and the camera, and how far behind it at most |
   |---|---|---|
-  | Tex | 15.7 | 13 of 220, 1.95 m |
-  | Brutus | 15.3 | 9 of 214, 1.50 m |
-  | Hawk | 15.3 | 8 of 214, 1.30 m |
-  | Shadoon (h_e904cfa4) | 18.8 | 6 of 245, 1.21 m |
-  | Seer Priest (h_119e707c) | 19.5 | 12 of 255, 1.72 m |
+  | Tex | 15.7 | 14 of 221, 1.84 m |
+  | Brutus | 15.3 | 10 of 214, 1.67 m |
+  | Hawk | 15.3 | 9 of 214, 1.36 m |
+  | Shadoon (h_e904cfa4) | 18.8 | 6 of 245, 1.38 m |
+  | Seer Priest (h_119e707c) | 19.5 | 11 of 255, 1.72 m |
   | Hunter Lord (h_fece10f9, at a walk, 1.4 m/s) | 47.4 | 10 of 674, 2.18 m |
 
   Those are single frames at quick turns, as in the troop ship. On real maps, 22 of 22 too: Tex on sdm_e40 `-8,148,180`, Brutus on sdm_m03
   `188,12,180`, and Tex and the Hunter Lord in the ship leaning 4 degrees (sdm_e40 `185,165,180`). In first person Brutus and the
-  Hunter Lord have no wall between the head and the camera in any of 889 frames.
+  Hunter Lord have no wall between the head and the camera in any of 888 frames.
 * **Shots**, as he turns right round firing (`BF_TEST_FIRE=hip BF_TEST_SWEEP=1,9,45 BF_SHOT_LOG=1`), from the cabin, the middle and the
-  right side behind the pilots, the way in, the hold and the ramp, level and 0.6 up: 288, none through a wall or a window, two out by
-  the ramp. As near to a wall as he gets, at the windows on three sides, the cabin's side and back, the door and the consoles: 96 of 96 hit
-  it.
+  right side behind the pilots, the way in, the hold and the ramp, level and 0.6 up: 288, none through a wall or a window. As near to a
+  wall as he gets, at the windows on three sides, the cabin's side and back, the door and the consoles: 96 of 96 hit it.
 * **Grenades**: 20 Frags from five of those places and one of every other kind (Molotov, Gas, Energy, Sonic, Light, Sentry) go off in the
   ship. Of three Rollers one leaves, by the ramp.
 * **Jumps** at a full run at twelve places, at the rails, up the steps, behind the pilots, into the hold and up the ramp: he gets behind
@@ -254,8 +257,8 @@ BF_RESTORED_SHIP=60,0`) where no other place is given.
   and e06, 160 frames each, and the troop ship walked through (420), in first person with shots and Frags (200) and with the squad on
   sdm_e40 (160): no picture differs by a pixel. The schedules hold the same systems in the same order (`BF_SCHEDULE_DUMP=1`).
 * **Times.** Parking the furnished ship takes 0.2 to 0.4 s (the troop ship 0.6 to 0.9 s), about a second the first time its files are
-  read, once, as the map starts. It is 11,414 triangles (hull 3,010, rooms and ramp 1,318, glass 8, furniture 7,078), its collision 9,056
-  and 1,284 for people alone. Frame times (sdm_e40, `BF_START=6 BF_RESTORED_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  read, once, as the map starts. It is 11,470 triangles (hull 3,026, rooms and ramp 1,354, glass 12, furniture 7,078), its collision 9,168
+  and 1,244 for people alone. Frame times (sdm_e40, `BF_START=6 BF_RESTORED_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of a run of 20 s), in ms: 6.7 and 6.8 with the ship before him, 6.2 and 6.9 with a
   troop ship there, 6.2 and 6.6 with neither; 7.2 and 7.4 in the cabin, 6.0 and 6.9 in the hold, 6.8 in the troop ship's crew room.
   Other programs ran on the machine meanwhile, so half a millisecond says nothing; the runs that they slowed much more were left out.

@@ -6,7 +6,7 @@
 //!  - **The wreck** is one mesh (`WRECK`): the right half of a ship without a nose, on its side, its left half torn. The wrecks of
 //!    the levels stay as the game has them.
 //!  - **What is done to it** (`hull`): it is set level, its right side mirrored onto the left, and closed with plates of our own. The front
-//!    hull it lacks is ours too, the cabin's (`front`) and the cockpit's, a square box made like the wreck's engine boxes (`cockpit`), and
+//!    hull it lacks is ours too, the cabin's (`front`) and the cockpit's, a square head made like the wreck's engine boxes (`cockpit`), and
 //!    the landing legs, the nose guns and a row of round ports are the troop ship's (`TROOP_SHIP`). The numbers for that are the design's,
 //!    a model made for #982 and accepted by the product owner; the shapes come from the player's files when the ship is built, and none of
 //!    them is kept in the code.
