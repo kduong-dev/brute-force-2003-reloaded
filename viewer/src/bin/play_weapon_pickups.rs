@@ -1339,7 +1339,7 @@ pub(crate) mod tests {
     fn body(weapons: Vec<HeldWeapon>) -> Loaded {
         let model = Character { bones: vec![], parent: vec![], bind_rows: vec![], bind_pos: vec![], parent_point: vec![], child_point: vec![],
                                 inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
-                                hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
+                                hardpoints: default(), part_collision: default(), part_mass_centre: vec![], part_spheres: vec![], bounds: None };
         let seated = vehicle_seated::Body::new(&model, &Game::empty(default()), None, None, None, None);
         Loaded { index: 0, kind: 0, flesh: 0, root: Entity::PLACEHOLDER, joints: vec![], model, clips: default(), aim_chain: vec![], arm_chain: vec![], arm_aim: None,
                  mirror_arm: None, holsters: None, reach: None, feet: [0, 0], lift: 0.0, weapon_dropped: false, crouch_lift: default(),

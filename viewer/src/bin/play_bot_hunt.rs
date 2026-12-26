@@ -2128,7 +2128,7 @@ mod tests {
 
     /// `everyone` as the sense step's sight list has them (what `hit_by` reads of it: who, and alive).
     fn in_sight(everyone: &[follow::Lead]) -> Vec<Seen> {
-        everyone.iter().map(|l| Seen { who: l.who, team: l.team, hips: l.hips, head: l.head, feet: l.at, solid: true, quick: false, raising: false, target: l.alive, alive: l.alive,
+        everyone.iter().map(|l| Seen { who: l.who, team: l.team, hips: l.hips, head: l.head, feet: l.at, parts: default(), solid: true, quick: false, raising: false, target: l.alive, alive: l.alive,
                                        visibility: 1.0, stealth: 0.5 }).collect()
     }
 

@@ -2962,7 +2962,7 @@ mod tests {
         let model = Character {
             bones: (0..6).collect(), parent: (0..6usize).map(|i| i.checked_sub(1)).collect(), bind_rows: vec![Mat3::IDENTITY; 6], bind_pos: vec![Vec3::ZERO; 6],
             parent_point: at.to_vec(), child_point: vec![Vec3::ZERO; 6], inverse_bind: vec![Mat4::IDENTITY; 6], geosets: vec![], anims: vec![], face_anims: vec![],
-            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; 6], part_mass_centre: vec![None; 6],
+            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; 6].into(), part_mass_centre: vec![None; 6],
             part_spheres: vec![None; 6], bounds: None,
         };
         (model, reach::Bones { clavicle: 2, upper: 3, fore: 4, hand: 5 })
@@ -3398,7 +3398,7 @@ mod tests {
         let model = Character {
             bones: (0..n as u32).collect(), parent, bind_rows: vec![Mat3::IDENTITY; n], bind_pos: vec![Vec3::ZERO; n],
             parent_point: vec![Vec3::ZERO; n], child_point: vec![Vec3::ZERO; n], inverse_bind: vec![Mat4::IDENTITY; n], geosets: vec![],
-            anims: vec![], face_anims: vec![], default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n],
+            anims: vec![], face_anims: vec![], default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n].into(),
             part_mass_centre: vec![None; n], part_spheres: vec![None; n], bounds: None,
         };
         let limbs = Limbs {

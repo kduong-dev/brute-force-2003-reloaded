@@ -4440,6 +4440,9 @@ struct Player {
     /// measured to (FUN_00024f80's refusal and FUN_00024c00's raise go node to node, before the
     /// miss: `missile::lob_holds`, `missile::aim_raise`). Meaningful only while `ai_target` is set
     ai_hips: Option<Vec3>,
+    /// where an AI's gun stays while the attack check refuses its target for a blocked muzzle line (`brain::gun_stays`, #923): the
+    /// target's hips, with `ai_target` None, which the rest reads as firing at nothing. None for the player
+    ai_held: Option<Vec3>,
     /// the controlled character's aim point while the crosshair holds a lock (play_reticle.rs
     /// `Reticle::aim`, last frame's): the reticle puts its lock's point in char+0x804 (0xc5b90 ->
     /// FUN_0011e9d0), the character update aims its guns there (FUN_0011aa20 -> 0x22dc60), and
@@ -4655,7 +4658,7 @@ impl Player {
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
             scope: 0.0, zoom: 1.0, snipe_sound: None, breath_in: 0.0, scope_sounds: (0, 0), scope_heard: 0, scope_level: 0, scope_lock: 0.0, test_scope_presses: 0, test_selected: false, sway: Vec2::ZERO,
-            splashes: vec![], sprays: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None,
+            splashes: vec![], sprays: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None, ai_held: None,
             lock_aim: None,
             view_near: None,
             fp_ready: false,
@@ -5099,7 +5102,8 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>) {
 /// FUN_00123ea0 at 0x2509c, before it reads the corridor's bit at 0x250a1, so the refusal leaves
 /// the gun up: no raise is needed when the line opens, and the first round goes as the gun's
 /// cooldown lets it (`ai_fire` has no delay of its own, #569). `raise` for a gun that was down (the
-/// motion set's in-time, as `ai_fire`'s), `keep_raised` for one that is up.
+/// motion set's in-time, as `ai_fire`'s), `keep_raised` for one that is up. Where the gun points
+/// meanwhile is `brain::gun_stays`'s.
 fn hold_up(m: &mut Player) {
     let Some(in_time) = m.loaded.as_ref().map(|l| ready_times(m, l).0) else { return };
     if m.fire_state.raised() {
@@ -5135,7 +5139,7 @@ const AI_AIM_HEIGHT: f32 = 1.1;
 const AI_MIN_RANGE: f32 = 20.0;
 
 /// How a character can be seen, for the AI's sight (play_brain.rs `Sensor::scan`; `sight_list`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Seen {
     /// who it is (a level character's brain keeps its contacts by it: play_brain.rs)
     who: Who,
@@ -5151,8 +5155,12 @@ struct Seen {
     /// `brain::ray_point`), where the ray from an AI's own point ends
     head: Vec3,
     /// where its feet stand (the foot of the cylinder `ray_body` uses): a third character in an
-    /// AI's muzzle corridor is this cylinder (play_brain.rs `corridor`)
+    /// AI's muzzle corridor is this cylinder and its hit parts (play_brain.rs `corridor`)
     feet: Vec3,
+    /// its hit parts as its last step posed them, which the game's ray for that corridor tests of a
+    /// character (0x1148f0, #923: play_damage.rs `HeldParts`). Empty in the lists no corridor is
+    /// cast in (the chatter's, the radar's)
+    parts: damage::HeldParts,
     /// a body in the world for a corridor to meet: alive and in the world (a living character is
     /// always on its feet or in a clip: nothing knocks one down, #471). Unlike `target` it holds
     /// for a test map dummy, which is a character all the same
@@ -5187,17 +5195,20 @@ struct Seen {
 /// as any character is; his body, parked beside the hummer and hidden, is no body for a corridor
 /// to meet (the hull is the seat's). So is each rider in its own seat (#561,
 /// play_vehicle_riders.rs). The rays to the seats pass the hummer (play_brain.rs `world_clear`).
-fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
+/// `game`: for the list the AI's muzzle corridors are cast in, each body's hit parts (`Seen::parts`).
+fn sight_list<'a>(units: impl Iterator<Item = &'a Player>, game: Option<&Game>) -> Vec<Seen> {
     units.map(|u| {
         let seat = vehicle_ai::seat_of(u);
+        // (nor one lying limp, thrown out of a hummer, #668: play_vehicle_seated.rs `lying`, a moment before it gets up)
+        let solid = !u.dead && !u.absent && seat.is_none() && !vehicle_seated::lying(u);
         Seen {
             who: u.who(),
             team: u.team,
             hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips),
             head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
             feet: seat.map_or_else(|| u.position + Vec3::Y * (GROUND + u.height), |s| s.feet),
-            // (nor one lying limp, thrown out of a hummer, #668: play_vehicle_seated.rs `lying`, a moment before it gets up)
-            solid: !u.dead && !u.absent && seat.is_none() && !vehicle_seated::lying(u),
+            parts: game.filter(|_| solid).map_or_else(Default::default, |g| damage::held_parts(u, g)),
+            solid,
             quick: brain::quick(u),
             raising: u.fire_state.raising(),
             // (the player's body parked in a hummer, #554, is hidden and no target where it stands; the driver in his seat is one,
@@ -5342,7 +5353,7 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.aim_hold = 0.0;
     player.face_yaw = None;
     // (nor the target it was firing at: the gun and the body would stay on it)
-    player.ai_target = None;
+    (player.ai_target, player.ai_held) = (None, None);
     // (#569: nor the squad's stand-in attack goal, for the one taken and the one left: the next fight starts it afresh,
     // its window drawn again; the burst gate's timers are the brain's and stay, play_vary.rs `Vary::fight_over`)
     player.goals.vary.fight_over();
@@ -5654,13 +5665,13 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
     (eye, turn * camera::crosshair_local(p))
 }
 
-/// What `p`'s gun is to be on: the AI's target, which it aims at itself (`ai_fire`), the crosshair's lock (`lock_aim`), else what the
-/// crosshair is on (80 m out with nothing met in 150): past the hummer it rides in a passenger's seat, #679,
+/// What `p`'s gun is to be on: the AI's target, which it aims at itself (`ai_fire`) or holds its fire at (`ai_held`), the crosshair's
+/// lock (`lock_aim`), else what the crosshair is on (80 m out with nothing met in 150): past the hummer it rides in a passenger's seat, #679,
 /// play_vehicle_gunners.rs `ride_past`.
 fn aim_point(p: &Player) -> Vec3 {
     let (cam, ray) = aim_ray(p);
     let own = vehicle_gunners::ride_past(p);
-    p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, 150.0, &own).unwrap_or(80.0))
+    p.ai_target.or(p.ai_held).or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, 150.0, &own).unwrap_or(80.0))
 }
 
 /// The flat test floor's key light's colour (sRGB, 0-1; `test_floor`'s first light, a key in the levels'
@@ -6856,7 +6867,7 @@ fn read_input(
     // their name shows, see squad_control; held 0.25 s they select the member for the Squad
     // Command menu, #319)
     // (the AI's target is the AI's: whoever is controlled aims at the crosshair)
-    player.ai_target = None;
+    (player.ai_target, player.ai_held) = (None, None);
     player.next_surface = keys.just_pressed(KeyCode::KeyM);
     // test hook: BF_TEST_USE=<s>[,<hold s>][;<s>[,<hold s>]...] holds use (E) from each time for its
     // hold, a second without one (the takes of #262: a 0.2 s tap, then a 1.2 s hold; three holds)
@@ -7350,7 +7361,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
     }
     // who can see whom (the squad AI and the test map's NPCs fire only at a hostile in sight)
-    let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()));
+    let sight = sight_list(std::iter::once(&*player).chain(squad.0.iter()), Some(&game.0));
     let sight_log = std::env::var("BF_SIGHT_LOG").is_ok();
     // (the log's clock: the controlled character's, as the skills' log uses)
     let clock = player.sim_time;
@@ -7475,7 +7486,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // #655), the target filtered all the same for a goal that takes over if it pops this step; the
         // stuck handling's ATTACK_GUARD over such a record runs the check (play_goals.rs `stuck_guarding`)
         let raise = goals::stuck_guarding(m) || !m.goals.script.checks_no_attack();
+        let (at, on) = (target, m.ai_target.or(m.ai_held).is_some());
         let (target, toward) = brain::fire_gate(m, seen, target, toward, &sight, raise);
+        // (#923) the target a blocked line took from a gun that was on one: the gun stays there (`brain::gun_stays`, below)
+        let refused = at.filter(|_| on && raise && target.is_none());
         // (#318) an AI squad member's command mode (play_orders.rs): the events posted to it through
         // its mode's personality (a grant of combat), its grant's clock; and without allow_combat
         // the attack check refuses (FUN_00024f80 at 0x250c5): it turns to the target, gun up, and
@@ -7663,6 +7677,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             m.router.avoid.stand();
             orders::toggle_goal(m);
         }
+        m.ai_held = brain::gun_stays(m, refused);
         let Some(l) = m.loaded.take() else { continue };
         step_player(m, &l, &game.0, kits, dt, &mut transforms);
         gait_log(m);
@@ -12453,7 +12468,7 @@ mod tests {
             bones: vec![1, 2, HAND], parent: vec![None, Some(0), Some(1)], bind_rows: vec![Mat3::IDENTITY; 3], bind_pos: vec![Vec3::ZERO; 3],
             parent_point: vec![Vec3::ZERO, Vec3::Y * 1.2, at], child_point: vec![Vec3::ZERO; 3], inverse_bind: vec![Mat4::IDENTITY; 3], geosets: vec![],
             anims: vec![clip(1.0, vec![]), clip(LENGTH, vec![(HAND, SWING)])], face_anims: vec![], default_face: None, face: None,
-            hardpoints: Default::default(), part_collision: vec![vec![]; 3], part_mass_centre: vec![None; 3], part_spheres: vec![None; 3], bounds: None,
+            hardpoints: Default::default(), part_collision: vec![vec![]; 3].into(), part_mass_centre: vec![None; 3], part_spheres: vec![None; 3], bounds: None,
         };
         let idle = || Locomotion { idle: Some(0), ..Default::default() };
         let set = || SlotClips { carry: idle(), rp: idle(), ..Default::default() };
@@ -12505,6 +12520,50 @@ mod tests {
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
         }
+    }
+
+    /// #923: a character's hit parts held for the AI's muzzle corridors (`damage::held_parts`, `Seen::parts`) are the ones its own ray test has
+    /// (`damage::ray_parts`), as its last step posed them, turned and moved with it: every line of a net round it meets both or neither. The
+    /// sphere round them comes first, as in the game's test (0x1148f0): a line that passes it by meets none of them.
+    #[test]
+    fn a_bodys_hit_parts_are_held_as_they_are_posed() {
+        use bf_viewer::bf::character_type::{CharacterType, HitBone, MotionSet};
+        let (mut l, mut game) = two_gun_body();
+        // (its one hit part, a cube of 0.2 m round the hand: each side's two triangles, by the corners' bits)
+        let corner = |k: usize| Vec3::from([k & 1, k >> 1 & 1, k >> 2].map(|bit| if bit == 1 { 0.1 } else { -0.1 }));
+        let cube = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]].iter()
+            .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]].map(|t| t.map(corner))).collect();
+        l.model.part_collision = vec![vec![], vec![], cube].into();
+        let mut p = Player::new(3);
+        (p.position, p.yaw) = (Vec3::new(2.0, 0.5, -3.0), 0.7);
+        game.character_types.insert(p.kind, CharacterType { motion_set: 0x923, ..default() });
+        game.motion_sets.insert(0x923, MotionSet { hit_bones: vec![HitBone { bone: l.model.bones[2], ..default() }], ..default() });
+        let mut world = World::new();
+        let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+        step_player(&mut p, &l, &game, &[], 1.0 / 15.0, &mut state.get_mut(&mut world));
+        let hand = damage::model_root(&p).transform_point3(p.last_world[2].w_axis.truncate());
+        p.loaded = Some(l);
+        let from = hand + Vec3::new(1.0, 0.5, 6.0);
+        // (how many of the net's lines the held parts meet with a sphere of `radius` round the hand, and how many its own ray test does, which has
+        // no sphere; and that no line is met by the held parts alone)
+        let mut lines = |radius: Option<f32>| {
+            p.loaded.as_mut().unwrap().model.part_spheres[2] = radius.map(|r| (Vec3::ZERO, r));
+            let held = damage::held_parts(&p, &game);
+            let mut met = (0, 0);
+            for (x, y) in (-20..=20).flat_map(|x| (-20..=20).map(move |y| (x, y))) {
+                let dir = (hand + Vec3::new(x as f32, y as f32, 0.0) * 0.02 - from).normalize();
+                let (kept, own) = (held.met(from, dir, 20.0), damage::ray_parts(&p, &game, from, dir, 20.0).is_some());
+                assert!(own || !kept, "a line met by the held parts alone: {x}, {y}");
+                assert!(!held.met(from, dir, 5.0), "short of the part");
+                met = (met.0 + usize::from(kept), met.1 + usize::from(own));
+            }
+            met
+        };
+        let (kept, own) = lines(None);
+        assert!(kept == own && (100..1000).contains(&own), "{kept} lines meet the held parts, {own} the character's own");
+        assert_eq!(lines(Some(0.2)), (own, own), "in a sphere round the whole of it");
+        let (kept, all) = lines(Some(0.05));
+        assert!(all == own && (1..own / 2).contains(&kept), "a sphere most of them pass by: {kept} of {own}");
     }
 
     /// #934: a dodge plays the clip of the stance the gun in hand is held in, the MOTION's clip in that stance (FUN_00150670
@@ -12766,7 +12825,7 @@ mod tests {
             m.bind_rows.push(Mat3::IDENTITY);
             m.bind_pos.push(Vec3::ZERO);
             m.inverse_bind.push(Mat4::IDENTITY);
-            m.part_collision.push(vec![]);
+            Arc::make_mut(&mut m.part_collision).push(vec![]);
             m.part_mass_centre.push(None);
             m.part_spheres.push(None);
         }

@@ -174,7 +174,10 @@ in the frames the gate was asked (fight time), as the spec's are:
   and the riders', 0 of the squad's 404 rounds and the Shrikes' 380 came without a gate pass that frame or the one
   before (before the fix 3 of Hawk's, at 19.27, 21.60 and 25.40 s, each into Brutus in his line); the members' bolts
   hit no member but Tex, who stands in their line at the recipe's start (Fire At Will: 8, main's exe 1d5d8795 8 and
-  1 on Brutus). e34's four guards (213 rounds) and the tutorial's Red Hand in cover (the cover branch's run, 175
+  1 on Brutus). **Since #923** the corridor meets his head and his arms and a refused gun stays on its target: over 600 frames of the
+  four recipes the members hit him 0 times in Fire At Will (the build before it, 6671b585: 0), 17 in Stand Ground (4), 1 in Cover Me (7)
+  and 0 in Move To (0), each of them a round let go with the line to the Shrike's head clear, as the game lets it go. One run's count
+  turns on where the Shrike stands, so they were taken over eighteen: 85 before, 51 now ([verified.md](verified.md), its last entry). e34's four guards (213 rounds) and the tutorial's Red Hand in cover (the cover branch's run, 175
   rounds) fired none from a frame whose muzzle corridor read blocked: the Red Hand's two raises cut by a corridor
   refusal (28.67-28.87 s and 34.40-34.60 s) left no round, nor did h_1730a68c's refusals with its gun up (28.20,
   32.87 and 44.47 s). One round did go into cover: the Red Hand's at 17.87 s, which passed the gate with the corridor
@@ -199,5 +202,6 @@ fires from the frame after (one frame); the CROUCH window's first 0.9 s with the
 modelled for the brains either. **The gun's pose in a pause:** the gate's refusal lowers the gun (char+0x7dc = 0,
 `FireState::lower`), and the game's is down through its pauses (todo/569 spec §3.6, beyond 60 m: take04_sheet t 11.0,
 11.8, 15.6 and 16.4), but Reloaded shows it up wherever the character turns to its refused target: the follow's
-`turned` (play.rs), the hold's and the walk's (play_orders.rs) and a brain's `m.aim` (play_brain.rs). Only the pose:
-no round leaves in a pause.
+`turned` (play.rs), the hold's and the walk's (play_orders.rs) and a brain's `m.aim` (play_brain.rs). It points at a follow
+camera's ray there, 5 degrees over the target, where the game's aim stays on the target (FUN_0004dd70), so it nods as each window
+opens and shuts (a gun refused by its muzzle corridor stays on the target since #923). Only the pose: no round leaves in a pause.
