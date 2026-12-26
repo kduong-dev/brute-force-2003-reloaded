@@ -21,8 +21,8 @@
 //!    game has it. One that can't be read is said in the log and left out.
 //!  - **What it stops**: the whole of it is one placed object of the arena (`Arena::place_with_blocker`, as the
 //!    map editor's scenery is), which characters, shots, grenades, corpses, decals and the follow camera meet as
-//!    they meet a level's; its rails, and upright walls along the hull's leaning ones, round its furniture and at the ramp's
-//!    sides, hold characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
+//!    they meet a level's; its rails, and upright walls along the hull's leaning ones, round its furniture, at the ramp's
+//!    sides and at its way in, hold characters alone, as the levels' blockers do. A jump under its ceilings is held as one in a cave is
 //!    (`ceiling_over`, play.rs `under_rock`): most of its rooms are lower than a jump is high. What goes off at a ceiling or a
 //!    leaning wall is put on the floor under it, not on the deck above or the ground outside (`under_the_deck`).
 //!  - **The cameras** stay under its ceilings too where the character is taller than the body he is moved as: the follow camera's
@@ -51,7 +51,7 @@ use bf_viewer::ship_rooms::ramp::Ramp;
 use bf_viewer::ship_rooms::{bounced, ceiling, over_a_floor, short_of, stand, Lamp, Sheet, MOST_LEAN};
 use bf_viewer::troop_ship::props::{furnish, lamps, props};
 use bf_viewer::troop_ship::rooms::{Finish, Room};
-use bf_viewer::troop_ship::{ramp_turn, Files, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
+use bf_viewer::troop_ship::{ramp_turn, ramp_walls, Files, Ship, SHIP_LEVEL, TRIM_MATERIAL, WALL_MATERIAL};
 
 use super::*;
 
@@ -402,7 +402,7 @@ fn park(mut commands: Commands, berth: Res<Berth>, game: Res<GameData>, mut map:
     // what it stops, and what the AI has to know of it
     let ramp = files.ramp_solid(down);
     let solid = [&ship.solid[..], &ramp, &furniture.solid].concat();
-    let blocker = [&ship.blocker[..], &files.ramp_sides(down), &furniture.blocker].concat();
+    let blocker = [&ship.blocker[..], &ramp_walls(&ramp), &furniture.blocker].concat();
     let (arena, object) = world::Arena::place_with_blocker(&solid, &blocker, at.compute_matrix(), GROUND);
     *RAMP.write().unwrap_or_else(|e| e.into_inner()) = ship.ramp(&ramp, at);
     SHIP_OBJECT.store(object, Ordering::Relaxed);

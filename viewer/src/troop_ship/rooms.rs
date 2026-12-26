@@ -13,7 +13,7 @@ use bevy::math::{Vec2, Vec3};
 use super::engine_room;
 use crate::ship_rooms::clip::Cell;
 use crate::ship_rooms::skin::{Skin, Stretches};
-use crate::ship_rooms::walls::{Flight, Loft, Look, Station, Walls, CELL_SLACK, CLEAR, HEADROOM, OUT_OF_REACH, OVERHANG, OVER_A_JUMP};
+use crate::ship_rooms::walls::{Flight, Loft, Look, Station, Walls, CELL_SLACK, CLEAR, HEADROOM, OUT_OF_REACH, OVERHANG, OVER_A_JUMP, PAINT};
 
 /// The main deck's height (m): of the galleries, the gunner's room and the landing behind the door. The hold's own floor is at 3.85.
 pub const MAIN_DECK: f32 = 3.9;
@@ -442,7 +442,7 @@ impl Rooms {
         for k in 0..TREADS {
             let (front, back, y) = (STAIRS_FOOT - run * k as f32, STAIRS_FOOT - run * (k + 1) as f32, LOWER_DECK + rise * (k + 1) as f32);
             self.slab(Vec3::new(left, y - 0.07, front + 0.03), Vec3::new(right, y, back), plate);
-            self.slab(Vec3::new(left, y - 0.075, front + 0.035), Vec3::new(right, y + 0.004, front - 0.05), hazard);
+            self.slab(Vec3::new(left - PAINT, y - 0.075, front + 0.035), Vec3::new(right + PAINT, y + 0.004, front - 0.05), hazard);
         }
         // (the right one ends a little over the floor: the belly is right under it)
         for (x, deep, foot) in [(left + 0.03, 0.4, LOWER_DECK), (right, 0.1, LOWER_DECK + 0.12)] {

@@ -1,11 +1,15 @@
 //! A ship's ramp let down to the ground, for whoever walks on the ground there (#983, `super`): what keeps people out of its sides
-//! (`sides`), and the AI's way round it (`Ramp`). Reloaded's own, as a ramp that comes down to the ground is
-//! (`crate::troop_ship::ramp_turn`).
+//! (`sides`), what leads them up it into the ship (`lead_in`), and the AI's way round it (`Ramp`). Reloaded's own, as a ramp that
+//! comes down to the ground is (`crate::troop_ship::ramp_turn`).
 //!
 //! **Its sides.** The ramp's collision is a sheet, and the arena asks for the underside of a floor at the middle of a body (arena.rs
 //! `WallSection`). Where the ramp is lower than that and higher than a step, 0.5 to 0.95 m over the ground, nothing of it held
 //! whoever came from the side: he walked in, stood with the ramp through his middle, and a step farther up it threw him out under
 //! the hull. Upright walls under its edges hold him.
+//!
+//! **The way in.** The ramp is wider than the opening it goes up through. Whoever came up it with a shoulder beyond that stood still
+//! where his head was as high as the hull's underside: a step up that would raise his head into a face over him isn't made
+//! (`Arena::clear`), and a face that lies flat is nothing to slide along. Upright walls over the ramp lead him in before that.
 //!
 //! **The AI's way.** The ramp slopes over whoever walks under the hull. Where it is as low as his head it holds him, and as he meets
 //! it square on there is nothing to slide along. The AI can't see that coming: its feelers (bf_play's play_avoid.rs) are rays at the
@@ -18,8 +22,9 @@
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
 
-use super::body::{HEIGHT, RADIUS, STEP_UP};
+use super::body::{HEAD_ROOM, HEIGHT, RADIUS, STEP_UP};
 use super::clip::{within, Half};
+use super::walls::OVERHANG;
 use super::HOLLOW_METAL;
 
 /// As near as this (m) to a corner of the way he is at it, and goes on. As near to the box round the ramp what a feeler met is the
@@ -28,6 +33,9 @@ const GIVE: f32 = 0.1;
 /// How far (m) outside the place he keeps out of (`Ramp::taken`) the corners are that his way turns at, 0.9 m from the ramp's sides:
 /// the AI turns in a curve, by 200 degrees a second at most (viewer/docs/nav/steering.md), and may cut one. Reloaded's own.
 const ROOM: f32 = 0.5;
+/// How long (m) the way is on which those who come up a ramp are led in (`lead_in`): from its very edge they go aside by 0.6 m on it.
+/// The ramp is higher than a step where it begins, so whoever gets on it at its foot from the side meets nothing. Reloaded's own.
+const LEAD: f32 = 1.0;
 
 /// The box round `points`, by its least and its greatest corner; None without any.
 fn boxed(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
@@ -43,12 +51,34 @@ fn low_part(solid: &[([Vec3; 3], u8)], ground: f32, low: f32) -> Option<(Vec3, V
 
 /// The walls, for people alone, that keep them out of the sides of a ramp let down toward the ship's nose, with their world
 /// material. The ramp's collision is `solid`, the ground `ground` high, both in the ship's frame. They stand upright under its two
-/// edges, met from both sides, from its foot to where it is a body's height up. So they are below whoever is on the ramp, and he
-/// steps over them where it is no higher than a step. They go that much into the ground, which isn't level on a map.
+/// edges, OVERHANG inside them (who steps off an edge and turns back at once would get in under it otherwise), met from both sides,
+/// from its foot to where it is a body's height up. So they are below whoever is on the ramp, and he steps over them where it is no
+/// higher than a step. They go that much into the ground, which isn't level on a map.
 pub fn sides(solid: &[([Vec3; 3], u8)], ground: f32) -> Vec<([Vec3; 3], u8)> {
     let foot = ground - STEP_UP;
-    low_part(solid, ground, -STEP_UP).into_iter().flat_map(|(lo, hi)| [lo.x, hi.x].map(|x| [(foot, lo.z), (foot, hi.z), (hi.y, hi.z), (lo.y, lo.z)].map(|(y, z)| Vec3::new(x, y, z))))
-        .flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d], [a, c, b], [a, d, c]]).map(|t| (t, HOLLOW_METAL)).collect()
+    low_part(solid, ground, -STEP_UP).into_iter().flat_map(|(lo, hi)| [lo.x + OVERHANG, hi.x - OVERHANG].map(|x| [(foot, lo.z), (foot, hi.z), (hi.y, hi.z), (lo.y, lo.z)].map(|(y, z)| Vec3::new(x, y, z))))
+        .flat_map(both_ways).collect()
+}
+
+/// The walls, for people alone, that lead those who come up a ramp in through the opening over it, with their world material. The
+/// ramp's collision is `solid`, the ground `ground` high, and the hull's underside ends beside the opening on a line between the
+/// two places `edge`, the one toward the nose first (on the right side; the left one is its mirror image): all in the ship's frame.
+/// They stand upright, met from both sides: from a body's radius outside the ramp in to that line, LEAD long, up to where a head on
+/// the ramp comes near the underside, and on along the line. They begin over the heads of those on the ground, and hold nobody there.
+pub fn lead_in(solid: &[([Vec3; 3], u8)], ground: f32, edge: [Vec3; 2]) -> Vec<([Vec3; 3], u8)> {
+    let [nose, tail] = edge;
+    let near = nose.y.min(tail.y) - HEAD_ROOM - HEIGHT;
+    let foot = ground + HEIGHT + HEAD_ROOM;
+    low_part(solid, ground, near - ground).into_iter().flat_map(|(lo, hi)| {
+        let inner = nose.lerp(tail, (lo.z - nose.z) / (tail.z - nose.z));
+        let outer = Vec3::new(hi.x.max(-lo.x) + RADIUS, inner.y, lo.z - LEAD);
+        [(outer, inner), (inner, tail)].into_iter().flat_map(move |(a, b)| [1.0, -1.0].map(|side| [a.with_y(foot), b.with_y(foot), b, a].map(|p| p.with_x(side * p.x))))
+    }).flat_map(both_ways).collect()
+}
+
+/// A flat wall of four corners that is met from both sides, with its world material.
+fn both_ways([a, b, c, d]: [Vec3; 4]) -> [([Vec3; 3], u8); 4] {
+    [[a, b, c], [a, c, d], [a, c, b], [a, d, c]].map(|t| (t, HOLLOW_METAL))
 }
 
 /// A ramp let down from under a ship toward its nose, as the AI has to know it.
@@ -109,11 +139,11 @@ impl Ramp {
     }
 
     /// The same of a place in the world: where those who follow somebody at `goal` stand when he is in the rooms over the ramp, as near to
-    /// him as they get. `goal` itself where it isn't over the ramp.
+    /// him as they get, on the ground. `goal` itself where it isn't over the ramp.
     pub fn beside(&self, goal: Vec3) -> Vec3 {
         let to = self.ship.compute_affine().inverse().transform_point3(goal);
         let near = self.near(to);
-        if near == to.xz() { goal } else { self.ship.transform_point(near.extend(to.y).xzy()) }
+        if near == to.xz() { goal } else { self.ship.transform_point(near.extend(self.ground).xzy()) }
     }
 
     /// Whether what a feeler met at `at` (in the world) is the ramp: within a hand's breadth of the box round it. Nothing else of
@@ -254,10 +284,12 @@ mod tests {
                 assert_eq!(way.is_some(), wanted.is_some(), "{what}: {way:.2?}");
                 assert!(way.zip(wanted).is_none_or(|(a, b)| a.distance(b) < 0.01), "{what}: {way:.2?}, not {wanted:.2?}");
             }
-            // (those who follow one in the rooms over it stand behind it, or in front of its lower half; elsewhere it is his own place)
-            for (at, near) in [((0.1, 5.0, -9.5), (0.1, -8.8)), ((0.1, 5.0, -10.5), (0.1, -12.4)), ((0.1, 5.0, 2.0), (0.1, 2.0)), ((3.0, 0.0, -10.0), (3.0, -10.0))] {
-                let found = ship.compute_affine().inverse().transform_point3(ramp.beside(ship.transform_point(at.into())));
-                assert!(found.distance(Vec3::new(near.0, at.1, near.1)) < 0.01, "beside {at:?}: {found:.2}");
+            // (those who follow one in the rooms over it stand on the ground behind it, or in front of its lower half; elsewhere it is his
+            // own place)
+            let beside = [((0.1, 5.0, -9.5), (0.1, 0.0, -8.8)), ((0.1, 5.0, -10.5), (0.1, 0.0, -12.4)), ((0.1, 5.0, 2.0), (0.1, 5.0, 2.0)), ((3.0, 0.3, -10.0), (3.0, 0.3, -10.0))];
+            for (at, near) in beside.map(|(at, near)| (Vec3::from(at), Vec3::from(near))) {
+                let found = ship.compute_affine().inverse().transform_point3(ramp.beside(ship.transform_point(at)));
+                assert!(found.distance(near) < 0.01, "beside {at:.2}: {found:.2}");
             }
             // (what of it a feeler meets is the ramp; the ground in front of it and a leg beside it aren't)
             let places = [(0.0, 1.0, -11.0), (1.5, 0.9, -11.2), (-1.5, 3.9, -5.2), (0.0, 0.8, -14.0), (2.0, 0.8, -9.0)];

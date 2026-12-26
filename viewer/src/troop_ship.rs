@@ -39,7 +39,7 @@ use crate::bf::character::{Game, Geoset};
 use crate::bf::collision::MATERIAL_SLIDE;
 use crate::bf::weapon::WeaponModel;
 use crate::ship_rooms::clip::{area, fan, less, less_all, within, Cell, Half, Vertex};
-use crate::ship_rooms::ramp::{sides, Ramp};
+use crate::ship_rooms::ramp::{lead_in, sides, Ramp};
 use crate::ship_rooms::skin::{Places, Skin, Stretches};
 use crate::ship_rooms::walls::{Face, Stops};
 use crate::ship_rooms::{no_slide, pieces, sheets, triangles, Sheet, Triangle, HOLLOW_METAL};
@@ -68,6 +68,10 @@ pub const GROUND: f32 = -0.9;
 const FOOT: f32 = 0.1;
 /// The most the ramp is turned down (rad, 29 degrees), however low the ground lies. Reloaded's own.
 const RAMP_MOST: f32 = 0.5;
+/// Where the hull's underside ends beside the opening that the ramp goes up through, on the right side: toward the nose and toward the
+/// tail. On the left side it is the same, mirrored. Two corners of the hull's collision surface, and the straight edge between them of
+/// one long flat face: toward the nose the opening is narrower than the hold, whose walls are 1.78 m from the middle all along.
+const BELLY_EDGE: [Vec3; 2] = [Vec3::new(1.25, 2.23, -22.13), Vec3::new(1.78, 2.36, -4.9)];
 
 /// The hull's material with the picture of the door on it: the hold's end wall.
 const DOOR_PICTURE: u32 = 0x15CC_2D16;
@@ -327,15 +331,16 @@ impl Files {
         self.ramp_surface.iter().map(|&(t, material)| (t.map(|p| at.transform_point(p)), no_slide(material))).collect()
     }
 
-    /// What keeps people out of the ramp's sides when it is turned `down` (`ramp::sides`), in the ship's frame.
-    pub fn ramp_sides(&self, down: f32) -> Vec<([Vec3; 3], u8)> {
-        sides(&self.ramp_solid(down), GROUND)
-    }
-
     /// The ramp's foot in the ship's frame when it is turned `down`: the lowest corner of its collision.
     pub fn ramp_foot(&self, down: f32) -> Vec3 {
         self.ramp_solid(down).into_iter().flat_map(|(t, _)| t).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(Vec3::ZERO)
     }
+}
+
+/// What the ramp has for people alone when its collision is `ramp` (`Files::ramp_solid`), in the ship's frame: what keeps them out of
+/// its sides (`ramp::sides`) and leads them up it into the hold (`ramp::lead_in`).
+pub fn ramp_walls(ramp: &[([Vec3; 3], u8)]) -> Vec<([Vec3; 3], u8)> {
+    [sides(ramp, GROUND), lead_in(ramp, GROUND, BELLY_EDGE)].concat()
 }
 
 /// How far the ramp is turned down (rad) for its foot to meet the ground: the least turn that takes `foot`

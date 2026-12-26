@@ -16,8 +16,8 @@
 //!     body's blocker (`Arena::place_with_blocker`). By the body's number a jump is held under the ship's ceilings (`ceiling`; what
 //!     goes off at one finds the floor under it so too, and at a leaning wall by `over_a_floor`), and a grenade and a muzzle on
 //!     their side of its walls (`bounced`, `short_of`): on the levels nothing sweeps those.
-//!  6. **Its ramp** (`ramp`), let down to the ground: what keeps people out of its sides, which goes into that blocker, and for the
-//!     AI the way round it, as it holds whoever walks under it.
+//!  6. **Its ramp** (`ramp`), let down to the ground: what keeps people out of its sides and what leads them up it into the ship, both
+//!     for that blocker, and for the AI the way round it, as it holds whoever walks under it.
 //!
 //! What walks in the rooms is `body`: bf_play moves every character as one of that size.
 //!

@@ -180,9 +180,15 @@ level's objects:
     again, for as long as he pressed on;
   * round the stairs' opening in the crew room, 2 m high where its railing is 1 m: whoever came down on top of that would have his
     head in the ceiling;
-  * under the ramp's two edges, from the ground up to it (`ramp::sides`). The ramp is a sheet, and the arena asks for the underside of
-    a floor at the middle of a body: where it is 0.5 to 0.95 m over the ground, whoever came from the side walked in and stood with the
-    ramp through his middle. One of the squad who crouched there was thrown out under the hull, 2.7 m in a fifth of a second.
+  * under the ramp's two edges, 0.1 m inside them, from the ground up to it (`ramp::sides`). The ramp is a sheet, and the arena asks for
+    the underside of a floor at the middle of a body: where it is 0.5 to 0.95 m over the ground, whoever came from the side walked in
+    and stood with the ramp through his middle. One of the squad who crouched there was thrown out under the hull, 2.7 m in a fifth of a
+    second;
+  * over the ramp, beside its way in (`ramp::lead_in`), from over the heads of those on the ground up to the hull. The ramp is 3.7 m
+    wide, and the opening it goes up through 3.3 m where a head on it gets as high as the hull's underside (z -9.7, 2.32 m up). Whoever
+    came up more than 1.2 m beside the middle stood still there: a step up that would raise his head into a face over him isn't made
+    (`Arena::clear`), and a face that lies flat is nothing to slide along. From z -11.1 to -10.1 the walls lead him in to the opening's
+    edge, and on along that into the hold.
 
   The stairs' rails and the balcony's railing hold people too, a metre high as they are drawn (`Walls::railing`): a jump takes one
   over them. Off the stairs' open side he comes down in the back room, and over the balcony's railing in the engine room, between the
@@ -225,9 +231,11 @@ everywhere; whether his picture fits is another matter ("Who fits").
   the height of a character's head, and the Seer Priest's was over the upper deck's first ceiling, which put the camera
   on the ship's roof. It still is over the cockpit's.
 * **First person**: the eyes are held 0.10 m under the ship's ceilings the same way (`eyes_under_ceiling`, play_first_person.rs
-  `place_eyes`), as far as the levels' faces keep them (`OVERHEAD_CLEAR`). The Seer Priest's and Shadoon's stand 2.3 m over the floor,
-  and with the first ceiling, at 2.3, they looked out over it, at the sky and the hull's inside. Now that is only so at the cockpit's
-  front and in a jump, where they'd go through the ceiling.
+  `place_eyes`), as far as the levels' faces keep them (`OVERHEAD_CLEAR`). The Seer Priest's and Shadoon's stand 2.3 m over the floor:
+  under the first rooms' ceiling, 2.3 m high, they looked out over it, at the sky and the hull's inside. The ceilings are higher now.
+  Only at the cockpit's front and in a jump would their eyes still come through one; there they are held down, and nothing outside
+  shows. The body stays as tall as it is, so more of a tall character's own model comes into his view there: the Seer Priest's hands
+  and sleeves up to the middle of the picture, Shadoon's shoulder and arm over up to half of it.
 * **In the cockpit, 2.8 to 2.3 m high where one walks, the follow camera stands close behind those two**: 0.4 m behind Shadoon, 1.75
   behind the Seer Priest, who fade and fill much of the picture. In the crew room, on the balcony and below it has its full distance.
 
@@ -350,9 +358,10 @@ goes through these steps:
    MOST_LEAN, and nothing holds it to that. `Arena::place_with_blocker(solid, blocker, matrix, ..)`
    makes it solid and gives its number, by which `ceiling`, `bounced` and `short_of` hold a jump, a grenade and a muzzle in it.
 6. **Its ramp**, if it has one that comes down to the ground toward the nose: `ramp::sides(solid, ground)` are the walls that keep people
-   out of its sides, for the blocker of step 5. For the AI `ramp::Ramp::of(solid, ground, ship, rooms)` knows it, `way` leads whoever is
-   on the ground round it, `beside` says where those stand who follow somebody in the rooms over it, and `holds` which of a feeler's
-   hits are the ramp.
+   out of its sides, for the blocker of step 5, and `ramp::lead_in(solid, ground, edge)` those that lead whoever comes up it in between
+   the edges of the opening over it, where that is narrower than the ramp (`edge` is the line on which the hull's underside ends beside
+   it). For the AI `ramp::Ramp::of(solid, ground, ship, rooms)` knows it, `way` leads whoever is on the ground round it, `beside` says
+   where on the ground those stand who follow somebody in the rooms over it, and `holds` which of a feeler's hits are the ramp.
 
 What to know before:
 
@@ -420,7 +429,9 @@ the walkway's ends and the tall console's turn to the room. What those two touch
     every place on a slope use all processors, 7 minutes one alone and 23 all three with a build beside them, so they are made by hand
     (`cargo test --lib -- --ignored --nocapture after_every_jump`), when the rooms or the way a body moves have changed.
   * Whoever comes at the ramp from the side, every 10 cm along it, gets on it (22 ways), is held beside it (54) or walks under it (18),
-    and never stands in it. Nor does one who comes down over its edge and turns back.
+    and never stands in it. Nor does one who comes down over its edge and turns back, however soon.
+  * Whoever walks up the ramp gets aboard: from every 10 cm across it, straight on or pressed to a side, with the ramp let down by 16 to
+    29 degrees, 773 ways (`the_ramp_takes_everybody_aboard`). Without the walls that lead him in he stood still half way up.
   * The AI's way round the ramp leads from 68 places round it to 7 others on the ground, and to within 2 m of a leader at 66 places
     over the ramp and on it: 4,964 ways, all gone. Straight on he is held at z -7.87.
   * The lowest places over whoever walks there: 2.78 m in the crew room and on the balcony (z -3.9, over the higher deck beside its
@@ -496,10 +507,17 @@ the walkway's ends and the tall console's turn to the room. What those two touch
 * **The squad beside it** (`BF_TEST_FULL_SQUAD=1 BF_GAIT_LOG=1`). "On the spot" is a mate who isn't idle and gets less than 0.4 m
   away in a second or more. Tex goes in and to the cockpit with the others behind him, to the cockpit and out again, to the engine
   room and to the balcony, 34 to 60 s each: nobody on the spot. (With the first rooms Hawk had run on the spot under the ramp for 5 s
-  on the first of these ways.) Before the rooms changed, and not made again: seventeen places in the ship, on, under and beside the
+  on the first of these ways.) When he comes from 30 m in front of the ship with them behind him, goes through the rooms and leaves
+  again, two of the three come up into the hold and wait there, the third waits below, and all leave with him; nobody on the spot
+  either. Before the rooms changed, and not made again: seventeen places in the ship, on, under and beside the
   ramp and by the legs and wheels, where nobody ran on the spot, and Tex walking at random round, under and through it, 80 s at a
   time: 5.9 s, all three together, in 16 walks on the flat floor, none in 5 on sdm_e10 and 1.0 s in 4 on sdm_e40, none of it at the
   ramp but at the nose wheels, whose collision is the game's own, and at a leg that stands on his route ("Not done").
+* **Up the ramp beside its middle** (`BF_MAP=flat BF_TROOP_SHIP=60,0 BF_TEST_GOTO=61.6,-17,61.6,1.5`): a run straight on 1.3, 1.6 and
+  1.8 m to either side of the middle takes Tex into the hold each time, at nearly his full pace. Before he was led in there he stood
+  still at z -9.7, 1.6 m to either side and 1.3 to the right.
+* **The treads' painted edges** reach 2 mm past the treads' ends (`walls::PAINT`). With both ends in one plane they flickered: from five
+  places, the camera moved on by 0.4 mm seven times, 40 to 1,450 pixels changed each time but one, and now none does.
 * **From outside**: six pictures from all sides, above and below are those of the first rooms' ship but for two panes under the end
   of the tail boom, where the wall that closes it now shows (0.1% of that picture, by 17 of 255 at most).
 * **Without the hook nothing changes.** Against the baseline and against the first rooms' build (dab38bdc): e10 and sdm_e10 with
@@ -507,17 +525,20 @@ the walkway's ends and the tall console's turn to the room. What those two touch
   grenades too), sdm_e34 with three bots, m03_a, the flat floor alone and with the squad, ten runs of 2,060 frames in all: no frame
   differs from the first rooms', and from the baseline's none in nine. In the tenth, sdm_e10 walked up to, one to three single pixels
   were off in 43 of 200 frames, the state logs being the same. That was the one run's doing, as in the round before: made again, five
-  times with this build and five with the baseline, all ten were the same. With the last build three of the ten were made once more,
-  and none differed. The schedules hold the same 781 systems in the same order (`BF_SCHEDULE_DUMP=1`); with the ship one more, `park`
+  times with this build and five with the baseline, all ten were the same. With the last build five of the ten were made against the
+  baseline once more (the walks up to both levels' ships, inside e10's hold, the three bots, m03_a), and none of their 1,100 frames
+  differed. The schedules hold the same 781 systems in the same order (`BF_SCHEDULE_DUMP=1`); with the ship one more, `park`
   (OnEnter(Playing)), and with the walk its reset (OnEnter(Playing)) and `walk` (Update).
 * **Times.** Parking the furnished ship takes 0.37 s, once, as the map starts (the middle one of eight runs on the flat floor, 0.35
   to 0.40; the first rooms' ship 0.20 beside them). Its own archive is read in 60 to 80 ms of that, its props' four beside it without
   a wait. It is 31,279 triangles (hull 3,826, ramp 116, hold 66, lining 62, rooms 5,084, glass 5, furniture 22,120), its collision
-  17,536 and 4,872 for people alone. Frame times (sdm_e40, `BF_START=6 BF_TROOP_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
+  17,536 and 4,888 for people alone. Frame times (sdm_e40, `BF_START=6 BF_TROOP_SHIP=-8,148,180 BF_TEST_SETTINGS=vsync=false
   BF_FRAME_TIME_LOG=1`, no capture, the middle frame of 22 s, twice each and in turn with the first rooms' build): 3.9 to 5.4 ms
   without the ship, 3.7 to 5.3 with it in front of him, 3.8 to 5.1 in the crew room, the left gallery, the back room, the engine room
   and on the balcony, 3.8 to 5.6 in the first rooms. Another program ran beside some of them, and two runs of the same differ by as
-  much as any two places.
+  much as any two places. With the last build, three times each in turn while others kept the PC busy, the middle one was 6.5 ms without
+  the ship (5.8 to 7.4), 6.3 in front of it (5.6 to 6.5), 6.4 in the crew room (5.9 to 6.7), 6.2 in the back room (6.2 to 6.6) and 7.0
+  in the engine room (6.0 to 7.2).
 
 ### Not done
 

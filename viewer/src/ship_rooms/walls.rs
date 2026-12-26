@@ -31,6 +31,9 @@ pub const OVER_A_JUMP: f32 = 2.0;
 pub const OVERHANG: f32 = 0.1;
 /// How far (m) every wall is kept from the hull's skin at least, wherever between two stations.
 pub const CLEAR: f32 = 0.05;
+/// How far (m) the paint on a tread's edge reaches past the tread's ends: with both ends in one plane now the one was drawn and now
+/// the other, and they flickered. Reloaded's own.
+pub const PAINT: f32 = 0.002;
 /// How far (m) past a room's faces the space it takes up reaches: over the slack between two rooms' cells
 /// and the hull's unevenness, less than the gap to the next room.
 pub const CELL_SLACK: f32 = 0.02;
@@ -488,7 +491,7 @@ impl<L: Copy> Walls<L> {
         for k in 0..f.count {
             let (z, y) = (f.run * (f.count - 1 - k) as f32, f.low + f.rise() * (k + 1) as f32);
             self.slab(Vec3::new(left, f.low, f.top + way * z), Vec3::new(right, y, f.top + way * (z + f.run)), tread);
-            self.slab(Vec3::new(left, y - 0.06, f.top + way * (z + f.run - 0.04)), Vec3::new(right, y + 0.004, f.top + way * (z + f.run + 0.005)), edge);
+            self.slab(Vec3::new(left - PAINT, y - 0.06, f.top + way * (z + f.run - 0.04)), Vec3::new(right + PAINT, y + 0.004, f.top + way * (z + f.run + 0.005)), edge);
         }
         self.slab(Vec3::new(left, f.high + 0.001, f.top - way * 0.1), Vec3::new(right, f.high + 0.004, f.top), edge);
     }
