@@ -16,6 +16,7 @@
 //! **Hung in each vehicle** of its kind (`Fitter::fit`), whoever drew it: a level's, the map editor's, one drawn again at a new round (#800).
 //! It goes under the model's root, on nodes of its own, so it goes with the model when the wreck takes its place. A window's part of the
 //! model is taken off and drawn as glass, a pane each, so that each is sorted among what is see-through (smoke, sparks) by its own place.
+//! Whoever sees out of them with his own eyes (#1002) sees them clear (`look_out`).
 //!
 //! **Its light** is the hull's own: its materials take the buffer and the pair (outdoors, or indoors in a hangar) that the vehicle's own
 //! parts are drawn by (`Lamps`), so it is right in every place a vehicle is drawn. As every level mesh, it casts no shadow and the roof
@@ -41,7 +42,7 @@ use bf_viewer::shapes::Shapes;
 use super::driving::Roots;
 use super::editor_indoor::OwnLook;
 use super::interior_build::{Look, SCREEN_PICTURE};
-use super::vehicles::{name_of, Vehicle};
+use super::vehicles::{name_of, Vehicle, VehicleControl};
 use super::*;
 
 /// How rough an interior's glass is and how much it reflects (bevy's `reflectance`). **Not the hummer's design's 0.1 and 0.5**, whose
@@ -50,6 +51,11 @@ use super::*;
 /// fit, by eye.
 const GLASS_ROUGHNESS: f32 = 0.35;
 const GLASS_REFLECTANCE: f32 = 0.3;
+/// The glass of the windows one sees out of with one's own eyes (`look_out`, #1002): its colour (linear), and how much of what's behind it it
+/// hides. No light falls on it. **Reloaded's own**, a fit by eye: enough of a tint to see that there is glass. Its own (`Plan::glass`) hides a
+/// fifth and shines with the level's light, and from the seat, where it is all over the picture, that is a haze: on mp6 it had the night sky
+/// ahead at (41, 58, 23) of 255, which is at (22, 21, 19) through this.
+const SEEN_OUT_OF: [f32; 4] = [0.02, 0.035, 0.04, 0.08];
 
 /// Whether BF_CAB_LOG is set.
 pub(super) fn log() -> bool {
@@ -236,6 +242,14 @@ impl Interior {
 #[derive(Component)]
 pub(super) struct Fitted;
 
+/// A window's pane of glass, in the place of the model's own (`Fitter::hang`).
+#[derive(Component)]
+pub(super) struct Pane;
+
+/// On a pane that someone sees out of: its own glass, for afterwards (`look_out`).
+#[derive(Component)]
+pub(super) struct SeenOutOf(Handle<LevelMaterial>);
+
 /// The glass of colour `c` (`Plan::glass`), drawn from both sides.
 fn glass(c: [f32; 4]) -> StandardMaterial {
     StandardMaterial { base_color: Color::linear_rgba(c[0], c[1], c[2], c[3]), perceptual_roughness: GLASS_ROUGHNESS, reflectance: GLASS_REFLECTANCE,
@@ -366,18 +380,19 @@ impl Fitter<'_, '_> {
             if let Some(own) = own {
                 e.insert(own.clone());
             }
+            e.id()
         };
         for (node, at, look, mesh) in &interior.parts {
             hang(*node, *at, mesh, lit(*look), None);
         }
-        let (mut cut, mut gone) = (vec![], vec![]);
+        let (mut cut, mut gone, mut panes) = (vec![], vec![], vec![]);
         for (i, part, now, own) in &of_hull {
             let h = &interior.hull[*i];
             for (node, piece) in &h.pieces {
                 hang(*node, Vec3::ZERO, piece, now.clone(), own.as_ref());
             }
             for (at, pane) in &h.panes {
-                hang(0, *at, pane, lit(Look::Glass(0)), None);
+                panes.push(hang(0, *at, pane, lit(Look::Glass(0)), None));
             }
             match &h.left {
                 Left::Whole => {}
@@ -389,6 +404,9 @@ impl Fitter<'_, '_> {
             println!("{}: {name} fitted, {} of its model's parts found, {} windows made glass{}, lit {}", interior.tag, of_hull.len(), gone.len(),
                      if cut.is_empty() { String::new() } else { format!(", {} parts cut", cut.len()) }, if lamps.indoor { "indoors" } else { "outdoors" });
         }
+        for pane in panes {
+            self.commands.entity(pane).insert(Pane);
+        }
         for (part, mesh) in cut {
             self.commands.entity(part).insert(Mesh3d(mesh));
         }
@@ -396,6 +414,33 @@ impl Fitter<'_, '_> {
             self.commands.entity(part).despawn();
         }
         self.commands.entity(root).insert(Fitted);
+    }
+}
+
+/// Draws the windows of the vehicle the player sees out of with the eyes of his body in it clear (`SEEN_OUT_OF`), and any others as they are
+/// (#1002, play_vehicle_eyes.rs `behind_glass`). The frame he gets out in is still seen from the seat, so nothing changes in it. Last in the
+/// interiors' schedules (play_cockpit.rs `CockpitUpdate`), so that it finds what they have hung in the frame, in either vehicle.
+#[allow(clippy::type_complexity)]
+pub(super) fn look_out(mut commands: Commands, ctl: Res<VehicleControl>, player: Res<Player>, view: Res<first_person::FirstPerson>, roots: Roots,
+                       parents: Query<&ChildOf>, panes: Query<(Entity, &MeshMaterial3d<LevelMaterial>, Option<&SeenOutOf>), With<Pane>>,
+                       mut materials: ResMut<Assets<LevelMaterial>>, mut clear: Local<Option<Handle<LevelMaterial>>>) {
+    let ride = ctl.session.as_ref();
+    if ride.is_some_and(|s| s.ending) {
+        return;
+    }
+    let from = ride.filter(|s| vehicle_eyes::behind_glass(s, &player, &view));
+    let root = from.and_then(|s| super::driving::root_of(&roots, s.vehicle.object as u32));
+    for (pane, now, own) in &panes {
+        let seen_out_of = root.is_some_and(|r| parents.iter_ancestors(pane).any(|a| a == r));
+        if let (true, None) = (seen_out_of, own) {
+            let clear = clear.get_or_insert_with(|| {
+                let [r, g, b, a] = SEEN_OUT_OF;
+                materials.add(LevelMaterial { base: StandardMaterial { base_color: Color::linear_rgba(r, g, b, a), unlit: true, ..glass(SEEN_OUT_OF) }, extension: default() })
+            });
+            commands.entity(pane).try_insert((SeenOutOf(now.0.clone()), MeshMaterial3d(clear.clone())));
+        } else if let (false, Some(own)) = (seen_out_of, own) {
+            commands.entity(pane).try_remove::<SeenOutOf>().try_insert(MeshMaterial3d(own.0.clone()));
+        }
     }
 }
 

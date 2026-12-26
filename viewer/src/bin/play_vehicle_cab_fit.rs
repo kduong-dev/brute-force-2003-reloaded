@@ -378,4 +378,90 @@ mod tests {
         assert!(sat >= 28 && lords > 0, "{sat} {lords}");
         assert!(bad.is_empty(), "{:#?}", bad);
     }
+
+    /// How much of a 16:9 picture seen from `eye` turned `turn` (play.rs `FOV_Y`, the near plane play_first_person.rs `NEAR`) has any of the
+    /// triangles `tris` in it (0 to 1), and how high up it the highest of them is (0 its bottom, 1 its top): looked at in 160 by 90 cells.
+    fn covered(tris: &[[Vec3; 3]], eye: Vec3, turn: Quat) -> (f32, f32) {
+        const CELLS: (usize, usize) = (160, 90);
+        let (into, tall, near) = (turn.inverse(), (FOV_Y * 0.5).tan(), first_person::NEAR);
+        let mut on = vec![false; CELLS.0 * CELLS.1];
+        for t in tris {
+            let v = t.map(|p| into * (p - eye));
+            // (what is ahead of the near plane, on the picture: its cells across and up from the bottom left)
+            let mut ring: Vec<Vec2> = vec![];
+            for i in 0..3 {
+                let (a, b) = (v[i], v[(i + 1) % 3]);
+                let shown = |p: Vec3| Vec2::new((p.x / -p.z / (tall * 16.0 / 9.0) * 0.5 + 0.5) * CELLS.0 as f32, (p.y / -p.z / tall * 0.5 + 0.5) * CELLS.1 as f32);
+                if a.z <= -near {
+                    ring.push(shown(a));
+                }
+                if (a.z <= -near) != (b.z <= -near) {
+                    ring.push(shown(a.lerp(b, (-near - a.z) / (b.z - a.z))));
+                }
+            }
+            let Some(lo) = ring.iter().copied().reduce(Vec2::min) else { continue };
+            let hi = ring.iter().copied().fold(lo, Vec2::max);
+            let cells = |lo: f32, hi: f32, n: usize| (lo.floor().max(0.0) as usize)..(hi.ceil().clamp(0.0, n as f32) as usize);
+            for y in cells(lo.y, hi.y, CELLS.1) {
+                for x in cells(lo.x, hi.x, CELLS.0) {
+                    let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let side = |i: usize| (ring[(i + 1) % ring.len()] - ring[i]).perp_dot(c - ring[i]);
+                    if (0..ring.len()).all(|i| side(i) >= 0.0) || (0..ring.len()).all(|i| side(i) <= 0.0) {
+                        on[y * CELLS.0 + x] = true;
+                    }
+                }
+            }
+        }
+        let top = (0..on.len()).rev().find(|&i| on[i]).map_or(0.0, |i| (i / CELLS.0 + 1) as f32 / CELLS.1 as f32);
+        (on.iter().filter(|c| **c).count() as f32 / on.len() as f32, top)
+    }
+
+    /// **What every body sees of itself, and how much room its eyes have** (#1002), on the hummer's two chairs and at the chopper's sticks,
+    /// with its head cut out as the view cuts it: looking ahead, down over the dashboard, and to either side. The eyes are clear of all the
+    /// interior takes up whichever way they look, by more than the near plane's corners are off (0.05 m at 21:9), and the body never fills
+    /// the picture ahead. Ignored: it needs the game's data; run it with `cargo test --bin bf_play -- --ignored
+    /// every_body_sees_out_of_its_seat --nocapture`, which prints each one's eyes and shares.
+    #[test]
+    #[ignore = "needs the game's data"]
+    fn every_body_sees_out_of_its_seat() {
+        let (game, dir) = everyone();
+        let cab: Vec<Space> = build(&Props::read(&game, &dir, &WANTS)).spaces.into_iter().map(|(_, s)| s).collect();
+        let mut level = game.scenery_base();
+        level.load_scenery(&dir, "e10").expect("a level with a chopper");
+        let hull = Hull::new(&mesh_geosets(&level, HULL).expect("the chopper's mesh"), CANOPY);
+        let cockpit: Vec<Space> = cockpit::build(&Props::read(&game, &dir, &cockpit::WANTS), &hull).inside.spaces.into_iter().map(|(_, s)| s).collect();
+        let looks = [("ahead", 0.0, 0.0), ("down", 0.0, -0.4), ("lap", 0.0, -1.1), ("left", 1.2, 0.0), ("right", -1.2, 0.0), ("left 100", 1.75, 0.0), ("right 100", -1.75, 0.0)];
+        let mut bad = vec![];
+        for (seat, spaces) in [(Seat::Driver, &cab), (Seat::Front, &cab), (Seat::Pilot, &cockpit)] {
+            let hips = seat_local(seat, Vec3::new(-1.72, 0.01, -2.88), Vec3::new(1.73, 2.27, 2.97), -0.42).hips;
+            let chair = Chair::of(seat).expect("a chair");
+            let (sat, _) = each(&game, seat, |body| {
+                let (model, s) = (&body.model, &body.sitter);
+                let own = hips + s.hips(&chair) + s.eyes();
+                let eye = |turn: f32| super::super::vehicle_eyes::placed((hips + s.hips(&chair), s.eyes()), seat, None, 0.0, turn);
+                let room = (-32..=32).map(|k| eye(k as f32 * 0.1)).flat_map(|at| spaces.iter().map(move |s| -s.depth(at))).fold(f32::MAX, f32::min);
+                let mut seen = looks.map(|_| (0.0f32, 0.0f32));
+                for &c in &body.idles {
+                    for k in 0..3 {
+                        let mut pose = model.pose(&game, c, model.anims[c].duration * k as f32 / 3.0, None, 0.0);
+                        s.sit(model, &Sit { chair, hips, hands: 1.0 }, &mut pose);
+                        let world = model.world(&pose);
+                        let root = hips + s.hips(&chair) - s.pelvis(&world);
+                        let tris = first_person::beheaded(model, &world).into_iter().map(|t| t.map(|p| p + root)).collect::<Vec<_>>();
+                        for (seen, (_, yaw, pitch)) in seen.iter_mut().zip(looks) {
+                            let (share, top) = covered(&tris, eye(yaw), Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0));
+                            *seen = (seen.0.max(share), seen.1.max(top));
+                        }
+                    }
+                }
+                let shares: Vec<String> = looks.iter().zip(seen).filter(|(_, s)| s.0 > 0.0).map(|((name, ..), (share, top))| format!("{name} {:.1}% to {top:.2}", share * 100.0)).collect();
+                println!("{} in the {} seat: its eyes {own:.3}, moved to {:.3}, {room:.3} m clear; {}", body.name, seat.name(), eye(0.0), shares.join(", "));
+                if room < 0.06 || seen[0].0 > 0.12 {
+                    bad.push(format!("{} in the {} seat: {room:.3} m clear, {:.1}% of the picture", body.name, seat.name(), seen[0].0 * 100.0));
+                }
+            });
+            assert!(sat >= 26, "{sat}");
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

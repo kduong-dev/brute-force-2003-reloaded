@@ -385,7 +385,8 @@ impl Side {
 /// Where the body comes out (`Vehicle::exit_with`): its feet, the yaw that faces it out (the player's own: heading
 /// (-sin, -cos)), the camera's heading (`look`: from the spot toward the door's point on the hull, so the picture the body's camera
 /// cuts to has the hummer and its prompt in it and the camera sits on the open side, not jammed against the hull behind a body that
-/// faces away from it: **the demo's own**), the side it is on, whether it is one of the spots round the hummer (`round`, #635: the
+/// faces away from it: **the demo's own**; one seen from its own eyes looks on as it did in its seat, #1002: play_first_person.rs
+/// `step_out`), the side it is on, whether it is one of the spots round the hummer (`round`, #635: the
 /// last resort where neither door has one), how many spots were tried up to it: at each door (`tried`, the driver's first) and
 /// round the hummer (`around`), the passes that found none before it (`Exit::after_failed`) counted whole; and whether the hummer lies
 /// past its side (`flipped`: `Footprint::driver` +1, on its roof), its doors facing across the ground the other way round from upright.

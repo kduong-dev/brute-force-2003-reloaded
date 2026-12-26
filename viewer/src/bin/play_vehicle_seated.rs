@@ -201,6 +201,9 @@ const AIM_TURN_RATE: f32 = super::TURN_RATE;
 /// (`turning`): **the demo's own**, a guess, a few degrees, so the rounds of a gun still swinging round to a new target don't leave from
 /// its side, while one that follows a target crossing it as the hummer drives by (the step's whole turn) fires on.
 const ON_AIM: f32 = 5.0;
+/// How far over its hips the eyes of a body that isn't measured are (m, `eyes`): one that rides hidden (a hound, a Shadoon, the hunter lord in
+/// a hummer). **A guess**: a tall man's.
+const UNSEEN_EYES: f32 = 0.85;
 
 /// How a character is drawn in a vehicle's seat (see the module notes), made with its model (`Body::new`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -355,6 +358,10 @@ pub(super) fn before_step(p: &mut Player, l: &Loaded, game: &Game) {
     let seat = super::vehicle_riders::in_seat(p).filter(|&s| {
         l.seated.drawn_in(s) && !p.dead && (!on_chair(s) || l.seated.chair.get_or_init(|| measured(p, l, game, s)).is_some())
     });
+    // (#1002: whoever the player controls may look out of its own eyes there, in the bed too: `eyes`)
+    if let Some(s) = seat.filter(|_| p.controlled) {
+        l.seated.chair.get_or_init(|| measured(p, l, game, s));
+    }
     let kneels = seat.is_some_and(|s| l.seated.kneels(s));
     let was = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat);
     p.seated = seat.map(|seat| Seated { seat, kneels, root: was(seat).and_then(|s| s.root), standing: None, lean: was(seat).map_or(0.0, |s| s.lean),
@@ -377,7 +384,11 @@ fn measured(p: &Player, l: &Loaded, game: &Game, seat: Seat) -> Option<Sitter> {
     let sitter = Sitter::new(&l.model, game, &idles(&l.clips));
     if super::interior::log() {
         println!("cab: {} measured for the {} seat in {:.1} ms: {}", unit_name(p), seat.name(), began.elapsed().as_secs_f32() * 1e3,
-                 sitter.as_ref().zip(Chair::of(seat)).map_or("it can't sit there".into(), |(s, chair)| s.told(&chair)));
+                 match (&sitter, Chair::of(seat)) {
+                     (Some(s), Some(chair)) => s.told(&chair),
+                     (Some(s), None) => format!("its eyes {:.3} from its hips", s.eyes()),
+                     (None, _) => "it can't sit on a chair".into(),
+                 });
     }
     sitter
 }
@@ -414,7 +425,7 @@ pub(super) fn eased(w: f32) -> f32 {
 }
 
 /// How far `p` has leant out of the front passenger's window (`lean_step`), eased: 0 sat, 1 out; 0 for anyone else.
-fn leant(p: &Player) -> f32 {
+pub(super) fn leant(p: &Player) -> f32 {
     eased(p.seated.as_ref().map_or(0.0, |s| s.lean))
 }
 
@@ -549,8 +560,11 @@ fn way_round(rel: f32, round: f32) -> (f32, f32) {
 /// `way_round`, which this keeps) eased from the yaw it had turned to (`Seated::aim_yaw`) by at most `AIM_TURN_RATE` x `dt`, and the
 /// target turned about the model's upright by what is left of the turn, its distance and height kept. So the hips (`turn_hips`) and the
 /// spine (the aim's passes) turn round to a new target over a few frames. The target as it is for anyone not seated, and on its aim's
-/// first frame (the aim's weight eases that in).
+/// first frame (the aim's weight eases that in). At once, the way round the other way too, for one in the bed seen from its own eyes
+/// (`Player::fp_ready`, #1002: play_vehicle_eyes.rs `armed`), as the arms on foot are in that view: eased, its gun was out of the picture for
+/// half a second as it aimed on round past straight behind it, and the pack on Hawk's back went by before her eyes.
 pub(super) fn ease_aim(p: &mut Player, target: Vec3, dt: f32) -> Vec3 {
+    let own_eyes = p.fp_ready;
     let Some(s) = p.seated.as_mut() else { return target };
     if target.xz().length_squared() < 1e-4 {
         return target;
@@ -565,7 +579,7 @@ pub(super) fn ease_aim(p: &mut Player, target: Vec3, dt: f32) -> Vec3 {
         yaw
     };
     let step = AIM_TURN_RATE * dt;
-    let eased = s.aim_yaw.map_or(rel, |was| if bed { was + (rel - was).clamp(-step, step) } else {
+    let eased = s.aim_yaw.filter(|_| !(bed && own_eyes)).map_or(rel, |was| if bed { was + (rel - was).clamp(-step, step) } else {
         super::wrap_angle(was + super::wrap_angle(rel - was).clamp(-step, step))
     });
     s.aim_yaw = Some(eased);
@@ -576,7 +590,7 @@ pub(super) fn ease_aim(p: &mut Player, target: Vec3, dt: f32) -> Vec3 {
 /// trigger's pull, its step `dt` s): the yaw it had turned to at its last step (`Seated::aim_yaw`, `ease_aim`) further from `at`'s, in
 /// its model's frame as last placed (`root`), than this step's turn (`AIM_TURN_RATE` x `dt`) and `ON_AIM` together. Its trigger waits
 /// meanwhile, so the first rounds after a target switch don't leave the side of a gun still on its way round (#679). False for anyone
-/// not seated, and for one not aiming yet (its aim starts on its target).
+/// not seated, for one not aiming yet (its aim starts on its target), and for one in the bed seen from its own eyes, who turns at once.
 pub(super) fn turning(p: &Player, at: Vec3, dt: f32) -> bool {
     let Some(s) = p.seated.as_ref() else { return false };
     let (Some(yaw), Some(root)) = (s.aim_yaw, s.root) else { return false };
@@ -585,7 +599,8 @@ pub(super) fn turning(p: &Player, at: Vec3, dt: f32) -> bool {
         return false;
     }
     let rel = (-t.x).atan2(-t.z);
-    let off = if matches!(s.seat, Seat::BackLeft | Seat::BackRight) { way_round(rel, s.round).0 - yaw } else { super::wrap_angle(rel - yaw) };
+    let bed = matches!(s.seat, Seat::BackLeft | Seat::BackRight);
+    let off = if bed && p.fp_ready { 0.0 } else if bed { way_round(rel, s.round).0 - yaw } else { super::wrap_angle(rel - yaw) };
     off.abs() > AIM_TURN_RATE * dt + ON_AIM.to_radians()
 }
 
@@ -611,8 +626,10 @@ pub(super) fn aim_limits(p: &Player) -> (f32, f32) {
 /// seated step starts its idle or kneel at full weight, no blend from the run it got in from (getting in is instant, #561), and nothing it
 /// was doing goes on, its gun's hold up after a shot (#679) and a friendly NPC's own motions too (play_enemies.rs `stop`: a stun or
 /// knock-down playing or due, a dodge; the review of #668 found a hit's stun played on the seated body, its pelvis pinned to the seat, a bed
-/// rider flat out through the side).
+/// rider flat out through the side), nor the arms the first-person view held up for him on foot (#1002: a seat has its own pose,
+/// play_vehicle_eyes.rs).
 pub(super) fn boarded(m: &mut Player) {
+    (m.fp_body, m.fp_ready) = (None, false);
     m.layers.clear();
     m.action = Action::None;
     m.gait = Gait::Idle;
@@ -754,6 +771,42 @@ fn hips_at(body: &Body, seat: Seat, lo: Vec3, hi: Vec3, door_z: f32, w: f32) -> 
     let own = body.sitter().zip(Chair::of(seat)).map_or(Vec3::ZERO, |(s, chair)| s.hips(&chair));
     let sat = vehicle_ai::seat_local(seat, lo, hi, door_z).hips + own;
     sat.lerp(at_window(lo, hi, door_z) + body.lean_fit + Vec3::new(LEAN_OUT, LEAN_RISE, 0.0), w)
+}
+
+/// Where `p`'s hips are in `seat` of `v` (m, the vehicle's frame: `hips_at`; a kneeler's its kneel's own, over the floor it kneels on), and
+/// where its eyes are from them as it looks ahead of itself (m, its own frame: as measured, play_vehicle_cab_pose.rs `Sitter::eyes`, or
+/// `UNSEEN_EYES` for a body that isn't): for the first-person view (#1002, play_vehicle_eyes.rs).
+pub(super) fn eyes(p: &Player, v: &Vehicle, seat: Seat) -> (Vec3, Vec3) {
+    let (lo, hi, door_z) = (v.hull.lo, v.hull.hi, v.door_z);
+    let body = p.loaded.as_ref().map(|l| &l.seated).filter(|b| b.drawn_in(seat));
+    let kneels = body.is_some_and(|b| b.kneels(seat));
+    let hips = match body {
+        Some(b) if kneels => {
+            let up = p.last_world.get(b.pelvis).map_or(0.0, |w| w.w_axis.y + p.lift_now - GROUND);
+            vehicle_ai::kneel_local(seat, lo, hi, door_z) + Vec3::Y * up
+        }
+        Some(b) => hips_at(b, seat, lo, hi, door_z, 0.0),
+        None => vehicle_ai::seat_local(seat, lo, hi, door_z).hips,
+    };
+    (hips, body.and_then(|b| b.sitter()).map_or(Vec3::Y * UNSEEN_EYES, |s| s.eyes()))
+}
+
+/// Where the neck of `p` is at the height of its eyes (m, the frame of `v`), drawn in `seat` of it as its body is posed this step and as
+/// `place` is about to stand it: over its head's joint by as much as they are in its own measure (play_vehicle_cab_pose.rs
+/// `Sitter::eyes_over_joint`). For the first-person view of one that aims from its seat (#1002, play_vehicle_eyes.rs): it goes round with its
+/// aim, and out of the window with a front passenger. None for one that isn't drawn there yet or isn't measured.
+pub(super) fn neck(p: &Player, v: &Vehicle, seat: Seat) -> Option<Vec3> {
+    let l = p.loaded.as_ref()?;
+    let (s, sitter) = (p.seated.as_ref().filter(|s| s.seat == seat)?, l.seated.sitter()?);
+    let joint = |i: usize| p.last_world.get(i).map(|w| w.w_axis.truncate());
+    let (head, up) = (joint(l.seated.head?)?, Vec3::Y * sitter.eyes_over_joint().y);
+    let (lo, hi, door_z) = (v.hull.lo, v.hull.hi, v.door_z);
+    if s.kneels {
+        return Some(vehicle_ai::kneel_local(seat, lo, hi, door_z) + Vec3::Y * (p.lift_now - GROUND) + head + up);
+    }
+    let w = leant(p);
+    let turn = facing(seat) * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w);
+    Some(hips_at(&l.seated, seat, lo, hi, door_z, w) + turn * (head - joint(l.seated.pelvis)?) + up)
 }
 
 /// Puts rider `m`, drawn seated in `seat` of hummer or chopper `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive;

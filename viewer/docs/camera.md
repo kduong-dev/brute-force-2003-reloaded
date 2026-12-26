@@ -287,6 +287,8 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   again (`Rig::eased`: P off and on again under `BF_TEST_GOTO BF_CAMERA_PITCH=-1.4` once left the autopilot at
   -1.047; now back at -1.4 in the view, `BF_CAMERA_LOG`).
 * The near plane is 0.03 m while the camera is at the eyes (0.1 otherwise: the game's).
+* In a vehicle's seat (#1002) the eyes are the seated body's: `place_view` (play_vehicle_camera.rs) places the view of one who looks round,
+  this rig that of a rider who shoots ([play/vehicles.md](play/vehicles.md#vehicles-the-view-from-the-seats-1002)).
 
 ## Test hooks
 

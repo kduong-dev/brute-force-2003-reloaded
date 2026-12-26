@@ -96,7 +96,7 @@ const PITCH_DOWN: f32 = -1.2;
 const PITCH_UP: f32 = 0.15;
 /// How fast the right stick, cubed as the turret's sticks are, swings the view (radians a second at a full push): **invented**,
 /// #554's.
-const STICK_TURN: f32 = 2.0;
+pub(super) const STICK_TURN: f32 = 2.0;
 /// The view's near plane (m): `turret_camera`'s and the levels' follow cameras' 0.1.
 const VIEW_NEAR: f32 = 0.1;
 /// The heading's lag (s): the time constant of the first-order lag the view's heading follows the hummer's by: **invented**. A
@@ -231,6 +231,8 @@ pub(super) struct Chase {
     /// the ride's view is the picture as of the last frame (`place_view`): written to the camera (not a cutscene's, the free camera's or
     /// the editor's flight) and the blend in from the body's view over; what `ridden_objects` waits for
     picture: bool,
+    /// the first-person view from the seat (#1002, play_vehicle_eyes.rs), for the driver, the pilot and a rider who rides hidden
+    pub eyes: super::vehicle_eyes::Eyes,
     /// BF_CAMERA_LOG's next line (sim time)
     log_at: f32,
 }
@@ -238,7 +240,7 @@ pub(super) struct Chase {
 impl Default for Chase {
     fn default() -> Self {
         Chase { rig: camera::Rig::default(), heading: 0.0, slope: 0.0, duck: 0.0, look: Vec2::ZERO, still: 0.0, own: vec![], from: None, blend: 0.0,
-                last: None, top: f32::INFINITY, clear: None, over: Over::default(), placed: false, picture: false, log_at: 0.0 }
+                last: None, top: f32::INFINITY, clear: None, over: Over::default(), placed: false, picture: false, eyes: default(), log_at: 0.0 }
     }
 }
 
@@ -283,7 +285,7 @@ fn smooth(x: f32) -> f32 {
 }
 
 /// The share of a gap a first-order lag of time constant `t` closes in a frame of `dt` s: 1 - e^(-dt/t).
-fn lag_share(dt: f32, t: f32) -> f32 {
+pub(super) fn lag_share(dt: f32, t: f32) -> f32 {
     if dt <= 0.0 { 0.0 } else { 1.0 - (-dt / t).exp() }
 }
 
@@ -565,7 +567,7 @@ fn in_sight(pivot: Vec3, at: Vec3, own: &[u32]) -> (Vec3, bool) {
 
 /// The heading (radians, the player's yaw convention) of a hummer at `place`: its front's (local -z) across the ground. None for one
 /// standing on its nose or its tail.
-fn heading_of(place: Mat4) -> Option<f32> {
+pub(super) fn heading_of(place: Mat4) -> Option<f32> {
     let f = place.transform_vector3(Vec3::NEG_Z);
     (Vec2::new(f.x, f.z).length() > 0.1 * f.length()).then(|| vehicles::heading_yaw(f))
 }
@@ -624,7 +626,7 @@ fn swung(look: Vec2, base: f32, stick: Vec2, mouse: Vec2, dt: f32, mouse_turn: f
 
 /// The look-around springing back after a frame of `dt` s with the right stick and the mouse still for `still` s: none while
 /// `LOOK_HOLD` runs, then a first-order return of `LOOK_RETURN` s to none, at most `LOOK_RETURN_RATE` radians a second.
-fn spring_back(look: Vec2, still: f32, dt: f32) -> Vec2 {
+pub(super) fn spring_back(look: Vec2, still: f32, dt: f32) -> Vec2 {
     if still <= LOOK_HOLD {
         return look;
     }
@@ -644,21 +646,37 @@ fn blended(from: (Vec3, Quat), to: (Vec3, Quat), t: f32) -> (Vec3, Quat) {
 /// the ride's is kept for a hand-back). On the frame the ride is
 /// left (`Session::ending`) nothing is written (the camera is what the frame has made of it, or the last frame's), and a ride left
 /// with the body set down beside the hummer starts the hand-back (`BACK`).
+///
+/// **With the first-person view on** (#1002, `view`; play_vehicle_eyes.rs) the picture is from the eyes of the body in the seat, for whoever
+/// has the ride's view, and the right stick and the mouse look round from there. The chase is kept going behind it, looking ahead, for when P
+/// is pressed. Between the two, from the eyes on foot and back to them, the view cuts: a blend would go through the hull. The one that aims
+/// from its seat has the view `follow_camera` wrote this frame, carried on by what the drive has done since.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, settings: Res<Settings>,
                          (keys, buttons, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
                                                                   Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
                          mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
                          cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>, editor: Res<editor::Editor>,
-                         menu: Res<super::squad_menu::SquadMenu>) {
+                         menu: Res<super::squad_menu::SquadMenu>, view: Res<first_person::FirstPerson>) {
     let Some(s) = ctl.session.as_mut() else { return };
     let now = player.sim_time;
     // (nor while the player aims and fires from a passenger's seat, #679: its own follow camera is the picture, play.rs `follow_camera`,
     // and it hears from its body; the chase is kept going under it for a hand-back to the wheel: play_vehicle_gunners.rs `gunner`)
     let gunner = super::vehicle_gunners::gunner(&player);
-    let shown = !(cutscenes.camera_shown(now) || tools.freecam.is_some() || editor.flying() || gunner);
+    let other = cutscenes.camera_shown(now) || tools.freecam.is_some() || editor.flying();
+    let shown = !(other || gunner);
     let log = std::env::var("BF_CAMERA_LOG").is_ok();
     if s.ending {
+        // (#1002: left from the eyes in the seat: the frame is seen from there, and the next from those on foot, or from the follow camera's
+        // place where the view is suspended, as the body is dead. Not where another camera has written the frame already: a mate's on foot
+        // the player went over to, or a turret's; nor from a hummer that is gone, which has no place)
+        let stays = !other && matches!(s.end, Some(vehicles::End::Button | vehicles::End::Wrecked | vehicles::End::Dead));
+        if let Some(at) = s.chase.eyes.leave(&s.vehicle).filter(|_| stays) {
+            if let Ok((mut tr, _)) = cam.single_mut() {
+                tr.translation = at;
+            }
+            return;
+        }
         // the hand-back: from the last view written to the body's follow camera, which play.rs `follow_camera` writes from the
         // next frame on (`blend_back`); once (the session goes next frame)
         if let Some(from) = s.chase.last.take().filter(|_| s.to_body) {
@@ -676,6 +694,11 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         return;
     }
     let dt = frame_dt(&time);
+    // (#1002: the seat whose eyes are the picture, for whoever has the ride's view)
+    let seat = super::vehicle_riders::in_seat(&player).filter(|_| shown && view.is_on() && !player.dead);
+    if seat.is_none() {
+        s.chase.eyes.rest();
+    }
     // (the craft's boom: a chopper's is longer and higher, #562)
     let boom = if s.craft == vehicles::Craft::Chopper { super::chopper::BOOM } else { HUMMER_BOOM };
     let v = &s.vehicle;
@@ -706,9 +729,15 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
         let (stick, mouse) = pad.look(now, &keys, &buttons, &motion, captured, &pads);
         let moved = stick != Vec2::ZERO || mouse != Vec2::ZERO;
-        c.look = swung(c.look, base, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.profile.aim_invert).sign());
-        c.still = if moved || menu.up() { 0.0 } else { c.still + dt };
-        c.look = spring_back(c.look, c.still, dt);
+        let sign = pause_menu::AimInvert(settings.profile.aim_invert).sign();
+        if let Some(seat) = seat {
+            c.eyes.swing(seat, stick, mouse, menu.up(), dt, settings.mouse_turn(), sign);
+            (c.look, c.still) = (Vec2::ZERO, 0.0);
+        } else {
+            c.look = swung(c.look, base, stick, mouse, dt, settings.mouse_turn(), sign);
+            c.still = if moved || menu.up() { 0.0 } else { c.still + dt };
+            c.look = spring_back(c.look, c.still, dt);
+        }
     }
     // the pivot over the hummer's middle, held under a ceiling over it (`hang_under`), or over its tail once the middle has had no
     // room for the view a while and the tail has (`Over`): the view cuts from the one to the other; the eye the guard puts out of the
@@ -777,6 +806,10 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
             }
         }
     }
+    // (#1002: nor does the chase blend in from the view on foot behind the eyes in the seat, or under them later)
+    if seat.is_some() {
+        (c.from, cut) = (None, "the first-person view's");
+    }
     let blend = c.from.map(|f| {
         c.blend += dt;
         (f, c.blend / BLEND_IN)
@@ -791,8 +824,11 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
             chase
         }
     };
-    // (a gunner's own view was the picture, #679: a ride left from its seat has no view of the ride's to blend back from)
-    c.last = if gunner { None } else { Some((at, turn)) };
+    // (#1002: the picture from the eyes in the seat, the chase's kept behind it)
+    let (at, turn) = seat.map_or((at, turn), |seat| c.eyes.step(&player, v, s.craft, seat, dt));
+    // (a gunner's own view was the picture, #679: a ride left from its seat has no view of the ride's to blend back from; nor has one left
+    // from the eyes in the seat, #1002)
+    c.last = if gunner || seat.is_some() { None } else { Some((at, turn)) };
     c.picture = shown && blend.is_none_or(|(_, t)| t >= 1.0);
     vehicles::set_listener(if gunner { None } else { Some(at) });
     if first && std::env::var("BF_VEHICLE_LOG").is_ok() {
@@ -803,19 +839,32 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     }
     if log && now >= c.log_at {
         c.log_at = now + LOG_EVERY;
-        log_line(now, v, place, c, (hang.pivot, hang.ceiling), (at, out, held), blend.map_or(1.0, |(_, t)| smooth(t)));
+        if seat.is_some() {
+            println!("t={now:.3} vehicle camera: {} at {:.3}, {}", vehicles::name_of(v.name), place.w_axis.truncate(), c.eyes.told(v));
+        } else if view.in_seat().is_some() {
+            println!("t={now:.3} vehicle camera: {} at {:.3}, {}", vehicles::name_of(v.name), place.w_axis.truncate(), super::vehicle_eyes::told_aiming(&player, v));
+        } else {
+            log_line(now, v, place, c, (hang.pivot, hang.ceiling), (at, out, held), blend.map_or(1.0, |(_, t)| smooth(t)));
+        }
     }
     if !shown {
+        // (#1002: the view of one who aims from the eyes in his seat, carried on with the hummer: `follow_camera` wrote it before the drive)
+        if let (Some((eye, heading)), false, Ok((mut tr, _))) = (view.in_seat(), other, cam.single_mut()) {
+            let (gone, turned) = super::vehicle_eyes::carried(&player, v, eye, heading);
+            tr.translation += gone;
+            tr.rotation = Quat::from_rotation_y(turned) * tr.rotation;
+        }
         return;
     }
     let Ok((mut tr, mut projection)) = cam.single_mut() else { return };
-    *tr = Transform::from_translation(at).with_rotation(turn);
+    *tr = Transform::from_translation(at + turn * view.out()).with_rotation(turn);
+    let near = if seat.is_some() { first_person::NEAR } else { VIEW_NEAR };
     if let Projection::Perspective(pp) = projection.as_mut() {
         if (pp.fov - FOV_Y).abs() > 1e-4 {
             pp.fov = FOV_Y;
         }
-        if pp.near != VIEW_NEAR {
-            pp.near = VIEW_NEAR;
+        if pp.near != near {
+            pp.near = near;
         }
     }
 }

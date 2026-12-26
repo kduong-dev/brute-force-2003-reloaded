@@ -6,6 +6,10 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- The first-person view (P) works in vehicles: you see from the hummer's seats and from the chopper's cockpit, and can look round from there.
+
 ### Changed
 
 - The hummer has a furnished cab with real window glass, and its driver and passenger sit in it.
