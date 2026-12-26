@@ -12,7 +12,9 @@
 //!    piece's light, `"light": "indoor"` or `"outdoor"`, left out for "as its level", #705,
 //!    play_editor_indoor.rs); the lights
 //!    (#189, play_editor_lights.rs: a section of their own, `lights`, each light's number, colour,
-//!    intensity and range, its place and turn and whether it hangs); the level's own objects the
+//!    intensity and range, its place and turn and whether it hangs); the invisible walls (#700,
+//!    play_editor_walls.rs: a section of their own too, `walls`, each by its number, its two ends, its
+//!    foot's height and its own, left out where there are none); the level's own objects the
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint, its shade
 //!    (#705, play_editor_shade.rs: the ground's `shade`, a weight a point like a paint's, left out when
 //!    nothing is shaded) and its
@@ -33,16 +35,20 @@
 //!    members, the sections and the entries it doesn't know or can't make (a kind it doesn't know, one it
 //!    can't read, a type the loaded data hasn't), reporting each entry, and keeps them (`Kept`): a save
 //!    of the map writes them back as they were, so an older demo doesn't drop a later one's section (a
-//!    demo before #189 keeps the lights so; #189 added its section and left the version).
+//!    demo before #189 keeps the lights so, one before #700 the walls; each added its section and left the
+//!    version).
 //!    Never a crash: a file that isn't JSON, or isn't a map file, is refused whole and says why (the line
 //!    and column, json.rs).
 //!  - **Held to what the editor makes** (#188's review): MAX_FILE_BYTES at most; MAX_PLACED placed
-//!    things, play_editor_lights.rs MAX_LIGHTS lights and MAX_LEVEL_EDITS level objects' changes loaded
-//!    (the rest kept); a light the light tool could have made (its `check`); numbers up to MAX_ID
+//!    things, play_editor_lights.rs MAX_LIGHTS lights, play_editor_walls.rs MAX_WALLS walls and
+//!    MAX_LEVEL_EDITS level objects' changes loaded
+//!    (the rest kept); a light the light tool could have made (its `check`), a wall the object tool could
+//!    have (#700, play_editor_walls.rs `from_json`); numbers up to MAX_ID
 //!    (play_editor.rs: the tools number nothing past it, so a map loaded with a thing numbered MAX_ID
 //!    takes no new thing, saying so, `no_number`, and a save never writes a number a load skips); a
 //!    light whose number another entry has numbered after the file's highest (#189's review: a demo
-//!    before #189 can give a thing it places a light's number, `MapFile::from_json`);
+//!    before #189 can give a thing it places a light's number, `MapFile::from_json`), a wall too, and one
+//!    with no number, from a list made by hand or by a script (#700);
 //!    places within MAX_REACH of the map's middle (one past it is put at its edge); a fog the fog view
 //!    could have made (play_editor_fog.rs `check`); a ground and pools
 //!    the editor could have made (play_editor_ground.rs and play_editor_pools.rs `check`), whose paint
@@ -107,6 +113,7 @@ use super::editor_indoor::LightUse;
 use super::editor_paint::Painter;
 use super::editor_shade::{is_shade, shade_key};
 use super::editor_lights::Lamp;
+use super::editor_walls::Wall;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_select::{Asks, LevelEdit, LevelEdits, Remake, Selection};
 use super::gun_choice::{gun_usable, Guns, Holder};
@@ -122,7 +129,7 @@ pub(super) const VERSION: u32 = 1;
 /// The level menu's group of the saved maps, after the levels (play_testworld.rs).
 pub(super) const SAVED_GROUP: &str = "saved maps";
 /// The top-level members this demo reads (`MapFile::from_json`); any other is kept (`Kept::members`).
-const MEMBERS: [&str; 16] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground",
+const MEMBERS: [&str; 17] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "walls", "level_objects", "ground",
                                "pools", "fog", "lighting"];
 /// The longest map name (characters): a longer one is cut where it's typed, named by a hook or read
 /// (`clean_name`); a line of the status bar cuts it shorter where it must (play_editor_screen.rs
@@ -137,7 +144,8 @@ const MAX_STEM: usize = 60;
 /// #188's review).
 pub(super) const MAX_FILE_BYTES: u64 = 16 << 20;
 /// The most entries of a file's list of placed things that are read (the rest skipped and kept): the
-/// tester's file of 1000 crates loads (#188's review). The demo's.
+/// tester's file of 1000 crates loads (#188's review). The lights and the invisible walls, in lists of
+/// their own, have their own (MAX_LIGHTS, MAX_WALLS). The demo's.
 const MAX_PLACED: usize = 4096;
 /// The most entries of a file's list of level objects' changes that are read (the rest skipped and
 /// kept): a level has a few thousand objects (e05: 2579, viewer/docs/editor.md). The demo's.
@@ -173,7 +181,8 @@ const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 /// map, play.rs `bare_floor`; the test map's alone), the edit camera, the sky and music picked (their
 /// hooks' words: play_testworld.rs `World::picked`; None, the map's own), the fog set (#699: None, the
 /// map's own), the squad, what the tools
-/// placed (the lights among them, #189: the file has them in a section of their own), the level's
+/// placed (the lights and the invisible walls among them, #189, #700: the file has each in a section of
+/// its own), the level's
 /// objects changed, the ground and the pools; the map's lighting and the members of it this demo
 /// doesn't read (#704, play_editor_lighting.rs `FileLighting`: None, the map's own and nothing kept);
 /// and what this demo didn't load of it (`Kept`).
@@ -201,7 +210,8 @@ pub(super) struct MapFile {
 /// lights, nor what it couldn't make on this data): the top-level members it doesn't know, in the file's
 /// order; the entries of its lists it skipped (one it couldn't read; one it couldn't make: a type the
 /// loaded data hasn't, a piece whose archive couldn't be loaded, a level object that isn't there, a light
-/// past the most a map takes; one past a list's cap; a pool of a liquid the list hasn't); and its ground,
+/// or an invisible wall past the most a map takes; one past a list's cap; a pool of a liquid the list
+/// hasn't); and its ground,
 /// its fog (#699) and its lighting (#704), if they were left out (each written back while
 /// the map has none of its own). A skipped entry is written back from what was read of it (`Value`s
 /// keep their numbers' text, json.rs); one the load read whole and couldn't make, from its reading
@@ -211,6 +221,7 @@ pub(super) struct Kept {
     pub(super) members: Vec<(String, Value)>,
     pub(super) placed: Vec<Value>,
     pub(super) lights: Vec<Value>,
+    pub(super) walls: Vec<Value>,
     pub(super) level_objects: Vec<Value>,
     pub(super) ground: Option<Value>,
     pub(super) pools: Vec<Value>,
@@ -221,8 +232,8 @@ pub(super) struct Kept {
 impl Kept {
     /// How many entries and sections it holds.
     fn len(&self) -> usize {
-        self.members.len() + self.placed.len() + self.lights.len() + self.level_objects.len() + self.ground.is_some() as usize + self.pools.len()
-            + self.fog.is_some() as usize + self.lighting.is_some() as usize
+        self.members.len() + self.placed.len() + self.lights.len() + self.walls.len() + self.level_objects.len() + self.ground.is_some() as usize
+            + self.pools.len() + self.fog.is_some() as usize + self.lighting.is_some() as usize
     }
 }
 
@@ -263,8 +274,9 @@ pub(super) struct FilePlacement {
 /// What a placed thing is (play_editor.rs `Thing`, with a grenade by its type's name, not its place in
 /// the map's grenade list): an object of the object tool's (its kind, key, a turret's team, and the
 /// menu's label, for a reader), a level's piece of scenery (its level, type and archetype), an NPC
-/// (its number, type, team, behaviour, level placement and gun), or a light (#189: its colour,
-/// intensity and range; the file's `lights`). An object or piece also has its light (#705: as its
+/// (its number, type, team, behaviour, level placement and gun), a light (#189: its colour,
+/// intensity and range; the file's `lights`), or an invisible wall (#700: its length and height; the
+/// file's `walls`). An object or piece also has its light (#705: as its
 /// level, indoor or outdoor; play_editor_indoor.rs `LightUse`), written only when it isn't "as its
 /// level", so a file from before #705, which has none, reads every one as its level and saves again as
 /// it was. As its level is now as the level lights the type (`Piece::light_usage`), so on a game level
@@ -276,6 +288,7 @@ pub(super) enum FileThing {
     Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
     Npc { number: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, gun: Option<u32> },
     Light(Lamp),
+    Wall(Wall),
 }
 
 /// The object tool's kinds that are placed (play_testtools.rs `Kind`), as the file names them: an
@@ -326,7 +339,8 @@ impl ObjectKind {
 
     /// An object tool's kind as the file has it: its kind and key (a grenade's: its type's name,
     /// `GrenadeKit::def`; an effect's: its type's hash, an ALE effect's its name's: #691, a placed
-    /// effect is one that stays), None for a grenade not in `kits`.
+    /// effect is one that stays), None for a grenade not in `kits` and for the invisible wall, which isn't
+    /// an object of the file's (`FileThing::Wall`, #700).
     fn of(kind: Kind, kits: Option<&super::grenade::GrenadeKits>) -> Option<(ObjectKind, u32)> {
         Some(match kind {
             Kind::Pickup(k) => (ObjectKind::Pickup, k),
@@ -339,6 +353,7 @@ impl ObjectKind {
             Kind::Body(k) | Kind::Effect(k) => (ObjectKind::Effect, k),
             Kind::Ale(k) => (ObjectKind::AleEffect, k),
             Kind::Vehicle(k) => (ObjectKind::Vehicle, k),
+            Kind::Wall => return None,
         })
     }
 
@@ -491,6 +506,23 @@ fn beyond_reach(at: Vec3) -> Option<Vec3> {
     (near != at).then_some(near)
 }
 
+/// An entry's number made `id`, its first member if it had none.
+fn set_id(v: &mut Value, id: u32) {
+    let id = Value::uint(id.into());
+    match v.get_mut("id") {
+        Some(x) => *x = id,
+        None => {
+            if let Value::Object(m) = v {
+                m.insert(0, ("id".into(), id));
+            }
+        }
+    }
+}
+
+/// What reads an entry of a list whose things are numbered with the placed things (`read_light`,
+/// `read_wall`).
+type ReadEntry = fn(&Value) -> Result<FilePlacement, String>;
+
 /// What a problem says of a place brought within MAX_REACH (`beyond_reach`).
 fn reach_note(it: &str) -> String {
     format!("{it}: its place is past {MAX_REACH} m from the map's middle (put at that edge)")
@@ -511,7 +543,8 @@ impl MapFile {
     /// `bare` where the floor is (#309; a map whose floor isn't has none, as before it), then the
     /// camera, the sky, the music, the fog (#699; the kept one where none is set), the map's lighting
     /// where it has its own or members of it kept (#704; the kept one where it has neither), the squad,
-    /// the placed things, the lights (#189), the level's
+    /// the placed things, the lights (#189), the invisible walls (#700: only where there are any, so a map
+    /// without one is written as before), the level's
     /// objects, the ground and the pools, each list's kept entries after its own (`Kept`), the kept
     /// ground where there is none, and last the members this demo doesn't know, as they were.
     pub(super) fn to_json(&self) -> String {
@@ -550,9 +583,13 @@ impl MapFile {
             top.push(("squad", Value::object(squad)));
         }
         let kept = &self.kept;
-        let (lights, placed): (Vec<&FilePlacement>, Vec<&FilePlacement>) = self.placed.iter().partition(|p| matches!(p.thing, FileThing::Light(_)));
+        let (walls, rest): (Vec<&FilePlacement>, Vec<&FilePlacement>) = self.placed.iter().partition(|p| matches!(p.thing, FileThing::Wall(_)));
+        let (lights, placed): (Vec<&FilePlacement>, Vec<&FilePlacement>) = rest.into_iter().partition(|p| matches!(p.thing, FileThing::Light(_)));
         top.push(("placed", Value::Array(placed.into_iter().map(placement_json).chain(kept.placed.iter().cloned()).collect())));
         top.push(("lights", Value::Array(lights.into_iter().map(placement_json).chain(kept.lights.iter().cloned()).collect())));
+        if !(walls.is_empty() && kept.walls.is_empty()) {
+            top.push(("walls", Value::Array(walls.into_iter().map(placement_json).chain(kept.walls.iter().cloned()).collect())));
+        }
         top.push(("level_objects", Value::Array(self.level_objects.iter().map(level_edit_json).chain(kept.level_objects.iter().cloned()).collect())));
         if let Some(g) = self.ground.as_ref().map(ground_json).or_else(|| kept.ground.clone()) {
             top.push(("ground", g));
@@ -564,8 +601,9 @@ impl MapFile {
     }
 
     /// A map file read from its text, and what in it was passed over and why (each entry it couldn't
-    /// read, a ground, a pool or a light the editor couldn't have made: play_editor_ground.rs,
-    /// play_editor_pools.rs and play_editor_lights.rs `check`; a place brought within MAX_REACH; a light
+    /// read, a ground, a pool, a light or an invisible wall the editor couldn't have made: play_editor_ground.rs,
+    /// play_editor_pools.rs and play_editor_lights.rs `check`, play_editor_walls.rs `from_json`; a place
+    /// brought within MAX_REACH; a light or a wall
     /// whose number another entry has, numbered after the file's highest), with what it didn't load kept
     /// (`Kept`). Err: not a map file at all (not JSON, another `format`, no level), or one of a later
     /// version, and why.
@@ -719,58 +757,71 @@ impl MapFile {
                 }
             }
         }
-        // the lights (#189): numbered as the placed things are, a number for one or the other. One whose
-        // number another entry has (a placed thing's, read or kept, or a light's before it) is numbered
-        // after the file's highest, its placed things' and lights' (kept ones too), with a problem that
-        // says so, and kept under that number if it isn't read: a demo from before #189 keeps the lights
-        // as a member it doesn't know and can give a thing it places one of their numbers, and such a
-        // light, skipped and kept, went at the next save, whose things have its number (`gather`; #189's
-        // review). With no number left (one of the file's is MAX_ID) it's skipped and kept as it is.
-        // Those past MAX_LIGHTS are kept, said in one problem, under their numbers, new or not (#189's
-        // second review: one with a taken number kept as it was went at the next save too).
-        let lights = list_at(&top, "lights", "lights", &mut problems);
+        // the lights (#189) and the invisible walls (#700): numbered as the placed things are, a number for
+        // one of them all. One whose number another entry has (a placed thing's, read or kept, or a light's
+        // or a wall's before it) is numbered after the file's highest, its placed things', lights' and walls'
+        // (kept ones too), with a problem that says so, and kept under that number if it isn't read: a demo
+        // from before #189 keeps the lights (one from before #700 the walls) as a member it doesn't know and
+        // can give a thing it places one of their numbers, and such a light, skipped and kept, went at the
+        // next save, whose things have its number (`gather`; #189's review). With no number left (one of the
+        // file's is MAX_ID) it's skipped and kept as it is. Those past the most a map takes are kept, said in
+        // one problem, under their numbers, new or not (#189's second review: one with a taken number kept as
+        // it was went at the next save too).
+        // A wall with no number is numbered the same way with nothing said: its list may be made by hand or
+        // by a script (viewer/docs/editor.md, "Invisible walls"). One that can't be read is named by its
+        // place in the list, and kept with none.
+        let (lights, walls) = (list_at(&top, "lights", "lights", &mut problems), list_at(&top, "walls", "invisible walls", &mut problems));
         let raw_id = |v: &Value| v.get("id").and_then(Value::as_u32).filter(|&i| i <= MAX_ID);
         let mut taken: BTreeSet<u32> = placed.iter().filter_map(raw_id).collect();
-        let mut highest = placed.iter().chain(lights).filter_map(raw_id).max().unwrap_or(0);
-        let most = super::editor_lights::MAX_LIGHTS;
-        let mut past = 0;
-        for (n, v) in lights.iter().enumerate() {
-            let mut v = v.clone();
-            if let Some(was) = raw_id(&v).filter(|i| taken.contains(i)) {
-                if highest >= MAX_ID {
-                    problems.push(format!("light {was}: its number is used twice, and no other is left (skipped)"));
-                    file.kept.lights.push(v);
+        let mut highest = placed.iter().chain(lights).chain(walls).filter_map(raw_id).max().unwrap_or(0);
+        let lists: [(&[Value], &str, usize, ReadEntry, &mut Vec<Value>); 2] = [
+            (lights, "light", super::editor_lights::MAX_LIGHTS, read_light, &mut file.kept.lights),
+            (walls, "wall", super::editor_walls::MAX_WALLS, read_wall, &mut file.kept.walls),
+        ];
+        for (list, what, most, read, kept) in lists {
+            let mut past = 0;
+            for (n, entry) in list.iter().enumerate() {
+                let mut v = entry.clone();
+                let twice = raw_id(&v).is_some_and(|i| taken.contains(&i));
+                let unnumbered = what == "wall" && n < most && v.members().is_some() && v.get("id").is_none_or(Value::is_null);
+                if twice || unnumbered {
+                    let (it, why) = (named(&v, n, what, "id"), if twice { "its number is used twice" } else { "it has no number" });
+                    if highest >= MAX_ID {
+                        problems.push(format!("{it}: {why}, and no other is left (skipped)"));
+                        kept.push(v);
+                        continue;
+                    }
+                    highest += 1;
+                    if twice {
+                        problems.push(format!("{it}: {why} (numbered {highest})"));
+                    }
+                    set_id(&mut v, highest);
+                }
+                taken.extend(raw_id(&v));
+                if n >= most {
+                    past += 1;
+                    kept.push(v);
                     continue;
                 }
-                highest += 1;
-                problems.push(format!("light {was}: its number is used twice (numbered {highest})"));
-                if let Some(x) = v.get_mut("id") {
-                    *x = Value::uint(highest.into());
-                }
-            }
-            taken.extend(raw_id(&v));
-            if n >= most {
-                past += 1;
-                file.kept.lights.push(v);
-                continue;
-            }
-            let it = named(&v, n, "light", "id");
-            match read_light(&v) {
-                Ok(mut p) => {
-                    if let Some(at) = beyond_reach(p.at) {
-                        problems.push(reach_note(&it));
-                        p.at = at;
+                let shown = if unnumbered { entry } else { &v };
+                let it = named(shown, n, what, "id");
+                match read(&v) {
+                    Ok(mut p) => {
+                        if let Some(at) = beyond_reach(p.at) {
+                            problems.push(reach_note(&it));
+                            p.at = at;
+                        }
+                        file.placed.push(p);
                     }
-                    file.placed.push(p);
-                }
-                Err(why) => {
-                    problems.push(format!("{it}: {why} (skipped)"));
-                    file.kept.lights.push(v);
+                    Err(why) => {
+                        problems.push(format!("{it}: {why} (skipped)"));
+                        kept.push(shown.clone());
+                    }
                 }
             }
-        }
-        if past > 0 {
-            problems.push(format!("{past} lights past the first {most} (skipped)"));
+            if past > 0 {
+                problems.push(format!("{past} {what}s past the first {most} (skipped)"));
+            }
         }
         let edits = list_at(&top, "level_objects", "level objects", &mut problems);
         let mut objects = BTreeSet::new();
@@ -934,7 +985,8 @@ fn pool_json(p: &Pool) -> Value {
 /// A placed thing as the file writes it: its number and kind, what it is, then where (and how deep it's
 /// set into the ground, `sunk`, only where it is: #769, so a file of nothing sunk is as before); a light
 /// (#189, in the file's `lights`) its number, colour, intensity and range, then where (no kind: its
-/// section says it).
+/// section says it); an invisible wall as play_editor_walls.rs `to_json` has it (#700, in the file's
+/// `walls`).
 fn placement_json(p: &FilePlacement) -> Value {
     let mut m: Vec<(&str, Value)> = vec![("id", Value::uint(p.id as u64))];
     match &p.thing {
@@ -975,6 +1027,7 @@ fn placement_json(p: &FilePlacement) -> Value {
             m.push(("intensity", Value::f32(l.intensity)));
             m.push(("range", Value::f32(l.range)));
         }
+        FileThing::Wall(w) => return super::editor_walls::to_json(p.id, w, p.at, p.yaw, p.air, p.sunk),
     }
     m.push(("at", vec3(p.at)));
     m.push(("yaw", Value::f32(p.yaw)));
@@ -1077,6 +1130,16 @@ fn read_light(v: &Value) -> Result<FilePlacement, String> {
     super::editor_lights::check(&lamp)?;
     // (a light isn't set into the ground, #769: the selection keeps it over it)
     Ok(FilePlacement { id, thing: FileThing::Light(lamp), at: vec3_at(v, "at")?, yaw: yaw_at(v)?, air: flag_at(v, "air", true)?, sunk: 0.0 })
+}
+
+/// An invisible wall read (#700, play_editor_walls.rs `from_json`: its two ends, its foot's height and its
+/// own, held to what the object tool makes), its number, whether it hangs (false if that's missing) and its
+/// depth in the ground read as a placed thing's; or why it can't be.
+fn read_wall(v: &Value) -> Result<FilePlacement, String> {
+    let id = id_at(v, "id", "number")?;
+    let (wall, at, yaw) = super::editor_walls::from_json(v)?;
+    let air = flag_at(v, "air", false)?;
+    Ok(FilePlacement { id, thing: FileThing::Wall(wall), at, yaw, air, sunk: sunk_at(v, air)? })
 }
 
 /// A level object's change read (its place in the level, type and name; moved to `at` turned
@@ -1984,6 +2047,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
                 FileThing::Npc { number: id, kind, team, fight, follow, frozen, placement, gun: weapon }
             }
             Thing::Light(l) => FileThing::Light(*l),
+            Thing::Wall(w) => FileThing::Wall(*w),
         };
         placed.push(FilePlacement { id: p.id, thing, at: p.at, yaw: p.yaw, air: p.air, sunk: p.sunk });
     }
@@ -2005,6 +2069,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         !number(v, "id").is_some_and(|i| ids.contains(&i)) && !(npc && number(v, "number").is_some_and(|n| npcs.contains(&n)))
     });
     kept.lights.retain(|v| !number(v, "id").is_some_and(|i| ids.contains(&i)));
+    kept.walls.retain(|v| !number(v, "id").is_some_and(|i| ids.contains(&i)));
     kept.level_objects.retain(|v| !number(v, "index").is_some_and(|i| changed.contains(&i)));
     let (sky, music) = reading.world.picked();
     let edit = *input.mode.get() == EditorMode::Edit;
@@ -2028,7 +2093,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
 }
 
 /// What a map file holds, in words: "8 placed, 2 of them lights, 2 level objects changed, a ground of 64
-/// cells a side with 1 texture, 1 pool". Its placed things are counted with its lights among them, as the
+/// cells a side with 1 texture, 1 pool" ("3 of them invisible walls", #700). Its placed things are counted
+/// with its lights and walls among them, as the
 /// editor's toolbar (play_editor.rs `Placements::summary`) and a load ("8 of 8 placed things made") count
 /// them (#189's review: "3 placed, 5 lights" here was "8 placed: ..., 5 lights" there).
 fn summary(f: &MapFile) -> String {
@@ -2037,6 +2103,10 @@ fn summary(f: &MapFile) -> String {
     let mut s = format!("{} placed", f.placed.len());
     if lights > 0 {
         s += &format!(", {lights} of them {}", if lights == 1 { "a light" } else { "lights" });
+    }
+    let walls = f.placed.iter().filter(|p| matches!(p.thing, FileThing::Wall(_))).count();
+    if walls > 0 {
+        s += &format!(", {walls} of them {}", if walls == 1 { "an invisible wall" } else { "invisible walls" });
     }
     if !f.level_objects.is_empty() {
         s += &format!(", {} changed", count(f.level_objects.len(), "level object", "level objects"));
@@ -2202,7 +2272,7 @@ fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Too
             top_npc = top_npc.max(number);
         }
     }
-    for v in file.kept.placed.iter().chain(&file.kept.lights) {
+    for v in file.kept.placed.iter().chain(&file.kept.lights).chain(&file.kept.walls) {
         // (a kept entry's number past MAX_ID isn't kept for it: the count would pass it)
         let number = |key: &str| v.get(key).and_then(Value::as_u32).filter(|&n| n <= MAX_ID).unwrap_or(0);
         top_id = top_id.max(number("id"));
@@ -2239,7 +2309,7 @@ fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Too
         }
         true
     });
-    for v in file.kept.placed.iter_mut().chain(file.kept.lights.iter_mut()) {
+    for v in file.kept.placed.iter_mut().chain(file.kept.lights.iter_mut()).chain(file.kept.walls.iter_mut()) {
         let npc = v.get("kind").and_then(Value::as_str) == Some("npc");
         if let Some(x) = v.get_mut("id").filter(|x| x.as_u32().is_some_and(|i| ids.contains(&i))) {
             match placements.reserve() {
@@ -2267,11 +2337,12 @@ fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Too
 }
 
 /// A file's thing the load didn't make, kept (`Kept`) to be written back in its own list: a light with
-/// the lights (#189), the rest with the placed things.
+/// the lights (#189), an invisible wall with the walls (#700), the rest with the placed things.
 fn keep_entry(kept: &mut Kept, e: &FilePlacement) {
     let v = placement_json(e);
     match e.thing {
         FileThing::Light(_) => kept.lights.push(v),
+        FileThing::Wall(_) => kept.walls.push(v),
         _ => kept.placed.push(v),
     }
 }
@@ -2321,6 +2392,8 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
             }
             // (made by the light tool: play_editor_lights.rs, #189)
             FileThing::Light(l) => Ok((Thing::Light(*l), format!("light {}", l.words()), None)),
+            // (made by play_editor_walls.rs `make`, #700)
+            FileThing::Wall(w) => Ok((Thing::Wall(*w), super::editor_walls::name(w), None)),
         };
         match made {
             Ok((thing, what, piece)) => {
@@ -3067,6 +3140,85 @@ mod tests {
         let (map, problems) = MapFile::from_json(&file(&[thing(MAX_ID)], &[light(MAX_ID, "[1, 1, 1]")])).expect("read");
         assert_eq!(problems, [format!("light {MAX_ID}: its number is used twice, and no other is left (skipped)")]);
         assert_eq!((ids(&map), kept_ids(&map)), (vec![(MAX_ID, false)], vec![MAX_ID]));
+    }
+
+    /// The invisible walls (#700) are a list of their own after the lights, in a file only where the map has
+    /// any: one without is written as before. Read back they're the same walls among the placed things (one
+    /// that hangs, one set into the ground, joined at a corner), nothing said, and written again the same text.
+    #[test]
+    fn the_walls_round_trip() {
+        assert!(!sample().to_json().contains("walls"));
+        let wall = |id, length: f32, at: [f32; 3], yaw, air, sunk| FilePlacement { id, thing: FileThing::Wall(Wall { length, height: 5.0 }), at: at.into(), yaw, air, sunk };
+        let mut map = sample();
+        map.placed.extend([wall(7, 6.0, [-43.0, 29.2, 28.0], 0.0, false, 0.0), wall(8, 8.5, [-40.0, 29.2, 32.25], -std::f32::consts::FRAC_PI_2, false, 0.25),
+                           wall(9, 50.0, [0.0, -60.0, 100.0], std::f32::consts::PI, true, 0.0)]);
+        assert!(summary(&map).starts_with("8 placed, 1 of them a light, 3 of them invisible walls, 2 level objects changed"), "{}", summary(&map));
+        let text = map.to_json();
+        assert!(text.contains("  \"walls\": [\n    { \"id\": 7, \"from\": [-46, 28], \"to\": [-40, 28], \"foot\": 29.2, \"height\": 5 },\n    \
+                                 { \"id\": 8, \"from\": [-40, 28], \"to\": [-40, 36.5], \"foot\": 29.2, \"height\": 5, \"sunk\": 0.25 },\n    \
+                                 { \"id\": 9, \"from\": [25, 100], \"to\": [-25, 100], \"foot\": -60, \"height\": 5, \"air\": true }\n  ],\n"), "{text}");
+        assert!(text.find("\"lights\"") < text.find("\"walls\"") && text.find("\"walls\"") < text.find("\"level_objects\""));
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        // (the rest of the file is what it is without them)
+        let cut = text.find("  \"walls\"").unwrap()..text.find("  \"level_objects\"").unwrap();
+        let mut without = text.clone();
+        without.replace_range(cut, "");
+        assert_eq!(without, sample().to_json());
+        assert_eq!(VERSION, 1);
+    }
+
+    /// A wall is numbered with the file's other entries (#700): one with no number after the file's highest,
+    /// with nothing to say, and one whose number a placed thing, a light or a wall before it has so too,
+    /// saying so. One the tool couldn't have made is skipped, said and kept as the file has it, as are those
+    /// past MAX_WALLS; a save writes them back in the walls' own list. A load gives a wall whose number a
+    /// thing on the map has a new one, a kept one's too.
+    #[test]
+    fn walls_are_numbered_checked_and_kept() {
+        let file = |walls: &str| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4] }} ],
+                "lights": [ {{ "id": 4, "colour": [1, 1, 1], "range": 10, "at": [0, 2, 0] }} ], "walls": [{walls}] }}"#)
+        };
+        let wall = |id: &str, length: u32, height: u32| format!(r#"{{ {id}"from": [0, 0], "to": [{length}, 0], "foot": -1.05, "height": {height} }}"#);
+        let walls = [wall("", 4, 5), wall(r#""id": 1, "#, 5, 5), wall(r#""id": 4, "#, 6, 5), wall(r#""id": 9, "#, 7, 5), wall("", 8, 30),
+                     wall(r#""id": 10, "#, 60, 5), wall(r#""id": 9, "#, 9, 5), "7".to_string(), wall(r#""id": null, "#, 10, 5)];
+        let (map, problems) = MapFile::from_json(&file(&walls.join(", "))).expect("read");
+        let made: Vec<(u32, f32)> = map.placed.iter().filter_map(|p| match p.thing { FileThing::Wall(w) => Some((p.id, w.length)), _ => None }).collect();
+        assert_eq!(made, [(11, 4.0), (12, 5.0), (13, 6.0), (9, 7.0), (15, 9.0), (16, 10.0)]);
+        assert_eq!(problems, ["wall 1: its number is used twice (numbered 12)", "wall 4: its number is used twice (numbered 13)",
+                              "wall (entry 5): its height 30 isn't 1 to 20 m (skipped)", "wall 10: its ends are 60 m apart, not 0.1 to 50 (skipped)",
+                              "wall 9: its number is used twice (numbered 15)", "wall (entry 8): no number (skipped)"]);
+        assert_eq!(map.kept.walls, json::parse(&format!("[{}, {}, 7]", walls[4], walls[5])).unwrap().items().unwrap());
+        assert_eq!((map.kept.len(), map.placed.len()), (3, 8));
+        // (saved and read again: the same walls and kept entries, their numbers with nothing to say)
+        let (back, again) = MapFile::from_json(&map.to_json()).expect("read back");
+        assert_eq!((back.placed, back.kept), (map.placed.clone(), map.kept.clone()));
+        assert_eq!(again.len(), 3, "{again:?}");
+        // (what isn't a list is left out, and an empty one is none)
+        assert_eq!(MapFile::from_json(&file("").replace(r#""walls": []"#, r#""walls": 3"#)).expect("read").1, ["the invisible walls: not a list (left out)"]);
+        assert!(!MapFile::from_json(&file("")).expect("read").0.to_json().contains("walls"));
+        // past the most a map takes: the rest in one problem, as they were
+        let most = super::super::editor_walls::MAX_WALLS;
+        let (many, problems) = MapFile::from_json(&file(&vec![wall("", 4, 5); most + 2].join(", "))).expect("read");
+        assert_eq!((many.placed.len(), many.kept.walls.len()), (most + 2, 2));
+        assert_eq!(problems, [format!("2 walls past the first {most} (skipped)")]);
+        assert!(many.kept.walls.iter().all(|v| v.get("id").is_none()));
+        // on a map with things 9 and 10 on it (a hook's): wall 9 and the kept wall 10 are numbered anew
+        let (mut placements, mut tools) = (Placements::default(), Tools::default());
+        for id in [9, 10] {
+            placements.add_as(id, Thing::Wall(Wall { length: 4.0, height: 5.0 }), Vec3::ZERO, 0.0, false, None);
+        }
+        let mut loading = map.clone();
+        assert!(keep_numbers(&mut loading, &mut placements, &mut tools).is_empty());
+        assert_eq!(loading.placed.iter().map(|p| p.id).collect::<Vec<_>>(), [1, 4, 11, 12, 13, 17, 15, 16]);
+        assert_eq!(loading.kept.walls.iter().map(|v| v.get("id").and_then(Value::as_u32)).collect::<Vec<_>>(), [None, Some(18), None]);
+        // and one the load can't make goes back to the walls' list
+        let mut kept = Kept::default();
+        keep_entry(&mut kept, &map.placed[2]);
+        assert_eq!((kept.walls.len(), kept.placed.len(), kept.lights.len()), (1, 0, 0));
     }
 
     /// A name is kept without control characters, MAX_NAME characters at most (#188's review: one with

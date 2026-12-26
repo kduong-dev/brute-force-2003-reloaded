@@ -12,8 +12,9 @@
 //! it departs from it is listed below the rules:
 //!  - **what it meets**: a drawn mesh (`Mesh3d`) with a box (`Aabb`: bevy's `calculate_bounds` gives
 //!    none to one with `NoFrustumCulling`, such as ale_fx's particles' quads), shown in the hierarchy
-//!    (`InheritedVisibility`), whose mesh is in `Assets<Mesh>`: a triangle list (Reloaded makes no other
-//!    kind) with float positions, indexed by U16 or U32 indices or not at all. A character's skinned
+//!    (`InheritedVisibility`), whose mesh is in `Assets<Mesh>`: a triangle list (Reloaded's one other
+//!    kind, the lines along an invisible wall's edges, #700, has no faces to meet: its panel has) with
+//!    float positions, indexed by U16 or U32 indices or not at all. A character's skinned
 //!    meshes have `NoFrustumCulling` (scene.rs: their box would be the bind pose's), so neither this
 //!    nor `cast_ray` meets them; an NPC is met by its body, in `pick` (play.rs `ray_body`).
 //!  - **how**: by its box first (`Frame::box_entry`), then by each of its triangles (`front_hit`,

@@ -773,7 +773,7 @@ fn reticle_point(p: &Player, up: f32) -> Vec3 {
     let range = p.loaded.as_ref().and_then(|l| l.weapons.get(p.weapon)).map_or(REAIM_RANGE, |w| skills::weapon_range(p, &w.def));
     let (eye, turn) = view(p);
     let ray = turn * Vec3::new(0.0, up, -1.0).normalize();
-    eye + ray * ray_hit(eye, ray, range).unwrap_or(range)
+    eye + ray * shot_ray(eye, ray, range, &[]).unwrap_or(range)
 }
 
 /// The aim (yaw, pitch) that puts the crosshair's ray on `point`: the camera turns with the aim

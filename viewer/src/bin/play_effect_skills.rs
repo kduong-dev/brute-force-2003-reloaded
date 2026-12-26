@@ -369,13 +369,13 @@ fn target_point(lock: Option<Vec3>, eye: Vec3, toward: Vec3, data: &EffectData, 
 
 /// What a ray meets of the world within `max`: the map's terrain and objects without its blockers
 /// (`Arena::ray_shot`, the weapons' filter, whose PID kinds 0-2 are 0x13df70's), or on the test
-/// map's floor its ground (the terrain), pillars and tools' pieces (`ray_hit`; a hit above the
+/// map's floor its ground (the terrain), pillars and tools' pieces (`shot_ray`; a hit above the
 /// ground is taken for an object's face that doesn't look down).
 fn world_ray(from: Vec3, dir: Vec3, max: f32) -> Option<RayHit> {
     if let Some(a) = world::arena().filter(|a| !a.is_flat()) {
         return a.ray_shot(from, dir, max, None).map(|s| RayHit { t: s.t, normal: s.normal, terrain: s.terrain });
     }
-    ray_hit(from, dir, max).map(|t| {
+    shot_ray(from, dir, max, &[]).map(|t| {
         let ground = (from + dir * t).y <= GROUND + 0.01;
         RayHit { t, normal: if ground { Vec3::Y } else { Vec3::new(-dir.x, 0.0, -dir.z).normalize_or(Vec3::Y) }, terrain: ground }
     })

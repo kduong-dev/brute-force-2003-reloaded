@@ -238,6 +238,8 @@ pub(super) enum Icon {
     Picture,
     /// a predefined squad (four figures)
     Squad,
+    /// an invisible wall (#700: a dashed panel with a figure stopped at it)
+    Wall,
     /// a model that couldn't be made (a cross)
     Missing,
 }
@@ -1856,6 +1858,20 @@ fn shapes(icon: Icon) -> Shapes {
                 out.push((Box::new(move |p| figure(p, x, 0.38, 1.0)), if k % 2 == 0 { INK } else { INK_DARK }));
             }
         }
+        Icon::Wall => {
+            // the panel seen aslant, its near end the taller: its face dark, its outline in dashes
+            let panel = [v(0.42, 0.2), v(0.86, 0.3), v(0.86, 0.72), v(0.42, 0.84)];
+            out.push((Box::new(move |p| polygon(p, &panel) + 0.02), INK_DARK));
+            for k in 0..4 {
+                let (a, b) = (panel[k], panel[(k + 1) % 4]);
+                for n in 0..4 {
+                    let at = |x: f32| a.lerp(b, x);
+                    let (from, to) = (at((n as f32 + 0.12) / 4.0), at((n as f32 + 0.88) / 4.0));
+                    out.push((Box::new(move |p| segment(p, from, to) - 0.014), INK_BRIGHT));
+                }
+            }
+            out.push((Box::new(move |p| figure(p, 0.24, 0.42, 1.15)), INK));
+        }
         Icon::Missing => {
             out.push((Box::new(move |p| boxed(p, v(0.5, 0.5), v(0.22, 0.22)).abs() - 0.015), INK_DARK));
             out.push((Box::new(move |p| (segment(p, v(0.38, 0.38), v(0.62, 0.62)) - 0.025).min(segment(p, v(0.62, 0.38), v(0.38, 0.62)) - 0.025)), INK_DARK));
@@ -1865,8 +1881,8 @@ fn shapes(icon: Icon) -> Shapes {
 }
 
 /// Every icon (`draw_icons` draws them all).
-const ICONS: [Icon; 10] = [Icon::Effect, Icon::Aura, Icon::Sky, Icon::Music, Icon::Ambience, Icon::Level, Icon::Off, Icon::Picture, Icon::Squad,
-                           Icon::Missing];
+const ICONS: [Icon; 11] = [Icon::Effect, Icon::Aura, Icon::Sky, Icon::Music, Icon::Ambience, Icon::Level, Icon::Off, Icon::Picture, Icon::Squad,
+                           Icon::Wall, Icon::Missing];
 
 /// Every icon at both sizes (`draw_icon`).
 fn draw_icons() -> IconTexels {

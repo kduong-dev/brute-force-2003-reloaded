@@ -6,6 +6,14 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- The map editor has invisible walls: pick "Invisible wall" under Barriers in the object tool to keep players from walking off a platform or out of your map. A wall is 1 to 50 m long and 1 to 20 m high, and stands on the ground or on any piece you placed. It stops characters, the hummer and choppers, and lets shots, grenades and dropped items through. You see it only while you edit. Version 0.2.1 leaves the walls out of such a map and keeps them in its file.
+
+### Fixed
+
+- The crosshair and its lock no longer stop at the arenas' invisible outer walls: an enemy behind one turns the crosshair red, as your shots already reached him.
+
 ## [0.2.1] - 2026-12-25
 
 Better bots: they hunt, fight back and find their way round the arenas, and characters stand, run and

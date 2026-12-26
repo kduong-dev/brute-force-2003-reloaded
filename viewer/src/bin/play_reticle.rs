@@ -473,10 +473,10 @@ fn sees_through(see_through: bool, distance: f32) -> bool {
 
 /// FUN_000becf0 from FUN_000bf7a0: whether the ray from the camera through `point`
 /// (SIGHT_RANGE m) meets `target`'s body before anything else, or meets nothing. The world or
-/// another body first hides it.
+/// another body first hides it; a blocker, which the ray's filter leaves out, doesn't (`shot_ray`).
 fn in_sight(from: Vec3, point: Vec3, target: Who, squad: &Squad) -> bool {
     let dir = (point - from).normalize_or_zero();
-    let wall = ray_hit(from, dir, SIGHT_RANGE);
+    let wall = shot_ray(from, dir, SIGHT_RANGE, &[]);
     let body = squad.0.iter().filter(|u| !u.dead).filter_map(|u| ray_body(from, dir, u, SIGHT_RANGE).map(|t| (t, u.who())))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match (body, wall) {
@@ -530,7 +530,7 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> O
     // turrets the editor placed there, which its arena holds by object: #538)
     let world = match world::arena().filter(|a| !a.is_flat()) {
         Some(a) => a.ray_object_past(from, dir, range, own).map(|(t, o)| (t, Under::Object(o))),
-        None => ray_hit_past(from, dir, range, own).map(|t| (t, Under::Object(placed_object(from, dir, range, t, own)))),
+        None => shot_ray(from, dir, range, own).map(|t| (t, Under::Object(placed_object(from, dir, range, t, own)))),
     };
     let body = squad.0.iter().enumerate().filter(|(_, u)| !u.dead && !super::vehicle_riders::aboard(u))
         .filter_map(|(i, u)| ray_body(from, dir, u, range).map(|t| (t, Under::Body(i))))
@@ -542,9 +542,9 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> O
 }
 
 /// The turret the editor placed on the flat floor (#538) that the flat floor's ray, which met the
-/// world `t` m along (`ray_hit`), met at that point, if it did: its object number (`Turret::object`).
+/// world `t` m along (`shot_ray`), met at that point, if it did: its object number (`Turret::object`).
 /// The flat floor's arena holds a placed turret's collision by object (`Arena::place_turret`), as a
-/// level's arena holds its objects', and `ray_hit` stops at it as at the ground, a pillar or a
+/// level's arena holds its objects', and `shot_ray` stops at it as at the ground, a pillar or a
 /// box; `range` is the ray's length and `own` the objects the ray leaves out (`under_ray`).
 fn placed_object(from: Vec3, dir: Vec3, range: f32, t: f32, own: &[u32]) -> Option<usize> {
     let arena = world::arena().filter(|a| a.is_flat() && a.has_objects())?;

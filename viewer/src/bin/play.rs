@@ -2058,6 +2058,8 @@ mod editor_maps;
 mod editor_lights;
 #[path = "play_editor_effects.rs"]
 mod editor_effects;
+#[path = "play_editor_walls.rs"]
+mod editor_walls;
 #[path = "play_editor_fog.rs"]
 mod editor_fog;
 #[path = "play_editor_lighting.rs"]
@@ -5461,11 +5463,27 @@ fn ray_hit(origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
 /// placed casts it from inside the turret's own collision (#538's review, play_usables.rs `sees`), and
 /// from inside its stand's too when it stands on one (#614). With no object it is `ray_hit`.
 fn ray_hit_past(origin: Vec3, dir: Vec3, max: f32, own: &[u32]) -> Option<f32> {
-    let arena = world::arena();
-    let cast = |a: &world::Arena| match own {
+    ray_world(origin, dir, max, |a| match own {
         [] => a.ray(origin, dir, max),
         objects => a.ray_past_objects(origin, dir, max, objects),
-    };
+    })
+}
+
+/// `ray_hit_past` for a shot, a sight line and the crosshair: the invisible blockers left out, a level's and the
+/// map editor's walls (#700), which only a character meets. The game's filters for these rays leave their kinds
+/// out: a weapon's (FUN_00225440, FUN_00230040: the kind mask 0xfffffff8), the crosshair's and the lock's
+/// (FUN_000becf0, the same), a sight line's (FUN_00148100, FUN_0004cfd0: 0x58 and 0x158). A blast's line is cast
+/// against the bodies its ball overlaps (FUN_00224a90, FUN_000df7a0), and the pair table (0x3c01e8) lets a ball
+/// overlap no blocker. `ray_hit` stays for what a character's way meets and for the use checks.
+fn shot_ray(origin: Vec3, dir: Vec3, max: f32, own: &[u32]) -> Option<f32> {
+    ray_world(origin, dir, max, |a| a.ray_shot_past(origin, dir, max, own))
+}
+
+/// The world of `ray_hit_past` and `shot_ray`: a map's collision by `cast`, one of its arena's rays; on the flat
+/// floor what `cast` meets of its arena (its ground, with none the floor's plane) or the first of the floor's own
+/// things before it (`floor_things`).
+fn ray_world(origin: Vec3, dir: Vec3, max: f32, cast: impl Fn(&world::Arena) -> Option<f32>) -> Option<f32> {
+    let arena = world::arena();
     if let Some(a) = arena.as_ref().filter(|a| !a.is_flat()) {
         return cast(a);
     }
@@ -5654,7 +5672,7 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
 fn aim_point(p: &Player) -> Vec3 {
     let (cam, ray) = aim_ray(p);
     let own = vehicle_gunners::ride_past(p);
-    p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, 150.0, &own).unwrap_or(80.0))
+    p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * shot_ray(cam, ray, 150.0, &own).unwrap_or(80.0))
 }
 
 /// The flat test floor's key light's colour (sRGB, 0-1; `test_floor`'s first light, a key in the levels'
@@ -10489,7 +10507,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // (which weapons have it isn't traced)
             // (past the hummer it rides in a passenger's seat, #679, play_vehicle_gunners.rs `ride_past`)
             let own = vehicle_gunners::ride_past(p);
-            let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, range + 10.0, &own).unwrap_or(range));
+            let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * shot_ray(cam, ray, range + 10.0, &own).unwrap_or(range));
             // (and in the first-person view, from the raised hand's muzzle, or from the eye when the target, or a
             // body, is nearer than the muzzle: play_first_person.rs `shot_origin`)
             let origin = if scoped {

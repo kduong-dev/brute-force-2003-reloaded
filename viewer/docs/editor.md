@@ -111,6 +111,7 @@ What the session is, whichever opened it:
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
 | P O N T Y U L [ V B I | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play), lights (#189: edit mode's only, I is the objectives screen's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
 | with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Alt held with Page Down, Shift + the wheel or a Shift-drag: a placed piece or object goes on down under the ground (#769, "Under the ground" below); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
+| with an invisible wall picked in the object menu (#700) | the wheel: turns the copy; `-` / `=` and Shift + the wheel: its length; `,` / `.`: its height (0.5 m a press, with Shift 5 m). With a wall selected the four keys change that wall, and Alt held passes the pointer over walls ("Invisible walls", below) |
 | with the light tool open | a click in the world: a light placed, the tool's height over where the pointer meets the ground; the wheel over the world: the next light's range, Shift + the wheel: its height; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("Lights", below) |
 | with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below), and with an effect picked it switches the effects between Once and Stays (#691, "Effects that stay", below); either way it leaves the NPC alone |
@@ -2504,23 +2505,85 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
 
 ## Invisible walls (#700)
 
-An upright box nobody sees in play and nobody walks through: a level's blocker (PID_BLOCKER) of the player's
-own, to keep people on a platform or off a map's edge. It can stand at any height, on whatever floor is there,
-the ground or a placed piece.
+`src/bin/play_editor_walls.rs`, its collision `src/arena/walls.rs`. An upright panel nobody sees in play and
+nobody walks through, for a platform's open side, a map's edge or anywhere players shouldn't go. It can stand at
+any height, on whatever floor is there, the ground or a placed piece. The tool, its keys and its sizes are
+Reloaded's own (the game has no editor). How a wall holds is the game's: it is a blocker (PID_BLOCKER), as the
+levels' own out-of-bounds walls are ([maps/blockers-and-hinters.md](maps/blockers-and-hinters.md)).
+
+* **Placing one**: the object tool's (O) entry "Invisible wall", alone in its group "barriers". A see-through
+  copy stands at the pointer and a click puts it there, on the floor under the pointer. The wheel or the two
+  Turn buttons turn it, 15 degrees a notch. The tool never hangs one in the air, not in the free camera
+  either: a hung wall leaves a way under it. The selection can take one up for who wants that.
+* **Its size**: 1 to 50 m long and 1 to 20 m high, 0.2 m thick, all of them. The panel's Length and Height
+  buttons, `-` and `=` (length) and `,` and `.` (height) change it by 0.5 m, with Shift by 5 m; Shift + the
+  wheel is the length too. The next wall has the last one's size; the first of a session is 4 m long, 5 m high.
+* **Its look**: in edit mode a see-through violet panel with its edges drawn. Play (F5) draws nothing, in a map
+  opened by the front end's LOAD LEVEL or TEST LEVEL too: those open in edit mode, where the walls are seen.
+* **Editing one** (the selection, V): moved, turned, copied, pasted, deleted and undone as any placed piece. The
+  same buttons and keys change its size (in the places of a weapon's and a light's, which it has none of), a
+  step of the undo; its middle stays where it is. In the selection Shift + the wheel raises and lowers it, as
+  for every placed thing.
+  * With Alt held the pointer passes over every wall, to pick what stands behind one.
+  * Duplicate puts the copy at its end, joined to it, at the end nearer the camera's right: a straight run is
+    one wall and a few Ctrl+D.
+  * Its ground is the floor under any part of its foot (`floor_under`), so one along a platform's edge stays
+    up on it as it's moved, though its middle is past the edge. Let go with no part over the platform it goes
+    down to what's under that, as any placed thing does (Ctrl+Z takes it back up). One a map file has out
+    there, over no floor, hangs, and keeps its height as it's moved.
+  * Its foot is level. On a slope it stands at the height of the floor under its middle, so one end is in the
+    ground and the other over it: Page Down with Alt held sets it deeper until nobody fits under it.
+* **How many**: 1,024 a map (`MAX_WALLS`), counted apart from the 4,096 placed things. Past that the tool, a paste
+  and a duplicate say so and make none, and a map file's further ones are skipped and kept.
+
+**What it holds, and what goes through.** Checked in the game's code (the rows of
+[code-map/hud.md](code-map/hud.md) and [code-map/damage-and-combat.md](code-map/damage-and-combat.md)) and in the runs under "Verified":
+
+| Held | Goes through |
+|---|---|
+| the player, the squad, bots and enemies: walking, sprinting, rolling, jumping | shots, bolts, missiles, grenades and their blasts |
+| the hummer | the crosshair, the lock, the AI's sight |
+| a chopper's body | ragdolls, pickups, dropped guns, the cameras |
+
+* **Whose rule that is**: characters meet a blocker and nothing else does, in the game (its pair table, 0x3c01e8).
+  Vehicles are Reloaded's: nobody drives or flies in the game, and here a vehicle's body meets what a character's
+  does, a level's blockers too ([play/vehicles.md](play/vehicles.md), "What it meets").
+* **Over the top**: a wall has no top to stand on, as the levels' have none (their 195 free-standing blockers are
+  upright rings with neither a top nor a bottom). A character whose feet are high enough passes over it: a
+  standing jump lifts them 1.22 m (play.rs `JUMP_SPEED`) and the sweep steps over 0.5 m more (`STEP_UP`), so
+  one under about 1.75 m is jumped from the floor it stands on, and one beside a crate or a rail from the top of
+  that. The levels' are 2 to 52 m tall, most of them 5 to 10.
+* **A hummer** that drives into one at speed is damaged as by any wall (57 of its 100 hit points at 14.5 m/s:
+  [play/vehicles.md](play/vehicles.md), `crash`). Its driver can't see why, so keep walls off open drives.
+* **A chopper** is held as it flies into one and slides along it; higher than the wall's top it flies over. So
+  walls round a landing place don't stop a craft that rises straight up, or comes down inside them. They do
+  stop one that crosses their line lower than their top, or whose body doesn't fit between them (it reaches
+  8.6 m ahead of its middle, 11.3 m behind and 6 m to each side). Keep such walls as low as the walkers allow
+  (2 m holds a jump), or leave the side it leaves by open.
+* **The AI** steers along a wall by its feelers, which turn a walker before it touches one. What it plans by
+  doesn't know the wall:
+  * a made map has no walk graph (#720), so a follower walks straight at its leader. It finds the way round a
+    straight wall by sliding along it (a 40 m one took the squad 9 s). It doesn't find the way out of a pocket whose
+    closed end is toward the leader, and stays in there until the leader moves. A Move To behind a wall is
+    given up like one behind any other piece;
+  * a level's graph was made without it: a route across it is still planned, and the feelers take the walker
+    round. A wall that closes a level's only way leaves them walking at it.
 
 **A list of walls made by hand or by a script** (the file's `walls`, "The file" below) needs four things of
 each: its two ends (`from`, `to`: x and z), the height of its lower edge (`foot`) and its own height.
+`python tools/map_walls.py <runs.json> <map.json> <out.json>` puts such a list into a map file: it checks each run,
+splits long ones, numbers them, and names ends that nearly meet.
 
 * **A corner**: give both walls the same end point. Each reaches 0.1 m past its ends, so nothing is open
   between them at any angle. Walls may cross or overlap; that does no harm.
-* **A long run**: 50 m at most each, 1 m at least. Split a longer one into walls that share their ends.
+* **A long run**: 50 m at most each. Split a longer one into walls that share their ends.
+* **A short one**: a file's may be down to 0.1 m long, under the tool's 1 m, as an outline's corners need. The
+  editor keeps its length until it's made longer.
 * **The foot**: the floor's height. A walker is stopped by what's between 0.5 m over their feet and their head
   (arena.rs `STEP_UP`), so a foot a little under the floor or up to 0.5 m over it leaves no way beneath.
-* **The height**: a standing jump lifts the feet 1.22 m (play.rs `JUMP_SPEED`), so a wall under about 1.75 m can
-  be jumped from the floor it stands on, and one next to a crate, a bench or a rail from the top of that. The
-  levels' own free-standing blockers are 2 to 52 m tall, most of them 5 to 10. 5 m is the tool's first height.
 * **An opening** (a bridge's entrance, a ladder) is where no wall is: end one wall at its one side and start the
   next at its other, 0.1 m further off than the gap that's wanted on each side.
+* **Not done**: walls that stop shots, walls a trigger switches (#523), slanted ones and other shapes.
 
 ## The fog (#699)
 
@@ -3112,7 +3175,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places); `weapons`: a slot's loadout (a list of gun hashes in the inventory's order, null or an empty list for its type's own), only where a slot has one (a predefined squad's of Reloaded's own nine, 2026-12-18 and 2026-12-19; an older build that saves the map drops it, a member of `squad` it doesn't know) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put), and `sunk` (#769, "Under the ground" above: how far, m, a piece or an object is set into the ground; written only where it is, so a map with nothing sunk is written as before. Its `at` is where it is, under the ground already: `sunk` says where its ground is, `at` that much up. None: on the ground, as every file before #769; read as none for one in the air, an NPC, a loose object and a hummer, and a light's entry passes it over unchecked; under 0, past 10000 or not a number is a problem, the entry skipped and kept). An older build of Reloaded passes `sunk` over (a member of an entry it reads isn't kept): it makes the thing where it is, under the ground, but takes it as standing there, and its save has no `sunk` |
 | `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
-| `walls` | the invisible walls (#700, "Invisible walls" above), after `lights` and only where the map has any, so a map without one is written as before: `id` (numbered as the placed things and the lights are: a number is one thing's, one light's or one wall's; a wall with none, or with one another entry has, is numbered after the file's highest), `from` and `to` (x, z: its two ends, 1 to 50 m apart), `foot` (the height of its lower edge, the world's y: always written, since a wall can stand on a platform; a load puts it there and looks for no floor) and `height` (m, 1 to 20), then, only where they're so, `air` (`true`: it hangs over its floor; none: false) and `sunk` (as a placed thing's). Its thickness isn't in the file: each wall is 0.2 m thick, 0.1 m to either side of the line between its ends, and reaches 0.1 m past each end, so walls that share an end leave no gap there at any angle. One the tool couldn't have made is skipped and kept, as are those past the first 1024. An older build keeps the whole section and writes it back |
+| `walls` | the invisible walls (#700, "Invisible walls" above), after `lights` and only where the map has any, so a map without one is written as before: `id` (numbered as the placed things and the lights are: a number is one thing's, one light's or one wall's; a wall with none, or with one another entry has, is numbered after the file's highest), `from` and `to` (x, z: its two ends, 0.1 to 50 m apart: the tool makes them from 1 m), `foot` (the height of its lower edge, the world's y: always written, since a wall can stand on a platform; a load puts it there and looks for no floor) and `height` (m, 1 to 20), then, only where they're so, `air` (`true`: it hangs over its floor; none: false) and `sunk` (as a placed thing's). Its thickness isn't in the file: each wall is 0.2 m thick, 0.1 m to either side of the line between its ends, and reaches 0.1 m past each end, so walls that share an end leave no gap there at any angle. One out of those bounds is skipped and kept, as are those past the first 1024. An older build keeps the whole section and writes it back |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
 | `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1), then, only with any, `shade` (#705, the Shade brush's: `weights`, rows as the heights', 0 to 1; a paint layer of the level `shade` is refused, the name being the shade's; none, no shade, as every file before #705) and `holes` (#692, the cells the Cut brush took out: runs along x, `[i, j, n]` for n cells from cell (i, j), cell (0, 0) the one at `origin`; `"holes": [[29, 4, 6], [27, 5, 10]]`). None: no holes, as a file from before #692 has it, so a ground with none is written as before and an older file loads unchanged. An older demo passes the member over (a member of an entry it reads isn't kept, as #629's `gun` before it): it loads the ground whole, its holes the ground at the heights they were cut at, and its save has none. A run off the grid, or not three whole numbers, leaves the ground out (kept, "Kept" above) |
 | `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
@@ -3161,12 +3224,13 @@ map began.
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
-| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]` (under 0: a placed piece or object set that far into the ground, #769; anything else to the ground), `nudge,<left\|right\|away\|back\|up\|down>[,fast][,alt]` (`alt`: with Alt held, a placed piece or object taken on down under the ground, #769), `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) `weapons[,off]` (its gun list opens, or closes) and `light[,<level\|indoor\|outdoor>]` (the selected piece's or object's light switched to the one named, or the next, as M does; a step of the history, #705: "Indoor light and the shade" above) |
+| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]` (under 0: a placed piece or object set that far into the ground, #769; anything else to the ground), `nudge,<left\|right\|away\|back\|up\|down>[,fast][,alt]` (`alt`: with Alt held, a placed piece or object taken on down under the ground, #769), `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) `weapons[,off]` (its gun list opens, or closes) and `light[,<level\|indoor\|outdoor>]` (the selected piece's or object's light switched to the one named, or the next, as M does; a step of the history, #705: "Indoor light and the shade" above) and `size,<length>[,<height>]` (the selected invisible wall's, m, held to what the tool makes; a step of the history, #700) |
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down; `alt`: Alt held all along (#769: taken down, a placed piece or object goes under the ground, "Under the ground" above). With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_WHEEL=<s>,<notches>[;...]` | the wheel over the world turned that many notches (up for more than 0), as the selection reads it (#769): with the selection open on a thing, a turn a notch, or with Shift held (`BF_TEST_KEYS=<s>,shift` at the same time) a step up or down, and with Alt held too (`<s>,alt`) a placed piece or object taken on down under the ground. Only the selection reads it (the camera's speed and the other tools' wheels don't); with nothing selected, or the selection shut, a line says it's ignored |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set\|cut\|fill\|carve\|rock>` (`cut` and `fill`: #692, "Cut and Fill" above; `stroke` and `hold` cut or fill with them; `carve` and `rock`: #714's Carve and Fill rock, "Caves: the volume ground" above; `stroke` and `hold` take them along the heights' top there, or at the pointer, which meets the rock), `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), the rock's (#714) `carve,<x>,<y>,<z>,<radius m>,<strength m/s>[,<secs>]` (Carve picked at that radius and strength, the radius held to 0.5-12 m, the rock's cap, and the strength to the buttons' range, and held at that point in the world for `secs` s, 1 by default) and `carve,<x0>,<y0>,<z0>,<x1>,<y1>,<z1>,<radius m>,<strength m/s>[,<secs>]` (taken along that line over `secs` s), `rock,...` the same for Fill rock (the falloff stays the tool's: `falloff` before it), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it), `erase` (Erase picked) and `shade` (Shade picked, #705: "Indoor light and the shade" above; `stroke` and `hold` shade then); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)"; #692's the cells it cut out or put back, "Cut at [8.00, -1.05, 6.00]: 208 cells from (40, 36) to (55, 51)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"; with holes changed, "the holes of cells (40, 36) to (55, 51)" before it), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ..."); the rock's (#714): each frame of Carve or Fill rock, the samples it changed, the box of cells it took over or gave back and the brush's time ("t 3.67: ground: Carve at [-18.22, 6.00, 0.00]: 1701 samples from Some([25, 58, 56]) to Some([36, 73, 72]), cells Some(((26, 55), (36, 72))): 0.12 ms"), and what its arena and drawing took ("ground: rock: 172 chunks made again (1128 faces), 12 changed in the arena (14 chunks, 1128 faces there): 2.59 ms (faces 1.91, arena 0.52)": the chunks looked at, the faces they have, the chunks whose faces changed, the arena's count of chunks with faces and of faces, the time in all, making the faces, and putting them and the taken cells in the arena) |
 | `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above), and a hole's (#692: "over a hole", "fell through a hole"; "Cut and Fill" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"; "edge: (-0.56, -12.76) is over a hole: brought onto the ground at [-0.75, -1.05, -15.25]"; a respawn from deep under the ground round a hole, by where its feet were: "edge: [-0.50, -22.21, -14.76] is under the ground round a hole: brought onto the ground at [-0.75, -1.05, -15.25]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out"); and a hole's own (#692): a squad member over one as a map file's ground comes ("t 0.00: edge: tex stood over a hole as the map file's ground came: put on the ground at [2.25, -1.05, -0.25]"), the ground's last hole gone ("t 3.20: edge: the ground's last hole is gone: what fell through is taken out") and what it took out ("t 2.73: edge: hawk was down at [6.49, -11.29, 6.00] under the ground as its last hole went: taken out", "edge: loose body 124v3 was under the ground at [8.00, -12.50, 8.50] as its last hole went: taken out", a grenade's "Frag was under the ground as its last hole went at [..]: taken out") |
+| `BF_EDITOR_WALL=<s>,<length>[,<height>][;...]` | the size of the next invisible wall the object tool places (#700, "Invisible walls" above; m, held to 1 to 50 and 1 to 20; without the height, as it was). `BF_TEST_PLACE=<s>,invisible wall,<x>,<z>[,<yaw>]` places one, in edit mode and in play; `BF_TOOLS_LOG` prints each wall made and how long a frame's took to go into the arena ("walls: 632 put into the arena in 70.0 ms") |
 | `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
 | `BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...]` | the map's lighting (#704, "Map lighting" above), each as its row or its button does it: `open` (its page, the sky tool's: edit mode's; in play a line says so), `row,<n>` (its list's n-th row from 0: 0 the map's own, 1 Night, 2 Day, then the levels), `own`, `night`, `day`, `level,<zone or title>` (a level's lighting, as its row: `level,sdm_e34`, `level,bulgar`), `sun,<b>`, `fill,<b>`, `ambient,<b>` (a brightness, 0 to 1), `colour,<r>,<g>,<b>` (the sun's colour, as a hue: its brightness stays), `turn,<deg>` (where the sun is round the map, from +z toward +x) and `height,<deg>` (how high, -85 to 85); `indoor,<word>[,<values>]` the same to the map's indoor light (#705, "Indoor light and the shade" above: `row` (0 its own, 1 Dark, then the levels), `own`, `dark`, `level`, `key` or `sun`, `fill`, `ambient`, `colour`, `turn`, `height`), `indoor` alone its page and `outdoor` the outdoor light's. In edit mode and in play, the page open or not; `BF_TOOLS_LOG` prints each edit and what it lit ("t 0.20: map lighting: edit Night", "map lighting: now Night: 2 light buffers, 4 terrain layers", "now this map's own, edited: ...", "map lighting: the characters' shadow now cast by the sun (slot 0)") |
 | `BF_EDITOR_FOG=<s>,<word>[,<values>][;...]` | the map's fog (#699, "The fog" above), each as the fog view's row or button does it: `on`, `off`, `toggle`; `own` (the map's own again); `as,<level>` (that level's whole fog from its data: its zone, or a word of its title); `colour,<r>,<g>,<b>` (0 to 1 each, or 0 to 255 when one is over 1, as a level's `<color>`); `palette,<n\|name>` (a colour preset: its place from 0, the quick picks first (0 Grey, 1 Dark), then 2 Grey-blue, then the nine of the levels' groups; or its name, any case, else the first with the word in its name: `palette,grey` is Grey, `palette,dark` Dark); `sky` (the colour of the chosen sky's level's fog); `red\|green\|blue,<+\|->`; `start\|end,<m\|+\|->` (a value is taken as it is, 0 to 2000 m, the other moved to the next step past it if it must be; `+` and `-` the buttons' steps); `view[,off]` (edit mode: the Sky tool opened on the fog view, or turned back to the skies). In edit mode and in play, the view open or not |
@@ -3181,7 +3245,7 @@ map began.
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
 `BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), `BF_EDITOR_LIGHT` (#189),
-`BF_EDITOR_FOG` (#699; but its `view`) and `BF_EDITOR_LIGHTING` (#704; but its `open`), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
+`BF_EDITOR_WALL` (#700), `BF_EDITOR_FOG` (#699; but its `view`) and `BF_EDITOR_LIGHTING` (#704; but its `open`), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
 after it is ignored ("test tools: EditorEdit("delete", []) ignored: the selection is edit mode's"; a recheck of
 #624's sconce run that played at 1.5 s never deleted it). `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -6043,3 +6107,77 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     release.md's "How it was checked".
   * Not compared: the drags (`BF_EDITOR_DRAG`) on their own, which start from the same pick (`sel.hover`);
     a mirrored mesh against bevy's, as there is none (above).
+* **Invisible walls** (#700, "Invisible walls" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1`,
+  `BF_MAPS_DIR` a scratch folder, the slot-2 build, frames looked at; "main's" is `bf_main/bf_play_0e16e09d.exe`, whose
+  sources are those of the main this branch starts from).
+  The small maps are files written by hand, `"level": "flat", "bare": true` with nothing but `walls` on the floor
+  (`foot` -1.05), 5 m high: one of 40 m along z 0 ("long"), one of 12 m ("short"), a right angle and one of 34
+  degrees, a closed ring of 18 at 12 m, four of 1, 1.5, 1.8 and 2 m side by side, a pocket 12 m wide and 14 m deep
+  round the followers, closed toward the leader; and one with none.
+  * **The tool** (`--edit`): 274 rows, the entry last; the copy with the pointer, its buttons and keys, the status
+    bar's hint; placed from the free camera it stands on the floor. The selection: turned, moved, sized, copied,
+    pasted, duplicated end to end, deleted, undone and redone, the saved file with each one's last ends and height;
+    `select,pointer` takes the wall, with Alt held (`BF_TEST_KEYS=5,alt`) the crate behind it. F5 hides the panels,
+    F5 again shows them. Through the front end's own menu too: LOAD LEVEL with long
+    (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5"`) and TEST LEVEL with a wall placed there
+    (`...;down@3.5;down@4.0;down@4.5;a@5.5`) show it in edit mode, and `BF_TEST_PLAY=3.0` hides it.
+  * **Held** (`--test`, long, `BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,8,0,-12 BF_HELD_LOG=1`, 150 frames): "t 2.13: tex
+    held 0.37 m short at (-0.06, -1.05, 0.50) by body 0 (blocker of object 0)", and there for the rest of the run.
+  * **Corners** (`BF_MOVE_LOG=frame`, 120 to 150 frames, each step of the feet tested against every wall's line): no
+    step crosses one. Tex into the right angle; Flint at its outside; Brutus and Hawk, a big and a small one, with
+    five jumps and four rolls each, Hawk sprinting, at a joint of the ring and into the 34 degrees.
+  * **Over the top** (one to three jumps at each): the 1 m and the 1.5 m wall are jumped, the 1.8 m and the 2 m hold.
+  * **Gone through**: each run on long and on the map with none has the same log lines but for the map's loading and
+    the shots' own "(past a level blocker 7.16 m on)". An enemy dummy at (0, -6) shot at from (0, 8) (`BF_TEST_AIM_HOSTILE=1.5`): the
+    LZR-23's shots, the Jax-iC's bolts and a Therm Sweeper's missile (its lock, its target, the direct hit) reach it
+    and the crosshair is red on it; an enemy marine's fire reaches Tex; a frag grenade flies on; a medkit and a
+    Jax-iC dropped from 7 m up fall through the wall's place to the floor; Tex killed as he runs at the wall
+    (`BF_TEST_DIE=2.01 BF_RAGDOLL_LOG=1`) comes to rest 9.8 m past it, his ragdoll's 49 lines the same without it.
+  * **The squad** (`BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,14,0,14 BF_FOLLOW_LOG=2 BF_AVOID_LOG=1`, the followers 7 to
+    12 m behind the wall): round short in 5.5 to 5.9 s, round long in 8.9 to 9.3 s, steered by the feelers ("centre
+    meets a blocker at 3.04 m: steers ..."); in the pocket the three stay for all of the 31 s. On e34 with a wall over
+    their route (`--test BF_MAP=e34 BF_SCRIPT=off BF_TEST_NO_HOSTILES=1 BF_TEST_FULL_SQUAD=1
+    BF_TEST_GOTO=-83.39,-82.79,-25,-78,27 BF_EDITOR_WALL=0.2,12,5 BF_TEST_PLACE="4.2,invisible wall,-60,-81,90"`)
+    Hawk, Flint and Brutus come to the leader at 13.3, 15.6 and 16.7 s, without it at 10.7, 11.8 and 10.5 s.
+  * **Enemies** (`BF_NO_SQUAD=1 BF_TEST_GOTO=0,44,0,44 BF_TEST_NPC="0.5,supermutant@e23,enemy,fight,0,-9"
+    BF_TEST_HEALTH=90000 BF_COMBAT_LOG=1 BF_AVOID_LOG=1`, 360 frames; the wall between him and Tex, out of his range):
+    a Supermutant goes round the end of short and first hits Tex at 9.07 s (7.47 without it), a Shrike Soldier
+    (`shrike soldier@m09_a`) goes round it too; in the pocket the mutant stays for all of the 24 s.
+  * **A map's edge**: a 32 m ground (`BF_EDITOR_GROUND="0.5,new,32"`, saved) with four walls along its edge put in by
+    `tools/map_walls.py`, `BF_TEST_GOTO=0,0,0,-60`: Tex held at z -15.50, and Hawk with jumps and rolls in its
+    corner; without the walls "t 4.80: edge: tex fell past the edge to [0.51, -22.21, -25.59] ...: dead".
+  * **A big map, high up**: the tree-top map of #900 (2,736 pieces, platforms at -1, 9 and 19 m) with a list of 632
+    runs put in by `tools/map_walls.py`: 632 walls, 3,574 m of them, 1,084 of the 1,264 ends on another wall's, the
+    rest of the file the same to the byte; all 632 made. With the pieces round one tree, on the ring 19 m up: Brutus
+    sprinting at a wall's middle is held at x 21.35 (the wall at 21.85), he and Hawk with jumps and rolls at a joint
+    are too, no step across; without the walls he runs off and falls. A wall placed at the pointer there stands at
+    18.97 and stays so as it's turned, moved over the edge and sized.
+  * **Vehicles**: the hummer at full throttle into a wall at z -40 stops with its middle at z -37.03 and stays (57 hit
+    points for the 14.5 m/s). sdm_e10's chopper (`BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2
+    BF_TEST_PILOT="2.5,1,0,0;3.9,0,1,0"`) at walls along z -62, 12 to 32 m high in the world: held at z -54.13 at
+    27.8 m, along them to their end and on past it; at 40.6 m (`...;5.5,0,1,0`) over them as with none.
+  * **Saved and loaded**: a map with walls loaded and saved again is the same to the byte. An older one, made and
+    saved by main's build (sdm_e34, two NPCs, four objects, a piece, a light, a fog), loaded and saved by this one
+    is the same to the byte. Main's build loads a map with walls without them and saves the `walls` as they were.
+  * **Nothing else changed** (`tools/capture_diff.py frames` against main's, 0 frames differ in each): sdm_e13's shore
+    (`BF_TEST_GOTO=90,-91,130,-91`, 120 frames; with the squad `92,-95,97,-104`, 300), sdm_e34
+    (`6,60,6,90`, 120; `14.7,84,14.7,112`, 200, held by the level's own blocker 51 on 16 frames of either), the plain
+    test map with a throw and shots (`--test BF_MAP=flat BF_TEST_GOTO=0,8,0,-20 BF_TEST_THROW=2.0 BF_TEST_FIRE=1`,
+    120) and a fight on e34 (`BF_TEST_GOTO=-83.39,-82.79,-49.25,-71.14,27 BF_TEST_AIM_HOSTILE=2`, 200).
+    `BF_SCHEDULE_DUMP=1`, sorted: main's 781 lines and `WallsUpdate`'s three.
+  * **Time** (live runs, `BF_FRAME_TIME_LOG=1`, medians of the last 400 frames, with other agents' builds and runs on
+    the machine, so read the differences and not the figures). The flat floor with 0, 300 and 1,024 walls of 4 m in
+    rings, the quieter of two rounds: the main thread 6.96, 6.80 and 7.39 ms in edit mode (each wall's panel and edges
+    are drawn there), 6.94, 7.01 and 7.51 ms in play. The walls go into the arena in 3 ms (300) and 7 to 11 ms (1,024).
+    The big map without its 632 walls and with them, side by side: 8.39, 8.85, 8.72 against 8.71, 9.16, 9.31 ms in edit
+    mode; 7.05, 7.82 against 7.43, 7.51 ms in play. They go in in 57 to 72 ms, of a load of 73 to 136 s (97, 107 and
+    103 s without them, 73, 90 and 136 s with them: its 2,610 pieces', whose own collision is most of it, #1011).
+  * **Tests**: src/arena/walls.rs `a_wall_holds_characters_and_nothing_else`, `joined_walls_leave_no_gap`,
+    `a_runner_slides_over_the_joints`, `a_wall_holds_from_its_foot_to_its_top`, `a_wall_set_on_a_body_lets_it_out`,
+    `a_wall_moves_grows_and_goes`, `walls_stay_as_the_ground_is_made_again`; play_editor_walls.rs's nine (its sizes,
+    keys and buttons, the example above read, the ends' round trip, what a file may hold, the floor under its foot);
+    play_editor_maps.rs `the_walls_round_trip`, `walls_are_numbered_checked_and_kept`; play_editor_select.rs
+    `a_walls_buttons_are_its_sizes`, `a_wall_is_a_piece`. `cargo test --locked --lib --bin bf_play`: 321 passed,
+    2 ignored and 1,945 passed, 4 ignored; `cargo build --bins --locked`: no errors or warnings.
+  * **Not tried**: a mouse and a keyboard by hand (the hooks press the same keys and buttons); bots in a match; the
+    troop ship, the dropship and the other craft.

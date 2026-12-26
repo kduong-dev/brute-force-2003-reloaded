@@ -80,6 +80,10 @@ use crate::bf::level::{Level, HINTER_PID};
 use crate::bf::weapon::WeaponModel;
 use crate::level_scene::{visible, CUTOUT_TYPES};
 
+/// The map editor's invisible walls (#700): blockers that are nothing but an upright box.
+mod walls;
+pub use walls::{wall_size, WALL_THICKNESS};
+
 const CELL: f32 = 2.0;
 /// Surfaces at least this level (normal y) are floors; steeper ones are walls. The game counts
 /// a contact as ground within 65 degrees of up (cos 65, set up at 0x30c440 in default.xbe).
@@ -3478,11 +3482,11 @@ impl Arena {
     }
 
     /// Distance along a ray to the terrain, an object or one of the level's blockers, if within
-    /// `max`: the AI's ledge probe (a character's, which meets them) and the cameras' rays. What a
+    /// `max`: the AI's ledge probe (a character's, which meets them) and the use checks. What a
     /// shot, a missile or a decal meets leaves the blockers out (`ray_normal`, `ray_material`,
     /// `ray_breakable`, `ray_shot`: `Body`, #298), and so does an AI's sight line (#244: its
     /// filter's mask 0x158 skips PID kinds 3, 4, 6 and 8: `ray_shot` through play_roller.rs's
-    /// `clear`).
+    /// `clear`) and the crosshair's ray (`ray_object`, bf_play's play.rs `shot_ray`, #700).
     pub fn ray(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         self.ray_tri(origin, dir, max).map(|(t, _)| t)
     }
@@ -3566,11 +3570,11 @@ impl Arena {
         self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
     }
 
-    /// `ray_object` with the triangles of the placed objects `objects` (`Tri::object`) left out, as `ray_past_objects`: what the
+    /// `ray_object` with the triangles of the placed objects `objects` (`Tri::object`) left out too, as `ray_shot_past`: what the
     /// crosshair's centre ray is on past the hummer the player rides (#630, play_reticle.rs `under_ray`: the view hangs outside
     /// the hull, which on foot has no counterpart, the body being no placed object). With no object it is `ray_object`.
     pub fn ray_object_past(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<(f32, Option<usize>)> {
-        self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o)))
+        self.ray_tri_where(origin, dir, max, |t| !t.blocker && !t.object.is_some_and(|o| objects.contains(&o)))
             .map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
 
@@ -3648,11 +3652,13 @@ impl Arena {
         })
     }
 
-    /// `ray`, with the placed object it meets first (its number, `Tri::object`: an index in
-    /// `Level::objects`, or past them the map editor's), if the nearest thing on the ray is part of
-    /// one: what the crosshair's centre ray is on (play_reticle.rs).
+    /// How far along a ray the first thing it meets is, within `max`, with the placed object that is
+    /// part of (its number, `Tri::object`: an index in `Level::objects`, or past them the map
+    /// editor's), if it's part of one: what the crosshair's centre ray is on (play_reticle.rs). The
+    /// blockers are left out, as FUN_000becf0's filter has them (its kind mask 0xfffffff8, a weapon's:
+    /// `ray_shot`), so what stands behind an invisible wall (#700) is under the crosshair.
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
-        self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
+        self.ray_object_past(origin, dir, max, &[])
     }
 
     /// Distance along a ray to the terrain alone (no objects or blockers), if within `max`: the

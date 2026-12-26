@@ -128,7 +128,7 @@
     some are fragments (a `-master` that spawns its `-add`, a `-trail`). `BF_TEST_PLACER=<s>,tornado` picks one,
     `BF_TEST_PLACE=<s>,tornado,<x>,<z>` plays it there, and `BF_TEST_EFFECT=<s>,tornado,<x>,<z>`
     plays it without the menu.
-  * **vehicles** (#662): the group "vehicles", after the ALE effects (the list's last, so every entry
+  * **vehicles** (#662): the group "vehicles", after the ALE effects (so every entry
     before it keeps its place), one entry, "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), with the model's
     thumbnail. One put down is the drivable hummer a level places (`play_placed_vehicles.rs`): drawn as a
     level draws its hummer, its hit points, its collision and its blocker in the arena, the use prompt
@@ -137,6 +137,13 @@
     put; put in the air it falls (the product owner's choice). The editor's selection moves, turns, copies,
     duplicates and deletes it, and a map file saves it (`"object": "vehicle"`): [../editor.md](../editor.md),
     "Vehicles", and [../play/vehicles.md](../play/vehicles.md), "A hummer the map editor puts down".
+  * **barriers** (#700): the group "barriers", the list's last, one entry, "Invisible wall" (no model: a
+    see-through violet panel shows it, in edit mode; a wall's icon in the grid). One put down holds the
+    characters and the vehicles as a level's out-of-bounds walls do and lets everything else by; play draws
+    nothing of it. It stands on the floor under the pointer or the crosshair, a placed piece's too. Four more
+    buttons after the turns, `-` `=` and `,` `.`, and Shift + the wheel set the next one's length (1 to 50 m)
+    and height (1 to 20 m), and so does `BF_EDITOR_WALL=<s>,<length>[,<height>]`:
+    [../editor.md](../editor.md), "Invisible walls".
 * **In the air** (the free camera): a pickup gets play_pickups.rs's `DropIn` (it falls from
   where it's put, turned as the copy showed, and tumbles to rest as the grid's do), a weapon or
   a grenade `Thrown` from rest (the loose-body physics a dead character's gun uses; it settles
@@ -145,4 +152,5 @@
   hangs; its debris falls from there. An effect put with Stays hangs there too (#691), its areas
   measured from there. A hummer (#662) falls: its car is made at once (play_driving.rs
   `Driving::drop_in`) and the drive's physics takes it down to the ground and lets it come to rest
-  there. The follow camera keeps the ground placement.
+  there. An invisible wall (#700) is never put in the air: it goes on the floor under the pointer. The
+  follow camera keeps the ground placement.

@@ -3652,8 +3652,8 @@ fn goal_name(g: Option<i64>) -> &'static str {
 }
 
 /// BF_TEST_AIM_HOSTILE=<s>: from that time the controlled character's camera turns onto the
-/// nearest living hostile it can see (within 120 m, nothing of the world in between: its chest,
-/// else its head over cover) and it aims and fires at it: the takes' aim helper
+/// nearest living hostile it can see (within 120 m, nothing of the world a shot meets in between,
+/// `shot_ray`: its chest, else its head over cover) and it aims and fires at it: the takes' aim helper
 /// (todo/28-tutorial/notes.md, "Aim helper"), to stage a fight. Run before the character's step
 /// (play.rs `update_player`), after the test hooks' input. With a gun that has a scope its aim is
 /// the scope's first level, as the other hooks' aim (play.rs `scope_input`, which ran before this
@@ -3669,7 +3669,7 @@ fn aim_hostile(mut player: ResMut<Player>, squad: Res<Squad>, mut scoped: Local<
     }
     let eye = player.position + Vec3::Y * (GROUND + player.height + AI_EYE);
     let own = super::vehicle_gunners::ride_past(player);
-    let clear = |p: Vec3| eye.distance(p) < AIM_HELPER_REACH && ray_hit_past(eye, (p - eye).normalize_or_zero(), eye.distance(p) - 0.3, &own).is_none();
+    let clear = |p: Vec3| eye.distance(p) < AIM_HELPER_REACH && shot_ray(eye, (p - eye).normalize_or_zero(), eye.distance(p) - 0.3, &own).is_none();
     let Some(chest) = squad.0.iter().filter(|u| !u.dead && !u.absent && damage::hostile(player.team, u.team) && u.loaded.is_some())
         .filter_map(|u| [AI_AIM_HEIGHT, AI_EYE].map(|h| u.position + Vec3::Y * (GROUND + u.height + h)).into_iter().find(|&p| clear(p)))
         .min_by(|a, b| eye.distance(*a).total_cmp(&eye.distance(*b))) else {

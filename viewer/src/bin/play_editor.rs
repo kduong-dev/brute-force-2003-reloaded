@@ -34,7 +34,8 @@
 //!    turn, copy or delete it, undo and redo), B (edit mode's only, the flat test map's) the ground's
 //!    (play_editor_ground.rs, #194: sculpt the ground), I (edit mode's only) the lights'
 //!    (play_editor_lights.rs, #189: place point lights). A later tool adds an entry and its `Panel`,
-//!    or a mode of the ground's (#186's pools and #195's paint are).
+//!    or a mode of the ground's (#186's pools and #195's paint are). The invisible walls (#700,
+//!    play_editor_walls.rs) are an entry of the object tool's.
 //!  - **The placed things** (`Placements`, the one list that owns them): what the tools have put
 //!    on the map, each with its number, what it is (enough to make it again: #188's file, #187's
 //!    undo), where it was put and turned, and its root in the world (`PlacedId` on it) or, for an
@@ -296,10 +297,13 @@ pub(super) enum Thing {
     Npc { id: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, weapon: Option<u32> },
     /// a point light (play_editor_lights.rs, #189): its colour, intensity and range
     Light(super::editor_lights::Lamp),
+    /// an invisible wall (play_editor_walls.rs, #700): its length and height
+    Wall(super::editor_walls::Wall),
 }
 
 impl Thing {
-    /// Its light (#705): an object's or a piece's switch; None for an NPC or a light, which have none.
+    /// Its light (#705): an object's or a piece's switch; None for an NPC, a light or an invisible wall,
+    /// which have none.
     pub(super) fn light(&self) -> Option<LightUse> {
         match self {
             Thing::Object { light, .. } | Thing::Scenery { light, .. } => Some(*light),
@@ -493,6 +497,18 @@ impl Placements {
         }
     }
 
+    /// A placed invisible wall made another size (#700, the selection's: play_editor_walls.rs `Resize`): its
+    /// listing keeps it. Whether it's a wall.
+    pub(super) fn set_wall(&mut self, id: u32, to: super::editor_walls::Wall) -> bool {
+        match self.list.iter_mut().find(|p| p.id == id).map(|p| &mut p.thing) {
+            Some(Thing::Wall(w)) => {
+                *w = to;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// An NPC taken off the map (Delete, the hooks): struck off the list.
     pub(super) fn remove_npc(&mut self, npc: u32) {
         self.list.retain(|p| !matches!(p.thing, Thing::Npc { id, .. } if id == npc));
@@ -517,7 +533,8 @@ impl Placements {
         let kinds = [(n(&|p| matches!(p.thing, Thing::Scenery { .. })), "scenery", "scenery"),
                      (n(&|p| matches!(p.thing, Thing::Object { .. })), "object", "objects"),
                      (n(&|p| matches!(p.thing, Thing::Npc { .. })), "NPC", "NPCs"),
-                     (n(&|p| matches!(p.thing, Thing::Light(_))), "light", "lights")];
+                     (n(&|p| matches!(p.thing, Thing::Light(_))), "light", "lights"),
+                     (n(&|p| matches!(p.thing, Thing::Wall(_))), "wall", "walls")];
         let mut s = kinds.iter().filter(|k| k.0 > 0).map(|&(k, one, many)| format!("{k} {}", if k == 1 { one } else { many }))
             .collect::<Vec<_>>().join(", ");
         if s.is_empty() {
@@ -550,6 +567,7 @@ pub(super) fn describe(thing: &Thing) -> String {
             format!("NPC {id} (type h_{kind:08x}, team {team}, {how}{follows}{from}{gun})")
         }
         Thing::Light(l) => format!("light {}", l.words()),
+        Thing::Wall(w) => super::editor_walls::name(w).to_ascii_lowercase(),
     }
 }
 
@@ -580,7 +598,8 @@ pub(super) struct PlacedId(pub(super) u32);
 /// (play_editor_select.rs) moves the collision with the root by them (`Arena::movable` at `rest`,
 /// `Arena::move_object`) and takes it out of the arena when it deletes the thing (`Arena::take_out`).
 /// On a scenery tool's piece (play_testscenery.rs), a placed turret's root and a stand's
-/// (play_placed_turrets.rs, #623); a piece without collision has none.
+/// (play_placed_turrets.rs, #623) and an invisible wall's (play_editor_walls.rs, #700); a piece without
+/// collision has none.
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct InArena {
     pub(super) object: u32,

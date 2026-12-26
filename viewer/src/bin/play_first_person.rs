@@ -869,7 +869,7 @@ fn held_up(r: &Raise) -> f32 {
 
 /// The eyes `at` kept off a wall (`EYE_CLEARANCE`): the way from the body's column (`from`'s x and z, a place outside the
 /// walls: `place_eyes`) at the eyes' height to them, held short of what it meets. A wall between them and the column
-/// brings them back toward it.
+/// brings them back toward it; not a blocker (`shot_ray`), which has no face to look through.
 fn off_wall(from: Vec3, at: Vec3) -> Vec3 {
     let column = Vec3::new(from.x, at.y, from.z);
     let flat = at - column;
@@ -877,7 +877,7 @@ fn off_wall(from: Vec3, at: Vec3) -> Vec3 {
     if long <= 1e-3 {
         return at;
     }
-    let room = ray_hit(column, flat / long, long + EYE_CLEARANCE).map_or(long, |t| (t - EYE_CLEARANCE).clamp(0.0, long));
+    let room = shot_ray(column, flat / long, long + EYE_CLEARANCE, &[]).map_or(long, |t| (t - EYE_CLEARANCE).clamp(0.0, long));
     column + flat * (room / long)
 }
 
@@ -951,7 +951,7 @@ fn headroom(eyes: Vec3, aim: Vec3) -> f32 {
 fn headroom_ahead(eyes: Vec3, way: Vec3) -> f32 {
     let Some(dir) = way.try_normalize() else { return DASH_EYES_OVER };
     let far = way.length() + OVERHEAD_CLEAR;
-    let far = ray_hit(eyes, dir, far + EYE_CLEARANCE).map_or(far, |t| (t - EYE_CLEARANCE + OVERHEAD_CLEAR).clamp(0.0, far));
+    let far = shot_ray(eyes, dir, far + EYE_CLEARANCE, &[]).map_or(far, |t| (t - EYE_CLEARANCE + OVERHEAD_CLEAR).clamp(0.0, far));
     let side = dir.cross(Vec3::Y) * OVERHEAD_CLEAR;
     room_over((0..=(far / OVERHEAD_STEP).ceil() as usize).map(|k| eyes + dir * (k as f32 * OVERHEAD_STEP).min(far) + side * [0.0, 1.0, 0.0, -1.0][k % 4]))
 }
@@ -1974,6 +1974,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     let aimed = |share: f32| turned_at(eye_m, across, yaw * share, pitch * share);
     // (the wall: the arms and the gun drawn back along the camera's forward ray by what it leaves of the muzzle's reach
     // ahead of the eyes, in the model's space)
+    // (not a blocker, which a shot passes too: `shot_ray`)
     // (each arm's share of the pitch and of the draw back: its own, `Raise::arms`, and none through a special use's whole-body
     // clips, `Raise::on`, as for the move: their hands hold things in the world, #484's review)
     let share = [0, 1].map(|h| r.on * r.arms[h]);
@@ -1981,7 +1982,7 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
         (aimed(share[hand]) * placed(hand)).transform_point3(gun(&world, bone, mr, mt).transform_point3(w.muzzle.point))
     });
     let ahead = muzzle.map_or(0.0, |m| (model.transform_point3(m) - at).dot(forward));
-    let room = ray_hit(at, forward, WALL_LOOK).unwrap_or(WALL_LOOK);
+    let room = shot_ray(at, forward, WALL_LOOK, &[]).unwrap_or(WALL_LOOK);
     r.retract += ((ahead + WALL_MARGIN - room).clamp(0.0, RETRACT_MAX) - r.retract) * k(RETRACT_TIME);
     let back = model.inverse().transform_vector3(-forward) * r.retract;
     // (both clavicles carried, turned and moved alike, each by its arm's share: the arm, the hand and what it holds go with

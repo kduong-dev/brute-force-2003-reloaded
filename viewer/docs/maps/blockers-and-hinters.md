@@ -63,10 +63,18 @@
       longer takes the shots meant for it, its collision does), the decals' surfaces and the
       blasts' ground. What a character's body meets stays as it was (`Body::Character`): its sweep
       (`Mover`), the floors it stands on, the spawns' places, the AI's ledge probe; so do the test
-      tools' and the editor's spots, which put down characters and objects alike. The cameras'
-      rays and a blast's line to a body (`Arena::ray`: the crosshair's, the death camera) still
-      stop at a blocker: which of them the game's filters leave out isn't traced. **The AI's sight
-      ray doesn't (#244, #340):** its filter, the standard line-of-sight one (FUN_00057730's mask
+      tools' and the editor's spots, which put down characters and objects alike. **The crosshair's
+      ray and a blast's line to a body pass them too (#700, for the map editor's invisible walls and
+      the levels' own blockers alike):** the crosshair's and the lock's (FUN_000becf0) goes with the
+      weapons' kind mask, 0xfffffff8, and a blast's line (FUN_00224a90, FUN_000df7a0) is cast at the
+      bodies the blast's ball overlaps and nothing else, which the pair table lets be no blocker. So
+      bf_play's play.rs `shot_ray` and `Arena::ray_object` leave them out: the crosshair's colour and
+      lock, the point a gun is aimed at, a missile's lock and search, the first-person view's hold back
+      from a wall. Until then they stopped at a blocker, and an enemy behind an out-of-bounds wall was
+      shot at but not under the crosshair. `Arena::ray` still meets them: for the AI's ledge probe and
+      feelers, a character's way, and the use checks (in the game those pass, FUN_000bf2f0 by
+      FUN_00023940's mask 0x58; Reloaded's are still to follow). **The AI's sight
+      ray doesn't meet them either (#244, #340):** its filter, the standard line-of-sight one (FUN_00057730's mask
       0x58 with FUN_0004cfd0's 0x150: PID kinds 3, 4, 6 and 8 left out), skips the blockers, the
       hinters and the fly-blockers, so the demo casts it with `Arena::ray_shot` (the Roller's
       `roller::clear`): an out-of-bounds wall or a lava pit's hinter band hides nobody from an AI

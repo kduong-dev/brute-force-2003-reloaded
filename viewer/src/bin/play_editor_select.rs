@@ -136,6 +136,14 @@
 //!    sets it. A step (`Step::Light`), kept in its listing (`Thing`'s `light`: a copy, an undone deletion
 //!    and the map file keep it). Not a level's own object (its light is its level's: a copy of it can
 //!    be switched), an NPC, a light or an effect, which have none.
+//!  - **Invisible walls** (#700, play_editor_walls.rs) are placed pieces with a size: moved, turned, sunk,
+//!    copied and deleted with their collision as a piece of scenery is, and made longer or higher about
+//!    their middle by the panel's Length and Height buttons (in the places of the weapon's and the light's),
+//!    `-` `=` and `,` `.` (`Op::Size`, a step: `Step::Size`). A wall's ground is the floor under any part of
+//!    its foot (`ground_by`: `editor_walls::floor_under`), and with none a step under it a wall is in the air
+//!    whatever its listing has (`hangs`: a map file's wall past a platform's edge), so moved across it keeps
+//!    its height. A duplicate goes on at its end. A click with Alt held, and the outline under the pointer,
+//!    pass every wall (`pick`), for what stands behind a railing of them.
 //!  - **What can't be edited yet** (`Things::locked`): a level object that has broken; it's selected
 //!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
 //!    one) but not moved. A placed light (#189, play_editor_lights.rs) is picked by its bulb and edited
@@ -154,8 +162,9 @@
 //! `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]`, `duplicate`,
 //! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`,
 //! `weapon,<weapon|own>` (the selected NPC given that gun, a label or hash as BF_TEST_WEAPON names one,
-//! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes) and
-//! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one).
+//! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes),
+//! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one) and
+//! `size,<length>[,<height>]` (#700: the selected invisible wall's, m).
 //! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]]: the left button pressed at (x0, y0)
 //! (0..1 across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5
 //! by default, eased) and let go, Shift held if `shift`, Alt held all along if `alt` (#769).
@@ -258,6 +267,10 @@ const PARK_DEPTH: f32 = 1000.0;
 const STAND_SLACK: f32 = 0.01;
 /// Why a broken object isn't moved: it stays where it broke, as #553's `Arena::move_object` keeps it.
 const BROKEN: &str = "it broke (it stays where it broke)";
+/// How many of the panel's buttons (`buttons`) an invisible wall has with the rest: all but the weapon's
+/// and the light's, which are nothing to it; its size's (play_editor_walls.rs `size_buttons`) are there in
+/// their place (#700), so the list below them keeps its size but for a row.
+const WALL_BUTTONS_AT: usize = 12;
 
 /// A thing the selection can hold: one the tools placed, by its number in `Placements` (an NPC
 /// too), or a level's own object, by its place in `Level::objects` (`LevelObject`).
@@ -457,11 +470,13 @@ enum Step {
     Ground(super::editor_ground::Change),
     /// a placed piece's light switched (#705): the light it had and the one it was given
     Light { key: Key, from: LightUse, to: LightUse },
+    /// an invisible wall made another size (#700): the size it had and the one it was given
+    Size { key: Key, from: super::editor_walls::Wall, to: super::editor_walls::Wall },
 }
 
 impl Step {
     /// The step in words, for the messages: a turn (turned where it stood), a move, a placing, a
-    /// deletion, a weapon, the ground's (#194).
+    /// deletion, a weapon, the ground's (#194), a light, a size (#700).
     fn word(&self) -> &'static str {
         match self {
             Step::Pose { from, to, .. } if from.0.translation.distance(to.0.translation) < 1e-4 && from.0.rotation.angle_between(to.0.rotation) > 1e-4 => "turn",
@@ -470,7 +485,8 @@ impl Step {
             Step::Remove { .. } => "deletion",
             Step::Weapon { .. } => "weapon",
             Step::Ground(c) => c.word(),
-            Step::Light { .. } => "light"
+            Step::Light { .. } => "light",
+            Step::Size { .. } => "size",
         }
     }
 }
@@ -800,6 +816,9 @@ pub(super) struct Selection {
     /// the numbers of the things a map file asked the tools for as it loaded (#188): not steps when
     /// they come (`Selection::loading`)
     quiet: HashSet<u32>,
+    /// whether the panel has an invisible wall's buttons, one being selected (#700, `publish`): what a
+    /// press past WALL_BUTTONS_AT is then, and whether the size's keys are the selection's
+    sizes: bool,
 }
 
 /// The things on the map and what moves them: the listings, the NPCs, the breakables, Home's
@@ -1111,6 +1130,8 @@ enum Op {
     Guns(bool),
     /// the selected piece's light (#705): that one, or the next (`LightUse::next`)
     Light(Option<LightUse>),
+    /// the selected invisible wall longer or higher, or that size (#700)
+    Size(super::editor_walls::Resize),
 }
 
 /// The gun `Op::Weapon` gives: the type's own, a weapon by its key (a row of the gun list), or by a name
@@ -1186,11 +1207,12 @@ impl Op {
                 None => vec![Op::Light(None)],
                 Some(a) => LightUse::of_word(a).map(|l| Op::Light(Some(l))).into_iter().collect(),
             },
+            "size" => super::editor_walls::Resize::read(args).map(Op::Size).into_iter().collect(),
             _ => vec![],
         };
         if ops.is_empty() {
             println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look, weapon, weapons, \
-                      light)");
+                      light, size)");
         }
         ops
     }
@@ -1307,6 +1329,45 @@ impl Things<'_, '_> {
         }
     }
 
+    /// Invisible wall `key`'s size (#700), None for anything else.
+    fn wall_of(&self, key: Key) -> Option<super::editor_walls::Wall> {
+        let Key::Placed(id) = key else { return None };
+        match self.listing(id).map(|p| &p.thing) {
+            Some(Thing::Wall(w)) => Some(*w),
+            _ => None,
+        }
+    }
+
+    /// Invisible wall `key` made `to`'s size (#700), the middle of its foot and its turn as they were: its
+    /// listing's, and its root's scale, which its panel and its collision take theirs from
+    /// (play_editor_walls.rs `Wall::pose`). Why not, if it's gone or no wall.
+    fn set_wall(&mut self, key: Key, to: super::editor_walls::Wall) -> Result<(), String> {
+        if let Some(why) = self.locked(key) {
+            return Err(why);
+        }
+        let (Key::Placed(id), Some(e)) = (key, self.root(key)) else { return Err("it's gone".into()) };
+        if !self.placements.set_wall(id, to) {
+            return Err("it has no size of its own".into());
+        }
+        if let Ok(mut t) = self.transforms.get_mut(e) {
+            t.scale = to.pose(t.translation, 0.0).scale;
+            if let Ok(&c) = self.in_arena.get(e) {
+                move_collision(c, &t);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `key` is an invisible wall with nothing to stand on, no floor a step under any part of its
+    /// foot (#700, `ground_by`): one a map file has past a platform's edge, or whose platform was taken from
+    /// under it, is in the air then (`in_air`), so moved across it keeps its height rather than how high it
+    /// is over the ground far below.
+    fn hangs(&self, key: Key) -> bool {
+        let (Some(_), Some(pose)) = (self.wall_of(key), self.pose(key)) else { return false };
+        let base = self.base(key, &pose);
+        base - self.ground_by(key, STEP_UP, pose.translation.x, pose.translation.z, base) > STEP_UP
+    }
+
     /// The gun placed thing `key` was given (#629): Some(Some(key)) a gun of a `Game::weapons` key,
     /// Some(None) its type's own, None for what isn't an NPC.
     fn gun_of(&self, key: Key) -> Option<Option<u32>> {
@@ -1412,9 +1473,17 @@ impl Things<'_, '_> {
     /// The ground's height under (x, z) for it, the floor looked for from `reach` over `base`:
     /// `ground_of` for its class, its own faces left out (`own`: a level object's, a turret's with its
     /// stand's; a placed piece's, turret's and stand's by the arena's numbers, `InArena`, #622, #623);
-    /// the terrain for a placed thing that is solid with no collision in the arena (a piece with none).
+    /// the terrain for a placed thing that is solid with no collision in the arena (a piece with none). An
+    /// invisible wall's first the floor under any part of its foot that near it (#700,
+    /// play_editor_walls.rs `floor_under`), not only under its middle, which stands past the platform's
+    /// edge where it keeps to that.
     fn ground_by(&self, key: Key, reach: f32, x: f32, z: f32, base: f32) -> f32 {
         let own = self.own(key);
+        if let Some((w, pose)) = self.wall_of(key).zip(self.pose(key)) {
+            if let Some(y) = super::editor_walls::floor_under(&w, yaw_of(&pose), Vec3::new(x, base, z), &own) {
+                return y;
+            }
+        }
         match (self.class(key), key) {
             (Class::Solid, Key::Placed(_)) if own.is_empty() => terrain_y(x, z),
             (class, _) => ground_of(class, reach, &own, x, z, base),
@@ -1565,12 +1634,12 @@ impl Things<'_, '_> {
         (0..8).map(|n| pose.transform_point((lo + hi) * 0.5 + (hi - lo) * 0.5 * corner(n)).y).reduce(f32::min)
     }
 
-    /// Whether it hangs in the air: a placed breakable, piece or turret as its listing has it. A loose
-    /// object put in the air falls (it's never in the air for the edits), an NPC stands, and a level
-    /// object keeps its height over the floor under it.
+    /// Whether it hangs in the air: a placed breakable, piece or turret as its listing has it (an invisible
+    /// wall with nothing under it too, `hangs`, #700). A loose object put in the air falls (it's never in the
+    /// air for the edits), an NPC stands, and a level object keeps its height over the floor under it.
     fn in_air(&self, key: Key) -> bool {
         match (self.class(key), key) {
-            (Class::Hung | Class::Solid | Class::Light, Key::Placed(id)) => self.listing(id).is_some_and(|p| p.air),
+            (Class::Hung | Class::Solid | Class::Light, Key::Placed(id)) => self.listing(id).is_some_and(|p| p.air) || self.hangs(key),
             _ => false,
         }
     }
@@ -1948,8 +2017,8 @@ fn level_category(game: &Game, p: &Placed) -> &'static str {
 }
 
 /// A thing's name for the panel, the messages and the logs: a placed object's label, a piece's level
-/// and type, an NPC's number and type, a light's colour and range (#189); a level object's type in
-/// words (`level_label`), its number and its name.
+/// and type, an NPC's number and type, a light's colour and range (#189), an invisible wall's size (#700); a
+/// level object's type in words (`level_label`), its number and its name.
 fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> String {
     match key {
         Key::Placed(id) => match things.listing(id).map(|p| &p.thing) {
@@ -1957,6 +2026,7 @@ fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> Str
             Some(Thing::Scenery { zone, kind, .. }) => format!("{zone} h_{kind:08x}"),
             Some(Thing::Npc { id: n, kind, .. }) => format!("NPC {n} ({})", game.type_label(*kind)),
             Some(Thing::Light(l)) => super::editor_lights::name(l),
+            Some(Thing::Wall(w)) => super::editor_walls::name(w),
             None => format!("placed {id}"),
         },
         Key::Level(i) => match things.level(i) {
@@ -1967,13 +2037,14 @@ fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> Str
 }
 
 /// A placed thing's row picture: an object's (the object tool's entry's thumbnail), a piece's (the
-/// scenery tool's row's), an NPC type's, a light's colour's (#189).
+/// scenery tool's row's), an NPC type's, a light's colour's (#189), an invisible wall's icon (#700).
 fn placed_thumb(thing: &Thing, catalogue: &Catalogue, pieces: &super::testscenery::Lists) -> super::thumbs::Thumb {
     match thing {
         Thing::Object { kind, .. } => super::testtools::placed_object_thumb(catalogue, *kind),
         Thing::Scenery { zone, archetype, .. } => super::testscenery::piece_thumb(pieces, zone, *archetype),
         Thing::Npc { kind, .. } => super::thumbs::Thumb::Character(*kind),
         Thing::Light(l) => super::editor_lights::thumb_of(l),
+        Thing::Wall(_) => super::thumbs::Thumb::Icon(super::thumbs::Icon::Wall),
     }
 }
 
@@ -2083,9 +2154,11 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         tools.pointer = Some(d.pointer());
     }
     let (origin, dir) = crosshair(&player, &tools);
-    // what's under the pointer, with the tool open or none, while nothing's dragged
+    // what's under the pointer, with the tool open or none, while nothing's dragged (past the invisible
+    // walls with Alt held, #700)
     let active = matches!(tools.panel, Panel::None | Panel::Select);
-    sel.hover = if active && sel.drag.is_none() && tools.pointer.is_some() { pick(origin, dir, &things, &picking) } else { None };
+    let past_walls = input.keys.pressed(KeyCode::AltLeft) || input.keys.pressed(KeyCode::AltRight) || sel.hook_drag.is_some_and(|h| h.alt);
+    sel.hover = if active && sel.drag.is_none() && tools.pointer.is_some() { pick(origin, dir, &things, &picking, past_walls) } else { None };
     let shift = input.keys.pressed(KeyCode::ShiftLeft) || input.keys.pressed(KeyCode::ShiftRight);
     let mut cx = Cx { player: &player, game: &game.0, catalogue: &catalogue, pieces: &pieces, status: &mut status, tools: &mut tools, origin, dir, log };
     // the mouse: a click selects (and opens the tool) or lets go; held on a thing past DRAG_START px it
@@ -2194,14 +2267,18 @@ fn select_made(sel: &mut Selection, things: &Things, cx: &mut Cx) {
 }
 
 /// The panel's requests made into edits (`Selection::queue`): a row clicked selects its thing, a
-/// button pressed does its edit (`button_op`). The screen keeps them for this past `Update`, where it
-/// drops every other tool's untaken ones (play_editor_screen.rs `ToolLists::drop_untaken`).
+/// button pressed does its edit (`button_op`; an invisible wall's its size's, `publish`, #700). The screen
+/// keeps them for this past `Update`, where it drops every other tool's untaken ones (play_editor_screen.rs
+/// `ToolLists::drop_untaken`).
 fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
     let (want, press) = seam.of(Panel::Select).take();
     if let Some(k) = want.map(|a| a.row()).and_then(|i| sel.rows.get(i).copied()) {
         sel.queue.push_back(Op::Select(Some(k)));
     }
-    sel.queue.extend(press.and_then(button_op));
+    sel.queue.extend(press.and_then(|b| match b.checked_sub(WALL_BUTTONS_AT) {
+        Some(k) if sel.sizes => super::editor_walls::size_button(k).map(Op::Size),
+        _ => button_op(b),
+    }));
 }
 
 /// The keys' edits (none while the editor's screen's search box types: it holds them back then):
@@ -2211,7 +2288,8 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 /// takes it over a panel; BF_EDITOR_WHEEL's notches, `hook_wheel`, with it); none of those with the gun
 /// list open (`gun_list`, #629: the list's keys are the browser's, and Enter there is
 /// `gun_choice::choose`'s). Alt held with a move down (Page Down, Shift and the wheel) takes a placed
-/// piece or object under the ground (#769, `Op::Nudge`).
+/// piece or object under the ground (#769, `Op::Nudge`). With an invisible wall selected, its size's keys
+/// (play_editor_walls.rs `size_keys`, #700).
 fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool, hook_wheel: f32) {
     let keys = &input.keys;
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
@@ -2251,6 +2329,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool, 
     if wheel != 0.0 && sel.picked.is_some() && sel.drag.is_none() {
         sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false, alt) } else { Op::TurnStep(wheel.signum()) });
     }
+    sel.queue.extend(super::editor_walls::size_keys(keys).filter(|_| sel.sizes).map(Op::Size));
 }
 
 /// The listings as they are now, each NPC's where it stands and facing its way (`Things::record`):
@@ -2331,12 +2410,13 @@ fn buttons(sel: &Selection, light: Option<LightUse>) -> Vec<ToolButton> {
 /// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
 /// root's drawn mesh (`owner`; `ray::MeshRays`, the shown ones, met from the front, #839), or a living
 /// placed NPC's body (play.rs `ray_body`: its skinned mesh's bounds are its bind pose's); none past the
-/// terrain (`terrain_hit`). None at all for a `dir` that can't be made unit.
-fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &Picking) -> Option<Key> {
+/// terrain (`terrain_hit`). None at all for a `dir` that can't be made unit. `past_walls` (Alt held, #700):
+/// the invisible walls passed over, whose panels, all round a platform, are before everything on it.
+fn pick(origin: Vec3, dir: Vec3, things: &Things, picking: &Picking, past_walls: bool) -> Option<Key> {
     let far = terrain_hit(origin, dir) + 0.05;
     let unit = Dir3::new(dir).ok()?;
     let (parents, marks) = (&picking.parents, &picking.marks);
-    let mesh = picking.rays.nearest(origin, *unit, far, |e| owner(e, parents, marks).is_some())
+    let mesh = picking.rays.nearest(origin, *unit, far, |e| owner(e, parents, marks).is_some_and(|k| !(past_walls && things.wall_of(k).is_some())))
         .and_then(|(e, t)| owner(e, parents, marks).map(|k| (k, t)));
     let npc = things.placements.list.iter().filter_map(|p| {
         let m = &things.squad.0[things.npc(p.id)?];
@@ -2577,13 +2657,21 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             // (a hummer's its own length further, in the grid's steps, so the two don't overlap: `Things::clearance`, #662)
             let step = DUPLICATE_OFFSET.max(snap.grid());
             let step = step * (1.0 + (things.clearance(k) / step).ceil());
-            let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * step;
+            let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+            // (an invisible wall's at its end, the two joined, #700)
+            let wall = match &clip.thing {
+                Thing::Wall(w) => Some(*w),
+                _ => None,
+            };
+            let mut at = at + wall.map_or_else(|| axis(right) * step, |w| super::editor_walls::beside(&w, clip.yaw, right));
             let class = class_of(&clip.thing);
             if !clip.air {
                 // (one set into the ground as deep into it beside it, #769: the floor looked for from
-                // where it would stand on it, as `Things::base` does)
+                // where it would stand on it, as `Things::base` does; a wall's under any part of its foot)
                 let sunk = clip.sunk();
-                at.y = ground_of(class, reach(class, false, true), &[], at.x, at.z, at.y + sunk) - sunk;
+                let base = at + Vec3::Y * sunk;
+                at.y = wall.and_then(|w| super::editor_walls::floor_under(&w, clip.yaw, base, &[]))
+                    .unwrap_or_else(|| ground_of(class, reach(class, false, true), &[], at.x, at.z, base.y)) - sunk;
             } else if class == Class::Light {
                 // (a light's copy its height over the ground beside it, the floor looked for from its
                 // middle, #189's reviews)
@@ -2661,6 +2749,24 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 Err(why) => cx.say(format!("Can't switch {name}'s light: {why}")),
             }
         }
+        // an invisible wall's size (#700): a step, as its light is a piece's
+        Op::Size(by) => {
+            let Some(was) = things.wall_of(k) else {
+                return cx.say(format!("{name} has no size to change (an invisible wall has)"));
+            };
+            let to = was.resized(by);
+            if to == was {
+                return cx.say(format!("{name} is {} already", was.words()));
+            }
+            match things.set_wall(k, to) {
+                Ok(()) => {
+                    sel.history.push(Step::Size { key: k, from: was, to });
+                    sel.rows_of = default();
+                    cx.say(format!("Invisible wall now {} ({})", to.words(), sel.history.depth()));
+                }
+                Err(why) => cx.say(format!("Can't change {name}: {why}")),
+            }
+        }
         _ => {}
     }
 }
@@ -2668,14 +2774,17 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
 /// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
 /// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step.
 /// Not with no number left for it (`Placements::reserve` gives none; for an NPC, no NPC number, which
-/// its tool takes: `Tools::npcs_full`), nor a light past the most a map takes (#189,
-/// play_editor_lights.rs `refusal`): no step then, and why (play_editor.rs `no_number`, #188's review,
-/// for `verb` and `what`), which the caller says.
+/// its tool takes: `Tools::npcs_full`), nor a light or an invisible wall past the most a map takes (#189,
+/// #700: play_editor_lights.rs and play_editor_walls.rs `refusal`): no step then, and why (play_editor.rs
+/// `no_number`, #188's review, for `verb` and `what`), which the caller says.
 fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, at: Vec3, verb: &str, what: &str) -> Result<(), String> {
     if matches!(clip.thing, Thing::Npc { .. }) && tools.npcs_full() {
         return Err(super::editor::no_number(verb, what));
     }
     if let Some(why) = super::editor_lights::refusal(&clip.thing, &things.placements, verb) {
+        return Err(why);
+    }
+    if let Some(why) = super::editor_walls::refusal(&clip.thing, &things.placements, verb) {
         return Err(why);
     }
     let Some(id) = things.placements.reserve() else { return Err(super::editor::no_number(verb, what)) };
@@ -2713,6 +2822,11 @@ fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
         Step::Weapon { key, from, .. } => (things.give(*key, *from, game), Some(*key)),
         Step::Ground(change) => (things.ground.apply(change, false), None),
         Step::Light { key, from, .. } => (things.set_light(*key, *from), Some(*key)),
+        // (its row says its size: made again)
+        Step::Size { key, from, .. } => {
+            sel.rows_of = default();
+            (things.set_wall(*key, *from), Some(*key))
+        }
     };
     if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -2744,6 +2858,10 @@ fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
         Step::Weapon { key, to, .. } => (things.give(*key, *to, game), Some(*key)),
         Step::Ground(change) => (things.ground.apply(change, true), None),
         Step::Light { key, to, .. } => (things.set_light(*key, *to), Some(*key)),
+        Step::Size { key, to, .. } => {
+            sel.rows_of = default();
+            (things.set_wall(*key, *to), Some(*key))
+        }
     };
     if let (Step::Remove { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -2903,8 +3021,8 @@ fn outline_box(key: Key, things: &Things) -> Option<Transform> {
 
 /// F (`Op::Look`): the edit camera put LOOK_SIZES times the selected thing's size from its box's
 /// middle (LOOK_NEAREST m at least), looking down at it LOOK_PITCH the way the camera faced, but
-/// LOOK_CLEAR in front of what the arena has between (`Arena::ray`, from the box's edge: a thing in
-/// a garage is looked at from under its roof).
+/// LOOK_CLEAR in front of what the arena has between (`Arena::ray_shot_past`, from the box's edge: a thing
+/// in a garage is looked at from under its roof, and an invisible wall is looked through, #700).
 fn look_at(sel: &Selection, things: &Things, cx: &mut Cx) {
     let Some(k) = sel.picked else {
         cx.say("Nothing selected".into());
@@ -2914,7 +3032,7 @@ fn look_at(sel: &Selection, things: &Things, cx: &mut Cx) {
     let look = FreeCam { pos: b.translation, yaw: cx.view_yaw(), pitch: LOOK_PITCH };
     let back = look.rotation() * Vec3::Z;
     let (edge, far) = (b.scale.length() * 0.5, (b.scale.length() * LOOK_SIZES).max(LOOK_NEAREST));
-    let room = world::arena().and_then(|a| a.ray(b.translation + back * edge, back, far - edge)).map_or(far, |d| edge + (d - LOOK_CLEAR).max(0.0));
+    let room = world::arena().and_then(|a| a.ray_shot_past(b.translation + back * edge, back, far - edge, &[])).map_or(far, |d| edge + (d - LOOK_CLEAR).max(0.0));
     cx.tools.freecam = Some(FreeCam { pos: b.translation + back * room, ..look });
     let s = format!("Looking at {}", name_of(k, things, cx.game, cx.catalogue));
     cx.say(s);
@@ -3026,7 +3144,14 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
         None => [NOTHING[0].to_string(), NOTHING[1].to_string(), edits(&sel.snap, &sel.history)],
     };
     let light = sel.picked.and_then(|k| things.light_of(k));
-    tool.show(buttons(sel, light), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
+    let mut list = buttons(sel, light);
+    // (an invisible wall's size in the places of a weapon and a light, which it hasn't: #700)
+    sel.sizes = sel.picked.is_some_and(|k| things.wall_of(k).is_some());
+    if sel.sizes {
+        list.truncate(WALL_BUTTONS_AT);
+        list.extend(super::editor_walls::size_buttons());
+    }
+    tool.show(list, lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
 }
 
 /// The panel's notes with nothing selected, its first two lines (the third is `edits`): each fits
@@ -3042,6 +3167,7 @@ fn edits(snap: &Snap, history: &History) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::editor_walls::{Resize, Wall};
 
     /// A light's ground is the floor at or under its middle (#189's second review: a roof's top a step
     /// over a light hung under its ceiling was its ground): no reach for one in the air, the rounding's
@@ -3147,7 +3273,11 @@ mod tests {
         assert_eq!(Op::read("weapon", &args(&["own"])), vec![Op::Weapon(Wish::Own)]);
         assert_eq!(Op::read("weapons", &args(&[])), vec![Op::Guns(true)]);
         assert_eq!(Op::read("weapons", &args(&["off"])), vec![Op::Guns(false)]);
-        for (w, a) in [("move", vec!["1"]), ("fly", vec![]), ("nudge", vec!["sideways"]), ("turn", vec!["x"]), ("snap", vec![]), ("weapon", vec![])] {
+        // (#700: an invisible wall's size, its height as it is when left out)
+        assert_eq!(Op::read("size", &args(&["12.5", "3"])), vec![Op::Size(Resize::To(12.5, Some(3.0)))]);
+        assert_eq!(Op::read("size", &args(&["12.5"])), vec![Op::Size(Resize::To(12.5, None))]);
+        for (w, a) in [("move", vec!["1"]), ("fly", vec![]), ("nudge", vec!["sideways"]), ("turn", vec!["x"]), ("snap", vec![]), ("weapon", vec![]), ("size", vec![]),
+                       ("size", vec!["wide"])] {
             assert!(Op::read(w, &args(&a)).is_empty(), "{w} {a:?}");
         }
     }
@@ -3185,6 +3315,8 @@ mod tests {
         assert_eq!(Step::Add { key: Key::Level(3), record: None }.word(), "placing");
         assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a, stand: false }.word(), "deletion");
         assert_eq!(Step::Weapon { key: Key::Placed(3), from: None, to: Some(7) }.word(), "weapon");
+        let wall = |length: f32| Wall { length, height: 5.0 };
+        assert_eq!(Step::Size { key: Key::Placed(3), from: wall(4.0), to: wall(4.5) }.word(), "size");
     }
 
     /// The grid rounds to its step (off leaves it as it is); a pose's yaw is its turn about the
@@ -3316,6 +3448,49 @@ mod tests {
         assert_eq!(Op::read("light", &["Outdoor".to_string()]), [Op::Light(Some(LightUse::Outdoor))]);
         assert!(Op::read("light", &["sideways".to_string()]).is_empty());
         assert!(b[6].text.starts_with("Turn -") && b[7].text.starts_with("Turn +"));
+    }
+
+    /// With an invisible wall selected the buttons past the twelfth are its size's (#700), in the places of
+    /// the weapon's and the light's, and the first twelve what they are for the rest; without one the size's
+    /// aren't there to press. No more buttons than the screen has.
+    #[test]
+    fn a_walls_buttons_are_its_sizes() {
+        use super::super::editor_screen::MAX_BUTTONS;
+        use super::super::editor_walls::size_buttons;
+        let sizes: Vec<Resize> = (0..size_buttons().count()).map(|k| super::super::editor_walls::size_button(k).unwrap()).collect();
+        assert_eq!(sizes.len(), 4);
+        assert!(WALL_BUTTONS_AT + sizes.len() <= MAX_BUTTONS && (0..).take_while(|&b| button_op(b).is_some()).count() <= MAX_BUTTONS);
+        let pressed = |walls: bool, b: usize| {
+            let mut lists = ToolLists::default();
+            lists.of(Panel::Select).ask(None, Some(b));
+            let mut sel = Selection { sizes: walls, ..default() };
+            panel_ops(&mut sel, &mut lists);
+            sel.queue
+        };
+        for (k, by) in sizes.iter().enumerate() {
+            assert_eq!(pressed(true, WALL_BUTTONS_AT + k), [Op::Size(*by)]);
+        }
+        assert!(pressed(true, WALL_BUTTONS_AT + sizes.len()).is_empty());
+        for b in 0..WALL_BUTTONS_AT {
+            assert_eq!((pressed(true, b), pressed(false, b)), (button_op(b).into_iter().collect(), button_op(b).into_iter().collect()));
+        }
+        assert_eq!((pressed(false, 12), pressed(false, 13)), ([Op::Guns(true)].into(), [Op::Light(None)].into()));
+        assert!(pressed(false, MAX_BUTTONS).is_empty());
+    }
+
+    /// An invisible wall is a solid placement, which sinks with Alt as a piece of scenery does (#700), and
+    /// its tool takes its asks alone.
+    #[test]
+    fn a_wall_is_a_piece() {
+        let wall = Thing::Wall(Wall { length: 6.0, height: 5.0 });
+        assert!(class_of(&wall) == Class::Solid && sinks(&wall));
+        let mut asks = Asks::default();
+        let light = Thing::Light(super::super::editor_lights::Lamp { colour: [1.0; 3], intensity: 1.0, range: 9.0 });
+        for (id, thing) in [(4, light), (5, wall.clone())] {
+            asks.remake.push(Remake { id, thing, at: Vec3::ZERO, yaw: 0.0, air: false, same: true });
+        }
+        assert_eq!(asks.take(|t| matches!(t, Thing::Wall(_))).iter().map(|r| r.id).collect::<Vec<_>>(), [5]);
+        assert_eq!(asks.remake.len(), 1);
     }
 
     /// A level placement for the stand tests: its element's tag, its type, where it stands and its yaw.

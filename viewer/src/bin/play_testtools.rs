@@ -57,7 +57,7 @@
 //!    - Outside the menu J switches the team of the NPC under the crosshair, ; its behaviour,
 //!      ' whether it follows, Delete removes it; Shift+Delete removes every NPC.
 //!  - O: the object menu, a list of every pickup type, every hand weapon (the rack's list),
-//!    each grenade type, the breakable scenery, the four turret types and the hummer. Up / Down picks (Page Up / Down jumps a
+//!    each grenade type, the breakable scenery, the four turret types, the hummer and the invisible wall. Up / Down picks (Page Up / Down jumps a
 //!    group); a see-through copy follows the crosshair on the ground; the wheel turns it 15
 //!    degrees a notch; a click (or Enter) puts one there, and the menu stays open for more. O or
 //!    Esc closes it. In the free camera the copy hangs in the air on the crosshair's ray
@@ -95,6 +95,10 @@
 //!      and blocker, its 100 hit points, the prompt, the ride, the exits, its sounds, its death and its
 //!      wreck), named `vehicle:<n>` in hooks and logs. Put in the air it falls to the ground under the
 //!      car physics (the PO's choice).
+//!    - The invisible wall (#700, play_editor_walls.rs), in a "barriers" group: a panel that holds characters
+//!      and vehicles, lets everything else by and is drawn in edit mode only. Its buttons after the turns,
+//!      `-` `=` and `,` `.` and Shift + the wheel set the next one's length and height; it stands on the
+//!      floor under the pointer, a placed piece's too, in the free camera as out of it.
 //!    - Effects for a body (EFFECTS, #397): two effect types of common's objecttypes that nothing in
 //!      the game spawns, the Vengar aura (unused in the game) and `pshield` (an unspawned duplicate
 //!      of the shields' hit-effect: the game plays its effect as a 0.3 s burst at a shield hit, so
@@ -485,6 +489,9 @@ pub(super) enum Kind {
     /// places, made one by play_placed_vehicles.rs (`LateVehicle`) and drawn as a level draws its own;
     /// put in the air, it falls
     Vehicle(u32),
+    /// an invisible wall (#700, play_editor_walls.rs): put on the floor under the crosshair, never in the
+    /// air, of the size the tool sets; a placement of its own kind (play_editor.rs `Thing::Wall`)
+    Wall,
 }
 
 impl Kind {
@@ -798,6 +805,9 @@ pub(super) enum Hook {
     /// the map's fog (#699, play_editor_fog.rs): an edit by its word and its values as BF_EDITOR_FOG
     /// gives them (`editor_fog::Op::read` reads them)
     EditorFog(String, Vec<String>),
+    /// the object tool's next invisible wall's size (#700, play_editor_walls.rs), as BF_EDITOR_WALL gives it:
+    /// its length and, if there's one, its height (`editor_walls::Resize::read` reads them)
+    EditorWall(Vec<String>),
     /// the map saved to a map file (#188, play_editor_maps.rs), under this name (None: the map's own
     /// name, the one it was loaded or last saved under, else the next free one)
     MapSave(Option<String>),
@@ -973,6 +983,9 @@ impl std::fmt::Debug for FreeCam {
 ///  - The map's fog (play_editor_fog.rs, #699; in edit mode and in play): BF_EDITOR_FOG=<s>,<word>
 ///    [,<values>][;...] (on, off, toggle, own, as, colour, palette, sky, red, green, blue, start, end,
 ///    view; their values in that module's notes).
+///  - The next invisible wall's size (play_editor_walls.rs, #700; in edit mode and in play): BF_EDITOR_WALL=<s>,
+///    <length>[,<height>][;...] (m), as the object tool's buttons set it; BF_TEST_PLACE=<s>,invisible wall,<x>,<z>
+///    [,<deg>] then places one of that size.
 ///  - The map editor's map files (play_editor_maps.rs, #188; in edit mode and in play):
 ///    BF_EDITOR_SAVE=<s>[,<name>][;...] (the map saved, as the level tool's Save does: under that name,
 ///    else the map's own) and BF_EDITOR_LOAD=<s>,<name or path> (a saved map, or a file, loaded as the
@@ -1414,6 +1427,10 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     for e in entries("BF_EDITOR_FOG") {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorFog(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
+    // the next invisible wall's size (#700, play_editor_walls.rs)
+    for e in entries("BF_EDITOR_WALL") {
+        add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|_| Hook::EditorWall(e[1..].to_vec())));
+    }
     // the map editor's map files (#188, play_editor_maps.rs): a name (a path may hold commas: put back)
     for e in entries("BF_EDITOR_SAVE") {
         add(num(&e, 0), Some(Hook::MapSave(e.get(1..).map(|w| w.join(",")).filter(|n| !n.trim().is_empty()))));
@@ -1465,6 +1482,10 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "semicolon" => Some(Semicolon),
             "quote" | "'" => Some(Quote),
             "bracketleft" | "[" => Some(BracketLeft),
+            "minus" | "-" => Some(Minus),
+            "equal" | "=" => Some(Equal),
+            "comma" => Some(Comma),
+            "period" | "." => Some(Period),
             "enter" => Some(Enter),
             "delete" | "del" => Some(Delete),
             "up" => Some(ArrowUp),
@@ -1591,9 +1612,10 @@ pub(super) fn aim_word(tools: &Tools) -> &'static str {
 
 /// The ground point under the crosshair (where its ray meets the world, dropped to the floor
 /// there; on the map editor's ground never under its terrain, so a steep face's own point, #194:
-/// play.rs `stand_y`), if the ray meets anything within PICK_RANGE.
+/// play.rs `stand_y`), if the ray meets anything within PICK_RANGE. The ray passes the blockers, the
+/// editor's invisible walls among them (play.rs `shot_ray`, #700): a click behind one lands there.
 pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
-    let t = ray_hit(origin, dir, PICK_RANGE)?;
+    let t = shot_ray(origin, dir, PICK_RANGE, &[])?;
     let p = origin + dir * t;
     Some(Vec3::new(p.x, super::stand_y(p.x, p.z, p.y + 0.5, world::Body::Character), p.z))
 }
@@ -1759,7 +1781,7 @@ pub(super) fn title(s: &str) -> String {
 /// the world, else the nearest within NPC_REACH of where the ray meets the ground (a body lying
 /// there, or a near miss).
 fn npc_at(squad: &Squad, origin: Vec3, dir: Vec3) -> Option<usize> {
-    let wall = ray_hit(origin, dir, PICK_RANGE).unwrap_or(PICK_RANGE);
+    let wall = shot_ray(origin, dir, PICK_RANGE, &[]).unwrap_or(PICK_RANGE);
     let npcs = || squad.0.iter().enumerate().filter(|(_, m)| m.npc.is_some());
     npcs().filter(|(_, m)| !m.dead).filter_map(|(i, m)| ray_body(origin, dir, m, wall).map(|t| (i, t)))
         .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
@@ -2568,6 +2590,9 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
             None => println!("test tools: no {label} (h_{kind:08x}) in the loaded data"),
         }
     }
+    // the invisible wall (#700), in a group of its own after them: no model (play_editor_walls.rs draws its copy)
+    out.push(Entry { label: super::editor_walls::LABEL.into(), group: super::editor_walls::GROUP, kind: Kind::Wall, lift: 0.0, rest: Quat::IDENTITY,
+                     model: WeaponModel { parts: vec![], hardpoints: Default::default() } });
     // (two of a name - the placed and the carried Medkit, two Bio Ammo - by their hash too)
     let labels: Vec<String> = out.iter().map(|e| e.label.clone()).collect();
     for e in out.iter_mut() {
@@ -2596,13 +2621,14 @@ pub(super) fn object_model<'a>(list: &'a Catalogue, group: &str, key: u32) -> Op
 }
 
 /// The picture an object entry's row shows in the editor's browser (play_thumbs.rs, #521): its model's
-/// thumbnail, or an icon for an effect (a body's, an ALE effect's, one with damage areas, #691: they have
-/// no model).
+/// thumbnail, or an icon for an effect (a body's, an ALE effect's, one with damage areas, #691) and an
+/// invisible wall (#700): they have no model.
 fn object_thumb(e: &Entry) -> super::thumbs::Thumb {
     use super::thumbs::{Icon, Thumb};
     match e.kind {
         Kind::Body(_) => Thumb::Icon(Icon::Aura),
         Kind::Ale(_) | Kind::Effect(_) => Thumb::Icon(Icon::Effect),
+        Kind::Wall => Thumb::Icon(Icon::Wall),
         k => Thumb::Object { group: e.group, key: kind_key(k) },
     }
 }
@@ -2680,9 +2706,9 @@ impl Spot {
 /// and with Stays each hangs where it's put (#691); a turret hangs too (#538: a level's
 /// turret is fixed where it was placed, one hangs from a doorway's head on m14_a), and so does its stand (#614).
 /// A hummer drops (#662, the PO's choice: it falls to the ground under play_driving.rs's car physics, as a
-/// driven one does off a ledge).
+/// driven one does off a ledge). An invisible wall is never put in the air (#700).
 fn drops(k: Kind) -> bool {
-    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_))
+    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_) | Kind::Wall)
 }
 
 /// Where the crosshair puts an object. Following the character: on the ground under it. In the
@@ -2692,7 +2718,7 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
     if !freecam {
         return ground_point(origin, dir).map(Spot::Ground);
     }
-    let wall = ray_hit(origin, dir, PICK_RANGE).unwrap_or(PICK_RANGE);
+    let wall = shot_ray(origin, dir, PICK_RANGE, &[]).unwrap_or(PICK_RANGE);
     let t = air.min(wall - AIR_CLEAR).max(0.0);
     let at = origin + dir * t;
     let below = Vec3::new(at.x, floor_y(at.x, at.z, at.y + AIR_MIN_HEIGHT, world::Body::Character), at.z);
@@ -2773,14 +2799,14 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
             return;
         }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it, or with Stays
-        // play_editor_effects.rs, #691)
-        Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) => {}
+        // play_editor_effects.rs, #691; nor an invisible wall, play_editor_walls.rs's, #700)
+        Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Wall => {}
     }
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
 }
 
 /// An object entry's key: its type's, weapon's, effect's, ALE effect's, turret's or vehicle's hash, or a
-/// grenade's place in `GrenadeKits`.
+/// grenade's place in `GrenadeKits`; an invisible wall's, which is no type of the game's, 0.
 fn kind_key(k: Kind) -> u32 {
     match k {
         Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Effect(k) | Kind::Turret(k)
@@ -2788,6 +2814,7 @@ fn kind_key(k: Kind) -> u32 {
         // (the pair's key is its base's, which no other entry of the turrets group has)
         Kind::OnStand(_) => STAND.1,
         Kind::Grenade(k) => k as u32,
+        Kind::Wall => 0,
     }
 }
 
@@ -2818,6 +2845,7 @@ pub(super) fn copy_button(press: usize, yaw: &mut f32, air: &mut f32) {
 /// (play_editor_screen.rs `ToolLists`): a row clicked there is the pick, whose copy follows the
 /// pointer, and a click in the world places it. An effect put with Stays (#691, `Tools::effect_stays`)
 /// is asked of play_editor_effects.rs (`Requests`), which makes it, and the selection's asks for one too.
+/// An invisible wall (#700) is asked of play_editor_walls.rs (`WallTool`), which draws its copy and makes it.
 #[allow(clippy::too_many_arguments)]
 fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, mut game: ResMut<GameData>,
@@ -2825,13 +2853,14 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<Ghost>>, Gizmos),
                mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
                mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks, mut stays): (ResMut<super::editor::Placements>,
-                                                                                                    ResMut<super::testpickups::Shelf>,
-                                                                                                    ResMut<super::effects::BodyRequests>,
-                                                                                                    ResMut<super::effects::EffectSpawns>,
-                                                                                                    ResMut<super::editor_screen::ToolLists>,
-                                                                                                    ResMut<super::editor_select::Asks>,
-                                                                                                    ResMut<super::editor_effects::Requests>)) {
+               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks, mut stays, mut walls): (ResMut<super::editor::Placements>,
+                                                                                                               ResMut<super::testpickups::Shelf>,
+                                                                                                               ResMut<super::effects::BodyRequests>,
+                                                                                                               ResMut<super::effects::EffectSpawns>,
+                                                                                                               ResMut<super::editor_screen::ToolLists>,
+                                                                                                               ResMut<super::editor_select::Asks>,
+                                                                                                               ResMut<super::editor_effects::Requests>,
+                                                                                                               ResMut<super::editor_walls::WallTool>)) {
     if list.0.is_empty() {
         let Some(kits) = kits else { return };
         list.0 = catalogue(&game.0, &kits);
@@ -2851,6 +2880,9 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             tools.turret_team = other_side(tools.turret_team);
         } else if k == FIFTH_BUTTON && picked.is_some_and(Kind::is_effect) {
             set_stays(&mut tools, None, player.sim_time, log);
+        } else if let Some(by) = super::editor_walls::tool_button(k).filter(|_| picked == Some(Kind::Wall)) {
+            // (an invisible wall's: its size after its turn, #700)
+            walls.next = walls.next.resized(by);
         } else {
             let (mut yaw, mut air) = (tools.yaw, tools.air);
             copy_button(k, &mut yaw, &mut air);
@@ -2932,7 +2964,14 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // the wheel turns it; with Shift, in the free camera, it moves it along the crosshair
         let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
         let wheel = if scroll.delta.y != 0.0 { scroll.delta.y } else { scroll.delta.x };
-        if wheel != 0.0 && shift && tools.freecam.is_some() {
+        // (an invisible wall isn't put in the air: its length with Shift, and its size's keys, #700)
+        let wall = list.0[tools.object].kind == Kind::Wall;
+        if let Some(by) = super::editor_walls::size_keys(&keys).filter(|_| wall) {
+            walls.next = walls.next.resized(by);
+        }
+        if wheel != 0.0 && shift && wall {
+            walls.next = walls.next.resized(super::editor_walls::size_wheel(wheel));
+        } else if wheel != 0.0 && shift && tools.freecam.is_some() {
             tools.air = (tools.air + AIR_STEP * wheel.signum()).clamp(AIR_RANGE.0, AIR_RANGE.1);
         } else if scroll.delta.y != 0.0 {
             tools.yaw = wrap_angle(tools.yaw + TURN_STEP * scroll.delta.y.signum());
@@ -2948,7 +2987,11 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
     tools.j_pick = open && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret() || e.kind.is_effect());
     let (origin, dir) = crosshair(&player, &tools);
-    let spot = spot_at(origin, dir, tools.freecam.is_some(), tools.air);
+    // (an invisible wall goes on the floor under the crosshair in the free camera too, where its copy is
+    // drawn: #700)
+    let wall = n > 0 && list.0[tools.object].kind == Kind::Wall;
+    let spot = spot_at(origin, dir, tools.freecam.is_some() && !wall, tools.air);
+    walls.pointer = spot.filter(|_| open && wall).map(|s| (s.at(), tools.yaw));
     if click && n > 0 {
         // (an effect for a body goes on the controlled character wherever the crosshair is, Once; with
         // Stays it's placed where it's put, #691)
@@ -2964,6 +3007,15 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // play_editor_effects.rs this frame (an effect for a body too: at the spot, not on the character)
         if kind.is_effect() && tools.effect_stays {
             stays.0.push(super::editor_effects::Request { label: list.0[i].label.clone(), kind, spot: at, yaw });
+            continue;
+        }
+        // an invisible wall (#700): made by play_editor_walls.rs this frame, on the floor (a hook's height
+        // over it left out)
+        if kind == Kind::Wall {
+            let foot = match at {
+                Spot::Ground(p) | Spot::Air { below: p, .. } => p,
+            };
+            walls.put.push((foot, yaw));
             continue;
         }
         // an effect for a body: on the controlled character (play_effects.rs says what it did: on, or
@@ -3075,6 +3127,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             Kind::Body(_) => "a click: on the controlled character, again off".to_string(),
             Kind::Ale(_) => format!("a click: played once at {at}"),
             Kind::Effect(_) => format!("a click: started once at {at}"),
+            Kind::Wall => format!("a click: stood on the floor at {at}"),
             k if tools.freecam.is_some() => format!("a click: placed {:.1} m along {at} ({})", tools.air, if drops(k) { "drops" } else { "hangs" }),
             _ => format!("a click: placed on the ground at {at}"),
         };
@@ -3086,10 +3139,21 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         } else if list.0[tools.object].kind.is_effect() {
             buttons.push(stays_button(tools.effect_stays));
             team = format!("\n{}", stays_note(tools.effect_stays));
+        } else if wall {
+            // (an invisible wall's: its turn, then its size, whose keys are the last line, #700)
+            buttons = super::editor_walls::tool_buttons(buttons);
+            team = format!("\n{}", super::editor_walls::KEYS_NOTE);
         }
-        // (#614: the pair is the demo's own pairing, said on the first line: the note keeps three lines)
-        let note = if matches!(list.0[tools.object].kind, Kind::OnStand(_)) { " - the demo's own pairing" } else { "" };
+        // (#614: the pair is the demo's own pairing, said on the first line: the note keeps three lines; an
+        // invisible wall's size there, #700)
+        let note = match list.0[tools.object].kind {
+            Kind::OnStand(_) => " - the demo's own pairing".to_string(),
+            Kind::Wall => format!(", {}", walls.next.words()),
+            _ => String::new(),
+        };
         tool.show(buttons, format!("turned {:.0} deg{note}\n{how}{team}", tools.yaw.to_degrees()));
+        // (Shift and the wheel are a wall's length there, not a hung thing's distance, #700)
+        tool.status = wall.then(|| ("Objects".to_string(), super::editor_walls::HINTS.to_string()));
     }
 }
 

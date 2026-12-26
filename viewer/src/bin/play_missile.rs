@@ -699,7 +699,7 @@ fn search(units: &[&Player], at: Vec3, fwd: Vec3, range: f32, cone: f32, count: 
         // (the flat floor keeps its own sight test, its pillars and the test tools' scenery, #185)
         let clear = match world::arena().filter(|a| !a.is_flat()) {
             Some(a) => a.ray_terrain(at, dir, d).is_none(),
-            None => ray_hit(at, dir, d).is_none(),
+            None => shot_ray(at, dir, d, &[]).is_none(),
         };
         if std::env::var("BF_MISSILE_DEBUG").is_ok() {
             println!("  search from {at:.2}: {} at {:.1} m (their root {:.2}), {:.0} degrees (cone {cone}), clear {clear}", name(u), d, at + to, dot.clamp(-1.0, 1.0).acos().to_degrees());
@@ -1021,7 +1021,7 @@ fn launch_missiles(mut commands: Commands, mut player: ResMut<Player>, mut squad
         // (an inference: the character under the crosshair; a squadmate in front of a hostile
         // hides it, as it would the crosshair's)
         let (from, ray) = l.look;
-        let wall = ray_hit(from, ray, 150.0).unwrap_or(150.0);
+        let wall = shot_ray(from, ray, 150.0, &[]).unwrap_or(150.0);
         let target = units.iter().filter(|u| !u.dead && u.who() != owner)
             .filter_map(|u| ray_body(from, ray, u, wall).map(|t| (t, u.who(), u.team))).min_by(|a, b| a.0.total_cmp(&b.0))
             .filter(|x| !damage::same_side(x.2, team)).map(|x| x.1);
@@ -1414,7 +1414,7 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
                 let dealt = hit.on(u, &game.0, &difficulty);
                 ragdoll::blast_corpse(u, b.at, radius, b.roll, def.push, dealt, def.damage_type, |p| {
                     let to = p - eye;
-                    to.length() <= 0.05 || ray_hit(eye, to.normalize(), to.length()).is_none()
+                    to.length() <= 0.05 || shot_ray(eye, to.normalize(), to.length(), &[]).is_none()
                 });
                 continue;
             }
@@ -1446,13 +1446,13 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             // FUN_002b3970; one clear is enough, and a character behind cover isn't gathered)
             let clear = reach.iter().take_while(|r| r.0 <= radius).find(|r| {
                 let to = r.1 - b.eye;
-                to.length() <= 0.05 || ray_hit(b.eye, to.normalize(), to.length()).is_none()
+                to.length() <= 0.05 || shot_ray(b.eye, to.normalize(), to.length(), &[]).is_none()
             });
             if clear.is_none() {
                 if log {
                     let to = reach[0].1 - b.eye;
                     println!("t {now:.2}: missile {} blast: {} {near:.1} m away, behind cover (from {:.2} to {:.2}: met at {:.2} m)", b.id, name(u), b.eye,
-                             reach[0].1, ray_hit(b.eye, to.normalize_or(Vec3::Y), to.length()).unwrap_or(0.0));
+                             reach[0].1, shot_ray(b.eye, to.normalize_or(Vec3::Y), to.length(), &[]).unwrap_or(0.0));
                 }
                 continue;
             }
