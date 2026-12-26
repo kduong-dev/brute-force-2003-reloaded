@@ -591,8 +591,8 @@ fn cut_up(field: &Field, room: &[u8], t: usize) -> Vec<Vec<u32>> {
 
 /// A point the generator made: where it stands (on its floor), the block it's in (4 m squares of the
 /// world's grid) and its number among the block's, for a name that stays the same while the ground there
-/// does, whatever changes elsewhere; and the room round it (m): how far every way the floor goes on, 0.5
-/// m a ring, 1.5 at most.
+/// does, whatever changes elsewhere; and the room round it (m): how far every way the floor goes on, half
+/// its own column and a column a ring (`rooms`), 1.75 at most.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MadePoint {
     pub at: Vec3,
@@ -947,4 +947,204 @@ fn neighbours(n: usize, pairs: &[(u32, u32)]) -> Vec<Vec<u32>> {
         out[b as usize].push(a);
     }
     out
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::arena::{Arena, Body, GroundGrid};
+    use bevy::math::Mat4;
+
+    /// The map editor's ground from -16 to 16 m along x and z on a 1 m grid, as high as `height` says; the
+    /// map ends at its edge.
+    fn ground(height: impl Fn(f32, f32) -> f32) -> Arena {
+        let grid = GroundGrid { origin: Vec2::splat(-16.0), spacing: 1.0, cells: 32 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| height((k % grid.side()) as f32 - 16.0, (k / grid.side()) as f32 - 16.0)).collect();
+        Arena::ending_at_ground(grid, &heights, 0.0)
+    }
+
+    /// A plate from `lo` to `hi` (its corners' least and greatest place, the ones of `lo.x` at `lo.y`, of `hi.x`
+    /// at `hi.y`): a floor facing up, and the same facing down 0.2 m under it.
+    fn plate(lo: Vec3, hi: Vec3) -> Vec<([Vec3; 3], u8)> {
+        let down = Vec3::NEG_Y * 0.2;
+        let (a, b, c, d) = (lo, Vec3::new(lo.x, lo.y, hi.z), hi, Vec3::new(hi.x, hi.y, lo.z));
+        [[a, b, c], [a, c, d], [a + down, c + down, b + down], [a + down, d + down, c + down]].map(|t| (t, 0)).to_vec()
+    }
+
+    /// Nothing but `pieces` over nothing: the ground a square far off.
+    fn hanging(pieces: &[Vec<([Vec3; 3], u8)>]) -> Arena {
+        let grid = GroundGrid { origin: Vec2::splat(500.0), spacing: 1.0, cells: 1 };
+        pieces.iter().fold(Arena::ending_at_ground(grid, &[0.0; 4], 0.0), |a, p| a.with_piece(p, Mat4::IDENTITY).0)
+    }
+
+    /// The graph of `a` for one at each of the `seeds`: floors up to 45 degrees, nothing to keep out of, and an
+    /// exact test that refuses nothing.
+    pub(crate) fn make_of(a: &Arena, seeds: &[Vec3]) -> Making {
+        let g = Ground {
+            faces: &|lo, hi| a.faces_near_except(lo, hi, Body::Character, &[]),
+            floor: &|f| f.n.y >= std::f32::consts::FRAC_1_SQRT_2,
+            keep_out: &|_| false,
+            walks: &|_, _| Ok(()),
+        };
+        make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), seeds)
+    }
+
+    /// Two floors one over the other, joined by a ramp: the ground, and a plate 3 m over its middle, 8 m a side,
+    /// with a ramp of 27 degrees from its east edge down to the ground at x 10.
+    pub(crate) fn two_floors() -> Arena {
+        let floor = plate(Vec3::new(-4.0, 3.0, -4.0), Vec3::new(4.0, 3.0, 4.0));
+        let ramp = plate(Vec3::new(4.0, 3.0, -2.0), Vec3::new(10.0, 0.0, 2.0));
+        ground(|_, _| 0.0).with_piece(&floor, Mat4::IDENTITY).0.with_piece(&ramp, Mat4::IDENTITY).0
+    }
+
+    /// The links of `m`, once each, as their two ends.
+    fn ends(m: &Making) -> Vec<(Vec3, Vec3)> {
+        m.links.iter().enumerate().flat_map(|(a, to)| to.iter().filter(move |&&b| b as usize > a).map(move |&b| (a, b as usize)))
+            .map(|(a, b)| (m.points[a].at, m.points[b].at)).collect()
+    }
+
+    /// Open ground has a point a block, within a metre of its middle, with all the room there is where the edge
+    /// isn't near; each linked to its eight neighbours, both ways, in one piece. The seed's distance to the
+    /// ground doesn't matter up to a pickup's.
+    #[test]
+    fn open_ground_has_a_point_a_block() {
+        let m = make_of(&ground(|_, _| 0.0), &[Vec3::new(0.3, 0.8, 0.3)]);
+        assert_eq!((m.points.len(), m.report.floors, m.report.seeds), (64, 64 * 64, (1, 1)));
+        for p in &m.points {
+            let middle = Vec2::new(p.block.0 as f32 + 0.5, p.block.1 as f32 + 0.5) * 4.0;
+            assert!(p.at.y == 0.0 && p.at.x.abs().max(p.at.z.abs()) < 16.0 && Vec2::new(p.at.x, p.at.z).distance(middle) < 1.0, "{p:?}");
+            assert_eq!((p.number, p.room), (1, 1.75), "{p:?}");
+        }
+        // (8 rows of 7 links along x, as many along z, and two across each of the 49 inner corners)
+        assert_eq!(m.links.iter().map(Vec::len).sum::<usize>(), 2 * (56 + 56 + 98));
+        assert!(m.links.iter().enumerate().all(|(a, to)| to.iter().all(|&b| m.links[b as usize].contains(&(a as u32)))), "both ways");
+        assert_eq!(m.made.strong.1, [64]);
+        assert_eq!(m.report.tested, 0, "nothing near an edge to ask the exact test");
+    }
+
+    /// The same map gives the same graph, whatever order the threads take it in (#240).
+    #[test]
+    fn a_map_gives_the_same_graph_every_time() {
+        let a = two_floors();
+        let (m, n) = (make_of(&a, &[Vec3::ZERO]), make_of(&a, &[Vec3::ZERO]));
+        assert!(m.points == n.points && m.links == n.links && m.made.point == n.made.point);
+    }
+
+    /// A ridge too steep to climb (4 m up over 1 m, 76 degrees) across the middle: no link goes over it, no line of
+    /// the field does, and the two sides are joined round its ends; a point keeps its block and number.
+    #[test]
+    fn a_ridge_is_gone_round() {
+        let m = make_of(&ground(|x, z| if x == 0.0 && z.abs() <= 12.0 { 4.0 } else { 0.0 }), &[Vec3::new(-8.0, 0.0, 0.0)]);
+        assert_eq!(m.made.strong.1.len(), 1, "one piece");
+        for (p, q) in ends(&m).into_iter().filter(|(p, q)| p.x * q.x < 0.0) {
+            let z = p.z + (q.z - p.z) * p.x / (p.x - q.x);
+            assert!(z.abs() > 12.0, "over the ridge from {p} to {q}");
+        }
+        let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        assert!(!m.made.line(at(-6.0, 0.0), at(6.0, 0.0)) && m.made.line(at(-6.0, 0.0), at(-6.0, 12.0)) && m.made.line(at(-6.0, 14.7), at(6.0, 14.7)));
+        assert!(m.made.point_at(at(0.0, 0.0)).is_none() && m.made.point_at(at(-6.0, 0.0)).is_some());
+        let open = make_of(&ground(|_, _| 0.0), &[Vec3::ZERO]);
+        let far = |m: &Making| m.points.iter().filter(|p| p.block.0 < -2).map(|p| (p.block, p.number, p.at)).collect::<Vec<_>>();
+        assert_eq!(far(&m), far(&open), "the ground away from it as it was");
+    }
+
+    /// A hole cut in the ground (#692) has no floor: no point in it and no link over it.
+    #[test]
+    fn a_hole_is_gone_round() {
+        let hole = |x: f32, z: f32| x.abs() < 6.0 && z.abs() < 6.0;
+        let holes: Vec<bool> = (0..32 * 32).map(|k| hole((k % 32) as f32 - 15.5, (k / 32) as f32 - 15.5)).collect();
+        let m = make_of(&ground(|_, _| 0.0).with_holes(&holes), &[Vec3::new(-10.0, 0.0, 0.0)]);
+        assert_eq!(m.made.strong.1.len(), 1);
+        assert!(m.points.iter().all(|p| !hole(p.at.x, p.at.z)));
+        for (p, q) in ends(&m) {
+            assert!((0..=20).map(|k| p.lerp(q, k as f32 / 20.0)).all(|v| !hole(v.x, v.z)), "over the hole from {p} to {q}");
+        }
+    }
+
+    /// Two floors one over the other are two grounds: each place has its own floor's point, whichever is nearer,
+    /// and they are linked by the ramp alone. Under the ramp's low end no one stands.
+    #[test]
+    fn floors_one_over_the_other_are_apart() {
+        let m = make_of(&two_floors(), &[Vec3::new(-10.0, 0.0, 0.0)]);
+        assert_eq!(m.made.strong.1.len(), 1, "the ramp joins them");
+        let (low, high) = (m.made.point_at(Vec3::new(0.3, 0.0, 0.3)).unwrap(), m.made.point_at(Vec3::new(0.3, 3.0, 0.3)).unwrap());
+        assert_eq!((m.points[low as usize].at.y, m.points[high as usize].at.y), (0.0, 3.0));
+        assert_eq!(m.made.point_at(Vec3::new(0.3, 2.7, 0.3)), Some(high), "a step under it");
+        assert_eq!(m.made.point_at(Vec3::new(0.3, 2.0, 0.3)), Some(low), "falling from it");
+        assert!(ends(&m).iter().all(|(p, q)| (p.y - q.y).abs() < 3.0), "no link from floor to floor");
+        assert!(!m.made.line(Vec3::new(0.3, 0.0, 0.3), Vec3::new(0.3, 3.0, 0.3)), "nor a line, over the same place");
+        assert_eq!(m.made.field.under(Vec3::new(8.75, 0.6, 0.3)).map(|f| m.made.field.place(f).y), Some(0.625), "on the ramp");
+        assert_eq!(m.made.field.under(Vec3::new(8.75, 0.0, 0.3)), None, "no one stands under its low end");
+        // (round a place: the floors no farther under it than a character falls, the nearest first)
+        let round = m.made.points_round(Vec3::new(4.8, 0.0, 3.0), 1.5);
+        assert!(!round.is_empty() && round.iter().all(|(_, at)| at.y <= 0.6), "{round:?}");
+    }
+
+    /// Two plates laid edge to edge over nothing: a crack of 8 cm is gone over wherever it lies, one of 15 cm between
+    /// two columns' middles too; a gap of 1 m isn't, and the far plate, with no one on it, has no points.
+    #[test]
+    fn a_crack_is_gone_over_and_a_gap_is_not() {
+        let joined = |x0: f32, x1: f32| {
+            let a = hanging(&[plate(Vec3::new(-8.0, 0.0, -4.0), Vec3::new(x0, 0.0, 4.0)), plate(Vec3::new(x1, 0.0, -4.0), Vec3::new(8.0, 0.0, 4.0))]);
+            make_of(&a, &[Vec3::new(-6.0, 0.0, 0.0)]).points.iter().any(|p| p.at.x > 4.0)
+        };
+        assert!(joined(0.21, 0.29), "8 cm over a column's middle");
+        assert!(joined(0.05, 0.20), "15 cm between two");
+        assert!(!joined(0.0, 1.0), "1 m");
+    }
+
+    /// A body needs its height free: under a plate whose underside is 1.7 m up there's no floor, under one 2.3 m up
+    /// there is; and a mat lying on the ground, its top 5 cm over it, is one floor with it, the top.
+    #[test]
+    fn a_body_needs_its_height_free() {
+        let floors = |y: f32| {
+            let over = plate(Vec3::new(-4.0, y, -4.0), Vec3::new(4.0, y, 4.0));
+            let m = make_of(&ground(|_, _| 0.0).with_piece(&over, Mat4::IDENTITY).0, &[Vec3::new(-10.0, 0.0, 0.0)]);
+            m.made.field.floors((0, 0)).map(|f| m.made.field.y[f as usize]).collect::<Vec<_>>()
+        };
+        assert_eq!(floors(1.9), [1.9]);
+        assert_eq!(floors(2.5), [0.0, 2.5]);
+        assert_eq!(floors(0.05), [0.05]);
+    }
+
+    /// Roofs and mountain tops no seed is joined to get no points, however large; with a seed on one it does.
+    #[test]
+    fn only_the_seeds_ground_has_points() {
+        let a = hanging(&[plate(Vec3::new(-8.0, 0.0, -4.0), Vec3::new(-2.0, 0.0, 4.0)), plate(Vec3::new(2.0, 5.0, -8.0), Vec3::new(14.0, 5.0, 8.0))]);
+        let (low, high) = (Vec3::new(-5.0, 0.0, 0.0), Vec3::new(8.0, 5.0, 0.0));
+        let m = make_of(&a, &[low]);
+        assert!(!m.points.is_empty() && m.points.iter().all(|p| p.at.y == 0.0));
+        assert_eq!(m.made.point_at(high), None);
+        let m = make_of(&a, &[low, high]);
+        assert_eq!(m.made.strong.1.len(), 2, "a piece each");
+        assert!(m.made.point_at(high).is_some() && m.made.point_at(low).is_some());
+        let m = make_of(&a, &[Vec3::new(30.0, 0.0, 0.0)]);
+        assert!(m.points.is_empty() && m.report.seeds == (0, 1), "no one on it at all");
+    }
+
+    /// A link the exact test refuses is left out, and the report says where and why: a plank 1 m wide from one
+    /// platform to another, near its edges all the way, so each link along it is asked of the test. Refused, the far
+    /// platform is cut off: no points, its ground counted.
+    #[test]
+    fn a_refused_link_is_left_out() {
+        let over = |x0: f32, x1: f32, half: f32| plate(Vec3::new(x0, 0.0, -half), Vec3::new(x1, 0.0, half));
+        let a = hanging(&[over(-8.0, -2.0, 4.0), over(-2.0, 2.0, 0.5), over(2.0, 8.0, 4.0)]);
+        let on_plank = |p: Vec3| p.x.abs() < 2.0;
+        let making = |refuse: bool| {
+            let g = Ground {
+                faces: &|lo, hi| a.faces_near_except(lo, hi, Body::Character, &[]),
+                floor: &|f| f.n.y >= std::f32::consts::FRAC_1_SQRT_2,
+                keep_out: &|_| false,
+                walks: &move |p, q| if refuse && (on_plank(p) || on_plank(q)) { Err("too narrow".into()) } else { Ok(()) },
+            };
+            make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), &[Vec3::new(-6.0, 0.0, 0.0)])
+        };
+        let far = |m: &Making| m.points.iter().filter(|p| p.at.x > 2.0).count();
+        let m = making(false);
+        assert!(far(&m) > 0 && m.report.tested > 0 && m.report.refused.is_empty() && m.report.cut_off == (0, 0.0), "{:?}", m.report);
+        let m = making(true);
+        assert!(!m.report.refused.is_empty() && m.report.refused.iter().all(|(p, q, why)| (on_plank(*p) || on_plank(*q)) && why == "too narrow"));
+        assert!(far(&m) == 0 && m.report.cut_off.1 >= 48.0, "{:?}", m.report);
+        assert!(ends(&m).iter().all(|(p, q)| !on_plank(*p) && !on_plank(*q)));
+    }
 }

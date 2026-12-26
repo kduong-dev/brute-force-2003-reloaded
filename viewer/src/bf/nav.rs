@@ -3753,4 +3753,106 @@ mod tests {
             }
         }
     }
+
+    /// The walk graph of a map made with the map editor (#720, bf/walk_field.rs) with the collision `a`, for one
+    /// at `seed`: a point 0.45 m over each of the generator's (bf_play's play_nav.rs `made_point`), its links and
+    /// its ground.
+    fn made_graph(a: &crate::arena::Arena, seed: Vec3) -> Graph {
+        let m = crate::bf::walk_field::tests::make_of(a, &[seed]);
+        let mut g = Graph::default();
+        for (k, p) in m.points.iter().enumerate() {
+            g.push(&WorldPoint { at: p.at + Vec3::Y * 0.45, ..point(k as u32 + 1, 0.0, 0.0, &[]) });
+        }
+        for (n, to) in g.nodes.iter_mut().zip(m.links) {
+            n.links = to;
+        }
+        g.made = Some(Arc::new(m.made));
+        g
+    }
+
+    /// The map editor's ground, flat, from -16 to 16 m along x and z, with a pillar 0.4 m thick at (2, 0.9): in
+    /// the middle of a block's south side, off the block's point.
+    fn by_a_pillar() -> crate::arena::Arena {
+        let grid = crate::arena::GroundGrid { origin: Vec2::splat(-16.0), spacing: 1.0, cells: 32 };
+        let c = [Vec2::new(1.8, 0.7), Vec2::new(2.2, 0.7), Vec2::new(2.2, 1.1), Vec2::new(1.8, 1.1)];
+        let sides: Vec<([Vec3; 3], u8)> = (0..4).flat_map(|k| {
+            let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+            let (a, b) = (c[k], c[(k + 1) % 4]);
+            [([at(a, 0.0), at(b, 3.0), at(b, 0.0)], 0), ([at(a, 0.0), at(a, 3.0), at(b, 3.0)], 0)]
+        }).collect();
+        crate::arena::Arena::ending_at_ground(grid, &vec![0.0; grid.side().pow(2)], 0.0).with_piece(&sides, bevy::math::Mat4::IDENTITY).0
+    }
+
+    /// The own point on a made map (#720) is the one of the floor under the feet, wherever the character stands, one it
+    /// has a straight way to on that floor; a jump keeps the one it left the ground by. Off the ground the nearest floor's
+    /// in sight is taken, looked for at once and then every 0.25 s, the one it has kept between.
+    #[test]
+    fn on_a_made_map_the_own_point_is_the_floor_s() {
+        let g = made_graph(&crate::bf::walk_field::tests::two_floors(), Vec3::new(-10.0, 0.0, 0.0));
+        let made = g.made.as_ref().unwrap();
+        let hips = |x: f32, y: f32, z: f32| Vec3::new(x, y + HIPS, z);
+        let mut own = OwnPoint::spawned();
+        let mut stood = 0;
+        for k in 0..20 * 20 * 2 {
+            let (x, z, y) = ((k % 20) as f32 * 0.7 - 6.9, (k / 20 % 20) as f32 * 0.7 - 6.9, (k / 400) as f32 * 3.0);
+            let Some(p) = made.point_at(Vec3::new(x, y, z)) else { continue };
+            own.update(&g, hips(x, y, z), 0.01, false, &open);
+            assert_eq!(own.point, Some(p), "at ({x}, {y}, {z})");
+            assert!(g.straight(hips(x, y, z), g.nodes[p as usize].at + Vec3::Y * HIPS), "a straight way to it");
+            assert_eq!(g.nearest_valid(hips(x, y, z)), Some(p), "the nearest to a place there too");
+            stood += 1;
+        }
+        assert!(stood > 300, "{stood}");
+        let (low, high) = (made.point_at(Vec3::new(-6.0, 0.0, 0.0)), made.point_at(Vec3::new(0.0, 3.0, 0.0)));
+        // (up from the ground onto the plate: its point once it stands there, not in the jump)
+        own.update(&g, hips(-6.0, 0.0, 0.0), 0.01, false, &open);
+        assert_eq!(own.update(&g, hips(0.0, 3.0, 0.0), 0.01, true, &open), None);
+        assert_eq!(own.point, low);
+        own.update(&g, hips(0.0, 3.0, 0.0), 0.01, false, &open);
+        assert_eq!(own.point, high);
+        // (off the map's edge by a metre, where the ground's nearest point is the edge's)
+        let edge = made.point_at(Vec3::new(15.7, 0.0, 0.3));
+        own.update(&g, hips(16.8, 0.0, 0.3), 0.01, false, &open);
+        assert_eq!(own.point, edge, "looked for at once, the last look long ago");
+        own.point = low;
+        assert_eq!(own.update(&g, hips(16.8, 0.0, 0.3), 0.01, false, &open), None, "and again only after 0.25 s");
+        assert_eq!(own.point, low);
+        own.update(&g, hips(16.8, 0.0, 0.3), 0.3, false, &open);
+        assert_eq!(own.point, edge);
+    }
+
+    /// From a character's place to a position by the same point (#720): straight there where the made map's ground is
+    /// straight, by the point first where something stands between. A level's graph always goes straight, as the
+    /// game's does.
+    #[test]
+    fn on_a_made_map_a_position_by_the_same_point_may_be_round_a_pillar() {
+        let mut g = made_graph(&by_a_pillar(), Vec3::ZERO);
+        let hips = |x: f32, z: f32| Vec3::new(x, HIPS, z);
+        let own = |g: &Graph, at: Vec3| g.made.as_ref().unwrap().point_at(at - Vec3::Y * HIPS);
+        let (from, behind, beside) = (hips(0.75, 0.75), hips(3.25, 0.75), hips(0.75, 2.75));
+        let p = own(&g, from).unwrap();
+        assert!(own(&g, behind) == Some(p) && own(&g, beside) == Some(p), "one block's point");
+        let ends = |g: &Graph, to: Vec3| g.plan(from, Some(p), Dest::Character { at: to, point: Some(p) }, None, &open).unwrap().0.entries.iter().map(|e| (e.point, e.at)).collect::<Vec<_>>();
+        assert_eq!(ends(&g, beside), [(None, beside)]);
+        assert_eq!(ends(&g, behind), [(Some(p), g.nodes[p as usize].at), (None, behind)]);
+        g.made = None;
+        assert_eq!(ends(&g, behind), [(None, behind)]);
+    }
+
+    /// A made graph's search (#720) finds as short a way as the game's rule does on it, from corner to corner of 64
+    /// points, and looks at fewer of them.
+    #[test]
+    fn a_made_graph_s_search_looks_at_less_of_it() {
+        let mut g = made_graph(&by_a_pillar(), Vec3::ZERO);
+        let at = |x: f32, z: f32| g.made.as_ref().unwrap().point_at(Vec3::new(x, 0.0, z)).unwrap();
+        let (from, to) = (at(-14.0, -14.0), at(14.0, 6.0));
+        let look = |g: &Graph| {
+            let found = g.search(Start::Point(from), to, None).unwrap();
+            (found.path.windows(2).map(|w| g.nodes[w[0] as usize].at.distance(g.nodes[w[1] as usize].at)).sum::<f32>(), found.popped)
+        };
+        let (made, made_popped) = look(&g);
+        g.made = None;
+        let (game, game_popped) = look(&g);
+        assert!(made <= game * 1.02 && made_popped * 2 < game_popped, "{made} m over {made_popped} points, {game} m over {game_popped}");
+    }
 }

@@ -13220,4 +13220,33 @@ mod tests {
         assert!(at(floor(-1.0), 0.0), "on the flat");
         assert_eq!(floor(4.0), None, "past the map's end");
     }
+
+    /// #720: the drop probe on a made map (`ledge_ahead`, `goes_on`), over two slabs with a crack or a gap between them and nothing
+    /// under: a crack of 0.3 m doesn't stop a walker anywhere on the way over it, at a slant neither, nor one that runs along the
+    /// way under its middle; a gap of 0.9 m does before its edge, and so does the slab's end, a crack just before the end no
+    /// less.
+    #[test]
+    fn a_crack_in_a_made_map_s_floor_is_no_drop() {
+        use bf_viewer::arena::GroundGrid;
+        let slab = |x0: f32, x1: f32| {
+            let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+            [([at(x0, -4.0), at(x0, 4.0), at(x1, 4.0)], 0u8), ([at(x0, -4.0), at(x1, 4.0), at(x1, -4.0)], 0u8)]
+        };
+        let floors = |slabs: &[(f32, f32)]| {
+            let nothing = world::Arena::ending_at_ground(GroundGrid { origin: Vec2::splat(500.0), spacing: 1.0, cells: 1 }, &[0.0; 4], 0.0);
+            slabs.iter().fold(nothing, |a, &(x0, x1)| a.with_piece(&slab(x0, x1), Mat4::IDENTITY).0)
+        };
+        // (where along x, every 5 cm from -2 to 1.5 m, the probe stops a walker going `dir`)
+        let stops = |a: &world::Arena, dir: Vec2| (0..=70).map(|k| k as f32 * 0.05 - 2.0).filter(|&x| ledge_ahead(a, Vec2::new(x, -1.0), dir.normalize(), 0.0)).collect::<Vec<_>>();
+        let crack = floors(&[(-8.0, 0.0), (0.3, 8.0)]);
+        assert_eq!(stops(&crack, Vec2::X), [0.0; 0], "across it");
+        assert_eq!(stops(&crack, Vec2::new(1.0, 1.0)), [0.0; 0], "at a slant");
+        assert!(!ledge_ahead(&crack, Vec2::new(0.15, -1.0), Vec2::Y, 0.0), "along it");
+        let gap = stops(&floors(&[(-8.0, 0.0), (0.9, 8.0)]), Vec2::X);
+        assert!(gap.iter().any(|&x| (-0.45..=0.0).contains(&x)), "before a gap: {gap:?}");
+        assert!(ledge_ahead(&crack, Vec2::new(7.7, 0.0), Vec2::X, 0.0) && ledge_ahead(&crack, Vec2::new(0.0, 3.7), Vec2::Y, 0.0), "at the slab's edges");
+        let end = floors(&[(-8.0, 0.0), (0.2, 0.4)]);
+        assert!(ledge_ahead(&end, Vec2::new(-0.1, 0.0), Vec2::X, 0.0), "a crack, 0.2 m of floor and nothing");
+        assert!(!stops(&crack.as_level(), Vec2::X).is_empty(), "a level's crack stops it as before");
+    }
 }

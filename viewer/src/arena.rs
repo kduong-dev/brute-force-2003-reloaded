@@ -1542,6 +1542,14 @@ impl Arena {
         self.flat.is_some()
     }
 
+    /// This arena as one of a level (`Arena::new`): with no flat floor of its own, so `is_flat` says no and what is
+    /// a made map's alone (#720: bf_play's `held_up`, `goes_on`) isn't used on it. For the tests of what stays as it is on
+    /// the game's own maps, of an arena `with_piece` built.
+    pub fn as_level(mut self) -> Arena {
+        self.flat = None;
+        self
+    }
+
     /// A copy of this arena (its doors' and breakables' state as they are now, and its moving
     /// objects where they are now).
     fn duplicate(&self) -> Arena {
@@ -1798,8 +1806,9 @@ impl Arena {
     }
 
     /// This arena with `pools` added (`set_pools`): each one's liquid type at the end of `liquids`,
-    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain.
-    fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
+    /// its faces (`PoolVolume::faces`) a body of their own, liquid, not terrain. Public for the tests of
+    /// what a pool does with `ending_at_ground`'s arena (bf_play's play_made_nav.rs, #720).
+    pub fn with_pools(mut self, pools: &[PoolVolume]) -> Arena {
         if pools.is_empty() {
             return self;
         }

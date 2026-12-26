@@ -329,11 +329,14 @@ fn push_grid(g: &mut Graph, map: &str, grid: &nav::WalkGrid) -> Vec<(u32, String
 /// A made map's point as a graph takes it (#720, play_made_nav.rs `graph_of`): a plain world point
 /// (h_f95afb93) PATCH_OWN_OVER over its floor, named `reloaded_made_<x>_<z>_<n>` by its block's place
 /// (4 m squares) and its number in it, so a point keeps its name while the ground in its block stays
-/// as it is; valid with the no-skip bit (`GRID_STATE`), with no radius of its own and the arenas' flags
-/// (`OWN_FLAGS`), as the walk grid's points (`push_grid`). Reloaded's own.
+/// as it is; valid, with no radius of its own and the arenas' flags (`OWN_FLAGS`), as the walk grid's
+/// points (`push_grid`), but without their no-skip bit: here the walk's look-ahead skip (FUN_00026d80)
+/// may pass one, as it passes a level's plain points, and loses the kinks of a point every 4 m. Everyone's
+/// skips on a made graph are asked of the ground and of the body first (play_routes.rs `keep_skipped`,
+/// #915, #920), which the grid's weren't when it was given the bit. Reloaded's own.
 pub fn made_point(p: &bf_viewer::bf::walk_field::MadePoint) -> WorldPoint {
     let name = h(&format!("reloaded_made_{}_{}_{}", p.block.0, p.block.1, p.number));
-    WorldPoint { name, kind: WORLD_POINT, at: p.at + Vec3::Y * PATCH_OWN_OVER, flags: OWN_FLAGS, radius: -1.0, links: vec![], state: GRID_STATE, cover: None }
+    WorldPoint { name, kind: WORLD_POINT, at: p.at + Vec3::Y * PATCH_OWN_OVER, flags: OWN_FLAGS, radius: -1.0, links: vec![], state: WorldPoint::VALID, cover: None }
 }
 
 /// Whether a made map's link from the floor at `from` to the one at `to` can be walked, or why not (#720,
@@ -1479,5 +1482,42 @@ mod tests {
         assert!(!on_slide((10.0, slope(26.0), 0x23), 10.8), "mp6's trim 0.8 m down");
         assert!(on_slide((10.0, slope(26.0), 0x23), 10.3), "the same trim stood on");
         assert!(!on_slide((10.0, slope(40.0), 0), 10.0), "no flag");
+    }
+
+    /// #720: BF_TEST_ROUTE's value: a place across, when it sets off and the height its floor is looked for under, or a point's
+    /// name and its time, one after another; read up to the first that is neither.
+    #[test]
+    fn the_test_walk_s_stops_are_read() {
+        let read = |v: &str| route_hook(v).into_iter().collect::<Vec<_>>();
+        assert_eq!(read("-12.5,3"), [(Goal::At(-12.5, 3.0, None), None)]);
+        assert_eq!(read("1, 2, 5"), [(Goal::At(1.0, 2.0, None), Some(5.0))]);
+        assert_eq!(read("1,2,0,7.5;h_f7a8e5f7;h_12,3"), [(Goal::At(1.0, 2.0, Some(7.5)), Some(0.0)), (Goal::Named(0xf7a8_e5f7), None), (Goal::Named(0x12), Some(3.0))]);
+        assert_eq!(read("1,2;nowhere;3,4"), [(Goal::At(1.0, 2.0, None), None)]);
+        assert!(read("").is_empty() && read("h_xyz").is_empty());
+    }
+
+    /// #720: two slabs of a made map laid 0.3 m apart over a 7 m drop: whoever the AI steers is held up over the crack by the
+    /// slabs' edges (`held_up`), and the exact test takes a link over it; not one over a gap of 1 m, nor off the slab's edge.
+    #[test]
+    fn a_made_map_s_slabs_hold_a_walk_over_the_crack_between_them() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::splat(-16.0), spacing: 1.0, cells: 32 };
+        let slab = |x0: f32, x1: f32| {
+            let at = |x: f32, z: f32| Vec3::new(x, 7.0, z);
+            [([at(x0, -4.0), at(x0, 4.0), at(x1, 4.0)], 0u8), ([at(x0, -4.0), at(x1, 4.0), at(x1, -4.0)], 0u8)]
+        };
+        let over = |gap: f32| {
+            let ground = world::Arena::ending_at_ground(grid, &vec![0.0; grid.side().pow(2)], 0.0);
+            ground.with_piece(&slab(-8.0, 0.0), Mat4::IDENTITY).0.with_piece(&slab(gap, 8.0), Mat4::IDENTITY).0
+        };
+        let (from, to) = (Vec3::new(-3.0, 7.0, 0.0), Vec3::new(4.0, 7.0, 0.0));
+        let a = over(0.3);
+        assert!(a.floor_at(0.15, 0.0, 7.5, world::Mover::Ai).is_some_and(|f| f.0 == 0.0), "nothing under the crack's middle but the ground");
+        assert_eq!(held_up(&a, Vec2::new(0.15, 0.0), 7.0).map(|f| f.0), Some(7.0));
+        assert_eq!(made_link(&a, from, to), Ok(()));
+        assert_eq!(made_link(&a, to, from), Ok(()));
+        let a = over(1.0);
+        assert_eq!(held_up(&a, Vec2::new(0.5, 0.0), 7.0).map(|f| f.0), Some(0.0), "down in the gap");
+        assert!(made_link(&a, from, to).is_err() && made_link(&a, from, Vec3::new(-10.0, 0.0, 0.0)).is_err());
     }
 }

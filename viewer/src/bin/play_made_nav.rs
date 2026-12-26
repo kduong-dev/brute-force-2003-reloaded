@@ -246,12 +246,11 @@ fn log_report(g: &Graph, r: &Report, when: &str) {
     }
 }
 
-/// The places a survey's file lists: each of its `bases` (`side`, `at`) and `points` (`point`, `stand` or else
+/// The places a survey's file, `text`, lists: each of its `bases` (`side`, `at`) and `points` (`point`, `stand` or else
 /// `centre`), by a short name, on its floor. The files are the large maps' (todo/900-large-maps); a `home`
 /// (`side`, `at`) and a `capture` (`name`, `at`) are read too.
-fn places(file: &str) -> Result<Vec<(String, Vec3)>, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let top = json::parse(&text).map_err(|e| format!("{file} isn't JSON at line {}: {}", e.line, e.what))?;
+fn places(text: &str) -> Result<Vec<(String, Vec3)>, String> {
+    let top = json::parse(text).map_err(|e| format!("isn't JSON at line {}: {}", e.line, e.what))?;
     let at = |v: &json::Value| v.items().and_then(|c| Some(Vec3::new(c.first()?.as_f32()?, c.get(1)?.as_f32()?, c.get(2)?.as_f32()?)));
     let mut out = vec![];
     for (list, name) in [("bases", "side"), ("home", "side"), ("points", "point"), ("capture", "name")] {
@@ -272,9 +271,9 @@ const PLACE_UNDER: f32 = 1.0;
 /// each way round, its length over its points and how many points the search looked at, or that there is
 /// none.
 fn survey(g: &Graph, file: &str) {
-    let places = match places(file) {
+    let places = match std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|text| places(&text)) {
         Ok(p) => p,
-        Err(why) => return println!("route survey: {why}"),
+        Err(why) => return println!("route survey: {file}: {why}"),
     };
     let near: Vec<Option<u32>> = places.iter().map(|(_, at)| g.made.as_ref().and_then(|m| m.points_round(*at + Vec3::Y * PLACE_UNDER, 3.0).first().map(|p| p.0))).collect();
     let (piece, _) = g.strong();
@@ -301,4 +300,150 @@ fn survey(g: &Graph, file: &str) {
         }
     }
     println!("route survey: {linked} of {all} pairs of places linked both ways");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_viewer::arena::{GroundGrid, PoolVolume};
+    use bf_viewer::bf::character::LiquidType;
+
+    /// A map made with CREATE LEVEL: ground from -32 to 32 m along x and z on a 1 m grid, as high as `height` says.
+    fn map(height: impl Fn(f32, f32) -> f32) -> world::Arena {
+        let grid = GroundGrid { origin: Vec2::splat(-32.0), spacing: 1.0, cells: 64 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| height((k % grid.side()) as f32 - 32.0, (k / grid.side()) as f32 - 32.0)).collect();
+        world::Arena::ending_at_ground(grid, &heights, 0.0)
+    }
+
+    /// A wall 3 m high and 0.3 m thick from `a` to `b` (x, z), standing on the ground at 0: its four sides and its top.
+    fn wall(a: Vec2, b: Vec2) -> Vec<([Vec3; 3], u8)> {
+        let (along, side) = ((b - a).normalize() * 0.15, (b - a).normalize().perp() * 0.15);
+        let c = [a - along - side, b + along - side, b + along + side, a - along + side];
+        let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+        let mut out: Vec<[Vec3; 3]> = (0..4).flat_map(|k| {
+            let (p, q) = (c[k], c[(k + 1) % 4]);
+            [[at(p, 0.0), at(q, 3.0), at(q, 0.0)], [at(p, 0.0), at(p, 3.0), at(q, 3.0)]]
+        }).collect();
+        out.extend([[at(c[0], 3.0), at(c[2], 3.0), at(c[1], 3.0)], [at(c[0], 3.0), at(c[3], 3.0), at(c[2], 3.0)]]);
+        out.into_iter().map(|t| (t, 0)).collect()
+    }
+
+    /// A pool of `liquid`, `half` m either way of the middle, its surface at `top`, down through the ground.
+    fn pool(half: f32, top: f32, liquid: LiquidType) -> PoolVolume {
+        PoolVolume { outline: vec![Vec2::new(-half, -half), Vec2::new(half, -half), Vec2::new(half, half), Vec2::new(-half, half)], top, bottom: -3.0, liquid }
+    }
+
+    /// The way over `a`'s made graph from (x, z) `from` to `to`, on the ground at 0: its points' places on the ground
+    /// (the route's, its own point first), each leg one the exact test takes. None with no way.
+    fn way(a: &world::Arena, from: Vec2, to: Vec2) -> Option<Vec<Vec3>> {
+        let at = |p: Vec2| Vec3::new(p.x, 0.0, p.y);
+        let (g, _) = graph_of(a, &[], &[at(from)]);
+        let own = g.made.as_ref()?.point_at(at(from))?;
+        let goal = g.nearest_valid(at(to) - Vec3::Y * GROUND).filter(|&p| g.nodes[p as usize].at.xz().distance(to) < 4.0)?;
+        let found = g.search(bf_viewer::bf::nav::Start::Point(own), goal, None)?;
+        let places: Vec<Vec3> = found.path.iter().map(|&p| g.nodes[p as usize].at - Vec3::Y * 0.45).collect();
+        for w in places.windows(2) {
+            assert_eq!(super::super::nav::made_link(a, w[0], w[1]), Ok(()), "from {} to {}", w[0], w[1]);
+        }
+        Some(places)
+    }
+
+    /// Every 0.1 m of a way's legs.
+    fn along(way: &[Vec3]) -> impl Iterator<Item = Vec3> + '_ {
+        way.windows(2).flat_map(|w| {
+            let n = (w[0].distance(w[1]) / 0.1).ceil().max(1.0) as usize;
+            (0..=n).map(move |k| w[0].lerp(w[1], k as f32 / n as f32))
+        })
+    }
+
+    /// #720's first map: a ridge 30 m long, steeper than 65 degrees (4 m up over 1 m, 76), across the straight way: gone
+    /// round, over neither the ridge nor a point on it. With the ridge under 45 degrees the way goes over it.
+    #[test]
+    fn a_ridge_is_walked_round() {
+        let (from, to) = (Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0));
+        let steep = way(&map(|x, z| if x == 0.0 && z.abs() <= 15.0 { 4.0 } else { 0.0 }), from, to).expect("a way");
+        assert!(along(&steep).all(|p| p.x.abs() > 1.0 || p.z.abs() > 15.0), "{steep:?}");
+        let hill = way(&map(|x, z| if z.abs() <= 25.0 { (4.0 - x.abs()).max(0.0) * 0.8 } else { 0.0 }), from, to).expect("a way");
+        assert!(hill.iter().any(|p| p.y > 1.0) && hill.iter().all(|p| p.z.abs() < 8.0), "over a hill of 39 degrees: {hill:?}");
+    }
+
+    /// The second: a hole 20 m across cut in the ground (#692), nothing under it: gone round.
+    #[test]
+    fn a_hole_is_walked_round() {
+        let hole = |x: f32, z: f32| Vec2::new(x, z).length() < 10.0;
+        let holes: Vec<bool> = (0..64 * 64).map(|k| hole((k % 64) as f32 - 31.5, (k / 64) as f32 - 31.5)).collect();
+        let round = way(&map(|_, _| 0.0).with_holes(&holes), Vec2::new(-15.0, 0.0), Vec2::new(15.0, 0.0)).expect("a way");
+        assert!(along(&round).all(|p| p.xz().length() > 9.0), "{round:?}");
+    }
+
+    /// The third: a building of four walls, 10 m a side, with a doorway 1.4 m wide in the far one: into it by the doorway,
+    /// from one side of it to the other round it, and with the doorway walled up no way in.
+    #[test]
+    fn a_building_is_entered_by_its_doorway() {
+        let (nw, ne, se, sw) = (Vec2::new(-5.0, -5.0), Vec2::new(5.0, -5.0), Vec2::new(5.0, 5.0), Vec2::new(-5.0, 5.0));
+        let building = |shut: bool| {
+            let mut walls = vec![wall(nw, ne), wall(ne, se), wall(sw, nw), wall(se, Vec2::new(0.85, 5.0)), wall(Vec2::new(-0.85, 5.0), sw)];
+            if shut {
+                walls.push(wall(Vec2::new(-0.85, 5.0), Vec2::new(0.85, 5.0)));
+            }
+            walls.iter().fold(map(|_, _| 0.0), |a, w| a.with_piece(w, Mat4::IDENTITY).0)
+        };
+        let inside = |p: Vec3| p.x.abs() < 5.0 && p.z.abs() < 5.0;
+        let a = building(false);
+        let entry = way(&a, Vec2::new(0.0, -12.0), Vec2::ZERO).expect("a way in");
+        let door = along(&entry).find(|&p| inside(p)).expect("it goes in");
+        assert!(door.z > 4.5 && door.x.abs() < 0.7, "in at {door}, not by the doorway");
+        let past = way(&a, Vec2::new(-12.0, 0.0), Vec2::new(12.0, 0.0)).expect("a way past");
+        assert!(!along(&past).any(inside), "round it: {past:?}");
+        assert!(way(&building(true), Vec2::new(0.0, -12.0), Vec2::ZERO).is_none(), "no way through a wall");
+    }
+
+    /// The fourth: a pool 12 m across. Lava is gone round however shallow; water of 0.6 m walked through and water of 1.5 m
+    /// gone round (DEEP).
+    #[test]
+    fn lava_and_deep_water_are_walked_round() {
+        let lava = LiquidType { kind: 2, damage: [50.0, 50.0, 30.0], ..Default::default() };
+        let water = LiquidType { kind: 1, ..Default::default() };
+        let over = |top: f32, liquid: LiquidType| {
+            way(&map(|_, _| 0.0).with_pools(&[pool(6.0, top, liquid)]), Vec2::new(-12.0, 0.0), Vec2::new(12.0, 0.0)).expect("a way")
+        };
+        let inside = |p: Vec3| p.x.abs() < 6.0 && p.z.abs() < 6.0;
+        assert!(!along(&over(0.1, lava)).any(inside), "lava");
+        assert!(along(&over(0.6, water)).any(inside), "shallow water");
+        assert!(!along(&over(1.5, water)).any(inside), "deep water");
+    }
+
+    /// The floors the graph goes over (`walked_on`): up to 45 degrees; no blocker's; no slide surface that takes a
+    /// character down it.
+    #[test]
+    fn steep_floors_blockers_and_slides_are_left_out() {
+        let face = |deg: f32| {
+            let r = deg.to_radians();
+            world::Face { v: [Vec3::ZERO; 3], n: Vec3::new(r.sin(), r.cos(), 0.0), two_sided: false, blocker: false, material: 0, slides: false }
+        };
+        assert!(walked_on(&face(0.0)) && walked_on(&face(44.5)) && !walked_on(&face(45.5)) && !walked_on(&face(180.0)));
+        assert!(!walked_on(&world::Face { blocker: true, ..face(0.0) }));
+        assert!(!walked_on(&world::Face { slides: true, ..face(30.0) }) && walked_on(&world::Face { slides: true, ..face(5.0) }));
+    }
+
+    /// The ground looked through: a map's own tiles where it ends at its ground's edge, those its edge lies on with them; on
+    /// the flat floor, which goes on without end, those round what's on it and round the seeds.
+    #[test]
+    fn the_tiles_looked_through_are_the_map_s() {
+        let seed = [Vec3::new(100.0, 0.0, 5.0)];
+        let round = |x: i32, z: i32| (x - 1..=x + 1).flat_map(|x| (z - 1..=z + 1).map(move |z| (x, z))).collect::<Vec<_>>();
+        assert_eq!(tiles_of(&map(|_, _| 0.0), &seed), round(0, 0));
+        assert_eq!(tiles_of(&world::Arena::flat(0.0), &seed), round(3, 0));
+    }
+
+    /// The places in a survey's file: the bases and the points, `stand` before `centre`, and a file's `home` and
+    /// `capture`; what it can't read is said, not skipped over.
+    #[test]
+    fn a_survey_reads_the_places_of_a_file() {
+        let read = places(r#"{"bases": [{"side": 1, "at": [1, 2, 3]}], "points": [{"point": "A", "centre": [9, 9, 9], "stand": [4, 5.5, 6]}, {"point": "B"}]}"#);
+        assert_eq!(read, Ok(vec![("base 1".to_string(), Vec3::new(1.0, 2.0, 3.0)), ("A".to_string(), Vec3::new(4.0, 5.5, 6.0))]));
+        let read = places(r#"{"home": [{"side": "red", "at": [0, 1, 0]}], "capture": [{"name": "mast", "at": [7, 8, 9]}]}"#);
+        assert_eq!(read, Ok(vec![("base red".to_string(), Vec3::Y), ("mast".to_string(), Vec3::new(7.0, 8.0, 9.0))]));
+        assert!(places("{").is_err());
+    }
 }

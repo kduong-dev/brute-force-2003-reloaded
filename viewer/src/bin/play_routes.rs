@@ -2726,21 +2726,26 @@ mod tests {
     /// #920: the hold is for walls, not for the ground `body_walk` stops at with none in its way. Point 3 stands 4 m up a
     /// 45-degree slope that rises along x: from 2, across it, the body's last steps, from within 0.6 m of 3, rise 0.43 m, and
     /// from where the step counts 2 as reached, 1.9 m short of it and nearer the fall line, 0.54 m, too far under 3's floor
-    /// by that test (over STEP_UP).
+    /// by that test (over STEP_UP). On a made map (#720) that rise is within what the slope brings on what's left of the way:
+    /// the ground stops nobody there, and nobody is held there either.
     #[test]
     fn a_bot_isn_t_held_for_the_ground_of_its_way_on() {
         let up = |p: WorldPoint, y: f32| WorldPoint { at: p.at + Vec3::Y * y, ..p };
         let mut g = Graph::new(&[up(point(1, 3.0, -1.0, &[2]), 0.5), up(point(2, 3.0, 3.9, &[1, 3]), 0.5), up(point(3, 8.0, 0.0, &[2]), 4.5)]);
-        let (p, q, z) = (Vec3::new(4.0, 0.0, -4.0), Vec3::new(12.0, 8.0, -4.0), Vec3::Z * 12.0);
-        let a = world::Arena::flat(0.0).with_piece(&[([p, q + z, q], 0), ([p, p + z, q + z], 0)], Mat4::IDENTITY).0;
-        let (short, there) = super::super::nav::body_on(&a, Vec2::new(3.0, 1.99), 0.0, &g.nodes[2]);
-        assert!(short < 0.01 && there.as_ref().is_err_and(|why| why.contains("under the far end's floor")), "{short} {there:?}");
-        assert!(super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2]).is_some_and(|s| s < 0.01));
-        let route = route_of(&g, &[1, 2], None);
-        let mut w = Walker::start(&mut g, &route, false, Some(0));
-        let me = Vec3::new(3.0, -GROUND, 1.99);
-        let (s, taken) = bot_step(&a, &mut w, &mut g, (me, me), false, nav::ARRIVE, 0.0, &|_, _, _| true);
-        assert!(s.reached == Some((Some(1), nav::kind::WORLD)) && !taken.held() && w.index == 1 && w.close.is_none(), "{taken:?}");
+        // (the slope, and the ground before it from x -4)
+        let (o, p, q, z) = (Vec3::new(-4.0, 0.0, -4.0), Vec3::new(4.0, 0.0, -4.0), Vec3::new(12.0, 8.0, -4.0), Vec3::Z * 12.0);
+        let tris = [([p, q + z, q], 0), ([p, p + z, q + z], 0), ([o, p + z, p], 0), ([o, o + z, p + z], 0)];
+        let stage = || world::Arena::flat(0.0).with_piece(&tris, Mat4::IDENTITY).0;
+        for (a, made) in [(stage().as_level(), false), (stage(), true)] {
+            let (short, there) = super::super::nav::body_on(&a, Vec2::new(3.0, 1.99), 0.0, &g.nodes[2]);
+            assert!(short < 0.01 && if made { there.is_ok() } else { there.as_ref().is_err_and(|why| why.contains("under the far end's floor")) }, "{short} {there:?}");
+            assert!(super::super::nav::body_link(&a, &g.nodes[1], &g.nodes[2]).is_some_and(|s| s < 0.01));
+            let route = route_of(&g, &[1, 2], None);
+            let mut w = Walker::start(&mut g, &route, false, Some(0));
+            let me = Vec3::new(3.0, -GROUND, 1.99);
+            let (s, taken) = bot_step(&a, &mut w, &mut g, (me, me), false, nav::ARRIVE, 0.0, &|_, _, _| true);
+            assert!(s.reached == Some((Some(1), nav::kind::WORLD)) && !taken.held() && w.index == 1 && w.close.is_none(), "{taken:?}");
+        }
     }
 
     /// #915's review: a deathmatch bot's own point kept first (`keep_first`) is walked to: 1.1 m from point 1, within the
