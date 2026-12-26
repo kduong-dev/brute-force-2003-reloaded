@@ -18,6 +18,7 @@ pub mod arena;
 // What a ship with rooms of Reloaded's own inside is built with, and the two there are: the troop ship (#983) and the restored ship (#982).
 pub mod ship_rooms;
 pub mod troop_ship;
+pub mod restored_ship;
 pub mod ale_fx;
 pub mod digest;
 // The game's icon picture as pixels and .ico files (#849): build.rs and the runtime icon.
