@@ -2285,6 +2285,33 @@ impl Arena {
         (a, object)
     }
 
+    /// `place` for several pieces at once (#725, the switches of the doors the map editor places): the arena is
+    /// copied once for the lot. On a large made map a copy takes 20 to 50 ms, and one for each of sixty switches
+    /// stood the game still for more than a second. Each piece's object number, or None for one without triangles.
+    pub fn place_all(pieces: &[(&[([Vec3; 3], u8)], Mat4)], ground: f32) -> Vec<Option<u32>> {
+        if pieces.iter().all(|p| p.0.is_empty()) {
+            return vec![None; pieces.len()];
+        }
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let (a, objects) = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate).with_pieces(pieces);
+        *slot = Some(Arc::new(a));
+        objects
+    }
+
+    /// This arena with several placed pieces' collision added (`with_piece`), each under a number of its own; None,
+    /// and no number taken, for one without triangles.
+    pub fn with_pieces(self, pieces: &[(&[([Vec3; 3], u8)], Mat4)]) -> (Arena, Vec<Option<u32>>) {
+        pieces.iter().fold((self, vec![]), |(a, mut objects), &(tris, at)| {
+            if tris.is_empty() {
+                objects.push(None);
+                return (a, objects);
+            }
+            let (a, object) = a.with_piece(tris, at);
+            objects.push(Some(object));
+            (a, objects)
+        })
+    }
+
     /// This arena with a placed piece's collision added (`place`): one body, its triangles placed by
     /// `at`, all of the next object number (`next_object`), which is given back.
     pub fn with_piece(mut self, tris: &[([Vec3; 3], u8)], at: Mat4) -> (Arena, u32) {
@@ -5156,6 +5183,26 @@ mod tests {
         assert!(!go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).abs_diff_eq(Vec2::new(0.0, 0.1), 1e-4));
         assert!(b.take_out(object));
         assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+    }
+
+    /// #725: several pieces put in at once (`with_pieces`) are what they are put in one after the other: each solid
+    /// where it stands, under the next number, and one without triangles leaves the arena and the numbers as they are.
+    #[test]
+    fn several_pieces_at_once_are_each_a_piece() {
+        let wall: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-0.5, 0.0, -2.0), Vec3::new(0.5, 3.0, 2.0)).into_iter().map(|t| (t, 7)).collect();
+        let at = |z: f32| Mat4::from_translation(Vec3::new(0.0, 0.0, z));
+        let mut level = Arena::flat(0.0);
+        level.next_object = 40;
+        let (a, objects) = level.with_pieces(&[(&wall, at(0.0)), (&[], at(10.0)), (&wall, at(20.0))]);
+        assert_eq!((objects, a.objects()), (vec![Some(40), None, Some(41)], 42));
+        let met = |a: &Arena, z: f32| a.ray_past_objects(Vec3::new(-5.0, 1.0, z), Vec3::X, 10.0, &[]);
+        assert_eq!([0.0, 10.0, 20.0].map(|z| met(&a, z)), [Some(4.5), None, Some(4.5)]);
+        // (each by its own number)
+        assert_eq!(a.ray_past_objects(Vec3::new(-5.0, 1.0, 20.0), Vec3::X, 10.0, &[41]), None);
+        assert!(a.take_out(40));
+        assert_eq!([0.0, 20.0].map(|z| met(&a, z)), [None, Some(4.5)]);
+        let (b, objects) = Arena::flat(0.0).with_pieces(&[]);
+        assert_eq!((objects, b.objects()), (vec![], 0));
     }
 
     /// #725: a placed door that works (`with_door`) takes the next object number and two door flags past

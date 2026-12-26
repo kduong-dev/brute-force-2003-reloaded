@@ -6175,17 +6175,23 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     and redone, with the switches where they should be after each step; a door moved in edit mode opens at its new
     place in play and leaves nothing at its old one (`BF_TEST_PLAY`, `BF_TEST_EDIT`). A map with five such doors saved,
     loaded and saved again holds the same. The build before it loads that map, all its doors shut, and leaves the new
-    members out if it saves it.
+    members out if it saves it. Release 0.2.1 loads a map of all 14 types set to green: it leaves the five sliding ones
+    out, shows the other nine shut, and saves all 14 without their settings.
   * **Where the switches hang**: each type's two looked at on the bare floor, and 150 on five large made maps (not in
     the repository), in tunnels, passages and rooms and on open ground.
   * **Bots**: 80 s of that match on mp8 with a door of ours 1.3 m before each of four of its own. With manual doors left
     shut, 13 times a bot counts as stuck for 2 s, three of them more than once in a row, and the longest one stays by
     a door is 22 s; with automatic doors, two times, neither at one of ours; with none, never.
+  * **What it costs** (`BF_FRAME_TIME_LOG=1`): on a made map of 335,000 triangles the game's systems take as long a
+    frame with its 30 doors green as with them shut, 7 to 8 ms while editing and 4 to 5 in play. A map file's doors want
+    their switches together, so they go into the arena together (`Arena::place_all`): on 347,000 triangles 30 shut
+    doors are put in in one frame of 0.9 to 1.2 s, in the build before it as well, and 30 green ones with their 60
+    switches in one of 1.1 to 1.3 s.
   * Tests: play_placed_doors.rs (`an_automatic_door_opens_and_shuts_behind_the_last_one`,
     `a_switch_keeps_it_open_for_its_time`, `nobody_is_shut_in`, `its_leaves_block_where_a_level_s_do`,
     `it_stands_with_the_clock` ...), play_door_switches.rs (`it_hangs_on_the_wall`, `it_hangs_on_a_leaning_frame`,
-    `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs (`a_placed_door_opens_and_shuts`), play_editor_maps.rs
-    (`a_working_door_round_trips`, `a_working_door_is_read_as_written`) and, on the levels' data,
-    `bf::pieces::door_tests`. `cargo test --lib`: 329 passed, 2 ignored; `cargo test --bins`: 1,955 passed, 4 ignored;
-    `cargo build --bins`: no warnings.
+    `it_finds_a_wall_it_can_be_reached_on` ...), arena.rs (`a_placed_door_opens_and_shuts`,
+    `several_pieces_at_once_are_each_a_piece`), play_editor_maps.rs (`a_working_door_round_trips`,
+    `a_working_door_is_read_as_written`) and, on the levels' data, `bf::pieces::door_tests`. `cargo test --lib`: 330
+    passed, 2 ignored; `cargo test --bins`: 1,955 passed, 4 ignored; `cargo build --bins`: no warnings.
   * Not checked: the sounds by ear, and a gamepad in use; both are the same code as a level's panel.

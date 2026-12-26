@@ -447,7 +447,7 @@ pub(super) fn hang(mut commands: Commands, mut books: Query<&mut Book>, doors: Q
                switches: [0, 1].map(|k| set.map(|s| s.switches[k]).filter(|&s| s != SwitchAt::Off)) }
     }).collect();
     // (the wall isn't one of the doors' own switches, their doors or a vehicle)
-    let mut past: Vec<u32> = switches.iter().filter_map(|s| s.3.map(|a| a.object)).chain(hung.iter().filter_map(|h| h.object))
+    let past: Vec<u32> = switches.iter().filter_map(|s| s.3.map(|a| a.object)).chain(hung.iter().filter_map(|h| h.object))
         .chain(usables.crafts().map(|v| v.object as u32)).collect();
     let mut have = std::collections::HashSet::new();
     for (k, (e, mut s, mut at, own)) in switches.iter_mut().enumerate() {
@@ -520,25 +520,26 @@ pub(super) fn hang(mut commands: Commands, mut books: Query<&mut Book>, doors: Q
         };
     }
     let Models::Ready(ready) = &*models else { return };
+    // where each goes, and then their collision into the arena all at once (a map file's doors want theirs together): so none is a wall to
+    // another either
+    let arena = world::arena();
+    let up: Vec<(&Hung, bool, Transform, &'static str)> = lacking.into_iter()
+        .filter_map(|(h, back, setting)| h.at(arena.as_deref(), back, setting, &past).map(|(at, says)| (h, back, at, says))).collect();
+    let solid: Vec<_> = up.iter().map(|(h, _, at, _)| (ready[h.red as usize].tris.as_slice(), at.compute_matrix())).collect();
+    let objects = world::Arena::place_all(&solid, GROUND);
     let mut indoor_copies = HashMap::new();
-    for (h, back, setting) in lacking {
+    for ((h, back, at, says), object) in up.into_iter().zip(objects) {
         let (id, red) = (h.door.id, h.red);
         let model = &ready[red as usize];
-        let arena = world::arena();
-        let Some((at, says)) = h.at(arena.as_deref(), back, setting, &past) else { continue };
         let root = commands.spawn((at, Visibility::default(), Name::new(format!("switch of door {id} ({})", side_word(back))))).id();
         let drawn = spawn_object_parts(&mut commands, &model.parts, root, |p| {
             if indoor_lit(LU_GEOSET, p.indoor) { indoor_material(&mut assets.materials, &mut indoor_copies, &p.material) } else { p.material.clone() }
         });
         let moving = drawn.iter().zip(&model.parts).filter_map(|(&e, p)| Some((e, model.moves.iter().position(|l| l.name == p.name)?))).collect();
         let s = DoorSwitch { door: id, back, red, name: name_of(id, back), moving, stands: at, hung: None, placed: 0, lifted: false, cover: 0.0, lit: false };
-        let mut object = None;
-        if !model.tris.is_empty() {
-            object = Some(world::Arena::place(&model.tris, at.compute_matrix(), GROUND).1);
-            commands.entity(root).insert(InArena { object: object.unwrap_or_default(), rest: at.compute_matrix() });
+        if let Some(object) = object {
+            commands.entity(root).insert(InArena { object, rest: at.compute_matrix() });
         }
-        // (nor is this one to the next)
-        past.extend(object);
         usables.set_switch(usable(&s, model, &at, &game.0));
         if log {
             println!("door {}'s {} switch ({}) put up {says}, at {:.2} facing {:.0} deg, button at {:.2}: usable h_{:08x}, object {object:?}, {} collision triangles", s.door,
