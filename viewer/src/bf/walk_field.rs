@@ -67,12 +67,13 @@ const STEP: f32 = 0.55;
 /// The body's radius (m, play.rs BODY_RADIUS): a wall nearer a column's middle leaves no room there.
 const BODY: f32 = 0.4;
 /// A floor's edge may miss a column's middle by this much (m) and the column still have the floor: two
-/// placed pieces laid edge to edge leave a gap of a few centimetres, which the movement's ledge grace
-/// (play.rs LEDGE_GRACE: the floors within 0.32 m of a character's middle) carries it over. Reloaded's
-/// own.
-const SEAM: f32 = 0.1;
-/// A floor whose edge only comes near a column's middle (SEAM) counts where nothing met there lies
-/// within this height of it (m): beside a floor of its own it's that floor's edge. Reloaded's own.
+/// placed pieces laid edge to edge leave a crack, which the movement's ledge grace (play.rs
+/// LEDGE_GRACE: the floors within 0.32 m of a character's middle) carries it over. One wholly between two
+/// columns' middles isn't seen at all, so the widest a way goes over is a column and twice this, 0.6 m,
+/// what the grace and the drop probe's rule for cracks do (play.rs CRACK). Reloaded's own.
+const SEAM: f32 = 0.05;
+/// A floor whose edge only comes near a column's middle (SEAM) isn't the column's where a steep face
+/// meets it within this height of the floor (m): it's the foot or the top of a bank. Reloaded's own.
 const SEAM_NEAR: f32 = 0.3;
 /// Farther up and down than any map goes (m): the box a tile's faces are asked for.
 const FAR: f32 = 1e6;
@@ -85,10 +86,10 @@ const ROOM_MOST: u8 = 3;
 /// wall or an edge. Reloaded's own.
 const ROOM_WORTH: f32 = 1.0;
 /// A floor is easy going where all eight columns round it are floors too, each no more than this much
-/// (m) higher or lower a column across (31 degrees): a link over easy floors alone passes no wall, edge
+/// (m) higher or lower a column across (42 degrees): a link over easy floors alone passes no wall, edge
 /// or step the exact test could refuse, and isn't asked of it. Reloaded's own (viewer/docs/nav/made-maps.md
 /// "The exact test" has the check over every link of the large maps).
-const EASY: f32 = 0.3;
+const EASY: f32 = 0.45;
 /// Two pieces that touch and have no straight way from point to point are joined over a point on their
 /// border when they are more than this many links apart: a route goes round by a neighbour else.
 /// Reloaded's own (#720's leads).
@@ -277,7 +278,8 @@ struct Scanned {
 /// The floors a body can stand on in the tile (`tx`, `tz`), at each column's middle:
 ///  - the vertical line through it meets a floor (`Ground::floor`) and then nothing from SAME to HEAD over
 ///    it (a crate's top over the floor under the crate, the underside of a stair, a rock's flank); of
-///    two within SAME the upper;
+///    two within SAME the upper. One that only comes near the line (SEAM) counts where the line meets no
+///    floor within a step of it (JOIN): the crack's own bottom is what a character stands on there;
 ///  - no wall (what isn't a floor to the movement: steeper than 65 degrees, or facing down) within the
 ///    body's radius between a step over it and its head (`shut_by`);
 ///  - it's nowhere to keep out of (`Ground::keep_out`).
@@ -302,12 +304,18 @@ fn scan(g: &Ground, (tx, tz): (i32, i32)) -> Scanned {
         let column = &hits[k..end];
         k = end;
         for (i, &(_, y, met)) in column.iter().enumerate() {
-            if met == Met::Other || (met == Met::Seam && column.iter().any(|h| h.2 != Met::Seam && (h.1 - y).abs() <= SEAM_NEAR)) {
+            let beside = |h: &(u16, f32, Met)| match h.2 {
+                Met::Floor => (h.1 - y).abs() <= JOIN,
+                Met::Other => (h.1 - y).abs() <= SEAM_NEAR,
+                Met::Seam => false,
+            };
+            if met == Met::Other || (met == Met::Seam && column.iter().any(beside)) {
                 continue;
             }
+            // (a floor whose edge is near the line is over another such, not over one the line meets)
             let over = |h: &(u16, f32, Met)| {
                 let up = h.1 - y;
-                if up <= SAME { h.2 == met || h.2 == Met::Floor } else { up < HEAD && h.2 != Met::Seam }
+                if up <= SAME { h.2 == met || h.2 == Met::Floor } else { up < HEAD && (h.2 != Met::Seam || met == Met::Seam) }
             };
             if !column[i + 1..].iter().any(over) {
                 floors.push(y);

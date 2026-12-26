@@ -32,9 +32,12 @@
 //!    the character's own point, the destination, the route's points and their names, the
 //!    entry dropped, the search's cost), the own point's changes, and each step of the walk that
 //!    does something (a point reached, a corner held, a point skipped, the end).
-//!  * BF_TEST_ROUTE=<x>,<z>[,<s>] or <h_xxxxxxxx>[,<s>]: the controlled character walks a route
-//!    (radius 2 m, as the AI's callers pass) to the valid world point nearest (x, the floor
-//!    there, z), or to the point of that name, from time s (default BF_TEST_GO_AT's, 1 s); with
+//!  * BF_TEST_ROUTE=<x>,<z>[,<s>[,<height>]] or <h_xxxxxxxx>[,<s>], and more such places after it, each
+//!    after a `;`: the controlled character walks a route (radius 2 m, as the AI's callers pass) to the
+//!    valid world point nearest (x, the floor there, z), or to the point of that name, from time s
+//!    (default BF_TEST_GO_AT's, 1 s), then one to the next place from s seconds after it got there
+//!    (default 0). The floor is the first under the height, where one is given (#720: a made map's
+//!    floors one over another), else under 50 m over the character. With
 //!    BF_TEST_GOTO's start standing still (its goal the start: the autopilot leaves the stick to
 //!    the walk). It runs at the stick's full tilt (BF_TEST_WALK, BF_TEST_SPRINT as for
 //!    BF_TEST_GOTO), walking while the corner rule holds it (the hook's choice, see
@@ -42,8 +45,12 @@
 //!    this slice's), and stops at the route's end. The camera faces the way it goes, or keeps
 //!    BF_CAMERA_YAW's heading when that's set (with BF_CAMERA_PITCH / BF_CAMERA_DISTANCE a view
 //!    from above). The level's prisms aren't read (FUN_0004cb60's records), so no radius is held
-//!    to 1 m indoors. On a deathmatch arena it takes the bots' tests of the way on
-//!    (play_routes.rs `bot_step`, #915, #920), told in the log as theirs are.
+//!    to 1 m indoors. On a deathmatch arena, and on a made map (#720), it takes the bots' tests of the
+//!    way on (play_routes.rs `bot_step`, #915, #920), told in the log as theirs are.
+//!
+//! A map made with the map editor has no points of its own: its graph is made from its collision once
+//! it's loaded, and again at each start of play (#720, play_made_nav.rs, which asks `walkable` of its
+//! links here, `made_link`).
 
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::level::WorldPoint;
@@ -342,7 +349,12 @@ pub fn made_link(a: &world::Arena, from: Vec3, to: Vec3) -> Result<(), String> {
 /// over it (#851), so the ground over one that stands under it is its floor, while one with a floor
 /// under it keeps that floor (one under a deck or a bridge isn't taken at the deck over it: #851's
 /// review).
+/// A made map's point stands PATCH_OWN_OVER over its floor (`made_point`), and has it as a character standing there does
+/// (#720, `held_up`): where it stands over a crack between two pieces, their floor and not the crack's bottom.
 fn point_floor(a: &world::Arena, n: &nav::Node) -> Option<f32> {
+    if a.is_flat() {
+        return held_up(a, n.at.xz(), n.at.y - PATCH_OWN_OVER).map(|f| f.0);
+    }
     let under = |top: f32| a.floor_at(n.at.x, n.at.z, top, world::Mover::Ai).or_else(|| grace(a, n.at.xz(), f32::MIN, top)).map(|f| f.0);
     under(n.at.y + STEP_UP).or_else(|| if n.kind == nav::kind::COVER { under(n.at.y + COVER_UNDER) } else { None })
 }
@@ -559,7 +571,10 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
     for _ in 0..steps {
         let left = to - at;
         if left.length() <= nav::CORNER_RADIUS {
-            if (feet - fb).abs() > STEP_UP {
+            // (#720: on a made map with what a floor of 45 degrees, its graph's steepest, rises over what's left of the way,
+            // which `walk` followed to its end)
+            let slope = if a.is_flat() { left.length() } else { 0.0 };
+            if (feet - fb).abs() > STEP_UP + slope {
                 return (short, Err(format!("the body gets there {:.1} m {} the far end's floor", (feet - fb).abs(), if feet < fb { "under" } else { "over" })));
             }
             return (short, Ok(()));
@@ -572,8 +587,7 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
             let by = by.first().map_or("nothing it touches".to_string(), |&b| body_label(objects, a.body_kind(b)));
             return (short, Err(format!("the body is held on the way by {by}, at ({:.1}, {:.1})", next.x, next.y)));
         }
-        let top = feet + STEP_UP;
-        let Some((g, _, _)) = a.floor_at(next.x, next.y, top, who).or_else(|| grace(a, next, feet, top)) else {
+        let Some((g, _, _)) = held_up(a, next, feet) else {
             return (short, Err(format!("the body walks onto no floor, at ({:.1}, {:.1})", next.x, next.y)));
         };
         if feet - g > LEDGE_PROBE_DROP {
@@ -624,7 +638,7 @@ fn follow(a: &world::Arena, (from, fa): (Vec2, f32), to: Vec2, high: f32) -> Res
     for k in 0..=2 * n {
         let at = from + across * (k as f32 / (2 * n) as f32);
         let top = feet + STEP_UP;
-        let found = a.floor_at(at.x, at.y, top, world::Mover::Ai).or_else(|| grace(a, at, feet, top));
+        let found = held_up(a, at, feet);
         let Some((f, normal, material)) = found.filter(|f| feet - f.0 <= LEDGE_PROBE_DROP) else {
             // (why: the ground more than a step up, a drop, or nothing)
             let high = a.floor_at(at.x, at.y, high + STEP_UP, world::Mover::Ai).map(|f| f.0).filter(|&g| g > top);
@@ -643,6 +657,17 @@ fn follow(a: &world::Arena, (from, fa): (Vec2, f32), to: Vec2, high: f32) -> Res
         }
     }
     Ok((floors, feet))
+}
+
+/// The floor under a character the AI steers at `at` with its feet at `feet`, as the patch's test walks (`follow`,
+/// `body_walk`): on a level `Arena::floor_at`'s from STEP_UP over the feet, else the ledge grace's (`grace`); on a made
+/// map, as the ground loop has it there (#720), the grace's before a fall too (play.rs `bot_ground`).
+fn held_up(a: &world::Arena, at: Vec2, feet: f32) -> Option<(f32, Vec3, u8)> {
+    if a.is_flat() {
+        return bot_ground(a, at.x, at.y, feet, world::Mover::Ai);
+    }
+    let top = feet + STEP_UP;
+    a.floor_at(at.x, at.y, top, world::Mover::Ai).or_else(|| grace(a, at, feet, top))
 }
 
 /// The floor that holds a character up at `at` where `Arena::floor_at` finds none under its middle
@@ -1086,9 +1111,9 @@ fn waypoints(mut nav: ResMut<Nav>, mut tr: ResMut<triggers::Triggers>) {
 /// point, the walk, where the character was at the last step.
 #[derive(Resource, Default)]
 pub struct RouteTest {
-    /// the hook read: its destination (a point, once found) and when it sets off
+    /// the hook read: its destinations, the one it walks to first, and when it sets off for that one
     read: bool,
-    goal: Option<Goal>,
+    goals: std::collections::VecDeque<(Goal, Option<f32>)>,
     from: f32,
     own: Option<OwnPoint>,
     walker: Option<Walker>,
@@ -1107,24 +1132,24 @@ impl RouteTest {
     }
 }
 
-/// BF_TEST_ROUTE's destination: a position (the nearest valid point to it, found once the graph
-/// is set) or a point by name.
-#[derive(Clone, Copy, Debug)]
+/// One of BF_TEST_ROUTE's destinations: a position (across, and the height its floor is looked for
+/// under: the nearest valid point to it, found once the graph is set) or a point by name.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Goal {
-    At(f32, f32),
+    At(f32, f32, Option<f32>),
     Named(u32),
 }
 
-/// The hook's value: (the destination, the time) or None.
-fn route_hook() -> Option<(Goal, Option<f32>)> {
-    let v = std::env::var("BF_TEST_ROUTE").ok()?;
-    let parts: Vec<&str> = v.split(',').map(|x| x.trim()).collect();
-    if let Some(hex) = parts.first().and_then(|p| p.strip_prefix("h_")) {
-        let name = u32::from_str_radix(hex, 16).ok()?;
-        return Some((Goal::Named(name), parts.get(1).and_then(|s| s.parse().ok())));
-    }
-    let n: Vec<f32> = parts.iter().filter_map(|x| x.parse().ok()).collect();
-    (n.len() >= 2).then(|| (Goal::At(n[0], n[1]), n.get(2).copied()))
+/// The hook's value `v`: each destination and its time, up to the first that isn't one.
+fn route_hook(v: &str) -> std::collections::VecDeque<(Goal, Option<f32>)> {
+    v.split(';').map_while(|stop| {
+        let parts: Vec<&str> = stop.split(',').map(|x| x.trim()).collect();
+        let num = |i: usize| parts.get(i).and_then(|x| x.parse::<f32>().ok());
+        if let Some(hex) = parts.first().and_then(|p| p.strip_prefix("h_")) {
+            return Some((Goal::Named(u32::from_str_radix(hex, 16).ok()?), num(1)));
+        }
+        Some((Goal::At(num(0)?, num(1)?, num(3)), num(2)))
+    }).collect()
 }
 
 /// A point's name and place, for the log.
@@ -1151,13 +1176,13 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     let t = &mut *test;
     if !t.read {
         t.read = true;
-        if let Some((goal, at)) = route_hook() {
-            t.goal = Some(goal);
+        t.goals = std::env::var("BF_TEST_ROUTE").map(|v| route_hook(&v)).unwrap_or_default();
+        if let Some((_, at)) = t.goals.front() {
             t.from = at.or_else(|| std::env::var("BF_TEST_GO_AT").ok().and_then(|v| v.parse().ok())).unwrap_or(1.0);
             t.own = Some(OwnPoint::spawned());
         }
     }
-    let (Some(goal), Some(own)) = (t.goal, t.own.as_mut()) else { return };
+    let (Some(goal), Some(own)) = (t.goals.front().map(|g| g.0), t.own.as_mut()) else { return };
     let log = nav.log;
     let Some(g) = nav.graph.as_mut() else { return };
     let p = &mut *player;
@@ -1185,7 +1210,11 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
     if t.walker.is_none() {
         let goal = match goal {
             Goal::Named(n) => g.find(n),
-            Goal::At(x, z) => g.nearest_valid(Vec3::new(x, floor_y(x, z, me.y + 50.0, world::Body::Character), z)),
+            Goal::At(x, z, height) => {
+                let floor = Vec3::new(x, floor_y(x, z, height.unwrap_or(me.y + 50.0), world::Body::Character), z);
+                // (#720: a made map's point is the one of the ground under a character's hips there)
+                g.nearest_valid(if g.made.is_some() { floor - Vec3::Y * GROUND } else { floor })
+            }
         };
         let Some(goal) = goal else {
             t.over = true;
@@ -1264,7 +1293,11 @@ fn test_route(mut test: ResMut<RouteTest>, mut nav: ResMut<Nav>, mut player: Res
         }
     }
     if !step.walking {
-        t.over = true;
+        // (on to the next place, if there is one)
+        t.goals.pop_front();
+        t.walker = None;
+        t.over = t.goals.is_empty();
+        t.from = p.sim_time + t.goals.front().and_then(|g| g.1).unwrap_or(0.0);
         p.move_input = Vec2::ZERO;
         return;
     }

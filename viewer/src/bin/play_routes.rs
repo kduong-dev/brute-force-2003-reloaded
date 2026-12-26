@@ -44,6 +44,9 @@
 //!  - **The walls beside a bot's walk** (#920; a deathmatch's bots only, Reloaded's own; the same page): where the walk
 //!    turns short of a point, off the link that was tested, and walls would hold the bot's body on the way on from there
 //!    and not from the point, it goes on to the point (`hold_to_link`).
+//!  - **On a made map** (#720, Reloaded's own; viewer/docs/nav/made-maps.md) everyone walks by those bots' rules, the
+//!    squad and the NPCs too (`bot`): its graph is made from its collision (play_made_nav.rs) and its links are tested by
+//!    the same rules, where a level's are its designers', placed clear of drops, liquids and corners.
 //!
 //! Test hooks: BF_ROUTE_LOG=1 (each plan and why, each point reached, corner held, skip,
 //! catch-up, stuck, detour, re-route, warp, hard turn and blocker step of the AI squad's routes;
@@ -150,6 +153,9 @@ const WALK_SLACK: f32 = 2.0;
 /// point upkeep's widest search tries the 6 nearest (FUN_0014f5c0's fifth argument, bf/nav.rs `OWN_TRIES`). Reloaded's
 /// own bound on the ground tests' cost.
 const WALK_TRIES: usize = 6;
+/// The reach (m, across) of the floors whose points a character on a made map may take for its own's (#720,
+/// `walkable_point`): over a block's side (4 m) every way. Reloaded's own.
+const MADE_AFOOT: f32 = 6.0;
 /// FUN_00042280's grace after a detour (route+0x1c = -20.0, 0xc1a00000) and FUN_00042490's after
 /// a re-route (-5.0, 0xc0a00000). As read, FUN_000426b0 sets route+0x1c to 0 on every update the
 /// pace level is under 2, and both set it to 1 for a while (below), so the grace is only the
@@ -296,9 +302,9 @@ pub struct Router {
     /// its own point picked again by `relevel` while it walked a route (#915): the route is planned again from it to its
     /// destination at its next AI update (`ai_update`), where the graph is at hand
     pub replan: bool,
-    /// whether its brain is a deathmatch bot's (`Brain::is_bot`, #915: `bot`), kept by `keep_point` each frame before the
-    /// brains think, for the route code their goals call while the brain is out of the Player (play_brain.rs `think`
-    /// takes it out for its update)
+    /// whether its brain is a deathmatch bot's (`Brain::is_bot`, #915: `bot`), or its graph a made map's (#720), kept by
+    /// `keep_point` each frame before the brains think, for the route code their goals call while the brain is out of the
+    /// Player (play_brain.rs `think` takes it out for its update)
     pub bot: bool,
 }
 
@@ -590,9 +596,10 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     let jumping = matches!(u.action, Action::JumpCrouch | Action::JumpLaunch | Action::JumpFall | Action::JumpLand);
     let change = u.router.own.update(g, u.position, dt, jumping, &ray);
     // (#915) a deathmatch bot's point off its level for over a second: one on its level it can walk to (`relevel`), its
-    // route then planned again from it
-    u.router.bot = u.brain.as_ref().is_some_and(|b| b.is_bot());
-    if bot(u) && !jumping {
+    // route then planned again from it (#720: never on a made map, whose upkeep has the point of the floor it stands on,
+    // up to 3 m higher or lower on a slope)
+    u.router.bot = u.brain.as_ref().is_some_and(|b| b.is_bot()) || g.made.is_some();
+    if bot(u) && !jumping && g.made.is_none() {
         if let Some((was, p)) = relevel(u, g, dt) {
             // (only a route under way: its destination outlives one that has ended, `Router::dest`)
             u.router.replan = u.router.walking();
@@ -619,9 +626,9 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
 /// Whether `m`'s brain is a deathmatch bot's (`Brain::is_bot`: only a deathmatch on an arena has bots, play_bots.rs
 /// `give_brain`; the squad deathmatch's bot squads have the game's squad brains), whose routes take Reloaded's own
 /// tests of the ground (#915: `keep_skipped`, `plan_within`, `relevel`, `stuck`). The game's AI never walks an arena's
-/// points, there being none in its deathmatch; the campaign's characters keep the game's rules. Read from
-/// `Router::bot`, which `keep_point` sets from the brain each frame: the goals plan and walk their routes while
-/// play_brain.rs `think` has the brain out of the Player.
+/// points, there being none in its deathmatch; the campaign's characters keep the game's rules. On a made map
+/// (#720) everyone's do, whoever steers them. Read from `Router::bot`, which `keep_point` sets from the brain and the graph
+/// each frame: the goals plan and walk their routes while play_brain.rs `think` has the brain out of the Player.
 pub fn bot(m: &Player) -> bool {
     m.router.bot
 }
@@ -647,9 +654,16 @@ fn level_off(at: Vec3, p: Vec3) -> bool {
 /// air"), was given to seed 2's Ugly Mutant at 43.67 s, and every plan from it failed until #869's rule put the bot on
 /// at 45.20 s. The pads' warps count as links (#858), so mp7's 71 points that only the pads join to the rest are in the
 /// big component; what's outside it is 2 points on mp1, 4 on mp2, 12 on mp3, 2 on mp4, 1 on mp6, 3 on mp7 and 91 on mp8
-/// (a piece of 30, the rest alone), no start point among them. None when it finds none. `a`: the level's arena.
+/// (a piece of 30, the rest alone), no start point among them. None when it finds none. `a`: the level's arena. On a made
+/// map (#720) the points of the floors within MADE_AFOOT m of it instead, the nearest floor first: every one of them is
+/// joined to a place someone stood on when the graph was made, and none is a floor over or under it.
 fn walkable_point(a: &world::Arena, m: &Player, g: &Graph, but: &[u32], stays: bool) -> Option<u32> {
     let at = m.position;
+    if let Some(made) = &g.made {
+        let near = made.points_round(at + Vec3::Y * GROUND, MADE_AFOOT).into_iter().map(|p| p.0).filter(|p| !but.contains(p) && g.valid(*p));
+        return near.filter(|&p| super::nav::clear(Some(a), at, g.nodes[p as usize].at, f32::MAX)).take(WALK_TRIES)
+            .find(|&p| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[p as usize]).is_ok());
+    }
     let (strong, _) = g.strong();
     let mut near: Vec<(u32, f32)> = g.nodes.iter().enumerate()
         .filter(|&(i, n)| n.state & nav::VALID != 0 && nav::listed(n.kind) && strong[i] == 0 && !but.contains(&(i as u32)) && !level_off(at, n.at)

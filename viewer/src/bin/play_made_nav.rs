@@ -264,6 +264,10 @@ fn places(file: &str) -> Result<Vec<(String, Vec3)>, String> {
     Ok(out)
 }
 
+/// How far (m) over a survey's place its floor may be: the files give some of them the height of the ground
+/// under a pad that was put on it since (Temple Bay's A and D, 0.67 m). Reloaded's own.
+const PLACE_UNDER: f32 = 1.0;
+
 /// BF_ROUTE_SURVEY's lines: each place's point on the graph, and for every two places the way between them
 /// each way round, its length over its points and how many points the search looked at, or that there is
 /// none.
@@ -272,7 +276,7 @@ fn survey(g: &Graph, file: &str) {
         Ok(p) => p,
         Err(why) => return println!("route survey: {why}"),
     };
-    let near: Vec<Option<u32>> = places.iter().map(|(_, at)| g.made.as_ref().and_then(|m| m.points_round(*at, 3.0).first().map(|p| p.0))).collect();
+    let near: Vec<Option<u32>> = places.iter().map(|(_, at)| g.made.as_ref().and_then(|m| m.points_round(*at + Vec3::Y * PLACE_UNDER, 3.0).first().map(|p| p.0))).collect();
     let (piece, _) = g.strong();
     for ((name, at), p) in places.iter().zip(&near) {
         match p {

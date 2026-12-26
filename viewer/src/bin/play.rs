@@ -7984,7 +7984,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // (#915) a deathmatch bot with no floor within a step of its feet where its move ends: its feet climbed along
             // the move (`bot_climb`: one frame's test held a dash up mp6's 60-degree hill with "no floor under it"); anyone
             // else's, and a bot's with a floor there, where they stood
-            let bot = steered && u.brain.as_ref().is_some_and(|b| b.is_bot());
+            // (#720) and so, here and below, whoever the AI steers on a made map (`Arena::is_flat`): the links of its walk
+            // graph are tested with these rules (play_nav.rs `held_up`), and its pieces lie edge to edge with cracks between them
+            let bot = steered && (a.is_flat() || u.brain.as_ref().is_some_and(|b| b.is_bot()));
             let climbed = if bot && a.floor_at(u.position.x, u.position.z, feet + STEP_UP, who).is_none() { bot_climb(&a, u, feet) } else { feet };
             // (with the ledge grace, as the floor below gives it to everyone: FUN_0012b950 probes its capsule for every
             // character, so one the AI steers over a seam of the collision stands on the floor round its middle instead
@@ -8181,8 +8183,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             }
         }
         // (#869, #933) a deathmatch bot whose own walk gets it nowhere is put on along its route after a while, whatever
-        // holds it: the drop stop above, a liquid's shore, a wall or an object (play_routes.rs `walk_held`)
-        for u in units.iter_mut().filter(|u| u.brain.as_ref().is_some_and(|b| b.is_bot())) {
+        // holds it: the drop stop above, a liquid's shore, a wall or an object (play_routes.rs `walk_held`). On a made map
+        // (#720) so is everyone the AI steers
+        let made = nav.graph.as_ref().is_some_and(|g| g.made.is_some());
+        for u in units.iter_mut().filter(|u| u.brain.as_ref().is_some_and(|b| b.is_bot()) || (made && !u.controlled)) {
             routes::walk_held(u, nav.graph.as_ref(), dt);
         }
     }
@@ -8374,14 +8378,44 @@ const LEDGE_PROBE_DOWN: f32 = 5.0;
 const LEDGE_PROBE_DROP: f32 = 2.75;
 
 /// Whether a character at `at` with its feet at `feet`, going `dir`, is at a drop (see
-/// LEDGE_PROBE).
+/// LEDGE_PROBE). On a made map a crack in the floor isn't one (#720, `goes_on`).
 fn ledge_ahead(a: &world::Arena, at: Vec2, dir: Vec2, feet: f32) -> bool {
     let ground = |d: f32| {
         let p = at + dir * d;
         a.ray(Vec3::new(p.x, feet + LEDGE_PROBE_DROP, p.y), Vec3::NEG_Y, LEDGE_PROBE_DROP + LEDGE_PROBE_DOWN).map(|t| feet + LEDGE_PROBE_DROP - t)
     };
     let off = |d: f32| ground(d).is_none_or(|g| (g - feet).abs() > LEDGE_PROBE_DROP);
-    ground(LEDGE_PROBE[0]).is_none() || (off(LEDGE_PROBE[1]) && off(LEDGE_PROBE[2]))
+    (ground(LEDGE_PROBE[0]).is_none() || (off(LEDGE_PROBE[1]) && off(LEDGE_PROBE[2]))) && !(a.is_flat() && goes_on(a, at, dir, feet))
+}
+
+/// The widest crack (m, along the way) `goes_on` goes over: the ledge grace holds a body up with a floor within
+/// LEDGE_GRACE x BODY_RADIUS (0.32 m) of its middle, so over twice that, less what the grace's eight points round the middle
+/// miss of a straight edge between two of them (its cosine, 22.5 degrees: 0.59 m). Reloaded's own.
+const CRACK: f32 = 0.55;
+
+/// Whether the floor goes on past where the drop probe finds none (`ledge_ahead`, on a made map only; #720, Reloaded's own):
+/// followed from `at` along `dir` every 0.1 m (a quarter of LEDGE_PROBE[0]) as far as the probe looks, each floor within a
+/// step of the one before, and no CRACK without one; a crack that runs along the way, with floor at the grace's reach on
+/// both sides of it, counts as floor. The pieces of a made map lie edge to edge, and the slabs of some don't meet either:
+/// Long Array's corridors are 0.1 to 0.15 m apart over nothing, a floor in Heartwood's building 0.2 to 0.3 m over a
+/// 7 m drop. The probe is three thin rays, so a walker stopped where one of them went down such a crack, though its
+/// body is wider and the grace carries it over (`bot_ground`), and stood there for good. A real edge has no floor again within
+/// a crack's width, so the stop is where it was.
+fn goes_on(a: &world::Arena, at: Vec2, dir: Vec2, feet: f32) -> bool {
+    const STEP: f32 = LEDGE_PROBE[0] / 4.0;
+    let side = dir.perp() * LEDGE_GRACE * BODY_RADIUS;
+    let (mut feet, mut far, mut bare) = (feet, 0.0, 0.0);
+    while bare <= CRACK {
+        far += STEP;
+        let floor = |p: Vec2| a.floor_at(p.x, p.y, feet + STEP_UP, world::Mover::Ai).map(|f| f.0).filter(|&f| feet - f <= STEP_UP);
+        let p = at + dir * far;
+        match floor(p).or_else(|| floor(p + side).zip(floor(p - side)).map(|(l, r)| l.max(r))) {
+            Some(_) if far >= LEDGE_PROBE[LEDGE_PROBE.len() - 1] => return true,
+            Some(f) => (feet, bare) = (f, 0.0),
+            None => bare += STEP,
+        }
+    }
+    false
 }
 
 /// `ledge_slide`'s search of the arc of directions the drop probe refuses round the move: the

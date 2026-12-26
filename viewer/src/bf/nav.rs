@@ -67,6 +67,15 @@
 //! terrain, placed geometry and the blockers, which passes through liquids (object type 22,
 //! OT_WATERLAVAFLOW, is in its skip mask 0x435a1018). Nothing in the route code sees lava: the
 //! graph's layout keeps the routes off it.
+//!
+//! A map made with the map editor has no world points: its graph is made from its collision
+//! (#720, bf/walk_field.rs; viewer/docs/nav/made-maps.md), and keeps the ground it was made from
+//! (`Graph::made`). Where the rules above look for the nearest point in a straight line, which on
+//! such a map can be on the floor over a character or behind a wall, a made graph has it by the
+//! ground under the place: a character's own point (`OwnPoint::update`), the point near a place
+//! (`Graph::nearest_valid_where`, `visible_near_where`) and the straight way at a route's ends
+//! (`Graph::plan`); and its search looks at less of it (`search_to`'s h doubled). No graph of the
+//! game's levels is one, and theirs go as before.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -289,6 +298,22 @@ const OWN_TRIES: usize = 6;
 const OWN_FORCE_AFTER: f32 = 2.0;
 /// FUN_0014f5c0's sight ray: the distance + 0.1 at most.
 const OWN_RAY_SLACK: f32 = 0.1;
+/// How far (m) a character's place, its hips, is over its feet (bf_play's play.rs GROUND): a made map's
+/// ground (#720, `Graph::made`) is asked at the feet.
+const HIPS: f32 = 1.05;
+/// How far (m, across) off its ground a character on a made map has its own point looked for
+/// (#720, `OwnPoint::on_made`): against a wall or on a crate it's within a step or two of floor
+/// it can walk on. Reloaded's own.
+const MADE_OFF: f32 = 1.5;
+/// ...and how far round a place that isn't a character's (`Graph::nearest_valid_where`): the spot by a
+/// vehicle's door, whose ground may be the vehicle's own. Reloaded's own.
+const MADE_NEAR: f32 = 4.0;
+/// What a made graph's search counts the straight way left as (`Graph::search_to`, #720): the game's
+/// counts a link's length twice and that way once (FUN_00059000's g and h), so it looks at nearly all of
+/// a graph with a point every 4 m; counted twice as well, h is a link's own cost. On the ten large maps
+/// the way between two bases is as long and the search looks at 1.5 to 5 times fewer points. Reloaded's
+/// own.
+const MADE_WAY: f64 = 2.0;
 
 /// The world's ray as the route code asks it (FUN_0004ce30 -> FUN_0004cd10): true when the two
 /// points are no farther apart than the length given and nothing the corridor query meets
@@ -709,7 +734,12 @@ impl Graph {
     /// leaves out the points under a hummer, which a squad mate running to its door can't reach.
     /// A teleporter pad's point and entry (#858, `pad_node`) are never taken: one standing on a pad
     /// gets the nearest point beside it.
+    /// On a made map (#720) the point of the floor under `at`, a character's place (its hips) there, or
+    /// of the nearest floor round it (`made_near`), before the nearest of all.
     pub fn nearest_valid_where(&self, at: Vec3, keep: impl Fn(u32) -> bool) -> Option<u32> {
+        if let Some(p) = self.made_near(at, MADE_NEAR, &keep) {
+            return Some(p);
+        }
         let mut best = (None, f32::MAX);
         for (i, n) in self.nodes.iter().enumerate() {
             let d = n.at.distance_squared(at);
@@ -732,14 +762,39 @@ impl Graph {
     }
 
     /// `visible_near` among the points `keep` takes (`nearest_valid_where`'s, #678); never a
-    /// teleporter pad's point or entry (#858, `pad_node`, as `nearest_valid_where`).
+    /// teleporter pad's point or entry (#858, `pad_node`, as `nearest_valid_where`). On a made map
+    /// (#720) the floor's round `at` first, as there.
     pub fn visible_near_where(&self, at: Vec3, clear: Clear, keep: impl Fn(u32) -> bool) -> Option<u32> {
+        let sees = |p: u32| {
+            let to = self.nodes[p as usize].at;
+            keep(p) && clear(at, to, to.distance(at) + VISIBLE_SLACK)
+        };
+        if let Some(p) = self.made_near(at, MADE_NEAR, &sees) {
+            return Some(p);
+        }
         let mut near: Vec<(u32, f32)> = self.nodes.iter().enumerate()
             .filter(|(i, n)| n.state & VALID != 0 && listed(n.kind) && n.at.distance_squared(at) <= VISIBLE_NEAR * VISIBLE_NEAR && keep(*i as u32)
                 && !self.pad_node(*i as u32))
             .map(|(i, n)| (i as u32, n.at.distance(at))).collect();
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
         near.into_iter().find(|&(i, d)| clear(at, self.nodes[i as usize].at, d + VISIBLE_SLACK)).map(|(i, _)| i)
+    }
+
+    /// On a made map (#720) the first valid point `keep` takes of the floors round `at`, a character's
+    /// place (its hips, HIPS over its feet): the floor under it, then the nearest across within `reach`
+    /// m (`Made::points_round`: none a floor over or far under it). None on another map, or with none.
+    fn made_near(&self, at: Vec3, reach: f32, keep: &dyn Fn(u32) -> bool) -> Option<u32> {
+        let made = self.made.as_ref()?;
+        let ok = |&p: &u32| self.valid(p) && keep(p);
+        let feet = at - Vec3::Y * HIPS;
+        made.point_at(feet).filter(ok).or_else(|| made.points_round(feet, reach).into_iter().map(|p| p.0).find(ok))
+    }
+
+    /// Whether a character at `at` (its hips) can walk straight to the place `to` (hips too, or a world
+    /// point's), as far as the graph knows: on a made map by its ground (#720, `Made::line`: the steps
+    /// a floor goes on over from one to the other); on any other yes, as the game takes it.
+    fn straight(&self, at: Vec3, to: Vec3) -> bool {
+        self.made.as_ref().is_none_or(|m| m.line(at - Vec3::Y * HIPS, to - Vec3::Y * HIPS))
     }
 
     /// FUN_00023460 `(route)`: a route's length (m), the 3D distances between each entry and the
@@ -856,7 +911,9 @@ impl Graph {
     /// `search` to a `Goal`: a point, or FUN_00059d40's temporary beside one (the node after the
     /// temporary start, `nodes.len() + 1`, in the path), whose links in are the point's and its
     /// neighbours' (FUN_000e1910 pushes the temporary at the end of each of their lists, so it's
-    /// met after their own links).
+    /// met after their own links). On a made map (#720, Reloaded's own) h counts double (`MADE_WAY`), and
+    /// the temporary goal's links in are those of the points with a straight way to it (`straight`):
+    /// there a neighbour's is as often through a wall.
     pub fn search_to(&self, start: Start, goal: Goal, within: Option<f32>) -> Option<Found> {
         let n = self.nodes.len();
         let (goal_node, beside) = match goal {
@@ -875,7 +932,10 @@ impl Graph {
         };
         // (the points linked to the temporary goal: its point and the point's neighbours, each
         // with its own links and then the temporary)
-        let into_goal: Vec<u32> = beside.map_or(vec![], |p| std::iter::once(p).chain(self.nodes[p as usize].links.iter().copied()).collect());
+        let mut into_goal: Vec<u32> = beside.map_or(vec![], |p| std::iter::once(p).chain(self.nodes[p as usize].links.iter().copied()).collect());
+        if let (Some(p), Goal::Beside { at, .. }) = (beside, goal) {
+            into_goal.retain(|&k| k == p || self.straight(self.nodes[k as usize].at + Vec3::Y * HIPS, at));
+        }
         let with_goal: HashMap<u32, Vec<u32>> = into_goal.iter().map(|&k| (k, self.nodes[k as usize].links.iter().copied().chain(std::iter::once(goal_node)).collect())).collect();
         let none: [u32; 0] = [];
         let links = |i: u32| -> &[u32] {
@@ -892,7 +952,8 @@ impl Graph {
         let limit = within.filter(|r| *r > 0.0).map(|r| r * r);
         let mut rec = vec![Record::default(); n + 2];
         let mut made = 1usize;
-        let h0 = start_at.as_dvec3().distance(goal_at.as_dvec3());
+        let left = |at: Vec3| at.as_dvec3().distance(goal_at.as_dvec3()) * if self.made.is_some() { MADE_WAY } else { 1.0 };
+        let h0 = left(start_at);
         rec[first as usize] = Record { parent: None, g: 0.0, h: h0 as f32, f: h0 as f32, open: true, closed: false, made: true };
         let mut heap: Vec<u32> = vec![];
         push_heap(&mut heap, first, |i| rec[i as usize].f);
@@ -936,7 +997,7 @@ impl Graph {
                 if (r.open || r.closed) && g >= r.g {
                     continue;
                 }
-                let h = at.as_dvec3().distance(goal_at.as_dvec3());
+                let h = left(at);
                 let r = &mut rec[k as usize];
                 r.parent = Some(top);
                 r.g = g;
@@ -957,7 +1018,9 @@ impl Graph {
     /// `at` whose own world point is `own` (char+0x24c) to `to`, or why there's none.
     ///  1. the same point on both sides (both none too, as the game compares them): the
     ///     one-entry route to `to` (the point, or a position place's position: a character's or
-    ///     one beside a point);
+    ///     one beside a point); on a made map (#720, Reloaded's own) by that point first where the
+    ///     straight way to the position isn't the ground's (`straight`: the point stands for a 4 m
+    ///     block's floor, which can bend round a wall's end);
     ///  2. (FUN_000413f0, a bit-15 destination linked to the nearest valid point within 40 m of
     ///     it: with its filter as read that's the destination itself whenever it's valid, and an
     ///     invalid one stays unexpandable, so nothing changes; not done);
@@ -982,7 +1045,8 @@ impl Graph {
                 Dest::Point(p) => Entry { at: self.nodes[p as usize].at, point: Some(p) },
                 Dest::Character { at, .. } | Dest::Beside { at, .. } => Entry { at, point: None },
             };
-            return Ok((Route { entries: vec![entry], dropped: None }, Found::default()));
+            let first = own.filter(|_| entry.point.is_none() && !self.straight(at, entry.at)).map(|p| Entry { at: self.nodes[p as usize].at, point: Some(p) });
+            return Ok((Route { entries: first.into_iter().chain(std::iter::once(entry)).collect(), dropped: None }, Found::default()));
         }
         let own = own.ok_or(NoRoute::NoStart)?;
         let goal = goal.ok_or(NoRoute::NoGoal)?;
@@ -1973,7 +2037,8 @@ impl OwnPoint {
     /// and the height off by over 2.5 / 1.5: 10 links deep, the first of the 6 nearest in sight),
     /// which keeps the point when it finds none; within the 0.25 s the near walk's point is
     /// taken as it is. The count moves on and the one-frame ask clears every frame. (The game
-    /// skips it all on a deathmatch arena, mode 0x120785ef: the caller's.)
+    /// skips it all on a deathmatch arena, mode 0x120785ef: the caller's.) On a made map (#720) the
+    /// point is the ground's under the feet instead (`on_made`).
     pub fn update(&mut self, graph: &Graph, at: Vec3, dt: f32, jumping: bool, clear: Clear) -> Option<OwnChange> {
         if self.flags & Self::WANTED == 0 {
             return None;
@@ -1986,6 +2051,10 @@ impl OwnPoint {
             self.flags &= !Self::FORCE;
             self.forced = 0.0;
             forced = true;
+        }
+        if let Some(made) = &graph.made {
+            self.flags &= !Self::ASKED;
+            return self.on_made(graph, made, at, forced, jumping, clear);
         }
         let near = self.point.filter(|&p| !forced && graph.nodes[p as usize].at.distance_squared(at) <= OWN_NEAR * OWN_NEAR);
         let change = match near {
@@ -2024,6 +2093,38 @@ impl OwnPoint {
         let f = self.flags & !Self::ASKED;
         self.flags = ((((f & !7) + 8) ^ f) & Self::COUNT) ^ f;
         change
+    }
+
+    /// The own point on a made map (#720, Reloaded's own): the point of the floor under the feet
+    /// (`Made::point_at`), which the character has a straight way to, each frame, where the game's
+    /// rule above takes the nearest in 3D, there as often one behind the wall or on the next floor.
+    /// Off that ground (against a wall, on a crate, on a bank too steep for a route) the point of the
+    /// nearest floor within MADE_OFF its ray meets nothing to, looked for again every OWN_RECHECK s; with none,
+    /// or in the air of a jump, the one it has, till that's OWN_KEEP m away and the nearest of all
+    /// takes its place (`keep_near`).
+    fn on_made(&mut self, graph: &Graph, made: &Made, at: Vec3, forced: bool, jumping: bool, clear: Clear) -> Option<OwnChange> {
+        let feet = at - Vec3::Y * HIPS;
+        let was = self.point;
+        let under = made.point_at(feet).filter(|&p| graph.valid(p) && !(jumping && was.is_some()));
+        if let Some(p) = under {
+            self.point = Some(p);
+            return (was != Some(p)).then_some(OwnChange::Near(p));
+        }
+        if was.is_some() && !forced && (jumping || self.check <= OWN_RECHECK) {
+            return None;
+        }
+        self.check = 0.0;
+        let seen = |p: u32| {
+            let to = graph.nodes[p as usize].at;
+            clear(at, to, to.distance(at) + OWN_RAY_SLACK)
+        };
+        match graph.made_near(at, MADE_OFF, &seen) {
+            Some(p) => {
+                self.point = Some(p);
+                (was != Some(p)).then_some(OwnChange::Near(p))
+            }
+            None => self.keep_near(graph, at),
+        }
     }
 
     /// FUN_0014f7a0 (EAX the position, EBX the slot): wanted, the point is kept within 5 m of
