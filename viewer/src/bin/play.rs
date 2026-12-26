@@ -1762,8 +1762,9 @@ fn main() {
     // (the profiles' saved stats, #745: SELECT PROFILE's panel; the save after a game is `end_play`'s; no
     // system)
     profile_stats::plugin(&mut app);
-    // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
-    unlocks::plugin(&mut app);
+    // (the DNA unlocks, #739: the install file's, read once over common's defaults; the front end's once its
+    // boot has read common, #872; no system)
+    unlocks::plugin(&mut app, menu_first);
     // (the campaigns' saves, #741: SELECT CAMPAIGN's messages shown; the last campaign is the store's
     // `GlobalData`; no system)
     campaign_saves::plugin(&mut app);

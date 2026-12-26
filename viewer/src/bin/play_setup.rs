@@ -1374,18 +1374,21 @@ pub fn copied(world: &World) -> bool {
 }
 
 /// Puts the setup up on `screen` (play_menu.rs `Ui::screen`; the boot screen's pictures taken off it): for
-/// the boot's `trouble`, or for an image `named` on the command line (its check started at once). Up
+/// the boot's `trouble`, or for an image `named` on the command line (its check started at once), with the
+/// game's folder when the files are there (looked at by the boot's thread, play_menu.rs `boot_thread`: a
+/// folder on a network share that can't be reached held the window some 21 s, #872). Up
 /// already (the boot after a copy, or Look again, found trouble again: the files didn't read, or still
 /// aren't there), it goes back to its first page with the trouble, and a test run going on by itself ends
 /// with 1 (`game_files::fail`). No files where the install file says a setup put them is `Came::Gone`.
-pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named: Option<PathBuf>) {
+pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named: Option<(PathBuf, Option<PathBuf>)>) {
+    let (source, present) = named.map_or((None, None), |(source, present)| (Some(source), present));
     let came = match trouble {
         Some(Trouble::Missing(_)) => match game_dir::chosen().filter(|_| game_dir::Lookup::current().game.is_none()) {
             Some(folder) => Came::Gone { folder },
             None => Came::Missing,
         },
         Some(Trouble::Unreadable { data, error }) => Came::Unreadable { data: data.clone(), error: error.clone() },
-        None => Came::Named { present: game_dir::find().ok().map(|d| d.parent().map_or_else(|| d.clone(), Path::to_path_buf)) },
+        None => Came::Named { present },
     };
     if let Some(mut setup) = world.remove_resource::<Setup>() {
         if let (true, Some(t)) = (setup.auto, trouble) {
@@ -1429,7 +1432,7 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
     // (the last page's tick box as the settings have it: #770)
     setup.updates = world.get_resource::<super::Settings>().is_none_or(|s| s.check_updates);
     setup.go(Page::Welcome);
-    if let Some(source) = named {
+    if let Some(source) = source {
         setup.choose_disc(source);
     }
     setup.look_for_ffmpeg();
@@ -1962,9 +1965,12 @@ impl Setup {
             println!("setup: Browse ({what:?}): a test run opens no dialog ({PICK_HOOK} names what to pick)");
             return;
         }
-        let start = match what {
-            Pick::Image | Pick::DiscFolder => self.source.as_ref().and_then(|s| s.parent().map(Path::to_path_buf)),
-            Pick::Folder => self.folder.as_ref().and_then(|(f, _)| f.ancestors().skip(1).find(|a| a.is_dir()).map(Path::to_path_buf)),
+        // (where the dialog starts: the folder of what is chosen, or for the game's folder the nearest one above
+        // it that is there, which the dialog's thread looks for: a network folder that can't be reached held the
+        // window, #873)
+        let start: Vec<PathBuf> = match what {
+            Pick::Image | Pick::DiscFolder => self.source.as_ref().and_then(|s| s.parent().map(Path::to_path_buf)).into_iter().collect(),
+            Pick::Folder => self.folder.as_ref().map_or_else(Vec::new, |(f, _)| f.ancestors().skip(1).map(Path::to_path_buf).collect()),
         };
         match dialog::start(world, what, start) {
             Some(job) => self.picking = Some((what, job)),
@@ -3153,6 +3159,7 @@ mod dialog {
     use bevy::window::{PrimaryWindow, RawHandleWrapper};
     use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle};
     use std::path::PathBuf;
+    use std::time::Duration;
 
     /// Reloaded's window as a dialog's owner: its handles, as bevy keeps them.
     struct Owner(RawWindowHandle, RawDisplayHandle);
@@ -3174,9 +3181,9 @@ mod dialog {
         }
     }
 
-    /// Opens the dialog for `what` on a thread, starting in `start`: its job, whose answer is the path
-    /// picked (None: cancelled).
-    pub fn start(world: &mut World, what: Pick, start: Option<PathBuf>) -> Option<Job<Option<PathBuf>>> {
+    /// Opens the dialog for `what` on a thread, starting in the first of `start` that is there (`first_dir`):
+    /// its job, whose answer is the path picked (None: cancelled).
+    pub fn start(world: &mut World, what: Pick, start: Vec<PathBuf>) -> Option<Job<Option<PathBuf>>> {
         let owner = world.query_filtered::<&RawHandleWrapper, With<PrimaryWindow>>().iter(world).next()
             .map(|h| Owner(h.get_window_handle(), h.get_display_handle()));
         let title = match what {
@@ -3188,16 +3195,33 @@ mod dialog {
         if what == Pick::Image {
             dialog = dialog.add_filter("Xbox disc image (.iso)", &["iso"]).add_filter("All files", &["*"]);
         }
-        if let Some(dir) = start.filter(|d| d.is_dir()) {
-            dialog = dialog.set_directory(dir);
-        }
         if let Some(owner) = &owner {
             dialog = dialog.set_parent(owner);
         }
-        Some(Job::start(move || match what {
-            Pick::Image => dialog.pick_file(),
-            Pick::DiscFolder | Pick::Folder => dialog.pick_folder(),
+        Some(Job::start(move || {
+            let dialog = match first_dir(start) {
+                Some(dir) => dialog.set_directory(dir),
+                None => dialog,
+            };
+            match what {
+                Pick::Image => dialog.pick_file(),
+                Pick::DiscFolder | Pick::Folder => dialog.pick_folder(),
+            }
         }))
+    }
+
+    /// How long a dialog waits to find the folder it starts in (#873; Reloaded's own): a network folder that
+    /// can't be reached answers after some 21 s, and the dialog then opens where it likes instead.
+    const START_WAIT: Duration = Duration::from_secs(1);
+
+    /// The first of `candidates` that is a folder, or None when the answer takes longer than `START_WAIT`
+    /// (looked for on a thread of its own, left to end by itself).
+    pub(super) fn first_dir(candidates: Vec<PathBuf>) -> Option<PathBuf> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(candidates.into_iter().find(|d| d.is_dir()));
+        });
+        rx.recv_timeout(START_WAIT).ok().flatten()
     }
 }
 
@@ -3209,7 +3233,7 @@ mod dialog {
     use std::path::PathBuf;
 
     /// None: no dialog.
-    pub fn start(_world: &mut World, _what: Pick, _start: Option<PathBuf>) -> Option<Job<Option<PathBuf>>> {
+    pub fn start(_world: &mut World, _what: Pick, _start: Vec<PathBuf>) -> Option<Job<Option<PathBuf>>> {
         None
     }
 }

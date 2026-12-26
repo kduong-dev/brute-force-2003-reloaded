@@ -378,9 +378,9 @@ looked in are still said on the console only (#763's lead: a player can't act on
   which the next import replaces.
 * **Done:** the setup's last page has the summaries ("Copied 173 files (1.17 GB) in 5.0 s, 235 MB/s",
   the movies', the launcher's) and what is missing, with how to add it later. Its Play runs the boot again
-  in the same run, no restart (the product owner's choice): play_menu.rs `finish_boot` reads the DNA
-  unlocks again first (play_unlocks.rs `reload`: the only game data read as the app is built, which found
-  no `common.tgz` then), starts the boot's thread again, and the page stays up ("Starting the game...")
+  in the same run, no restart (the product owner's choice): play_menu.rs `finish_boot` starts the boot's
+  thread again (which reads the DNA unlocks' defaults with the rest, `install` putting the install file's
+  over them: play_unlocks.rs), and the page stays up ("Starting the game...")
   until it has read the files; then the menu comes in as at any start. #764's wait on the words ("Press
   Enter to continue without the movies.") is that page now: the player reads it and presses Play.
 * **Refused, or stopped:** the refusal's words on the page they belong to (the disc's on the disc page,

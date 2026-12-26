@@ -2120,7 +2120,11 @@ downloads the new release themselves.
 Starting up, as the game does it (#381): the window opens at once on the boot screen while the game
 data is read on a thread (from the data folder [game-files.md](game-files.md) finds: `BF_DATA_DIR`,
 `game\data` beside the exe, then the developers' `Brute Force\data`; without one, or with one that
-doesn't read, the boot screen gives way to the message that says what is missing, #762).
+doesn't read, the boot screen gives way to the message that says what is missing, #762). The thread looks
+for the files too (#872): a network folder that can't be reached answers after some 21 s, on a window that
+shows and takes input meanwhile, its boot screen saying "Looking for the game's files..." and the folder
+after a second ([setup.md](setup.md) "A folder that can't be reached"). A folder on a disk answers in
+milliseconds: `start_boot` waits up to 250 ms for it, and the screen is as before.
 
 * **The pictures are default.xbe's own**, read from the `default.xbe` beside the data folder (as on
   the disc; #763's import copies it), so nothing of the boot screen is shipped or converted. They are

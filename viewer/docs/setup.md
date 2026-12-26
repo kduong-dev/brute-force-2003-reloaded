@@ -43,6 +43,14 @@ The next start finds the files in the chosen folder and goes straight to the tit
 on `bf_play.exe` itself opens the setup with that disc chosen; `bf_play.exe --import <image>` still
 imports on the console (import.md, "The console").
 
+**A folder that can't be reached** (#872). A network share whose server is off or gone takes Windows some
+21 s to answer. Reloaded looks for the files on the boot's thread (play_menu.rs `boot_thread`), not on the
+window's: the window comes up at once; after a second without an answer the boot screen says "Looking for
+the game's files..." with the folder under it (play_setup_look.rs `waiting_words`), and the setup's page
+(or the title) follows when the answer comes. A folder on a disk answers in milliseconds, and the boot
+screen is as before (`start_boot` waits up to 250 ms for the look, so its pictures are in the first frame).
+The window's icon (play_icon.rs) is looked for on a thread too.
+
 ## The pages
 
 The page number and the six squares at the top right are the step (`Page::step`); a page has its words,
