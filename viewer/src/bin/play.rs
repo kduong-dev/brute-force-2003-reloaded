@@ -12987,14 +12987,16 @@ mod tests {
         }
     }
 
-    /// `hunter_lord_or_not` with a cannon (#977): his first gun of the heavy guns' weapon-type (2), its FOREGRIP out by the left hand, which has a
-    /// SUPPORT_HAND point 13 cm from it; and the clips that turn the right hand turn the neck instead, so both arms, as the game's clips do, and
-    /// the left hand keeps its place by the gun. In his side steps' clip (6) the left arm swings 1.2 rad out and back twice, its hand up to
-    /// 0.6 m from its place on the bar; in a reload's (1 s) once, and then the shoulder goes 0.4 m up and down again over a hand that stays by
-    /// the gun, as the Hunter Lord's own reload has it back on the handle from a shoulder that isn't where the held arms' is.
+    /// `hunter_lord_or_not`, he of a Shrike's flesh, with a cannon (#977): his first gun of the heavy guns' weapon-type (2), its FOREGRIP out by
+    /// the left hand, which has a SUPPORT_HAND point 13 cm from it; and the clips that turn the right hand turn the neck instead, so both arms,
+    /// as the game's clips do, and the left hand keeps its place by the gun. In his side steps' clip (6) the left arm swings 1.2 rad out and
+    /// back twice, its hand up to 0.6 m from its place on the bar; in a reload's (1 s) once, and then the shoulder goes 0.4 m up and down again
+    /// over a hand that stays by the gun, as the Hunter Lord's own reload has it back on the handle from a shoulder that isn't where the held
+    /// arms' is.
     fn with_a_cannon(his: bool) -> (Loaded, Game) {
         use bf_viewer::bf::hash::h;
         let (mut l, mut game) = hunter_lord_or_not(his);
+        l.flesh = if his { fx::SHRIKE } else { fx::FLESH };
         for (name, turns) in [(0x9782, &[0.6, 0.6][..]), (0x9783, &[0.8, 0.8]), (0x9785, &[0.6, 0.0, -0.6, 0.0, 0.6])] {
             turning(&mut game, name, &turns.iter().map(|&turn| (Vec3::Y * 0.5, turn)).collect::<Vec<_>>());
         }
@@ -13025,8 +13027,7 @@ mod tests {
     /// running with the gun up and down, stepping sideways, though that clip swings the hand off the gun, looking down and looking up, where the
     /// arm guard draws the arm from a shoulder it is too short from, and as he goes from one to the other. Its hold point is at the FOREGRIP's
     /// place along the bar and as far from the bar's middle, the arm stretched to no more than nine tenths of its length, and the elbow never
-    /// jumps. A reload on the move takes the hand off it, and it is back as the reload's clip has it by the gun again. Any other character's is
-    /// on it 0.2 m further in, as before.
+    /// jumps. A reload on the move takes the hand off it, and it is back as the reload's clip has it by the gun again.
     #[test]
     fn the_hunter_lords_off_hand_is_on_his_cannons_bar() {
         let sideways = |p: &mut Player, t: f32| {
@@ -13078,9 +13079,173 @@ mod tests {
                 .map(|pose| held(pose).w_axis.distance(held(&reload[0]).w_axis)).fold(0.0, f32::max);
             let [before, during, back] = [off(4.0, 5.0), off(5.0, 5.6), off(5.9, 7.0)];
             assert!(before < 1e-3 && during > 0.2 && back < 2e-3, "{fps} a second: off the bar by {before} before a reload, {during} in it and {back} from its end on");
-            let other = drawn_pose(with_a_cannon(false), fps, 2, |_, _| {});
-            let (out, _) = on_bar(held(other.last().unwrap()));
-            assert!((out + 0.2).abs() < 0.01, "{fps} a second: any other character's hand is {} m in along the bar", -out);
+        }
+    }
+
+    /// #1010: everyone else who carries a cannon has the off hand on its bar in every step of the view too, each in a hold of its own
+    /// (`first_person::handle_hold`): the Shrike Heavy, told by his flesh, on the FOREGRIP and rolled 45 degrees back round the bar, as the
+    /// Hunter Lord; Tex, told by his model's SECOND_HAND, 0.1 m further in, moved 2.5 cm back and down toward the bar and rolled the same; and
+    /// anyone else 1 cm in, unrolled. Standing, running and dashing, the gun up and down, looking level, down and up, the arm stretched to no
+    /// more than nine tenths of its length and the elbow never jumping. A reload takes the hand off the bar, and it is back with its clip.
+    #[test]
+    fn everyone_holds_a_cannon_by_its_bar() {
+        // (each one's way in, m, how far its hold point is from the bar's middle, 4.61 cm on the FOREGRIP's own line, and its roll, rad)
+        let holders: [(&str, fn(&mut Loaded), f32, f32, f32); 3] = [
+            ("the Shrike Heavy", |l| l.flesh = fx::SHRIKE, 0.0, 0.0461, 0.785),
+            ("Tex", |l| _ = l.model.hardpoints.insert(weapon::SECOND_HAND, (12, Hardpoint { point: CANNON_HAND, rot: Quat::IDENTITY })), 0.1, 0.0539, 0.785),
+            ("anyone else", |_| (), 0.01, 0.0461, 0.0),
+        ];
+        // (the hand in the gun's frame, whose bar is along x and its frame the hand's: how far in its hold point is, m, how far that is from the
+        // bar's middle, and how far round the bar the hand is turned, rad)
+        let held = |pose: &Vec<Mat4>| pose[8].inverse() * pose[12];
+        let hold = |hand: Mat4| {
+            let off = hand.transform_point3(CANNON_HAND) - CANNON_FOREGRIP;
+            (off.x, Vec2::new(off.y + 0.035, off.z + 0.03).length(), hand.to_scale_rotation_translation().1.to_scaled_axis().x)
+        };
+        let standing = |p: &mut Player, t: f32| p.aim_hold = if (2.0..4.0).contains(&t) || t > 6.0 { 10.0 } else { 0.0 };
+        for (who, make, inward, off, roll) in holders {
+            let body = |bent: f32| {
+                let (mut l, game) = with_a_cannon(false);
+                make(&mut l);
+                l.model.hardpoints.insert(bf_viewer::bf::hash::h("los"), (4, Hardpoint { point: Vec3::NEG_Z * bent, rot: Quat::IDENTITY }));
+                (l, game)
+            };
+            // (the elbow's most in a step in the gun's frame, a tenth over what it goes here, 0.199 m at 15 a second and 0.0745 at 60. In the model's
+            // space it goes further, 0.24 m at 60, with the gun: without the Hunter Lord's own rules the made-up body's heading comes in at once)
+            for (fps, most) in [(15, 0.22), (60, 0.082)] {
+                for (way, drive, bent) in [("ahead", &his_round as &dyn Fn(&mut Player, f32), 0.0), ("standing", &standing, 0.4)] {
+                    for pitch in [0.0, -0.9, 0.6] {
+                        let poses = drawn_pose(body(bent), fps, 11, |p, t| {
+                            drive(p, t);
+                            p.cam_pitch = pitch;
+                        });
+                        let at = format!("{who}, {fps} a second, {way}, {pitch} rad");
+                        let first = held(&poses[0]);
+                        let (along, middle, turned) = hold(first);
+                        assert!((along - inward).abs() < 1e-3 && (middle - off).abs() < 1e-3, "{at}: the hand {along} m in along the bar and {middle} off its middle");
+                        assert!((turned.abs() - roll).abs() < 1e-3, "{at}: turned {turned} rad round the bar");
+                        let moved = poses.iter().map(|pose| held(pose).to_cols_array().iter().zip(first.to_cols_array()).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)).fold(0.0, f32::max);
+                        let place = |pose: &Vec<Mat4>, bone: usize| pose[bone].w_axis.truncate();
+                        let stretch = poses.iter().map(|pose| {
+                            let [s, e, w] = [10, 11, 12].map(|b| place(pose, b));
+                            s.distance(w) / (s.distance(e) + e.distance(w))
+                        }).fold(0.0, f32::max);
+                        let elbow = |pose: &Vec<Mat4>| (pose[8].inverse() * pose[11]).w_axis.truncate();
+                        let jump = poses[fps / 2..].windows(2).map(|w| elbow(&w[0]).distance(elbow(&w[1]))).fold(0.0, f32::max);
+                        assert!(moved < 1e-3, "{at}: the hand moves on the bar by {moved}");
+                        assert!(stretch < 0.901, "{at}: the arm stretched to {stretch} of its length");
+                        assert!(jump < most, "{at}: the elbow goes {jump} m in a step");
+                    }
+                }
+                let reload = drawn_pose(body(0.0), fps, 7, |p, t| {
+                    his_round(p, t);
+                    if (t - 5.0).abs() < 0.5 / fps as f32 {
+                        p.reloading = Some(Reload { weapon: 0, time: 0.0, fill: 0, filled: true });
+                    }
+                });
+                let off = |from: f32, to: f32| reload[(from * fps as f32) as usize..(to * fps as f32) as usize].iter()
+                    .map(|pose| held(pose).w_axis.distance(held(&reload[0]).w_axis)).fold(0.0, f32::max);
+                let [before, during, back] = [off(4.0, 5.0), off(5.0, 5.6), off(6.2, 7.0)];
+                assert!(before < 1e-3 && during > 0.2 && back < 2e-3, "{who}, {fps} a second: off the bar by {before} before a reload, {during} in it and {back} after it");
+            }
+        }
+    }
+
+    /// #1010: as the clips take the hand off a cannon's bar it comes off from where it last was on it, and the hold doesn't go on after the bar
+    /// (`first_person::raise`, `along`): in a diagonal whose clip has the off arm swung away and the gun 1.2 m ahead, as the game's run to the
+    /// left begins, the off shoulder is at most 5 cm ahead of where the clips have it once their hand is off, the 4 cm it is ahead on the bar
+    /// going. A hold that went on after the bar as it let go had it 10 cm ahead of there at 15 steps a second and 14 at 60.
+    #[test]
+    fn a_hand_comes_off_a_cannon_where_it_was() {
+        use bf_viewer::bf::hash::h;
+        let hand = |pose: &Vec<Mat4>| (pose[8].inverse() * pose[12]).transform_point3(CANNON_HAND).distance(CANNON_FOREGRIP);
+        let led = [15, 60].map(|fps| {
+            // (with a cannon, and with the same gun without a handle to hold, where the arm is the clips' all along)
+            let [cannon, clips] = [2, 1].map(|weapon_type| {
+                let (mut l, mut game) = with_a_cannon(false);
+                l.weapons[0].def.weapon_type = weapon_type;
+                turning(&mut game, 0x9786, &[(Vec3::X * -0.15, 1.2); 2]);
+                turning(&mut game, 0x9790, &[(Vec3::new(0.1, 0.0, -1.2), 0.0); 2]);
+                l.model.anims[6].targets.push((h("Bip01 R Clavicle"), 0x9790));
+                drawn_pose((l, game), fps, 7, |p, t| p.move_input = if t < 4.0 { Vec2::Y } else { Vec2::ONE })
+            });
+            // (from the step in which the clips have the hand off the bar for good: `OFF_FAR`)
+            cannon.iter().zip(&clips).skip(4 * fps).filter(|(_, own)| hand(own) > 0.32).map(|(held, own)| own[10].w_axis.z - held[10].w_axis.z).fold(f32::MIN, f32::max)
+        });
+        assert!(led.iter().all(|&m| m < 0.053), "the off shoulder is {led:?} m ahead of where the clips have it, at 15 and 60 a second");
+    }
+
+    /// #1010: with a cannon in hand anyone's run comes in by the poses' share of the blend, as the Hunter Lord's does with any gun
+    /// (`first_person::heading_eased`): from the general idle, none of the stance's poses, the gun doesn't jump at the first step. The same gun
+    /// without a handle to hold does, as before.
+    #[test]
+    fn a_cannon_doesnt_jump_as_a_run_begins() {
+        // (the most in a step, a tenth over what a cannon goes here: 0.550 m at 15 a second and 0.172 at 60, where the gun without a handle goes
+        // 0.743 and 0.579, all of it in the first step)
+        for (fps, most) in [(15, 0.605), (60, 0.189)] {
+            let [cannon, other] = [2, 1].map(|weapon_type| {
+                let (mut l, game) = with_a_cannon(false);
+                l.weapons[0].def.weapon_type = weapon_type;
+                muzzle_moves(&drawn_muzzle((l, game), fps, 3, his_round), fps, 2.0, 2.6).0
+            });
+            assert!(cannon < most, "{fps} a second: a cannon goes {cannon} m in a step");
+            assert!(other > most, "{fps} a second: a gun without a handle goes {other} m in a step");
+        }
+    }
+
+    /// #1010: the Shrike Heavy's arms and gun go up and down with his eyes as he runs and dashes with a cannon (`first_person::runs_with_bar`,
+    /// `run_share`), so with his fist out on the bar his forearm doesn't pass the camera once a stride: the gun keeps its height under the camera,
+    /// `RUN_ARMS_DROP`'s 0.05 m lower than the clips have it on average, and up to `RUN_DOWN_DROP`'s 0.2 lower again looking down. With another
+    /// gun he goes with the clip, and so does anyone else with a cannon; and in a diagonal, on the side steps' clip, so does he with the cannon.
+    /// The cannon changed for a gun without a handle on the run, and back, his arms ease from one's place to the other's.
+    #[test]
+    fn the_shrike_heavys_cannon_stays_with_his_eyes_as_he_runs() {
+        let (heavy, other) = (fx::SHRIKE, fx::FLESH);
+        let body = |flesh: i64, weapon_type: i64| {
+            let (mut l, game) = with_a_cannon(false);
+            l.flesh = flesh;
+            l.weapons[0].def.weapon_type = weapon_type;
+            (l, game)
+        };
+        for fps in [15, 60] {
+            for (from, to, what) in [(3.0, 4.0, "dashing"), (5.0, 7.0, "running with the gun up")] {
+                let height = |flesh: i64, weapon_type: i64, pitch: f32| {
+                    let off = drawn_muzzle(body(flesh, weapon_type), fps, to as usize, |p, t| {
+                        his_round(p, t);
+                        p.cam_pitch = pitch;
+                    });
+                    let own = &off[(from * fps as f32) as usize..];
+                    (muzzle_moves(&off, fps, from, to).1.y, own.iter().map(|o| o.y).sum::<f32>() / own.len() as f32)
+                };
+                for (pitch, lower) in [(0.0, 0.05), (-0.2, 0.05), (-0.4, 0.15), (-0.6, 0.25), (-0.9, 0.25)] {
+                    let ((his, at), (clip, clips_at)) = (height(heavy, 2, pitch), height(other, 2, pitch));
+                    // (with the gun up it is turned about the eyes to the crosshair, and what the clip throws it up with it, so a little of that is left:
+                    // up to 0.007 m of 0.16 level and 0.053 of 0.12 looking 0.9 rad down)
+                    let most = if what == "dashing" { 0.001 } else { clip / 2.0 };
+                    assert!(his < most && clip > 0.08, "{fps} a second, {what}, {pitch} rad: his cannon goes {his} m up and down, another's {clip}");
+                    assert!((clips_at - at - lower).abs() < 0.005, "{fps} a second, {what}, {pitch} rad: his cannon {} m lower, not {lower}", clips_at - at);
+                    assert_eq!(height(heavy, 1, pitch), height(other, 1, pitch), "{fps} a second, {what}, {pitch} rad: a gun without a handle in his hands and in another's");
+                }
+            }
+            // (how far his gun is from another's, up and down, in each step)
+            let apart = |drive: &dyn Fn(&mut Player, f32)| -> Vec<f32> {
+                let [his, others] = [heavy, other].map(|flesh| drawn_muzzle(body(flesh, 2), fps, 9, drive));
+                his.iter().zip(&others).map(|(a, b)| a.y - b.y).collect()
+            };
+            let diagonal = apart(&|p, t| p.move_input = if t < 2.0 { Vec2::ZERO } else { Vec2::ONE });
+            assert!(diagonal.iter().all(|&y| y == 0.0), "{fps} a second: his cannon in a diagonal is another's");
+            let switch = apart(&|p, t| {
+                his_round(p, t);
+                (p.weapon, p.cam_pitch) = (usize::from((5.0..6.0).contains(&t)), -0.9);
+            });
+            for from in [5.0, 6.0] {
+                let s = &switch[(from * fps as f32) as usize - 1..((from + 0.6) * fps as f32) as usize];
+                let (low, high) = s.iter().fold((f32::MAX, f32::MIN), |(a, b), &y| (a.min(y), b.max(y)));
+                let step = s.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+                // (a tenth over what it goes in a step: 0.58 to 0.64 of the way at 15 a second, 0.18 to 0.19 at 60)
+                let most = (high - low) * if fps == 15 { 0.7 } else { 0.21 };
+                assert!(low < -0.25 && high > -0.001 && step < most, "{fps} a second, the gun changed at {from} s: from {low} to {high} m, {step} in a step");
+            }
         }
     }
 
