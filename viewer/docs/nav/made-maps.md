@@ -167,7 +167,7 @@ The large maps are the product owner's drafts (#900), which aren't in the reposi
 theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Blackout, 1,447 of 1,461 on Canopy.
 
 * **Linked** (`BF_ROUTE_SURVEY`, at F5): both bases and the five points, all 21 pairs both ways, on Temple Bay, Broken Spire,
-  Long Array, Deep Relay, Shrike Landing, Blackout and Ember Isles, in 0.24 to 0.87 s. On Canopy 15 of 21 (base 2 behind a
+  Long Array, Deep Relay, Shrike Landing, Blackout and Ember Isles, in 0.24 to 1.36 s. On Canopy 15 of 21 (base 2 behind a
   gate that is shut here), on Hollow Vein 3 and Heartwood none (their floors are among the missing pieces); with every piece,
   offline, those three are linked too (the table above). On Cold Drift, whose asteroids no way joins, each of the five that
   has anything on it got a graph of its own, 3,913 points in all, with no error; its Confed side stands on a ship this branch
