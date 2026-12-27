@@ -28,7 +28,8 @@ publish = false
 #   with no import to find; off, a use of it doesn't compile.
 # The list is Bevy 0.16.1's `default` less those two. Check it against Bevy's `default` at an upgrade.
 # pbr_specular_textures: skin alpha is a specular mask (KHR_materials_specular style)
-# jpeg: the menu background frames (../decompiled/movies/menuBack, from menuBack.bik)
+# jpeg: the menu background frames (../decompiled/movies/menuBack, from menuBack.bik) and the capital
+#   ship's four pictures (assets/own/capital-ship.glb, read by src/own_models.rs)
 bevy = { version = "0.16.1", default-features = false, features = [
     "std", "async_executor", "android-game-activity", "android_shared_stdcxx", "animation", "bevy_asset",
     "bevy_audio", "bevy_color", "bevy_core_pipeline", "bevy_gilrs", "bevy_gizmos", "bevy_gltf",

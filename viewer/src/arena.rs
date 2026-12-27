@@ -2896,13 +2896,17 @@ impl Arena {
         self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
-    /// The highest floor at (x, z) no higher than `top` for `body` that doesn't move: `floor_below`'s
-    /// without the moving objects' (`Moving`, #553). What says whether someone over the void of the map
-    /// editor's ground (`over_void`) stands on something there (#1022, bf_play's play_editor_edge.rs
-    /// `over_nothing`): the hummer that goes over the edge is no floor to those falling with it.
+    /// The highest floor at (x, z) no higher than `top` for `body` that stands still: `floor_below`'s
+    /// without those of the movable objects (`Moving`, #553) that moved this frame or the last
+    /// (`move_object`, `settle_moves`). What says whether someone over the void of the map editor's
+    /// ground (`over_void`) stands on something there (#1022, bf_play's play_editor_edge.rs
+    /// `over_nothing`): the hummer that goes over the edge is no floor to those falling with it, and a
+    /// piece the editor has moved is one again two frames after its last move.
     pub fn still_floor_below(&self, x: f32, z: f32, top: f32, body: Body) -> Option<f32> {
         // (the numbers first: the query below reads the moving objects itself)
-        let moving: Vec<u32> = self.movers().map_or(vec![], |m| m.iter().map(|o| o.object).collect());
+        let moving: Vec<u32> = self.movers().map_or(vec![], |m| {
+            m.iter().filter(|o| o.moved || o.old != o.at.w_axis.truncate()).map(|o| o.object).collect()
+        });
         self.floor_below_except(x, z, top, body, &moving).map(|f| f.0)
     }
 

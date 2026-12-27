@@ -19,10 +19,11 @@ has nothing else to download:
 | `capital-ship-collision.glb` | the collision: 34,254 triangles in 2,018 closed solids, positions alone | 467,680 |
 | `capital_ship.py` | the Blender script that writes all three: it builds the shapes and paints the pictures by itself, and reads no file | not built in |
 
-**Only things made for Reloaded go in this folder**, nothing of the game's and nothing made from it: the
-repository is public. The product owner approved these four files. own_models.rs's test
-`the_files_hold_only_the_scripts_textures` checks that the near file holds the script's four pictures and no
-other, and that the other two hold none.
+**Only things made for Reloaded go in this folder**: the repository is public. The ship is our own work, shaped
+after what the game's movies show of it (its proportions were measured in their shots), with none of the game's
+files in it: no model, texture, picture or frame. The product owner approved these four files. own_models.rs's
+test `the_files_hold_only_the_scripts_textures` checks that the near file holds the script's four pictures and
+no other, and that the other two hold none.
 
 The .glb files are read with the `gltf` crate, which Bevy's own loader is built on (it was in the program
 already; `Cargo.toml` names it so that own_models.rs may use it). Bevy's loader itself isn't used: it hands
@@ -54,26 +55,31 @@ A map file names a model in words, in a source of its own:
   the characters saved on it come down to the ground under it, and that's where such a save has them (in
   0.2.1 four guards on the pad and the walkway were saved 134 and 80 m lower; crates, a hummer, turrets, a
   gun and medkits kept their places). A map with people on the ship is better not saved in an older version.
-* **What stands on it** is made after it. A character or an object comes down on the floor under its place
-  as it's made, and a model comes in once the scenery list has been read, some seconds into a load: made
-  first, a guard saved on the ship's deck would stand on the ground under the ship, and the next save would
-  have him there. So of a file with a model in it the model is asked for first, before the rest of the
-  scenery (a large map's takes minutes), and the characters and the objects wait till it's in
-  (`OwnModels::hold`, `release`). They wait as long as it takes: if it never came they'd be left out with
-  it, said to be so when the load gives up (play_editor_maps.rs `LOAD_WAIT`, 60 s), and kept in the map as
-  the file has them.
+* **What stands on it** is made after it. A character or an object comes down on the floor under its place as
+  it's made, and a model comes in once the scenery list has been read, some seconds into a load: made first, a
+  guard saved on the ship's deck would stand on the ground under the ship, and the next save would have him
+  there. So of a file with a model in it the model is asked for first, before the rest of the scenery (a large
+  map's takes minutes), and the characters and the objects wait till it's in (`OwnModels::hold`, `release`).
+  They wait as long as it takes: if it never came they'd be left out with it, said to be so when the load
+  gives up (play_editor_maps.rs `LOAD_WAIT`, 60 s), and kept in the map as the file has them. What stands on a
+  piece of the game's doesn't wait for it, as in 0.2.1: a guard or a pickup saved on a rock comes down to the
+  ground under it when the map is loaded again, and from one past the edge the guard is brought onto the
+  ground and the pickup falls out of the map. (A crate and a gun stay.)
 * **Past the edge and over holes.** A made map ends at its ground's edge (#674) and what goes over it falls
   out of the map. The ship is longer than most grounds, so its decks reach past the edge, and what stands on
-  them, or on any piece of scenery put there, now has a floor: it doesn't die or get brought back
-  ([editor.md](editor.md), "The edge of a created map").
+  them, or on any piece of scenery put there, now has a floor: it doesn't die or get brought back. So it is on
+  one the editor has just moved, once it stands still. Far above the ship it's the void as before: nothing
+  that lies or is put there is held by a hull tens of metres down ([editor.md](editor.md), "The edge of a
+  created map").
 
 ## In the editor
 
 The scenery list (P) has a group of its own, **Reloaded**, before the levels'. (It comes with them: the list
 is read the first time it's wanted in a session, 2.4 s on the machine it was measured on. The menu still
-opens on the first piece of a level's, whose see-through copy doesn't fill the view.) A model has a picture,
-a see-through copy at the pointer, and all the tools a piece has: move, turn, lift, sink, copy, paste,
-delete, undo, the light switch. What's different is for its size:
+opens on the first piece of a level's, whose see-through copy doesn't fill the view.) A model has a picture
+(kept between runs under `OwnModel::stamp`, a hash of all it's made from, so another version of the model gets
+a new one), a see-through copy at the pointer, and all the tools a piece has: move, turn, lift, sink, copy,
+paste, delete, undo, the light switch. What's different is for its size:
 
 * it goes down 480 m ahead with the tools' distance as it starts (a piece: 4 m), 420 to 1,200 m as the wheel
   sets it (`ahead`), so that the camera isn't inside it;
@@ -162,6 +168,9 @@ engines and 13.4 m on the middle one:
 | MB05 | from the side and behind | (229, 252, 190) | 0.59 : 1 : 0.43, 0.57 : 1 : 0.38 | 2.8 pixels toward the bow, 1.8 down: 0.45 and 0.29 radii |
 | MB03 | from above the stern | (228, 252, 218), the nozzle round it (137, 153, 116) | | nothing to be measured past the nozzle |
 
+(Each the mean of the movie's frames 30, 40, 50, 65 and 80, MB19's of its 76, 80, 84 and 88, counted from 1 at
+the movies' 29.97 a second. Two values are its two side engines'.)
+
 * The halo falls off as an exponential does, round the light, and it's the camera's, not light in the air:
   it's 2 to 5 pixels near by as far off (in MB15 it stays 3.8 to 4.0 while the ship flies off and its
   engines draw together from 25.6 pixels to 21.7), and in MB19 it's drawn out into a star along the
@@ -211,8 +220,8 @@ halo's own numbers from the picture with it less the one without):
 | Its middle from the light's | on it | 0.13 radii off at MB19's angle, 0.01 at MB05's, 0.16 and 0.26 at MB15's, where the three run into each other |
 
 The see-through copy at the pointer has the lit insides and no halo. The editor's picture of the ship is
-taken from its bow, as every piece's is from its front, so no nozzle is to be seen in it and it's the same
-as before, to the byte. (The halos are put in it all the same, for a picture that would see them.)
+taken from its bow, as every piece's is from its front, so no nozzle is to be seen in it. (The halos are put
+in it all the same, for a picture that would see them.)
 
 ## Its collision
 
@@ -285,20 +294,21 @@ takes 16 to 17 s, with the ship or without (this branch and that one merged for 
 | `BF_OWN_DETAIL=near\|far` | that model of each placed one shows at any distance |
 | `BF_TEST_SCENERY=<s>,reloaded:capital_ship`, `BF_TEST_SCENERY_PLACE=...` | the scenery tool's hooks ([testtools/scenery.md](testtools/scenery.md)) take one by its name |
 | `BF_TEST_GOTO_LEGS=<x>,<z>[;<x>,<z>...]` | [testtools/test-hooks.md](testtools/test-hooks.md): the autopilot goes on from `BF_TEST_GOTO`'s goal in straight legs, for walking the ship's corridors |
-| `BF_TOOLS_LOG=1` | each model made, put in the arena, changed for its far one and stood still again, with how long it took |
+| `BF_TOOLS_LOG=1` | each model made, put in the arena, changed for its far one and stood still again, with how long it took, and all let go of as the map is left |
 
 ## Verified
 
 (#1022's build, on one machine, a debug build; the maps, the pictures and the logs aren't in the
 repository.)
 
-* **Unit tests**: the files and what's in them, the names, the three files' sizes, both levels made ready,
-  the rooms, the colours, the pictures' smaller levels (own_models.rs); how the engines' halo falls off,
-  their insides, which of a file's triangles are theirs (engine_glow.rs); the solids, their cells, the same
-  answers as from each on its own, moved and stood still again, the troop ship through the bay
-  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches, what of a
-  map file waits for the ship (play_placed_models.rs); a map file's entry, and one of a name or a source
-  this build hasn't (play_editor_maps.rs); a deck past the edge (play_editor_edge.rs).
+* **Unit tests**: the files and what's in them, the names, the three files' sizes, both levels made ready, the
+  rooms, the colours, the pictures' smaller levels, what the stamp covers (own_models.rs); how the engines'
+  halo falls off, their insides, which of a file's triangles are theirs (engine_glow.rs); the solids, their
+  cells, the same answers as from each on its own, moved and stood still again, the troop ship through the bay
+  (arena/solids.rs); when the far one shows, where a new one goes, how far the pointer reaches, what of a map
+  file waits for the ship (play_placed_models.rs); a map file's entry, and one of a name or a source this
+  build hasn't (play_editor_maps.rs); a deck past the edge, one far down and one that has just moved
+  (play_editor_edge.rs).
 * **Walked**, on the flat test map with the ship at (0, -1.05, -170), yaw 0: Brutus, the squad's largest,
   Hawk, its smallest, and Tex, from the bay's walkway, once round it and out on both jetties, down the
   corridor, through the hall and up the stair's 144 steps to the deck, 62 legs, none stuck and none fallen:
@@ -316,9 +326,26 @@ repository.)
   has the ship last, after 1,239 pieces of scenery and 48 lights (the ship goes in first).
 * **Over the void**, on a map 1,024 m a side with holes: F5 on the deck puts the squad round the leader
   there; off its side one falls, dies and comes back on the ground.
-* **The tools**: listed first with its picture, the see-through copy, placed, moved, turned, copied, pasted,
-  undone, redone, deleted and brought back, lit indoor, put on the ground, looked at, dragged from there
-  across, up, and down into the ground with Alt, saved, loaded.
+  * Two guards, a crate, a medkit and a gun saved on the walkway, past the edge of a flat map 64 m a side and
+    over the holes of a copy of a large one; and a rock the editor moves over the void there, a guard, a crate
+    and a medkit put on it, and F5 pressed on it. All keep their places, in edit mode and through ten seconds of
+    play, the medkit comes to rest once, and nobody dies. The program from before takes the guard and the squad
+    off the rock to the ground's edge, and its medkit comes to rest 60 times. On the flat map, the ship at (0,
+    -1.05, -170) and the rock (m14_a h_0f1805dc) its placed thing 20 at (50, -61.05, 0):
+    ```sh
+    BF_TEST_MAP_FILE=<map>.json BF_TEST_HELP=0.2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=429 BF_CAPTURE_EVERY=15 \
+    BF_EDITOR_EDIT="8,select,placed:20;8.3,move,10,0;8.6,move,2,0;9,select,none" \
+    BF_TEST_NPC="11,h_1639d89c,enemy,frozen,61,0,-33.92" BF_TEST_PLACE="11.3,Medkit,63,0,0,0.5;11.6,Supply crate,61,-1.5" \
+    BF_TEST_FREECAM="9.5,-50,81.5,-170,90,-10;12,62,-43.92,14,0,-15;13.5,62,-30.92,1.5,0,-89;25.5,-50,81.5,-170,90,-10;27,62,-43.92,14,0,-15" \
+    BF_TEST_POINTER="13.5,0.5,0.5" BF_TEST_PLAY=14.5 BF_TEST_EDIT=24.5 bf_play --edit
+    ```
+  * The ship's pad 64.6 m under a ground 32 m a side: a medkit under which a hole is cut falls and lies on the
+    pad; a guard saved past the edge and the mates of a leader who stands a metre from it are put on the
+    ground. The program from before left the medkit in the air, and put the guard and the mates on the pad.
+* **The tools**: listed first with its picture (made in one run, read from the disk in the next), the
+  see-through copy, placed, moved, turned, copied, pasted, undone, redone, deleted and brought back, lit
+  indoor, put on the ground, looked at, dragged from there across, up, and down into the ground with Alt,
+  saved, loaded.
 * **0.2.1's program** on a map with the ship: no crash, the entry skipped, said, and written back by its
   save (with the four guards that stood on the ship on the ground: "On a map").
 * **Its hull's colours**: the sky battle map's fourth draft in four views, with the lift at 6, 3, 2.5, 2, 1.5
@@ -340,13 +367,23 @@ repository.)
   camera that goes round the stern the light goes down evenly, never by more than 2.6 of a hundred of the
   whole from one frame to the next. Moved, turned, copied, pasted, deleted, undone and redone, it goes with
   the ship, and the selection's box is as before. Six levels, the test map and two made maps, all without
-  the ship: the pictures and the state logs the same as before. The views of the flat map, the ship at (0,
-  -1.05, -170), yaw 0:
+  the ship: the pictures the same as before, to the pixel, and the state logs too, but for the ids and one
+  line of the test map's as it loads, in which two runs of one program differ as well. The views of the flat
+  map, the ship at (0, -1.05, -170), yaw 0:
   ```sh
   BF_TEST_MAP_FILE=<map>.json BF_TEST_HELP=0.2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=211 BF_CAPTURE_EVERY=15 \
   BF_TEST_FREECAM="0.3,-620,100,-170,-90,-1.5;5.5,-385,95,-110.5,-90,-2;6.5,-450,110,31.5,-45,-5.7;7.5,-375,92,140,-15,0;8.5,-308,92,150,0,0;9.5,-170,110,130,30,-4;10.5,-1200,160,-170,-90,-3" \
   bf_play --edit
   ```
+* **Through a scope**: Flint on the ground with her L-Shot-75, the ship at (0, 40, -1400), yaw 90 degrees, its
+  stern 1,042 m from her. The near model shows at both the scope's levels (5 and 15 times), the far one
+  before and after it, and the lights are the same green with their halos round them. With
+  `BF_DETERMINISTIC=0`, which draws as a live run does, the pictures are the same to the pixel:
+  ```sh
+  BF_TEST_MAP_FILE=<map>.json BF_CHARACTER=1 BF_NO_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_CAMERA_YAW=0 BF_CAMERA_PITCH=0.02 \
+  BF_TEST_SCOPE_PRESS=12,14,16 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=271 BF_CAPTURE_EVERY=15 bf_play --test
+  ```
+  With `BF_TEST_LEVEL=18,sdm_e34` the model is let go of as the level comes in (`BF_TOOLS_LOG`).
 * **Lit and in fog**: on sdm_e34 the rooms take the level's indoor light and the deck its sun; on the test
   map the rooms are dark till a light is put in them; the map's fog takes the ship as it does the rocks
   beside it.
@@ -355,6 +392,8 @@ repository.)
   none different (against main's own build a pixel here and there, as with any change to the dependencies:
   [testtools/captures.md](testtools/captures.md)); a made map without the ship differs from main only where
   main's two runs do, in the frames it's loading in. Every schedule main has runs its systems in main's
-  order, but for `rooms_light`, added to `LightingUpdate`.
+  order, but for `rooms_light`, added to `LightingUpdate`. What the reviews changed after that (a moved
+  piece, how far down a floor may be) leaves sdm_e34 and a made map with rocks, guards and pickups the same
+  too, in play: 43 pictures, and the state logs but for the ids.
 * **Not tried**: flying through the bay (the chopper is on a branch of its own; the troop ship's shape was
   swept through it), the lift (#1015), a release's zip on a clean machine.

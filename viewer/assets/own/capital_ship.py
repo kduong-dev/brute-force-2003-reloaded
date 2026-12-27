@@ -1,13 +1,14 @@
-"""The Confederation capital ship (Bratton's) of Brute Force, rebuilt from the game's movies for Brute Force Reloaded.
+"""The Confederation capital ship (Bratton's) of Brute Force, made for Brute Force Reloaded.
 
-Everything here is our own: the shapes are built from the numbers below, and the textures are painted by this script
-(`textures()`). Nothing is read from the game or from its movies; no file is opened except the ones written.
+It's our own work, shaped after what the game's movies show of the ship, with none of the game's files in it: the shapes
+are built from the numbers below, and the textures are painted by this script (`textures()`). Nothing is read from the
+game or from its movies; no file is opened except the ones written.
 Run:  blender -b --python capital_ship.py -- [--out DIR] [--scale METRES_PER_UNIT] [--no-save]
 Writes capital-ship.glb (near), capital-ship-far.glb, capital-ship-collision.glb and capital-ship.blend.
 
-Model frame: X forward, Y port, Z up. The ship's own shapes are in units, a tenth of its length or so, measured from the
-movies (notes.md says which shot). What people use (walkway, stairs, doors, rails) is in real metres, `M` of them to a unit,
-and keeps its size if the ship's scale changes. As a module: `build(lod, scale)`, lod 'near' or 'far'.
+Model frame: X forward, Y port, Z up. The ship's own shapes are in units, a tenth of its length or so; their proportions
+were measured in the movies' shots of it. What people use (walkway, stairs, doors, rails) is in real metres, `M` of them to
+a unit, and keeps its size if the ship's scale changes. As a module: `build(lod, scale)`, lod 'near' or 'far'.
 """
 import bpy, bmesh, math, random, sys, os
 import numpy as np
@@ -759,7 +760,7 @@ def people(part, at, k, m, zdk):
     for sd in (-1, 1):
         x = -3.35*k; i = 0
         while x < -1.72*k:
-            lo, hi = top_cut(x*m)[0]*k + 2.5, station(x*m)[0]*k - 3.5; y = lerp(lo, hi, (i*.41 + (.25 if sd > 0 else 0)) % 1) if hi - lo > 5 else (lo+hi)/2 
+            lo, hi = top_cut(x*m)[0]*k + 2.5, station(x*m)[0]*k - 3.5; y = lerp(lo, hi, (i*.41 + (.25 if sd > 0 else 0)) % 1) if hi - lo > 5 else (lo+hi)/2
             if hi - lo > 3: fitting(x, sd*y, kinds[(i + (sd > 0)) % 6], (.0, 1.57, .5)[i % 3])
             x += 8.5; i += 1
         x = 3.16*k; i = 0

@@ -106,6 +106,7 @@ const SIDES: usize = 32;
 const SLACK: f32 = 0.05;
 
 /// One of a model's engines: its nozzle, which points straight aft (-x), in the model's .glb files' frame (m).
+#[derive(Debug)]
 pub struct Engine {
     /// the middle of its rim
     pub rim: Vec3,

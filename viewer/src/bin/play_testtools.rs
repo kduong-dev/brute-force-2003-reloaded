@@ -2200,10 +2200,11 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             // smaller, made again from its map file) on the ground inside it, not in the void (play_editor_edge.rs); one
             // on something that stands there, a ship's deck, stays on it (#1022)
             Some((p, from, _)) => {
-                let from = from.unwrap_or(player.position.y + GROUND + 50.0);
-                Some(super::editor_edge::off_void(Vec3::new(p.x, from - STEP_UP, p.y), None, world::Body::Character).unwrap_or_else(|| {
-                    Vec3::new(p.x, floor_y(p.x, p.y, from, world::Body::Character), p.y)
-                }))
+                let floor = floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character);
+                // (its place's own height, a step under `from`, for one the selection makes again; the hook's height is only
+                // where the floor is looked for from)
+                let feet = from.filter(|_| again.is_some()).map_or(floor, |y| y - STEP_UP);
+                Some(super::editor_edge::off_void(Vec3::new(p.x, feet, p.y), None, world::Body::Character).unwrap_or(Vec3::new(p.x, floor, p.y)))
             }
             None => ground_point(origin, dir),
         };

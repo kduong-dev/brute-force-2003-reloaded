@@ -24,7 +24,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
@@ -84,9 +84,12 @@ pub struct OwnModel {
     far: &'static [u8],
     /// the collision's .glb
     collision: &'static [u8],
+    /// what tells its version from another's, once it's been asked for (`stamp`)
+    stamped: OnceLock<u32>,
 }
 
 /// A room of a model's (`OwnModel::rooms`), in its .glb files' frame (m).
+#[derive(Debug)]
 enum Room {
     /// one with straight walls, between two corners
     Box(Vec3, Vec3),
@@ -157,6 +160,7 @@ pub static MODELS: [OwnModel; 1] = [OwnModel {
     near: include_bytes!("../assets/own/capital-ship.glb"),
     far: include_bytes!("../assets/own/capital-ship-far.glb"),
     collision: include_bytes!("../assets/own/capital-ship-collision.glb"),
+    stamped: OnceLock::new(),
 }];
 
 /// The model a map file or a hook names (`OwnModel::name`, in any case), if the program has it.
@@ -189,11 +193,15 @@ impl OwnModel {
         h(self.name)
     }
 
-    /// What tells this version's of it from another's: an FNV-1a hash of its far .glb, which is what the
-    /// editor's picture of it is made from, and of its `lift` (bf_play's play_thumbs.rs keeps pictures between
-    /// runs).
+    /// What tells this version's of it from another's: an FNV-1a hash of all that the editor's picture of it is
+    /// made from (`parts`; bf_play's play_thumbs.rs keeps pictures between runs): its far .glb, the near one,
+    /// whose materials that wears, its `lift`, its `rooms` and its `engines`. Worked out once: the two files
+    /// are 4.8 MB.
     pub fn stamp(&self) -> u32 {
-        self.far.iter().chain(&self.lift.to_le_bytes()).fold(0x811c_9dc5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+        *self.stamped.get_or_init(|| {
+            let numbers = format!("{} {:?} {:?}", self.lift, self.rooms, self.engines);
+            self.far.iter().chain(self.near).chain(numbers.as_bytes()).fold(0x811c_9dc5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+        })
     }
 
     /// It as a piece of the scenery tool's (bf/pieces.rs `Piece`): its key as its type and archetype,
@@ -564,6 +572,24 @@ mod tests {
         }
         assert!(by_name("troop_ship").is_none());
         assert_eq!(piece_name("sdm_e34", 0x0baf_091a), "sdm_e34 h_0baf091a");
+    }
+
+    /// Another version of a model has another stamp (`OwnModel::stamp`), whichever of what its picture is made
+    /// from is another's: the far file, the near one, the lift, the rooms or the engines. The same one has the
+    /// same, and the collision, which no picture shows, changes nothing.
+    #[test]
+    fn a_models_stamp_covers_what_its_picture_shows() {
+        let m = by_name("capital_ship").unwrap();
+        let with = |change: fn(&mut OwnModel)| {
+            let mut o = OwnModel { stamped: OnceLock::new(), ..*m };
+            change(&mut o);
+            o.stamp()
+        };
+        assert_eq!(with(|_| ()), m.stamp());
+        assert_eq!(with(|o| o.collision = &[]), m.stamp());
+        let others = [with(|o| o.far = &o.far[1..]), with(|o| o.near = &o.near[1..]), with(|o| o.lift = 2.5), with(|o| o.rooms = &o.rooms[1..]),
+                      with(|o| o.engines = &o.engines[1..])];
+        assert!(others.iter().enumerate().all(|(i, s)| *s != m.stamp() && !others[..i].contains(s)), "{others:08x?}");
     }
 
     /// A model is as far across as its listing says, to the metre, and its keel is its lowest point, to

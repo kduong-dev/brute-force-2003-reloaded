@@ -29,7 +29,7 @@
 //!    the two models shows, and go where it goes.
 //!
 //! Test hooks: BF_OWN_DETAIL=<near|far> shows that model at any distance; with BF_TOOLS_LOG each model
-//! made, put in, changed to its far one and stood still again is a line of the log. The scenery tool's
+//! made, put in, changed to its far one, stood still again and let go of is a line of the log. The scenery tool's
 //! hooks name one `reloaded:capital_ship` (BF_TEST_SCENERY, BF_TEST_SCENERY_PLACE).
 
 use std::time::Instant;
@@ -197,7 +197,21 @@ pub fn plugin(app: &mut App) {
     bf_viewer::engine_glow::plugin(app);
     app.init_resource::<OwnModels>()
         .add_systems(ModelsUpdate, (dress, release, detail, settle).chain().run_if(super::testtools::active))
+        .add_systems(ModelsUpdate, forget.run_if(not(super::testtools::active)))
         .add_systems(LightingUpdate, rooms_light.after(MapLit).run_if(super::testtools::active));
+}
+
+/// Lets go of the models the test map had made once it's left: their meshes and pictures would be kept through
+/// the menus and the game's levels, till the next test map began (`OwnModels::start`). A system of this
+/// module's own schedule: one in `OnExit(Playing)` would move the others there about.
+fn forget(mut own: ResMut<OwnModels>) {
+    if own.made.is_empty() {
+        return;
+    }
+    own.start();
+    if std::env::var("BF_TOOLS_LOG").is_ok() {
+        println!("own models: let go of with their map");
+    }
 }
 
 /// A model the scenery tool just put down (its root, with the far parts under it) given the rest: its near

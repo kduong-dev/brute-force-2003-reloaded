@@ -1198,8 +1198,11 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
         }
         // (#674) one lying past the edge of a map that ends at its ground (put down before the ground was made smaller, or
         // come to rest with its middle over the edge), or over a hole cut in the editor's ground under it (#692): nothing
-        // holds it up, so it falls (play_editor_edge.rs); one on something placed there lies on (#1022)
-        if !b.moving && arena.as_ref().is_some_and(|a| super::editor_edge::over_nothing(a, at)) {
+        // holds it up, so it falls (play_editor_edge.rs); one on something placed there, no more than a step under its
+        // lowest point, lies on (#1022)
+        if !b.moving && arena.as_ref().is_some_and(|a| {
+            a.over_void(at.x, at.z) && super::editor_edge::over_nothing(a, at - Vec3::Y * b.contact(tr.rotation), STEP_UP)
+        }) {
             b.moving = true;
             b.rest = None;
             b.quiet = 0.0;

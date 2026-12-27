@@ -1867,14 +1867,25 @@ edge or over a hole, `Arena::has_void` a map with either.
   no more. A level's hummers are as they were: no level ends at its ground.
 * **Something hung over the void** (#1022): scenery can stand past the edge or over a hole, and one of
   Reloaded's own models is longer than most grounds. What stands on it isn't in the void (`over_nothing`: a floor that
-  doesn't move, `Arena::still_floor_below`, under it or a step up from it): a character on such a deck doesn't die for how
+  stands still, `Arena::still_floor_below`, under it or a step up from it): a character on such a deck doesn't die for how
   deep it is, a body or a pickup lying there stays, F5 and an NPC put there keep their place (`off_void`), and
   a formation's place off the deck's side comes back toward the leader on it (`beside`) and not onto the
   ground. One that walks off its side falls and dies as past the edge. Before #1022 the squad was put back
-  on the ground from there, and what lay there fell. Only over the void is a floor looked for at all,
+  on the ground from there, and a pickup there never came to rest. Only over the void is a floor looked for at all,
   so nothing changes on a map with none.
+  * **A piece the editor moves** is no floor there while it moves, nor in the frame after, as the hummer that
+    goes over the edge never is; once it stands still it's one where it is now.
+  * **How far down** the floor may be: at any depth for what falls, which lands on it. A pickup or a gun that
+    lies still needs it within a step (0.5 m) of its lowest point, so one left over a cut hole, or past the edge
+    of a ground made smaller, falls and doesn't hang there over a ship far below. F5's spot, a place in the
+    squad's formation and an NPC a map file or an undo makes again need it no more than `PUT_DROP` under the
+    place's own height (5 m, **a guess**: the longest drop that hurts nobody): a mate whose place is past the
+    edge his leader stands at is brought onto the ground beside him, not put down on a hull 40 m below.
 * **Saving and loading**: nothing new in the file: a map's `"bare": true` and its ground make the edge ("The
-  file", below), so a reload has the same one.
+  file", below), so a reload has the same one. A guard or a pickup saved on one of the game's pieces over the
+  void doesn't stay there, though: a load makes the characters and the objects before the scenery is in, as in
+  0.2.1, so the guard is brought onto the ground and the pickup falls. They wait for Reloaded's own models
+  alone ([own-models.md](own-models.md), "On a map").
 * **The schedule**: no systems of its own. The edge's rules are called from the systems that move each thing
   (a system added to `Update` can move unrelated ones, [testtools/captures.md](testtools/captures.md)), so
   every other map's frames are as before ("Verified").
