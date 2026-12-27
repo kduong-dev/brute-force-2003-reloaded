@@ -678,8 +678,8 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
         };
         sit(m, feet, yaw);
         // (the player aiming from its seat is shown or hidden by its own follow camera, as on foot: hidden in the scope, #679, play.rs
-        // `follow_camera`, play_vehicle_gunners.rs `gunner`)
-        let want = if root.is_none() { Some(Visibility::Hidden) } else if super::vehicle_gunners::gunner(m) { None } else { Some(Visibility::Inherited) };
+        // `follow_camera`, play_vehicle_gunners.rs `own_view`)
+        let want = if root.is_none() { Some(Visibility::Hidden) } else if super::vehicle_gunners::own_view(m) { None } else { Some(Visibility::Inherited) };
         if let (Some(want), Some(Ok(mut vis))) = (want, m.loaded.as_ref().map(|l| bodies.get_mut(l.root))) {
             if *vis != want {
                 *vis = want;

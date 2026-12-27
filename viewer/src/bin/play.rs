@@ -4493,6 +4493,11 @@ struct Player {
     /// poses hang the hands by the hip). Set only on the controlled character while that view is up and
     /// no cutscene holds or walks it (`step_player`'s `upper_aim`)
     fp_ready: bool,
+    /// the first-person view is this character's from its seat in a vehicle (play_first_person.rs `begin_seat`, #1002, **Reloaded's own**), as
+    /// `follow_camera` last placed it: one who shoots from there then keeps the view of its aim while its orders are blocked
+    /// (play_vehicle_gunners.rs `own_view`). Set only on the controlled character; not on foot, in the third person, or while the view is
+    /// suspended
+    fp_seat: bool,
     /// the first-person view's state on this character (play_first_person.rs `Raise`, #465, #482,
     /// **demo-own**): while that view draws its body, its step moves the clips' arms and gun up into the
     /// picture as one piece and places the eyes at its head's `los`, smoothed (`first_person::raise`).
@@ -4693,6 +4698,7 @@ impl Player {
             lock_aim: None,
             view_near: None,
             fp_ready: false,
+            fp_seat: false,
             fp_body: None,
             enemy: Default::default(),
             stand_in: false,
