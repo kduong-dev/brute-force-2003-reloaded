@@ -146,7 +146,7 @@ pub(super) fn build(base: Game, dir: &Path) -> Result<Built, String> {
     said.push(format!("{name}: {} parts ({outside} the hull, {} the ramp, {more} the furniture), triangles: hull {hull}, rooms {}, ramp {}, glass {glass}, furniture \
                        {of_furniture}; collision {} and {} for people alone, without the ramp's; read in {read_ms:.0} ms, all built in {:.0} ms",
                       rooms_too + ramp.len() + more, ramp.len(), triangles(&rooms), triangles(&ramp), body.solid.len(), body.blocker.len(), began.elapsed().as_secs_f32() * 1000.0));
-    Ok(looks.built(body, said))
+    looks.built(body, said)
 }
 
 #[cfg(test)]

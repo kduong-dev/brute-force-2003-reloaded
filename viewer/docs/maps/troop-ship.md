@@ -155,10 +155,12 @@ lamps with them. The engine room's eight are set by eye: a warm glow over the ma
 at the tall console and the power cells, and three that light the way under the balcony and on it. A view of it is about as
 bright as one of the other rooms.
 
-The characters are lit by the level's lamps as they walk, not by the walls' buffers, so the ship's lamps
-join the level's for them at 0.12 of their strength (`CHARACTER_SHARE`, a value of ours: in full they'd make a
-character 2 to 4 times as bright as he is). The flat test floor has no level to join, so there they are lit
-by its own lights alone.
+The characters are lit by the level's lamps as they walk, not by the walls' buffers (`lamp_characters` in `play.rs`), and in the
+same way by the ship's, at 0.12 of their strength (`Indoor::characters`, a value of ours: in full they'd make a
+character 2 to 4 times as bright as he is). Each ship has those in a list of its own (`Ship::lamps` in `play_ships.rs`), which goes where it
+goes and ends with it. None of them is among the level's lamps: from those the light of the level's scenery is made, and of what the map
+editor puts down, which would keep it when the ship is moved or deleted. On the flat test floor, which is no level, the characters are lit by
+the floor's own lights alone, in a ship too.
 
 ### What it stops
 
@@ -636,8 +638,10 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
 
 * The rest of #983: flight and landing, floors that move with whoever stands on them (#978), the door and the ramp
   moving, sitting in the seats, the gunner's guns, damage.
-* **The ship's lamps light a character outside it too**, one who stands close to the hull: they join the level's as outdoor lamps,
-  the only ones characters take, and a lamp knows no walls.
+* **The ship's lamps light a character outside it too**, one who stands close to the hull: he takes the light of every lamp in whose range he
+  is, and a lamp knows no walls.
+* **The things that the map editor puts down in its rooms have the map's light**, as the hull has, not that of the lamps over them: at Night
+  a crate in there is dark. The people have the lamps'.
 * **The walkway's steps at few frames a second.** What holds a body there is a slope of 42 degrees. At 15 frames a second, a
   capture's, a jump at a run goes 0.47 m up it a frame, and a body gets on a floor up to 0.5 over its feet. At a dash, 8.7 m/s,
   it would be 0.52, and he'd come in under the steps; so he would at a run on a ship that leans 2 degrees or more against them.

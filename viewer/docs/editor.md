@@ -957,7 +957,8 @@ under sdm_e10 and e10 and h_09515506 under e40 and e06.
   too, where other things go a few metres along the ray: a ship never hangs in the air, and it's seen whole from farther off. It leans with
   the ground under its legs, and its ramp is let down to the ground. There can be several on a map, of both kinds.
 * **The first of a kind on a map is built** once the tool's pick is on it, or it's asked for: read from other levels' archives and put
-  together on a thread of its own, a fifth of a second to a second, while the editor goes on. The panel and the status bar say so ("The
+  together on a thread of its own, a fifth of a second to a second, while the editor goes on; up to 2.3 s where both kinds are asked for at
+  once and the PC hasn't read their archives since it was started. The panel and the status bar say so ("The
   Phoenix is being made ready"), and one clicked meanwhile stands there as soon as it is. All others of its kind on the map have the same
   meshes and pictures and stand in the click's frame. Where an archive of the player's is missing, a prop goes without what only that one
   has, as the log says, and a ship whose hull it had isn't placed: "it can't be made: can't read sdm_e10.tgz" on the panel, "Can't place the
@@ -976,7 +977,9 @@ under sdm_e10 and e10 and h_09515506 under e40 and e06.
 * **When the ground under it changes** (the ground tool's brushes, an undo of theirs, a made map's own ground that comes in after it), it
   stands anew on it, by itself, once that has been still for 20 frames; what lies in it isn't moved along.
 * **Its light** goes by the map lighting page's: the outside by the map's, the rooms by their own lamps whatever the page says. A change made
-  while it stands there is taken up in the same frame.
+  while it stands there is taken up in the same frame. The people in it are lit by its lamps too, and nothing else that is on the map: they are
+  none of the level's lamps, so no light of theirs is left on anything when the ship is moved or deleted, and the light tool copies none of them.
+  A thing put into one of its rooms has the map's light.
 * **Saving and loading**: an entry of `placed` with `"kind": "model"`, its source and its name in words ("The file", below), where it was
   put and how it's turned. A version before this one passes the entry over, saying so, and keeps it in the file. As a map is loaded, the
   people and the things that were saved within a ship's length of one wait until it stands (`Dock`): each is put on the floor under its place as it's made,
@@ -5411,6 +5414,19 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * **What is in a ship that is moved** stays where it is, and the undo brings the ship back round it.
   * **The light**: with Night on the lighting page (`BF_EDITOR_LIGHTING="3.0,night;5.0,own"`) the hulls go dark in the same frame as the
     ground, and are as bright as before again in the frame the ground is.
+  * **Its lamps go with it** (`--edit BF_MAP=sdm_e40 BF_START=6 BF_EDITOR_LIGHTING=0.2,night BF_TEST_PLACE=0.5,phoenix,-8,148,180
+    BF_TEST_SCENERY_PLACE="0.8,sdm_e34:h_f5270370,-30,120,0;13.0,sdm_e34:h_1b908804,-8,146,0;13.0,sdm_e34:h_1b908804,-9.5,151,0;13.0,sdm_e34:h_e4c13302,-14,148,90"
+    BF_TEST_PLAY=15.0,start BF_VIEW_AT=5,35,137,130,-4`: a rock, the first piece built, while the ship stands there; the ship deleted at 11.5 s,
+    or dragged 52 m off by the mouse; two masts and a tower where its rooms were). In the build before, the pieces' one light buffer had the ship's
+    lamps in it, and the tower shone where the cabin had been: 108,000 of a picture's 921,600 dots were others than without the ship, by up to 79
+    of 255. Now none is, deleted or dragged. The light tool copies none of a ship's lamps (`BF_EDITOR_LIGHT=3.0,lamps,-8,148,60` beside it: 11 before).
+    The people are lit as they were: 200 pictures of a walk through each ship at that place are the same in both builds, and so is Tex, put down by F5 in
+    a Phoenix that had been moved. On e34, which has no lamp of its own, Hawk stands in the cabin at Night as the ship is deleted: she is dark
+    from then on, where the build before left the cabin's light on her.
+  * **The ships of the hooks** (`BF_PHOENIX`, `BF_TROOP_SHIP`), which stand by the same code now, against the builds of their own branches, 200 pictures
+    each of a walk through one on the flat floor: 27 of the Phoenix's differ, in 1 to 17 dots each by 70 of 255 at most, and 12 of the Atlas's, in 1 or
+    2 dots by 51. Tex is at the same places at the same times: in the state logs nothing differs but the entities' numbers, the order in which the
+    meshes are drawn and the parts that a ship itself is made of.
   * **Without some archives** (a data folder without e06, e40, e10 and sdm_e10): "Can't place the Phoenix: can't read e06.tgz", "Can't place
     the Atlas: can't read sdm_e10.tgz"; a map file with both is loaded without them, says so, and has them again when it is saved. Without
     e34 alone the Phoenix goes without its generator.
@@ -5434,7 +5450,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     first Atlas's takes 16.7 ms, 0.40 s after; the second one's 31.7. A deletion takes 12.6 ms, its undo 26.1, and a turned Phoenix 29.2 as
     it stands anew. Longer frames came in that run too with nothing going on, and in one without a ship. With twelve ships on the map, six
     of each kind, the middle frame is as long as with none (7.0 and 7.9 ms with the drawing, what else ran on the PC being the difference).
-  * `cargo test`: 382 library tests (6 more ignored) and 1,946 of bf_play's (4 more ignored) pass. `cargo build --bins`: no errors or warnings.
+  * `cargo test`: 383 library tests (6 more ignored) and 1,948 of bf_play's (4 more ignored) pass, for the lamps `a_ships_lamps_go_with_it` and
+    `the_ships_lamps_light_a_body_beside_the_levels` among them. `cargo build --bins`: no errors or warnings.
 * **Map lighting** (#704, "Map lighting" above), captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the
   maps folder a scratch one, the slot-5 build), frames looked at. No footage: the game has no editor, so the
   checks are the levels' own lighting and m14_a's tunnel.

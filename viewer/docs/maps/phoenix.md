@@ -290,5 +290,5 @@ ship was compared by ([editor.md](../editor.md), "Verified", "Ships").
   seated pose has been tried.
 * **The door, the consoles, the panels, the bunks** are scenery: no prompt, nothing opens.
 * **The AI knows no way through it**, as through the troop ship: a squad waits beside the ramp.
-* What the troop ship's page has under "Not done" about lamps that light a character outside, slow corpses and the way round the ramp on
-  uneven ground holds here too.
+* What the troop ship's page has under "Not done" about lamps that light a character outside, the light of what is put down in the rooms, slow
+  corpses and the way round the ramp on uneven ground holds here too.

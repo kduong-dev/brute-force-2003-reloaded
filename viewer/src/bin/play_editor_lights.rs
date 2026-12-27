@@ -343,15 +343,15 @@ fn palette_rows(images: &mut Assets<Image>) -> Vec<Row> {
     }).collect()
 }
 
-/// The rows of the level's own lamps (none on the flat test map; not a ship's that stands on it, #1016), under
-/// "lamps of <zone>": each colour and range its lit point lamps have (a pair's: `LevelLamp::indoor` or `outdoor`, as FUN_0009f0b0 takes
+/// The rows of the level's own lamps (none on the flat test map), under "lamps of <zone>": each colour
+/// and range its lit point lamps have (a pair's: `LevelLamp::indoor` or `outdoor`, as FUN_0009f0b0 takes
 /// them), named by its hex, the most placed first (then by colour and range, so the order is the same
 /// each time), a range past RANGES' span held to it.
 fn level_rows(level: Option<&Level>, zone: &str, images: &mut Assets<Image>) -> Vec<Row> {
     let Some(level) = level else { return vec![] };
     let (least, most) = (RANGES[0], RANGES[RANGES.len() - 1]);
     let mut groups: Vec<([u8; 3], u32, Lamp, usize)> = vec![];
-    for l in level.lamps.iter().filter(|l| (l.indoor || l.outdoor) && !super::ships::is_ship_lamp(l)) {
+    for l in level.lamps.iter().filter(|l| l.indoor || l.outdoor) {
         let lamp = Lamp { colour: l.color.map(|c| c.clamp(0.0, 1.0)), intensity: 1.0, range: l.range.clamp(least, most) };
         let key = (rgb8(lamp.colour), lamp.range.to_bits());
         match groups.iter_mut().find(|g| (g.0, g.1) == key) {

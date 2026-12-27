@@ -792,19 +792,22 @@ pub fn water_opaque_at(game: &Game, id: u32, y: f32) -> bool {
     ramp_full(&material_ramp(game, id), y, y)
 }
 
-/// The level's point light at `p` from every direction (linear colour: each lamp's colour x
-/// `lamp_attenuation`), for what isn't a `LevelMaterial` (the characters): the outdoor pair's
-/// lamps, as a character's light-usage is LU_OUTDOOR (535 of the 542 placed ones; FUN_0009f0b0
-/// takes the lamps of its pair, `LevelLamp`), except those in `off`: the lamps whose object has
-/// gone (their indices in `Level::lamps`, #308: `lamp_off` for the materials). A lamp in `moved`
-/// is where that says (bf_play's map editor moved the object it hangs on, #624: `lamp_move` for
-/// the materials), the others where the level puts them.
-pub fn lamp_light_at(level: &Level, off: &HashSet<usize>, moved: &HashMap<usize, Vec3>, p: Vec3) -> Vec3 {
+/// The light of a level's point lights `lamps` (`Level::lamps`) at `p` from every direction (linear
+/// colour: each lamp's colour x `lamp_attenuation`), for what isn't a `LevelMaterial` (the
+/// characters): the outdoor pair's lamps, as a character's light-usage is LU_OUTDOOR (535 of the 542
+/// placed ones; FUN_0009f0b0 takes the lamps of its pair, `LevelLamp`), except those in `off`: the
+/// lamps whose object has gone (their indices in `lamps`, #308: `lamp_off` for the materials). A lamp
+/// in `moved` is where that says (bf_play's map editor moved the object it hangs on, #624:
+/// `lamp_move` for the materials), the others where the level puts them. `others` are lamps that
+/// aren't the level's and light the characters alone: those of the ships that stand on the map (#1016,
+/// play_ships.rs `Ship::lamps`). What `off` and `moved` say isn't about them.
+pub fn lamp_light_at<'a>(lamps: &'a [LevelLamp], off: &HashSet<usize>, moved: &HashMap<usize, Vec3>, others: impl Iterator<Item = &'a LevelLamp>, p: Vec3) -> Vec3 {
     if std::env::var("BF_NO_LAMPS").is_ok() {
         return Vec3::ZERO;
     }
-    level.lamps.iter().enumerate().filter(|(i, l)| l.outdoor && !off.contains(i)).filter_map(|(i, l)| {
-        let d = moved.get(&i).unwrap_or(&l.at).distance(p);
+    let own = lamps.iter().enumerate().filter(|(i, l)| l.outdoor && !off.contains(i)).map(|(i, l)| (l, *moved.get(&i).unwrap_or(&l.at)));
+    own.chain(others.map(|l| (l, l.at))).filter_map(|(l, at)| {
+        let d = at.distance(p);
         (d < l.range).then(|| Vec3::from(l.color.map(|c| Color::srgb(c, c, c).to_linear().red)) * lamp_attenuation(d, l.range))
     }).sum()
 }
@@ -2761,6 +2764,20 @@ mod tests {
         assert!(!lamp_lit(4.7, [0.0, 0.0, 0.0]));
         assert!(!lamp_lit(4.7, [0.018, 0.0, 0.0]));
         assert!(lamp_lit(4.7, [0.02, 0.0, 0.0]));
+    }
+
+    /// What lights the characters: the outdoor pair's lamps of the level, each where it is now, but for those that are out; and the lamps of
+    /// the ships besides (#1016), which have no place in the level's list, so nothing that is said of those by their number is about them.
+    #[test]
+    fn the_ships_lamps_light_a_body_beside_the_levels() {
+        let lamp = |x: f32, outdoor: bool| LevelLamp { kind: 0, name: 0, at: Vec3::X * x, color: [1.0, 0.0, 0.0], range: 10.0, falloff: 3, indoor: !outdoor, outdoor, parent: 0 };
+        let (level, ships) = ([lamp(0.0, true), lamp(0.0, false)], [lamp(5.0, true), lamp(20.0, true)]);
+        let light = |off: &[usize], moved: &[(usize, Vec3)], ships: &[LevelLamp]| {
+            lamp_light_at(&level, &off.iter().copied().collect(), &moved.iter().copied().collect(), ships.iter(), Vec3::ZERO).to_array()
+        };
+        assert_eq!([light(&[], &[], &[]), light(&[], &[], &ships), light(&[0], &[], &ships)], [1.0, 1.75, 0.75].map(|red| [red, 0.0, 0.0]));
+        assert_eq!(light(&[0, 2], &[(2, Vec3::ZERO), (3, Vec3::ZERO)], &ships), [0.75, 0.0, 0.0], "a number past the level's lamps is no ship's");
+        assert_eq!(light(&[], &[(0, Vec3::X * 5.0)], &ships), [1.5, 0.0, 0.0]);
     }
 
     /// #272: a lamp's bevy light carries the lamp's colour through the shader's colour x intensity

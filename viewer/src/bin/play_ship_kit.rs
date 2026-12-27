@@ -176,7 +176,7 @@ pub(super) struct Body {
 pub(super) struct Built {
     /// what is drawn, but for the ramp
     pub(super) parts: Vec<Part>,
-    /// what the ramp's parts are drawn with (`Gangway::drawn`)
+    /// what the ramp's parts are drawn with (`Gangway::drawn`), as many as there are of those (`Looks::built`)
     pub(super) ramp: Vec<Look>,
     /// the furniture's screens: each one's mesh and the passes it is drawn in, by their number in `liquids`
     screens: Vec<(Mesh, Vec<AssetId<LiquidMaterial>>)>,
@@ -294,13 +294,20 @@ impl<R: Copy + PartialEq> Looks<R> {
         lamps.iter().map(|l| Lamp { at: l.at, colour: l.colour, range: l.range, room: self.place(l.room) }).collect()
     }
 
-    /// The ship, all of it made: with the rest of it, and what the log says about it.
-    pub(super) fn built(mut self, body: Body, said: Vec<String>) -> Built {
+    /// The ship, all of it made: with the rest of it, and what the log says about it. An error if its ramp hasn't a look for each part of it
+    /// (`Gangway::drawn`), let down as little and as far as it goes. The two go together by their order alone, so with one short a part would be left out or
+    /// have another's look. One that a room's lamps light is none: all ships of a kind have the ramp's looks (`Stock::unpack`).
+    pub(super) fn built(mut self, body: Body, said: Vec<String>) -> Result<Built, String> {
+        let looks = self.ramp.iter().filter(|look| matches!(look.light, Light::Map { .. })).count();
+        let (least, most) = body.ramp.turns();
+        if let Some(parts) = [least, most].map(|down| body.ramp.drawn(down).len()).into_iter().find(|parts| *parts != looks) {
+            return Err(format!("its ramp has {parts} parts and {looks} looks for them"));
+        }
         let ids: Vec<_> = self.images.ids().collect();
         let images = ids.into_iter().filter_map(|id| self.images.remove_untracked(id).map(|i| (id, i))).collect();
         let liquids = self.liquids.iter().map(|(id, l)| (id, l.clone())).collect();
         let screens = self.screens.into_iter().map(|(mesh, passes)| (mesh, passes.iter().map(Handle::id).collect())).collect();
-        Built { parts: self.parts, ramp: self.ramp, screens, liquids, images, body, said }
+        Ok(Built { parts: self.parts, ramp: self.ramp, screens, liquids, images, body, said })
     }
 }
 
@@ -388,6 +395,7 @@ impl Stock {
             Dress::Shared(made)
         };
         let parts = built.parts.into_iter().map(|p| (stores.meshes.add(p.mesh), dress(p.look))).collect();
+        // (none of them is a room's: `Looks::built`)
         let ramp = built.ramp.into_iter().filter_map(|look| match dress(look) {
             Dress::Shared(made) => Some(made),
             Dress::Room(..) => None,
@@ -507,9 +515,8 @@ mod tests {
         assert_eq!((looks.light(Some(7)), looks.light(None)), (Light::Room(1), Light::Map { indoor: false }));
         let lamps = looks.lamps(&[Lamp { at: Vec3::X, colour: [1.0; 3], range: 4.0, room: 7 }]);
         assert_eq!((lamps[0].room, lamps[0].at), (1, Vec3::X));
-        let body = Body { solid: vec![], blocker: vec![], ramp: Box::new(NoRamp), feet: vec![], sole: 0.0, lamps, rooms: 2,
-                          indoor: Indoor { ambient: [0.0; 3], key: [0.0; 3], characters: 0.0 }, shade: Some(Shade { glow: 0.1, taken: 0.9 }) };
-        let built = looks.built(body, vec![]);
+        let body = Body { lamps, shade: Some(Shade { glow: 0.1, taken: 0.9 }), ..with_a_ramp(1, 1) };
+        let built = looks.built(body, vec![]).expect("a ship");
         let (mut meshes, mut materials, mut liquids, mut images) = (Assets::default(), Assets::default(), Assets::default(), Assets::default());
         // (the game's own come first, so that a number of the kit's is another picture there)
         let others = [0; 3].map(|_| images.add(Image::default()));
@@ -528,18 +535,43 @@ mod tests {
         assert_eq!(stock.lifted.iter().map(|l| &l.0).collect::<Vec<_>>(), [outside, &stock.ramp[0]]);
     }
 
-    /// A ship without a ramp, for the tests.
-    pub(in super::super) struct NoRamp;
+    /// A ship whose ramp hasn't as many looks as parts, whether it is let down a little or far, isn't built, and it's said why; a look that a room's
+    /// lamps light doesn't count, as no ship of the kind would have it.
+    #[test]
+    fn a_ramp_has_a_look_for_every_part() {
+        let built = |looks: &[Light], little: usize, far: usize| {
+            let mut ship = Looks::<u8>::new(Game::empty(default()), &[3]);
+            ship.ramp = looks.iter().map(|&light| Look { base: default(), light }).collect();
+            ship.built(with_a_ramp(little, far), vec![]).map(|b| b.ramp.len())
+        };
+        let (map, room) = (Light::Map { indoor: false }, Light::Room(0));
+        assert_eq!((built(&[], 0, 0), built(&[map; 2], 2, 2)), (Ok(0), Ok(2)));
+        let why = |parts: usize, looks: usize| Err(format!("its ramp has {parts} parts and {looks} looks for them"));
+        assert_eq!([built(&[map; 2], 3, 3), built(&[map; 2], 1, 1), built(&[map; 2], 2, 1), built(&[map, room], 2, 2)], [why(3, 2), why(1, 2), why(1, 2), why(2, 1)]);
+        assert_eq!(in_short(&why(3, 2).expect_err("a fault")), "its ramp has 3 parts and 2 looks for them");
+    }
 
-    impl Gangway for NoRamp {
+    /// A ship for the tests that is nothing but its ramp: that in so many parts let down a little, and in so many let down far.
+    fn with_a_ramp(little: usize, far: usize) -> Body {
+        Body { solid: vec![], blocker: vec![], ramp: Box::new(Boards { little, far }), feet: vec![], sole: 0.0, lamps: vec![], rooms: 2,
+               indoor: Indoor { ambient: [0.0; 3], key: [0.0; 3], characters: 0.0 }, shade: None }
+    }
+
+    /// A ramp for the tests: so many parts of it let down a little, and so many let down far.
+    struct Boards {
+        little: usize,
+        far: usize,
+    }
+
+    impl Gangway for Boards {
         fn turns(&self) -> (f32, f32) {
-            (0.0, 0.0)
+            (0.2, 0.6)
         }
         fn foot(&self, _: f32) -> Vec3 {
             Vec3::ZERO
         }
-        fn drawn(&self, _: f32) -> Vec<(Mesh, Transform)> {
-            vec![]
+        fn drawn(&self, down: f32) -> Vec<(Mesh, Transform)> {
+            vec![(mesh(&[]), Transform::IDENTITY); if down > 0.4 { self.far } else { self.little }]
         }
         fn solid(&self, _: f32) -> Vec<([Vec3; 3], u8)> {
             vec![]

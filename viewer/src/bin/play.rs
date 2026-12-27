@@ -2736,20 +2736,24 @@ fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut
 /// (about the average N.L over a body). A body's stealth copies (play_stealth.rs `BodyCopy`)
 /// have materials of their own and are passed over. The lamps put out with their object
 /// (play_lamps.rs, #308) give none; those the map editor moved with their object light from where
-/// they are now (`LampsOut::moved`, #624).
+/// they are now (`LampsOut::moved`, #624). The lamps of the ships on the map light them beside the
+/// level's (#983, `ships::Ship::lamps`).
 #[allow(clippy::too_many_arguments)]
-fn lamp_characters(map: Res<MapLevel>, out: Res<lamps::LampsOut>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
+fn lamp_characters(map: Res<MapLevel>, out: Res<lamps::LampsOut>, ships: Query<&ships::Ship>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
                    parts: Query<&MeshMaterial3d<StandardMaterial>>, drawn: Query<(), (With<Mesh3d>, Without<stealth::BodyCopy>)>,
                    mut materials: ResMut<Assets<StandardMaterial>>, mut last: Local<HashMap<Entity, Vec3>>) {
     let Some(level) = &map.0 else { return };
-    if level.lamps.is_empty() {
+    // (with no lamp left on the map there is only the light to take back that a ship gave before it was deleted)
+    let dark = level.lamps.is_empty() && ships.is_empty();
+    if dark && last.is_empty() {
         return;
     }
     for u in std::iter::once(&*player).chain(squad.0.iter()) {
         let Some(l) = &u.loaded else { continue };
-        let light = bf_viewer::level_scene::lamp_light_at(level, &out.off, &out.moved, u.position + Vec3::Y * CHEST) * CHARACTER_LAMP;
+        let of_ships = ships.iter().flat_map(|ship| &ship.lamps);
+        let light = bf_viewer::level_scene::lamp_light_at(&level.lamps, &out.off, &out.moved, of_ships, u.position + Vec3::Y * CHEST) * CHARACTER_LAMP;
         // (only when it changes: a changed material is sent to the GPU again)
-        if last.get(&l.root).is_some_and(|v| v.distance(light) < 0.005) {
+        if last.get(&l.root).map_or(dark, |v| v.distance(light) < 0.005) {
             continue;
         }
         // (a part drawn with another material meanwhile, the Vengar view's heat figure, keeps the
