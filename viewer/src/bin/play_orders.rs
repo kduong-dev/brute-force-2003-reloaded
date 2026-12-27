@@ -97,8 +97,8 @@ pub(super) const MOVE_OUT_MODE: i32 = 4;
 /// FUN_00054950 adds dt to it while seen and zeroes it while not, 0x23f20 zeroes it at each goal
 /// start). The 0.5 s isn't modelled: with an enemy taken as its target the goal that runs is
 /// ATTACK_MOVE_OUT. Take08: Hawk, in ATTACK_MOVE_OUT, dashed (MT 8) from t 12.69 to 13.09, her
-/// ray bit clear, then ran (MT 34) with her gun up from 13.19 and fired 7 rounds on her way. A
-/// guess at why it was clear: out of reach (the dash ended 37.0-36.6 m from the Shrike).
+/// ray bit not set, then ran (MT 34) with her gun up from 13.19 and fired 7 rounds on her way. A
+/// guess at why it wasn't: out of reach (the dash ended 37.0-36.6 m from the Shrike).
 /// (#924: the squad dashed all the way, which lowers the gun, `can_aim`, so it fired nothing.)
 const RUN_MODE: i32 = 3;
 /// Without a level's points (the test map's floor, no route to walk) MOVE_OUT's straight walk is
