@@ -868,3 +868,35 @@ fn people_walk_under_and_round_the_ship() {
         }
     }
 }
+
+/// Brought down, the ship is the game's wreck and nothing else, lying as the levels' do however the ground leans: over the ship's place, its nose in
+/// the ground the way that the ship's pointed, its right side lower than its left, its tail up in the air. What it stops is where it is drawn.
+#[test]
+fn the_wreck_lies_with_its_nose_in_the_ground() {
+    let Some(dir) = data() else { return };
+    let props = Props::read(&Game::load(&dir).expect("the game's data").scenery_base(), &dir, &[WRECK, wreck::SURFACE]);
+    let wreck = wreck::Wreck::read(&props).expect("the wreck");
+    let Thing::Mesh(mesh) = WRECK.thing else { panic!("the wreck is no mesh") };
+    let tris = props.meshes[&mesh].iter().map(|g| g.indices.len() / 3).sum::<usize>();
+    assert_eq!(wreck.drawn.iter().map(|s| s.tris.len()).sum::<usize>(), tris, "triangles");
+    let drawn: Vec<Vec3> = wreck.drawn.iter().flat_map(|s| &s.tris).flatten().map(|c| c.at).collect();
+    let round = |all: &[Vec3]| (all.iter().copied().fold(Vec3::MAX, Vec3::min), all.iter().copied().fold(Vec3::MIN, Vec3::max));
+    let (seen, stops) = (round(&drawn), round(&wreck.solid.iter().flat_map(|t| t.0).collect::<Vec<_>>()));
+    // (its surface goes some way deeper into the ground)
+    assert!(seen.0.max(stops.0).abs_diff_eq(seen.0, 0.6) && seen.1.abs_diff_eq(stops.1, 0.6), "drawn from {:.2} to {:.2}, solid from {:.2} to {:.2}", seen.0, seen.1, stops.0, stops.1);
+    for (yaw, slope) in [0.0f32, 1.0, -2.5].into_iter().flat_map(|yaw| [Vec2::ZERO, Vec2::new(0.2, 0.0), Vec2::new(-0.1, 0.15)].map(|s| (yaw, s))) {
+        let (place, case) = (Vec2::new(30.0, -20.0), format!("turned {yaw}, on ground that rises by {slope}"));
+        let ground = |p: Vec2| 12.0 + slope.dot(p - place);
+        let at = wreck::lies(place, yaw, ground);
+        let there = |p: Vec3| at.transform_point(hull::laid_down(p));
+        let over = |p: Vec3| p.y - ground(p.xz());
+        assert!(there(Vec3::ZERO).xz().distance(place) < 0.5, "{case}: it lies over {:.2}", there(Vec3::ZERO));
+        let (nose, tail) = (there(Vec3::new(0.0, 0.0, -10.0)), there(Vec3::new(0.0, 0.0, 21.0)));
+        assert!(over(nose) < -3.0 && over(tail) > 7.0, "{case}: its nose is {:.2} m over the ground, its tail {:.2}", over(nose), over(tail));
+        let (way, was) = ((nose - tail).xz().normalize(), (Quat::from_rotation_y(yaw) * Vec3::NEG_Z).xz());
+        assert!(way.dot(was) > 0.99, "{case}: its nose points toward {way:.2}, the ship's did toward {was:.2}");
+        assert!(over(there(Vec3::X * 5.0)) < over(there(Vec3::NEG_X * 5.0)) - 1.0, "{case}: it isn't on its right side");
+        let under = drawn.iter().filter(|p| over(at.transform_point(**p)) < 0.0).count() as f32 / drawn.len() as f32;
+        assert!((0.2..0.45).contains(&under), "{case}: {:.0} of 100 corners are in the ground", under * 100.0);
+    }
+}

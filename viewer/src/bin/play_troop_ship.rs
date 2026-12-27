@@ -117,7 +117,7 @@ pub(super) fn park(mut yard: Yard, berth: Res<TroopShip>) {
     let solid = [&ship.solid[..], &ramp, &furniture.solid].concat();
     let blocker = [&ship.blocker[..], &ramp_walls(&ramp), &furniture.blocker].concat();
     let all = parts.len() + screens.len();
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: vec![], jets: None, rooms: inside, lifted: None, solid: &solid, blocker: &blocker, ramp: ship.ramp(&ramp, at), down,
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: vec![], jets: None, wreck: None, rooms: inside, lifted: None, solid: &solid, blocker: &blocker, ramp: ship.ramp(&ramp, at), down,
                                    lamps: &lamps, indoor: INDOOR, feet: &feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside_and_hold} the hull, the ramp and the hold, {} the furniture), triangles: hull {}, ramp {}, hold {}, lining {}, rooms {}, glass {}, \

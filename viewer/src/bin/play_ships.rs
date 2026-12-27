@@ -25,6 +25,8 @@
 //!    flat test floor, which has no level to join, they are lit by the floor's lights alone.
 //!  - **The engines** (`Ready::jets`): the flames, the glow and the dust of a ship's jets for what it is doing, none while it is parked
 //!    (play_ship_jets.rs, with a test hook that sets it: `BF_TEST_SHIP_STATE`).
+//!  - **The wreck** (`Ready::wreck`) takes a ship's place when it is brought down (play_ship_wreck.rs, which nothing but its test hook
+//!    does yet: `BF_TEST_SHIP_WRECK`).
 //!
 //! Test hook: `BF_TEST_SHIP_WALK` starts the player at a place in the parked ship and walks him through its rooms (`Walk`).
 
@@ -325,6 +327,7 @@ pub fn plugin(app: &mut App) {
         return;
     }
     ship_jets::plugin(app);
+    ship_wreck::plugin(app);
     // (after the map's lighting has set the suns: out of `Update`, whose order it leaves as it is)
     app.add_systems(LightingUpdate, follow_the_suns.after(MapLit).run_if(in_state(AppState::Playing)));
     if let Some(route) = Walk::from_env() {
@@ -500,6 +503,7 @@ pub(super) struct Yard<'w, 's> {
     pub(super) images: ResMut<'w, Assets<Image>>,
     buffers: ResMut<'w, Assets<ShaderStorageBuffer>>,
     stage: Option<Res<'w, ship_jets::Stage>>,
+    falls: Option<Res<'w, ship_wreck::Falls>>,
     walk: Option<ResMut<'w, Walk>>,
     player: ResMut<'w, Player>,
 }
@@ -526,6 +530,8 @@ pub(super) struct Ready<'a, R> {
     pub(super) pieces: Vec<Piece>,
     /// its jets; None for one whose engines show nothing yet
     pub(super) jets: Option<&'static Jets>,
+    /// what takes its place once it is brought down; None for one that has no wreck, and while nothing is to bring it down (`Yard::falls`)
+    pub(super) wreck: Option<ship_wreck::Wreck>,
     /// the light buffers of its rooms (`Yard::lights`), and those of its materials that give off light of their own
     pub(super) rooms: Vec<Handle<ShaderStorageBuffer>>,
     pub(super) lifted: Option<(Shade, Vec<Handle<LevelMaterial>>)>,
@@ -545,6 +551,11 @@ impl Yard<'_, '_> {
     /// Where the ship is that would stand at `at`: there, or as high over that as the test hook for the engines says (`ship_jets::Stage`).
     pub(super) fn raised(&self, at: Transform) -> Transform {
         at.with_translation(at.translation + Vec3::Y * self.stage.as_ref().map_or(0.0, |s| s.height()))
+    }
+
+    /// Whether the ships are to be brought down (`ship_wreck::Falls`): only then is a wreck read and made ready.
+    pub(super) fn falls(&self) -> bool {
+        self.falls.is_some()
     }
 
     /// The lights of a ship that stands at `at`: the map's for what is outside, and for each of `rooms` its own of the ship's `lamps` with the
@@ -587,6 +598,9 @@ impl Yard<'_, '_> {
         park_as(name, Some(Parked { name, object, ramp: ship.ramp }));
         if let Some(jets) = ship.jets {
             self.commands.entity(root).insert(ship_jets::Engines::new(jets, object));
+        }
+        if let Some(wreck) = ship.wreck {
+            self.commands.entity(root).insert(ship_wreck::Becomes { name, object, wreck });
         }
         // the characters' light (a map played again has the last ship's lamps)
         if let Some(level) = &mut self.map.0 {

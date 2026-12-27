@@ -14,7 +14,8 @@
 //!
 //! The ship's frame: x to the right, y up, z to the tail (the nose at -z), in metres.
 
-use bevy::math::{Mat3, Vec2, Vec3};
+use bevy::math::{Mat3, Quat, Vec2, Vec3};
+use bevy::transform::components::Transform;
 
 use super::dress::{plated, wound, Dress, Plate};
 use super::front::{self, BACK};
@@ -92,6 +93,11 @@ fn level() -> Mat3 {
     let right = LIES.0.normalize();
     let up = LIES.1.reject_from_normalized(right).normalize();
     Mat3::from_cols(right, up, right.cross(up)).transpose()
+}
+
+/// What puts the wreck's mesh where it is in the ship: `level`, its middle in the ship's.
+pub(super) fn set_level() -> Transform {
+    Transform::from_translation(Vec3::NEG_X * MIDDLE).with_rotation(Quat::from_mat3(&level()))
 }
 
 /// A place of the ship as it lies in the wreck's mesh, for the made-up wreck of the tests.

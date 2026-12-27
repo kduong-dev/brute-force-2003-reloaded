@@ -1981,6 +1981,8 @@ mod pair_table;
 mod ships;
 #[path = "play_ship_jets.rs"]
 mod ship_jets;
+#[path = "play_ship_wreck.rs"]
+mod ship_wreck;
 #[path = "play_troop_ship.rs"]
 mod troop_ship;
 #[path = "play_phoenix.rs"]

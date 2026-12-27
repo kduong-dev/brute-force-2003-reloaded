@@ -13,7 +13,8 @@
 //!    the troop ship's hull, from the player's files.
 //!
 //! Test hooks: `BF_PHOENIX=<x>,<z>[,<yaw>]` parks it (`Phoenix`), its guns turned by `BF_TEST_SHIP_TURRET=<turn>,<tilt>` (`Aim`);
-//! `BF_TEST_SHIP_WALK` walks the player through it (play_ships.rs).
+//! `BF_TEST_SHIP_WALK` walks the player through it (play_ships.rs), `BF_TEST_SHIP_STATE` has its engines work (play_ship_jets.rs) and
+//! `BF_TEST_SHIP_WRECK` brings it down (play_ship_wreck.rs).
 
 use std::time::Instant;
 
@@ -21,6 +22,7 @@ use bf_viewer::phoenix::hull::GROUND as SOLE;
 use bf_viewer::phoenix::jets::JETS;
 use bf_viewer::phoenix::props::{furnish, lamps, props};
 use bf_viewer::phoenix::rooms::{Finish, Room};
+use bf_viewer::phoenix::wreck::{self, lies};
 use bf_viewer::phoenix::{ramp, turret, wants, Ship};
 use bf_viewer::ship_rooms::furniture::{kinds, Stock};
 use bf_viewer::ship_rooms::ramp::turn;
@@ -116,7 +118,8 @@ fn picture(finish: Finish) -> Picture {
 fn park(mut yard: Yard, berth: Res<Phoenix>) {
     park_as(NAME, None);
     let (began, Phoenix(berth, aim)) = (Instant::now(), *berth);
-    let stock = Stock::read(&yard.game.0.scenery_base(), &data_dir(), kinds(&props()), &wants());
+    let also: Vec<_> = wants().into_iter().chain(yard.falls().then_some(wreck::SURFACE)).collect();
+    let stock = Stock::read(&yard.game.0.scenery_base(), &data_dir(), kinds(&props()), &also);
     let read_ms = began.elapsed().as_secs_f32() * 1000.0;
     let ship = match Ship::read(&stock.props) {
         Ok(ship) => ship,
@@ -127,6 +130,7 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     }
     let (lamps, furniture) = (lamps(), furnish(&stock, &ship));
     println!("{NAME}: {} of {} props put down; read {}", furniture.count, props().len(), stock.props.summary());
+    let down_as = yard.falls().then(|| wreck::Wreck::read(&stock.props)).flatten();
     let at = yard.raised(stand(berth.at, berth.yaw, &ship.feet, SOLE, ground));
     let down = turn(|turn| at.transform_point(ramp::foot(turn)), |p| ground(p.xz()), ramp::MOST);
     // what is drawn: the outside, the rooms with the ramp's own faces, the glass, the furniture
@@ -149,6 +153,7 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
         Piece { name: p.joint.name(), at: turret::placed(p.joint, aim.turn, aim.tilt), parts: looks.sheets(meshes, &p.drawn, None, Transform::IDENTITY, darker) }
     }).collect();
     lifted.extend(guns.iter().flat_map(|p| &p.parts).map(|p| p.material.clone()));
+    let wreck = down_as.map(|w| ship_wreck::Wreck { at: lies(berth.at, berth.yaw, ground), parts: looks.sheets(meshes, &w.drawn, None, Transform::IDENTITY, |_| ()), solid: w.solid });
     let rooms_too = parts.len();
     let (more, screens) = looks.furniture(meshes, &mut yard.liquids, &furniture);
     parts.extend(more);
@@ -160,7 +165,7 @@ fn park(mut yard: Yard, berth: Res<Phoenix>) {
     let way_round = ramp::way_round(down, at, ship.faces.iter().flat_map(|f| &f.points).copied());
     let of_guns = guns.iter().map(|p| p.parts.len()).sum::<usize>();
     let all = parts.len() + screens.len() + of_guns;
-    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, jets: Some(&JETS), rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
+    let arena = yard.place(Ready { name: NAME, at, yaw: berth.yaw, parts, screens, pieces: guns, jets: Some(&JETS), wreck, rooms: inside, lifted: Some((SHADE, lifted)), solid: &solid, blocker: &blocker, ramp: way_round, down,
                                    lamps: &lamps, indoor: INDOOR, feet: &ship.feet });
     let of_furniture = furniture.shapes.parts.iter().map(|p| p.indices.len() / 3).sum::<usize>();
     println!("{NAME}: {all} parts ({outside} the hull, {of_guns} the guns, {} the furniture), triangles: hull {}, guns {}, rooms and ramp {}, glass {}, furniture {of_furniture}; \
