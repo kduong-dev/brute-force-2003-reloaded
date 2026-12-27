@@ -5854,7 +5854,7 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   the animated frame's in the doorway, the hull's collision moved it back there the same frame), facing away from the hull; a shut left
   door opens for the exit. That spot holds only where the ground there is level with the hull's bottom and has room for a body
   (`Arena::clear`); where a map has a rock or a wall there, the body is set down at the ride's own exit spot (`exit_among`'s, the
-  driver's side, with its camera heading). The camera heading is the nearest to the body's facing with its whole boom clear of the hull
+  driver's side). The camera heading is the nearest to the body's facing with its whole boom clear of the hull
   (`clear_follow_yaw`: straight behind the body is into the transport's collision, which the follow camera's wall test meets from within,
   a 0.4 m close-up). At body 116.7 degrees the heading is -163.3 and the boom the full 4.2 m, the body on the ground at (1.30, -1.05,
   -1.00).
@@ -5869,8 +5869,11 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   for, bar the car's: dead, taken out of the world, taken by a script's hold or walk, or (not the player) ordered to Move To.
   **Reloaded's own** (the real game's transport is the level's animated model); the pose is the sitters' common one, the chairs'
   places the design's (chopint.py). Checked with
-  `BF_TEST_FULL_SQUAD=1` (three mates on the chairs, seen through the open left door in flight with `BF_TEST_FREECAM`) and
-  `BF_TEST_PILOT=12.0,1,1,0;13.0,0,1,0`.
+  `BF_TEST_FULL_SQUAD=1` (three mates on the chairs, seen through the open left door in flight with `BF_TEST_FREECAM`),
+  `BF_TEST_PILOT=12.0,1,1,0;13.0,0,1,0`, and for the ways out before the ride's end `BF_TEST_ORDER="flint,move,20,-20@11.5"` (flint out
+  at 11.51 at the driver's side, on to (20, -20)) and dead sitters at 10.63 (`BF_TEST_SQUAD_HP="flint,1/90,0.4;hawk,1/65,0.4"` with
+  `BF_TEST_EFFECT="10.6,h_ece33110,4,0"`: the pound hurts the cabin's sitters in place, flint and hawk out `dead` at (-2.64, -1.05,
+  1.54) and (-2.64, -1.05, 2.74); its 1 s also wrecks the 40 HP transport at 11.40).
 * **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs). While
   the body is inside the transport the follow camera has no cabin to sit in yet (no interior) and presses close to it, in `trans_in` and
   `trans_out` alike; after `trans_out` it is outside the hull with its whole boom clear.

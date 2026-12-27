@@ -215,8 +215,9 @@ fn begin(kind: Kind, v: &Vehicle, player: &mut Player, home: Vec3, yaw: f32, ski
     player.last_velocity = Vec3::ZERO;
 }
 
-/// The get-out: E landed in a chopper (`exit` is the spot `control` would set the body down on). True when the move plays
-/// and the ride is left to it (`control` calls `leave` with no exit: the body's way out is the move).
+/// The get-out: E landed in a chopper (`exit` is the spot `control` would set the body down on; a transport's move sets the body down at
+/// `OUTSIDE_LEFT_DOOR` where that spot has ground and room, else at `exit`, and a chopper's at `exit`). True when the move plays and the
+/// ride is left to it (`control` calls `leave` with no exit: the body's way out is the move).
 pub(super) fn begin_out(v: &Vehicle, exit: Exit, player: &mut Player, log: bool) -> bool {
     let transport = v.arch == super::chopper::TRANSPORT;
     let kind = if transport { Kind::TransportOut } else { Kind::ChopperOut };
@@ -492,22 +493,16 @@ fn chair_seats(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squad: 
     let Some(v) = ctl.piloted().cloned() else { return };
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
     let me = player.who();
-    // (where the player's hidden body stands, for a spot with no ground at all: `get_out`; and his parked spot counts as taken beside it)
+    // (the player's hidden body parked on foot, its feet, as `vehicle_riders::seat`'s `beside`: for a spot with no ground at all, `get_out`;
+    // and its parked spot itself goes to `out_of_turn` as `all_out`'s, which counts it as taken beside that)
     let beside = player.position + Vec3::Y * GROUND;
-    let parked = ctl.parked().map(super::vehicle_riders::taken);
     let place = v.place();
     for (who, seat) in list {
-        // (the reasons a hummer's rider gets out with, bar a car's: dead, out of the world, a script's hold or walk, ordered to Move To)
-        let why = unit_mut(&mut player, &mut squad, who).and_then(|(m, _)| {
-            if m.dead { Some("dead") }
-            else if m.absent { Some("taken out of the world") }
-            else if m.held || !m.script_walk.is_empty() { Some("a script takes hold of it") }
-            else if who != me && m.command.mode == Mode::MoveOut { Some("ordered to Move To") }
-            else { None }
-        });
+        // (the reasons a hummer's rider gets out with, bar the car's: dead, out of the world, a script's hold or walk, ordered to Move To)
+        let why = unit_mut(&mut player, &mut squad, who).and_then(|(m, _)| super::vehicle_riders::out_reason(m, who == me, false));
         if let Some(why) = why {
-            super::vehicle_riders::out_of_turn(&v, seat, who, why, None, false, false, None, beside, parked, &mut player, &mut squad, &mut vis,
-                                               &mut transforms, log);
+            super::vehicle_riders::out_of_turn(&v, seat, who, why, None, false, false, None, beside, ctl.parked(), &mut player, &mut squad,
+                                               &mut vis, &mut transforms, log);
             continue;
         }
         let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else { continue };

@@ -628,8 +628,7 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
     let beside = super::vehicles::driver().and_then(|d| {
         std::iter::once(&*player).chain(squad.0.iter()).find(|m| m.who() == d).map(|m| m.position + Vec3::Y * GROUND)
     }).unwrap_or(place.w_axis.truncate());
-    // (the spot the driver's hidden body was last put on counts as taken beside where it stands: `taken`)
-    let parked = ctl.parked().map(taken);
+    // (the driver's parked spot, its feet: `out_of_turn` counts it as taken beside where it stands, `taken`)
     // (#668: rolled past `THROWN_TILT`, the hummer throws its riders out, at its own speed at each one's seat: play_vehicle_seated.rs)
     let overturned = super::vehicle_seated::overturned(place);
     let car = driving.cars().iter().find(|c| c.object == v.object as u32);
@@ -645,14 +644,9 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
             continue;
         };
         let fell = over.as_ref().is_some_and(|a| !m.dead && !m.absent && super::editor_edge::fell_to_death(a, m, &game.0));
-        let why = if m.dead { Some("dead") }
-            else if m.absent { Some("taken out of the world") }
-            else if m.held || !m.script_walk.is_empty() { Some("a script takes hold of it") }
-            else if overturned { Some("the hummer rolled over: thrown out (#668)") }
-            else if !controlled && m.command.mode == Mode::MoveOut { Some("ordered to Move To") }
-            else { None };
+        let why = out_reason(m, controlled, overturned);
         if let Some(why) = why {
-            out_of_turn(&v, seat, who, why, over.as_deref(), fell, overturned, car, beside, parked, &mut player, &mut squad, &mut bodies,
+            out_of_turn(&v, seat, who, why, over.as_deref(), fell, overturned, car, beside, ctl.parked(), &mut player, &mut squad, &mut bodies,
                         &mut transforms, log);
             continue;
         }
@@ -679,13 +673,27 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
     }
 }
 
-/// A rider put out of its seat before the ride ends, for `why`: dead, taken out of the world, taken by a script's hold or walk, or (not
-/// the controlled one) ordered to MOVE_OUT; for a hummer also thrown out of an overturned one (`seat`, #668: `overturned`, and `car` for
-/// its speed at the rider's seat, `driving::Car::velocity_at`), or dead in the fall past the edge of a map that ends at its ground
-/// (`fell`, `over`: its ragdoll goes on at the car's speed at its seat, play.rs `death_velocity`). A transport's cabin-chair sitter gets
-/// out by the same rules through play_chopper_board.rs `chair_seats` (#973), with none of a car's. Off the riders' list, it is set down at
-/// a door spot (`get_out`: `others` passed over, the driver's `parked` spot, `taken`, among them; `beside` where the driver's body
-/// stands), stood up where it was drawn sat (`stand_up`) or thrown (`throw`), let go of in the void (`let_go`), and logged.
+/// Why rider `m` gets out of its seat before the ride ends, or None to stay: dead; taken out of the world; a script's hold or walk;
+/// thrown out of an overturned hummer (`overturned`, #668, `seat`'s); or, not the controlled one, ordered to MOVE_OUT. `seat` and
+/// play_chopper_board.rs `chair_seats` (#973: no overturn there) both ask it, so a transport's cabin-chair sitter leaves on the same rules
+/// as a hummer's rider.
+pub(super) fn out_reason(m: &Player, controlled: bool, overturned: bool) -> Option<&'static str> {
+    if m.dead { Some("dead") }
+    else if m.absent { Some("taken out of the world") }
+    else if m.held || !m.script_walk.is_empty() { Some("a script takes hold of it") }
+    else if overturned { Some("the hummer rolled over: thrown out (#668)") }
+    else if !controlled && m.command.mode == Mode::MoveOut { Some("ordered to Move To") }
+    else { None }
+}
+
+/// A rider put out of its seat before the ride ends, for `why` (`out_reason`'s): dead, taken out of the world, taken by a script's hold or
+/// walk, or (not the controlled one) ordered to MOVE_OUT; for a hummer also thrown out of an overturned one (`seat`, #668: `overturned`,
+/// and `car` for its speed at the rider's seat, `driving::Car::velocity_at`), or dead in the fall past the edge of a map that ends at its
+/// ground (`fell`, `over`: its ragdoll goes on at the car's speed at its seat, play.rs `death_velocity`). A transport's cabin-chair sitter
+/// gets out by the same rules through play_chopper_board.rs `chair_seats` (#973), with none of a car's. Off the riders' list, it is set
+/// down at a door spot (`get_out`: `others` passed over, and `parked`, the driver's parked spot in feet as `VehicleControl::parked` gives it,
+/// `taken` here as `all_out` does; `beside` where the driver's body stands), stood up where it was drawn sat (`stand_up`) or thrown
+/// (`throw`), let go of in the void (`let_go`), and logged.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn out_of_turn(v: &Vehicle, seat: Seat, who: Who, why: &str, over: Option<&world::Arena>, fell: bool, overturned: bool,
                           car: Option<&super::driving::Car>, beside: Vec3, parked: Option<Vec3>, player: &mut Player, squad: &mut Squad,
@@ -827,6 +835,27 @@ mod tests {
                 assert!(t.is_some_and(|t| (t - (5.0 - BODY_RADIUS)).abs() < 1e-3), "{seat:?}: a shot from {side} at the hips meets the body");
             }
         }
+    }
+
+    /// Who gets out before a ride ends (`out_reason`, the seats' reasons, shared with the transport's cabin chairs): dead, out of the
+    /// world, a script's hold or walk, an overturn (a hummer's, #668), or an order to Move To for anyone but the controlled one.
+    /// Character 21 is one no other test uses.
+    #[test]
+    fn a_rider_gets_out_for_death_a_script_a_move_to_or_an_overturn() {
+        let mut m = Player::new(21);
+        assert_eq!(out_reason(&m, false, false), None);
+        assert!(m.script_walk.is_empty() && !m.held, "a fresh body is free");
+        m.command.mode = Mode::MoveOut;
+        assert_eq!(out_reason(&m, false, false), Some("ordered to Move To"));
+        assert_eq!(out_reason(&m, true, false), None, "the controlled one's own Move To isn't an order to get out");
+        assert_eq!(out_reason(&m, false, true), Some("the hummer rolled over: thrown out (#668)"));
+        m.held = true;
+        assert_eq!(out_reason(&m, true, true), Some("a script takes hold of it"));
+        m.held = false;
+        m.absent = true;
+        assert_eq!(out_reason(&m, false, false), Some("taken out of the world"));
+        m.dead = true;
+        assert_eq!(out_reason(&m, false, false), Some("dead"));
     }
 
     /// The AI at the wheel holds the hummer stopped (#665's hook): no one pushes, so the handbrake holds it.
