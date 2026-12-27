@@ -1946,6 +1946,7 @@ fn main() {
         .add_plugins(match_rules::plugin)
         // (flying a chopper, #562: in the ride's schedule; last, so the others' systems are added as they were)
         .add_plugins(chopper::plugin)
+        .add_plugins(chopper_board::plugin)
         // (a deathmatch's slots, #853: their respawns in a schedule of their own at the frame's start, their credit and
         // end in another after the match's, which must be in place first; last, so the others' systems are added as
         // they were)
@@ -2415,6 +2416,10 @@ mod placed_vehicles;
 mod stats;
 #[path = "play_chopper.rs"]
 mod chopper;
+#[path = "play_chopper_move.rs"]
+mod chopper_move;
+#[path = "play_chopper_board.rs"]
+mod chopper_board;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -10324,6 +10329,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // ---- a rider drawn in a hummer's seat (#668, play_vehicle_seated.rs): its legs bent onto the seat's floor, over everything above.
     // Its root is placed by its seat after the drive (play_vehicle_riders.rs `seat`), over the one written below ----
     vehicle_seated::pose(p, l, &mut pose);
+    // ---- a move in or out of a chopper (#985, #973, play_chopper_board.rs): the design's own pose over all of the above,
+    // and the root placed at the animated root (so the camera and the drawn body follow it)
+    chopper_board::step(p, &l.model, game, &mut pose);
 
     // ---- move: root motion on the ground, ballistic in the air ----
     let facing = Quat::from_rotation_y(p.yaw);

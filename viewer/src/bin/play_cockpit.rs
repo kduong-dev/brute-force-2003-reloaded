@@ -140,7 +140,7 @@ fn plan(props: &Props, game: &Game) -> Result<(Plan, Spaces), String> {
 }
 
 /// Hangs the cockpit in each chopper of the map that hasn't one yet (play_interior.rs `Fitter::fit`).
-fn fit(mut cockpits: ResMut<Cockpits>, usables: Option<Res<Usables>>, mut fitter: Fitter) {
+pub(super) fn fit(mut cockpits: ResMut<Cockpits>, usables: Option<Res<Usables>>, mut fitter: Fitter) {
     let Some(usables) = usables else { return };
     fitter.fit(usables.choppers(), &PROPS, &mut cockpits.0, plan);
 }

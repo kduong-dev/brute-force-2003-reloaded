@@ -214,7 +214,7 @@ pub fn set_cutscene(on: bool) {
 /// the demo's own, until it gets up). A walk left over once the script has let it go doesn't: its release clears both bits
 /// (FUN_00174e70, FUN_001294c0).
 pub fn blocks_input(p: &Player) -> bool {
-    blocks_orders(p) || super::vehicle_riders::aboard(p) || super::vehicle_seated::lying(p)
+    blocks_orders(p) || super::vehicle_riders::aboard(p) || super::vehicle_seated::lying(p) || super::chopper_board::moving()
 }
 
 /// `blocks_input` but for a body parked in a hummer: what keeps the Squad Command menu and the hand-over off the d-pad

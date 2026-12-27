@@ -570,12 +570,12 @@ impl Vehicle {
 
     /// Whether it has been taken out of the world (a destroyer-trigger, or its break's countdown ran out), or has fallen under its
     /// floor (`fallen`).
-    fn gone(&self) -> bool {
+    pub(super) fn gone(&self) -> bool {
         self.fallen() || world::arena().is_none_or(|a| a.breakable(self.object).is_some_and(|b| a.is_gone(b)))
     }
 
     /// Whether it has been destroyed or broken (the arena's `is_dead` / `is_broken`).
-    fn wrecked(&self) -> bool {
+    pub(super) fn wrecked(&self) -> bool {
         self.breakable().zip(world::arena()).is_some_and(|(b, a)| a.is_dead(b) || a.is_broken(b))
     }
 
@@ -1661,7 +1661,16 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 // (#561: `End::Body` with the same character controlled as last frame and another at the wheel: a controlled rider that the
                 // seats' system put out of its seat last frame, play_vehicle_riders.rs `seat`)
                 let put_out = why == End::Body && !handed && !at_wheel;
-                leave(s, exit, &mut player, why, put_out, log);
+                // (#985, #973: E landed in a chopper: the body gets out by the design's own move, play_chopper_board.rs; the ride
+                // is left at once and the follow camera goes with the climbing body)
+                if why == End::Button && s.craft == Craft::Chopper && !rider && exit.is_some() && !righted && !aloft
+                    && super::chopper_board::begin_out(&s.vehicle, exit.unwrap(), &mut player, log) {
+                    leave(s, None, &mut player, why, false, log);
+                    // (the view blends back to the body as it would have to the door)
+                    s.to_body = true;
+                } else {
+                    leave(s, exit, &mut player, why, put_out, log);
+                }
                 // (#826: the use button held as the ride ends, the E that got the player out among them, arms no use until it is let go: held
                 // on past the use's hold it would get him straight back in, the hummer's prompt being beside him; nor a gun's pickup, #826's
                 // review: it would swap his gun for one lying in front of him)
@@ -1749,6 +1758,10 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     let rides: Vec<u32> = usables.as_mut().map(|u| u.take_rides()).unwrap_or_default();
     for name in rides {
         if let Some((v, craft)) = usables.as_ref().and_then(|u| u.ride(name)).map(|(v, c)| (v.clone(), c)) {
+            // (#973: the transport's ladder hold starts its climb, play_chopper_board.rs; a hanging chopper still enters at once)
+            if craft == Craft::Chopper && super::chopper_board::ladder_ride(&v, &mut player) {
+                continue;
+            }
             enter(&mut ctl, v, craft, &mut player, &mut squad, &mut vis, body, "the use button", log);
         }
     }
@@ -1811,7 +1824,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
 /// A chopper (`craft`, #562) is got into the same way, refused while it is off its gear or settling (`Vehicle::rolling`), its pilot drawn
 /// at its sticks from his next step (#985), and flown alone: no mate boards it (Reloaded's own; it has the pilot's seat alone).
 #[allow(clippy::too_many_arguments)]
-fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player, squad: &mut Squad, vis: &mut Query<&mut Visibility>, body: Option<Entity>,
+pub(super) fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player, squad: &mut Squad, vis: &mut Query<&mut Visibility>, body: Option<Entity>,
          how: &str, log: bool) {
     let now = player.sim_time;
     let rolls = if craft == Craft::Chopper { "still flying" } else { "still rolling" };

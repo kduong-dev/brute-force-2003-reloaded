@@ -248,10 +248,35 @@ impl Usable {
             if v.rolling() {
                 return None;
             }
-            let button = v.reach(v.place(), at, held)?;
-            if !(self.craft == vehicles::Craft::Chopper && v.hanging()) {
-                v.exit_anywhere()?;
+            let chopper = self.craft == vehicles::Craft::Chopper;
+            let transport = chopper && v.arch == super::chopper::TRANSPORT;
+            // (#985: a chopper on its gear is boarded by walking at its steps, play_chopper_board.rs: no hold prompt; one hanging
+            // clear of the ground, #824, keeps it and goes in at once)
+            if chopper && !transport && !v.hanging() {
+                return None;
             }
+            // (#973: the transport's ladder, through its open left door: the prompt is offered at the ladder's foot alone, and
+            // the transport must be down)
+            let button = if transport {
+                if !super::chopper_board::ladder_ready(v) || super::chopper::aloft(v.object as u32) {
+                    return None;
+                }
+                // (the left side, ahead of the passenger door: the door's own hold keeps the door)
+                let local = v.place().inverse().transform_point3(at);
+                let b = super::chopper_board::ladder_foot(v);
+                let to = Vec2::new(b.x - at.x, b.z - at.z);
+                if local.x > 0.0 || local.z > super::chopper_board::LADDER_ZONE_Z || (b.y - at.y).abs() > HEIGHT
+                    || to.length() * if held { KEEP } else { 1.0 } > super::chopper_board::LADDER_REACH {
+                    return None;
+                }
+                b
+            } else {
+                let b = v.reach(v.place(), at, held)?;
+                if !(chopper && v.hanging()) {
+                    v.exit_anywhere()?;
+                }
+                b
+            };
             let to = Vec2::new(button.x - at.x, button.z - at.z);
             return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
         }
@@ -284,6 +309,10 @@ impl Usable {
     fn sees(&self, at: Vec3) -> bool {
         // (a hummer's line starts at its hull's door point and passes its own collision: `Vehicle::sees`)
         if let Some(v) = &self.vehicle {
+            // (the transport's ladder prompt: from beside its open door, not through the hull's own line test)
+            if self.craft == vehicles::Craft::Chopper && v.arch == super::chopper::TRANSPORT {
+                return true;
+            }
             return v.sees(at);
         }
         let (dir, length, own) = self.use_line(at);
@@ -735,7 +764,10 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
             }
             // (a hummer's: "Hold [X] to drive the hummer.", Reloaded's own words, #554; a chopper's "Hold [X] to fly the chopper.", #562)
             None if x.vehicle.is_some() => {
-                let text = if x.craft == vehicles::Craft::Chopper { super::chopper::PROMPT } else { vehicles::PROMPT };
+                let text = if x.craft == vehicles::Craft::Chopper {
+                    // (#973: the transport's ladder: "Hold [X] to climb."; the chopper's own: "to fly the chopper.")
+                    if x.vehicle.as_ref().is_some_and(|v| v.arch == super::chopper::TRANSPORT) { super::chopper::CLIMB } else { super::chopper::PROMPT }
+                } else { vehicles::PROMPT };
                 use_panel.prompt = Some(Prompt::Special { glyph: true, text: text.to_string() });
                 use_panel.ring.colour = RingColour::Usable;
             }
