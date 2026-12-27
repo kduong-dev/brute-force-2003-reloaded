@@ -66,6 +66,11 @@
 //! The systems run in the ride's schedule (`VehicleUpdate`, play_vehicles.rs): the flight after the take-over (`control`) and before
 //! the view (play_vehicle_camera.rs `place_view`), the engine and the beacons after the view (the listener is its eye).
 //!
+//! **The choppers the map editor puts down** (#824, play_placed_vehicles.rs): the object tool's vehicles group has the attack chopper
+//! (`CHOPPER`, `fv_chopper`) and a makeshift transport chopper (`TRANSPORT`, the original `xv_transport` model, flown as the chopper is
+//! until #973 gives it its own flight); one put down is made a level's chopper is (play_placed_vehicles.rs `late_vehicles`) and is
+//! flown by this module the same way, its gear read from its own model (`Vehicle::arch`).
+//!
 //! Test hooks: BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n> gets into a chopper by its name (play_vehicles.rs; without a name the hook
 //! takes the nearest hummer); BF_TEST_PILOT=<s>,<climb>,<forward>,<turn>[;...] flies it, each entry held from its time until the next
 //! (each -1..1: the climb up positive, the left trigger's descent negative; the forward forward positive; the turn right positive),
@@ -88,9 +93,15 @@ use super::*;
 
 /// `fv_chopper`'s object type: h_f96a4b05 (its placements' kind: todo/vehicles-research/leads.md 1.1).
 pub(super) const CHOPPER: u32 = 0xF96A_4B05;
+/// `xv_transport`'s object type: h_f8f66fa8, the original game's transport on m01_a (`fv_transport_0`; leads.md 1.1: 40 hit points, no
+/// debris, four parts, two sliding doors). Its model has the chopper's footprint (20 m long, 12 m wide); the map editor puts it down as
+/// a **makeshift transport chopper** (#824), flown as the chopper is until #973 gives it its own flight, seats and doors.
+pub(super) const TRANSPORT: u32 = 0xF8F6_6FA8;
 /// The gear's feet, the model's three hardpoints on its ground plane, and where each is when the model lacks it (the leads' reading
 /// of the model, 1.2): h_0540bf09 (`rear_landing`, a dictionary hit) at the tail, h_14b7924a on the left and h_1ba036e1 on the right
-/// ahead of the middle. The feet's names are the leads' inference: they are the model's lowest points, 0.02 m over its origin.
+/// ahead of the middle. The feet's names are the leads' inference: they are the model's lowest points, 0.02 m over its origin. A foot a
+/// model lacks sits on the model's own lowest point (`Gear::of`): the chopper's is 0.02, the transport's -2.27 (its origin is 2.27 m over
+/// the bottom of its hull).
 const FEET: [(u32, Vec3); 3] = [
     (0x0540_BF09, Vec3::new(0.0, 0.02, 8.80)),
     (0x14B7_924A, Vec3::new(-3.1, 0.02, -4.2)),
@@ -470,12 +481,31 @@ struct Gear {
     found: usize,
 }
 
+/// How far below a model's origin its lowest vertex lies (m): `WeaponModel::load` through its parts' offsets and turns, as the editor's
+/// `lift` measures it (play_testtools.rs `catalogue`). None if the model has no vertices.
+pub(super) fn lowest(game: &Game, arch: u32) -> Option<f32> {
+    let model = WeaponModel::load(game, arch).ok()?;
+    lowest_of(&model)
+}
+
+/// `lowest` of a loaded model.
+fn lowest_of(model: &WeaponModel) -> Option<f32> {
+    let y = model.parts.iter()
+        .flat_map(|p| p.geosets.iter().flat_map(move |g| g.positions.iter().map(move |v| (p.offset + p.rotation * Vec3::from(*v)).y)))
+        .fold(f32::MAX, f32::min);
+    y.is_finite().then_some(y)
+}
+
 impl Gear {
-    /// The points of the model of archetype `arch` (its hardpoints: `WeaponModel::load`), each that it lacks at its measured place.
+    /// The points of the model of archetype `arch` (its hardpoints: `WeaponModel::load`), each that it lacks at its measured place; a
+    /// foot it lacks is at the model's lowest point (`lowest`), where the hull stands on the ground (#824: the transport's origin is
+    /// 2.27 m over its hull's bottom, so its feet are 2.27 m under its origin, and its gear and landings keep the hull on the floor).
     fn of(game: &Game, arch: Option<u32>) -> Gear {
-        let points = arch.and_then(|a| WeaponModel::load(game, a).ok()).map(|m| m.hardpoints).unwrap_or_default();
+        let model = arch.and_then(|a| WeaponModel::load(game, a).ok());
+        let floor = model.as_ref().and_then(lowest_of).unwrap_or(FEET[0].1.y);
+        let points = model.map(|m| m.hardpoints).unwrap_or_default();
         let at = |(k, or): (u32, Vec3)| points.get(&k).map_or((or, 0), |h| (h.point, 1));
-        let feet = FEET.map(at);
+        let feet = FEET.map(|(k, or)| points.get(&k).map_or((Vec3::new(or.x, floor, or.z), 0), |h| (h.point, 1)));
         let (engine, nose) = (at(ENGINE_POINT), at(NOSE_POINT));
         Gear { feet: feet.map(|f| f.0), engine: engine.0, nose: nose.0, found: feet.iter().map(|f| f.1).sum::<usize>() + engine.1 + nose.1 }
     }
@@ -1092,8 +1122,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
     let fleet = &mut *fleet;
     let piloted = ctl.piloted().cloned();
     if let Some(v) = piloted.as_ref().filter(|v| !fleet.flights.iter().any(|f| f.object() == v.object as u32)) {
-        let arch = map.0.as_ref().and_then(|l| l.objects.get(v.object)).and_then(|o| o.archetype);
-        let f = Flight::new(v.clone(), Gear::of(&game.0, arch));
+        let f = Flight::new(v.clone(), Gear::of(&game.0, Some(v.arch)));
         if log {
             let (pitch, bank) = f.attitude();
             println!("t {now:.2}: {} (object {}) is flown: on its gear at {:.2}, heading {:.1}, pitch {pitch:+.1} bank {bank:+.1}; its feet at {:.2?}, the engine \
@@ -1427,12 +1456,15 @@ fn beacons(mut commands: Commands, time: Res<Time>, mut fleet: ResMut<Fleet>, mu
 mod tests {
     use super::*;
 
-    /// The names the hooks and the logs go by: `fv_chopper` is the type, `fv_chopper_2` sdm_e10's first pad's chopper (BF_LEVEL_DUMP).
+    /// The names the hooks and the logs go by: `fv_chopper` is the type, `fv_chopper_2` sdm_e10's first pad's chopper (BF_LEVEL_DUMP);
+    /// `xv_transport` is the transport the object tool puts down as a chopper (#824).
     #[test]
     fn the_names_hash_to_the_datas() {
         assert_eq!(bf_viewer::bf::hash::h("fv_chopper"), CHOPPER);
         assert_eq!(bf_viewer::bf::hash::h("fv_chopper_2"), 0x1612_97D3);
+        assert_eq!(bf_viewer::bf::hash::h("xv_transport"), TRANSPORT);
         assert_eq!(vehicles::name_of(0x1612_97D3), "fv_chopper_2");
+        assert_eq!(vehicles::name_of(TRANSPORT), "h_f8f66fa8");
     }
 
     /// The pilot's keys (#826): Space climbs (once it counts, `space_climbs`), Shift descends, Ctrl does nothing, W / S and A / D fly
@@ -1510,7 +1542,7 @@ mod tests {
 
     /// A chopper in the air at the origin, heading yaw 0 (-z).
     fn aloft_flight() -> Flight {
-        let v = Vehicle { name: 0x1612_97D3, object: 3, rest: Mat4::from_translation(Vec3::new(0.0, 30.0, 0.0)), hull: vehicles::Hull { lo: Vec3::splat(-1.0), hi: Vec3::splat(1.0) },
+        let v = Vehicle { name: 0x1612_97D3, object: 3, arch: CHOPPER, rest: Mat4::from_translation(Vec3::new(0.0, 30.0, 0.0)), hull: vehicles::Hull { lo: Vec3::splat(-1.0), hi: Vec3::splat(1.0) },
                           drawn: vehicles::Hull { lo: Vec3::splat(-1.0), hi: Vec3::splat(1.0) }, door_z: 0.0, rig: None, wreck: None };
         let gear = Gear { feet: FEET.map(|f| f.1), engine: ENGINE_POINT.1, nose: NOSE_POINT.1, found: 5 };
         let mut f = Flight::new(v, gear);

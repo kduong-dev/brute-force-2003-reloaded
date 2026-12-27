@@ -2226,7 +2226,7 @@ mod tests {
 
     /// The real hummer (play_vehicles.rs's tests' hull) with `rig`, placed at `place`.
     fn car(place: Mat4) -> Car {
-        let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: place,
+        let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, arch: 0, rest: place,
                           hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) },
                           drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()), wreck: None };
         Car::new(&v, rig(), place)

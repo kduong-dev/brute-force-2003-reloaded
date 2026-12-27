@@ -6,6 +6,11 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- The map editor's vehicles group now has the attack chopper and a transport chopper (made from the original transport model as a stand-in). Both can be placed, moved, copied, saved in a map and flown.
+
+
 ### Changed
 
 - The hummer has a furnished cab with real window glass, and its driver and passenger sit in it.

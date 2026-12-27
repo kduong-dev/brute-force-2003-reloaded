@@ -162,10 +162,63 @@ its milestone, as with `triage`. All the players' issues: `is:open -author:kduon
    (missing enemies, knockdown, ...) and anything that needs shared systems become follow-up
    tickets, not more rounds. When writing the spec, mark acceptance items Reloaded can't
    reach yet as blocked. Split new shared machinery into its own ticket that goes first.
-7. The lead summarises the result for the user. On their yes: merge to `main`, push, and the
-   commit's `Closes #N` closes the ticket. Then delete its worktree and branch and
-   the agents' captures for it (several GB of frames). Keep the build slot, and keep `todo/`
-   footage.
+7. The lead summarises the result for the user, then merges the branch into its version's
+   `release/v<x.y.z>` (a feature whose release has no branch yet waits on its own) and into
+   `chore/unreleased-preview`. Once the checks pass there, delete its worktree and branch and the
+   agents' captures for it (several GB of frames). Keep the build slot, and keep `todo/` footage.
+   The commit's `Closes #N` closes the ticket when the release reaches `main`.
+
+**Branches.** Names follow [Conventional Branch](https://conventionalbranch.org/): `<type>/<description>`,
+lowercase letters, digits and dots, words joined by single hyphens. Read the page if a name isn't
+covered here.
+- `main` is the released version and nothing else. Work reaches it only with its release.
+- `feature/<name>` for a new feature, one branch per feature and never one per milestone
+  (`feature/chopper`, `feature/troop-ship`); `bugfix/<name>` for a fix; `hotfix/<name>` for an urgent
+  fix to the released version; `chore/<name>` for docs, tools and dependencies; `release/v<x.y.z>` for
+  the next release while it is prepared.
+- **A feature branch carries its own feature only**, so a release can take it without taking anything
+  else. It starts from `main`, and nothing but `main` is merged into it: never another feature, a
+  release branch or the preview. A feature that can't work without another starts from that one's
+  branch, its ticket says so, and it can't ship before it.
+- **A release takes whole branches, by name.** Its `release/v<x.y.z>` starts from `main`, and only
+  branches the lead means to ship are merged in. Before each merge read
+  `git log --oneline release/v<x.y.z>..<branch>`: every commit must belong to that ticket or to a
+  feature that ships with it.
+- **A feature ships when it's ready.** Once reviewed and tested it goes into the next feature release
+  (a new minor version, not a fix release), whatever version it was planned for; the lead moves its
+  ticket to that milestone. Milestones are a plan, not a gate. An unfinished feature never holds a
+  release up.
+- **Push a feature branch** once its first round is built and its tests pass, and again after each
+  later round that does: GitHub is its backup. A `bugfix/` branch isn't pushed: its work gets there
+  with its release branch.
+- `chore/unreleased-preview` is the latest release plus all the unreleased work, to play and to find
+  conflicts early. It is untested, local to the product owner's PC and never pushed. Changes go one
+  way, into it: never release from it, merge it into another branch or start a branch from it, and
+  never make a fix there alone (fix the feature's own branch, then merge that).
+- A worktree made for an agent starts on a `worktree-agent-...` branch: rename it before the first
+  commit (`git branch -m feature/<name>`).
+- **Every change made ahead of its release has its line under `## [Unreleased]` in `CHANGELOG.md`**, on
+  its own branch. After any merge check that the line is still there: git can put it, without a
+  conflict, into the section of the version just released.
+- **When a branch is deleted**, here and on GitHub: a `bugfix/`, `feature/` or `hotfix/` branch once it
+  is reviewed, tested and merged into its release branch (a hotfix into `main`) and the checks pass
+  there ("Checks after a merge", below); a `chore/` branch once it is merged; a `release/v<x.y.z>` branch once that version is
+  published, as its tag keeps it. Look first that it has no commit that is nowhere else
+  (`git branch -d`, never `-D`). Ask the user before deleting a dropped feature's branch or any other
+  whose commits are only there.
+- **After each release** the lead merges `main` into every working branch, then rebuilds
+  `chore/unreleased-preview`: from the new `main`, every branch still in progress merged in anew, not
+  more merges on top of the old one. Git remembers how a conflict was settled (`rerere`, on in the
+  repository on this PC); check what it filled in before committing.
+
+**Checks after a merge.** The checks are `cargo build --bins` without warnings, both test suites on the
+PC (the only place with the game data) and GitHub's own run, which builds with the release's compiler.
+- **Don't run the same check on the same code twice.** When a merge gives exactly the tree that was
+  already built and tested (`git diff --stat <tested commit> <merge>` is empty), the developer's logs
+  stand: read them, and run nothing again. If it differs by anything but documents, run them.
+- **GitHub's run on every push of code to a release branch** must pass before a fix counts as done.
+- **The preview is checked once per batch** of merges, not after each, and always before a new build
+  goes behind the product owner's shortcut.
 
 **The board.** Tickets are tracked on the project "Brute Force Reloaded Project" (#4,
 owner `kduong-dev`). Its statuses are Backlog → Ready → In progress → In review → Done. The
@@ -262,6 +315,6 @@ Relay what agents report faithfully, including what failed or wasn't tested.
   section the change touches, inside the folder; a feature with no section yet gets a new file there, added
   to the folder's `README.md` index. A new page or folder goes in the index in `viewer/docs/README.md`.
   Cite a section by its file (`viewer/docs/play/radar.md`), not by the old page name.
-- Commits go on `main` (or a branch to be merged into it) with a short imperative subject and a
-  body that explains why. End it with `Closes #N` for each ticket it finishes. Commit or push
+- Commits go on a branch named by the rules above ("Branches"), never straight on `main`, with a
+  short imperative subject and a body that explains why. End it with `Closes #N` for each ticket it finishes. Commit or push
   only when asked.

@@ -242,13 +242,16 @@ impl Usable {
         // (a hummer, #554, the demo's own: in reach of its hull from any side, whatever the aim, which only ranks it
         // against what else is in reach: the dot with the way to the point of its hull the ring sits on. Not offered with no ground at
         // either door or round it to come out on, on the water if not dry (`Vehicle::exit_anywhere`, #650, #635): nobody gets in who can't get
-        // out; nor while it rolls, #555 (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
+        // out (a chopper hanging clear of the ground, #824, is let in: `Vehicle::hanging`); nor while it rolls, #555
+        // (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
         if let Some(v) = &self.vehicle {
             if v.rolling() {
                 return None;
             }
             let button = v.reach(v.place(), at, held)?;
-            v.exit_anywhere()?;
+            if !(self.craft == vehicles::Craft::Chopper && v.hanging()) {
+                v.exit_anywhere()?;
+            }
             let to = Vec2::new(button.x - at.x, button.z - at.z);
             return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
         }
@@ -430,12 +433,16 @@ impl Usables {
         (self.was_down, self.armed, self.held) = (true, false, 0.0);
     }
 
-    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538; a hummer it placed,
-    /// `Usable::of_vehicle`, #662); BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
-    /// or a hummer is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
+    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538; a hummer or a chopper it placed,
+    /// `Usable::of_vehicle` and `Usable::of_chopper`, #662, #824); BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
+    /// or a vehicle is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
     pub(super) fn add(&mut self, x: Usable) {
         if self.log {
-            let what = if x.vehicle.is_some() { "a placed hummer" } else { "a placed turret" };
+            let what = match (x.vehicle.is_some(), x.craft) {
+                (true, vehicles::Craft::Chopper) => "a placed chopper",
+                (true, vehicles::Craft::Hummer) => "a placed hummer",
+                _ => "a placed turret",
+            };
             println!("usable h_{:08x} ({:?}): {what}, use point at {:.1}", x.name, x.label, x.reach);
         }
         self.list.push(x);

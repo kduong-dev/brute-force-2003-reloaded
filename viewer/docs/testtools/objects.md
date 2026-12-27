@@ -128,15 +128,20 @@
     some are fragments (a `-master` that spawns its `-add`, a `-trail`). `BF_TEST_PLACER=<s>,tornado` picks one,
     `BF_TEST_PLACE=<s>,tornado,<x>,<z>` plays it there, and `BF_TEST_EFFECT=<s>,tornado,<x>,<z>`
     plays it without the menu.
-  * **vehicles** (#662): the group "vehicles", after the ALE effects (the list's last, so every entry
-    before it keeps its place), one entry, "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), with the model's
-    thumbnail. One put down is the drivable hummer a level places (`play_placed_vehicles.rs`): drawn as a
-    level draws its hummer, its hit points, its collision and its blocker in the arena, the use prompt
-    "Hold [X] to drive the hummer.", the ride, the sounds, the damage cues, the death and the wreck; its
-    name is `vehicle:<n>` (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`). Its tyres go on the ground where it is
-    put; put in the air it falls (the product owner's choice). The editor's selection moves, turns, copies,
-    duplicates and deletes it, and a map file saves it (`"object": "vehicle"`): [../editor.md](../editor.md),
-    "Vehicles", and [../play/vehicles.md](../play/vehicles.md), "A hummer the map editor puts down".
+  * **vehicles** (#662, #824): the group "vehicles", after the ALE effects (the list's last, so every entry
+    before it keeps its place), three entries, each with the model's thumbnail: "Hummer" (`fv_hummer`, h_f624d98a,
+    100 hp), "Attack chopper" (`fv_chopper`, h_f96a4b05, 400 hp) and "Transport chopper" (the original `xv_transport`,
+    h_f8f66fa8, 40 hp). A hummer put down is the drivable hummer a level places (`play_placed_vehicles.rs`): drawn as
+    a level draws its hummer, its hit points, its collision and its blocker in the arena, the use prompt "Hold [X] to
+    drive the hummer.", the ride, the sounds, the damage cues, the death and the wreck; its tyres go on the ground
+    where it is put, and put in the air it falls (the product owner's choice). A chopper put down is the flyable chopper
+    a level places (#824, [../play/vehicles.md](../play/vehicles.md), "Choppers the map editor puts down"): the prompt
+    "Hold [X] to fly the chopper." and the flight of play_chopper.rs (the transport flies as the chopper does until
+    #973, and takes the chopper's collision, its model having none). Each is named `vehicle:<n>`
+    (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`); put in the air, a chopper hangs. The editor's selection moves, turns,
+    copies, duplicates and deletes them, and a map file saves them (`"object": "vehicle"`): [../editor.md](../editor.md),
+    "Vehicles", and [../play/vehicles.md](../play/vehicles.md), "A hummer the map editor puts down" and "Choppers the
+    map editor puts down".
 * **In the air** (the free camera): a pickup gets play_pickups.rs's `DropIn` (it falls from
   where it's put, turned as the copy showed, and tumbles to rest as the grid's do), a weapon or
   a grenade `Thrown` from rest (the loose-body physics a dead character's gun uses; it settles

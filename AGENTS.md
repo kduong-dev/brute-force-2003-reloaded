@@ -44,6 +44,8 @@ or "Reloaded", never "the demo".
   marked as a guess in its comment, or the part left out).
 - In your own clone, start from an up-to-date main: `git fetch origin` and
   `git switch -c <tool>/<N>-<short-slug> origin/main` (`codex/853-respawn`, say). One branch per ticket.
+  Branch names follow https://conventionalbranch.org/: if your tool isn't one of its agent prefixes
+  (`claude/`, `codex/`, `copilot/`, `cursor/`), use `ai/`.
   For a later round on the same ticket, keep the branch and add commits to it.
 
 ## Building

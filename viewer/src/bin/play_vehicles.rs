@@ -434,6 +434,8 @@ pub(super) struct Vehicle {
     /// the arena's object number (`Tri::object`), what its collision is by: a level's its place in `Level::objects`, the map
     /// editor's one past them (`Arena::place_vehicle`)
     pub object: usize,
+    /// its object type's archetype (the model the flight reads its hardpoints from, play_chopper.rs `Gear::of`)
+    pub arch: u32,
     /// its transform as the level places it, or as the map editor put it down; where it is now is `place`
     pub rest: Mat4,
     /// the box round its collision (`Hull`)
@@ -521,7 +523,7 @@ impl Vehicle {
         let drawn = model.unwrap_or(hull);
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         let rig = super::driving::Rig::of(&tyres, &rims, &axles);
-        Some(Vehicle { name, object, rest, hull, drawn, door_z, rig, wreck })
+        Some(Vehicle { name, object, arch, rest, hull, drawn, door_z, rig, wreck })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
@@ -554,6 +556,16 @@ impl Vehicle {
     /// `enter` refuses it.
     pub fn rolling(&self) -> bool {
         super::driving::rolling(self.object as u32) || super::chopper::aloft(self.object as u32)
+    }
+
+    /// Whether it hangs clear of any floor (#824): the lowest point of its hull is more than `LEVEL_WITH` over the floor under its
+    /// middle, or no floor is under it. True of a chopper the editor put in the air (or moved there): `enter` and `Usable::in_front`
+    /// let one be got into with no spot to come out on, its pilot coming out only after it lands. False on the ground.
+    pub fn hanging(&self) -> bool {
+        let (Some(a), place) = (world::arena(), self.place()) else { return false };
+        let bottom = place.transform_point3(Vec3::new(0.0, self.hull.lo.y.min(0.0), 0.0));
+        a.floor_below_except(bottom.x, bottom.z, bottom.y + LEVEL_WITH, world::Body::Player, &[self.object as u32])
+            .is_none_or(|(y, _)| bottom.y - y > LEVEL_WITH)
     }
 
     /// Whether it has been taken out of the world (a destroyer-trigger, or its break's countdown ran out), or has fallen under its
@@ -957,10 +969,11 @@ impl Footprint {
     /// The heights a floor at `at` (x, z across the ground) is measured from (`Floor::fits`, `ground_in`): the ground the hummer rests on there
     /// (the plane of the face it lies on, `Rest`: a hummer across a slope has the slope's own height there) and its lowest corner (a hummer
     /// propped on a rock has its face's plane in the air and its lowest corner on the ground); a floor near either is level with it. A level
-    /// hummer's two are its origin's height, as before #635.
+    /// hummer's two are its origin's height, as before #635, or its hull's lowest point where the hull reaches under its origin (#824: the
+    /// transport chopper's collision sits on its hull's bottom, 2.27 m under the origin the editor placed it by).
     fn levels(&self, at: Vec2) -> [f32; 2] {
         match self.rest {
-            None => [self.frame.w_axis.y; 2],
+            None => [self.frame.w_axis.y + self.hull.lo.y.min(0.0); 2],
             Some(r) => [r.height(at), r.lowest],
         }
     }
@@ -1556,7 +1569,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     if log && ctl.session.is_none() {
         let flooded = |v: &Vehicle| super::vehicle_liquid::flooded(v.object as u32);
         let stuck = usables.iter().flat_map(|u| u.vehicles())
-            .find(|v| v.reach(v.place(), player.position, false).is_some() && (flooded(v) || v.usable() && v.exit_anywhere().is_none()))
+            .find(|v| v.reach(v.place(), player.position, false).is_some() && (flooded(v) || v.usable() && v.exit_anywhere().is_none() && !v.hanging()))
             .map(|v| (v.name, flooded(v)));
         if stuck != *noted {
             if let Some((n, flood)) = stuck {
@@ -1789,7 +1802,8 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
 
 /// The player gets into hummer `v`: refused (logged) when a ride runs already, the body is dead, not in the world, or its controls are
 /// off (a cutscene, a script's hold, a turret), or the hummer is flooded (#650), destroyed, gone, still rolling (#555) or being righted
-/// (#635), or has no ground at either door or round it (#635) to come out on, on the water if not dry.
+/// (#635), or has no ground at either door or round it (#635) to come out on, on the water if not dry. A chopper hanging clear of the
+/// ground (#824: one the editor put in the air) is let in without a spot to come out on (`Vehicle::hanging`).
 /// Otherwise the body is parked where it stands (hidden and still: `blocks_input`, `follow_camera`, `sight_list` and the rest read
 /// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front; and the
 /// squad's mates near the hummer board with it, a friendly NPC for a dead mate's seat (#561, play_vehicle_riders.rs `board`). Its model
@@ -1809,7 +1823,7 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player
         else if super::vehicle_liquid::flooded(v.object as u32) { Some("the hummer is flooded: its engine is dead for good".to_string()) }
         else if !v.usable() { Some(format!("the {} is destroyed or gone", craft.word())) }
         else if v.rolling() { Some(format!("the {} is {rolls}", craft.word())) }
-        else if v.exit_anywhere().is_none() { Some("no clear ground at either door or round it to come out on".to_string()) }
+        else if v.exit_anywhere().is_none() && !(craft == Craft::Chopper && v.hanging()) { Some("no clear ground at either door or round it to come out on".to_string()) }
         else { None };
     if let Some(why) = why {
         if log {
@@ -1976,7 +1990,7 @@ mod tests {
     /// A hummer as the real one measures (`LO`..`HI`, its doors' centre 0.42 m ahead of the middle: BF_VEHICLE_LOG's "doors at z -0.42"),
     /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
-        Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
+        Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, arch: HUMMER, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
                   hull: Hull { lo: LO, hi: HI }, drawn: Hull { lo: LO, hi: HI }, door_z: -0.42, rig: None, wreck: None }
     }
 
@@ -2282,6 +2296,16 @@ mod tests {
         assert!(f.rest.is_some() && f.frame != at(2.0), "2 degrees over is measured level");
         // (its frame turns about the world's up alone, at its origin)
         assert!((f.frame.transform_vector3(Vec3::Y) - Vec3::Y).length() < 1e-6 && (f.frame.w_axis - at(2.0).w_axis).length() < 1e-6);
+    }
+
+    /// A hull that reaches under its origin (#824: a placed transport chopper's, 2.27 m under it) is measured from its hull's bottom
+    /// where it stands; a hummer's stays its origin's height.
+    #[test]
+    fn a_hull_under_the_origin_is_measured_from_its_bottom() {
+        let mut v = hummer();
+        assert_eq!(v.footprint(v.rest).levels(Vec2::ZERO), [16.9; 2]);
+        v.hull.lo.y = -2.27;
+        assert_eq!(v.footprint(v.rest).levels(Vec2::new(40.0, -30.0)), [16.9 - 2.27; 2]);
     }
 
     /// A hummer across a 30 degree side slope (#635's first case: its own frame's spots sat in the slope on the low side and over it on the
