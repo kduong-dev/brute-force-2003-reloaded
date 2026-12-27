@@ -34,7 +34,10 @@ a building:
 * a floor is a face up to 45 degrees steep (WALKED) that is no blocker and takes nobody down it (`slides_down`). The
   movement itself climbs up to 65 degrees, but holds a dash up a slope that rises more than a step in a frame;
 * a body fits there: nothing over it for 2 m (HEAD), and no wall within its radius (0.4 m) from a step over its feet
-  to its head. Of two floors within 0.2 m of each other the upper counts, a plate or a mat lying on a floor;
+  to its head. Both are the movement's (`Arena::move_body`): a wall 0.5 m high, its step, is one, and the distance is measured
+  as its sweep does, not by an octagon round the body, 3 cm too wide at its corners, which shut a ledge one column wide that is
+  the only way up to 0.43 ha of Shrike Landing. Of two floors within 0.2 m of each other the upper counts, a plate or a mat
+  lying on a floor;
 * it isn't in a liquid that burns, nor within 1 m of one along the ground that goes on from it (SHORE), nor in one
   deeper than 1 m (DEEP). Shallow water is walked through.
 
@@ -65,7 +68,7 @@ Heartwood's building 0.2 to 0.3 m).
   links (`made_link`: play_nav.rs `walkable`, the ground under the line and a body moved along it by the movement's own
   sweep), both ways, and left out where it is refused. One over open, even ground alone (EASY: all eight columns round
   each of its columns are floors within 0.45 m) isn't asked: over all ten large maps the exact test, asked of every one
-  of the 488,206 links kept, refuses none.
+  of the 506,582 links kept, refuses none.
 * What no route from a seed can reach is left off.
 
 ### Who walks it, and how
@@ -116,7 +119,7 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
   was pushed over it (Long Array).
 * **The search** counts the straight way left double (MADE_WAY). The game's counts a link's length twice and that way
   once, and so looks at nearly all of a graph this dense. The ways between two bases are as long, and it looks at 1.5 to
-  5 times fewer points: 295 to 3,601 of 2,274 to 17,415 between the bases of the large maps, 0.1 to 0.6 ms.
+  5 times fewer points: 277 to 3,681 of 2,346 to 17,427 between the bases of the large maps, in 0.5 ms at most.
 * **The ground's tests are everyone's.** A level's points stand where its designers put them, clear of drops and
   liquids; a made graph's stand wherever there is floor. So the squad, the NPCs, the bots and `BF_TEST_ROUTE`'s
   character all walk by the rules a deathmatch bot has on an arena (`routes::bot`: #915's and #920's tests of the ground and
@@ -132,23 +135,23 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
 
 ### The ten large maps
 
-Made offline by the same code from each map's file with every piece in it, on this machine (an i5-13600KF, 20 threads). In the
-game, 168 makings with builds and other runs beside them took 0.2 to 1.1 s on average by map, Shrike Landing's 2.7 s at the worst.
-"Links" counts each way; "cut off" is ground joined to a seed's that no link leads to. On each map both bases and the five
-points are linked, every pair both ways.
+Made offline by the same code from each map's file of 27 December with every piece in it and every gate open, on this machine
+(an i5-13600KF, 20 threads, eight of them used). "Links" counts each way; "cut off" is ground joined to a seed's that no link
+leads to: Blackout's is the back of a rock 24 m up, Heartwood's two corners past a climb one column wide, both refused by the
+exact test. On each map both bases and the five points are linked, every pair both ways.
 
 | Map | Points | Links | Ground | Cut off | Made in |
 |---|---|---|---|---|---|
-| Blackout | 2,403 | 11,738 | 1.8 ha | 1 m2 | 0.24 s |
-| Broken Spire | 9,056 | 50,348 | 8.4 ha | 6 m2 | 0.87 s |
-| Canopy | 8,445 | 57,484 | 10.7 ha | 34 m2 | 0.43 s |
-| Deep Relay | 11,445 | 70,462 | 12.5 ha | 76 m2 | 0.61 s |
-| Ember Isles | 5,018 | 28,990 | 5.3 ha | 8 m2 | 0.42 s |
-| Heartwood | 4,311 | 22,764 | 3.5 ha | 2 m2 | 0.60 s |
-| Hollow Vein | 2,274 | 11,492 | 1.8 ha | 60 m2 | 0.35 s |
-| Long Array | 11,905 | 74,374 | 13.4 ha | 25 m2 | 0.71 s |
-| Shrike Landing | 17,415 | 101,316 | 17.7 ha | 32 m2 | 1.74 s |
-| Temple Bay | 9,698 | 59,238 | 10.3 ha | 9 m2 | 0.98 s |
+| Blackout | 5,289 | 29,016 | 5.0 ha | 215 m2 | 0.35 s |
+| Broken Spire | 9,164 | 50,736 | 8.4 ha | 6 m2 | 0.85 s |
+| Canopy | 8,477 | 57,610 | 10.7 ha | 34 m2 | 0.43 s |
+| Deep Relay | 11,441 | 70,444 | 12.5 ha | 43 m2 | 0.59 s |
+| Ember Isles | 5,039 | 29,062 | 5.3 ha | 6 m2 | 0.40 s |
+| Heartwood | 4,310 | 22,792 | 3.5 ha | 188 m2 | 0.49 s |
+| Hollow Vein | 2,346 | 11,796 | 1.8 ha | 40 m2 | 0.32 s |
+| Long Array | 11,932 | 74,548 | 13.4 ha | 22 m2 | 0.48 s |
+| Shrike Landing | 17,427 | 101,358 | 17.7 ha | 25 m2 | 1.05 s |
+| Temple Bay | 9,720 | 59,220 | 10.3 ha | 7 m2 | 0.86 s |
 
 ### Test hooks
 

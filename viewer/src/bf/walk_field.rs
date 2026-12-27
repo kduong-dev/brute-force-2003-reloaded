@@ -66,10 +66,12 @@ const SAME: f32 = 0.2;
 /// The height (m) over its feet a body needs free: play.rs BODY_HEIGHT (1.9 m) and 10 cm to spare for
 /// a floor that rises between two columns. Reloaded's own.
 const HEAD: f32 = 2.0;
-/// The height (m) over its feet a body meets walls from: under it is what the movement steps onto
-/// (play.rs STEP_UP, 0.5 m, `Arena::move_body`'s step), with 5 cm to spare (arena.rs CLIMB_SLACK).
-const STEP: f32 = 0.55;
-/// The body's radius (m, play.rs BODY_RADIUS): a wall nearer a column's middle leaves no room there.
+/// The height (m) over its feet a body meets walls from, one just so high among them: what the movement steps onto (play.rs
+/// STEP_UP, at which `Arena::move_body` cuts the walls, arena.rs `WallSection::of`).
+const STEP: f32 = 0.5;
+/// The body's radius (m, play.rs BODY_RADIUS): a wall nearer a column's middle leaves no room there. How near it is is measured
+/// as the movement does (`Poly::within`): an octagon round the body, 3 cm too wide at its corners, shut a ledge of Shrike
+/// Landing that is one column wide, the only way up to 0.43 ha.
 const BODY: f32 = 0.4;
 /// A floor's edge may miss a column's middle by this much (m) and the column still have the floor: two
 /// placed pieces laid edge to edge leave a crack, which the movement's ledge grace (play.rs
@@ -144,25 +146,34 @@ enum Met {
 }
 
 /// A convex polygon of a face cut to the space round a column (`Poly::cut`): a triangle has 3
-/// corners, and each of the eight sides of the space cut to adds one at most.
+/// corners, and each of the eight sides, the bottom and the top of the space cut to adds one at most.
 #[derive(Clone, Copy)]
 struct Poly {
-    v: [Vec3; 12],
+    v: [Vec3; 13],
     n: usize,
 }
 
 impl Poly {
     /// A face's triangle.
     fn of(v: &[Vec3; 3]) -> Poly {
-        let mut p = Poly { v: [Vec3::ZERO; 12], n: 3 };
+        let mut p = Poly { v: [Vec3::ZERO; 13], n: 3 };
         p.v[..3].copy_from_slice(v);
         p
     }
 
     /// The part of it on the side of the upright plane `n` . (x, z) + `d` = 0 that `n` points to.
     fn cut(&self, n: Vec2, d: f32) -> Poly {
-        let mut out = Poly { v: [Vec3::ZERO; 12], n: 0 };
-        let side = |p: Vec3| n.x * p.x + n.y * p.z + d;
+        self.part(|p| n.x * p.x + n.y * p.z + d)
+    }
+
+    /// The part of it at the heights from `lo` to `hi`, both among them.
+    fn between(&self, lo: f32, hi: f32) -> Poly {
+        self.part(|p| p.y - lo).part(|p| hi - p.y)
+    }
+
+    /// The part of it where `side`, a plane's, isn't under 0.
+    fn part(&self, side: impl Fn(Vec3) -> f32) -> Poly {
+        let mut out = Poly { v: [Vec3::ZERO; 13], n: 0 };
         for i in 0..self.n {
             let (p, q) = (self.v[i], self.v[(i + 1) % self.n]);
             let (sp, sq) = (side(p), side(q));
@@ -187,6 +198,26 @@ impl Poly {
     /// Its least and greatest height.
     fn heights(&self) -> (f32, f32) {
         self.v[..self.n].iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)))
+    }
+
+    /// Whether any of it is nearer than `r` across to the upright line through `c` (x, z): the measure the movement takes of a
+    /// wall cut to the body's heights (arena.rs `WallSection::closest`).
+    fn within(&self, c: Vec2, r: f32) -> bool {
+        let at = |i: usize| Vec2::new(self.v[i % self.n].x, self.v[i % self.n].z) - c;
+        // (the line goes through it where every edge has it on the same side)
+        let (mut left, mut right) = (false, false);
+        for i in 0..self.n {
+            let (p, q) = (at(i), at(i + 1));
+            let edge = q - p;
+            let near = p + edge * (-p.dot(edge) / edge.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            if near.length_squared() < r * r {
+                return true;
+            }
+            let side = edge.perp_dot(p);
+            left |= side > 0.0;
+            right |= side < 0.0;
+        }
+        left != right
     }
 }
 
@@ -240,13 +271,14 @@ fn over_middles(v: &[Vec3; 3], slack: f32, mut each: impl FnMut(usize, f32, bool
 
 /// Marks in `shut` the floors of `floors` (each its height; column `c`'s are `first[c]..first[c + 1]`)
 /// on whose column's middle a body can't stand for the wall `v` (its corners from the tile's): some of
-/// it within the body's radius of the middle (an octagon round it, 3 cm over at its corners), at a
-/// height between a step over the floor and the head (STEP, HEAD).
+/// it within the body's radius of the middle, at a height between a step over the floor and the head
+/// (STEP, HEAD). What an octagon round the body has of the wall is asked first, once for all the floors
+/// of the column.
 fn shut_by(v: &[Vec3; 3], floors: &[f32], first: &[u32], shut: &mut [bool]) {
     let whole = Poly::of(v);
     let (ylo, yhi) = whole.heights();
     let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
-    let meets = |f: f32, lo: f32, hi: f32| f + STEP < hi && f + HEAD > lo;
+    let meets = |f: f32, lo: f32, hi: f32| f + STEP <= hi && f + HEAD > lo;
     let slant = BODY * std::f32::consts::SQRT_2;
     for j in middles(lo.z - BODY, hi.z + BODY) {
         let z = middle(j);
@@ -274,7 +306,8 @@ fn shut_by(v: &[Vec3; 3], floors: &[f32], first: &[u32], shut: &mut [bool]) {
             }
             let (plo, phi) = p.heights();
             for k in here {
-                shut[k] |= meets(floors[k], plo, phi);
+                let f = floors[k];
+                shut[k] = shut[k] || (meets(f, plo, phi) && p.between(f + STEP, f + HEAD).within(Vec2::new(x, z), BODY));
             }
         }
     }
@@ -1035,8 +1068,12 @@ fn neighbours(n: usize, pairs: &[(u32, u32)]) -> Vec<Vec<u32>> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::arena::{Arena, Body, GroundGrid};
+    use crate::arena::{Arena, Body, GroundGrid, Mover};
     use bevy::math::Mat4;
+
+    /// The movement's own step up (m, bf_play's play.rs STEP_UP), and the height of the body it moves (BODY_HEIGHT).
+    const STEP_UP: f32 = 0.5;
+    const BODY_HEIGHT: f32 = 1.9;
 
     /// The map editor's ground from -16 to 16 m along x and z on a 1 m grid, as high as `height` says; the
     /// map ends at its edge.
@@ -1052,6 +1089,15 @@ pub(super) mod tests {
         let down = Vec3::NEG_Y * 0.2;
         let (a, b, c, d) = (lo, Vec3::new(lo.x, lo.y, hi.z), hi, Vec3::new(hi.x, hi.y, lo.z));
         [[a, b, c], [a, c, d], [a + down, c + down, b + down], [a + down, d + down, c + down]].map(|t| (t, 0)).to_vec()
+    }
+
+    /// A post on the ground at 0, `side` m along and across and `high` m high, its middle at `at` (x, z), turned by `yaw`: its four
+    /// sides and its top.
+    fn post(at: Vec2, side: Vec2, high: f32, yaw: f32) -> Vec<([Vec3; 3], u8)> {
+        let c = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(x, z)| at + Vec2::from_angle(yaw).rotate(Vec2::new(x, z) * side));
+        let p = |k: usize, y: f32| Vec3::new(c[k % 4].x, y, c[k % 4].y);
+        let sides = (0..4).flat_map(|k| [[p(k, 0.0), p(k + 1, high), p(k + 1, 0.0)], [p(k, 0.0), p(k, high), p(k + 1, high)]]);
+        sides.chain([[p(0, high), p(2, high), p(1, high)], [p(0, high), p(3, high), p(2, high)]]).map(|t| (t, 0)).collect()
     }
 
     /// Nothing but `pieces` over nothing: the ground a square far off.
@@ -1134,6 +1180,52 @@ pub(super) mod tests {
         let open = make_of(&ground(|_, _| 0.0), &[Vec3::ZERO]);
         let far = |m: &Making| m.points.iter().filter(|p| p.block.0 < -2).map(|p| (p.block, p.number, p.at)).collect::<Vec<_>>();
         assert_eq!(far(&m), far(&open), "the ground away from it as it was");
+    }
+
+    /// A wall shuts the columns the movement can't stand on (`shut_by`): among 60 posts of any size, turn and height round a
+    /// step's on level ground, a column has its floor just where a body on its middle touches none of their walls as the
+    /// movement meets them (`Arena::holding`). One that touches or misses by less than a centimetre isn't asked, nor one over
+    /// a post or with its middle in a post's wall, which the movement doesn't meet from there and no one gets to.
+    #[test]
+    fn a_floor_is_where_the_movement_meets_no_wall() {
+        let mut state = 7u32;
+        let mut any = |lo: f32, hi: f32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            lo + (hi - lo) * (state >> 8) as f32 / (1 << 24) as f32
+        };
+        let posts: Vec<(Vec2, Vec2, f32, f32)> = (0..60).map(|_| {
+            (Vec2::new(any(-15.0, 15.0), any(-15.0, 15.0)), Vec2::new(any(0.1, 2.5), any(0.1, 2.5)), any(0.3, 0.8), any(0.0, 3.0))
+        }).collect();
+        let a = posts.iter().fold(ground(|_, _| 0.0), |a, &(at, side, high, yaw)| a.with_piece(&post(at, side, high, yaw), Mat4::IDENTITY).0);
+        let m = make_of(&a, &[Vec3::ZERO]);
+        let (mut free, mut held) = (0, 0);
+        for (x, z) in (-32..32).flat_map(|x| (-32..32).map(move |z| (x, z))) {
+            let p = Vec2::new(middle(x), middle(z));
+            let touches = |r: f32| !a.holding(p, None, r, 0.0, BODY_HEIGHT, STEP_UP, None, Mover::Ai).is_empty();
+            let in_one = posts.iter().any(|&(at, side, _, yaw)| (Vec2::from_angle(-yaw).rotate(p - at).abs() - side / 2.0).max_element() < 0.02);
+            if in_one || touches(BODY) != touches(BODY - 0.01) {
+                continue;
+            }
+            assert_eq!(m.made.field.floors((x, z)).any(|f| m.made.field.y[f as usize] == 0.0), !touches(BODY), "at {p}");
+            *if touches(BODY) { &mut held } else { &mut free } += 1;
+        }
+        assert!(free > 2000 && held > 200, "{free} to stand on, {held} not");
+    }
+
+    /// A low wall across the way is stepped over by the movement while it's under its step and holds it from there on, and the
+    /// field says the same of it (STEP), at every centimetre from 0.4 to 0.6 m: no way leads over one a body stands before.
+    #[test]
+    fn a_low_wall_is_one_from_the_movement_s_step_on() {
+        for cm in 40..=60 {
+            let high = cm as f32 / 100.0;
+            let a = ground(|_, _| 0.0).with_piece(&post(Vec2::new(0.5, 0.0), Vec2::new(0.1, 40.0), high, 0.0), Mat4::IDENTITY).0;
+            let m = make_of(&a, &[Vec3::new(-6.0, 0.0, 0.0)]);
+            let (from, to) = (Vec2::new(-2.0, 0.3), Vec2::new(3.0, 0.3));
+            let over = a.move_body(from, to, BODY, 0.0, BODY_HEIGHT, STEP_UP, None, Mover::Ai).distance(to) < 0.01;
+            assert_eq!(over, cm < 50, "the movement over {high} m");
+            assert_eq!(m.made.line(Vec3::new(from.x, 0.0, from.y), Vec3::new(to.x, 0.0, to.y)), over, "the field over {high} m");
+            assert_eq!(m.points.iter().any(|p| p.at.x > 1.0), over, "points past {high} m");
+        }
     }
 
     /// A map's tiles are looked through on threads, however few there are, and one alone by the caller's (TILES_LEAST): F5
