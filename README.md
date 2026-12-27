@@ -107,7 +107,8 @@ Reloaded is written in Rust with [Bevy](https://bevyengine.org).
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The libraries it's built with keep their own licences, listed
+The code is under the [MIT licence](LICENSE), and so are the models we made ourselves, in
+[`viewer/assets/own/`](viewer/assets/own/). The libraries it's built with keep their own licences, listed
 in the download's `THIRD-PARTY-NOTICES.txt`.
 
 This project is not affiliated with or endorsed by Microsoft. Brute Force and its assets belong to their
