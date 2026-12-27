@@ -642,8 +642,8 @@ deathmatch's keep the game's rules):
   down, the drop probe and the liquids along it). Where it isn't walkable the skip is taken back, the
   point skipped the walk's current entry again, or the own point the drop left out goes back in first.
   Since #920 the bot's body is moved along a skip's way as well (`body_on`), as the patch moves one
-  along its links; the log's line says which of the two refused it, "isn't walkable: ... (#915)" or
-  "isn't clear for its body: ... (#920)".
+  along its links (less the links' own rule on a step up near a wall, #986); the log's line says which
+  of the two refused it, "isn't walkable: ... (#915)" or "isn't clear for its body: ... (#920)".
 * **Held to a point until the way on is walkable** (play_routes.rs `bot_step`, `hold_corner`). The walk
   counts a point as reached from 2 m off, and the game pairs that with its corner rule (FUN_00026d80,
   brain+0x9dc set at 0x26fe8): with the corridor to the next point blocked, the walk closes to 0.6 m of

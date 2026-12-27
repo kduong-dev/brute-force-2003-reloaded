@@ -392,9 +392,10 @@ const PATCH_END_OVER: f32 = 2.0;
 ///  - at `from`, if its own radius is over 0.7 (most of the mp maps' start points: 0.75 or 1), the
 ///    walk's corner corridor on to `to` clear (`nav::held_for_good`), or a route through it would be
 ///    held there for good;
-///  - with `body` (the patch's links and those of Reloaded's own walk points; the prune tests the
-///    data's without it): the walker's body steered to `to` and moved as the movement moves a
-///    character, its sweep against the walls and its step up clear of them (`body_walk`).
+///  - with `body` (the patch's links, the walk grid's and those of Reloaded's own walk points; the
+///    prune tests the data's without it): the walker's body steered to `to` and moved as the movement
+///    moves a character, its sweep against the walls and its step up clear of them, and no step up
+///    bringing a wall within its radius (#986) (`body_walk`).
 ///
 /// `objects` (the level's) name what a ray meets, for the log.
 fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from: &nav::Node, to: &nav::Node, body: bool) -> Result<(), String> {
@@ -431,7 +432,7 @@ fn walkable(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], from:
                             either side, is blocked)", from.radius));
     }
     if body {
-        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb), grace).1?;
+        body_walk(a, objects, (from.at.xz(), fa), (to.at.xz(), fb), grace, true).1?;
     }
     Ok(())
 }
@@ -493,17 +494,19 @@ pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: 
 }
 
 /// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
-/// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk`, the patch's test of
-/// its own links, alone (`body_way`; #920, play_routes.rs `hold_to_link`, asked as the walk turns at a point).
+/// (m, in all) the walls held it short on the way, and whether it gets there, or why not: `body_walk` alone, the patch's
+/// test of its own links less the rule on a step up near a wall (#986), so what the movement would do (`body_way`; #920,
+/// play_routes.rs `hold_to_link`, asked as the walk turns at a point).
 pub fn body_on(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32) -> (f32, Result<(), String>) {
     match point_floor(a, to, grace) {
-        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), grace),
+        Some(fb) => body_walk(a, &[], (from, feet), (to.at.xz(), fb), grace, false),
         None => (0.0, Err("no floor under the point".to_string())),
     }
 }
 
-/// `body_on` from the point `from` itself, the floor under it, to the point `to`: the link between them as the patch tests
-/// its own (#920, play_routes.rs `hold_to_link`): how far the walls held the body short, or None where it doesn't get there.
+/// `body_on` from the point `from` itself, the floor under it, to the point `to`: how far the walls held the body short on
+/// the link between them, or None where it doesn't get there (#920, play_routes.rs `hold_to_link`). That walk is the
+/// patch's test of the link less the rule on a step up near a wall (#986).
 pub fn body_link(a: &world::Arena, from: &nav::Node, to: &nav::Node, grace: f32) -> Option<f32> {
     let (short, there) = body_on(a, from.at.xz(), point_floor(a, from, grace)?, to, grace);
     there.is_ok().then_some(short)
@@ -548,7 +551,18 @@ const PATCH_STEP: f32 = 0.2;
 /// short ... by body 3 (object 44)", at (-18.9, 14.9) and (-19.5, 12.2)), and slid along them down
 /// the slope to the west, where it stood for good. Reloaded's own: the game sweeps a capsule up the
 /// slope with the move (FUN_0012cd10), and its routes have no such test.
-fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32) -> (f32, Result<(), String>) {
+///
+/// The link tests ask one thing more (`keep_radius`, #986): no step up may bring a wall within the
+/// body's whole radius, nearer than it was before the step (`Arena::rises_into`). The movement lets a
+/// climbing body 5 cm into a wall (CLIMB_SLACK), and where a step up would put it further in, it
+/// takes the whole step back: the level sweep didn't meet the wall, so nothing slides it past. mp4's
+/// grid link from (12, -12) up the bank to (8, -8) goes under a blocker of object 54 whose face comes
+/// down over the bank, at most 4.3 cm inside the body's radius on the link's own line (asked every
+/// 2 cm by a temporary diagnostic, not in the repository) and 1.1 cm at the walk's own steps, within
+/// that slack, so the link passed before this rule; a walker some 5 cm off the line was held there for
+/// good, about (10.3, -10.3). The bots' own checks as they walk (`body_on`) don't ask this: they ask
+/// what the movement would do.
+fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32, keep_radius: bool) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
     let (mut at, mut feet, mut short) = (from, fa, 0.0);
     let steps = 3 * (from.distance(to) / PATCH_STEP).ceil() as usize + 10;
@@ -577,6 +591,9 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
         }
         if g > feet + 1e-3 && !a.clear(next, BODY_RADIUS, g, g + BODY_HEIGHT, STEP_UP, who) {
             return (short + next.distance(at), Err(format!("a step up {:.2} m would raise the body into a wall, at ({:.1}, {:.1})", g - feet, next.x, next.y)));
+        }
+        if g > feet + 1e-3 && keep_radius && a.rises_into((at, feet), (next, g), BODY_RADIUS, BODY_HEIGHT, STEP_UP, who) {
+            return (short + next.distance(at), Err(format!("a step up {:.2} m would bring a wall within the body's radius, at ({:.1}, {:.1})", g - feet, next.x, next.y)));
         }
         (at, feet) = (next, g);
     }
@@ -957,7 +974,9 @@ fn patch_arena(g: &mut Graph, map: &str, objects: &[bf_viewer::bf::level::Placem
 
 /// BF_ROUTE_LOG's lines for the walk grid an arena with no walk graph gets (#851, `ground_grid`):
 /// its points and links (both ways, one way), the links tested and refused (counted by why, as the
-/// prune's are), the landings on a node that found no way there, the points left out, the time;
+/// prune's are; "a step up" counts both its reasons as one, a step into a wall and one that brings a
+/// wall within the body's radius, #986, which only BF_ROUTE_LOG=3's refusal lines tell apart), the
+/// landings on a node that found no way there, the points left out, the time;
 /// with BF_ROUTE_LOG=3 each point and the points it links to (after the patch, which links the
 /// level's points to it), and each link refused, from and to as (x, the floor, z). None made: no
 /// terrain. With it, the node its first point went in as (`push_grid`).
@@ -1380,6 +1399,28 @@ mod tests {
             n.state &= !WorldPoint::NO_SKIP;
         }
         assert_eq!(reach_first(&mut g), (Some((Some(0), nav::kind::WORLD)), Some(1), 2), "without the bit the second is skipped");
+    }
+
+    /// #986: the link tests refuse a link whose walk up a slope brings its head under a face within the body's radius,
+    /// though `clear` lets the walk take it: a ramp up 2 m in 8 from (0, 0) toward +x, and beside it a face 0.37 m off the
+    /// walk, its foot 2.62 m up, which the raised head comes to from x 3 on. Not where the face is 0.42 m off, not on the
+    /// way down, not in the bots' own check as they walk (`body_on`), and not without the body's walk (the prune's).
+    #[test]
+    fn a_link_up_under_a_face_within_the_body_s_radius_is_refused() {
+        let quad = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| [([a, b, c], 0u8), ([a, c, d], 0u8)];
+        let ramp = quad(Vec3::new(0.0, 0.0, -2.0), Vec3::new(0.0, 0.0, 2.0), Vec3::new(8.0, 2.0, 2.0), Vec3::new(8.0, 2.0, -2.0));
+        // (the face looking back at the walk, -z)
+        let face = |z: f32| quad(Vec3::new(3.0, 2.62, z), Vec3::new(3.0, 4.0, z), Vec3::new(5.0, 4.0, z), Vec3::new(5.0, 2.62, z));
+        let arena = |z: f32| world::Arena::flat(0.0).with_piece(&[ramp, face(z)].concat(), Mat4::IDENTITY).0;
+        let node = |x: f32, floor: f32| nav::Node { name: 0, kind: nav::kind::WORLD, at: Vec3::new(x, floor + PATCH_OWN_OVER, 0.0), flags: 0, radius: -1.0,
+                                                   links: vec![], state: nav::VALID, cover: true, cover_point: None, dodged: false };
+        let (low, high) = (node(0.0, 0.0), node(7.0, 1.75));
+        let near = arena(0.37);
+        assert_eq!(walkable(&near, &[], &low, &high, false), Ok(()), "without the body's walk");
+        assert!(walkable(&near, &[], &low, &high, true).is_err_and(|why| why.contains("within the body's radius")), "up under it");
+        assert_eq!(walkable(&near, &[], &high, &low, true), Ok(()), "and down");
+        assert_eq!(body_on(&near, low.at.xz(), 0.0, &high, GRAPH_GRACE).1, Ok(()), "what the movement would do");
+        assert_eq!(walkable(&arena(0.42), &[], &low, &high, true), Ok(()), "farther than the radius");
     }
 
     /// #850: flagged ground under some 22 degrees stops a slide as it starts (its first move is

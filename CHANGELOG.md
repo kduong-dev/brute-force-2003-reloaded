@@ -45,6 +45,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 #### Bots and arenas
 
 - A deathmatch bot that is just getting itself free is no longer moved along its route at that moment, and one moved after sticking three times at one spot now tries another way there before it is moved again.
+- On mp4 (The Bush), bots' routes no longer go up a bank under an overhang that caught them as they climbed.
 
 ## [0.2.1] - 2026-12-25
 
