@@ -1108,6 +1108,18 @@ impl Sensor {
         self.contact(who).is_some_and(|c| c.line)
     }
 
+    /// Whether the head-to-head sight ray to any contact was clear at this step's look (its entry's +0x80 bit 3, `ray_clear`'s,
+    /// whatever way the character faces): Move To's run or dash (play_orders.rs `move_out`, #924). The game asks it of one enemy:
+    /// MOVE_OUT's update FUN_00045fa0 of the brain's target (brain+0xa0, 0x45fbe-0x45fe2), ATTACK_MOVE_OUT's FUN_00045990 of the
+    /// enemy its goal was drawn for (the goal record's +0x58, 0x459e1-0x459fb). The squad's AI keeps no brain target here, so any
+    /// contact stands in. The game's pick takes an identified enemy with its ray and muzzle bits set over the one it kept
+    /// (FUN_0004ab70, at 0x4a844), and that change draws ATTACK_MOVE_OUT again for the new one (0x4aadd-0x4ab2d), so the two
+    /// differ where the game's enemy has no clear ray and every other clear ray is to one the pick can't take (muzzle line
+    /// blocked, or not identified yet): Reloaded runs there, the game dashes.
+    pub fn any_ray_clear(&self) -> bool {
+        self.contacts.iter().any(|c| c.ray)
+    }
+
     /// Whether both the sight ray and the muzzle line to contact `who` are clear: its entry's +0x80 bits 3 and 4, the two the
     /// target pick's choosers ask of every contact (0x49af0 at 0x49b82-0x49ba9, 0x49a70 at 0x49aa7-0x49ac6) and that its keep
     /// gives a target up without (FUN_0004a780). A deathmatch bot's are the world's pair table's bits, which don't depend on the

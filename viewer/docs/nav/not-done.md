@@ -21,8 +21,8 @@
   see a drop) and stays stuck below until the stuck handling puts it on the route's point.
 * The motion's open ends (#363): the game's members fight from attack goals (#33 take10: goal 120
   DEBUG1 from when each sees the enemy), which run and walk; the demo's keep the follow's dash,
-  and a member dashing with a target holds fire (the game's dash can't aim, its MOTION's
-  aim="false"; the demo's sprint plays the ready run with the gun raised, as the player's does
+  and a member dashing with a target holds fire (the game's dash can't aim, its MOTIONs'
+  `h_174cc57f`, #952; the demo's sprint plays the ready run with the gun raised, as the player's does
   after a shot). The facing override (brain+0x488, the follow's look-point near a cover point,
   FUN_00022790). The body's turn (the game's 400 degrees a second x k; the demo's 9 rad/s). The
   aim-points block (0x11d271-0x11d45e) behind the game's upper-body aim on the move. The shot
