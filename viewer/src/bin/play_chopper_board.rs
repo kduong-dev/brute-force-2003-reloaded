@@ -21,8 +21,11 @@
 //! `trans_in` (8.51 s: in through the left door, 4 s up the ladder, the aisle, onto the pilot's seat at the controls) with
 //! the ring over it, and only then is the transport flown. The squad's mates near its hull board its four cabin chairs with the player
 //! (nearest first, up to four, as a hummer's riders: `board_chairs`), sit on them drawn by play_vehicle_seated.rs's chair pose while he flies
-//! it (`chair_seats`, the chairs' `Seat::Chair`s), and get out with him at its hull's exit spots when the ride ends (`vehicle_riders::all_out`).
+//! it (`chair_seats`, the chairs' `Seat::Chair`s; they sit still, not a gunner's seat), and get out with him at its hull's exit spots when
+//! the ride ends (`vehicle_riders::all_out`), or before it by vehicle_riders.rs `out_of_turn` (dead, out of the world, a script's hold or
+//! walk, or ordered to MOVE_OUT: the reasons a hummer's rider gets out for, bar the car's).
 //! E landed plays `trans_out` (7.543 s) down and out through the door; the body is set down on the ground just outside the left door
+//! where that spot has ground level with the hull's bottom and room for a body (else at the ride's own exit spot, `exit_among`'s)
 //! and the camera is given the nearest heading with its whole boom clear of the hull (`clear_follow_yaw`: straight behind the body is into
 //! the transport's collision, which the follow camera's wall test meets from within, a close-up). **Not done:** the rest of #973's interior
 //! (the walls, floor, cockpit and hatch of play_interior.rs).
@@ -31,7 +34,8 @@
 //! replaces the pose and places the root at the animated root (so the camera and the drawn body follow it), with the
 //! body's input off (play_script.rs `blocks_input`). `finish_or_board`, `chair_seats`, `part_motion`, `door_prompt` and `ring_hud` run
 //! in `CockpitUpdate` (after the ride's controls and the frame's steps, before the cockpit's own systems): they finish a move, board at the
-//! chopper's steps (the transport's mates into its chairs), keep the transport's sitters on its chairs where it is now, move the door and
+//! chopper's steps (the transport's mates into its chairs), keep the transport's sitters on its chairs where it is now (putting out any
+//! that died, left the world, a script took or that were ordered to Move To), move the door and
 //! seat nodes (the cockpit's `cockpit door`, `cockpit seat`), cut and slide the transport's doors, draw the ladder, steps and chairs, and
 //! update the ring. `play_vehicles.rs` calls `ladder_ride` (the transport's hold's take-over) and `begin_out` (the get-out).
 //!
@@ -216,21 +220,31 @@ fn begin(kind: Kind, v: &Vehicle, player: &mut Player, home: Vec3, yaw: f32, ski
 pub(super) fn begin_out(v: &Vehicle, exit: Exit, player: &mut Player, log: bool) -> bool {
     let transport = v.arch == super::chopper::TRANSPORT;
     let kind = if transport { Kind::TransportOut } else { Kind::ChopperOut };
-    // (#973: the transport's last walk ends in the doorway at the left, so the body is set down on the ground just outside it)
+    // (#973: the transport's last walk ends in the doorway at the left, so the body is set down on the ground just outside it, where there
+    // is ground level with the hull's bottom and room for a body on it: else at the ride's own exit spot, `exit`, which `exit_among` found
+    // ground and room for)
     let place = v.place();
     let (feet, yaw, look) = if transport {
         let mut p = place.transform_point3(OUTSIDE_LEFT_DOOR);
         // (#973: the feet on the ground under the spot, measured from the hull's bottom: the frame's own height there is none: the doorway's
-        // sill is the cabin floor, 0.37 m over the ground outside)
+        // sill is the cabin floor, 0.37 m over the ground outside; `Arena::clear`: a body's room there, as the ride's spots ask)
         let bottom = place.transform_point3(Vec3::new(0.0, v.hull.lo.y, 0.0));
-        p.y = world::arena()
-            .and_then(|a| a.floor_below_except(p.x, p.z, bottom.y + 1.0, world::Body::Player, &[v.object as u32]))
-            .map_or(bottom.y, |f| f.0);
-        let door = place.transform_point3(DOOR_CENTRE[0]);
-        let out = Vec2::new(p.x - door.x, p.z - door.z);
-        // (the body faces out from the left door; the camera's heading is chosen when the body is set down, `finish`)
-        let yaw = (-out.x).atan2(-out.y);
-        (p, yaw, yaw)
+        let floor = world::arena().and_then(|a| {
+            let (y, _) = a.floor_below_except(p.x, p.z, bottom.y + 1.0, world::Body::Player, &[v.object as u32])?;
+            let room = (y - bottom.y).abs() <= 1.0 && a.clear(Vec2::new(p.x, p.z), BODY_RADIUS, y, y + BODY_HEIGHT, STEP_UP, world::Mover::Player);
+            room.then_some(y)
+        });
+        match floor {
+            Some(y) => {
+                p.y = y;
+                let door = place.transform_point3(DOOR_CENTRE[0]);
+                let out = Vec2::new(p.x - door.x, p.z - door.z);
+                // (the body faces out from the left door; the camera's heading is chosen when the body is set down, `finish`)
+                let yaw = (-out.x).atan2(-out.y);
+                (p, yaw, yaw)
+            }
+            None => (exit.feet, exit.yaw, exit.look),
+        }
     } else {
         (exit.feet, exit.yaw, exit.look)
     };
@@ -254,7 +268,8 @@ pub(super) fn begin_out(v: &Vehicle, exit: Exit, player: &mut Player, log: bool)
 }
 
 /// Where the body is set down after `trans_out`: the ground straight out from the left door, in the transport's frame (the design's
-/// last walk ends at (-1.0, CF, -1.0), in the doorway).
+/// last walk ends at (-1.0, CF, -1.0), in the doorway), where it has ground level with the hull's bottom and room for a body; else the
+/// ride's own exit spot (`begin_out`).
 const OUTSIDE_LEFT_DOOR: Vec3 = Vec3::new(-2.7, 0.0, -1.0);
 
 /// The move's pose for `p` this frame (play.rs `step_player`, after `vehicle_seated::pose`): replaces `pose` and places the
@@ -462,9 +477,11 @@ fn board_chairs(v: &Vehicle, player: &mut Player, squad: &mut Squad, vis: &mut Q
     }
 }
 
-/// The transport's cabin chairs kept while the player flies it (`CockpitUpdate`, after the flight and the frame's steps): each mate boarded
+/// The transport's cabin chairs kept while the player flies it (`CockpitUpdate`, after the frame's steps and the flight): each mate boarded
 /// into a chair (`board_chairs`) is set on its chair where the transport is now and drawn sitting there, as a hummer's riders are by
-/// vehicle_riders.rs `seat` (which keeps the hummer's own). One whose model has no pose for a chair stays hidden.
+/// vehicle_riders.rs `seat` (which keeps the hummer's own). A sitter that dies, is taken out of the world, is taken by a script's hold or
+/// walk, or (not the player) is ordered to Move To gets out at once through vehicle_riders.rs `out_of_turn`, as a hummer's rider does. One
+/// whose model has no pose for a chair stays hidden.
 fn chair_seats(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut vis: Query<&mut Visibility>,
                mut transforms: Query<&mut Transform>) {
     let list: Vec<(Who, super::vehicle_riders::Seat)> = super::vehicle_riders::riders().into_iter()
@@ -473,8 +490,26 @@ fn chair_seats(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squad: 
         return;
     }
     let Some(v) = ctl.piloted().cloned() else { return };
+    let log = std::env::var("BF_VEHICLE_LOG").is_ok();
+    let me = player.who();
+    // (where the player's hidden body stands, for a spot with no ground at all: `get_out`; and his parked spot counts as taken beside it)
+    let beside = player.position + Vec3::Y * GROUND;
+    let parked = ctl.parked().map(super::vehicle_riders::taken);
     let place = v.place();
     for (who, seat) in list {
+        // (the reasons a hummer's rider gets out with, bar a car's: dead, out of the world, a script's hold or walk, ordered to Move To)
+        let why = unit_mut(&mut player, &mut squad, who).and_then(|(m, _)| {
+            if m.dead { Some("dead") }
+            else if m.absent { Some("taken out of the world") }
+            else if m.held || !m.script_walk.is_empty() { Some("a script takes hold of it") }
+            else if who != me && m.command.mode == Mode::MoveOut { Some("ordered to Move To") }
+            else { None }
+        });
+        if let Some(why) = why {
+            super::vehicle_riders::out_of_turn(&v, seat, who, why, None, false, false, None, beside, parked, &mut player, &mut squad, &mut vis,
+                                               &mut transforms, log);
+            continue;
+        }
         let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else { continue };
         let Some(spot) = super::vehicle_seated::place(m, &v, seat, place) else {
             if let Some(Ok(mut b)) = m.loaded.as_ref().map(|l| vis.get_mut(l.root)) {

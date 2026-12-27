@@ -302,13 +302,15 @@ impl Body {
     }
 }
 
-/// Whether `seat` is a chair with a back: the cab's two and the chopper pilot's, not the bed's side boxes.
+/// Whether `seat` is a chair with a back: the cab's two, the chopper pilot's and the transport's cabin chairs (`Seat::Chair`), not the bed's
+/// side boxes.
 fn on_chair(seat: Seat) -> bool {
     !matches!(seat, Seat::BackLeft | Seat::BackRight)
 }
 
-/// Where the hips of `seat` are in its vehicle's frame (play_vehicle_ai.rs `seat_local`); None for a hummer's until its ride's first
-/// `watch` has its hull's box (`ride_frame`), which the pilot's doesn't depend on.
+/// Where the hips of `seat` are in its vehicle's frame (a transport cabin chair's in the chair's own frame, `CHAIR_HIPS` over its floor;
+/// play_vehicle_ai.rs `seat_local`); None for a hummer's until its ride's first `watch` has its hull's box (`ride_frame`), which the
+/// pilot's doesn't depend on.
 fn hips_of(seat: Seat) -> Option<Vec3> {
     if seat == Seat::Pilot {
         return Some(super::cockpit_design::HIPS);
@@ -639,12 +641,14 @@ pub(super) fn drawn_as(m: &Player, seat: Seat) -> &'static str {
 }
 
 /// The turn of a sitter's model in its vehicle's frame for `seat`: the cab's and the chopper's pilot face the front (the frame's -z, the
-/// model's own forward), the bed's left one turned to face +x (the middle line, from its side box at -x) and the right one -x (the product
-/// owner's troop-truck seats, #668).
+/// model's own forward), a transport cabin chair its own way in the cabin (#973, `CHAIRS`' yaw in the transport: `seat_local` puts it
+/// there, and its own frame faces the way the chair does), the bed's left one turned to face +x (the middle line, from its side box at
+/// -x) and the right one -x (the product owner's troop-truck seats, #668).
 fn facing(seat: Seat) -> Quat {
     match seat {
         Seat::Driver | Seat::Front | Seat::Pilot => Quat::IDENTITY,
-        Seat::Chair(i) => Quat::from_rotation_y(super::chopper_board::CHAIRS[i].2.to_radians()),
+        // (an index past the design's chairs is no chair: straight ahead)
+        Seat::Chair(i) => Quat::from_rotation_y(super::chopper_board::CHAIRS.get(i).map_or(0.0, |c| c.2).to_radians()),
         Seat::BackLeft => Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
         Seat::BackRight => Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
     }
@@ -765,7 +769,8 @@ fn hips_at(body: &Body, seat: Seat, lo: Vec3, hi: Vec3, door_z: f32, w: f32) -> 
 }
 
 /// Puts rider `m`, drawn seated in `seat` of hummer or chopper `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive;
-/// play_cockpit.rs `seat_pilot`, after the flight), where it is now: the model turned with the whole of it (its pitch and roll too) and the
+/// play_cockpit.rs `seat_pilot`, after the flight; play_chopper_board.rs `chair_seats` for a transport's cabin chair), where it is now:
+/// the model turned with the whole of it (its pitch and roll too) and the
 /// seat's way, a sitter's posed pelvis bone (`Player::last_world`, this frame's step) on its hips' point there (`hips_at`), a kneeler's floor
 /// on the kneel's point (play_vehicle_ai.rs `kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under
 /// its hips (`GROUND`, straight down, as #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground.

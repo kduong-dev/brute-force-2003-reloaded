@@ -5852,7 +5852,9 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   plays `trans_out` (7.543 s) down and out through the door; the last walk ends in the doorway, so the body is set down on the ground
   just outside the left door as a standing start (`testtools::teleport`: put down by its position alone, its last ground position still
   the animated frame's in the doorway, the hull's collision moved it back there the same frame), facing away from the hull; a shut left
-  door opens for the exit. The camera heading is the nearest to the body's facing with its whole boom clear of the hull
+  door opens for the exit. That spot holds only where the ground there is level with the hull's bottom and has room for a body
+  (`Arena::clear`); where a map has a rock or a wall there, the body is set down at the ride's own exit spot (`exit_among`'s, the
+  driver's side, with its camera heading). The camera heading is the nearest to the body's facing with its whole boom clear of the hull
   (`clear_follow_yaw`: straight behind the body is into the transport's collision, which the follow camera's wall test meets from within,
   a 0.4 m close-up). At body 116.7 degrees the heading is -163.3 and the boom the full 4.2 m, the body on the ground at (1.30, -1.05,
   -1.00).
@@ -5861,9 +5863,12 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   for a hummer's riders, nearest first, up to its four chairs; a mate left out is logged and why). Each is set on its chair at once (its
   hips `CHAIR_HIPS` over the cabin floor, its feet on it, facing the cabin's middle: `Seat::Chair`, play_vehicle_ai.rs `seat_local`),
   drawn sitting by play_vehicle_seated.rs's chair pose (play_vehicle_cab_pose.rs `Chair::of`), and kept on its chair where the
-  transport is while the player flies it (`chair_seats`, in `CockpitUpdate` after the flight); they get out at its driver-side exit
-  spots with the player when the ride ends (`all_out`, as a hummer's riders). **Reloaded's own** (the real game's transport is the
-  level's animated model); the pose is the sitters' common one, the chairs' places the design's (chopint.py). Checked with
+  transport is while the player flies it (`chair_seats`, in `CockpitUpdate` after the flight); they sit still and don't fire (a cabin
+  chair is no gunner's seat: their guns stay down). They get out at its driver-side exit spots with the player when the ride ends
+  (`all_out`, as a hummer's riders), or before it through vehicle_riders.rs `out_of_turn` on the reasons a hummer's rider gets out
+  for, bar the car's: dead, taken out of the world, taken by a script's hold or walk, or (not the player) ordered to Move To.
+  **Reloaded's own** (the real game's transport is the level's animated model); the pose is the sitters' common one, the chairs'
+  places the design's (chopint.py). Checked with
   `BF_TEST_FULL_SQUAD=1` (three mates on the chairs, seen through the open left door in flight with `BF_TEST_FREECAM`) and
   `BF_TEST_PILOT=12.0,1,1,0;13.0,0,1,0`.
 * **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs). While

@@ -272,8 +272,9 @@ pub(super) fn seat_local(seat: Seat, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoi
             (hips.x, hips.z, (super::cockpit_design::FLOOR, hips.y, hips.y + SEAT_HEAD - SEAT_HIPS), 0.0)
         }
         Seat::Chair(i) => {
-            // (#973: a transport's cabin chair, on its cabin floor; its own frame's floor over CF, `CHAIR_HIPS`)
-            let (x, z, _) = super::chopper_board::CHAIRS[i];
+            // (#973: a transport's cabin chair, on its cabin floor; its own frame's floor over CF, `CHAIR_HIPS`; an index past the design's
+            // chairs is no chair: the middle line)
+            let (x, z, _) = super::chopper_board::CHAIRS.get(i).copied().unwrap_or((0.0, 0.0, 0.0));
             let floor = super::chopper_move::CF;
             (x, z, (floor, floor + super::chopper_board::CHAIR_HIPS, floor + super::chopper_board::CHAIR_HIPS + SEAT_HEAD - SEAT_HIPS), 0.0)
         }

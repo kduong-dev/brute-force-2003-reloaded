@@ -13,7 +13,8 @@
 //!    `ai_fire`'s random bursts), turned to its target with its gun lowered through a pause (`pause_on`), at the gun's
 //!    cadence through a window. Its field of view is all round (play_brain.rs `Sensor::scan`: a seated
 //!    body turns its upper body to what it fires at, so it sees as far round as it can turn). The driver doesn't fire (the roof gun is
-//!    #560), nor does a friendly NPC set as a dummy. No grenades from a seat.
+//!    #560), nor does a friendly NPC set as a dummy, nor a sitter on a transport's cabin chair (#973: not a gunner's seat, its guns down).
+//!    No grenades from a seat.
 //!  - **A clear line from the gun** (`line_from_gun`): a rider fires only along a line from its gun's muzzle (play_reticle.rs
 //!    `gun_muzzle`, where its shots leave) to its target's hips that meets nothing of the world (play_roller.rs `clear`: the hummer's own
 //!    collision is part of it, so its cab and hull block) and passes no one else in the hummer (`crosses_aboard`: each other seat's body
@@ -141,14 +142,17 @@ pub(super) fn forget() {
 /// the module notes): `target` and `toward` as the AI's gates left them (`seen`'s hips and where it would turn), `me` its place in
 /// `sight`. A bed rider fires at the first of the hostiles it may fire at (`candidates`: its target first, else the nearest) whose line
 /// from its gun is clear (`line_from_gun`); with none it turns its gun up onto the target, or onto `toward`, and holds its fire. The
-/// front passenger leans out of its window only for a clear shot (`think_front`). The driver, a rider not drawn in its seat and a
-/// friendly NPC that doesn't fight are only held still; so is one with nothing to fire at or turn to, as #561 left it.
+/// front passenger leans out of its window only for a clear shot (`think_front`). The driver, a rider not drawn in its seat, a transport's
+/// cabin-chair sitter (#973) and a friendly NPC that doesn't fight are only held still; so is one with nothing to fire at or turn to, as
+/// #561 left it.
 pub(super) fn think(m: &mut Player, me: usize, sight: &[Seen], target: Option<Vec3>, toward: Option<Vec3>, game: &Game, dt: f32) {
     // (last frame's aim: a fight that ends lets the gun go, `ai_fire`; the front passenger keeps its gun on it while it holds out)
     let was_at = m.ai_target;
     vehicle_riders::still(m);
     let Some(seat) = vehicle_riders::riding_in(m) else { return };
-    if !super::vehicle_seated::shown(m) || m.npc.is_some_and(|n| !n.fight) {
+    // (#973: a transport's cabin chair is no gunner's seat: its guns are down and its model is posed sitting for the chair alone; it is held
+    // still, as the driver is)
+    if matches!(seat, Seat::Chair(_)) || !super::vehicle_seated::shown(m) || m.npc.is_some_and(|n| !n.fight) {
         return;
     }
     // (its target as its gates left it: the one they let through, else the one the muzzle corridor or its orders refused it)

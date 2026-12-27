@@ -246,8 +246,9 @@ fn seat_side(seat: Seat) -> Side {
     match seat {
         Seat::Driver | Seat::BackLeft | Seat::Pilot => Side::Driver,
         Seat::Front | Seat::BackRight => Side::Passenger,
-        // (a transport's cabin chairs: no mate comes to a hummer's door for one, but by the side of the cabin it is on)
-        Seat::Chair(i) => if super::chopper_board::CHAIRS[i].0 < 0.0 { Side::Driver } else { Side::Passenger },
+        // (a transport's cabin chairs: no mate comes to a hummer's door for one, but by the side of the cabin it is on; the passenger's side
+        // for an index past the design's chairs)
+        Seat::Chair(i) => if super::chopper_board::CHAIRS.get(i).is_some_and(|c| c.0 < 0.0) { Side::Driver } else { Side::Passenger },
     }
 }
 

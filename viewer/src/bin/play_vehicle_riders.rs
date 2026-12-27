@@ -18,7 +18,9 @@
 //!    mirrored), both on the seats the cab has since #984, and two in the back, on the bed's side boxes over the wheel wells, facing each
 //!    other (#668: on the bed's floor before). Four, the whole squad. Where each is: `seat_points`. The transport's four cabin chairs are
 //!    seats too (#973, `Seat::Chair`): the squad's mates near the transport board them when the player climbs in (play_chopper_board.rs
-//!    `board_chairs`), and `chair_seats` keeps them on them where the transport is while he flies it.
+//!    `board_chairs`), `chair_seats` keeps them on them where the transport is while he flies it, and puts a sitter out through
+//!    `out_of_turn` on the reasons a hummer's rider gets out for, bar the car's: dead, out of the world, a script's hold or walk, or
+//!    ordered to MOVE_OUT.
 //!  - **Who boards** (`board`), at the moment the player gets in (play_vehicles.rs `enter`: the prompt's hold or the hook): the squad's
 //!    mates first, then for each seat still free and each of the mates who is dead a friendly NPC. Each one alive and in the world,
 //!    not held by a script, a scripted walk or a test hook, not frozen or in the air, within `BOARD_RANGE` across the ground of the
@@ -142,7 +144,8 @@ pub(super) enum Seat {
     /// (play_cockpit.rs), and nobody sees it there
     Pilot,
     /// one of the transport's four cabin chairs (#973, play_chopper_board.rs `CHAIRS`, the index its place there): its squad's passengers,
-    /// drawn sitting on them while the player flies it (`play_chopper_board.rs` `board_chairs`, `chair_seats`)
+    /// drawn sitting on them while the player flies it (`play_chopper_board.rs` `board_chairs`, `chair_seats`), put out through
+    /// `out_of_turn`
     Chair(usize),
 }
 
@@ -158,7 +161,7 @@ impl Seat {
             Seat::BackLeft => "back left",
             Seat::BackRight => "back right",
             Seat::Pilot => "pilot's",
-            Seat::Chair(_) => "cabin chair's",
+            Seat::Chair(_) => "cabin",
         }
     }
 }
@@ -547,7 +550,8 @@ pub fn plugin(app: &mut App) {
 /// The riders' frame, after the drive (see the module notes): first #678's (play_vehicle_boarding.rs `frame`, while a ride runs or someone
 /// is on the way: those on their way to a door kept or sent back to their follow, those at a door put in their seats, those who may set
 /// off sent), then each one who gets out now does (dead, out of the world, taken by a
-/// script's hold or walk, thrown out of an overturned hummer, #668, or, not the controlled one, ordered to MOVE_OUT), set down at a door
+/// script's hold or walk, thrown out of an overturned hummer, #668, or, not the controlled one, ordered to MOVE_OUT), through
+/// `out_of_turn`, set down at a door
 /// spot (`get_out`; a thrown one goes limp there, play_vehicle_seated.rs `throw`, pushed at the hummer's speed at its seat, `driving`'s
 /// `Car::velocity_at`); the rest are put in their seats where the hummer is now and their roots placed (play.rs `update_player` leaves
 /// the riders out of its placing, as of `collide` and the floor): one drawn seated (#668, play_vehicle_seated.rs `place`) at the root
@@ -624,7 +628,6 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
     let beside = super::vehicles::driver().and_then(|d| {
         std::iter::once(&*player).chain(squad.0.iter()).find(|m| m.who() == d).map(|m| m.position + Vec3::Y * GROUND)
     }).unwrap_or(place.w_axis.truncate());
-    let name = super::vehicles::name_of(v.name);
     // (the spot the driver's hidden body was last put on counts as taken beside where it stands: `taken`)
     let parked = ctl.parked().map(taken);
     // (#668: rolled past `THROWN_TILT`, the hummer throws its riders out, at its own speed at each one's seat: play_vehicle_seated.rs)
@@ -649,36 +652,8 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
             else if !controlled && m.command.mode == Mode::MoveOut { Some("ordered to Move To") }
             else { None };
         if let Some(why) = why {
-            if let Ok(mut r) = RIDERS.lock() {
-                r.retain(|&(w, _)| w != who);
-            }
-            let near = others(&player, &squad, who, parked);
-            let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else { continue };
-            // (where its body is in the seat as the hummer is now, for the throw's speed)
-            let from = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z).hips;
-            let at = get_out(&v, seat, m, &near, false, beside, &mut bodies, &mut transforms);
-            // (dead in the fall past the edge: its ragdoll, built next frame, goes on at the hummer's speed at its seat, play.rs
-            // `death_velocity`, not from a standstill beside the falling hummer)
-            if fell {
-                m.last_velocity = car.map_or(Vec3::ZERO, |c| c.velocity_at(from));
-            }
-            if overturned && !m.dead && !m.absent {
-                let out = m.position - place.w_axis.truncate();
-                super::vehicle_seated::throw(m, car.map_or(Vec3::ZERO, |c| c.velocity_at(from)), out, &mut bodies, &mut transforms);
-            } else {
-                super::vehicle_seated::stand_up(m, &mut bodies, &mut transforms);
-            }
-            // (#692: in the air beside a hummer gone over the edge or into a hole, its fall began where the hummer's did, and one on its
-            // feet falls from there, play_editor_edge.rs `let_go`: a Move To mid-fall was #692's review's case. After the throw, which
-            // sets a limp body down where the teleport put it)
-            if let Some(a) = over.as_ref() {
-                super::editor_edge::let_go(a, m);
-            }
-            if log {
-                let thrown = super::vehicle_seated::thrown_at(m).map_or(String::new(), |t| format!(", limp at {:.2} m/s ({t:.2})", t.length()));
-                println!("t {now:.2}: {} gets out of {name}'s {} seat: {why}; {at}{thrown}; health {:.1} of {:.1}{}", unit_name(m), seat.name(), m.health,
-                         m.max_health, m.command.point.filter(|_| m.command.mode == Mode::MoveOut).map_or(String::new(), |p| format!(", on to {p:.2}")));
-            }
+            out_of_turn(&v, seat, who, why, over.as_deref(), fell, overturned, car, beside, parked, &mut player, &mut squad, &mut bodies,
+                        &mut transforms, log);
             continue;
         }
         let points = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z);
@@ -701,6 +676,52 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
             Some(root) => root_at(m, root, &mut transforms),
             None => place_root(m, &mut transforms),
         }
+    }
+}
+
+/// A rider put out of its seat before the ride ends, for `why`: dead, taken out of the world, taken by a script's hold or walk, or (not
+/// the controlled one) ordered to MOVE_OUT; for a hummer also thrown out of an overturned one (`seat`, #668: `overturned`, and `car` for
+/// its speed at the rider's seat, `driving::Car::velocity_at`), or dead in the fall past the edge of a map that ends at its ground
+/// (`fell`, `over`: its ragdoll goes on at the car's speed at its seat, play.rs `death_velocity`). A transport's cabin-chair sitter gets
+/// out by the same rules through play_chopper_board.rs `chair_seats` (#973), with none of a car's. Off the riders' list, it is set down at
+/// a door spot (`get_out`: `others` passed over, the driver's `parked` spot, `taken`, among them; `beside` where the driver's body
+/// stands), stood up where it was drawn sat (`stand_up`) or thrown (`throw`), let go of in the void (`let_go`), and logged.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn out_of_turn(v: &Vehicle, seat: Seat, who: Who, why: &str, over: Option<&world::Arena>, fell: bool, overturned: bool,
+                          car: Option<&super::driving::Car>, beside: Vec3, parked: Option<Vec3>, player: &mut Player, squad: &mut Squad,
+                          bodies: &mut Query<&mut Visibility>, transforms: &mut Query<&mut Transform>, log: bool) {
+    if let Ok(mut r) = RIDERS.lock() {
+        r.retain(|&(w, _)| w != who);
+    }
+    let now = player.sim_time;
+    let near = others(player, squad, who, parked.map(taken));
+    let Some((m, _)) = unit_mut(player, squad, who) else { return };
+    let place = v.place();
+    // (where its body is in the seat as the vehicle is now, for the throw's speed)
+    let from = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z).hips;
+    let at = get_out(v, seat, m, &near, false, beside, bodies, transforms);
+    // (dead in the fall past the edge: its ragdoll, built next frame, goes on at the vehicle's speed at its seat, play.rs
+    // `death_velocity`, not from a standstill beside the falling vehicle)
+    if fell {
+        m.last_velocity = car.map_or(Vec3::ZERO, |c| c.velocity_at(from));
+    }
+    if overturned && !m.dead && !m.absent {
+        let out = m.position - place.w_axis.truncate();
+        super::vehicle_seated::throw(m, car.map_or(Vec3::ZERO, |c| c.velocity_at(from)), out, bodies, transforms);
+    } else {
+        super::vehicle_seated::stand_up(m, bodies, transforms);
+    }
+    // (#692: in the air beside a hummer gone over the edge or into a hole, its fall began where the hummer's did, and one on its feet falls
+    // from there, play_editor_edge.rs `let_go`: a Move To mid-fall was #692's review's case. After the throw, which sets a limp body down
+    // where the teleport put it)
+    if let Some(a) = over {
+        super::editor_edge::let_go(a, m);
+    }
+    if log {
+        let name = super::vehicles::name_of(v.name);
+        let thrown = super::vehicle_seated::thrown_at(m).map_or(String::new(), |t| format!(", limp at {:.2} m/s ({t:.2})", t.length()));
+        println!("t {now:.2}: {} gets out of {name}'s {} seat: {why}; {at}{thrown}; health {:.1} of {:.1}{}", unit_name(m), seat.name(), m.health,
+                 m.max_health, m.command.point.filter(|_| m.command.mode == Mode::MoveOut).map_or(String::new(), |p| format!(", on to {p:.2}")));
     }
 }
 
