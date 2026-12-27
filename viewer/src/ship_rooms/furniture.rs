@@ -171,6 +171,10 @@ impl<R> Default for Furniture<R> {
 const NO_WAY: f32 = 0.95;
 /// What lies nearer to each other than this (m) has nothing between it to be closed off. Reloaded's own.
 const TOUCH: f32 = 0.01;
+/// How far (m) a wall has to come round a thing's corner to be in front of that side of it: one that comes less is beside the thing, and
+/// nothing is closed for it. The troop ship's bunks have a panel at their back that is longer than their beds, and those go 2.5 cm through
+/// it: nobody is to be held off its ends. Reloaded's own.
+const CORNER: f32 = 0.03;
 
 /// What a prop takes up of a deck: its room, and from where to where (x, z) what it stops reaches.
 type Stand<R> = (R, Vec2, Vec2);
@@ -178,7 +182,7 @@ type Stand<R> = (R, Vec2, Vec2);
 /// What is between a stand whose deck is at height `deck` and a wall of its room, on each side of it where nobody gets through
 /// (NO_WAY): from that side, as wide as it is, to the nearest of `ship`'s triangles that would hold a body on the deck there.
 /// It is as deep all along as at that nearest place. So a gap that widens along a slanting wall stays open behind that, nothing is
-/// closed on a side that the wall touches or reaches into anywhere, and past a corner no wall is looked for. The troop ship has
+/// closed on a side that the wall touches or reaches into anywhere, and past a corner no wall is looked for (CORNER). The troop ship has
 /// such gaps, up to 0.57 m wide along a side and 0.81 past a corner; nobody ended in one in the searches of its rooms
 /// (viewer/docs/maps/troop-ship.md, "Verified").
 fn to_the_walls<R: Copy>((room, lo, hi): Stand<R>, deck: f32, ship: &[[Vec3; 3]]) -> Vec<Stand<R>> {
@@ -192,12 +196,17 @@ fn to_the_walls<R: Copy>((room, lo, hi): Stand<R>, deck: f32, ship: &[[Vec3; 3]]
         // (the space from its middle out that way, over the heights a wall holds a body at)
         let (side, plus, minus) = (((hi - lo) / 2.0).dot(way.abs()), way.max(Vec2::ZERO), (-way).max(Vec2::ZERO));
         let (from, to) = (lo + (side * plus) - NO_WAY * minus, hi - (side * minus) + NO_WAY * plus);
-        let (low, high) = (from.extend(deck + STEP_UP).xzy(), to.extend(deck + HEIGHT).xzy());
-        let near = |t: &&[Vec3; 3]| t[0].max(t[1]).max(t[2]).cmpge(low).all() && t[0].min(t[1]).min(t[2]).cmple(high).all();
-        let space = Cell::of_box(low, high);
-        let free = ship.iter().filter(near).filter(wall).flat_map(|t| within(t, &space.0)).map(|p| way.dot(p.xz() - middle) - side).fold(NO_WAY, f32::min);
+        // (how far off the nearest wall in it is; without so much of it at each corner)
+        let free = |corner: f32| {
+            let corner = (Vec2::ONE - way.abs()) * corner;
+            let (low, high) = ((from + corner).extend(deck + STEP_UP).xzy(), (to - corner).extend(deck + HEIGHT).xzy());
+            let near = |t: &&[Vec3; 3]| t[0].max(t[1]).max(t[2]).cmpge(low).all() && t[0].min(t[1]).min(t[2]).cmple(high).all();
+            let space = Cell::of_box(low, high);
+            ship.iter().filter(near).filter(wall).flat_map(|t| within(t, &space.0)).map(|p| way.dot(p.xz() - middle) - side).fold(NO_WAY, f32::min)
+        };
+        let deep = free(0.0);
         // (one that stands against the wall, or in it, needs nothing)
-        (TOUCH..NO_WAY).contains(&free).then(|| (room, from + side * plus + (NO_WAY - free) * minus, to - side * minus - (NO_WAY - free) * plus))
+        ((TOUCH..NO_WAY).contains(&deep) && free(CORNER) < NO_WAY).then(|| (room, from + side * plus + (NO_WAY - deep) * minus, to - side * minus - (NO_WAY - deep) * plus))
     }).collect()
 }
 
@@ -329,6 +338,8 @@ mod tests {
             ("one that slants away", slanting((1.3, 0.0), (1.8, 2.0)), Some(1.3)),
             ("one that comes up to it", slanting((1.0, 0.0), (1.5, 2.0)), None),
             ("one past its corner", slanting((1.3, 2.3), (1.3, 5.0)), None),
+            ("one that comes 2 cm round it", slanting((1.3, 1.98), (1.3, 5.0)), None),
+            ("one that comes farther", slanting((1.3, 1.9), (1.3, 5.0)), Some(1.3)),
         ] {
             let got = closed(&ship);
             assert_eq!(got.len(), to.is_some() as usize, "{what}: {got:?}");
