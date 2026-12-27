@@ -17,7 +17,9 @@ load takes no longer; and again at each start of play from the map editor (F5), 
 map as it was changed. In a run made to repeat (`BF_CAPTURE`, #240) the first is made at once too, so no frame
 hangs on how long a thread takes. A change made in edit mode is in the routes from the next F5; nothing makes the
 graph again while playing. A level of the game's never gets one: its own points are its graph, walked as before.
-Nothing is kept on disk.
+Nothing is kept on disk. With something put down more than 16 km from the map's middle (MOST_FAR) there is none either, and
+the log says where it is: the field keeps a number for every tile of the rectangle round them all, a gigabyte for two pieces
+500 km apart. No map file can have one there, its places being within 10 km; a hook or the editor could.
 
 **From where** (`seeds`): every character in the world, and the pickups, turrets, breakables and vehicles on the
 map. The ground joined to one of them gets points; a roof, a mountain top or the ground inside a rock that nobody

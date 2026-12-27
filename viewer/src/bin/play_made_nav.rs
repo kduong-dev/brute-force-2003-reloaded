@@ -8,7 +8,8 @@
 //!    of its own so the load takes no longer (at once in a run made to repeat, `determinism::on`), and
 //!    again at each start of play from the map editor (F5, `at_play`), before the first frame of it, from
 //!    the map as it is then. Never on one of the game's levels, which keep their own points, nor on
-//!    the flat test floor with nothing on it.
+//!    the flat test floor with nothing on it; nor with something more than 16 km from the map's middle
+//!    (walk_field.rs MOST_FAR), which a line says: there everyone walks straight, as without a graph.
 //!  - **From what** (`graph_of`): the collision a character meets (`Arena::faces_near_except`): the
 //!    ground, the placed pieces, shut doors, blockers; not the hummers, which drive off
 //!    (`vehicle_objects`). Floors up to 45 degrees (`walked_on`); not into a liquid that burns nor along its
@@ -56,8 +57,8 @@ const REACH: f32 = 0.15;
 /// lava pool's edge until its leader came back, the lava right before it on its way (play_liquids.rs `burning_ahead`).
 const SHORE: f32 = 1.0;
 /// The most tiles of ground looked through (32 m squares: 4 km^2), the nearest a seed first: the largest
-/// ground CREATE LEVEL makes is 1,024 of them. A bound on the time a piece lost far away can cost.
-/// Reloaded's own.
+/// ground CREATE LEVEL makes is 1,024 of them. A bound on the time a piece lost far away can cost (how far
+/// away one may be is bf/walk_field.rs MOST_FAR). Reloaded's own.
 const MOST_TILES: usize = 4096;
 
 /// The made graph's schedule: after the map files' (`MapsUpdate`, where a load ends), outside `Update` (a
@@ -65,12 +66,15 @@ const MOST_TILES: usize = 4096;
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct MadeNavUpdate;
 
+/// What a making gives (`graph_of`): the graph and what it did, or why there is none.
+type MadeGraph = Result<(Graph, Report), String>;
+
 /// The making of the map's graph: the map files loaded that it has seen (`MapFiles::loads`), and one under
 /// way on its thread, with the map (the session's count) it is for.
 #[derive(Resource, Default)]
 struct MadeNav {
     loads: usize,
-    making: Option<(usize, Mutex<Receiver<(Graph, Report)>>)>,
+    making: Option<(usize, Mutex<Receiver<MadeGraph>>)>,
 }
 
 /// The graph's plugin: its schedule after the map files' (added after theirs), and the making at a start
@@ -127,8 +131,7 @@ fn after_load(mut making: ResMut<MadeNav>, files: Res<super::editor_maps::MapFil
         if let Some(arena) = map.arena() {
             let (seeds, vehicles) = (map.seeds(&player, &squad), map.vehicle_objects());
             if determinism::on() {
-                let (graph, report) = graph_of(&arena, &vehicles, &seeds);
-                put_in(graph, &report, "its last piece is in", &mut nav, &mut test, &mut player, &mut squad);
+                put_in(graph_of(&arena, &vehicles, &seeds), "its last piece is in", &mut nav, &mut test, &mut player, &mut squad);
             } else {
                 let (tx, rx) = channel();
                 std::thread::spawn(move || {
@@ -140,9 +143,9 @@ fn after_load(mut making: ResMut<MadeNav>, files: Res<super::editor_maps::MapFil
         }
     }
     let done = making.making.as_ref().and_then(|(_, rx)| rx.lock().unwrap_or_else(|e| e.into_inner()).try_recv().ok());
-    if let Some((graph, report)) = done {
+    if let Some(made) = done {
         making.making = None;
-        put_in(graph, &report, "its last piece is in", &mut nav, &mut test, &mut player, &mut squad);
+        put_in(made, "its last piece is in", &mut nav, &mut test, &mut player, &mut squad);
     }
 }
 
@@ -152,25 +155,33 @@ fn at_play(mut making: ResMut<MadeNav>, map: Map, mut nav: ResMut<Nav>, mut test
            mut squad: ResMut<Squad>) {
     let Some(arena) = map.arena() else { return };
     making.making = None;
-    let (graph, report) = graph_of(&arena, &map.vehicle_objects(), &map.seeds(&player, &squad));
-    put_in(graph, &report, "play starts", &mut nav, &mut test, &mut player, &mut squad);
+    let made = graph_of(&arena, &map.vehicle_objects(), &map.seeds(&player, &squad));
+    put_in(made, "play starts", &mut nav, &mut test, &mut player, &mut squad);
 }
 
 /// A made graph put in as the map's: the characters' routes on the one before dropped (`routes::new_graph`:
 /// their points are numbers in it), the test walk's too, which walks a made graph as the bots do; and
-/// the log and the survey.
-fn put_in(graph: Graph, report: &Report, when: &str, nav: &mut Nav, test: &mut RouteTest, player: &mut Player, squad: &mut Squad) {
+/// the log and the survey. Where none could be made the map has none, and a line says why.
+fn put_in(made: MadeGraph, when: &str, nav: &mut Nav, test: &mut RouteTest, player: &mut Player, squad: &mut Squad) {
     for u in std::iter::once(player).chain(squad.0.iter_mut()) {
         routes::new_graph(u, nav.graph.as_mut());
     }
     test.new_graph();
-    if nav.log {
-        log_report(&graph, report, when);
-    }
-    if let Ok(file) = std::env::var("BF_ROUTE_SURVEY") {
-        survey(&graph, &file);
-    }
-    nav.graph = Some(graph);
+    nav.graph = match made {
+        Ok((graph, report)) => {
+            if nav.log {
+                log_report(&graph, &report, when);
+            }
+            if let Ok(file) = std::env::var("BF_ROUTE_SURVEY") {
+                survey(&graph, &file);
+            }
+            Some(graph)
+        }
+        Err(why) => {
+            println!("made graph ({when}): none for this map: {why}");
+            None
+        }
+    };
 }
 
 /// Whether the graph goes over a face: a floor up to WALKED steep, no blocker's (a character stands on one
@@ -198,7 +209,7 @@ fn tiles_of(a: &world::Arena, seeds: &[Vec3]) -> Vec<(i32, i32)> {
     if a.is_flat() && a.edge().is_none() {
         let seeded = seeds.iter().map(|s| ((s.x / TILE_SIDE).floor() as i32, (s.z / TILE_SIDE).floor() as i32));
         let of: Vec<(i32, i32)> = tiles.iter().copied().chain(seeded).collect();
-        tiles.extend(of.iter().flat_map(|&(x, z)| (-1..=1).flat_map(move |i| (-1..=1).map(move |j| (x + i, z + j)))));
+        tiles.extend(of.iter().flat_map(|&(x, z)| (-1..=1).flat_map(move |i| (-1..=1).map(move |j| (x.saturating_add(i), z.saturating_add(j))))));
     }
     let mut tiles: Vec<(i32, i32)> = tiles.into_iter().collect();
     if tiles.len() > MOST_TILES {
@@ -215,15 +226,15 @@ fn tiles_of(a: &world::Arena, seeds: &[Vec3]) -> Vec<(i32, i32)> {
 
 /// The walk graph of the map whose collision is `a`, without the objects `vehicles`, for whoever is at
 /// `seeds` (`walk_field::make`): its points named by their blocks' places (`nav::made_point`), linked both
-/// ways, with the field they came from.
-pub(super) fn graph_of(a: &world::Arena, vehicles: &[u32], seeds: &[Vec3]) -> (Graph, Report) {
+/// ways, with the field they came from. Or why there is none: something lies too far off.
+pub(super) fn graph_of(a: &world::Arena, vehicles: &[u32], seeds: &[Vec3]) -> MadeGraph {
     let ground = Ground {
         faces: &|lo, hi| a.faces_near_except(lo, hi, world::Body::Character, vehicles),
         floor: &walked_on,
         keep_out: &|feet| keep_out(a, feet),
         walks: &|from, to| super::nav::made_link(a, from, to),
     };
-    let Making { points, links, made, report } = walk_field::make(&ground, &tiles_of(a, seeds), seeds);
+    let Making { points, links, made, report } = walk_field::make(&ground, &tiles_of(a, seeds), seeds)?;
     let mut g = Graph::default();
     for p in &points {
         g.push(&super::nav::made_point(p));
@@ -232,7 +243,7 @@ pub(super) fn graph_of(a: &world::Arena, vehicles: &[u32], seeds: &[Vec3]) -> (G
         node.links = to;
     }
     g.made = Some(Arc::new(made));
-    (g, report)
+    Ok((g, report))
 }
 
 /// BF_ROUTE_LOG's lines for a making.
@@ -345,7 +356,7 @@ mod tests {
     /// (the route's, its own point first), each leg one the exact test takes. None with no way.
     fn way(a: &world::Arena, from: Vec2, to: Vec2) -> Option<Vec<Vec3>> {
         let at = |p: Vec2| Vec3::new(p.x, 0.0, p.y);
-        let (g, _) = graph_of(a, &[], &[at(from)]);
+        let (g, _) = graph_of(a, &[], &[at(from)]).expect("a graph");
         let own = g.made.as_ref()?.point_at(at(from))?;
         let goal = g.nearest_valid(at(to) - Vec3::Y * GROUND).filter(|&p| g.nodes[p as usize].at.xz().distance(to) < 4.0)?;
         let found = g.search(bf_viewer::bf::nav::Start::Point(own), goal, None)?;
@@ -444,6 +455,16 @@ mod tests {
         assert_eq!(tiles_of(&world::Arena::flat(0.0), &seed), round(3, 0));
     }
 
+    /// One who is lost as far off as a number goes on the flat floor leaves the map without a graph, and says so (`walk_field::make`).
+    #[test]
+    fn one_lost_far_off_leaves_no_graph() {
+        let a = world::Arena::flat(0.0);
+        for x in [300_000.0, -1e30, f32::MAX] {
+            assert!(graph_of(&a, &[], &[Vec3::ZERO, Vec3::new(x, 0.0, 0.0)]).is_err_and(|why| why.ends_with("more than 16 km from its middle")), "{x}");
+        }
+        assert!(graph_of(&a, &[], &[Vec3::ZERO]).is_ok());
+    }
+
     /// The places in a survey's file: the bases and the points, `stand` before `centre`, and a file's `home` and
     /// `capture`; what it can't read is said, not skipped over.
     #[test]
@@ -465,7 +486,7 @@ mod tests {
         let level = |walls: &[([Vec3; 3], u8)], speed: f32, level: i32| {
             let a = map(|_, _| 0.0).with_piece(walls, Mat4::IDENTITY).0;
             let (from, to) = (Vec3::new(-1.2, 0.0, 0.0), Vec3::new(1.2, 0.0, -4.0));
-            let (mut g, _) = graph_of(&a, &[], &[from, to]);
+            let (mut g, _) = graph_of(&a, &[], &[from, to]).expect("a graph");
             let route = Route { entries: vec![Entry { at: to - Vec3::Y * GROUND, point: None }], ..Default::default() };
             let mut m = Player::new(2);
             (m.position, m.last_velocity) = (from - Vec3::Y * GROUND, Vec3::X * speed);
@@ -490,7 +511,7 @@ mod tests {
         let (a, _) = map(|_, _| 0.0).with_piece(&wall(Vec2::new(-4.0, -4.0), Vec2::new(4.0, -4.0)), Mat4::IDENTITY);
         let (a, vehicle) = a.with_piece(&wall(Vec2::new(4.0, -4.0), Vec2::new(4.0, 4.0)), Mat4::IDENTITY);
         let (a, _) = a.with_piece(&ramp.map(|(v, m): ([Vec3; 3], u8)| (v.map(|p| p * Vec3::new(1.0, 0.7, 1.0)), m)), Mat4::IDENTITY);
-        let (g, _) = graph_of(&a, &[vehicle], &[Vec3::ZERO]);
+        let (g, _) = graph_of(&a, &[vehicle], &[Vec3::ZERO]).expect("a graph");
         let meets = |a: &world::Arena, made: bool, d: Vec3| avoid::meets(a, g.made.as_deref().filter(|_| made), Vec3::Y * 0.8, d, 20.0).map(|h| h.met);
         assert_eq!([Vec3::NEG_Z, Vec3::X].map(|d| meets(&a, true, d)), [None, Some(Met::Object)]);
         assert_eq!([Vec3::NEG_Z, Vec3::X].map(|d| meets(&a, false, d)), [Some(Met::Object); 2]);
@@ -505,7 +526,7 @@ mod tests {
     #[test]
     fn the_steering_keeps_to_the_ground() {
         let a = map(|x, _| if x > 4.0 { -2.0 * (x - 4.0).min(4.0) } else { (-x).clamp(0.0, 8.0) * 0.84 });
-        let (g, _) = graph_of(&a, &[], &[Vec3::new(2.0, 0.0, 0.0)]);
+        let (g, _) = graph_of(&a, &[], &[Vec3::new(2.0, 0.0, 0.0)]).expect("a graph");
         let at = |made: bool, x: f32, y: f32| {
             let mut m = Player::new(2);
             m.router.made = g.made.clone().filter(|_| made);

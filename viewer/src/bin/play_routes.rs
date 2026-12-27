@@ -2179,7 +2179,7 @@ mod tests {
         for made in [false, true] {
             let mut m = on_the_line(&mut g);
             let nothing = bf_viewer::bf::walk_field::Ground { faces: &|_, _| vec![], floor: &|_| true, keep_out: &|_| None, walks: &|_, _| Ok(()) };
-            g.made = made.then(|| std::sync::Arc::new(bf_viewer::bf::walk_field::make(&nothing, &[], &[]).made));
+            g.made = made.then(|| std::sync::Arc::new(bf_viewer::bf::walk_field::make(&nothing, &[], &[]).expect("an empty one").made));
             let put = (1..=60).any(|_| {
                 (m.router.ashore, m.router.asked) = (true, 1);
                 pressed(&mut m, &g, (12.0, 0.0), 0.0)
@@ -2710,7 +2710,7 @@ mod tests {
         let side = [[at(-0.5, 0.0), at(4.5, 3.0), at(4.5, 0.0)], [at(-0.5, 0.0), at(-0.5, 3.0), at(4.5, 3.0)]];
         let wall: Vec<([Vec3; 3], u8)> = side.iter().flat_map(|&[p, q, r]| [([p, q, r], 0), ([p, r, q], 0)]).collect();
         let a = world::Arena::ending_at_ground(grid, &[0.0; 33 * 33], 0.0).with_piece(&wall, Mat4::IDENTITY).0;
-        let (mut g, _) = super::super::made_nav::graph_of(&a, &[], &[Vec3::new(0.0, 0.0, -4.0)]);
+        let (mut g, _) = super::super::made_nav::graph_of(&a, &[], &[Vec3::new(0.0, 0.0, -4.0)]).expect("a graph");
         let point = |z: f32| g.made.as_ref().unwrap().point_at(Vec3::new(1.8, 0.0, z)).unwrap();
         let (own, next, me) = (point(-1.0), point(2.0), Vec3::new(1.8, -GROUND, -1.0));
         let (mut level, mut made) = (route_of(&g, &[next], Some(own)), route_of(&g, &[next], Some(own)));

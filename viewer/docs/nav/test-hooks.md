@@ -44,7 +44,9 @@
   piece is in and as play starts: the points, the links, the pieces of the graph; the ground looked through
   (tiles, floors, pieces), the seeds and how many of them stand on it, the area; the straight ways tried, how many the
   exact test was asked of and refused, what was joined over a border's point, what was cut off; the time of
-  each step. `=2` also each link the exact test refused and why.
+  each step. `=2` also each link the exact test refused and why. With or without the hook, a map that can have none
+  (something on it over 16 km from its middle) says so: `made graph (<when>): none for this map: something on it is at
+  about (299936, 0), more than 16 km from its middle`.
 * `BF_ROUTE_SURVEY=<file.json>` (bf_play, a made map; #720): at each making of the graph the places the file lists
   are looked up on it, and for every two of them the way each way round is logged: its length, its points and how
   many the search looked at, or "no way"; then "`<n>` of `<m>` pairs of places linked both ways". The file has `bases`

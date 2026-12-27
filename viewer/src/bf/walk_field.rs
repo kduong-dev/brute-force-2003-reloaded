@@ -52,6 +52,11 @@ const COLS: usize = (TILE * TILE) as usize;
 /// map 196 m a side, 49 tiles: 103 ms on one thread for the scan and the pieces, 24 on eight), and starting two threads and
 /// waiting for them 0.2 (measured on this machine's i5-13600KF). Reloaded's own.
 const TILES_LEAST: usize = 2;
+/// How far from the map's middle (tiles, along x and along z: 16 km) the ground looked through may lie. The field keeps a
+/// number for every tile of the rectangle round them all (`Field::tiles`): 4 MB at this bound, a gigabyte for two pieces
+/// 500 km apart along both. A map file's places are within 10 km of the middle (bf_play's play_editor_maps.rs MAX_REACH);
+/// past that lies only what a test hook or the editor itself put there. Reloaded's own.
+const MOST_FAR: i32 = 512;
 /// A block's side in columns: 4 m, the spacing of mp4's walk grid (bf_play's play_nav.rs
 /// GRID_SPACING, #851): the levels' own links are 3.5-7.3 m long at the median, and a character keeps
 /// its own point while within 5 m of it. A whole number of them make a tile. Reloaded's own.
@@ -786,9 +791,21 @@ pub struct Making {
     pub report: Report,
 }
 
+/// Why no graph is made of the `tiles`: the first of them that lies past MOST_FAR, if one does.
+fn too_far(tiles: &[(i32, i32)]) -> Option<String> {
+    let near = -MOST_FAR..MOST_FAR;
+    let &(x, z) = tiles.iter().find(|t| !near.contains(&t.0) || !near.contains(&t.1))?;
+    let m = |t: i32| t as f32 * TILE_SIDE;
+    Some(format!("something on it is at about ({:.0}, {:.0}), more than {:.0} km from its middle", m(x), m(z), m(MOST_FAR) / 1000.0))
+}
+
 /// A walk graph made from the ground `g` of the tiles `tiles` (squares of TILE_SIDE m, `Arena::squares`'
-/// numbering; each once), for whoever is at the `seeds` (see the module's notes).
-pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
+/// numbering; each once), for whoever is at the `seeds` (see the module's notes); or why there's none, when
+/// one of the tiles is too far off (`too_far`).
+pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Result<Making, String> {
+    if let Some(why) = too_far(tiles) {
+        return Err(why);
+    }
     let mut report = Report { tiles: tiles.len(), ..Default::default() };
     let mut clock = Instant::now();
     let mut lap = |report: &mut Report, what: &'static str| {
@@ -1052,7 +1069,7 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Making {
     let strong = super::nav::strong_of(points.len(), |v| &links[v]);
     lap(&mut report, "graph");
     let made = Made { point, strong, room: points.iter().map(|p| p.room).collect(), field };
-    Making { points, links, made, report }
+    Ok(Making { points, links, made, report })
 }
 
 /// Each of `n` things' neighbours by `pairs`, both ways, in the pairs' order.
@@ -1120,7 +1137,7 @@ pub(super) mod tests {
             keep_out,
             walks: &|_, _| Ok(()),
         };
-        make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), seeds)
+        make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), seeds).expect("a graph")
     }
 
     /// Two floors one over the other, joined by a ramp: the ground, and a plate 3 m over its middle, 8 m a side,
@@ -1240,12 +1257,32 @@ pub(super) mod tests {
                 by.lock().unwrap().insert(std::thread::current().id());
                 a.faces_near_except(lo, hi, Body::Character, &[])
             };
-            make(&Ground { faces: &faces, floor: &|_| true, keep_out: &|_| None, walks: &|_, _| Ok(()) }, tiles, &[Vec3::ZERO]);
+            make(&Ground { faces: &faces, floor: &|_| true, keep_out: &|_| None, walks: &|_, _| Ok(()) }, tiles, &[Vec3::ZERO]).expect("a graph");
             by.into_inner().unwrap().contains(&here)
         };
         assert!(looked_here(&[(0, 0)]), "one alone");
         let one_core = std::thread::available_parallelism().is_ok_and(|n| n.get() == 1);
         assert_eq!(looked_here(&[(-1, -1), (0, -1), (-1, 0), (0, 0)]), one_core, "four");
+    }
+
+    /// With a piece hundreds of km from the map's middle there is no graph and a word of where the piece is (MOST_FAR), without a
+    /// tile being looked through; with one as far off as a map file can put it, 10 km along x and z, there is.
+    #[test]
+    fn a_piece_too_far_off_leaves_no_graph() {
+        let made = |far: f32| {
+            let a = hanging(&[plate(Vec3::new(-4.0, 0.0, -4.0), Vec3::new(4.0, 0.0, 4.0)), plate(Vec3::new(far, 0.0, far), Vec3::new(far + 8.0, 0.0, far + 8.0))]);
+            let looked = std::sync::atomic::AtomicUsize::new(0);
+            let faces = |lo: Vec3, hi: Vec3| {
+                looked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                a.faces_near_except(lo, hi, Body::Character, &[])
+            };
+            let g = Ground { faces: &faces, floor: &|f| f.n.y > 0.7, keep_out: &|_| None, walks: &|_, _| Ok(()) };
+            let made = make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), &[Vec3::ZERO]);
+            (made.map(|m| m.points.len()), looked.into_inner())
+        };
+        let (near, looked) = made(10_000.0);
+        assert!(near.is_ok_and(|points| points > 0) && looked > 0);
+        assert_eq!(made(300_010.0), (Err("something on it is at about (300000, 300000), more than 16 km from its middle".into()), 0));
     }
 
     /// A hole cut in the ground (#692) has no floor: no point in it and no link over it.
@@ -1406,7 +1443,7 @@ pub(super) mod tests {
                 keep_out: &|_| None,
                 walks: &move |p, q| if refuse && (on_plank(p) || on_plank(q)) { Err("too narrow".into()) } else { Ok(()) },
             };
-            make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), &[Vec3::new(-6.0, 0.0, 0.0)])
+            make(&g, &a.squares(TILE_SIDE).into_iter().collect::<Vec<_>>(), &[Vec3::new(-6.0, 0.0, 0.0)]).expect("a graph")
         };
         let far = |m: &Making| m.points.iter().filter(|p| p.at.x > 2.0).count();
         let m = making(false);

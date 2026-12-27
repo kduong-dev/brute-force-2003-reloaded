@@ -1011,7 +1011,7 @@ mod tests {
         let way = |s: &Shape| {
             let (_, a) = faces_and_arena(s);
             let feet = [Vec3::new(-6.0, GROUND, 0.0), Vec3::new(6.0, GROUND, 0.0)];
-            let (g, _) = super::super::made_nav::graph_of(&a, &[], &feet);
+            let (g, _) = super::super::made_nav::graph_of(&a, &[], &feet).expect("a graph");
             let [from, to] = feet.map(|f| g.made.as_ref().unwrap().point_at(f).expect("a point under it"));
             let found = g.search(bf_viewer::bf::nav::Start::Point(from), to, None)?;
             Some(found.path.iter().map(|&p| g.nodes[p as usize].at).collect::<Vec<_>>())
