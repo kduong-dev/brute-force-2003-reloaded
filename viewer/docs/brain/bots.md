@@ -760,7 +760,8 @@ frames`: 0 pictures differ; `state`: the lines differ in entity ids alone): e34 
 
 **Not done, or found on the way.** The ten set-backs left come from three things the rules don't reach:
 
-* **A slide off a deck isn't a drop to the stop** (7 of the 10, all on mp6). The stop's probe
+* **A slide off a deck isn't a drop to the stop** (7 of the 10, all on mp6; done in #942,
+  [below](#a-slide-off-a-deck-and-a-place-with-no-way-out-942)). The stop's probe
   (`ledge_ahead`, FUN_00115b00's numbers) calls a drop a change of over 2.75 m at both 0.8 and 1.2 m
   ahead; a 59-degree slide surface falls 1.3 and 2.0 m there, so a dodge or a wide turn steps onto one,
   and it carries the bot down. (A running bot turns at 200 degrees a second at most, play_avoid.rs
@@ -792,7 +793,7 @@ The rest:
 
 * The two deaths with no killer left, both on mp6: seed 3's Supermutant (76.67 s) in a liquid that burns
   at (-3.9, -37.1), and seed 6's Militia (132.73 s), by a run's wide turn off the south-east hill at
-  (36.9, -38.8).
+  (36.9, -38.8). (#942 found bots flying off the hill above that liquid in a dodge.)
 * The game's look for a point at a landing: more than 0.1 m off the height it left, FUN_0012b740 runs the
   upkeep's 6-link search (FUN_0014f5c0), more than 1 m the 10-link one with 6 tries, and with nothing
   found sets char+0x250 bit 6, for the nearest point at the upkeep's next refresh. Reloaded has none of
@@ -807,20 +808,22 @@ The rest:
 * Bots go off mp1's west platform (y 35.4 to 35.5) onto that ledge, 4 m under it at about (-45, -28) and
   (-48 to -52, -3), and on into the pit below, by a dodge or a knockdown too; no point is on its level, so
   `relevel` finds none. It was 3 of the first round's 9 set-backs and none of these ten. The game's dodge
-  (FUN_0003fff0's feelers) tests for walls, not drops.
+  (FUN_0003fff0's feelers) tests for walls, not drops. (Since #942 a bot there is put back up after 3 s.)
 * The stop holds every move over a steep face a step or two high ("no floor under it": the face is no
   floor, and the ledge grace takes floors within GRACE_DROP of the feet only): a 1.1 m one on mp6's hill
   at (17, -33) held main's Feral Outcast (seed 2, put on at 152.20 s) and the first round's Red Hand. The
   game's AI would walk off a face that short.
 * A held bot's root motion can move it 1.36 m a frame, and the climb and the drop probe leave moves of
   1 m or more alone (the first round's Confed Marine, seed 3, put on at 157.60 s at (29.5, -37.2) on mp6).
+  (Since #942 the probe looks at a bot's moves up to 2 m; the climb is as it was.)
 * A slide carries a bot off mp1's slide-flagged rim: a sliding bot isn't steered, so the stop leaves it.
 * A route found by the link walk (`start`, `Graph::away`) starts without the own point and isn't
   tested (seen on a build of this change: mp3's Confed Marine at (-11, 14.5), seed 3).
 * The game's grace before a fall is everyone's; Reloaded gives it to bots alone, so the campaign's
   characters still fall into cracks such as mp2's.
 * The stuck rule keeps the game's timings (the detour's -20 and the re-route's -5), so a bot in a pit
-  waits 10 to 22 s for its third stuck.
+  waits 10 to 22 s for its third stuck. (Since #942 one with nowhere to walk to is put at its own point
+  after 3 s.)
 
 ## At an edge, against the walls and the feelers (#943)
 
@@ -899,6 +902,72 @@ and `a_wall_that_turns_a_bot_s_body_at_a_drop_holds_it`; play_routes.rs `a_bot_h
   h_07656217 to h_ee91855a (one of them on db880acb too). A wall holds them there and not the stop; the stuck rule gets them off.
 * A route's first leg is tested for the ground alone at a plan (#915's cost): its body is asked for only after an edge has held it. mp6's Confed Marine
   (seed 3, 100.1 s) was turned by a wall on such a leg and came down a bank at (-36.2, 32.1).
+
+## A slide off a deck, and a place with no way out (#942)
+
+play.rs (`bot_edge`, `slides_off`, `bot_descend`, `BOT_MOVE_MOST`; the ground loop), play_routes.rs (`relevel`, `nowhere_to_walk`, `points_near`). By
+h_1092c3cb mp6's deck (30.9) goes over into a 59-degree slide surface, down to 24.3 at x 24 to 27, z -20, and past its foot the ground drops another 7 m: a pit
+with no world point on its level. mp1's ledge 4 m under its west platform, about (-45, -28) and (-48 to -52, -3), is another such place. Deathmatch
+bots only and Reloaded's own, as the stop at an edge is: whether the game's bots would leave the pit is unknown, as its AI never walks an arena.
+
+**The faults**, in 12 matches of db880acb (seven bots, 3 minutes, `BF_BOTS_SEED` 1 to 12):
+
+* **A slide read as a slope.** The stop's probe calls a drop a change of over 2.75 m at both 0.8 and 1.2 m ahead, and this slide is 1.3 and 2.0 m lower
+  there. Bots dodged, dashed and turned wide onto it, and the slide takes a character's move over (FUN_0012c020), so past the rim the stop has no say: 8 times, for 3 to 25 s.
+  And the probe was off where a bot's move ended on such a surface, which is the step onto it.
+* **No way out.** A bot in the pit plans its routes from the point over its head, and `relevel` (#915) finds none on its level. It stood there, or walked at the
+  pit's side until #869's rule or the stuck rule's third stuck put it on: 10 to 22 s.
+* **A dodge down a slope that left the ground.** The AI's ground is tested once a frame, where the move ends. A 15 fps dodge moves a bot 1.16 m a frame, which on 32 to 42
+  degrees ends over a step under its feet, and that is a ledge walked off. mp6's Seer Priest (seed 5, 50.73 s) flew off the south hill so into the liquid that burns at its
+  foot. No stop holds a body in the air, nor did it look at moves of 1 m or more.
+
+**The rules:**
+
+* **A slide down a drop is an edge** (`bot_edge`, `slides_off`): where the ground 0.2 or 0.4 m ahead, or where the move ends if that's further, is a slide surface that takes a body down
+  (play_nav.rs `slides_down`), its top level with the feet or up to 2.75 m under them, it is followed the way it falls, 0.2 m at a time, to its foot. Over 2.75 m down, into a liquid that
+  burns, or to a foot that is itself at a drop, it is an edge, and the move is held or slid along it as at any other. A shorter one to ground it can stand on is a hop. The bots' tests of
+  their way ask the same (play_nav.rs `body_walk`).
+* **The probe off only where it stood on a slide**, not where its move ends on one.
+* **Longer moves looked at** (`BOT_MOVE_MOST`): up to 2 m a frame, for a drop and for a liquid that burns.
+* **Down a slope on its feet** (`bot_descend`): where the frame's test would start a fall, the move is followed in steps of 0.12 m, as the player's is (`ground_walk`), and a bot that has a floor within a
+  step of its feet all the way goes down with it. The game's body follows a walkable slope at any pace (FUN_0012cd10). A ledge on the way is a fall as before.
+* **Put at its own point** (`relevel`): one off its own point's level for over 1 s, with no point on its own level to walk to and none of the 12 nearest on any level it can get to (`nowhere_to_walk`), is
+  put at its own point once that has been so for 3 s (`STRANDED_OUT`), as the game's third stuck puts a character (FUN_000425b0). Not on a slide or in the air. A bot that can climb out, by a ramp, a bank or a step, walks.
+
+`BF_ROUTE_LOG=1` tells the last: `no point it can walk to from (26.6, 25.5, -20.1) for 3 s: put at its own point h_1092c3cb (29.6, 31.5, -21.5) (FUN_000425b0, #942)`.
+
+**Verified:**
+
+| mp6, 12 matches, the same seeds on each build | db880acb | with #943 | with #942 |
+|---|---|---|---|
+| put on, by #869's rule, a third stuck or `relevel` | 6 | 7 | 2 |
+| ... of them from the pit | 5 | 6 | 0 |
+| bots in the pit | 8 (92.5 s, the longest 25.4) | 6 (55.5 s, 23.2) | 0 |
+| held by the stop 1 s or more, 2 s or more | 22 (37.6 s), 9 | 14 (22.3 s), 6 | 6 (7.8 s), 0 |
+| stood 3 s or more within 1 m, going | 5 (18.6 s) | 0 | 3 (11.2 s) |
+| stuck 2 s | 15 | 8 | 12 |
+| died with no killer | 4 | 6 | 2 |
+
+| put there by the hook, a bot each 9 s | db880acb | with #942 |
+|---|---|---|
+| mp6's pit, 8 bots each | three out after 2.2 to 13.5 s, two killed, three dead with no killer, down the drop at its foot | seven out after 3.2 s, one killed as it was put |
+| mp1's ledge, 8 and 9 bots | out after 0.4 to 5.6 s | out after 0.4 to 3.2 s |
+
+As in #943's table the matches part from each other after the first bot that goes another way, so the counts are of like matches. The pit's rows are the change; the
+deaths and the other rows are small numbers. The stagings: `BF_MAP=mp6 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BOTS_SEED=1 BF_TEST_WARP="4,bot1,25.5,-20.5,,26.0;13,bot2,26.2,-20.5,,26.0;..."`,
+1425 frames, and on mp1 `"4,bot1,-45,-28,,31.9;13,bot2,-50,-3,,31.9;..."`. The campaign and the squad deathmatch are db880acb's frame for frame (#943's seven runs, 2,550 pictures).
+
+The unit tests, each of which fails without its rule: play.rs `a_slide_down_a_drop_is_an_edge_to_a_bot` and `a_bot_s_feet_follow_a_slope_down_with_its_move`; play_nav.rs
+`a_wall_that_turns_a_bot_s_body_at_a_drop_holds_it` (its slide); play_routes.rs `a_bot_with_nowhere_to_walk_is_put_at_its_own_point` and `a_stranded_bot_s_time_goes_on_past_a_moment_on_its_level`.
+
+**Not done, or found on the way:**
+
+* The two put on: seed 11's Feral Shaman (116.07 s) turned wide by the ramp to the east deck and ran down the bank under it to the lava's shore at (22.6, 22.1, 16.9), where no point was one he could walk to (the
+  new rule's one put of the 12 matches); and seed 3's Gunthar Ghent (35.53 s) was held at a shore by a fight's step (MOVE_LATERAL) to a point across the lava, which asks for no way there.
+* The two dead with no killer were at mp6's liquids that burn. Seed 8's Shrike Soldier (131.67 s) ran along a shore in a wide turn with a third of his health; seed 10's Brutus (168.53 s) dodged to where his feet were
+  0.17 m over the lava, and the roll put a part of him into it: the stop reckons with 0.15 m under the feet (play_liquids.rs `PART_REACH`), a standing body's.
+* The checks are at the captures' 15 frames a second. At 60 a dodge's move is 0.34 m at most, so there the probe looked at each one, and a slope takes no bot off its feet under some 55 degrees.
+* The game's own look for a point at a landing (FUN_0012b740) isn't in Reloaded, as #915 says above; `relevel` stands in for it.
 
 ## The hunt and the roam (#810)
 

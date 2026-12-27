@@ -158,6 +158,10 @@ const OWN_DROP: f32 = 0.25;
 /// ...for over this long (s): the upkeep's widest search waits as long on its timer +0x254 (FUN_0014f860, [0x3a4f78];
 /// bf/nav.rs `OWN_DEEP_AFTER`), so it has had its turn first.
 const LEVEL_AFTER: f32 = 1.0;
+/// How long (s) a deathmatch bot may be somewhere off its own point's level with no point it can walk to, on any level, before it's put at its own
+/// point (#942, `relevel`, `nowhere_to_walk`). Reloaded's own: three looks, LEVEL_AFTER apart. In mp6's pit bots of db880acb stood up to 25 s, and
+/// the stuck rule's three stucks took 10 to 22 s to put one that walked at its side.
+const STRANDED_OUT: f32 = 3.0;
 /// The reach (m, 3D) of the points a deathmatch bot's own point may be picked again from (#915, `walkable_point`):
 /// FUN_0004c2e0's look (bf/nav.rs `Graph::visible_near`), the valid points of the world's list within it by distance, the
 /// first its ray reaches: its filter FUN_00020100(0, 20.0, FLT_MAX)...
@@ -168,6 +172,9 @@ const WALK_SLACK: f32 = 2.0;
 /// point upkeep's widest search tries the 6 nearest (FUN_0014f5c0's fifth argument, bf/nav.rs `OWN_TRIES`). Reloaded's
 /// own bound on the ground tests' cost.
 const WALK_TRIES: usize = 6;
+/// The points nearest a deathmatch bot, on whatever level and in sight or not, that are asked whether it can walk to them before it counts as having
+/// nowhere to go (#942, `nowhere_to_walk`): twice WALK_TRIES, as these are asked at most once a second. Reloaded's own.
+const STRANDED_TRIES: usize = 2 * WALK_TRIES;
 /// FUN_00042280's grace after a detour (route+0x1c = -20.0, 0xc1a00000) and FUN_00042490's after
 /// a re-route (-5.0, 0xc0a00000). As read, FUN_000426b0 sets route+0x1c to 0 on every update the
 /// pace level is under 2, and both set it to 1 for a while (below), so the grace is only the
@@ -330,6 +337,8 @@ pub struct Router {
     edge_tried: Option<Vec2>,
     /// how long (s) a deathmatch bot's own point has been off its level, counted to LEVEL_AFTER (#915, `relevel`)
     pub off_level: f32,
+    /// ...and with no point it can walk to at each look, counted to STRANDED_OUT (#942); the time its own point is on its level comes off it
+    stranded: f32,
     /// its own point picked again by `relevel` while it walked a route (#915): the route is planned again from it to its
     /// destination at its next AI update (`ai_update`), where the graph is at hand
     pub replan: bool,
@@ -381,7 +390,7 @@ impl Default for Router {
     fn default() -> Self {
         Router { own: OwnPoint::spawned(), own_at: None, own_hides: false, walker: None, dest: None, within: None, ordered: None, last: None, stuck_at: None, stuck_count: 0,
                  cap: 1, cap_left: PACE_STAND, asked: 1, wait: 0.0, stale: false, avoid: avoid::Avoid::default(), stop: None, step_time: -1.0, holds: [None; 2],
-                 stood: None, passed: None, ashore: false, no_way: None, at_edge: false, edge: 0.0, edge_tried: None, off_level: 0.0, replan: false,
+                 stood: None, passed: None, ashore: false, no_way: None, at_edge: false, edge: 0.0, edge_tried: None, off_level: 0.0, stranded: 0.0, replan: false,
                  bot: false }
     }
 }
@@ -634,12 +643,17 @@ pub fn keep_point(u: &mut Player, g: &Graph, dt: f32) {
     // route then planned again from it
     u.router.bot = u.brain.as_ref().is_some_and(|b| b.is_bot());
     if bot(u) && !jumping {
-        if let Some((was, p)) = relevel(u, g, dt) {
+        let at = u.position;
+        if let Some(done) = relevel(world::arena().as_deref(), u, g, dt) {
             // (only a route under way: its destination outlives one that has ended, `Router::dest`)
             u.router.replan = u.router.walking();
             if log_level() > 0 {
-                println!("t {:.2}: {}: its own point {} is off its level ({:.1} m from its height): {} it can walk to in its place (#915)", u.sim_time,
-                         unit_name(u), label(g, Some(was)), u.position.y - OWN_DROP - g.nodes[was as usize].at.y, label(g, Some(p)));
+                match done {
+                    Relevel::Picked(was, p) => println!("t {:.2}: {}: its own point {} is off its level ({:.1} m from its height): {} it can walk to in its place (#915)", u.sim_time,
+                                                        unit_name(u), label(g, Some(was)), at.y - OWN_DROP - g.nodes[was as usize].at.y, label(g, Some(p))),
+                    Relevel::Put(p) => println!("t {:.2}: {}: no point it can walk to from ({:.1}, {:.1}, {:.1}) for {STRANDED_OUT} s: put at its own point {} (FUN_000425b0, #942)",
+                                                u.sim_time, unit_name(u), at.x, at.y, at.z, label(g, Some(p))),
+                }
             }
         }
     }
@@ -675,6 +689,27 @@ fn level_off(at: Vec3, p: Vec3) -> bool {
     dy > LEVEL_BELOW || dy < -LEVEL_ABOVE
 }
 
+/// The points a deathmatch bot at `at` may be given for its own (#915, `walkable_point`, whose doc says why each) with how far off each is, nearest
+/// first: the valid points of the world's list within WALK_NEAR (3D) in the graph's big strong component that aren't a teleporter pad's.
+fn points_near(g: &Graph, at: Vec3) -> Vec<(u32, f32)> {
+    let (strong, _) = g.strong();
+    let mut near: Vec<(u32, f32)> = g.nodes.iter().enumerate()
+        .filter(|&(i, n)| n.state & nav::VALID != 0 && nav::listed(n.kind) && strong[i] == 0 && !g.pad_node(i as u32))
+        .map(|(i, n)| (i as u32, n.at.distance(at))).filter(|&(_, d)| d <= WALK_NEAR).collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    near
+}
+
+/// Whether a deathmatch bot `m` stands where it can walk to no point (#942, Reloaded's own; `relevel` asks it where `walkable_point` finds none on its
+/// level): to none of the STRANDED_TRIES nearest (`points_near`), up or down and whatever is between, by the straight way with its body (play_nav.rs
+/// `body_way`). On a slope between two points, up which its own point goes off its level too, one end or the other is such a way; from mp6's pit,
+/// 6.6 m down a slide surface, or mp1's ledge 4 m under its west platform, none is, a step up a character can't take or a drop on each.
+fn nowhere_to_walk(a: &world::Arena, m: &Player, g: &Graph) -> bool {
+    let at = m.position;
+    !points_near(g, at).into_iter().take(STRANDED_TRIES)
+        .any(|(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace).is_ok())
+}
+
 /// The world point a deathmatch bot `m` can walk to from where it stands (#915, Reloaded's own; `relevel` and
 /// `unreachable_own` pick its own point again with it): FUN_0004c2e0's look (bf/nav.rs `Graph::visible_near`: the valid
 /// points of the world's list within WALK_NEAR m, 3D, nearest first, the first its ray from the bot's position reaches,
@@ -691,13 +726,8 @@ fn level_off(at: Vec3, p: Vec3) -> bool {
 /// (a piece of 30, the rest alone), no start point among them. None when it finds none. `a`: the level's arena.
 fn walkable_point(a: &world::Arena, m: &Player, g: &Graph, but: &[u32], stays: bool) -> Option<u32> {
     let at = m.position;
-    let (strong, _) = g.strong();
-    let mut near: Vec<(u32, f32)> = g.nodes.iter().enumerate()
-        .filter(|&(i, n)| n.state & nav::VALID != 0 && nav::listed(n.kind) && strong[i] == 0 && !but.contains(&(i as u32)) && !level_off(at, n.at)
-            && !g.pad_node(i as u32))
-        .map(|(i, n)| (i as u32, n.at.distance(at))).filter(|&(_, d)| d <= WALK_NEAR).collect();
-    near.sort_by(|a, b| a.1.total_cmp(&b.1));
-    near.into_iter().filter(|&(i, d)| super::nav::clear(Some(a), at, g.nodes[i as usize].at, d + WALK_SLACK)).take(WALK_TRIES)
+    points_near(g, at).into_iter().filter(|&(i, _)| !but.contains(&i) && !level_off(at, g.nodes[i as usize].at))
+        .filter(|&(i, d)| super::nav::clear(Some(a), at, g.nodes[i as usize].at, d + WALK_SLACK)).take(WALK_TRIES)
         .filter(|&(i, _)| !stays || upkeep_stays(m, g, i))
         .find(|&(i, _)| super::nav::body_way(a, at.xz(), at.y + GROUND, &g.nodes[i as usize], m.ledge_grace).is_ok()).map(|(i, _)| i)
 }
@@ -727,23 +757,54 @@ fn upkeep_stays(m: &Player, g: &Graph, q: u32) -> bool {
 /// it asks for no way to walk either. After a fall the floor below can be further than ten links: on main (546043a4)
 /// mp1's Shadoon dodged off the south-west platform (y 37.7) at 139.53 s and kept a platform point 41 s on the floor 8 m
 /// under it (15 to 17 links round by the stairs), its routes going on from over its head (stuck at 171.06 and 178.73 s);
-/// seed 1's Ugly Mutant ran 11.5 s under mp1's walkway, its own points on it. The point it had and the one it has now;
-/// None when it keeps its point.
-fn relevel(u: &mut Player, g: &Graph, dt: f32) -> Option<(u32, u32)> {
+/// seed 1's Ugly Mutant ran 11.5 s under mp1's walkway, its own points on it.
+///
+/// (#942) Where it finds none and there is no point at all it can walk to (`nowhere_to_walk`), look after look for STRANDED_OUT s, it is put at its
+/// own point (`put_at`, as the game's third stuck puts one, FUN_000425b0): the one it has, which after a fall is the one it fell from beside, or the nearest a route
+/// goes from where that isn't one (`points_near`). A pit with no point in it has no way out for it: its routes start from over its head, so it stood in
+/// it, or walked at its side till the stuck rule's third stuck. Not one on a slide or in the air, which goes where that takes it. In mp6's pit, or on mp1's
+/// ledge, it shows as a bot gone from there and back up on the deck. What it did, for the log; None when it keeps its point and its place. `a`:
+/// the level's arena.
+fn relevel(a: Option<&world::Arena>, u: &mut Player, g: &Graph, dt: f32) -> Option<Relevel> {
     let p = u.router.own.point?;
     if !level_off(u.position, g.nodes[p as usize].at) {
         u.router.off_level = 0.0;
+        u.router.stranded = (u.router.stranded - dt).max(0.0);
         return None;
     }
     u.router.off_level += dt;
     if u.router.off_level <= LEVEL_AFTER {
         return None;
     }
-    u.router.off_level = 0.0;
-    let a = world::arena()?;
-    let q = walkable_point(&a, u, g, &[p], true)?;
+    let off = std::mem::take(&mut u.router.off_level);
+    let a = a?;
+    if let Some(q) = walkable_point(a, u, g, &[p], true) {
+        u.router.own.point = Some(q);
+        u.router.stranded = 0.0;
+        return Some(Relevel::Picked(p, q));
+    }
+    if u.slide_active || u.action.airborne() {
+        return None;
+    }
+    u.router.stranded = if nowhere_to_walk(a, u, g) { u.router.stranded + off } else { 0.0 };
+    if u.router.stranded < STRANDED_OUT {
+        return None;
+    }
+    let routes = |i: u32| g.valid(i) && !g.pad_node(i) && g.strong().0[i as usize] == 0;
+    let q = Some(p).filter(|&p| routes(p)).or_else(|| points_near(g, u.position).first().map(|&(i, _)| i))?;
+    u.router.stranded = 0.0;
     u.router.own.point = Some(q);
-    Some((p, q))
+    put_at(u, g, q);
+    Some(Relevel::Put(q))
+}
+
+/// What `relevel` did for a deathmatch bot whose own point is off its level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Relevel {
+    /// picked it another on its level (#915): the point it had and the one it has now
+    Picked(u32, u32),
+    /// put it at this one, with nowhere to walk to (#942)
+    Put(u32),
 }
 
 /// Whether `u` walks routes in the demo: an AI squad member (`Player::in_squad`, no brain), a
@@ -3457,5 +3518,61 @@ mod tests {
             held(&mut m, &mut g, (6.4, 0.5));
             assert_eq!(on(&m, &g), (vec![], off), "to (10, {z})");
         }
+    }
+
+    /// #942: a deathmatch bot with nowhere to walk to (`nowhere_to_walk`) is put at its own point after STRANDED_OUT s (`relevel`): on the ground
+    /// between `walkway`'s arms, every point on its top, 3.5 m up. With a ramp up to one of them it's left to walk, though its own point is off
+    /// its level all the while; with a point on the ground it's given that (#915); on a slide or in the air it goes where that takes it.
+    #[test]
+    fn a_bot_with_nowhere_to_walk_is_put_at_its_own_point() {
+        let (a, _) = walkway(1.0);
+        let up = || vec![above(1, 0.0, 0.0, &[2]), above(2, 5.0, 0.0, &[1, 3]), above(3, 10.0, 0.0, &[2])];
+        let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let ramp = [([v(7.0, 0.0, 8.0), v(7.0, 3.5, 1.0), v(3.0, 3.5, 1.0)], 0u8), ([v(7.0, 0.0, 8.0), v(3.0, 3.5, 1.0), v(3.0, 0.0, 8.0)], 0u8)];
+        let ground = WorldPoint { at: Vec3::new(8.0, 0.5, 8.0), ..point(4, 0.0, 0.0, &[3]) };
+        let mut linked = up();
+        linked[2].links.push(4);
+        linked.push(ground);
+        type Set = fn(&mut Player);
+        let (stands, slides, falls): (Set, Set, Set) = (|_| (), |m| m.slide_active = true, |m| m.action = Action::JumpFall);
+        let spot = Vec3::new(5.0, -GROUND, 9.0);
+        for (what, a, points, set, does) in [("between the arms", walkway(1.0).0, up(), stands, Some(Relevel::Put(1))),
+                                             ("by the ramp", a.with_piece(&ramp, Mat4::IDENTITY).0, up(), stands, None),
+                                             ("by a point on the ground", walkway(1.0).0, linked, stands, Some(Relevel::Picked(1, 3))),
+                                             ("on a slide", walkway(1.0).0, up(), slides, None), ("in the air", walkway(1.0).0, up(), falls, None)] {
+            let g = Graph::new(&points);
+            let mut m = Player::new(2);
+            (m.position, m.router.own.point) = (spot, Some(1));
+            set(&mut m);
+            let done = (1..=90).find_map(|k| relevel(Some(&a), &mut m, &g, FRAME).map(|r| (k as f32 * FRAME, r)));
+            assert_eq!(done.map(|d| d.1), does, "{what}");
+            if let Some((t, Relevel::Put(p))) = done {
+                assert!((STRANDED_OUT..STRANDED_OUT + 0.3).contains(&t), "after {t} s");
+                assert_eq!((m.position.xz(), m.router.own.point), (g.nodes[p as usize].at.xz(), Some(p)));
+            } else {
+                assert_eq!(m.position, spot, "{what}: left where it is");
+            }
+        }
+    }
+
+    /// #942: the time a bot has nowhere to walk to is counted over a fall's or a climb's few moments on its own point's level, which come off
+    /// it (`Router::stranded`). A bot whose own point has no routes is put at the nearest that has.
+    #[test]
+    fn a_stranded_bot_s_time_goes_on_past_a_moment_on_its_level() {
+        let (a, _) = walkway(1.0);
+        let g = Graph::new(&[above(1, 0.0, 0.0, &[2]), above(2, 5.0, 0.0, &[1, 3]), above(3, 10.0, 0.0, &[2]), above(4, 10.0, 9.0, &[])]);
+        let mut m = Player::new(2);
+        m.router.own.point = Some(0);
+        let until = |m: &mut Player, at: Vec3, s: f32| {
+            m.position = at;
+            (1..=(s / FRAME).round() as i32).find_map(|k| relevel(Some(&a), m, &g, FRAME).map(|r| (k as f32 * FRAME, r)))
+        };
+        let (under, on) = (Vec3::new(5.0, -GROUND, 9.0), Vec3::new(5.0, 3.5 - GROUND, 0.0));
+        assert_eq!(until(&mut m, under, 2.4), None);
+        assert_eq!(until(&mut m, on, 1.0), None);
+        let (t, done) = until(&mut m, under, 5.0).expect("put");
+        assert!(done == Relevel::Put(0) && (1.9..2.4).contains(&t), "{done:?} after {t} s: two looks more, not one, nor three");
+        m.router.own.point = Some(3);
+        assert_eq!(until(&mut m, under, 5.0).map(|d| d.1), Some(Relevel::Put(1)), "the nearest with a route");
     }
 }

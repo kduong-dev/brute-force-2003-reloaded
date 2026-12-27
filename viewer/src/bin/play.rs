@@ -8024,8 +8024,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let here = ground(walked);
             // (#915: for a deathmatch bot only where it stands on a slide surface that takes it down, play_nav.rs `on_slide`: a
             // flat slide-flagged rim, mp1's platform's, or one a step down, mp6's deck edge's, let bots dodge, back off and run
-            // off them, 5 to 8 m down, with no probe)
-            let probe = if bot { !here.is_some_and(|f| nav::on_slide(f, walked)) }
+            // off them, 5 to 8 m down, with no probe; #942: where it stood, not where its move takes it, so a move onto such a
+            // surface is the stop's to look at)
+            let probe = if bot { !a.floor_at(u.prev_xz.x, u.prev_xz.y, feet + STEP_UP, who).is_some_and(|f| nav::on_slide(f, feet)) }
                 else { steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2)) };
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
             // (#692) one standing where a hole was cut in the map editor's ground, with no floor where it stood, falls through
@@ -8034,9 +8035,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let off = steered && here.is_none() && !through;
             // nor into a liquid that burns it (#1, play_liquids.rs `steps_into_burning`: the
             // game's routes have no world point in one), unless it's in one already
-            let burns = steered && !through && moved.length() > 1e-4 && moved.length() < 1.0
-                && liquids::steps_into_burning(&a, u.prev_xz, feet, Vec2::new(u.position.x, u.position.z));
-            let drop = !off && !through && !burns && probe && moved.length() > 1e-4 && moved.length() < 1.0 && ledge_ahead(&a, u.prev_xz, moved.normalize(), feet);
+            // (#942: a deathmatch bot's longer moves too, `BOT_MOVE_MOST`)
+            let tested = moved.length() > 1e-4 && moved.length() < if bot { BOT_MOVE_MOST } else { 1.0 };
+            let burns = steered && !through && tested && liquids::steps_into_burning(&a, u.prev_xz, feet, Vec2::new(u.position.x, u.position.z));
+            // (#942: a deathmatch bot's edges have the slide surfaces that take it down one too, `bot_edge`)
+            let stood = u.prev_xz;
+            let edge = |dir: Vec2| if bot { bot_edge(&a, stood, dir, moved.length(), feet, who) } else { ledge_ahead(&a, stood, dir, feet) };
+            let drop = !off && !through && !burns && probe && tested && edge(moved.normalize());
             // (#674) one found standing past the edge of a map that ends at its ground, beyond the ledge grace where it stood
             // too (a squad put in formation before a map file's ground came), is put on the ground inside it: the hold below
             // would keep it standing on nothing (play_editor_edge.rs `put_on_ground`)
@@ -8051,7 +8056,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 // LEDGE_SLIDE_MIN of it along the edge). An `off` or a `burns` hold is the whole
                 // move back
                 // (#943: a deathmatch bot's kept to the floor it's on, `keeps_floor`)
-                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet, who).filter(|&to| !bot || keeps_floor(&a, u, to, feet)) } else { None };
+                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet, who, edge).filter(|&to| !bot || keeps_floor(&a, u, to, feet)) } else { None };
                 stop_log(u, if off { "no floor under it" } else if burns { "a liquid that burns ahead" } else { "a drop ahead" }, moved, slid);
                 match slid {
                     Some(to) => {
@@ -8079,9 +8084,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // on the ground, followed along the way they came in steps of at most GROUND_STEP, so
             // where they leave it doesn't hang on the frame rate (`ground_walk`)
             // (not one the AI steers: it keeps to the frame's own test, as before #264; a deathmatch bot's feet may have
-            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`, where the stop hasn't slid it)
+            // climbed along its move above or been lifted, #915, `bot_climb`, `bot_lift`, where the stop hasn't slid it, and
+            // are carried down a slope they'd leave in one frame's test, #942, `bot_descend`)
             let feet = if air { if u.face.is_some() { face_walk(&a, u, feet) } else { feet } }
-                else if steered { walked } else { ground_walk(&a, u, feet) };
+                else if bot { bot_descend(&a, u, walked) } else if steered { walked } else { ground_walk(&a, u, feet) };
             // the floor under the feet; else one under the body's middle part (a rim it's half
             // over, a sliver of steep ground beside a floor: FUN_0012b950's ledge grace, LEDGE_GRACE,
             // #264); else terrain too steep to stand on, which they fall onto and slide down
@@ -8422,6 +8428,60 @@ fn ledge_ahead(a: &world::Arena, at: Vec2, dir: Vec2, feet: f32) -> bool {
     ground(LEDGE_PROBE[0]).is_none() || (off(LEDGE_PROBE[1]) && off(LEDGE_PROBE[2]))
 }
 
+/// The longest move (m in a frame) the stop looks ahead of for a deathmatch bot (#942), and that `bot_descend` follows down; for anyone else
+/// the AI steers the stop's is 1 m. A held bot's dodge (GOAL_DODGE) goes 1.0 to 1.36 m in a frame of 15 a second, the captures' rate, which went
+/// by with no look at a drop or a liquid that burns (at 60 a second none is over 0.34 m). What puts a character elsewhere (a warp, a put-back, a
+/// start) sets where it stood too, so no move of a bot is one of those. Reloaded's own: one and a half times the longest.
+const BOT_MOVE_MOST: f32 = 2.0;
+/// How far (m) at a time a deathmatch bot's slide off a slide surface is followed down it (`slides_off`): half LEDGE_PROBE's first, as
+/// the walk tests follow the ground (play_nav.rs `follow`). Reloaded's own...
+const SLIDE_TRACE: f32 = 0.2;
+/// ...and how many times at most: 8 m across, where the least steep surface that takes a body down (some 22 degrees, play_nav.rs `slides_down`)
+/// is LEDGE_PROBE_DROP down after 6.8. Reloaded's own.
+const SLIDE_TRACES: u32 = 40;
+
+/// Whether a deathmatch bot at `at` with its feet at `feet`, going `dir`, is at an edge (#942, Reloaded's own): a drop, as the stop has
+/// it for everyone the AI steers (`ledge_ahead`), or a slide surface that takes it down one (`slides_off`), LEDGE_PROBE's first (0.4 m)
+/// ahead, half as far (at its very rim the ground 0.4 m on is over a step down) or where its move of `length` m ends, if that's further. The probe
+/// alone reads a 59-degree slide surface as a slope: the ground is 1.3 and 2.0 m lower 0.8 and 1.2 m on, under LEDGE_PROBE_DROP. So mp6's bots
+/// dodged, dashed and turned wide onto the one off the deck by h_1092c3cb and slid 6.6 m down it, into a pit with no way out: in 12 matches of
+/// db880acb (`BF_BOTS_SEED` 1 to 12) 8 times, for 3 to 25 s.
+fn bot_edge(a: &world::Arena, at: Vec2, dir: Vec2, length: f32, feet: f32, who: world::Mover) -> bool {
+    let ahead = [Some(SLIDE_TRACE), Some(LEDGE_PROBE[0]), Some(length).filter(|&l| l > LEDGE_PROBE[0])];
+    ledge_ahead(a, at, dir, feet) || ahead.into_iter().flatten().any(|d| slides_off(a, at + dir * d, feet, who))
+}
+
+/// Whether the ground at `at`, from feet at `feet` beside it, is a slide surface that takes a body down a drop (#942, `bot_edge`): one that slides it
+/// (a slide-flagged one steep enough, play_nav.rs `slides_down`), its top at the feet or some way under them, followed the way it falls SLIDE_TRACE m at a time to its
+/// foot, over faces too steep to stand on as well. A drop is one of over LEDGE_PROBE_DROP from the feet to there, the stop's own number, or what the stop would hold a
+/// body at the foot from (`ledge_ahead`): it comes there with the slide's speed. A liquid that burns on the way is one too (play_liquids.rs `steps_into_burning`). A
+/// shorter slide to ground it can stand on is a hop, as for the stop's probe, and a slide surface that rises from the feet leads back to them. The game's slide
+/// (FUN_0012c020) takes the character's move over, so past the top the stop has no say.
+fn slides_off(a: &world::Arena, at: Vec2, feet: f32, who: world::Mover) -> bool {
+    let low = feet - LEDGE_PROBE_DROP;
+    let slides = |(g, n, material): (f32, Vec3, u8)| g >= low && world::Arena::slides(material) && nav::slides_down(n);
+    let Some((mut g, mut n, _)) = a.floor_at(at.x, at.y, feet + STEP_UP, who).filter(|&f| slides(f)) else { return false };
+    let mut p = at;
+    for _ in 0..SLIDE_TRACES {
+        let down = Vec2::new(n.x, n.z).normalize_or_zero();
+        let (was, top) = (p, g + STEP_UP);
+        p += down * SLIDE_TRACE;
+        let floor = a.floor_at(p.x, p.y, top, who);
+        let ground = floor.map(|f| f.0).or_else(|| a.ray(Vec3::new(p.x, top, p.y), Vec3::NEG_Y, top - low).map(|t| top - t));
+        let Some(under) = ground.filter(|&under| under >= low) else { return true };
+        if liquids::steps_into_burning(a, was, g, p) {
+            return true;
+        }
+        g = under;
+        match floor {
+            Some(f) if slides(f) => n = f.1,
+            Some(_) => return ledge_ahead(a, p, down, g),
+            None => {}
+        }
+    }
+    false
+}
+
 /// `ledge_slide`'s search of the arc of directions the drop probe refuses round the move: the
 /// move is turned this many degrees at a time (a guess: the probe it costs is three rays, and a
 /// drop's arc is tens of degrees wide)...
@@ -8464,17 +8524,18 @@ const LEDGE_SLIDE_MIN: f32 = 0.3;
 /// only where the stop's other holds would let it be: a floor under it (`Arena::floor_at`: a
 /// step onto the face beyond the rim has none, and the ground loop would have the character fall
 /// and slide down it, #264), no liquid that burns (`liquids::steps_into_burning`) and not a drop
-/// itself (`ledge_ahead`, asked again when a wall turned the step toward the edge). None when
-/// nothing of it is left: the whole move is held.
-fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32, who: world::Mover) -> Option<Vec2> {
-    let slide = slide_along(moved, |dir| ledge_ahead(a, at, dir, feet))?;
+/// itself (`edge`, asked again when a wall turned the step toward the edge). None when
+/// nothing of it is left: the whole move is held. `edge`: whether a direction from there goes over
+/// one, `ledge_ahead`'s test or a deathmatch bot's (#942, `bot_edge`).
+fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32, who: world::Mover, edge: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    let slide = slide_along(moved, &edge)?;
     let to = a.move_body(at, at + slide, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
     let step = to - at;
     let turned = step.distance(slide) > 1e-4;
     (step.length() > 1e-4
         && a.floor_at(to.x, to.y, feet + STEP_UP, who).is_some()
         && !liquids::steps_into_burning(a, at, feet, to)
-        && !(turned && ledge_ahead(a, at, step.normalize(), feet)))
+        && !(turned && edge(step.normalize())))
         .then_some(to)
 }
 
@@ -8657,6 +8718,33 @@ fn bot_climb(a: &world::Arena, u: &Player, feet: f32) -> f32 {
         }
     }
     feet
+}
+
+/// A deathmatch bot's feet carried down along its move this frame (from `prev_xz` to where it is) where the floor at its end is more
+/// than a step under them, which the ground loop takes for a ledge walked off (#942, Reloaded's own): the move followed in steps of at
+/// most GROUND_STEP, as `ground_walk` follows the player's, each step's floor (`bot_ground`) within a step of the feet carrying them on.
+/// Where a step finds none it is a ledge: the feet as they stood, and the fall as before. One test a frame took a 15 fps dodge down a
+/// walkable slope for a fall: mp6's Seer Priest (`BF_BOTS_SEED=5`, 50.73 s), 1.16 m a frame down the 32 to 42 degrees of the south
+/// hill, "walked off a ledge" 0.7 m high at (-1.9, -38.0), and with no stop to hold a body in the air flew on into the liquid that
+/// burns at the hill's foot and died in it. The game's body follows a walkable slope at any pace, as `bot_climb` says of the way up. It isn't asked where
+/// the end's floor is within a step, so a crack the ledge grace stands over takes no bot in (`bot_climb`'s seam). The campaign's
+/// characters keep the frame's test.
+fn bot_descend(a: &world::Arena, u: &Player, feet: f32) -> f32 {
+    let (from, to, who) = (u.prev_xz, Vec2::new(u.position.x, u.position.z), world::Mover::of(u.controlled));
+    let floor = |p: Vec2, feet: f32| bot_ground(a, p.x, p.y, feet, u.ledge_grace, who).map(|f| f.0);
+    let length = from.distance(to);
+    if !(GROUND_STEP..BOT_MOVE_MOST).contains(&length) || !floor(to, feet).is_some_and(|g| feet - g > STEP_UP) {
+        return feet;
+    }
+    let steps = (length / GROUND_STEP).ceil() as usize;
+    let mut down = feet;
+    for k in 1..=steps {
+        match floor(from.lerp(to, k as f32 / steps as f32), down) {
+            Some(g) if down - g <= STEP_UP => down = g,
+            _ => return feet,
+        }
+    }
+    down
 }
 
 /// A deathmatch bot's feet lifted onto the ground where its move ends (#915, Reloaded's own; `feet` as `bot_climb` left
@@ -13688,6 +13776,38 @@ mod tests {
         assert_eq!(moved(1.0, 2.2), ground(1.0), "a move over 1 m isn't followed");
     }
 
+    /// #942: `bot_descend`, a deathmatch bot's feet carried down a slope it stays on where the frame's one test starts a fall. Down a
+    /// 42-degree slope of the map editor's ground (mp6's south hill at its steepest) a 15 fps dodge's 1.16 m ends 1.04 m under the
+    /// feet, over a step: carried to the floor there. Off a deck 2 m high, whose face is too steep to stand on, the same dodge finds
+    /// no floor within a step on its way: the feet as they stood, for the fall. So they stay on the flat, up the slope, for a move
+    /// that ends within a step of them and for one longer than BOT_MOVE_MOST.
+    #[test]
+    fn a_bot_s_feet_follow_a_slope_down_with_its_move() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 0.25, cells: 64 };
+        let fall = 42f32.to_radians().tan();
+        let arena = |ground: &dyn Fn(f32) -> f32| {
+            let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.25 - 8.0)).collect();
+            world::Arena::ending_at_ground(grid, &heights, 0.0)
+        };
+        let mut u = Player::new(3);
+        let mut moved = |a: &world::Arena, from: f32, to: f32, feet: f32| {
+            u.prev_xz = Vec2::new(from, 0.0);
+            u.position = Vec3::new(to, feet - GROUND, 0.0);
+            bot_descend(a, &u, feet)
+        };
+        let hill = |x: f32| 4.0 - x.max(0.0) * fall;
+        let a = arena(&hill);
+        let end = moved(&a, 1.0, 2.16, hill(1.0));
+        assert!((end - hill(2.16)).abs() < 1e-3 && hill(1.0) - end > STEP_UP, "carried down to the slope's floor: {end}");
+        assert_eq!(moved(&a, 1.0, 1.4, hill(1.0)), hill(1.0), "an end within a step is the ground loop's own");
+        assert_eq!(moved(&a, 2.16, 1.0, hill(2.16)), hill(2.16), "up the slope");
+        assert_eq!(moved(&a, -3.0, -1.84, 4.0), 4.0, "on the flat");
+        assert_eq!(moved(&a, 0.5, 2.6, hill(0.5)), hill(0.5), "a move over BOT_MOVE_MOST isn't followed");
+        let deck = arena(&|x: f32| if x > 0.0 { 2.0 } else { 4.0 });
+        assert_eq!(moved(&deck, -0.5, 0.66, 4.0), 4.0, "off a deck: a fall");
+    }
+
     /// #915: `bot_lift`, a deathmatch bot's feet lifted onto a floor over a step: on a 0.25 m grid of the map editor's
     /// ground, a step at x 0 of 0.6 m (its face 67 degrees, a wall to the floor test) and one at x 2 of 0.6 m more, 1.2 m
     /// over the bottom; past x 4 the map ends. A bot over the first step's top with its feet at the bottom is lifted onto
@@ -13793,5 +13913,50 @@ mod tests {
         let bank = |material: u8| world::Arena::flat(-0.6).with_piece(&[([v(0.0, 2.0), v(0.0, -2.0), v(-2.0, -2.0)], material), ([v(0.0, 2.0), v(-2.0, -2.0), v(-2.0, 2.0)], material)], Mat4::IDENTITY).0;
         assert!(held(&bank(0), 0.2).0 > -0.1, "on the bank");
         assert!(on(held(&bank(bf_viewer::bf::collision::MATERIAL_SLIDE), 0.2), -0.6, 0.2), "not on a slide surface");
+    }
+
+    /// #942: a slide surface that takes a body down a drop is an edge to a deathmatch bot (`bot_edge`), on mp6's shape: a deck at 0 up to x 0
+    /// and a 59-degree slope from there down to the ground at its foot. The stop's own probe reads it as a slope, however far down it goes. It's an
+    /// edge from LEDGE_PROBE's 0.4 m before the rim to the rim, and as far as a longer move goes; not along the rim or away from it, not where the
+    /// slope isn't a slide surface, and not where the slide ends after 2 m on ground to stand on; so it is where that ground ends
+    /// beside its foot, or is under a liquid that burns, and so is a slide surface whose top is a metre under the rim. One rising from the feet leads back to them:
+    /// an edge only with a drop behind them. Of a move slanting at the rim the part along it is left (`ledge_slide`).
+    #[test]
+    fn a_slide_down_a_drop_is_an_edge_to_a_bot() {
+        use bf_viewer::bf::{character::LiquidType, collision::MATERIAL_SLIDE};
+        let who = world::Mover::Ai;
+        // (the ground's height along x, 8 m wide, each place's material that of the ground on to the next, 30 m over the floor)
+        let arena = |profile: &[(f32, f32, u8)]| {
+            let v = |(x, y, _): (f32, f32, u8), z: f32| Vec3::new(x, y, z);
+            let tris: Vec<_> = profile.windows(2).flat_map(|w| {
+                let (p, q, m) = (w[0], w[1], w[0].2);
+                [([v(q, 4.0), v(q, -4.0), v(p, -4.0)], m), ([v(q, 4.0), v(p, -4.0), v(p, 4.0)], m)]
+            }).collect();
+            world::Arena::flat(-30.0).with_piece(&tris, Mat4::IDENTITY).0
+        };
+        let run = 1.0 / 59f32.to_radians().tan();
+        let bank = |down: f32, material: u8, foot: f32| arena(&[(-6.0, 0.0, 0), (0.0, 0.0, material), (down * run, -down, 0), (down * run + foot, -down, 0)]);
+        let edge = |a: &world::Arena, x: f32, dir: Vec2, length: f32| bot_edge(a, Vec2::new(x, 0.0), dir, length, 0.0, who);
+        let pit = bank(6.6, MATERIAL_SLIDE, 5.0);
+        for (x, length, held) in [(-1.5, 0.3, false), (-0.5, 0.3, false), (-0.5, 0.7, true), (-0.35, 0.3, true), (-0.02, 0.3, true)] {
+            assert_eq!(edge(&pit, x, Vec2::X, length), held, "a move of {length} m from x {x}");
+            assert!(!ledge_ahead(&pit, Vec2::new(x, 0.0), Vec2::X, 0.0), "a slope to the probe, from x {x}");
+        }
+        assert!(!edge(&pit, -0.35, Vec2::Y, 0.3) && !edge(&pit, -0.35, Vec2::NEG_X, 0.3), "along the rim and away from it");
+        for (what, a, held) in [("no slide surface", bank(6.6, 0, 5.0), false), ("2 m to its foot", bank(2.0, MATERIAL_SLIDE, 5.0), false),
+                                ("a drop by its foot", bank(2.0, MATERIAL_SLIDE, 0.5), true)] {
+            assert_eq!(edge(&a, -0.35, Vec2::X, 0.3), held, "{what}");
+        }
+        let lava = LiquidType { kind: 2, damage: [50.0, 50.0, 30.0], ..Default::default() };
+        let outline = [(0.2, -4.0), (6.0, -4.0), (6.0, 4.0), (0.2, 4.0)].map(|(x, z)| Vec2::new(x, z)).to_vec();
+        let burning = bank(2.0, MATERIAL_SLIDE, 5.0).with_pools(&[bf_viewer::arena::PoolVolume { outline, top: -1.0, bottom: -3.0, liquid: lava }]);
+        assert!(edge(&burning, -0.35, Vec2::X, 0.3), "into a liquid that burns");
+        let under = |material: u8| arena(&[(-6.0, 0.0, 0), (0.0, 0.0, 0), (0.01, -1.0, material), (0.01 + 5.6 * run, -6.6, 0), (0.01 + 5.6 * run + 5.0, -6.6, 0)]);
+        assert!(edge(&under(MATERIAL_SLIDE), -0.35, Vec2::X, 0.3) && !edge(&under(0), -0.35, Vec2::X, 0.3), "its top a metre under the rim");
+        let rising = |deck: f32| arena(&[(-deck, 0.0, 0), (0.0, 0.0, MATERIAL_SLIDE), (3.0, 3.0 / run, 0)]);
+        assert!(!edge(&rising(6.0), -0.35, Vec2::X, 0.3) && edge(&rising(0.8), -0.35, Vec2::X, 0.3), "rising from the feet");
+        let at = Vec2::new(-0.2, 0.0);
+        let to = ledge_slide(&pit, at, Vec2::splat(0.2), 0.0, who, |dir| bot_edge(&pit, at, dir, 0.28, 0.0, who)).expect("along the rim");
+        assert!((to - Vec2::new(-0.2, 0.2)).length() < 0.01, "{to}");
     }
 }

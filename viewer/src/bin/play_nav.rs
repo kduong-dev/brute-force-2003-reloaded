@@ -576,7 +576,7 @@ const PATCH_STEP: f32 = 0.2;
 /// what the movement would do.
 ///
 /// They ask one thing in turn that the links don't (#943): a step the walls turned isn't taken where it goes at a drop, as
-/// the stop at an edge takes it back (play.rs's ground loop, `ledge_ahead`), all but what that lets the body slide along
+/// the stop at an edge takes it back (play.rs's ground loop, `bot_edge`), all but what that lets the body slide along
 /// the edge (`ledge_slide`). The straight line's own probes are `probes_quiet`'s. Before (db880acb) mp6's Sgt. Gonzales
 /// (`BF_BOTS_SEED=4`, from 101.00 s) dashed 1.5 s at the wall beside him on the walkway's edge at (27.6, 12.1), which turned
 /// his steps out over it, till #869's rule put him on, and without this his way on read as walkable.
@@ -594,8 +594,10 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
         }
         let want = at + left.normalize() * left.length().min(PATCH_STEP);
         let mut next = a.move_body(at, want, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
-        if !keep_radius && next.distance(want) > 1e-3 && next.distance(at) > 1e-4 && ledge_ahead(a, at, (next - at).normalize(), feet) {
-            let Some(to) = ledge_slide(a, at, next - at, feet, who) else {
+        let step = next - at;
+        let edge = |dir: Vec2| bot_edge(a, at, dir, step.length(), feet, who);
+        if !keep_radius && next.distance(want) > 1e-3 && step.length() > 1e-4 && edge(step.normalize()) {
+            let Some(to) = ledge_slide(a, at, step, feet, who, edge) else {
                 return (short + next.distance(want), Err(format!("the walls turn the body at a drop, at ({:.1}, {:.1})", at.x, at.y)));
             };
             next = to;
@@ -704,7 +706,7 @@ fn grace(a: &world::Arena, at: Vec2, feet: f32, top: f32, ring: f32) -> Option<(
 /// flagged ground under some 22 degrees stops the slide as it starts, and steeper flagged ground
 /// takes the character down it, its own move replaced. (The same frame's ease toward a second push,
 /// SLIDE_EASE x dt, is left out: at 15 frames a second it brings the limit to 20 degrees.)
-fn slides_down(n: Vec3) -> bool {
+pub fn slides_down(n: Vec3) -> bool {
     let (c, s) = (n.y.clamp(-1.0, 1.0), (1.0 - n.y * n.y).max(0.0).sqrt());
     let push = (1.0 - c) * SLIDE_PUSH;
     let (across, down) = (push * c, push * s - SLIDE_DOWN);
@@ -1505,10 +1507,11 @@ mod tests {
 
     /// #943: a bot's body on its way round the end of a slanting wall, 0.5 m from a deck's edge (the map editor's ground at 0
     /// from x 0 on, 5 m lower before it). There's floor enough to pass on, but the wall turns its steps out at the drop, where the stop at an edge
-    /// takes them back, so it doesn't get there; with no drop beside it it does. The links' test goes on as it did.
+    /// takes them back, so it doesn't get there; with no drop beside it it does. The links' test goes on as it did. A slide surface down the
+    /// drop, 59 degrees as mp6's, is the same to it (#942, play.rs `bot_edge`).
     #[test]
     fn a_wall_that_turns_a_bot_s_body_at_a_drop_holds_it() {
-        use bf_viewer::arena::GroundGrid;
+        use bf_viewer::{arena::GroundGrid, bf::collision::MATERIAL_SLIDE};
         let grid = GroundGrid { origin: Vec2::splat(-3.2), spacing: 0.1, cells: 64 };
         let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
         let (p, p_up, q, q_up) = (v(0.5, 0.0, 1.2), v(0.5, 3.0, 1.2), v(3.0, 0.0, 0.0), v(3.0, 3.0, 0.0));
@@ -1523,6 +1526,10 @@ mod tests {
         let held = body_on(&deck, from, 0.0, &to, grace).1;
         assert!(held.as_ref().is_err_and(|why| why.contains("turn the body at a drop")), "beside the drop: {held:?}");
         assert_eq!(body_walk(&deck, &[], (from, 0.0), (to.at.xz(), 0.0), grace, true).1, Ok(()), "the links' test");
+        let (top, foot) = (|z: f32| v(0.0, 0.0, z), |z: f32| v(-3.0, -5.0, z));
+        let bank = [([top(3.0), top(-3.0), foot(3.0)], MATERIAL_SLIDE), ([top(-3.0), foot(-3.0), foot(3.0)], MATERIAL_SLIDE)];
+        let held = body_on(&deck.with_piece(&bank, Mat4::IDENTITY).0, from, 0.0, &to, grace).1;
+        assert!(held.as_ref().is_err_and(|why| why.contains("turn the body at a drop")), "beside a slide down it: {held:?}");
     }
 
     /// #915: `on_slide`, where a deathmatch bot's drop probe is left off (play.rs `update_player`): a slide-flagged floor
