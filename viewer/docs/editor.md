@@ -173,7 +173,7 @@ tools' panels at the right are as before: the screen is edit mode's.
   "squads" before its types, NPC and squad types by where the type is defined, levels, skies and
   music banks by the level list's group, the gallery's pages by group), each heading with its
   count; a click on one folds or opens it. A list of more than 300
-  rows (the scenery's 3,068) starts folded but for the pick's category. Each list keeps its own
+  rows (the scenery's thousands) starts folded but for the pick's category. Each list keeps its own
   search, folds and scroll (`Views`, by the tool and the list: the music menu's banks and a bank's
   tracks are two, so `e13` typed over the banks doesn't empty sdm_e13's tracks). The count line
   says "1 row", "54 rows", "1 of 54 rows matches", "19 of 149 rows match". With no tool open it

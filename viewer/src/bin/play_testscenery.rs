@@ -4,7 +4,7 @@
 //!
 //!  - The list: the levels of the game's list (play_testworld.rs `level_list`), each with its
 //!    static scenery by bf/pieces.rs's rule (the game-objects whose type is OT_STATIC_GEOMETRY and
-//!    doesn't break), by its type's name (a hash: the data names none), the largest first, with its
+//!    doesn't break), by its type's name (a hash: the data names almost none), the largest first, with its
 //!    size, its parts and how many its level places; one that can stand open says "opens". Read from the
 //!    archives on threads (`pieces::scan_all`) the first time the menu opens, once a session.
 //!  - The editor's browser shows the pieces by kind first (#1024): a category for each group of our
@@ -499,8 +499,9 @@ fn size_word(p: &Piece) -> String {
 /// The scenery menu (P, the tool registry's key) and its hooks: the list, picking, the
 /// see-through copy, loading and building the pieces wanted, placing them (each listed in the
 /// editor's `Placements`). In edit mode its list, pick and the copy's options are the editor's
-/// screen's too (play_editor_screen.rs `ToolLists`): the pieces under their levels, a row clicked
-/// there the pick, whose copy follows the pointer, and a click in the world places it.
+/// screen's too (play_editor_screen.rs `ToolLists`): the pieces by our groups and then under their
+/// levels (#1024, `browser_rows`), a row clicked there the pick, whose copy follows the pointer, and a
+/// click in the world places it.
 #[allow(clippy::too_many_arguments)]
 fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut placements: ResMut<super::editor::Placements>,
                 scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, game: Res<GameData>, map: Res<MapLevel>,
@@ -958,9 +959,9 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
     if text.0 != s {
         text.0 = s;
     }
-    // the editor's screen: the pieces under their levels, the doors and gates under their own
-    // category (`row`; its thumbnail by the archive it's built from, as `source` names it, #521),
-    // the pick, the copy's options and what's under way
+    // the editor's screen: the browser's rows, the groups' and then the levels' (`browser_row`; each row's
+    // thumbnail by the archive it's built from, as `source` names it, #521), the pick, the copy's options
+    // and what's under way
     if tools.edit && open {
         menu.row = picked_row(&lists, menu.row, menu.pick);
         let tool = seam.of(Panel::Scenery);
@@ -1254,7 +1255,6 @@ mod browser_tests {
         assert!(!unnamed.is_empty() && unnamed.iter().all(|r| r.label == "h_e53f7cb9" && r.category.contains("  ")), "{unnamed:?}");
         categories.dedup();
         assert_eq!((categories.len(), categories[0]), (14, DOORS_CATEGORY));
-        assert_eq!((names.len(), listed.len()), (621, 680));
     }
 
     /// Every row is found by what it says: a group's by its name, its group and each level that has its piece

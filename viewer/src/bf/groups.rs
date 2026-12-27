@@ -1,7 +1,9 @@
 //! Our own grouping of a browser's things by kind (#1024: the map editor's scenery list; #1025, the Objects
 //! tab, can use the same). The game's data names almost none of its types, so a table in the repository gives
 //! each type, by its hash, a group and a name of ours, and says which types are the same thing under a second
-//! hash. A table holds type hashes and our words only, nothing of the game's data.
+//! hash. A table holds type hashes and our words, and nothing of the game's data but the names its files or
+//! its developers give a few things, which are kept (the scenery's three ships, "Shrike spaceship", its rear
+//! half and "Ship X": the product owner's decision of 2026-12-26).
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -53,9 +55,10 @@ fn hash_of(s: &str) -> Option<u32> {
 
 impl Table {
     /// Reads a tab separated table: `#` lines and blank ones are passed over, the first other line is its
-    /// headings, among them `type`, `group`, `name` and `same_as`, and each line after them is one type's. An
-    /// error names the line that is wrong: a heading missing, a line with another number of columns, a hash
-    /// that isn't `h_` and eight hex digits, a type listed twice.
+    /// headings, among them `type`, `group`, `name` and `same_as`, and each line after them is one type's, a
+    /// cell for each heading (its empty last ones may be left out). An error names the line that is wrong: a
+    /// heading missing, a line with more cells than headings, a hash that isn't `h_` and eight hex digits, a
+    /// type listed twice.
     pub fn parse(text: &'static str) -> Result<Table, String> {
         let mut lines = text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#'));
         let headings: Vec<&str> = lines.next().ok_or("an empty table")?.1.split('\t').collect();
@@ -66,10 +69,12 @@ impl Table {
         let mut table = Table { lines: vec![], by_key: HashMap::new(), merged: HashMap::new() };
         for (n, line) in lines {
             let at = |what: String| format!("line {}: {what}", n + 1);
-            let cells: Vec<&'static str> = line.split('\t').collect();
-            if cells.len() != headings.len() {
+            let mut cells: Vec<&'static str> = line.split('\t').collect();
+            if cells.len() > headings.len() {
                 return Err(at(format!("{} columns for {} headings", cells.len(), headings.len())));
             }
+            // (the empty last cells left out read as empty: an editor that trims trailing tabs breaks nothing)
+            cells.resize(headings.len(), "");
             let key = hash_of(cells[type_at]).ok_or_else(|| at(format!("no hash in {:?}", cells[type_at])))?;
             let same_as = match cells[same_at] {
                 "" => None,
@@ -144,13 +149,21 @@ mod tests {
         assert_eq!(t.rows(&only).into_iter().map(|(l, v)| (l.name, v)).collect::<Vec<_>>(), [("A wall", vec![20])]);
     }
 
-    /// What a table mustn't be: no headings, a heading missing, a column short, no hash, a type twice.
+    /// A line may leave out its empty last cells, as an editor that trims trailing tabs leaves them.
+    #[test]
+    fn a_line_s_missing_last_cells_are_empty() {
+        let t = Table::parse("type\tgroup\tname\tsame_as\tsize\nh_00000001\tWalls\tA wall\n").unwrap();
+        let l = t.line(1).unwrap();
+        assert_eq!((l.group, l.name, l.same_as, l.column("size")), ("Walls", "A wall", None, ""));
+    }
+
+    /// What a table mustn't be: no headings, a heading missing, a column too many, no hash, a type twice.
     #[test]
     fn a_wrong_table_says_which_line() {
         let says = |t: &'static str| Table::parse(t).unwrap_err();
         assert_eq!(says("# nothing\n"), "an empty table");
         assert!(says("type\tgroup\tname\nh_00000001\tA\tB\n").starts_with("the headings lack"));
-        assert_eq!(says("type\tgroup\tname\tsame_as\nh_00000001\tA\tB\n"), "line 2: 3 columns for 4 headings");
+        assert_eq!(says("type\tgroup\tname\tsame_as\nh_00000001\tA\tB\t\tx\n"), "line 2: 5 columns for 4 headings");
         assert_eq!(says("type\tgroup\tname\tsame_as\n0001\tA\tB\t\n"), "line 2: no hash in \"0001\"");
         assert_eq!(says("type\tgroup\tname\tsame_as\nh_00000001\tA\tB\tx\n"), "line 2: no hash in \"x\"");
         assert_eq!(says("type\tgroup\tname\tsame_as\nh_00000001\tA\tB\t\nh_00000001\tA\tC\t\n"), "line 3: h_00000001 is listed twice");

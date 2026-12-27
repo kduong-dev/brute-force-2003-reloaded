@@ -18,22 +18,22 @@
 //!    pointer is over an entry, its key and what it's for.
 //!  - **The browser** on the left, for the open tool: its name, a search box, how many rows match, the
 //!    list and the tool's options. The rows are grouped under their categories' headings (scenery by
-//!    level, objects by group, NPCs and the squad's types by where the type is defined, the levels,
-//!    skies and banks by the level list's group, the gallery's pages by group); a click on a heading
-//!    folds or opens it (a list of more than OPEN_UP_TO rows starts folded but for the pick's
-//!    category). Typing in the search box keeps the rows every word typed is in (the name, a hash, the
-//!    category, the detail). Each list has its own search, folds and scroll (`View`, by the tool and
-//!    the list: the music menu's banks and a bank's tracks are two). The wheel over the list scrolls
-//!    it, WHEEL_ROWS lines a notch; so does the scroll bar beside it (a click or a drag). Hovering a
-//!    row only marks it (the product owner's choice); a
-//!    click picks it: the object and scenery copies follow the pointer in the world, where a click
-//!    places, and an NPC is spawned by a click in the world. For the squad, sky and music a click on a
-//!    row takes it (the type into the slot, the sky shown, the music played), and with those menus or
-//!    the level's open a click in the world does nothing (the product owner's choice); the level
-//!    menu's row is picked, and its button loads it. The tools' options are buttons: the NPC's team,
-//!    fight and follow, the copy's turn and distance, the squad's slot and emptying it, the music's
-//!    banks and a bank's tracks, the level's load. With no tool open the panel shows the editor's help
-//!    (play_editor.rs `help_text`); H or Help folds it away.
+//!    our groups and then by level, #1024; objects by group; NPCs and the squad's types by where the
+//!    type is defined; the levels, skies and banks by the level list's group; the gallery's pages by
+//!    group); a click on a heading folds or opens it (a list of more than OPEN_UP_TO rows starts
+//!    folded but for the pick's category). Typing in the search box keeps the rows every word typed is
+//!    in (the name, a hash, the category, the detail). Each list has its own search, folds and scroll
+//!    (`View`, by the tool and the list: the music menu's banks and a bank's tracks are two). The
+//!    wheel over the list scrolls it, WHEEL_ROWS lines a notch; so does the scroll bar beside it (a
+//!    click or a drag). Hovering a row only marks it (the product owner's choice); a click picks it:
+//!    the object and scenery copies follow the pointer in the world, where a click places, and an NPC
+//!    is spawned by a click in the world. For the squad, sky and music a click on a row takes it (the
+//!    type into the slot, the sky shown, the music played), and with those menus or the level's open a
+//!    click in the world does nothing (the product owner's choice); the level menu's row is picked,
+//!    and its button loads it. The tools' options are buttons: the NPC's team, fight and follow, the
+//!    copy's turn and distance, the squad's slot and emptying it, the music's banks and a bank's
+//!    tracks, the level's load. With no tool open the panel shows the editor's help (play_editor.rs
+//!    `help_text`); H or Help folds it away.
 //!  - **Thumbnails** (#521, play_thumbs.rs): a row has a small picture at its left, the piece, object
 //!    or character rendered as the tool spawns it, or an icon (an effect, a sky, music, a level, a
 //!    gallery page, a predefined squad, off); a picture still being made shows its place-holder. The
@@ -136,10 +136,11 @@ impl Ask {
 /// A row of a tool's list as the browser shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ListRow {
-    /// its name: an object's label, an NPC type's name, a piece's type hash
+    /// its name: an object's label, an NPC type's name, a scenery piece's (#1024: our table's, its
+    /// type's hash for one without)
     pub(super) label: String,
-    /// its category: a piece's level, an object's group, where a type is defined ("" for none: such
-    /// rows come first, under no heading)
+    /// its category: a piece's group or level, an object's group, where a type is defined ("" for
+    /// none: such rows come first, under no heading)
     pub(super) category: String,
     /// a short detail at the row's right (a piece's size, a type's HP)
     pub(super) detail: String,
@@ -343,7 +344,7 @@ const THUMB_MIN: f32 = 12.0;
 /// `wheel_lines`). The demo's, for lists of thousands.
 const WHEEL_ROWS: usize = 3;
 /// A list of at most this many rows starts with every category open; a longer one (the scenery's
-/// thousands of rows) with only the pick's (the demo's).
+/// thousands of rows) with only the pick's (Reloaded's own).
 const OPEN_UP_TO: usize = 300;
 /// How fast the search box's caret blinks (s on, s off; the demo's).
 const CARET_BLINK: f32 = 0.5;
@@ -792,7 +793,7 @@ fn categories(rows: &[ListRow]) -> (Vec<String>, Vec<usize>) {
     let mut names: Vec<String> = vec![];
     // (by the rows' own names, so `names` can grow meanwhile)
     let mut index: HashMap<&str, usize> = HashMap::new();
-    // (those listed first, whichever rows come first: the doors' rows are among the levels')
+    // (those listed first, whichever rows come first)
     for first in ["", super::testscenery::DOORS_CATEGORY] {
         if rows.iter().any(|r| r.category == first) {
             index.insert(first, names.len());

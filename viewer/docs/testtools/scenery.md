@@ -37,16 +37,15 @@
       piece with an open pose says "opens" in the menu's line and is searched by it in the browser. Three
       things with a door aren't doors (`NOT_DOORS`, Reloaded's own choice): e10's 55 m dropship
       h_1e50b5e0, whose ramp is its door, m07's 55 m dome h_0942805a and the wooden hut h_0d8aa8f7. They
-      are listed with the ships and the buildings and open as any door does. With the doors stand eleven
-      types that only stand one way (`Piece::is_door`, `STILL_DOORS`): the data names no types, so m09's
+      are listed with the ships and the buildings and open as any door does. With the doors stand nine
+      types that only stand one way (`Piece::is_door`, `STILL_DOORS`): the data names almost none, so m09's
       blade doors h_1a4f0280, h_084163ac and h_13483216 (maps/doors-and-gates.md) and, picked by eye,
       m01's and m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d,
       which close tunnel mouths; then (#1024, whose groups list them with the doors) the door frames
       h_13097dbf and h_f95eb6e5 (m01's and m05's wooden ones) and h_e53d6ce1 (the Shrike's round one),
-      which have no leaf, and two doors that break (h_e7ac4f96, h_fe003325), which the list leaves out
-      as it does all that break (#724). The metal wall panels h_1f45a80b and h_f8803ac5 look like gates
-      and aren't listed there: the levels line them up as fences. For a still one the menu offers no Door
-      button, and C says it can't stand open.
+      which have no leaf. The metal wall panels h_1f45a80b and h_f8803ac5 look like gates and aren't listed
+      there: the levels line them up as fences. For a still one the menu offers no Door button, and C says it
+      can't stand open.
     * C (in edit mode: in play C is the dodge) or the `Door (C)` button sets whether the next one
       goes in open: shut unless asked (Reloaded's own choice: the levels' doors start shut), and the
       see-through copy shows which. It stays set while other pieces are picked, but only a piece that
@@ -140,7 +139,7 @@
   * The list: the doors and gates first (above), then the levels in the level menu's order (the squad deathmatch maps, the deathmatch
     arenas, the missions' zones), each its pieces, the largest first. That is the editor's browser's order,
     which has its other groups after the doors and gates ("The browser's groups" below); the play menu
-    (`\`) goes by level only, and shows each piece by its type's hash (the data names no types), its size
+    (`\`) goes by level only, and shows each piece by its type's hash (the data names almost none), its size
     across (twice its bounding radius, `h_1ab09530`, about its origin), its parts, "opens", "no collision"
     for the few without a collision surface (grass, cables, backdrops), and how many its level places
     ("x11 in its level"). Under its level in the browser a piece is shown by its name (the hash for one
@@ -151,13 +150,14 @@
     and archetypes first as the game looks them up (FUN_00160da0, the level file's libraries
     "common <level>"). `BF_TOOLS_LOG=1` prints every entry ("sdm_e34:0 h_0baf091a 58 m, 19 parts
     (x1 in its level) arch h_0baf091a"), then each group's row and what it puts down ("  Buildings: Large
-    hall, can be entered = m08_a:h_0baf091a (47 listed)").
-  * **The browser's groups** (#1024). The data names no types and marks no kinds (all of these are
-    object-type 2), so the names and the 14 groups are ours, the product owner's approved table of the
-    pieces: `src/bf/scenery_groups.tsv` (hashes, our words and figures), read by `src/bf/groups.rs`. It
-    has 785 lines, one for each type but the one without a name, in the order the list shows them: the
-    group, the name, `same_as`, `row_level`, the drawn model's longest side, its planet, and how sure the
-    name is and why.
+    hall, can be entered = m08_a:h_0baf091a (3 listed)").
+  * **The browser's groups** (#1024). The data names almost none of its types and marks no kinds (all of
+    these are object-type 2), so the names and the 14 groups are ours, the product owner's approved table of
+    the pieces: `src/bf/scenery_groups.tsv` (hashes, our words and figures), read by `src/bf/groups.rs`.
+    Three ships have the names the game's files or its developers give them ("Shrike spaceship", its rear
+    half and "Ship X"), which the product owner keeps (2026-12-26). The table has 785 lines, one for each
+    type but the one without a name, in the order the list shows them: the group, the name, `same_as`,
+    `row_level`, the drawn model's longest side, its planet, and how sure the name is and why.
     * The groups, in order: "Doors and gates" (`DOORS_CATEGORY`), Buildings, Walls and fences, "Crates,
       barrels and cover", "Bridges, ramps and platforms", Rooms and tunnels, "Towers, pipes and
       machines", "Temples, statues and carvings", "Furniture, lamps and consoles", "Ships, vehicles and
@@ -165,8 +165,8 @@
     * A row is a different piece: a type whose line has a `same_as` (58: the same model and collision
       under another hash, or one stored a little apart; 17 of them alike only as Reloaded draws them
       today, without the game's collision-type, draw distance and grass tint) stands in that type's row.
-    * The table has 727 rows and 621 show: the scan leaves out the 103 that break (#724) and the 3 flows of
-      lava it doesn't take yet, whose rows come by themselves once it does.
+    * The table has 727 rows. A row whose type the scan doesn't list doesn't show (the types that break,
+      #724's, among them), and comes by itself once it does.
     * A row puts down its `row_level`'s piece, the level chosen for its light and, for a door, its height,
       else the first level's that has it; a map file holds that level and type, as for any piece, and loads
       as before. A group's row is searched by its name, its group, each level that has it (its zone and
@@ -179,8 +179,8 @@
       file naming them makes that piece again, that each listed type has one row but h_e53f7cb9's hash,
       that the names differ, that the search finds every piece by its name, group, level and hash, and
       what the made-up lists' rows say (`browser_tests`, `bf::groups`). In
-      the game (`--edit` on the flat map, `BF_CAPTURE`): the browser reads "3068 rows", the 14 groups folded
-      with their counts (19 doors and gates); "Doors and gates" and "Buildings" opened list names and sizes;
+      the game (`--edit` on the flat map, `BF_CAPTURE`): the browser shows the 14 groups folded with their
+      counts, then the levels; "Doors and gates" and "Buildings" opened list names and sizes;
       "wooden door frame" matches 10 rows (both frames in their group and under m01's and m05's levels), a
       hash the group's row and its levels'; Down steps through the rows and a click on a level's row keeps
       the highlight there. A frame and the small gate picked from their group rows go in 2.4 and 1.02 m over

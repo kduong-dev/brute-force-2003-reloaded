@@ -105,17 +105,16 @@ const DOOR_JOINTS: [u32; 3] = [SLIDING_JOINT, TRANSFORM_JOINT, HINGE_JOINT];
 
 /// The door and gate pieces with no open pose, which stand one way only, that are measured a lift as
 /// the doors are and that the editor's "Doors and gates" lists (#1001, the product owner's request).
-/// The data flags no type as a door and names none, so these are a listed set: m09's blade doors
+/// The data flags no type as a door and names almost none, so these are a listed set: m09's blade doors
 /// (h_1a4f0280, h_084163ac, h_13483216: viewer/docs/maps/doors-and-gates.md; a level loops their axes)
 /// and, picked by eye from the pieces' pictures and where the levels put them (Reloaded's own choice),
 /// m01's and m05's wooden door h_f0878caa and the Shrike round hatches h_16c3f73b and h_f25ad02d, which
 /// close tunnel mouths. Not the metal wall panels h_1f45a80b and h_f8803ac5, which look like gates: the
 /// levels line them up as fences. #1024 adds the frames those doors stand in, without which they'd go in
 /// sunk: the wooden h_13097dbf and h_f95eb6e5 (a wooden door's height over the floor) and the Shrike
-/// round h_e53d6ce1 (a hatch's); and two that break, so no list here has them (#724's would): the painted
-/// double door h_e7ac4f96 and the breakable Shrike iris h_fe003325.
-pub const STILL_DOORS: [u32; 11] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087_8CAA, 0x16C3_F73B, 0xF25A_D02D,
-                                    0x1309_7DBF, 0xF95E_B6E5, 0xE53D_6CE1, 0xE7AC_4F96, 0xFE00_3325];
+/// round h_e53d6ce1 (a hatch's).
+pub const STILL_DOORS: [u32; 9] = [0x1A4F_0280, 0x0841_63AC, 0x1348_3216, 0xF087_8CAA, 0x16C3_F73B, 0xF25A_D02D,
+                                   0x1309_7DBF, 0xF95E_B6E5, 0xE53D_6CE1];
 
 /// The pieces with an open pose that aren't doors (#1001's review, the product owner's decision:
 /// Reloaded's own choice): things with a door rather than doors, e10's 55 m dropship h_1e50b5e0,
@@ -833,8 +832,7 @@ mod door_tests {
     #[test]
     fn the_still_doors_are_listed_and_stand_one_way() {
         let Some(levels) = levels() else { return };
-        // (but for the two that break, which no list takes: #1024's painted double door and breakable iris)
-        for kind in STILL_DOORS.into_iter().filter(|k| ![0xE7AC_4F96, 0xFE00_3325].contains(k)) {
+        for kind in STILL_DOORS {
             let of: Vec<&Piece> = levels.iter().flat_map(|l| &l.1).filter(|p| p.kind == kind).collect();
             assert!(!of.is_empty(), "h_{kind:08x} is in no level's list");
             assert!(of.iter().all(|p| p.open.is_none() && p.is_door()), "h_{kind:08x}");
