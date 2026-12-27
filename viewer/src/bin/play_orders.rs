@@ -89,12 +89,16 @@ const MOVE_OUT_ARRIVE: f32 = 2.0;
 /// dash to a run 5.6 m out and to a walk 2.8 m out (FUN_00058590's 6.0 and 3.2 m at the watch's
 /// 10 Hz; read as her locomotion's before #344's second fix round).
 pub(super) const MOVE_OUT_MODE: i32 = 4;
-/// The move Move To asks for while its target's sight ray is clear (FUN_0004d970 mode 3, the run),
+/// The move Move To asks for while its enemy's sight ray is clear (FUN_0004d970 mode 3, the run),
 /// so its gun can come up and it fires as it goes: ATTACK_MOVE_OUT's update FUN_00045990 passes it
-/// for a target whose contact entry has +0x80 bit 3 (and runs the attack check only then), 4
-/// otherwise; MOVE_OUT's FUN_00045fa0 the same, with +0x14 over 0.5 besides (not read, not
-/// modelled). Take08: Hawk dashed (MT 8) at the start of her way (t 12.69-13.09, her line to the
-/// target blocked), then ran (MT 34) with her gun up from t 13.19 and fired 7 rounds on her way.
+/// while the enemy its goal was drawn for has +0x80 bit 3 in its contact entry (and runs the attack
+/// check only then), 4 otherwise; MOVE_OUT's FUN_00045fa0 the same for the brain's target, once it
+/// has also been seen for over 0.5 s in a row since the goal started (the entry's +0x14:
+/// FUN_00054950 adds dt to it while seen and zeroes it while not, 0x23f20 zeroes it at each goal
+/// start). The 0.5 s isn't modelled: with an enemy taken as its target the goal that runs is
+/// ATTACK_MOVE_OUT. Take08: Hawk, in ATTACK_MOVE_OUT, dashed (MT 8) from t 12.69 to 13.09, her
+/// ray bit clear, then ran (MT 34) with her gun up from 13.19 and fired 7 rounds on her way. A
+/// guess at why it was clear: out of reach (the dash ended 37.0-36.6 m from the Shrike).
 /// (#924: the squad dashed all the way, which lowers the gun, `can_aim`, so it fired nothing.)
 const RUN_MODE: i32 = 3;
 /// Without a level's points (the test map's floor, no route to walk) MOVE_OUT's straight walk is

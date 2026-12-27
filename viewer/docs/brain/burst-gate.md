@@ -56,11 +56,18 @@ between rounds).
   is MT_DASH, and FUN_00123ea0 asks that motion of them (the dash's way back to the run), so the dash ends. Not
   modelled: an AI's raise waits for its dash to end.
 * **Move To runs while it sees** (#924, play_orders.rs `move_out`). It asks for the run (FUN_0004d970 mode 3) while a
-  contact's sight ray is clear, and for the dash (4) otherwise, as ATTACK_MOVE_OUT (FUN_00045990) and MOVE_OUT
-  (FUN_00045fa0) do for the brain's target. Before, it dashed all the way, a dash lowers the gun, and a member barely
-  fired until it arrived (take08's Hawk ran with the gun up and fired 7 rounds). Not as the game has it: MOVE_OUT's other
-  condition (the entry's +0x14 over 0.5) isn't read, and the squad keeps no brain target, so any contact's ray counts
-  (`Sensor::any_ray_clear`).
+  contact's sight ray is clear, and for the dash (4) otherwise, as the game does for one enemy: ATTACK_MOVE_OUT
+  (FUN_00045990) for the one its goal was drawn for (the goal record's +0x58, 0x459e1-0x459fb), MOVE_OUT (FUN_00045fa0)
+  for the brain's target (brain+0xa0, 0x45fbe-0x45fe2). Before, it dashed all the way, a dash lowers the gun, and a
+  member barely fired until it arrived (take08's Hawk ran with the gun up and fired 7 rounds). Not as the game has it:
+  MOVE_OUT also asks that its target has been seen for over 0.5 s in a row since the goal started (the entry's +0x14:
+  FUN_00054950 adds dt to it while seen and zeroes it while not, 0x23f20 zeroes it at each goal start), which isn't
+  modelled (with an enemy taken as its target the goal that runs is ATTACK_MOVE_OUT, as take08's Hawk's was); and the
+  squad keeps no brain target, so any contact's ray counts (`Sensor::any_ray_clear`). The game's pick takes an identified
+  enemy with clear ray and muzzle bits over the one it kept (FUN_0004ab70, at 0x4a844), and that change draws
+  ATTACK_MOVE_OUT again for the new one (0x4aadd-0x4ab2d), so the two differ where the game's enemy has no clear ray
+  and every other clear ray is to one the pick can't take (muzzle line blocked, or not identified yet): Reloaded runs
+  there, the game dashes.
 * **An AI's trigger is the frame's answer** (#569's review). A brain posts the fire command only on the frames its check
   passes, and a command fires nothing while the gun rises (0x1225d7); the press kept through the raise is the player
   controller's alone (its +0xa1 bit 3, `FireState::pull` with `Player::controlled`). So `ai_fire` pulls no trigger while
