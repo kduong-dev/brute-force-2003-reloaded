@@ -29,9 +29,10 @@ overwriting, the same in effect).
    added before it's normalised). They meet the terrain, the placed objects, the blockers, the
    hinters and the fly-blockers, never a character, an item or a liquid (the corridor ray's
    filter; `Arena::ray_kind_normal`); a terrain hit whose normal's y is over 0.7 is walkable ground,
-   not a block; an object's or a blocker's always is (on a made map a placed piece's face that is as level is
-   ground too, and the walls, rocks and banks aren't met while the way to the target is open over the ground or the
-   character stands off it: #720, Reloaded's own, [made-maps.md](made-maps.md)). The response:
+   not a block; an object's or a blocker's always is (on a made map, and on the test map's flat floor, a placed
+   piece's face that is as level is ground too, and where a made map has its graph the walls, rocks and banks aren't
+   met while the way to the target is open over the ground or the character stands off it: #720, Reloaded's own,
+   [made-maps.md](made-maps.md)). The response:
    * at a dash (or a run inside a prism) the first block only drops the pace: the level a notch
      down with its timer at 1.5 s, or, with the speed factor over 1, the speed record's timer
      (brain+0x8a4) at 1.5 s, which takes the follow's boost off (FUN_00048270); nothing steers

@@ -121,7 +121,8 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
   was pushed over it (Long Array).
 * **The search** counts the straight way left double (MADE_WAY). The game's counts a link's length twice and that way
   once, and so looks at nearly all of a graph this dense. The ways between two bases are as long, and it looks at 1.5 to
-  5 times fewer points: 277 to 3,681 of 2,346 to 17,427 between the bases of the large maps, in 0.5 ms at most.
+  5 times fewer points: 277 to 3,681 of 2,346 to 17,427 between the bases of the large maps, in 0.5 ms at most. In the game,
+  with other runs beside it, 561 of 576 were as quick, the slowest 2 ms.
 * **The ground's tests are everyone's.** A level's points stand where its designers put them, clear of drops and
   liquids; a made graph's stand wherever there is floor. So the squad, the NPCs, the bots and `BF_TEST_ROUTE`'s
   character all walk by the rules a deathmatch bot has on an arena (`routes::bot`: #915's and #920's tests of the ground and
@@ -134,13 +135,18 @@ carry the no-skip bit mp4's grid has, so the walk's look-ahead skip may pass one
   shore at the foot into the lava. Their feet follow the move down in steps of 0.12 m, as the player's do.
 * **The Move To cursor** takes a made map's points for its marker as it takes a level's
   ([squad/squad-command-menu.md](../squad/squad-command-menu.md)); before, it had none there and took no order.
+* **Where there is no graph** everyone walks straight, as before: on the test map's flat floor with things put down in play
+  (`--test`), for the second a map file's first graph takes, and with something too far off. Those of the rules above that go by
+  the flat floor (`Arena::is_flat`) and not by the graph hold there too: the bots' climb, lift and grace for the feet, the crack,
+  the way down a steep ramp, and the feelers' walkable pieces. What they change there is measured below.
 
 ### The ten large maps
 
 Made offline by the same code from each map's file of 27 December with every piece in it and every gate open, on this machine
 (an i5-13600KF, 20 threads, eight of them used). "Links" counts each way; "cut off" is ground joined to a seed's that no link
 leads to: Blackout's is the back of a rock 24 m up, Heartwood's two corners past a climb one column wide, both refused by the
-exact test. On each map both bases and the five points are linked, every pair both ways.
+exact test. On each map both bases and the five points are linked, every pair both ways. In the game, 76 makings with other runs
+and builds beside them took 0.24 to 0.86 s on average by map, one of Shrike Landing's 1.26 s at the worst.
 
 | Map | Points | Links | Ground | Cut off | Made in |
 |---|---|---|---|---|---|
@@ -170,14 +176,16 @@ BF_TEST_MAP_FILE=<map.json> BF_TEST_PLAY=20 BF_TEST_FULL_SQUAD=1 BF_TEST_HEALTH=
 ### Verified
 
 The large maps are the product owner's drafts (#900), which aren't in the repository. This branch can't make every piece of
-theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Blackout, 1,447 of 1,461 on Canopy.
+theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Blackout, 1,447 of 1,461 on Canopy. The walks with a
+leader who stops, the enemy, the small maps, the cursor and the load are from the build before walls counted from 0.5 m up (0.55
+till then), whose graphs are within 1.2 % of these.
 
 * **Linked** (`BF_ROUTE_SURVEY`, at F5): both bases and the five points, all 21 pairs both ways, on Temple Bay, Broken Spire,
-  Long Array, Deep Relay, Shrike Landing, Blackout and Ember Isles, in 0.24 to 1.36 s. On Canopy 15 of 21 (base 2 behind a
-  gate that is shut here), on Hollow Vein 3 and Heartwood none (their floors are among the missing pieces); with every piece,
-  offline, those three are linked too (the table above). On Cold Drift, whose asteroids no way joins, each of the five that
-  has anything on it got a graph of its own, 3,913 points in all, with no error; its Confed side stands on a ship this branch
-  can't load (#1022).
+  Long Array, Deep Relay, Shrike Landing, Blackout and Ember Isles. On Canopy 15 of 21 (base 2 behind a gate that is shut
+  here), on Hollow Vein 3 and Heartwood none (their floors are among the missing pieces); with every piece, offline, those
+  three are linked too (the table above). On Cold Drift, whose asteroids no way joins, each of the five that has anything on
+  it got a graph of its own, 3,917 points in all, with no error; its Confed side stands on a ship this branch can't load
+  (#1022).
 * **Walked** (`BF_TEST_ROUTE` from base 1 by A to E to base 2, 4 s at each, the squad following, 15 frames a second): the
   character got to every place on six maps, to A to E on Canopy and to A and B on Shrike Landing (the rest of it he walked
   alone, 1.5 km), with no fall, no burn and no stop but the staged ones. The squad kept to its feet and out of the lava, and
@@ -185,20 +193,24 @@ theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Bl
 
   | Map | Way | Brutus | Flint | Hawk |
   |---|---|---|---|---|
-  | Temple Bay | 1,515 m | 38 m (18 s) | 40 m (19 s) | 29 m (14 s) |
-  | Broken Spire | 1,500 m | 24 m (5 s) | 25 m (6 s) | 30 m (14 s) |
-  | Long Array | 1,246 m | 21 m | 29 m (10 s) | 24 m (8 s) |
-  | Deep Relay | 1,229 m | 21 m (2 s) | 34 m (11 s) | 27 m (11 s) |
-  | Ember Isles | 754 m | 21 m (2 s) | 21 m | 22 m (5 s) |
-  | Blackout | 470 m | 37 m (5 s) | 27 m (4 s) | 20 m |
-  | Canopy, A to E | 430 m | 17 m | 20 m | 20 m |
-  | Shrike Landing, to B | 661 m | 21 m (2 s) | 25 m (10 s) | 32 m (10 s) |
+  | Temple Bay | 1,515 m | 24 m (6 s) | 30 m (15 s) | 36 m (18 s) |
+  | Broken Spire | 1,497 m | 26 m (7 s) | 23 m (5 s) | 32 m (15 s) |
+  | Long Array | 1,246 m | 43 m (6 s) | 25 m (10 s) | 26 m (8 s) |
+  | Deep Relay | 1,223 m | 27 m (7 s) | 27 m (12 s) | 31 m (11 s) |
+  | Ember Isles | 753 m | 19 m | 21 m | 30 m (6 s) |
+  | Blackout | 468 m | 25 m (4 s) | 31 m (4 s) | 47 m (15 s) |
+  | Canopy, A to E | 428 m | 20 m | 21 m (1 s) | 22 m (3 s) |
+  | Shrike Landing, to B | 660 m | 33 m (24 s) | 21 m | 50 m (35 s) |
 
   The farthest each was behind, and the longest it was over 20 m behind. The leader runs at 7.8 m/s from place to place, the
-  followers dash at 6.3 to 6.9 till their boost is on. On sdm_e34, by the level's own points, they fall 44, 80 and 29 m
-  behind the same leader (22 s, 28 s); with a leader who stops 3 s every 60 m, more like a player, 40, 35 and 30 m on Temple
-  Bay (for over 5 s once each, 6 to 7 s, at the same broken wall one climbs over) against 44, 24 and 25 m (11, 7 and 5 s) on
-  sdm_e34.
+  followers dash at 6.3 to 6.9 till their boost is on, so one who loses a few seconds at a hairpin or a door stays behind for
+  long. Who does goes by how the squad stood as he set off: from ten starting directions on Shrike Landing the farthest of each
+  was 16 to 38 m (25 at the median), from eight on Blackout 18 to 47 (31), from four on Long Array 21 to 43 (27) and on Temple Bay
+  24 to 52 (31). In those 26 walks nobody fell but one, 0.6 m down a step; at one door of Blackout the last of the three was held
+  2 s in four of the eight, the two others standing in it by their leader, who had stopped. On sdm_e34, by the level's own
+  points, they fall 44, 80 and 29 m behind the same leader (22 s, 28 s); with a leader who stops 3 s every 60 m, more like a
+  player, 40, 35 and 30 m on Temple Bay (for over 5 s once each, 6 to 7 s, at the same broken wall one climbs over) against
+  44, 24 and 25 m (11, 7 and 5 s) on sdm_e34.
 * **An enemy** (a Shrike Soldier with 99,999 health, set to fight, put down beside base 2 with the player there) came after
   the player as he ran by E, D, C, B and A to base 1 on Temple Bay, 1.3 km, and by E and A on Shrike Landing, 530 m, and
   stood 25 m and 12 m from him there. It never got stuck.
@@ -212,7 +224,35 @@ theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Bl
   over each (`17.8,-9.8,0.5` and `17.8,-9.8,-6.5`) put the marker on a point of each. Hawk, sent from the upper floor, went
   to the first by 3 points, to the second by 16, round by the ramp, and guarded there. On the building's floor, under its
   roof, it goes too.
-* **The time**: F5 waits for the graph's making (the times above). A file's load doesn't: its first graph is made on a thread
+* **Where there is no graph** (`--test BF_MAP=flat`, things put down by hooks, no map file): 0.2.1's exe against this one, the
+  squad following a leader who runs 85 m over or past them, along one lane after another a metre apart. Two runs of one exe are
+  the same to the millimetre.
+
+  | In the way | 0.2.1 | Now |
+  |---|---|---|
+  | six rocks of three kinds, 19 lanes | over 20 m behind for 5.6 s each, none of 57 left | 3.3 s, 1 of 57 left |
+  | up a ramp of 4.15 m, over a crack of 0.2 m, down another, 5 lanes | 5 of 15 left at the ramps | 2 of 15 |
+  | up the ramp and off its open end, 5 lanes | 9 of 15 left up there, at the drop | the same 9 |
+  | the same, the squad called from before the ramp's foot once the leader is past it, 5 lanes | 14 of 15 | the same 14 |
+  | the two ramps, the squad called so | none | none |
+
+  With five hummers in the way, and with a hound and a soldier beside the ramp, everyone is in the same places; with the leader up
+  on the ramp's end, 5 lanes, within half a metre of them. All of the difference is the feelers' rule: with it off the two ramps
+  and nine of the lanes of rocks gave 0.2.1's numbers again. As before nobody finds a way round where no route leads: who stands
+  at a drop or before a rock stays till the leader comes back. The one left at the rocks stands before the same one as in 0.2.1,
+  which let him go after 10 s: the feelers turn him along it in one frame and he heads for the leader again in the next. And with
+  an enemy to fight in the scene the open end kept all three where 0.2.1 kept one. The two ramps (e06's, lifted till the foot is
+  on the floor; the first is far off, so that its archive is in when the others are put down), z being the lane, 43 to 47:
+
+  ```sh
+  BF_MAP=flat BF_TEST_FULL_SQUAD=1 BF_TEST_ORDER=all,follow@2 BF_TEST_HEALTH=100000 BF_TEST_GO_AT=12 BF_TEST_GOTO=-25,45,60,45 \
+    "BF_TEST_SCENERY_PLACE=0.5,e06:h_fd3a04ab,-90,-90;9,e06:h_fd3a04ab,0,45,0,2.86;9,e06:h_fd3a04ab,10.53,45,180,2.86" \
+    BF_GAIT_LOG=1 BF_MOVE_LOG=frame BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=600 bf_play --test
+  ```
+* **Something too far off**: with a ramp put down 300 km off by the hook F5 made no graph and said so (the line on
+  [test-hooks.md](test-hooks.md)), and the squad went straight after its leader; with it 60 m off, 1,670 points.
+* **The time**: F5 waits for the graph's making (the times above): on a map 196 m a side, 49 tiles, 0.10 s, the median of 50
+  (0.17 with the tiles on the game's own thread). A file's load doesn't: its first graph is made on a thread
   of its own once the last piece is in. Temple Bay loaded by the build without this and the one with it at the same moment,
   side by side: the last piece was in 105.7 and 104.6 s after the start, the second time 145.1 s in both, for the same time
   of the CPU's (131 s, 155 s), and the graph 1.1 and 2.1 s later. How long a load takes goes by what else the PC does: one
@@ -221,11 +261,14 @@ theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Bl
   sdm_e34 with the squad led over it, sent by Move To and an enemy after it, the tutorial, mp1 and mp4 with seven bots, e34,
   e13 and the bare test floor: none of 490 pictures differs, and the state and the logs of the routes, the steering and the
   brains are the same. On sdm_e34 with two bot squads one of 90 does (a body beside the camera as the round ends), as between
-  two runs of the build without this; the state and the logs are the same.
+  two runs of the build without this; the state and the logs are the same. mp4, whose own grid is made by the same threads,
+  sdm_e34's squad and the bare floor once more with the walls from 0.5 m up: none of 220 pictures differs from 0.2.1's.
 * Unit tests, on small maps built in the test: `bf::walk_field::tests` (the scan: a ridge, a hole, a shore, two floors one
   over the other, a tower of 300, a crack and a gap, a body's height, the seeds, one on a crate, a link refused, the same
-  graph every time), `made_nav::tests` (the ridge, the hole, a building by its doorway, lava and deep water walked; steep
-  floors, blockers and slides left out; a tight turn, the feelers, the steering, a ramp at a dash; the survey's file),
+  graph every time; the columns among 60 posts against the movement's own walls, a low wall at every centimetre from 0.4 to
+  0.6 m; the tiles on threads; a piece too far off), `made_nav::tests` (the ridge, the hole, a building by its doorway, lava and
+  deep water walked; steep floors, blockers and slides left out; a tight turn, the feelers, the steering, a ramp at a dash; one
+  lost far off; the survey's file), `nav::tests::work_goes_to_threads_from_the_callers_count_on`,
   `routes::tests` (`a_new_route_goes_on_where_the_walk_goes`, `one_held_on_a_made_map_sets_off_again_by_its_own_point`),
   `editor_volume::tests::a_route_goes_through_a_tunnel` (the ground brush),
   `nav::tests::a_made_map_s_slabs_hold_a_walk_over_the_crack_between_them`, `tests::a_bot_stands_over_a_crack_on_its_rims`
@@ -236,7 +279,7 @@ theirs (those of 0.2.2's maps): 919 of 1,306 on Shrike Landing, 424 of 539 on Bl
 * **Doors** (part 2 of the ticket, after #725): a door that is shut as the graph is made is a wall to it, one that is open is a
   way for good.
 * **The search in a big match** (part 3): how many characters may look for a way in one frame, and how far. A search over
-  the largest map takes 0.1 to 0.6 ms.
+  the largest map takes up to half a millisecond.
 * **Seeing the graph** in the editor, making it anew while a map is edited or played, whatever breaks or moves there, and the
   maps that add to a level of the game's (#1032).
 * **A match with bots** (#732): a made map has no start points, so none can be started there yet. A bot walks its graph by the
