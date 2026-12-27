@@ -72,9 +72,16 @@ fn made_up_troop_ship() -> Vec<Geoset> {
     vec![geoset(1, &parts), geoset(hull::PORTS, &ports)]
 }
 
+/// A made-up missile rack: one box each for the body and the nozzle of the missile where the game's has its first.
+fn made_up_rack() -> Vec<Geoset> {
+    let (middle, _, nose) = pods::ONE;
+    let one = |half: f32, x: (f32, f32)| boxes(&[((x.0, middle.x - half, middle.y - half), (x.1, middle.x + half, middle.y + half))]);
+    vec![geoset(pods::MISSILE[0], &one(0.15, (-2.5, nose + 1.5))), geoset(pods::MISSILE[1], &one(0.1, (-2.55, -2.5)))]
+}
+
 /// The ship out of the made-up meshes.
 fn made_up() -> Parked {
-    let ship = Ship::build(&made_up_wreck(""), &made_up_troop_ship()).expect("a ship of boxes");
+    let ship = Ship::build(&made_up_wreck(""), &made_up_troop_ship(), &made_up_rack()).expect("a ship of boxes");
     Parked { name: "made up", ship, down: on_level_ground(), furniture: Furniture::default() }
 }
 
@@ -240,9 +247,9 @@ fn the_ship_is_whole() {
         assert!((ramp::foot(down).y - GROUND).abs() < 0.05 && down < ramp::MOST - 0.05, "{name}: the ramp's foot at {:.2}", ramp::foot(down));
     }
     for what in MADE_UP.map(|p| p.0).into_iter().chain(["arm"]) {
-        assert_eq!(Ship::build(&made_up_wreck(what), &made_up_troop_ship()).err(), Some(format!("the wreck has no {what}")));
+        assert_eq!(Ship::build(&made_up_wreck(what), &made_up_troop_ship(), &made_up_rack()).err(), Some(format!("the wreck has no {what}")));
     }
-    assert_eq!(Ship::build(&made_up_wreck(""), &[]).err().as_deref(), Some("the troop ship has no legs"));
+    assert_eq!(Ship::build(&made_up_wreck(""), &[], &[]).err().as_deref(), Some("the troop ship has no legs"));
 }
 
 /// Nothing of the ship is open: from places in every room, whatever way one looks, the first thing met is a face of the rooms, a prop or a
@@ -366,7 +373,7 @@ fn the_furniture_stands_in_the_rooms() {
 fn every_archive_named_has_the_prop() {
     let Some(dir) = data() else { return };
     let base = Game::load(&dir).expect("the game's data").scenery_base();
-    for n in 0..4 {
+    for n in 0..5 {
         let from = |all: &'static [&'static str]| all.get(n..=n).unwrap_or(all);
         let named = kinds(&props()).into_iter().map(|k| crate::ship_rooms::furniture::Kind { from: from(k.from), ..k }).collect();
         let ours: Vec<Want> = wants().into_iter().map(|w| Want { from: from(w.from), ..w }).collect();
@@ -784,4 +791,38 @@ fn the_gaps_are_closed() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A pod of four rockets hangs under each side pod's arm: the nose of a rocket is in every tube, and the pylon ends in the arm (the game's,
+/// that is: the made-up one's underside is not all there).
+#[test]
+fn the_rocket_pods_hang_from_the_arms() {
+    let pylon = pods::pod().iter().flat_map(|(_, corners)| corners).map(|c| c.at).fold(vec![], |mut top: Vec<Vec3>, at| {
+        let highest = top.first().map_or(f32::MIN, |p| p.y);
+        if at.y > highest + 0.3 {
+            top.clear();
+        }
+        if at.y > highest - 0.3 && !top.contains(&at) {
+            top.push(at);
+        }
+        top
+    });
+    assert_eq!(pylon.len(), 4, "the pylon's head: {pylon:.2?}");
+    for Parked { name, ship, .. } in ships() {
+        let hull: Vec<[Vec3; 3]> = ship.hull.iter().flat_map(|s| &s.tris).map(|t| t.map(|c| c.at)).collect();
+        let met = |from: Vec3, way: Vec3| hull.iter().filter_map(|t| meet(t, from, way)).map(|m| m.0).fold(f32::MAX, f32::min);
+        for side in [1.0, -1.0] {
+            let there = |p: Vec3| p * Vec3::new(side, 1.0, 1.0);
+            for head in &pylon {
+                // (a little inside its sides, so as not to go along them)
+                let head = there(head.lerp(pylon.iter().sum::<Vec3>() / 4.0, 0.2));
+                let deep = met(head, Vec3::NEG_Y);
+                assert!(deep < 0.1 || name == "made up", "at {head:.2} the pylon's head is {deep:.2} m over the arm's underside");
+            }
+            for tube in pods::tubes() {
+                let nose = met(there(tube.extend(-8.0)), Vec3::Z) - 8.0;
+                assert!((-5.6..pods::LONG[0]).contains(&nose), "{name}: a look into the tube at {tube:.2} meets something at z {nose:.2}, before the pod's mouth at {}", pods::LONG[0]);
+            }
+        }
+    }
 }

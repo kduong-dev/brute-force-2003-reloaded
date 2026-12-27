@@ -22,11 +22,15 @@ pub enum Dress {
     Ribs,
     /// the dark grating between two rusty rails, on its arm's top (texture h_04ddac7a)
     Grate,
+    /// dark pipes and boxes, deep in its engine boxes (texture h_09df6c0c)
+    Pipes,
+    /// yellow and black stripes (texture h_e0fbed48)
+    Stripes,
 }
 
 impl Dress {
     /// All of them.
-    const ALL: [Dress; 5] = [Dress::Plates, Dress::Rim, Dress::Reveal, Dress::Ribs, Dress::Grate];
+    const ALL: [Dress; 7] = [Dress::Plates, Dress::Rim, Dress::Reveal, Dress::Ribs, Dress::Grate, Dress::Pipes, Dress::Stripes];
 
     /// The wreck's material with that picture.
     pub fn material(self) -> u32 {
@@ -36,6 +40,8 @@ impl Dress {
             Dress::Reveal => 0xF3D2_92F0,
             Dress::Ribs => 0x06FA_C2A4,
             Dress::Grate => 0x1361_371F,
+            Dress::Pipes => 0x0774_3F08,
+            Dress::Stripes => 0x0302_2E67,
         }
     }
 

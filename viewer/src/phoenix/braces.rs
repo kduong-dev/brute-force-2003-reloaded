@@ -114,8 +114,9 @@ fn armour() -> Vec<Plate> {
     /// The armour's inner side there: how far out (x) and how high the cover meets it (y), at z 2, and how much farther in and lower a metre on to
     /// the tail.
     const SIDE: (Vec2, Vec2) = (Vec2::new(5.57, -0.234), Vec2::new(0.1354, 0.0722));
-    /// How far down the webs go (y), and the rear edges of the two pieces of the underside (the front one's and the rear one's: outer, inner).
-    const LOW: (f32, [[Vec3; 2]; 2]) = (-2.36, [[Vec3::new(5.2, -2.27, 4.9), Vec3::new(4.2, -2.3, 4.9)], [Vec3::new(4.32, -2.2, 11.1), Vec3::new(3.3, -2.4, 11.1)]]);
+    /// How far down the webs go (y), and where the two pieces of the underside end toward each other (the front one's edge and the rear one's:
+    /// outer, inner). Between them the skid leg has room to fold up into the body (z 9.4 to 11.5; #1043).
+    const LOW: (f32, [[Vec3; 2]; 2]) = (-2.36, [[Vec3::new(5.2, -2.27, 4.9), Vec3::new(4.2, -2.3, 4.9)], [Vec3::new(4.27, -2.28, 11.5), Vec3::new(3.22, -2.38, 11.5)]]);
     let rings = PLACES.map(|((z, x, y), out)| {
         let side = SIDE.0 - SIDE.1 * (out - 2.0);
         [Vec3::new(x, y, z), Vec3::new(side.x, side.y, out), Vec3::new(side.x, LOW.0, out), Vec3::new(x - 0.05, LOW.0, z)]

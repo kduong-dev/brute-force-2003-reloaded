@@ -10,7 +10,8 @@
 //!    the landing legs and a row of round ports are the troop ship's (`TROOP_SHIP`). The numbers for that are the design's, a model made for
 //!    #982 and accepted by the product owner; the shapes come from the player's files when the ship is built, and none of them is kept in
 //!    the code.
-//!  - **Its guns** (`turret`) are the human bases' sentry gun, upside down under the nose.
+//!  - **What it is armed with**: the human bases' sentry gun, upside down under the nose (`turret`), and a pod of four rockets under each
+//!    side pod's arm (`pods`).
 //!  - **Inside** (`rooms`): a cabin over the ramp, a cockpit, and a hold behind them that goes back into the wreck's own body, all of it
 //!    open from end to end, with the game's own props in it (`props`).
 //!  - **Its ramp** (`ramp`) hangs in an opening in the cabin's floor and goes down toward the tail.
@@ -34,6 +35,7 @@ pub mod cockpit;
 mod dress;
 pub mod front;
 pub mod hull;
+mod pods;
 pub mod props;
 pub mod ramp;
 pub mod rooms;
@@ -76,7 +78,7 @@ pub struct Ship {
 /// What has to be read for the ship besides its furniture: what it can't be built without, and behind that what it goes without where it
 /// isn't found.
 pub fn wants() -> Vec<Want> {
-    [WRECK, TROOP_SHIP].into_iter().chain(turret::wants()).collect()
+    [WRECK, TROOP_SHIP, pods::RACK].into_iter().chain(turret::wants()).collect()
 }
 
 impl Ship {
@@ -90,7 +92,9 @@ impl Ship {
                 _ => Err(format!("{what} is no mesh")),
             }
         };
-        let mut ship = Ship::build(mesh(WRECK, "wreck")?, mesh(TROOP_SHIP, "troop ship")?)?;
+        let rack = mesh(pods::RACK, "missile rack");
+        let mut ship = Ship::build(mesh(WRECK, "wreck")?, mesh(TROOP_SHIP, "troop ship")?, rack.as_deref().unwrap_or_default())?;
+        ship.lacks.extend(rack.err().map(|why| ("rockets", why)));
         match Turret::read(props) {
             Ok(turret) => ship.turret = Some(turret),
             Err(why) => ship.lacks.push(("guns", why)),
@@ -98,11 +102,11 @@ impl Ship {
         Ok(ship)
     }
 
-    /// The ship without its guns from the drawn geosets of the wreck and of the troop ship's hull. An error says what one lacks: it isn't
-    /// what it is taken for.
-    pub fn build(wreck: &[Geoset], troop_ship: &[Geoset]) -> Result<Ship, String> {
+    /// The ship without its guns from the drawn geosets of the wreck, of the troop ship's hull and of the missile rack (without those its
+    /// pods' tubes are empty). An error says what one lacks: it isn't what it is taken for.
+    pub fn build(wreck: &[Geoset], troop_ship: &[Geoset], rack: &[Geoset]) -> Result<Ship, String> {
         let rooms = Rooms::build();
-        let hull = hull::Hull::of(wreck, troop_ship, &rooms.cells)?;
+        let hull = hull::Hull::of(wreck, troop_ship, rack, &rooms.cells)?;
         let both_ways = |([a, b, c], material): ([Vec3; 3], u8)| [([a, b, c], material), ([a, c, b], material)];
         let glass = hull.glass.iter().map(|t| (t.map(|c| c.at), WINDOW_GLASS));
         let outside = hull.triangles().map(|t| (t, OUTSIDE)).chain(glass).flat_map(both_ways);

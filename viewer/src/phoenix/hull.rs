@@ -1,6 +1,6 @@
 //! The outside of the Phoenix (#982, `super`): the wreck of e40 and e06 set level and made whole again, with the front hull and the
-//! cockpit it lacks (`super::front`, `super::cockpit`), the troop ship's landing legs and row of ports on it, and the housing of its guns
-//! (`super::turret`). Every shape of the game's is taken from the player's own files when the ship is built; what is here is what is done
+//! cockpit it lacks (`super::front`, `super::cockpit`), the troop ship's landing legs and row of ports on it, the housing of its guns
+//! (`super::turret`) and its rocket pods (`super::pods`). Every shape of the game's is taken from the player's own files when the ship is built; what is here is what is done
 //! with it, to the design's numbers (#982's model, accepted by the product owner): how the wreck is turned, where it is cut, what is
 //! mirrored, where a piece goes, and between which places our own plates close what the wreck has open.
 //!
@@ -18,7 +18,7 @@ use bevy::math::{Mat3, Vec2, Vec3};
 
 use super::dress::{plated, wound, Dress, Plate};
 use super::front::{self, BACK};
-use super::{arm, braces, cockpit, turret};
+use super::{arm, braces, cockpit, pods, turret};
 use crate::bf::character::Geoset;
 use crate::ship_rooms::clip::{area, fan, less_all, split, Cell, Half, Vertex};
 use crate::ship_rooms::{pieces, sheets, triangles, Sheet, Triangle};
@@ -80,7 +80,7 @@ const PORTS_AT: (f32, (f32, f32), (f32, f32), f32) = (front::HALF + 0.01, (-2.75
 /// The outside as it is put together: what is drawn, by the game's material, and the windows' glass. All of it is one sheet thick and
 /// is to be drawn from both sides: the wreck is open where it broke, and our plates are seen from wherever they are.
 pub struct Hull {
-    /// the wreck's sheets, and behind them the troop ship's
+    /// the wreck's sheets, and behind them the troop ship's and the missile rack's
     pub sheets: Vec<Sheet>,
     /// where the troop ship's begin
     borrowed: usize,
@@ -188,10 +188,10 @@ fn between(a: &[Vec3], b: &[Vec3]) -> Vec<[Vec3; 3]> {
 }
 
 impl Hull {
-    /// The outside out of the wreck's mesh and the troop ship's hull's, cut where it passes through the ship's rooms (`rooms`: the space
-    /// they take up). An error says what a mesh lacks: it isn't the one it is taken for.
-    pub fn of(wreck: &[Geoset], troop_ship: &[Geoset], rooms: &[Cell]) -> Result<Hull, String> {
-        let mut out = Hull { sheets: [sheets(wreck), sheets(troop_ship)].concat(), borrowed: wreck.len(), glass: vec![] };
+    /// The outside out of the wreck's mesh, the troop ship's hull's and the missile rack's, cut where it passes through the ship's rooms
+    /// (`rooms`: the space they take up). An error says what a mesh lacks: it isn't the one it is taken for.
+    pub fn of(wreck: &[Geoset], troop_ship: &[Geoset], rack: &[Geoset], rooms: &[Cell]) -> Result<Hull, String> {
+        let mut out = Hull { sheets: [sheets(wreck), sheets(troop_ship), sheets(rack)].concat(), borrowed: wreck.len(), glass: vec![] };
         let plates = wreck.iter().position(|g| g.material == PLATES).ok_or("the wreck has no hull plates")?;
         // the wreck, level
         let level = level();
@@ -247,6 +247,10 @@ impl Hull {
         out.front(plates, rooms);
         out.cockpit(&materials, rooms);
         out.add(&materials, turret::housing(), rooms);
+        out.add(&materials, pods::pod(), rooms);
+        for (geoset, shape) in pods::rockets(rack) {
+            out.put(wreck.len() + troop_ship.len() + geoset, &shape, rooms, true);
+        }
         out.borrow(troop_ship, rooms)?;
         Ok(out)
     }
