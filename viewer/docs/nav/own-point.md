@@ -41,7 +41,8 @@ the floor below (mp1's platform: 15 to 17 links round by the stairs). A bot whos
 off its level by the widest search's bounds (2.5 m under, 1.5 m over) for over 1 s gets the nearest
 point in sight on its level that it can walk to and that the upkeep keeps it on the level of (never a
 teleporter pad's point or entry, #858, nor a point the arena's patch left off the graph's big strong
-component, which has no route on), and the route it walks, if any, is planned again from it. One it
+component, which has no route on), and the route it walks, if any, is planned again from it, since #943
+within the budget it was found in (`plan_again`). One it
 can't walk to is picked again too (`unreachable_own`), at a plan that can't go straight on past it
 either and at a stuck short of it: the nearest in sight can be up on a walkway the bot stands beside
 ([brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)).

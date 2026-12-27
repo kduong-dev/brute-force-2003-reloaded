@@ -774,14 +774,15 @@ frames`: 0 pictures differ; `state`: the lines differ in entity ids alone): e34 
   * One is the west deck's edge: seed 3's Confed Marine, by a DODGE_SHORT_LEFT at 163.5 s, went 4.3 m
     down over 1.8 m across in 0.8 s with no stop logged, and was put on at 173.46 s at (-25.8, 32.4).
     (Taken for such a slide from that: its surface wasn't looked up.)
-* **The stop takes back the walls' push** (1 of the 10): on the same deck the stop slid seed 3's Red Hand,
+* **The stop takes back the walls' push** (1 of the 10; done in #943, [below](#at-an-edge-against-the-walls-and-the-feelers-943)): on
+  the same deck the stop slid seed 3's Red Hand,
   turning wide in a dash, along the edge from 30.53 s (#539, `ledge_slide`), and it ended on a lip 0.6 m
   under the deck's floor, at (-27.0, 17.7). That is over a step, so the deck's side is a wall to it there,
   and its body is in it: `Arena::move_body` pushes it 0.29 m out each frame (Reloaded's own, the game's
   sweep pushes nothing out), over the drop, and the stop takes that back whatever the bot does, a dodge
   and then a dash toward the point it's held to. Put on at 34.13 s. (The player put there is pushed out as
   far, by the deck's object 76: `BF_TEST_WARP="0.5,me,-26.98,17.66,,30.3" BF_HELD_LOG=1` in a deathmatch.)
-* **The feelers turn a bot to and fro at one spot** (2 of the 10, mp2 seed 1): FUN_00018c40's rays meet
+* **The feelers turn a bot to and fro at one spot** (2 of the 10, mp2 seed 1; done in #943, the same section): FUN_00018c40's rays meet
   an object 0.7 to 2.7 m ahead frame after frame, and its answer flips from hard left to hard right and
   back every frame or two, so the bot's heading stays on a place with no floor and the stop holds it
   there: the Molotov Mutant at (-28.0, 41.2), put on at 63.13 s, and Corporal Stout at (-46.1, 54.7), put
@@ -796,7 +797,7 @@ The rest:
   upkeep's 6-link search (FUN_0014f5c0), more than 1 m the 10-link one with 6 tries, and with nothing
   found sets char+0x250 bit 6, for the nearest point at the upkeep's next refresh. Reloaded has none of
   it, for anyone (nothing sets `OwnPoint::FORCE`); `relevel` stands in for it for bots.
-* The route planned again after `relevel` isn't held to its goal's budget: on this change's first round
+* The route planned again after `relevel` isn't held to its goal's budget (since #943 it is): on this change's first round
   mp6's Sgt. Gonzales (seed 4, 71.73 s) got one of 28 entries, and its attack's approach measured the next
   at 157.8 m against its budget of 87.7 m (72.20 s).
 * A route of one entry, to a place, isn't tested: on the first round the hunt walked mp1's Hunter Lord
@@ -820,6 +821,84 @@ The rest:
   characters still fall into cracks such as mp2's.
 * The stuck rule keeps the game's timings (the detour's -20 and the re-route's -5), so a bot in a pit
   waits 10 to 22 s for its third stuck.
+
+## At an edge, against the walls and the feelers (#943)
+
+play_routes.rs (`leave_edge`, `plan_again`, `keep_first`, `walk_held`; `Router`'s `within`, `at_edge`, `edge` and `edge_tried`), play.rs (the
+ground loop, `stand_on_side`, `keeps_floor`), play_nav.rs (`ground_way`, `body_way_to`, `body_walk`). What #915 left of the stop at an edge:
+bots it held that had somewhere to go. Deathmatch bots only and Reloaded's own, as the stop and #915's rules are.
+
+**The faults**, in matches of db880acb (seven bots, 3 minutes, `BF_BOTS_SEED` 1 to 10 on mp2 and 1 to 12 on mp6, the hooks above):
+
+* **On a lip beside a floor, the walls' push.** Off mp6's deck there's a lip 0.6 m down, at (-27.0, 17.7). A body on it is in the deck's side,
+  `Arena::move_body` pushes it out over the drop each frame, and the stop took that back with whatever move the bot made. No match of these
+  went there; #915's Red Hand did. Put there by the hook below, 13 bots were held for 1.1 to 5.9 s, most of them till the next was put there.
+* **The feelers and the stop.** By a drop with an object ahead, the feelers' answer (FUN_00018c40) turns a bot left and right by frames
+  about a heading with no floor on it, the turn's rate starts again at each change of side (FUN_00019a20), and it never comes round to its
+  point: mp2's Supermutant (seed 2) stood 2.0 s so at (-44.6, 54.0), and the ones at (10.9, 49.0), (-45.9, 54.8) and (-28.9, 41.8) 1.7 to 2.0 s.
+* **A way tested from elsewhere.** #915 tests the way on where a point is reached. A run's turn, a fight's step or a push takes the bot off
+  that line, and nothing asked again: mp2's Hunter Lord (seed 1) stepped aside in a fight to a point 12.7 m off, was held 3.3 s at the
+  edge on the way and put on 8.7 m.
+* **A way tested from the wrong floor.** On a rim the ledge grace holds a bot up while the ground under its middle is lower. The test
+  started down there, so mp2's Supermutant (seed 8), on the plateau's edge at (11.5, 50.4) with 2.2 m under its middle, was told its way
+  was walkable while the stop, which asks from its feet, held it.
+
+**The rules:**
+
+* **Stood on the floor it's in the side of** (`stand_on_side`): held by a drop or for want of a floor, a bot with a floor over a step and within
+  two of its feet, round where it stood by the ledge grace, is stood on it where its body has room up there and it's no slide surface.
+* **Kept to the floor it's on** (`keeps_floor`): the part of a move that the stop lets go along an edge (`ledge_slide`, #539) is a bot's only where a
+  floor within a step of its feet goes on. That slide is how the Red Hand came onto the lip.
+* **Its way on tested again** (`leave_edge`): once the stop has taken back the whole of its moves on its route for 0.5 s in a row
+  (`EDGE_OUT`), the way to what it walks to is tested from where it stands, for the ground and for its body. Walkable: its feelers go off for 1.5 s, as the
+  game's do at a shut door (brain+0x924, FUN_00026820), and it turns to its point. Not walkable: the route is planned again from there, once
+  at a spot, with its own point kept first where its body can't get to the next one (`keep_first`'s `body`).
+* **From its feet** (`ground_way`): the drop probe and the burning liquids at the way's start are asked from the feet, as the stop asks them.
+* **The walls' turn at a drop** (`body_walk`): in the bots' own checks a step the walls turn out over a drop is the stop's, as it is when they walk.
+  mp6's Sgt. Gonzales (seed 4, 101.0 s) dashed for 1.5 s at a wall beside him on the walkway's edge at (27.6, 12.1), which his way on read
+  as passing. The links' tests (#850) are as they were, and the arenas' graphs with them.
+* **The budget kept** (`plan_again`): a route planned again from an own point picked again (`relevel`) or at an edge is searched within the budget it was found
+  in (GOAL_ATTACK's approach's, FUN_0002e800's: the only route with one). With none so short it's over, and the approach marks its target unreachable for
+  2 s, as it does for want of a route at its start. (#915's Sgt. Gonzales got one of 28 entries, 157.8 m, for a budget of 87.7 m.)
+
+`BF_ROUTE_LOG=1` tells each: `held 0.5 s at an edge at (...): its way on is walkable: its feelers off 1.5 s (#943)`, `... isn't walkable from
+there: <why> (#943)` with the new route's line after it, and `no way from there within its budget of ... m: its route is over (#943)`; `BF_AI_STOP_LOG=1`
+the first (`in the side of a floor 0.76 m over its feet at an edge ...: stood on it (#943)`).
+
+**Verified:**
+
+| the same seeds on each build | db880acb | with #943 |
+|---|---|---|
+| mp2, 10 matches: put on (#869's rule) | 2 | 0 |
+| ... held by the stop 1 s or more, 2 s or more | 8 (15.5 s), 5 | 2 (2.2 s), 0 |
+| ... stuck 2 s | 10 | 9 |
+| mp6, 12 matches: put on | 6, 5 of them from the pit (#942) | 7, 6 of them from the pit |
+| ... held by the stop 1 s or more, 2 s or more | 22 (37.6 s), 9 | 14 (22.3 s), 6: 5 of the 6 in the pit |
+| ... stood 3 s or more within 1 m, going | 5 (18.6 s) | 0 |
+| ... stuck 2 s | 15 | 8 |
+| the lip, 13 and 12 bots put there: held there | 1.1 to 5.9 s | 0.1 to 0.8 s |
+
+A hold is a run of the stop's `held` lines for a bot that moves (0.5 m/s or more), with gaps under 0.3 s, within half a metre. The matches part
+from each other after the first bot that goes another way, so the counts are of like matches and not of the same ones; what they show is that the long holds on mp2
+are gone, and that mp6's were the pit's for the most part, which #942 is about. The lip: `BF_MAP=mp6 BF_DEATHMATCH=1 BF_MATCH=3,-,7 BF_BOTS_SEED=1 BF_TEST_WARP="4,bot1,-26.98,17.66,,30.3;10,bot2,-26.98,17.66,,30.3;..."`, a
+bot each 6 s, 1400 frames. All 12 stood on the deck within 0.1 s.
+
+The campaign and the squad deathmatch are db880acb's frame for frame (md5s of the pictures; `capture_diff.py state`: entity ids alone differ): e34, the
+tutorial, m05_c and e06 (300 frames each), e23 (450), and sdm_e34 with one bot squad and with two (450 each).
+
+The unit tests, each of which fails without its rule: play.rs `a_bot_at_a_deck_s_edge_keeps_to_the_deck`; play_nav.rs `a_way_on_from_a_rim_is_tested_from_the_feet_on_it`
+and `a_wall_that_turns_a_bot_s_body_at_a_drop_holds_it`; play_routes.rs `a_bot_held_at_an_edge_tests_its_way_again`,
+`a_bot_held_at_an_edge_gets_its_own_point_back_for_its_body_too`, `the_frames_held_at_an_edge_are_counted_in_a_row` and
+`a_route_planned_again_keeps_its_budget`. And four that #915 left out: `a_bot_warped_by_a_pad_isn_t_held_to_its_entry` (`hold_corner`),
+`a_bot_on_its_pad_s_plate_doesn_t_go_back_to_its_own_point` (`keep_first`), `a_pad_is_no_point_to_walk_to` (`walkable_point`) and
+`stucks_in_a_row_are_counted_at_the_point_stuck_at` (`stuck`'s count with `unreachable_own`).
+
+**Not done, or found on the way:**
+
+* What the logs still show on mp2 is its ramp's foot: three bots walked at the ramp's collision for 3.4 to 4.0 s at (-21, 19.6), on the way from
+  h_07656217 to h_ee91855a (one of them on db880acb too). A wall holds them there and not the stop; the stuck rule gets them off.
+* A route's first leg is tested for the ground alone at a plan (#915's cost): its body is asked for only after an edge has held it. mp6's Confed Marine
+  (seed 3, 100.1 s) was turned by a wall on such a leg and came down a bank at (-36.2, 32.1).
 
 ## The hunt and the roam (#810)
 

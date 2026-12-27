@@ -8050,7 +8050,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 // and keeps it only where the other two holds would, and only for a move with
                 // LEDGE_SLIDE_MIN of it along the edge). An `off` or a `burns` hold is the whole
                 // move back
-                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet, who) } else { None };
+                // (#943: a deathmatch bot's kept to the floor it's on, `keeps_floor`)
+                let slid = if drop { ledge_slide(&a, u.prev_xz, moved, feet, who).filter(|&to| !bot || keeps_floor(&a, u, to, feet)) } else { None };
                 stop_log(u, if off { "no floor under it" } else if burns { "a liquid that burns ahead" } else { "a drop ahead" }, moved, slid);
                 match slid {
                     Some(to) => {
@@ -8063,6 +8064,14 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                     None => {
                         u.position.x = u.prev_xz.x;
                         u.position.z = u.prev_xz.y;
+                        if bot {
+                            // (#943) counted for its way on to be tested again (play_routes.rs `leave_edge`); one held in the
+                            // side of a floor over its feet is stood on that, but not at a liquid that burns, whose curb it is
+                            u.router.at_edge = true;
+                            if !burns {
+                                stand_on_side(&a, u, feet);
+                            }
+                        }
                         continue;
                     }
                 }
@@ -8467,6 +8476,37 @@ fn ledge_slide(a: &world::Arena, at: Vec2, moved: Vec2, feet: f32, who: world::M
         && !liquids::steps_into_burning(a, at, feet, to)
         && !(turned && ledge_ahead(a, at, step.normalize(), feet)))
         .then_some(to)
+}
+
+/// Whether the step to `to` that the stop at an edge leaves a deathmatch bot `u` (`ledge_slide`) keeps it on the floor it's
+/// on, its feet at `feet` (#943, Reloaded's own): a floor within a step of them there, under its middle or the ledge grace's
+/// round it (`bot_ground`). `ledge_slide` asks for any floor under the step, however far down, which let a slide along an edge
+/// go off it: on #915's build mp6's Red Hand (`BF_BOTS_SEED=3`, 30.53 s), sliding along the deck's edge, stepped so onto a lip 0.6
+/// m under the deck, where the walls' push held it (`stand_on_side`). Everyone else keeps `ledge_slide`'s own test.
+fn keeps_floor(a: &world::Arena, u: &Player, to: Vec2, feet: f32) -> bool {
+    bot_ground(a, to.x, to.y, feet, u.ledge_grace, world::Mover::of(u.controlled)).is_some_and(|f| feet - f.0 <= STEP_UP)
+}
+
+/// A deathmatch bot `u` that the stop at an edge holds where it stood (`prev_xz`), its feet at `feet`, with its body in the
+/// side of a floor over them (#943, Reloaded's own): stood on that floor there. A side more than a step high is a wall to a
+/// body beside it, and `Arena::move_body` pushes one out of a wall it's in each frame (Reloaded's own: the game's sweep, FUN_00153810,
+/// pushes nothing out); beside a drop the stop took that push back each frame, and with it whatever move the bot made. On #915's build
+/// mp6's Red Hand was held so on the lip 0.6 m under the deck's edge at (-27.0, 17.7) from 30.53 s, a dodge and a dash with it, till
+/// #869's rule put it on at 34.13 s. The floor looked for is `bot_lift`'s, over a step and within two of the feet, here in the
+/// ledge grace's ring round where it stood (the push has moved its middle too far off for `bot_lift` to find it), taken where the body stands
+/// clear of the walls up there (`Arena::clear`) and no slide surface takes it down again (play_nav.rs `on_slide`). Not asked where a liquid
+/// that burns holds it: on a build that asked it there mp6's Seer Follower (`BF_BOTS_SEED=8`, 123.40 s) was stood on the curb in front of
+/// the liquid, 0.73 m up, and the dodge it was in took it over that. The game's body doesn't come to stand in a floor's side: its cylinder meets
+/// a floor's triangles with its whole height (FUN_00152d20), and the ledge grace holds it on the edge (FUN_0012b950).
+fn stand_on_side(a: &world::Arena, u: &mut Player, feet: f32) {
+    let (at, who) = (u.prev_xz, world::Mover::of(u.controlled));
+    let Some((g, _, _)) = a.floor_around(at.x, at.y, u.ledge_grace, feet + STEP_UP, feet + 2.0 * STEP_UP, who)
+        .filter(|&f| !nav::on_slide(f, f.0) && a.clear(at, BODY_RADIUS, f.0, f.0 + BODY_HEIGHT, STEP_UP, who)) else { return };
+    if std::env::var("BF_AI_STOP_LOG").is_ok() {
+        println!("t {:.2}: {} in the side of a floor {:.2} m over its feet at an edge, at ({:.2}, {:.2}): stood on it (#943)", u.sim_time, unit_name(u), g - feet, at.x, at.y);
+    }
+    u.position.y = g - GROUND;
+    u.fall_from = g;
 }
 
 /// `ledge_slide`'s geometry, for any test of a direction (`blocked`: whether a step that way goes
@@ -13717,5 +13757,41 @@ mod tests {
         assert!(!stands(0.35, 0.3) && !stands(0.35, 0.4) && stands(0.35, 0.5), "0.35 m past it, Brutus alone");
         assert_eq!(ledge_grace_of(None), LEDGE_GRACE * BODY_RADIUS, "a type without a radius");
         assert_eq!(ledge_grace_of(Some(0.0)), ledge_grace_of(None));
+    }
+
+    /// #943: a deathmatch bot at a deck's edge, on mp6's shape: a 0.1 m grid of the map editor's ground at 0 up to x 0, a lip 0.6 m under it
+    /// from x 0.1 to 0.7, and past that a drop of 5 m. The step the stop leaves it along the edge may keep to the deck or its rim (the ledge
+    /// grace), not go down on the lip nor over the drop (`keeps_floor`). One held on the lip beside the deck, its body in the deck's side, is
+    /// stood on the deck (`stand_on_side`); clear of that side it's left where it is, and so is one a wall over the deck leaves no room.
+    #[test]
+    fn a_bot_at_a_deck_s_edge_keeps_to_the_deck() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::new(-3.2, -3.2), spacing: 0.1, cells: 64 };
+        let ground = |x: f32| if x > 0.75 { -5.0 } else if x > 0.05 { -0.6 } else { 0.0 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.1 - 3.2)).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let mut u = Player::new(3);
+        u.ledge_grace = LEDGE_GRACE * BODY_RADIUS;
+        for (x, keeps) in [(-0.3, true), (0.2, true), (0.5, false), (0.95, false), (1.5, false)] {
+            assert_eq!(keeps_floor(&a, &u, Vec2::new(x, 0.0), 0.0), keeps, "to x {x}");
+        }
+        let mut held = |a: &world::Arena, x: f32| {
+            u.prev_xz = Vec2::new(x, 0.0);
+            u.position = Vec3::new(x, -0.6 - GROUND, 0.0);
+            stand_on_side(a, &mut u, -0.6);
+            (u.position.y + GROUND, u.position.xz())
+        };
+        let on = |(feet, at): (f32, Vec2), h: f32, x: f32| (feet - h).abs() < 1e-3 && at == Vec2::new(x, 0.0);
+        assert!(on(held(&a, 0.2), 0.0, 0.2), "in the deck's side: on the deck");
+        assert!(on(held(&a, 0.5), -0.6, 0.5), "clear of it");
+        let v = |y: f32, z: f32| Vec3::new(0.0, y, z);
+        let wall = [([v(0.0, -2.0), v(3.0, -2.0), v(3.0, 2.0)], 0u8), ([v(0.0, -2.0), v(3.0, 2.0), v(0.0, 2.0)], 0u8)];
+        let a = a.with_piece(&wall, Mat4::IDENTITY).0;
+        assert!(on(held(&a, 0.2), -0.6, 0.2), "no room for its body over the deck");
+        // (a 40-degree bank beside it: stood on, unless it's a slide surface, which would take it down again)
+        let v = |x: f32, z: f32| Vec3::new(x, -x * 40f32.to_radians().tan(), z);
+        let bank = |material: u8| world::Arena::flat(-0.6).with_piece(&[([v(0.0, 2.0), v(0.0, -2.0), v(-2.0, -2.0)], material), ([v(0.0, 2.0), v(-2.0, -2.0), v(-2.0, 2.0)], material)], Mat4::IDENTITY).0;
+        assert!(held(&bank(0), 0.2).0 > -0.1, "on the bank");
+        assert!(on(held(&bank(bf_viewer::bf::collision::MATERIAL_SLIDE), 0.2), -0.6, 0.2), "not on a slide surface");
     }
 }

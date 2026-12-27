@@ -475,9 +475,14 @@ fn probes_quiet(a: &world::Arena, floors: &[(Vec2, f32)], across: Vec2) -> Resul
 /// floor under the point (`point_floor`), the ground walked from the feet to it (`walk`: no step up a
 /// character can't take, no drop past LEDGE_PROBE_DROP, no slide surface that takes it down, the walk
 /// ending on the point's floor) and the drop probe and the liquids along it (`probes_quiet`).
+/// (#943) At its start they're asked from the feet, as the stop asks them there (play.rs's ground loop), and not
+/// from the floor under its middle, which is lower where the ledge grace holds it up on a rim: mp2's Supermutant
+/// (`BF_BOTS_SEED=8`) stood so on the plateau's edge at (11.5, 50.4), its feet at 45.5 and the ground under its middle at 43.3, sloping
+/// down: a hop, and quiet probes, from down there, and a drop from up on the rim, where the stop held it 2.5 s.
 pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32) -> Result<(), String> {
     let fb = point_floor(a, to, grace).ok_or_else(|| "no floor under the point".to_string())?;
-    let floors = walk(a, (from, feet), (to.at.xz(), fb), grace)?;
+    let mut floors = walk(a, (from, feet), (to.at.xz(), fb), grace)?;
+    floors[0].1 = feet;
     probes_quiet(a, &floors, to.at.xz() - from)
 }
 
@@ -491,6 +496,13 @@ pub fn ground_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace
 pub fn body_way(a: &world::Arena, from: Vec2, feet: f32, to: &nav::Node, grace: f32) -> Result<(), String> {
     ground_way(a, from, feet, to, grace)?;
     body_on(a, from, feet, to, grace).1
+}
+
+/// `body_way` to the place `to` that isn't a world point's (#943, play_routes.rs `leave_edge`): a character's, the bare position
+/// a route to him can end at, or the one a walk steps off a teleporter pad to (`nav::Walker::target_now`). The floor is looked
+/// for under the place as under a world point.
+pub fn body_way_to(a: &world::Arena, from: Vec2, feet: f32, to: Vec3, grace: f32) -> Result<(), String> {
+    body_way(a, from, feet, &grid_node(to.xz(), to.y - PATCH_OWN_OVER), grace)
 }
 
 /// A deathmatch bot's body steered straight at the point `to` from where it stands, `from` with its feet at `feet`: how far
@@ -562,6 +574,12 @@ const PATCH_STEP: f32 = 0.2;
 /// that slack, so the link passed before this rule; a walker some 5 cm off the line was held there for
 /// good, about (10.3, -10.3). The bots' own checks as they walk (`body_on`) don't ask this: they ask
 /// what the movement would do.
+///
+/// They ask one thing in turn that the links don't (#943): a step the walls turned isn't taken where it goes at a drop, as
+/// the stop at an edge takes it back (play.rs's ground loop, `ledge_ahead`), all but what that lets the body slide along
+/// the edge (`ledge_slide`). The straight line's own probes are `probes_quiet`'s. Before (db880acb) mp6's Sgt. Gonzales
+/// (`BF_BOTS_SEED=4`, from 101.00 s) dashed 1.5 s at the wall beside him on the walkway's edge at (27.6, 12.1), which turned
+/// his steps out over it, till #869's rule put him on, and without this his way on read as walkable.
 fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (from, fa): (Vec2, f32), (to, fb): (Vec2, f32), ring: f32, keep_radius: bool) -> (f32, Result<(), String>) {
     let who = world::Mover::Ai;
     let (mut at, mut feet, mut short) = (from, fa, 0.0);
@@ -575,7 +593,13 @@ fn body_walk(a: &world::Arena, objects: &[bf_viewer::bf::level::Placement], (fro
             return (short, Ok(()));
         }
         let want = at + left.normalize() * left.length().min(PATCH_STEP);
-        let next = a.move_body(at, want, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+        let mut next = a.move_body(at, want, BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
+        if !keep_radius && next.distance(want) > 1e-3 && next.distance(at) > 1e-4 && ledge_ahead(a, at, (next - at).normalize(), feet) {
+            let Some(to) = ledge_slide(a, at, next - at, feet, who) else {
+                return (short + next.distance(want), Err(format!("the walls turn the body at a drop, at ({:.1}, {:.1})", at.x, at.y)));
+            };
+            next = to;
+        }
         short += next.distance(want);
         if next.distance(at) < 0.1 * at.distance(want) {
             let by = a.holding(next, Some(want), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, None, who);
@@ -1461,6 +1485,44 @@ mod tests {
         let up = ground_way(&a, Vec2::new(0.0, -4.0), 0.0, &point(-4.0, 4.0, -4.0), grace);
         assert!(up.is_err(), "up onto the walkway, its face too steep to stand on: {up:?}");
         assert_eq!(ground_way(&a, from, 3.5, &point(12.0, 0.5, -4.0), grace), Err("no floor under the point".to_string()));
+    }
+
+    /// #943: a way on from a rim the ledge grace holds a bot up on, on mp2's shape: a 0.1 m grid of the map editor's ground at 0 up to x 0, then
+    /// 2.3 m down and falling 0.6 m in each metre from there. From the floor under its middle the way down is walkable; from its feet on the rim, 2.4 m
+    /// over that floor, the stop at an edge sees a drop and would hold it there, so it isn't.
+    #[test]
+    fn a_way_on_from_a_rim_is_tested_from_the_feet_on_it() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::splat(-3.2), spacing: 0.1, cells: 64 };
+        let ground = |x: f32| if x > 0.05 { -2.3 - 0.6 * (x - 0.1) } else { 0.0 };
+        let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| ground((k % grid.side()) as f32 * 0.1 - 3.2)).collect();
+        let a = world::Arena::ending_at_ground(grid, &heights, 0.0);
+        let (from, to, grace) = (Vec2::new(0.2, 0.0), grid_node(Vec2::new(3.0, 0.0), ground(3.0)), LEDGE_GRACE * BODY_RADIUS);
+        assert!(ledge_ahead(&a, from, Vec2::X, 0.0), "the stop holds it there");
+        assert_eq!(ground_way(&a, from, ground(0.2), &to, grace), Ok(()), "from the floor under its middle");
+        assert_eq!(ground_way(&a, from, 0.0, &to, grace), Err("the drop probe, at (0.2, 0.0)".to_string()), "from its feet on the rim");
+    }
+
+    /// #943: a bot's body on its way round the end of a slanting wall, 0.5 m from a deck's edge (the map editor's ground at 0
+    /// from x 0 on, 5 m lower before it). There's floor enough to pass on, but the wall turns its steps out at the drop, where the stop at an edge
+    /// takes them back, so it doesn't get there; with no drop beside it it does. The links' test goes on as it did.
+    #[test]
+    fn a_wall_that_turns_a_bot_s_body_at_a_drop_holds_it() {
+        use bf_viewer::arena::GroundGrid;
+        let grid = GroundGrid { origin: Vec2::splat(-3.2), spacing: 0.1, cells: 64 };
+        let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let (p, p_up, q, q_up) = (v(0.5, 0.0, 1.2), v(0.5, 3.0, 1.2), v(3.0, 0.0, 0.0), v(3.0, 3.0, 0.0));
+        let wall = [([p, p_up, q_up], 0u8), ([p, q_up, q], 0u8)];
+        let arena = |drop: f32| {
+            let heights: Vec<f32> = (0..grid.side().pow(2)).map(|k| if (k % grid.side()) as f32 * 0.1 - 3.2 < -0.05 { -drop } else { 0.0 }).collect();
+            world::Arena::ending_at_ground(grid, &heights, 0.0).with_piece(&wall, Mat4::IDENTITY).0
+        };
+        let (from, to, grace) = (Vec2::new(1.0, -1.0), grid_node(Vec2::new(1.0, 3.0), 0.0), LEDGE_GRACE * BODY_RADIUS);
+        let (deck, flat) = (arena(5.0), arena(0.0));
+        assert_eq!(body_on(&flat, from, 0.0, &to, grace).1, Ok(()), "round the wall's end");
+        let held = body_on(&deck, from, 0.0, &to, grace).1;
+        assert!(held.as_ref().is_err_and(|why| why.contains("turn the body at a drop")), "beside the drop: {held:?}");
+        assert_eq!(body_walk(&deck, &[], (from, 0.0), (to.at.xz(), 0.0), grace, true).1, Ok(()), "the links' test");
     }
 
     /// #915: `on_slide`, where a deathmatch bot's drop probe is left off (play.rs `update_player`): a slide-flagged floor

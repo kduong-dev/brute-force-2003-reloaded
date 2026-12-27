@@ -161,7 +161,10 @@ was not repeated with the limit).
 **A deathmatch bot's way out** (#869, #933): one whose own walk gets it nowhere for 2.5 s, held by the stop
 or by anything else, is put at its route's current point, but not in a frame in which its body gets on by itself
 ([brain/bots.md](../brain/bots.md#held-at-an-edge-869),
-[#970](../brain/bots.md#a-held-body-only-and-the-stuck-count-afresh-after-the-third-stucks-put-970)). The campaign's characters have only
+[#970](../brain/bots.md#a-held-body-only-and-the-stuck-count-afresh-after-the-third-stucks-put-970)). Before that, held 0.5 s in a
+row by the stop, its way on is tested again from where it stands (#943, play_routes.rs `leave_edge`): walkable, its feelers go off
+for 1.5 s and it turns to its point; not walkable, its route is planned again from there
+([brain/bots.md](../brain/bots.md#at-an-edge-against-the-walls-and-the-feelers-943)). The campaign's characters have only
 the stuck rule.
 
 **A deathmatch bot's ground** (#915, Reloaded's own; [brain/bots.md](../brain/bots.md#stuck-at-ledges-and-deck-edges-915)):
@@ -177,7 +180,9 @@ step of its feet so does one round its middle (`bot_lift`: mp2's overlapping lay
 floor of a step a little too high); and where the floor under its middle is more than a step down, a
 fall, the grace's floor round its middle holds it first (`bot_ground`, FUN_0012b950's rule before a
 fall: a crack narrower than the body, mp2's crack 1.8 m deep from (-44.4, -4.3) to (-44.3, -8.3), no
-longer takes it in). The campaign's characters keep the rules above: the game's grace before a fall is
+longer takes it in). Since #943 what the stop leaves of its move along an edge keeps to the floor it's on (`keeps_floor`), and one
+it holds on a lip beside a floor, its body in that floor's side, is stood on the floor (`stand_on_side`: mp6's deck, 0.6 m over
+its lip at (-27.0, 17.7)). The campaign's characters keep the rules above: the game's grace before a fall is
 everyone's, and they still fall into such cracks.
 
 **The test hook.** `BF_AI_STOP_LOG=1` (bf_play): each frame the stop undoes a steered

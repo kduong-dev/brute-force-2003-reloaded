@@ -83,7 +83,8 @@
 * `BF_AI_STOP_LOG=1` (bf_play, #539): each frame the demo's AI stop undoes a steered character's move
   (a drop ahead, no floor under it, a liquid that burns ahead): `t 3.00: Filthy Mutant AI stop (a
   drop ahead) at (-38.02, -66.52): move (0.224, -0.224), slid to (-38.02, -66.75)`, the character, where it
-  stood, the move it made and the step it was left (`slid to`, the part along the edge, or `held`).
+  stood, the move it made and the step it was left (`slid to`, the part along the edge, or `held`);
+  since #943 a line too for a deathmatch bot stood on the floor whose side it was held in.
   With `BF_AVOID_LOG=1`, `BF_GOAL_WATCH` and `BF_ROUTE_LOG=1`, the recipe for a stall at an edge
   ([ledge-stop.md](ledge-stop.md)).
 * `BF_TEST_WARP=<s>,<who>,<x>,<z>[,<heading>[,<height>]][;...]` (bf_play): at time s `who` (`me`, the
