@@ -977,9 +977,10 @@ under sdm_e10 and e10 and h_09515506 under e40 and e06.
 * **When the ground under it changes** (the ground tool's brushes, an undo of theirs, a made map's own ground that comes in after it), it
   stands anew on it, by itself, once that has been still for 20 frames; what lies in it isn't moved along.
 * **Its light** goes by the map lighting page's: the outside by the map's, the rooms by their own lamps whatever the page says. A change made
-  while it stands there is taken up in the same frame. The people in it are lit by its lamps too, and nothing else that is on the map: they are
-  none of the level's lamps, so no light of theirs is left on anything when the ship is moved or deleted, and the light tool copies none of them.
-  A thing put into one of its rooms has the map's light.
+  while it stands there is taken up in the same frame. The people in it are lit by its lamps too, on the flat floor and a made map as on a
+  level, and so is what the editor puts into its rooms, for as long as it is in there ("In a ship's room" in "Indoor light and the shade", below).
+  Nothing else on the map is: they are none of the level's lamps, so no light of theirs is left on anything when the ship is moved or deleted,
+  and the light tool copies none of them.
 * **Saving and loading**: an entry of `placed` with `"kind": "model"`, its source and its name in words ("The file", below), where it was
   put and how it's turned. A version before this one passes the entry over, saying so, and keeps it in the file. As a map is loaded, the
   people and the things that were saved within a ship's length of one wait until it stands (`Dock`): each is put on the floor under its place as it's made,
@@ -2851,6 +2852,14 @@ the demo's; which pair lights a surface, what the pairs are, and how the ground 
   leaves when it's destroyed, under roots of its own, keeps the light it had (play_editor_indoor.rs `LitAs`):
   a hummer's wreck (play_vehicle_wreck.rs `wreck`) and a breakable's or a turret's debris and remains
   (play_scenery.rs `break_scenery`); nothing selects them, so they keep it.
+* **In a ship's room** (#1016): a thing that lies in a placed ship is drawn as one switched indoors is, but with the light
+  buffer of the room it's in, the one the room's walls have: that room's lamps, and the ship's weak light in place of the
+  map's sun and ambient. So at Night a crate in a lit room is lit. It's so for one as its level and one switched
+  indoors; one switched outdoors keeps the map's outdoor pair. Which room it is in goes by where its lowest point is
+  (play_ships.rs `Rooms::light_at`, `room_at`, ours): with the ship's floor under it and a ceiling of the ship's over it,
+  it's the room of the nearest lamp in clear sight from half way up to that ceiling. That is asked again when it has moved by a
+  quarter of a metre, and for everything when a ship comes, moves or goes; in none, it has its own light back in the same
+  frame. What it leaves when it's destroyed goes by its own place in the same way.
 * **The map's indoor light** (the map lighting page's `Indoor light...`; `BF_EDITOR_LIGHTING=<s>,indoor`): a
   key (slot 0), a fill and an ambient, set as the outdoor ones are, on a page of its own (`Outdoor light...`
   goes back). Its rows: `This map's own (<zone>'s indoor pair)` (a level's indoor pair, `file_slots` of its

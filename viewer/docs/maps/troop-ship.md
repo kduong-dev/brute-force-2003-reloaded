@@ -159,8 +159,9 @@ The characters are lit by the level's lamps as they walk, not by the walls' buff
 same way by the ship's, at 0.12 of their strength (`Indoor::characters`, a value of ours: in full they'd make a
 character 2 to 4 times as bright as he is). Each ship has those in a list of its own (`Ship::lamps` in `play_ships.rs`), which goes where it
 goes and ends with it. None of them is among the level's lamps: from those the light of the level's scenery is made, and of what the map
-editor puts down, which would keep it when the ship is moved or deleted. On the flat test floor, which is no level, the characters are lit by
-the floor's own lights alone, in a ship too.
+editor puts down, which would keep it when the ship is moved or deleted. On the flat test floor and the maps made in the editor, which are no
+levels, a ship's lamps light them beside the floor's own lights. What the editor puts into a room takes that room's buffer for as long as it is
+in there ([editor.md](../editor.md), "Indoor light and the shade").
 
 ### What it stops
 
@@ -640,8 +641,6 @@ the walls for people at the walkway's ends and the tall console's turn to the ro
   moving, sitting in the seats, the gunner's guns, damage.
 * **The ship's lamps light a character outside it too**, one who stands close to the hull: he takes the light of every lamp in whose range he
   is, and a lamp knows no walls.
-* **The things that the map editor puts down in its rooms have the map's light**, as the hull has, not that of the lamps over them: at Night
-  a crate in there is dark. The people have the lamps'.
 * **The walkway's steps at few frames a second.** What holds a body there is a slope of 42 degrees. At 15 frames a second, a
   capture's, a jump at a run goes 0.47 m up it a frame, and a body gets on a floor up to 0.5 over its feet. At a dash, 8.7 m/s,
   it would be 0.52, and he'd come in under the steps; so he would at a run on a ship that leans 2 degrees or more against them.

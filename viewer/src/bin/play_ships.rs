@@ -20,15 +20,14 @@
 //!    pivot (`under_ceiling`) and the first-person view's eyes (`eyes_under_ceiling`).
 //!  - **The AI** goes round a ship's ramp on the ground (`round_the_ramp`), which holds whoever walks under it.
 //!  - **The characters' light** (`Ship::lamps`, play.rs `lamp_characters`): each ship's lamps, in a list of its own, light them beside the
-//!    level's. None of a ship's is among `Level::lamps`: the scenery takes its light from those, a piece that the editor puts down too, and
-//!    the editor's light tool copies them. On the flat test floor, where there is no level, `lamp_characters` lights nobody: there they have
-//!    the floor's lights alone.
+//!    level's, and alone where there is no level, on the flat test floor and the maps made in the editor. None of a ship's is among
+//!    `Level::lamps`: the scenery takes its light from those, a piece that the editor puts down too, and the editor's light tool copies them.
 //!
 //! Test hooks: `BF_TROOP_SHIP` and `BF_PHOENIX` (`Berth`); `BF_TEST_SHIP_WALK` starts the player at a place in a ship and walks him through
 //! its rooms (`Walk`).
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{RwLock, RwLockReadGuard};
 
 use bevy::app::MainScheduleOrder;
@@ -177,6 +176,8 @@ fn follow_the_suns(mut ships: Query<&mut Sunlit>, suns: Suns, view: Option<Res<v
 static SHIPS: RwLock<Vec<Parked>> = RwLock::new(vec![]);
 /// Whether there is one. It is looked at first: on a map without a ship nobody who asks goes to the list or to the arena for it.
 static ANY: AtomicBool = AtomicBool::new(false);
+/// How often that list has changed: with each ship that comes, stands anew or goes (`Rooms::changes`).
+static CHANGES: AtomicU32 = AtomicU32::new(0);
 
 /// The ships on the map; None without one.
 fn ships() -> Option<RwLockReadGuard<'static, Vec<Parked>>> {
@@ -195,6 +196,7 @@ fn park_as(object: u32, ship: Option<Parked>) {
     ships.retain(|s| s.object != object);
     ships.extend(ship);
     ANY.store(!ships.is_empty(), Ordering::Relaxed);
+    CHANGES.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The numbers of a hook's value, separated by commas; None if one of them isn't a number.
@@ -395,9 +397,9 @@ const ON_THE_TERRAIN: f32 = 0.1;
 const RISE: f32 = 2.5;
 
 /// Whether a ship put at `place` stands on the terrain there, not on something that stands on it. Without an arena there is only the flat test
-/// floor.
+/// floor, and what a ship was put on over that isn't there yet: a map file's first piece makes the arena.
 pub(super) fn on_the_terrain(a: Option<&world::Arena>, place: Vec3) -> bool {
-    a.is_none_or(|a| a.ground(place.x, place.z).is_some_and(|y| (y - place.y).abs() < ON_THE_TERRAIN))
+    a.map_or(Some(GROUND), |a| a.ground(place.x, place.z)).is_some_and(|y| (y - place.y).abs() < ON_THE_TERRAIN)
 }
 
 /// The ground's height at `at` (x, z) for a ship that was put at `place` in the editor, on what lies there: the terrain's where that was the
@@ -505,6 +507,8 @@ pub(super) struct Ship {
     ramp: Vec<Entity>,
     /// its lamps where it stands, as the characters take them (`Body::for_characters`): play.rs `lamp_characters` adds them to the level's
     pub(super) lamps: Vec<LevelLamp>,
+    /// which of its rooms each of those is in (`Body::lamps`)
+    halls: Vec<usize>,
     /// how it lies and what the terrain is under it (`Body::terrain`), as it was last stood for that
     lies: Lying,
     terrain: Vec<Option<f32>>,
@@ -519,8 +523,60 @@ impl Ship {
     fn stands(&mut self, body: &Body, stand: &Stand, lies: Lying, arena: &world::Arena) {
         let terrain = body.terrain(Some(arena), stand);
         self.lamps = body.for_characters(&stand.at);
+        self.halls = body.lamps.iter().map(|l| l.room).collect();
         (self.lies, self.terrain, self.seen, self.fault) = (lies, terrain.clone(), (lies, terrain, 0), stand.faults.first().cloned());
     }
+}
+
+/// What the map editor asks of the ships for the things that lie in their rooms (play_editor_indoor.rs `relight`).
+#[derive(SystemParam)]
+pub(super) struct Rooms<'w, 's> {
+    ships: Query<'w, 's, (&'static Ship, &'static Sunlit)>,
+}
+
+impl Rooms<'_, '_> {
+    /// Whether there is no ship on the map.
+    pub(super) fn none(&self) -> bool {
+        !ANY.load(Ordering::Relaxed)
+    }
+
+    /// How often a ship has come, stood anew or gone: when it is another number, what was in a room may be out of it, and what was outside in one.
+    pub(super) fn changes(&self) -> u32 {
+        CHANGES.load(Ordering::Relaxed)
+    }
+
+    /// The light buffers of all the rooms there are.
+    pub(super) fn lights(&self) -> impl Iterator<Item = AssetId<ShaderStorageBuffer>> + '_ {
+        self.ships.iter().flat_map(|(_, lit)| &lit.rooms).map(Handle::id)
+    }
+
+    /// The light buffer of the room that a thing at `at` lies in (`room_at`); None outside, and without a ship.
+    pub(super) fn light_at(&self, at: Vec3) -> Option<Handle<ShaderStorageBuffer>> {
+        let (a, parked) = parked()?;
+        parked.iter().filter(|p| p.near(at, 0.0)).find_map(|p| {
+            let (ship, lit) = self.ships.iter().find(|(s, _)| s.object == p.object)?;
+            let lamps: Vec<(Vec3, usize)> = ship.lamps.iter().zip(&ship.halls).map(|(l, r)| (l.at, *r)).collect();
+            lit.rooms.get(room_at(&a, p.object, &lamps, at)?).cloned()
+        })
+    }
+}
+
+/// Which room of the ship with the number `ship` a thing at `at` lies in, by the lamps (the place of each and its room): that of the nearest one that
+/// nothing of the ship is in front of, seen from half way up to the ceiling, as what stands beside a thing puts it in the shade and the lamps of
+/// the next deck are no farther; with none in sight that of the nearest one over it. None for what hasn't the ship's floor under it and a
+/// ceiling of its over it: it lies outside. Reloaded's own.
+fn room_at(a: &world::Arena, ship: u32, lamps: &[(Vec3, usize)], at: Vec3) -> Option<usize> {
+    /// How far over the thing's place the looks begin (m): that is often its lowest point, on the floor.
+    const OVER: f32 = 0.1;
+    /// How far up and down a floor and a ceiling are looked for (m): more than a room is high (the Atlas's engine room, 8.4 m).
+    const HIGH: f32 = 15.0;
+    let meets = |from: Vec3, way: Vec3, far: f32| a.ray_of(from, way, far, ship, world::Body::Thing).map(|m| m.0);
+    let from = at + Vec3::Y * OVER;
+    meets(from, Vec3::NEG_Y, HIGH)?;
+    let middle = from + Vec3::Y * meets(from, Vec3::Y, HIGH)? * 0.5;
+    let nearest = |lamps: &mut dyn Iterator<Item = &(Vec3, usize)>| lamps.min_by(|a, b| a.0.distance_squared(middle).total_cmp(&b.0.distance_squared(middle))).map(|l| l.1);
+    let in_sight = |l: &&(Vec3, usize)| (l.0 - middle).try_normalize().is_none_or(|way| meets(middle, way, middle.distance(l.0)).is_none());
+    nearest(&mut lamps.iter().filter(in_sight)).or_else(|| nearest(&mut lamps.iter().filter(|l| l.0.y > from.y)))
 }
 
 /// Takes what a ship has besides its entities when it goes: its place among the ships the game asks about, and its collision. (At the map's end the
@@ -612,7 +668,7 @@ impl Yard<'_, '_> {
             self.commands.spawn((Mesh3d(self.meshes.add(mesh)), MeshMaterial3d(look.clone()), at, NotShadowCaster, ChildOf(frame))).id()
         }).collect();
         let (object, arena) = self.moor(model, body, stand, None);
-        let mut ship = Ship { model, object, frame, ramp, lamps: vec![], lies, terrain: vec![], seen: (lies, vec![], 0), fault: None };
+        let mut ship = Ship { model, object, frame, ramp, lamps: vec![], halls: vec![], lies, terrain: vec![], seen: (lies, vec![], 0), fault: None };
         ship.stands(body, stand, lies, &arena);
         self.commands.entity(root).insert((ship, Sunlit { rooms, suns, lifted: vec![], shade: Shade { glow: 0.0, taken: 1.0 }, daylight: Vec3::ZERO }));
         if let Lying::Root(at) = lies {
@@ -1029,6 +1085,8 @@ mod tests {
         let ship = on_four_legs();
         let stand = |x: f32, y: f32, own: &[u32]| ship.over(Some(&a), Vec3::new(x, y, 0.0), 0.0, own);
         assert_eq!([(0.0, 0.0), (100.0, 0.0), (100.0, 3.0)].map(|(x, y)| on_the_terrain(Some(&a), Vec3::new(x, y, 0.0))), [true, true, false]);
+        // (on the bare flat floor, before the pad of a map file is there: a ship that was put on it is to wait)
+        assert_eq!([GROUND, GROUND + 3.0].map(|y| on_the_terrain(None, Vec3::new(100.0, y, 0.0))), [true, false]);
         for (what, stand, y) in [("the ground", stand(0.0, 0.0, &[]), 2.0), ("the pad", stand(100.0, 3.0, &[]), 5.0), ("not on its own floor", stand(100.0, 3.0, &[pad]), 2.0)] {
             assert_eq!((stand.said(), (stand.at.translation.y * 100.0).round()), (None, y * 100.0), "on {what}");
         }
@@ -1107,8 +1165,8 @@ mod tests {
         };
         let (mut world, dark) = (World::new(), [0.0; 2]);
         assert_eq!(lit(&mut world), [[0.0, 100.0], dark, dark]);
-        let mut ship = Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], lamps: vec![], lies: lies(0.0), terrain: vec![],
-                              seen: (lies(0.0), vec![], 0), fault: None };
+        let mut ship = Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], lamps: vec![], halls: vec![], lies: lies(0.0),
+                              terrain: vec![], seen: (lies(0.0), vec![], 0), fault: None };
         stands(&mut ship, 100.0);
         let ship = world.spawn(ship).id();
         assert_eq!(lit(&mut world), [[0.0, 100.0], [50.0, 0.0], dark]);
@@ -1116,6 +1174,61 @@ mod tests {
         assert_eq!(lit(&mut world), [[0.0, 100.0], dark, [50.0, 0.0]]);
         world.despawn(ship);
         assert_eq!(lit(&mut world), [[0.0, 100.0], dark, dark]);
+    }
+
+    /// A thing in a ship has the light of the room it is in, whose lamps it sees from its middle, not that of the next room's or the next deck's lamps, however
+    /// near; beside a wall that hides them all that of the nearest over it. Outside it has none of them: on the ship's roof, under its hull and beside it.
+    #[test]
+    fn a_thing_is_in_the_room_whose_lamps_it_sees() {
+        // (two decks, 3 m high each, 10 m across and 10 long; the lower one in two rooms with a wall between them at x 0; and lockers nearly as high as
+        // the left room, whose front is at x -3.5)
+        let mut tris = vec![];
+        let mut quad = |p: [Vec3; 4]| tris.extend([[p[0], p[1], p[2]], [p[0], p[2], p[3]], [p[0], p[2], p[1]], [p[0], p[3], p[2]]].map(|t| (t, 2)));
+        for y in [1.0, 4.0, 7.0] {
+            quad([(-5.0, -5.0), (-5.0, 5.0), (5.0, 5.0), (5.0, -5.0)].map(|(x, z)| Vec3::new(x, y, z)));
+        }
+        for (x, top) in [(-5.0, 7.0), (5.0, 7.0), (0.0, 4.0), (-3.5, 3.9)] {
+            quad([(1.0, -5.0), (1.0, 5.0), (top, 5.0), (top, -5.0)].map(|(y, z)| Vec3::new(x, y, z)));
+        }
+        let (a, ship) = world::Arena::flat(0.0).with_piece(&tris, Mat4::IDENTITY);
+        let lamps = [(Vec3::new(-2.0, 3.5, 0.0), 0), (Vec3::new(2.0, 3.5, 0.0), 1), (Vec3::new(0.0, 6.5, 0.0), 2)];
+        for (what, x, y, room) in [("the left room", -1.0, 1.0, Some(0)), ("the right one, beside the wall", 0.3, 1.0, Some(1)), ("on the upper deck, over the left one's lamp", -2.0, 4.0, Some(2)),
+                                   ("behind the lockers' front", -4.5, 1.0, Some(0)), ("on the roof", 0.0, 7.0, None), ("under the hull", 0.0, 0.0, None), ("beside it", 6.0, 0.0, None)] {
+            assert_eq!(room_at(&a, ship, &lamps, Vec3::new(x, y, 0.0)), room, "{what}");
+        }
+    }
+
+    /// Where there is no level, on the flat test floor and on a map made in the editor, a ship's lamps light the people in it too, and he is as dark
+    /// as before once it is gone. Without a ship nothing is done to him.
+    #[test]
+    fn a_ships_lamps_light_people_where_there_is_no_level() {
+        let (mut world, mut looks) = (World::new(), Assets::<StandardMaterial>::default());
+        let skin = looks.add(StandardMaterial { base_color_texture: Some(Handle::default()), ..default() });
+        let root = world.spawn_empty().id();
+        world.spawn((Mesh3d::default(), MeshMaterial3d(skin.clone()), ChildOf(root)));
+        let mut who = Player::new(0);
+        who.loaded = Some(Loaded { root, ..weapon_pickups::tests::body(vec![]) });
+        let chest = who.position + Vec3::Y * CHEST;
+        world.insert_resource(looks);
+        world.insert_resource(MapLevel(None));
+        world.insert_resource(who);
+        world.init_resource::<lamps::LampsOut>();
+        world.init_resource::<Squad>();
+        let lights = world.register_system(lamp_characters);
+        let lit = |world: &mut World| {
+            world.run_system(lights).expect("the system");
+            let look = world.resource::<Assets<StandardMaterial>>().get(&skin).expect("his skin");
+            (look.emissive.to_vec3(), look.emissive_texture.is_some())
+        };
+        assert_eq!(lit(&mut world), (Vec3::ZERO, false));
+        let lies = Lying::Root(Transform::IDENTITY);
+        let lamp = LevelLamp { outdoor: true, ..level_lamp(&Lamp { at: chest, colour: [0.8, 0.6, 0.4], range: 4.0, room: 0 }, &Transform::IDENTITY, 1.0) };
+        let ship = world.spawn(Ship { model: Model::Atlas, object: u32::MAX, frame: Entity::PLACEHOLDER, ramp: vec![], lamps: vec![lamp], halls: vec![0], lies,
+                                      terrain: vec![], seen: (lies, vec![], 0), fault: None }).id();
+        let (light, _) = lit(&mut world);
+        assert!(light.abs_diff_eq(Vec3::new(0.8, 0.6, 0.4) * CHARACTER_LAMP, 1e-3), "beside a lamp he is lit by {light}");
+        world.despawn(ship);
+        assert_eq!(lit(&mut world).0, Vec3::ZERO);
     }
 
     /// The walk's hook puts him on the floor under its first place, and he is no longer one who stands on a map's start point,

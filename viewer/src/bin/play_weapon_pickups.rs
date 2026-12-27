@@ -1184,7 +1184,7 @@ fn vanish(mut commands: Commands, time: Res<Time>, guns: Res<Guns>, player: Res<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// FUN_0014dfd0's timers on a dead character's guns: 20 s outside a mission, 300 s in one for
@@ -1335,8 +1335,8 @@ mod tests {
     }
 
     /// A body with no model and these guns, for what reads the guns alone (`can_take`, `start_use`,
-    /// play.rs `start_switch`).
-    fn body(weapons: Vec<HeldWeapon>) -> Loaded {
+    /// play.rs `start_switch`), and for what lights a character's parts (play_ships.rs's tests).
+    pub(crate) fn body(weapons: Vec<HeldWeapon>) -> Loaded {
         let model = Character { bones: vec![], parent: vec![], bind_rows: vec![], bind_pos: vec![], parent_point: vec![], child_point: vec![],
                                 inverse_bind: vec![], geosets: vec![], anims: vec![], face_anims: vec![], default_face: None, face: None,
                                 hardpoints: default(), part_collision: vec![], part_mass_centre: vec![], part_spheres: vec![], bounds: None };
