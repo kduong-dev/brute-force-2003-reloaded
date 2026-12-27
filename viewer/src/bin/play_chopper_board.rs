@@ -11,8 +11,8 @@
 //! prompt and goes in at once (there are no steps to climb).
 //!
 //! **The transport (#973, a slice of it).** Its passenger doors are the game model's own parts (the boxes the design cut
-//! from the model: 30 and 35 triangles in the model's parts, the design's 28 and the handles and frames beside them),
-//! opened at the start: they slide 2.5 m along the hull. Walking up to a door offers "Hold [X] to close the door." ("to
+//! from the model: 30 triangles on the left, 35 on the right, of the model's parts), opened at the start: they slide 2.5 m
+//! along the hull. Walking up to a door offers "Hold [X] to close the door." ("to
 //! open the door." when shut) and toggles it. Inside, a ladder of our own (the design's place and size: rails x +-0.24,
 //! rungs every 0.3 m from the cabin floor CF up to the cockpit floor FL) and the four cabin chairs (the design's places) are
 //! drawn. On foot on the transport's left side ahead of the passenger door (the hull's collision keeps a body about 2.2 m
@@ -209,16 +209,33 @@ pub(super) fn begin_out(v: &Vehicle, exit: Exit, player: &mut Player, log: bool)
     let kind = if transport { Kind::TransportOut } else { Kind::ChopperOut };
     // (#973: the transport's last walk ends in the doorway at the left, so the body is set down on the ground just outside it)
     let place = v.place();
-    let (feet, yaw) = if transport {
+    let (feet, yaw, look) = if transport {
         let mut p = place.transform_point3(OUTSIDE_LEFT_DOOR);
         p.y = exit.feet.y;
-        // (facing away from the hull: out from the left door, so the camera behind him stands clear of the chopper)
         let door = place.transform_point3(DOOR_CENTRE[0]);
         let out = Vec2::new(p.x - door.x, p.z - door.z);
-        (p, (-out.x).atan2(-out.y))
+        // (the body faces out from the left door and the camera looks the same way, behind him and clear of the hull; the seat's own
+        // heading, left to the body, had the camera pressed against him)
+        let yaw = (-out.x).atan2(-out.y);
+        (p, yaw, yaw)
     } else {
-        (exit.feet, exit.yaw)
+        (exit.feet, exit.yaw, exit.look)
     };
+    // (the camera's heading is its own: without this it keeps the seat's and ends pressed at the body)
+    player.cam_yaw = look;
+    if transport {
+        // (the body goes out through the left door: should it be shut, it opens first)
+        if let Ok(mut doors) = DOORS.lock() {
+            if let Some(s) = doors.iter_mut().find(|s| s.name == v.name) {
+                if !s.want[0] {
+                    s.want[0] = true;
+                    if log || self::log() {
+                        println!("t {:.2}: transport {} door left: opening", player.sim_time, name_of(v.name));
+                    }
+                }
+            }
+        }
+    }
     begin(kind, v, player, feet, yaw, 0.0, log);
     true
 }
@@ -271,9 +288,10 @@ fn finish(a: &Active, player: &mut Player, seen: Option<Seen>) {
                 player.yaw = seen.as_ref().map_or(a.yaw, |s| s.yaw_deg.to_radians());
             }
             _ => {
-                // (out through the open door onto the spot the ride would have set the body down on)
+                // (out through the open door onto the ground just outside it)
                 player.position = a.home - Vec3::Y * GROUND;
                 player.yaw = a.yaw;
+                super::liquids::put_down(player);
             }
         }
     } else {
@@ -775,7 +793,6 @@ enum RingPart { Slot, Fill, Label }
 struct RingHud {
     texels: Option<(u32, u32, Vec<u8>)>,
     image: Option<(Handle<Image>, usize)>,
-    spawned: bool,
 }
 
 /// The game's countdown ring over a move (play_special_use.rs `ring_hud`: the base ring h_05626ad2, the fill h_079bdeb6 lit
@@ -789,10 +806,9 @@ fn ring_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResM
     let seen = SEEN.lock().ok().and_then(|s| s.clone()).filter(|s| s.t < s.total);
     // (made at the first move, and made again on a map after the last one's HUD was despawned: `parts` empty)
     if parts.is_empty() {
-        let Some(_) = seen.as_ref() else { hud.spawned = false; return };
+        let Some(_) = seen.as_ref() else { return };
         let base = texture(&mut game.0, &mut images, &mut cache, RING_BASE);
         hud.texels = game.0.texture_rgba(RING_FILL);
-        hud.image = None;
         let window = commands.spawn((HudRoot, Name::new("chopper move ring"), Node { position_type: PositionType::Absolute, width: Val::Percent(100.0),
                                                                                        height: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() })).id();
         let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(window))).id();
@@ -801,7 +817,6 @@ fn ring_hud(mut commands: Commands, mut game: ResMut<GameData>, mut images: ResM
         commands.spawn((RingPart::Fill, ChildOf(screen), Visibility::Hidden, at(RING_AT.x, RING_AT.y, RING_SIZE, RING_SIZE), flipped(Handle::default())));
         commands.spawn((RingPart::Label, ChildOf(screen), Visibility::Hidden, record_text("", LABEL_AT.x, LABEL_AT.y, &BODY12,
                         vec![Color::srgb_u8(LABEL_COLOUR[0], LABEL_COLOUR[1], LABEL_COLOUR[2])], Some(shadow), Across::Centre)));
-        hud.spawned = true;
         hud.image = None;
         return;
     }

@@ -5850,11 +5850,13 @@ word "climb") over the whole move at the HUD's place (play_chopper_board.rs). **
   Its 0.3 s hold starts `trans_in` (8.51 s: in through the left door, 4 s up the
   ladder, the aisle, onto the pilot's seat at the controls) with the ring over it; the transport is flown only after it. **E landed**
   plays `trans_out` (7.543 s) down and out through the door; the last walk ends in the doorway, so the body is set down on the ground
-  just outside the left door, facing away from the hull.
+  just outside the left door, facing away from the hull and looking the same way; a shut left door opens for the exit. The camera
+  heading is set from the door (left to the seat's, it kept the seat's and stayed pressed at the body).
 * **Not done** (the rest of #973): the furnished interior of the transport (the walls, floor, cockpit and hatch of play_interior.rs), and
   passengers sitting on the cabin chairs during the flight: the chairs are drawn and placed, but nobody sits on them yet. While the body
   is inside the transport the follow camera has no cabin to sit in yet (no interior) and presses close to it, in `trans_in` and
-  `trans_out` alike.
+  `trans_out` alike; after `trans_out` the view could still be pressed at the body in the captures taken (standing right at the
+  hull's side, the camera boom has little room).
 * **Hooks**: `BF_BOARD_LOG=1` logs each move's start and end, the door cut and each door's toggle. Run on the flat test map
   (`BF_TEST_PLACE=1.0,Attack chopper,4,0` with `BF_TEST_GOTO` walking at the steps and `BF_TEST_VEHICLE_LEAVE`; the transport with
   `BF_TEST_USE`), with captures of the climb, the seat, the doors sliding and the get-out.
