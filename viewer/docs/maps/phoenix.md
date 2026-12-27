@@ -1,18 +1,22 @@
 *Part of [maps/](README.md).*
 
-## The Phoenix (#982, its first part)
+## The Phoenix (#982)
 
 On e40 (twice) and e06 lies the wreck of a small Confed ship (type h_09515506): the right half of it, without a nose, on its side
 and half in the ground. No level has a whole one. The Phoenix is that ship restored, with a cabin, a cockpit and a hold to walk through,
 and Reloaded can park it on a map. The name is Reloaded's own, given by the product owner; whether the game had one for the ship hasn't
 been looked for. The design is our own too, made from the wreck and accepted by him: version 11 of the model, which is version 9 with the
 cockpit he chose for it (`todo/982-restored-ship/`, from before the ship had its name; the drafts of that cockpit are in
-`square-cockpit/` there, the measures of the final one, A5, in its `A5-notes.md`, pictures of the ship in the game in `in-game/`).
+`square-cockpit/` there, the measures of the final one, A5, in its `A5-notes.md`, pictures of the ship in the game in `in-game/`). What
+came after it was drafted and chosen one by one: what closes the gaps between the wreck's pieces (`braces/`), the rocket pods and the engines'
+flames (`flames-and-pods/`), the guns under the nose (`chin-turret/`), the lift jets (`lift-jets/`); pictures of all of it in the game beside
+those drafts are in `built/`.
 
-This is the ticket's first part: the ship stands parked, its legs and its ramp down, and people walk through it. It is there only
+So far the ship stands parked, its legs and its ramp down, and people walk through it. It is there only
 where the test hook `BF_PHOENIX` puts it. The wrecks stay as the game has them, and without the hook nothing of this is added to
-the game (no system, no resource, no file read). It doesn't fly, its legs and its ramp don't move, nobody sits in its seats or fires its
-guns, and the AI knows no way through it: "Not done", below.
+the game (no system, no resource, no file read). It doesn't fly, so its engines are there with their flames, their light and the dust they
+raise, and show nothing of that but where a test hook says that it does ("Its engines", below). Its guns and its rockets are there and don't
+fire, its legs and its ramp don't move, nobody sits in its seats, and the AI knows no way through it: "Not done", below.
 
 It is built with what was made for the troop ship's rooms (#983, [troop-ship.md](troop-ship.md)), so it can't be released before that.
 What is the same for both is told there: the light, what stops what, the cameras, the way the AI goes round a ramp.
@@ -27,31 +31,39 @@ BF_MAP=sdm_e40 BF_START=6 BF_PHOENIX=-8,148,180 cargo run --bin bf_play
 
 The code:
 
-* `viewer/src/phoenix.rs` with `hull`, `front` and `cockpit` (the outside), `rooms`, `ramp`, `props` and `tests`: this ship.
-* `viewer/src/ship_rooms.rs` and its modules: what it has in common with the troop ship, `kinds` (props of both) and `checks` (what
-  both are tested with) among it.
+* `viewer/src/phoenix.rs` with `hull`, `front`, `cockpit`, `arm`, `braces` and `dress` (the outside, the last how our plates get the
+  wreck's pictures), `turret` (its guns), `pods` (its rockets), `jets` (where its engines blow), `wreck` (what it is when it is brought
+  down), `rooms`, `ramp`, `props` and `tests`: this ship.
+* `viewer/src/ship_rooms.rs` and its modules: what it has in common with the troop ship, `kinds` (props of both), `jets` (what engines
+  show) and `checks` (what both are tested with) among it.
 * `viewer/src/bin/play_phoenix.rs`: its hook, its light and its colours; `viewer/src/bin/play_ships.rs`: parking, drawing, lighting
-  and what the game asks about a ship, for both.
+  and what the game asks about a ship, for both; `play_ship_jets.rs` and `play_ship_wreck.rs` beside it: the engines as they are drawn, and
+  the wreck in the ship's place.
 
 ### What comes from the player's files
 
 No mesh, picture or list of the game's points is in the repo. What is in the code are numbers of the design's: how the wreck is turned,
-where it is cut, what is mirrored, where a piece goes, and between which places our own plates are. When a map starts with the hook,
-these are read, whatever level is played:
+where it is cut, what is mirrored, where a piece goes, between which places our own plates are, and about where a corner of the game's is
+looked for that one of them meets. When a map starts with the hook, these are read, whatever level is played:
 
 * **The wreck** (mesh h_f95b42fb, from e40, else e06). It is one mesh of 25 welded pieces that the file doesn't name; they are told
   apart by where they are (`Hull::of`). It is set level by the sides and roofs of its two engine pods. The tail with those two is whole
   and is taken as it is. Of the body and of the neck with its cross wing, which are broken on the left, the right half is kept and
   mirrored; so are the side pod, its arm and the panel at the ship's side, of which the left ones are missing or torn.
 * **Of the troop ship's hull** (h_014ec696, from sdm_e10, else e10): the nose leg with its wheels, those of one side once more on the
-  other; the skid leg at 0.82 of its size, on both sides; the twin guns, one mount on each side under the cockpit's windows; and a
-  material with a row of round ports. Its walls', trim's and steel grate's pictures are on the walls, the frames and the floors inside
-  (h_f2f22203, h_ff111bc0, h_fec29f28).
+  other; the skid leg at 0.82 of its size, on both sides; and a material with a row of round ports. Its walls', trim's and steel grate's
+  pictures are on the walls, the frames and the floors inside (h_f2f22203, h_ff111bc0, h_fec29f28).
+* **Its guns**: the two-barrelled sentry gun of the human bases (type h_13e090b2), four meshes and what each of them stops, from m08_b,
+  else e16, e05 or m03_b.
+* **Its rockets**: the noses and the nozzles' ends of a missile off the missile rack (mesh h_fab9b8a0), from e34, else e16, m01_a, e23 or
+  sdm_e34.
+* **Its flames** are an effect of common's library, and the glow and the dust have two of common's pictures ("Its engines", below).
 * **The furniture** is 50 props of 18 kinds (`props::props`), read from e34, m08_a, m08_b and mp8, each with other levels to
-  read it from where there are any. One that none of them gives is said in the log and the ship goes without it. A ship without its
-  wreck or the troop ship isn't parked, and that is said too.
+  read it from where there are any. One that none of them gives is said in the log and the ship goes without it, as it does without its
+  guns, its rockets or its flames. A ship without its wreck or the troop ship isn't parked, and that is said too.
 
-Ours are the front hull, the cockpit, the ramp, the plates that close the wreck where it is open, and the rooms.
+Ours are the front hull, the cockpit, the ramp, the plates that close the wreck where it is open and hold its pieces together, the guns'
+housing, the rocket pods, the lift jets' nozzles, and the rooms.
 
 * **The front hull** (`front`): a box with its edges cut off, 5.9 m wide and 6.4 long, under the wreck's neck. Over its last 1.6 m the
   edges run out to square ones.
@@ -60,7 +72,21 @@ Ours are the front hull, the cockpit, the ramp, the plates that close the wreck 
   boxes of the wreck's engines: a dark rim, 0.29 m wide over the windows and 0.38 under them, runs round one band of five windows, 0.57 m
   high, across the front, over the cut corners and 2.5 m back along each side. From its lip a bright reveal goes in to the glass, 0.55 m
   at the front and 0.45 at the sides, and a post 0.26 m wide stands on each of the glass's four corners. The wall under the windows is
-  set back 0.4 m at the front, with a block for each pair of guns on it, and another block holds the nose leg under the slope.
+  set back 0.4 m at the front, where the guns' housing is, and a block holds the nose leg under the slope.
+* **The side pods' arms** (`arm`): the wreck's is a shell with one open rim, without a front side and most of its underside, and ends short
+  of the pod. It is completed in its own style, one arm a side at the full width it has at the pod: the outline of its end goes on to the
+  front hull and into the pod's wall, the front side repeats the rear one's ribs, and each picture goes on where the wreck's own ends.
+* **What holds the other pieces together** (`braces`), as the wreck's lie apart and one looked through between them: two beams from the
+  tail beam to each engine and a mount under that; a cover over the slit between the body and the armour that hangs before it; a joint
+  all along the winglet beside the side pod; a collar round the pod's front; and plates over the notch between the front hull and the body.
+* **The guns' housing** (`turret`): a wedge, 2.4 m wide and 1.5 long, that goes on from the nose's face under the windows. The guns hang
+  upside down in it, both barrels side by side. They are a part of their own, in three pieces, each an entity about the point it turns on
+  (`Joint`: the ring, which stands still, the yoke, which turns in it, and the guns, which tilt in that), so that they can turn 90 degrees
+  to each side and tilt 15 up and 60 down (`placed`): clear of the ship and its legs all that way. At rest they point straight ahead, 2.75 m
+  over the ground.
+* **The rocket pods** (`pods`): one under each arm on a short pylon, 0.73 m wide and high and 2.75 long, with four tubes and the nose of a
+  rocket in each.
+* **The lift jets' nozzles** (`jets`): eight-sided collars with a lip, three vanes and a dark throat, eight of them in the ship's underside.
 * **Their pictures** are the wreck's: its hull's plates (h_f2f22203), its engine boxes' rims (h_ff111bc0) and the recess behind those
   (h_0b80260e). On the front hull and the cockpit they are laid on as the wreck has them on its engine boxes, measured there: the plates 0.83
   times a metre up what stands upright and 0.53 along it, a quarter turned, and 0.2 on what lies flat. The plates that close the
@@ -69,7 +95,7 @@ Ours are the front hull, the cockpit, the ramp, the plates that close the wreck 
 ### The rooms
 
 In the ship's own frame: x to the right, y up, the nose at -z; its middle (0, 0) is where the front hull ends and the wreck's body
-begins, and the ground is at y -6.59. The ship is 35.2 m long, from its guns at z -12.7 to its engines at 22.5, 25.6 wide and 9.5 high on
+begins, and the ground is at y -6.59. The ship is 35.3 m long, from its guns at z -12.8 to its engines at 22.5, 25.6 wide and 9.5 high on
 its legs; its belly is 3.3 m over the ground.
 
 | Room | Along z (m) | Floor and ceiling (y) | Width, height |
@@ -118,7 +144,44 @@ troop ship on the same spot, which is round, isn't. With it the ship is about as
 ship was parked, by the map editor's lighting page or a map file's own lighting, this is done again with them (`follow_the_suns` in
 `play_ships.rs`), and so are the rooms' buffers.
 
-The hull is drawn from both sides, as the wreck is one sheet thick and open where it broke. The windows are see-through from both.
+The hull is drawn from both sides, as the wreck is one sheet thick and open where it broke. The windows are see-through from both. The guns'
+pictures are drawn half as bright as they are, as they are made for guns that stand in the open and are twice as bright as the plates that
+these hang among.
+
+### Its engines
+
+Nothing of this is seen on a parked ship. All of it goes by one small state on the ship's entity, `Flight`: how hard its engines work
+(`thrust`: 0 is off, up to 0.01 they only run, 0.1 is hovering, 0.5 steady flight, 1 all they have), how fast it goes (m/s), and how high it is
+over where it would stand (m). What flies the ship (#975) is to write that each step, and nothing else; until then the hook
+`BF_TEST_SHIP_STATE` sets it. The rules are the same for every ship (`viewer/src/ship_rooms/jets.rs`), and where a ship's jets are and how
+large is a table of its own (`Jets`; this one's in `viewer/src/phoenix/jets.rs`). The numbers are those of the drafts, Reloaded's own.
+
+* **The lift jets** carry it while it is slow: two under each side pod, one a side beside the keel, one under each engine, out of mouths 0.84 to
+  1.0 m wide. They blow in full up to 8 m/s, and from there to 24 less and less, as its wings do more. They take a second to come up, are
+  out half a second after its legs carry it, and their mouths glow for two seconds more. Their flames are about 3 m long.
+* **The main engines**: two flames in the port at the tail of each. While the engines only run the ports glow; hovering they burn a
+  little; in steady flight a flame is 3.6 m long behind the ship, at full thrust 8.3.
+* **The flames** are the game's effect `engines` (h_1c335b92 in common's library), which on m09_a, m09_b and m09_x comes out of the big round
+  nozzles (object h_ea5cee37), one jet as wide as the nozzle, 3 m. Each flame here is a run of it that the ship carries, put so that its
+  emitter is where the flame is to begin (`Compiled::mouth`), with factors on how wide and how long its cards are, how fast they go and how
+  strong they are (`ale_fx::Factors`). Everything else about them is the effect's own.
+* **The glow** in the mouths and at the root of a lift jet's flame, in the plain round picture of 127 of the game's effects (h_1500cf27), and
+  **the light** on the ship and the ground, a lamp a jet without a shadow, are ours.
+* **The dust** is ours too: under 13 m over its place the lift jets raise it, under 2 m all they can. It is the game's smoke picture
+  (h_ea181967, which the dust round the landed Shrike ship on m09_c has) in the colour of the game's `mtrail-dust`. The puffs begin where
+  each jet meets the ground, slide away over that, up and down with it, grow, and fade in 2.4 to 3.9 s. Where there is water, none is raised.
+* **They harm nobody**, and stop nothing.
+
+How strong the glow, the main engines' light and the dust are is a fit by eye to the drafts' pictures: the game adds light up another way
+than those did.
+
+### Brought down
+
+Shot down, the ship is to become the wreck that it was made from. The change is there, though only the test hook `BF_TEST_SHIP_WRECK` makes it
+yet (`viewer/src/bin/play_ship_wreck.rs`): the ship goes, with everything we put on it, its light and what it stops, and the game's own wreck
+is there, mesh and collision surface (type h_09515506), and nothing of ours. It lies where the ship was as that of e06 does on the slope under
+it, measured (`viewer/src/phoenix/wreck.rs`): its nose in the ground, 25 degrees down, the way the ship's pointed, its right side 12 degrees down,
+its tail in the air; and it leans with the ground.
 
 ### What it stops
 
@@ -128,6 +191,7 @@ cameras meet it as they meet a level's objects, and the troop ship's answers for
 * **Outside** what is drawn is solid, with the wreck's own world material (solid metal that people slide down). The windows' panes are the
   game's glass (material 19), which decides what a shot at them sounds like and what flies off; they don't break.
 * **The rooms**: every drawn face, met from both sides. On the steps a slope through their middles holds a body.
+* **The guns** have the game's own surfaces for them, coarser than what is drawn, where they are when the ship is parked.
 * **The furniture**: each prop its own collision surface from the game.
 * **For people alone**: upright walls that nobody jumps over along the cabin's leaning sides, round everything that stands on the floor,
   round the ramp's opening just outside its edge, its rear corners cut off so that nobody catches there, and across every gap too narrow to
@@ -142,7 +206,8 @@ at most, which is 0.65 m lower.
 
 * **Higher ground at the ramp's foot**: up to 0.25 m higher than under its legs is fine. From 0.3 m on the ramp lies so flat that the belly
   behind the opening is in the way of a head on it, and nobody gets up.
-* **Under the ship** one can walk in front, beside and behind the ramp in the middle. The wreck's keels hang down to a metre over the
+* **Under the ship** one can walk in front, beside and behind the ramp in the middle, under the guns, the side pods with their rockets, and
+  the engines: nothing there is lower than the tallest one's head (2.74 m). The wreck's keels hang down to a metre over the
   ground from 4 m behind the cabin on, 1.4 to 2.4 m from the middle, and hold whoever comes from the side there.
 
 It wants 35 x 26 m of open, level, dry and empty ground. The troop ship's places on sdm_e40 do for it too
@@ -186,6 +251,15 @@ What differs from version 11 of the model, and why:
 The cockpit's shell and its windows are the model's to the millimetre, their pictures laid on as there, and its walls inside stand where the
 model has them. Its steps are the two above, not the design's three.
 
+What differs from the drafts of what came later:
+
+* **What closes the gaps** is the draft's to 4 mm, but for three plates that now meet the wreck's own corners: over the notch beside the hold
+  (0.10 m), the winglet's joint (0.06 m) and the cover over the slit in the body (0.01 m). The underside of that cover ends 0.4 m farther
+  forward, clear of the well that the landing skids are to fold into (#1043).
+* **The nozzles** under the engines go 7 cm farther up into them: the draft's collar ended level with the engine's underside at one place.
+* **The flames and the dust** are drawn as the game draws its effects. So the blue is a little paler than in the drafts, and the dust darker, as
+  dark as the game's own: on sdm_e40, in the dusk, about as bright as the sand it comes from.
+
 ### Test hooks
 
 * `BF_PHOENIX=<x>,<z>[,<yaw>]`: parks the ship on the map's ground with its (0, 0) at (x, z), turned `yaw` degrees
@@ -193,6 +267,12 @@ model has them. Its steps are the two above, not the design's three.
   place. Prints where it stands, how it leans, its props, its triangles and how long it took. Any map; it goes with the map. With
   `BF_TROOP_SHIP` both ships stand there.
 * `BF_TEST_SHIP_WALK` ([troop-ship.md](troop-ship.md), "Test hooks") walks through this ship when it is parked, in its own frame.
+* `BF_TEST_SHIP_TURRET=<turn>,<tilt>`: its guns turned so many degrees to the right and tilted so many up as it is parked, as far as they go.
+* `BF_TEST_SHIP_STATE=<thrust>,<speed>,<height>[;<s>,<thrust>,<speed>]...`: the ship does as if it flew so ("Its engines", above): the thrust 0
+  to 1, the speed in m/s. It hangs so many metres over the place where it would stand, with all it stops, and stays there; from `s` seconds
+  after the map has started on it has the next thrust and speed. `0.1,0,6` hovers 6 m up, `0.5,30,40` cruises, `1,40,40` is all it has, and
+  `0.1,0,0;3,0.01,0` is down and lets its jets go out after 3 s. A troop ship that is parked hangs there too, and shows nothing.
+* `BF_TEST_SHIP_WRECK=<s>`: `s` seconds after the map has started it is brought down ("Brought down", above).
 
 ### Verified
 
@@ -277,8 +357,11 @@ BF_PHOENIX=60,0`) where no other place is given.
 
 ### Not done
 
-* The rest of #982: flight and landing, legs and ramp that move, sitting in the seats, the guns, damage and the crash, engine effects
-  and lights outside, the map editor.
+* The rest of #982: flight and landing, legs and ramp that move (#1043), sitting in the seats, guns that turn and fire, rockets that fly,
+  damage and the crash, sounds, lights outside, the map editor.
+* **The engines** wait for the flight that sets their state.
+* **The wreck** just takes the ship's place: the blast that is to hide that, the fall, and what becomes of those aboard aren't there (they
+  drop to the ground), and shots' holes in the hull stay in the air.
 * **Seats**: placed for people who sit: their feet reach the floor and there are 0.9 m from a seat's front to the back of the next. No
   seated pose has been tried.
 * **The door, the consoles, the panels, the bunks** are scenery: no prompt, nothing opens.

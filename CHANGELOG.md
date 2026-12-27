@@ -9,7 +9,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 ### Added
 
 - The Atlas, a Confed troop ship with furnished rooms you can walk through: a cockpit, a crew room, a gunner's room and an engine room, with consoles and panels on their walls. For now only a test setting (`BF_TROOP_SHIP`) puts it on a map.
-- The Phoenix: the wrecked Confed ship of the campaign levels e06 and e40 made whole again, with a cabin, a cockpit and a hold you can walk through. The name is our own. For now only a test setting (`BF_PHOENIX`) puts it on a map.
+- The Phoenix: the wrecked Confed ship of the campaign levels e06 and e40 made whole again, with a cabin, a cockpit and a hold you can walk through, twin guns under its nose, rocket pods under its arms, and jets for its engines. The name is our own. For now only a test setting (`BF_PHOENIX`) puts it on a map, where it stands parked: it doesn't fly or shoot yet.
 
 ## [0.2.1] - 2026-12-25
 
