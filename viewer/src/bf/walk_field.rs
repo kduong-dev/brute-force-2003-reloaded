@@ -16,8 +16,8 @@
 //!    piece, cut up further until every place of a piece has a straight way to the piece's point, its
 //!    floor nearest the middle with room round it. One point a piece.
 //!  - **The flood**: the pieces joined to one a seed stands on (a character, a pickup, where play
-//!    starts), or beside when it's on a top of its own (TOP); the rest, roofs, the tops of rocks and the ground
-//!    inside them, get no points.
+//!    starts), or beside when it's on a top of its own (TOP), and the largest ground there is where all of those are small against
+//!    it (SMALL); the rest, roofs, the tops of rocks and the ground inside them, get no points.
 //!  - **The links**: pieces that touch, and pieces at two blocks' common corner, where the straight way
 //!    from point to point can be walked; two that touch and are still more than HOPS links apart are
 //!    joined over a point on their border. A link that passes near a wall, an edge or a step is asked
@@ -29,7 +29,7 @@
 //! same graph every time (#240). Doors as they stand when it is made; the liquids, the drawn world's
 //! faces and the collision are the arena's (`Arena::faces_near_except`).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::time::Instant;
 
@@ -119,6 +119,11 @@ const SEED_DOWN: f32 = 3.0;
 /// 2 m a side, whose middle one beside it reaches. Reloaded's own (Cold Drift: five asteroids with a turret on each had a
 /// point on the turret and none on the ground).
 const TOP: f32 = 4.0;
+/// The ground joined to all the seeds is small where it's less than this part of the largest there is, a tower's top against the land
+/// round it: then the largest has points too, for who is put down on it later, or comes down to it (`make`). Else the largest is
+/// mostly one nobody gets to: the land that Broken Spire's canyon is cut into, 1.6 times the canyon's own ground, took its graph from
+/// 9,164 points to 21,164 and its making from 0.9 to 1.3 s. Reloaded's own.
+const SMALL: f32 = 0.25;
 /// How far (m) under a character's feet its floor may be (a jump, a fall, a drop it has just run off:
 /// the most the AI's drop probe walks off, play.rs LEDGE_PROBE_DROP) and over them (a step).
 const UNDER: f32 = 2.75;
@@ -704,10 +709,13 @@ pub struct Report {
     pub tiles: usize,
     pub floors: usize,
     pub pieces: usize,
-    /// the seeds that stand on a floor, of how many; those on a top of their own (TOP), which count for the ground beside it;
-    /// and the pieces and the ground (m^2) joined to them all
+    /// the seeds that stand on a floor, of how many, and where the others are; those on a top of their own (TOP), which count for
+    /// the ground beside it; whether the largest ground has points with no seed on it (SMALL); and the pieces and the ground (m^2)
+    /// joined to them all
     pub seeds: (usize, usize),
+    pub off: Vec<Vec3>,
     pub tops: usize,
+    pub alone: bool,
     pub reached: usize,
     pub area: f32,
     /// straight ways between points looked at and found
@@ -769,6 +777,12 @@ impl Made {
         out
     }
 
+    /// Whether one with its feet at `feet` is off the points' ground and farther than `reach` m (across) from any of it
+    /// (`points_round`): on the top of a hill too steep for the graph, say, but not against a wall or on a crate.
+    pub fn far_off(&self, feet: Vec3, reach: f32) -> bool {
+        self.point_at(feet).is_none() && self.points_round(feet, reach).is_empty()
+    }
+
     /// Whether there is a floor under the place `at`, no more than UNDER and OVER down: whatever a ray met there stands on
     /// ground the field takes for free, a vehicle left out of it, say, where a wall, a rock or a bank has none under it.
     pub fn free(&self, at: Vec3) -> bool {
@@ -800,8 +814,8 @@ fn too_far(tiles: &[(i32, i32)]) -> Option<String> {
 }
 
 /// A walk graph made from the ground `g` of the tiles `tiles` (squares of TILE_SIDE m, `Arena::squares`'
-/// numbering; each once), for whoever is at the `seeds` (see the module's notes); or why there's none, when
-/// one of the tiles is too far off (`too_far`).
+/// numbering; each once), for whoever is at the `seeds`, or comes to the largest ground (see the module's notes); or why
+/// there's none, when one of the tiles is too far off (`too_far`).
 pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Result<Making, String> {
     if let Some(why) = too_far(tiles) {
         return Err(why);
@@ -866,28 +880,30 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Result<Making, 
     };
     // (the flood from the seeds)
     let mut reached = vec![false; pieces];
-    let mut open: VecDeque<u32> = VecDeque::new();
+    let mut seeded: Vec<u32> = vec![];
     report.seeds.1 = seeds.len();
     for &s in seeds {
         let round: Vec<u32> = field.round(s, SEED_REACH, SEED_DOWN, SEED_UP).iter().map(|&(_, f)| of[f as usize]).collect();
-        let Some(&nearest) = round.first() else { continue };
+        let Some(&nearest) = round.first() else {
+            report.off.push(s);
+            continue;
+        };
         let p = round.iter().copied().find(|&p| wide(p)).unwrap_or(nearest);
         report.seeds.0 += 1;
         report.tops += (p != nearest) as usize;
-        if !std::mem::replace(&mut reached[p as usize], true) {
-            open.push_back(p);
-        }
+        seeded.push(p);
     }
-    let seeded: Vec<u32> = open.iter().copied().collect();
-    while let Some(p) = open.pop_front() {
-        for &q in &beside[p as usize] {
-            if !std::mem::replace(&mut reached[q as usize], true) {
-                open.push_back(q);
-            }
-        }
+    flood(&beside, &seeded, &mut reached);
+    let ground = |reached: &[bool]| (0..pieces as u32).filter(|&p| reached[p as usize]).map(area).sum::<f32>();
+    report.area = ground(&reached);
+    // (and from the largest ground: one who started on a tower's top alone had a graph of that top and no more, and whoever was put down on the
+    // land round it none)
+    if let Some((_, p)) = largest(&beside, area).filter(|&(most, p)| !reached[p as usize] && report.area < SMALL * most) {
+        report.alone = true;
+        flood(&beside, &[p], &mut reached);
+        report.area = ground(&reached);
     }
     report.reached = reached.iter().filter(|&&r| r).count();
-    report.area = (0..pieces as u32).filter(|&p| reached[p as usize]).map(area).sum();
     lap(&mut report, "flood");
 
     // (the straight ways between the points of pieces that touch, and of those at a common corner of two
@@ -1025,18 +1041,12 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Result<Making, 
     links.dedup();
     lap(&mut report, "borders");
 
-    // (what a route from a seed can use)
+    // (what a route from a seed can use, and with the largest ground the largest part of it all that is linked)
     let linked = neighbours(stands.len(), &links);
     let mut kept = vec![false; stands.len()];
-    let mut open = seeded;
-    open.iter().for_each(|&p| kept[p as usize] = true);
-    while let Some(p) = open.pop() {
-        for &q in &linked[p as usize] {
-            if !std::mem::replace(&mut kept[q as usize], true) {
-                open.push(q);
-            }
-        }
-    }
+    let most = largest(&linked, |k| if (k as usize) < pieces && reached[k as usize] { area(k) } else { 0.0 });
+    seeded.extend(most.filter(|_| report.alone).map(|(_, p)| p));
+    flood(&linked, &seeded, &mut kept);
     let lost: Vec<u32> = (0..pieces as u32).filter(|&p| reached[p as usize] && !kept[p as usize]).collect();
     report.cut_off = (lost.len(), lost.iter().fold(0.0, |sum, &p| sum + area(p)));
     // (in the order of their blocks, a block's pieces before its border's points)
@@ -1072,6 +1082,43 @@ pub fn make(g: &Ground, tiles: &[(i32, i32)], seeds: &[Vec3]) -> Result<Making, 
     Ok(Making { points, links, made, report })
 }
 
+/// Marks in `met` the things `from` and all they are joined to by `beside` (each thing's neighbours).
+fn flood(beside: &[Vec<u32>], from: &[u32], met: &mut [bool]) {
+    let mut open: Vec<u32> = from.iter().copied().filter(|&p| !std::mem::replace(&mut met[p as usize], true)).collect();
+    while let Some(p) = open.pop() {
+        for &q in &beside[p as usize] {
+            if !std::mem::replace(&mut met[q as usize], true) {
+                open.push(q);
+            }
+        }
+    }
+}
+
+/// Of the things joined together by `beside` those with the most of `area` (m^2) in all: how much it is, and the first of them. The
+/// first such of two alike, None of none.
+fn largest(beside: &[Vec<u32>], area: impl Fn(u32) -> f32) -> Option<(f32, u32)> {
+    let mut met = vec![false; beside.len()];
+    let mut best: Option<(f32, u32)> = None;
+    for first in 0..beside.len() as u32 {
+        if std::mem::replace(&mut met[first as usize], true) {
+            continue;
+        }
+        let (mut open, mut sum) = (vec![first], 0.0);
+        while let Some(p) = open.pop() {
+            sum += area(p);
+            for &q in &beside[p as usize] {
+                if !std::mem::replace(&mut met[q as usize], true) {
+                    open.push(q);
+                }
+            }
+        }
+        if best.is_none_or(|b| sum > b.0) {
+            best = Some((sum, first));
+        }
+    }
+    best
+}
+
 /// Each of `n` things' neighbours by `pairs`, both ways, in the pairs' order.
 fn neighbours(n: usize, pairs: &[(u32, u32)]) -> Vec<Vec<u32>> {
     let mut out = vec![vec![]; n];
@@ -1102,7 +1149,7 @@ pub(super) mod tests {
 
     /// A plate from `lo` to `hi` (its corners' least and greatest place, the ones of `lo.x` at `lo.y`, of `hi.x`
     /// at `hi.y`): a floor facing up, and the same facing down 0.2 m under it.
-    fn plate(lo: Vec3, hi: Vec3) -> Vec<([Vec3; 3], u8)> {
+    pub(crate) fn plate(lo: Vec3, hi: Vec3) -> Vec<([Vec3; 3], u8)> {
         let down = Vec3::NEG_Y * 0.2;
         let (a, b, c, d) = (lo, Vec3::new(lo.x, lo.y, hi.z), hi, Vec3::new(hi.x, hi.y, lo.z));
         [[a, b, c], [a, c, d], [a + down, c + down, b + down], [a + down, d + down, c + down]].map(|t| (t, 0)).to_vec()
@@ -1391,19 +1438,37 @@ pub(super) mod tests {
         assert!(round[0].1.y == top && round.iter().any(|r| r.1.y < top), "{round:?}");
     }
 
-    /// Roofs and mountain tops no seed is joined to get no points, however large; with a seed on one it does.
+    /// Roofs and mountain tops no seed is joined to get no points, though they be larger than the seeds' ground (SMALL); with a seed on
+    /// one it does.
     #[test]
     fn only_the_seeds_ground_has_points() {
-        let a = hanging(&[plate(Vec3::new(-8.0, 0.0, -4.0), Vec3::new(-2.0, 0.0, 4.0)), plate(Vec3::new(2.0, 5.0, -8.0), Vec3::new(14.0, 5.0, 8.0))]);
+        let a = hanging(&[plate(Vec3::new(-8.0, 0.0, -4.0), Vec3::new(-2.0, 0.0, 4.0)), plate(Vec3::new(2.0, 5.0, -8.0), Vec3::new(13.0, 5.0, 8.0))]);
         let (low, high) = (Vec3::new(-5.0, 0.0, 0.0), Vec3::new(8.0, 5.0, 0.0));
         let m = make_of(&a, &[low]);
-        assert!(!m.points.is_empty() && m.points.iter().all(|p| p.at.y == 0.0));
+        assert!(!m.points.is_empty() && m.points.iter().all(|p| p.at.y == 0.0) && !m.report.alone);
         assert_eq!(m.made.point_at(high), None);
         let m = make_of(&a, &[low, high]);
         assert_eq!(m.made.strong.1.len(), 2, "a piece each");
         assert!(m.made.point_at(high).is_some() && m.made.point_at(low).is_some());
-        let m = make_of(&a, &[Vec3::new(30.0, 0.0, 0.0)]);
-        assert!(m.points.is_empty() && m.report.seeds == (0, 1), "no one on it at all");
+    }
+
+    /// The largest ground of a map has points with nobody on it as the graph is made where the ground of those there are is small against
+    /// it (#720, SMALL): with one on a tower's top alone, who had a graph of that top, and with one on no ground at all. The
+    /// report says so, and where who is on none stands. A roof smaller than it has none still.
+    #[test]
+    fn the_largest_ground_has_points_with_nobody_on_it() {
+        let over = |x: f32, y: f32, half: f32| plate(Vec3::new(x - half, y, -half), Vec3::new(x + half, y, half));
+        let a = hanging(&[over(0.0, 0.0, 12.0), over(0.0, 30.0, 4.0), over(20.0, 10.0, 4.0)]);
+        let (ground, top, roof) = (Vec3::new(8.0, 0.0, 8.0), Vec3::new(0.0, 30.0, 0.0), Vec3::new(20.0, 10.0, 0.0));
+        let points = |m: &Making| [ground, top, roof].map(|p| m.made.point_at(p).is_some());
+        let m = make_of(&a, &[top]);
+        assert_eq!((points(&m), m.report.alone, m.made.strong.1.len()), ([true, true, false], true, 2));
+        assert_ne!(m.made.strong.0[m.made.point_at(ground).unwrap() as usize], m.made.strong.0[m.made.point_at(top).unwrap() as usize], "apart");
+        let m = make_of(&a, &[ground]);
+        assert_eq!((points(&m), m.report.alone, m.report.off.len()), ([true, false, false], false, 0));
+        let lost = Vec3::new(60.0, 0.0, 0.0);
+        let m = make_of(&a, &[lost]);
+        assert_eq!((points(&m), m.report.alone, m.report.seeds, m.report.off), ([true, false, false], true, (0, 1), vec![lost]));
     }
 
     /// A seed on a top of its own, a crate's 1.2 m a side and 0.9 m high, someone standing on it or its own lowest point on the ground
@@ -1425,7 +1490,7 @@ pub(super) mod tests {
         let alone = make_of(&hanging(&[top(0.6)]), &[on]);
         assert!(alone.points.len() == 1 && alone.report.tops == 0);
         let wide = make_of(&hanging(&[floor, top(2.0)]), &[on]);
-        assert!(!wide.points.is_empty() && wide.points.iter().all(|p| p.at.y == 0.9) && wide.report.tops == 0);
+        assert!(wide.points.iter().any(|p| p.at.y == 0.9) && wide.report.tops == 0 && wide.report.alone, "and the floor's, the largest there");
     }
 
     /// A link the exact test refuses is left out, and the report says where and why: a plank 1 m wide from one

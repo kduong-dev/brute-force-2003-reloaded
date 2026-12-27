@@ -15,14 +15,18 @@
 //!    (`vehicle_objects`). Floors up to 45 degrees (`walked_on`); not into a liquid that burns nor along its
 //!    shore (SHORE), nor into one deeper than DEEP (`keep_out`).
 //!  - **From where** (`seeds`): every character in the world, and the pickups, turrets, breakables and
-//!    vehicles placed on the map: the ground joined to them gets points.
+//!    vehicles placed on the map: the ground joined to them gets points, and where all of it is small
+//!    against the map's largest ground, that too, for whoever comes there later.
 //!
 //! What walks the graph is play_routes.rs, with the tests of the ground a deathmatch bot's walk takes
-//! (`routes::bot`), as the points of a made map no more see a hole or a liquid than an arena's do.
+//! (`routes::bot`), as the points of a made map no more see a hole or a liquid than an arena's do. Who has no
+//! way on foot to any of its points, or none to where it is going, walks straight as without a graph
+//! (`routes::graph_for`, `toward`, `move_out`).
 //!
 //! Test hooks:
 //!  * BF_ROUTE_LOG=1 (play_nav.rs): what each making found, how big the graph is and how long each step
-//!    took; =2 each link the exact test refused and why.
+//!    took, and who or what stands on none of its ground; =2 each link the exact test refused and why.
+//!    A map none can be made for, or whose graph has no point, says so without it.
 //!  * BF_ROUTE_SURVEY=<file.json>: at each making, the places the file lists (`places`: its `bases` and
 //!    `points`) looked up on the graph, which of them are linked, and how long the ways between are.
 
@@ -161,7 +165,8 @@ fn at_play(mut making: ResMut<MadeNav>, map: Map, mut nav: ResMut<Nav>, mut test
 
 /// A made graph put in as the map's: the characters' routes on the one before dropped (`routes::new_graph`:
 /// their points are numbers in it), the test walk's too, which walks a made graph as the bots do; and
-/// the log and the survey. Where none could be made the map has none, and a line says why.
+/// the log and the survey. Where none could be made the map has none, and a line says why; one with no
+/// point in it says so too, as everyone walks straight on it.
 fn put_in(made: MadeGraph, when: &str, nav: &mut Nav, test: &mut RouteTest, player: &mut Player, squad: &mut Squad) {
     for u in std::iter::once(player).chain(squad.0.iter_mut()) {
         routes::new_graph(u, nav.graph.as_mut());
@@ -169,6 +174,9 @@ fn put_in(made: MadeGraph, when: &str, nav: &mut Nav, test: &mut RouteTest, play
     test.new_graph();
     nav.graph = match made {
         Ok((graph, report)) => {
+            if graph.nodes.is_empty() {
+                println!("made graph ({when}): no point in it: {} tiles of the map have {} floors to walk on", report.tiles, report.floors);
+            }
             if nav.log {
                 log_report(&graph, &report, when);
             }
@@ -246,14 +254,21 @@ pub(super) fn graph_of(a: &world::Arena, vehicles: &[u32], seeds: &[Vec3]) -> Ma
     Ok((g, report))
 }
 
+/// How many of the places no floor was found at a making's line lists.
+const TOLD_OFF: usize = 8;
+
 /// BF_ROUTE_LOG's lines for a making.
 fn log_report(g: &Graph, r: &Report, when: &str) {
     let links: usize = g.nodes.iter().map(|n| n.links.len()).sum();
     let (_, sizes) = g.strong();
     println!("made graph ({when}): {} points, {links} links, {} pieces of them{}", g.nodes.len(), sizes.len(),
              if sizes.is_empty() { String::new() } else { format!(" ({} points the largest)", sizes[0]) });
-    println!("  the ground: {} tiles, {} floors, {} pieces; {} of {} seeds on it ({} on a top of their own: beside it), joined to {} pieces ({:.2} ha)", r.tiles, r.floors,
-             r.pieces, r.seeds.0, r.seeds.1, r.tops, r.reached, r.area / 1e4);
+    println!("  the ground: {} tiles, {} floors, {} pieces; {} of {} seeds on it ({} on a top of their own: beside it), joined to {} pieces ({:.2} ha){}", r.tiles, r.floors,
+             r.pieces, r.seeds.0, r.seeds.1, r.tops, r.reached, r.area / 1e4, if r.alone { " with the largest ground, which none is on" } else { "" });
+    if !r.off.is_empty() {
+        let places: Vec<String> = r.off.iter().take(TOLD_OFF).map(|p| format!("({:.1}, {:.1}, {:.1})", p.x, p.y, p.z)).collect();
+        println!("  seeds on no floor of it: {}{}", places.join(", "), if r.off.len() > TOLD_OFF { format!(" and {} more", r.off.len() - TOLD_OFF) } else { String::new() });
+    }
     println!("  the links: {} straight ways of {}; {} asked of the exact test, {} refused; {} pairs apart, {} joined over {} points at their borders; {} pieces ({:.0} m2) cut off",
              r.ways.1, r.ways.0, r.tested, r.refused.len(), r.apart, r.joined, r.corners, r.cut_off.0, r.cut_off.1);
     let total: f32 = r.times.iter().map(|t| t.1).sum();
