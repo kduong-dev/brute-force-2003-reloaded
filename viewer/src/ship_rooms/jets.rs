@@ -545,8 +545,8 @@ mod tests {
         }
     }
 
-    /// The dust is raised where the ground is near and no higher up, on both sides; it stays over the ground, goes away from the ship and is
-    /// gone 4 s after the jets are out.
+    /// The dust is raised where the ground is near and no higher up, on both sides, and nowhere without ground; it stays over that, goes away
+    /// from the ship and is gone 4 s after the jets are out.
     #[test]
     fn the_dust_is_near_the_ground() {
         // (a step 1 m high all along the left side)
@@ -567,7 +567,13 @@ mod tests {
             assert!(p.from.y == 0.0 && d.at.y > p.ground && (-0.01..=1.01).contains(&p.ground) && d.size > 2.9 && (0.0..=0.24).contains(&d.alpha), "{p:?}");
             assert!(d.at.x.abs() > 3.0 || p.gone() > 3.0, "{p:?} is under the ship");
         }
-        let mut left = low;
+        // (where there is no ground to raise it from, as over water, there is none, and what drifts out there stays as high as it was)
+        let mut lake = Dust::new(7);
+        (0..240).for_each(|_| lake.step(&SHIP, &Transform::IDENTITY, 1.0, 1.0, 1.0 / 60.0, |_, _| None));
+        assert!(lake.is_empty());
+        let (mut left, was) = (low.clone(), low);
+        left.step(&SHIP, &Transform::IDENTITY, 1.0, 0.0, 1.0 / 60.0, |_, _| None);
+        assert!(!left.is_empty() && left.puffs.iter().all(|p| was.puffs.iter().any(|w| (w.from, w.ground) == (p.from, p.ground))));
         (0..240).for_each(|_| left.step(&SHIP, &Transform::IDENTITY, 1.0, 0.0, 1.0 / 60.0, ground));
         assert!(left.is_empty());
     }

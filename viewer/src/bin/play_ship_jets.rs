@@ -183,7 +183,11 @@ fn burn(time: Res<Time>, stage: Option<Res<Stage>>, mut ships: Query<(&mut Engin
         }
         blow.step(*flight, dt);
         if let Some(arena) = &arena {
-            let ground = |at: Vec2, under: f32| arena.floor_below_except(at.x, at.y, under, world::Body::Thing, &[*object]).map(|f| f.0);
+            // (none where there is water over it: that raises no dust, and what drifts out over it stays as high as it was)
+            let ground = |at: Vec2, under: f32| {
+                let floor = arena.floor_below_except(at.x, at.y, under, world::Body::Thing, &[*object])?.0;
+                arena.liquid_at(at.x, at.y, floor).is_none().then_some(floor)
+            };
             dust.step(jets, &at.compute_transform(), flight.height, blow.lift, dt, ground);
         }
     }
