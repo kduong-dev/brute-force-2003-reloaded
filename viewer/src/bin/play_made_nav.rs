@@ -465,6 +465,20 @@ mod tests {
         assert!(graph_of(&a, &[], &[Vec3::ZERO]).is_ok());
     }
 
+    /// With a piece 300 km off there is no graph; once the editor has taken the piece out again there is the one there was before
+    /// it (`Arena::squares`: its triangles stay in the arena's index).
+    #[test]
+    fn the_graph_is_back_once_a_far_piece_is_gone() {
+        let a = map(|_, _| 0.0);
+        let points = |a: &world::Arena| graph_of(a, &[], &[Vec3::ZERO]).map(|(g, _)| g.nodes.iter().map(|n| (n.name, n.at)).collect::<Vec<_>>());
+        let before = points(&a);
+        assert!(before.as_ref().is_ok_and(|p| p.len() > 200));
+        let (a, piece) = a.with_piece(&wall(Vec2::new(-2.0, 0.0), Vec2::new(2.0, 0.0)), Mat4::from_translation(Vec3::X * 3e5));
+        assert!(points(&a).is_err_and(|why| why.ends_with("more than 16 km from its middle")));
+        assert!(a.take_out(piece));
+        assert_eq!(points(&a), before);
+    }
+
     /// The places in a survey's file: the bases and the points, `stand` before `centre`, and a file's `home` and
     /// `capture`; what it can't read is said, not skipped over.
     #[test]

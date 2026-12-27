@@ -2440,7 +2440,13 @@ impl Arena {
     /// A triangle of the static index that blocks now (`live`), and isn't one of a body taken out
     /// of the index because its object moves (`detached`, #553: its copy in `moving` stands in).
     fn solid(&self, t: &Tri) -> bool {
-        self.live(t) && !(self.moves.load(Ordering::Relaxed) && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed)))
+        self.live(t) && !self.out(t)
+    }
+
+    /// Whether a triangle of the static index is one of a body that is out of it (`detached`): its object moves (#553, its copies
+    /// stand in) or was taken out for good (`take_out`), when nothing of it is anywhere.
+    fn out(&self, t: &Tri) -> bool {
+        self.moves.load(Ordering::Relaxed) && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed))
     }
 
     /// A triangle that blocks now (not an open door's leaf, nor a broken object's, nor the
@@ -3951,7 +3957,8 @@ impl Arena {
     }
 
     /// The squares of `side` m (square (i, j) from (i, j) x `side` to the next, x and z) that have any
-    /// collision over them, in order: what's in the cells' index, and the moving objects where they
+    /// collision over them, in order: what's in the cells' index and still there (not a piece the map
+    /// editor took away again, whose triangles stay in it, `out`), and the moving objects where they
     /// are now (their boxes, #553). Not the flat floor's plane, which goes on without end. The tiles a
     /// made map's walk graph looks through (#720, bf/walk_field.rs).
     pub fn squares(&self, side: f32) -> BTreeSet<(i32, i32)> {
@@ -3965,7 +3972,7 @@ impl Arena {
         // (a cell's far edge is the next one's)
         let inner = Vec2::splat(CELL * 0.999);
         for (&(x, z), tris) in &self.cells {
-            if !tris.is_empty() {
+            if tris.iter().any(|&t| !self.out(&self.tris[t as usize])) {
                 let lo = Vec2::new(x as f32, z as f32) * CELL;
                 add(lo, lo + inner);
             }
@@ -3996,7 +4003,6 @@ impl Arena {
                                                                          if k & 4 == 0 { lo.z } else { hi.z })))
             .fold((Vec3::MAX, Vec3::MIN), |(l, h), c| (l.min(c), h.max(c)));
         let moving = self.movers();
-        let detached = |t: &Tri| self.moves.load(Ordering::Relaxed) && self.detached.get(t.body as usize).is_some_and(|d| d.load(Ordering::Relaxed));
         // (each object with a triangle inside: the static index's where its own isn't moving, a moving one's copies)
         let mut found = BTreeSet::new();
         let (c0, c1) = (cell(wlo.x, wlo.z), cell(whi.x, whi.z));
@@ -4005,7 +4011,7 @@ impl Arena {
                 for &i in self.cells.get(&(x, z)).map_or(&[][..], |v| v.as_slice()) {
                     let t = &self.tris[i as usize];
                     if let Some(o) = t.object.filter(|&o| o != own && !found.contains(&o)) {
-                        if !detached(t) && inside(t) {
+                        if !self.out(t) && inside(t) {
                             found.insert(o);
                         }
                     }
@@ -5056,6 +5062,25 @@ mod tests {
         assert!(!go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).abs_diff_eq(Vec2::new(0.0, 0.1), 1e-4));
         assert!(b.take_out(object));
         assert!(go(&b, Vec2::new(-5.0, 0.1), Vec2::new(0.0, 0.1)).distance(Vec2::new(0.0, 0.1)) < 1e-4);
+    }
+
+    /// #720: the squares with collision over them are those of what is there now: a piece's where it was put, where it was moved to, and
+    /// none once it's taken out, though its triangles stay in the index.
+    #[test]
+    fn a_piece_taken_out_has_no_squares() {
+        let boxed: Vec<([Vec3; 3], u8)> = box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0)).into_iter().map(|t| (t, 0)).collect();
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        let (a, near) = Arena::flat(0.0).with_piece(&boxed, at(16.0));
+        let (a, far) = a.with_piece(&boxed, at(300_016.0));
+        let squares = || a.squares(32.0).into_iter().collect::<Vec<_>>();
+        assert_eq!(squares(), [(0, -1), (0, 0), (9375, -1), (9375, 0)]);
+        assert!(a.take_out(far));
+        assert_eq!(squares(), [(0, -1), (0, 0)]);
+        assert_eq!(a.movable(near, at(16.0)), Ok(()));
+        assert!(a.move_object(near, at(80.0)));
+        assert_eq!(squares(), [(2, -1), (2, 0)]);
+        assert!(a.take_out(near));
+        assert_eq!(squares(), []);
     }
 
     /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a
