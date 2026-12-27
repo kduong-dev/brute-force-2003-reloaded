@@ -163,14 +163,18 @@ fn view_raise(p: &mut Player, wait: f32) {
         println!("t={:.2} {}: the first-person view raises its gun: the round in {wait:.3} s", p.sim_time, unit_name(p));
     }
 }
-/// Whether `p`'s motion can aim now (FUN_0011e000's "may aim", char+0x260 bit 3, from the motion's
-/// aim flag, aim="false" in the motion set being its +0x250 bit 6, and an overlay's +0x3d bit 0):
-/// not in the crouch's transitions (stand2crouch, crouch2stand; the crouch itself can), a dash, a
-/// jump, a dodge, a dive, a slide or a grenade's throw (ms_tex.xml: 43 of its 83 motions can't),
-/// nor a reload (its overlay's, inferred from #35 take29), a weapon switch or a weapon pickup
-/// (FUN_00121670, the pickup's start: #17) or dead (FUN_00115d50), nor through a special use (#145,
-/// the demo's: its clips stow the gun, and the use's start isn't read for a lowering). While it
-/// can't, the ready timer is held at 0 (`FireState::lower`; todo/126 answers.md Q7, Q11).
+/// Whether `p`'s motion can aim now (FUN_0011e000's "may aim", char+0x260 bit 3: the motion's
+/// +0x250 bit 6, its `h_174cc57f` (#952; aim="false" is bit 3, the arm off the aim), and an
+/// overlay's +0x3d bit 0, the overlay's `h_174cc57f`, true on the reloads' (FUN_001314c0 packs
+/// it)). In the squad's motion sets the flag is on the dash, the dive, the dodges, the grenade's
+/// throw and the crouch's transitions (stand2crouch, crouch2stand; the crouch itself can), Flint's
+/// on the dash and the transitions alone; here a jump and a slide can't either, and Flint's dive,
+/// dodges and throw can't, where her data says they can (not looked at). Nor a reload, a weapon
+/// switch or a weapon pickup (FUN_00121670, the pickup's start: #17) or dead (FUN_00115d50), nor
+/// through a special use (#145, the demo's: its clips stow the gun, and the use's start isn't read
+/// for a lowering). While it can't, the ready timer is held at 0 (`FireState::lower`; todo/126
+/// answers.md Q7, Q11), and the raise starts none (FUN_00123ea0 at 0x123ec7-0x123ee0, `ai_fire`,
+/// `hold_up`).
 fn can_aim(p: &Player) -> bool {
     let dash = matches!((p.action, p.gait), (Action::None, Gait::Sprint));
     let moving = matches!(p.action, Action::Crouching | Action::Rising | Action::Dodge { .. } | Action::Dive
@@ -5067,7 +5071,15 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>) {
     // last 4 s, or the gate's refusal lowered it): the attack check raises it (FUN_00024f80 ->
     // FUN_00123ea0 at 0x2509c), and its shots go through the fire command (FUN_0004dfb0:
     // CT_FIRE_WEAPON, 0x1225d7), which fires nothing until the timer is down to 4: so its first
-    // round waits its npc in-time (#140, `raise`), and nothing more. **No opening delay** (#569,
+    // round waits its npc in-time (#140, `raise`), and nothing more. **Not while the motion lowers
+    // the gun or an overlay can't aim** (`can_aim`: a reload, a crouch's transition, a switch ...):
+    // FUN_00123ea0 writes 0 there instead of starting the timer (0x123ec7-0x123ee0), and the brains'
+    // loop runs before the characters' (FUN_000d9770 at 0xd9b4f, FUN_000d9840 at 0xd9d0b), so the
+    // raise starts on the first step after the motion ends and counts up once. Until #924 it was
+    // started every frame and lowered again by the step (the log's "raises the gun" on each frame of
+    // a reload). (A dash is the one motion the game raises out of: the dash MOTIONs' h_03e7a725 is
+    // MT_DASH, which FUN_00123ea0 asks of them at 0x123eea, the dash ending; not modelled, the
+    // member's raise waits for the dash to end.) **No opening delay** (#569,
     // the product owner's decision of 2026-12-20, from the game: todo/569-ai-burst-gate spec §3.8,
     // a clean window's first round 0.0-0.45 gt after the gate opens, the type's npc in-time: 0.2 s
     // for the squad, 0.3 s for Brutus, 0.4 s for the Shrike Heavy). (No target before its model is
@@ -5075,7 +5087,7 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>) {
     let up = m.loaded.as_ref().map(|l| ready_times(m, l).0);
     let target = target.filter(|_| up.is_some());
     if let (Some(_), Some(in_time)) = (target, up) {
-        if !m.fire_state.raised() {
+        if !m.fire_state.raised() && can_aim(m) {
             raise(m, in_time);
         }
     }
@@ -5093,8 +5105,10 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>) {
     // (no trigger while the raise runs, #569's review: the fire command fires nothing until the ready timer is down to 4,
     // 0x1225d7, and the muzzle corridor reads clear untested meanwhile, FUN_00057360 at 0x57395-0x573b8, play_brain.rs
     // `muzzle_line`; so a round leaves only on a frame whose check tested the corridor. The first round's time is the same:
-    // the cooldown `raise` holds runs out as the raise ends)
-    m.fire = !m.fire_state.raising();
+    // the cooldown `raise` holds runs out as the raise ends. Nor with the gun down and no raise started (`can_aim`): at a
+    // timer of 0 the command only asks the raise (0x1225d7-0x1225f1), which writes 0 there, and it fires only with the
+    // may-aim bit set (0x122614), so nothing fires)
+    m.fire = m.fire_state.raised() && !m.fire_state.raising();
 }
 
 /// An AI character with a target it holds fire at (the muzzle corridor to it is blocked,
@@ -5102,13 +5116,14 @@ fn ai_fire(m: &mut Player, target: Option<Vec3>) {
 /// FUN_00123ea0 at 0x2509c, before it reads the corridor's bit at 0x250a1, so the refusal leaves
 /// the gun up: no raise is needed when the line opens, and the first round goes as the gun's
 /// cooldown lets it (`ai_fire` has no delay of its own, #569). `raise` for a gun that was down (the
-/// motion set's in-time, as `ai_fire`'s), `keep_raised` for one that is up. Where the gun points
+/// motion set's in-time, as `ai_fire`'s), `keep_raised` for one that is up; none while the motion or
+/// an overlay can't aim (`can_aim`: FUN_00123ea0 writes 0 there, #924). Where the gun points
 /// meanwhile is `brain::gun_stays`'s.
 fn hold_up(m: &mut Player) {
     let Some(in_time) = m.loaded.as_ref().map(|l| ready_times(m, l).0) else { return };
     if m.fire_state.raised() {
         m.fire_state.keep_raised();
-    } else {
+    } else if can_aim(m) {
         raise(m, in_time);
     }
 }
@@ -12519,6 +12534,52 @@ mod tests {
             }
             assert!(swung > 2.5 && p.weapon == 1, "the clip took the gun behind the body ({swung} rad) and the other gun came to hand");
             assert!(off < 0.1, "controlled {controlled}, {fps} fps: the body went {off} rad off its heading");
+        }
+    }
+
+    /// #924: while the motion lowers the gun or an overlay can't aim (`can_aim`), an AI character's attack (`ai_fire`) and its hold on a
+    /// blocked line (`hold_up`) start no raise and fire nothing (FUN_00123ea0 writes 0 there, 0x123ec7-0x123ee0): the raise comes once,
+    /// on the first step after the motion ends, and counts up. Before, it was started on every frame and lowered again by the step, its
+    /// cooldown held on and on (the log's "raises the gun" on each frame of a reload). Through a weapon switch, the brain's call before
+    /// the character's step as the game runs them (FUN_000d9770, then FUN_000d9840), then in the other motions that lower the gun.
+    #[test]
+    fn a_raise_waits_for_a_motion_that_lowers_the_gun() {
+        let at = Some(Vec3::new(0.0, 1.3, -40.0));
+        for hold in [false, true] {
+            let call = |p: &mut Player| if hold { hold_up(p) } else { ai_fire(p, at) };
+            let (l, game) = two_gun_body();
+            let mut world = World::new();
+            let mut state = bevy::ecs::system::SystemState::<Query<&mut Transform>>::new(&mut world);
+            let mut p = Player::new(3);
+            assert!(start_switch(&mut p, &l));
+            p.loaded = Some(l);
+            let mut frames = 0;
+            while p.switching.is_some() {
+                call(&mut p);
+                assert!(!p.fire_state.raised() && !p.fire && p.cooldown == 0.0, "hold {hold}, frame {frames}: a raise during the switch");
+                let l = p.loaded.take().unwrap();
+                step_player(&mut p, &l, &game, &[], shots::TICK, &mut state.get_mut(&mut world));
+                p.loaded = Some(l);
+                frames += 1;
+            }
+            assert!(frames > 20, "the switch ran ({frames} steps)");
+            call(&mut p);
+            assert!(p.fire_state.raising() && !p.fire, "hold {hold}: the raise starts on the first step after it");
+            // (the other motions that lower the gun, each set on a character with the gun down)
+            let motions: [(&str, fn(&mut Player)); 4] = [
+                ("a reload", |p| p.reloading = Some(Reload { weapon: 0, time: 0.0, fill: 1, filled: false })),
+                ("a kneel", |p| p.action = Action::Crouching),
+                ("a stand-up", |p| p.action = Action::Rising),
+                ("a dive", |p| p.action = Action::Dive),
+            ];
+            for (name, motion) in motions {
+                let (l, _) = two_gun_body();
+                let mut p = Player::new(3);
+                p.loaded = Some(l);
+                motion(&mut p);
+                call(&mut p);
+                assert!(!p.fire_state.raised() && !p.fire && p.cooldown == 0.0, "hold {hold}: a raise during {name}");
+            }
         }
     }
 

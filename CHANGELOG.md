@@ -41,6 +41,7 @@ All the notable changes to Brute Force Reloaded, newest first. The format follow
 - An AI character with someone else's head or arms in its line of fire now holds its fire until the line is clear, as in the original, whether that is you or anyone else. Before, it only saw the body up to the shoulders of a tall character: Hawk, say, fired past Tex's neck at an enemy up a slope and hit him in the back. While it waits its gun stays on its target; before, the gun lifted a little, found the line clear from up there and fired into whoever stood in it, again and again. As in the original, it still shoots when it can see the enemy's head past you, and such a shot can hit you.
 - How far past a ledge a character stays up now goes by its size, as in the original. Before, it was the same for everyone: now Hawk and Flint step off a little sooner and Brutus a little later, for you and the bots.
 - A match's time limit no longer comes late when frames are slow: the match clock follows the real clock, so a 10 minute match lasts 10 minutes. If the game freezes, at most 5 seconds of the freeze count. A pause that stops the match still doesn't count.
+- A squad mate on Move To now runs while it can see an enemy, so it fires on the way, as in the original. Before, it sprinted the whole way with its gun down and barely fired until it got there.
 
 #### Bots and arenas
 

@@ -83,12 +83,20 @@ const GUARD_KNEEL: f32 = 0.3;
 /// walks the route with FUN_00026d80 at 2.0. Take08: Hawk's first GUARD row (30.85 s) is 2.00 m
 /// across from the point (-72.66, -80.21 against -70.78, -79.53), 1.84 m once she settles.
 const MOVE_OUT_ARRIVE: f32 = 2.0;
-/// The move MOVE_OUT asks for on its route: the dash (FUN_00045fa0 passes FUN_0004d970 mode 4; 3
-/// while it faces a target of its aim record, not done). FUN_0004d840 lowers it near the route's
-/// end and at its corners (play_routes.rs `pace_near`): take08's Hawk went from the dash to a run
-/// 5.6 m out and to a walk 2.8 m out (FUN_00058590's 6.0 and 3.2 m at the watch's 10 Hz; read as
-/// her locomotion's before #344's second fix round).
-const MOVE_OUT_MODE: i32 = 4;
+/// The move MOVE_OUT asks for on its route with no contact's sight ray clear: the dash
+/// (FUN_00045fa0 passes FUN_0004d970 mode 4; `RUN_MODE` while one is). FUN_0004d840 lowers it near
+/// the route's end and at its corners (play_routes.rs `pace_near`): take08's Hawk went from the
+/// dash to a run 5.6 m out and to a walk 2.8 m out (FUN_00058590's 6.0 and 3.2 m at the watch's
+/// 10 Hz; read as her locomotion's before #344's second fix round).
+pub(super) const MOVE_OUT_MODE: i32 = 4;
+/// The move Move To asks for while its target's sight ray is clear (FUN_0004d970 mode 3, the run),
+/// so its gun can come up and it fires as it goes: ATTACK_MOVE_OUT's update FUN_00045990 passes it
+/// for a target whose contact entry has +0x80 bit 3 (and runs the attack check only then), 4
+/// otherwise; MOVE_OUT's FUN_00045fa0 the same, with +0x14 over 0.5 besides (not read, not
+/// modelled). Take08: Hawk dashed (MT 8) at the start of her way (t 12.69-13.09, her line to the
+/// target blocked), then ran (MT 34) with her gun up from t 13.19 and fired 7 rounds on her way.
+/// (#924: the squad dashed all the way, which lowers the gun, `can_aim`, so it fired nothing.)
+const RUN_MODE: i32 = 3;
 /// Without a level's points (the test map's floor, no route to walk) MOVE_OUT's straight walk is
 /// given up when it hasn't come this much closer (m) in STALL_TIME s, after STALL_GRACE s in the
 /// mode (a kneeling member stands up first: 0.77 s in take08): the demo's, which the game has no
@@ -489,7 +497,8 @@ pub(super) fn hold(m: &mut Player) {
 /// MOVE_OUT (Move To): GOAL_MOVE_OUT's walk to the point (its start 0x45d00, its update
 /// FUN_00045fa0), on a route (play_routes.rs `move_out`, #335: over the level's world points to
 /// the cursor's point, at 2 m; the route round a friend in the way and the 2 s stuck handling are
-/// the AI update's, before this) at the dash (FUN_0004d970 mode 4), slowed near the route's end and
+/// the AI update's, before this) at the dash (FUN_0004d970 mode 4), or at the run while a contact's
+/// sight ray is clear (`RUN_MODE`, #924), slowed near the route's end and
 /// at its corners (FUN_0004d840, play_routes.rs `pace_near`), steered through the AI's avoidance
 /// (#344, play_avoid.rs). (The game runs
 /// instead while brain+0x3c4 bit 10 is set: the character inside one of the level record's +0x114
@@ -540,7 +549,9 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
     };
     // (its pace near its way's end: FUN_0004d840 on the route, `pace_near`; the straight walk's end without one, `pace_to`)
     let g = graph.as_deref();
-    dash_to(m, to, |m| match (g, point) {
+    // (its move: the run while a contact is in sight, FUN_00045990 and FUN_00045fa0, so the gun is up for the attack check)
+    let mode = if m.sensor.any_ray_clear() { RUN_MODE } else { MOVE_OUT_MODE };
+    dash_to(m, to, mode, |m| match (g, point) {
         (Some(g), _) => routes::pace_near(m, g),
         (None, Some(p)) => routes::pace_to(m, p),
         _ => {}
@@ -548,10 +559,12 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
 }
 
 /// MOVE_OUT's run (`move_out`, FUN_00045fa0) toward `to` (the steering target: its route's, or the point on the test map's straight walk;
-/// None stands), firing at `target` and turning to `toward` as `gate` left them. `near` is the pace near its way's end (FUN_0004d840:
+/// None stands) asking for the move `mode` (FUN_0004d970's: `MOVE_OUT_MODE` or `RUN_MODE`), firing at `target` and turning to `toward`
+/// as `gate` left them. `near` is the pace near its way's end (FUN_0004d840:
 /// `routes::pace_near` on a route, `routes::pace_to` on a straight walk), run only while it has a way to go. Since #678 a squad mate's run to
 /// a door of the player's hummer is the same run (play_vehicle_boarding.rs `walk`).
-pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut Player), dt: f32, target: Option<Vec3>, toward: Option<Vec3>) {
+pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, mode: i32, near: impl FnOnce(&mut Player), dt: f32, target: Option<Vec3>,
+                      toward: Option<Vec3>) {
     m.jump_pressed = false;
     m.dodge_pressed = false;
     m.dodge_request = None;
@@ -564,12 +577,12 @@ pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut P
     // it by the upper body as it runs on its way); the step's move is in its "camera"'s frame, so
     // it's made after the fire's turn. Its way: the steering target through the AI's avoidance
     // (#344, play_avoid.rs `steer`, FUN_000255d0 as MOVE_OUT calls it at 0x45cb6); then its pace
-    // (FUN_0004d970 as FUN_00045fa0 calls it: the dash asked, and with its fifth argument set
-    // FUN_0004d840 near the route's end or a corner, `pace_near`); its heading, the last frame's
+    // (FUN_0004d970 as FUN_00045fa0 calls it: `mode` asked, the dash or the run, and with its fifth
+    // argument set FUN_0004d840 near the route's end or a corner, `pace_near`); its heading, the last frame's
     // move, turned toward its way at most 200 degrees a second (FUN_00019af0, `move_turn`), sized by
     // the lower of the move asked and the level
     let dir = to.map(|t| avoid::steer(m, t).0);
-    m.router.asked = MOVE_OUT_MODE;
+    m.router.asked = mode;
     if dir.is_some() {
         near(m);
     }
@@ -1033,6 +1046,21 @@ mod tests {
         assert_eq!(c.point, Some(b));
         assert!(c.set_mode(Mode::Guard, None));
         assert!(!c.set_mode(Mode::Guard, None));
+    }
+
+    /// #924: Move To dashes while no contact's sight ray is clear and runs while one is (FUN_00045990 and FUN_00045fa0 ask FUN_0004d970
+    /// for mode 4 or 3), so that a member's gun can come up at the run (`can_aim`) and it fires on its way, as take08's Hawk did.
+    #[test]
+    fn move_out_runs_while_a_contact_is_in_sight() {
+        let mut m = Player::new(3);
+        (m.command.mode, m.command.point) = (Mode::MoveOut, Some(Vec3::new(0.0, 0.0, -30.0)));
+        let who = Who::Npc(0, 0);
+        assert!(m.sensor.remember(who, Vec3::new(0.0, 1.0, -20.0)));
+        for (clear, mode) in [(false, MOVE_OUT_MODE), (true, RUN_MODE), (false, MOVE_OUT_MODE)] {
+            m.sensor.set_lines(who, clear, false);
+            move_out(&mut m, 1.0 / 30.0, None, None, None);
+            assert_eq!(m.router.asked, mode, "the contact's ray clear: {clear}");
+        }
     }
 
     /// Events are queued by number for the next update.
