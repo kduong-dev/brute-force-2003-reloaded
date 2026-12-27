@@ -49,5 +49,6 @@ either and at a stuck short of it: the nearest in sight can be up on a walkway t
 **On a made map** (#720, Reloaded's own: `OwnPoint::on_made`, [made-maps.md](made-maps.md)) the own point is
 the point of the floor under the feet, each frame, not the nearest in 3D: its points stand every 4 m, so the
 nearest is as often behind a wall or on the floor above. Off that ground (against a wall, on a crate) it is the point
-of the nearest floor within 1.5 m that the character's ray reaches, looked for every 0.25 s; with none, or in a
-jump, it keeps the one it has until that is over 20 m off.
+of the nearest floor within 1.5 m that the character's ray reaches, looked for every 0.25 s. With none there it
+keeps the one it has while that is within 5 m, and past that takes the nearest point of all, as FUN_0014f7a0 does
+(`keep_near`). In the air of a jump it keeps the one it has however far off, until the character is down again.

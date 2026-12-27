@@ -2117,8 +2117,8 @@ impl OwnPoint {
     /// rule above takes the nearest in 3D, there as often one behind the wall or on the next floor.
     /// Off that ground (against a wall, on a crate, on a bank too steep for a route) the point of the
     /// nearest floor within MADE_OFF its ray meets nothing to, looked for again every OWN_RECHECK s; with none,
-    /// or in the air of a jump, the one it has, till that's OWN_KEEP m away and the nearest of all
-    /// takes its place (`keep_near`).
+    /// the one it has while that's within OWN_KEEP m, and past that the nearest of all (`keep_near`). In
+    /// the air of a jump the one it has, however far that is, till it's down again.
     fn on_made(&mut self, graph: &Graph, made: &Made, at: Vec3, forced: bool, jumping: bool, clear: Clear) -> Option<OwnChange> {
         let feet = at - Vec3::Y * HIPS;
         let was = self.point;
